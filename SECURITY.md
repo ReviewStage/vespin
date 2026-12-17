@@ -6,7 +6,9 @@ This policy covers the code in this repository and the hosted service at
 vespin.dev:
 
 - the Vespin desktop app for macOS
+- the Vespin iOS app
 - the web app at vespin.dev
+- the CLI (`vespin`)
 - the host daemon (`vespin-host`), which runs on users' own machines
 
 ## Supported versions
@@ -20,10 +22,15 @@ Email **founders@vespin.dev**, or use GitHub's
 [private vulnerability reporting](https://github.com/ReviewStage/vespin/security/advisories/new)
 on this repository. Please do not open a public issue for a security report.
 
-Include which client is affected (desktop, web, or host), its version, the
-operating system it runs on, steps to reproduce, and what an attacker gains.
+Include which client is affected (desktop, iOS, web, CLI, or host), its
+version, the operating system it runs on, steps to reproduce, and what an
+attacker gains.
 
 ## What to expect
 
 We will acknowledge your report within 3 business days and keep you updated
 until it is resolved.
+
+We will not pursue legal action against research done in good faith that
+follows this policy, avoids harm to users and their data, and gives us a
+reasonable time to fix the issue before disclosing it.
