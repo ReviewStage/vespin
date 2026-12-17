@@ -30,7 +30,7 @@ import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "../use-when-idle.js";
 import { useCommandsRun } from "./command-log.js";
-import { TIP_CLIPS } from "./tip-clips.js";
+import { tipClip } from "./tip-clips.js";
 import {
   NO_TIP_SCHEDULE,
   standingTip,
@@ -211,7 +211,7 @@ export function SidebarTip({
 
   if (tip === undefined) return null;
   const words = TIP_WORDS[tip];
-  const clip = TIP_CLIPS[tip];
+  const clip = tipClip(tip, dark);
 
   const leave = () => {
     const card = held.current;
@@ -232,7 +232,7 @@ export function SidebarTip({
         label={TIP_LABEL}
         title={words.title()}
         line={words.line()}
-        clip={clip === undefined ? undefined : dark ? clip.dark : clip.light}
+        clip={clip}
         action={
           action === undefined
             ? undefined
