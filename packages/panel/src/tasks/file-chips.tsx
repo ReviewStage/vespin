@@ -5,7 +5,7 @@ import {
   type MarkedPictures,
   markedPictures,
 } from "@repo/features/file-marker";
-import { AttachmentRef, CornerCount } from "@repo/ui";
+import { AttachmentRef, CORNER_COUNT_PLACE, CornerCount } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useState } from "react";
@@ -76,7 +76,13 @@ export function WordFileChip({
     />
   );
 
-  return openComments > 0 ? <CornerCount count={openComments}>{ref}</CornerCount> : ref;
+  return openComments > 0 ? (
+    <CornerCount count={openComments} place={CORNER_COUNT_PLACE.INLINE}>
+      {ref}
+    </CornerCount>
+  ) : (
+    ref
+  );
 }
 
 export function LineWords({ pieces }: { pieces: readonly (string | FileChip)[] }): ReactNode {
