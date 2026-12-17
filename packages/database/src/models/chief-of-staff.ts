@@ -79,8 +79,16 @@ const findChiefsOfStaffServing = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({ id: agentTable.id, workspaceId: agentTable.organizationId })
-        .from(agentTable)
-        .where(and(eq(agentTable.servesUserId, userId), CHIEF_OF_STAFF_ROW)),
+        .from(member)
+        .innerJoin(
+          agentTable,
+          and(
+            eq(agentTable.organizationId, member.organizationId),
+            eq(agentTable.servesUserId, member.userId),
+            CHIEF_OF_STAFF_ROW,
+          ),
+        )
+        .where(eq(member.userId, userId)),
     ),
 });
 
