@@ -104,6 +104,11 @@ export const LIVED_IN_CHIEF_THREADS: readonly ChiefThread[] = [
     ],
   },
   {
+    ago: 14 * DAY + 18 * HOUR,
+    text: "The iOS device-check queue is shrinking now that #11983 has merged:\n\n- **Draft PRs** skip the device check until they're marked ready, unless they have the new `simulators` label.\n- **Merging or closing a PR** now cancels its running check.\n- **Review bots' pushes** no longer start checks. Agents' pushes still do.\n- **Main** now gets a full run of every test nightly at 2:00 AM your time, starting tonight.\n\nThe waiting queue dropped from 38 to 19 right away, with nothing left over from merged or closed PRs, and it should keep falling. Nothing needs you.",
+    replies: [],
+  },
+  {
     ago: 14 * DAY + 17 * HOUR,
     from: "DEAN",
     text: "I thought there was a horizontal bar between task and agent tabs?",
