@@ -146,7 +146,7 @@ describe("the lived-in demo's scripted replies", () => {
       "Implement drag-to-reorder workspaces in the workspace picker on the left",
       "sent-reorder",
     );
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(6000);
 
     const root = playedChatLines()
       .get(CHIEF)
@@ -193,10 +193,8 @@ describe("the lived-in demo's scripted replies", () => {
 
     expect(stateOf(15242)).toBe(PULL_REQUEST_STATE.OPEN);
     expect(posted?.replyTo).toBe(root);
-    expect(posted?.attachments?.map((file) => ("caption" in file ? file.caption : ""))).toEqual([
-      "Before",
-      "After",
-    ]);
+    expect(posted?.attachments?.map((file) => file.mediaType)).toEqual(["video/webm"]);
+    expect((posted?.at ?? 0) - (root?.at ?? 0)).toBeGreaterThanOrEqual(23 * 60_000);
     expect(item?.key).toMatch(/^[0-9a-f]{8}$/u);
 
     if (item === undefined) return;
@@ -206,7 +204,7 @@ describe("the lived-in demo's scripted replies", () => {
     expect(stateOf(15242)).toBe(PULL_REQUEST_STATE.MERGED);
     expect(playedChatLines().get(CHIEF)?.at(-1)).toMatchObject({
       replyTo: root,
-      text: expect.stringMatching(/^Merged #15242\. You can drag workspaces/u),
+      text: expect.stringMatching(/^Merged #15242\. Dragging workspaces in the rail ships/u),
     });
   });
 });

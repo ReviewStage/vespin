@@ -22,6 +22,7 @@ export const BEAT_STEP = {
   FINISH: "finish",
   MERGE: "merge",
   REST: "rest",
+  LATER: "later",
 } as const;
 
 export const SCRIPTED_AGENT = {
@@ -72,7 +73,8 @@ export type BeatStep =
       readonly after: number;
       readonly stories?: readonly number[];
     }
-  | { readonly kind: typeof BEAT_STEP.REST; readonly after: number };
+  | { readonly kind: typeof BEAT_STEP.REST; readonly after: number }
+  | { readonly kind: typeof BEAT_STEP.LATER; readonly after: number; readonly minutes: number };
 
 export interface Beat {
   readonly name: string;
@@ -210,47 +212,44 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
       { kind: BEAT_STEP.WORK, after: 0.6 * SECOND },
       {
         kind: BEAT_STEP.START,
-        after: 2.4 * SECOND,
+        after: 3.4 * SECOND,
         manager: LIVED_IN_MANAGER_KEY.PRODUCT,
         story: SAVED_ORDER,
       },
       {
         kind: BEAT_STEP.START,
-        after: 0.35 * SECOND,
+        after: 0.5 * SECOND,
         manager: LIVED_IN_MANAGER_KEY.PRODUCT,
         story: RAIL_DRAG,
       },
       {
         kind: BEAT_STEP.SAY,
-        after: 0.8 * SECOND,
+        after: 1.2 * SECOND,
         inThread: true,
-        text: "On it. I handed this to Product, which has two agents on it:\n- **Saved order:** your workspace order is kept on your account, so every device shows the same rail.\n- **Dragging:** drag a workspace in the rail to move it, with a line where it will land.\n\nThe saved order merges on its own once CI passes. I'll bring the dragging change back here for you to look at.",
+        text: "On it. I handed this to Product, which has two agents on it:\n- **Saved order:** your workspace order is kept on your account, so every device shows the same rail.\n- **Dragging:** drag a workspace in the rail to move it, with a line where it will land.\n\nThe saved order merges on its own once CI passes. I'll bring the dragging change back here with a recording for you to look at.",
       },
       { kind: BEAT_STEP.REST, after: 0.2 * SECOND },
-      { kind: BEAT_STEP.FINISH, after: 6 * SECOND, story: SAVED_ORDER.n },
-      { kind: BEAT_STEP.MERGE, after: 1.5 * SECOND, stories: [SAVED_ORDER.n] },
-      { kind: BEAT_STEP.WORK, after: 0.3 * SECOND },
+      { kind: BEAT_STEP.LATER, after: 4 * SECOND, minutes: 14 },
+      { kind: BEAT_STEP.FINISH, after: 0.1 * SECOND, story: SAVED_ORDER.n },
+      { kind: BEAT_STEP.WORK, after: 1.5 * SECOND },
+      { kind: BEAT_STEP.MERGE, after: 2.5 * SECOND, stories: [SAVED_ORDER.n] },
       {
         kind: BEAT_STEP.SAY,
-        after: 1.4 * SECOND,
+        after: 1.2 * SECOND,
         inThread: true,
         text: "Merged #15241 on green: your workspace order now saves to your account and follows you to every device.",
       },
       { kind: BEAT_STEP.REST, after: 0.2 * SECOND },
-      { kind: BEAT_STEP.FINISH, after: 3 * SECOND, story: RAIL_DRAG.n },
-      { kind: BEAT_STEP.WORK, after: 0.5 * SECOND },
+      { kind: BEAT_STEP.LATER, after: 4 * SECOND, minutes: 9 },
+      { kind: BEAT_STEP.FINISH, after: 0.1 * SECOND, story: RAIL_DRAG.n },
+      { kind: BEAT_STEP.WORK, after: 1.5 * SECOND },
       {
         kind: BEAT_STEP.SAY,
-        after: 3 * SECOND,
+        after: 3.5 * SECOND,
         inThread: true,
-        text: "**#15242** is ready: drag a workspace in the rail to move it, and a line shows where it will land. The new order saves through #15241. CI passes. Before and after:",
+        text: "**#15242** is ready: drag a workspace in the rail to move it, and the new order saves through #15241. CI passes. Here it is in the app:",
         pictures: [
-          { id: LIVED_IN_PICTURE.RAIL_ORDER_BEFORE, caption: "Before" },
-          {
-            id: LIVED_IN_PICTURE.RAIL_ORDER_AFTER,
-            caption: "After",
-            before: LIVED_IN_PICTURE.RAIL_ORDER_BEFORE,
-          },
+          { id: LIVED_IN_PICTURE.RAIL_DRAG_VIDEO, caption: "Dragging workspaces in the rail" },
         ],
         ask: {
           title: SHIP_ASK_TITLE,
@@ -271,12 +270,13 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
     when: { kind: BEAT_TRIGGER.INBOX_ANSWER, title: SHIP_ASK_TITLE, chose: APPROVE_TO_MERGE },
     plays: [
       { kind: BEAT_STEP.WORK, after: 0.6 * SECOND },
-      { kind: BEAT_STEP.MERGE, after: 2.2 * SECOND, stories: [RAIL_DRAG.n] },
+      { kind: BEAT_STEP.LATER, after: 3 * SECOND, minutes: 2 },
+      { kind: BEAT_STEP.MERGE, after: 0.4 * SECOND, stories: [RAIL_DRAG.n] },
       {
         kind: BEAT_STEP.SAY,
-        after: 0.4 * SECOND,
+        after: 1.2 * SECOND,
         inThread: true,
-        text: "Merged #15242. You can drag workspaces in the rail now, and the order follows you to your other devices. Both PRs are in, and Product closed its tasks.",
+        text: "Merged #15242. Dragging workspaces in the rail ships in the next desktop release, and the order will follow you to your other devices. Both PRs are in, and Product closed its tasks.",
       },
     ],
   },

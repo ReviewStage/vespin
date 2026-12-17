@@ -51,6 +51,7 @@ import {
   playedTasks,
   playedTranscripts,
   playInboxAnswer,
+  storyNow,
 } from "./lived-in-player.js";
 import {
   LIVED_IN_AGENTS,
@@ -420,6 +421,14 @@ export function livedInActAnswer(
     return picture === undefined ? undefined : { answer: picture };
   }
 
+  if (kind === ACT_KIND.AGENTS_INBOX_ATTACHMENT) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is an Inbox file read's.
+    const { attachmentId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_ATTACHMENT>;
+    const file = playedPicture(attachmentId);
+
+    return file === undefined ? undefined : { answer: file };
+  }
+
   if (kind === ACT_KIND.AGENTS_CHAT_SEND) {
     // SAFETY: the act port pairs each kind with its own payload, and the kind is a chat send's.
     const { agentId, clientKey, text, threadRoot } = payload as PortActPayload<
@@ -449,7 +458,7 @@ export function livedInActAnswer(
 
     return held === undefined
       ? undefined
-      : { answer: { item: settle(closedNow(held, LIVED_IN_ME_REF, Date.now())), taken: true } };
+      : { answer: { item: settle(closedNow(held, LIVED_IN_ME_REF, storyNow())), taken: true } };
   }
 
   if (kind === ACT_KIND.AGENTS_INBOX_ANSWER) {
@@ -458,7 +467,7 @@ export function livedInActAnswer(
     const held = heldItem(itemId);
 
     if (held === undefined) return undefined;
-    const item = settle(acknowledgedNow(held, LIVED_IN_ME_REF, Date.now()));
+    const item = settle(acknowledgedNow(held, LIVED_IN_ME_REF, storyNow()));
 
     if (held.status === INBOX_STATUS.OPEN) playInboxAnswer(item, []);
 
@@ -478,7 +487,7 @@ export function livedInActAnswer(
     if (heard(held, clientKey)) return { answer: { item: held } };
 
     if (answers !== undefined && !asksOpen(held, answers.ask)) return { answer: { item: held } };
-    const now = Date.now();
+    const now = storyNow();
 
     const item = settle(
       answers === undefined
@@ -501,7 +510,7 @@ export function livedInActAnswer(
       ? undefined
       : {
           answer: {
-            item: settle(takenBackNow(held, Date.now())),
+            item: settle(takenBackNow(held, storyNow())),
             outcome: INBOX_TAKE_BACK.TAKEN,
           },
         };

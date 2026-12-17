@@ -11,6 +11,7 @@ import {
 } from "@repo/features/manager-face";
 import { TASK_PRIORITY, TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import { LIVED_IN_REPOSITORY, type LivedInPersonKey } from "./lived-in-people.js";
+import { LIVED_IN_PICTURE } from "./lived-in-pictures.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -22,6 +23,7 @@ interface ThreadLine {
   readonly from?: LivedInPersonKey;
   readonly options?: readonly string[];
   readonly recommended?: string;
+  readonly files?: readonly { readonly id: string; readonly name: string }[];
 }
 
 export interface InboxSpec {
@@ -179,9 +181,13 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
             thread: [
               {
                 ago: 9 * MINUTE,
-                text: "v0.64.0 is ready: message search, picture comments and sidebar tips, 212 changes in all. The iOS autocorrect fix rides in ios-v0.1.14, which needs a TestFlight build first.",
+                text: "v0.64.0 is ready: message search, picture comments and sidebar tips, 212 changes in all. The iOS autocorrect fix rides in ios-v0.1.14, which needs a TestFlight build first.\n\nThe headline change, before and after: Search gets a Messages filter.",
                 options: SHIP_OR_HOLD,
                 recommended: "Ship tonight",
+                files: [
+                  { id: LIVED_IN_PICTURE.SEARCH_BEFORE, name: "search-before.webp" },
+                  { id: LIVED_IN_PICTURE.SEARCH_AFTER, name: "search-after.webp" },
+                ],
               },
             ],
           },

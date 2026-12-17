@@ -58,6 +58,7 @@ import {
   type LivedInPersonKey,
   refOf,
 } from "./lived-in-people.js";
+import { LIVED_IN_MEDIA } from "./lived-in-pictures.js";
 import { SCRIPTED_AGENT } from "./lived-in-script.js";
 import {
   type InboxSpec,
@@ -203,7 +204,30 @@ function inboxMessage(id: string, line: InboxSpec["thread"][number]): InboxMessa
             status: INBOX_ASK_STATUS.OPEN,
           },
         }),
+    ...filesOf(line),
     createdAt: LANDED - line.ago,
+  };
+}
+
+function filesOf(line: InboxSpec["thread"][number]): Pick<InboxMessage, "files"> | undefined {
+  if (line.files === undefined) return undefined;
+
+  return {
+    files: line.files.flatMap(({ id, name }) => {
+      const media = LIVED_IN_MEDIA.get(id);
+
+      return media === undefined
+        ? []
+        : [
+            {
+              attachmentId: id,
+              name,
+              mediaType: media.mediaType,
+              width: media.width,
+              height: media.height,
+            },
+          ];
+    }),
   };
 }
 

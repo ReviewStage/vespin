@@ -15,7 +15,7 @@ import type { AppTranscript } from "@repo/host/app-state";
 import { TURN_STATUS } from "@repo/wire";
 import { fixtureMoved } from "./fixture-moves.js";
 import { refOf } from "./lived-in-people.js";
-import { LIVED_IN_PICTURE_SIZE, LIVED_IN_PICTURE_WEBP } from "./lived-in-pictures.js";
+import { LIVED_IN_MEDIA } from "./lived-in-pictures.js";
 import {
   BEAT_STEP,
   BEAT_TRIGGER,
@@ -61,6 +61,7 @@ interface Played {
   revision: number;
   made: number;
   offScript: number;
+  skew: number;
   readonly lines: Map<string, readonly LivedInChatLine[]>;
   readonly turns: Map<string, Turn>;
   readonly asks: Map<string, readonly InboxItem[]>;
@@ -74,6 +75,7 @@ const played: Played = {
   revision: 0,
   made: 0,
   offScript: 0,
+  skew: 0,
   lines: new Map(),
   turns: new Map(),
   asks: new Map(),
@@ -86,6 +88,12 @@ const played: Played = {
 const ME = refOf("DEAN");
 
 const WORK_STARTS_MS = 1500;
+
+const MINUTE_MS = 60_000;
+
+export function storyNow(): number {
+  return Date.now() + played.skew;
+}
 
 function moved(): void {
   played.revision += 1;
@@ -133,23 +141,31 @@ function addLine(agentId: string, line: LivedInChatLine): void {
 }
 
 function attachmentsOf(pictures: readonly ScriptedPicture[]): readonly ManagerChatAttachment[] {
-  return pictures.map((picture) => ({
-    id: picture.id,
-    mediaType: "image/webp",
-    caption: picture.caption,
-    width: LIVED_IN_PICTURE_SIZE.WIDTH,
-    height: LIVED_IN_PICTURE_SIZE.HEIGHT,
-    byteCount: Math.round(((LIVED_IN_PICTURE_WEBP.get(picture.id)?.length ?? 0) * 3) / 4),
-    ...(picture.before === undefined
-      ? undefined
-      : {
-          comparison: {
-            beforeId: picture.before,
-            beforeLabel: RECORDING_COMPARISON_LABEL.BEFORE,
-            afterLabel: RECORDING_COMPARISON_LABEL.AFTER,
-          },
-        }),
-  }));
+  return pictures.flatMap((picture) => {
+    const media = LIVED_IN_MEDIA.get(picture.id);
+
+    if (media === undefined) return [];
+
+    return [
+      {
+        id: picture.id,
+        mediaType: media.mediaType,
+        caption: picture.caption,
+        width: media.width,
+        height: media.height,
+        byteCount: Math.round((media.base64.length * 3) / 4),
+        ...(picture.before === undefined
+          ? undefined
+          : {
+              comparison: {
+                beforeId: picture.before,
+                beforeLabel: RECORDING_COMPARISON_LABEL.BEFORE,
+                afterLabel: RECORDING_COMPARISON_LABEL.AFTER,
+              },
+            }),
+      },
+    ];
+  });
 }
 
 function chatMessageId(agentId: string, clientKey: string): string | undefined {
@@ -206,7 +222,7 @@ function ask(agentId: string, spec: InboxSpec, key?: string): string | undefined
   const held = played.asks.get(agentId) ?? [];
 
   if (held.some((item) => item.title === spec.title)) return undefined;
-  const now = Date.now();
+  const now = storyNow();
   const thread = spec.thread.map((line) => askMessage(line, now));
   const id = madeId("a");
 
@@ -238,7 +254,7 @@ function reply(itemId: string, text: string): void {
     id: madeId("b"),
     author: INBOX_MESSAGE_AUTHOR.AGENT,
     text,
-    createdAt: Date.now(),
+    createdAt: storyNow(),
   };
 
   played.replies.set(itemId, [...(played.replies.get(itemId) ?? []), message]);
@@ -246,7 +262,7 @@ function reply(itemId: string, text: string): void {
 }
 
 function merge(agentIds: readonly string[]): void {
-  const now = Date.now();
+  const now = storyNow();
 
   for (const agentId of agentIds) played.merged.set(agentId, now);
   moved();
@@ -264,7 +280,7 @@ function say(stage: Stage, step: Extract<BeatStep, { readonly kind: typeof BEAT_
 
   addLine(stage.agentId, {
     ago: 0,
-    at: Date.now(),
+    at: storyNow(),
     text: step.text,
     clientKey,
     ...(root === undefined ? undefined : { replyTo: root }),
@@ -278,7 +294,7 @@ function say(stage: Stage, step: Extract<BeatStep, { readonly kind: typeof BEAT_
 }
 
 function start(manager: string, story: StorySpec): void {
-  played.started.set(story.n, { manager, story, at: Date.now() });
+  played.started.set(story.n, { manager, story, at: storyNow() });
   moved();
 }
 
@@ -286,7 +302,7 @@ function finish(n: number): void {
   const held = played.started.get(n);
 
   if (held === undefined) return;
-  played.started.set(n, { ...held, finishedAt: Date.now() });
+  played.started.set(n, { ...held, finishedAt: storyNow() });
   moved();
 }
 
@@ -328,6 +344,11 @@ async function playStep(step: BeatStep, stage: Stage): Promise<void> {
       return;
     case BEAT_STEP.REST:
       rest(stage.agentId);
+
+      return;
+    case BEAT_STEP.LATER:
+      played.skew += step.minutes * MINUTE_MS;
+      moved();
   }
 }
 
@@ -371,7 +392,7 @@ function offScriptReply(agentId: string, text: string): string {
 }
 
 export function playChat(agentId: string, text: string, clientKey: string): void {
-  const line: LivedInChatLine = { ago: 0, at: Date.now(), text, from: "DEAN", clientKey };
+  const line: LivedInChatLine = { ago: 0, at: storyNow(), text, from: "DEAN", clientKey };
   addLine(agentId, line);
   const beat = chatBeat(agentId, text);
   play(beat?.plays ?? offScriptChat(offScriptReply(agentId, text)), { agentId, root: line });
@@ -541,9 +562,9 @@ export function playedDocuments(): ReadonlyMap<string, Task> {
 export function playedPicture(
   pictureId: string,
 ): { readonly contentType: string; readonly base64: string } | undefined {
-  const base64 = LIVED_IN_PICTURE_WEBP.get(pictureId);
+  const media = LIVED_IN_MEDIA.get(pictureId);
 
-  return base64 === undefined ? undefined : { contentType: "image/webp", base64 };
+  return media === undefined ? undefined : { contentType: media.mediaType, base64: media.base64 };
 }
 
 function playedAgent(agent: ListedAgent): ListedAgent {
