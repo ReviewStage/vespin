@@ -1923,7 +1923,8 @@ const MessageAgentInputSchema = Schema.Struct({
         "start a turn on an idle agent; true to queue it behind the agent's turn, as the " +
         "composer's ⌘↩ would: it waits unsent, and goes as the member's next message once the " +
         "turn and every message queued before it are over, at once where the agent stands " +
-        "idle. Any member who may message the agent queues to it.",
+        "idle. Any member who may message the agent queues to it. A Manager takes no queue: " +
+        "true posts to its chat as false does.",
     ),
   ),
   threadRoot: Schema.optionalKey(
@@ -1931,7 +1932,7 @@ const MessageAgentInputSchema = Schema.Struct({
       managerChatReadingIdSchema,
       `For a Manager, a message's id as ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} answered it, to ` +
         "reply in the thread it stands in, as the member's reply in that thread would; leave it " +
-        "out to write in the chat itself. A reply is never queued.",
+        "out to write in the chat itself.",
     ),
   ),
 });
@@ -1942,7 +1943,6 @@ export const THREAD_REPLY_REFUSAL = {
   NOT_MANAGER:
     "Not sent: threadRoot names a thread of a Manager's chat, and that agent is a coding agent; " +
     "leave threadRoot out to message it.",
-  QUEUED: "Not sent: a reply in a thread is never queued; leave queue out with threadRoot.",
   NO_THREAD:
     "Not sent: that Manager's chat holds no message of that threadRoot id; " +
     `${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} names its messages.`,
@@ -2014,13 +2014,13 @@ const memberMessage = (
         return agentToolRejected(THREAD_REPLY_REFUSAL.NOT_MANAGER);
       }
 
-      if (threadRoot !== undefined && queue) return agentToolRejected(THREAD_REPLY_REFUSAL.QUEUED);
       const userId = callerUserId(call.caller);
       const settled = yield* settledTaskRefusal(userId, agent.taskId);
 
       if (Option.isSome(settled)) return agentToolRejected(settled.value);
 
-      if (queue) return yield* memberQueue(call, userId, agent, text);
+      if (queue && agent.kind !== AGENT_KIND.MANAGER)
+        return yield* memberQueue(call, userId, agent, text);
       const reply = yield* threadReplyChat(userId, agent, threadRoot);
 
       if (Result.isFailure(reply)) return agentToolRejected(threadReplyRefusalWords(reply.failure));
@@ -2085,7 +2085,7 @@ const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
     "agent's session has taken it, without waiting for it to act or reply, with a waitCursor " +
     "taken before it was sent where its delivery is sent, and a reply's threadRoot, the id of " +
     "its thread's first message, or `rejected` and " +
-    "why nothing was sent. With queue true, it waits behind the agent's turn instead, and answers " +
+    "why nothing was sent. With queue true, a coding agent holds it behind its turn instead, and answers " +
     "`accepted` with `delivery` `queued`, the queued message's `messageId`, which " +
     `${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} takes, and how many messages stand \`ahead\` of it, or ` +
     `\`handed-on\` where the agent stood idle and it goes at once, unconfirmed, since a refusal puts it back and pauses the queue; and \`paused\` with why where ` +
@@ -2159,7 +2159,8 @@ const ChangeAgentQueueInputSchema = Schema.Struct({
 
 type ChangeAgentQueueInput = typeof ChangeAgentQueueInputSchema.Type;
 
-const CHANGE_QUEUE_REFUSAL = {
+export const CHANGE_QUEUE_REFUSAL = {
+  MANAGER: `Not changed: a Manager takes no queue; ${MEMBER_MCP_TOOL.MESSAGE_AGENT} posts to its chat.`,
   NO_MESSAGE:
     "Not changed: that agent's queue holds no message of that id; it may have gone already. " +
     `${MEMBER_MCP_TOOL.READ_AGENT} lists the queue.`,
@@ -2188,6 +2189,8 @@ const memberQueueChange = (call: AgentCall, { agentId, change }: ChangeAgentQueu
       if (Option.isNone(found)) return agentToolRejected(MESSAGE_AGENT_REFUSAL.NO_AGENT);
       const { agent } = found.value;
 
+      if (agent.kind === AGENT_KIND.MANAGER) return agentToolRejected(CHANGE_QUEUE_REFUSAL.MANAGER);
+
       if (agent.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
       const userId = callerUserId(call.caller);
       const settled = yield* settledTaskRefusal(userId, agent.taskId);
@@ -2211,7 +2214,7 @@ const memberQueueChange = (call: AgentCall, { agentId, change }: ChangeAgentQueu
 const CHANGE_AGENT_QUEUE_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE,
   description:
-    "Change the queue of a coding agent or Manager the member may message, by its id, as their queue " +
+    "Change the queue of a coding agent the member may message, by its id, as their queue " +
     `controls would: the messages ${MEMBER_MCP_TOOL.MESSAGE_AGENT}'s queue left waiting behind ` +
     `its turn, each by the id ${MEMBER_MCP_TOOL.MESSAGE_AGENT} answered as it queued it and ` +
     `${MEMBER_MCP_TOOL.READ_AGENT} lists. Resume a queue a Stop, a ` +
@@ -2242,7 +2245,7 @@ const MEMBER_STOP_AGENT_TOOL = memberMcpTool({
     "transcript and branch kept, and a later message starts a new turn. Answers `accepted` " +
     "with the agent's status now and whether it was stopped, " +
     "`stopped` false for an agent already idle, or `rejected` and why. Every stop also cancels " +
-    "the agent's booked wakeup and pauses its queue until " +
+    "the agent's booked wakeup and pauses a coding agent's queue until " +
     `${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it, an idle agent's included. ` +
     `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads where it stopped.`,
   input: AgentIdInputSchema,
@@ -2331,8 +2334,8 @@ const MEMBER_UNARCHIVE_AGENT_TOOL = memberMcpTool({
   description:
     "Bring an archived coding agent or Manager the member can see back, by its id, as the member's own " +
     "Unarchive would: it stands in its task's lists again and takes messages, its archive's " +
-    "record cleared; it starts no turn, the asks its archive withdrew stay withdrawn, and the " +
-    `queue its archive paused stays paused until ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it. ` +
+    "record cleared; it starts no turn, the asks its archive withdrew stay withdrawn, and a " +
+    `coding agent's queue its archive paused stays paused until ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it. ` +
     "Answers `accepted` with the agent as it then stands, archived among it, or `rejected` and why.",
   input: AgentIdInputSchema,
   annotations: IDEMPOTENT_CHANGE,
