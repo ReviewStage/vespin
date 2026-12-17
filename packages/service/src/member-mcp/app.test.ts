@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
 import { Database } from "@repo/database/core/query";
+import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { pauseAgentQueue } from "@repo/database/models/agent-queue-store";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
@@ -171,7 +172,11 @@ const decodeInboxGroups = Schema.decodeUnknownSync(
 
 const decodeWorkspaces = Schema.decodeUnknownSync(
   Schema.Struct({
-    member: Schema.Struct({ userId: Schema.String, mention: Schema.String }),
+    member: Schema.Struct({
+      userId: Schema.String,
+      mention: Schema.String,
+      timeZone: Schema.optionalKey(Schema.String),
+    }),
     workspaces: IdsSchema,
   }),
 );
@@ -710,6 +715,13 @@ it.effect(
 
       const slugOf = (workspaceId: string) => `workspace-${workspaceId}`;
 
+      const unzoned = yield* call(MEMBER_MCP_TOOL.LIST_WORKSPACES, {});
+
+      yield* Effect.all([
+        writeAccountTimeZone(member.userId, "America/Los_Angeles"),
+        writeAccountTimeZone(stranger.userId, "Asia/Tokyo"),
+      ]).pipe(Effect.provide(services));
+
       const listed = yield* call(MEMBER_MCP_TOOL.LIST_WORKSPACES, {});
       const unnamed = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { workspace: "nowhere" });
       const tasks = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { workspace: slugOf(rows.own) });
@@ -872,6 +884,10 @@ it.effect(
         [member.userId, member.userId],
         "list_workspaces names the member by an id and a mention link a filter reads as them",
       );
+      expect(
+        [unzoned, listed].map(({ text }) => decodeWorkspaces(JSON.parse(text)).member.timeZone),
+        "list_workspaces gives the zone Vespin keeps for the member, and none where it keeps none",
+      ).toEqual([undefined, "America/Los_Angeles"]);
       assert.deepEqual(
         workspaces.map(({ id }) => id).toSorted(),
         [rows.own, rows.second].toSorted(),
