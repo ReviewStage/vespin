@@ -140,42 +140,42 @@ describe("the lived-in demo's scripted replies", () => {
     ).toBe(PULL_REQUEST_STATE.MERGED);
   });
 
-  it("builds Linear automations: Product starts four agents, merges three on green with no ask, and brings back the editor change for Approve", async () => {
+  it("builds workspace reordering: Product starts two agents, merges the saved order on green with no ask, and brings back the rail change for Approve", async () => {
     playChat(
       CHIEF,
-      "can we let people kick off automations from linear? like when an issue gets a certain label or moves to a status, start an automation on it",
-      "sent-linear",
+      "Implement drag-to-reorder workspaces in the workspace picker on the left",
+      "sent-reorder",
     );
     await vi.advanceTimersByTimeAsync(5000);
 
     const root = playedChatLines()
       .get(CHIEF)
-      ?.find((line) => line.clientKey === "sent-linear");
+      ?.find((line) => line.clientKey === "sent-reorder");
 
     const started = playedAgents(LIVED_IN_AGENTS).filter((agent) =>
-      [
-        "Install the Linear app per workspace",
-        "Start automations from Linear webhooks",
-        "Connect Linear from Settings",
-        "Choose Linear as an automation's trigger",
-      ].includes(agent.title ?? ""),
+      ["Keep each account's workspace order", "Drag to reorder workspaces in the rail"].includes(
+        agent.title ?? "",
+      ),
     );
 
-    expect(started.map((agent) => agent.status)).toEqual(Array(4).fill(AGENT_STATUS.RUNNING));
+    expect(started.map((agent) => agent.status)).toEqual([
+      AGENT_STATUS.RUNNING,
+      AGENT_STATUS.RUNNING,
+    ]);
     expect(lastWords(CHIEF)).toMatch(/^On it\. I handed this to Product/u);
     expect(playedChatLines().get(CHIEF)?.at(-1)?.replyTo).toBe(root);
 
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(10_000);
 
     const stateOf = (number: number) =>
       playedAgentPullRequests().find((each) => each.pullRequest.number === number)?.pullRequest
         .state;
 
-    expect([14964, 14963, 14969].map(stateOf)).toEqual(Array(3).fill(PULL_REQUEST_STATE.MERGED));
-    expect(stateOf(14980)).toBeUndefined();
+    expect(stateOf(15241)).toBe(PULL_REQUEST_STATE.MERGED);
+    expect(stateOf(15242)).toBeUndefined();
     expect(playedChatLines().get(CHIEF)?.at(-1)).toMatchObject({
       replyTo: root,
-      text: expect.stringMatching(/^Merged #14964, #14963 and #14969 on green/u),
+      text: expect.stringMatching(/^Merged #15241 on green/u),
     });
     expect(
       playedAgentInboxes(livedInAgentInboxes())[CHIEF]?.some(
@@ -191,7 +191,7 @@ describe("the lived-in demo's scripted replies", () => {
       (each) => each.title === SHIP_ASK_TITLE,
     );
 
-    expect(stateOf(14980)).toBe(PULL_REQUEST_STATE.OPEN);
+    expect(stateOf(15242)).toBe(PULL_REQUEST_STATE.OPEN);
     expect(posted?.replyTo).toBe(root);
     expect(posted?.attachments?.map((file) => ("caption" in file ? file.caption : ""))).toEqual([
       "Before",
@@ -203,10 +203,10 @@ describe("the lived-in demo's scripted replies", () => {
     playInboxAnswer(item, ["Approve to merge"]);
     await vi.advanceTimersByTimeAsync(30_000);
 
-    expect(stateOf(14980)).toBe(PULL_REQUEST_STATE.MERGED);
+    expect(stateOf(15242)).toBe(PULL_REQUEST_STATE.MERGED);
     expect(playedChatLines().get(CHIEF)?.at(-1)).toMatchObject({
       replyTo: root,
-      text: expect.stringMatching(/^Merged #14980\. Linear automations are done/u),
+      text: expect.stringMatching(/^Merged #15242\. You can drag workspaces/u),
     });
   });
 });

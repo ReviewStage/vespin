@@ -82,7 +82,7 @@ export interface Beat {
 
 const SECOND = 1000;
 
-interface LinearPiece {
+interface FeaturePiece {
   readonly n: number;
   readonly task: string;
   readonly title: string;
@@ -91,17 +91,17 @@ interface LinearPiece {
   readonly transcript: TranscriptSpec;
 }
 
-function linearStory(piece: LinearPiece): StorySpec {
+function featureStory(piece: FeaturePiece): StorySpec {
   return {
     n: piece.n,
     task: {
       name: piece.task,
       status: TASK_STATUS.IN_PROGRESS,
-      priority: TASK_PRIORITY.HIGH,
+      priority: TASK_PRIORITY.MEDIUM,
       assignee: "DEAN",
       createdAgo: 0,
       updatedAgo: 0,
-      description: `## Context\n\n- Part of starting automations from Linear.\n\n## Goal\n\n- ${piece.goal}`,
+      description: `## Context\n\n- Part of dragging workspaces in the rail into your own order.\n\n## Goal\n\n- ${piece.goal}`,
     },
     agent: {
       title: piece.title,
@@ -114,137 +114,71 @@ function linearStory(piece: LinearPiece): StorySpec {
   };
 }
 
-const LINEAR_INSTALL = linearStory({
+const SAVED_ORDER = featureStory({
   n: 71,
-  task: "Linear app install",
-  title: "Install the Linear app per workspace",
-  goal: "A workspace admin installs our Linear app, and the service keeps its token per workspace.",
+  task: "Saved workspace order",
+  title: "Keep each account's workspace order",
+  goal: "The rail's workspace order is kept on the account, so every device shows the same order.",
   pullRequest: {
-    number: 14964,
-    title: "feat(service): install the Linear app for a workspace",
+    number: 15241,
+    title: "feat(settings,service): keep each account's workspace order across devices",
     checks: CHECK_SUMMARY.PASSING,
-    additions: 412,
-    deletions: 18,
-    changedFiles: 11,
-  },
-  transcript: {
-    brief:
-      "Install our Linear app for a workspace through Linear's OAuth, and keep its token per workspace.",
-    search: [
-      'rg -n "sentryInstall" packages/service/src',
-      "Find how the Sentry install is wired",
-      'packages/service/src/integrations/sentry-install.ts:42:export const sentryInstall = Effect.fn("sentryInstall")(function* (',
-    ],
-    finding:
-      "Linear's install follows Sentry's: an install address per workspace, a callback that seals the token, and a disconnect that revokes it.",
-    test: [
-      "pnpm exec vitest run packages/service/src/integrations/linear-install.test.ts",
-      "Run the Linear install tests",
-      "Test Files  1 passed (1)\n     Tests  14 passed (14)",
-    ],
-    wrapUp: "Opened #14964. It merges on its own once CI passes.",
-  },
-});
-
-const LINEAR_WEBHOOKS = linearStory({
-  n: 72,
-  task: "Linear webhooks",
-  title: "Start automations from Linear webhooks",
-  goal: "The service accepts Linear's signed webhooks and starts every automation whose trigger they match.",
-  pullRequest: {
-    number: 14963,
-    title: "feat(service): accept Linear webhooks as an automation trigger",
-    checks: CHECK_SUMMARY.PASSING,
-    additions: 538,
-    deletions: 22,
-    changedFiles: 13,
-  },
-  transcript: {
-    brief:
-      "Accept Linear's webhooks and start the automations whose trigger matches the issue or comment.",
-    search: [
-      'rg -n "INTEGRATION_TRIGGER_FILTER" packages/features/src',
-      "Find the integration trigger filters",
-      "packages/features/src/automation-wire.ts:214:export const INTEGRATION_TRIGGER_FILTER = {",
-    ],
-    finding:
-      "Linear signs each delivery with the workspace's webhook secret. A verified issue or comment event is matched on team, labels and status, as Sentry's events are matched on project.",
-    test: [
-      "pnpm exec vitest run packages/service/src/integrations/linear-webhook.test.ts",
-      "Run the Linear webhook tests",
-      "Test Files  1 passed (1)\n     Tests  23 passed (23)",
-    ],
-    wrapUp: "Opened #14963. It merges on its own once CI passes.",
-  },
-});
-
-const LINEAR_SETTINGS = linearStory({
-  n: 73,
-  task: "Connect Linear in Settings",
-  title: "Connect Linear from Settings",
-  goal: "Settings › Workspace has a Linear row an owner or admin connects, which names the connected Linear workspace.",
-  pullRequest: {
-    number: 14969,
-    title: "feat(panel): connect Linear from Settings › Workspace",
-    checks: CHECK_SUMMARY.PASSING,
-    additions: 296,
+    additions: 318,
     deletions: 12,
     changedFiles: 9,
   },
   transcript: {
     brief:
-      "Add a Linear row under Settings › Workspace connections that opens Linear's install page.",
+      "Keep the order of the workspaces in the rail on the account, so every device shows the same order.",
     search: [
-      'rg -n "WORKSPACE_SENTRY_INSTALL" packages/panel/src',
-      "Find the Sentry row's connect act",
-      "packages/panel/src/settings/workspace-connections.tsx:88:  const install = useMutation(actMutation(ACT_KIND.WORKSPACE_SENTRY_INSTALL));",
+      'rg -n "workspaces:" packages/settings/src/schema.ts',
+      "Find where the account's settings list workspaces",
+      "packages/settings/src/schema.ts:412:  workspaces: Schema.Array(WorkspaceEntry),",
     ],
     finding:
-      "The Linear row sits beside Slack and Sentry. Once installed, it names the Linear workspace and its page offers Disconnect.",
+      "The order rides on the account's settings snapshot, so every signed-in device reads the same list. A workspace joined later lands at the end, and one left drops out.",
     test: [
-      "pnpm exec vitest run packages/panel/src/settings/workspace-connections.test.tsx",
-      "Run the workspace connection tests",
-      "Test Files  1 passed (1)\n     Tests  9 passed (9)",
+      "pnpm exec vitest run packages/settings/src/workspace-order.test.ts",
+      "Run the workspace order tests",
+      "Test Files  1 passed (1)\n     Tests  11 passed (11)",
     ],
-    wrapUp: "Opened #14969. It merges on its own once CI passes.",
+    wrapUp: "Opened #15241. It merges on its own once CI passes.",
   },
 });
 
-const LINEAR_EDITOR = linearStory({
-  n: 74,
-  task: "Linear trigger in the editor",
-  title: "Choose Linear as an automation's trigger",
-  goal: "The automation editor offers Linear as a trigger, with event, team, label and status filters.",
+const RAIL_DRAG = featureStory({
+  n: 72,
+  task: "Drag workspaces in the rail",
+  title: "Drag to reorder workspaces in the rail",
+  goal: "Dragging a workspace in the rail moves it, with a line where it will land.",
   pullRequest: {
-    number: 14980,
-    title: "feat(panel): choose Linear as an automation's trigger",
+    number: 15242,
+    title: "feat(panel,ui): drag to reorder workspaces in the rail",
     checks: CHECK_SUMMARY.PASSING,
-    additions: 302,
-    deletions: 22,
-    changedFiles: 6,
+    additions: 264,
+    deletions: 31,
+    changedFiles: 7,
   },
   transcript: {
     brief:
-      "Offer Linear in the automation editor's Type menu, with the event and the team, label and status filters the webhooks match on.",
+      "Let a member drag a workspace in the rail on the left to move it, and save the new order.",
     search: [
-      'rg -n "TRIGGER_CHOICE" packages/features/src/automation-draft-model.ts',
-      "Find the editor's trigger choices",
-      "packages/features/src/automation-draft-model.ts:67:export const TRIGGER_CHOICE = {",
+      'rg -n "WorkspaceRail" packages/panel/src/desktop',
+      "Find the workspace rail",
+      "packages/panel/src/desktop/workspace-rail.tsx:58:export function WorkspaceRail({ workspaces }: WorkspaceRailProps) {",
     ],
     finding:
-      "Linear joins the Type menu after Slack. Choosing it shows Event, Teams, Labels and Statuses, and a workspace that hasn't connected Linear gets a Connect row instead.",
+      "Each workspace in the rail becomes draggable. A line shows where it will land, and dropping it saves the order through the account's settings.",
     test: [
-      "pnpm exec vitest run packages/features/src/automation-draft-model.test.ts",
-      "Run the automation draft tests",
-      "Test Files  1 passed (1)\n     Tests  31 passed (31)",
+      "pnpm exec vitest run packages/panel/src/desktop/workspace-order.test.ts",
+      "Run the rail order tests",
+      "Test Files  1 passed (1)\n     Tests  8 passed (8)",
     ],
-    wrapUp: "Opened #14980 with a before/after of the editor.",
+    wrapUp: "Opened #15242 with a before/after of the rail.",
   },
 });
 
-const LINEAR_BEHIND_THE_SCENES = [LINEAR_INSTALL.n, LINEAR_WEBHOOKS.n, LINEAR_SETTINGS.n];
-
-export const SHIP_ASK_TITLE = "Merge #14980?";
+export const SHIP_ASK_TITLE = "Merge #15242?";
 
 const APPROVE_TO_MERGE = "Approve to merge";
 
@@ -258,17 +192,18 @@ const ARM_ALL = "Arm all 18";
 
 export const LIVED_IN_BEATS: readonly Beat[] = [
   {
-    name: "Chief of Staff hands Linear automations to Product, which builds them in parallel",
+    name: "Chief of Staff hands workspace reordering to Product, which builds it in two pieces",
     when: {
       kind: BEAT_TRIGGER.CHAT,
       agent: SCRIPTED_AGENT.CHIEF_OF_STAFF,
       gist: [
-        "from linear",
-        "off linear",
-        "linear trigger",
-        "linear as a trigger",
-        "linear automations",
-        "linear issues",
+        "reorder workspace",
+        "reorder the workspace",
+        "reorder my workspace",
+        "drag workspace",
+        "drag the workspace",
+        "order of the workspace",
+        "workspace order",
       ],
     },
     plays: [
@@ -277,58 +212,44 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
         kind: BEAT_STEP.START,
         after: 2.4 * SECOND,
         manager: LIVED_IN_MANAGER_KEY.PRODUCT,
-        story: LINEAR_INSTALL,
+        story: SAVED_ORDER,
       },
       {
         kind: BEAT_STEP.START,
         after: 0.35 * SECOND,
         manager: LIVED_IN_MANAGER_KEY.PRODUCT,
-        story: LINEAR_WEBHOOKS,
-      },
-      {
-        kind: BEAT_STEP.START,
-        after: 0.35 * SECOND,
-        manager: LIVED_IN_MANAGER_KEY.PRODUCT,
-        story: LINEAR_SETTINGS,
-      },
-      {
-        kind: BEAT_STEP.START,
-        after: 0.35 * SECOND,
-        manager: LIVED_IN_MANAGER_KEY.PRODUCT,
-        story: LINEAR_EDITOR,
+        story: RAIL_DRAG,
       },
       {
         kind: BEAT_STEP.SAY,
         after: 0.8 * SECOND,
         inThread: true,
-        text: "On it. I handed this to Product, which split it into four pieces running in parallel:\n- **Linear app:** the service installs our Linear app per workspace and keeps its token.\n- **Webhooks:** Linear's issue and comment events start the automations they match.\n- **Settings:** a Linear row under Settings › Workspace to connect it.\n- **Automation editor:** Linear as a trigger, filtered by event, team, label and status.\n\nThe first three merge on their own once CI passes. I'll bring you the editor change to look at.",
+        text: "On it. I handed this to Product, which has two agents on it:\n- **Saved order:** your workspace order is kept on your account, so every device shows the same rail.\n- **Dragging:** drag a workspace in the rail to move it, with a line where it will land.\n\nThe saved order merges on its own once CI passes. I'll bring the dragging change back here for you to look at.",
       },
       { kind: BEAT_STEP.REST, after: 0.2 * SECOND },
-      { kind: BEAT_STEP.FINISH, after: 8.5 * SECOND, story: LINEAR_WEBHOOKS.n },
-      { kind: BEAT_STEP.FINISH, after: 1.2 * SECOND, story: LINEAR_INSTALL.n },
-      { kind: BEAT_STEP.FINISH, after: 1.2 * SECOND, story: LINEAR_SETTINGS.n },
-      { kind: BEAT_STEP.MERGE, after: 1.5 * SECOND, stories: LINEAR_BEHIND_THE_SCENES },
+      { kind: BEAT_STEP.FINISH, after: 6 * SECOND, story: SAVED_ORDER.n },
+      { kind: BEAT_STEP.MERGE, after: 1.5 * SECOND, stories: [SAVED_ORDER.n] },
       { kind: BEAT_STEP.WORK, after: 0.3 * SECOND },
       {
         kind: BEAT_STEP.SAY,
         after: 1.4 * SECOND,
         inThread: true,
-        text: "Merged #14964, #14963 and #14969 on green: the Linear app install, its webhooks and the Settings row.",
+        text: "Merged #15241 on green: your workspace order now saves to your account and follows you to every device.",
       },
       { kind: BEAT_STEP.REST, after: 0.2 * SECOND },
-      { kind: BEAT_STEP.FINISH, after: 3 * SECOND, story: LINEAR_EDITOR.n },
+      { kind: BEAT_STEP.FINISH, after: 3 * SECOND, story: RAIL_DRAG.n },
       { kind: BEAT_STEP.WORK, after: 0.5 * SECOND },
       {
         kind: BEAT_STEP.SAY,
         after: 3 * SECOND,
         inThread: true,
-        text: "The last piece is ready: **#14980** adds Linear to the automation editor's Type menu, with event, team, label and status filters. CI passes. Before and after:",
+        text: "**#15242** is ready: drag a workspace in the rail to move it, and a line shows where it will land. The new order saves through #15241. CI passes. Before and after:",
         pictures: [
-          { id: LIVED_IN_PICTURE.LINEAR_TRIGGER_BEFORE, caption: "Before" },
+          { id: LIVED_IN_PICTURE.RAIL_ORDER_BEFORE, caption: "Before" },
           {
-            id: LIVED_IN_PICTURE.LINEAR_TRIGGER_AFTER,
+            id: LIVED_IN_PICTURE.RAIL_ORDER_AFTER,
             caption: "After",
-            before: LIVED_IN_PICTURE.LINEAR_TRIGGER_BEFORE,
+            before: LIVED_IN_PICTURE.RAIL_ORDER_BEFORE,
           },
         ],
         ask: {
@@ -336,7 +257,7 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
           thread: [
             {
               ago: 0,
-              text: "Merge #14980?",
+              text: "Merge #15242?",
               options: [APPROVE_TO_MERGE, NOT_YET],
               recommended: APPROVE_TO_MERGE,
             },
@@ -346,21 +267,21 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
     ],
   },
   {
-    name: "Chief of Staff merges the editor change and wraps up Linear automations",
+    name: "Chief of Staff merges the rail change and wraps up",
     when: { kind: BEAT_TRIGGER.INBOX_ANSWER, title: SHIP_ASK_TITLE, chose: APPROVE_TO_MERGE },
     plays: [
       { kind: BEAT_STEP.WORK, after: 0.6 * SECOND },
-      { kind: BEAT_STEP.MERGE, after: 2.2 * SECOND, stories: [LINEAR_EDITOR.n] },
+      { kind: BEAT_STEP.MERGE, after: 2.2 * SECOND, stories: [RAIL_DRAG.n] },
       {
         kind: BEAT_STEP.SAY,
         after: 0.4 * SECOND,
         inThread: true,
-        text: "Merged #14980. Linear automations are done: connect Linear in Settings › Workspace, then pick Linear as an automation's trigger. All four PRs are in, and Product closed its tasks.",
+        text: "Merged #15242. You can drag workspaces in the rail now, and the order follows you to your other devices. Both PRs are in, and Product closed its tasks.",
       },
     ],
   },
   {
-    name: "Chief of Staff holds the editor change",
+    name: "Chief of Staff holds the rail change",
     when: { kind: BEAT_TRIGGER.INBOX_ANSWER, title: SHIP_ASK_TITLE, chose: NOT_YET },
     plays: [
       { kind: BEAT_STEP.WORK, after: 0.6 * SECOND },
@@ -368,7 +289,7 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
         kind: BEAT_STEP.SAY,
         after: 1.8 * SECOND,
         inThread: true,
-        text: "OK, I'll hold #14980. The other three are already in, so nothing changes for anyone until it merges.",
+        text: "OK, I'll hold #15242. #15241 is already in, but nothing changes in the rail until #15242 merges.",
       },
     ],
   },
