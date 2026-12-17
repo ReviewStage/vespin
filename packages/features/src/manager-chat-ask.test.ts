@@ -186,16 +186,17 @@ const WITHDRAW_NOTE: InboxMessage = {
   createdAt: 3_000,
 };
 
+const WITHDRAWN_STANDING: NonNullable<InboxMessage["ask"]> = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "Merge now" }, { label: "Wait" }],
+  status: INBOX_ASK_STATUS.WITHDRAWN,
+  withdrawnReason: REASON,
+  withdrawnAt: 3_000,
+};
+
 const WITHDRAWN_ASK: InboxMessage = {
   ...ASK,
-  ask: {
-    type: INBOX_ASK.DECIDE,
-    options: [{ label: "Merge now" }, { label: "Wait" }],
-    status: INBOX_ASK_STATUS.WITHDRAWN,
-    withdrawnReason: REASON,
-    withdrawnAt: 3_000,
-    withdrawnNote: { id: WITHDRAW_NOTE.id, chatId: WITHDRAW_ROW },
-  },
+  ask: { ...WITHDRAWN_STANDING, withdrawnNote: { id: WITHDRAW_NOTE.id, chatId: WITHDRAW_ROW } },
 };
 
 const WITHDRAWN_ITEM: Omit<InboxItem, "thread"> = {
@@ -251,8 +252,7 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
   });
 
   it("draws a withdraw that names no row as its own line, never claiming a same-worded reply", () => {
-    const { withdrawnNote: _note, ...unnamed } = WITHDRAWN_ASK.ask ?? {};
-    const asked = chatThreadAsk(WITHDRAWN_ITEM, [{ ...WITHDRAWN_ASK, ask: unnamed }]);
+    const asked = chatThreadAsk(WITHDRAWN_ITEM, [{ ...WITHDRAWN_ASK, ask: WITHDRAWN_STANDING }]);
     const root = chatRow(ASK_ROW, { createdAt: 500 });
     const lines = chatThreadLinesWithQuiet([root, withdrawRow(WITHDRAW_ROW)], [asked]);
 
