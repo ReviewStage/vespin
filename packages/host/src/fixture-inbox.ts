@@ -3405,6 +3405,8 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
   ],
 };
 
+const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
+
 const MANAGER_LATER_TURN = "fixture-manager-turn-later";
 
 const MANAGER_CHAT: AppManagerChat = {
@@ -4884,6 +4886,7 @@ function stagedInboxAppState(
             ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, ADA, SETUP_STARTED)
             : CHIEF_OF_STAFF_CHAT,
       },
+      [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
     [LIVE_READ.COMPOSER_DRAFTS]: {

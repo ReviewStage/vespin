@@ -7,6 +7,10 @@
     --ui-manager-face-side: var(--spacing-manager-face-message);
   }
 
+  .ui-manager-face[data-size="header"] {
+    --ui-manager-face-side: var(--spacing-manager-face-header);
+  }
+
   .ui-manager-face[data-size="words"] {
     --ui-manager-face-side: var(--spacing-words-glyph);
   }

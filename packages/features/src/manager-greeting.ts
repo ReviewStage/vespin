@@ -36,3 +36,11 @@ export function managerFirstAsk(
     ? CHIEF_FIRST_ASK
     : `Ask ${name} to work on something`;
 }
+
+export const MANAGER_CHAT_INTRO = {
+  EDIT: "Edit instructions",
+} as const;
+
+export function managerChatIntro(name: string): string {
+  return `Message ${name} to kick off tasks, check progress, or plan what's next.`;
+}
