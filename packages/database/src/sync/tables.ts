@@ -669,6 +669,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
   log: LOG.ROWS,
   logUpdatesOf: [
     inboxMessage.itemId,
+    inboxMessage.userId,
     inboxMessage.chatId,
     inboxMessage.seq,
     inboxMessage.threadRoot,
