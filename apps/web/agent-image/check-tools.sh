@@ -115,8 +115,21 @@ desktop_session() {
   local xvfb wm taskbar held=1 deadline
   Xvfb ":$desktop_display" -screen 0 640x480x24 -nolisten tcp > desktop-xvfb.log 2>&1 &
   xvfb=$!
-  timeout 30 sh -c "until [ -S /tmp/.X11-unix/X$desktop_display ]; do sleep 0.1; done" || { cat desktop-xvfb.log; kill "$xvfb"; return 1; }
-  kill -0 "$xvfb" 2> /dev/null || { cat desktop-xvfb.log; return 1; }
+  deadline=$((SECONDS + 30))
+  until xdpyinfo -display ":$desktop_display" > xdpyinfo.out 2>&1; do
+    if ! kill -0 "$xvfb" 2> /dev/null; then
+      cat desktop-xvfb.log
+      echo "Xvfb exited before accepting connections on :$desktop_display" >&2
+      return 1
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      cat desktop-xvfb.log xdpyinfo.out
+      echo "Xvfb did not accept connections on :$desktop_display within 30s" >&2
+      kill "$xvfb" 2> /dev/null
+      return 1
+    fi
+    sleep 0.1
+  done
   DISPLAY=":$desktop_display" openbox > openbox.log 2>&1 &
   wm=$!
   deadline=$((SECONDS + 30))
