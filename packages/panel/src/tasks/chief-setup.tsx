@@ -13,6 +13,7 @@ const MODELS_UNREAD =
 interface ChiefBox {
   readonly sendable: boolean;
   readonly unread: boolean;
+  readonly unpaid: ConnectFailure | undefined;
 }
 
 export function isOwnChiefOfStaff(
@@ -48,10 +49,12 @@ export function useChiefBox(
 
   if (listed && failedBefore) setFailedBefore(false);
   const onDevice = agent.machine === AGENT_MACHINE.DEVICE;
+  const unpaid = agentLeftOf(agent, models);
 
   return {
-    sendable: onDevice || (listed && agentLeftOf(agent, models) === undefined),
+    sendable: onDevice || (listed && unpaid === undefined),
     unread: !onDevice && (failedNow || failedBefore),
+    unpaid,
   };
 }
 

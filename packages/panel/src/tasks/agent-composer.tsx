@@ -47,7 +47,13 @@ import { useSteadyDoor } from "../steady-door.js";
 import type { AgentModeControl } from "./agent-approvals.js";
 import { AgentContextRing, ContextRingIcon } from "./agent-context.js";
 import { contextHint } from "./agent-context-model.js";
-import { noteWhileOffline, paidByOf, planNameOf, providerOf } from "./agent-model.js";
+import {
+  type ConnectFailure,
+  noteWhileOffline,
+  paidByOf,
+  planNameOf,
+  providerOf,
+} from "./agent-model.js";
 import { AgentModelChip } from "./agent-model-chip.js";
 import { PayerValue, usePayerPlan } from "./agent-payer.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
@@ -184,6 +190,7 @@ export function AgentComposer({
   actions,
   beforeSend,
   sendable = true,
+  unpaid,
   onKey,
   onLeave,
   focusedByOwner = false,
@@ -237,6 +244,7 @@ export function AgentComposer({
   actions?: ((narrow: boolean) => ReactNode) | undefined;
   beforeSend?: ((narrow: boolean) => ReactNode) | undefined;
   sendable?: boolean;
+  unpaid?: ConnectFailure | undefined;
   onKey?: ((event: KeyboardEvent) => boolean) | undefined;
   onLeave?: (() => void) | undefined;
   focusedByOwner?: boolean;
@@ -278,6 +286,9 @@ export function AgentComposer({
   const [stopping, setStopping] = useState(false);
   const [modelAsk, setModelAsk] = useState(0);
   const [clearing, setClearing] = useState(false);
+  const [unpaidAsked, setUnpaidAsked] = useState(false);
+
+  if (unpaidAsked && unpaid === undefined) setUnpaidAsked(false);
 
   if (stopping && !stoppable) setStopping(false);
   const latest = useRef(composer);
@@ -354,7 +365,7 @@ export function AgentComposer({
   const { editor, room, frame, files } = box;
   const takeDrop = useSteadyDoor(box.take);
   const inPane = useTakesPaneDrops(boxHeld || !box.takes ? undefined : takeDrop, !inPlace);
-  const sendHeld = held || !sendable || files.reading;
+  const sendHeld = held || !sendable || unpaid !== undefined || files.reading;
 
   const empty =
     answer === undefined ? !sendsEmpty && !editingQueued && !holdsWords : !answer.sendable;
@@ -387,12 +398,32 @@ export function AgentComposer({
   });
 
   const own = box.note?.cut === true && sendNote !== undefined ? undefined : box.note?.note;
+  const unpaidRemedy = unpaid === undefined ? undefined : repositoryRemedy(unpaid);
+  const unpaidWords = unpaid === undefined ? undefined : remedyLabel(unpaid);
+
+  const unpaidNote: ComposerNote | undefined =
+    unpaid === undefined || !unpaidAsked
+      ? undefined
+      : {
+          words: unpaid.text,
+          failure: failureShown({
+            surface: FAILURE_SURFACE.AGENT_SEND,
+            cause: unpaid,
+            about: { agentId },
+            refused: true,
+          }),
+          remedy:
+            unpaidWords === undefined || unpaidRemedy === undefined
+              ? undefined
+              : { label: unpaidWords, onClick: unpaidRemedy },
+        };
 
   const boxNote: ComposerNote | undefined =
     (composer.closed === undefined
       ? undefined
       : { ...refusedNote(composer.closed), mends: closedRemedy }) ??
     own ??
+    unpaidNote ??
     (sendNote === undefined
       ? (model?.note ?? mode?.note) === undefined
         ? undefined
@@ -500,6 +531,8 @@ export function AgentComposer({
   };
 
   const submit = () => {
+    if (unpaid !== undefined) return setUnpaidAsked(true);
+
     const command = editingQueued ? undefined : typedCommand(words.get(), reach);
 
     if (command !== undefined) return runCommand(command, false);
@@ -643,7 +676,10 @@ export function AgentComposer({
           label: sendWay?.label ?? sendLabel,
           ...(sendWay === undefined ? undefined : { icon: sendWay.icon }),
           inWords: answer?.inWords === true || wording?.inWords === true,
-          refuses: answer?.refuses,
+          refuses:
+            unpaid === undefined
+              ? answer?.refuses
+              : { onRefused: () => setUnpaidAsked(true), words: undefined, reason: unpaid.text },
           chord: wording?.chord,
           onHold: queues || steersQueued ? () => sendOtherWay(queuesNow === true) : undefined,
           empty,
