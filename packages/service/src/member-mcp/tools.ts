@@ -4408,9 +4408,9 @@ const COMMENT_TASK_INPUT = Schema.optionalKey(
 const COMMENT_WORKSPACE_INPUT = Schema.optionalKey(
   describeWire(
     WORKSPACE_SLUG,
-    `The workspace the task or picture stands in, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} ` +
-      "answered: required with a task's key, and otherwise the workspace that must hold it; " +
-      "leave it out for whichever workspace it stands in.",
+    `The workspace that must hold the task or picture, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} ` +
+      "answered; leave it out for whichever of the member's workspaces it stands in, which a " +
+      "task key's prefix names.",
   ),
 );
 

@@ -754,7 +754,7 @@ The comment threads on a task's description, or on one of its pages or media att
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task or picture stands in, by the slug list_workspaces answered: required with a task's key, and otherwise the workspace that must hold it; leave it out for whichever workspace it stands in. (1–48 characters) |
+| `workspace` | string | The workspace that must hold the task or picture, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a task key's prefix names. (1–48 characters) |
 | `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
 | `page` | string | A page, by the id a mention of it or a link to it names, to read its threads instead of the description's: one of the task's where you name taskId, or on its own any page the member can open, such as a Manager's or one shown on no task. (1–36 characters) |
 | `media` | string | A picture or video, by its id (a thread's mediaId), to read its threads instead of the description's: one of the task's where you name taskId, or on its own any your workspace shows you, such as one in a Manager's chat. (1–200 characters) |
@@ -777,7 +777,7 @@ Replies in a thread, on a task or on a picture with no task. Every agent in it i
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task or picture stands in, by the slug list_workspaces answered: required with a task's key, and otherwise the workspace that must hold it; leave it out for whichever workspace it stands in. (1–48 characters) |
+| `workspace` | string | The workspace that must hold the task or picture, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a task key's prefix names. (1–48 characters) |
 | `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
 | `thread` | string, required | The thread's id, as read_comments lists it. (1–36 characters) |
 | `words` | string, required | The comment, in plain words, as the member's own: every member of the workspace reads it under the member's name. (up to 8000 characters) |
@@ -788,7 +788,7 @@ Resolves or reopens a thread, on a task or on a picture with no task.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task or picture stands in, by the slug list_workspaces answered: required with a task's key, and otherwise the workspace that must hold it; leave it out for whichever workspace it stands in. (1–48 characters) |
+| `workspace` | string | The workspace that must hold the task or picture, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a task key's prefix names. (1–48 characters) |
 | `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
 | `thread` | string, required | The thread's id, as read_comments lists it. (1–36 characters) |
 | `resolved` | boolean, required | true to resolve the thread once what it asked is settled; false to reopen a resolved one where it is unsettled again. |
