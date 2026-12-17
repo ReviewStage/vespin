@@ -20,6 +20,7 @@ import {
   automationActionSchema,
   automationFiringSchema,
   automationGuardsSchema,
+  automationPausedReasonSchema,
   automationRunReasonSchema,
   automationRunStatusSchema,
   automationScopeSchema,
@@ -39,6 +40,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lte,
   not,
   or,
   type SQL,
@@ -53,6 +55,7 @@ import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { member } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
+import { memberPresence } from "../schemas/presence.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
@@ -67,6 +70,7 @@ const AutomationRowSchema = Schema.Struct({
   userId: Schema.String,
   name: Schema.String,
   enabled: Schema.Boolean,
+  pausedFor: Schema.NullOr(automationPausedReasonSchema),
   trigger: automationTriggerSchema,
   action: automationActionSchema,
   guards: automationGuardsSchema,
@@ -91,6 +95,7 @@ export const AUTOMATION_COLUMNS = {
   userId: automation.userId,
   name: automation.name,
   enabled: automation.enabled,
+  pausedFor: automation.pausedFor,
   trigger: automation.trigger,
   action: automation.action,
   guards: automation.guards,
@@ -406,7 +411,7 @@ const writeAutomation = SqlSchema.findAll({
         .update(automation)
         .set({
           ...changes,
-          ...(changes.enabled === true ? { pausedFor: null } : undefined),
+          ...(changes.enabled === undefined ? undefined : { pausedFor: null }),
           ...(nextRunAt === undefined ? undefined : { nextRunAt }),
           ...(webhookSecretHash === undefined ? undefined : { webhookSecretHash }),
           ...(trigger === undefined
@@ -1709,6 +1714,115 @@ export function pauseFailingAutomation(
 ): TaskStoreEffect<Option.Option<Automation>> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.map(writeFailingPaused({ id: automationId, streak, now }), (rows) =>
+      Option.fromUndefinedOr(rows[0]),
+    ),
+  );
+}
+
+const recentlyActive = (activeSince: Date) =>
+  exists(
+    queryBuilder
+      .select({ one: memberPresence.userId })
+      .from(memberPresence)
+      .where(
+        and(
+          eq(memberPresence.userId, automation.userId),
+          or(
+            gte(memberPresence.lastActiveAt, activeSince),
+            gte(memberPresence.lastMessagedAt, activeSince),
+          ),
+        ),
+      ),
+  );
+
+const writeIdlePaused = SqlSchema.findAll({
+  Request: Schema.Struct({ id: Schema.String, activeSince: Schema.Date, now: Schema.Date }),
+  Result: AutomationRowSchema,
+  execute: ({ id, activeSince, now }) =>
+    Database.use((db) =>
+      db
+        .update(automation)
+        .set({
+          enabled: false,
+          pausedFor: AUTOMATION_PAUSED_REASON.IDLE,
+          nextRunAt: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(automation.id, id),
+            eq(automation.enabled, true),
+            lte(automation.createdAt, activeSince),
+            not(recentlyActive(activeSince)),
+          ),
+        )
+        .returning(AUTOMATION_COLUMNS),
+    ),
+});
+
+export function pauseIdleAutomation(
+  automationId: string,
+  activeSince: Date,
+): TaskStoreEffect<Option.Option<Automation>> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(writeIdlePaused({ id: automationId, activeSince, now }), (rows) =>
+      Option.fromUndefinedOr(rows[0]),
+    ),
+  );
+}
+
+const findIdlePaused = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: AutomationRowSchema,
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select(AUTOMATION_COLUMNS)
+        .from(automation)
+        .where(
+          and(
+            eq(automation.userId, userId),
+            eq(automation.pausedFor, AUTOMATION_PAUSED_REASON.IDLE),
+          ),
+        ),
+    ),
+});
+
+export function idlePausedAutomations(userId: string): TaskStoreEffect<readonly Automation[]> {
+  return findIdlePaused(userId);
+}
+
+const writeIdleResumed = SqlSchema.findAll({
+  Request: Schema.Struct({
+    id: Schema.String,
+    nextRunAt: Schema.NullOr(Schema.Date),
+    activeSince: Schema.NullOr(Schema.Date),
+    now: Schema.Date,
+  }),
+  Result: AutomationRowSchema,
+  execute: ({ id, nextRunAt, activeSince, now }) =>
+    Database.use((db) =>
+      db
+        .update(automation)
+        .set({ enabled: true, pausedFor: null, nextRunAt, updatedAt: now })
+        .where(
+          and(
+            eq(automation.id, id),
+            eq(automation.pausedFor, AUTOMATION_PAUSED_REASON.IDLE),
+            activeSince === null ? undefined : recentlyActive(activeSince),
+          ),
+        )
+        .returning(AUTOMATION_COLUMNS),
+    ),
+});
+
+export function resumeIdleAutomation(
+  automationId: string,
+  nextRunAt: Date | null,
+  activeSince: Date | null = null,
+): TaskStoreEffect<Option.Option<Automation>> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(writeIdleResumed({ id: automationId, nextRunAt, activeSince, now }), (rows) =>
       Option.fromUndefinedOr(rows[0]),
     ),
   );

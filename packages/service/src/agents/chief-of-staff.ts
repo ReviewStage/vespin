@@ -17,7 +17,6 @@ import {
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { readSchedule, SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import {
   AUTOMATION_ACTION,
@@ -40,6 +39,7 @@ import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { AutomationCadence } from "../automations/automation-cadence.js";
 import { providerModelOf } from "../providers/model-catalog.js";
+import { CHECK_IN_NAME, isChiefOfStaffCheckIn } from "./chief-of-staff-check-in.js";
 import { unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
 import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
@@ -67,7 +67,7 @@ const CHECK_IN_LEARNING_LINES = [
 ] as const;
 
 const CHECK_IN = {
-  NAME: "Weekday check-in",
+  NAME: CHECK_IN_NAME,
   CRON: SCHEDULE_PRESET.WEEKDAYS,
   FALLBACK_ZONE: "UTC",
   PROMPT: [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE, ...CHECK_IN_LEARNING_LINES].join("\n"),
@@ -83,8 +83,7 @@ export function resolvedChiefOfStaffCheckInPrompt(
   target: Pick<Agent, "managerRole">,
 ): string {
   if (
-    target.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF &&
-    automation.name === CHECK_IN.NAME &&
+    isChiefOfStaffCheckIn(automation, target) &&
     PREVIOUS_CHECK_IN_PROMPTS.has(automation.action.prompt.trim())
   ) {
     return CHECK_IN.PROMPT;

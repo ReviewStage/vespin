@@ -16,6 +16,7 @@ import type { WireValue } from "@repo/wire";
 import { Clock, type Context, Effect, Option, Schema } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import type { StartServices } from "../agents/coder-host/start.js";
+import { idleCheckInSkipped } from "../agents/idle-check-ins.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import {
   type AutomationFiringMessage,
@@ -68,6 +69,13 @@ const consumeAutomationRunMessage = /* @__PURE__ */ Effect.fn("web/consumeAutoma
 
     const firing =
       "executionId" in delivered.value ? scheduledFiring(delivered.value, now) : delivered.value;
+
+    if (
+      firing.firing.kind === AUTOMATION_FIRING.SCHEDULE &&
+      (yield* idleCheckInSkipped(firing.automationId))
+    ) {
+      return;
+    }
 
     const automation = yield* recordFiring(firing);
 

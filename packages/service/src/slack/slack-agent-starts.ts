@@ -79,6 +79,7 @@ import { type KeptFiles, placeOfAgent, startAgent } from "../agents/coder-host/s
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
+import { memberMessaged } from "../agents/idle-check-ins.js";
 import { agentLink, workspaceStepOf } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
@@ -1003,6 +1004,7 @@ const sendToAgent = Effect.fnUntraced(function* (
     return;
   }
 
+  if (teammate === undefined) yield* memberMessaged(userId);
   const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
   const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
   const manager = agent.value.kind === AGENT_KIND.MANAGER;
@@ -1218,6 +1220,7 @@ const startFromSlack = Effect.fnUntraced(function* (
     return;
   }
 
+  yield* memberMessaged(userId);
   const agentId = started.success.agent.id;
   yield* heardBy(addressed, {
     organizationId,

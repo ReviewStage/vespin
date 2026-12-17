@@ -1,6 +1,7 @@
 import {
   arrayReadingKnown,
   itemKind,
+  literalsOrNullReadingUnknown,
   literalsReadingLegacy,
   literalsReadingUnknown,
   optionalReadingUnknown,
@@ -480,10 +481,19 @@ export type AutomationRunReason =
 
 export const AUTOMATION_PAUSED_REASON = {
   FAILURES: "failures",
+  IDLE: "idle",
 } as const;
 
 export type AutomationPausedReason =
   (typeof AUTOMATION_PAUSED_REASON)[keyof typeof AUTOMATION_PAUSED_REASON];
+
+export const automationPausedReasonSchema = EffectSchema.Literals(
+  Object.values(AUTOMATION_PAUSED_REASON),
+);
+
+export const automationPausedForReadSchema = literalsOrNullReadingUnknown(
+  Object.values(AUTOMATION_PAUSED_REASON),
+);
 
 export const automationRunStatusSchema = EffectSchema.Literals(
   Object.values(AUTOMATION_RUN_STATUS),
@@ -533,6 +543,7 @@ const automationSummarySchema = EffectSchema.Struct({
   name: EffectSchema.String,
   enabled: EffectSchema.Boolean,
   pausedReason: EffectSchema.optionalKey(EffectSchema.Null),
+  pausedFor: EffectSchema.optionalKey(automationPausedForReadSchema),
   trigger: automationTriggerReadSchema,
   action: automationActionSchema,
   guards: EffectSchema.optionalKey(automationGuardsSchema),

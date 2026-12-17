@@ -12,7 +12,9 @@ import {
   type AutomationView,
 } from "./automation-view.js";
 import {
+  AUTOMATION_PAUSED_REASON,
   AUTOMATION_SCOPE,
+  type AutomationPausedReason,
   type AutomationScope,
   type AutomationSummary,
 } from "./automation-wire.js";
@@ -91,12 +93,25 @@ function dueText(at: number, now: number): string {
   return `${NEXT_LABEL}${scheduledText(at, now)}`;
 }
 
+const AUTOMATION_PAUSED_WORDS = {
+  [AUTOMATION_PAUSED_REASON.IDLE]: "Paused while away",
+  [AUTOMATION_PAUSED_REASON.FAILURES]: "Paused after failed runs",
+} as const satisfies Record<AutomationPausedReason, string>;
+
+const OFF_WORD = "Off";
+
+function offWords(automation: AutomationSummary): string {
+  const reason = automation.pausedFor;
+
+  return reason === undefined || reason === null ? OFF_WORD : AUTOMATION_PAUSED_WORDS[reason];
+}
+
 export function automationNextText(automation: AutomationSummary, now: number): string | undefined {
   const next = automationNext(automation);
 
   switch (next.kind) {
     case AUTOMATION_NEXT.OFF:
-      return "Off";
+      return offWords(automation);
     case AUTOMATION_NEXT.RAN:
       return "Ran once";
     case AUTOMATION_NEXT.EVENT:
@@ -183,8 +198,6 @@ export const AUTOMATION_PHONE_WORDS = {
   ALL_RUNS: "All runs",
 } as const;
 
-const OFF_WORD = "Off";
-
 export function automationPhoneLine(automation: AutomationSummary, now: number): string {
   const trigger = automationTriggerText(automation.trigger, automation.repositories ?? []);
   const ran = automationNext(automation).kind === AUTOMATION_NEXT.RAN ? automation.lastRun : null;
@@ -193,7 +206,7 @@ export function automationPhoneLine(automation: AutomationSummary, now: number):
 
   return automation.enabled
     ? automationNarrowLine(automation, trigger, now)
-    : `${OFF_WORD} · ${trigger}`;
+    : `${offWords(automation)} · ${trigger}`;
 }
 
 export const AUTOMATION_FINISHED = "Finished";

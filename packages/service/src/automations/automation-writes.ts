@@ -196,6 +196,7 @@ export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     name: automation.name,
     enabled: automation.enabled,
     pausedReason: null,
+    pausedFor: automation.pausedFor,
     trigger: automation.trigger,
     action: automation.action,
     guards: automation.guards,

@@ -26,6 +26,7 @@ import {
 } from "@repo/database/models/slack-manager-app-store";
 import { readTask } from "@repo/database/models/task-store";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
+import { memberPresence } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -106,6 +107,14 @@ import { slackEventsApp, slackManagerEventsApp } from "./slack-events-app.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
+
+const messagedAt = (userId: string) =>
+  Effect.flatMap(Database, (database) =>
+    database
+      .select({ at: memberPresence.lastMessagedAt })
+      .from(memberPresence)
+      .where(eq(memberPresence.userId, userId)),
+  );
 
 const postedOnSlack = (turn: SettledAgentTurn) =>
   Effect.flatMap(readAgentOfConversation(turn.userId, turn.conversationId), (agent) =>
@@ -774,6 +783,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           sender: owner,
         },
       ]);
+      expect(yield* messagedAt(owner)).toEqual([{ at: new Date(yield* Clock.currentTimeMillis) }]);
     }),
   );
 
@@ -939,6 +949,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.deepEqual(chat, [{ userId: null, authorName: "Hunter" }]);
         assert.deepEqual(thread, { userId: owner });
         assert.match(refusals[0]?.args.text ?? "", /full members of this Slack workspace/u);
+        expect(yield* messagedAt(owner)).toEqual([]);
 
         const target = { userId: owner, conversationId };
         const manager = Option.getOrThrow(yield* readChosenIdHolder(agentId));
@@ -1193,7 +1204,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description in its channel's repository, reacts to it with 👀 and says nothing in the thread; one from no member starts nothing",
+    "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description in its channel's repository, reacts to it with 👀, says nothing in the thread, and counts as the member's activity; one from no member starts nothing",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
@@ -1284,6 +1295,9 @@ it.layer(SUITE)("our Slack route", (it) => {
           words: "find the flakiest test and fix it",
           url: "https://team.slack.com/archives/C0001/p1700000002000300",
         });
+        expect(yield* messagedAt(owner)).toEqual([
+          { at: new Date(yield* Clock.currentTimeMillis) },
+        ]);
       });
     },
   );
