@@ -158,7 +158,7 @@ export class SlackFileFailure extends Data.TaggedError("SlackFileFailure") {
 
 export type SlackSendFailure = SlackBotFailure | SlackShareUnread | SlackFileFailure;
 
-export class SlackShareUnread extends Data.TaggedError("SlackShareUnread") {
+class SlackShareUnread extends Data.TaggedError("SlackShareUnread") {
   override get message(): string {
     return "Slack has not shown where a file was shared yet";
   }
