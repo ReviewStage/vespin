@@ -4,6 +4,7 @@ import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
+  type FeedCardMark,
   type FeedEntry,
   feedEntryRead,
   feedItemsMark,
@@ -150,6 +151,10 @@ type PriorityEntry = FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
 interface Listed {
   readonly rows: readonly InboxRow[];
   readonly entryOf: ReadonlyMap<string, PriorityEntry>;
+}
+
+function settledStanding(mark: FeedCardMark<never>): FeedCardMark<never> {
+  return { ...mark, settled: mark.reason };
 }
 
 function listedRows(entries: readonly PriorityEntry[], readerId: string | undefined): Listed {
@@ -440,7 +445,7 @@ function BundleCard({
       glyph={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
       unread={rows.some(isUnread)}
       need={reason}
-      standing={handled ? feedItemsMark(rows, readerId, now) : undefined}
+      standing={handled ? settledStanding(feedItemsMark(rows, readerId, now)) : undefined}
       fold={fold}
     >
       <div className="flex min-w-0 flex-col gap-tight-gap">
@@ -454,8 +459,8 @@ function BundleCard({
                 <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} truncate>
                   {row.title}
                 </Text>
-                {mark.settled === undefined ? null : (
-                  <MetaReason reason={{ words: mark.settled, tone: STATUS_TONE.NEUTRAL }} />
+                {mark.reason === undefined ? null : (
+                  <MetaReason reason={{ words: mark.reason, tone: STATUS_TONE.NEUTRAL }} />
                 )}
               </span>
               {onViewThread === undefined ? null : (

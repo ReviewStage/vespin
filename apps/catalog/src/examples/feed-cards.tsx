@@ -88,7 +88,7 @@ function FeedCards(): React.JSX.Element {
             place="Release manager"
             onOpenPlace={() => {}}
             unread
-            need="Asked you"
+            need="Needs you"
             actions={<Actions unread />}
           >
             <ChannelMessage
@@ -151,7 +151,7 @@ function FeedCards(): React.JSX.Element {
             place="Release manager"
             onOpenPlace={() => {}}
             unread
-            need="Asked you"
+            need="Needs you"
             actions={<Actions unread />}
           >
             <ChannelMessage
@@ -189,7 +189,7 @@ function FeedCards(): React.JSX.Element {
             title="Cut the release?"
             onOpenPlace={() => {}}
             unread
-            need="Asked you"
+            need="Needs you"
             mark={<SlackThreadMark href="https://slack.com/archives/C0123/p1700000000000100" />}
             actions={<Actions unread />}
           >
@@ -235,7 +235,7 @@ function FeedCards(): React.JSX.Element {
           <FeedCard
             place="Release manager"
             onOpenPlace={() => {}}
-            need="Asked you"
+            need="Needs you"
             standing={{
               status: TASK_STATUS.TODO,
               label: "Resolve",
@@ -313,7 +313,7 @@ function FeedCards(): React.JSX.Element {
           <FeedCard
             place="Expire invitations after a week"
             onOpenPlace={() => {}}
-            need="Asked you"
+            need="Needs you"
             standing={{
               status: TASK_STATUS.TODO,
               label: "Resolve",

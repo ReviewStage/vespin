@@ -24,8 +24,6 @@ import type { ChatThreadMark } from "./transcript-model.js";
 
 const REPLIER_FACES = 3;
 
-const LAST_SEPARATOR = " · ";
-
 const styles = StyleSheet.create({
   summary: { alignSelf: "stretch", justifyContent: "center", minHeight: PRESS_SIZE },
   summaryLine: {
@@ -84,12 +82,9 @@ export function ThreadReplies({
   const words = threadButtonWords(thread.replies, drafted, open);
   const pencil = showDraft && thread.replies === 0;
 
-  const heard = [
-    pencil ? CHAT_THREAD_WORDS.REPLY : undefined,
-    words,
-    reason?.words,
-    thread.last,
-  ].filter((part) => part !== undefined);
+  const heard = [pencil ? CHAT_THREAD_WORDS.REPLY : undefined, words, reason?.words].filter(
+    (part) => part !== undefined,
+  );
 
   return (
     <Press
@@ -125,9 +120,6 @@ export function ThreadReplies({
         >
           <Text style={[styles.summaryCount, { color: colors.ACCENT_TEXT }]}>{words}</Text>
           {reason === undefined ? null : <MetaReason reason={reason} />}
-          {thread.replies === 0 || thread.last === undefined ? null : (
-            <Text>{`${LAST_SEPARATOR}${thread.last}`}</Text>
-          )}
         </Text>
       </View>
     </Press>

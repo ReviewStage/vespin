@@ -13,7 +13,7 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const WORDS = {
-  reason: "Asked you",
+  reason: "Needs you",
   open: "Decide",
   close: "Hide",
   resize: "Resize ask",
@@ -85,14 +85,14 @@ function pointer(type: string, clientY: number): MouseEvent {
 test("starts as one quiet line the whole head opens, with the ask's words under its context, and folds back", () => {
   const pane = mount();
 
-  expect(pane.textContent).toContain("Asked you");
+  expect(pane.textContent).toContain("Needs you");
   expect(pane.textContent).toContain(QUESTION);
   expect(pane.textContent).toContain("Release manager");
   expect(pane.textContent).not.toContain(TRAY_WORDS);
   expect(press(pane)?.getAttribute("aria-expanded")).toBe("false");
   expect(press(pane)?.textContent).toContain(QUESTION);
   expect(press(pane)?.getAttribute("aria-label")).toContain("Release manager");
-  expect(press(pane)?.getAttribute("aria-label")).toContain("Asked you");
+  expect(press(pane)?.getAttribute("aria-label")).toContain("Needs you");
   expect(edge(pane)).toBeNull();
 
   act(() => press(pane)?.click());

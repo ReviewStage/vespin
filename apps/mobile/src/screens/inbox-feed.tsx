@@ -370,9 +370,9 @@ function feedStanding(entry: PhoneFeedEntry, doors: FeedDoors): FeedCardStanding
   const mark = feedEntryMark(entry, doors.readerId, Date.now());
 
   if (mark === undefined) return undefined;
-  const { status, label, settled } = mark;
+  const { status, label, reason } = mark;
 
-  return { status, label, settled, onPress: doors.settle(entry)?.onPress };
+  return { status, label, settled: reason, onPress: doors.settle(entry)?.onPress };
 }
 
 function needWords(

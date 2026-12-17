@@ -17,7 +17,6 @@ import {
 import { managerChatView } from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
-import { repliedText } from "@repo/features/time-format";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import {
@@ -162,12 +161,11 @@ describe("a Manager's chat read by its own messages", () => {
       expect(thread?.replies).toBe(count);
       expect(thread?.words).toBe(repliesSaid(count));
       expect(thread?.repliers.map(({ name }) => name)).toEqual(count === 0 ? [] : [TEAMMATE.name]);
-      expect(thread?.last).toBe(count === 0 ? undefined : repliedText(seq * 1_000 + 500, 500_000));
     });
   });
 
   it("says no words for a thread with no replies yet, even one that asks the reader", () => {
-    const reason = { words: "Asked you", needsReader: true };
+    const reason = { words: "Needs you", needsReader: true };
     const rows = rowsOf([said(300)], [], undefined, new Map([[idOf(300), reason]]));
 
     expect(threadOf(rows, 300)).toMatchObject({ replies: 0, words: "", reason });

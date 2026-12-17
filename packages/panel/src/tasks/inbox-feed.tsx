@@ -1010,9 +1010,9 @@ function useCardStanding(
   const mark = feedEntryMark(entry, tasks.me, now);
 
   if (mark === undefined) return { fold };
-  const { status, label, settled, settle } = mark;
+  const { status, label, settled, reason, settle } = mark;
 
-  if (settled !== undefined) return { standing: { status, label, settled }, fold };
+  if (settled !== undefined) return { standing: { status, label, settled: reason }, fold };
 
   return {
     fold,
