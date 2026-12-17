@@ -410,6 +410,54 @@ it.effect(
 );
 
 it.effect(
+  "comment_on_description on a task whose description is empty is refused, pointing to edit_description",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const taskId = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+
+        return (yield* createTask(member.userId, { organizationId: workspace, name: "Skis" })).id;
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const answer = yield* Effect.promise(async () =>
+        decodeAnswer(
+          await client.callTool({
+            name: MEMBER_MCP_TOOL.COMMENT_ON_DESCRIPTION,
+            arguments: { taskId, quote: "Skis", words: "Pack avalanche gear." },
+          }),
+        ),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      const threads = yield* readDescriptionCommentThreads(member.userId, taskId).pipe(
+        Effect.provide(services),
+      );
+
+      expect(JSON.parse(answer.content[0].text)).toEqual({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: expect.stringMatching(
+          new RegExp(`description is empty.*${MEMBER_MCP_TOOL.EDIT_DESCRIPTION}`, "u"),
+        ),
+      });
+      expect(Option.getOrThrow(threads)).toEqual([]);
+    }),
+);
+
+it.effect(
   "read_inbox names a member's answer by its writer, and an answer whose writer no longer stands as someone",
   () =>
     Effect.gen(function* () {

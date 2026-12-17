@@ -4309,6 +4309,9 @@ const MEMBER_NOTE_REFUSAL = {
   NO_WORDS:
     "Not posted: the description does not hold those words exactly once; copy them, or more of them, " +
     `from the description as ${MEMBER_MCP_TOOL.READ_TASK} reads it.`,
+  EMPTY:
+    "Not posted: the task's description is empty, so it has no words to comment on. Write the " +
+    `note into the description itself with ${MEMBER_MCP_TOOL.EDIT_DESCRIPTION} instead.`,
   NOT_MEMBER: "Not forgotten: the member no longer belongs to that workspace.",
   NOT_FORGETTABLE:
     "Not forgotten: the member may forget a memory in their own words alone, unless they own " +
@@ -4479,6 +4482,8 @@ const memberDescriptionComment = (writer: MemberCommentWriter, asked: CommentOnD
 
       if (Option.isNone(task)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_TASK);
       const { text } = task.value;
+
+      if (text.trim() === "") return commentToolRejected(MEMBER_NOTE_REFUSAL.EMPTY);
       const anchor = locatedPhrase(text, asked.quote);
 
       if (anchor === undefined) return commentToolRejected(MEMBER_NOTE_REFUSAL.NO_WORDS);
@@ -4513,7 +4518,9 @@ const MEMBER_COMMENT_ON_DESCRIPTION_TOOL = memberMcpTool({
     "Start a comment thread on words of the description of a task the member can open, by its taskId, " +
     "as the member's own comment in the description's margin: name the words by copying them from " +
     `the description as ${MEMBER_MCP_TOOL.READ_TASK} reads it, as much as stands there exactly once, ` +
-    "and give the first comment. Every member of the workspace sees it beside those words. " +
+    "and give the first comment. Every member of the workspace sees it beside those words. An " +
+    "empty description has no words to name, so it takes no comment: write a note on the whole " +
+    `task into the description itself with ${MEMBER_MCP_TOOL.EDIT_DESCRIPTION} instead. ` +
     `${MENTION_WORDS} Each call starts a thread of its own, so call it once for each. Answers ` +
     "`accepted` with the thread as it stands, or `rejected` and why nothing was posted.",
   input: CommentOnDescriptionInputSchema,
