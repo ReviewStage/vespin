@@ -1,6 +1,7 @@
 import { DENIES_WAITING } from "@repo/features/agent-approval-model";
 import { runsGoal } from "@repo/features/agent-goal-model";
 import { SERVER_HANDED } from "@repo/features/agent-servers-model";
+import type { AgentSuggestion } from "@repo/features/agent-suggestion-live";
 import {
   AGENT_BOUNDS,
   AGENT_STATUS,
@@ -205,6 +206,7 @@ export function AgentComposer({
   startsGoal = false,
   pooledAs,
   takesDrops = false,
+  suggestion,
 }: {
   agentId?: string | undefined;
   talksIn?: string | null | undefined;
@@ -259,6 +261,7 @@ export function AgentComposer({
   pooledAs?: string | undefined;
   startsGoal?: boolean | undefined;
   takesDrops?: boolean | undefined;
+  suggestion?: AgentSuggestion | null | undefined;
 }): React.JSX.Element {
   const connected = useConnected();
   const provider = model === undefined ? undefined : providerOf(model.choice.model);
@@ -307,13 +310,29 @@ export function AgentComposer({
 
   const statuses = useIntegrationStatuses();
 
+  const [setAside, setSetAside] = useState<string | undefined>(undefined);
+
+  const suggested =
+    suggestion === undefined ||
+    suggestion === null ||
+    suggestion.text === setAside ||
+    closed ||
+    editingQueued ||
+    answer !== undefined
+      ? undefined
+      : suggestion;
+
   const words = composer.held.words;
   const heldFiles = composer.held.attachments;
   const holdsWords = useWordsOf(words, (text) => hasWordsOrFiles(text.trim(), heldFiles));
 
   const box: MessageBoxControl<UploadedAttachment> = useMessageBox({
     draft: words,
-    setDraft: (text) => composer.updateHeld((now) => ({ ...now, text })),
+    setDraft: (text) => {
+      if (text !== "" && suggested !== undefined) setSetAside(suggested.text);
+      composer.updateHeld((now) => ({ ...now, text }));
+    },
+    suggestion: suggested?.text,
     placeholder: closed
       ? ""
       : (wording?.placeholder ??
@@ -489,6 +508,7 @@ export function AgentComposer({
   };
 
   const sentBy = (go: () => void) => {
+    if (suggested !== undefined) setSetAside(suggested.text);
     box.quiet();
     refocus.current = frame.current?.contains(document.activeElement) === true;
     go();

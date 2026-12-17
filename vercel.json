@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/suggested-next-message-ghost": true,
       "**": false
     }
   },

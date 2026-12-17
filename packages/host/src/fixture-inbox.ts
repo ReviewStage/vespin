@@ -4832,6 +4832,17 @@ const FIXTURE_SENT_MESSAGES: readonly SentRow[] = [
   },
 ];
 
+const FIXTURE_SUGGESTIONS: AppStateSnapshot[typeof LIVE_READ.AGENT_SUGGESTION] = {
+  [AGENT.MANAGER]: {
+    rows: [
+      {
+        threadRoot: MANAGER_THREAD_ROOT,
+        text: "Go ahead and cut the release once the invitations pull request merges.",
+      },
+    ],
+  },
+};
+
 function stagedInboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
@@ -4866,6 +4877,7 @@ function stagedInboxAppState(
     [LIVE_READ.AUTOMATIONS]: noneHeldIn(workspaceIds),
     [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: noneHeldIn(workspaceIds),
     [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT], state.run.profile),
+    [LIVE_READ.AGENT_SUGGESTION]: { ...state[LIVE_READ.AGENT_SUGGESTION], ...FIXTURE_SUGGESTIONS },
     [LIVE_READ.MANAGER_CHAT]: {
       ...state[LIVE_READ.MANAGER_CHAT],
       [AGENT.MANAGER]: {

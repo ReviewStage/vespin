@@ -4,7 +4,9 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { AGENT_ENTER } from "@repo/settings";
 import type { Actor } from "@repo/ui/actor-model";
 
+import { useQuery } from "@tanstack/react-query";
 import { memo, type ReactNode, type RefObject } from "react";
+import { agentSuggestionQuery } from "../live-reads.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
 import { AgentComposer, type ComposerWords } from "./agent-composer.js";
@@ -74,6 +76,7 @@ function DrawnComposerDock({
   sendable = true,
   unpaid,
   takesDrops = false,
+  suggestsIn,
 }: {
   agent: AgentSummary;
   box: AgentBox;
@@ -107,8 +110,20 @@ function DrawnComposerDock({
   sendable?: boolean | undefined;
   unpaid?: ConnectFailure | undefined;
   takesDrops?: boolean | undefined;
+  suggestsIn?: string | undefined;
 }): ReactNode {
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
+
+  const followsSuggestion =
+    suggestsIn !== undefined && onUnarchive === undefined && continuedNote === undefined;
+
+  const suggestions = useQuery(agentSuggestionQuery(followsSuggestion ? agent.id : undefined)).data;
+
+  const suggestion =
+    suggestions === undefined
+      ? undefined
+      : (suggestions.find((row) => row.threadRoot === suggestsIn) ?? null);
+
   const queueEditing = queue?.editing;
   const shared = useSharedUnarchive(onUnarchive);
 
@@ -143,6 +158,7 @@ function DrawnComposerDock({
             followsUp={firstAsk === undefined}
             firstPlaceholder={firstAsk}
             pooledAs={box.agentId}
+            suggestion={suggestion}
             keywords={keywords}
             skills={skills}
             replyDoor={replyDoor}
