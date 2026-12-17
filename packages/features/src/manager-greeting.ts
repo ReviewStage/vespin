@@ -1,5 +1,4 @@
 import { MANAGER_ROLE, type ManagerRole } from "./agent-wire.js";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatPageView } from "./manager-chat-live.js";
 
 export function managerGreeting(name: string | null, role?: ManagerRole | null): string {
   if (role === MANAGER_ROLE.CHIEF_OF_STAFF) {
@@ -11,28 +10,6 @@ export function managerGreeting(name: string | null, role?: ManagerRole | null):
   return `Hi, I'm ${who}. Tell me what you want handled and I'll turn it into tasks, start agents on them, keep track of their pull requests, and come back to you only when something needs your call. What should I take on first?`;
 }
 
-export const CHIEF_FIRST_ASK = "Ask your Chief of Staff to build, fix, or investigate anything";
-
-export function managerFirstAsk(
-  chat:
-    | (Pick<ManagerChatPageView, "messages" | "before"> & {
-        readonly sending?: readonly unknown[] | undefined;
-      })
-    | undefined,
-  name: string,
-  role?: ManagerRole | null,
-): string | undefined {
-  if (chat === undefined || chat.before !== undefined || (chat.sending?.length ?? 0) > 0) {
-    return undefined;
-  }
-
-  const talked = chat.messages.some(
-    (message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON || message.thread !== undefined,
-  );
-
-  if (talked) return undefined;
-
-  return role === MANAGER_ROLE.CHIEF_OF_STAFF
-    ? CHIEF_FIRST_ASK
-    : `Ask ${name} to work on something`;
+export function managerAsk(name: string): string {
+  return `Ask ${name} to build a new feature, fix a bug, or something else`;
 }
