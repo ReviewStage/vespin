@@ -193,7 +193,7 @@ export const listCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "List a task's agents, or the workspace's coding agents and Managers a page at a time, newest first, narrowed by the filters",
+    "List a task's agents, or the workspace's coding agents and Managers a page at a time, newest first (with --words, Managers first), narrowed by the filters",
   ),
   Command.withExamples([
     { command: "vespin agent list ACME-42", description: "One task's agents" },
