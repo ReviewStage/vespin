@@ -701,8 +701,7 @@ message and never the description, and works in the task's repository the same w
 On a task with no repository it works in an empty folder, with no checkout
 and no repository credential installed in its sandbox, and opens no pull request. How it runs,
 its routes, and what it is told are described in
-`packages/service/README.md` under "The agent service" and "The
-agent routes"; New task ("The Tasks tab" above), the column's New agent,
+[`packages/service/docs/agents.md`](../packages/service/docs/agents.md); New task ("The Tasks tab" above), the column's New agent,
 the terminal picker's Start an agent, and the agent tabs ("Agent tabs"
 above), and Settings › Agents are how the
 developer starts one, watches it, stops it, and chooses what it runs on.
