@@ -126,7 +126,7 @@ One task, by its id or its key, such as ACME-42: its key, status, priority, repo
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id to read the task in whichever workspace it stands. (1–48 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
 | `taskId` | string, required | The task to read, by the id list_tasks answered or by its key, such as ACME-42, whose prefix must be its workspace's. (1–64 characters) |
 
 ### create_task
@@ -155,7 +155,7 @@ Changes a task's name, repository, status, priority, assignee, Manager, pin, sec
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
 | `taskId` | string, required | The task, by its id as list_tasks or list_agents answered it, or by its key, such as ACME-42. (1–64 characters) |
 | `name` | string | Its new name, as the sidebar shows it, which its description's heading follows: 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key. (1–200 characters) |
 | `repository` | string or null | The GitHub repository its agents work in, as owner/name, which the workspace's GitHub installation must reach; null for none. |
@@ -175,8 +175,8 @@ Turns one relation between two tasks into another kind, in one step.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose relation to move, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
+| `taskId` | string, required | The task whose relation to move, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1–64 characters) |
 | `otherTaskId` | string, required | The other task of the relation, in the same workspace, by the id list_tasks answered or by its key. (1–64 characters) |
 | `from` | `blocked-by` \| `blocks` \| `sub-task` \| `parent`, required | How the other task stands to the task now: blocked-by (the other blocks it), blocks (it blocks the other), sub-task (the other is its child), or parent (the other is its parent). |
 | `to` | `blocked-by` \| `blocks` \| `sub-task` \| `parent`, required | The new relation, in the same terms as `from`; must differ from `from`. |
@@ -187,8 +187,8 @@ Deletes a task for good. Its sub-tasks stay, moved to the top level. It stops no
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task to delete, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
+| `taskId` | string, required | The task to delete, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1–64 characters) |
 
 ### edit_description
 
@@ -196,8 +196,8 @@ Edits a task's description as you: adds a point under a heading, or replaces tex
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose description to edit, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
+| `taskId` | string, required | The task whose description to edit, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1–64 characters) |
 | `notes` | array of object, required | The notes to take, in order: `add` with the `section` heading to add under and its `text`, or `replace` with the `find` text copied exactly from the description and the `text` it becomes, empty to delete it. (up to 40 items) |
 
 ### list_description_revisions
@@ -206,8 +206,8 @@ The history of a task's description, newest first, 50 a page: each revision's nu
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose description's history to read, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
+| `taskId` | string, required | The task whose description's history to read, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1–64 characters) |
 | `before` | integer | The earlier a page answered, to read the next older page; leave it out for the newest. (at least 1) |
 
 ### read_description_revision
@@ -216,8 +216,8 @@ The whole description as it stood after one revision, cut at 40000 characters. R
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose description's history to read, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
+| `taskId` | string, required | The task whose description's history to read, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1–64 characters) |
 | `seq` | integer, required | The revision to read, by the number list_description_revisions answered. (at least 1) |
 
 ### restore_description_revision
@@ -226,8 +226,8 @@ Puts a revision back as the description's text. A restore that changes the text 
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose description to restore, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
+| `taskId` | string, required | The task whose description to restore, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1–64 characters) |
 | `seq` | integer, required | The revision to put back, by the number list_description_revisions answered. (at least 1) |
 
 ### create_section
@@ -263,8 +263,8 @@ Reads a file of the task's repository on GitHub, up to 500 lines at a time. Neve
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose repository to read, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
+| `taskId` | string, required | The task whose repository to read, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1–64 characters) |
 | `path` | string, required | The file's path from the repository's root, such as src/index.ts. (1–1024 characters) |
 | `firstLine` | integer | The first line to read, from 1; 1 where left out. (at least 1) |
 | `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1–255 characters) |
@@ -275,8 +275,8 @@ Lists a folder of the task's repository on GitHub.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose repository to read, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
+| `taskId` | string, required | The task whose repository to read, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1–64 characters) |
 | `path` | string | The folder's path from the repository's root, such as src; the root where left out. (up to 1024 characters) |
 | `recursive` | boolean | true to list everything under the folder, each entry by its path from the folder; false or left out for the folder's own entries. |
 | `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1–255 characters) |
@@ -359,8 +359,8 @@ Starts an agent on a task, on the task's description itself or on a prompt given
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task to start the agent on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in; with from, the task of the agent it starts from. (1–64 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
+| `taskId` | string, required | The task to start the agent on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace; with from, the task of the agent it starts from. (1–64 characters) |
 | `prompt` | string | What the agent should do, typed to it as its first message; the developer's words where they named the job. Leave it out to start the agent on the task's description itself. (1–64000 characters) |
 | `note` | string | Everything else the agent should hear as it starts (what to start with, what to watch out for, what to leave alone), handed to it after the description or the prompt in the same first message; leave it out where there is nothing beyond the description. (1–64000 characters) |
 | `title` | string | The agent's title from the start, how the developer sees it named: 2–4 plain words saying what it works on, such as "Mail unread dots", never only its role, and never a commit-style line, a pull request title, or a ticket key; leave it out to have it named from what it is told. (1–80 characters) |
@@ -755,7 +755,7 @@ The comment threads on a task's description, or on one of its pages or media att
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The workspace the task or picture stands in, by the slug list_workspaces answered: required with a task's key, and otherwise the workspace that must hold it; leave it out for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
+| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
 | `page` | string | A page, by the id a mention of it or a link to it names, to read its threads instead of the description's: one of the task's where you name taskId, or on its own any page the member can open, such as a Manager's or one shown on no task. (1–36 characters) |
 | `media` | string | A picture or video, by its id (a thread's mediaId), to read its threads instead of the description's: one of the task's where you name taskId, or on its own any your workspace shows you, such as one in a Manager's chat. (1–200 characters) |
 | `status` | `open` \| `resolved`, required | Which threads to read: open or resolved. |
@@ -766,8 +766,8 @@ Starts a comment thread on words of a task's description, as you. Every agent of
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose description's comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The workspace that must hold the task, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces it stands in, which a key's prefix names. (1–48 characters) |
+| `taskId` | string, required | The task whose description's comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1–64 characters) |
 | `quote` | string, required | The words of the description the thread stands on, copied exactly from the description as read_task reads it, as much as stands there exactly once. (1–2000 characters) |
 | `words` | string, required | The comment, in plain words, as the member's own: every member of the workspace reads it under the member's name. (up to 8000 characters) |
 
@@ -778,7 +778,7 @@ Replies in a thread, on a task or on a picture with no task. Every agent in it i
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The workspace the task or picture stands in, by the slug list_workspaces answered: required with a task's key, and otherwise the workspace that must hold it; leave it out for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
+| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
 | `thread` | string, required | The thread's id, as read_comments lists it. (1–36 characters) |
 | `words` | string, required | The comment, in plain words, as the member's own: every member of the workspace reads it under the member's name. (up to 8000 characters) |
 
@@ -789,7 +789,7 @@ Resolves or reopens a thread, on a task or on a picture with no task.
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The workspace the task or picture stands in, by the slug list_workspaces answered: required with a task's key, and otherwise the workspace that must hold it; leave it out for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
+| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
 | `thread` | string, required | The thread's id, as read_comments lists it. (1–36 characters) |
 | `resolved` | boolean, required | true to resolve the thread once what it asked is settled; false to reopen a resolved one where it is unsettled again. |
 

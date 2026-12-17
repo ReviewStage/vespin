@@ -29,6 +29,7 @@ import {
   setRunActions,
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { organization } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { joinWorkspace, openInboxItem, openTaskAgent, openWorkspace } from "@repo/database/testing";
@@ -509,9 +510,14 @@ it.effect(
           name: "Seat billing",
         });
 
-        const strangerTask = yield* createTask(stranger.userId, {
+        yield* createTask(stranger.userId, {
           organizationId: elsewhere,
           name: "A stranger's task",
+        });
+
+        const strangerTask = yield* createTask(stranger.userId, {
+          organizationId: elsewhere,
+          name: "Another stranger's task",
         });
 
         const ownAgent = yield* openTaskAgent(member.userId, own, ownTask.id);
@@ -771,6 +777,93 @@ it.effect(
       );
 
       assert.deepEqual(after, strangerAsk);
+    }),
+);
+
+const decodeReadTask = Schema.decodeUnknownSync(
+  Schema.Struct({ task: Schema.Struct({ id: Schema.String }) }),
+);
+
+it.effect(
+  "a task key without a workspace reads and lists in whichever of the member's workspaces its prefix names, and never in a stranger's of that prefix",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+      const stranger = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const named = (ownerId: string, name: string) =>
+          Effect.tap(openWorkspace(ownerId), (id) =>
+            Database.use((db) =>
+              db.update(organization).set({ name }).where(eq(organization.id, id)),
+            ),
+          );
+
+        const acme = yield* named(member.userId, "Acme Labs");
+        const zephyr = yield* named(member.userId, "Zephyr");
+        const elsewhere = yield* named(stranger.userId, "Zephyr");
+        yield* createTask(member.userId, { organizationId: acme, name: "Seat billing" });
+        const task = yield* createTask(member.userId, { organizationId: zephyr, name: "Ledger" });
+
+        yield* createTask(stranger.userId, {
+          organizationId: elsewhere,
+          name: "A stranger's task",
+        });
+
+        const strangerTask = yield* createTask(stranger.userId, {
+          organizationId: elsewhere,
+          name: "Another stranger's task",
+        });
+
+        return {
+          task: task.id,
+          number: task.number,
+          agent: yield* openTaskAgent(member.userId, zephyr, task.id),
+          strangerNumber: strangerTask.number,
+        };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return { refused: answer.isError === true, text: answer.content[0].text };
+        });
+
+      const read = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: `zeph-${rows.number}` });
+      const agents = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { taskId: `ZEPH-${rows.number}` });
+      const unprefixed = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: `${rows.number}` });
+      const unknown = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: "NOPE-1" });
+
+      const unheld = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, {
+        taskId: `ZEPH-${rows.strangerNumber}`,
+      });
+
+      yield* Effect.promise(() => client.close());
+
+      expect(read.refused, read.text).toBe(false);
+      expect(decodeReadTask(JSON.parse(read.text)).task.id).toBe(rows.task);
+      expect(agents.refused, agents.text).toBe(false);
+      expect(decodeAgents(JSON.parse(agents.text)).agents.map(({ id }) => id)).toEqual([
+        rows.agent,
+      ]);
+      expect(unprefixed.refused).toBe(true);
+      expect(unknown.refused).toBe(true);
+      expect(unknown.text).toContain(MEMBER_MCP_TOOL.LIST_WORKSPACES);
+      expect(unknown.text).toContain("ZEPH-");
+      expect(rows.strangerNumber).not.toBe(rows.number);
+      expect(unheld.refused).toBe(true);
     }),
 );
 

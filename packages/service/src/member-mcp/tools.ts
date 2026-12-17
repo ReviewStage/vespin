@@ -15,6 +15,7 @@ import {
 } from "@repo/database/models/description-comments";
 import { listRevisions, readRevision } from "@repo/database/models/description-revisions";
 import { githubConnection } from "@repo/database/models/github-connection-store";
+import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask, readTaskWorkspace } from "@repo/database/models/task-store";
@@ -139,6 +140,7 @@ import {
   workspaceInvitationCancelSchema,
   workspaceInviteRequestSchema,
 } from "@repo/features/workspace-invitation-wire";
+import { type TaskKeyParts, taskKeyPrefix } from "@repo/features/workspace-key";
 import {
   type WorkspaceSandboxSetupAnswer,
   workspaceInstallScriptPutRequestSchema,
@@ -148,6 +150,7 @@ import {
   WORKSPACE_BOUNDS,
   WORKSPACE_PHOTO_BOUNDS,
   WORKSPACE_PHOTO_TYPE,
+  type Workspace,
   workspaceCreateRequestSchema,
   workspaceMemberRemovalSchema,
   workspaceMemberRoleSchema,
@@ -158,7 +161,7 @@ import {
 import type { SandboxRegistry } from "@repo/sandbox";
 import { isExperiment, isWorkspaceExperiment, type WorkspaceExperiment } from "@repo/settings";
 import { describeWire, type StandardSchemaWithJson, standardSchemaOf } from "@repo/wire/effect";
-import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
+import { Array as Arr, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { writeOwnPreferences } from "../accounts/account-preferences.js";
 import { accountProcedureSeams } from "../accounts/account-seams.js";
@@ -596,14 +599,6 @@ const pageWorkspace = (userId: string, pageId: string) =>
     Option.map((found) => found.workspaceId),
   );
 
-function keyWithoutWorkspaceRefusal(opening: string): string {
-  return (
-    `${opening}: a key names a task's number in one workspace, so name that workspace in ` +
-    `workspace by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered, or name the task in ` +
-    `taskId by the id ${MEMBER_MCP_TOOL.LIST_TASKS} answered.`
-  );
-}
-
 interface MemberTaskNamed {
   readonly workspace?: string | undefined;
   readonly taskId: string;
@@ -613,6 +608,59 @@ interface MemberTaskWords {
   readonly opening: string;
   readonly noTask: string;
 }
+
+const TASK_KEY_REFUSAL = {
+  NUMBER_ALONE: (opening: string) =>
+    `${opening}: a number alone names a task in no one workspace, so write its key whole, such ` +
+    `as ACME-42, name its workspace in workspace by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} ` +
+    `answered, or name the task in taskId by the id ${MEMBER_MCP_TOOL.LIST_TASKS} answered.`,
+  NO_WORKSPACE: (opening: string, prefix: string, choices: string) =>
+    `${opening}: keys opening with ${prefix}- name no workspace of the member's; ` +
+    `${MEMBER_MCP_TOOL.LIST_WORKSPACES} names them, and their keys open with: ${choices}.`,
+  SEVERAL: (opening: string, key: string, choices: string) =>
+    `${opening}: ${key} names a task in more than one of the member's workspaces (${choices}); ` +
+    "name the one meant in workspace by its slug, or the task in taskId by the id " +
+    `${MEMBER_MCP_TOOL.LIST_TASKS} answered.`,
+} as const;
+
+const workspaceKeyChoice = (one: Workspace) =>
+  `${one.slug ?? one.id} (${one.name}): ${taskKeyPrefix(one.name)}-`;
+
+const keyedTaskId = (userId: string, key: TaskKeyParts, words: MemberTaskWords) =>
+  Effect.gen(function* () {
+    if (key.prefix === undefined) return Result.fail(TASK_KEY_REFUSAL.NUMBER_ALONE(words.opening));
+    const prefix = key.prefix.toLocaleUpperCase();
+    const workspaces = yield* listWorkspaces(userId);
+    const keyed = workspaces.filter((one) => taskKeyPrefix(one.name) === prefix);
+
+    if (keyed.length === 0) {
+      const choices = workspaces.map(workspaceKeyChoice).join(", ");
+
+      return Result.fail(TASK_KEY_REFUSAL.NO_WORKSPACE(words.opening, prefix, choices));
+    }
+
+    const found = yield* Effect.forEach(keyed, (one) =>
+      Effect.map(
+        taskIdOfNumber(userId, one.id, key.number),
+        Option.map((taskId) => ({ one, taskId })),
+      ),
+    );
+
+    const held = Arr.getSomes(found);
+    const [only] = held;
+
+    if (only === undefined) return Result.fail(words.noTask);
+
+    if (held.length > 1) {
+      const choices = held.map(({ one }) => workspaceKeyChoice(one)).join(", ");
+
+      return Result.fail(
+        TASK_KEY_REFUSAL.SEVERAL(words.opening, `${prefix}-${key.number}`, choices),
+      );
+    }
+
+    return Result.succeed(only.taskId);
+  });
 
 const memberTaskOf = (userId: string, named: MemberTaskNamed, words: MemberTaskWords) =>
   Effect.gen(function* () {
@@ -624,10 +672,6 @@ const memberTaskOf = (userId: string, named: MemberTaskNamed, words: MemberTaskW
       );
     }
 
-    if (named.workspace === undefined && !("id" in ref)) {
-      return Result.fail(keyWithoutWorkspaceRefusal(words.opening));
-    }
-
     const listed =
       named.workspace === undefined
         ? Result.succeed(undefined)
@@ -636,14 +680,16 @@ const memberTaskOf = (userId: string, named: MemberTaskNamed, words: MemberTaskW
     if (Result.isFailure(listed)) return Result.fail(listed.failure);
 
     const taskId =
-      listed.success === undefined || "id" in ref
-        ? Result.succeed("id" in ref ? ref.id : named.taskId)
-        : yield* taskIdOfInput(
-            userId,
-            listed.success,
-            { opening: words.opening, field: "taskId" },
-            named.taskId,
-          );
+      "id" in ref
+        ? Result.succeed(ref.id)
+        : listed.success === undefined
+          ? yield* keyedTaskId(userId, ref, words)
+          : yield* taskIdOfInput(
+              userId,
+              listed.success,
+              { opening: words.opening, field: "taskId" },
+              named.taskId,
+            );
 
     if (Result.isFailure(taskId)) return Result.fail(taskId.failure);
     const holding = yield* readTaskWorkspace(userId, taskId.success);
@@ -680,9 +726,9 @@ const WORKSPACE_SLUG = Schema.String.check(
 const TASK_WORKSPACE_INPUT = Schema.optionalKey(
   describeWire(
     WORKSPACE_SLUG,
-    `The workspace the task stands in, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} ` +
-      "answered: required with a key, and with an id the workspace that must hold the task; " +
-      "leave it out with an id for whichever workspace it stands in.",
+    `The workspace that must hold the task, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} ` +
+      "answered; leave it out for whichever of the member's workspaces it stands in, which a " +
+      "key's prefix names.",
   ),
 );
 
@@ -690,7 +736,7 @@ const memberTaskInput = (whose: string) =>
   describeWire(
     TASK_REF_INPUT,
     `${whose}, by the id ${MEMBER_MCP_TOOL.LIST_TASKS} answered, or by its key, such as ACME-42, ` +
-      "with the workspace it stands in.",
+      "whose prefix names its workspace.",
   );
 
 const workspaceInput = (what: string) =>
@@ -775,25 +821,14 @@ const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
   run: ({ workspace, ...asked }) => listAsMember(workspace, (call) => runListTasks(call, asked)),
 });
 
-const MEMBER_READ_TASK_REFUSAL = {
-  KEY_WITHOUT_WORKSPACE: keyWithoutWorkspaceRefusal("Not read"),
-} as const;
-
 const MemberReadTaskInputSchema = Schema.Struct({
-  workspace: Schema.optionalKey(
-    describeWire(
-      WORKSPACE_SLUG,
-      `The workspace the task stands in, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} ` +
-        "answered: required with a key, and with an id the workspace that must hold the task; " +
-        "leave it out with an id to read the task in whichever workspace it stands.",
-    ),
-  ),
+  workspace: TASK_WORKSPACE_INPUT,
   ...READ_TASK_TOOL.inputSchema.fields,
 });
 
 const MEMBER_READ_TASK_NAMING =
-  "Read one task the member can open, a teammate's included, by its id in whichever of the " +
-  "member's workspaces it stands, or by its key (such as ACME-42) in the workspace named: its " +
+  "Read one task the member can open, a teammate's included, by its id or its key (such as " +
+  "ACME-42) in whichever of the member's workspaces it stands: its " +
   "id, key, name, where it stands (its status) and how much it matters (its priority), " +
   "who it is assigned to, the Manager it is under (null for none), " +
   "repository, who started it (startedBy, and startedByUserId to link them by), the brief it " +
@@ -825,13 +860,13 @@ const MEMBER_READ_TASK_TOOL = memberMcpTool({
         );
       }
 
-      if (!("id" in ref)) return agentToolRejected(MEMBER_READ_TASK_REFUSAL.KEY_WITHOUT_WORKSPACE);
-
-      return yield* readAsMember(
-        (userId) => readTaskWorkspace(userId, ref.id),
-        READ_TASK_REFUSAL.NO_TASK,
-        (call) =>
-          Effect.flatMap(runReadTask(call, { taskId }), (answer) => withTaskPages(call, answer)),
+      return yield* onMemberTask(
+        { taskId },
+        { opening: "Not read", noTask: READ_TASK_REFUSAL.NO_TASK },
+        (call, held) =>
+          Effect.flatMap(runReadTask(call, { taskId: held }), (answer) =>
+            withTaskPages(call, answer),
+          ),
       );
     }),
 });
@@ -841,7 +876,8 @@ const ListAgentsInputSchema = Schema.Struct({
     describeWire(
       WORKSPACE_SLUG,
       `The workspace to list, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered; leave ` +
-        "it out to list every workspace the member belongs to in one answer.",
+        "it out to list every workspace the member belongs to in one answer, or with a taskId " +
+        "that task's agents in whichever of them it stands in.",
     ),
   ),
   taskId: LIST_AGENTS_TOOL.inputSchema.fields.taskId,
@@ -871,6 +907,11 @@ const ACROSS_WORKSPACES_AGENTS_WORDS =
   "to list by naming its workspace, and omittedWorkspaces counts those past even that, which " +
   `${MEMBER_MCP_TOOL.LIST_WORKSPACES} names.`;
 
+const LIST_AGENTS_TASK_WORDS = {
+  opening: "Not run",
+  noTask: `Not run: the member can open no task with that id or key; ${MEMBER_MCP_TOOL.LIST_TASKS} names them.`,
+} as const;
+
 const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_AGENTS,
   description:
@@ -887,7 +928,7 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     "name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the " +
     "Managers alone, archived, startedBy, taskStatus, or pullRequest to narrow it further, or " +
     `a taskId for one task's agents. ${FIND_FIRST_WORDS} ` +
-    `${ACROSS_WORKSPACES_AGENTS_WORDS} Failed covers a session that ` +
+    `${ACROSS_WORKSPACES_AGENTS_WORDS} A taskId alone names its workspace. Failed covers a session that ` +
     "ended for good, which no message reaches again; an agent still running long after its " +
     "last activity may have lost its session.",
   input: ListAgentsInputSchema,
@@ -898,8 +939,10 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     }
 
     if (asked.taskId !== undefined) {
-      return Effect.succeed(
-        agentToolRejected(MEMBER_WORKSPACE_REFUSAL.MISSING("a list by taskId")),
+      const { taskId } = asked;
+
+      return onMemberTask({ taskId }, LIST_AGENTS_TASK_WORDS, (call, held) =>
+        runListAgents(call, { ...asked, taskId: held }),
       );
     }
 
@@ -1522,7 +1565,7 @@ const UpdateTaskInputSchema = Schema.Struct({
 const UPDATE_TASK_WORDS = { opening: "Not run", noTask: UPDATE_TASK_REFUSAL.NO_TASK } as const;
 
 const MEMBER_UPDATE_TASK_WORDS =
-  "Change a task the member can open, by its id, or by its key in the workspace named, a " +
+  "Change a task the member can open, by its id or its key, a " +
   "teammate's included, as the member's own " +
   "task menu would: rename it, set or clear its repository, set where it stands (its status) " +
   "or how much it matters (its priority), assign it to a member of its workspace or to no " +
@@ -1604,8 +1647,8 @@ const DeleteTaskInputSchema = Schema.Struct({
 const MEMBER_DELETE_TASK_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DELETE_TASK,
   description:
-    "Delete a task the member can open for good, by its id, a teammate's included, in " +
-    "whichever of the member's workspaces it stands, or by its key in the workspace named, " +
+    "Delete a task the member can open for good, by its id or its key, a teammate's included, " +
+    "in whichever of the member's workspaces it stands, " +
     "as the app's Permanently delete would: " +
     "the task goes with everything on it, its agents and their transcripts among it, and none " +
     "of it can be brought back, while its sub-tasks stay and stand at the top. It stops no agent: while any agent on the task is starting or " +
@@ -1645,7 +1688,7 @@ const MEMBER_EDIT_DESCRIPTION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.EDIT_DESCRIPTION,
   description:
     "Take notes on the description of a task the member can open, by its taskId, its id or its " +
-    "key in the workspace named, as the member's own " +
+    "key, as the member's own " +
     `edit, which ${MEMBER_MCP_TOOL.READ_TASK} reads first: add a point under one of its ` +
     "headings, or replace text copied exactly from the saved description, as much as names one place, " +
     "headings and whole sections included, with what it becomes, or with nothing to delete " +
@@ -1867,7 +1910,7 @@ const StartAgentInputSchema = Schema.Struct({
   taskId: describeWire(
     TASK_REF_INPUT,
     `The task to start the agent on, by the id ${MEMBER_MCP_TOOL.LIST_TASKS} answered, or by ` +
-      "its key, such as ACME-42, with the workspace it stands in; with from, the task of the " +
+      "its key, such as ACME-42, whose prefix names its workspace; with from, the task of the " +
       "agent it starts from.",
   ),
   prompt: START_AGENT_TOOL.inputSchema.fields.prompt,
@@ -4358,7 +4401,7 @@ const COMMENT_TASK_INPUT = Schema.optionalKey(
   describeWire(
     TASK_REF_INPUT,
     `The task whose comments to act on, by the id ${MEMBER_MCP_TOOL.LIST_TASKS} answered, or by ` +
-      "its key, such as ACME-42, with the workspace it stands in; leave it out for a thread on a " +
+      "its key, such as ACME-42, whose prefix names its workspace; leave it out for a thread on a " +
       "picture or video that stands on no task, such as one in a Manager's chat.",
   ),
 );
