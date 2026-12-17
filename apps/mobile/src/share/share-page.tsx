@@ -23,8 +23,10 @@ import {
   RowList,
   Screen,
   TaskRow,
+  useColors,
 } from "@repo/ui-native/share-sheet";
 import { type ComponentType, useMemo, useState } from "react";
+import { StyleSheet, View } from "react-native";
 import { ShareChatPane } from "./share-chat.js";
 
 const SHARE_PAGE_TEST_ID = {
@@ -39,6 +41,8 @@ const KIND_HEAD = {
 } as const;
 
 type Recipient = Exclude<ShareDestination, { readonly kind: typeof SHARE_DESTINATION_KIND.THREAD }>;
+
+const styles = StyleSheet.create({ page: { flex: 1 } });
 
 const NO_ROWS: readonly ShareDestination[] = [];
 
@@ -96,6 +100,8 @@ export function SharePage(props: SharePageProps) {
   const [typed, setTyped] = useState("");
   const [chosen, setChosen] = useState<{ readonly id: string | undefined }>();
   const [held, setHeld] = useState(NO_HELD);
+  const [toRoom, setToRoom] = useState(0);
+  const colors = useColors();
   const [opensEmpty] = useState(() => (props.initialPicks ?? []).length === 0);
 
   const pick = (id: string | undefined) => {
@@ -137,52 +143,54 @@ export function SharePage(props: SharePageProps) {
           });
         };
 
-  const body =
-    typed.trim() !== "" ? (
-      <RowList
-        look={LIST_LOOK.PLAIN}
-        picking={{ picked: [], onPick: pick }}
-        searched={typed}
-        empty={
-          chiefFound === undefined && kinds.length === 0 ? (
-            <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
-          ) : undefined
-        }
-      >
-        {chiefFound === undefined ? null : (
-          <ListSection leadColumn={LEAD_COLUMN.ROW}>
-            <RecipientRow row={chiefFound} />
+  const listing = typed.trim() !== "";
+
+  const body = listing ? (
+    <RowList
+      look={LIST_LOOK.PLAIN}
+      picking={{ picked: [], onPick: pick }}
+      searched={typed}
+      empty={
+        chiefFound === undefined && kinds.length === 0 ? (
+          <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
+        ) : undefined
+      }
+    >
+      {chiefFound === undefined ? null : (
+        <ListSection leadColumn={LEAD_COLUMN.ROW}>
+          <RecipientRow row={chiefFound} />
+        </ListSection>
+      )}
+      {kinds.map((section) =>
+        section.kind === SHARE_DESTINATION_KIND.THREAD ? null : (
+          <ListSection
+            key={section.kind}
+            title={KIND_HEAD[section.kind].title}
+            glyph={KIND_HEAD[section.kind].glyph}
+            leadColumn={LEAD_COLUMN.ROW}
+          >
+            {section.rows.filter(isRecipient).map((row) => (
+              <RecipientRow key={row.id} row={row} />
+            ))}
           </ListSection>
-        )}
-        {kinds.map((section) =>
-          section.kind === SHARE_DESTINATION_KIND.THREAD ? null : (
-            <ListSection
-              key={section.kind}
-              title={KIND_HEAD[section.kind].title}
-              glyph={KIND_HEAD[section.kind].glyph}
-              leadColumn={LEAD_COLUMN.ROW}
-            >
-              {section.rows.filter(isRecipient).map((row) => (
-                <RecipientRow key={row.id} row={row} />
-              ))}
-            </ListSection>
-          ),
-        )}
-      </RowList>
-    ) : picked === undefined ? null : (
-      <ShareChatPane
-        key={picked.id}
-        chat={chat}
-        manager={
-          picked.kind === SHARE_DESTINATION_KIND.MANAGER
-            ? { name: picked.name, face: picked.face }
-            : undefined
-        }
-        readerId={props.readerId}
-        presses={held.get(picked.id) ?? NO_PRESSES}
-        onReact={react}
-      />
-    );
+        ),
+      )}
+    </RowList>
+  ) : picked === undefined ? null : (
+    <ShareChatPane
+      key={picked.id}
+      chat={chat}
+      manager={
+        picked.kind === SHARE_DESTINATION_KIND.MANAGER
+          ? { name: picked.name, face: picked.face }
+          : undefined
+      }
+      readerId={props.readerId}
+      presses={held.get(picked.id) ?? NO_PRESSES}
+      onReact={react}
+      bar={toRoom}
+    />
+  );
 
   return (
     <>
@@ -204,17 +212,28 @@ export function SharePage(props: SharePageProps) {
           />
         }
       >
-        <RecipientField
-          lead={SHARE_PAGE_WORDS.TO_LEAD}
-          picked={picked?.name}
-          typed={typed}
-          onTyped={setTyped}
-          onUnpick={() => pick(undefined)}
-          autoFocus={opensEmpty}
-          barRoom={props.barRoom}
-          testId={SHARE_PAGE_TEST_ID.TO}
-        />
-        <Screen>{body}</Screen>
+        <View style={[styles.page, { backgroundColor: colors.GROUND }]}>
+          <View style={[styles.page, { paddingTop: listing ? toRoom : 0 }]}>
+            <Screen>{body}</Screen>
+          </View>
+          <RecipientField
+            lead={SHARE_PAGE_WORDS.TO_LEAD}
+            picked={
+              picked === undefined
+                ? undefined
+                : picked.kind === SHARE_DESTINATION_KIND.MANAGER
+                  ? { name: picked.name, face: picked.face }
+                  : { name: picked.name, harness: picked.harness }
+            }
+            typed={typed}
+            onTyped={setTyped}
+            onUnpick={() => pick(undefined)}
+            autoFocus={opensEmpty}
+            barRoom={props.barRoom}
+            onRoom={setToRoom}
+            testId={SHARE_PAGE_TEST_ID.TO}
+          />
+        </View>
       </GlassDock>
     </>
   );

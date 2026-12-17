@@ -34,9 +34,10 @@ export interface ShareChatProps {
   readonly readerId: string | undefined;
   readonly presses: readonly ManagerChatReactionPress[];
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
+  readonly bar: number;
 }
 
-export function ShareChatPane({ chat, manager, readerId, presses, onReact }: ShareChatProps) {
+export function ShareChatPane({ chat, manager, readerId, presses, onReact, bar }: ShareChatProps) {
   const [toggles, setToggles] = useState(NO_TOGGLES);
 
   const items = useMemo(() => {
@@ -65,6 +66,7 @@ export function ShareChatPane({ chat, manager, readerId, presses, onReact }: Sha
       <AgentTranscript
         items={items}
         head={null}
+        bar={bar}
         empty={{
           title: chat === undefined ? SHARE_CHAT_WORDS.NOT_KEPT : SHARE_CHAT_WORDS.NOTHING,
           symbol: GLYPH.COMMENT,

@@ -24,6 +24,8 @@ export { LIST_LOOK, ListSection, RowList } from "./row-list.js";
 
 export { Screen } from "./screen.js";
 
+export { useColors } from "./tokens/colors.js";
+
 export { LEAD_COLUMN } from "./tokens/space.js";
 
 export { AgentTranscript, TRANSCRIPT_LOOK } from "./transcript.js";

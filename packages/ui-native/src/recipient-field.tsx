@@ -10,6 +10,8 @@ import {
   textFieldStyle,
   textInputAutocapitalization,
 } from "@expo/ui/swift-ui/modifiers";
+import type { ManagerFace } from "@repo/features/manager-face";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { useEffect, useRef } from "react";
 import { StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -17,28 +19,40 @@ import { Chip } from "./button.js";
 import { forgetField, noteFieldFocus } from "./field-focus.js";
 import { font } from "./font.js";
 import { BAR_GLASS } from "./glass-bar.js";
+import { AGENT_TILE_LOOK } from "./mark-look.js";
+import { AgentTile } from "./marks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { LAYOUT_SIZE, SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const HOLD = "​";
 
+interface RecipientFieldPick {
+  readonly name: string;
+  readonly face?: ManagerFace | undefined;
+  readonly harness?: ModelProvider | undefined;
+}
+
 export interface RecipientFieldProps {
   readonly lead: string;
-  readonly picked: string | undefined;
+  readonly picked: RecipientFieldPick | undefined;
   readonly typed: string;
   readonly onTyped: (typed: string) => void;
   readonly onUnpick: () => void;
   readonly autoFocus: boolean;
   readonly barRoom?: number | undefined;
+  readonly onRoom?: ((room: number) => void) | undefined;
   readonly testId?: string | undefined;
 }
 
-const styles = StyleSheet.create({ stands: { alignSelf: "stretch" } });
+const styles = StyleSheet.create({
+  stands: { alignSelf: "stretch" },
+  floats: { position: "absolute", top: 0, left: 0, right: 0 },
+});
 
 export function RecipientField(props: RecipientFieldProps) {
-  const { lead, picked, typed, onTyped, onUnpick, autoFocus, barRoom, testId } = props;
+  const { lead, picked, typed, onTyped, onUnpick, autoFocus, barRoom, onRoom, testId } = props;
   const colors = useColors();
   const held = picked === undefined ? typed : HOLD;
   const text = useNativeState(held);
@@ -57,6 +71,12 @@ export function RecipientField(props: RecipientFieldProps) {
     text.set(held);
   }, [held, text]);
 
+  const pickedName = picked?.name;
+
+  useEffect(() => {
+    if (pickedName !== undefined) void field.current?.blur();
+  }, [pickedName]);
+
   const onText = (next: string) => {
     if (picked === undefined) onTyped(next);
     else if (next === "") onUnpick();
@@ -66,7 +86,8 @@ export function RecipientField(props: RecipientFieldProps) {
   return (
     <SafeAreaView
       edges={barRoom === undefined ? ["top"] : []}
-      style={[styles.stands, barRoom === undefined ? undefined : { paddingTop: barRoom }]}
+      style={[styles.floats, barRoom === undefined ? undefined : { paddingTop: barRoom }]}
+      onLayout={(event) => onRoom?.(event.nativeEvent.layout.height)}
     >
       <Host matchContents={{ vertical: true }} style={styles.stands}>
         <HStack
@@ -83,7 +104,20 @@ export function RecipientField(props: RecipientFieldProps) {
           ]}
         >
           <Text modifiers={[type, foregroundStyle(colors.TEXT_MUTED)]}>{lead}</Text>
-          {picked === undefined ? null : <Chip label={picked} onPress={onUnpick} />}
+          {picked === undefined ? null : (
+            <Chip
+              label={picked.name}
+              mark={
+                <AgentTile
+                  face={picked.face}
+                  harness={picked.harness}
+                  size={MARK_SIZE.LEAD}
+                  look={AGENT_TILE_LOOK.BARE}
+                />
+              }
+              onPress={onUnpick}
+            />
+          )}
           <TextField
             ref={field}
             text={text}

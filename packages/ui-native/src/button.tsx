@@ -2,6 +2,7 @@ import {
   Host,
   HStack,
   Image,
+  Label,
   Menu,
   Picker,
   ScrollView,
@@ -283,6 +284,7 @@ const OPTION_LOOKS: ReadonlySet<ChipLook> = new Set([
 type ChipProps = {
   readonly label: string;
   readonly symbol?: Glyph | undefined;
+  readonly mark?: ReactElement | undefined;
   readonly onPress: () => void;
   readonly look?: ChipLook | undefined;
   readonly size?: ChipSize | undefined;
@@ -487,13 +489,17 @@ export function Chip(props: ChipProps) {
       <OptionChip {...props} />
     );
 
+  const { mark } = props;
+
   return (
     <SwiftUIButton
-      {...actContent(label, symbol, "subheadline")}
+      {...(mark === undefined
+        ? actContent(label, symbol, "subheadline")
+        : { children: <Label title={label} icon={mark} /> })}
       onPress={onPress}
       modifiers={[
         buttonStyle("bordered"),
-        ...(symbol === undefined ? [] : [labelStyle("titleAndIcon")]),
+        ...(symbol === undefined && mark === undefined ? [] : [labelStyle("titleAndIcon")]),
         SwiftModifiers.buttonBorderShape("capsule"),
         controlSize("small"),
         tint(colors.TEXT),
