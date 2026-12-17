@@ -5124,6 +5124,34 @@ function askedByChief(items: Readonly<Record<string, readonly InboxItem[]>>) {
   };
 }
 
+function demoRunHoldings(
+  holdings: readonly AppInboxTaskHolding[],
+  onTasks: Readonly<Record<string, readonly InboxItem[]>> | undefined,
+): readonly AppInboxTaskHolding[] {
+  if (onTasks === undefined) return holdings;
+
+  return holdings.flatMap((holding) => {
+    const items = onTasks[holding.taskId];
+
+    if (items === undefined) return [holding];
+
+    if (items.length === 0) return [];
+
+    const updatedAt = Math.max(...items.map((item) => item.updatedAt));
+
+    return [
+      {
+        ...holding,
+        items: items.length,
+        updatedAt,
+        ...(holding.toDo === undefined
+          ? undefined
+          : { toDo: Math.min(holding.toDo, items.length) }),
+      },
+    ];
+  });
+}
+
 function demoRunWaiting(
   waiting: readonly AppInboxTask[],
   moment: DemoRunMoment | undefined,
@@ -5181,22 +5209,28 @@ function demoRunAppState(state: AppStateSnapshot, now: number): AppStateSnapshot
       )
     : {};
 
+  const onTasks = rows === undefined ? undefined : kept(rows[INBOX_SCOPE_KIND.TASK]);
+
   const laid = {
     ...state,
     [LIVE_READ.INBOX_ITEMS]:
-      rows === undefined
+      rows === undefined || onTasks === undefined
         ? read
         : {
             ...read,
             rows: {
-              [INBOX_SCOPE_KIND.TASK]: kept(rows[INBOX_SCOPE_KIND.TASK]),
+              [INBOX_SCOPE_KIND.TASK]: onTasks,
               ...(rows.agents === undefined
                 ? undefined
                 : { agents: askedByChief(kept(rows.agents)) }),
             },
           },
     [LIVE_READ.TRANSCRIPT]: { ...transcripts, ...ran },
-    inbox: { ...state.inbox, waiting: demoRunWaiting(state.inbox.waiting, moment) },
+    inbox: {
+      ...state.inbox,
+      waiting: demoRunWaiting(state.inbox.waiting, moment),
+      tasks: demoRunHoldings(state.inbox.tasks, onTasks),
+    },
   };
 
   DEMO_RUN_STATES.set(state, { moment, state: laid });
