@@ -3759,7 +3759,18 @@ export function AgentSubagentTab({
                 phase={workerWorkingPhase(status)}
                 startedAt={shown ? transcript.runStartedAt : undefined}
                 ended={
-                  transcript.pages === 0 ? undefined : endLineParts(status, transcript.failure)
+                  transcript.pages === 0
+                    ? undefined
+                    : endLineParts(
+                        status,
+                        transcript.failure,
+                        undefined,
+                        false,
+                        undefined,
+                        undefined,
+                        undefined,
+                        owner?.runtime,
+                      )
                 }
                 failureAbout={{ agentId, taskId: owner?.taskId ?? undefined, callId }}
                 onRetry={transcript.onRetry}
