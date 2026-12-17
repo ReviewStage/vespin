@@ -1,7 +1,11 @@
-import { hasRepository } from "@repo/database/models/agent-store";
-import { agentAtWork } from "@repo/features/agent-status";
+import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { CHANGED_FILE_STATUS, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import {
+  AGENT_STATUS,
+  CHANGED_FILE_STATUS,
+  CHECK_SUMMARY,
+  PULL_REQUEST_STATE,
+} from "@repo/features/agent-wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import {
@@ -58,8 +62,14 @@ export const READ_AGENT_CHANGES_INPUT = Schema.Struct({
 });
 
 const NOT_PUSHED_YET =
-  "Nothing is pushed yet: the agent is mid-turn, and its edits so far stand in its sandbox " +
-  "until it pushes them; its transcript shows them.";
+  "Nothing is pushed yet: the agent is mid-turn, and any edits it made so far stand in its " +
+  "sandbox until it pushes them; its transcript shows them.";
+
+const midTurn = (agent: Agent) =>
+  Effect.map(
+    Effect.result(standingsOf([agent])),
+    (read) => Result.isSuccess(read) && read.success(agent).status === AGENT_STATUS.RUNNING,
+  );
 
 const readChangesAsked = Schema.decodeUnknownResult(READ_AGENT_CHANGES_INPUT);
 
@@ -121,8 +131,7 @@ export function runReadAgentChanges(
       const { repository, branch, pullRequest } = published.success;
 
       if (pullRequest === null || !hasRepository(agent)) {
-        const unpushed =
-          branch === null && agentAtWork((yield* standingsOf([agent]))(agent).status);
+        const unpushed = branch === null && (yield* midTurn(agent));
 
         return {
           status: ACTION_RESULT_STATUS.ACCEPTED,
