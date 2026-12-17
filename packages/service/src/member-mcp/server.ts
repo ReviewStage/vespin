@@ -24,7 +24,10 @@ import { MEMBER_MCP_TOOLS, type MemberMcpServices, type MemberMcpToolResult } fr
 const SERVER_INFO = { name: `${PRODUCT_NAME}`, version: "1.0.0" } as const;
 
 const SERVER_INSTRUCTIONS =
-  `In ${PRODUCT_NAME}, a member works through tasks with agents. In each workspace, Managers ` +
+  `In ${PRODUCT_NAME}, a member works through tasks (their issues or tickets) with agents. ` +
+  `Start with ${MEMBER_MCP_TOOL.LIST_WORKSPACES}: a tool that takes a workspace takes ` +
+  `the slug it answers, and a key such as ABC-123 is a ${PRODUCT_NAME} task, which ${MEMBER_MCP_TOOL.READ_TASK} ` +
+  "reads. In each workspace, Managers " +
   "own areas of work, each named by the first line of its instructions, and the member's " +
   "Chief of Staff is their point person; work flows through them as tasks, which coding " +
   `agents carry out. ${FIND_FIRST_WORDS} A Manager plans the work it is handed and starts ` +
@@ -39,7 +42,7 @@ const SERVER_INSTRUCTIONS =
   `Name a thing of ${PRODUCT_NAME}'s as a Markdown link whose words are \`@\` and its name, ` +
   `which ${PRODUCT_NAME} draws as its chip and which opens it anywhere else: ` +
   linkRuleWords(`${LINK_ORIGIN}/<workspace>`) +
-  ` The workspace is the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} names it by.`;
+  " The workspace is its slug.";
 
 const TOOL_FAILED = "This tool could not run just now; try it again in a moment.";
 

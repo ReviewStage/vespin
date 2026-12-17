@@ -757,8 +757,7 @@ const NoInputSchema = Schema.Struct({});
 
 const LIST_WORKSPACES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_WORKSPACES,
-  description:
-    "List the workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, keyPrefix, which every task key of it opens with (such as ACME in ACME-42), the member's role in it (owner, admin, or member), and chiefOfStaffId, the agent id of the member's own Chief of Staff there (absent where none stands yet); and beside them the member themself, by their user id, their name, and their mention link (absent where they belong to no workspace), which a filter or field taking a member's mention link, such as assignee or startedBy, takes in any of their workspaces to mean them. Call it first to learn which workspace to work in, to find the member's Chief of Staff when they ask for theirs, and to name the member when they ask about their own tasks or agents.",
+  description: `List the ${PRODUCT_NAME} workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, keyPrefix, which every task key of it opens with (such as ACME in ACME-42), the member's role in it (owner, admin, or member), and chiefOfStaffId, the agent id of the member's own Chief of Staff there (absent where none stands yet); and beside them the member themself, by their user id, their name, and their mention link (absent where they belong to no workspace), which a filter or field taking a member's mention link, such as assignee or startedBy, takes in any of their workspaces to mean them. Call it first to learn which workspace to work in, to find the member's Chief of Staff when they ask for theirs, and to name the member when they ask about their own tasks or agents.`,
   input: NoInputSchema,
   annotations: READ_ONLY,
   run: () =>
@@ -826,7 +825,7 @@ const ListTasksInputSchema = Schema.Struct({
 const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_TASKS,
   description:
-    "List the tasks of a workspace the member belongs to, started by any member, the Done and " +
+    "List the tasks (issues, tickets) of a workspace the member belongs to, started by any member, the Done and " +
     "Canceled ones among them: each with its id, its key (such as ACME-42), its name, where it " +
     `stands (its status: ${Object.values(TASK_STATUS).join(", ")}) and how much it matters (its ` +
     "priority), who it is assigned to (its assignee's mention link, null for no one), the " +
@@ -870,7 +869,7 @@ const MemberReadTaskInputSchema = Schema.Struct({
 });
 
 const MEMBER_READ_TASK_NAMING =
-  "Read one task the member can open, a teammate's included, by its id or its key (such as " +
+  "Read one task (issue, ticket) the member can open, a teammate's included, by its id or its key (such as " +
   "ACME-42) in whichever of the member's workspaces it stands: its " +
   "id, key, name, where it stands (its status) and how much it matters (its priority), " +
   "who it is assigned to, the Manager it is under (null for none), " +
@@ -943,7 +942,7 @@ const LIST_AGENTS_TASK_WORDS = {
 const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_AGENTS,
   description:
-    "List the coding agents and Managers of a workspace the member belongs to, on any task and " +
+    `List the ${PRODUCT_NAME} agents (coding agents and Managers) of a workspace the member belongs to, on any task and ` +
     "started by any member: each with its id, its title (how the member sees it named), the " +
     "model and effort it runs on with the model's name to say it by, its status " +
     `(${Object.values(AGENT_STATUS).join(", ")}; ${COMPLETED_STATUS_WORDS}) and why where it ` +
@@ -1009,7 +1008,7 @@ const ReadAgentInputSchema = Schema.Struct({
 const MEMBER_READ_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_AGENT,
   description:
-    "Read one coding agent or Manager the member can see, by its id, on any task and started by any " +
+    `Read one ${PRODUCT_NAME} agent, a coding agent or Manager the member can see, by its id, on any task and started by any ` +
     "member, in whichever of the member's workspaces it stands: what " +
     `${MEMBER_MCP_TOOL.LIST_AGENTS} says of it, and the messages waiting in its queue, each ` +
     "by its id, its words cut short, how many files go with it, and whether a member holds it, " +
@@ -1529,7 +1528,7 @@ const FOLLOW_WORDS =
   `agent said and did with ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}.`;
 
 const CreateTaskInputSchema = Schema.Struct({
-  workspace: WORKSPACE_INPUT,
+  workspace: workspaceInput("to make the task in"),
   name: CREATE_TASK_TOOL.inputSchema.fields.name,
   repository: CREATE_TASK_TOOL.inputSchema.fields.repository,
   brief: CREATE_TASK_TOOL.inputSchema.fields.brief,
@@ -1545,7 +1544,7 @@ const CreateTaskInputSchema = Schema.Struct({
 });
 
 const MEMBER_CREATE_TASK_WORDS =
-  "Make a task in a workspace the member belongs to, as the member's own sidebar New task " +
+  "Make a task (issue, ticket) in a workspace the member belongs to, as the member's own sidebar New task " +
   "would: owned by them, on the repository named or none, with their brief and a description to start from where given, and no agent on it; the desktop shows it as one they made. Give " +
   "it a status, a priority, and an assignee where the member said them, and a manager to put " +
   "it under one of the workspace's Managers. Give it a " +
@@ -1900,7 +1899,7 @@ const RESTORE_DESCRIPTION_REVISION_TOOL = memberMcpTool({
 });
 
 const CreateSectionInputSchema = Schema.Struct({
-  workspace: WORKSPACE_INPUT,
+  workspace: workspaceInput("to make the section in"),
   ...CREATE_SECTION_TOOL.inputSchema.fields,
 });
 
@@ -3258,7 +3257,7 @@ const LIST_REPOSITORIES_TOOL = memberMcpTool({
 });
 
 const SetTokenRepositoryInputSchema = Schema.Struct({
-  workspace: WORKSPACE_INPUT,
+  workspace: workspaceInput("to add the repository to or remove it from"),
   repository: REPOSITORY_INPUT,
   added: describeWire(
     Schema.Boolean,
