@@ -854,6 +854,9 @@ const AskStandingSchema = Schema.Struct({
   withdrawnReason: Schema.NullOr(Schema.String),
   withdrawnAt: Schema.NullOr(Schema.Number),
   withdrawnBy: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  withdrawnNote: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ id: Schema.String, chatId: Schema.String })),
+  ),
 });
 
 function askStanding({
@@ -861,10 +864,16 @@ function askStanding({
   withdrawnReason,
   withdrawnAt,
   withdrawnBy = null,
+  withdrawnNote = null,
 }: typeof AskStandingSchema.Type): SQL {
-  const standing = sql`jsonb_strip_nulls(jsonb_build_object('status', ${status}::text, 'withdrawnReason', ${withdrawnReason}::text, 'withdrawnAt', ${withdrawnAt}::bigint, 'withdrawnBy', ${withdrawnBy}::text))`;
+  const note =
+    withdrawnNote === null
+      ? sql`null::jsonb`
+      : sql`jsonb_build_object('id', ${withdrawnNote.id}::text, 'chatId', ${withdrawnNote.chatId}::text)`;
 
-  return sql`(${inboxMessage.ask} - 'withdrawnAt' - 'withdrawnBy') || ${standing}`;
+  const standing = sql`jsonb_strip_nulls(jsonb_build_object('status', ${status}::text, 'withdrawnReason', ${withdrawnReason}::text, 'withdrawnAt', ${withdrawnAt}::bigint, 'withdrawnBy', ${withdrawnBy}::text, 'withdrawnNote', ${note}))`;
+
+  return sql`(${inboxMessage.ask} - 'withdrawnAt' - 'withdrawnBy' - 'withdrawnNote') || ${standing}`;
 }
 
 const ASK_STATUS = sql<string>`${inboxMessage.ask} ->> 'status'`;
@@ -3604,13 +3613,18 @@ export interface WithdrawChat {
   readonly authorName: string;
 }
 
+interface WithdrawNote {
+  readonly id: string;
+  readonly chatId: string;
+}
+
 function keepWithdrawChat(
   agent: Pick<InboxAgent, "userId" | "agentId">,
   itemId: string,
   chat: WithdrawChat,
   reason: string,
   now: Date,
-): InboxStoreEffect<void> {
+): InboxStoreEffect<WithdrawNote | null> {
   return Effect.gen(function* () {
     const { clientKey } = chat;
 
@@ -3647,7 +3661,13 @@ function keepWithdrawChat(
       now,
     });
 
-    if (placed.status !== MANAGER_CHAT_OUTCOME.DONE) yield* deleteMessageRow({ itemId, clientKey });
+    if (placed.status === MANAGER_CHAT_OUTCOME.DONE) {
+      return { id: written.value.id, chatId: chat.chatId };
+    }
+
+    yield* deleteMessageRow({ itemId, clientKey });
+
+    return null;
   });
 }
 
@@ -3673,17 +3693,19 @@ export function closeInboxItem(
         if (Option.isNone(closed)) return Option.none();
         const itemId = closed.value.id;
 
+        const withdrawnNote =
+          chat === undefined ? null : yield* keepWithdrawChat(agent, itemId, chat, reason, now);
+
         const withdrawn = yield* settleOpenAsks({
           itemId,
           except: null,
           status: INBOX_ASK_STATUS.WITHDRAWN,
           withdrawnReason: reason,
           withdrawnAt: now.getTime(),
+          withdrawnNote,
         });
 
         yield* finishSettledAsksLater(withdrawn);
-
-        if (chat !== undefined) yield* keepWithdrawChat(agent, itemId, chat, reason, now);
 
         return Option.some(yield* itemAsWritten(agent.userId, itemId));
       }),

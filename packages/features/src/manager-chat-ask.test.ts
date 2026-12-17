@@ -178,22 +178,26 @@ describe("a member's chat row on a Manager's ask", () => {
 
 const REASON = "Found the answer in the runbook.";
 
-const WITHDRAWN_ASK: InboxMessage = {
-  ...ASK,
-  ask: {
-    type: INBOX_ASK.DECIDE,
-    options: [{ label: "Merge now" }, { label: "Wait" }],
-    status: INBOX_ASK_STATUS.WITHDRAWN,
-    withdrawnReason: REASON,
-    withdrawnAt: 3_000,
-  },
-};
+const WITHDRAW_ROW = "c41d7a20";
 
 const WITHDRAW_NOTE: InboxMessage = {
   id: "0b0e0f0a-0000-4000-8000-000000000003",
   author: INBOX_MESSAGE_AUTHOR.AGENT,
   text: REASON,
   createdAt: 3_000,
+};
+
+const WITHDRAWN_STANDING: NonNullable<InboxMessage["ask"]> = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "Merge now" }, { label: "Wait" }],
+  status: INBOX_ASK_STATUS.WITHDRAWN,
+  withdrawnReason: REASON,
+  withdrawnAt: 3_000,
+};
+
+const WITHDRAWN_ASK: InboxMessage = {
+  ...ASK,
+  ask: { ...WITHDRAWN_STANDING, withdrawnNote: { id: WITHDRAW_NOTE.id, chatId: WITHDRAW_ROW } },
 };
 
 const WITHDRAWN_ITEM: Omit<InboxItem, "thread"> = {
@@ -212,79 +216,56 @@ const WITHDRAWN_ITEM: Omit<InboxItem, "thread"> = {
 
 const WITHDRAWN = chatThreadAsk(WITHDRAWN_ITEM, [WITHDRAWN_ASK, WITHDRAW_NOTE]);
 
+function withdrawRow(id: string, createdAt = 3_000): ManagerChatLiveMessage {
+  return chatRow(id, { text: REASON, threadRoot: ASK_ROW, inboxMessageId: null, createdAt });
+}
+
+function settledLines(lines: ReturnType<typeof chatThreadLinesWithQuiet>) {
+  return lines.map((line) =>
+    line.kind === CHAT_THREAD_LINE.CHAT ? [line.message.id, chatLineSettled(line)] : line.kind,
+  );
+}
+
 describe("an agent's withdraw of its ask in a Manager's chat", () => {
-  it.each([
-    { held: "the ask's thread holds its withdraw note", asked: WITHDRAWN },
-    {
-      held: "the ask's thread lacks its withdraw note",
-      asked: chatThreadAsk(WITHDRAWN_ITEM, [WITHDRAWN_ASK]),
-    },
-  ])("draws the reason once, on the agent's row saying it withdrew, where $held", ({ asked }) => {
+  it("draws the reason once, on the chat row the withdraw names", () => {
     const root = chatRow(ASK_ROW, { createdAt: 500 });
+    const lines = chatThreadLinesWithQuiet([root, withdrawRow(WITHDRAW_ROW)], [WITHDRAWN]);
 
-    const row = chatRow("c41d7a20", {
-      text: REASON,
-      threadRoot: ASK_ROW,
-      inboxMessageId: WITHDRAW_NOTE.id,
-      createdAt: 3_000,
-    });
-
-    const lines = chatThreadLinesWithQuiet([root, row], [asked]);
-
-    expect(
-      lines.map((line) =>
-        line.kind === CHAT_THREAD_LINE.CHAT
-          ? { settled: chatLineSettled(line), text: line.message.text }
-          : line.kind,
-      ),
-    ).toEqual([
-      { settled: undefined, text: "" },
-      { settled: SETTLED_SAID.WITHDREW, text: REASON },
+    expect(settledLines(lines)).toEqual([
+      [ASK_ROW, undefined],
+      [WITHDRAW_ROW, SETTLED_SAID.WITHDREW],
     ]);
   });
 
-  it("leaves an earlier same-worded agent reply plain and draws the withdraw on its own row", () => {
+  it("leaves an earlier same-worded agent reply plain and draws the withdraw on its named row", () => {
     const root = chatRow(ASK_ROW, { createdAt: 500 });
 
-    const earlier = chatRow("c41d7a1f", {
-      text: REASON,
-      threadRoot: ASK_ROW,
-      inboxMessageId: "0b0e0f0a-0000-4000-8000-000000000009",
-      createdAt: 2_000,
-    });
-
-    const withdrew = chatRow("c41d7a20", {
-      text: REASON,
-      threadRoot: ASK_ROW,
-      inboxMessageId: WITHDRAW_NOTE.id,
-      createdAt: 3_000,
-    });
-
     const lines = chatThreadLinesWithQuiet(
-      [root, earlier, withdrew],
-      [chatThreadAsk(WITHDRAWN_ITEM, [WITHDRAWN_ASK])],
+      [root, withdrawRow("c41d7a1f", 2_000), withdrawRow(WITHDRAW_ROW)],
+      [WITHDRAWN],
     );
 
-    expect(
-      lines.map((line) =>
-        line.kind === CHAT_THREAD_LINE.CHAT ? [line.message.id, chatLineSettled(line)] : line.kind,
-      ),
-    ).toEqual([
+    expect(settledLines(lines)).toEqual([
       [ASK_ROW, undefined],
       ["c41d7a1f", undefined],
-      ["c41d7a20", SETTLED_SAID.WITHDREW],
+      [WITHDRAW_ROW, SETTLED_SAID.WITHDREW],
+    ]);
+  });
+
+  it("draws a withdraw that names no row as its own line, never claiming a same-worded reply", () => {
+    const asked = chatThreadAsk(WITHDRAWN_ITEM, [{ ...WITHDRAWN_ASK, ask: WITHDRAWN_STANDING }]);
+    const root = chatRow(ASK_ROW, { createdAt: 500 });
+    const lines = chatThreadLinesWithQuiet([root, withdrawRow(WITHDRAW_ROW)], [asked]);
+
+    expect(settledLines(lines)).toEqual([
+      [ASK_ROW, undefined],
+      [WITHDRAW_ROW, undefined],
+      CHAT_THREAD_LINE.QUIET,
     ]);
   });
 
   it("stands the withdraw apart, so the agent's next words open a message of their own", () => {
     const root = chatRow(ASK_ROW, { createdAt: 500 });
-
-    const withdrew = chatRow("c41d7a20", {
-      text: REASON,
-      threadRoot: ASK_ROW,
-      inboxMessageId: WITHDRAW_NOTE.id,
-      createdAt: 3_000,
-    });
 
     const next = chatRow("c41d7a21", {
       text: "Merging now.",
@@ -292,7 +273,7 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
       createdAt: 3_060,
     });
 
-    const lines = chatThreadLinesWithQuiet([root, withdrew, next], [WITHDRAWN]);
+    const lines = chatThreadLinesWithQuiet([root, withdrawRow(WITHDRAW_ROW), next], [WITHDRAWN]);
 
     expect(lines.map((line, at) => chatLineOpens(line, lines[at - 1]))).toEqual([
       false,
@@ -301,11 +282,11 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
     ]);
   });
 
-  it("counts the withdraw among the thread's replies where the summary leaves its row out", () => {
-    const summary = { count: 2, lastAt: 2_000, repliers: [], asked: [] };
+  it("counts the withdraw once, as the row the thread's summary already counts", () => {
+    const summary = { count: 2, lastAt: 3_000, repliers: [], asked: [] };
 
     expect(chatThreadSummaryReplies(summary, [WITHDRAWN])).toMatchObject({
-      count: 3,
+      count: 2,
       lastAt: 3_000,
     });
   });

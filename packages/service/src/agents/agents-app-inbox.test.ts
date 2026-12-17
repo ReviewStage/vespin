@@ -1507,6 +1507,24 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             },
           ],
         );
+
+        const said = thread[1];
+        assert.ok(said);
+        const db = yield* Database;
+
+        const [note] = yield* db
+          .select({ id: inboxMessage.id, itemId: inboxMessage.itemId })
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, agent.id), eq(inboxMessage.chatId, said.id)));
+
+        assert.ok(note?.itemId);
+
+        const asked = (yield* db
+          .select({ ask: inboxMessage.ask })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, note.itemId))).find((row) => row.ask !== null);
+
+        assert.deepEqual(asked?.ask?.withdrawnNote, { id: note.id, chatId: said.id });
       }),
   );
 

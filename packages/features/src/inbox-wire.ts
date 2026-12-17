@@ -748,6 +748,9 @@ const ASK_STANDING_FIELDS = {
   withdrawnReason: EffectSchema.optionalKey(EffectSchema.String),
   withdrawnAt: EffectSchema.optionalKey(countedNumber),
   withdrawnBy: EffectSchema.optionalKey(EffectSchema.String),
+  withdrawnNote: EffectSchema.optionalKey(
+    EffectSchema.Struct({ id: EffectSchema.String, chatId: EffectSchema.String }),
+  ),
 };
 
 export const inboxReadAskSchema = EffectSchema.Union([
@@ -1998,6 +2001,7 @@ export function knownAsk(ask: InboxReadAsk): InboxAsk | undefined {
     withdrawnReason: _reason,
     withdrawnAt: _at,
     withdrawnBy: _by,
+    withdrawnNote: _note,
     ...kept
   } = ask;
 
