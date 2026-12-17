@@ -368,6 +368,33 @@ test("a window return leaves the feed in the order the reader left it, though ac
   assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
 });
 
+test("the feed keeps its order while it stands open, and lays it anew by latest activity once the reader comes back to it", async () => {
+  handInbox([SUBJECT, BUTTON]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+
+  assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
+
+  await layAppState(() => ({
+    [LIVE_READ.INBOX_ITEMS]: itemsRead([note(SUBJECT.id, SUBJECT.title, [3_000, 5_000]), BUTTON]),
+  }));
+  await settleWindow();
+
+  expect(drawnTitles(), "activity keeps the open feed in place").toEqual([
+    BUTTON.title,
+    SUBJECT.title,
+  ]);
+
+  await visit(`/${ACME.slug}/settings`);
+  await visit(`/${ACME.slug}/inbox`);
+
+  expect(drawnTitles(), "coming back lays the feed by latest activity").toEqual([
+    SUBJECT.title,
+    BUTTON.title,
+  ]);
+});
+
 test("Focus reads the card on show only while the window is focused", async () => {
   handInbox([SUBJECT, BUTTON]);
   const read: string[] = [];
