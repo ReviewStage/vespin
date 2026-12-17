@@ -137,6 +137,7 @@ export const CREDENTIAL_WORDS = {
   MANAGE_USAGE: "Manage usage in ChatGPT",
   USING_RESET: "Using reset",
   API_KEY: "API key",
+  ADD_API_KEY: "Add API key",
   CUSTOM_ENDPOINT: "Custom endpoint",
   MORE_OPTIONS: "More options",
   CANCEL: "Cancel",
@@ -166,6 +167,8 @@ export const CREDENTIAL_WORDS = {
   TOKEN_INVALID: "Anthropic rejected this token. Paste a new one.",
   TOKEN_QUOTA: "Out of usage on your Claude plan.",
   TOKEN_UNREADABLE: "This token can no longer be read. Paste a new one.",
+  TOKEN_REFUSED_BY_ORG:
+    "Your organization turned off Claude subscription access for Claude Code. Ask an Anthropic admin to turn it back on, or add an API key.",
   CHATGPT_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
   CHATGPT_UNREADABLE: "This sign-in can no longer be read.",
   CHATGPT_INELIGIBLE:
@@ -275,6 +278,8 @@ function tokenWords(plan: SubscriptionKeySummary): string {
       return CREDENTIAL_WORDS.TOKEN_QUOTA;
     case PROVIDER_KEY_STATUS.UNREADABLE:
       return CREDENTIAL_WORDS.TOKEN_UNREADABLE;
+    case PROVIDER_KEY_STATUS.INELIGIBLE:
+      return CREDENTIAL_WORDS.TOKEN_REFUSED_BY_ORG;
     default:
       return CREDENTIAL_WORDS.TOKEN_INVALID;
   }
@@ -289,6 +294,12 @@ function signInWords(plan: SubscriptionKeySummary): string {
     default:
       return CREDENTIAL_WORDS.CHATGPT_EXPIRED;
   }
+}
+
+export function planFixAddsKey(provider: PlanProvider, plan: SubscriptionKeySummary): boolean {
+  return (
+    provider === PROVIDER_KEY_PROVIDER.ANTHROPIC && plan.status === PROVIDER_KEY_STATUS.INELIGIBLE
+  );
 }
 
 export function signInFix(plan: SubscriptionKeySummary): string {

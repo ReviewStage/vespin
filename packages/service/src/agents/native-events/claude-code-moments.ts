@@ -277,16 +277,15 @@ const RATE_LIMIT_WINDOWS: ReadonlyMap<
   ["seven_day_sonnet", { windowMins: WEEK_MINS, model: "Sonnet" }],
 ]);
 
-const CREDENTIAL_REFUSED: ReadonlySet<string> = new Set([
-  "authentication_failed",
-  "oauth_org_not_allowed",
-]);
+type AssistantError = NonNullable<Extract<ClaudeCodeMessage, { type: "assistant" }>["error"]>;
+
+const CREDENTIAL_REFUSED = "authentication_failed" satisfies AssistantError;
+
+const SUBSCRIPTION_REFUSED_BY_ORG = "oauth_org_not_allowed" satisfies AssistantError;
 
 const BILLING_REFUSED = "billing_error";
 
-const RATE_LIMITED = "rate_limit" satisfies NonNullable<
-  Extract<ClaudeCodeMessage, { type: "assistant" }>["error"]
->;
+const RATE_LIMITED = "rate_limit" satisfies AssistantError;
 
 type StoredClaudeCodeCallResult = { readonly name: string; readonly input: UnparsedWireValue };
 
@@ -379,8 +378,12 @@ function assistantMoments(message: WireValue): readonly NativeMoment[] {
 
   const { error } = read.value;
 
-  if (error !== undefined && CREDENTIAL_REFUSED.has(error)) {
+  if (error === CREDENTIAL_REFUSED) {
     moments.push({ kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INVALID });
+  }
+
+  if (error === SUBSCRIPTION_REFUSED_BY_ORG) {
+    moments.push({ kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INELIGIBLE });
   }
 
   if (error === BILLING_REFUSED) {

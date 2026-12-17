@@ -17,6 +17,7 @@ import {
   type PlanProvider,
   pastedKeyRejectionWords,
   planDownWords,
+  planFixAddsKey,
   plansOf,
   signInFix,
   planStanding as standing,
@@ -1027,12 +1028,22 @@ function PlanFix({
   provider,
   plan,
   onOpen,
+  onAddKey,
 }: {
   provider: PlanProvider;
   plan: SubscriptionKeySummary;
   onOpen: () => void;
+  onAddKey: () => void;
 }): React.JSX.Element | null {
   if (standing(plan)) return null;
+
+  if (planFixAddsKey(provider, plan)) {
+    return (
+      <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onAddKey}>
+        {WORDS.ADD_API_KEY}
+      </Button>
+    );
+  }
 
   return (
     <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOpen}>
@@ -1080,6 +1091,7 @@ function PlanRow({
   name,
   open,
   onOpen,
+  onAddKey,
   onClose,
   renames,
   onUnconfirmed,
@@ -1091,6 +1103,7 @@ function PlanRow({
   alignWith: readonly UsageMeterRow[];
   open: typeof STEPS.REPLACE | undefined;
   onOpen: (steps: typeof STEPS.REPLACE) => void;
+  onAddKey: () => void;
   onClose: () => void;
   renames: RenameWrite;
   onUnconfirmed: (unconfirmed: boolean) => void;
@@ -1206,7 +1219,12 @@ function PlanRow({
           open === STEPS.REPLACE ? (
             <CancelPress onCancel={onClose} />
           ) : (
-            <PlanFix provider={provider} plan={plan} onOpen={() => onOpen(STEPS.REPLACE)} />
+            <PlanFix
+              provider={provider}
+              plan={plan}
+              onOpen={() => onOpen(STEPS.REPLACE)}
+              onAddKey={onAddKey}
+            />
           )
         }
       </SettingsRow>
@@ -1464,6 +1482,7 @@ function HarnessCredentials({
                     name={names.get(credential.id) ?? HARNESS_PLAN[planProvider].planName}
                     open={rowOpen}
                     onOpen={onRowOpen}
+                    onAddKey={() => openSteps(STEPS.KEY)}
                     onClose={onClose}
                     renames={renames}
                     onUnconfirmed={setUnconfirmed}
