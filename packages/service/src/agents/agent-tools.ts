@@ -2236,6 +2236,7 @@ export const agentWaitStandingOf = (caller: AgentCaller, agentId: string) =>
 
     return Option.some({
       conversationId: agent.conversationId,
+      manager: agent.kind === AGENT_KIND.MANAGER,
       turnId: standing.turn?.id ?? null,
       newestMessageId: newest?.id ?? null,
       edge,

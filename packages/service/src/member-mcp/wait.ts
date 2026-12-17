@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { TOPIC } from "@repo/database/sync/notification";
 import { agentAtWork } from "@repo/features/agent-status";
 import { INBOX_ASK, INBOX_STATUS, inboxWaitsOn, openAskOf } from "@repo/features/inbox-wire";
@@ -9,6 +10,7 @@ import {
   agentToolRejected,
   agentWaitStandingOf,
   callerUserId,
+  cutOnLine,
   orStoreRefusal,
 } from "../agents/agent-tools.js";
 import { threadLineOf } from "../agents/coder-host/inbox.js";
@@ -21,6 +23,7 @@ export const AGENT_WAIT = {
   POLL: Duration.seconds(2),
   PART_CHARS: 16,
   ASK_CHARS: 8,
+  REPLY_CHARS: 16_000,
 } as const;
 
 export const AGENT_WAIT_OUTCOME = {
@@ -51,7 +54,7 @@ const snapshotOf = (call: AgentReadCall, agentId: string) =>
 
     if (Option.isNone(found)) return Option.none();
     const userId = callerUserId(call.caller);
-    const { reading, turnId, newestMessageId, conversationId, edge } = found.value;
+    const { reading, manager, turnId, newestMessageId, conversationId, edge } = found.value;
     const items = yield* memberAgentInboxItems(userId, agentId, INBOX_STATUS.OPEN);
 
     const asks = items.flatMap((item): WaitAsk[] => {
@@ -82,6 +85,9 @@ const snapshotOf = (call: AgentReadCall, agentId: string) =>
 
     return Option.some({
       reading,
+      userId,
+      manager,
+      turnId,
       conversationId,
       asks,
       turn,
@@ -122,28 +128,53 @@ export const FRESH_AGENT_CURSOR = cursorOf({ turn: "", marks: [] });
 export const waitCursorBefore = (call: AgentReadCall, agentId: string) =>
   Effect.map(snapshotOf(call, agentId), Option.map(cursorOf));
 
-function answerOf(snapshot: Snapshot, outcome: AgentWaitOutcome, waited: number): WireRecord {
-  const { reading } = snapshot;
+const replyOf = (snapshot: Snapshot) =>
+  Effect.gen(function* () {
+    if (!snapshot.manager || snapshot.turnId === null) return undefined;
 
-  return {
-    status: ACTION_RESULT_STATUS.ACCEPTED,
-    outcome,
-    agent: {
-      id: reading.id,
-      title: reading.title,
-      status: reading.status,
-      ...(reading.failureReason === undefined
-        ? undefined
-        : { failureReason: reading.failureReason }),
-      ...(reading.waiting === undefined ? undefined : { waiting: reading.waiting }),
-      task: reading.task === null ? null : { ...reading.task },
-    },
-    latest: reading.activity,
-    asks: snapshot.asks.map((ask) => ask.line),
-    cursor: cursorOf(snapshot),
-    waitedSeconds: Math.round(waited / 1000),
-  };
-}
+    const [said] = yield* queryManagerChat(snapshot.userId, snapshot.reading.id, {
+      from: { manager: true },
+      writtenIn: snapshot.turnId,
+      limit: 1,
+    });
+
+    if (said === undefined) return undefined;
+    const cut = cutOnLine(said.text, AGENT_WAIT.REPLY_CHARS);
+
+    return {
+      id: said.id,
+      ...(said.threadRoot === null ? undefined : { threadRoot: said.threadRoot }),
+      text: cut.text,
+      ...(cut.leftOutChars === 0 ? undefined : { leftOutChars: cut.leftOutChars }),
+      at: said.createdAt.toISOString(),
+      ...(said.attachments.length === 0 ? undefined : { files: said.attachments.length }),
+    };
+  });
+
+const answerOf = (snapshot: Snapshot, outcome: AgentWaitOutcome, waited: number) =>
+  Effect.map(replyOf(snapshot), (reply): WireRecord => {
+    const { reading } = snapshot;
+
+    return {
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      outcome,
+      agent: {
+        id: reading.id,
+        title: reading.title,
+        status: reading.status,
+        ...(reading.failureReason === undefined
+          ? undefined
+          : { failureReason: reading.failureReason }),
+        ...(reading.waiting === undefined ? undefined : { waiting: reading.waiting }),
+        task: reading.task === null ? null : { ...reading.task },
+      },
+      latest: reading.activity,
+      ...(reply === undefined ? undefined : { reply }),
+      asks: snapshot.asks.map((ask) => ask.line),
+      cursor: cursorOf(snapshot),
+      waitedSeconds: Math.round(waited / 1000),
+    };
+  });
 
 export function runWaitForAgent(
   call: AgentReadCall,
@@ -160,7 +191,7 @@ export function runWaitForAgent(
       if (Option.isNone(first)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const now = outcomeOf(first.value, since);
 
-      if (now !== undefined) return answerOf(first.value, now, 0);
+      if (now !== undefined) return yield* answerOf(first.value, now, 0);
 
       const held = yield* heldUntil(
         look,
@@ -179,7 +210,7 @@ export function runWaitForAgent(
 
       if (Option.isNone(last)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
 
-      return answerOf(
+      return yield* answerOf(
         last.value,
         outcomeOf(last.value, since) ?? AGENT_WAIT_OUTCOME.STILL_WORKING,
         waited,

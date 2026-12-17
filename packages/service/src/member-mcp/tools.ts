@@ -987,7 +987,10 @@ const WAIT_FOR_AGENT_TOOL = memberMcpTool({
     "failed, latest (one line of what it last said or did), its open asks (each with its threadId " +
     `and askId, which ${MEMBER_MCP_TOOL.ANSWER_ASK} answers, but for a setup card, marked ` +
     "answerInApp, which the member settles in the app), and a cursor: call again with it " +
-    `to go on waiting. ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads the whole of what it said, ` +
+    "to go on waiting. Where a Manager's turn wrote in its chat, reply is that turn's newest " +
+    `message, whole up to ${AGENT_WAIT.REPLY_CHARS} characters, with its id and, where it stands ` +
+    `in a thread, its threadRoot, which ${MEMBER_MCP_TOOL.MESSAGE_AGENT} takes to answer there. ` +
+    `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads the whole of what it said, ` +
     `and ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} a Manager's chat. ` +
     "It only reads: the agent is not told.",
   input: WaitForAgentInputSchema,
