@@ -72,10 +72,10 @@ import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
 import { causeOfChatAsk } from "./from-message.js";
 import {
   askWords,
+  bodyFiles,
   openAskStanding,
   pictureWords,
   postChatAsk,
-  readableBodyFiles,
   readyChatAsk,
   type ThreadPoster,
 } from "./inbox.js";
@@ -620,8 +620,15 @@ export function sentToUser(
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(asked.failure));
     }
 
-    const files =
-      asked === undefined ? yield* readableBodyFiles(poster, text, sandbox) : asked.success.files;
+    const named =
+      asked !== undefined
+        ? Result.succeed<{ readonly files: readonly InboxBodyPicture[] }>(asked.success)
+        : Option.isSome(sentBefore)
+          ? Result.succeed({ files: [] })
+          : yield* bodyFiles(poster, text, sandbox);
+
+    if (Result.isFailure(named)) return agentToolRejected(named.failure);
+    const { files } = named.success;
 
     const chatPictures =
       files.length === 0 || Option.isSome(sentBefore)

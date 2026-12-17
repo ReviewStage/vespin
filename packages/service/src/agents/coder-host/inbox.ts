@@ -804,7 +804,7 @@ function bodyFile(
   );
 }
 
-function bodyFiles(
+export function bodyFiles(
   poster: ThreadPoster,
   body: string,
   sandbox: InboxSandboxDoor,
@@ -821,15 +821,17 @@ function bodyFiles(
 
   return Effect.gen(function* () {
     const read: InboxBodyPicture[] = [];
+    const refusals: string[] = [];
 
     for (const path of paths) {
       const file = yield* bodyFile(poster, path, sandbox);
 
-      if (Result.isFailure(file)) return Result.fail(file.failure);
-
-      if (overPostedBytes(file.success)) return Result.fail(`${KEPT_SIZE_REFUSAL.BODY} ${path}`);
-      read.push(file.success);
+      if (Result.isFailure(file)) refusals.push(file.failure);
+      else if (overPostedBytes(file.success)) refusals.push(`${KEPT_SIZE_REFUSAL.BODY} ${path}`);
+      else read.push(file.success);
     }
+
+    if (refusals.length > 0) return Result.fail(refusals.join("\n"));
 
     const pdfs = new Set(
       read.flatMap((file) => (file.contentType === INBOX_FILE_TYPE.PDF ? [file.path] : [])),
@@ -838,33 +840,6 @@ function bodyFiles(
     const words = pdfs.size === 0 ? body : withoutSandboxPictures(body, (path) => pdfs.has(path));
 
     return Result.succeed({ body: words, files: read });
-  });
-}
-
-export function readableBodyFiles(
-  poster: ThreadPoster,
-  body: string,
-  sandbox: InboxSandboxDoor,
-): Effect.Effect<
-  readonly InboxBodyPicture[],
-  StoreFailure | BlobStoreFailure,
-  DatabaseServices | AttachmentUploads
-> {
-  const paths = [...inboxSandboxPicturePaths(body), ...keptAddressesIn(body)].slice(
-    0,
-    INBOX_BOUNDS.MAX_MESSAGE_PICTURES,
-  );
-
-  return Effect.gen(function* () {
-    const read: InboxBodyPicture[] = [];
-
-    for (const path of paths) {
-      const file = yield* bodyFile(poster, path, sandbox);
-
-      if (Result.isSuccess(file)) read.push(file.success);
-    }
-
-    return read;
   });
 }
 
