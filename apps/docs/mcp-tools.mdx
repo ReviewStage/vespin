@@ -573,7 +573,7 @@ Your open threads, one line each: asks waiting on you first, then other open thr
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string | The workspace to read, by the slug list_workspaces answered; leave it out to list every workspace the member belongs to in one answer, or to read a threadId in whichever of them it stands. (1–48 characters) |
 | `threadId` | string | One thread to read in full, by its id as a list answered it; leave it out to list threads. (1–36 characters) |
 | `before` | string | With threadId, the older a page of its messages answered, to read the page before it; leave it out for the latest. (1–36 characters) |
 | `waitingOnMe` | boolean | true for only the open asks that wait on the member (waitsOnMember); leave it out for every open thread. |

@@ -314,7 +314,7 @@ function boundedMessages(
 
 export function readMemberThread(
   userId: string,
-  workspaceId: string,
+  workspaceIds: readonly string[],
   asked: { readonly threadId: string; readonly before?: string | undefined },
 ) {
   const { threadId, before } = asked;
@@ -323,9 +323,11 @@ export function readMemberThread(
     Effect.gen(function* () {
       const home = yield* readInboxItemHome(userId, threadId);
 
-      if (Option.isNone(home) || home.value.workspaceId !== workspaceId) {
+      if (Option.isNone(home) || !workspaceIds.includes(home.value.workspaceId)) {
         return agentToolRejected(MEMBER_INBOX_REFUSAL.NO_THREAD);
       }
+
+      const { workspaceId } = home.value;
 
       const [stored, page, agentNames] = yield* Effect.all(
         [
