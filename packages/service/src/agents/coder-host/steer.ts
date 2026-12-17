@@ -77,6 +77,7 @@ import { followAsMessaged } from "../../tasks/task-following.js";
 import { handedForMember } from "../agent-reach.js";
 import { answerReachOf } from "../answer-reach.js";
 import { keptHandedImages, senderLabel, turnContent } from "../attached-files.js";
+import { memberMessaged } from "../idle-check-ins.js";
 import { mentionedContext, mentionedServers, NO_MENTIONED_READS } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
 import {
@@ -936,6 +937,7 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
   }
 
   yield* followAsMessaged(userId, agent);
+  yield* memberMessaged(userId);
 
   if (written.sent !== undefined) {
     yield* recordServerEvent(
