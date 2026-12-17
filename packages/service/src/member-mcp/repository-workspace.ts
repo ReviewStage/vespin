@@ -6,7 +6,7 @@ import { Effect, Option, Result } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { logWorkspaceReadFailure } from "../github/github-refusal.js";
 
-export const REPOSITORY_WORKSPACE_REFUSAL = {
+const REPOSITORY_WORKSPACE_REFUSAL = {
   NONE: "Not run: the member belongs to no workspace yet.",
   HELD_BY_NONE: (repository: string, choices: string) =>
     `Not run: no workspace of the member's reaches ${repository} on GitHub, so name the one ` +
