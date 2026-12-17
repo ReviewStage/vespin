@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -42,7 +42,7 @@ import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
-import { runEditChat } from "./manager-chat-tools.js";
+import { runEditChat, runReadChatThread } from "./manager-chat-tools.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SAID_AT = new Date("2026-12-09T12:00:00Z");
@@ -556,6 +556,53 @@ it.layer(getTestDB())("chat_edit", (it) => {
             ],
           },
         );
+      }),
+  );
+});
+
+it.layer(getTestDB())("chat_read_thread", (it) => {
+  it.effect(
+    "names the id of each picture or video a message embeds, which read_comments takes",
+    () =>
+      Effect.gen(function* () {
+        const { manager } = yield* openChat;
+        const video = randomUUID();
+
+        const outcome = yield* writeManagerChatMessage(manager.userId, {
+          agentId: manager.id,
+          id: "c7208bf1",
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorUserId: null,
+          authorName: "Product",
+          text: "Here is the flow.",
+          attachments: [
+            { id: video, mediaType: "video/mp4", caption: "Onboarding flow", byteCount: 1_024 },
+            { name: "notes.txt", mediaType: "text/plain", url: "" },
+          ],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: SAID_AT,
+        });
+
+        expect(outcome.status).toBe(MANAGER_CHAT_OUTCOME.DONE);
+
+        const read = yield* runReadChatThread(
+          callOf(manager),
+          unparsedWire({ message_id: "c7208bf1", response_format: "concise" }),
+        );
+
+        expect(read).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          messages: [
+            {
+              message_id: "c7208bf1",
+              media: [{ id: video, type: "video/mp4", caption: "Onboarding flow" }],
+            },
+          ],
+        });
       }),
   );
 });

@@ -38,7 +38,20 @@ import {
 import { sectionAt } from "@repo/features/description-sections";
 import type { ReadMark } from "@repo/features/read-mark";
 import { isUuid } from "@repo/wire";
-import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseClient, queryBuilder } from "../core/query.js";
@@ -120,6 +133,7 @@ export type DescriptionCommentSubject = { readonly pageId: string } | { readonly
 const ThreadHomeSchema = Schema.Union([
   Schema.Struct({ taskId: Schema.String }),
   Schema.Struct({ attachmentId: Schema.String }),
+  Schema.Struct({ attachmentIds: Schema.Array(Schema.String) }),
   Schema.Struct({ pageId: Schema.String }),
 ]);
 
@@ -129,6 +143,9 @@ function onHome(home: ThreadHome): SQL {
   if ("taskId" in home) return eq(descriptionCommentThread.taskId, home.taskId);
 
   if ("attachmentId" in home) return eq(descriptionCommentThread.attachmentId, home.attachmentId);
+
+  if ("attachmentIds" in home)
+    return inArray(descriptionCommentThread.attachmentId, [...home.attachmentIds]);
 
   return (
     and(
@@ -301,6 +318,33 @@ const lockPicture = SqlSchema.findOneOption({
   Request: PictureAskSchema,
   Result: PictureSchema,
   execute: (ask) => Database.use((db) => pictureQuery(db, ask).for("no key update")),
+});
+
+const copiedFrom = alias(attachment, "copied_from");
+
+const findCommentedCopies = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    attachmentId: Schema.String,
+    workspaceId: Schema.String,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, attachmentId, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ id: attachment.id })
+        .from(descriptionCommentThread)
+        .innerJoin(attachment, eq(attachment.id, descriptionCommentThread.attachmentId))
+        .innerJoin(copiedFrom, eq(copiedFrom.sha256, attachment.sha256))
+        .where(
+          and(
+            eq(copiedFrom.id, attachmentId),
+            ne(attachment.id, attachmentId),
+            attachmentReadableBy(userId),
+            eq(PICTURE_WORKSPACE, workspaceId),
+          ),
+        ),
+    ),
 });
 
 const findPictureOwner = SqlSchema.findOneOption({
@@ -1291,6 +1335,9 @@ function homedOn(held: HeldHome, home: ThreadHome): boolean {
 
   if ("attachmentId" in home) return held.attachmentId === home.attachmentId;
 
+  if ("attachmentIds" in home)
+    return held.attachmentId !== null && home.attachmentIds.includes(held.attachmentId);
+
   return held.taskId === null && held.pageId === home.pageId;
 }
 
@@ -1945,6 +1992,32 @@ export function readMediaCommentThreads(
     if (Option.isNone(picture)) return Option.none();
 
     return Option.some(yield* threadsOf({ attachmentId: picture.value.id }, { readerId: userId }));
+  });
+}
+
+export function readMediaCopiesCommentThreads(
+  userId: string,
+  attachmentId: string,
+  workspaceId?: string,
+): TaskStoreEffect<Option.Option<readonly DescriptionCommentThread[]>> {
+  return Effect.gen(function* () {
+    const picture = pictureReached(
+      isUuid(attachmentId) ? yield* findPicture({ userId, attachmentId }) : Option.none(),
+      workspaceId,
+    );
+
+    if (Option.isNone(picture)) return Option.none();
+    const { id } = picture.value;
+
+    const copies = yield* findCommentedCopies({
+      userId,
+      attachmentId: id,
+      workspaceId: picture.value.workspaceId,
+    });
+
+    const attachmentIds = [id, ...copies.map((copy) => copy.id)];
+
+    return Option.some(yield* threadsOf({ attachmentIds }, { readerId: userId }));
   });
 }
 

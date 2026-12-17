@@ -251,6 +251,22 @@ function reactionsShown(given: readonly ManagerChatReactionGiven[] | undefined) 
   };
 }
 
+function mediaShown(message: ManagerChatMessage) {
+  const media = message.attachments.flatMap((attachment) =>
+    "id" in attachment
+      ? [
+          {
+            id: attachment.id,
+            type: attachment.mediaType,
+            ...(attachment.caption === undefined ? undefined : { caption: attachment.caption }),
+          },
+        ]
+      : [],
+  );
+
+  return media.length === 0 ? undefined : { media };
+}
+
 function shown(
   message: ManagerChatMessage,
   format: string | undefined,
@@ -266,6 +282,7 @@ function shown(
     from,
     ...(answer === undefined ? undefined : { answer }),
     text: message.text,
+    ...mediaShown(message),
     ...thread,
     ...(message.editedAt === null ? undefined : { edited: true }),
     ...reactionsShown(reactions),

@@ -8,7 +8,7 @@ import {
   readCommentThread,
   readDescriptionCommentThread,
   readDescriptionCommentThreads,
-  readMediaCommentThreads,
+  readMediaCopiesCommentThreads,
   readPageCommentThreads,
 } from "@repo/database/models/description-comments";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -24,6 +24,7 @@ import {
   descriptionCommentMediaIdSchema,
   descriptionCommentWordsSchema,
 } from "@repo/features/description-comment-wire";
+import { isUuid } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { TASK_REF_INPUT, TASK_REF_WORDS } from "../agents/task-ref.js";
@@ -52,6 +53,7 @@ export const COMMENT_TOOL_REFUSAL = {
   NO_THREAD: "No thread of this task has that id; read_comments lists them.",
   NO_THREAD_SEEN: "No thread you can open in your workspace has that id; read_comments lists them.",
   NO_MEDIA: "No picture or video you can open in your workspace has that id.",
+  SHORT_MEDIA: `media takes a picture's or video's whole id, as ${AGENT_TOOL.SHOW_MEDIA} answered it or ${AGENT_TOOL.READ_CHAT_THREAD} names it on a chat message, never the start of one.`,
   NO_PAGE: `No page you can open in your workspace has that id; ${AGENT_TOOL.READ_PAGE} reads one by its id.`,
   NO_TASK: `No task of your workspace has that id; ${AGENT_TOOL.LIST_TASKS} names them.`,
   RESOLVED: `The thread is resolved; reopen it with ${AGENT_TOOL.UPDATE_COMMENT} before replying.`,
@@ -309,7 +311,9 @@ export function runCommentTool(
           }
 
           if (media === undefined) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_SUBJECT);
-          const threads = yield* readMediaCommentThreads(writer.userId, media, workspaceId);
+
+          if (!isUuid(media)) return commentToolRejected(COMMENT_TOOL_REFUSAL.SHORT_MEDIA);
+          const threads = yield* readMediaCopiesCommentThreads(writer.userId, media, workspaceId);
 
           if (Option.isNone(threads)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_MEDIA);
 
