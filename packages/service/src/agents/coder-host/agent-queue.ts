@@ -214,7 +214,18 @@ export const queueAtTurnEnd = Effect.fn("web/queueAtTurnEnd")(function* (
     );
 
     if (decided?.outcome === CARRY_ON_OUTCOME.RESUME && turn !== undefined) {
-      if (yield* carriedOn(sessionsFor, agent, turn.id, decided.reason)) return;
+      if (
+        yield* carriedOn(
+          sessionsFor,
+          agent,
+          turn.id,
+          decided.reason,
+          undefined,
+          decided.freshSandbox,
+        )
+      ) {
+        return;
+      }
     }
 
     if (decided?.outcome === CARRY_ON_OUTCOME.QUEUE_NEXT) {

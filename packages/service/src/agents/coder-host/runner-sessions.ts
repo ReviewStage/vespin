@@ -2892,10 +2892,22 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
           const { agentId } = found.value;
 
-          if (agentId !== undefined) yield* recordAgentRunnerToken(userId, agentId, null);
-          yield* machine.discard(found.value);
+          const discard = Effect.gen(function* () {
+            const latest = yield* machine.findPlace(userId, sessionId);
 
-          return { outcome: SESSION_RESET_OUTCOME.RESET } as const;
+            if (Option.isNone(latest) || !(yield* ownsPlace(latest.value))) {
+              return { outcome: SESSION_RESET_OUTCOME.NO_ACTIVE_SESSION } as const;
+            }
+
+            if (agentId !== undefined) yield* recordAgentRunnerToken(userId, agentId, null);
+            yield* machine.discard(latest.value);
+
+            return { outcome: SESSION_RESET_OUTCOME.RESET } as const;
+          });
+
+          return agentId === undefined
+            ? yield* discard
+            : yield* holdingRunner(agentId, discard, CODER.RUNNER_LEASE.SEND_WAIT);
         }).pipe(
           Effect.catch(unavailable("reset")),
           Effect.annotateLogs(agentLogIds({}, sessionId)),
