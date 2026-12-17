@@ -30,7 +30,7 @@ const GREETED = { messages: [line(MANAGER_CHAT_AUTHOR.AGENT, 1)] };
 describe("managerFirstAsk", () => {
   it("asks the Chief of Staff for work before the member has said anything", () => {
     expect(managerFirstAsk({ messages: [] }, "Chief of Staff", MANAGER_ROLE.CHIEF_OF_STAFF)).toBe(
-      CHIEF_FIRST_ASK,
+      "Ask your Chief of Staff to build, fix, or investigate anything",
     );
     expect(managerFirstAsk(GREETED, "Chief of Staff", MANAGER_ROLE.CHIEF_OF_STAFF)).toBe(
       CHIEF_FIRST_ASK,
@@ -39,7 +39,7 @@ describe("managerFirstAsk", () => {
 
   it("names any other Manager in its first ask", () => {
     expect(managerFirstAsk(GREETED, "Release manager", null)).toBe(
-      "Ask Release manager to work on something…",
+      "Ask Release manager to work on something",
     );
   });
 

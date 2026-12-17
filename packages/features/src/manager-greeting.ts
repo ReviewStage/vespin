@@ -11,7 +11,7 @@ export function managerGreeting(name: string | null, role?: ManagerRole | null):
   return `Hi, I'm ${who}. Tell me what you want handled and I'll turn it into tasks, start agents on them, keep track of their pull requests, and come back to you only when something needs your call. What should I take on first?`;
 }
 
-export const CHIEF_FIRST_ASK = "Ask your Chief of Staff to build, fix, or investigate anything…";
+export const CHIEF_FIRST_ASK = "Ask your Chief of Staff to build, fix, or investigate anything";
 
 export function managerFirstAsk(
   chat:
@@ -34,5 +34,5 @@ export function managerFirstAsk(
 
   return role === MANAGER_ROLE.CHIEF_OF_STAFF
     ? CHIEF_FIRST_ASK
-    : `Ask ${name} to work on something…`;
+    : `Ask ${name} to work on something`;
 }
