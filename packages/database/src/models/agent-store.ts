@@ -54,6 +54,7 @@ import {
   TURN_OPEN,
   TURN_STATUS,
   TURN_TERMINAL,
+  type TurnStatus,
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
@@ -1646,6 +1647,12 @@ const AgentsOfWorkspaceSchema = Schema.Struct({
   automation: Schema.NullOr(Schema.Boolean),
   automationId: Schema.NullOr(Schema.String),
   taskStatus: Schema.NullOr(taskStatusSchema),
+  newestTurn: Schema.NullOr(
+    Schema.Struct({
+      statuses: Schema.Array(Schema.Literals(Object.values(TURN_STATUS))),
+      none: Schema.Boolean,
+    }),
+  ),
   pullRequest: Schema.NullOr(Schema.Struct({ repository: Schema.String, number: Schema.Number })),
   except: Schema.NullOr(Schema.String),
   around: Schema.NullOr(AgentAroundSchema),
@@ -1691,6 +1698,24 @@ function linkedPullRequest(pullRequest: { readonly repository: string; readonly 
   );
 }
 
+function newestTurnStands(asked: NewestTurnAsked): SQL {
+  const ofAgent = eq(turns.conversationId, agentTable.conversationId);
+
+  const newest = queryBuilder
+    .select({ status: turns.status })
+    .from(turns)
+    .where(ofAgent)
+    .orderBy(desc(turns.queuedAt), desc(turns.id))
+    .limit(1);
+
+  const none = notExists(queryBuilder.select({ one: turns.id }).from(turns).where(ofAgent));
+
+  const statuses =
+    asked.statuses.length === 0 ? undefined : inArray(sql`(${newest})`, [...asked.statuses]);
+
+  return or(statuses, asked.none ? none : undefined) ?? sql`false`;
+}
+
 function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
   const { userId, organizationId, repository, taskId, words, except } = request;
 
@@ -1719,6 +1744,7 @@ function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
             .from(task)
             .where(and(eq(task.id, agentTable.taskId), eq(task.status, request.taskStatus))),
         ),
+    request.newestTurn === null ? undefined : newestTurnStands(request.newestTurn),
     taskId === null ? undefined : eq(agentTable.taskId, taskId),
     words === null ? undefined : agentNamed(words),
     request.pullRequest === null ? undefined : linkedPullRequest(request.pullRequest),
@@ -2682,6 +2708,11 @@ export function listAgentLines(
 
 type AgentAround = typeof AgentAroundSchema.Type;
 
+export interface NewestTurnAsked {
+  readonly statuses: readonly TurnStatus[];
+  readonly none: boolean;
+}
+
 interface WorkspaceAgentsAsked {
   readonly repository?: string;
   readonly taskId?: string;
@@ -2693,6 +2724,7 @@ interface WorkspaceAgentsAsked {
   readonly automation?: boolean;
   readonly automationId?: string;
   readonly taskStatus?: TaskStatus;
+  readonly newestTurn?: NewestTurnAsked;
   readonly pullRequest?: { readonly repository: string; readonly number: number };
   readonly except?: string;
   readonly around?: AgentAround;
@@ -2714,6 +2746,7 @@ function workspaceRequest(userId: string, organizationId: string, options: Works
     automation: options.automation ?? null,
     automationId: options.automationId ?? null,
     taskStatus: options.taskStatus ?? null,
+    newestTurn: options.newestTurn ?? null,
     pullRequest: options.pullRequest ?? null,
     except: options.except ?? null,
     around: options.around ?? null,

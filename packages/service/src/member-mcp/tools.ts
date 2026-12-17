@@ -850,6 +850,7 @@ const ListAgentsInputSchema = Schema.Struct({
   manager: LIST_AGENTS_TOOL.inputSchema.fields.manager,
   archived: LIST_AGENTS_TOOL.inputSchema.fields.archived,
   startedBy: LIST_AGENTS_TOOL.inputSchema.fields.startedBy,
+  status: LIST_AGENTS_TOOL.inputSchema.fields.status,
   taskStatus: LIST_AGENTS_TOOL.inputSchema.fields.taskStatus,
   pullRequest: LIST_AGENTS_TOOL.inputSchema.fields.pullRequest,
   offset: LIST_AGENTS_TOOL.inputSchema.fields.offset,
@@ -885,7 +886,8 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand, which offset ` +
     "reads the next page by. Pass words to search by words of an agent's title, its task's " +
     "name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the " +
-    "Managers alone, archived, startedBy, taskStatus, or pullRequest to narrow it further, or " +
+    "Managers alone, status for the agents at work now or idle, archived, startedBy, taskStatus, " +
+    "or pullRequest to narrow it further, or " +
     `a taskId for one task's agents. ${FIND_FIRST_WORDS} ` +
     `${ACROSS_WORKSPACES_AGENTS_WORDS} Failed covers a session that ` +
     "ended for good, which no message reaches again; an agent still running long after its " +

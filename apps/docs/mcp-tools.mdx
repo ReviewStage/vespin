@@ -296,6 +296,7 @@ Coding agents and Managers, newest first, 50 a page, with each one's status, mod
 | `manager` | boolean | true for only the Managers, false for only the coding agents; leave it out for both. |
 | `archived` | boolean | true for only the archived agents, false for only those not archived; leave it out for both. |
 | `startedBy` | string | Only the agents this member started, by their mention link, `[@Name](…/person/&lt;id&gt;)`, or its address alone; leave it out for every member's. (1–2000 characters) |
+| `status` | array of `starting` \| `running` \| `completed` \| `failed` \| `cancelled` | Only the agents whose status is one of these, such as ["running"] for those at work now. completed means idle between turns, an agent never sent a message included; leave it out for every status. (1–5 items) |
 | `taskStatus` | string | Only the agents on a task that stands here, such as done. (backlog, todo, in-progress, done, or canceled) |
 | `pullRequest` | object | Only the agents behind this pull request, which opened it or work on its branch, by its repository as owner/name and its number; their task says what it was for. |
 | `offset` | integer | How many of the matching agents to pass over: the nextOffset an earlier list answered, to read the next page; leave it out for the first. (at least 0) |
