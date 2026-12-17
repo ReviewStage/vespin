@@ -1,6 +1,7 @@
 import { Array as Arr, Predicate, Struct } from "effect";
 import type { IntegrationProvider } from "./integration-wire.js";
 import { COMPUTER_ACTION, type ComputerAction } from "./machine-command-wire.js";
+import { cardTitle } from "./plain-words.js";
 import { countWords } from "./words.js";
 
 export const CALL_KIND = {
@@ -310,7 +311,11 @@ export function isAgentCallKind(kind: CallKind): kind is AgentCallKind {
 export function agentCallLine(kind: AgentCallKind, subject: string | undefined): CallLine {
   const words = AGENT_CALL_WORDS[kind];
 
-  return { verb: words.verb, subject: words.subject ? subject : undefined, code: false };
+  return {
+    verb: words.verb,
+    subject: words.subject && subject !== undefined ? cardTitle(subject) : undefined,
+    code: false,
+  };
 }
 
 const MADE_CALL_WORDS = {
