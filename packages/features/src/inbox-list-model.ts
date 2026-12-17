@@ -917,7 +917,7 @@ export interface InboxListView<Holder extends InboxAnyHolder = InboxHolder> {
   readonly runs?: InboxRunsView | undefined;
 }
 
-const INBOX_RUN = {
+export const INBOX_RUN = {
   PINNED: "pinned",
   REST: "rest",
 } as const;
@@ -925,6 +925,11 @@ const INBOX_RUN = {
 export type InboxRun = (typeof INBOX_RUN)[keyof typeof INBOX_RUN];
 
 export const INBOX_RUNS: readonly InboxRun[] = [INBOX_RUN.PINNED, INBOX_RUN.REST];
+
+export const INBOX_RUN_LABEL = {
+  [INBOX_RUN.PINNED]: "Pinned",
+  [INBOX_RUN.REST]: "Everything else",
+} as const satisfies Record<InboxRun, string>;
 
 interface InboxRunsView {
   readonly counts: Readonly<Record<InboxRun, number>>;
