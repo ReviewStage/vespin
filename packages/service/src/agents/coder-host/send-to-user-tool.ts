@@ -621,9 +621,11 @@ export function sentToUser(
     }
 
     const named =
-      asked === undefined
-        ? yield* bodyFiles(poster, text, sandbox)
-        : Result.succeed<{ readonly files: readonly InboxBodyPicture[] }>(asked.success);
+      asked !== undefined
+        ? Result.succeed<{ readonly files: readonly InboxBodyPicture[] }>(asked.success)
+        : Option.isSome(sentBefore)
+          ? Result.succeed({ files: [] })
+          : yield* bodyFiles(poster, text, sandbox);
 
     if (Result.isFailure(named)) return agentToolRejected(named.failure);
     const { files } = named.success;

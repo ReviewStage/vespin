@@ -513,6 +513,39 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
   );
 
   it.effect(
+    "a retry of a sent message answers that message, though its picture has since left the sandbox",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const call = callOf(manager, randomUUID());
+
+        const emptied: InboxSandboxDoor = () =>
+          Promise.resolve({
+            checkout: CODER.CHECKOUT_PATH,
+            readFile: () => Promise.resolve(null),
+            writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
+          });
+
+        const first = yield* runSendToUser(
+          call,
+          unparsedWire({ text: WITH_SCREENSHOT }),
+          sandboxWithScreenshot,
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+        const retry = yield* runSendToUser(
+          call,
+          unparsedWire({ text: WITH_SCREENSHOT }),
+          emptied,
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+        expect(retry, JSON.stringify(retry)).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          message_id: first.message_id,
+        });
+      }),
+  );
+
+  it.effect(
     "pictures that name nothing it may read are refused, each named, and write no chat line",
     () =>
       Effect.gen(function* () {
