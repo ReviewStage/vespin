@@ -13,8 +13,21 @@ function markLabel(count: number, unread: boolean): string {
 const UNREAD_DOT =
   "ui-picture-comment-unread pointer-events-none absolute -top-ui-4 -right-ui-4 size-corner-badge-glyph rounded-disc border-2 border-ground bg-accent-ink";
 
+export const PICTURE_COMMENT_MARK_PLACE = {
+  CORNER: "corner",
+  OVERHANG: "overhang",
+} as const;
+
+export type PictureCommentMarkPlace =
+  (typeof PICTURE_COMMENT_MARK_PLACE)[keyof typeof PICTURE_COMMENT_MARK_PLACE];
+
+const MARK_PLACE_CLASS = {
+  [PICTURE_COMMENT_MARK_PLACE.CORNER]: "top-ui-6 right-ui-6",
+  [PICTURE_COMMENT_MARK_PLACE.OVERHANG]: "-top-ui-8 -right-ui-24",
+} as const satisfies Record<PictureCommentMarkPlace, string>;
+
 const MARK =
-  "ui-picture-comment-mark absolute top-ui-6 right-ui-6 inline-flex items-center gap-ui-4 rounded-ui-full border border-border-strong bg-ground px-ui-6 font-emphasis text-caption-inline text-foreground tabular-nums [&>svg]:size-ui-12";
+  "ui-picture-comment-mark absolute inline-flex items-center gap-ui-4 rounded-ui-full border border-border-strong bg-ground px-ui-6 font-emphasis text-caption-inline text-foreground tabular-nums [&>svg]:size-ui-12";
 
 const MARK_PRESS =
   "m-0 cursor-press py-0 transition-[background-color] duration-(--ui-duration-hover) ease-motion-exit hover:not-active:bg-well active:bg-fill-pressed pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-touch pointer-coarse:before:[transform:translate(-50%,-50%)] pointer-coarse:before:content-['']";
@@ -22,13 +35,17 @@ const MARK_PRESS =
 export function PictureCommentMark({
   count,
   unread = false,
+  place = PICTURE_COMMENT_MARK_PLACE.CORNER,
   onPress,
 }: {
   count: number;
   unread?: boolean | undefined;
+  place?: PictureCommentMarkPlace | undefined;
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
 }): React.JSX.Element | null {
   if (count <= 0) return null;
+
+  const mark = `${MARK} ${MARK_PLACE_CLASS[place]}`;
 
   const words = (
     <>
@@ -40,11 +57,11 @@ export function PictureCommentMark({
   );
 
   if (onPress === undefined) {
-    return <span className={`${MARK} pointer-events-none`}>{words}</span>;
+    return <span className={`${mark} pointer-events-none`}>{words}</span>;
   }
 
   return (
-    <button type="button" className={`${MARK} ${MARK_PRESS}`} onClick={onPress}>
+    <button type="button" className={`${mark} ${MARK_PRESS}`} onClick={onPress}>
       {words}
     </button>
   );
