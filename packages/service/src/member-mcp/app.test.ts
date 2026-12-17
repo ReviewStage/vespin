@@ -65,6 +65,7 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
 import { NEW_MEMORY } from "../agents/memory-tools.js";
+import { assigneeIdOf } from "../agents/task-assignee.js";
 import { DESKTOP_OAUTH_CLIENT } from "../auth/oauth-clients.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
@@ -118,6 +119,13 @@ const decodeInbox = Schema.decodeUnknownSync(
 );
 
 const decodeAgents = Schema.decodeUnknownSync(Schema.Struct({ agents: IdsSchema }));
+
+const decodeWorkspaces = Schema.decodeUnknownSync(
+  Schema.Struct({
+    member: Schema.Struct({ userId: Schema.String, mention: Schema.String }),
+    workspaces: IdsSchema,
+  }),
+);
 
 const decodeWait = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -450,6 +458,7 @@ it.effect(
 
       const slugOf = (workspaceId: string) => `workspace-${workspaceId}`;
 
+      const listed = yield* call(MEMBER_MCP_TOOL.LIST_WORKSPACES, {});
       const unnamed = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { workspace: "nowhere" });
       const tasks = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { workspace: slugOf(rows.own) });
       const agents = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { workspace: slugOf(rows.own) });
@@ -574,6 +583,25 @@ it.effect(
         "ending a completed item's reminder keeps it completed",
       );
       assert.deepEqual(unsaved.items, []);
+
+      const { member: named, workspaces } = decodeWorkspaces(JSON.parse(listed.text));
+
+      assert.deepEqual(
+        [named.userId, assigneeIdOf(named.mention)],
+        [member.userId, member.userId],
+        "list_workspaces names the member by an id and a mention link a filter reads as them",
+      );
+      assert.deepEqual(
+        workspaces.map(({ id }) => id).toSorted(),
+        [rows.own, rows.second].toSorted(),
+      );
+
+      for (const read of [tasks, agents, ...owns]) {
+        assert.ok(
+          !read.text.includes('"isYourTask"') && !read.text.includes('"onYourTask"'),
+          `a member, who works on no task, is never told whether one is theirs: ${read.text}`,
+        );
+      }
 
       assert.equal(unnamed.refused, true);
       assert.ok(

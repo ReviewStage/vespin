@@ -301,9 +301,5 @@ export const agentTaskOf = (
 
 export interface AgentTaskReading {
   readonly task: AgentTask | null;
-  readonly onYourTask: boolean;
-}
-
-export function taskReading(task: AgentTask | null, ownTask: string | null): AgentTaskReading {
-  return { task, onYourTask: task !== null && task.id === ownTask };
+  readonly onYourTask?: boolean;
 }
