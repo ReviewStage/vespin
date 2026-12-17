@@ -3216,7 +3216,7 @@ const LIST_REPOSITORIES_TOOL = memberMcpTool({
 });
 
 const SetTokenRepositoryInputSchema = Schema.Struct({
-  workspace: WORKSPACE_INPUT,
+  workspace: workspaceInput("to add the repository to or remove it from"),
   repository: REPOSITORY_INPUT,
   added: describeWire(
     Schema.Boolean,
