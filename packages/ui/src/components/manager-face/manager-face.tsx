@@ -15,6 +15,7 @@ import { MANAGER_FACE_CHARACTER_DRAWING as CHARACTER } from "./manager-face-char
 export const MANAGER_FACE_SIZE = {
   ROW: "row",
   MESSAGE: "message",
+  HEADER: "header",
   WORDS: "words",
 } as const;
 
@@ -41,6 +42,7 @@ const FILL_CLASS = {
 const SEAT_CLASS = {
   [MANAGER_FACE_SIZE.ROW]: "size-manager-face-row",
   [MANAGER_FACE_SIZE.MESSAGE]: "size-manager-face-message",
+  [MANAGER_FACE_SIZE.HEADER]: "size-manager-face-header",
   [MANAGER_FACE_SIZE.WORDS]: "size-words-glyph",
 } as const satisfies Record<ManagerFaceSize, string>;
 

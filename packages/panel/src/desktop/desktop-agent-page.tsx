@@ -93,6 +93,7 @@ import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.
 import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ThreadStanding } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
+import { ManagerInstructionsProvider } from "../tasks/manager-chat-intro.js";
 import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
 import {
@@ -123,7 +124,7 @@ import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js"
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { selectDeveloperMode, selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
-import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
+import { type AgentActions, agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import {
   AGENT_THING,
   AgentPageLoading,
@@ -305,15 +306,15 @@ function useOwnAgentThreads(
 
 function OwnAgentHead({
   tasks,
-  agents,
   agent,
+  actions,
   label,
   away,
   phoneStart,
 }: {
   tasks: TasksControl;
-  agents: AgentsControl;
   agent: ListedAgent;
+  actions: AgentActions;
   label: string;
   away: TaskHeadBack | undefined;
   phoneStart: React.ReactNode;
@@ -321,14 +322,6 @@ function OwnAgentHead({
   const { shown } = tasks;
   const titleMenu = useMenu(shown);
   const ownChief = isOwnChiefOfStaff(agent, tasks.me);
-
-  const actions = useAgentActions(agent, agents, {
-    label,
-    shown,
-    terminals: {},
-    onDeleted: away?.onPress,
-    faceIn: away === undefined ? FACE_IN.EDITOR : FACE_IN.PANEL,
-  });
 
   const editor = useRef<InlineEditHandle | null>(null);
 
@@ -629,6 +622,15 @@ function OwnAgentPage({
 
   const views = useTabViews();
   const label = agentName(agent, agents.models);
+
+  const actions = useAgentActions(agent, agents, {
+    label,
+    shown: tasks.shown,
+    terminals: {},
+    onDeleted: away?.onPress,
+    faceIn: away === undefined ? FACE_IN.EDITOR : FACE_IN.PANEL,
+  });
+
   const pagePlace = useMemo(() => ({ agentId: agent.id }), [agent.id]);
   const cards = taskCards({ agents, held: views.held, chosen: () => false, pages: pagePlace });
   const findSubject = useMemo(() => ({ agent: agent.id }), [agent.id]);
@@ -949,8 +951,8 @@ function OwnAgentPage({
               >
                 <OwnAgentHead
                   tasks={tasks}
-                  agents={agents}
                   agent={agent}
+                  actions={actions}
                   label={label}
                   away={away}
                   phoneStart={phoneStart}
@@ -1023,23 +1025,27 @@ function OwnAgentPage({
                                 subject={findSubject}
                               >
                                 <ChatPlaceProvider value={manager ? held.chat : undefined}>
-                                  <AgentPane
-                                    label={label}
-                                    tabbed={false}
-                                    tab={agentTab(agent.id)}
-                                    agents={agents}
-                                    shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                                    views={views}
-                                    onOpenDelegation={(_agent, callId, _task, status) =>
-                                      views.onWorkerStatus(callId, status)
-                                    }
-                                    onOpenPullRequest={openPullRequest}
-                                    onOpenTarget={openTarget}
-                                    cards={cards}
-                                    threads={tabbed ? undefined : threads}
-                                    chat={chat}
-                                    readOnly={manager && view === MANAGER_VIEW.TRANSCRIPT}
-                                  />
+                                  <ManagerInstructionsProvider
+                                    value={manager ? actions.doors.onSettings : undefined}
+                                  >
+                                    <AgentPane
+                                      label={label}
+                                      tabbed={false}
+                                      tab={agentTab(agent.id)}
+                                      agents={agents}
+                                      shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                                      views={views}
+                                      onOpenDelegation={(_agent, callId, _task, status) =>
+                                        views.onWorkerStatus(callId, status)
+                                      }
+                                      onOpenPullRequest={openPullRequest}
+                                      onOpenTarget={openTarget}
+                                      cards={cards}
+                                      threads={tabbed ? undefined : threads}
+                                      chat={chat}
+                                      readOnly={manager && view === MANAGER_VIEW.TRANSCRIPT}
+                                    />
+                                  </ManagerInstructionsProvider>
                                 </ChatPlaceProvider>
                               </FindScope>
                             )}

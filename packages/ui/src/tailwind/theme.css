@@ -935,6 +935,7 @@
   --color-file-icon-mauve: var(--file-icon-mauve);
   --spacing-manager-face-row: var(--spacing-avatar-row);
   --spacing-manager-face-message: var(--spacing-avatar-card);
+  --spacing-manager-face-header: calc(var(--ui-space-48) + var(--ui-space-8));
   --color-manager-face-yellow: var(--ui-color-manager-face-yellow);
   --color-manager-face-green: var(--ui-color-manager-face-green);
   --color-manager-face-blue: var(--ui-color-manager-face-blue);

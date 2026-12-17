@@ -13,3 +13,11 @@ export function managerGreeting(name: string | null, role?: ManagerRole | null):
 export function managerAsk(name: string): string {
   return `Ask ${name} to build a new feature, fix a bug, or something else`;
 }
+
+export const MANAGER_CHAT_INTRO = {
+  EDIT: "Edit instructions",
+} as const;
+
+export function managerChatIntro(name: string): string {
+  return `This is the start of your chat with ${name}.`;
+}

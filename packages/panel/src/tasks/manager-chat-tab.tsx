@@ -73,6 +73,7 @@ import {
 import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
+import { dayText, sameDay } from "@repo/features/time-format";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
@@ -194,6 +195,7 @@ import {
   withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
+import { ChatDayRule, ManagerChatIntro } from "./manager-chat-intro.js";
 import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
 import { type ChatPin, chatPinnedBy, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
@@ -688,6 +690,8 @@ function sendingLinesOf(
 }
 
 const CHAT_ROW = {
+  INTRO: "intro",
+  DAY: "day",
   SETUP: "setup",
   MESSAGE: "message",
   ANSWER: "answer",
@@ -699,6 +703,8 @@ const CHAT_ROW = {
 } as const;
 
 type ChatRow =
+  | { readonly kind: typeof CHAT_ROW.INTRO; readonly key: string }
+  | { readonly kind: typeof CHAT_ROW.DAY; readonly key: string; readonly at: number }
   | { readonly kind: typeof CHAT_ROW.SETUP; readonly key: string }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
   | {
@@ -728,6 +734,8 @@ type ChatRow =
     };
 
 const SETUP_KEY = "setup";
+
+const INTRO_KEY = "intro";
 
 const RULE_KEY = "rule";
 
@@ -779,6 +787,37 @@ function gapRowOf(gap: ManagerChatGap): ChatRow {
   return { kind: CHAT_ROW.GAP, key: String(gap.below), gap };
 }
 
+function rowAt(row: ChatRow): number | undefined {
+  if (row.kind === CHAT_ROW.MESSAGE) return row.line.message.createdAt;
+
+  return row.kind === CHAT_ROW.SENDING ? row.line.sentAt : undefined;
+}
+
+function opened(row: ChatRow): ChatRow {
+  if (row.kind === CHAT_ROW.MESSAGE && !row.line.place.opens) {
+    return { ...row, line: { ...row.line, place: { ...row.line.place, opens: true } } };
+  }
+
+  if (row.kind === CHAT_ROW.SENDING && !row.place.opens) {
+    return { ...row, place: { ...row.place, opens: true } };
+  }
+
+  return row;
+}
+
+function withDayRows(rows: readonly ChatRow[]): readonly ChatRow[] {
+  let day: number | undefined;
+
+  return rows.flatMap((row): readonly ChatRow[] => {
+    const at = rowAt(row);
+
+    if (at === undefined || (day !== undefined && sameDay(day, at))) return [row];
+    day = at;
+
+    return [{ kind: CHAT_ROW.DAY, key: dayText(at), at }, opened(row)];
+  });
+}
+
 function chatRowsOf(
   start: boolean,
   setup: boolean,
@@ -788,8 +827,9 @@ function chatRowsOf(
   sent: readonly ChatRow[],
 ): readonly ChatRow[] {
   const laid = messageRowsOf(lines, gaps, headed);
+  const intro = start ? [{ kind: CHAT_ROW.INTRO, key: INTRO_KEY } as const] : [];
 
-  if (!(start && setup)) return [...laid, ...sent];
+  if (!(start && setup)) return [...intro, ...withDayRows([...laid, ...sent])];
 
   const opening = laid.findIndex(
     (row) =>
@@ -799,10 +839,13 @@ function chatRowsOf(
   const at = opening === -1 ? laid.length : opening;
 
   return [
-    ...laid.slice(0, at),
-    { kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const,
-    ...laid.slice(at),
-    ...sent,
+    ...intro,
+    ...withDayRows([
+      ...laid.slice(0, at),
+      { kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const,
+      ...laid.slice(at),
+      ...sent,
+    ]),
   ];
 }
 
@@ -994,6 +1037,8 @@ function useChatRowClass(
 function findRowOf(row: ChatRow): FindRow {
   if (
     row.kind === CHAT_ROW.RULE ||
+    row.kind === CHAT_ROW.INTRO ||
+    row.kind === CHAT_ROW.DAY ||
     row.kind === CHAT_ROW.SETUP ||
     row.kind === CHAT_ROW.GAP ||
     row.kind === CHAT_ROW.QUIET
@@ -1809,6 +1854,10 @@ function ManagerChatTabBody({
     );
 
   const drawRow = (row: ChatRow): ReactNode => {
+    if (row.kind === CHAT_ROW.INTRO) return <ManagerChatIntro name={name} face={agent.face} />;
+
+    if (row.kind === CHAT_ROW.DAY) return <ChatDayRule at={row.at} />;
+
     if (row.kind === CHAT_ROW.SETUP)
       return <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />;
 
@@ -2192,7 +2241,8 @@ function ManagerThreadTabBody({
     if (row.kind === CHAT_ROW.RULE)
       return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
-    if (row.kind === CHAT_ROW.SETUP) return null;
+    if (row.kind === CHAT_ROW.SETUP || row.kind === CHAT_ROW.INTRO || row.kind === CHAT_ROW.DAY)
+      return null;
 
     if (row.kind === CHAT_ROW.GAP)
       return <ThreadGap agentId={agent.id} root={root} gap={row.gap} />;
