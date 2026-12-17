@@ -615,7 +615,7 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
 
 function WriterFace({
   writer,
-  size = MARK_SIZE.MESSAGE_FACE,
+  size = MARK_SIZE.CHAT_FACE,
 }: {
   readonly writer: ThreadWriter;
   readonly size?: number | undefined;
@@ -635,7 +635,7 @@ function WriterFace({
 
 export function WriterSeat({
   writer,
-  size = MARK_SIZE.MESSAGE_FACE,
+  size = MARK_SIZE.CHAT_FACE,
 }: {
   readonly writer: ThreadOpenWriter;
   readonly size?: number | undefined;

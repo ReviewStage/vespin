@@ -43,11 +43,12 @@ env:
       - assertNotVisible: "Send the weekly digest"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list-managers-collapsed
-      - tapOn:
-          id: "collapsed"
-          rightOf:
-            id: "task-row"
-            text: "Release manager"
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Release manager"
+            ITEM: "Show agents"
+      - tapOn: "Show agents"
       - runFlow:
           file: subflows/tree-row.yaml
           env:

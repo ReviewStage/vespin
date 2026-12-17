@@ -78,6 +78,7 @@ import {
 } from "./accessibility.js";
 import { type FieldMenu, FilterChip, type ListScopes, ScopeControl, TextMenu } from "./button.js";
 import { FadingScroll } from "./fading-scroll.js";
+import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
 import { useDockKeyboard, useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
@@ -169,7 +170,7 @@ const HEADER_GAP = {
 const HEADER_TYPE = {
   [SECTION_LOOK.CAPTION]: { style: TYPE_ROLE.GROUP_HEADER, weight: "medium" },
   [SECTION_LOOK.GROUP]: { style: TYPE_ROLE.SECTION_HEAD, weight: "bold" },
-  [SECTION_LOOK.HOME]: { style: TYPE_ROLE.SECTION_HEAD, weight: "bold" },
+  [SECTION_LOOK.HOME]: { style: TYPE_ROLE.ROW_LINE, weight: "medium" },
 } as const satisfies Record<
   SectionLook,
   { readonly style: TypeRole; readonly weight: "medium" | "semibold" | "bold" }
@@ -849,14 +850,15 @@ function GroupHeader({
     ? [font({ textStyle: TYPE_ROLE.SIDEBAR_HEAD }), monospacedDigit()]
     : [font({ textStyle }), monospacedDigit(), foregroundStyle(colors.TEXT_MUTED)];
 
-  const figures =
-    progress !== undefined ? (
-      <Text modifiers={[...figureLook, accessibilityLabel(progress.heard), ...rolling]}>
-        {`${progress.done}/${progress.total}`}
-      </Text>
-    ) : count === undefined ? null : (
-      <Text modifiers={[...figureLook, ...rolling]}>{String(count)}</Text>
-    );
+  const home = look === SECTION_LOOK.HOME && !sidebar;
+
+  const figures = home ? null : progress !== undefined ? (
+    <Text modifiers={[...figureLook, accessibilityLabel(progress.heard), ...rolling]}>
+      {`${progress.done}/${progress.total}`}
+    </Text>
+  ) : count === undefined ? null : (
+    <Text modifiers={[...figureLook, ...rolling]}>{String(count)}</Text>
+  );
 
   const words = (
     <Text
@@ -872,7 +874,7 @@ function GroupHeader({
                 weight:
                   grouped && look === SECTION_LOOK.CAPTION ? "semibold" : HEADER_TYPE[look].weight,
               }),
-              foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
+              foregroundStyle(group && !home ? colors.TEXT : colors.TEXT_MUTED),
             ]
       }
     >
@@ -882,8 +884,18 @@ function GroupHeader({
 
   const countUnder = sidebar && stacked;
 
+  const titled =
+    home && folded !== undefined ? (
+      <HStack spacing={GLYPH_GAP.REGULAR}>
+        {words}
+        <FoldCaret folded={folded} />
+      </HStack>
+    ) : (
+      words
+    );
+
   const chevronMark =
-    folded === undefined ? null : (
+    folded === undefined || home ? null : (
       <Image
         {...glyphImage(GLYPH.UNFOLDED)}
         size={chevron}
@@ -927,7 +939,7 @@ function GroupHeader({
           ) : (
             <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
           )}
-          {words}
+          {titled}
         </HStack>
         {endLine ? (
           <HStack
@@ -957,11 +969,11 @@ function GroupHeader({
         )}
         {countUnder ? (
           <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
-            {words}
+            {titled}
             {figures}
           </VStack>
         ) : (
-          words
+          titled
         )}
       </HStack>
       {toned}

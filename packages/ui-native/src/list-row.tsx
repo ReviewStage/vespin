@@ -70,6 +70,7 @@ import {
   useVoiceOver,
 } from "./accessibility.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
+import { FoldCaretButton } from "./fold-caret.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { LookIcon, menuActContent } from "./glyph-label.js";
@@ -263,6 +264,8 @@ function heardValue(value: RowHeard["value"]): string {
 }
 
 const UNREAD_WORDS = "Unread";
+const AGENTS_SHOWN = "Agents shown";
+const AGENTS_HIDDEN = "Agents hidden";
 const SUB_TASKS_SHOWN = "Sub-tasks shown";
 const SUB_TASKS_HIDDEN = "Sub-tasks hidden";
 
@@ -401,6 +404,7 @@ type TaskRowProps = RowActs &
     readonly at?: number | undefined;
     readonly taskKey?: string | undefined;
     readonly fold?: RowFold | undefined;
+    readonly agentsFold?: RowFold | undefined;
     readonly depth?: number | undefined;
   };
 
@@ -1552,6 +1556,7 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
     name,
     status,
     agent,
+    agentsFold,
     unread = false,
     needsYou = 0,
     blocked = false,
@@ -1581,6 +1586,7 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
       at === undefined ? undefined : sinceHeard(at, moment),
       taskKey,
       fold !== undefined && (fold.open ? SUB_TASKS_SHOWN : SUB_TASKS_HIDDEN),
+      agentsFold !== undefined && (agentsFold.open ? AGENTS_SHOWN : AGENTS_HIDDEN),
     ],
   };
 }
@@ -1680,6 +1686,10 @@ export function RowDisclosure({
 }
 
 const SUB_TASK_FOLD: FoldWords = { show: "Show sub-tasks", hide: "Hide sub-tasks" };
+
+const AGENTS_FOLD: FoldWords = { show: "Show agents", hide: "Hide agents" };
+
+const AGENTS_OF = "Agents of";
 
 const FOLD_TARGET = PRESS_SIZE;
 
@@ -1806,7 +1816,16 @@ export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
 }
 
 export function TaskRow(props: TaskRowProps) {
-  const { id, name, unread = false, finished = false, taskKey, fold, depth = 0 } = props;
+  const {
+    id,
+    name,
+    unread = false,
+    finished = false,
+    taskKey,
+    fold,
+    agentsFold,
+    depth = 0,
+  } = props;
 
   const colors = useColors();
   const inset = useRowInset();
@@ -1816,7 +1835,16 @@ export function TaskRow(props: TaskRowProps) {
   const lead = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : look.column.width);
   const column = useNestColumn(look);
   const needsYou = props.needsYou ?? 0;
-  const folds = foldActions(fold, SUB_TASK_FOLD);
+  const folds = [...foldActions(fold, SUB_TASK_FOLD), ...foldActions(agentsFold, AGENTS_FOLD)];
+
+  const caret =
+    agentsFold === undefined ? undefined : (
+      <FoldCaretButton
+        open={agentsFold.open}
+        label={`${AGENTS_OF} ${name}`}
+        onToggle={agentsFold.onToggle}
+      />
+    );
 
   const indent = grouped
     ? depth * column
@@ -1863,10 +1891,20 @@ export function TaskRow(props: TaskRowProps) {
       Predicate.isNotNull,
     );
 
+    const badge =
+      props.agent === undefined || !badged || aside.has(SPARED_MARK.BADGE) ? undefined : (
+        <KindBadge kind={props.agent.kind} />
+      );
+
     return {
       after:
-        props.agent === undefined || !badged || aside.has(SPARED_MARK.BADGE) ? undefined : (
-          <KindBadge kind={props.agent.kind} />
+        caret === undefined || badge === undefined ? (
+          (caret ?? badge)
+        ) : (
+          <HStack spacing={SPACE.S1}>
+            {badge}
+            {caret}
+          </HStack>
         ),
       end: marks ? (
         <HStack
