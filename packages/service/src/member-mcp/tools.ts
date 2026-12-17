@@ -1872,20 +1872,22 @@ const MessageAgentInputSchema = Schema.Struct({
     "What to tell the agent, as the member's own words: it reads them as a message the member " +
       "typed in its composer.",
   ),
-  queue: describeWire(
-    Schema.Boolean,
-    "false to steer it into the turn under way, as the composer's ↩ would, or start a turn on " +
-      "an idle agent; true to queue it behind the agent's turn, as the composer's ⌘↩ would: it " +
-      "waits unsent, and goes as the member's next message once the turn and every message " +
-      "queued before it are over, at once where the agent stands idle. Any member who may " +
-      "message the agent queues to it.",
+  queue: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "false or left out to steer it into the turn under way, as the composer's ↩ would, or " +
+        "start a turn on an idle agent; true to queue it behind the agent's turn, as the " +
+        "composer's ⌘↩ would: it waits unsent, and goes as the member's next message once the " +
+        "turn and every message queued before it are over, at once where the agent stands " +
+        "idle. Any member who may message the agent queues to it.",
+    ),
   ),
   threadRoot: Schema.optionalKey(
     describeWire(
       managerChatReadingIdSchema,
       `For a Manager, a message's id as ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} answered it, to ` +
         "reply in the thread it stands in, as the member's reply in that thread would; leave it " +
-        "out to write in the chat itself. A reply is never queued, so it goes with queue false.",
+        "out to write in the chat itself. A reply is never queued.",
     ),
   ),
 });
@@ -1896,7 +1898,7 @@ export const THREAD_REPLY_REFUSAL = {
   NOT_MANAGER:
     "Not sent: threadRoot names a thread of a Manager's chat, and that agent is a coding agent; " +
     "leave threadRoot out to message it.",
-  QUEUED: "Not sent: a reply in a thread is never queued; pass queue false with threadRoot.",
+  QUEUED: "Not sent: a reply in a thread is never queued; leave queue out with threadRoot.",
   NO_THREAD:
     "Not sent: that Manager's chat holds no message of that threadRoot id; " +
     `${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} names its messages.`,
@@ -1951,7 +1953,10 @@ const memberQueue = (call: AgentCall, userId: string, agent: Agent, text: string
     };
   });
 
-const memberMessage = (call: AgentCall, { agentId, text, queue, threadRoot }: MessageAgentInput) =>
+const memberMessage = (
+  call: AgentCall,
+  { agentId, text, queue = false, threadRoot }: MessageAgentInput,
+) =>
   orStoreRefusal(
     Effect.gen(function* () {
       const found = yield* workspaceAgentOf(call.caller, agentId);
