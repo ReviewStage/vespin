@@ -91,6 +91,7 @@ import {
   type ListRest,
   NewAbovePill,
   useListNewAbove,
+  useRowsHeldWhileMoving,
 } from "./new-above.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
@@ -593,8 +594,6 @@ export function FeedList<Entry>({
     [scope, lettingGo],
   );
 
-  const rowKeys = useMemo(() => rows.map(feedRowKey), [rows]);
-
   const keys = useMemo(
     () => rows.flatMap((row) => (row.kind === FEED_ROW.ENTRY ? [row.key] : [])),
     [rows],
@@ -608,8 +607,10 @@ export function FeedList<Entry>({
     [chosenScope, chosenOrder, sections],
   );
 
-  const lastKey = rowKeys.at(-1);
   const landed = useListNewAbove(keys, folds, undefined);
+  const drawnRows = useRowsHeldWhileMoving(rows, landed);
+  const rowKeys = useMemo(() => drawnRows.map(feedRowKey), [drawnRows]);
+  const lastKey = rowKeys.at(-1);
   const shown = empty === undefined || empty === null || holds;
   const placeOf = useFootPlaces(keys, shown && keys.length > 0);
   const reached = useServiceReached();
@@ -705,7 +706,7 @@ export function FeedList<Entry>({
                 )}
               </HStack>
             ) : (
-              <List.ForEach data={rows} keyExtractor={feedRowKey}>
+              <List.ForEach data={drawnRows} keyExtractor={feedRowKey}>
                 {draw}
               </List.ForEach>
             )}

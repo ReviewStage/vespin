@@ -88,3 +88,23 @@ export function newAboveCounted(input: {
     ? was
     : { counted, risen: sameRisen ? was.risen : risen };
 }
+
+export interface DrawnRows<Row> {
+  readonly rows: readonly Row[];
+  readonly latest: readonly Row[];
+  readonly moving: boolean;
+  readonly release: number;
+}
+
+export function rowsDrawn<Row>(
+  was: DrawnRows<Row>,
+  now: Omit<DrawnRows<Row>, "rows">,
+): DrawnRows<Row> {
+  if (was.latest === now.latest && was.moving === now.moving && was.release === now.release) {
+    return was;
+  }
+
+  const held = now.moving && was.release === now.release;
+
+  return { ...now, rows: held ? was.rows : now.latest };
+}

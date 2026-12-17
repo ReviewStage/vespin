@@ -21,10 +21,12 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import {
+  type DrawnRows,
   type HeldRows,
   type NewAboveCount,
   NO_NEW_ABOVE,
   newAboveCounted,
+  rowsDrawn,
 } from "@repo/features/new-above-model";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
@@ -178,6 +180,8 @@ export interface ListNewAbove {
   readonly onShow: () => void;
   readonly drawn: number;
   readonly rest: ListRest;
+  readonly moving: boolean;
+  readonly release: number;
 }
 
 export function useListNewAbove(
@@ -194,6 +198,8 @@ export function useListNewAbove(
   const { away } = place;
   const [count, setCount] = useState<NewAboveCount>(NO_NEW_ABOVE);
   const [drawn, setDrawn] = useState(0);
+  const [moving, setMoving] = useState(false);
+  const [release, setRelease] = useState(0);
   const [held] = useState(heldRest);
   const before = useRef({ keys, narrowing });
 
@@ -201,6 +207,7 @@ export function useListNewAbove(
     () =>
       onScrollPhaseChange((phase: ScrollPhase, at: ScrollGeometry) => {
         held.heard(phase === RESTING.IDLE);
+        setMoving(phase !== RESTING.IDLE);
 
         if (phase !== RESTING.IDLE && phase !== RESTING.INTERACTING) return;
 
@@ -251,6 +258,7 @@ export function useListNewAbove(
       leaving.current = anew;
       setSeen((held) => (held === undefined ? held : anew));
       setCount(NO_NEW_ABOVE);
+      setRelease((was) => was + 1);
 
       return;
     }
@@ -263,7 +271,35 @@ export function useListNewAbove(
     setCount(NO_NEW_ABOVE);
     setPlace((was) => ({ ...was, away: false }));
     setDrawn((was) => was + 1);
+    setMoving(false);
+    setRelease((was) => was + 1);
   }, []);
 
-  return { scroll, count: count.counted.size, onShow, drawn, rest: held.rest };
+  return {
+    scroll,
+    count: count.counted.size,
+    onShow,
+    drawn,
+    rest: held.rest,
+    moving,
+    release,
+  };
+}
+
+export function useRowsHeldWhileMoving<Row>(
+  latest: readonly Row[],
+  { moving, release }: Pick<ListNewAbove, "moving" | "release">,
+): readonly Row[] {
+  const [drawn, setDrawn] = useState<DrawnRows<Row>>(() => ({
+    rows: latest,
+    latest,
+    moving,
+    release,
+  }));
+
+  const next = rowsDrawn(drawn, { latest, moving, release });
+
+  if (next !== drawn) setDrawn(next);
+
+  return next.rows;
 }
