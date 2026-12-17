@@ -27,6 +27,7 @@ import {
   type MentioningComment,
   memberCommentAnswer,
   outcomeAnswer,
+  reviewable,
   reviewOf,
   withTxid,
 } from "./description-comments-procedures.js";
@@ -96,6 +97,7 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
           words: start.words,
           clientKey: start.clientKey,
           isReply: false,
+          ...reviewOf(start),
         },
         picture.value,
       );
@@ -133,9 +135,7 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
 
         if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-        if (read.value.page === undefined) {
-          return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-        }
+        if (!reviewable(read.value)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
       const outcome = yield* hostedStoreOrUnavailable(actOnCommentThread(writer, threadId, action));

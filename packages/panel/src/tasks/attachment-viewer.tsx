@@ -78,7 +78,11 @@ import {
   useImageCopyToast,
 } from "../copy-feedback.js";
 import type { MenuAction } from "../desktop/action-menu.js";
-import { MEDIA_COMMENT_LAYER, MEDIA_COMMENTS } from "../desktop/pages-on-demand.js";
+import {
+  MEDIA_COMMENT_LAYER,
+  MEDIA_COMMENTS,
+  MEDIA_REVIEW_PRESS,
+} from "../desktop/pages-on-demand.js";
 import { PhoneHead, PlaceMore } from "../desktop/phone-head.js";
 import { useAppearance, useDrawing } from "../diagram-drawing.js";
 import { failureShown } from "../failure-report.js";
@@ -404,6 +408,7 @@ interface ViewerMediaComments {
   readonly onStopPick: () => void;
   readonly onStarted: (threadId: string) => void;
   readonly onCancel: () => void;
+  readonly reviewing: boolean;
 }
 
 const NO_COMMENT_TIMES: readonly number[] = [];
@@ -493,6 +498,7 @@ function ViewerVideo({
             onStopPick={mediaComments.onStopPick}
             onStarted={mediaComments.onStarted}
             onCancel={mediaComments.onCancel}
+            review={mediaComments.reviewing ? { fileName: file.name } : undefined}
             onSeek={(ms) => {
               player.current?.pause();
               seek(ms);
@@ -624,6 +630,7 @@ function AttachmentBody({
             onStopPick={mediaComments.onStopPick}
             onStarted={mediaComments.onStarted}
             onCancel={mediaComments.onCancel}
+            review={mediaComments.reviewing ? { fileName: file.name } : undefined}
           />
         )}
       </div>
@@ -944,6 +951,7 @@ export function AttachmentViewer({
             setOpenThreadId(threadId);
           },
           onCancel: () => setPending(undefined),
+          reviewing: !phone,
         }
       : undefined;
 
@@ -1150,6 +1158,11 @@ export function AttachmentViewer({
                   )}
                   {mediaComments === undefined ? null : (
                     <>
+                      <MEDIA_REVIEW_PRESS
+                        control={mediaComments.control}
+                        mediaId={mediaComments.mediaId}
+                        fileName={file.name}
+                      />
                       <HeaderButton
                         label={VIEWER_LABEL.COMMENT}
                         pressed={commenting}
@@ -1226,6 +1239,7 @@ export function AttachmentViewer({
                       onFilter={setCommentsFilter}
                       onOpen={(thread) => setOpenThreadId(thread?.id)}
                       onPointed={setPointedThreadId}
+                      review={mediaComments.reviewing ? { fileName: file.name } : undefined}
                       onSeek={
                         video
                           ? (ms) => {
