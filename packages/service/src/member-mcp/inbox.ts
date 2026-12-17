@@ -32,7 +32,14 @@ import {
   remindAsMember,
   startAsMember,
 } from "../inbox/inbox-procedures.js";
-import { INBOX_ASK_ANSWER, readInboxItem, workspaceInboxItems } from "../inbox/inbox-store.js";
+import {
+  INBOX_ASK_ANSWER,
+  inboxThreadAgentNames,
+  inboxThreadPage,
+  readInboxItem,
+  readInboxItemHome,
+  workspaceInboxItems,
+} from "../inbox/inbox-store.js";
 import { markInboxAndThreadsRead } from "../inbox/manager-threads.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
 
@@ -89,7 +96,7 @@ function writerOf(message: InboxMessage, userId: string): string {
 function orderOf(item: InboxItem, userId: string): ThreadOrder {
   if (item.status !== INBOX_STATUS.OPEN) return THREAD_ORDER.SETTLED;
 
-  if (threadNeedsReader(inboxRowOf(item), userId)) return THREAD_ORDER.NEEDS_MEMBER;
+  if (waitsOnReader(item, userId)) return THREAD_ORDER.NEEDS_MEMBER;
 
   return openAskOf(item.thread ?? []) === undefined ? THREAD_ORDER.NOTICE : THREAD_ORDER.ASKING;
 }
@@ -109,7 +116,7 @@ function threadOf(item: InboxItem, userId: string): WireRecord {
     revision: item.revision,
     agentId: item.agentId,
     waitsOn: waitsOn?.name ?? null,
-    waitsOnMember: open && waitsOn?.userId === userId,
+    waitsOnMember: waitsOnReader(item, userId),
     unread: item.unread === true,
     ...(asking === undefined ? undefined : { askId: asking.message.id }),
     ...(earlier > 0 ? { earlier } : undefined),
@@ -199,18 +206,177 @@ function unmarkedAs(refusal: HostedRefusal): WireRecord {
   );
 }
 
-export function readMemberInbox(userId: string, workspaceId: string) {
-  return orStoreRefusal(
-    Effect.map(workspaceInboxItems(userId, workspaceId), (items) => {
-      const orders = Object.values(THREAD_ORDER);
+export const MEMBER_INBOX_BOUNDS = {
+  THREADS_PAGE: 50,
+  THREAD_CHARS: 60_000,
+} as const;
 
-      const threads = orders.flatMap((order) =>
-        items
-          .filter((item) => orderOf(item, userId) === order)
-          .map((item) => threadOf(item, userId)),
+export interface MemberInboxAsked {
+  readonly waitingOnMe?: boolean;
+  readonly settled?: boolean;
+  readonly offset?: number;
+}
+
+function waitsOnReader(item: InboxItem, userId: string): boolean {
+  return item.status === INBOX_STATUS.OPEN && threadNeedsReader(inboxRowOf(item), userId);
+}
+
+function isoOf(at: number): string {
+  return new Date(at).toISOString();
+}
+
+function headerOf(item: InboxItem, userId: string, agentNames: AgentNames): WireRecord {
+  const open = item.status === INBOX_STATUS.OPEN;
+  const asking = open ? openAskOf(item.thread ?? []) : undefined;
+
+  return {
+    id: item.id,
+    title: item.title,
+    status: item.status,
+    revision: item.revision,
+    agentId: item.agentId,
+    agentTitle: agentNames.get(item.agentId) ?? null,
+    ...(open ? { waitsOn: inboxWaitsOn(item)?.name ?? null } : undefined),
+    waitsOnMember: waitsOnReader(item, userId),
+    unread: item.unread === true,
+    ...(asking === undefined ? undefined : { ask: asking.ask.type }),
+    lastActivityAt: isoOf(item.updatedAt),
+  };
+}
+
+type AgentNames = ReadonlyMap<string, string>;
+
+function listedOf(items: readonly InboxItem[], userId: string, asked: MemberInboxAsked) {
+  const kept = items.filter((item) => {
+    if (asked.waitingOnMe === true) return waitsOnReader(item, userId);
+
+    return asked.settled === true || item.status === INBOX_STATUS.OPEN;
+  });
+
+  return Object.values(THREAD_ORDER).flatMap((order) =>
+    kept.filter((item) => orderOf(item, userId) === order),
+  );
+}
+
+export function readMemberInbox(userId: string, workspaceId: string, asked: MemberInboxAsked) {
+  return orStoreRefusal(
+    Effect.gen(function* () {
+      const items = yield* workspaceInboxItems(userId, workspaceId);
+      const listed = listedOf(items, userId, asked);
+      const offset = asked.offset ?? 0;
+      const page = listed.slice(offset, offset + MEMBER_INBOX_BOUNDS.THREADS_PAGE);
+      const next = offset + MEMBER_INBOX_BOUNDS.THREADS_PAGE;
+
+      const agentNames = yield* inboxThreadAgentNames(
+        userId,
+        workspaceId,
+        page.map((item) => item.agentId),
       );
 
-      return { threads };
+      return {
+        threads: page.map((item) => headerOf(item, userId, agentNames)),
+        ...(next < listed.length ? { nextOffset: next } : undefined),
+      };
+    }),
+  );
+}
+
+function messageLineOf(message: InboxMessage, userId: string): WireRecord {
+  return {
+    id: message.id,
+    at: isoOf(message.createdAt),
+    ...threadLineOf(message, writerOf(message, userId)),
+  };
+}
+
+function charsOf(line: WireRecord): number {
+  return JSON.stringify(line).length;
+}
+
+function boundedMessages(
+  messages: readonly InboxMessage[],
+  userId: string,
+  budget: number,
+): readonly InboxMessage[] {
+  const kept: InboxMessage[] = [];
+  let left = budget;
+
+  for (const message of messages.toReversed()) {
+    const chars = charsOf(messageLineOf(message, userId));
+
+    if (kept.length > 0 && chars > left) break;
+    kept.unshift(message);
+    left -= chars;
+  }
+
+  return kept;
+}
+
+export function readMemberThread(
+  userId: string,
+  workspaceId: string,
+  asked: { readonly threadId: string; readonly before?: string | undefined },
+) {
+  const { threadId, before } = asked;
+
+  return orStoreRefusal(
+    Effect.gen(function* () {
+      const home = yield* readInboxItemHome(userId, threadId);
+
+      if (Option.isNone(home) || home.value.workspaceId !== workspaceId) {
+        return agentToolRejected(MEMBER_INBOX_REFUSAL.NO_THREAD);
+      }
+
+      const [stored, page, agentNames] = yield* Effect.all(
+        [
+          readInboxItem(userId, threadId),
+          inboxThreadPage(userId, threadId, before),
+          inboxThreadAgentNames(userId, workspaceId, [home.value.agentId]),
+        ],
+        { concurrency: 3 },
+      );
+
+      if (Option.isNone(stored) || Option.isNone(page)) {
+        return agentToolRejected(MEMBER_INBOX_REFUSAL.NO_THREAD);
+      }
+
+      const { item } = stored.value;
+      const open = item.status === INBOX_STATUS.OPEN;
+      const asking = open ? openAskOf(item.thread ?? []) : undefined;
+      const first = before === undefined;
+      const openAsk = first ? asking?.message : undefined;
+      const askLine = openAsk === undefined ? undefined : messageLineOf(openAsk, userId);
+      const reserved = askLine === undefined ? 0 : charsOf(askLine);
+
+      const messages = boundedMessages(
+        page.value.messages,
+        userId,
+        MEMBER_INBOX_BOUNDS.THREAD_CHARS - reserved,
+      );
+
+      const pinned = messages.some((message) => message.id === openAsk?.id);
+      const oldest = messages[0];
+      const older = page.value.older || messages.length < page.value.messages.length;
+
+      return {
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        thread: {
+          ...headerOf(item, userId, agentNames),
+          postedAt: isoOf(item.postedAt),
+          ...(item.settledAt === undefined ? undefined : { settledAt: isoOf(item.settledAt) }),
+          ...(asking === undefined ? undefined : { askId: asking.message.id }),
+          ...(item.answeredBy === undefined
+            ? undefined
+            : { answeredBy: item.answeredBy.name, answeredByUserId: item.answeredBy.userId }),
+          ...(item.closedBy === undefined
+            ? undefined
+            : { closedBy: item.closedBy.name, closedByUserId: item.closedBy.userId }),
+          ...(item.closedReason === undefined ? undefined : { closedReason: item.closedReason }),
+          ...(askLine === undefined || pinned ? undefined : { openAsk: askLine }),
+          messages: messages.map((message) => messageLineOf(message, userId)),
+          ...(older && oldest !== undefined ? { older: oldest.id } : undefined),
+        },
+      };
     }),
   );
 }
