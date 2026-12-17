@@ -46,7 +46,7 @@ import {
   chatMessageLanding,
   managerChatView,
 } from "@repo/features/manager-chat-view";
-import { managerFirstAsk, managerGreeting } from "@repo/features/manager-greeting";
+import { managerAsk, managerGreeting } from "@repo/features/manager-greeting";
 import {
   MANAGER_VIEW,
   type ManagerView,
@@ -1703,11 +1703,7 @@ const AgentConversation = memo(function AgentConversation({
       openModels={box.openModels}
       archived={archived}
       onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
-      firstAsk={
-        chat
-          ? managerFirstAsk(chatPage, shown?.title ?? "your Manager", shown?.managerRole)
-          : undefined
-      }
+      firstAsk={chat ? managerAsk(shown?.title ?? "your Manager") : undefined}
     />
   );
 
