@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
 import { Database } from "@repo/database/core/query";
+import { pauseAgentQueue } from "@repo/database/models/agent-queue-store";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   createAutomation,
@@ -30,6 +31,7 @@ import {
 import { agentTable } from "@repo/database/schemas/agent";
 import { messages } from "@repo/database/schemas/storage";
 import { joinWorkspace, openInboxItem, openTaskAgent, openWorkspace } from "@repo/database/testing";
+import { QUEUE_DELIVERY, QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_MACHINE, QUEUE_CHANGE } from "@repo/features/agent-wire";
 import {
@@ -51,7 +53,7 @@ import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
+import { ACTION_RESULT_STATUS, MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -1365,5 +1367,75 @@ it.effect(
           mimeType: INBOX_IMAGE_TYPE.PNG,
         });
       }
+    }),
+);
+
+it.effect(
+  "a message queued behind a paused queue answers its id, which change_agent_queue edits and deletes it by without reading the agent",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* memberMcpStanding();
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const agentId = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+        const id = yield* openTaskAgent(member.userId, workspace, task.id);
+        yield* pauseAgentQueue(id, QUEUE_PAUSE.STOPPED);
+
+        return id;
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return JSON.parse(answer.content[0].text);
+        });
+
+      const queued = yield* call(MEMBER_MCP_TOOL.MESSAGE_AGENT, {
+        agentId,
+        text: "Seat the guests.",
+        queue: true,
+      });
+
+      const edited = yield* call(MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE, {
+        agentId,
+        change: { change: QUEUE_CHANGE.EDIT, messageId: queued.messageId, text: "Seat them." },
+      });
+
+      const deleted = yield* call(MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE, {
+        agentId,
+        change: { change: QUEUE_CHANGE.DELETE, messageId: queued.messageId },
+      });
+
+      yield* Effect.promise(() => client.close());
+
+      expect(queued).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        delivery: QUEUE_DELIVERY.QUEUED,
+        messageId: expect.any(String),
+        ahead: 0,
+      });
+
+      expect(edited).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        queue: { messages: [{ id: queued.messageId, text: "Seat them." }] },
+      });
+
+      expect(deleted).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        queue: { messages: [] },
+      });
     }),
 );
