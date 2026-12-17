@@ -623,7 +623,7 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
       ref={trigger}
       look={CHIP_LOOK.TOOLBAR}
       iconOnly
-      aria-label={`${WORDS.PORTS}: ${words}`}
+      aria-label={words === WORDS.PORTS ? words : `${WORDS.PORTS}: ${words}`}
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-controls={open ? popoverId : undefined}
