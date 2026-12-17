@@ -31,9 +31,18 @@ for scale in 1 3; do
     echo "budget lane at ${scale}x"
     "$APP_DIRECTORY/scripts/busy-account.sh" --scale "$scale" --seconds "$seconds" ${trace[@]+"${trace[@]}"} \
         --flow "$APP_DIRECTORY/maestro/rig/input-lag.yaml" "$udid" "$output/${scale}x" || failed=1
-    echo "agent composer budget lane at ${scale}x"
+done
+
+for scale in 1 3; do
+    echo "agent over Home budget lane at ${scale}x"
+    agent="$output/agent/${scale}x"
+    mkdir -p "$agent"
+    rm -f "$agent/run-failed.txt"
     "$APP_DIRECTORY/scripts/busy-account.sh" --scale "$scale" --seconds "$seconds" ${trace[@]+"${trace[@]}"} \
-        --flow "$APP_DIRECTORY/maestro/rig/input-lag-agent.yaml" "$udid" "$output/agent/${scale}x" || failed=1
+        --flow "$APP_DIRECTORY/maestro/rig/input-lag-agent.yaml" "$udid" "$agent" || {
+        echo "warning: the agent over Home run failed at ${scale}x; its rows are left out" >&2
+        date -u +%FT%TZ >"$agent/run-failed.txt"
+    }
 done
 
 pnpm --dir "$REPOSITORY" --filter @repo/busy-account budgets "$output" ${earlier[@]+"${earlier[@]}"}

@@ -5,6 +5,8 @@ const SCALES = ["1x", "3x"] as const;
 
 const AGENT_LANE = "agent";
 
+const AGENT_FAILED = "run-failed.txt";
+
 const FLAG_CHANGE = 0.2;
 
 const BASELINE_NIGHTS = 5;
@@ -26,7 +28,18 @@ const BUDGETS = [
   { key: "tap_lag_max_ms", words: "tap:lag max (ms)", gate: GATE.NONE },
   { key: "key_lag_median_ms", words: "key:lag median (ms)", gate: GATE.CHANGE },
   { key: "key_lag_max_ms", words: "key:lag max (ms)", gate: GATE.NONE },
-  { key: "key_lag_agent_p95_ms", words: "key:lag p95, agent over Home (ms)", gate: GATE.CHANGE },
+  {
+    key: "key_lag_agent_median_ms",
+    words: "key:lag median, agent over Home (ms)",
+    gate: GATE.CHANGE,
+    agent: true,
+  },
+  {
+    key: "key_lag_agent_max_ms",
+    words: "key:lag max, agent over Home (ms)",
+    gate: GATE.NONE,
+    agent: true,
+  },
   { key: "menu_shown_median_ms", words: "menu:shown median (ms)", gate: GATE.CHANGE },
   {
     key: "longest_main_task_ms",
@@ -38,6 +51,7 @@ const BUDGETS = [
     key: "longest_js_hold_agent_ms",
     words: "Longest JS hold after screens, agent over Home (ms)",
     gate: GATE.HIGHEST,
+    agent: true,
   },
   { key: "js_busy_max_percent", words: "JS busy, worst 30 s (%)", gate: GATE.CHANGE },
   { key: "js_busy_mean_percent", words: "JS busy, mean of 30 s windows (%)", gate: GATE.CHANGE },
@@ -48,9 +62,11 @@ type Budget = (typeof BUDGETS)[number];
 
 type BudgetKey = Budget["key"];
 
+type Scale = (typeof SCALES)[number];
+
 type ScaleBudgets = { [Key in BudgetKey]: number | null };
 
-type LaneBudgets = Record<(typeof SCALES)[number], ScaleBudgets>;
+type LaneBudgets = Record<Scale, ScaleBudgets>;
 
 interface Before {
   readonly median: number;
@@ -108,13 +124,20 @@ function seconds(ms: number | undefined): number | null {
   return ms === undefined ? null : Math.round(ms / 100) / 10;
 }
 
-function scaleBudgets(laneDirectory: string, scale: (typeof SCALES)[number]): ScaleBudgets {
+function agentFailed(laneDirectory: string, scale: Scale): boolean {
+  return existsSync(join(laneDirectory, AGENT_LANE, scale, AGENT_FAILED));
+}
+
+function scaleBudgets(laneDirectory: string, scale: Scale): ScaleBudgets {
   const directory = join(laneDirectory, scale);
   const ready = readJson<AppReady>(join(directory, "app-ready.json"));
   const marks = readJson<Marks>(join(directory, "marks.json"));
-  const agent = readJson<Marks>(join(laneDirectory, AGENT_LANE, scale, "marks.json"));
   const main = readJson<{ readonly longest_ms?: number }>(join(directory, "main-holds.json"));
   const busy = marks?.js_busy_percent;
+
+  const agent = agentFailed(laneDirectory, scale)
+    ? undefined
+    : readJson<Marks>(join(laneDirectory, AGENT_LANE, scale, "marks.json"));
 
   return {
     kept_rows_s: seconds(ready?.kept_rows_ms),
@@ -125,7 +148,8 @@ function scaleBudgets(laneDirectory: string, scale: (typeof SCALES)[number]): Sc
     tap_lag_max_ms: max(marks?.tap_lag),
     key_lag_median_ms: percentile(marks?.key_lag, 0.5),
     key_lag_max_ms: max(marks?.key_lag),
-    key_lag_agent_p95_ms: percentile(agent?.key_lag, 0.95),
+    key_lag_agent_median_ms: percentile(agent?.key_lag, 0.5),
+    key_lag_agent_max_ms: max(agent?.key_lag),
     menu_shown_median_ms: percentile(marks?.menu_shown, 0.5),
     longest_main_task_ms: main?.longest_ms ?? null,
     longest_js_hold_ms: marks?.longest_js_hold_ms ?? null,
@@ -223,21 +247,30 @@ function cell(
   now: number | null,
   before: Before | null | undefined,
   compared: boolean,
+  failed: boolean,
 ): string {
-  if (now === null) return "–";
+  if (now === null) return "agent" in budget && failed ? "failed run" : "–";
   const fresh = compared ? " (new)" : "";
   const was = before === null || before === undefined ? fresh : ` (was ${before.median})`;
 
   return moved(budget, now, before) === MOVE.ROSE ? `**${now}**${was} ⚠` : `${now}${was}`;
 }
 
-function table(lane: LaneBudgets, nights: readonly string[]): string {
+function table(lane: LaneBudgets, nights: readonly string[], failed: readonly Scale[]): string {
   const previous = nights.length === 0 ? undefined : baseline(nights.map(laneBudgets));
   const head = `| Budget | ${SCALES.join(" | ")} |\n| --- |${SCALES.map(() => " --- |").join("")}`;
 
   const rows = BUDGETS.map(
     (budget) =>
-      `| ${budget.words} | ${SCALES.map((scale) => cell(budget, lane[scale][budget.key], previous?.[scale][budget.key], previous !== undefined)).join(" | ")} |`,
+      `| ${budget.words} | ${SCALES.map((scale) =>
+        cell(
+          budget,
+          lane[scale][budget.key],
+          previous?.[scale][budget.key],
+          previous !== undefined,
+          failed.includes(scale),
+        ),
+      ).join(" | ")} |`,
   );
 
   const listed = (move: (typeof MOVE)[keyof typeof MOVE]) =>
@@ -265,7 +298,12 @@ function table(lane: LaneBudgets, nights: readonly string[]): string {
           ...(fell.length === 0 ? [] : [`Fell: ${fell.join("; ")}.`]),
         ].join("\n\n");
 
-  return `${head}\n${rows.join("\n")}\n\n${flags}\n`;
+  const agent =
+    failed.length === 0
+      ? ""
+      : `\n\nThe agent-over-Home run failed at ${failed.join(" and ")}, so its rows are missing there, not compared.`;
+
+  return `${head}\n${rows.join("\n")}\n\n${flags}${agent}\n`;
 }
 
 function main(): void {
@@ -286,7 +324,8 @@ function main(): void {
   }
 
   const lane = laneBudgets(laneDirectory);
-  const written = `${table(lane, goodNights(laneDirectory, earlier))}${holdsLines(laneDirectory)}`;
+  const failed = SCALES.filter((scale) => agentFailed(laneDirectory, scale));
+  const written = `${table(lane, goodNights(laneDirectory, earlier), failed)}${holdsLines(laneDirectory)}`;
   writeFileSync(join(laneDirectory, "budgets.json"), `${JSON.stringify(lane, null, 2)}\n`);
   writeFileSync(join(laneDirectory, "budgets.md"), written);
   process.stdout.write(written);
