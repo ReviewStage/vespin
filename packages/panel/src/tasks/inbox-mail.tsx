@@ -46,6 +46,7 @@ import {
   GroupHeader,
   LIST_INSET,
   LIST_ROW_CURRENT,
+  LIST_ROW_CURRENT_LOOK,
   LIST_ROW_INK,
   LIST_ROW_LEADING_AT,
   LIST_ROW_META,
@@ -365,7 +366,7 @@ function Preview({
 
   return (
     <OneLine>
-      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.SOFT}>
         <ReplayPrivate>
           <span ref={place}>
             {card.kind === FEED_ENTRY.TASK_THREAD ? (
@@ -469,10 +470,15 @@ function ThreadRow({
           )
         }
         foot={<Preview card={card} readerId={readerId} readImage={readImage} />}
-        meta={<Time at={card.activityAt} />}
+        meta={
+          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.SOFT}>
+            <Time at={card.activityAt} />
+          </Text>
+        }
         metaAt={LIST_ROW_META.TITLE}
         leadingAt={LIST_ROW_LEADING_AT.SIDE}
         current={current ? LIST_ROW_CURRENT.PAGE : undefined}
+        currentLook={LIST_ROW_CURRENT_LOOK.FILL}
         unread={card.unread}
         placeKey={card.key}
         onPress={() => onPick(card.key)}

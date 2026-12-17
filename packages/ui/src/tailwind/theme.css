@@ -5,6 +5,7 @@
   --color-foreground: var(--ui-color-text);
   --color-muted: var(--ui-color-fill-hover);
   --color-muted-foreground: var(--ui-color-text-muted);
+  --color-soft-foreground: var(--ui-color-text-soft);
   --color-primary: var(--ui-color-text);
   --color-primary-foreground: var(--ui-color-ink-inverse);
   --color-border: var(--ui-color-border);
