@@ -293,7 +293,7 @@ export const UPDATE_TASK_REFUSAL = {
     `member by the mention link ${AGENT_TOOL.LIST_TASKS} hands you, or null for no one.`,
   NOT_MANAGER:
     "Not run: that manager is no unarchived Manager of the task's workspace, or names no agent; " +
-    `name a Manager by the agent mention link ${AGENT_TOOL.LIST_AGENTS} or ` +
+    `name a Manager by its id or agent mention link as ${AGENT_TOOL.LIST_AGENTS} or ` +
     `${AGENT_TOOL.LIST_TASKS} hands you, or null for none.`,
   NOT_MEMBER_OR_MANAGER:
     "Not run: that assignee is no member of the task's workspace, or that manager is no " +
@@ -3388,14 +3388,6 @@ export function runUpdateAgent(
   );
 }
 
-const isUuid = Schema.is(wireUuidSchema);
-
-function managerFilterIdOf(asked: string): string | undefined {
-  const trimmed = asked.trim().toLowerCase();
-
-  return managerIdOf(asked.trim()) ?? (isUuid(trimmed) ? trimmed : undefined);
-}
-
 export function runListTasks(
   call: AgentReadCall,
   input: UnparsedWireValue,
@@ -3414,9 +3406,7 @@ export function runListTasks(
   const managerAsked = asked.success.manager;
 
   const managerId =
-    managerAsked === undefined || managerAsked === null
-      ? managerAsked
-      : managerFilterIdOf(managerAsked);
+    managerAsked === undefined || managerAsked === null ? managerAsked : managerIdOf(managerAsked);
 
   if (managerId === undefined && managerAsked !== undefined) {
     return Effect.succeed(agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TASKS));
