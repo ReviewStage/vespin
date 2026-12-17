@@ -498,7 +498,9 @@ export function inboxOfLiveRowsLaid(
 }
 
 export function inboxThreadShort(item: Pick<InboxItem, "thread">, messages: number): boolean {
-  return (item.thread?.length ?? 0) < Math.min(messages, INBOX_BOUNDS.MAX_MESSAGES_READ + 1);
+  const held = item.thread?.length ?? 0;
+
+  return held < Math.min(messages, INBOX_BOUNDS.MAX_MESSAGES_READ + 1) || held > messages;
 }
 
 const inboxItemStampRowSchema = EffectSchema.Struct({

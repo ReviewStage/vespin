@@ -6,6 +6,7 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   INBOX_STATUS,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -22,7 +23,7 @@ import {
 import { KeptPane } from "@repo/ui";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { LiveReadSubscription } from "../live-reads.js";
 import type { PanelSpan } from "../panel-spans.js";
 import { installSurfaceOpenRecorder } from "../surface-open-span.js";
@@ -264,6 +265,52 @@ test("a Manager's ask kept on its own chat row draws once in the chat and stands
       },
     ],
   );
+});
+
+test("a Manager's ask leaves an unsequenced or refused local answer out of its landed thread", async () => {
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined),
+  });
+
+  const asking = message("m1", 1, {
+    itemId: "item-1",
+    text: "Approve to merge?",
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      status: INBOX_ASK_STATUS.OPEN,
+      options: [{ label: "Approve to merge" }, { label: "Request changes" }],
+      recommended: "Approve to merge",
+    },
+    item: {
+      id: "item-1",
+      agentId: MANAGER,
+      key: "chat-m1",
+      title: "Approve to merge?",
+      revision: 1,
+      status: INBOX_STATUS.OPEN,
+      closedReason: null,
+      closedBy: null,
+      settledAt: null,
+      updatedAt: 1_800_000_000_001,
+    },
+  });
+
+  const refusedAnswer = message("local-answer", UNSEQUENCED, {
+    itemId: "item-1",
+    agentId: null,
+    chatId: null,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    text: "",
+    answers: { ask: "m1", reply: INBOX_REPLY.CHOSE, choices: ["Approve to merge"] },
+    createdAt: 1_800_000_000_002,
+    refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+  });
+
+  const chat = (await drawn([asking, refusedAnswer])).at(-1)?.chat;
+
+  expect(chat?.asks?.[0]?.thread?.map(({ id }) => id)).toEqual(["m1"]);
 });
 
 test("reading earlier from the device's pool stops offering older once the thread holds its start", async () => {
