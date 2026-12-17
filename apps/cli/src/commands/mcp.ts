@@ -240,7 +240,7 @@ const installCommand = Command.make(
           json: { client, serverUrl, ...done },
           lines: [
             `Installed ${PRODUCT_NAME}'s plugin in ${client}: its MCP server at ${serverUrl}, ` +
-              `and the ${AGENT_PLUGIN_NAME} skill that teaches its tools.`,
+              `and the ${AGENT_PLUGIN_NAME} skill that tells your agent how to sign in.`,
           ],
           ids: [serverUrl],
         });
@@ -262,7 +262,7 @@ const installCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    `Connect a coding agent to ${PRODUCT_NAME}'s MCP server; claude-code, codex, and copilot also get the skill that teaches its tools, as ${PRODUCT_NAME}'s plugin`,
+    `Connect a coding agent to ${PRODUCT_NAME}'s MCP server, through ${PRODUCT_NAME}'s plugin for claude-code, codex, and copilot`,
   ),
   Command.withExamples([
     {
