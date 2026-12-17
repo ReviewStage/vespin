@@ -5,6 +5,7 @@ import { AGENT_BOUNDS, MAXIMUM_ATTACHMENTS_BODY_BYTES } from "../agent-wire.js";
 import {
   commentReadMarkAnswerSchema,
   commentReadMarkRequestSchema,
+  commentVersionsAnswerSchema,
   DESCRIPTION_COMMENT_BOUNDS,
   descriptionCommentActionRequestSchema,
   descriptionCommentMediaCountsAnswerSchema,
@@ -90,6 +91,13 @@ export const mediaCommentsContract = {
       ),
     )
     .output(EffectSchema.flip(descriptionCommentThreadAnswerSchema)),
+  versions: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .meta(
+      openapi({ method: HTTP_METHOD.GET, path: "/api/comments/{thread}/entries/{entry}/versions" }),
+    )
+    .input(EffectSchema.Struct({ thread: EffectSchema.String, entry: EffectSchema.String }))
+    .output(EffectSchema.flip(commentVersionsAnswerSchema)),
   markRead: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(bodyCap(READ_MARK_BODY_BYTES))

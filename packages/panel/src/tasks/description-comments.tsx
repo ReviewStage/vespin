@@ -69,6 +69,7 @@ import {
   cssCustomProperties,
   type DialogQuestion,
   DRAFT_WORD,
+  EditedMark,
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
@@ -176,6 +177,7 @@ import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { attachmentChips } from "./attached-file-chips.js";
 import { useHandedWords } from "./box-words.js";
+import { useCommentEditHistory } from "./comment-edit-history.js";
 import {
   COMMENT_CARD_LEAST,
   COMMENTS_FILTER,
@@ -594,6 +596,42 @@ const DISCARD_MANY_QUESTION: DialogQuestion = {
   replayUnmasked: true,
 };
 
+function CommentEdited({
+  thread,
+  entry,
+  editedAt,
+  first,
+  agents,
+  words,
+}: {
+  thread: DescriptionCommentThread;
+  entry: DescriptionCommentEntry;
+  editedAt: number;
+  first: boolean;
+  agents: EditAgents | undefined;
+  words: string;
+}): React.JSX.Element {
+  const { author } = useWriter(entry.writer, agents);
+
+  const history = useCommentEditHistory(
+    {
+      threadId: thread.id,
+      entryId: entry.id,
+      authorName: author.name,
+      words,
+      editedAt,
+      shownOf: (version) => (first ? ownWordsOf(thread, version) : version),
+    },
+    <WriterMark writer={entry.writer} agents={agents} />,
+  );
+
+  return (
+    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
+      <EditedMark history={history} label={COMMENT_WORDS.EDITED} />
+    </Text>
+  );
+}
+
 function CommentEntry({
   thread,
   entry,
@@ -783,9 +821,14 @@ function CommentEntry({
         trailing={
           <>
             {entry.editedAt === undefined ? null : (
-              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-                <ReplayUnmask>{COMMENT_WORDS.EDITED}</ReplayUnmask>
-              </Text>
+              <CommentEdited
+                thread={thread}
+                entry={entry}
+                editedAt={entry.editedAt}
+                first={first}
+                agents={doors.agents}
+                words={shown}
+              />
             )}
             <CommentTools>
               {first ? (

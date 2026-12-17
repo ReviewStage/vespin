@@ -122,6 +122,7 @@ import {
   type TasksBrowserTabOpenParams,
   type TasksCommentAnswer,
   type TasksCommentMarkAnswer,
+  type TasksCommentVersionsAnswer,
   type TasksMachinesAnswer,
   type TasksMediaCommentCountsAnswer,
   type TasksPictureAnswer,
@@ -404,6 +405,16 @@ export class HostedTaskClient {
         body: admitted,
       }),
       (marked) => ("failure" in marked ? bareFailure(marked) : marked),
+    );
+  }
+
+  commentVersions(
+    threadId: string,
+    entryId: string,
+  ): Effect.Effect<TasksCommentVersionsAnswer, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(this.#hosted.mediaComments.versions, { thread: threadId, entry: entryId }),
+      (read) => ("failure" in read ? { failure: TASK_CALL_FAILURE.UNANSWERED } : read),
     );
   }
 

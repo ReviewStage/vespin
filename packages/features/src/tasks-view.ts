@@ -18,6 +18,7 @@ import {
   descriptionFileDataUrlSchema,
 } from "./description-attachment-wire.js";
 import {
+  commentVersionsAnswerSchema,
   descriptionCommentActionRequestSchema,
   descriptionCommentMediaCountsAnswerSchema,
   descriptionCommentStartRequestSchema,
@@ -1017,6 +1018,18 @@ export const tasksMediaCommentCountsAnswerSchema = EffectSchema.Union([
 ]);
 
 export type TasksMediaCommentCountsAnswer = typeof tasksMediaCommentCountsAnswerSchema.Type;
+
+export const tasksCommentVersionsParamsSchema = EffectSchema.Struct({
+  threadId: EffectSchema.NonEmptyString,
+  entryId: EffectSchema.NonEmptyString,
+});
+
+export const tasksCommentVersionsAnswerSchema = EffectSchema.Union([
+  commentVersionsAnswerSchema,
+  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
+]);
+
+export type TasksCommentVersionsAnswer = typeof tasksCommentVersionsAnswerSchema.Type;
 
 export const tasksCommentFileParamsSchema = EffectSchema.Struct({
   fileId: EffectSchema.NonEmptyString,

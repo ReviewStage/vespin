@@ -478,6 +478,7 @@ export type TasksClient = Pick<
   | "startPageComment"
   | "actOnThread"
   | "markCommentRead"
+  | "commentVersions"
   | "mediaCommentCounts"
   | "readCommentFile"
   | "restore"
@@ -3859,6 +3860,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     TASKS_COMMENT_START: declaredWrite(dependencies.pool, commentWrites.started),
     TASKS_COMMENT_ACT: declaredWrite(dependencies.pool, commentWrites.acted),
     TASKS_COMMENT_MARK_READ: declaredWrite(dependencies.pool, commentWrites.marked),
+    TASKS_COMMENT_VERSIONS: ({ threadId, entryId }) =>
+      gate()
+        ? served(client.commentVersions(threadId, entryId))
+        : Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
     TASKS_MEDIA_COMMENT_COUNTS: ({ ids }) =>
       gate()
         ? served(client.mediaCommentCounts(ids))

@@ -33,6 +33,8 @@ import {
   tasksCommentMarkReadParamsSchema,
   tasksCommentStartParamsSchema,
   tasksCommentsFollowSchema,
+  tasksCommentVersionsAnswerSchema,
+  tasksCommentVersionsParamsSchema,
   tasksEditAnswerSchema,
   tasksEditParamsSchema,
   tasksFindAnswerSchema,
@@ -521,6 +523,14 @@ export const TASKS_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
     unanswered: false,
+  }),
+  TASKS_COMMENT_VERSIONS: hostAct({
+    input: tasksCommentVersionsParamsSchema,
+    output: tasksCommentVersionsAnswerSchema,
+    refusal: "Could not read that comment's earlier versions on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
   }),
   TASKS_MEDIA_COMMENT_COUNTS: hostAct({
     input: tasksMediaCommentCountsParamsSchema,
