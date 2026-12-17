@@ -65,7 +65,7 @@ import {
   takeOverAutomationCommitted,
   updateAutomation,
 } from "../automation-store.js";
-import { ensureChiefOfStaff } from "../chief-of-staff.js";
+import { chiefsOfStaffServing, ensureChiefOfStaff } from "../chief-of-staff.js";
 import { githubMentionMember, githubMentionWorkspace } from "../github-mention-store.js";
 import {
   type InstalledSkillFile,
@@ -1322,6 +1322,37 @@ it.layer(getTestDB())(
 
           const [chief] = yield* ownedAgents(ada);
           assert.deepEqual(chief?.face, { character: "ghost", color: "blue", emoji: "👨‍💼" });
+        }),
+      );
+
+      it.effect("is read by the member it serves alone, one for each of their workspaces", () =>
+        Effect.gen(function* () {
+          const ada = yield* openAccount;
+          const bob = yield* openAccount;
+          const shared = yield* openWorkspace(ada);
+          const own = yield* openWorkspace(ada);
+          yield* joinWorkspace(shared, bob, WORKSPACE_ROLE.MEMBER);
+
+          const adaShared = Option.getOrThrow(
+            yield* ensureChiefOfStaff({ userId: ada, workspaceId: shared }, CHOICE),
+          );
+
+          const adaOwn = Option.getOrThrow(
+            yield* ensureChiefOfStaff({ userId: ada, workspaceId: own }, CHOICE),
+          );
+
+          const bobShared = Option.getOrThrow(
+            yield* ensureChiefOfStaff({ userId: bob, workspaceId: shared }, CHOICE),
+          );
+
+          assert.deepEqual(
+            yield* chiefsOfStaffServing(ada),
+            new Map([
+              [shared, adaShared],
+              [own, adaOwn],
+            ]),
+          );
+          assert.deepEqual(yield* chiefsOfStaffServing(bob), new Map([[shared, bobShared]]));
         }),
       );
 

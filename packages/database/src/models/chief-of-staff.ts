@@ -72,6 +72,18 @@ const findAnyChiefOfStaffId = SqlSchema.findOneOption({
     ),
 });
 
+const findChiefsOfStaffServing = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String, workspaceId: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id, workspaceId: agentTable.organizationId })
+        .from(agentTable)
+        .where(and(eq(agentTable.servesUserId, userId), CHIEF_OF_STAFF_ROW)),
+    ),
+});
+
 const findWorkspacesWithoutChiefOfStaff = SqlSchema.findAll({
   Request: Schema.String,
   Result: Schema.Struct({ organizationId: Schema.String }),
@@ -121,6 +133,15 @@ export function chiefOfStaffOf(
   return Effect.map(
     findChiefOfStaffId(membership),
     Option.map((row) => row.id),
+  );
+}
+
+export function chiefsOfStaffServing(
+  userId: string,
+): Effect.Effect<ReadonlyMap<string, string>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findChiefsOfStaffServing(userId),
+    (rows) => new Map(rows.map((row) => [row.workspaceId, row.id])),
   );
 }
 

@@ -3,6 +3,7 @@ import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readAutomation } from "@repo/database/models/automation-store";
+import { chiefsOfStaffServing } from "@repo/database/models/chief-of-staff";
 import {
   actOnCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
@@ -703,16 +704,23 @@ const NoInputSchema = Schema.Struct({});
 const LIST_WORKSPACES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_WORKSPACES,
   description:
-    "List the workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, and the member's role in it (owner, admin, or member). Call it first to learn which workspace to work in.",
+    "List the workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, the member's role in it (owner, admin, or member), and chiefOfStaffId, the agent id of the member's own Chief of Staff there (absent where none stands yet). Call it first to learn which workspace to work in, and to find the member's Chief of Staff when they ask for theirs.",
   input: NoInputSchema,
   annotations: READ_ONLY,
   run: () =>
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
       const workspaces = yield* listWorkspaces(member.userId);
+      const chiefs = yield* chiefsOfStaffServing(member.userId);
 
       return {
-        workspaces: workspaces.map(({ id, slug, name, role }) => ({ id, slug, name, role })),
+        workspaces: workspaces.map(({ id, slug, name, role }) => {
+          const chiefOfStaffId = chiefs.get(id);
+
+          return chiefOfStaffId === undefined
+            ? { id, slug, name, role }
+            : { id, slug, name, role, chiefOfStaffId };
+        }),
       };
     }),
 });
