@@ -374,7 +374,10 @@ test("the feed keeps its order while it stands open, and lays it anew by latest 
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
 
-  assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
+  expect(drawnTitles(), "the feed lays its items newest first").toEqual([
+    BUTTON.title,
+    SUBJECT.title,
+  ]);
 
   await layAppState(() => ({
     [LIVE_READ.INBOX_ITEMS]: itemsRead([note(SUBJECT.id, SUBJECT.title, [3_000, 5_000]), BUTTON]),
