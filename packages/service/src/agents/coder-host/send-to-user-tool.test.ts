@@ -711,6 +711,22 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
       }),
   );
 
+  it.effect("a sandbox picture whose name looks like a cut-short id is still drawn", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+
+      const sent = yield* sentWith(
+        manager,
+        "Home.\n\n![Home](deadbeef12)",
+        sandboxHolding(pngBytes(4, 3)),
+      );
+
+      expect(sent.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+      const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+      expect(line?.attachments.length).toBe(1);
+    }),
+  );
+
   it.effect("a picture named by an id no one showed is refused and writes no chat line", () =>
     Effect.gen(function* () {
       const manager = yield* openManager;

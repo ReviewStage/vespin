@@ -105,7 +105,12 @@ import {
   storeSandboxBodyFile,
   storeSandboxMedia,
 } from "./inbox-image.js";
-import { KEPT_PICTURE_REFUSAL, keptAddressesIn, readNamedPicture } from "./inbox-kept-picture.js";
+import {
+  isCutShortId,
+  KEPT_PICTURE_REFUSAL,
+  keptAddressesIn,
+  readNamedPicture,
+} from "./inbox-kept-picture.js";
 import { withdrawChatOf } from "./manager-chat-line.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
@@ -463,6 +468,17 @@ export interface EmbedTerms {
 
 const POST_EMBEDS: EmbedTerms = { lead: "Not posted:", pdf: true };
 
+function cutShortOr(
+  failure: string,
+  refusals: SandboxImageRefusals,
+  lead: string,
+  path: string,
+): string {
+  return failure.startsWith(refusals.NO_FILE) && isCutShortId(path)
+    ? `${lead}${KEPT_PICTURE_REFUSAL.CUT_SHORT} ${path}`
+    : failure;
+}
+
 function embedsRefusal(lead: string, failures: readonly string[]): string {
   const [only] = failures;
 
@@ -815,7 +831,10 @@ function bodyFile(
         ? Effect.succeed(kept)
         : Effect.map(
             storeSandboxBodyFile(sandbox, path, PICTURE_REFUSALS),
-            Result.map((file) => ({ ...file, path, name: posix.basename(path) || path })),
+            (read): Result.Result<InboxBodyPicture, string> =>
+              Result.isFailure(read)
+                ? Result.fail(cutShortOr(read.failure, PICTURE_REFUSALS, "", path))
+                : Result.succeed({ ...read.success, path, name: posix.basename(path) || path }),
           ),
   );
 }
@@ -974,22 +993,25 @@ function keptOptionMedia(
   const { path } = posted;
 
   const fromSandbox: Effect.Effect<KeptOptionPiece, BlobStoreFailure, AttachmentUploads> =
-    Effect.map(
-      storeSandboxMedia(sandbox, path, OPTION_FILE_REFUSALS),
-      Result.map((read) => {
-        const file = { ...read, name: posix.basename(path) || path };
-        const caption = posted.caption === undefined ? {} : { caption: posted.caption };
+    Effect.map(storeSandboxMedia(sandbox, path, OPTION_FILE_REFUSALS), (read) => {
+      if (Result.isFailure(read)) {
+        return Result.fail(
+          cutShortOr(read.failure, OPTION_FILE_REFUSALS, `${OPTION_MEDIA_REFUSED} `, path),
+        );
+      }
 
-        const media = {
-          type: INBOX_OPTION_MEDIA.FILE,
-          attachmentId: file.stored.id,
-          mediaType: file.contentType,
-          ...caption,
-        };
+      const file = { ...read.success, name: posix.basename(path) || path };
+      const caption = posted.caption === undefined ? {} : { caption: posted.caption };
 
-        return { media, file };
-      }),
-    );
+      const media = {
+        type: INBOX_OPTION_MEDIA.FILE,
+        attachmentId: file.stored.id,
+        mediaType: file.contentType,
+        ...caption,
+      };
+
+      return Result.succeed({ media, file });
+    });
 
   return Effect.flatMap(namedOptionPicture(agent, path, posted.caption), (named) => {
     if (named === undefined) return fromSandbox;

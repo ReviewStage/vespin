@@ -10,12 +10,8 @@ import {
   type DescriptionAttachmentRef,
   descriptionAttachmentOf,
 } from "@repo/features/description-attachment-link";
-import {
-  INBOX_PICTURE_IN_WORDS,
-  inboxPictureDestination,
-} from "@repo/features/inbox-attachment-link";
+import { closedPictureDestinations } from "@repo/features/inbox-attachment-link";
 import { INBOX_FILE_TYPE } from "@repo/features/inbox-wire";
-import { insideCode } from "@repo/features/mention-link";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import { isLowercaseUuid } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
@@ -41,19 +37,13 @@ function keptSourceOf(destination: string): KeptSource | undefined {
 }
 
 export function keptAddressesIn(text: string): readonly string[] {
-  const addresses = new Set<string>();
+  return closedPictureDestinations(text).filter(
+    (destination) => descriptionAttachmentOf(destination) !== undefined,
+  );
+}
 
-  for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
-    const destination = inboxPictureDestination(match[2] ?? "");
-
-    if (insideCode(text, match.index) || descriptionAttachmentOf(destination) === undefined) {
-      continue;
-    }
-
-    addresses.add(destination);
-  }
-
-  return [...addresses];
+export function isCutShortId(destination: string): boolean {
+  return CUT_SHORT_ID.test(destination);
 }
 
 interface KeptFile {
@@ -196,10 +186,6 @@ export function readNamedPicture(
   DatabaseServices
 > {
   const unreached = Result.fail(`${KEPT_PICTURE_REFUSAL.UNREACHED} ${destination}`);
-
-  if (CUT_SHORT_ID.test(destination)) {
-    return Effect.succeed(Result.fail(`${KEPT_PICTURE_REFUSAL.CUT_SHORT} ${destination}`));
-  }
 
   return Effect.gen(function* () {
     const named = yield* readNamedFile(poster, destination);

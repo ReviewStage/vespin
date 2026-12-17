@@ -102,16 +102,23 @@ export function inboxPictureDestination(destination: string): string {
   return destination.startsWith("<") ? destination.slice(1, -1) : destination;
 }
 
-export function inboxSandboxPicturePaths(text: string): readonly string[] {
-  const paths = new Set<string>();
+export function closedPictureDestinations(text: string): readonly string[] {
+  const destinations = new Set<string>();
 
   for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
-    const path = inboxPictureDestination(match[2] ?? "");
+    const destination = inboxPictureDestination(match[2] ?? "");
+    const closed = pictureClosedAt(text, match.index + match[0].length);
 
-    if (path !== "" && !SCHEMED.test(path) && !insideCode(text, match.index)) paths.add(path);
+    if (destination !== "" && closed !== undefined && !insideCode(text, match.index)) {
+      destinations.add(destination);
+    }
   }
 
-  return [...paths];
+  return [...destinations];
+}
+
+export function inboxSandboxPicturePaths(text: string): readonly string[] {
+  return closedPictureDestinations(text).filter((path) => !SCHEMED.test(path));
 }
 
 export interface PicturesCut {

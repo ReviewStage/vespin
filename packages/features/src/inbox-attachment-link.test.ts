@@ -31,6 +31,11 @@ describe("inboxSandboxPicturePaths", () => {
       paths: ["/tmp/shared/plot.png"],
     },
     {
+      case: "no picture where its destination's parenthesis never closes",
+      written: "See ![diagram](shots/missing.png and the notes ![plan](shots/plan.png)",
+      paths: ["shots/plan.png"],
+    },
+    {
       case: "no picture where the alt text's brackets never close",
       written: "![Open [bracket](/tmp/shared/d.png)",
       paths: [],
