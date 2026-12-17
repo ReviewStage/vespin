@@ -26,7 +26,8 @@ const SERVER_INFO = { name: `${PRODUCT_NAME}`, version: "1.0.0" } as const;
 const SERVER_INSTRUCTIONS =
   `In ${PRODUCT_NAME}, a member works through tasks (their issues or tickets) with agents. ` +
   `Start with ${MEMBER_MCP_TOOL.LIST_WORKSPACES}: a tool that takes a workspace takes ` +
-  `the slug it answers, and a key such as ABC-123 is a ${PRODUCT_NAME} task, which ${MEMBER_MCP_TOOL.READ_TASK} ` +
+  "the slug it answers, even where the member belongs to one alone, and a key such as " +
+  `ABC-123 is a ${PRODUCT_NAME} task, which ${MEMBER_MCP_TOOL.READ_TASK} ` +
   "reads. In each workspace, Managers " +
   "own areas of work, each named by the first line of its instructions, and the member's " +
   "Chief of Staff is their point person; work flows through them as tasks, which coding " +
@@ -35,10 +36,18 @@ const SERVER_INSTRUCTIONS =
   "starting a coding agent yourself; where no Manager owns its area, the member's Chief of " +
   "Staff can take it and make a Manager or a task for it. Start a coding agent with " +
   `${MEMBER_MCP_TOOL.START_AGENT} only where the member asked for one or the work is one ` +
-  "change on a task you found. Follow " +
-  `either with ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT}, then read a Manager's answer with ` +
+  "change on a task you found. Each call that makes, starts, sends, or runs something does " +
+  "so once, so call it once for each. Nothing reports back to you: follow a start, a " +
+  `message, or a run with ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT}, passing the waitCursor it ` +
+  "answered so the wait never answers a turn that ended before it (without one, an `ended` " +
+  "at once may be the turn before), then read a Manager's answer with " +
   `${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} and a coding agent's work with ` +
-  `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}. ` +
+  `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}. A message, a thread, or a reply is the ` +
+  "member's own and reaches its agent at once, which takes it up in its next turn. A tool " +
+  "never reopens a task or brings an agent back, so one to an agent that is archived, or " +
+  `whose task is done or canceled, is refused until ${MEMBER_MCP_TOOL.UNARCHIVE_AGENT} or ` +
+  `${MEMBER_MCP_TOOL.UPDATE_TASK} moves it. Settling the last thing an automation run with ` +
+  "Mark finished runs Done waits on archives its agents and moves its task to Done. " +
   `Name a thing of ${PRODUCT_NAME}'s as a Markdown link whose words are \`@\` and its name, ` +
   `which ${PRODUCT_NAME} draws as its chip and which opens it anywhere else: ` +
   linkRuleWords(`${LINK_ORIGIN}/<workspace>`) +
