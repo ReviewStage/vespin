@@ -264,6 +264,7 @@ import {
   runListAutomations,
   runRunAutomation,
   runUpdateAutomation,
+  SAME_AGENT_CREATE_WORDS,
   UPDATE_AUTOMATION_TOOL,
 } from "../agents/automation-tools.js";
 import type { AgentBrowser } from "../agents/browser/agent-browser.js";
@@ -4832,16 +4833,17 @@ const CreateAutomationInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
   ...MEMBER_CREATE_AUTOMATION_FIELDS,
   ...MEMBER_AUTOMATION_FIELDS,
-  repositories: MEMBER_AUTOMATION_FIELDS.repositories.schema,
-  runsOn: describeWire(
-    AUTOMATION_RUNS_ON,
-    `Where each run's agent starts: ${JSON.stringify({ machine: AGENT_MACHINE.VERCEL })} for ` +
-      `the cloud, or ${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, device: "<name>" })} for ` +
-      "one of the member's own devices (a Mac or a host) by its name, or " +
-      `${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, deviceId: "<id>" })} by its id; ` +
-      `${MEMBER_MCP_TOOL.LIST_MACHINES} lists each place with the runsOn to pass. A run that ` +
-      "fires while its device is offline fails. It places each agent a run starts: a run handed " +
-      "to the one agent named runs where that agent already runs.",
+  runsOn: Schema.optionalKey(
+    describeWire(
+      AUTOMATION_RUNS_ON,
+      `Where each run's agent starts: ${JSON.stringify({ machine: AGENT_MACHINE.VERCEL })} for ` +
+        `the cloud, or ${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, device: "<name>" })} for ` +
+        "one of the member's own devices (a Mac or a host) by its name, or " +
+        `${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, deviceId: "<id>" })} by its id; ` +
+        `${MEMBER_MCP_TOOL.LIST_MACHINES} lists each place with the runsOn to pass. A run that ` +
+        "fires while its device is offline fails. It places each agent a run starts: a run handed " +
+        "to the one agent named runs where that agent already runs.",
+    ),
   ),
 });
 
@@ -4853,10 +4855,10 @@ const MEMBER_CREATE_AUTOMATION_TOOL = memberMcpTool({
     "repositories or in none, on the member's keys and connections, on a task of its own with no " +
     "one watching, or hands the run to the one agent named. It is on as it is made, runs as the " +
     "member, and the desktop shows it as one they made. It works in the repositories named, " +
-    "or in none where you name []. Name its repositories, model, effort, scope, " +
-    "archiveSuccessful, and the machine its runs start on (runsOn): none is " +
+    "or in none where you name []. Name its scope and archiveSuccessful, and its repositories, " +
+    "model, effort, and the machine its runs start on (runsOn): none is " +
     `taken from the member's defaults; ${MEMBER_MCP_TOOL.LIST_MODELS} answers the models and ` +
-    `efforts, and ${MEMBER_MCP_TOOL.LIST_MACHINES} the machines. One fired by Sentry needs ${PRODUCT_NAME}'s Sentry ` +
+    `efforts, and ${MEMBER_MCP_TOOL.LIST_MACHINES} the machines. ${SAME_AGENT_CREATE_WORDS} One fired by Sentry needs ${PRODUCT_NAME}'s Sentry ` +
     `integration installed on the workspace first. ${WEBHOOK_WORDS} ${WORKSPACE_WORDS} Make ` +
     `one when the member asks for it, and read ${MEMBER_MCP_TOOL.LIST_AUTOMATIONS} first so ` +
     "you make none they already have. Each call makes an automation of its own, so call it " +

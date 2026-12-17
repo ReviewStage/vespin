@@ -4023,6 +4023,51 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
 });
 
+test("create_automation that hands every run to one agent takes no repositories, model, effort, or runsOn, and works in that agent's repository", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const asked = {
+    name: "Weekly summary",
+    prompt: "Summarize my week.",
+    trigger: { kind: "schedule", cron: "0 9 * * 1", timezone: "America/New_York" },
+    scope: "personal",
+    archiveSuccessful: false,
+  };
+
+  const made = await call(
+    AGENT_TOOL.CREATE_AUTOMATION,
+    { ...asked, agentId: agents.teammates.id },
+    "same-agent",
+  );
+
+  expect(made).toMatchObject({
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    automation: {
+      repositories: [RELAY_FULL_NAME],
+      model: null,
+      effort: null,
+      runsOn: null,
+      runsLandOn: { kind: "same-agent", agentId: agents.teammates.id },
+    },
+  });
+  expect(
+    await call(
+      AGENT_TOOL.CREATE_AUTOMATION,
+      { ...asked, agentId: agents.teammates.id, model: OPUS },
+      "half-choice",
+    ),
+  ).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: `${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} effort.`,
+  });
+  expect(await call(AGENT_TOOL.CREATE_AUTOMATION, asked, "new-agent")).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: `${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} repositories, model, effort, runsOn.`,
+  });
+});
+
 function recalledWords(answer: WireRecord): readonly unknown[] {
   assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
   assert.ok(isWireArray(answer.memories));
