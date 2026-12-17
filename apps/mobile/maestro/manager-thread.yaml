@@ -49,7 +49,18 @@ env:
       - waitForAnimationToEnd:
           timeout: 5000
       - assertVisible: "Which pull request is it?"
+      - repeat:
+          times: 6
+          while:
+            notVisible: "Left before it ships.*"
+          commands:
+            - swipe:
+                start: "50%, 40%"
+                end: "50%, 60%"
+                duration: 1200
       - assertVisible: "Left before it ships.*"
+      - waitForAnimationToEnd:
+          timeout: 5000
       - takeScreenshot: manager-thread-open-landscape
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd:
