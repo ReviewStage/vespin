@@ -66,6 +66,8 @@ import {
   LIVED_IN_MANAGERS,
   LIVED_IN_QUIET_TASKS,
   LIVED_IN_SOLO_STORIES,
+  livedInId,
+  livedInManagerId,
   type ManagerSpec,
   type StorySpec,
   type TranscriptSpec,
@@ -83,24 +85,16 @@ const CAST_SIZE = 6;
 
 const OPENED_SIZE = 2;
 
-function livedId(series: number, n: number): string {
-  return `4d1e7a0${series}-5c3b-4e2a-9f1d-${n.toString(16).padStart(12, "0")}`;
-}
-
 const ME = refOf("DEAN");
 
-const CHIEF_OF_STAFF_ID = livedId(1, 1);
-
-function managerIdOf(spec: ManagerSpec): string {
-  return livedId(1, 0x10 + spec.n);
-}
+const CHIEF_OF_STAFF_ID = livedInId(1, 1);
 
 function agentIdOf(story: StorySpec): string {
-  return livedId(1, 0x100 + story.n);
+  return livedInId(1, 0x100 + story.n);
 }
 
 function taskIdOf(story: StorySpec): string {
-  return livedId(2, story.n);
+  return livedInId(2, story.n);
 }
 
 interface CastStory {
@@ -237,13 +231,13 @@ function inboxItem(
   spec: InboxSpec,
   startedBy: LivedInPersonKey,
 ): InboxItem {
-  const thread = spec.thread.map((line, index) => inboxMessage(livedId(4, n * 16 + index), line));
+  const thread = spec.thread.map((line, index) => inboxMessage(livedInId(4, n * 16 + index), line));
   const first = thread[0]?.createdAt ?? LANDED;
   const last = thread.at(-1)?.createdAt ?? first;
   const latestPost = thread.findLast((message) => message.author === INBOX_MESSAGE_AUTHOR.AGENT);
 
   return {
-    id: livedId(5, n),
+    id: livedInId(5, n),
     agentId,
     key: `lived-in-${n}`,
     revision: thread.length,
@@ -281,9 +275,9 @@ const AGENT_INBOX_ITEMS = {
   [CHIEF_OF_STAFF_ID]: [],
   ...Object.fromEntries(
     CAST.managers.map((manager) => [
-      managerIdOf(manager),
+      livedInManagerId(manager),
       manager.asks.map((spec, index) =>
-        inboxItem(0x800 + manager.n * 8 + index, managerIdOf(manager), spec, manager.owner),
+        inboxItem(0x800 + manager.n * 8 + index, livedInManagerId(manager), spec, manager.owner),
       ),
     ]),
   ),
@@ -373,7 +367,9 @@ function summaryOf({ story, manager }: CastStory): TaskSummary {
     blocks: [],
     ...(manager === undefined
       ? undefined
-      : { manager: { agentId: managerIdOf(manager), name: manager.title, face: manager.face } }),
+      : {
+          manager: { agentId: livedInManagerId(manager), name: manager.title, face: manager.face },
+        }),
     ...(settled ? { completedAt: LANDED - task.updatedAgo } : undefined),
     ...(agent === undefined
       ? undefined
@@ -422,8 +418,8 @@ function listedAgent({ story, manager }: CastStory): readonly ListedAgent[] {
       status: agent.status,
       ...(agent.status === AGENT_STATUS.RUNNING
         ? {
-            turnId: livedId(9, story.n),
-            turn: { id: livedId(9, story.n), queuedAt: createdAt, status: TURN_STATUS.RUNNING },
+            turnId: livedInId(9, story.n),
+            turn: { id: livedInId(9, story.n), queuedAt: createdAt, status: TURN_STATUS.RUNNING },
           }
         : { turnId: null }),
       runStartedAt: createdAt,
@@ -433,7 +429,7 @@ function listedAgent({ story, manager }: CastStory): readonly ListedAgent[] {
       messagedAt: saidAt,
       saidAt,
       readThrough: saidAt,
-      ...(manager === undefined ? undefined : { startedByAgentId: managerIdOf(manager) }),
+      ...(manager === undefined ? undefined : { startedByAgentId: livedInManagerId(manager) }),
       ...(agent.status === AGENT_STATUS.RUNNING ? undefined : { settledAt: saidAt }),
     },
   ];
@@ -444,7 +440,7 @@ function listedManager(spec: ManagerSpec): ListedAgent {
   const saidAt = LANDED - spec.saidAgo;
 
   return {
-    id: managerIdOf(spec),
+    id: livedInManagerId(spec),
     taskId: null,
     workspaceId: LIVED_IN_WORKSPACE_ID,
     kind: AGENT_KIND.MANAGER,
@@ -511,7 +507,7 @@ export const LIVED_IN_SECTIONS: NonNullable<TasksView["taskSections"]> = {
 
 export const LIVED_IN_OPENED_MANAGERS: readonly string[] = CAST.managers
   .slice(0, OPENED_SIZE)
-  .map(managerIdOf);
+  .map(livedInManagerId);
 
 function pullRequestOf({ story }: CastStory) {
   const pullRequest = story.agent?.pullRequest;
@@ -660,7 +656,7 @@ const CHAT_SOURCES: ReadonlyMap<string, ChatSource> = new Map<string, ChatSource
   ...CAST.managers.map(
     (manager) =>
       [
-        managerIdOf(manager),
+        livedInManagerId(manager),
         { rowKey: manager.key, n: manager.n, name: manager.title, lines: manager.chat },
       ] as const,
   ),
@@ -701,7 +697,7 @@ export function livedInChatAgentId(key: string): string | undefined {
   if (key === SCRIPTED_AGENT.CHIEF_OF_STAFF) return CHIEF_OF_STAFF_ID;
   const manager = CAST.managers.find((each) => each.key === key);
 
-  return manager === undefined ? undefined : managerIdOf(manager);
+  return manager === undefined ? undefined : livedInManagerId(manager);
 }
 
 function asked(
@@ -860,11 +856,11 @@ function automationRun(n: number, agoHours: number, title: string): AutomationRu
   const firedAt = LANDED - agoHours * HOUR;
 
   return {
-    id: livedId(7, n),
+    id: livedInId(7, n),
     firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: firedAt },
     status: AUTOMATION_RUN_STATUS.STARTED,
     reason: null,
-    agent: { id: livedId(8, n), title, status: AGENT_STATUS.COMPLETED },
+    agent: { id: livedInId(8, n), title, status: AGENT_STATUS.COMPLETED },
     firedAt,
     settledAt: firedAt + 6 * MINUTE,
   };
@@ -894,7 +890,7 @@ export function livedInAutomations(): readonly AutomationSummary[] {
     return [
       {
         ...common,
-        id: livedId(6, 0x10 + manager.n),
+        id: livedInId(6, 0x10 + manager.n),
         name: spec.name,
         trigger: {
           kind: AUTOMATION_TRIGGER.SCHEDULE,
@@ -905,7 +901,7 @@ export function livedInAutomations(): readonly AutomationSummary[] {
         nextRunAt: LANDED + spec.nextRunHours * HOUR,
         lastRun: automationRun(0x10 + manager.n, spec.lastRunHoursAgo, spec.lastRun),
         target: inCast
-          ? { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: managerIdOf(manager) }
+          ? { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: livedInManagerId(manager) }
           : { kind: AUTOMATION_TARGET.NEW_AGENT },
         createdAt: LANDED - manager.createdAgo + HOUR,
         mine: manager.owner === "DEAN",
@@ -919,7 +915,7 @@ export function livedInAutomations(): readonly AutomationSummary[] {
   return [
     {
       ...common,
-      id: livedId(6, 1),
+      id: livedInId(6, 1),
       name: "Morning standup notes",
       trigger: {
         kind: AUTOMATION_TRIGGER.SCHEDULE,
@@ -940,7 +936,7 @@ export function livedInAutomations(): readonly AutomationSummary[] {
     ...(BUG_FIXER === undefined ? [] : scheduled(BUG_FIXER, castBugFixer)),
     {
       ...common,
-      id: livedId(6, 2),
+      id: livedInId(6, 2),
       name: "Review pull requests",
       trigger: {
         kind: AUTOMATION_TRIGGER.GITHUB,

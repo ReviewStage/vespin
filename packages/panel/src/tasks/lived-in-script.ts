@@ -1,9 +1,14 @@
 import { AGENT_STATUS, CHECK_SUMMARY } from "@repo/features/agent-wire";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
 import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
+import { LIVED_IN_REPOSITORY, LIVED_IN_SLUG } from "./lived-in-people.js";
 import { LIVED_IN_PICTURE } from "./lived-in-pictures.js";
 import {
   type InboxSpec,
   LIVED_IN_MANAGER_KEY,
+  LIVED_IN_MANAGERS,
+  livedInManagerId,
   type StorySpec,
   type TranscriptSpec,
 } from "./lived-in-stories.js";
@@ -143,7 +148,7 @@ const SAVED_ORDER = featureStory({
       "Run the workspace order tests",
       "Test Files  1 passed (1)\n     Tests  11 passed (11)",
     ],
-    wrapUp: "Opened #15241. It merges on its own once CI passes.",
+    wrapUp: "Opened #15241. It waits for your review with #15242.",
   },
 });
 
@@ -175,11 +180,46 @@ const RAIL_DRAG = featureStory({
       "Run the rail order tests",
       "Test Files  1 passed (1)\n     Tests  8 passed (8)",
     ],
-    wrapUp: "Opened #15242 with a before/after of the rail.",
+    wrapUp: "Opened #15242 with a recording of the rail.",
   },
 });
 
-export const SHIP_ASK_TITLE = "Merge #15242?";
+const MENTION_PLACE = { workspace: LIVED_IN_SLUG, repository: LIVED_IN_REPOSITORY.VESPIN } as const;
+
+const PRODUCT_MANAGER = LIVED_IN_MANAGERS.find(
+  (manager) => manager.key === LIVED_IN_MANAGER_KEY.PRODUCT,
+);
+
+const PRODUCT_CHIP =
+  PRODUCT_MANAGER === undefined
+    ? "Product"
+    : mentionMarkdown(
+        { kind: MENTION_KIND.AGENT, agentId: livedInManagerId(PRODUCT_MANAGER) },
+        PRODUCT_MANAGER.title,
+        MENTION_PLACE,
+      );
+
+function pullRequestChip(story: StorySpec): string {
+  const pullRequest = story.agent?.pullRequest;
+
+  if (pullRequest === undefined) return story.task.name;
+
+  return mentionMarkdown(
+    {
+      kind: MENTION_KIND.LINK,
+      provider: INTEGRATION_PROVIDER.GITHUB,
+      url: `https://github.com/${LIVED_IN_REPOSITORY.VESPIN}/pull/${pullRequest.number}`,
+    },
+    `#${pullRequest.number} ${story.agent?.title ?? story.task.name}`,
+    MENTION_PLACE,
+  );
+}
+
+const SAVED_ORDER_CHIP = pullRequestChip(SAVED_ORDER);
+
+const RAIL_DRAG_CHIP = pullRequestChip(RAIL_DRAG);
+
+export const SHIP_ASK_TITLE = "Merge #15241 and #15242?";
 
 const APPROVE_TO_MERGE = "Approve to merge";
 
@@ -225,26 +265,17 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
       {
         kind: BEAT_STEP.SAY,
         after: 1.2 * SECOND,
-        text: "On it. I handed this to Product, which has two agents on it:\n- **Saved order:** your workspace order is kept on your account, so every device shows the same rail.\n- **Dragging:** drag a workspace in the rail to move it, with a line where it will land.\n\nThe saved order merges on its own once CI passes. I'll bring the dragging change back here with a recording for you to look at.",
+        text: `On it. I handed this to ${PRODUCT_CHIP}, which has two agents on it:\n- **Saved order:** your workspace order is kept on your account, so every device shows the same rail.\n- **Dragging:** drag a workspace in the rail to move it, with a line where it will land.\n\nNothing merges until you've seen it. I'll bring both PRs back here with a recording for you to review.`,
       },
       { kind: BEAT_STEP.REST, after: 0.2 * SECOND },
-      { kind: BEAT_STEP.LATER, after: 4 * SECOND, minutes: 14 },
+      { kind: BEAT_STEP.LATER, after: 10 * SECOND, minutes: 23 },
       { kind: BEAT_STEP.FINISH, after: 0.1 * SECOND, story: SAVED_ORDER.n },
-      { kind: BEAT_STEP.WORK, after: 1.5 * SECOND },
-      { kind: BEAT_STEP.MERGE, after: 2.5 * SECOND, stories: [SAVED_ORDER.n] },
+      { kind: BEAT_STEP.FINISH, after: 0.4 * SECOND, story: RAIL_DRAG.n },
+      { kind: BEAT_STEP.WORK, after: 2 * SECOND },
       {
         kind: BEAT_STEP.SAY,
-        after: 1.2 * SECOND,
-        text: "Merged #15241 on green: your workspace order now saves to your account and follows you to every device.",
-      },
-      { kind: BEAT_STEP.REST, after: 0.2 * SECOND },
-      { kind: BEAT_STEP.LATER, after: 4 * SECOND, minutes: 9 },
-      { kind: BEAT_STEP.FINISH, after: 0.1 * SECOND, story: RAIL_DRAG.n },
-      { kind: BEAT_STEP.WORK, after: 1.5 * SECOND },
-      {
-        kind: BEAT_STEP.SAY,
-        after: 3.5 * SECOND,
-        text: "**#15242** is ready: drag a workspace in the rail to move it, and the new order saves through #15241. CI passes. Here it is in the app:",
+        after: 5 * SECOND,
+        text: `Both PRs are ready and CI passes:\n- ${SAVED_ORDER_CHIP}: your workspace order is kept on your account, so every device shows the same rail.\n- ${RAIL_DRAG_CHIP}: drag a workspace in the rail to move it, with a line where it will land.\n\nHere it is in the app:`,
         pictures: [
           { id: LIVED_IN_PICTURE.RAIL_DRAG_VIDEO, caption: "Dragging workspaces in the rail" },
         ],
@@ -253,7 +284,7 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
           thread: [
             {
               ago: 0,
-              text: "Merge #15242?",
+              text: SHIP_ASK_TITLE,
               options: [APPROVE_TO_MERGE, NOT_YET],
               recommended: APPROVE_TO_MERGE,
             },
@@ -263,28 +294,28 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
     ],
   },
   {
-    name: "Chief of Staff merges the rail change and wraps up",
+    name: "Chief of Staff merges both PRs once Dean approves, and wraps up",
     when: { kind: BEAT_TRIGGER.INBOX_ANSWER, title: SHIP_ASK_TITLE, chose: APPROVE_TO_MERGE },
     plays: [
       { kind: BEAT_STEP.WORK, after: 0.6 * SECOND },
-      { kind: BEAT_STEP.LATER, after: 3 * SECOND, minutes: 2 },
-      { kind: BEAT_STEP.MERGE, after: 0.4 * SECOND, stories: [RAIL_DRAG.n] },
+      { kind: BEAT_STEP.LATER, after: 9 * SECOND, minutes: 2 },
+      { kind: BEAT_STEP.MERGE, after: 0.4 * SECOND, stories: [SAVED_ORDER.n, RAIL_DRAG.n] },
       {
         kind: BEAT_STEP.SAY,
-        after: 1.2 * SECOND,
-        text: "Merged #15242. Dragging workspaces in the rail ships in the next desktop release, and the order will follow you to your other devices. Both PRs are in, and Product closed its tasks.",
+        after: 2 * SECOND,
+        text: `Merged ${SAVED_ORDER_CHIP} and ${RAIL_DRAG_CHIP}. Dragging workspaces in the rail ships in the next desktop release, and your order follows you to every device. ${PRODUCT_CHIP} closed its tasks.`,
       },
     ],
   },
   {
-    name: "Chief of Staff holds the rail change",
+    name: "Chief of Staff holds both PRs",
     when: { kind: BEAT_TRIGGER.INBOX_ANSWER, title: SHIP_ASK_TITLE, chose: NOT_YET },
     plays: [
       { kind: BEAT_STEP.WORK, after: 0.6 * SECOND },
       {
         kind: BEAT_STEP.SAY,
         after: 1.8 * SECOND,
-        text: "OK, I'll hold #15242. #15241 is already in, but nothing changes in the rail until #15242 merges.",
+        text: `OK, I'll hold ${SAVED_ORDER_CHIP} and ${RAIL_DRAG_CHIP}. Nothing merges until you say so.`,
       },
     ],
   },

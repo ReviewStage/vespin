@@ -118,6 +118,14 @@ export const LIVED_IN_MANAGER_KEY = {
   FEEDBACK: "feedback",
 } as const;
 
+export function livedInId(series: number, n: number): string {
+  return `4d1e7a0${series}-5c3b-4e2a-9f1d-${n.toString(16).padStart(12, "0")}`;
+}
+
+export function livedInManagerId(spec: ManagerSpec): string {
+  return livedInId(1, 0x10 + spec.n);
+}
+
 export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
   {
     key: LIVED_IN_MANAGER_KEY.RELEASES,

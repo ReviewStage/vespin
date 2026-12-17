@@ -6,7 +6,7 @@ import {
 
 export const LIVED_IN_WORKSPACE_ID = "workspace-stage";
 
-const LIVED_IN_SLUG = "stage";
+export const LIVED_IN_SLUG = "stage";
 
 const LIVED_IN_ORG = "ReviewStage";
 

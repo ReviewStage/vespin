@@ -143,7 +143,7 @@ describe("the lived-in demo's scripted replies", () => {
     ).toBe(PULL_REQUEST_STATE.MERGED);
   });
 
-  it("builds workspace reordering however re-order is spelled: Product starts two agents, merges the saved order on green with no ask, and brings back the rail change for Approve", async () => {
+  it("builds workspace reordering however re-order is spelled: Product starts two agents, nothing merges on its own, and both PRs come back with a recording for Approve", async () => {
     playChat(
       CHIEF,
       "Implement drag to re-order workspaces in the workspace picker on the left",
@@ -165,28 +165,16 @@ describe("the lived-in demo's scripted replies", () => {
       AGENT_STATUS.RUNNING,
       AGENT_STATUS.RUNNING,
     ]);
-    expect(lastWords(CHIEF)).toMatch(/^On it\. I handed this to Product/u);
+    expect(lastWords(CHIEF)).toMatch(
+      /^On it\. I handed this to \[@Product\]\(https:\/\/vespin\.dev\/stage\/agent\//u,
+    );
     expect(playedChatLines().get(CHIEF)?.at(-1)?.replyTo).toBe(root);
 
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(30_000);
 
     const stateOf = (number: number) =>
       playedAgentPullRequests().find((each) => each.pullRequest.number === number)?.pullRequest
         .state;
-
-    expect(stateOf(15241)).toBe(PULL_REQUEST_STATE.MERGED);
-    expect(stateOf(15242)).toBeUndefined();
-    expect(playedChatLines().get(CHIEF)?.at(-1)).toMatchObject({
-      replyTo: root,
-      text: expect.stringMatching(/^Merged #15241 on green/u),
-    });
-    expect(
-      playedAgentInboxes(livedInAgentInboxes())[CHIEF]?.some(
-        (each) => each.title === SHIP_ASK_TITLE,
-      ),
-    ).toBe(false);
-
-    await vi.advanceTimersByTimeAsync(10_000);
 
     const posted = playedChatLines().get(CHIEF)?.at(-1);
 
@@ -194,20 +182,33 @@ describe("the lived-in demo's scripted replies", () => {
       (each) => each.title === SHIP_ASK_TITLE,
     );
 
-    expect(stateOf(15242)).toBe(PULL_REQUEST_STATE.OPEN);
+    expect([stateOf(15241), stateOf(15242)]).toEqual([
+      PULL_REQUEST_STATE.OPEN,
+      PULL_REQUEST_STATE.OPEN,
+    ]);
     expect(posted?.replyTo).toBe(root);
+    expect(posted?.text).toContain(
+      "[@#15241 Keep each account's workspace order](https://github.com/ReviewStage/vespin/pull/15241)",
+    );
     expect(posted?.attachments?.map((file) => file.mediaType)).toEqual(["video/webm"]);
     expect((posted?.at ?? 0) - (root?.at ?? 0)).toBeGreaterThanOrEqual(23 * 60_000);
     expect(item?.key).toMatch(/^[0-9a-f]{8}$/u);
 
     if (item === undefined) return;
     playInboxAnswer(item, ["Approve to merge"]);
+    await vi.advanceTimersByTimeAsync(8000);
+
+    expect(stateOf(15242)).toBe(PULL_REQUEST_STATE.OPEN);
+
     await vi.advanceTimersByTimeAsync(30_000);
 
-    expect(stateOf(15242)).toBe(PULL_REQUEST_STATE.MERGED);
+    expect([stateOf(15241), stateOf(15242)]).toEqual([
+      PULL_REQUEST_STATE.MERGED,
+      PULL_REQUEST_STATE.MERGED,
+    ]);
     expect(playedChatLines().get(CHIEF)?.at(-1)).toMatchObject({
       replyTo: root,
-      text: expect.stringMatching(/^Merged #15242\. Dragging workspaces in the rail ships/u),
+      text: expect.stringMatching(/^Merged \[@#15241 /u),
     });
   });
 });
