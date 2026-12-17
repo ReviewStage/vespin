@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
+import { syncLog } from "../../schemas/sync-log.js";
 import {
   getTestDB,
   migrationStatements,
@@ -84,12 +85,22 @@ const authorOf = (messageId: string) =>
       .from(inboxMessage)
       .where(eq(inboxMessage.id, messageId));
 
-    return row?.userId;
+    const logged = yield* db
+      .select({ txid: syncLog.txid })
+      .from(syncLog)
+      .where(
+        and(
+          eq(syncLog.tableName, "inbox_message"),
+          sql`${syncLog.key} @> ${JSON.stringify([{ id: messageId }])}::jsonb`,
+        ),
+      );
+
+    return { userId: row?.userId, logged: logged.length };
   });
 
 it.layer(getTestDB())("the inbox answer author backfill", (it) => {
   it.effect(
-    "names the starter on a backfilled answer written before sharing, leaves a later answer and any other message unnamed, and writes nothing on a second run",
+    "names the starter on a backfilled answer written before sharing and logs it for clients to catch up, leaves a later answer and any other message unnamed, and writes nothing on a second run",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
@@ -101,13 +112,23 @@ it.layer(getTestDB())("the inbox answer author backfill", (it) => {
         const late = yield* closedAnswer(scope, { at: AFTER_SHARING, id: backfilledAnswerId });
         const other = yield* closedAnswer(scope, { at: BEFORE_SHARING, id: () => randomUUID() });
 
+        const messages = [early, late, other];
+        const before = yield* Effect.forEach(messages, authorOf);
+
         yield* runBackfill;
         yield* runBackfill;
 
-        expect([yield* authorOf(early), yield* authorOf(late), yield* authorOf(other)]).toEqual([
-          owner,
-          null,
-          null,
+        const after = yield* Effect.forEach(messages, authorOf);
+
+        expect(
+          after.map(({ userId, logged }, at) => ({
+            userId,
+            logged: logged - (before[at]?.logged ?? 0),
+          })),
+        ).toEqual([
+          { userId: owner, logged: 1 },
+          { userId: null, logged: 0 },
+          { userId: null, logged: 0 },
         ]);
       }),
   );
