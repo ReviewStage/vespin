@@ -82,6 +82,7 @@ export const SERVER_EVENT = {
   MEMORY_FORGET: "memory:forget",
   MEMORY_SAVE: "memory:save",
   MEMORY_RECALL: "memory:recall",
+  MEMORY_SEARCH: "memory:search",
   HOST_PAIRING_CHANGE: "host:pairing_change",
   WORKSPACE_MEMBER_CHANGE: "workspace:member_change",
   AUTOMATION_CHANGE: "automation:change",
@@ -120,6 +121,11 @@ export type ServerAutomationSource =
 export const SERVER_MEMORY_KEEPER = {
   MEMBER: SERVER_AGENT_STARTER.MEMBER,
   AGENT: SERVER_AGENT_STARTER.AGENT,
+} as const;
+
+export const SERVER_MEMORY_SEARCH_VIA = {
+  TOOL: "tool",
+  TURN: "turn",
 } as const;
 
 export const SERVER_AGENT_START_KIND = {
@@ -293,6 +299,8 @@ export type ServerAgentStartFailure = Values<typeof SERVER_AGENT_START_FAILURE>;
 
 export type ServerAgentStarter = Values<typeof SERVER_AGENT_STARTER>;
 
+export type ServerMemorySearchVia = Values<typeof SERVER_MEMORY_SEARCH_VIA>;
+
 export type ServerAgentStartKind = Values<typeof SERVER_AGENT_START_KIND>;
 
 export type ServerSkillAction = Values<typeof SERVER_SKILL_ACTION>;
@@ -399,6 +407,11 @@ export interface ServerEventProperties {
     evicted: number;
   };
   [SERVER_EVENT.MEMORY_RECALL]: { memories: number };
+  [SERVER_EVENT.MEMORY_SEARCH]: {
+    via: ServerMemorySearchVia;
+    results: number;
+    agent_id?: string;
+  };
   [SERVER_EVENT.HOST_PAIRING_CHANGE]: { action: Values<typeof SERVER_HOST_PAIRING_ACTION> };
   [SERVER_EVENT.WORKSPACE_MEMBER_CHANGE]: { action: Values<typeof SERVER_WORKSPACE_MEMBER_ACTION> };
   [SERVER_EVENT.AUTOMATION_CHANGE]: {

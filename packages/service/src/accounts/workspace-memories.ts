@@ -368,15 +368,17 @@ export function matchWorkspaceMemories(
   workspaceId: string,
   text: string,
   scope: MemoryScope = WORKSPACE_MEMORIES,
-): WorkspaceStoreEffect<readonly StoredMemory[]> {
+): WorkspaceStoreEffect<Option.Option<readonly StoredMemory[]>> {
   return Effect.gen(function* () {
     const asked = askedWords(text, MEMORY_SEARCH_BOUNDS.TURN_SHORTEST_WORD);
 
-    if (asked.length === 0) return [];
+    if (asked.length === 0) return Option.none();
 
-    if (Option.isNone(yield* roleIn(userId, workspaceId, scope))) return [];
+    if (Option.isNone(yield* roleIn(userId, workspaceId, scope))) return Option.none();
 
-    return yield* matchMemories(workspaceId, asked, MEMORY_SEARCH_BOUNDS.TURN_RESULTS, scope);
+    return Option.some(
+      yield* matchMemories(workspaceId, asked, MEMORY_SEARCH_BOUNDS.TURN_RESULTS, scope),
+    );
   });
 }
 

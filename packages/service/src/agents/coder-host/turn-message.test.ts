@@ -35,6 +35,11 @@ import {
   unparsedWire,
   type WireRecord,
 } from "../../core.js";
+import {
+  recordingProductAnalytics,
+  SERVER_EVENT,
+  SERVER_MEMORY_SEARCH_VIA,
+} from "../../events/server-events.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
@@ -68,6 +73,8 @@ import {
 const DESCRIPTION_TEXT = "# Teammate invitations\n\n## Goal\n\nInvite a teammate by email.\n";
 
 const TURN_STARTS_AT = 10 * 60_000;
+
+const ANALYTICS = recordingProductAnalytics();
 
 const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
@@ -404,7 +411,14 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         yield* ranTurn(admitted, firstTurn, TURN_STARTS_AT);
         const later = yield* typedAt(randomUUID());
         assert.ok(!later.includes("What the workspace remembers"), later);
-      }),
+
+        expect(
+          ANALYTICS.recorded
+            .filter((event) => event.workspaceId === agent.organizationId)
+            .filter((event) => event.name === SERVER_EVENT.MEMORY_SEARCH)
+            .map((event) => event.properties),
+        ).toEqual([{ via: SERVER_MEMORY_SEARCH_VIA.TURN, results: 1, agent_id: agent.id }]);
+      }).pipe(Effect.provide(ANALYTICS.layer)),
   );
 
   const heldNow = (agent: Agent) =>

@@ -19,10 +19,11 @@ import { workingStyleFrom } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
 import { Effect, Option, Result, Schema } from "effect";
 import { managerMemories, matchWorkspaceMemories } from "../../accounts/workspace-memories.js";
+import { SERVER_MEMORY_SEARCH_VIA } from "../../events/server-events.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { standingContext } from "../agent-runtime/standing-context.js";
 import { recallSource } from "../memory-provenance.js";
-import { recordMemoryRecalls } from "../memory-tools.js";
+import { recordMemoryRecalls, recordMemorySearch } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
@@ -156,16 +157,21 @@ const tasklessOf = (admitted: AdmittedConversation, turn: CoderTurn) =>
 
 const memoriesOf = (agent: Agent, words: string) =>
   Effect.gen(function* () {
-    const found = yield* matchWorkspaceMemories(
+    const searched = yield* matchWorkspaceMemories(
       agent.userId,
       agent.organizationId,
       words,
       agent.kind === AGENT_KIND.MANAGER ? managerMemories(agent.id) : WORKSPACE_MEMORIES,
     );
 
+    if (Option.isNone(searched)) return undefined;
+    const found = searched.value;
+    const call = { workspaceId: agent.organizationId, userId: agent.userId };
+    yield* recordMemorySearch(call, agent.id, SERVER_MEMORY_SEARCH_VIA.TURN, found.length);
+
     if (found.length === 0) return undefined;
     yield* recordMemoryRecalls(
-      { workspaceId: agent.organizationId, userId: agent.userId },
+      call,
       found.map((memory) => memory.id),
       yield* recallSource(agent),
     );
