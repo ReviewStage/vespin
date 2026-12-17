@@ -112,7 +112,7 @@ The workspace's tasks, newest first, 50 a page, each with the Manager it is unde
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string | The workspace to list, by the slug list_workspaces answered; leave it out to list every workspace the member belongs to in one answer. (1–48 characters) |
 | `nameContains` | string | Only the tasks whose name or repository holds each of these words, whatever their case and punctuation; leave it out for all. (1–200 characters) |
 | `repository` | string | Only the tasks working in this repository, as owner/name; leave it out for all. (up to 140 characters) |
 | `manager` | string or null | Only the tasks under this Manager, by its id as list_agents answered it or its agent mention link, or null for the tasks under none; leave it out for all. |

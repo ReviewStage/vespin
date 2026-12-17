@@ -139,6 +139,14 @@ const decodeAgentGroups = Schema.decodeUnknownSync(
   }),
 );
 
+const decodeTaskGroups = Schema.decodeUnknownSync(
+  Schema.Struct({
+    workspaces: Schema.Array(
+      Schema.Struct({ workspace: Schema.Struct({ id: Schema.String }), tasks: IdsSchema }),
+    ),
+  }),
+);
+
 const decodeInboxGroups = Schema.decodeUnknownSync(
   Schema.Struct({
     workspaces: Schema.Array(
@@ -504,7 +512,7 @@ it.effect(
 );
 
 it.effect(
-  "a member with several workspaces lists the one a list names, or every one of theirs where a list of agents or the inbox names none, reads their own tasks, agents, and inbox, and reads, answers, or changes nothing of a workspace they are not in, an agent's pull request among it",
+  "a member with several workspaces lists the one a list names, or every one of theirs where a list of agents or tasks, or the inbox, names none, reads their own tasks, agents, and inbox, and reads, answers, or changes nothing of a workspace they are not in, an agent's pull request among it",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* standing;
@@ -585,6 +593,8 @@ it.effect(
       const pagedEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { offset: 20 });
       const idleEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { status: ["completed"] });
       const busyEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { status: ["running"] });
+      const tasksEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, {});
+      const tasksPagedEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { offset: 20 });
       const inbox = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { workspace: slugOf(rows.own) });
       const inboxEverywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, {});
       const pagedInboxEverywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { offset: 20 });
@@ -769,6 +779,19 @@ it.effect(
         !everywhere.text.includes(rows.elsewhere) && !everywhere.text.includes(rows.strangerAgent),
       );
       assert.equal(pagedEverywhere.refused, true, pagedEverywhere.text);
+      expect(
+        decodeTaskGroups(JSON.parse(tasksEverywhere.text))
+          .workspaces.map(({ workspace, tasks }) => [workspace.id, tasks.map(({ id }) => id)])
+          .toSorted(),
+      ).toEqual(
+        [
+          [rows.own, [rows.ownTask]],
+          [rows.second, []],
+        ].toSorted(),
+      );
+      expect(tasksEverywhere.text).not.toContain(rows.elsewhere);
+      expect(tasksEverywhere.text).not.toContain(rows.strangerTask);
+      expect(tasksPagedEverywhere.refused).toBe(true);
       expect(
         decodeInboxGroups(JSON.parse(inboxEverywhere.text))
           .workspaces.map(({ workspace, threads }) => [workspace.id, threads.map(({ id }) => id)])

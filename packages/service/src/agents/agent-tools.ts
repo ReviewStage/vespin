@@ -3471,13 +3471,13 @@ export function runListTasks(
       }
 
       const userId = callerUserId(caller);
-      const listed = yield* listTasks(userId);
+      const listed = yield* listTasks(userId, workspace.value);
       const reach = answerReachOf(callerAgent(caller));
 
       const answerable = yield* answerableTaskIds(
         reach,
         userId,
-        listed.filter((task) => task.workspaceId === workspace.value).map((task) => task.id),
+        listed.map((task) => task.id),
       );
 
       const matching = listed.filter(

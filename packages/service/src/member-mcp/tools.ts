@@ -792,8 +792,32 @@ const LIST_WORKSPACES_TOOL = memberMcpTool({
     }),
 });
 
+const ACROSS_WORKSPACES_REFUSAL = {
+  OFFSET:
+    "Not run: offset pages one workspace's list, so name that workspace in workspace by the " +
+    "slug its group answered, with the nextOffset that group answered.",
+} as const;
+
+const ACROSS_WORKSPACES_INPUT = Schema.optionalKey(
+  describeWire(
+    WORKSPACE_SLUG,
+    `The workspace to list, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered; leave it ` +
+      "out to list every workspace the member belongs to in one answer.",
+  ),
+);
+
+const acrossWorkspacesWords = (rows: string) =>
+  "Leave workspace out to list every workspace the member belongs to in one answer: " +
+  `workspaces, one group each in the order ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answers them, ` +
+  "each naming its workspace (id, slug, name, keyPrefix) beside that workspace's own list, at " +
+  `most ${ACROSS_WORKSPACES_BOUNDS.GROUP_ROWS} ${rows} a group, with nextOffset where more ` +
+  "stand, which offset reads on by with that workspace named; once the answer passes about " +
+  `${ACROSS_WORKSPACES_BOUNDS.ANSWER_CHARS} characters, each group left answers cut instead, ` +
+  "to list by naming its workspace, and omittedWorkspaces counts those past even that, which " +
+  `${MEMBER_MCP_TOOL.LIST_WORKSPACES} names.`;
+
 const ListTasksInputSchema = Schema.Struct({
-  workspace: WORKSPACE_INPUT,
+  workspace: ACROSS_WORKSPACES_INPUT,
   ...LIST_TASKS_TOOL.inputSchema.fields,
 });
 
@@ -813,11 +837,29 @@ const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
     "section the member keeps in that workspace's sidebar, each with its id and title. Narrow " +
     "it by words of a task's name or repository with nameContains, by its repository, by the " +
     "Manager it is under with manager, by where it stands with status, and by " +
-    `who it is assigned to with assignee. ${WORKSPACE_WORDS} Call it to find a task to read ` +
-    `with ${MEMBER_MCP_TOOL.READ_TASK}, or to narrow ${MEMBER_MCP_TOOL.LIST_AGENTS} to one.`,
+    `who it is assigned to with assignee. ${acrossWorkspacesWords("tasks")} Call it to find a ` +
+    `task to read with ${MEMBER_MCP_TOOL.READ_TASK}, or to narrow ` +
+    `${MEMBER_MCP_TOOL.LIST_AGENTS} to one.`,
   input: ListTasksInputSchema,
   annotations: READ_ONLY,
-  run: ({ workspace, ...asked }) => listAsMember(workspace, (call) => runListTasks(call, asked)),
+  run: ({ workspace, ...asked }) => {
+    if (workspace !== undefined) {
+      return listAsMember(workspace, (call) => runListTasks(call, asked));
+    }
+
+    if (asked.offset !== undefined) {
+      return Effect.succeed(agentToolRejected(ACROSS_WORKSPACES_REFUSAL.OFFSET));
+    }
+
+    return Effect.gen(function* () {
+      const member = yield* AdmittedMember;
+      const workspaces = yield* listWorkspaces(member.userId);
+
+      return yield* readAcrossWorkspaces(workspaces, "tasks", (workspaceId) =>
+        runListTasks(memberCaller(member, workspaceId), asked),
+      );
+    });
+  },
 });
 
 const MemberReadTaskInputSchema = Schema.Struct({
@@ -890,22 +932,6 @@ const ListAgentsInputSchema = Schema.Struct({
   pullRequest: LIST_AGENTS_TOOL.inputSchema.fields.pullRequest,
   offset: LIST_AGENTS_TOOL.inputSchema.fields.offset,
 });
-
-const ACROSS_WORKSPACES_REFUSAL = {
-  OFFSET:
-    "Not run: offset pages one workspace's list, so name that workspace in workspace by the " +
-    "slug its group answered, with the nextOffset that group answered.",
-} as const;
-
-const acrossWorkspacesWords = (rows: string) =>
-  "Leave workspace out to list every workspace the member belongs to in one answer: " +
-  `workspaces, one group each in the order ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answers them, ` +
-  "each naming its workspace (id, slug, name, keyPrefix) beside that workspace's own list, at " +
-  `most ${ACROSS_WORKSPACES_BOUNDS.GROUP_ROWS} ${rows} a group, with nextOffset where more ` +
-  "stand, which offset reads on by with that workspace named; once the answer passes about " +
-  `${ACROSS_WORKSPACES_BOUNDS.ANSWER_CHARS} characters, each group left answers cut instead, ` +
-  "to list by naming its workspace, and omittedWorkspaces counts those past even that, which " +
-  `${MEMBER_MCP_TOOL.LIST_WORKSPACES} names.`;
 
 const LIST_AGENTS_TASK_WORDS = {
   opening: "Not run",
