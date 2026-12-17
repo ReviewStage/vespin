@@ -205,6 +205,6 @@ requests in [GitHub issues](https://github.com/ReviewStage/vespin/issues).
 
 ## License
 
-[Apache License 2.0](LICENSE). Third-party software keeps its own licenses;
-see [NOTICE](NOTICE). Anthropic's Claude Agent SDK is proprietary and isn't
+[Apache License 2.0](LICENSE). Third-party software retains its own licenses;
+see [NOTICE](NOTICE). Anthropic's Claude Agent SDK is proprietary and is not
 covered by Vespin's license.
