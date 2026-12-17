@@ -113,3 +113,25 @@ it("a one-line summary keeps its paths and loses every credential, a path's segm
     "no link [redacted]",
   );
 });
+
+it("a link keeps its mixed-case owner and its UUID, and a path its mixed-case file", () => {
+  expect(
+    redactCredentialsKeepingPaths("Opened https://github.com/ReviewStage/vespin/pull/15287"),
+  ).toBe("Opened https://github.com/ReviewStage/vespin/pull/15287");
+  expect(
+    redactCredentialsKeepingPaths(
+      "See https://vespin.dev/stage/task/b7f7afc3-1d41-53a8-84f6-1c9fe9b766cd",
+    ),
+  ).toBe("See https://vespin.dev/stage/task/b7f7afc3-1d41-53a8-84f6-1c9fe9b766cd");
+  expect(redactCredentialsKeepingPaths("agent 0D51153C-3DE7-4F16-9814-344E089E360D stopped")).toBe(
+    "agent 0D51153C-3DE7-4F16-9814-344E089E360D stopped",
+  );
+  expect(redactCredentialsKeepingPaths("Read: packages/panel/src/tasks/TaskListRow.tsx")).toBe(
+    "Read: packages/panel/src/tasks/TaskListRow.tsx",
+  );
+  expect(
+    redactCredentialsKeepingPaths(
+      `run ${"0f".repeat(20)} and zzzzzzzz-1d41-53a8-84f6-1c9fe9b766cd`,
+    ),
+  ).toBe("run [redacted] and [redacted]");
+});
