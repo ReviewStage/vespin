@@ -457,6 +457,7 @@ import {
   runReadAgentPullRequest,
   runReadPullRequest,
 } from "./pull-request-tools.js";
+import { repositoryWorkspace } from "./repository-workspace.js";
 import {
   shownPicturesWords,
   transcriptWithin,
@@ -3151,13 +3152,21 @@ function readOrRefused<A extends object>(
   return Effect.fail(read.branch === undefined ? words : `${words} (read on ${read.branch})`);
 }
 
-const repositoryAsMember = <A extends object, R>(
-  slug: string,
+const PULL_REQUEST_BY_REPOSITORY_WORDS =
+  "With repository, workspace may be left out: the repository finds whichever of the " +
+  "member's workspaces holds it, and where more than one does, the call is refused naming " +
+  "them, to name one by its slug.";
+
+const heldWorkspace = (userId: string, slug: string | undefined, repository: string) =>
+  slug === undefined ? repositoryWorkspace(userId, repository) : listedWorkspace(userId, slug);
+
+const placedAsMember = <A extends object, R, RPlace>(
+  place: (userId: string) => Effect.Effect<Result.Result<string, string>, StoreFailure, RPlace>,
   run: (userId: string, workspaceId: string) => Effect.Effect<A, HostedRefusal | string, R>,
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
-    const workspace = yield* listedWorkspace(member.userId, slug);
+    const workspace = yield* place(member.userId);
 
     if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
 
@@ -3175,6 +3184,11 @@ const repositoryAsMember = <A extends object, R>(
       ),
     );
   });
+
+const repositoryAsMember = <A extends object, R>(
+  slug: string,
+  run: (userId: string, workspaceId: string) => Effect.Effect<A, HostedRefusal | string, R>,
+) => placedAsMember((userId) => listedWorkspace(userId, slug), run);
 
 const REPOSITORY_INPUT = describeWire(
   githubRepositoryFullNameSchema,
@@ -3362,7 +3376,14 @@ const LIST_REPOSITORY_SKILLS_TOOL = memberMcpTool({
 });
 
 const ReadGitHubIssueInputSchema = Schema.Struct({
-  workspace: WORKSPACE_INPUT,
+  workspace: Schema.optionalKey(
+    describeWire(
+      WORKSPACE_SLUG,
+      `The workspace whose GitHub installation reaches the repository, by the slug ` +
+        `${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered; leave it out for whichever of the ` +
+        "member's workspaces holds the repository.",
+    ),
+  ),
   repository: REPOSITORY_INPUT,
   number: describeWire(
     githubPullRequestNumberSchema,
@@ -3380,18 +3401,20 @@ const READ_GITHUB_ISSUE_TOOL = memberMcpTool({
     "what GitHub says of its size, branches, and labels) where the number is a pull request, " +
     "issue (its number, title, url, state, and author) where it is an issue, and each null " +
     "where it is not, or where the repository is not reached or does not grant issues; or " +
-    `\`rejected\` and why. ${WORKSPACE_WORDS}`,
+    `\`rejected\` and why. ${PULL_REQUEST_BY_REPOSITORY_WORDS}`,
   input: ReadGitHubIssueInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace, repository, number }) =>
-    repositoryAsMember(workspace, (userId, workspaceId) =>
-      Effect.gen(function* () {
-        const place = { workspaceId, repository };
-        const pullRequest = yield* readPlacePullRequest(userId, place, number);
-        const issue = pullRequest === null ? yield* readPlaceIssue(userId, place, number) : null;
+    placedAsMember(
+      (userId) => heldWorkspace(userId, workspace, repository),
+      (userId, workspaceId) =>
+        Effect.gen(function* () {
+          const place = { workspaceId, repository };
+          const pullRequest = yield* readPlacePullRequest(userId, place, number);
+          const issue = pullRequest === null ? yield* readPlaceIssue(userId, place, number) : null;
 
-        return { pullRequest, issue };
-      }),
+          return { pullRequest, issue };
+        }),
     ),
 });
 
@@ -3992,12 +4015,8 @@ const PULL_REQUEST_NAME_ONE =
 
 const PULL_REQUEST_WORKSPACE_WORDS =
   `The workspace whose GitHub installation reaches the repository, by the slug ` +
-  `${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered: required with repository; leave it out with ` +
-  "agentId, whose agent settles it.";
-
-const PULL_REQUEST_BY_REPOSITORY_WORDS =
-  "With repository, name the workspace by its slug, even where the member belongs to one " +
-  `alone; ${MEMBER_MCP_TOOL.LIST_WORKSPACES} names them.`;
+  `${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered, with repository; leave it out for whichever ` +
+  "of the member's workspaces holds the repository, and with agentId, whose agent settles it.";
 
 const PULL_REQUEST_WORKSPACE = Schema.optionalKey(
   describeWire(WORKSPACE_SLUG, PULL_REQUEST_WORKSPACE_WORDS),
@@ -4061,18 +4080,14 @@ const pullRequestAsMember = <R>(named: PullRequestNamedInput, call: PullRequestC
     return Effect.succeed(agentToolRejected(PULL_REQUEST_NAME_ONE));
   }
 
-  if (workspace === undefined) {
-    return Effect.succeed(
-      agentToolRejected(MEMBER_WORKSPACE_REFUSAL.MISSING("a pull request named by repository")),
-    );
-  }
+  return Effect.gen(function* () {
+    const member = yield* AdmittedMember;
+    const held = yield* heldWorkspace(member.userId, workspace, repository);
 
-  return listAsMember(workspace, (member) =>
-    call.repository(callerUserId(member.caller), callerWorkspaceId(member.caller), {
-      repository,
-      number,
-    }),
-  );
+    if (Result.isFailure(held)) return agentToolRejected(held.failure);
+
+    return yield* call.repository(member.userId, held.success, { repository, number });
+  });
 };
 
 const READ_PULL_REQUEST_TOOL = memberMcpTool({

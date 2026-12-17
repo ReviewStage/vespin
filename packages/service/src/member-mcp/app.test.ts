@@ -77,6 +77,12 @@ import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { openAskOf } from "../testing/agents-app-support.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import {
+  connectWorkspaceGitHub,
+  githubReaching,
+  handedRepositoryMint,
+  type InstallationFixture,
+} from "../testing/github-app-fake.js";
+import {
   connected,
   MCP_CLIENT,
   MEMBER_MCP_TEST,
@@ -874,6 +880,142 @@ it.effect(
       expect(unknown.text).toContain("ZEPH-");
       expect(rows.strangerNumber).not.toBe(rows.number);
       expect(unheld.refused).toBe(true);
+    }),
+);
+
+const RELAY_INSTALLATION: InstallationFixture = {
+  id: 7101,
+  login: "acme",
+  repositories: [
+    { owner: "acme", name: "relay" },
+    { owner: "acme", name: "shared" },
+  ],
+};
+
+const OTHER_ACME_INSTALLATION: InstallationFixture = {
+  id: 7102,
+  login: "acme",
+  repositories: [
+    { owner: "acme", name: "other" },
+    { owner: "acme", name: "shared" },
+  ],
+};
+
+const ZEPH_INSTALLATION: InstallationFixture = {
+  id: 7103,
+  login: "zeph",
+  repositories: [{ owner: "zeph", name: "ledger" }],
+};
+
+const STRANGER_ZEPH_INSTALLATION: InstallationFixture = {
+  id: 7104,
+  login: "zeph",
+  repositories: [{ owner: "zeph", name: "ledger" }],
+};
+
+it.effect(
+  "a pull request named by its repository without a workspace reads in whichever of the member's workspaces reaches that repository, never a stranger's, and is refused naming the member's workspaces where several or none hold it",
+  () =>
+    Effect.gen(function* () {
+      const github = githubReaching([
+        RELAY_INSTALLATION,
+        OTHER_ACME_INSTALLATION,
+        ZEPH_INSTALLATION,
+        STRANGER_ZEPH_INSTALLATION,
+      ]);
+
+      const { auth, fetch, services } = yield* memberMcpStanding({ github: github.layer });
+      const member = yield* Effect.promise(() => signUp(auth));
+      const stranger = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const installed = (ownerId: string, installation: InstallationFixture) =>
+          Effect.tap(openWorkspace(ownerId), (id) => connectWorkspaceGitHub(id, installation));
+
+        return {
+          relay: yield* installed(member.userId, RELAY_INSTALLATION),
+          other: yield* installed(member.userId, OTHER_ACME_INSTALLATION),
+          zeph: yield* installed(member.userId, ZEPH_INSTALLATION),
+          elsewhere: yield* installed(stranger.userId, STRANGER_ZEPH_INSTALLATION),
+        };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const before = github.sent.length;
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          const mintedOn = github.sent
+            .slice(before)
+            .filter(handedRepositoryMint)
+            .map(({ url }) => url);
+
+          return { refused: answer.isError === true, text: answer.content[0].text, mintedOn };
+        });
+
+      const relay = yield* call(MEMBER_MCP_TOOL.READ_PULL_REQUEST, {
+        repository: "acme/relay",
+        number: 7,
+      });
+
+      const other = yield* call(MEMBER_MCP_TOOL.READ_PULL_REQUEST, {
+        repository: "acme/other",
+        number: 7,
+      });
+
+      const ledger = yield* call(MEMBER_MCP_TOOL.READ_GITHUB_ISSUE, {
+        repository: "zeph/ledger",
+        number: 7,
+      });
+
+      const shared = yield* call(MEMBER_MCP_TOOL.READ_PULL_REQUEST, {
+        repository: "acme/shared",
+        number: 7,
+      });
+
+      const unheld = yield* call(MEMBER_MCP_TOOL.READ_PULL_REQUEST, {
+        repository: "nobody/anything",
+        number: 7,
+      });
+
+      yield* Effect.promise(() => client.close());
+
+      const installationPath = (installation: InstallationFixture) =>
+        `/app/installations/${installation.id}/access_tokens`;
+
+      expect(relay.text).not.toContain(MEMBER_MCP_TOOL.LIST_WORKSPACES);
+      expect(relay.mintedOn).not.toHaveLength(0);
+      expect(
+        relay.mintedOn.every((url) => url.endsWith(installationPath(RELAY_INSTALLATION))),
+      ).toBe(true);
+      expect(other.mintedOn).not.toHaveLength(0);
+      expect(
+        other.mintedOn.every((url) => url.endsWith(installationPath(OTHER_ACME_INSTALLATION))),
+      ).toBe(true);
+      expect(ledger.refused, ledger.text).toBe(false);
+      expect(
+        ledger.mintedOn.every((url) => url.endsWith(installationPath(ZEPH_INSTALLATION))),
+      ).toBe(true);
+      expect(ledger.text).not.toContain(rows.elsewhere);
+      expect(shared.refused).toBe(true);
+      expect(shared.mintedOn).toHaveLength(0);
+      expect(shared.text).toContain(`workspace-${rows.relay}`);
+      expect(shared.text).toContain(`workspace-${rows.other}`);
+      expect(shared.text).not.toContain(`workspace-${rows.zeph}`);
+      expect(unheld.refused).toBe(true);
+      expect(unheld.text).toContain(MEMBER_MCP_TOOL.LIST_WORKSPACES);
+      expect(unheld.text).toContain(`workspace-${rows.zeph}`);
+      expect(unheld.text).not.toContain(rows.elsewhere);
     }),
 );
 
