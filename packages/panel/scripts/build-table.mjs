@@ -84,6 +84,7 @@ export function panelDefines(highlightWorkerText) {
 export function panelStaticDirectories() {
   return [
     { from: path.join(panelRoot, "voices"), to: "voices" },
+    { from: path.join(panelRoot, "src/tips/clips"), to: "tip-clips" },
     { from: path.dirname(panelRequire.resolve("@repo/ui/boot/boot-mark.js")), to: "boot" },
   ];
 }

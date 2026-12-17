@@ -16,6 +16,8 @@ const LUCIDE_WHOLE_ID = "\0lucide-whole";
 const CONTENT_TYPES = new Map([
   [".png", "image/png"],
   [".m4a", "audio/mp4"],
+  [".mp4", "video/mp4"],
+  [".webp", "image/webp"],
   [".js", "text/javascript"],
 ]);
 
