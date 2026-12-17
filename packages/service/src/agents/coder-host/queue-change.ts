@@ -146,6 +146,7 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
 
       if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       const message = claimed.value;
+
       const outcome = yield* sendQueued(routedSessions, agent, message).pipe(
         Effect.tapError(() => hostedStoreOrUnavailable(releaseQueuedMessage(agent.id, message))),
       );
