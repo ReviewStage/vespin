@@ -7,7 +7,9 @@ const KEPT_PATH = /^(?:\/[A-Za-z0-9/_-]*|[a-z0-9_-]*\/[a-z0-9/_-]*)$/u;
 
 const URL_PATH = /^[A-Za-z0-9/_-]*$/u;
 
-const URL_LEAD = /https?:\/\/[^\s()<>"'`]*$/iu;
+const URL_PATH_LEAD = /https?:\/\/[^\s()<>"'`?#=&]*$/iu;
+
+const WORD_SEGMENT = /^(?:[A-Za-z_-]*|[a-z0-9_-]*)$/u;
 
 const URL_LOOKBACK = 2048;
 
@@ -21,12 +23,20 @@ export function redactCredentials(message: string): string {
   return message.replace(NAMED_CREDENTIAL_PATTERN, REDACTED).replace(CREDENTIAL_PATTERN, REDACTED);
 }
 
-function inUrl(text: string, offset: number): boolean {
-  return URL_LEAD.test(text.slice(Math.max(0, offset - URL_LOOKBACK), offset));
+function inUrlPath(text: string, offset: number): boolean {
+  return URL_PATH_LEAD.test(text.slice(Math.max(0, offset - URL_LOOKBACK), offset));
+}
+
+function keptUrlPath(run: string, offset: number, text: string): boolean {
+  return (
+    URL_PATH.test(run) &&
+    run.split(PATH_SEPARATOR).every((segment) => WORD_SEGMENT.test(segment)) &&
+    inUrlPath(text, offset)
+  );
 }
 
 function keptRun(run: string, offset: number, text: string): boolean {
-  return KEPT_PATH.test(run) || (URL_PATH.test(run) && inUrl(text, offset));
+  return KEPT_PATH.test(run) || keptUrlPath(run, offset, text);
 }
 
 function redactedRun(run: string, offset: number, text: string): string {

@@ -103,6 +103,12 @@ it("a one-line summary keeps its paths and loses every credential, a path's segm
   expect(redactCredentialsKeepingPaths(`https://hooks.test/in/${github}/notes`)).toBe(
     "https://hooks.test/in/[redacted]/notes",
   );
+  expect(
+    redactCredentialsKeepingPaths(`https://example.test/${"AbCdEfGh12/".repeat(4)}notes`),
+  ).toBe("https://example.[redacted]");
+  expect(
+    redactCredentialsKeepingPaths(`https://example.test/logs?sig=${"AbCdEfGhIj/".repeat(4)}`),
+  ).toBe("https://example.test/logs?[redacted]");
   expect(redactCredentialsKeepingPaths(`no link ${"AbCdEfGh12/".repeat(4)}`)).toBe(
     "no link [redacted]",
   );
