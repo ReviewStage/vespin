@@ -213,7 +213,7 @@ function cardPinned(card: MailRunCard): boolean {
   );
 }
 
-export interface MailRun<Card> {
+interface MailRun<Card> {
   readonly run: InboxRun;
   readonly cards: readonly Card[];
   readonly count: number;
