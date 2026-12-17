@@ -1286,17 +1286,18 @@ export function mentionGroups<Row extends MentionCandidate>(
   const shown = (groups: readonly MentionGroup<Row>[]) =>
     groups.filter((group) => group.rows.length > 0);
 
-  if (term.trim() === "") {
-    return shown([
-      { title: MENTION_OFFER_GROUP.SUGGESTED, rows: sources.suggested.slice(0, PER_GROUP) },
-      { title: MENTION_BROWSE, rows: browsed },
-    ]);
-  }
-
   const kindOf = (from: MentionOfferFrom) => kinds.find((each) => each.narrow.from === from);
 
   const group = (from: MentionOfferFrom, found: readonly Row[]) =>
     cappedGroup(FROM_GROUP[from], found, kindOf(from), term);
+
+  if (term.trim() === "") {
+    return shown([
+      group(MENTION_FROM.MANAGERS, sources.managers),
+      { title: MENTION_OFFER_GROUP.SUGGESTED, rows: sources.suggested.slice(0, PER_GROUP) },
+      { title: MENTION_BROWSE, rows: browsed },
+    ]);
+  }
 
   const listed = (from: ListedFrom) => group(from, matching(listOf(sources, from), term));
   const description = listed(MENTION_FROM.DESCRIPTION);

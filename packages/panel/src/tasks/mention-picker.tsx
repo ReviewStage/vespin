@@ -1369,13 +1369,14 @@ export function useMentionPicker({
   const wordStart = trigger?.start;
   const wordQuery = trigger?.query;
   useEffect(() => {
-    if (shownKey === undefined || wordStart === undefined || wordQuery === undefined) return;
+    if (reading || shownKey === undefined || wordStart === undefined || wordQuery === undefined)
+      return;
     setHighlight((held) =>
       held?.start === wordStart && held.query === wordQuery && held.key === shownKey
         ? held
         : { start: wordStart, query: wordQuery, key: shownKey },
     );
-  }, [shownKey, wordStart, wordQuery]);
+  }, [reading, shownKey, wordStart, wordQuery]);
 
   const highlightRow = (index: number) => {
     const row = rows[index];
