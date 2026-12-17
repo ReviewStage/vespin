@@ -66,6 +66,7 @@ export const MAINTENANCE_RECONCILE = {
   TURN_QUEUED_FOR: Duration.minutes(2),
   RUN_MARGIN: Duration.seconds(30),
   SYNC_LOG_BUDGET: Duration.seconds(30),
+  RATE_BRAKE_BUDGET: Duration.seconds(15),
 } as const;
 
 export const LATE_CATCH = {

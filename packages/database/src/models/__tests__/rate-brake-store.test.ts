@@ -19,20 +19,23 @@ it.layer(getTestDB())("rate brake store", (it) => {
         maxRequestsPerWindow: 5,
       } as const;
 
-      expect(yield* recordRateBrakeHit({ ...base, weight: 3, now: T0 })).toBe(true);
-      expect(yield* recordRateBrakeHit({ ...base, weight: 2, now: T_HALF })).toBe(true);
-      expect(yield* recordRateBrakeHit({ ...base, weight: 1, now: T_HALF })).toBe(false);
-      expect(yield* recordRateBrakeHit({ ...base, weight: 1_000_000, now: T_HALF })).toBe(false);
+      expect((yield* recordRateBrakeHit({ ...base, weight: 3, now: T0 })).allowed).toBe(true);
+      expect((yield* recordRateBrakeHit({ ...base, weight: 2, now: T_HALF })).allowed).toBe(true);
+      expect((yield* recordRateBrakeHit({ ...base, weight: 1, now: T_HALF })).allowed).toBe(false);
+      expect((yield* recordRateBrakeHit({ ...base, weight: 1_000_000, now: T_HALF })).allowed).toBe(
+        false,
+      );
 
       expect(
-        yield* recordRateBrakeHit({ ...base, bucket: "other_bucket", weight: 5, now: T_HALF }),
+        (yield* recordRateBrakeHit({ ...base, bucket: "other_bucket", weight: 5, now: T_HALF }))
+          .allowed,
       ).toBe(true);
       expect(
-        yield* recordRateBrakeHit({ ...base, subject: "user-2", weight: 5, now: T_HALF }),
+        (yield* recordRateBrakeHit({ ...base, subject: "user-2", weight: 5, now: T_HALF })).allowed,
       ).toBe(true);
 
-      expect(yield* recordRateBrakeHit({ ...base, weight: 5, now: T_END })).toBe(true);
-      expect(yield* recordRateBrakeHit({ ...base, weight: 1, now: T_END })).toBe(false);
+      expect((yield* recordRateBrakeHit({ ...base, weight: 5, now: T_END })).allowed).toBe(true);
+      expect((yield* recordRateBrakeHit({ ...base, weight: 1, now: T_END })).allowed).toBe(false);
     }),
   );
 
@@ -73,14 +76,14 @@ it.layer(getTestDB())("rate brake store", (it) => {
       expect(yield* pruneExpiredRateBrakes(pruneAt, 10)).toBe(0);
 
       expect(
-        yield* recordRateBrakeHit({
+        (yield* recordRateBrakeHit({
           bucket: "prune_test",
           subject: "active-1",
           windowMs: WINDOW_MS,
           maxRequestsPerWindow: 1,
           weight: 1,
           now: pruneAt,
-        }),
+        })).allowed,
       ).toBe(false);
     }),
   );

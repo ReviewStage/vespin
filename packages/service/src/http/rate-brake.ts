@@ -16,7 +16,7 @@ export const RATE_BRAKE_BUCKET = {
   SANDBOX_GIT_PROXY: "sandbox_git_proxy",
 } as const;
 
-export type RateBrakeBucket = (typeof RATE_BRAKE_BUCKET)[keyof typeof RATE_BRAKE_BUCKET];
+type RateBrakeBucket = (typeof RATE_BRAKE_BUCKET)[keyof typeof RATE_BRAKE_BUCKET];
 
 export interface RateBrakeConfig {
   readonly bucket: RateBrakeBucket;
@@ -85,6 +85,28 @@ function checkLocal(
   return count <= config.maxRequestsPerWindow;
 }
 
+function syncLocal(
+  tracked: Map<string, TrackedWindow>,
+  config: RateBrakeConfig,
+  userId: string,
+  windowStart: number,
+  count: number,
+  now: number,
+): void {
+  if (config.maxTrackedUsers <= 0) return;
+  const held = tracked.get(userId);
+
+  if (held !== undefined && held.windowStart === windowStart) {
+    tracked.set(userId, { windowStart, count: Math.max(held.count, count) });
+
+    return;
+  }
+
+  if (held !== undefined) tracked.delete(userId);
+  evictOldest(tracked, config, now);
+  tracked.set(userId, { windowStart, count });
+}
+
 export function createRateBrake(config: RateBrakeConfig): RateBrake {
   const fallback = new Map<string, TrackedWindow>();
 
@@ -101,6 +123,11 @@ export function createRateBrake(config: RateBrakeConfig): RateBrake {
           weight,
           now: new Date(now),
         }).pipe(
+          Effect.map((hit) => {
+            syncLocal(fallback, config, userId, hit.windowStart.getTime(), hit.count, now);
+
+            return hit.allowed;
+          }),
           Effect.catch((failure) =>
             Effect.gen(function* () {
               yield* logStoreFailure(failure);

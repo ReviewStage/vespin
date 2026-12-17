@@ -1,5 +1,5 @@
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
-import { pruneExpiredRateBrakes } from "@repo/database/models/rate-brake-store";
+import { pruneExpiredRateBrakes, RATE_BRAKE_STORE } from "@repo/database/models/rate-brake-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
@@ -54,6 +54,23 @@ const syncLogPruned = (now: number) =>
     }
   });
 
+const rateBrakesPruned = (now: number) =>
+  Effect.gen(function* () {
+    const until =
+      (yield* Clock.currentTimeMillis) + Duration.toMillis(MAINTENANCE_RECONCILE.RATE_BRAKE_BUDGET);
+
+    let pruned = 0;
+
+    while (true) {
+      const batch = yield* pruneExpiredRateBrakes(new Date(now), RATE_BRAKE_STORE.PRUNE_BATCH);
+      pruned += batch;
+
+      if (batch < RATE_BRAKE_STORE.PRUNE_BATCH || (yield* Clock.currentTimeMillis) >= until) {
+        return pruned;
+      }
+    }
+  });
+
 const RECONCILE_STEPS: readonly ReconcileStep[] = [
   {
     name: "dueChecks",
@@ -75,7 +92,7 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   },
   { name: "releaseDeletedSandboxes", caught: releaseDeletedSandboxes },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
-  { name: "pruneRateBrakes", caught: (now) => pruneExpiredRateBrakes(new Date(now)) },
+  { name: "pruneRateBrakes", caught: rateBrakesPruned },
 ];
 
 const STEP_BUDGET = Duration.seconds(

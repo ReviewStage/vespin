@@ -19,6 +19,12 @@ export interface RateBrakeHitAsk {
   readonly now: Date;
 }
 
+interface RateBrakeHit {
+  readonly allowed: boolean;
+  readonly windowStart: Date;
+  readonly count: number;
+}
+
 const upsertHit = SqlSchema.findOne({
   Request: Schema.Struct({
     bucket: Schema.String,
@@ -28,7 +34,7 @@ const upsertHit = SqlSchema.findOne({
     weight: Schema.Int,
     now: Schema.Date,
   }),
-  Result: Schema.Struct({ count: Schema.Number }),
+  Result: Schema.Struct({ windowStart: Schema.Date, count: Schema.Number }),
   execute: ({ bucket, subject, windowMs, maxRequestsPerWindow, weight, now }) => {
     const cap = maxRequestsPerWindow + 1;
     const clampedWeight = Math.min(Math.max(0, weight), cap);
@@ -54,7 +60,7 @@ const upsertHit = SqlSchema.findOne({
             count: sql`case when ${rateBrake.expiresAt} <= ${at} then ${clampedWeight} when ${rateBrake.count} > ${maxRequestsPerWindow} then ${rateBrake.count} else least(${rateBrake.count} + ${clampedWeight}, ${cap}) end`,
           },
         })
-        .returning({ count: rateBrake.count }),
+        .returning({ windowStart: rateBrake.windowStart, count: rateBrake.count }),
     );
   },
 });
@@ -78,7 +84,7 @@ const deleteExpired = SqlSchema.findAll({
     ),
 });
 
-export function recordRateBrakeHit(ask: RateBrakeHitAsk): RateBrakeEffect<boolean> {
+export function recordRateBrakeHit(ask: RateBrakeHitAsk): RateBrakeEffect<RateBrakeHit> {
   const max = Math.max(0, Math.trunc(ask.maxRequestsPerWindow));
 
   return upsertHit({
@@ -89,7 +95,11 @@ export function recordRateBrakeHit(ask: RateBrakeHitAsk): RateBrakeEffect<boolea
     weight: Math.max(0, Math.ceil(ask.weight)),
     now: ask.now,
   }).pipe(
-    Effect.map((row) => row.count <= max),
+    Effect.map((row) => ({
+      allowed: row.count <= max,
+      windowStart: row.windowStart,
+      count: row.count,
+    })),
     Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),
   );
 }

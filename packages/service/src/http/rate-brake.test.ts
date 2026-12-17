@@ -50,6 +50,26 @@ it.layer(getTestDB())("shared rate brake", (it) => {
       expect(yield* pollBrake.check("user-1")).toBe(true);
     }),
   );
+
+  it.effect("does not grant a second quota if the database fails mid-window", () =>
+    Effect.gen(function* () {
+      const brake = createRateBrake({
+        bucket: RATE_BRAKE_BUCKET.DEVICE_PAIRING_START,
+        windowMs: Duration.toMillis(Duration.minutes(1)),
+        maxRequestsPerWindow: 2,
+        maxTrackedUsers: 10,
+      });
+
+      expect(yield* brake.check("user-blip")).toBe(true);
+      expect(yield* brake.check("user-blip")).toBe(true);
+
+      expect(
+        yield* brake
+          .check("user-blip")
+          .pipe(Effect.provide(noDatabase), Effect.provide(Logger.layer([]))),
+      ).toBe(false);
+    }),
+  );
 });
 
 it.layer(noDatabase)("rate brake fallback on store failure", (it) => {
