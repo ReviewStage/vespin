@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { chmod, mkdir, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { CommandAsk } from "@repo/sandbox";
@@ -53,15 +53,18 @@ const ROOT_HELD = 0o555;
 
 const CHOWN_SHIM = ["#!/bin/sh", 'for last in "$@"; do :; done', 'chmod u+w -- "$last"'].join("\n");
 
-async function bootedBox(root: string) {
+async function bootedBox(root: string, options?: { readonly symlinkedWorkspace?: boolean }) {
   const workspace = join(root, "workspace");
+  const target = options?.symlinkedWorkspace ? join(root, "data", "workspace") : workspace;
   const bin = join(root, "bin");
-  await mkdir(join(workspace, ".agent", "docker"), { recursive: true });
+  await mkdir(join(target, ".agent", "docker"), { recursive: true });
+
+  if (options?.symlinkedWorkspace) await symlink(target, workspace);
   await mkdir(bin);
   await writeFile(join(bin, "chown"), CHOWN_SHIM);
   await chmod(join(bin, "chown"), 0o755);
-  await chmod(join(workspace, ".agent", "docker"), ROOT_HELD);
-  await chmod(join(workspace, ".agent"), ROOT_HELD);
+  await chmod(join(target, ".agent", "docker"), ROOT_HELD);
+  await chmod(join(target, ".agent"), ROOT_HELD);
 
   const env = {
     PATH: `${bin}:${process.env.PATH ?? ""}`,
@@ -85,6 +88,18 @@ for (const [name, handover] of [
 ] as const) {
   it(`${name} lets the agent record its checkout in a state folder root made at boot, leaving docker's data root's`, async (t) => {
     const box = await bootedBox(await temporaryDirectory(t, "handover-"));
+
+    expect({
+      handed: box.handOver(handover),
+      recorded: box.asAgent("printf '%s' acme/relay > .agent/repository"),
+      dockerData: box.asAgent(": > .agent/docker/written 2>/dev/null"),
+    }).toEqual({ handed: 0, recorded: 0, dockerData: 1 });
+  });
+
+  it(`${name} hands over a symlinked workspace onto /data without disturbing docker's data root`, async (t) => {
+    const box = await bootedBox(await temporaryDirectory(t, "handover-symlink-"), {
+      symlinkedWorkspace: true,
+    });
 
     expect({
       handed: box.handOver(handover),
