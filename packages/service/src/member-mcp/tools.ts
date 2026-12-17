@@ -272,7 +272,7 @@ import {
 import { chatOfLine } from "../agents/coder-host/manager-chat-line.js";
 import { CREATE_MANAGER_TOOL, runCreateManager } from "../agents/coder-host/manager-create.js";
 import { instancePublishedCache } from "../agents/coder-host/published.js";
-import { changeAgentQueue } from "../agents/coder-host/queue-change.js";
+import { changeAgentQueue, changedAgentQueue } from "../agents/coder-host/queue-change.js";
 import { productionSummaryModel } from "../agents/coder-host/replay-summary.js";
 import { sessionsRouter } from "../agents/coder-host/runtime-sessions.js";
 import { accountModelChoices } from "../agents/coder-host/start.js";
@@ -1081,7 +1081,8 @@ const WaitForAgentInputSchema = Schema.Struct({
     describeWire(
       Schema.String,
       `The cursor an earlier ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT} answered, or the waitCursor ` +
-        `${MEMBER_MCP_TOOL.MESSAGE_AGENT} or ${MEMBER_MCP_TOOL.START_AGENT} answered, to wait for ` +
+        `${MEMBER_MCP_TOOL.MESSAGE_AGENT}, ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE}, or ` +
+        `${MEMBER_MCP_TOOL.START_AGENT} answered, to wait for ` +
         "what changed since; leave it out to wait from where the agent stands now.",
     ),
   ),
@@ -2068,6 +2069,18 @@ const memberQueue = (call: AgentCall, userId: string, agent: Agent, text: string
     };
   });
 
+const waitCursorAnswerBefore = (call: AgentCall, agentId: string) =>
+  waitCursorBefore(call, agentId).pipe(
+    Effect.tapError(logStoreFailureAmong),
+    Effect.orElseSucceed(() => Option.none<string>()),
+    Effect.map(
+      Option.match({
+        onNone: () => undefined,
+        onSome: (waitCursor) => ({ waitCursor }),
+      }),
+    ),
+  );
+
 const memberMessage = (
   call: AgentCall,
   { agentId, text, queue = false, threadRoot }: MessageAgentInput,
@@ -2098,16 +2111,7 @@ const memberMessage = (
       const chat = reply.success;
       const root = chat?.threadRoot ?? undefined;
 
-      const cursorRead = waitCursorBefore(call, agentId).pipe(
-        Effect.tapError(logStoreFailureAmong),
-        Effect.orElseSucceed(() => Option.none<string>()),
-      );
-
-      const before = Option.match(yield* cursorRead, {
-        onNone: () => undefined,
-        onSome: (waitCursor) => ({ waitCursor }),
-      });
-
+      const before = yield* waitCursorAnswerBefore(call, agentId);
       const line = { text, clientKey: call.clientKey };
 
       const sent = yield* Effect.result(
@@ -2260,7 +2264,8 @@ const memberQueueChange = (call: AgentCall, { agentId, change }: ChangeAgentQueu
 
       if (Option.isSome(settled)) return agentToolRejected(settled.value);
 
-      const changed = yield* Effect.result(changeAgentQueue(userId, agent, change));
+      const before = yield* waitCursorAnswerBefore(call, agentId);
+      const changed = yield* Effect.result(changedAgentQueue(userId, agent, change));
 
       if (Result.isFailure(changed)) {
         return agentToolRejected(changeQueueRefusalWords(changed.failure));
@@ -2268,8 +2273,9 @@ const memberQueueChange = (call: AgentCall, { agentId, change }: ChangeAgentQueu
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        queue: queueRecord(changed.success),
+        queue: queueRecord(changed.success.queue),
         agent: { id: agent.id, title: agentName(agent), model: agent.model },
+        ...(changed.success.handedOn ? before : undefined),
       };
     }),
   );
@@ -2286,7 +2292,8 @@ const CHANGE_AGENT_QUEUE_TOOL = memberMcpTool({
     "under way now, which takes it out of the queue. Any member who may message the agent " +
     "changes any message in its queue, whoever queued it. Where the agent stands idle, every change " +
     "but a delete hands the next message on at once, as a turn's end would, a steer starting a " +
-    "turn with its message.",
+    "turn with its message. A change that hands a message on, a steer included, answers a " +
+    `waitCursor, which ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT} takes to wait for the agent's reply to it.`,
   input: ChangeAgentQueueInputSchema,
   annotations: DESTRUCTIVE,
   run: (asked) =>

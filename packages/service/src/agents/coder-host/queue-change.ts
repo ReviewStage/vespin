@@ -30,6 +30,7 @@ import { wireQueue } from "./agent-queue-page.js";
 import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { spokenLineMetadata } from "./spoken-line.js";
+import { STEER_OUTCOME } from "./steer.js";
 
 const HANDS_ON: ReadonlySet<string> = new Set([
   QUEUE_CHANGE.ADD,
@@ -145,11 +146,12 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
 
       if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       const message = claimed.value;
-      yield* sendQueued(routedSessions, agent, message).pipe(
+
+      const outcome = yield* sendQueued(routedSessions, agent, message).pipe(
         Effect.tapError(() => hostedStoreOrUnavailable(releaseQueuedMessage(agent.id, message))),
       );
 
-      return;
+      return outcome === STEER_OUTCOME.SENT;
     }
 
     case QUEUE_CHANGE.REORDER:
@@ -167,12 +169,12 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
   }
 });
 
-export const changeAgentQueue = Effect.fn("web/changeAgentQueue")(function* (
+export const changedAgentQueue = Effect.fn("web/changeAgentQueue")(function* (
   userId: string,
   agent: Agent,
   body: AgentQueueChange,
 ) {
-  yield* applyChange(userId, agent, body);
+  const steered = yield* applyChange(userId, agent, body);
 
   const claimed = HANDS_ON.has(body.change)
     ? yield* claimNext(agent)
@@ -184,5 +186,11 @@ export const changeAgentQueue = Effect.fn("web/changeAgentQueue")(function* (
 
   const queue = yield* found(readAgentQueue(userId, agent.id));
 
-  return wireQueue(queue, yield* DateTime.nowAsDate);
+  return {
+    queue: wireQueue(queue, yield* DateTime.nowAsDate),
+    handedOn: steered === true || Option.isSome(claimed),
+  };
 });
+
+export const changeAgentQueue = (userId: string, agent: Agent, body: AgentQueueChange) =>
+  Effect.map(changedAgentQueue(userId, agent, body), ({ queue }) => queue);
