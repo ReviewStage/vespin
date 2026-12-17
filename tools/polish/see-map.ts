@@ -68,6 +68,10 @@ const PROFILE_FEATURE = {
     surface: "Inbox priority",
     entry: "packages/panel/src/tasks/inbox-priority.tsx",
   },
+  [RUN_PROFILE.DEMO]: {
+    surface: "Public demo",
+    entry: "packages/panel/src/demo-banner.tsx",
+  },
   [RUN_PROFILE.PERSON]: {
     surface: "Person profile",
     entry: "packages/panel/src/desktop/person-page.tsx",

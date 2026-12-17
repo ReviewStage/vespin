@@ -2,6 +2,7 @@ import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
 import { feedbackDelivery } from "@repo/features/feedback";
 import type { LinkPlatform } from "@repo/features/link-open";
+import { PAGE_IN_MAC_APP_PATH } from "@repo/features/page-frame";
 import { TERMINAL_PORT_CHANNEL } from "@repo/features/terminal-acts";
 import { BUILD_TOO_OLD_WORDS } from "@repo/features/words";
 import { DrawsGaps, FirstDrawn, ReadsThreadsApart, runModeFor } from "@repo/host";
@@ -77,10 +78,15 @@ import {
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { type ConnectTabs, connectTabs, tabBrowser } from "./connect-tab";
-import { FILES_KEY, localStorageFileSystem, tabStorage } from "./local-storage-file-system";
+import {
+  FILES_KEY,
+  localStorageFileSystem,
+  memoryStorage,
+  tabStorage,
+} from "./local-storage-file-system";
 import { type PageLeave, tabLeave } from "./page-leave";
 import { failedChunkAnswer, PART_DID_NOT_LOAD, PRELOAD_ERROR, staleBuildTab } from "./stale-build";
-import { developmentFixtureProfile, developmentFixtureStage } from "./web-fixture";
+import type { WebFixture } from "./web-fixture";
 import { usableOpfsDisk } from "./web-kept-collections";
 import { storeFreeFor, webLocalStore } from "./web-local-store";
 import {
@@ -120,6 +126,7 @@ export interface WebHostOptions {
   readonly fork: (effect: Effect.Effect<void>) => void;
   readonly linkPlatform?: LinkPlatform;
   readonly history: RouterHistory;
+  readonly fixture?: WebFixture | undefined;
 }
 
 interface ComposedWeb extends WebHost {
@@ -267,7 +274,7 @@ function seamLayers(
     Layer.succeed(ServiceOrigin, location.origin),
     Layer.succeed(TerminalSocket, openTerminalSocketFromPage),
     Layer.succeed(SettingsChangedElsewhere, filesChangedElsewhere(storage)),
-    localStoreLayer(storage),
+    fixture === undefined ? localStoreLayer(storage) : Layer.empty,
   );
 }
 
@@ -504,6 +511,7 @@ const composedWeb = (
       }).pipe(Effect.provideService(AgentNoticeDoors, doors));
 
       const count: AppPlatform["recordSurfaceEvent"] = (name, properties) => {
+        if (fixture !== undefined) return;
         fork(
           Effect.catchCause(operator.host.recordEvent(name, properties), (cause) =>
             Effect.sync(() => report(`A surface event was not counted: ${Cause.pretty(cause)}`)),
@@ -524,19 +532,28 @@ const composedWeb = (
         services,
       );
 
+      const platform = webPlatform(
+        {
+          recordSurfaceEvent: count,
+          unsavedWork: tab.unsavedWork,
+          unsavedDescriptionWords: tab.unsavedDescriptionWords,
+          askForNotifications,
+        },
+        linkPlatform,
+      );
+
       return {
         bridge: made.bridge,
         actPort,
         actPortClient: tabs.portClient,
-        platform: webPlatform(
-          {
-            recordSurfaceEvent: count,
-            unsavedWork: tab.unsavedWork,
-            unsavedDescriptionWords: tab.unsavedDescriptionWords,
-            askForNotifications,
-          },
-          linkPlatform,
-        ),
+        platform:
+          fixture === undefined
+            ? platform
+            : {
+                ...platform,
+                applySessionReplay: () => undefined,
+                pageFrameUrl: () => new URL(PAGE_IN_MAC_APP_PATH, location.origin).href,
+              },
         operator,
       };
     }),
@@ -547,9 +564,9 @@ export function composeWeb(
 ): Layer.Layer<WebHostTag | HostTag, DuplicateGatewayMethod | DuplicateHostAct> {
   const { httpClient, fork, linkPlatform, history } = options;
   const tab = tabLeave();
-  const storage = tabStorage();
-  const fixture = developmentFixtureProfile(location.search);
-  const stage = fixture === undefined ? undefined : developmentFixtureStage(location.search);
+  const fixture = options.fixture?.profile;
+  const storage = fixture === undefined ? tabStorage() : memoryStorage();
+  const stage = options.fixture?.stage;
   const drawn = Deferred.makeUnsafe<void>();
 
   const assembly = Layer.provide(

@@ -4,18 +4,33 @@ import type { Plugin } from "vite";
 
 const ROOT = path.join(import.meta.dirname, "..", "..", "..");
 
-const INLINED_PAGE = "app.html";
-
 const SCRIPT_END = /<\/script/iu;
 
-export const INLINED_BOOT_SCRIPTS = [
-  { tag: '<script src="/app-theme.js"></script>', file: "apps/web/public/app-theme.js" },
-  {
-    tag: '<script src="/app/boot/boot-mark.js" vite-ignore></script>',
-    file: "packages/ui/boot/boot-mark.js",
-  },
-  { tag: '<script src="/app-session.js"></script>', file: "apps/web/public/app-session.js" },
-] as const;
+const THEME_SCRIPT = {
+  tag: '<script src="/app-theme.js"></script>',
+  file: "apps/web/public/app-theme.js",
+} as const;
+
+const BOOT_MARK_SCRIPT = {
+  tag: '<script src="/app/boot/boot-mark.js" vite-ignore></script>',
+  file: "packages/ui/boot/boot-mark.js",
+} as const;
+
+const SESSION_SCRIPT = {
+  tag: '<script src="/app-session.js"></script>',
+  file: "apps/web/public/app-session.js",
+} as const;
+
+export const INLINED_BOOT_SCRIPTS = [THEME_SCRIPT, BOOT_MARK_SCRIPT, SESSION_SCRIPT] as const;
+
+export const DEMO_INLINED_BOOT_SCRIPTS = [THEME_SCRIPT, BOOT_MARK_SCRIPT] as const;
+
+type InlinedScripts = readonly { readonly tag: string; readonly file: string }[];
+
+const INLINED_PAGES: ReadonlyMap<string, InlinedScripts> = new Map<string, InlinedScripts>([
+  ["app.html", INLINED_BOOT_SCRIPTS],
+  ["demo.html", DEMO_INLINED_BOOT_SCRIPTS],
+]);
 
 function inlinedScript(file: string): string {
   const source = readFileSync(path.join(ROOT, file), "utf8");
@@ -28,12 +43,12 @@ function inlinedScript(file: string): string {
   return `<script>${source}</script>`;
 }
 
-function withInlinedScripts(html: string): string {
-  return INLINED_BOOT_SCRIPTS.reduce((page, { tag, file }) => {
+function withInlinedScripts(name: string, scripts: InlinedScripts, html: string): string {
+  return scripts.reduce((page, { tag, file }) => {
     const [before, ...after] = page.split(tag);
 
     if (after.length !== 1)
-      throw new Error(`${INLINED_PAGE}: carries ${tag} ${after.length} times, not once`);
+      throw new Error(`${name}: carries ${tag} ${after.length} times, not once`);
 
     return `${before}${inlinedScript(file)}${after[0]}`;
   }, html);
@@ -44,8 +59,12 @@ export function inlineBootScripts(): Plugin {
     name: "inline-boot-scripts",
     transformIndexHtml: {
       order: "pre",
-      handler: (html, { filename }) =>
-        path.basename(filename) === INLINED_PAGE ? withInlinedScripts(html) : html,
+      handler: (html, { filename }) => {
+        const name = path.basename(filename);
+        const scripts = INLINED_PAGES.get(name);
+
+        return scripts === undefined ? html : withInlinedScripts(name, scripts, html);
+      },
     },
   };
 }

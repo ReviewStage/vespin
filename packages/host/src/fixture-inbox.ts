@@ -74,6 +74,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
 import type {
   GitHubRepositoriesAnswer,
   GitHubRepositoryPullRequestAnswer,
@@ -266,6 +267,7 @@ import {
   fixtureManagerTranscript,
   fixtureStreamedManager,
 } from "./fixture-agent-transcript.js";
+import { type DemoStory, demoChatSent, demoChiefChat, demoIntegrations } from "./fixture-demo.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
   fixtureDescriptionAgent,
@@ -359,6 +361,8 @@ import {
 
 export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
+export { DEMO_REPLY_AFTER_MS, demoRepliesLand } from "./fixture-demo.js";
+
 export {
   FIXTURE_PULL_REQUEST,
   type PostedComments,
@@ -403,6 +407,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_PRIORITY,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
+  RUN_PROFILE.DEMO,
 ]);
 
 const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
@@ -3407,6 +3412,34 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 
 const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
 
+const DEMO_STORY: DemoStory = {
+  landed: LANDED,
+  person: ADA,
+  chief: "Chief of Staff",
+  links: {
+    invitesTask: mentionMarkdownLink(
+      "Teammate invitations",
+      linkOf({ kind: LINK_DESTINATION.TASK, taskId: TASK.INVITES }, FIXTURE_WORKSPACE_SLUG),
+    ),
+    pullRequest: mentionMarkdownLink(
+      `#${String(INVITES_PULL_REQUEST.number)} ${INVITES_PULL_REQUEST.title}`,
+      INVITES_PULL_REQUEST.url,
+    ),
+    inbox: mentionMarkdownLink(
+      "your Inbox",
+      linkOf({ kind: LINK_DESTINATION.INBOX }, FIXTURE_WORKSPACE_SLUG),
+    ),
+    roundingAgent: mentionMarkdownLink(
+      "Fix ledger rounding",
+      linkOf({ kind: LINK_DESTINATION.AGENT, agentId: AGENT.ROUNDING }, FIXTURE_WORKSPACE_SLUG),
+    ),
+    releaseManager: mentionMarkdownLink(
+      "Release manager",
+      linkOf({ kind: LINK_DESTINATION.AGENT, agentId: AGENT.MANAGER }, FIXTURE_WORKSPACE_SLUG),
+    ),
+  },
+};
+
 const MANAGER_LATER_TURN = "fixture-manager-turn-later";
 
 const MANAGER_CHAT: AppManagerChat = {
@@ -4884,7 +4917,9 @@ function stagedInboxAppState(
         rows:
           state.run.profile === RUN_PROFILE.INBOX_ASKS
             ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, ADA, SETUP_STARTED)
-            : CHIEF_OF_STAFF_CHAT,
+            : state.run.profile === RUN_PROFILE.DEMO
+              ? demoChiefChat(DEMO_STORY)
+              : CHIEF_OF_STAFF_CHAT,
       },
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
     },
@@ -4920,7 +4955,9 @@ function stagedInboxAppState(
         rows:
           state.run.profile === RUN_PROFILE.INBOX_ASKS
             ? fixtureSetupIntegrations(INTEGRATIONS)
-            : INTEGRATIONS,
+            : state.run.profile === RUN_PROFILE.DEMO
+              ? demoIntegrations(INTEGRATIONS)
+              : INTEGRATIONS,
       },
     },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
@@ -6768,6 +6805,10 @@ const ANSWERS: StagedAnswers = {
     return { item: takenBackNow(held, Date.now()), outcome: INBOX_TAKE_BACK.TAKEN };
   },
   [ACT_KIND.PULL_REQUESTS_ACTION]: () => ({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
+  [ACT_KIND.PULL_REQUESTS_GITHUB_IMAGE]: () => ({
+    contentType: GITHUB_IMAGE_TYPE.PNG,
+    base64: FIXTURE_PICTURE_PNG,
+  }),
   [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) => fixtureChanges(number),
   [ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: ({ number }) => fixtureGeneratedChapters(number),
   [ACT_KIND.AGENTS_PORTS]: () => ({
@@ -7245,6 +7286,14 @@ export function inboxActAnswer(
     profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES ? deviceAnswer(kind, payload) : undefined;
 
   if (device !== undefined) return { answer: device };
+
+  if (profile === RUN_PROFILE.DEMO && kind === ACT_KIND.AGENTS_CHAT_SEND) {
+    // SAFETY: the kind is the chat send's, so its payload is the send's.
+    const sent = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_SEND>;
+
+    if (sent.agentId === AGENT.CHIEF_OF_STAFF) demoChatSent(sent, Date.now());
+  }
+
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 

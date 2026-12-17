@@ -1,5 +1,7 @@
 import { ACT_KIND } from "@repo/host/acts";
+import { RUN_PROFILE } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload } from "@repo/host/contract";
+import type { PostedComments, PullRequestMoves, ThreadResolves } from "@repo/host/fixture-inbox";
 import { applyFixtureStage } from "@repo/host/fixture-stage";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -23,6 +25,43 @@ type TasksFixture = {
 >;
 
 const readMarks = new Map<string, boolean>();
+
+interface PullRequestWork {
+  readonly moves: PullRequestMoves;
+  readonly resolves: ThreadResolves;
+  readonly comments: PostedComments;
+}
+
+let pullRequestWork: PullRequestWork = {
+  moves: new Map(),
+  resolves: new Map(),
+  comments: new Map(),
+};
+
+function keepPullRequestWork(
+  inbox: InboxModule,
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+): void {
+  if (kind !== ACT_KIND.PULL_REQUESTS_ACTION) return;
+  // SAFETY: the act port pairs each kind with its own payload, and the kind is the pull request action's.
+  const { number, request } = payload as PortActPayload<typeof ACT_KIND.PULL_REQUESTS_ACTION>;
+  const moved = inbox.pullRequestMovedBy(pullRequestWork.moves.get(number), request);
+  const resolve = inbox.threadResolveOf(request);
+  const posted = inbox.postedCommentOf(request, Date.now());
+  const { moves, resolves, comments } = pullRequestWork;
+
+  pullRequestWork = {
+    moves: moved === undefined ? moves : new Map(moves).set(number, moved),
+    resolves:
+      resolve === undefined ? resolves : new Map(resolves).set(resolve.threadId, resolve.resolved),
+    comments:
+      posted === undefined
+        ? comments
+        : new Map(comments).set(number, [...(comments.get(number) ?? []), posted]),
+  };
+  fixtureMoved();
+}
 
 function keepReadMarks(kind: PortActKind, payload: PortActPayload<PortActKind>): boolean {
   if (kind === ACT_KIND.AGENTS_INBOX_READ_STATE) {
@@ -93,15 +132,41 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
         fixtureMoved();
       }
 
+      if (staged !== undefined && run.profile === RUN_PROFILE.DEMO) {
+        keepPullRequestWork(inbox, kind, payload);
+      }
+
+      if (
+        staged !== undefined &&
+        kind === ACT_KIND.AGENTS_CHAT_SEND &&
+        run.profile === RUN_PROFILE.DEMO
+      ) {
+        fixtureMoved();
+        setTimeout(() => {
+          inbox.demoRepliesLand();
+          fixtureMoved();
+        }, inbox.DEMO_REPLY_AFTER_MS);
+      }
+
       return staged ?? tasks.fixtureActAnswer(run, kind, payload);
     },
-    fixtureAppState: (state) =>
-      applyFixtureStage(
+    fixtureAppState: (state) => {
+      const staged = applyFixtureStage(
         inbox.inboxReadMarksAppState(
           inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
           readMarks,
         ),
-      ),
+      );
+
+      return staged.run.profile === RUN_PROFILE.DEMO
+        ? inbox.pullRequestPartsAppState(
+            staged,
+            pullRequestWork.moves,
+            pullRequestWork.resolves,
+            pullRequestWork.comments,
+          )
+        : staged;
+    },
     fixtureReader: (run) => inbox.inboxReader(run.profile),
   };
 }

@@ -84,6 +84,8 @@ export { INTEGRATION_ACTS, INTEGRATION_FOLLOWS } from "./integrations.js";
 export {
   ACCOUNT_ACT_KIND,
   ACCOUNT_ASK_ACT_KIND,
+  ACT_USE,
+  type ActUse,
   AGENT_ACT_KIND,
   AGENT_INBOX_ACT_KIND,
   AUTOMATION_ACT_KIND,
@@ -103,6 +105,7 @@ export {
   POOL_ACT_KIND,
   type PortActKind,
   PULL_REQUEST_ACT_KIND,
+  portActUse,
   SETTINGS_ACT_KIND,
   TASKS_ACT_KIND,
   TERMINAL_ACT_KIND,

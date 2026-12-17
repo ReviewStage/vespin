@@ -7,6 +7,7 @@ import {
   BUTTON_VARIANT,
   Button,
   ConnectionLostNotice,
+  DemoBanner,
   GAP,
   NoticeCard,
   PauseIcon,
@@ -163,6 +164,9 @@ function Banners(): React.JSX.Element {
             stop={{ run: () => undefined, busy: false, refusal: undefined, failed: false }}
           />
         </Stack>
+      </CatalogSection>
+      <CatalogSection id="banner-demo" title="Demo workspace">
+        <DemoBanner signInHref="/sign-in" />
       </CatalogSection>
     </>
   );
