@@ -36,6 +36,7 @@ import {
   listRowBackground,
   listRowInsets,
   listRowSeparator,
+  listSectionMargins,
   listSectionSpacing,
   listStyle,
   menuIndicator,
@@ -75,7 +76,8 @@ import {
   useReduceMotion,
   useScaledSize,
 } from "./accessibility.js";
-import { type ListScopes, ScopeControl } from "./button.js";
+import { type FieldMenu, FilterChip, type ListScopes, ScopeControl, TextMenu } from "./button.js";
+import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { useDockKeyboard, useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
@@ -209,6 +211,7 @@ type RowListProps = {
   readonly scopes?: ListScopes | undefined;
   readonly scopesMenu?: BarMenu | undefined;
   readonly narrowing?: ListScopes | undefined;
+  readonly filters?: ListFilters | undefined;
   readonly empty?: ReactNode | undefined;
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
   readonly holdsRows?: boolean | undefined;
@@ -299,14 +302,13 @@ export function ScopeRow({
   readonly menu?: BarMenu | undefined;
 }) {
   const colors = useColors();
-  const grouped = useContext(RowGroupedContext);
 
   if (menu === undefined) {
     return (
       <HStack
         modifiers={[
           listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-          listRowBackground(colors.GROUND),
+          listRowBackground("clear"),
           listRowSeparator("hidden"),
         ]}
       >
@@ -322,7 +324,7 @@ export function ScopeRow({
       modifiers={[
         padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 }),
         listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-        listRowBackground(grouped ? "clear" : colors.GROUND),
+        listRowBackground("clear"),
         listRowSeparator("hidden"),
       ]}
     >
@@ -344,6 +346,101 @@ export function ScopeRow({
   );
 }
 
+export type ListFilter = {
+  readonly label: string;
+  readonly set: boolean;
+  readonly menu: FieldMenu;
+};
+
+export type ListFilters = {
+  readonly label: string;
+  readonly filters: readonly ListFilter[];
+  readonly tally?: string | undefined;
+  readonly order?: Omit<ListFilter, "set"> | undefined;
+};
+
+function TallyRow({
+  tally,
+  order,
+}: {
+  readonly tally: string | undefined;
+  readonly order: ListFilters["order"];
+}) {
+  const colors = useColors();
+
+  return (
+    <HStack
+      alignment="center"
+      modifiers={[
+        padding({ horizontal: SPACE.S4, bottom: SPACE.S1 }),
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+        listRowBackground("clear"),
+        listRowSeparator("hidden"),
+      ]}
+    >
+      {tally === undefined ? null : (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE }),
+            foregroundStyle(colors.TEXT_MUTED),
+            monospacedDigit(),
+            lineLimit(1),
+          ]}
+        >
+          {tally}
+        </Text>
+      )}
+      <Spacer />
+      {order === undefined ? null : <TextMenu label={order.label} menu={order.menu} />}
+    </HStack>
+  );
+}
+
+function FilterRow({ filters }: { readonly filters: ListFilters }) {
+  const stacked = useAccessibilitySize();
+
+  const each = filters.filters.map((filter) => (
+    <FilterChip key={filter.menu.label} label={filter.label} set={filter.set} menu={filter.menu} />
+  ));
+
+  const edge = padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 });
+
+  const chips = (
+    <HStack
+      modifiers={[
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+        listRowBackground("clear"),
+        listRowSeparator("hidden"),
+      ]}
+    >
+      {stacked ? (
+        <VStack
+          alignment="leading"
+          spacing={SPACE.S2}
+          modifiers={[edge, accessibilityLabel(filters.label)]}
+        >
+          {each}
+        </VStack>
+      ) : (
+        <FadingScroll modifiers={[accessibilityLabel(filters.label)]}>
+          <HStack spacing={SPACE.S2} modifiers={[edge]}>
+            {each}
+          </HStack>
+        </FadingScroll>
+      )}
+    </HStack>
+  );
+
+  return (
+    <Section modifiers={[listSectionMargins({ edges: "top", length: 0 })]}>
+      {chips}
+      {filters.tally === undefined && filters.order === undefined ? null : (
+        <TallyRow tally={filters.tally} order={filters.order} />
+      )}
+    </Section>
+  );
+}
+
 export function RowList({
   look,
   selected,
@@ -356,6 +453,7 @@ export function RowList({
   scopes,
   scopesMenu,
   narrowing,
+  filters,
   empty,
   onChooseStart,
   holdsRows = false,
@@ -492,6 +590,9 @@ export function RowList({
                   )}
                   {narrowing === undefined || choosing !== undefined ? null : (
                     <ScopeRow scopes={narrowing} />
+                  )}
+                  {filters === undefined || choosing !== undefined ? null : (
+                    <FilterRow filters={filters} />
                   )}
                   <RowSearchedContext value={searchedWords}>
                     <RowChoosingContext value={choosing !== undefined}>

@@ -1,6 +1,8 @@
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { INBOX_SHOW, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
+import type { OpenedMessageHit } from "@repo/features/message-search-model";
+import type { MessageSearchSort } from "@repo/features/message-search-query";
 import {
   agentSearchSubject,
   automationSearchSubject,
@@ -42,6 +44,7 @@ import {
   useWaiting,
 } from "../tasks/use-tasks.js";
 import { useRecentOpened } from "./recent-opened.js";
+import { useMessageSearch } from "./use-message-search.js";
 
 const NO_IDS: readonly string[] = [];
 
@@ -57,6 +60,7 @@ export interface SearchFound {
   readonly agents: readonly TaskAgentLine[];
   readonly people: readonly WorkspaceMember[];
   readonly automations: readonly AutomationSummary[];
+  readonly messages: readonly OpenedMessageHit[];
   readonly listing: ReadListing;
   readonly readerId: string | undefined;
   readonly current: boolean;
@@ -68,13 +72,20 @@ export interface SearchFound {
   readonly tasksById: ReadonlyMap<string, TaskSummary>;
   readonly peopleReading: boolean;
   readonly automationsReading: boolean;
+  readonly messagesReading: boolean;
   readonly peopleUnread: (() => void) | undefined;
   readonly automationsUnread: (() => void) | undefined;
+  readonly messagesUnread: (() => void) | undefined;
 }
 
-export function useSearchFound(typed: string): SearchFound {
+export function useSearchFound(
+  typed: string,
+  sort: MessageSearchSort,
+  messagesSearched: boolean,
+): SearchFound {
   const query = useDeferredValue(typed);
   const listing = useTasksListing(query, { drawsTree: false, ranksFound: true });
+  const messages = useMessageSearch(query, listing.workspace?.id, sort, messagesSearched);
 
   const inbox = useInboxListing({
     show: INBOX_SHOW.ALL,
@@ -176,6 +187,7 @@ export function useSearchFound(typed: string): SearchFound {
       agents,
       people,
       automations: automationsFound,
+      messages: messages.hits,
       tasksById,
       listing,
       readerId: inbox.readerId,
@@ -185,8 +197,10 @@ export function useSearchFound(typed: string): SearchFound {
       agentsReading,
       peopleReading,
       automationsReading,
+      messagesReading: messages.reading,
       peopleUnread,
       automationsUnread,
+      messagesUnread: messages.unread,
       current: query === typed,
       answered: query,
     }),
@@ -204,6 +218,7 @@ export function useSearchFound(typed: string): SearchFound {
       agentsReading,
       peopleReading,
       automationsReading,
+      messages,
       peopleUnread,
       automationsUnread,
       query,

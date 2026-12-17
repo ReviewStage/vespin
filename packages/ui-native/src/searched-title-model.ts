@@ -29,21 +29,61 @@ function wordBound(text: string, range: MatchRange): MatchRange | undefined {
   };
 }
 
-export function searchedTitleMarkdown(
-  title: string,
-  searched: readonly string[],
-): string | undefined {
-  const ranges = matchRanges(title, searched).flatMap((range) => wordBound(title, range) ?? []);
+function keptRanges(text: string, marks: readonly MatchRange[]): readonly MatchRange[] {
+  const ranges = marks
+    .flatMap(({ start, end }) => {
+      const range = {
+        start: Math.max(0, Math.min(start, text.length)),
+        end: Math.max(0, Math.min(end, text.length)),
+      };
 
+      return range.end > range.start ? [range] : [];
+    })
+    .sort((first, second) => first.start - second.start);
+
+  return ranges.reduce<MatchRange[]>((kept, range) => {
+    const last = kept.at(-1);
+
+    if (last !== undefined && range.start <= last.end) {
+      kept[kept.length - 1] = { start: last.start, end: Math.max(last.end, range.end) };
+    } else {
+      kept.push(range);
+    }
+
+    return kept;
+  }, []);
+}
+
+function rangesMarkdown(text: string, ranges: readonly MatchRange[]): string | undefined {
   if (ranges.length === 0) return undefined;
 
   let marked = "";
   let from = 0;
 
   for (const range of ranges) {
-    marked += `${escaped(title.slice(from, range.start))}**${escaped(title.slice(range.start, range.end))}**`;
+    marked += `${escaped(text.slice(from, range.start))}**${escaped(text.slice(range.start, range.end))}**`;
     from = range.end;
   }
 
-  return marked + escaped(title.slice(from));
+  return marked + escaped(text.slice(from));
+}
+
+export function searchedTitleMarkdown(
+  title: string,
+  searched: readonly string[],
+): string | undefined {
+  return rangesMarkdown(
+    title,
+    matchRanges(title, searched).flatMap((range) => wordBound(title, range) ?? []),
+  );
+}
+
+export function markedWordsMarkdown(
+  words: string,
+  marks: readonly MatchRange[],
+): string | undefined {
+  return rangesMarkdown(
+    words,
+    keptRanges(words, marks).flatMap((range) => wordBound(words, range) ?? []),
+  );
 }

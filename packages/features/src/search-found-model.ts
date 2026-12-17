@@ -126,6 +126,18 @@ export function shownOfWords(shown: number, total: number): string {
   return `Showing ${shown} of ${total}.`;
 }
 
+const SEARCH_RESULT_NOUN = { one: "result", many: "results" } as const satisfies Noun;
+
+export const SEARCH_TYPE_WORDS = { TYPE: "Type" } as const;
+
+export function searchTallyWords(count: number): string {
+  return countWords(count, SEARCH_RESULT_NOUN, { grouped: true });
+}
+
+export function searchMessagesForWords(query: string): string {
+  return `Search messages for "${query.trim()}"`;
+}
+
 export type FoundByKind<Task, Item, Agent, Person, Automation, Setting, Message = never> = {
   readonly [SEARCH_SECTION.TASKS]: readonly Task[];
   readonly [SEARCH_SECTION.INBOX]: readonly Item[];

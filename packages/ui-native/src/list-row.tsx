@@ -54,10 +54,11 @@ import { type InboxLineKind, NEEDS_YOU, needsYouWords } from "@repo/features/inb
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import type { MatchRange } from "@repo/features/search-tokens";
 import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
+import { dueText, sinceHeard, sinceText, timeOfDayText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
 import { createContext, type ReactElement, type ReactNode, useContext } from "react";
@@ -70,7 +71,7 @@ import {
 } from "./accessibility.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
 import { font } from "./font.js";
-import { GLYPH, glyphImage } from "./glyph.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { HeldForMenu } from "./hosted-views.js";
@@ -140,7 +141,7 @@ import {
   RowSystemLookContext,
 } from "./row-open.js";
 import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-model.js";
-import { searchedTitleMarkdown } from "./searched-title-model.js";
+import { markedWordsMarkdown, searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
 import {
   pullRequestRowMark,
@@ -178,8 +179,8 @@ export {
 };
 
 const ROW_LINES = {
-  STANDARD: { title: 1, line: 1 },
-  ACCESSIBILITY: { title: 3, line: 2 },
+  STANDARD: { title: 1, line: 1, wrapped: 2 },
+  ACCESSIBILITY: { title: 3, line: 2, wrapped: 4 },
 } as const;
 
 function useRowLines(): (typeof ROW_LINES)[keyof typeof ROW_LINES] {
@@ -316,6 +317,25 @@ type RowHolder = { readonly name: string } & (
     }
 );
 
+type RowLead =
+  | {
+      readonly agent: {
+        readonly face?: ManagerFaceValue | undefined;
+        readonly harness?: ModelProvider | undefined;
+      };
+      readonly status?: undefined;
+      readonly person?: undefined;
+    }
+  | { readonly agent?: undefined; readonly status: TaskStatus; readonly person?: undefined }
+  | { readonly agent?: undefined; readonly status?: undefined; readonly person: Face };
+
+export const ROW_AT_LOOK = {
+  SINCE: "since",
+  CLOCK: "clock",
+} as const;
+
+type RowAtLook = (typeof ROW_AT_LOOK)[keyof typeof ROW_AT_LOOK];
+
 export const THREAD_ROW_LOOK = {
   INBOX: "inbox",
   PLACE: "place",
@@ -330,6 +350,12 @@ type ListRowProps = RowActs & {
   readonly task?: RowHolder | undefined;
   readonly line?: InboxLineKind | undefined;
   readonly summary?: string | undefined;
+  readonly summaryMarks?: readonly MatchRange[] | undefined;
+  readonly summaryWraps?: boolean | undefined;
+  readonly glyph?: Glyph | undefined;
+  readonly lead?: RowLead | undefined;
+  readonly detail?: string | undefined;
+  readonly atLook?: RowAtLook | undefined;
   readonly unread?: boolean | undefined;
   readonly done?: boolean | undefined;
   readonly face?: Face | undefined;
@@ -432,20 +458,27 @@ export function choiceContent(
   };
 }
 
-export function RowTime({ at }: { readonly at: number }) {
+export function RowTime({
+  at,
+  look = ROW_AT_LOOK.SINCE,
+}: {
+  readonly at: number;
+  readonly look?: RowAtLook | undefined;
+}) {
   const colors = useColors();
+  const clock = look === ROW_AT_LOOK.CLOCK;
 
   return (
     <Text
       modifiers={[
-        rowTime(at),
+        ...(clock ? [] : [rowTime(at)]),
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
         foregroundStyle(colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
-      {sinceText(at, Date.now())}
+      {clock ? timeOfDayText(at) : sinceText(at, Date.now())}
     </Text>
   );
 }
@@ -1167,7 +1200,39 @@ function HolderMark({
   return task.status === undefined ? null : <TaskStatusMark status={task.status} />;
 }
 
-function GroupedLineGlyph({ line }: { readonly line: InboxLineKind | undefined }) {
+function LeadMark({ lead }: { readonly lead: RowLead }) {
+  const leadWidth = useScaledSize(MARK_SIZE.ROW_RAIL);
+
+  if (lead.person !== undefined) {
+    return (
+      <Avatar
+        name={lead.person.name}
+        id={lead.person.id}
+        picture={lead.person.picture}
+        size={leadWidth}
+      />
+    );
+  }
+
+  if (lead.agent === undefined) return <TaskStatusMark status={lead.status} />;
+
+  return (
+    <AgentTile
+      harness={lead.agent.harness}
+      face={lead.agent.face}
+      size={leadWidth}
+      look={AGENT_TILE_LOOK.BARE}
+    />
+  );
+}
+
+function GroupedLineGlyph({
+  line,
+  glyph = GLYPH.INBOX,
+}: {
+  readonly line: InboxLineKind | undefined;
+  readonly glyph?: Glyph | undefined;
+}) {
   const colors = useColors();
   const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
   const look = line === undefined ? undefined : INBOX_LINE_LOOK[line];
@@ -1175,12 +1240,7 @@ function GroupedLineGlyph({ line }: { readonly line: InboxLineKind | undefined }
   if (look === undefined) {
     return (
       <RailWell size={railSize} fill={colors.CHIP_HOVER}>
-        <ToneGlyph
-          glyph={GLYPH.INBOX}
-          tone={STATUS_TONE.NEUTRAL}
-          textStyle={TYPE_ROLE.ROW_LINE}
-          hidden
-        />
+        <ToneGlyph glyph={glyph} tone={STATUS_TONE.NEUTRAL} textStyle={TYPE_ROLE.ROW_LINE} hidden />
       </RailWell>
     );
   }
@@ -1252,6 +1312,28 @@ function FlushLine({ children }: { readonly children: ReactNode }) {
   );
 }
 
+function SummaryWords({
+  words,
+  marks,
+  modifiers,
+}: {
+  readonly words: string;
+  readonly marks: readonly MatchRange[] | undefined;
+  readonly modifiers: readonly ModifierConfig[];
+}) {
+  const marked = marks === undefined ? undefined : markedWordsMarkdown(words, marks);
+
+  return marked === undefined ? (
+    <Text key={TITLE_LOOK.PLAIN} modifiers={[...modifiers]}>
+      {words}
+    </Text>
+  ) : (
+    <Text key={TITLE_LOOK.MARKED} markdownEnabled modifiers={[...modifiers]}>
+      {marked}
+    </Text>
+  );
+}
+
 function ThreadLine(props: ListRowProps & { readonly flush: boolean }) {
   const { line, summary, flush, unread = false, done = false } = props;
   const colors = useColors();
@@ -1262,15 +1344,15 @@ function ThreadLine(props: ListRowProps & { readonly flush: boolean }) {
   if (words === undefined) return null;
 
   const text = (
-    <Text
+    <SummaryWords
+      words={words}
+      marks={props.summaryMarks}
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_LINE }),
         foregroundStyle(unread && !done ? colors.TEXT : colors.TEXT_MUTED),
         lineLimit(lines.line),
       ]}
-    >
-      {words}
-    </Text>
+    />
   );
 
   if (flush) {
@@ -1312,7 +1394,11 @@ export function ListRow(props: ListRowProps) {
       {face === undefined ? null : (
         <Avatar name={face.name} id={face.id} picture={face.picture} size={MARK_SIZE.FACE} />
       )}
-      {due !== undefined ? <ReminderDue at={due} /> : at === undefined ? null : <RowTime at={at} />}
+      {due !== undefined ? (
+        <ReminderDue at={due} />
+      ) : at === undefined ? null : (
+        <RowTime at={at} look={props.atLook} />
+      )}
     </HStack>
   );
 
@@ -1322,7 +1408,8 @@ export function ListRow(props: ListRowProps) {
     lineLimit(lines.title),
   ];
 
-  const groupedTaskName = task?.name.trim() === "" ? undefined : task?.name;
+  const groupedLine = props.detail ?? task?.name;
+  const groupedTaskName = groupedLine?.trim() === "" ? undefined : groupedLine;
   const groupedSummary = props.summary?.trim() === "" ? undefined : props.summary?.trim();
 
   const row: ReactElement = grouped ? (
@@ -1331,10 +1418,12 @@ export function ListRow(props: ListRowProps) {
         unread={unread}
         faded={done}
         lead={
-          task === undefined ? (
-            <GroupedLineGlyph line={line} />
-          ) : (
+          task !== undefined ? (
             <HolderMark task={task} size={MARK_SIZE.ROW_RAIL} />
+          ) : props.lead !== undefined ? (
+            <LeadMark lead={props.lead} />
+          ) : (
+            <GroupedLineGlyph line={line} glyph={props.glyph} />
           )
         }
         title={title}
@@ -1366,15 +1455,15 @@ export function ListRow(props: ListRowProps) {
           modifiers={[padding({ leading: railWidth + SPACE_OFF_GRID.S2_5 })]}
         >
           {task === undefined ? null : <LineGlyph line={line} />}
-          <Text
+          <SummaryWords
+            words={props.summaryMarks === undefined ? groupedSummary : (props.summary ?? "")}
+            marks={props.summaryMarks}
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_LINE }),
               foregroundStyle(unread && !done ? colors.TEXT : colors.TEXT_MUTED),
-              lineLimit(lines.line),
+              lineLimit(props.summaryWraps === true ? lines.wrapped : lines.line),
             ]}
-          >
-            {groupedSummary}
-          </Text>
+          />
           <Spacer />
         </HStack>
       )}
@@ -1389,7 +1478,12 @@ export function ListRow(props: ListRowProps) {
         ink={titleInk(colors, unread, done)}
         end={end}
       />
-      <ThreadLine {...props} summary={task?.name ?? props.summary} flush={false} />
+      <ThreadLine
+        {...props}
+        summary={task?.name ?? props.summary}
+        summaryMarks={task === undefined ? props.summaryMarks : undefined}
+        flush={false}
+      />
     </VStack>
   ) : task === undefined ? (
     <VStack alignment="leading" spacing={ROW_INSET.THREAD_LINE_GAP}>
@@ -1436,15 +1530,19 @@ function threadHeard(props: ListRowProps, moment: number): RowHeard {
     value: [
       unread && UNREAD_WORDS,
       asks && NEEDS_YOU.LABEL,
+      props.detail,
       summary?.trim(),
       task?.name,
       task?.status === undefined ? undefined : TASK_STATUS_WORDS[task.status],
+      props.lead?.status === undefined ? undefined : TASK_STATUS_WORDS[props.lead.status],
       face?.name,
       due !== undefined
         ? `${REMIND_WORDS.DUE} ${dueText(due, moment)}`
         : at === undefined
           ? undefined
-          : sinceHeard(at, moment),
+          : props.atLook === ROW_AT_LOOK.CLOCK
+            ? timeOfDayText(at)
+            : sinceHeard(at, moment),
     ],
   };
 }

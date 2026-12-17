@@ -245,6 +245,7 @@
     "./message-search-live": "./src/message-search-live.js",
     "./message-search-model": "./src/message-search-model.js",
     "./message-search-query": "./src/message-search-query.js",
+    "./message-search-filters-model": "./src/message-search-filters-model.js",
     "./section-icon-model": "./src/section-icon-model.js",
     "./device-agent-wire": "./src/device-agent-wire.js",
     "./sandbox-request-wire": "./src/sandbox-request-wire.js",
