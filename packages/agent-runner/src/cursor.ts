@@ -60,6 +60,7 @@ import {
   type CursorConfig,
   type CursorModelCall,
   type CursorModelSelection,
+  cursorFailureDetail,
   INPUT_LINE,
   type InputLine,
   InputLineSchema,
@@ -275,19 +276,19 @@ const follow = Effect.fn("agent-runner/cursor/follow")(function* (
       }),
     ),
     Effect.andThen(postCalls(launch)),
-    Effect.andThen(Effect.tryPromise(() => run.wait())),
+    Effect.andThen(Effect.tryPromise({ try: () => run.wait(), catch: (cause) => cause })),
     Effect.match({
       onSuccess: (result): Signal => ({
         kind: SIGNAL.RUN_ENDED,
         run,
         status: result.status,
-        error: result.error?.message,
+        error: result.error === undefined ? undefined : cursorFailureDetail(result.error),
       }),
       onFailure: (cause): Signal => ({
         kind: SIGNAL.RUN_ENDED,
         run,
         status: RUN_STATUS.ERROR,
-        error: detailOf(cause),
+        error: cursorFailureDetail(cause),
       }),
     }),
     Effect.flatMap((signal) => Queue.offer(launch.signals, signal)),
@@ -326,7 +327,7 @@ const runStarted = Effect.fn("agent-runner/cursor/runStarted")(function* (
 ) {
   return yield* Effect.tryPromise({
     try: start,
-    catch: (cause) => new CursorFailed({ detail: detailOf(cause) }),
+    catch: (cause) => new CursorFailed({ detail: cursorFailureDetail(cause) }),
   }).pipe(
     Effect.timeoutOrElse({
       duration: Duration.millis(RUNNER_UNANSWERED.SILENCE_MS),
@@ -707,7 +708,7 @@ const openAgent = Effect.fn("agent-runner/cursor/openAgent")(function* (
         made
           ? cursor.create(config.sdk, { ...options, agentId: session })
           : cursor.resume(config.sdk, session, options),
-      catch: (cause) => new CursorFailed({ detail: detailOf(cause) }),
+      catch: (cause) => new CursorFailed({ detail: cursorFailureDetail(cause) }),
     }),
   );
 

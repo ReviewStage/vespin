@@ -20,6 +20,8 @@ export interface FakeRun {
   readonly messages: readonly (SDKMessage | FakeDelta)[];
   readonly status?: RunResultStatus;
   readonly error?: string;
+  readonly errorCode?: string;
+  readonly waitRejects?: { readonly name: string; readonly code: string; readonly message: string };
   readonly held?: boolean;
   readonly steered?: SteerAckOutcome;
   readonly checkpointBytes?: number;
@@ -141,10 +143,23 @@ export function fakeCursor(
       wait: async () => {
         await ended;
 
+        if (script.waitRejects !== undefined) {
+          const { name, code, message } = script.waitRejects;
+
+          throw Object.assign(new Error(message), { name, code });
+        }
+
         return {
           id: `run-${number}`,
           status: canceled ? "cancelled" : (script.status ?? "finished"),
-          ...(script.error === undefined ? undefined : { error: { message: script.error } }),
+          ...(script.error === undefined
+            ? undefined
+            : {
+                error: {
+                  message: script.error,
+                  ...(script.errorCode === undefined ? undefined : { code: script.errorCode }),
+                },
+              }),
         };
       },
       cancel: async () => {

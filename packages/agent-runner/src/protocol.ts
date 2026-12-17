@@ -765,6 +765,44 @@ export const CURSOR_LOGIN_COMMAND = "cursor-login";
 
 export const CURSOR_SIGNED_OUT_DETAIL = `Cursor isn't signed in on this Mac. Run vespin-host ${CURSOR_LOGIN_COMMAND} in Terminal there and approve the sign-in in your browser, then send a message.`;
 
+export const CURSOR_KEY_REFUSED = "cursor_key_refused";
+
+const CURSOR_KEY_REFUSED_CODES: ReadonlySet<string> = new Set([
+  "BAD_API_KEY",
+  "BAD_USER_API_KEY",
+  "UNAUTHORIZED",
+  "NOT_LOGGED_IN",
+  "INVALID_AUTH_ID",
+  "AUTH_TOKEN_NOT_FOUND",
+  "AUTH_TOKEN_EXPIRED",
+]);
+
+const CURSOR_AUTHENTICATION_ERROR = "AuthenticationError";
+
+function cursorKeyRefused(cause: unknown): boolean {
+  if (!Predicate.isObject(cause)) return false;
+
+  const coded =
+    Predicate.hasProperty(cause, "code") &&
+    Predicate.isString(cause.code) &&
+    CURSOR_KEY_REFUSED_CODES.has(cause.code);
+
+  return (
+    coded || (Predicate.hasProperty(cause, "name") && cause.name === CURSOR_AUTHENTICATION_ERROR)
+  );
+}
+
+export function cursorFailureDetail(cause: unknown): string {
+  const said =
+    Predicate.isObject(cause) &&
+    Predicate.hasProperty(cause, "message") &&
+    Predicate.isString(cause.message)
+      ? cause.message
+      : String(cause);
+
+  return cursorKeyRefused(cause) ? `${CURSOR_KEY_REFUSED} ${said}` : said;
+}
+
 export function connectionLostFailure(
   host: string,
   detail: (typeof CONNECTION_LOST_DETAIL)[keyof typeof CONNECTION_LOST_DETAIL],

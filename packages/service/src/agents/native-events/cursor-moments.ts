@@ -1,4 +1,9 @@
-import { CURSOR_MODEL_CALL, parseMcpToolName } from "@repo/agent-runner/protocol";
+import {
+  CURSOR_KEY_REFUSED,
+  CURSOR_MODEL_CALL,
+  parseMcpToolName,
+  RUNNER_END,
+} from "@repo/agent-runner/protocol";
 import {
   CURSOR_TOOL,
   claudeCodeWorkspaceTool,
@@ -8,7 +13,12 @@ import type { ToolCallSettlement } from "@repo/features/turn-run";
 import { isRecord, type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
 import { Option, Schema } from "effect";
 import { storedServerCall } from "../../integrations/connection-tools.js";
-import { NATIVE_MOMENT, type NativeHeld, type NativeMoment } from "./native-moments.js";
+import {
+  NATIVE_MOMENT,
+  type NativeHeld,
+  type NativeMoment,
+  PLAN_STATUS,
+} from "./native-moments.js";
 import {
   FAILURE_CHARS,
   PICTURE_STAND_IN,
@@ -27,14 +37,18 @@ const MESSAGE = {
   MODEL_CALL: CURSOR_MODEL_CALL,
 } as const;
 
+const RUN_FINISHED = "finished";
+
 const RUN_ENDED: ReadonlyMap<string, boolean> = new Map([
-  ["finished", false],
+  [RUN_FINISHED, false],
   ["cancelled", false],
   ["error", true],
   ["expired", true],
 ]);
 
 const RUN_RUNNING = "RUNNING";
+
+const KEY_REFUSED_LEAD = `${RUNNER_END.FAILED} ${CURSOR_KEY_REFUSED} `;
 
 const CALL_RUNNING = "running";
 
@@ -289,7 +303,11 @@ function statusMoments(message: WireValue): readonly NativeMoment[] {
 
   if (failed === undefined) return [];
 
-  if (!failed) return [{ kind: NATIVE_MOMENT.RESULT }];
+  if (!failed) {
+    return status.toLowerCase() === RUN_FINISHED
+      ? [{ kind: NATIVE_MOMENT.RESULT }, { kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.VERIFIED }]
+      : [{ kind: NATIVE_MOMENT.RESULT }];
+  }
 
   return [
     {
@@ -391,10 +409,24 @@ function messageMoments(
   }
 }
 
+function keyRefusedMoments(moments: readonly NativeMoment[]): readonly NativeMoment[] {
+  return moments.flatMap((moment): readonly NativeMoment[] =>
+    moment.kind === NATIVE_MOMENT.ENDED && moment.detail?.startsWith(KEY_REFUSED_LEAD) === true
+      ? [
+          { kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INVALID },
+          {
+            ...moment,
+            detail: `${RUNNER_END.FAILED} ${moment.detail.slice(KEY_REFUSED_LEAD.length)}`,
+          },
+        ]
+      : [moment],
+  );
+}
+
 export function cursorMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {
   const own = runnerMoments(message);
 
-  if (Option.isSome(own)) return withOpenCallsSettled(own.value, UNANSWERED);
+  if (Option.isSome(own)) return withOpenCallsSettled(keyRefusedMoments(own.value), UNANSWERED);
   const read = readMessage(message);
 
   if (Option.isNone(read)) return [];
