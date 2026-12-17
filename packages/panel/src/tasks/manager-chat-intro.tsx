@@ -11,6 +11,7 @@ import {
   useMinute,
 } from "@repo/ui";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
+import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { createContext, type ReactNode, useContext } from "react";
 
 const ManagerInstructionsContext = createContext<(() => void) | undefined>(undefined);
@@ -46,9 +47,11 @@ export function ManagerChatIntro({
         </span>
       )}
       <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.TITLE}>
-        {name}
+        <ReplayMask>{name}</ReplayMask>
       </Text>
-      <Text tone={TEXT_TONE.MUTED}>{managerChatIntro(name)}</Text>
+      <Text tone={TEXT_TONE.MUTED}>
+        <ReplayMask>{managerChatIntro(name)}</ReplayMask>
+      </Text>
       {onEdit === undefined ? null : (
         <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           <TextButton onClick={onEdit}>{MANAGER_CHAT_INTRO.EDIT}</TextButton>
