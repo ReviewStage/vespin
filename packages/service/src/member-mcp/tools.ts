@@ -4494,7 +4494,9 @@ const MEMBER_REPLY_TO_COMMENT_TOOL = memberMcpTool({
     "of the workspace sees it, and the thread is sent to every agent in it, each one sent it " +
     "before or that answered in it, and, on a page, the agent that showed the page; each reads " +
     `it as a message from the member and answers in the thread. ${MENTION_WORDS} A resolved ` +
-    `thread takes no reply until ${MEMBER_MCP_TOOL.UPDATE_COMMENT} reopens it.`,
+    `thread takes no reply until ${MEMBER_MCP_TOOL.UPDATE_COMMENT} reopens it. The reply is ` +
+    "posted even where an agent in the thread, such as an archived one, cannot be reached; " +
+    "unsent names those.",
   input: ReplyToCommentInputSchema,
   annotations: ADDITIVE,
   run: ({ workspace, ...asked }) =>
