@@ -1067,7 +1067,7 @@ function SearchStackScreen(words: SearchWords) {
       <Stack.Screen options={{ title: SEARCH_TITLE }}>
         <Stack.SearchBar
           ref={field}
-          {...(regular && { placement: "stacked" })}
+          {...(regular ? { placement: "stacked" } : { hideNavigationBar: false })}
           placeholder={placeholder}
           onChangeText={(event) => setQuery(event.nativeEvent.text)}
           onSearchButtonPress={() => {
