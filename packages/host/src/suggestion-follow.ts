@@ -1,17 +1,15 @@
-import {
-  type AGENT_SUGGESTION_READ,
-  type AgentSuggestion,
-  agentSuggestionOfLive,
-} from "@repo/features/agent-suggestion-live";
+import { AGENT_SUGGESTION_READ, type AgentSuggestion } from "@repo/features/agent-suggestion-live";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { refusedFacts } from "@repo/features/failure-facts";
 import type { LiveReadAnswer } from "@repo/features/live-read";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import { Effect, Option, type Scope } from "effect";
+import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppAgentSuggestions, NO_AGENT_SUGGESTIONS } from "./app-state.js";
 import { NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
+
+const readSuggestions = Schema.decodeUnknownOption(AGENT_SUGGESTION_READ.rows.fields.suggestion);
 
 interface SuggestionUnanswered {
   readonly failure: string;
@@ -32,7 +30,7 @@ export interface SuggestionFollowDependencies {
 function followSuggestion(
   dependencies: SuggestionFollowDependencies,
   agentId: string,
-  answers: HeldAnswers<AgentSuggestion | null>,
+  answers: HeldAnswers<readonly AgentSuggestion[]>,
 ): Effect.Effect<void> {
   const userId = dependencies.accountId();
   const stands = () => dependencies.gate() && dependencies.accountId() === userId;
@@ -54,10 +52,10 @@ function followSuggestion(
           return answers.refused(refusedFacts(AGENT_CALL_FAILURE.NOT_FOUND, cause));
         }
 
-        const suggestion = rows === undefined ? undefined : agentSuggestionOfLive(rows);
+        const suggestions = rows === undefined ? Option.none() : readSuggestions(rows);
 
-        if (suggestion === undefined) return answers.unanswered();
-        answers.answered(suggestion);
+        if (Option.isNone(suggestions)) return answers.unanswered();
+        answers.answered(suggestions.value);
       }),
   });
 }

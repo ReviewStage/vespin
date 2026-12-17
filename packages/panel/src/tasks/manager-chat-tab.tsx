@@ -1443,7 +1443,7 @@ function useManagerChatBox({
     readonly sendable?: boolean | undefined;
     readonly unpaid?: ConnectFailure | undefined;
     readonly takesDrops?: boolean | undefined;
-    readonly suggests?: boolean | undefined;
+    readonly suggestsIn?: string | undefined;
   }) => (
     <>
       <AgentComposerDock
@@ -1467,7 +1467,7 @@ function useManagerChatBox({
         sendable={wiring.sendable}
         unpaid={wiring.unpaid}
         takesDrops={wiring.takesDrops}
-        suggests={wiring.suggests}
+        suggestsIn={wiring.suggestsIn}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
@@ -2460,6 +2460,7 @@ function ManagerThreadTabBody({
                     talks: false,
                     replyScope: logDrawn ? list : undefined,
                     takesFocus,
+                    suggestsIn: root,
                   })}
                 />
               </AgentTabFoot>
@@ -2534,6 +2535,7 @@ export function ManagerThreadBox({
               talks: false,
               replyScope,
               takesFocus: false,
+              suggestsIn: root,
             })}
           />
         </div>

@@ -5858,10 +5858,12 @@ const FIXTURE_SENT_MESSAGES: readonly SentRow[] = [
 
 const FIXTURE_SUGGESTIONS: AppStateSnapshot[typeof LIVE_READ.AGENT_SUGGESTION] = {
   [AGENT.MANAGER]: {
-    rows: {
-      turnId: fixtureId(940),
-      text: "Go ahead and cut the release once the invitations pull request merges.",
-    },
+    rows: [
+      {
+        threadRoot: MANAGER_THREAD_ROOT,
+        text: "Go ahead and cut the release once the invitations pull request merges.",
+      },
+    ],
   },
 };
 
