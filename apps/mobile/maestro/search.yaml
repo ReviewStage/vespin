@@ -245,21 +245,6 @@ onFlowComplete:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - pressKey: Enter
-- scrollUntilVisible:
-    element: "Search messages for .rounding."
-    direction: DOWN
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - repeat:
-          times: 3
-          commands:
-            - swipe:
-                start: "50%, 45%"
-                end: "50%, 15%"
-                duration: 800
-      - waitForAnimationToEnd
 - tapOn: "Search messages for .rounding."
 - extendedWaitUntil:
     visible: "(Type, )?Messages"

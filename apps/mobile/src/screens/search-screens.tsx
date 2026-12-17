@@ -638,6 +638,7 @@ function FoundList({
       empty={empty}
     >
       <PartedSections>
+        {searchRow}
         {shown.agents.length === 0 ? null : (
           <ListSection
             look={SECTION_LOOK.GROUP}
@@ -743,7 +744,6 @@ function FoundList({
             ))}
           </ListSection>
         )}
-        {searchRow}
         {after}
       </PartedSections>
     </RowList>

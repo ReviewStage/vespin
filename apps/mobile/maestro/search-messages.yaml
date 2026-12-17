@@ -27,7 +27,7 @@ appId: dev.vespin.ios
 - scrollUntilVisible:
     element:
       text: "Search messages for .merge."
-    direction: DOWN
+    direction: UP
     timeout: 10000
 - takeScreenshot: search-messages-typing
 - tapOn: "Search messages for .merge."
