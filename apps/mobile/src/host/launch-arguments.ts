@@ -81,6 +81,8 @@ export const LAUNCH_SENTRY_ARM = {
   BUFFER_ONLY: "bufferOnly",
   NO_REPLAY: "noReplay",
   NO_REPLAY_NO_PROFILING: "noReplayNoProfiling",
+  LOW_QUALITY: "lowQuality",
+  LOW_QUALITY_BUFFER_ONLY: "lowQualityBufferOnly",
 } as const;
 
 export type LaunchSentryArm = (typeof LAUNCH_SENTRY_ARM)[keyof typeof LAUNCH_SENTRY_ARM];

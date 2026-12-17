@@ -128,7 +128,14 @@ const ARM_REPLAYS =
   SENTRY_ARM !== LAUNCH_SENTRY_ARM.NO_REPLAY &&
   SENTRY_ARM !== LAUNCH_SENTRY_ARM.NO_REPLAY_NO_PROFILING;
 
-const ARM_REPLAYS_SESSIONS = ARM_REPLAYS && SENTRY_ARM !== LAUNCH_SENTRY_ARM.BUFFER_ONLY;
+const ARM_REPLAYS_SESSIONS =
+  ARM_REPLAYS &&
+  SENTRY_ARM !== LAUNCH_SENTRY_ARM.BUFFER_ONLY &&
+  SENTRY_ARM !== LAUNCH_SENTRY_ARM.LOW_QUALITY_BUFFER_ONLY;
+
+const ARM_LOW_QUALITY =
+  SENTRY_ARM === LAUNCH_SENTRY_ARM.LOW_QUALITY ||
+  SENTRY_ARM === LAUNCH_SENTRY_ARM.LOW_QUALITY_BUFFER_ONLY;
 
 const ARM_PROFILES = SENTRY_ARM !== LAUNCH_SENTRY_ARM.NO_REPLAY_NO_PROFILING;
 
@@ -182,6 +189,7 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     enableUserInteractionTracing: true,
     replaysSessionSampleRate: ARM_REPLAYS_SESSIONS ? 1 : 0,
     replaysOnErrorSampleRate: ARM_REPLAYS ? 1 : 0,
+    ...(ARM_LOW_QUALITY ? { replaysSessionQuality: "low" as const } : undefined),
     integrations: (defaults) => [
       ...defaults.flatMap((integration) => {
         if (integration.name === REPLACED_INTEGRATION.TRACING) return [tracing];
