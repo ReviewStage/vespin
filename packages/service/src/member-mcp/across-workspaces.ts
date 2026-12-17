@@ -40,30 +40,39 @@ interface Grouped {
   readonly groups: readonly WireRecord[];
   readonly chars: number;
   readonly cut: boolean;
+  readonly omitted: number;
 }
 
-function boundedGroups(
-  workspaces: readonly WorkspaceRead[],
-  answers: readonly WireRecord[],
+const NOTHING_GROUPED: Grouped = { groups: [], chars: 0, cut: false, omitted: 0 };
+
+function charsOf(group: WireRecord): number {
+  return JSON.stringify(group).length;
+}
+
+function grouped(
+  sofar: Grouped,
+  workspace: WorkspaceRead,
+  answer: WireRecord | undefined,
   rowsKey: string,
   bounds: AcrossWorkspacesBounds,
-): readonly WireRecord[] {
-  const grouped = workspaces.reduce<Grouped>(
-    (sofar, workspace, place) => {
-      const named = workspaceNamed(workspace);
-      const answer = answers[place] ?? {};
-      const group = { workspace: named, ...groupOf(answer, rowsKey, bounds.groupRows) };
-      const chars = sofar.chars + JSON.stringify(group).length;
-      const cut = sofar.cut || chars > bounds.answerChars;
+): Grouped {
+  const named = workspaceNamed(workspace);
 
-      return cut
-        ? { groups: [...sofar.groups, { workspace: named, cut: true }], chars: sofar.chars, cut }
-        : { groups: [...sofar.groups, group], chars, cut };
-    },
-    { groups: [], chars: 0, cut: false },
-  );
+  const group =
+    answer === undefined || sofar.cut
+      ? undefined
+      : { workspace: named, ...groupOf(answer, rowsKey, bounds.groupRows) };
 
-  return grouped.groups;
+  if (group !== undefined && sofar.chars + charsOf(group) <= bounds.answerChars) {
+    return { ...sofar, groups: [...sofar.groups, group], chars: sofar.chars + charsOf(group) };
+  }
+
+  const marker = { workspace: named, cut: true };
+  const chars = sofar.chars + charsOf(marker);
+
+  return chars <= bounds.answerChars && sofar.omitted === 0
+    ? { ...sofar, groups: [...sofar.groups, marker], chars, cut: true }
+    : { ...sofar, cut: true, omitted: sofar.omitted + 1 };
 }
 
 export const readAcrossWorkspaces = <E, R>(
@@ -73,11 +82,25 @@ export const readAcrossWorkspaces = <E, R>(
   bounds: AcrossWorkspacesBounds = DEFAULT_BOUNDS,
 ): Effect.Effect<WireRecord, E, R> =>
   Effect.map(
-    Effect.forEach(workspaces, ({ id }) => read(id), {
-      concurrency: ACROSS_WORKSPACES_BOUNDS.CONCURRENCY,
-    }),
-    (answers) => ({
+    Effect.reduce(
+      Arr.chunksOf(workspaces, ACROSS_WORKSPACES_BOUNDS.CONCURRENCY),
+      () => NOTHING_GROUPED,
+      (sofar, batch) =>
+        Effect.map(
+          sofar.cut
+            ? Effect.succeed<readonly WireRecord[]>([])
+            : Effect.forEach(batch, ({ id }) => read(id), { concurrency: "unbounded" }),
+          (answers) =>
+            batch.reduce<Grouped>(
+              (within, workspace, place) =>
+                grouped(within, workspace, answers[place], rowsKey, bounds),
+              sofar,
+            ),
+        ),
+    ),
+    ({ groups, omitted }) => ({
       status: ACTION_RESULT_STATUS.ACCEPTED,
-      workspaces: boundedGroups(workspaces, answers, rowsKey, bounds),
+      workspaces: groups,
+      ...(omitted === 0 ? undefined : { omittedWorkspaces: omitted }),
     }),
   );

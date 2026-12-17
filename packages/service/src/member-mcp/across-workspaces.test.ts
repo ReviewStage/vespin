@@ -31,10 +31,22 @@ const WORKSPACES = [
     name: "Late",
     answer: { status: ACTION_RESULT_STATUS.ACCEPTED, agents: rowsOf(40), nextOffset: 50 },
   },
+  {
+    id: "w-more-one",
+    slug: "more-one",
+    name: "More One",
+    answer: { status: ACTION_RESULT_STATUS.ACCEPTED, agents: rowsOf(1), nextOffset: null },
+  },
+  {
+    id: "w-more-two",
+    slug: "more-two",
+    name: "More Two",
+    answer: { status: ACTION_RESULT_STATUS.ACCEPTED, agents: rowsOf(1), nextOffset: null },
+  },
 ];
 
 it.effect(
-  "groups each workspace's answer under its name, holds a group to its rows with nextOffset reading on, and cuts the groups past the answer's bound",
+  "groups each workspace's answer under its name, holds a group to its rows with nextOffset reading on, cuts the groups past the answer's bound, and counts the workspaces whose marks would pass it",
   () =>
     Effect.gen(function* () {
       const answer = yield* readAcrossWorkspaces(
@@ -42,7 +54,7 @@ it.effect(
         "agents",
         (workspaceId) =>
           Effect.succeed(WORKSPACES.find(({ id }) => id === workspaceId)?.answer ?? {}),
-        { groupRows: 20, answerChars: 1_000 },
+        { groupRows: 20, answerChars: 800 },
       );
 
       expect(answer).toEqual({
@@ -70,6 +82,7 @@ it.effect(
             cut: true,
           },
         ],
+        omittedWorkspaces: 2,
       });
     }),
 );

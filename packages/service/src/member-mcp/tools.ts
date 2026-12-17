@@ -866,7 +866,8 @@ const ACROSS_WORKSPACES_AGENTS_WORDS =
   `most ${ACROSS_WORKSPACES_BOUNDS.GROUP_ROWS} agents a group, with nextOffset where more ` +
   "stand, which offset reads on by with that workspace named; once the answer passes about " +
   `${ACROSS_WORKSPACES_BOUNDS.ANSWER_CHARS} characters, each group left answers cut instead, ` +
-  "to list by naming its workspace.";
+  "to list by naming its workspace, and omittedWorkspaces counts those past even that, which " +
+  `${MEMBER_MCP_TOOL.LIST_WORKSPACES} names.`;
 
 const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_AGENTS,
