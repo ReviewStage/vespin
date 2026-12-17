@@ -64,11 +64,14 @@ describe("the lived-in demo's scripted replies", () => {
     );
   });
 
-  it("gives an off-script message a plausible reply rather than none", async () => {
+  it("gives an off-script message a plausible reply in that message's thread", async () => {
     playChat(CHIEF, "What should we name the new office plant?", "sent-plant");
     await vi.advanceTimersByTimeAsync(30_000);
 
+    const lines = playedChatLines().get(CHIEF) ?? [];
+
     expect(LIVED_IN_OFF_SCRIPT_CHAT_REPLIES).toContain(lastWords(CHIEF));
+    expect(lines.at(-1)?.replyTo).toBe(lines.find((line) => line.clientKey === "sent-plant"));
   });
 
   it("reads a beat's gist from what was written, not from a chip's name", async () => {
@@ -140,10 +143,10 @@ describe("the lived-in demo's scripted replies", () => {
     ).toBe(PULL_REQUEST_STATE.MERGED);
   });
 
-  it("builds workspace reordering: Product starts two agents, merges the saved order on green with no ask, and brings back the rail change for Approve", async () => {
+  it("builds workspace reordering however re-order is spelled: Product starts two agents, merges the saved order on green with no ask, and brings back the rail change for Approve", async () => {
     playChat(
       CHIEF,
-      "Implement drag-to-reorder workspaces in the workspace picker on the left",
+      "Implement drag to re-order workspaces in the workspace picker on the left",
       "sent-reorder",
     );
     await vi.advanceTimersByTimeAsync(6000);

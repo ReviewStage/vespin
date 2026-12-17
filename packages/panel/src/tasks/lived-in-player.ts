@@ -123,14 +123,19 @@ function words(text: string): readonly string[] {
 
 const LINKED = /\[[^\]]*\]\([^)]*\)|https?:\/\/\S+/gu;
 
+const JOINED = /(?<=\p{L})[-\u2010\u2011]+(?=\p{L})|(?<=\bre)\s+(?=\p{L})/giu;
+
 function saysGist(text: string, gist: readonly string[]): boolean {
-  const said = words(text.replaceAll(LINKED, " "));
+  const typed = text.replaceAll(LINKED, " ");
+  const readings = [words(typed), words(typed.replaceAll(JOINED, ""))];
 
   return gist.some((phrase) => {
     const wanted = words(phrase);
 
-    return said.some((_, start) =>
-      wanted.every((each, offset) => said[start + offset]?.startsWith(each) === true),
+    return readings.some((said) =>
+      said.some((_, start) =>
+        wanted.every((each, offset) => said[start + offset]?.startsWith(each) === true),
+      ),
     );
   });
 }
@@ -276,7 +281,7 @@ interface Stage {
 
 function say(stage: Stage, step: Extract<BeatStep, { readonly kind: typeof BEAT_STEP.SAY }>): void {
   const clientKey = madeId("d");
-  const root = step.inThread === true ? stage.root : undefined;
+  const { root } = stage;
 
   addLine(stage.agentId, {
     ago: 0,

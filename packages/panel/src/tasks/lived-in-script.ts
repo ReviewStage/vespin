@@ -51,7 +51,6 @@ interface SayStep {
   readonly kind: typeof BEAT_STEP.SAY;
   readonly after: number;
   readonly text: string;
-  readonly inThread?: true;
   readonly pictures?: readonly ScriptedPicture[];
   readonly ask?: InboxSpec;
 }
@@ -204,6 +203,7 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
         "reorder my workspace",
         "drag workspace",
         "drag the workspace",
+        "drag to reorder",
         "order of the workspace",
         "workspace order",
       ],
@@ -225,7 +225,6 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
       {
         kind: BEAT_STEP.SAY,
         after: 1.2 * SECOND,
-        inThread: true,
         text: "On it. I handed this to Product, which has two agents on it:\n- **Saved order:** your workspace order is kept on your account, so every device shows the same rail.\n- **Dragging:** drag a workspace in the rail to move it, with a line where it will land.\n\nThe saved order merges on its own once CI passes. I'll bring the dragging change back here with a recording for you to look at.",
       },
       { kind: BEAT_STEP.REST, after: 0.2 * SECOND },
@@ -236,7 +235,6 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
       {
         kind: BEAT_STEP.SAY,
         after: 1.2 * SECOND,
-        inThread: true,
         text: "Merged #15241 on green: your workspace order now saves to your account and follows you to every device.",
       },
       { kind: BEAT_STEP.REST, after: 0.2 * SECOND },
@@ -246,7 +244,6 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
       {
         kind: BEAT_STEP.SAY,
         after: 3.5 * SECOND,
-        inThread: true,
         text: "**#15242** is ready: drag a workspace in the rail to move it, and the new order saves through #15241. CI passes. Here it is in the app:",
         pictures: [
           { id: LIVED_IN_PICTURE.RAIL_DRAG_VIDEO, caption: "Dragging workspaces in the rail" },
@@ -275,7 +272,6 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
       {
         kind: BEAT_STEP.SAY,
         after: 1.2 * SECOND,
-        inThread: true,
         text: "Merged #15242. Dragging workspaces in the rail ships in the next desktop release, and the order will follow you to your other devices. Both PRs are in, and Product closed its tasks.",
       },
     ],
@@ -288,7 +284,6 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
       {
         kind: BEAT_STEP.SAY,
         after: 1.8 * SECOND,
-        inThread: true,
         text: "OK, I'll hold #15242. #15241 is already in, but nothing changes in the rail until #15242 merges.",
       },
     ],
