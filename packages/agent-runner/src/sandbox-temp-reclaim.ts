@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { lstatSync, readdirSync, rmdirSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Duration } from "effect";
 
@@ -73,6 +73,45 @@ function removeQuietly(path: string): boolean {
   }
 }
 
+function rmdirQuietly(path: string): boolean {
+  try {
+    rmdirSync(path);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function reclaimTree(folder: string, before: number): readonly string[] {
+  const removed: string[] = [];
+
+  for (const name of readEntries(folder)) {
+    const path = join(folder, name);
+    let stat: ReturnType<typeof lstatSync>;
+
+    try {
+      stat = lstatSync(path);
+    } catch {
+      continue;
+    }
+
+    const stale = stat.mtimeMs < before;
+
+    if (stat.isDirectory()) {
+      removed.push(...reclaimTree(path, before));
+
+      if (stale && readEntries(path).length === 0 && rmdirQuietly(path)) {
+        removed.push(path);
+      }
+    } else if (stale && unlinkQuietly(path)) {
+      removed.push(path);
+    }
+  }
+
+  return removed;
+}
+
 function reclaimGitPackTemps(checkout: string, before: number): readonly string[] {
   const folder = join(checkout, ...PACK_FOLDER);
 
@@ -108,7 +147,7 @@ export function reclaimSandboxTemps(
     home === undefined || home === ""
       ? []
       : CLAUDE_DISPOSABLE_FOLDERS.flatMap((segments) =>
-          reclaimEntries(join(home, ...segments), before, () => true),
+          reclaimTree(join(home, ...segments), before),
         );
 
   const tempEntries =

@@ -35,7 +35,9 @@ function agedFile(folder: string, name: string, ageMillis: number): string {
 function agedDirectory(folder: string, name: string, ageMillis: number): string {
   const path = join(folder, name);
   mkdirSync(path, { recursive: true });
-  writeFileSync(join(path, "entry"), "fixture");
+  const entry = join(path, "entry");
+  writeFileSync(entry, "fixture");
+  ageAt(entry, ageMillis);
   ageAt(path, ageMillis);
 
   return path;
@@ -70,6 +72,11 @@ describe("reclaimSandboxTemps", () => {
     const staleHistory = agedDirectory(join(claude, "file-history"), "session-old", STALE_AGE);
     const freshHistory = agedDirectory(join(claude, "file-history"), "session-new", FRESH_AGE);
 
+    const activeHistoryDir = join(claude, "file-history", "session-active");
+    const activeStaleFile = agedFile(activeHistoryDir, "abc@v1", STALE_AGE);
+    const activeFreshFile = agedFile(activeHistoryDir, "def@v2", FRESH_AGE);
+    ageAt(activeHistoryDir, FRESH_AGE);
+
     const staleSnapshot = agedFile(
       join(claude, "shell-snapshots"),
       "snapshot-bash-old.sh",
@@ -93,7 +100,7 @@ describe("reclaimSandboxTemps", () => {
     const removed = reclaimSandboxTemps({ checkout, home }, NOW);
 
     expect(removed).toEqual(
-      expect.arrayContaining([staleDebug, staleHistory, staleSnapshot, debugLink]),
+      expect.arrayContaining([staleDebug, staleHistory, activeStaleFile, staleSnapshot, debugLink]),
     );
 
     expect(
@@ -103,13 +110,16 @@ describe("reclaimSandboxTemps", () => {
         freshDebug,
         staleHistory,
         freshHistory,
+        activeHistoryDir,
+        activeStaleFile,
+        activeFreshFile,
         staleSnapshot,
         freshSnapshot,
         preservedTarget,
         settings,
         skill,
       ].map((path) => existsSync(path)),
-    ).toEqual([false, false, true, false, true, false, true, true, true, true]);
+    ).toEqual([false, false, true, false, true, true, false, true, false, true, true, true, true]);
   });
 
   it("prunes stale disposable Vespin temp entries and leaves active or shared temp paths untouched", async (t) => {
