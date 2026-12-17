@@ -628,6 +628,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           merged: false,
           conclusion: "success",
         });
+
         yield* recordGitHubMentionAgent({
           agentId: agent.id,
           userId: agent.userId,
