@@ -23,6 +23,9 @@ import { TASK_REF_INPUT } from "./task-ref.js";
 
 export const WORKSPACE_AGENTS_LIST_LIMIT = 50;
 
+export const COMPLETED_STATUS_WORDS =
+  "completed means idle between turns, an agent never sent a message included";
+
 const STATUS_SCAN_ROWS = 200;
 
 const AGENT_STATUSES = Object.values(AGENT_STATUS);
@@ -117,8 +120,7 @@ export const AGENT_LIST_INPUT = Schema.Struct({
         Schema.isMaxLength(AGENT_STATUSES.length),
       ),
       'Only the agents whose status is one of these, such as ["running"] for those at work ' +
-        "now. completed means idle between turns, an agent never sent a message included; " +
-        "leave it out for every status.",
+        `now. ${COMPLETED_STATUS_WORDS}; leave it out for every status.`,
     ),
   ),
   taskStatus: Schema.optionalKey(

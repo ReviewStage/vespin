@@ -320,7 +320,7 @@ import {
   runReadTask,
 } from "../agents/task-tools.js";
 import type { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
-import { WORKSPACE_AGENTS_LIST_LIMIT } from "../agents/workspace-agents.js";
+import { COMPLETED_STATUS_WORDS, WORKSPACE_AGENTS_LIST_LIMIT } from "../agents/workspace-agents.js";
 import { writtenMention } from "../agents/written-mentions.js";
 import {
   agentChaptersGenerate,
@@ -878,7 +878,8 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     "List the coding agents and Managers of a workspace the member belongs to, on any task and " +
     "started by any member: each with its id, its title (how the member sees it named), the " +
     "model and effort it runs on with the model's name to say it by, its status " +
-    `(${Object.values(AGENT_STATUS).join(", ")}) and why where it failed, its repository and the ` +
+    `(${Object.values(AGENT_STATUS).join(", ")}; ${COMPLETED_STATUS_WORDS}) and why where it ` +
+    "failed, its repository and the " +
     "branch its sandbox is on if a turn has ended, one line of what it last did and when " +
     "(lastActivityAt), a Manager's owns (the first line of its instructions), its task (id " +
     "and name; null for one the member cannot open), and whether it is archived; the newest started " +
@@ -948,6 +949,7 @@ const MEMBER_READ_AGENT_TOOL = memberMcpTool({
     `and whether it went quiet; ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads what it said and ` +
     `did, ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} a Manager's chat as the member sees it, and ` +
     `${MEMBER_MCP_TOOL.READ_AGENT_CHANGES} a coding agent's branch and pull request. ` +
+    `A status of ${COMPLETED_STATUS_WORDS}. ` +
     shownPicturesWords("in its whole transcript") +
     "Pass includePictures: false to leave them out when you only need where it stands. " +
     "It only reads: the agent is not told. Answers `accepted` with the reading, or `rejected` and why.",
