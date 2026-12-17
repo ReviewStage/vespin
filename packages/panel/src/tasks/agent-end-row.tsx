@@ -44,6 +44,7 @@ const SWEPT_TURN_FAILURES: ReadonlySet<AgentFailure> = new Set([
   AGENT_FAILURE.NO_PROGRESS,
   AGENT_FAILURE.LINE_UNTAKEN,
   AGENT_FAILURE.PLAN_LIMIT,
+  AGENT_FAILURE.DISK_FULL,
 ]);
 
 export function useTurnEndSaid(ended: EndLineParts | undefined, working: boolean): void {
