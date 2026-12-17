@@ -1582,7 +1582,7 @@ export function callerWorkspaceId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.organizationId : caller.workspaceId;
 }
 
-export function callerTask(caller: AgentCaller): string | null {
+function callerTask(caller: AgentCaller): string | null {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.taskId : null;
 }
 
