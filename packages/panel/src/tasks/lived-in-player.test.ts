@@ -184,7 +184,9 @@ describe("the lived-in demo's scripted replies", () => {
       playedAgentPullRequests().find((each) => each.pullRequest.number === number)?.pullRequest
         .state;
 
-    const posted = playedChatLines().get(CHIEF)?.at(-1);
+    const lines = playedChatLines().get(CHIEF) ?? [];
+    const posted = lines.at(-1);
+    const request = lines.find((line) => line.clientKey === "sent-reorder");
 
     const item = playedAgentInboxes(livedInAgentInboxes())[CHIEF]?.find(
       (each) => each.title === SHIP_ASK_TITLE,
@@ -195,12 +197,13 @@ describe("the lived-in demo's scripted replies", () => {
       PULL_REQUEST_STATE.OPEN,
     ]);
     expect(productStatus()).toBe(AGENT_STATUS.COMPLETED);
-    expect(posted?.replyTo).toBe(root);
+    expect(posted?.replyTo?.clientKey).toBe("sent-reorder");
     expect(posted?.text).toContain(
       "[@#15241 Keep each account's workspace order](https://github.com/ReviewStage/vespin/pull/15241)",
     );
     expect(posted?.attachments?.map((file) => file.mediaType)).toEqual(["video/webm"]);
-    expect((posted?.at ?? 0) - (root?.at ?? 0)).toBeGreaterThanOrEqual(23 * 60_000);
+    expect((posted?.at ?? 0) - (request?.at ?? 0)).toBeGreaterThanOrEqual(23 * 60_000);
+    expect(Math.max(...lines.map((line) => line.at ?? 0))).toBeLessThanOrEqual(Date.now());
     expect(item?.key).toMatch(/^[0-9a-f]{8}$/u);
 
     if (item === undefined) return;
@@ -215,9 +218,10 @@ describe("the lived-in demo's scripted replies", () => {
       PULL_REQUEST_STATE.MERGED,
       PULL_REQUEST_STATE.MERGED,
     ]);
-    expect(playedChatLines().get(CHIEF)?.at(-1)).toMatchObject({
-      replyTo: root,
-      text: expect.stringMatching(/^Merged \[@#15241 /u),
-    });
+    const merged = playedChatLines().get(CHIEF)?.at(-1);
+
+    expect(merged?.replyTo?.clientKey).toBe("sent-reorder");
+    expect(merged?.text).toMatch(/^Merged \[@#15241 /u);
+    expect(merged?.at ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(Date.now());
   });
 });
