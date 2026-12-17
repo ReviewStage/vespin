@@ -27,9 +27,10 @@ import {
   type Glyph,
   type ListFilter,
   type ListFilters,
-  ListRow,
   ListSection,
-  ROW_AT_LOOK,
+  MESSAGE_HIT_LEAD,
+  type MessageHitLead,
+  MessageHitRow,
   SECTION_LOOK,
 } from "@repo/ui-native";
 import { type ComponentProps, useMemo } from "react";
@@ -45,36 +46,34 @@ const MESSAGE_HIT_GLYPH = {
   [MESSAGE_HIT_OPENING.TASK]: GLYPH.TASK,
 } as const satisfies Record<MessageHitOpening["kind"], Glyph>;
 
-type HitLead = Pick<ComponentProps<typeof ListRow>, "lead" | "line" | "glyph">;
-
-function hitLead(opened: OpenedMessageHit): HitLead {
+function hitLead(opened: OpenedMessageHit): MessageHitLead {
   const icon = messageHitIcon(opened.hit);
 
   switch (icon.kind) {
     case MESSAGE_HIT_ICON.MANAGER_OR_AGENT:
       return {
-        lead: {
-          agent: {
-            face: icon.face,
-            harness: icon.model === undefined ? undefined : providerOf(icon.model),
-          },
+        kind: MESSAGE_HIT_LEAD.FACE,
+        face: {
+          agent: true,
+          manager: icon.face,
+          harness: icon.model === undefined ? undefined : providerOf(icon.model),
         },
       };
 
     case MESSAGE_HIT_ICON.TASK:
       return icon.status === undefined
-        ? { glyph: MESSAGE_HIT_GLYPH[opened.opening.kind] }
-        : { lead: { status: icon.status } };
+        ? { kind: MESSAGE_HIT_LEAD.GLYPH, glyph: MESSAGE_HIT_GLYPH[opened.opening.kind] }
+        : { kind: MESSAGE_HIT_LEAD.STATUS, status: icon.status };
 
     case MESSAGE_HIT_ICON.INBOX:
-      return { line: icon.line, glyph: GLYPH.THREAD };
+      return { kind: MESSAGE_HIT_LEAD.GLYPH, glyph: GLYPH.THREAD, line: icon.line };
 
     case MESSAGE_HIT_ICON.GENERIC:
-      return { glyph: MESSAGE_HIT_GLYPH[opened.opening.kind] };
+      return { kind: MESSAGE_HIT_LEAD.GLYPH, glyph: MESSAGE_HIT_GLYPH[opened.opening.kind] };
   }
 }
 
-function authorLead(opened: OpenedMessageHit, pictureOf: PictureOf): HitLead {
+function authorLead(opened: OpenedMessageHit, pictureOf: PictureOf): MessageHitLead {
   const author = messageHitAuthor(opened.hit);
 
   if (author === undefined) return hitLead(opened);
@@ -82,7 +81,9 @@ function authorLead(opened: OpenedMessageHit, pictureOf: PictureOf): HitLead {
   switch (author.kind) {
     case MESSAGE_HIT_AUTHOR.PERSON:
       return {
-        lead: {
+        kind: MESSAGE_HIT_LEAD.FACE,
+        face: {
+          agent: false,
           person: {
             name: author.name ?? messageHitWho(opened.hit),
             id: author.userId,
@@ -93,11 +94,11 @@ function authorLead(opened: OpenedMessageHit, pictureOf: PictureOf): HitLead {
 
     case MESSAGE_HIT_AUTHOR.AGENT:
       return {
-        lead: {
-          agent: {
-            face: author.face,
-            harness: author.model === undefined ? undefined : providerOf(author.model),
-          },
+        kind: MESSAGE_HIT_LEAD.FACE,
+        face: {
+          agent: true,
+          manager: author.face,
+          harness: author.model === undefined ? undefined : providerOf(author.model),
         },
       };
   }
@@ -109,7 +110,7 @@ function hitHeading(opened: OpenedMessageHit, workspaceName: string | undefined)
   return place === undefined ? opened.hit.placeName : messageHitPlaceHeading(place, workspaceName);
 }
 
-function MessageHitRow({
+function FoundMessageRow({
   opened,
   wraps,
   workspaceName,
@@ -123,16 +124,15 @@ function MessageHitRow({
   const { hit } = opened;
 
   return (
-    <ListRow
+    <MessageHitRow
       id={hit.id}
-      title={messageHitWho(hit)}
-      detail={`${hitHeading(opened, workspaceName)} · ${agoText(hit.at, Date.now())}`}
-      summary={hit.snippet}
-      summaryMarks={messageHitMarks(hit)}
-      summaryWraps={wraps}
-      {...authorLead(opened, pictureOf)}
+      who={messageHitWho(hit)}
+      place={`${hitHeading(opened, workspaceName)} · ${agoText(hit.at, Date.now())}`}
+      snippet={hit.snippet}
+      marks={messageHitMarks(hit)}
+      wraps={wraps}
+      lead={authorLead(opened, pictureOf)}
       at={hit.at}
-      atLook={ROW_AT_LOOK.CLOCK}
     />
   );
 }
@@ -166,7 +166,7 @@ export function MessageHitSections({
       {...cut}
     >
       {hits.map((opened) => (
-        <MessageHitRow
+        <FoundMessageRow
           key={opened.hit.id}
           opened={opened}
           wraps={!titled}

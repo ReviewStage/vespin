@@ -424,6 +424,8 @@ export {
   type WorkspaceMentions,
 } from "./mention-source-model.js";
 
+export { MESSAGE_HIT_LEAD, type MessageHitLead, MessageHitRow } from "./message-hit-row.js";
+
 export { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 
 export type { MessageFaces } from "./message-row.js";
