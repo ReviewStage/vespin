@@ -47,6 +47,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { NOTE_KIND } from "@repo/features/description-notes";
 import {
+  INBOX_ASK,
   INBOX_IMAGE_TYPE,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
@@ -61,7 +62,7 @@ import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACTION_RESULT_STATUS, MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { DateTime, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
+import { Clock, DateTime, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
@@ -96,26 +97,34 @@ type ToolArguments = NonNullable<Parameters<Client["callTool"]>[0]["arguments"]>
 const IdsSchema = Schema.Array(Schema.Struct({ id: Schema.String }));
 const decodeTasks = Schema.decodeUnknownSync(Schema.Struct({ tasks: IdsSchema }));
 
+const ThreadHeaderSchema = Schema.Struct({
+  id: Schema.String,
+  status: Schema.String,
+  agentTitle: Schema.NullOr(Schema.String),
+  waitsOnMember: Schema.Boolean,
+  ask: Schema.optionalKey(Schema.String),
+});
+
 const decodeInbox = Schema.decodeUnknownSync(
   Schema.Struct({
-    threads: Schema.Array(
-      Schema.Struct({
-        id: Schema.String,
-        status: Schema.String,
-        askId: Schema.optionalKey(Schema.String),
-        waitsOnMember: Schema.Boolean,
-        thread: Schema.Array(
-          Schema.Struct({
-            from: Schema.String,
-            ask: Schema.optionalKey(
-              Schema.Struct({
-                options: Schema.optionalKey(Schema.Array(Schema.Struct({ label: Schema.String }))),
-              }),
-            ),
-          }),
-        ),
-      }),
-    ),
+    threads: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
+    nextOffset: Schema.optionalKey(Schema.Number),
+  }),
+);
+
+const decodeHeader = Schema.decodeUnknownSync(ThreadHeaderSchema);
+
+const decodeThreadRead = Schema.decodeUnknownSync(
+  Schema.Struct({
+    thread: Schema.Struct({
+      ...ThreadHeaderSchema.fields,
+      askId: Schema.optionalKey(Schema.String),
+      openAsk: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
+      messages: Schema.Array(
+        Schema.Struct({ id: Schema.String, from: Schema.String, text: Schema.String }),
+      ),
+      older: Schema.optionalKey(Schema.String),
+    }),
   }),
 );
 
@@ -321,12 +330,13 @@ it.effect(
           const answer = decodeAnswer(
             await client.callTool({
               name: MEMBER_MCP_TOOL.READ_INBOX,
-              arguments: { workspace: `workspace-${rows.workspace}` },
+              arguments: { workspace: `workspace-${rows.workspace}`, settled: true },
             }),
           );
 
           return decodeInbox(JSON.parse(answer.content[0].text))
-            .threads.filter(({ id }) => id === rows.asked)
+            .threads.map((thread) => decodeHeader(thread))
+            .filter(({ id }) => id === rows.asked)
             .map(({ status, waitsOnMember }) => ({ status, waitsOnMember }));
         });
 
@@ -428,13 +438,12 @@ it.effect(
           const answer = decodeAnswer(
             await client.callTool({
               name: MEMBER_MCP_TOOL.READ_INBOX,
-              arguments: { workspace: `workspace-${rows.workspace}` },
+              arguments: { workspace: `workspace-${rows.workspace}`, threadId: rows.asked },
             }),
           );
 
-          return decodeInbox(JSON.parse(answer.content[0].text))
-            .threads.filter(({ id }) => id === rows.asked)
-            .flatMap(({ thread }) => thread.map(({ from }) => from))
+          return decodeThreadRead(JSON.parse(answer.content[0].text))
+            .thread.messages.map(({ from }) => from)
             .toSorted();
         });
 
@@ -559,6 +568,14 @@ it.effect(
           [MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT, { agentId: rows.strangerAgent }],
           [MEMBER_MCP_TOOL.WAIT_FOR_AGENT, { agentId: rows.strangerAgent }],
           [MEMBER_MCP_TOOL.READ_INBOX, { workspace: slugOf(rows.elsewhere) }],
+          [
+            MEMBER_MCP_TOOL.READ_INBOX,
+            { workspace: slugOf(rows.elsewhere), threadId: rows.strangerItem },
+          ],
+          [
+            MEMBER_MCP_TOOL.READ_INBOX,
+            { workspace: slugOf(rows.own), threadId: rows.strangerItem },
+          ],
           [
             MEMBER_MCP_TOOL.ANSWER_ASK,
             {
@@ -730,6 +747,137 @@ it.effect(
       );
 
       assert.deepEqual(after, strangerAsk);
+    }),
+);
+
+it.effect(
+  "read_inbox lists open threads one line each, the asks waiting on the member alone or the settled too when asked, a page at a time, and reads one thread whole, its messages paged to a bound",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+      const words = "w".repeat(7_000);
+
+      const rows = yield* Effect.gen(function* () {
+        const db = yield* Database;
+        const workspace = yield* openWorkspace(member.userId);
+        const second = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+        const agent = yield* openTaskAgent(member.userId, workspace, task.id);
+        yield* db.update(agentTable).set({ title: "Seat agent" }).where(eq(agentTable.id, agent));
+        const notice = () => openInboxItem(member.userId, workspace, task.id, agent, false);
+        const settling = yield* notice();
+        const notices = yield* Effect.forEach(Array.from({ length: 50 }), notice);
+        const asked = yield* openInboxItem(member.userId, workspace, task.id, agent, true);
+        const postedAt = (yield* Clock.currentTimeMillis) + 1_000;
+
+        const later = yield* db
+          .insert(inboxMessage)
+          .values(
+            Array.from({ length: 12 }, (_, at) => ({
+              itemId: asked,
+              author: INBOX_MESSAGE_AUTHOR.AGENT,
+              text: `${at} ${words}`,
+              createdAt: new Date(postedAt + at * 1_000),
+            })),
+          )
+          .returning({ id: inboxMessage.id });
+
+        return { workspace, second, settling, notices, asked, later: later.map(({ id }) => id) };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(
+            await client.callTool({ name: MEMBER_MCP_TOOL.READ_INBOX, arguments: args }),
+          );
+
+          return { refused: answer.isError === true, text: answer.content[0].text };
+        });
+
+      const slug = `workspace-${rows.workspace}`;
+
+      const listed = (args: ToolArguments) =>
+        Effect.map(call({ workspace: slug, ...args }), ({ text }) => decodeInbox(JSON.parse(text)));
+
+      yield* Effect.promise(() =>
+        client.callTool({
+          name: MEMBER_MCP_TOOL.CLOSE_THREAD,
+          arguments: { threadId: rows.settling, revision: 1 },
+        }),
+      );
+
+      const first = yield* listed({});
+      const next = yield* listed({ offset: first.nextOffset ?? 0 });
+      const waiting = yield* listed({ waitingOnMe: true });
+      const withSettled = yield* listed({ settled: true, offset: 50 });
+      const read = yield* call({ workspace: slug, threadId: rows.asked });
+      const page = decodeThreadRead(JSON.parse(read.text)).thread;
+      const before = page.older ?? "";
+
+      const older = decodeThreadRead(
+        JSON.parse((yield* call({ workspace: slug, threadId: rows.asked, before })).text),
+      ).thread;
+
+      const elsewhere = yield* call({
+        workspace: `workspace-${rows.second}`,
+        threadId: rows.asked,
+      });
+
+      const unthreaded = yield* call({ workspace: slug, before });
+
+      yield* Effect.promise(() => client.close());
+
+      const headers = first.threads.map((thread) => decodeHeader(thread));
+
+      expect(headers.length).toBe(50);
+      expect(first.nextOffset).toBe(50);
+      expect(headers[0]).toEqual({
+        id: rows.asked,
+        status: INBOX_STATUS.OPEN,
+        agentTitle: "Seat agent",
+        waitsOnMember: true,
+        ask: INBOX_ASK.DECIDE,
+      });
+      expect(first.threads.some((thread) => "thread" in thread || "messages" in thread)).toBe(
+        false,
+      );
+      expect(headers.slice(1).every(({ waitsOnMember }) => !waitsOnMember)).toBe(true);
+      expect(next.nextOffset).toBeUndefined();
+      expect(new Set([...first.threads, ...next.threads].map(({ id }) => id))).toEqual(
+        new Set([rows.asked, ...rows.notices]),
+      );
+      expect(waiting.threads.map(({ id }) => id)).toEqual([rows.asked]);
+      expect(withSettled.threads.map((thread) => decodeHeader(thread))).toEqual([
+        expect.objectContaining({ id: expect.any(String), status: INBOX_STATUS.OPEN }),
+        expect.objectContaining({
+          id: rows.settling,
+          status: INBOX_STATUS.CLOSED,
+          waitsOnMember: false,
+        }),
+      ]);
+
+      expect(read.text.length).toBeLessThan(70_000);
+      expect(page.askId).toBe(page.openAsk?.id);
+      expect(page.older).toBe(page.messages[0]?.id);
+      expect(page.messages.at(-1)?.id).toBe(rows.later.at(-1));
+      expect(older.openAsk).toBeUndefined();
+      expect(older.older).toBeUndefined();
+      expect([...older.messages, ...page.messages].map(({ id }) => id)).toEqual([
+        page.askId,
+        ...rows.later,
+      ]);
+      expect([elsewhere.refused, unthreaded.refused]).toEqual([true, true]);
     }),
 );
 

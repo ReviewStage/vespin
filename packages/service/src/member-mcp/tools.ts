@@ -423,9 +423,11 @@ import {
   acknowledgeThreadAsMember,
   answerAskAsMember,
   closeThreadAsMember,
+  MEMBER_INBOX_BOUNDS,
   markInboxReadAsMember,
   markThreadReadAsMember,
   readMemberInbox,
+  readMemberThread,
   remindThreadAsMember,
   replyAsMember,
   startThreadAsMember,
@@ -3352,39 +3354,93 @@ const THREAD_ID = describeWire(
   `The thread's id, as ${MEMBER_MCP_TOOL.READ_INBOX} answered it.`,
 );
 
-const ReadInboxInputSchema = Schema.Struct({ workspace: WORKSPACE_INPUT });
+const READ_INBOX_REFUSAL = {
+  BEFORE_WITHOUT_THREAD:
+    "Not read: before pages one thread's messages, so name its threadId with it, and before only as a page's older answered it.",
+} as const;
+
+const ReadInboxInputSchema = Schema.Struct({
+  workspace: WORKSPACE_INPUT,
+  threadId: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      "One thread to read in full, by its id as a list answered it; leave it out to list " +
+        "threads.",
+    ),
+  ),
+  before: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      "With threadId, the older a page of its messages answered, to read the page before it; " +
+        "leave it out for the latest.",
+    ),
+  ),
+  waitingOnMe: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "true for only the open asks that wait on the member (waitsOnMember); leave it out for " +
+        "every open thread.",
+    ),
+  ),
+  settled: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      `true to list the latest ${INBOX_BOUNDS.MAX_SETTLED_TOLD} settled threads after the open ` +
+        "ones; leave it out for open threads alone.",
+    ),
+  ),
+  offset: Schema.optionalKey(
+    describeWire(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      "How many of the listed threads to pass over: the nextOffset an earlier list answered, to " +
+        "read the next page; leave it out for the first.",
+    ),
+  ),
+});
 
 const READ_INBOX_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_INBOX,
   description:
     "Read what waits on the member you act for in a workspace's inbox, where its coding agents " +
-    "and Managers ask them things in threads: every thread they may read, whichever member's agent posted " +
-    "it, those whose ask waits on the member first, then every other open ask, then the notices " +
-    `still open, then the latest ${INBOX_BOUNDS.MAX_SETTLED_TOLD} settled, each the latest ` +
-    "changed first. Each thread has its id, which the other inbox tools take, its title, where " +
-    `it stands (${Object.values(INBOX_STATUS).join(", ")}) and its revision, the agent that ` +
-    "posted it (agentId), who it waits on by name and whether that is the member " +
-    "(waitsOnMember), whether it is unread for them, and its messages in order: who wrote each (agent, `you` for the " +
-    "member, or another member by name, with fromUserId to link a member by), its words, its " +
-    "files by name, the ask it ends with " +
-    "and where that stands, and the answer a member's message carries. An open ask reads " +
-    `whole: a ${INBOX_ASK.DECIDE}'s options, those recommended, and whether several may be ` +
-    `picked; a ${INBOX_ASK.DO}'s steps, which the member does by hand; or an ` +
-    `${INBOX_ASK.ANSWER}'s fields, or none where words are the answer; and the thread's askId ` +
-    `names the message it stands on, which ${MEMBER_MCP_TOOL.ANSWER_ASK} takes. A thread ` +
-    `longer than ${INBOX_BOUNDS.MAX_MESSAGES_READ} messages reads its first, its open ask, and ` +
-    "its latest; a settled one reads its latest messages and its latest ask and answer, with " +
-    `how many earlier it leaves out. ${WORKSPACE_WORDS}`,
+    "and Managers ask them things in threads. It lists the open threads they may read, " +
+    "whichever member's agent posted them: those whose ask waits on the member first, then every other open ask, " +
+    "then the open notices, each the latest changed first; waitingOnMe true keeps only the asks " +
+    `waiting on the member, and settled true adds the latest ${INBOX_BOUNDS.MAX_SETTLED_TOLD} ` +
+    `settled. It lists at most ${MEMBER_INBOX_BOUNDS.THREADS_PAGE} a page, with nextOffset ` +
+    "where more stand, which offset reads the next page by. Each thread has its id, which the " +
+    "other inbox tools take, its title, where it stands " +
+    `(${Object.values(INBOX_STATUS).join(", ")}) and its revision, the agent that posted it ` +
+    "(agentId, and agentTitle, how the member sees it named), who an open thread waits on by " +
+    "name and whether its open ask waits on the member now (waitsOnMember), whether it is unread for " +
+    "them, the type of its open ask where it holds one, and when it last changed " +
+    "(lastActivityAt). Name a threadId to read that one thread in full: the same, with its " +
+    "messages oldest first, each with its id, who wrote it (agent, `you` for the member, or " +
+    "another member by name, with fromUserId to link a member by), its words, its files by " +
+    "name, the ask it ends with and where that stands, and the answer a member's message " +
+    "carries. An open ask reads whole: " +
+    `a ${INBOX_ASK.DECIDE}'s options, those recommended, and whether several may be picked; a ` +
+    `${INBOX_ASK.DO}'s steps, which the member does by hand; or an ${INBOX_ASK.ANSWER}'s ` +
+    "fields, or none where words are the answer; and askId names the message it stands on, " +
+    `which ${MEMBER_MCP_TOOL.ANSWER_ASK} takes, with openAsk holding it where it is older than ` +
+    `the page. A page holds the latest messages up to about ${MEMBER_INBOX_BOUNDS.THREAD_CHARS} ` +
+    "characters, and older, where earlier messages stand, is the before that reads the page " +
+    `before it. ${WORKSPACE_WORDS}`,
   input: ReadInboxInputSchema,
   annotations: READ_ONLY,
-  run: ({ workspace }) =>
+  run: ({ workspace, threadId, before, ...asked }) =>
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
       const listed = yield* listedWorkspace(member.userId, workspace);
 
       if (Result.isFailure(listed)) return agentToolRejected(listed.failure);
 
-      return yield* readMemberInbox(member.userId, listed.success);
+      if (threadId !== undefined) {
+        return yield* readMemberThread(member.userId, listed.success, { threadId, before });
+      }
+
+      if (before !== undefined) return agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD);
+
+      return yield* readMemberInbox(member.userId, listed.success, asked);
     }),
 });
 
@@ -3573,6 +3629,8 @@ const MARK_THREAD_READ_TOOL = memberMcpTool({
     Effect.flatMap(AdmittedMember, (member) => markThreadReadAsMember(member.userId, asked)),
 });
 
+const MarkInboxReadInputSchema = Schema.Struct({ workspace: WORKSPACE_INPUT });
+
 const MARK_INBOX_READ_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.MARK_INBOX_READ,
   description:
@@ -3580,7 +3638,7 @@ const MARK_INBOX_READ_TOOL = memberMcpTool({
     "settled, as Mark all read does in the window: no other member's read moves, and no agent " +
     "hears of it. Answers `accepted` with how many were unread, or `rejected` and why. " +
     WORKSPACE_WORDS,
-  input: ReadInboxInputSchema,
+  input: MarkInboxReadInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ workspace }) =>
     Effect.gen(function* () {

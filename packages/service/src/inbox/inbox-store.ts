@@ -1685,6 +1685,41 @@ export function memberOpenAsks(
   return findMemberOpenAsks({ userId, workspaceId });
 }
 
+const findThreadAgentNames = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.String,
+    agentIds: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({ agentId: Schema.String, name: Schema.String }),
+  execute: ({ userId, workspaceId, agentIds }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ agentId: agentTable.id, name: AGENT_SHOWN_NAME })
+        .from(inboxItem)
+        .innerJoin(agentTable, eq(agentTable.id, inboxItem.agentId))
+        .where(
+          and(
+            inScope({ userId, scope: INBOX_SCOPE.WORKSPACE, id: workspaceId }),
+            inArray(inboxItem.agentId, [...agentIds]),
+          ),
+        ),
+    ),
+});
+
+export function inboxThreadAgentNames(
+  userId: string,
+  workspaceId: string,
+  agentIds: readonly string[],
+): InboxStoreEffect<ReadonlyMap<string, string>> {
+  if (agentIds.length === 0) return Effect.succeed(new Map());
+
+  return Effect.map(
+    findThreadAgentNames({ userId, workspaceId, agentIds: [...new Set(agentIds)] }),
+    (rows) => new Map(rows.map(({ agentId, name }) => [agentId, name])),
+  );
+}
+
 const countAsksUnranked = SqlSchema.findOne({
   Request: Schema.Struct({
     userId: Schema.String,
