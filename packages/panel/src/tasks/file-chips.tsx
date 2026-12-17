@@ -76,7 +76,13 @@ export function WordFileChip({
     />
   );
 
-  return openComments > 0 ? <CornerCount count={openComments}>{ref}</CornerCount> : ref;
+  return openComments > 0 ? (
+    <span className="me-ui-12">
+      <CornerCount count={openComments}>{ref}</CornerCount>
+    </span>
+  ) : (
+    ref
+  );
 }
 
 export function LineWords({ pieces }: { pieces: readonly (string | FileChip)[] }): ReactNode {
