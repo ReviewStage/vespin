@@ -457,8 +457,9 @@ export function AgentListSections({ unreadOnly = false }: { readonly unreadOnly?
     <AgentTree
       groups={agentGroups(dms, list, unreadOnly, placing, askIcon, acts, reveal)}
       keyOf={(agent) => agent.id}
-      row={(agent) => (
+      row={(agent, nest) => (
         <AgentListRow
+          nest={nest}
           line={{
             agent,
             unread: dms.unread(agent),

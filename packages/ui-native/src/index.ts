@@ -8,7 +8,9 @@ export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
 
 export {
   AgentTree,
+  type AgentTreeFold,
   type AgentTreeGroup,
+  type AgentTreeNest,
   type AgentTreeTop,
 } from "./agent-tree.js";
 

@@ -1,21 +1,17 @@
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
-import { type ComponentProps, Fragment, type ReactElement } from "react";
-import type { Glyph } from "./glyph.js";
+import type { ComponentProps, ReactElement } from "react";
 import {
-  type LongPressGroup,
-  ROW_HEAD_LOOK,
-  RowDisclosure,
-  TaskRowLookContext,
-} from "./list-row.js";
+  type AgentTreeFold,
+  type AgentTreeLine,
+  type AgentTreeTop,
+  agentTreeLines,
+} from "./agent-tree-model.js";
+import type { Glyph } from "./glyph.js";
+import { type LongPressGroup, ROW_HEAD_LOOK, TaskRowLookContext } from "./list-row.js";
 import { ListSection, PartedSections, RowForEach, SECTION_LOOK } from "./row-list.js";
 import { LEAD_COLUMN } from "./tokens/space.js";
 
-export type AgentTreeTop<Agent> = {
-  readonly agent: Agent;
-  readonly nested: readonly Agent[];
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-};
+export type { AgentTreeFold, AgentTreeTop };
 
 export type AgentTreeGroup<Agent> = {
   readonly key: string;
@@ -31,32 +27,9 @@ export type AgentTreeGroup<Agent> = {
   readonly tops: readonly AgentTreeTop<Agent>[];
 };
 
-type AgentRowDraw<Agent> = (agent: Agent) => ReactElement;
+export type AgentTreeNest = { readonly depth: number; readonly fold: AgentTreeFold | undefined };
 
-function AgentTreeRows<Agent>({
-  top,
-  keyOf,
-  row,
-}: {
-  readonly top: AgentTreeTop<Agent>;
-  readonly keyOf: (agent: Agent) => string;
-  readonly row: AgentRowDraw<Agent>;
-}) {
-  if (top.nested.length === 0) return row(top.agent);
-
-  return (
-    <RowDisclosure
-      open={top.open}
-      onOpenChange={top.onOpenChange}
-      label={row(top.agent)}
-      sidebarVertical={ROW_HEAD_LOOK.AGENTS.sidebarVertical}
-    >
-      {top.nested.map((agent) => (
-        <Fragment key={keyOf(agent)}>{row(agent)}</Fragment>
-      ))}
-    </RowDisclosure>
-  );
-}
+type AgentRowDraw<Agent> = (agent: Agent, nest: AgentTreeNest) => ReactElement;
 
 export function AgentTree<Agent>({
   groups,
@@ -71,7 +44,6 @@ export function AgentTree<Agent>({
     <TaskRowLookContext value={ROW_HEAD_LOOK.AGENTS}>
       <PartedSections>
         {groups.map((group) => {
-          const count = group.tops.length;
           const headed = group.title !== undefined;
 
           return (
@@ -83,16 +55,19 @@ export function AgentTree<Agent>({
               emoji={group.emoji}
               leadColumn={LEAD_COLUMN.TASK}
               look={SECTION_LOOK.HOME}
-              count={headed ? count : undefined}
-              foldable={headed && count > 0}
+              count={headed ? group.tops.length : undefined}
+              foldable={headed && group.tops.length > 0}
               folded={group.folded}
               onFold={group.onFold}
               add={group.add}
               options={group.options}
               menu={group.menu}
             >
-              <RowForEach data={group.tops} keyOf={(top) => keyOf(top.agent)}>
-                {(top) => <AgentTreeRows top={top} keyOf={keyOf} row={row} />}
+              <RowForEach
+                data={agentTreeLines(group.tops)}
+                keyOf={(line: AgentTreeLine<Agent>) => keyOf(line.agent)}
+              >
+                {(line) => row(line.agent, { depth: line.depth, fold: line.fold })}
               </RowForEach>
             </ListSection>
           );

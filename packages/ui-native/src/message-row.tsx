@@ -47,7 +47,7 @@ import type { ChatSender } from "./transcript-model.js";
 import { NativeViaMark } from "./via-mark.js";
 import { tileHue } from "./workspace-tile-model.js";
 
-export const MESSAGE_SEAT = SPACE.S12;
+export const MESSAGE_SEAT = LAYOUT_SIZE.MESSAGE.SEAT;
 
 const NAME_REACH = { top: SPACE.S3, bottom: SPACE.S3 } as const;
 
@@ -78,9 +78,9 @@ const styles = StyleSheet.create({
     columnGap: GLYPH_GAP.ROW,
   },
   stackedHead: { alignItems: "flex-start" },
-  name: { flexShrink: 1, fontWeight: "700" },
+  name: { flexShrink: 1, fontWeight: "800" },
   sender: { flexShrink: 1 },
-  time: { fontSize: ROLE_SIZE.TIME },
+  time: { fontSize: ROLE_SIZE.STAMP },
 });
 
 export interface MessageFaces {
