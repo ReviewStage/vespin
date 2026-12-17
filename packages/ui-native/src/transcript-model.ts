@@ -1441,7 +1441,7 @@ function agentNaming(
       : reading.placeAddress?.({ kind: LINK_DESTINATION.AGENT, agentId: called.id });
 
   return {
-    line: agentCallLine(view.kind, view.subject.trim().split("\n")[0]),
+    line: agentCallLine(view.kind, view.subject),
     chip: name,
     agent,
     sent,
