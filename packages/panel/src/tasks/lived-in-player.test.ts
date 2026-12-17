@@ -180,11 +180,15 @@ describe("the lived-in demo's scripted replies", () => {
     );
     expect(playedChatLines().get(CHIEF)?.at(-1)?.replyTo).toBe(root);
 
-    await vi.advanceTimersByTimeAsync(30_000);
-
     const stateOf = (number: number) =>
       playedAgentPullRequests().find((each) => each.pullRequest.number === number)?.pullRequest
         .state;
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect([stateOf(15241), stateOf(15242)]).toEqual([undefined, undefined]);
+
+    await vi.advanceTimersByTimeAsync(15_000);
 
     const lines = playedChatLines().get(CHIEF) ?? [];
     const posted = lines.at(-1);

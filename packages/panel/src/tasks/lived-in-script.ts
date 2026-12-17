@@ -269,12 +269,12 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
       },
       { kind: BEAT_STEP.REST, after: 0.2 * SECOND },
       { kind: BEAT_STEP.LATER, after: 10 * SECOND, minutes: 23 },
-      { kind: BEAT_STEP.FINISH, after: 0.1 * SECOND, story: SAVED_ORDER.n },
-      { kind: BEAT_STEP.FINISH, after: 0.4 * SECOND, story: RAIL_DRAG.n },
       { kind: BEAT_STEP.WORK, after: 2 * SECOND },
+      { kind: BEAT_STEP.FINISH, after: 4.3 * SECOND, story: SAVED_ORDER.n },
+      { kind: BEAT_STEP.FINISH, after: 0.4 * SECOND, story: RAIL_DRAG.n },
       {
         kind: BEAT_STEP.SAY,
-        after: 5 * SECOND,
+        after: 0.8 * SECOND,
         text: `Both PRs are ready and CI passes:\n- ${SAVED_ORDER_CHIP}: your workspace order is kept on your account, so every device shows the same rail.\n- ${RAIL_DRAG_CHIP}: drag a workspace in the rail to move it, with a line where it will land.\n\nHere it is in the app:`,
         pictures: [
           { id: LIVED_IN_PICTURE.RAIL_DRAG_VIDEO, caption: "Dragging workspaces in the rail" },
