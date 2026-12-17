@@ -29,11 +29,11 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function drawnChipLabel(own: boolean): string | null {
+function drawnChipLabel(own: boolean, agent: AgentSummary = HOST_AGENT): string | null {
   const holder = document.body.appendChild(document.createElement("div"));
   const root = createRoot(holder);
   roots.push(root);
-  act(() => root.render(withQueryClient(createElement(ForwardChip, { agent: HOST_AGENT, own }))));
+  act(() => root.render(withQueryClient(createElement(ForwardChip, { agent, own }))));
 
   return holder.querySelector('[aria-label^="Ports"]')?.getAttribute("aria-label") ?? null;
 }
@@ -41,4 +41,14 @@ function drawnChipLabel(own: boolean): string | null {
 test("a host agent's ports chip says ports aren't available on its Mac yet, naming the Mac to its owner alone", () => {
   assert.equal(drawnChipLabel(true), "Ports: Not available on Ada's MacBook Pro yet");
   assert.equal(drawnChipLabel(false), "Ports: Not available on the agent's machine yet");
+});
+
+test("a cloud agent's ports chip with nothing forwarded or shared is named Ports once", () => {
+  const cloud: AgentSummary = {
+    ...HOST_AGENT,
+    machine: AGENT_MACHINE.VERCEL,
+    portsUnavailable: false,
+  };
+
+  assert.equal(drawnChipLabel(true, cloud), "Ports");
 });
