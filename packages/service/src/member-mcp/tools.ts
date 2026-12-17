@@ -160,7 +160,7 @@ import {
 } from "@repo/features/workspace-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { isExperiment, isWorkspaceExperiment, type WorkspaceExperiment } from "@repo/settings";
-import { describeWire, type StandardSchemaWithJson, standardSchemaOf } from "@repo/wire/effect";
+import { describeWire, type StandardSchemaWithJson } from "@repo/wire/effect";
 import { Array as Arr, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { writeOwnPreferences } from "../accounts/account-preferences.js";
@@ -449,6 +449,7 @@ import {
   revokeMcpClientAsMember,
 } from "./integrations.js";
 import { listLaterAsMember, remindMessageAsMember, saveMessageAsMember } from "./later.js";
+import { listedSchemaOf } from "./listed-schema.js";
 import { MEMBER_MANAGER_CHAT_REFUSAL, readManagerChatOfMember } from "./manager-chat.js";
 import {
   MARK_FILES_VIEWED_FIELDS,
@@ -528,7 +529,7 @@ const MEMBER_WORKSPACE_REFUSAL = {
 function memberMcpTool<Input extends MemberMcpToolInput>(
   tool: Omit<MemberMcpTool<Input>, "inputSchema">,
 ): MemberMcpTool<Input> {
-  return { ...tool, inputSchema: standardSchemaOf(tool.input) };
+  return { ...tool, inputSchema: listedSchemaOf(tool.input) };
 }
 
 function memberCaller(member: AdmittedMemberValues, workspaceId: string): AgentReadCall {
@@ -726,12 +727,7 @@ const WORKSPACE_SLUG = Schema.String.check(
 );
 
 const TASK_WORKSPACE_INPUT = Schema.optionalKey(
-  describeWire(
-    WORKSPACE_SLUG,
-    `The workspace that must hold the task, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} ` +
-      "answered; leave it out for whichever of the member's workspaces it stands in, which a " +
-      "key's prefix names.",
-  ),
+  describeWire(WORKSPACE_SLUG, "The slug of the workspace that must hold the task; optional."),
 );
 
 const memberTaskInput = (whose: string) =>
@@ -741,13 +737,7 @@ const memberTaskInput = (whose: string) =>
       "whose prefix names its workspace.",
   );
 
-const workspaceInput = (what: string) =>
-  describeWire(
-    WORKSPACE_SLUG,
-    `The workspace ${what}, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered.`,
-  );
-
-const WORKSPACE_INPUT = workspaceInput("to list");
+const WORKSPACE_INPUT = describeWire(WORKSPACE_SLUG, "The workspace's slug.");
 
 const WORKSPACE_WORDS =
   "Name the workspace by its slug, even where the member belongs to one alone; " +
@@ -802,8 +792,8 @@ const ACROSS_WORKSPACES_REFUSAL = {
 const ACROSS_WORKSPACES_INPUT = Schema.optionalKey(
   describeWire(
     WORKSPACE_SLUG,
-    `The workspace to list, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered; leave it ` +
-      "out to list every workspace the member belongs to in one answer.",
+    "The workspace's slug; leave it out to list every workspace the member belongs to in " +
+      "one answer.",
   ),
 );
 
@@ -917,7 +907,7 @@ const ListAgentsInputSchema = Schema.Struct({
   workspace: Schema.optionalKey(
     describeWire(
       WORKSPACE_SLUG,
-      `The workspace to list, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered; leave ` +
+      "The workspace's slug; leave " +
         "it out to list every workspace the member belongs to in one answer, or with a taskId " +
         "that task's agents in whichever of them it stands in.",
     ),
@@ -991,10 +981,7 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
 });
 
 const ReadAgentInputSchema = Schema.Struct({
-  agentId: describeWire(
-    wireUuidSchema,
-    `The agent's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} answered it.`,
-  ),
+  agentId: describeWire(wireUuidSchema, `The agent's id, from ${MEMBER_MCP_TOOL.LIST_AGENTS}.`),
   includeInstructions: CODER_READ_AGENT_TOOL.inputSchema.fields.includeInstructions,
   includePictures: Schema.optionalKey(
     describeWire(
@@ -1528,7 +1515,7 @@ const FOLLOW_WORDS =
   `agent said and did with ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}.`;
 
 const CreateTaskInputSchema = Schema.Struct({
-  workspace: workspaceInput("to make the task in"),
+  workspace: WORKSPACE_INPUT,
   name: CREATE_TASK_TOOL.inputSchema.fields.name,
   repository: CREATE_TASK_TOOL.inputSchema.fields.repository,
   brief: CREATE_TASK_TOOL.inputSchema.fields.brief,
@@ -1899,7 +1886,7 @@ const RESTORE_DESCRIPTION_REVISION_TOOL = memberMcpTool({
 });
 
 const CreateSectionInputSchema = Schema.Struct({
-  workspace: workspaceInput("to make the section in"),
+  workspace: WORKSPACE_INPUT,
   ...CREATE_SECTION_TOOL.inputSchema.fields,
 });
 
@@ -2001,7 +1988,7 @@ const {
 } = CREATE_MANAGER_TOOL.inputSchema.fields;
 
 const CreateManagerInputSchema = Schema.Struct({
-  workspace: workspaceInput("to make the Manager in"),
+  workspace: WORKSPACE_INPUT,
   ...MEMBER_CREATE_MANAGER_FIELDS,
   model: Schema.optionalKey(
     describeWire(
@@ -2590,7 +2577,7 @@ const LIST_WORKSPACE_MEMBERS_TOOL = memberMcpTool({
 });
 
 const SetWorkspaceSlugInputSchema = Schema.Struct({
-  workspace: workspaceInput("whose slug to change"),
+  workspace: WORKSPACE_INPUT,
   slug: describeWire(
     Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(WORKSPACE_BOUNDS.MAX_SLUG_CHARS)),
     "The new slug: lowercase letters and digits, with single hyphens between them.",
@@ -2617,7 +2604,7 @@ const SET_WORKSPACE_SLUG_TOOL = memberMcpTool({
 });
 
 const RenameWorkspaceInputSchema = Schema.Struct({
-  workspace: workspaceInput("to rename"),
+  workspace: WORKSPACE_INPUT,
   name: describeWire(
     workspaceRenameRequestSchema.fields.name,
     `The new name, at most ${WORKSPACE_BOUNDS.MAX_NAME_CHARS} characters.`,
@@ -2652,7 +2639,7 @@ const MEMBER_USER_ID_INPUT = describeWire(
 );
 
 const RemoveWorkspaceMemberInputSchema = Schema.Struct({
-  workspace: workspaceInput("to remove them from"),
+  workspace: WORKSPACE_INPUT,
   userId: MEMBER_USER_ID_INPUT,
 });
 
@@ -2676,7 +2663,7 @@ const REMOVE_WORKSPACE_MEMBER_TOOL = memberMcpTool({
 });
 
 const ChangeWorkspaceMemberRoleInputSchema = Schema.Struct({
-  workspace: workspaceInput("the member is in"),
+  workspace: WORKSPACE_INPUT,
   userId: MEMBER_USER_ID_INPUT,
   role: describeWire(
     workspaceMemberRoleSchema.fields.role,
@@ -2703,7 +2690,7 @@ const CHANGE_WORKSPACE_MEMBER_ROLE_TOOL = memberMcpTool({
 });
 
 const ListWorkspaceInvitationsInputSchema = Schema.Struct({
-  workspace: workspaceInput("whose invitations to list"),
+  workspace: WORKSPACE_INPUT,
 });
 
 const LIST_WORKSPACE_INVITATIONS_TOOL = memberMcpTool({
@@ -2723,7 +2710,7 @@ const LIST_WORKSPACE_INVITATIONS_TOOL = memberMcpTool({
 });
 
 const InviteToWorkspaceInputSchema = Schema.Struct({
-  workspace: workspaceInput("to invite them to"),
+  workspace: WORKSPACE_INPUT,
   email: describeWire(
     workspaceInviteRequestSchema.fields.email,
     "The address to invite, whose account alone may accept.",
@@ -2753,7 +2740,7 @@ const INVITE_TO_WORKSPACE_TOOL = memberMcpTool({
 });
 
 const CancelWorkspaceInvitationInputSchema = Schema.Struct({
-  workspace: workspaceInput("the invitation is to"),
+  workspace: WORKSPACE_INPUT,
   invitationId: describeWire(
     workspaceInvitationCancelSchema.fields.invitationId,
     `The invitation's id, as ${MEMBER_MCP_TOOL.LIST_WORKSPACE_INVITATIONS} answered it.`,
@@ -2776,7 +2763,7 @@ const CANCEL_WORKSPACE_INVITATION_TOOL = memberMcpTool({
 });
 
 const SetWorkspacePhotoInputSchema = Schema.Struct({
-  workspace: workspaceInput("whose photo to set"),
+  workspace: WORKSPACE_INPUT,
   photo: describeWire(
     workspacePhotoSetRequestSchema.fields.photo,
     `The photo as a base64 \`data:\` URL of a PNG, JPEG, or WebP image ` +
@@ -3257,7 +3244,7 @@ const LIST_REPOSITORIES_TOOL = memberMcpTool({
 });
 
 const SetTokenRepositoryInputSchema = Schema.Struct({
-  workspace: workspaceInput("to add the repository to or remove it from"),
+  workspace: WORKSPACE_INPUT,
   repository: REPOSITORY_INPUT,
   added: describeWire(
     Schema.Boolean,
@@ -3492,7 +3479,7 @@ const HANDED_WORDS =
 
 const THREAD_ID = describeWire(
   wireUuidSchema,
-  `The thread's id, as ${MEMBER_MCP_TOOL.READ_INBOX} answered it.`,
+  `The thread's id, from ${MEMBER_MCP_TOOL.READ_INBOX}.`,
 );
 
 const READ_INBOX_REFUSAL = {
@@ -3504,7 +3491,7 @@ const ReadInboxInputSchema = Schema.Struct({
   workspace: Schema.optionalKey(
     describeWire(
       WORKSPACE_SLUG,
-      `The workspace to read, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered; leave ` +
+      "The workspace's slug; leave " +
         "it out to list every workspace the member belongs to in one answer, or to read a " +
         "threadId in whichever of them it stands.",
     ),
@@ -3992,10 +3979,7 @@ const AGENT_PULL_REQUEST_ACTION_REFUSAL = {
 } as const;
 
 const AgentPullRequestActionInputSchema = Schema.Struct({
-  agentId: describeWire(
-    wireUuidSchema,
-    `The agent's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} answered it.`,
-  ),
+  agentId: describeWire(wireUuidSchema, `The agent's id, from ${MEMBER_MCP_TOOL.LIST_AGENTS}.`),
   number: describeWire(
     githubPullRequestNumberSchema,
     "The pull request of the agent's repository to change, by its number: the agent's own, " +
@@ -4077,9 +4061,7 @@ const PULL_REQUEST_NAME_ONE =
   "(owner/name), not both and not neither, beside its number.";
 
 const PULL_REQUEST_WORKSPACE_WORDS =
-  `The workspace whose GitHub installation reaches the repository, by the slug ` +
-  `${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered, with repository; leave it out for whichever ` +
-  "of the member's workspaces holds the repository, and with agentId, whose agent settles it.";
+  "The workspace's slug, with repository; optional. Leave it out with agentId.";
 
 const PULL_REQUEST_WORKSPACE = Schema.optionalKey(
   describeWire(WORKSPACE_SLUG, PULL_REQUEST_WORKSPACE_WORDS),
@@ -4489,9 +4471,7 @@ const COMMENT_TASK_INPUT = Schema.optionalKey(
 const COMMENT_WORKSPACE_INPUT = Schema.optionalKey(
   describeWire(
     WORKSPACE_SLUG,
-    `The workspace that must hold the task or picture, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} ` +
-      "answered; leave it out for whichever of the member's workspaces it stands in, which a " +
-      "task key's prefix names.",
+    "The slug of the workspace that must hold the task or picture; optional.",
   ),
 );
 
@@ -4706,8 +4686,6 @@ const MEMBER_UPDATE_COMMENT_TOOL = memberMcpTool({
     ),
 });
 
-const MEMORY_WORKSPACE_INPUT = workspaceInput("whose shared memory to act on");
-
 const memoryAsMember = <R>(
   slug: string,
   run: (memory: MemoryCall) => Effect.Effect<WireRecord, StoreFailure, R>,
@@ -4722,7 +4700,7 @@ const memoryAsMember = <R>(
   });
 
 const SearchMemoryInputSchema = Schema.Struct({
-  workspace: MEMORY_WORKSPACE_INPUT,
+  workspace: WORKSPACE_INPUT,
   ...SEARCH_MEMORY_TOOL.inputSchema.fields,
 });
 
@@ -4744,7 +4722,7 @@ const MEMBER_SEARCH_MEMORY_TOOL = memberMcpTool({
 });
 
 const SaveMemoryInputSchema = Schema.Struct({
-  workspace: MEMORY_WORKSPACE_INPUT,
+  workspace: WORKSPACE_INPUT,
   ...SAVE_MEMORY_TOOL.inputSchema.fields,
 });
 
@@ -4769,7 +4747,7 @@ const MEMBER_SAVE_MEMORY_TOOL = memberMcpTool({
     memoryAsMember(workspace, (memory) => runRemember(memory, asked)),
 });
 
-const ListMemoriesInputSchema = Schema.Struct({ workspace: MEMORY_WORKSPACE_INPUT });
+const ListMemoriesInputSchema = Schema.Struct({ workspace: WORKSPACE_INPUT });
 
 const MEMBER_LIST_MEMORIES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_MEMORIES,
@@ -4786,7 +4764,7 @@ const MEMBER_LIST_MEMORIES_TOOL = memberMcpTool({
 });
 
 const ForgetMemoryInputSchema = Schema.Struct({
-  workspace: MEMORY_WORKSPACE_INPUT,
+  workspace: WORKSPACE_INPUT,
   memoryId: describeWire(
     memoryIdSchema,
     `The memory to forget, by the id ${MEMBER_MCP_TOOL.SEARCH_MEMORY} answered it.`,
@@ -4860,7 +4838,7 @@ const ListAutomationsInputSchema = Schema.Struct({
   workspace: Schema.optionalKey(
     describeWire(
       WORKSPACE_SLUG,
-      `The workspace to list, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered: ` +
+      "The workspace's slug: " +
         "required without automationId; leave it out with automationId, whose automation " +
         "settles it.",
     ),
@@ -5243,9 +5221,7 @@ const sandboxSetupAnswer = <R>(
     Effect.catch((refusal) => Effect.succeed(agentToolRejected(sandboxSetupRefusalWords(refusal)))),
   );
 
-const SANDBOX_SETUP_WORKSPACE_INPUT = workspaceInput("whose setup it is");
-
-const ReadSandboxSetupInputSchema = Schema.Struct({ workspace: SANDBOX_SETUP_WORKSPACE_INPUT });
+const ReadSandboxSetupInputSchema = Schema.Struct({ workspace: WORKSPACE_INPUT });
 
 const SANDBOX_SETUP_TARGET_KIND = {
   WORKSPACE: "workspace",
@@ -5264,7 +5240,7 @@ const SandboxSetupTargetSchema = Schema.Union([
 ]);
 
 const EditSandboxSetupInputSchema = Schema.Struct({
-  workspace: SANDBOX_SETUP_WORKSPACE_INPUT,
+  workspace: WORKSPACE_INPUT,
   target: describeWire(
     SandboxSetupTargetSchema,
     `The script to save: kind ${SANDBOX_SETUP_TARGET_KIND.WORKSPACE} for the workspace's install ` +
@@ -5349,7 +5325,7 @@ function runActionEditRefusalWords(refusal: HostedRefusal): string {
 }
 
 const EditRunActionInputSchema = Schema.Struct({
-  workspace: SANDBOX_SETUP_WORKSPACE_INPUT,
+  workspace: WORKSPACE_INPUT,
   repository: describeWire(
     workspaceRunActionEditRequestSchema.fields.repository,
     "The repository whose run actions to edit, as owner/name, under any casing of its name.",
@@ -5563,10 +5539,6 @@ const skillAnswer = <A extends object, R>(
 const skillAsMember = <R>(run: (userId: string) => Effect.Effect<WireRecord, never, R>) =>
   Effect.flatMap(AdmittedMember, (member) => run(member.userId));
 
-const SKILL_WORKSPACE_INPUT = workspaceInput(
-  "whose skills to list or whose GitHub installation reads a source",
-);
-
 const SkillIdInputSchema = Schema.Struct({
   skillId: describeWire(
     Schema.String.check(Schema.isNonEmpty()),
@@ -5581,10 +5553,10 @@ const SKILL_SOURCE_INPUT = describeWire(
     "naming one, or a skill's own SKILL.md text.",
 );
 
-const ListInstalledSkillsInputSchema = Schema.Struct({ workspace: SKILL_WORKSPACE_INPUT });
+const ListInstalledSkillsInputSchema = Schema.Struct({ workspace: WORKSPACE_INPUT });
 
 const PreviewSkillInstallInputSchema = Schema.Struct({
-  workspace: SKILL_WORKSPACE_INPUT,
+  workspace: WORKSPACE_INPUT,
   source: SKILL_SOURCE_INPUT,
 });
 
@@ -5618,7 +5590,7 @@ const SkillInstallVariantSchema = Schema.Union([
 ]);
 
 const InstallSkillInputSchema = Schema.Struct({
-  workspace: SKILL_WORKSPACE_INPUT,
+  workspace: WORKSPACE_INPUT,
   source: SKILL_SOURCE_INPUT,
   scope: describeWire(
     installedSkillInstallRequestSchema.fields.scope,
@@ -5790,8 +5762,6 @@ function slackBotRecord({ txid: _txid, ...slackBot }: WorkspaceSlackBot): WireRe
   return slackBot;
 }
 
-const SLACK_WORKSPACE_INPUT = workspaceInput("whose Slack bot it is");
-
 const slackRepositoryInput = (words: string) =>
   Schema.optionalKey(
     describeWire(
@@ -5800,7 +5770,7 @@ const slackRepositoryInput = (words: string) =>
     ),
   );
 
-const ReadSlackBotInputSchema = Schema.Struct({ workspace: SLACK_WORKSPACE_INPUT });
+const ReadSlackBotInputSchema = Schema.Struct({ workspace: WORKSPACE_INPUT });
 
 const READ_SLACK_BOT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_SLACK_BOT,
@@ -5824,7 +5794,7 @@ const READ_SLACK_BOT_TOOL = memberMcpTool({
 });
 
 const UpdateSlackBotInputSchema = Schema.Struct({
-  workspace: SLACK_WORKSPACE_INPUT,
+  workspace: WORKSPACE_INPUT,
   notifications: Schema.optionalKey(
     describeWire(
       Schema.Boolean,
@@ -6018,8 +5988,6 @@ const environmentAsMember = <R>(
     );
   });
 
-const ENVIRONMENT_WORKSPACE_INPUT = workspaceInput("whose environment variables to act on");
-
 const ENVIRONMENT_NAME_INPUT = describeWire(
   workspaceVariableNameSchema,
   "The variable's name: a letter or underscore, then letters, digits, and underscores, such as " +
@@ -6027,7 +5995,7 @@ const ENVIRONMENT_NAME_INPUT = describeWire(
 );
 
 const ListEnvironmentVariablesInputSchema = Schema.Struct({
-  workspace: ENVIRONMENT_WORKSPACE_INPUT,
+  workspace: WORKSPACE_INPUT,
 });
 
 const LIST_ENVIRONMENT_VARIABLES_TOOL = memberMcpTool({
@@ -6046,7 +6014,7 @@ const LIST_ENVIRONMENT_VARIABLES_TOOL = memberMcpTool({
 });
 
 const SetEnvironmentVariableInputSchema = Schema.Struct({
-  workspace: ENVIRONMENT_WORKSPACE_INPUT,
+  workspace: WORKSPACE_INPUT,
   name: ENVIRONMENT_NAME_INPUT,
   value: describeWire(
     workspaceVariablePutRequestSchema.fields.value,
@@ -6077,7 +6045,7 @@ const SET_ENVIRONMENT_VARIABLE_TOOL = memberMcpTool({
 });
 
 const DeleteEnvironmentVariableInputSchema = Schema.Struct({
-  workspace: ENVIRONMENT_WORKSPACE_INPUT,
+  workspace: WORKSPACE_INPUT,
   name: ENVIRONMENT_NAME_INPUT,
 });
 
