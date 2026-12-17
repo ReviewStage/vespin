@@ -22,6 +22,7 @@ import {
   eq,
   exists,
   inArray,
+  isNotNull,
   isNull,
   ne,
   notExists,
@@ -753,7 +754,7 @@ function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = age
   });
 }
 
-function chiefOfStaffReadableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+export function chiefOfStaffReadableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
   return sql`(${agent.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF} or ${agent.servesUserId} = ${userId})`;
 }
 
@@ -774,7 +775,7 @@ export function agentVisibleTo(userId: string): SQL {
 }
 
 export function agentMessageableBy(userId: string): SQL {
-  return sql`(${memberOfWorkspace(userId, agentTable.organizationId)} and ${agentSeenThroughGitHubBy(userId)} and ${agentTaskReachedBy(userId)})`;
+  return sql`(${memberOfWorkspace(userId, agentTable.organizationId)} and ${agentSeenThroughGitHubBy(userId)} and ${chiefOfStaffReadableBy(userId)} and ${agentTaskReachedBy(userId)})`;
 }
 
 function agentTaskReachedBy(userId: string): SQL {
@@ -810,19 +811,27 @@ export function taskReachedByJoin(userId: string): SQL {
   return taskReachedThrough(userId, membership);
 }
 
+function pageAgentReachedBy(userId: string): SQL {
+  const agentReached = exists(
+    queryBuilder
+      .select({ one: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, taskPageVersion.agentId), agentReachableBy(userId))),
+  );
+
+  return sql`(${isNotNull(taskPageVersion.taskId)} or ${isNull(taskPageVersion.agentId)} or ${agentReached})`;
+}
+
 export function pageReadableBy(userId: string): SQL {
-  return memberOfWorkspace(userId, taskPageVersion.workspaceId);
+  return sql`(${memberOfWorkspace(userId, taskPageVersion.workspaceId)} and ${pageAgentReachedBy(userId)})`;
 }
 
 export function pageRevisableIn(userId: string, workspaceId: string): SQL {
   return and(pageReadableBy(userId), eq(taskPageVersion.workspaceId, workspaceId)) ?? sql`false`;
 }
 
-export function agentOfMemberWorkspace(userId: string, agentId: string): SQL {
-  return (
-    and(eq(agentTable.id, agentId), memberOfWorkspace(userId, agentTable.organizationId)) ??
-    sql`false`
-  );
+export function reachableAgentRow(userId: string, agentId: string): SQL {
+  return and(eq(agentTable.id, agentId), agentReachableBy(userId)) ?? sql`false`;
 }
 
 export function reachableTask(userId: string, taskId: string): SQL | undefined {

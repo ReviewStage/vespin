@@ -683,7 +683,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
   );
 
   it.effect(
-    "an agent's pages on no task are answered polled to every member of its workspace, a teammate's Chief of Staff's included, and not found for an outsider",
+    "an agent's pages on no task are answered polled to every member of its workspace who reaches the agent, and a Chief of Staff's are not found for a teammate or an outsider",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -705,12 +705,14 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         const path = "/api/live/agent-pages";
 
-        assert.deepEqual(yield* askTask({ bearer: outsider, taskId: chief.id, path }), {
-          status: HOSTED_HTTP_STATUS.NOT_FOUND,
-          body: { error: HOSTED_API_ERROR.NOT_FOUND },
-        });
+        for (const bearer of [outsider, eli]) {
+          expect(yield* askTask({ bearer, taskId: chief.id, path })).toEqual({
+            status: HOSTED_HTTP_STATUS.NOT_FOUND,
+            body: { error: HOSTED_API_ERROR.NOT_FOUND },
+          });
+        }
 
-        const polled = yield* askTask({ bearer: eli, taskId: chief.id, path });
+        const polled = yield* askTask({ bearer: dana, taskId: chief.id, path });
         assert.equal(polled.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(polled.body));
         const rows = Schema.decodeUnknownSync(AGENT_PAGES_READ.answer)(polled.body);
         assert.deepEqual(

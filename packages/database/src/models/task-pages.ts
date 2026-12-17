@@ -20,9 +20,9 @@ import { taskPageVersion } from "../schemas/task-page.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import {
-  agentOfMemberWorkspace,
   pageReadableBy,
   pageRevisableIn,
+  reachableAgentRow,
   reachableTask,
 } from "./workspace-store.js";
 
@@ -97,7 +97,7 @@ const lockAgent = SqlSchema.findOneOption({
       db
         .select({ workspaceId: agentTable.organizationId })
         .from(agentTable)
-        .where(agentOfMemberWorkspace(userId, agentId))
+        .where(reachableAgentRow(userId, agentId))
         .for("key share"),
     ),
 });
@@ -110,7 +110,7 @@ const findAgentWorkspace = SqlSchema.findOneOption({
       db
         .select({ workspaceId: agentTable.organizationId })
         .from(agentTable)
-        .where(agentOfMemberWorkspace(userId, agentId)),
+        .where(reachableAgentRow(userId, agentId)),
     ),
 });
 

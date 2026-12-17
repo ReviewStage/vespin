@@ -215,17 +215,27 @@ const countScopedMemories = SqlSchema.findAll({
     ),
 });
 
-const countMemories = SqlSchema.findAll({
-  Request: Schema.String,
+const PoolSchema = Schema.Struct({
+  organizationId: Schema.String,
+  managerId: Schema.NullOr(Schema.String),
+});
+
+function inPool(pool: typeof PoolSchema.Type): SQL | undefined {
+  return and(
+    eq(memory.organizationId, pool.organizationId),
+    pool.managerId === null ? isNull(memory.managerId) : eq(memory.managerId, pool.managerId),
+  );
+}
+
+const countPoolMemories = SqlSchema.findAll({
+  Request: PoolSchema,
   Result: Schema.Struct({ count: Schema.Number }),
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db.select({ count: count() }).from(memory).where(eq(memory.organizationId, organizationId)),
-    ),
+  execute: (pool) =>
+    Database.use((db) => db.select({ count: count() }).from(memory).where(inPool(pool))),
 });
 
 const findLeastRecentlyUsed = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, limit: Schema.Number }),
+  Request: Schema.Struct({ ...PoolSchema.fields, limit: Schema.Number }),
   Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) => {
@@ -234,20 +244,20 @@ const findLeastRecentlyUsed = SqlSchema.findAll({
       return db
         .select(ROW_COLUMNS)
         .from(memory)
-        .where(eq(memory.organizationId, key.organizationId))
+        .where(inPool(key))
         .orderBy(sql`greatest(${memory.updatedAt}, ${lastRecalled})`, memory.createdAt, memory.id)
         .limit(key.limit);
     }),
 });
 
 const deleteMemories = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, ids: Schema.Array(Schema.String) }),
+  Request: Schema.Struct({ ...PoolSchema.fields, ids: Schema.Array(Schema.String) }),
   Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) =>
       db
         .delete(memory)
-        .where(and(eq(memory.organizationId, key.organizationId), inArray(memory.id, [...key.ids])))
+        .where(and(inPool(key), inArray(memory.id, [...key.ids])))
         .returning(ROW_COLUMNS),
     ),
 });
@@ -450,18 +460,15 @@ function outcomeOf(
   });
 }
 
-function makeRoom(organizationId: string): MemoryStoreEffect<readonly StoredMemory[]> {
+function makeRoom(pool: typeof PoolSchema.Type): MemoryStoreEffect<readonly StoredMemory[]> {
   return Effect.gen(function* () {
-    const [held] = yield* countMemories(organizationId);
+    const [held] = yield* countPoolMemories(pool);
     const over = (held?.count ?? 0) - MEMORY_BOUNDS.MAX_MEMORIES + 1;
 
     if (over <= 0) return [];
-    const least = yield* findLeastRecentlyUsed({ organizationId, limit: over });
+    const least = yield* findLeastRecentlyUsed({ ...pool, limit: over });
 
-    const deleted = yield* deleteMemories({
-      organizationId,
-      ids: least.map((row) => row.id),
-    });
+    const deleted = yield* deleteMemories({ ...pool, ids: least.map((row) => row.id) });
 
     return deleted.map(storedOf);
   });
@@ -616,7 +623,7 @@ export function rememberMemory(
           return outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, kept);
         }
 
-        const evicted = yield* makeRoom(organizationId);
+        const evicted = yield* makeRoom({ organizationId, managerId: key.managerId });
 
         const kept = yield* insertMemory({
           ...(id === undefined ? undefined : { id }),

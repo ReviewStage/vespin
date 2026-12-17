@@ -159,7 +159,12 @@ import {
   changedAgent,
   choiceRouteOf,
 } from "./agent-change.js";
-import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
+import {
+  answerableAgents,
+  answerableTaskIds,
+  answerReachOf,
+  privateToAnother,
+} from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import {
   macOffers,
@@ -1607,7 +1612,10 @@ export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
     const userId = callerUserId(caller);
     const found = yield* workspaceAgent(userId, workspace.value, agentId, callerAgent(caller)?.id);
 
-    if (Option.isNone(found)) return Option.none();
+    if (Option.isNone(found) || privateToAnother(answerReachOf(callerAgent(caller)), found.value)) {
+      return Option.none();
+    }
+
     const agent = found.value;
     const task = yield* agentTaskOf(userId, agent);
 
@@ -3649,6 +3657,12 @@ const pageStandingOf = (caller: AgentCaller, taskId: string) =>
     });
   });
 
+const agentPageStandingOf = (caller: AgentCaller, agentId: string) =>
+  Effect.map(
+    answerableAgentOf(caller, agentId),
+    Option.map((): PageStanding => ({ agent: { id: agentId } })),
+  );
+
 export function runReadPage(
   call: AgentReadCall,
   input: UnparsedWireValue,
@@ -3686,7 +3700,9 @@ export function runReadPage(
       const standing =
         home?.kind === PAGE_OWNER.TASK
           ? yield* pageStandingOf(caller, home.taskId)
-          : Option.some<PageStanding>(home === null ? {} : { agent: { id: home.agentId } });
+          : home === null
+            ? Option.some<PageStanding>({})
+            : yield* agentPageStandingOf(caller, home.agentId);
 
       if (Option.isNone(standing)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
       const cut = pageCut(page.html);
