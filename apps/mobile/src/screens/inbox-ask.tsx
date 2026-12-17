@@ -53,7 +53,12 @@ import {
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { CHAT_ASK, chatAskOf, chatSetAsideAsk } from "@repo/features/manager-chat-ask";
+import {
+  CHAT_ASK,
+  type ChatAskSurface,
+  chatAskOf,
+  chatSetAsideAsk,
+} from "@repo/features/manager-chat-ask";
 import type { PendingPicture } from "@repo/features/picture-chips";
 import { storedTitle } from "@repo/features/plain-words";
 import { setupThreadCard } from "@repo/features/setup-card-model";
@@ -524,11 +529,12 @@ export function heldChatAsk(
   readerId: string | undefined,
   links: RowMessageLinks,
   media: ((itemId: string) => HeldAskMedia) | undefined,
+  surface: ChatAskSurface,
 ): ReactNode {
   if (row === undefined) return undefined;
   const ask = chatAskOf(rowItem(row), readerId);
   const forOther = ask?.kind === CHAT_ASK.OTHER;
-  const shown = forOther ? ask.ask : chatSetAsideAsk(row, kept);
+  const shown = forOther ? ask.ask : chatSetAsideAsk(row, kept, surface);
 
   if (shown === undefined) return undefined;
   const held = media?.(row.id);

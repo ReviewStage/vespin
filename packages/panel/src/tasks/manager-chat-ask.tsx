@@ -13,6 +13,7 @@ import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
+  CHAT_ASK_SURFACE,
   type ChatAsk,
   type ChatThreadReplies,
   chatAskOf,
@@ -220,10 +221,13 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
 
 function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const asks = useContext(ManagerAsksContext);
+  const surface = useContext(AsksInThreadContext) ? CHAT_ASK_SURFACE.THREAD : CHAT_ASK_SURFACE.CHAT;
   const listed = asks?.byMessage.get(messageId);
   const settled = listed !== undefined && chatAskOf(listed, asks?.readerId) === undefined;
   const item = useKeptThread(settled ? listed : undefined);
-  const ask = item === undefined ? undefined : chatSetAsideAsk(inboxRowOf(item), item.thread);
+
+  const ask =
+    item === undefined ? undefined : chatSetAsideAsk(inboxRowOf(item), item.thread, surface);
 
   if (asks === undefined || item === undefined || ask === undefined) return null;
 

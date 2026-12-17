@@ -985,11 +985,21 @@ function latestAskHeld(
   return asked === undefined ? undefined : held(thread).get(asked.id);
 }
 
+export const CHAT_ASK_SURFACE = {
+  CHAT: "chat",
+  THREAD: "thread",
+} as const;
+
+export type ChatAskSurface = (typeof CHAT_ASK_SURFACE)[keyof typeof CHAT_ASK_SURFACE];
+
 export function chatSetAsideAsk(
   row: InboxRow,
   kept: readonly InboxMessage[] | undefined,
+  surface: ChatAskSurface,
 ): InboxKnownAsk | undefined {
-  return latestAskHeld(row, kept, inboxSetAsideAsks);
+  return surface === CHAT_ASK_SURFACE.THREAD
+    ? latestAskHeld(row, kept, inboxSetAsideAsks)
+    : undefined;
 }
 
 export interface ChatAskSeed {
