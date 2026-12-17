@@ -1,4 +1,5 @@
 import { randomUUID, type UUID } from "node:crypto";
+import { tmpdir } from "node:os";
 import type {
   HookCallback,
   HookCallbackMatcher,
@@ -42,7 +43,6 @@ import { runCodex } from "./codex.js";
 import { runCursor } from "./cursor.js";
 import { type EventSink, openEventSink } from "./events.js";
 import { runGemini } from "./gemini.js";
-import { reclaimStaleGitTemps } from "./git-temp-reclaim.js";
 import {
   harnessEnvOf,
   installedSkillsPath,
@@ -107,6 +107,7 @@ import {
   probeTargetOf,
   providerTargetOf,
 } from "./reconnect.js";
+import { reclaimSandboxTemps } from "./sandbox-temp-reclaim.js";
 import { scrubsAsNamedSecret } from "./secret-scrub.js";
 import { type LaunchTrace, launchTrace, RUNNER_SPAN } from "./trace.js";
 import { transcriptStore } from "./transcripts.js";
@@ -1200,7 +1201,10 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
 
   if (!runsOnHost(env)) {
     const now = yield* Clock.currentTimeMillis;
-    yield* Effect.sync(() => reclaimStaleGitTemps(config.cwd, now));
+    const temp = env.TMPDIR !== undefined && env.TMPDIR !== "" ? env.TMPDIR : tmpdir();
+    yield* Effect.sync(() =>
+      reclaimSandboxTemps({ checkout: config.cwd, home: env.HOME, temp }, now),
+    );
   }
 
   const outcome: LaunchOutcome =
