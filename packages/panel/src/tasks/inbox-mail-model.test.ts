@@ -92,7 +92,7 @@ describe("mailHeld", () => {
   const stays = () => false;
 
   it("keeps the picked thread at its place, ahead of a thread tied with it, once it leaves the list", () => {
-    const hold = mailHoldOf(undefined, listed, { key: "b" });
+    const hold = mailHoldOf(undefined, listed, listed, { key: "b" });
     const answered = [dated("a", 30), dated("b", 40), dated("c", 20), dated("d", 10)];
     const left = [dated("a", 30), dated("c", 20), dated("d", 10)];
 
@@ -104,8 +104,15 @@ describe("mailHeld", () => {
     ]);
   });
 
+  it("holds a thread that already left the list when it is picked again, as Back to it does", () => {
+    const left = [dated("a", 30), dated("c", 20), dated("d", 10)];
+    const hold = mailHoldOf(undefined, left, listed, { key: "b" });
+
+    expect(mailHeld(left, listed, hold, stays).map(({ key }) => key)).toEqual(["a", "b", "c", "d"]);
+  });
+
   it("lets the picked thread go once it is deleted or put off", () => {
-    const hold = mailHoldOf(undefined, listed, { key: "b" });
+    const hold = mailHoldOf(undefined, listed, listed, { key: "b" });
     const left = [dated("a", 30), dated("c", 20), dated("d", 10)];
 
     expect(mailHeld(left, left, hold, stays)).toEqual(left);

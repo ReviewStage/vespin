@@ -572,7 +572,7 @@ function MailPanes({
   const pick: MailPick = routed.thread === undefined ? MAIL_START : { key: routed.thread };
   const listed = mailListed(recentFirst(view.remaining), pick.key);
   const [hold, setHold] = useState<MailHold | undefined>(undefined);
-  const nextHold = mailHoldOf(hold, listed, pick);
+  const nextHold = mailHoldOf(hold, listed, cards, pick);
 
   if (nextHold !== hold) setHold(nextHold);
 
