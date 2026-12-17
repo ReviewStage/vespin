@@ -141,7 +141,7 @@ export const ALWAYS_RESTING: ListRest = {
   onRest: () => () => undefined,
 };
 
-export interface ListMotion {
+interface ListMotion {
   readonly moving: () => boolean;
   readonly onMove: (heard: () => void) => () => void;
 }
