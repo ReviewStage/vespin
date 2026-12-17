@@ -215,13 +215,17 @@ export interface ThreadPushPost {
 }
 
 function bodyWords(text: string): string {
-  return clippedWords(markdownPlainText(text), ALERT_BOUND.BODY_CHARS);
-}
-
-function saidWords(text: string): string {
   return clippedWords(
     redactCredentialsKeepingPaths(markdownPlainText(text)),
     ALERT_BOUND.BODY_CHARS,
+  );
+}
+
+function holdsCredential(text: string): boolean {
+  const plain = markdownPlainText(text);
+
+  return (
+    redactCredentialsKeepingPaths(text) !== text || redactCredentialsKeepingPaths(plain) !== plain
   );
 }
 
@@ -504,6 +508,8 @@ function payloadBytes(payload: ApnsPayload): number {
 }
 
 function withMarkdown(payload: ApnsPayload, text: string, body: string | undefined): ApnsPayload {
+  if (holdsCredential(text)) return payload;
+
   const room = PAYLOAD_BOUND.BYTES - PAYLOAD_BOUND.SPARE;
   let markdown: string | undefined;
 
@@ -612,7 +618,7 @@ function replyWords(agent: Agent, turnId: string) {
     (journal) => {
       const [newest] = journal.ok ? journal.value : [];
       const said = newest === undefined ? undefined : lastSaid(newest.message);
-      const words = said === undefined ? "" : saidWords(said);
+      const words = said === undefined ? "" : bodyWords(said);
 
       return words === "" ? TURN_FINISHED_BODY : words;
     },

@@ -125,7 +125,7 @@ const askOfNewItem = (userId: string, workspaceId: string, agentId: string) =>
     return { itemId, messageId: ask?.id ?? assert.fail("the ask was not written") };
   });
 
-const chatMessageOf = (userId: string, agentId: string) =>
+const chatMessageOf = (userId: string, agentId: string, text = "Cut the **release** at noon.") =>
   Effect.gen(function* () {
     const chatId = randomUUID();
 
@@ -136,7 +136,7 @@ const chatMessageOf = (userId: string, agentId: string) =>
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
       authorName: "Release manager",
       authorUserId: null,
-      text: "Cut the **release** at noon.",
+      text,
       attachments: [],
       inReplyTo: null,
       broadcast: false,
@@ -481,6 +481,57 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
       );
     },
   );
+
+  it.effect(
+    "redacts a credential in the post, one Markdown split included, and sends no Markdown",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const userId = yield* memberAwayPhone;
+        const github = `ghp_${"f".repeat(36)}`;
+
+        yield* pushThreadPost({
+          item: {
+            id: randomUUID(),
+            agentId: randomUUID(),
+            key: "deploy",
+            revision: 1,
+            version: INBOX_WIRE_VERSION,
+            title: "Deploy pushed",
+            needsReply: false,
+            status: INBOX_STATUS.OPEN,
+            waitsOn: { userId, name: "Test User" },
+            thread: [
+              {
+                id: randomUUID(),
+                author: INBOX_MESSAGE_AUTHOR.AGENT,
+                text: `Pushed with ${github} and **sk-fix**ture0001 and it passed.`,
+                createdAt: 1,
+              },
+            ],
+            postedAt: 1,
+            updatedAt: 1,
+          },
+          asked: false,
+          taskId: randomUUID(),
+          workspaceId: randomUUID(),
+        });
+
+        expect(
+          sender.sent.map(({ payload }) => ({
+            body: payload.aps.alert?.body,
+            markdown: payload["markdown"],
+          })),
+        ).toEqual([
+          { body: "Pushed with [redacted] and [redacted] and it passed.", markdown: undefined },
+        ]);
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
 });
 
 it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
@@ -714,6 +765,40 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
       );
     },
   );
+
+  it.effect("redacts a credential in the reminded message and sends no Markdown", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(REMINDED_AT.getTime());
+      const userId = yield* memberAwayPhone;
+      const workspaceId = yield* openWorkspace(userId);
+      const manager = yield* openManagerAgent(userId, workspaceId);
+      const github = `ghp_${"f".repeat(36)}`;
+
+      const chat = yield* chatMessageOf(
+        userId,
+        manager.id,
+        `Pushed with ${github} and **sk-fix**ture0001 and it passed.`,
+      );
+
+      yield* putLaterItem(userId, messageSubject(chat.messageId), IN_AN_HOUR);
+      yield* TestClock.setTime(IN_AN_HOUR.getTime());
+      yield* laterReminderDueCheck.handle(userId, IN_AN_HOUR.getTime());
+
+      expect(
+        sender.sent.map(({ payload }) => ({
+          body: payload.aps.alert?.body,
+          markdown: payload["markdown"],
+        })),
+      ).toEqual([
+        { body: "Pushed with [redacted] and [redacted] and it passed.", markdown: undefined },
+      ]);
+    }).pipe(
+      Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
 });
 
 const insertFailedTurn = (
