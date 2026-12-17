@@ -27,7 +27,10 @@ import {
   WORK_BEATS,
 } from "@repo/database/models/agent-sandbox-holds";
 import { agentSandboxRelease } from "@repo/database/models/agent-sandboxes";
-import { sessionSourceMissed } from "@repo/database/models/agent-session-sandboxes";
+import {
+  sessionSandboxOf,
+  sessionSourceMissed,
+} from "@repo/database/models/agent-session-sandboxes";
 import {
   type Agent,
   hasRepository,
@@ -1789,11 +1792,30 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     const resumedSessionOf = (agent: Agent, layout: MachineLayout, created: boolean) =>
       resumedSessionWhen(agent, layout, Effect.succeed(created));
 
-    const queuedSessionOf = (agent: Agent, layout: MachineLayout, place: FoundPlace | undefined) =>
+    const SEND_PLACE = {
+      FOUND: "found",
+      UNREACHED: "unreached",
+      RETIRED: "retired",
+    } as const;
+
+    type SendPlace =
+      | { readonly kind: typeof SEND_PLACE.FOUND; readonly found: Option.Option<FoundPlace> }
+      | { readonly kind: typeof SEND_PLACE.UNREACHED }
+      | { readonly kind: typeof SEND_PLACE.RETIRED };
+
+    function cloudSandboxUnavailable(failure: { readonly _tag: string }): boolean {
+      return (
+        failure instanceof SandboxUnavailable &&
+        failure.hostOffline !== true &&
+        failure.hostRemoved !== true
+      );
+    }
+
+    const queuedSessionOf = (agent: Agent, layout: MachineLayout, hasPlace: boolean) =>
       Effect.gen(function* () {
         const inPlace = harness.sessionsInPlace === true;
 
-        const from = yield* resumedSessionOf(agent, layout, inPlace && place === undefined);
+        const from = yield* resumedSessionOf(agent, layout, inPlace && !hasPlace);
 
         if (inPlace && from.replay === true) {
           yield* recordAgentNativeSession(userId, agent.id, null);
@@ -2007,6 +2029,30 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         });
       });
 
+    const placeForSend = (sessionId: string, agent: Agent, handsOn: boolean) =>
+      machine.findPlace(userId, sessionId).pipe(
+        Effect.map((found): SendPlace => ({ kind: SEND_PLACE.FOUND, found })),
+        Effect.catchIf(
+          (failure) => handsOn && cloudSandboxUnavailable(failure),
+          (failure) =>
+            Effect.gen(function* () {
+              const stored = yield* sessionSandboxOf(sessionId);
+
+              if (Option.isNone(stored)) return yield* Effect.fail(failure);
+
+              if (stored.value.agentId !== agent.id) {
+                return { kind: SEND_PLACE.RETIRED } satisfies SendPlace;
+              }
+
+              yield* Effect.logWarning(
+                `A ${HARNESS_SPEC[harness.harness].name} send could not reach its sandbox and queued the line for delivery: ${keptFailureWords(failureWords(failure))}`,
+              );
+
+              return { kind: SEND_PLACE.UNREACHED } satisfies SendPlace;
+            }),
+        ),
+      );
+
     const sendHolding = (
       sessionId: string,
       message: SessionMessage<Turn>,
@@ -2017,20 +2063,32 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       replayed = false,
     ) =>
       Effect.gen(function* () {
-        const [found, agentRead] = yield* Effect.all(
-          [machine.findPlace(userId, sessionId), Effect.exit(agentOf(message.conversationId))],
-          { concurrency: "unbounded" },
-        );
+        const agentRead = yield* Effect.exit(agentOf(message.conversationId));
 
-        const standing = Option.getOrUndefined(found);
+        const lookup = Exit.isSuccess(agentRead)
+          ? yield* placeForSend(sessionId, agentRead.value, handsOn)
+          : ({
+              kind: SEND_PLACE.FOUND,
+              found: yield* machine.findPlace(userId, sessionId),
+            } satisfies SendPlace);
+
+        if (lookup.kind === SEND_PLACE.RETIRED) {
+          return { outcome: SESSION_SEND_OUTCOME.RETIRED } as const;
+        }
+
+        const standing =
+          lookup.kind === SEND_PLACE.FOUND ? Option.getOrUndefined(lookup.found) : undefined;
+
+        const unreached = lookup.kind === SEND_PLACE.UNREACHED;
 
         const opening =
+          !unreached &&
           standing === undefined &&
           handsOn &&
           Exit.isSuccess(agentRead) &&
           Option.isSome(yield* runnerLineWaitingSince(userId, agentRead.value.id));
 
-        if (standing === undefined && !opening) {
+        if (!unreached && standing === undefined && !opening) {
           return { outcome: SESSION_SEND_OUTCOME.RETIRED } as const;
         }
 
@@ -2066,7 +2124,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           handoffCounted(agent, path, turnRunning, turn?.settledAt ?? null, handedAt);
 
         const queuedForDelivery = Effect.gen(function* () {
-          const from = yield* queuedSessionOf(agent, layout, standing);
+          const from = yield* queuedSessionOf(agent, layout, standing !== undefined || unreached);
 
           const opened =
             restartLine ??
@@ -2631,7 +2689,14 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             );
 
         if (Option.isSome(handed)) return handed.value;
-        const found = yield* machine.findPlace(userId, sessionId);
+        const lookup = yield* placeForSend(sessionId, agent, handsOn);
+
+        if (lookup.kind === SEND_PLACE.RETIRED) {
+          return { outcome: SESSION_SEND_OUTCOME.RETIRED } as const;
+        }
+
+        const found = lookup.kind === SEND_PLACE.FOUND ? lookup.found : Option.none<FoundPlace>();
+        const unreached = lookup.kind === SEND_PLACE.UNREACHED;
 
         if (Option.isSome(found) && found.value.agentId !== agent.id) {
           return { outcome: SESSION_SEND_OUTCOME.RETIRED } as const;
@@ -2659,7 +2724,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         const from =
           recorded === undefined
-            ? yield* queuedSessionOf(agent, layout, Option.getOrUndefined(found))
+            ? yield* queuedSessionOf(agent, layout, Option.isSome(found) || unreached)
             : undefined;
 
         const opened = yield* openedLine(

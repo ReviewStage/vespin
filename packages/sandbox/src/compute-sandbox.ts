@@ -152,6 +152,8 @@ const STALE_FILES_SWEEP: CommandAsk = {
 
 const UNMADE_BOUND = Duration.seconds(30);
 
+const GET_BOUND = Duration.seconds(8);
+
 const FILE_BYTES_BOUND = Duration.minutes(3);
 
 const REACHED_CACHE = {
@@ -219,8 +221,8 @@ function causeDetail(cause: unknown): string {
   return said(lines.length === 0 ? valueKind(cause) : lines.join(" <- "));
 }
 
-function unavailable(call: SandboxCall, detail: string): Refused {
-  return new Refused({ call, refusal: refused(REFUSAL.UNAVAILABLE), detail });
+function unavailable(call: SandboxCall, detail: string, retryable = false): Refused {
+  return new Refused({ call, refusal: refused(REFUSAL.UNAVAILABLE, retryable), detail });
 }
 
 function unsupported(call: SandboxCall, capability: SandboxCapability): Refused {
@@ -1115,6 +1117,17 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     get: (name) =>
       neutral(
         standing(SANDBOX_CALL.GET, name).pipe(
+          Effect.timeoutOrElse({
+            duration: GET_BOUND,
+            orElse: () =>
+              Effect.fail(
+                unavailable(
+                  SANDBOX_CALL.GET,
+                  `reading a sandbox outlasted ${Duration.format(GET_BOUND)}`,
+                  true,
+                ),
+              ),
+          }),
           Effect.map(({ instance, info }) => listedOf(instance, info)),
           Effect.catchIf(isGone, () => Effect.succeed(undefined)),
         ),
