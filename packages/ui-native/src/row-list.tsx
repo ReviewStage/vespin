@@ -816,6 +816,8 @@ function GroupHeader({
   const leadWidth = useScaledSize(leadColumn?.width ?? MARK_SIZE.LEAD);
   const rolling = useRollingCount(progress === undefined ? (count ?? 0) : progressKey(progress));
   const textStyle = HEADER_TYPE[look].style;
+  const home = look === SECTION_LOOK.HOME;
+  const systemHead = sidebar && !home;
 
   const lead =
     owner !== undefined ? (
@@ -833,14 +835,14 @@ function GroupHeader({
     ) : glyph === undefined ? null : (
       <Image
         {...glyphImage(glyph)}
-        {...(sidebar ? {} : { size: glyphSize })}
+        {...(systemHead ? {} : { size: glyphSize })}
         {...(glyphColor !== undefined
           ? { color: sectionInk(glyphColor, dark) }
-          : sidebar
+          : systemHead
             ? {}
             : { color: colors.TEXT_MUTED })}
         modifiers={[
-          ...(sidebar ? [font({ textStyle: TYPE_ROLE.ROW_TITLE }), imageScale("medium")] : []),
+          ...(systemHead ? [font({ textStyle: TYPE_ROLE.ROW_TITLE }), imageScale("medium")] : []),
           accessibilityHidden(),
         ]}
       />
@@ -849,8 +851,6 @@ function GroupHeader({
   const figureLook = sidebar
     ? [font({ textStyle: TYPE_ROLE.SIDEBAR_HEAD }), monospacedDigit()]
     : [font({ textStyle }), monospacedDigit(), foregroundStyle(colors.TEXT_MUTED)];
-
-  const home = look === SECTION_LOOK.HOME && !sidebar;
 
   const figures = home ? null : progress !== undefined ? (
     <Text modifiers={[...figureLook, accessibilityLabel(progress.heard), ...rolling]}>
@@ -863,7 +863,7 @@ function GroupHeader({
   const words = (
     <Text
       modifiers={
-        sidebar
+        systemHead
           ? [
               font({ textStyle: TYPE_ROLE.SIDEBAR_HEAD }),
               lineLimit(stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD),
@@ -875,6 +875,13 @@ function GroupHeader({
                   grouped && look === SECTION_LOOK.CAPTION ? "semibold" : HEADER_TYPE[look].weight,
               }),
               foregroundStyle(group && !home ? colors.TEXT : colors.TEXT_MUTED),
+              ...(sidebar
+                ? [
+                    lineLimit(
+                      stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD,
+                    ),
+                  ]
+                : []),
             ]
       }
     >
@@ -918,7 +925,7 @@ function GroupHeader({
     accessibilityAddTraits(["isHeader"]),
   ];
 
-  const gaps = HEADER_GAP[sidebar ? SECTION_LOOK.GROUP : look];
+  const gaps = HEADER_GAP[systemHead ? SECTION_LOOK.GROUP : look];
   const leadGap = leadColumn === undefined ? gaps.parts : gaps.lead;
 
   if (stacked && !sidebar) {
@@ -1251,6 +1258,7 @@ export function ListSection({
   const [own, setOwn] = useState(false);
   const look = useContext(ListLookContext);
   const sidebar = look === LIST_LOOK.SIDEBAR;
+  const ownCaret = !sidebar || sectionLook === SECTION_LOOK.HOME;
   const folds = foldable || (sidebar && title !== undefined && footer === undefined);
   const folded = foldable ? (held ?? own) : own;
   const stacked = useAccessibilitySize();
@@ -1285,7 +1293,7 @@ export function ListSection({
         leadColumn={leadColumn}
         look={sectionLook}
         sidebar={sidebar}
-        folded={folds && !sidebar ? folded : undefined}
+        folded={folds && ownCaret ? folded : undefined}
         endRoom={loneAdd && stacked && !sidebar}
       />
     );
@@ -1432,7 +1440,7 @@ export function ListSection({
     );
 
   const expansion =
-    sidebar && folds
+    sidebar && folds && !ownCaret
       ? { isExpanded: !folded, onIsExpandedChange: (expanded: boolean) => setFolded(!expanded) }
       : {};
 

@@ -543,7 +543,7 @@ export function rowPlacement(
         ? []
         : [
             listRowInsets({
-              leading: inset.margin,
+              leading: inset.margin + indent,
               trailing: inset.margin,
               top: sidebarVertical,
               bottom: sidebarVertical,
@@ -1846,14 +1846,15 @@ export function TaskRow(props: TaskRowProps) {
       />
     );
 
-  const indent = grouped
-    ? depth * column
-    : depth * column + look.column.gutter + lead - LEAD_COLUMN.ROW.span;
+  const system = useContext(RowSystemLookContext);
+
+  const indent =
+    grouped || system
+      ? depth * column
+      : depth * column + look.column.gutter + lead - LEAD_COLUMN.ROW.span;
 
   const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
   const pullRequestMarked = props.pullRequest !== undefined;
-
-  const system = useContext(RowSystemLookContext);
 
   const badged = props.agent !== undefined && props.agent.badged !== false && !system;
 
