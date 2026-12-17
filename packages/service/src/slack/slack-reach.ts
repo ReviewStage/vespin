@@ -35,6 +35,19 @@ export const SLACK_USE = { POST: "post", READ: "read" } as const;
 
 type SlackUse = (typeof SLACK_USE)[keyof typeof SLACK_USE];
 
+export function reachedChannels(
+  bot: SlackAgentBot,
+): Effect.Effect<Option.Option<readonly SlackChannel[]>> {
+  return bot.channels.pipe(
+    Effect.catchTag("SlackBotFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning("The Slack bot could not read the team's channels", failure.message),
+        Option.none(),
+      ),
+    ),
+  );
+}
+
 function channelNamed(channels: readonly SlackChannel[], named: string): SlackChannel | undefined {
   const name = named.replace(/^#/u, "");
 
@@ -82,7 +95,7 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
     (use === SLACK_USE.POST || threadTs === current.threadTs);
 
   if (inCurrent) return Result.succeed({ id: named });
-  const listed = yield* reach.bot.channels;
+  const listed = yield* reachedChannels(reach.bot);
 
   if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
   const channel = channelNamed(listed.value, named);

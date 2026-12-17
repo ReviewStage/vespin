@@ -98,6 +98,7 @@ import {
 import {
   type SlackAgentBot,
   SlackBot,
+  type SlackBotFailure,
   type SlackMessageContent,
   type SlackTeammate,
   type SlackThreadMessage,
@@ -445,13 +446,55 @@ function sharedFileName(file: SharedFile, unnamed: string): string {
   return name === "" ? unnamed : name;
 }
 
+function downloaded(bot: SlackWorkspaceBot, url: string, maxBytes: number) {
+  return bot.download(url, maxBytes).pipe(
+    Effect.catchTag("SlackFileFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning("a shared Slack file was not read, so the agent goes without it", {
+          failure: failureKind(failure),
+        }),
+        Option.none<Uint8Array>(),
+      ),
+    ),
+  );
+}
+
+function linkOrNone(link: Effect.Effect<Option.Option<string>, SlackBotFailure>) {
+  return link.pipe(
+    Effect.catchTag("SlackBotFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning("a Slack message's link was not read, so the agent goes without it", {
+          failure: failure.message,
+        }),
+        Option.none<string>(),
+      ),
+    ),
+  );
+}
+
+function told(
+  bot: SlackWorkspaceBot,
+  channel: string,
+  thread: string,
+  content: SlackMessageContent,
+) {
+  return bot.reply(channel, thread, content).pipe(
+    Effect.asVoid,
+    Effect.catch((failure) =>
+      Effect.logWarning("the Slack bot could not reply in a thread", {
+        failure: failure.message,
+      }),
+    ),
+  );
+}
+
 const readSharedImage = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
   file: SharedFile,
   room: number,
 ) {
   for (const url of sharedImageUrls(file)) {
-    const read = yield* bot.download(url, Math.min(room, AGENT_BOUNDS.MAX_IMAGE_BYTES));
+    const read = yield* downloaded(bot, url, Math.min(room, AGENT_BOUNDS.MAX_IMAGE_BYTES));
 
     if (Option.isNone(read)) continue;
     const mediaType = sniffImageType(read.value);
@@ -472,7 +515,7 @@ const readSharedPdf = Effect.fnUntraced(function* (
   url: string,
   room: number,
 ) {
-  const read = yield* bot.download(url, Math.min(room, AGENT_BOUNDS.MAX_PDF_BYTES));
+  const read = yield* downloaded(bot, url, Math.min(room, AGENT_BOUNDS.MAX_PDF_BYTES));
 
   if (Option.isNone(read) || !startsLikePdf(read.value)) return Option.none();
 
@@ -499,7 +542,7 @@ const readSharedFile = Effect.fnUntraced(function* (
   url: string,
   room: number,
 ) {
-  const read = yield* bot.download(url, Math.min(room, SHARED_FILE_BYTES));
+  const read = yield* downloaded(bot, url, Math.min(room, SHARED_FILE_BYTES));
 
   if (Option.isNone(read) || read.value.byteLength === 0) return Option.none();
   const bytes = read.value;
@@ -643,14 +686,24 @@ function refusalReply(what: string, cause: unknown): SlackMessageContent {
 
 export const memberIn = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
-  email: Effect.Effect<Option.Option<string>>,
+  email: Effect.Effect<Option.Option<string>, SlackBotFailure>,
   organizationId: string,
   addressed: { readonly teamId: string; readonly slackUserId: string },
 ) {
   const kept = yield* bot.memberOf(addressed.teamId, addressed.slackUserId);
 
   if (Option.isSome(kept)) return kept;
-  const held = yield* email;
+
+  const held = yield* email.pipe(
+    Effect.catchTag("SlackBotFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning("a Slack person's email was not read, so no member is matched by it", {
+          failure: failure.message,
+        }),
+        Option.none<string>(),
+      ),
+    ),
+  );
 
   if (Option.isNone(held)) return Option.none<string>();
   const found = yield* slackMemberByEmail(organizationId, held.value);
@@ -944,7 +997,8 @@ const continueFromSlack = Effect.fnUntraced(function* (
   );
 
   if (Result.isFailure(started)) {
-    yield* bot.reply(
+    yield* told(
+      bot,
       addressed.channel,
       thread,
       refusalReply("continue the agent", started.failure),
@@ -998,14 +1052,14 @@ const sendToAgent = Effect.fnUntraced(function* (
 
   if (Option.isNone(agent)) {
     if (!addressed.overheard) {
-      yield* bot.reply(addressed.channel, threadOf(addressed), plainReply("That agent is gone."));
+      yield* told(bot, addressed.channel, threadOf(addressed), plainReply("That agent is gone."));
     }
 
     return;
   }
 
   if (teammate === undefined) yield* memberMessaged(userId);
-  const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
+  const permalink = yield* linkOrNone(bot.permalink(addressed.channel, addressed.ts));
   const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
   const manager = agent.value.kind === AGENT_KIND.MANAGER;
   const kept = { organizationId, channelId: addressed.channel, threadTs: threadOf(addressed) };
@@ -1100,7 +1154,8 @@ const sendToAgent = Effect.fnUntraced(function* (
   }
 
   if (Result.isFailure(sent)) {
-    yield* bot.reply(
+    yield* told(
+      bot,
       addressed.channel,
       threadOf(addressed),
       refusalReply("send that to the agent", sent.failure),
@@ -1179,7 +1234,7 @@ const startFromSlack = Effect.fnUntraced(function* (
   const earlier = earlierInThread(messages, heard);
   const naming = yield* mentionNaming(bot, heard, organizationId, userId);
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
-  const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
+  const permalink = yield* linkOrNone(bot.permalink(addressed.channel, addressed.ts));
   const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
   const made = yield* Effect.result(slackTaskOf(addressed, organizationId, userId, repository));
 
@@ -1187,7 +1242,8 @@ const startFromSlack = Effect.fnUntraced(function* (
     yield* Effect.logWarning("a Slack message's task was not made", {
       failure: failureKind(made.failure),
     });
-    yield* bot.reply(
+    yield* told(
+      bot,
       addressed.channel,
       thread,
       refusalReply("start an agent", { error: HOSTED_API_ERROR.UNAVAILABLE }),
@@ -1215,7 +1271,7 @@ const startFromSlack = Effect.fnUntraced(function* (
   );
 
   if (Result.isFailure(started)) {
-    yield* bot.reply(addressed.channel, thread, refusalReply("start an agent", started.failure));
+    yield* told(bot, addressed.channel, thread, refusalReply("start an agent", started.failure));
 
     return;
   }
@@ -1335,7 +1391,7 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
 
       if (Option.isNone(member)) {
         if (!addressed.overheard) {
-          yield* bot.reply(addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
+          yield* told(bot, addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
         }
 
         return;
@@ -1365,7 +1421,7 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
     return;
   }
 
-  yield* answering.reply(addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
+  yield* told(answering, addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
 });
 
 const actOnManagerAddressed = Effect.fnUntraced(function* (
@@ -1401,7 +1457,7 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
     yield* Effect.logWarning("a Slack teammate could not be read", read.failure.message);
 
     if (!addressed.overheard) {
-      yield* bot.reply(addressed.channel, thread, plainReply(SLACK_REPLY.UNREAD_TEAMMATE));
+      yield* told(bot, addressed.channel, thread, plainReply(SLACK_REPLY.UNREAD_TEAMMATE));
     }
 
     return;
@@ -1411,7 +1467,7 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
 
   if (Option.isNone(member) && Option.isNone(teammate)) {
     if (!addressed.overheard) {
-      yield* bot.reply(addressed.channel, thread, plainReply(SLACK_REPLY.NOT_TEAMMATE));
+      yield* told(bot, addressed.channel, thread, plainReply(SLACK_REPLY.NOT_TEAMMATE));
     }
 
     return;

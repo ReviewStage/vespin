@@ -36,6 +36,7 @@ import { SlackApp, slackAppService } from "./slack-app.js";
 import {
   SlackBot,
   SlackBotFailure,
+  SlackFileFailure,
   type SlackWebApi,
   slackBotFromEnvironment,
   slackBotOver,
@@ -363,6 +364,63 @@ it.layer(getTestDB())("the Slack bot", (it) => {
       Effect.provideService(SlackApp, slackAppService(undefined, [])),
       Effect.provide(NO_GITHUB),
     ),
+  );
+
+  it.effect(
+    "hands a call Slack refuses to its caller with Slack's code, and posts a message whose file Slack would not take saying so",
+    () => {
+      const posted: Readonly<Record<string, string>>[] = [];
+
+      const slack: SlackWebApi = (method, args) => {
+        if (method === "chat.postMessage" && args.channel === "C0001") {
+          posted.push(args);
+
+          return Effect.succeed({ ok: true, channel: "C0001", ts: POSTED.ts });
+        }
+
+        return Effect.fail(new SlackBotFailure({ method, code: "ratelimited" }));
+      };
+
+      const transfer = {
+        ...slackFileTransferFake(),
+        read: () => Effect.fail(new SlackFileFailure()),
+      };
+
+      return Effect.gen(function* () {
+        const bot = yield* slackBotOver(slack, transfer).forWorkspace(randomUUID());
+
+        const refused = yield* Effect.all([
+          Effect.flip(bot.post("C0002", CONTENT)),
+          Effect.flip(bot.permalink("C0001", "1.0")),
+          Effect.flip(bot.userName("U0001")),
+          Effect.flip(bot.channels),
+          Effect.flip(bot.message("C0001", "1.0")),
+        ]);
+
+        expect(refused.map((failure) => failure.message)).toEqual([
+          "Slack answered chat.postMessage with ratelimited",
+          "Slack answered chat.getPermalink with ratelimited",
+          "Slack answered users.info with ratelimited",
+          "Slack answered conversations.list with ratelimited",
+          "Slack answered conversations.replies with ratelimited",
+        ]);
+        expect(yield* Effect.flip(bot.download("https://files.slack.com/a.png", 10))).toEqual(
+          new SlackFileFailure(),
+        );
+
+        const sent = yield* bot.reply("C0001", "1.0", {
+          ...CONTENT,
+          files: [{ name: "shot.png", bytes: new Uint8Array([1, 2, 3]) }],
+          withUnsent: (unsent) => ({
+            text: `${CONTENT.text}; ${unsent.map((file) => file.name).join()} was not sent`,
+            blocks: [],
+          }),
+        });
+
+        expect(sent).toEqual(Option.some({ channel: "C0001", ts: POSTED.ts }));
+        expect(posted.map((args) => args.text)).toEqual([`${CONTENT.text}; shot.png was not sent`]);
+      });
+    },
   );
 
   it.effect(

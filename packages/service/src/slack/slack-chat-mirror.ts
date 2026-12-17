@@ -35,9 +35,12 @@ import {
   type SlackAgentBot,
   type SlackBlock,
   SlackBot,
+  type SlackMessage,
   type SlackMessageContent,
+  type SlackTeammate,
   type SlackUpload,
   type SlackWorkspaceBot,
+  slackFailureWords,
 } from "./slack-bot.js";
 import {
   type ChatAsk,
@@ -216,6 +219,15 @@ function memberFaceOf(
 
   const slackCard = Effect.flatMap(bot.memberSlackId(userId), (slackUserId) =>
     Option.isSome(slackUserId) ? bot.userCard(slackUserId.value) : Effect.succeedNone,
+  ).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning("A member's Slack face was not read, so their own picture stands in", {
+          failure: slackFailureWords(failure),
+        }),
+        Option.none<SlackTeammate>(),
+      ),
+    ),
   );
 
   return Effect.gen(function* () {
@@ -477,11 +489,18 @@ export function postChatReplyToSlack(
 
     const sender = "member" in author ? yield* memberSender(bot, author) : undefined;
 
-    const posted = yield* bot.reply(
-      channelId,
-      threadTs,
-      sender === undefined ? content : { ...content, sender },
-    );
+    const posted = yield* bot
+      .reply(channelId, threadTs, sender === undefined ? content : { ...content, sender })
+      .pipe(
+        Effect.catch((failure) =>
+          Effect.as(
+            Effect.logWarning("A chat reply was not mirrored in Slack", {
+              failure: slackFailureWords(failure),
+            }),
+            Option.none<SlackMessage>(),
+          ),
+        ),
+      );
 
     if (Option.isSome(posted) && author.messageId !== undefined) {
       yield* recordSlackChatMessage({

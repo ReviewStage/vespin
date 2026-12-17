@@ -44,6 +44,7 @@ import {
   joinWorkspace,
   openManagerAgent,
   openRunningTurn,
+  openWorkspace,
   startTask,
 } from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE, AGENT_PAYER } from "@repo/features/agent-wire";
@@ -60,6 +61,7 @@ import {
   ConfigProvider,
   DateTime,
   Effect,
+  Exit,
   Layer,
   Option,
   Redacted,
@@ -95,8 +97,8 @@ import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integr
 import { recordingHarness } from "../testing/native-harness-fake.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
-import { postTurnToSlack } from "./slack-agent-starts.js";
-import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
+import { postTurnToSlack, slackEventInbound } from "./slack-agent-starts.js";
+import { SlackBot, SlackBotFailure, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { SlackChoiceSchema } from "./slack-chat-asks.js";
 import {
   editChatAnswerInSlack,
@@ -358,6 +360,39 @@ const BEACON_INSTALLATION: InstallationFixture = {
   repositories: [{ owner: "Acme", name: "Beacon" }],
 };
 
+const routeServices = (
+  bot: Layer.Layer<SlackBot>,
+  after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
+  blobs: Layer.Layer<never> = memoryBlobStore().layer,
+) =>
+  Effect.gen(function* () {
+    return Layer.mergeAll(
+      memorySandbox().layer,
+      blobs,
+      Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Database, yield* Database),
+      Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      Layer.succeed(HostedEnvironment, ENVIRONMENT),
+      githubReaching([RELAY_INSTALLATION, BEACON_INSTALLATION]).layer,
+      modelCatalogOf([
+        {
+          id: AGENT_DEFAULT_CHOICE.model,
+          name: "Claude Opus 5.5",
+          provider: MODEL_PROVIDER.ANTHROPIC,
+          efforts: ["low", "medium", "high", "max"],
+        },
+      ]),
+      HARNESS.layer,
+      integrationConnectOf(() => ({ ...CONNECTOR_ASKED_NOTHING, configured: false })),
+      Layer.succeed(SentryApp, sentryAppService(undefined, [])),
+      bot,
+      after,
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({ SLACK_APP_SIGNING_SECRET: SIGNING_SECRET }),
+      ),
+    );
+  });
+
 const answerOn =
   (app: typeof slackEventsApp) =>
   (
@@ -367,31 +402,7 @@ const answerOn =
     blobs: Layer.Layer<never> = memoryBlobStore().layer,
   ) =>
     Effect.gen(function* () {
-      const services = Layer.mergeAll(
-        memorySandbox().layer,
-        blobs,
-        Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-        Layer.succeed(Database, yield* Database),
-        Layer.succeed(Clock.Clock, yield* Clock.Clock),
-        Layer.succeed(HostedEnvironment, ENVIRONMENT),
-        githubReaching([RELAY_INSTALLATION, BEACON_INSTALLATION]).layer,
-        modelCatalogOf([
-          {
-            id: AGENT_DEFAULT_CHOICE.model,
-            name: "Claude Opus 5.5",
-            provider: MODEL_PROVIDER.ANTHROPIC,
-            efforts: ["low", "medium", "high", "max"],
-          },
-        ]),
-        HARNESS.layer,
-        integrationConnectOf(() => ({ ...CONNECTOR_ASKED_NOTHING, configured: false })),
-        Layer.succeed(SentryApp, sentryAppService(undefined, [])),
-        bot,
-        after,
-        ConfigProvider.layer(
-          ConfigProvider.fromUnknown({ SLACK_APP_SIGNING_SECRET: SIGNING_SECRET }),
-        ),
-      );
+      const services = yield* routeServices(bot, after, blobs);
 
       const { handler, dispose } = HttpRouter.toWebHandler(
         app.pipe(HttpRouter.provideRequest(services)),
@@ -649,6 +660,61 @@ const conversationWords = (conversationId: string) =>
   );
 
 it.layer(SUITE)("our Slack route", (it) => {
+  it.effect(
+    "a mention Slack will not let the bot read or answer still settles, so the queue never acts on it twice",
+    () =>
+      Effect.gen(function* () {
+        const calls: SlackCall[] = [];
+        const fake = fakeSlack(calls);
+
+        const refusing = slackBotOver((method, args) =>
+          method === "users.info" || method === "chat.postMessage"
+            ? Effect.andThen(
+                Effect.sync(() => calls.push({ method, args })),
+                Effect.fail(new SlackBotFailure({ method, code: "ratelimited" })),
+              )
+            : fake(method, args),
+        );
+
+        const owner = yield* openGithubUser();
+        const organizationId = yield* openWorkspace(owner);
+        yield* linkSlackInstallation({
+          organizationId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+
+        const { work } = slackEventInbound(
+          {
+            type: "event_callback",
+            team_id: "T0001",
+            event_id: `Ev${randomUUID()}`,
+            authorizations: [{ user_id: "UBOT" }],
+            event: {
+              type: "app_mention",
+              user: "U0STRANGER",
+              text: "<@UBOT> find the flakiest test and fix it",
+              ts: "1700000002.000300",
+              channel: "C0001",
+            },
+          },
+          false,
+        );
+
+        const services = yield* routeServices(Layer.succeed(SlackBot, refusing));
+        const settled = yield* Effect.exit(Effect.provide(work ?? Effect.void, services));
+
+        expect(work).toBeDefined();
+        expect(Exit.isSuccess(settled)).toBe(true);
+        expect(
+          calls.flatMap(({ method }) =>
+            method === "users.info" || method === "chat.postMessage" ? [method] : [],
+          ),
+        ).toEqual(["users.info", "chat.postMessage"]);
+      }),
+  );
+
   it.effect("a Manager's app takes events and presses only when signed with its own secret", () =>
     Effect.gen(function* () {
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
