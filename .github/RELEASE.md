@@ -132,9 +132,12 @@ links stand on their own lines under its prose and above its screenshot. Entries
 show, and linked repository-relative so GitHub renders them too. Each is taken from the
 release's own build in fixture mode, staged for the one feature it shows, and framed by
 `scripts/changelog-screenshot.sh`; the `changelog-screenshots` skill
-(`.agents/skills/changelog-screenshots`) is the method. A picture shows the state the
-feature is for, with synthetic data only (the `acme` organization), no development
-chrome, and realistic recent times. A UI change gets a new screenshot in the release that
+(`.agents/skills/changelog-screenshots`) is the method and names the signed-in account
+every picture uses. A section gets a picture only where one helps, and no two share a
+composition. Each is the whole window at 1600 by 1000 points or, with `--crop`, a
+same-height close-up cut from it. A picture shows the state the feature is for, never an
+error or empty state unless that state is the news, with synthetic data only (the `acme`
+organization), no development chrome, and times minutes or days before the capture. A UI change gets a new screenshot in the release that
 changed it, and a screenshot redone later is taken from that release's commit.
 
 ## Rehearse the release
