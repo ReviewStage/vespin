@@ -302,12 +302,13 @@ Coding agents and Managers, newest first, 50 a page, with each one's status, mod
 
 ### read_agent
 
-One agent: what list_agents says of it, the messages waiting in its queue, and the newest pictures it showed. Its transcript is read_agent_transcript's, and its branch and pull request read_agent_changes'. The agent isn't told.
+One agent: what list_agents says of it, the messages waiting in its queue, and the newest pictures it showed, unless you leave them out. Its transcript is read_agent_transcript's, and its branch and pull request read_agent_changes'. The agent isn't told.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
 | `includeInstructions` | boolean | When true, include a Manager's resolved standing instructions as agent.instructions (omitted by default and for coding agents). |
+| `includePictures` | boolean | false to leave out the pictures the agent showed, which can come to megabytes, where you want only where it stands, such as its title or status; true or left out attaches them. |
 
 ### read_agent_transcript
 

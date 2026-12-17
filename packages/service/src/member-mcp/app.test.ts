@@ -1282,7 +1282,7 @@ const decodePicturedAnswer = Schema.decodeUnknownSync(
 );
 
 it.effect(
-  "reading a task lists its pages with who showed them, and reading an agent or its transcript hands back the pictures it showed as image content, at most the bound, passing over one whose file is gone",
+  "reading a task lists its pages with who showed them, and reading an agent or its transcript hands back the pictures it showed as image content, at most the bound, passing over one whose file is gone, unless the read leaves them out",
   () =>
     Effect.gen(function* () {
       const blobs = memoryBlobStore();
@@ -1397,6 +1397,11 @@ it.effect(
       const task = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: rows.taskId });
       const agent = yield* call(MEMBER_MCP_TOOL.READ_AGENT, { agentId: rows.agentId });
 
+      const bare = yield* call(MEMBER_MCP_TOOL.READ_AGENT, {
+        agentId: rows.agentId,
+        includePictures: false,
+      });
+
       const transcript = yield* call(MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT, {
         agentId: rows.agentId,
       });
@@ -1413,6 +1418,10 @@ it.effect(
       ]);
 
       const newest = rows.pictureIds.toReversed().slice(1, 1 + SHOWN_PICTURE_BOUNDS.MAX_PICTURES);
+
+      expect(bare.answer.status).toBe("accepted");
+      expect(bare.answer.pictures).toBeUndefined();
+      expect(bare.images).toEqual([]);
 
       for (const read of [agent, transcript]) {
         expect(read.answer.pictures.map((picture: { id: string }) => picture.id)).toEqual(newest);
