@@ -59,7 +59,7 @@ import {
   refOf,
 } from "./lived-in-people.js";
 import { LIVED_IN_MEDIA } from "./lived-in-pictures.js";
-import { SCRIPTED_AGENT } from "./lived-in-script.js";
+import { LIVED_IN_PLAYING, SCRIPTED_AGENT } from "./lived-in-script.js";
 import {
   type InboxSpec,
   LIVED_IN_MANAGER_KEY,
@@ -177,7 +177,7 @@ function livedInCast(variant: number): LivedInCast {
   };
 }
 
-const CAST = livedInCast(LIVED_IN_VARIANT);
+const CAST = livedInCast(LIVED_IN_VARIANT ?? LIVED_IN_PLAYING.variant);
 
 function inboxMessage(id: string, line: InboxSpec["thread"][number]): InboxMessage {
   if (line.from !== undefined) {

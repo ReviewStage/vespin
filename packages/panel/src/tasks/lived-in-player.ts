@@ -21,11 +21,12 @@ import {
   BEAT_TRIGGER,
   type Beat,
   type BeatStep,
-  LIVED_IN_BEATS,
   LIVED_IN_OFF_SCRIPT_CHAT_REPLIES,
   LIVED_IN_OFF_SCRIPT_INBOX,
+  LIVED_IN_PLAYING,
   offScriptChat,
   type ScriptedPicture,
+  STORY_CLOCK,
 } from "./lived-in-script.js";
 import type { InboxSpec, StorySpec } from "./lived-in-stories.js";
 import {
@@ -347,6 +348,7 @@ async function playStep(step: BeatStep, stage: Stage): Promise<void> {
 
       return;
     case BEAT_STEP.LATER:
+      if (LIVED_IN_PLAYING.storyClock !== STORY_CLOCK.STEPPED) return;
       played.skew += step.minutes * MINUTE_MS;
       moved();
   }
@@ -372,7 +374,7 @@ function play(steps: readonly BeatStep[], stage: Stage): void {
 }
 
 function chatBeat(agentId: string, text: string): Beat | undefined {
-  return LIVED_IN_BEATS.find(
+  return LIVED_IN_PLAYING.beats.find(
     ({ when }) =>
       when.kind === BEAT_TRIGGER.CHAT &&
       livedInChatAgentId(when.agent) === agentId &&
@@ -399,7 +401,7 @@ export function playChat(agentId: string, text: string, clientKey: string): void
 }
 
 export function playInboxAnswer(item: InboxItem, chose: readonly string[]): void {
-  const beat = LIVED_IN_BEATS.find(
+  const beat = LIVED_IN_PLAYING.beats.find(
     ({ when }) =>
       when.kind === BEAT_TRIGGER.INBOX_ANSWER &&
       when.title === item.title &&
