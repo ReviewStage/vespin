@@ -137,6 +137,7 @@ export const CREDENTIAL_WORDS = {
   MANAGE_USAGE: "Manage usage in ChatGPT",
   USING_RESET: "Using reset",
   API_KEY: "API key",
+  ADD_API_KEY: "Add API key",
   CUSTOM_ENDPOINT: "Custom endpoint",
   MORE_OPTIONS: "More options",
   CANCEL: "Cancel",
@@ -293,6 +294,12 @@ function signInWords(plan: SubscriptionKeySummary): string {
     default:
       return CREDENTIAL_WORDS.CHATGPT_EXPIRED;
   }
+}
+
+export function planFixAddsKey(provider: PlanProvider, plan: SubscriptionKeySummary): boolean {
+  return (
+    provider === PROVIDER_KEY_PROVIDER.ANTHROPIC && plan.status === PROVIDER_KEY_STATUS.INELIGIBLE
+  );
 }
 
 export function signInFix(plan: SubscriptionKeySummary): string {
