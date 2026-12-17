@@ -29,6 +29,7 @@ import {
   setRunActions,
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { joinWorkspace, openInboxItem, openTaskAgent, openWorkspace } from "@repo/database/testing";
 import { QUEUE_DELIVERY, QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
@@ -54,7 +55,7 @@ import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACTION_RESULT_STATUS, MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
@@ -350,6 +351,90 @@ it.effect(
 
       expect(answers.filter((answer) => answer.isError === true)).toEqual([]);
       expect(read).toEqual({ messages: [app, app], revisions: [undefined, app] });
+    }),
+);
+
+it.effect(
+  "read_inbox names a member's answer by its writer, and an answer whose writer no longer stands as someone",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+        const agent = yield* openTaskAgent(member.userId, workspace, task.id);
+
+        return {
+          workspace,
+          asked: yield* openInboxItem(member.userId, workspace, task.id, agent, true),
+        };
+      }).pipe(Effect.provide(services));
+
+      const askId = yield* readInboxItem(member.userId, rows.asked).pipe(
+        Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
+        Effect.provide(services),
+      );
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const writersOf = () =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(
+            await client.callTool({
+              name: MEMBER_MCP_TOOL.READ_INBOX,
+              arguments: { workspace: `workspace-${rows.workspace}` },
+            }),
+          );
+
+          return decodeInbox(JSON.parse(answer.content[0].text))
+            .threads.filter(({ id }) => id === rows.asked)
+            .flatMap(({ thread }) => thread.map(({ from }) => from))
+            .toSorted();
+        });
+
+      yield* Effect.promise(() =>
+        client.callTool({
+          name: MEMBER_MCP_TOOL.ANSWER_ASK,
+          arguments: {
+            threadId: rows.asked,
+            askId,
+            answer: { reply: INBOX_REPLY.CHOSE, choices: ["Approve"] },
+          },
+        }),
+      );
+
+      const named = yield* writersOf();
+
+      yield* Effect.flatMap(Database, (db) =>
+        db
+          .update(inboxMessage)
+          .set({ userId: null })
+          .where(
+            and(
+              eq(inboxMessage.itemId, rows.asked),
+              eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+            ),
+          ),
+      ).pipe(Effect.provide(services));
+
+      const unnamed = yield* writersOf();
+
+      yield* Effect.promise(() => client.close());
+
+      expect({ named, unnamed }).toEqual({
+        named: ["agent", "you"],
+        unnamed: ["agent", "someone"],
+      });
     }),
 );
 
