@@ -5,6 +5,8 @@ const CREDENTIAL_PATTERN =
 
 const KEPT_PATH = /^(?:\/[A-Za-z0-9/_-]*|[a-z0-9_-]*\/[a-z0-9/_-]*)$/u;
 
+const RANDOM_SEGMENT = /^(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{16,}$/u;
+
 const PATH_SEPARATOR = "/";
 
 const REDACTED = "[redacted]";
@@ -15,9 +17,11 @@ export function redactCredentials(message: string): string {
 
 function redactedRun(run: string): string {
   if (!KEPT_PATH.test(run)) return REDACTED;
+  const segments = run.split(PATH_SEPARATOR);
 
-  return run
-    .split(PATH_SEPARATOR)
+  if (segments.some((segment) => RANDOM_SEGMENT.test(segment))) return REDACTED;
+
+  return segments
     .map((segment) => segment.replace(CREDENTIAL_PATTERN, REDACTED))
     .join(PATH_SEPARATOR);
 }
