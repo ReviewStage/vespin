@@ -16,10 +16,13 @@ import { endedAt } from "../testing/agent-turns.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
 import { AGENT_WAIT_OUTCOME, runWaitForAgent, waitCursorBefore } from "./wait.js";
 
+const CLIENT_TOOL_TIMEOUT_SECONDS = 60;
+
 const decodeWait = Schema.decodeUnknownSync(
   Schema.Struct({
     outcome: Schema.String,
     cursor: Schema.String,
+    waitedSeconds: Schema.Number,
     asks: Schema.Array(Schema.Struct({ threadId: Schema.String })),
   }),
 );
@@ -33,7 +36,7 @@ const untilJoined = <A, E>(held: Fiber.Fiber<A, E>) =>
 
 it.layer(getTestDB())("wait_for_agent", (it) => {
   it.effect(
-    "a cursor taken before a send holds past the turn that stood when it was taken, where a wait with none answers that turn as ended",
+    "a cursor taken before a send holds past the turn that stood when it was taken, answering still working within an MCP client's 60-second tool limit, where a wait with none answers that turn as ended",
     () =>
       Effect.gen(function* () {
         const userId = yield* openGithubUser();
@@ -52,6 +55,7 @@ it.layer(getTestDB())("wait_for_agent", (it) => {
 
         expect(unnamed).toMatchObject({ outcome: AGENT_WAIT_OUTCOME.ENDED });
         expect(waited).toMatchObject({ outcome: AGENT_WAIT_OUTCOME.STILL_WORKING, cursor });
+        expect(decodeWait(waited).waitedSeconds).toBeLessThan(CLIENT_TOOL_TIMEOUT_SECONDS);
       }).pipe(Effect.provide(modelCatalogOf([]))),
   );
 

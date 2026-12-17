@@ -17,7 +17,7 @@ import { heldUntil } from "../http/held-read.js";
 import { memberAgentInboxItems } from "../inbox/inbox-store.js";
 
 export const AGENT_WAIT = {
-  HOLD_SECONDS: 240,
+  HOLD_SECONDS: 50,
   POLL: Duration.seconds(2),
   PART_CHARS: 16,
   ASK_CHARS: 8,
