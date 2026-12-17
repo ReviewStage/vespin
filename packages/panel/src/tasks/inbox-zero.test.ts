@@ -3,7 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { INBOX_ZERO_VIEW, InboxZero, type InboxZeroView } from "./inbox-zero.js";
+import { cardsHeld, INBOX_ZERO_VIEW, InboxZero, type InboxZeroView } from "./inbox-zero.js";
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
@@ -39,4 +39,27 @@ test("Focus and Mail tell a member who never had a card that nothing waits on th
     expect(drawn(view, false)).not.toContain("Inbox zero");
     expect(drawn(view, true)).toContain("Inbox zero");
   }
+});
+
+function Deck({ count }: { readonly count: number }): React.JSX.Element {
+  const hadCards = cardsHeld(count, "workspace-1", "reader-1");
+
+  return createElement(InboxZero, { view: INBOX_ZERO_VIEW.FOCUS, hadCards, toFeed: undefined });
+}
+
+test("a view that held a card keeps Inbox zero once its last card drops out, even after the view is left and opened again", () => {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+
+  act(() => root?.render(createElement(Deck, { count: 1 })));
+  act(() => root?.render(createElement(Deck, { count: 0 })));
+
+  expect(host.textContent).toContain("Inbox zero");
+
+  act(() => root?.unmount());
+  root = createRoot(host);
+  act(() => root?.render(createElement(Deck, { count: 0 })));
+
+  expect(host.textContent).toContain("Inbox zero");
 });

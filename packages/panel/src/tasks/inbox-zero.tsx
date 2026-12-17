@@ -18,6 +18,28 @@ const INBOX_ZERO_WORDS = {
   },
 } as const;
 
+const HELD_CARDS = new Map<string | undefined, Set<string | undefined>>();
+
+function heldBefore(workspaceId: string | undefined, readerId: string | undefined): boolean {
+  return HELD_CARDS.get(workspaceId)?.has(readerId) === true;
+}
+
+function keepHeld(workspaceId: string | undefined, readerId: string | undefined): void {
+  const readers = HELD_CARDS.get(workspaceId) ?? new Set<string | undefined>();
+  readers.add(readerId);
+  HELD_CARDS.set(workspaceId, readers);
+}
+
+export function cardsHeld(
+  count: number,
+  workspaceId: string | undefined,
+  readerId: string | undefined,
+): boolean {
+  if (count > 0) keepHeld(workspaceId, readerId);
+
+  return heldBefore(workspaceId, readerId);
+}
+
 export function InboxZero({
   view,
   hadCards,

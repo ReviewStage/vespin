@@ -127,7 +127,7 @@ import {
   mailRuns,
   mailStep,
 } from "./inbox-mail-model.js";
-import { INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
+import { cardsHeld, INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
 import { clippedLineFiles, SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
 import { AgentPlaceMentions, HolderPlaceMentions } from "./task-mentions.js";
@@ -562,6 +562,8 @@ function MailPanes({
     [groups, threads, readerId, now, managerId],
   );
 
+  const heldCards = cardsHeld(cards.length, tasks.workspace?.id, readerId);
+
   const [deck, setDeck] = useState<InboxDeck>(EMPTY_INBOX_DECK);
   const view = deckView(deck, cards, DECK_START, now);
 
@@ -689,7 +691,7 @@ function MailPanes({
           />
         ) : null}
         {reading || pending || failed ? null : (
-          <InboxZero view={INBOX_ZERO_VIEW.MAIL} hadCards={cards.length > 0} toFeed={toFeed} />
+          <InboxZero view={INBOX_ZERO_VIEW.MAIL} hadCards={heldCards} toFeed={toFeed} />
         )}
       </div>
     );
