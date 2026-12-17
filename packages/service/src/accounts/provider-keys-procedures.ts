@@ -50,7 +50,7 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { createRateBrake } from "../http/rate-brake.js";
+import { createRateBrake, RATE_BRAKE_BUCKET } from "../http/rate-brake.js";
 import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
 import {
@@ -78,12 +78,14 @@ import {
 import { type KeyRejection, providerKeyRejected } from "./provider-key-rejected.js";
 
 const SAVE_BRAKE = {
+  bucket: RATE_BRAKE_BUCKET.PROVIDER_KEY_SAVE,
   windowMs: Duration.toMillis(Duration.hours(1)),
   maxRequestsPerWindow: 10,
   maxTrackedUsers: 10_000,
 } as const;
 
 const DEVICE_POLL_BRAKE = {
+  bucket: RATE_BRAKE_BUCKET.PROVIDER_KEY_DEVICE_POLL,
   windowMs: Duration.toMillis(Duration.minutes(1)),
   maxRequestsPerWindow: 30,
   maxTrackedUsers: 10_000,

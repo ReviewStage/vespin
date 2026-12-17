@@ -20,11 +20,12 @@ import { CLASSIC_TOKEN_PREFIX, formatRefusal } from "@repo/github";
 import { DateTime, Duration, Effect, Redacted, Result } from "effect";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { hostedStoreOrUnavailable, type UserIdResolver } from "../http/http-effect.js";
-import { createRateBrake } from "../http/rate-brake.js";
+import { createRateBrake, RATE_BRAKE_BUCKET } from "../http/rate-brake.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
 import { GitHubApp } from "./github-app.js";
 
 const SAVE_BRAKE = {
+  bucket: RATE_BRAKE_BUCKET.GITHUB_TOKEN_SAVE,
   windowMs: Duration.toMillis(Duration.hours(1)),
   maxRequestsPerWindow: 10,
   maxTrackedUsers: 10_000,

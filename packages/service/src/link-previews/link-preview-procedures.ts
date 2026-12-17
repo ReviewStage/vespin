@@ -2,7 +2,7 @@ import { linkPreviewRouteOf } from "@repo/features/link-preview-route";
 import { LINK_PREVIEW_REFUSAL, type LinkPreviewAnswer } from "@repo/features/link-preview-wire";
 import { Cache, Duration, Effect, Exit, Option, Semaphore } from "effect";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
-import { createRateBrake } from "../http/rate-brake.js";
+import { createRateBrake, RATE_BRAKE_BUCKET } from "../http/rate-brake.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { webPageAddressOf } from "./link-address.js";
 import { readConnectionPreview, readThroughOwnConnections } from "./link-connection-read.js";
@@ -35,6 +35,7 @@ function withinDeadline<R>(
 }
 
 const ASK_BRAKE = {
+  bucket: RATE_BRAKE_BUCKET.LINK_PREVIEW_READ,
   windowMs: Duration.toMillis(Duration.minutes(1)),
   maxRequestsPerWindow: 60,
   maxTrackedUsers: 10_000,

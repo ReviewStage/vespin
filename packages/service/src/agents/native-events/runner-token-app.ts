@@ -24,7 +24,7 @@ import {
   hostedRefusing,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
-import { createRateBrake, type RateBrake } from "../../http/rate-brake.js";
+import { createRateBrake, RATE_BRAKE_BUCKET, type RateBrake } from "../../http/rate-brake.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { CODEX_TOKEN_MARGIN } from "../coder-host/codex-sessions.js";
 import { runsInSandbox } from "../machine/in-sandbox.js";
@@ -33,6 +33,7 @@ import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
 export const RUNNER_TOKEN_PATH = HOSTED_SERVICE_PATH.RUNNER_TOKEN;
 
 const RUNNER_TOKEN_BRAKE = {
+  bucket: RATE_BRAKE_BUCKET.RUNNER_TOKEN,
   windowMs: Duration.toMillis(Duration.minutes(10)),
   maxRequestsPerWindow: 20,
   maxTrackedUsers: 10_000,

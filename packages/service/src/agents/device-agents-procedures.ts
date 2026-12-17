@@ -59,7 +59,7 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { createRateBrake } from "../http/rate-brake.js";
+import { createRateBrake, RATE_BRAKE_BUCKET } from "../http/rate-brake.js";
 import {
   actsForDevice,
   bearerOnlyMiddleware,
@@ -99,10 +99,11 @@ const ADDRESS_HEADER = {
 const UNNAMED_ADDRESS = "unnamed";
 
 const PAIRING_START_BRAKE = {
+  bucket: RATE_BRAKE_BUCKET.DEVICE_PAIRING_START,
   windowMs: 10 * 60 * 1_000,
   maxRequestsPerWindow: 10,
   maxTrackedUsers: 10_000,
-};
+} as const;
 
 function requestAddressOf(request: Request): string | undefined {
   const named =

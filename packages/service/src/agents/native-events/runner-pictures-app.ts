@@ -13,7 +13,7 @@ import {
   hostedRefusing,
   readBodyBytesEffect,
 } from "../../http/http-effect.js";
-import { createRateBrake, type RateBrake } from "../../http/rate-brake.js";
+import { createRateBrake, RATE_BRAKE_BUCKET, type RateBrake } from "../../http/rate-brake.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { keepPictureNote } from "../../storage/attachment-keeps.js";
@@ -22,6 +22,7 @@ import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
 export const RUNNER_PICTURES_PATH = "/api/agents/runner-pictures";
 
 const RUNNER_PICTURES_BRAKE = {
+  bucket: RATE_BRAKE_BUCKET.RUNNER_PICTURES,
   windowMs: Duration.toMillis(Duration.minutes(10)),
   maxRequestsPerWindow: 300,
   maxTrackedUsers: 10_000,

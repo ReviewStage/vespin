@@ -1,4 +1,5 @@
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
+import { pruneExpiredRateBrakes } from "@repo/database/models/rate-brake-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
@@ -74,6 +75,7 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   },
   { name: "releaseDeletedSandboxes", caught: releaseDeletedSandboxes },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
+  { name: "pruneRateBrakes", caught: (now) => pruneExpiredRateBrakes(new Date(now)) },
 ];
 
 const STEP_BUDGET = Duration.seconds(

@@ -13,7 +13,7 @@ import {
   hostedRefusing,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { createRateBrake, type RateBrake } from "../http/rate-brake.js";
+import { createRateBrake, RATE_BRAKE_BUCKET, type RateBrake } from "../http/rate-brake.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { CODER_REFUSAL } from "./coder-host/bounds.js";
 import { agentGitHubCredential, CheckoutRefused } from "./coder-host/checkout.js";
@@ -43,6 +43,7 @@ const GIT_SERVICE = {
 const ALLOWED_SERVICES: ReadonlySet<string> = new Set(Object.values(GIT_SERVICE));
 
 const GIT_PROXY_BRAKE = {
+  bucket: RATE_BRAKE_BUCKET.SANDBOX_GIT_PROXY,
   windowMs: Duration.toMillis(Duration.minutes(10)),
   maxRequestsPerWindow: 600,
   maxTrackedUsers: 10_000,
