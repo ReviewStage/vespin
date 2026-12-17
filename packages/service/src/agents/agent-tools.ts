@@ -1483,7 +1483,7 @@ interface AgentReading {
   readonly face?: ManagerFace;
 }
 
-const standingsOf = (agents: readonly Agent[]) =>
+export const standingsOf = (agents: readonly Agent[]) =>
   Effect.gen(function* () {
     const standingOf = yield* standingsReached(
       agents.map((agent) => agent.conversationId),

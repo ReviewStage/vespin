@@ -32,7 +32,13 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { organization } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
-import { joinWorkspace, openInboxItem, openTaskAgent, openWorkspace } from "@repo/database/testing";
+import {
+  joinWorkspace,
+  openInboxItem,
+  openRunningTurn,
+  openTaskAgent,
+  openWorkspace,
+} from "@repo/database/testing";
 import { QUEUE_DELIVERY, QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_MACHINE, QUEUE_CHANGE } from "@repo/features/agent-wire";
@@ -692,6 +698,17 @@ it.effect(
       const ended = yield* later({ filter: LATER_FILTER.COMPLETED });
       yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: false });
       const unsaved = yield* later();
+      const idle = yield* call(MEMBER_MCP_TOOL.READ_AGENT_CHANGES, { agentId: rows.ownAgent });
+
+      yield* Effect.gen(function* () {
+        const { conversationId } = Option.getOrThrow(
+          yield* readAgent(member.userId, rows.ownAgent),
+        );
+
+        yield* openRunningTurn({ userId: member.userId, conversationId }, []);
+      }).pipe(Effect.provide(services));
+
+      const midTurn = yield* call(MEMBER_MCP_TOOL.READ_AGENT_CHANGES, { agentId: rows.ownAgent });
 
       yield* Effect.promise(() => client.close());
 
@@ -833,6 +850,13 @@ it.effect(
       );
 
       assert.deepEqual(after, strangerAsk);
+
+      expect(Object.keys(JSON.parse(idle.text))).not.toContain("notPushedYet");
+      expect(JSON.parse(midTurn.text)).toMatchObject({
+        branch: null,
+        pullRequest: null,
+        notPushedYet: expect.stringContaining("mid-turn"),
+      });
     }),
 );
 

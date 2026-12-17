@@ -135,7 +135,7 @@ Creates a task you own, with a description to start from where given, and no age
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace to make the task in, by the slug list_workspaces answered. (1–48 characters) |
 | `name` | string, required | The task's name, as the developer would name it in the sidebar: 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key. (1–200 characters) |
 | `repository` | string or null | The GitHub repository its agents work in, as owner/name, which the workspace's GitHub installation must reach, or null for none; required, but left out where you give a parentTaskId or subTaskIds, whose repository it takes. |
 | `brief` | string | The developer's own words about the task, which Vespin is handed when they open a call on it; their words where they gave them, left out otherwise. (up to 16000 characters) |
@@ -236,7 +236,7 @@ Adds a section to your sidebar.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace to make the section in, by the slug list_workspaces answered. (1–48 characters) |
 | `title` | string, required | The section's title, as the sidebar shows it, at most 60 characters. (1–60 characters) |
 | `emoji` | string | One emoji the section wears beside its title; leave it out for none. (up to 32 characters) |
 
