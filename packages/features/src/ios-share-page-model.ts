@@ -8,20 +8,14 @@ import { matchesTokens, searchTokens } from "./search-tokens.js";
 const RECENT_COUNT = 5;
 
 export const SHARE_PAGE_WORDS = {
-  TITLE: "Send to",
-  SEARCH: "Managers, agents, threads",
+  TITLE: "New message",
+  TO_LEAD: "To:",
   PLACEHOLDER: "Add a message",
   RECENT: "Recent",
   NO_MATCH: "No matches",
   CANCEL: "Cancel",
   NOT_SENT: "It didn't go. Send again to try it.",
 } as const;
-
-export const SHARE_KIND_HEADING = {
-  [SHARE_DESTINATION_KIND.MANAGER]: "Managers",
-  [SHARE_DESTINATION_KIND.THREAD]: "Inbox",
-  [SHARE_DESTINATION_KIND.AGENT]: "Agents",
-} as const satisfies Record<ShareDestinationKind, string>;
 
 const KIND_ORDER: readonly ShareDestinationKind[] = [
   SHARE_DESTINATION_KIND.MANAGER,
@@ -37,10 +31,6 @@ interface ShareKindSection {
 export interface ShareSections {
   readonly recent: readonly ShareDestination[];
   readonly kinds: readonly ShareKindSection[];
-}
-
-export function shareDestinationName(row: ShareDestination): string {
-  return row.kind === SHARE_DESTINATION_KIND.THREAD ? row.title : row.name;
 }
 
 function rowWords(row: ShareDestination): readonly string[] {

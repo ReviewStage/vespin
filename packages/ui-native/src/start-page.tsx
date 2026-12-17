@@ -91,7 +91,7 @@ export type ChipMenu = {
   readonly submenus?: readonly BarMenu[] | undefined;
 };
 
-export type ChipPlace =
+type ChipPlace =
   | {
       readonly face?: ManagerFaceValue | undefined;
       readonly harness?: ModelProvider | undefined;

@@ -31,7 +31,7 @@ public protocol ShareExtensionHost: AnyObject {
     emoji: String?,
     glyph: String?
   ) async
-  func setBar(title: String, search: String, close: String)
+  func setBar(title: String, close: String)
   func drawn()
   func finish()
 }
@@ -39,13 +39,10 @@ public protocol ShareExtensionHost: AnyObject {
 @MainActor
 public enum ShareExtensionBridge {
   public static weak var host: ShareExtensionHost?
-  public static let searched = Notification.Name("dev.vespin.ios.share.searched")
   nonisolated(unsafe) public static var colorScheme = "light"
 }
 
 public final class ShareExtensionModule: Module {
-  private var observer: NSObjectProtocol?
-
   public func definition() -> ModuleDefinition {
     Name("ShareExtension")
 
@@ -55,21 +52,6 @@ public final class ShareExtensionModule: Module {
 
     Function("colorScheme") { () -> String in
       ShareExtensionBridge.colorScheme
-    }
-
-    Events("onSearch")
-
-    OnStartObserving("onSearch") {
-      self.observer = NotificationCenter.default.addObserver(
-        forName: ShareExtensionBridge.searched, object: nil, queue: .main
-      ) { [weak self] note in
-        self?.sendEvent("onSearch", ["text": note.userInfo?["text"] as? String ?? ""])
-      }
-    }
-
-    OnStopObserving("onSearch") {
-      if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
-      self.observer = nil
     }
 
     AsyncFunction("sharedItems") { () async -> [String: Any] in
@@ -116,8 +98,8 @@ public final class ShareExtensionModule: Module {
       )
     }
 
-    AsyncFunction("setBar") { (title: String, search: String, close: String) async in
-      await ShareExtensionBridge.host?.setBar(title: title, search: search, close: close)
+    AsyncFunction("setBar") { (title: String, close: String) async in
+      await ShareExtensionBridge.host?.setBar(title: title, close: close)
     }
 
     AsyncFunction("drawn") { () async in

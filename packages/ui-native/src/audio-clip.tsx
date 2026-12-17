@@ -16,6 +16,7 @@ import { GLYPH, glyphSymbol } from "./glyph.js";
 import { HeldMenu, useKeptActs } from "./held-menu.js";
 import { KEPT_KIND } from "./keep-model.js";
 import { MediaFailed } from "./media-failed.js";
+import { MEDIA_PLAYERS, useMediaPlayers } from "./media-players.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
@@ -106,7 +107,21 @@ function useGlide(at: number, duration: number, playing: boolean): Animated.Valu
   return glide;
 }
 
-export function AudioClip({ source, label, onRetry }: AudioClipProps) {
+export function AudioClip(props: AudioClipProps) {
+  if (useMediaPlayers() === MEDIA_PLAYERS.STILL) {
+    return (
+      <MediaFailed
+        glyph={GLYPH.TALK}
+        line={MEDIA_READ_WORDS.AUDIO_IN_APP}
+        heard={`${props.label}. ${MEDIA_READ_WORDS.AUDIO_IN_APP}`}
+      />
+    );
+  }
+
+  return <PlayingClip {...props} />;
+}
+
+function PlayingClip({ source, label, onRetry }: AudioClipProps) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const buttonSize = useScaledSize(MARK_SIZE.ROUND_BUTTON);

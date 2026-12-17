@@ -1,36 +1,33 @@
-import {
-  SHARE_KIND_HEADING,
-  SHARE_PAGE_WORDS,
-  shareDestinationName,
-  shareSections,
-} from "@repo/features/ios-share-page-model";
+import type { ShareChat } from "@repo/features/ios-share-chats";
+import { SHARE_PAGE_WORDS, shareSections } from "@repo/features/ios-share-page-model";
 import {
   SHARE_DESTINATION_KIND,
   type ShareDestination,
   type ShareDestinations,
 } from "@repo/features/ios-share-wire";
+import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
+import { SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import {
-  AGENT_ROW_STATE,
-  AgentRow,
   AskNote,
-  type ChipPlace,
   COMPOSER_LOOK,
   Composer,
   type ComposerPills,
   EmptyState,
   GLYPH,
   GlassDock,
+  KIND_BADGE,
   LEAD_COLUMN,
   LIST_LOOK,
-  ListRow,
   ListSection,
-  MENU_CHIP_LOOK,
-  MenuChip,
+  RecipientField,
   RowList,
   Screen,
-  THREAD_ROW_LOOK,
+  TaskRow,
+  useColors,
 } from "@repo/ui-native/share-sheet";
 import { type ComponentType, useMemo, useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { ShareChatPane } from "./share-chat.js";
 
 const SHARE_PAGE_TEST_ID = {
   FIELD: "share-field",
@@ -38,87 +35,52 @@ const SHARE_PAGE_TEST_ID = {
   TO: "share-to",
 } as const;
 
-const KIND_GLYPH = {
-  [SHARE_DESTINATION_KIND.MANAGER]: GLYPH.AGENT,
-  [SHARE_DESTINATION_KIND.AGENT]: GLYPH.AGENT,
-  [SHARE_DESTINATION_KIND.THREAD]: GLYPH.INBOX,
+const KIND_HEAD = {
+  [SHARE_DESTINATION_KIND.MANAGER]: { title: SIDEBAR_AGENT_HEAD.MANAGERS, glyph: GLYPH.MANAGER },
+  [SHARE_DESTINATION_KIND.AGENT]: { title: SIDEBAR_AGENT_HEAD.OTHER_AGENTS, glyph: GLYPH.AGENT },
 } as const;
+
+type Recipient = Exclude<ShareDestination, { readonly kind: typeof SHARE_DESTINATION_KIND.THREAD }>;
+
+const styles = StyleSheet.create({ page: { flex: 1 } });
 
 const NO_ROWS: readonly ShareDestination[] = [];
 
-function DestinationRow({ row }: { readonly row: ShareDestination }) {
-  switch (row.kind) {
-    case SHARE_DESTINATION_KIND.MANAGER:
-      return (
-        <AgentRow
-          id={row.id}
-          name={row.name}
-          face={row.face}
-          state={AGENT_ROW_STATE.REST}
-          waiting={0}
-        />
-      );
-    case SHARE_DESTINATION_KIND.AGENT:
-      return (
-        <AgentRow
-          id={row.id}
-          name={row.name}
-          harness={row.harness}
-          task={row.task}
-          state={AGENT_ROW_STATE.REST}
-          waiting={0}
-        />
-      );
-    case SHARE_DESTINATION_KIND.THREAD:
-      return (
-        <ListRow
-          id={row.id}
-          title={row.title}
-          look={THREAD_ROW_LOOK.PLACE}
-          task={
-            row.holderFace === undefined
-              ? { name: row.holder, status: row.holderStatus }
-              : { name: row.holder, manager: { face: row.holderFace, working: false } }
-          }
-        />
-      );
-  }
+const NO_CHATS: ReadonlyMap<string, ShareChat> = new Map();
+
+const NO_PRESSES: readonly ManagerChatReactionPress[] = [];
+
+const NO_HELD: ReadonlyMap<string, readonly ManagerChatReactionPress[]> = new Map();
+
+function isRecipient(row: ShareDestination): row is Recipient {
+  return row.kind !== SHARE_DESTINATION_KIND.THREAD;
 }
 
-function destinationPlace(row: ShareDestination): ChipPlace | undefined {
-  switch (row.kind) {
-    case SHARE_DESTINATION_KIND.MANAGER:
-      return { face: row.face };
-    case SHARE_DESTINATION_KIND.AGENT:
-      return { harness: row.harness };
-    case SHARE_DESTINATION_KIND.THREAD:
-      if (row.holderFace !== undefined) return { face: row.holderFace };
-
-      return row.holderStatus === undefined ? undefined : { status: row.holderStatus };
-  }
-}
-
-function ToChip({ picked }: { readonly picked: ShareDestination | undefined }) {
-  if (picked === undefined) return null;
-
+function RecipientRow({ row }: { readonly row: Recipient }) {
   return (
-    <MenuChip
-      look={MENU_CHIP_LOOK.COMPOSER}
-      place={destinationPlace(picked)}
-      label={shareDestinationName(picked)}
-      testId={SHARE_PAGE_TEST_ID.TO}
+    <TaskRow
+      id={row.id}
+      name={row.name}
+      agent={
+        row.kind === SHARE_DESTINATION_KIND.MANAGER
+          ? { kind: KIND_BADGE.MANAGER, badged: false, face: row.face, working: false }
+          : { kind: KIND_BADGE.AGENT, badged: false, harness: row.harness, working: false }
+      }
+      at={row.at}
     />
   );
 }
 
 export interface SharePageBarProps {
-  readonly onSearch: (words: string) => void;
   readonly onCancel: () => void;
 }
 
 export interface SharePageProps {
   readonly Bar: ComponentType<SharePageBarProps>;
   readonly destinations: ShareDestinations | undefined;
+  readonly chats?: ReadonlyMap<string, ShareChat> | undefined;
+  readonly readerId?: string | undefined;
+  readonly barRoom?: number | undefined;
   readonly words: string;
   readonly onWords: (words: string) => void;
   readonly pills: ComposerPills;
@@ -127,42 +89,112 @@ export interface SharePageProps {
   readonly held?: boolean | undefined;
   readonly note?: string | undefined;
   readonly onSend: (to: string, words: string) => boolean;
+  readonly onReact?:
+    | ((to: string, press: ManagerChatReactionPress) => Promise<boolean>)
+    | undefined;
   readonly onCancel: () => void;
 }
 
 export function SharePage(props: SharePageProps) {
   const { Bar, destinations, words, onWords, pills, holdsPictures, note, onSend, onCancel } = props;
-  const [search, setSearch] = useState("");
-  const [chosen, setChosen] = useState<string | undefined>(undefined);
+  const [typed, setTyped] = useState("");
+  const [chosen, setChosen] = useState<{ readonly id: string | undefined }>();
+  const [held, setHeld] = useState(NO_HELD);
+  const [toRoom, setToRoom] = useState(0);
+  const colors = useColors();
+  const [opensEmpty] = useState(() => (props.initialPicks ?? []).length === 0);
 
-  const pick = (id: string) => {
-    if (props.held !== true) setChosen(id);
+  const pick = (id: string | undefined) => {
+    if (props.held === true) return;
+    setChosen({ id });
+    setTyped("");
   };
 
-  const rows = destinations?.rows ?? NO_ROWS;
+  const rows = useMemo(() => (destinations?.rows ?? NO_ROWS).filter(isRecipient), [destinations]);
   const chief = destinations?.chief;
-  const searching = search.trim() !== "";
   const all = useMemo(() => (chief === undefined ? rows : [chief, ...rows]), [chief, rows]);
+  const kinds = useMemo(() => shareSections(rows, typed).kinds, [rows, typed]);
 
-  const sections = useMemo(
-    () => shareSections(searching ? all : rows, search),
-    [searching, all, rows, search],
-  );
+  const chiefFound =
+    chief !== undefined && shareSections([chief], typed).kinds.length > 0 ? chief : undefined;
 
-  const picked =
+  const pickedId =
     chosen === undefined
-      ? (props.initialPicks ?? [])
-          .map((id) => all.find((each) => each.id === id))
-          .find((row) => row !== undefined)
-      : all.find((each) => each.id === chosen);
+      ? props.initialPicks?.find((id) => all.some((each) => each.id === id))
+      : chosen.id;
 
-  const held = picked === undefined || props.held === true;
+  const picked = all.find((each) => each.id === pickedId);
+  const sendHeld = picked === undefined || props.held === true;
+  const chat = picked === undefined ? undefined : (props.chats ?? NO_CHATS).get(picked.id);
+  const onReact = props.onReact;
 
-  const nothingFound = searching && sections.kinds.length === 0;
+  const heldFor = (
+    to: string,
+    change: (presses: readonly ManagerChatReactionPress[]) => readonly ManagerChatReactionPress[],
+  ) => setHeld((was) => new Map(was).set(to, change(was.get(to) ?? NO_PRESSES)));
+
+  const react =
+    picked === undefined || onReact === undefined
+      ? undefined
+      : (press: ManagerChatReactionPress) => {
+          heldFor(picked.id, (presses) => [...presses, press]);
+          void onReact(picked.id, press).then((went) => {
+            if (!went) heldFor(picked.id, (presses) => presses.filter((each) => each !== press));
+          });
+        };
+
+  const listing = typed.trim() !== "";
+
+  const body = listing ? (
+    <RowList
+      look={LIST_LOOK.PLAIN}
+      picking={{ picked: [], onPick: pick }}
+      searched={typed}
+      empty={
+        chiefFound === undefined && kinds.length === 0 ? (
+          <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
+        ) : undefined
+      }
+    >
+      {chiefFound === undefined ? null : (
+        <ListSection leadColumn={LEAD_COLUMN.ROW}>
+          <RecipientRow row={chiefFound} />
+        </ListSection>
+      )}
+      {kinds.map((section) =>
+        section.kind === SHARE_DESTINATION_KIND.THREAD ? null : (
+          <ListSection
+            key={section.kind}
+            title={KIND_HEAD[section.kind].title}
+            glyph={KIND_HEAD[section.kind].glyph}
+            leadColumn={LEAD_COLUMN.ROW}
+          >
+            {section.rows.filter(isRecipient).map((row) => (
+              <RecipientRow key={row.id} row={row} />
+            ))}
+          </ListSection>
+        ),
+      )}
+    </RowList>
+  ) : picked === undefined ? null : (
+    <ShareChatPane
+      key={picked.id}
+      chat={chat}
+      manager={
+        picked.kind === SHARE_DESTINATION_KIND.MANAGER
+          ? { name: picked.name, face: picked.face }
+          : undefined
+      }
+      readerId={props.readerId}
+      presses={held.get(picked.id) ?? NO_PRESSES}
+      onReact={react}
+      bar={toRoom}
+    />
+  );
 
   return (
     <>
-      <Bar onSearch={setSearch} onCancel={onCancel} />
+      <Bar onCancel={onCancel} />
       <GlassDock
         bar={
           <Composer
@@ -172,57 +204,36 @@ export function SharePage(props: SharePageProps) {
             onWords={onWords}
             pills={pills}
             head={note === undefined ? undefined : <AskNote words={note} />}
-            sendable={!held && holdsPictures}
-            sendHeld={held}
+            sendable={!sendHeld && holdsPictures}
+            sendHeld={sendHeld}
             editable={props.held !== true}
             onSend={(sent) => (picked === undefined ? false : onSend(picked.id, sent))}
-            tools={<ToChip picked={picked} />}
             testIds={{ field: SHARE_PAGE_TEST_ID.FIELD, add: SHARE_PAGE_TEST_ID.ADD }}
           />
         }
       >
-        <Screen>
-          <RowList
-            look={LIST_LOOK.PLAIN}
-            picking={{ picked: picked === undefined ? [] : [picked.id], onPick: pick }}
-            searched={search}
-            empty={
-              nothingFound ? (
-                <EmptyState title={SHARE_PAGE_WORDS.NO_MATCH} symbol={GLYPH.SEARCH} />
-              ) : undefined
+        <View style={[styles.page, { backgroundColor: colors.GROUND }]}>
+          <View style={[styles.page, { paddingTop: listing ? toRoom : 0 }]}>
+            <Screen>{body}</Screen>
+          </View>
+          <RecipientField
+            lead={SHARE_PAGE_WORDS.TO_LEAD}
+            picked={
+              picked === undefined
+                ? undefined
+                : picked.kind === SHARE_DESTINATION_KIND.MANAGER
+                  ? { name: picked.name, face: picked.face }
+                  : { name: picked.name, harness: picked.harness }
             }
-          >
-            {searching || chief === undefined ? null : (
-              <ListSection leadColumn={LEAD_COLUMN.ROW}>
-                <DestinationRow row={chief} />
-              </ListSection>
-            )}
-            {sections.recent.length === 0 ? null : (
-              <ListSection
-                title={SHARE_PAGE_WORDS.RECENT}
-                glyph={GLYPH.HISTORY}
-                leadColumn={LEAD_COLUMN.ROW}
-              >
-                {sections.recent.map((row) => (
-                  <DestinationRow key={row.id} row={row} />
-                ))}
-              </ListSection>
-            )}
-            {sections.kinds.map((section) => (
-              <ListSection
-                key={section.kind}
-                title={SHARE_KIND_HEADING[section.kind]}
-                glyph={KIND_GLYPH[section.kind]}
-                leadColumn={LEAD_COLUMN.ROW}
-                count={section.rows.length}
-              >
-                {section.rows.map((row) => (
-                  <DestinationRow key={row.id} row={row} />
-                ))}
-              </ListSection>
-            ))}
-          </RowList>
-        </Screen>
+            typed={typed}
+            onTyped={setTyped}
+            onUnpick={() => pick(undefined)}
+            autoFocus={opensEmpty}
+            barRoom={props.barRoom}
+            onRoom={setToRoom}
+            testId={SHARE_PAGE_TEST_ID.TO}
+          />
+        </View>
       </GlassDock>
     </>
   );

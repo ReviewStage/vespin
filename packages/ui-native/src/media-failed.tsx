@@ -2,7 +2,7 @@ import { SymbolView } from "expo-symbols";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
-import { GLYPH, glyphSymbol } from "./glyph.js";
+import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
@@ -21,12 +21,14 @@ const styles = StyleSheet.create({
 });
 
 export function MediaFailed({
+  glyph = GLYPH.FAILED,
   line,
   heard,
   onRetry,
   elsewhere,
   style,
 }: {
+  readonly glyph?: Glyph | undefined;
   readonly line: string;
   readonly heard: string;
   readonly onRetry?: (() => void) | undefined;
@@ -38,11 +40,7 @@ export function MediaFailed({
   return (
     <View style={[styles.well, { backgroundColor: colors.WELL }, style, styles.grows]}>
       <View style={styles.said} accessible accessibilityLabel={heard}>
-        <SymbolView
-          name={glyphSymbol(GLYPH.FAILED)}
-          size={MARK_SIZE.LEAD}
-          tintColor={colors.TEXT_MUTED}
-        />
+        <SymbolView name={glyphSymbol(glyph)} size={MARK_SIZE.LEAD} tintColor={colors.TEXT_MUTED} />
         <Text
           style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED, textAlign: "center" }}
         >

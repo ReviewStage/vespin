@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View } from "react-native";
+import { useTextRamp } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MESSAGE_FOOT, RADIUS } from "./tokens/space.js";
@@ -44,6 +45,7 @@ export function ReactionChips({
   readonly onHold: (key: string) => void;
 }) {
   const colors = useColors();
+  const ramp = useTextRamp();
 
   if (reactions.length === 0) return null;
 
@@ -65,10 +67,11 @@ export function ReactionChips({
               : { backgroundColor: colors.CHIP, borderColor: colors.CHIP_EDGE },
           ]}
         >
-          <Text style={styles.emoji} accessible={false}>
+          <Text style={styles.emoji} accessible={false} dynamicTypeRamp={ramp}>
             {reaction.emoji}
           </Text>
           <Text
+            dynamicTypeRamp={ramp}
             style={[styles.count, { color: reaction.reacted ? colors.ACCENT_TEXT : colors.TEXT }]}
             accessible={false}
           >

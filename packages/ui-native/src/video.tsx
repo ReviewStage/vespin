@@ -15,6 +15,7 @@ import { KEPT_KIND } from "./keep-model.js";
 import { MediaBox } from "./media-box.js";
 import { MediaFailed } from "./media-failed.js";
 import { mediaFrame } from "./media-frame.js";
+import { MEDIA_PLAYERS, useMediaPlayers } from "./media-players.js";
 import { NativeText as Text } from "./native-text.js";
 import {
   type PictureRef,
@@ -298,7 +299,22 @@ function VideoStepList({
   );
 }
 
-export function Video({
+export function Video(props: VideoProps) {
+  if (useMediaPlayers() === MEDIA_PLAYERS.STILL) {
+    return (
+      <MediaFailed
+        glyph={GLYPH.VIDEO_PLAY}
+        line={MEDIA_READ_WORDS.VIDEO_IN_APP}
+        heard={`${props.label}. ${MEDIA_READ_WORDS.VIDEO_IN_APP}`}
+        style={styles.frame}
+      />
+    );
+  }
+
+  return <PlayingVideo {...props} />;
+}
+
+function PlayingVideo({
   source: ref,
   label,
   marks,

@@ -174,6 +174,14 @@ function useHeldChats(places: ShareDestinations | undefined) {
   return useQuery({ ...appStateQuery, select }).data;
 }
 
+export function useShareChats(
+  places: ShareDestinations | undefined,
+): ReadonlyMap<string, ShareChat> | undefined {
+  const select = useMemo(() => (state: AppStateSnapshot) => heldChatsOf(state, places), [places]);
+
+  return useQuery({ ...appStateQuery, select, structuralSharing: false }).data;
+}
+
 function useSnapshotState(accountId: string) {
   const { chosenId, workspaceName, tasks, destinations, placesRead } = useShareReads();
   const kept = useKeptDestinations(accountId, chosenId, !placesRead);
