@@ -42,7 +42,7 @@ BEGIN
 			), '[]');
 		END IF;
 	END IF;
-	IF TG_OP <> 'UPDATE' OR OLD."item_id" IS DISTINCT FROM NEW."item_id" OR OLD."user_id" IS DISTINCT FROM NEW."user_id" OR OLD."chat_id" IS DISTINCT FROM NEW."chat_id" OR OLD."seq" IS DISTINCT FROM NEW."seq" OR OLD."thread_root" IS DISTINCT FROM NEW."thread_root" OR OLD."ask" IS DISTINCT FROM NEW."ask" OR OLD."answers" IS DISTINCT FROM NEW."answers" OR OLD."edited_at" IS DISTINCT FROM NEW."edited_at" OR OLD."growing" IS DISTINCT FROM NEW."growing" OR OLD."thread_summary" IS DISTINCT FROM NEW."thread_summary" THEN
+	IF TG_OP <> 'UPDATE' OR OLD."item_id" IS DISTINCT FROM NEW."item_id" OR OLD."user_id" IS DISTINCT FROM NEW."user_id" OR OLD."chat_id" IS DISTINCT FROM NEW."chat_id" OR OLD."seq" IS DISTINCT FROM NEW."seq" OR OLD."thread_root" IS DISTINCT FROM NEW."thread_root" OR OLD."ask" IS DISTINCT FROM NEW."ask" OR OLD."answers" IS DISTINCT FROM NEW."answers" OR OLD."edited_at" IS DISTINCT FROM NEW."edited_at" OR OLD."growing" IS DISTINCT FROM NEW."growing" OR OLD."thread_summary" IS DISTINCT FROM NEW."thread_summary" OR OLD."suggestion" IS DISTINCT FROM NEW."suggestion" THEN
 		IF TG_OP <> 'INSERT' THEN
 			sync_keys := sync_keys || jsonb_build_array(jsonb_build_object('id', OLD."id"));
 		END IF;

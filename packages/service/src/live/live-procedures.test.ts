@@ -51,6 +51,8 @@ import {
 } from "@repo/database/models/machine-command-store";
 import {
   deleteDroppedManagerChat,
+  editManagerSaid,
+  keepThreadReplySuggestion,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { pinManagerChat, pinMessage } from "@repo/database/models/manager-chat-pins";
@@ -1104,7 +1106,42 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           });
         }
 
-        yield* say("reply002", "Wait, one more test first.", "root0001", person, 3);
+        const readBeforeEdit = new Date(now + 3);
+
+        yield* editManagerSaid({
+          userId: dana,
+          managerId: manager.id,
+          messageId: "reply001",
+          text: "The fix is pushed and the pull request is open.",
+          now: new Date(now + 4),
+        });
+
+        expect(yield* suggestionFor(dana, "root0001")).toBeNull();
+
+        yield* keepThreadReplySuggestion({
+          agentId: manager.id,
+          root: "root0001",
+          messageId: "reply001",
+          readAt: readBeforeEdit,
+          suggestion: "Yes, open it as ready for review.",
+        });
+
+        expect(yield* suggestionFor(dana, "root0001")).toBeNull();
+
+        yield* keepThreadReplySuggestion({
+          agentId: manager.id,
+          root: "root0001",
+          messageId: "reply001",
+          readAt: new Date(now + 5),
+          suggestion: "Thanks, I'll review it.",
+        });
+
+        expect(yield* suggestionFor(dana, "root0001")).toEqual({
+          threadRoot: "root0001",
+          text: "Thanks, I'll review it.",
+        });
+
+        yield* say("reply002", "Wait, one more test first.", "root0001", person, 6);
         expect(yield* suggestionFor(dana, "root0001")).toBeNull();
       }),
   );

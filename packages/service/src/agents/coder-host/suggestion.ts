@@ -12,7 +12,7 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { failureKind } from "@repo/runtime/effect";
 import { generateText, type LanguageModel } from "ai";
-import { Duration, Effect, Option } from "effect";
+import { Clock, Duration, Effect, Option } from "effect";
 import { TURN_STATUS } from "../../core.js";
 import type { HostedEnvironment } from "../../environment.js";
 import { deploymentTitleModel } from "./model.js";
@@ -98,6 +98,7 @@ function generateSuggestion(
 
 function suggestInThread(model: LanguageModel, manager: Agent, turnId: string, root: string) {
   return Effect.gen(function* () {
+    const readAt = new Date(yield* Clock.currentTimeMillis);
     const thread = yield* readManagerChatThread(manager.userId, manager.id, root);
     const last = thread.at(-1);
 
@@ -120,6 +121,7 @@ function suggestInThread(model: LanguageModel, manager: Agent, turnId: string, r
       agentId: manager.id,
       root,
       messageId: last.id,
+      readAt,
       suggestion: suggestion.value,
     });
   });
