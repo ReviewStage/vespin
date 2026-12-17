@@ -3154,8 +3154,9 @@ const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
         id: fixtureId(321),
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
         writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: GRACE },
-        words: "Should the email field say who already has an invite?",
+        words: "Should the email field say who already has an invite, and since when?",
         at: LANDED - HOUR,
+        editedAt: LANDED - HOUR / 2,
       },
     ],
     createdAt: LANDED - HOUR,
@@ -7013,6 +7014,18 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.TASKS_RENAME]: () => true,
   [ACT_KIND.TASKS_EDIT]: () => ({ saved: true }),
   [ACT_KIND.TASKS_DELETE]: () => true,
+  [ACT_KIND.TASKS_COMMENT_VERSIONS]: ({ entryId }) => ({
+    versions:
+      entryId === fixtureId(321)
+        ? [
+            {
+              text: "Should the email field say who already has an invite?",
+              writtenAt: LANDED - HOUR,
+              replacedAt: LANDED - HOUR / 2,
+            },
+          ]
+        : [],
+  }),
   [ACT_KIND.TASKS_MEDIA_COMMENT_COUNTS]: ({ ids }) => ({
     counts: Object.fromEntries(
       ids.map((id) => {

@@ -133,6 +133,7 @@ const DECLARED_TABLES = [
   "personal_workspace",
   "description_comment",
   "description_comment_thread",
+  "description_comment_version",
   "task_page_version",
   "description_revision",
   "pull_request_chapters",

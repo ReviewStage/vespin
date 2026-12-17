@@ -6,6 +6,7 @@ import {
   readCommentPicture,
   readCommentThread,
   readCommentThreadHome,
+  readCommentVersions,
   readMediaCommentCounts,
   readMediaCommentThreads,
 } from "@repo/database/models/description-comments";
@@ -103,6 +104,23 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
       return {
         status: "thread" in body ? HOSTED_HTTP_STATUS.CREATED : HOSTED_HTTP_STATUS.OK,
         body: withTxid(body, outcome),
+      };
+    }),
+    versions: member.versions.effect(function* ({ input, context }) {
+      const threadId = yield* pathUuid(input.thread);
+
+      const versions = yield* hostedStoreOrUnavailable(
+        readCommentVersions(context.userId, threadId, input.entry),
+      );
+
+      if (Option.isNone(versions)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return {
+        versions: versions.value.map(({ words, writtenAt, replacedAt }) => ({
+          text: words,
+          writtenAt: writtenAt.getTime(),
+          replacedAt: replacedAt.getTime(),
+        })),
       };
     }),
     markRead: member.markRead.effect(function* ({ input, context }) {

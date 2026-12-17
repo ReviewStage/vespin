@@ -432,12 +432,18 @@ function HistoryDialog({
   );
 }
 
-export function EditedMark({ history }: { history?: EditHistory | undefined }): React.JSX.Element {
+export function EditedMark({
+  history,
+  label = CHAT_EDIT_WORDS.EDITED,
+}: {
+  history?: EditHistory | undefined;
+  label?: string | undefined;
+}): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
 
   if (history === undefined) {
-    return <ReplayUnmask>{CHAT_EDIT_WORDS.EDITED}</ReplayUnmask>;
+    return <ReplayUnmask>{label}</ReplayUnmask>;
   }
 
   const { current, read } = history;
@@ -458,7 +464,7 @@ export function EditedMark({ history }: { history?: EditHistory | undefined }): 
           setOpen(true);
         }}
       >
-        <ReplayUnmask>{CHAT_EDIT_WORDS.EDITED}</ReplayUnmask>
+        <ReplayUnmask>{label}</ReplayUnmask>
       </TextButton>
       {shown ? (
         <HistoryDialog

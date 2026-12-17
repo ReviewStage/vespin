@@ -457,6 +457,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     start: MEMBER_ONLY,
     counts: SCREEN_ONLY,
     act: NOT_YET_BUILT,
+    versions: SCREEN_ONLY,
     markRead: SCREEN_ONLY,
   },
   pageComments: {

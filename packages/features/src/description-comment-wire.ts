@@ -359,6 +359,16 @@ export const commentReadMarkAnswerSchema = EffectSchema.Struct({
   txid: EffectSchema.String,
 });
 
+const commentVersionSchema = EffectSchema.Struct({
+  text: EffectSchema.String,
+  writtenAt: countedNumber,
+  replacedAt: countedNumber,
+});
+
+export const commentVersionsAnswerSchema = EffectSchema.Struct({
+  versions: EffectSchema.Array(commentVersionSchema),
+});
+
 export const descriptionCommentThreadAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({
     thread: descriptionCommentThreadSchema,
