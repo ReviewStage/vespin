@@ -166,6 +166,8 @@ export const CREDENTIAL_WORDS = {
   TOKEN_INVALID: "Anthropic rejected this token. Paste a new one.",
   TOKEN_QUOTA: "Out of usage on your Claude plan.",
   TOKEN_UNREADABLE: "This token can no longer be read. Paste a new one.",
+  TOKEN_REFUSED_BY_ORG:
+    "Your organization turned off Claude subscription access for Claude Code. Ask an Anthropic admin to turn it back on, or add an API key.",
   CHATGPT_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
   CHATGPT_UNREADABLE: "This sign-in can no longer be read.",
   CHATGPT_INELIGIBLE:
@@ -275,6 +277,8 @@ function tokenWords(plan: SubscriptionKeySummary): string {
       return CREDENTIAL_WORDS.TOKEN_QUOTA;
     case PROVIDER_KEY_STATUS.UNREADABLE:
       return CREDENTIAL_WORDS.TOKEN_UNREADABLE;
+    case PROVIDER_KEY_STATUS.INELIGIBLE:
+      return CREDENTIAL_WORDS.TOKEN_REFUSED_BY_ORG;
     default:
       return CREDENTIAL_WORDS.TOKEN_INVALID;
   }

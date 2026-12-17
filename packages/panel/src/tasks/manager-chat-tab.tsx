@@ -1550,6 +1550,7 @@ function ManagerChatTabBody({
           transcript.hostLost,
           undefined,
           transcript.hostAsleep,
+          agent.runtime,
         );
 
   const before = chat?.before;

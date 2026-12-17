@@ -1,4 +1,10 @@
-import { AGENT_FAILURE, type AgentFailure, type NativeAgentRuntime } from "./agent-wire.js";
+import {
+  AGENT_FAILURE,
+  AGENT_RUNTIME,
+  type AgentFailure,
+  type AgentRuntime,
+  type NativeAgentRuntime,
+} from "./agent-wire.js";
 import {
   DEVICE_LAUNCH_STEP,
   DEVICE_LAUNCH_UNSTARTED,
@@ -105,11 +111,22 @@ export function mendedByNewAgent(failure: AgentFailure | undefined): boolean {
   return failure !== undefined && MENDED_BY_NEW_AGENT.has(failure);
 }
 
+function claudePlanRefusedByOrgWords(holder: string | undefined): string {
+  return holder === undefined
+    ? "your organization turned off Claude subscription access for Claude Code; ask an Anthropic admin to turn it back on, or add an API key in Settings"
+    : `${holder}'s organization turned off Claude subscription access for Claude Code; an Anthropic admin can turn it back on, or ${holder} can add an API key in Settings`;
+}
+
 export function agentFailureWords(
   failure: AgentFailure,
   holder: string | undefined,
   continuable = false,
+  runtime?: AgentRuntime,
 ): string | undefined {
+  if (failure === AGENT_FAILURE.PLAN_INELIGIBLE && runtime === AGENT_RUNTIME.CLAUDE_CODE) {
+    return claudePlanRefusedByOrgWords(holder);
+  }
+
   if (holder !== undefined && failure === AGENT_FAILURE.PROVIDER_KEY) {
     return `${holder}'s API key was refused or cannot be read`;
   }

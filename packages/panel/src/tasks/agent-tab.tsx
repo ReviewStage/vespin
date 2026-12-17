@@ -3341,6 +3341,7 @@ function AgentTabView({
                                                 unstarted: transcript.launchUnstarted,
                                               },
                                           transcript.hostAsleep,
+                                          agent.runtime,
                                         )
                                   }
                                   endReason={endLineReason(standing.failure, starter)}

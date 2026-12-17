@@ -96,6 +96,7 @@ function endLineOf(input: {
     input.hostLost,
     undefined,
     input.hostAsleep,
+    agent.runtime,
   );
 
   return parts === undefined ? undefined : { ...parts, press, continued };
