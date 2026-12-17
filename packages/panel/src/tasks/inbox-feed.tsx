@@ -135,7 +135,6 @@ import {
   FeedCard,
   type FeedCardFold,
   FeedCardSkeleton,
-  type FeedCardStanding,
   GROUP_LOOK,
   GroupHeader,
   GroupSectionBody,
@@ -154,7 +153,6 @@ import {
   Skeleton,
   SkeletonRegion,
   STATUS_TONE,
-  StandingMark,
   Tooltip,
   useChangedAround,
   useMinute,
@@ -996,35 +994,19 @@ function settleEntry(
   resolve(settle.items, settle.words);
 }
 
-interface CardStanding {
-  readonly standing?: FeedCardStanding | undefined;
+interface CardHead {
+  readonly settled?: string | undefined;
   readonly fold?: FeedCardFold | undefined;
 }
 
-function useCardStanding(
+function useCardHead(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
-  { tasks, acts, resolve }: CardDoors,
-): CardStanding {
+  { tasks }: CardDoors,
+): CardHead {
   const now = useMinute();
   const fold = useCardFold(entry.key, openAsksOf(feedEntryRead(entry).items));
-  const mark = feedEntryMark(entry, tasks.me, now);
 
-  if (mark === undefined) return { fold };
-  const { status, label, settled, reason, settle } = mark;
-
-  if (settled !== undefined) return { standing: { status, label, settled: reason }, fold };
-
-  return {
-    fold,
-    standing: {
-      status,
-      label,
-      press: {
-        onPress: () => settleEntry(entry, settle, acts, resolve),
-        command: APP_COMMAND.RESOLVE,
-      },
-    },
-  };
+  return { settled: feedEntryMark(entry, tasks.me, now)?.reason, fold };
 }
 
 export interface ViewedThread {
@@ -1641,7 +1623,7 @@ function TaskThreadCard({
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
   const { holder } = entry;
-  const { standing, fold } = useCardStanding(entry, doors);
+  const { settled, fold } = useCardHead(entry, doors);
   const current = useCurrentCard(entry.key);
   const title = useFeedTitle(entry);
   const removeDue = removeDueOf(entry, useDueLaterClear());
@@ -1693,7 +1675,7 @@ function TaskThreadCard({
       need={ranked?.need ?? (entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need])}
       mark={ranked?.mark}
       reminder={feedReminderMark(entry, removeDue)}
-      standing={standing}
+      settled={settled}
       fold={fold}
     >
       <PaneTakers pane={pane}>
@@ -2052,7 +2034,7 @@ function ManagerThreadCard({
   const readerId = tasks.me;
   const current = useCurrentCard(entry.key);
   const title = useFeedTitle(entry);
-  const handling = useCardStanding(entry, doors);
+  const head = useCardHead(entry, doors);
   const pane = usePaneDrop();
   const reach = useRef<HTMLDivElement>(null);
   useHandedDrops(entry.key, (drop) => inReach(reach.current) && pane.take(drop), pane.open);
@@ -2410,8 +2392,8 @@ function ManagerThreadCard({
         (thread.root.slackMirrored === true ? <ChatSlackMark message={thread.root} /> : undefined)
       }
       reminder={feedReminderMark(entry, onRemoveDue)}
-      standing={handling.standing}
-      fold={handling.fold}
+      settled={head.settled}
+      fold={head.fold}
       actions={
         pinned === undefined ? undefined : (
           <Tooltip label={CHAT_PINS_TAB_WORDS.UNPIN}>
@@ -4218,7 +4200,7 @@ function paneHoldsFocus(mark: HTMLElement | null): boolean {
   return pane != null && focused !== null && pane.contains(focused);
 }
 
-function EntryStanding({
+function EntryDoneKey({
   entry,
   doors,
   keys,
@@ -4226,26 +4208,25 @@ function EntryStanding({
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
   doors: CardDoors;
   keys: boolean;
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const mark = useRef<HTMLSpanElement>(null);
-  const { standing } = useCardStanding(entry, doors);
-  const press = standing?.press?.onPress;
+  const now = useMinute();
+  const { tasks, acts, resolve } = doors;
+  const settle = feedEntryMark(entry, tasks.me, now)?.settle;
   const holds = () => paneHoldsFocus(mark.current);
 
   useAppCommand(
     APP_COMMAND.RESOLVE,
-    keys && press !== undefined ? () => (holds() ? press() : undefined) : undefined,
+    keys && settle !== undefined
+      ? () => (holds() ? settleEntry(entry, settle, acts, resolve) : undefined)
+      : undefined,
     holds,
   );
 
-  return standing === undefined ? null : (
-    <span ref={mark} className="contents">
-      <StandingMark standing={standing} />
-    </span>
-  );
+  return <span ref={mark} className="contents" />;
 }
 
-export function ThreadStanding({
+export function ThreadDoneKey({
   tasks,
   agents,
   inbox,
@@ -4267,7 +4248,7 @@ export function ThreadStanding({
   const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
 
   return (
-    <GroupsStanding
+    <GroupsDoneKey
       tasks={tasks}
       agents={agents}
       groups={groups}
@@ -4279,7 +4260,7 @@ export function ThreadStanding({
   );
 }
 
-export function FeedThreadStanding({
+export function FeedThreadDoneKey({
   tasks,
   agents,
   groups,
@@ -4300,7 +4281,7 @@ export function FeedThreadStanding({
       : entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === tab.inboxThread;
 
   return workspaceId === undefined ? null : (
-    <GroupsStanding
+    <GroupsDoneKey
       tasks={tasks}
       agents={agents}
       groups={groups}
@@ -4312,7 +4293,7 @@ export function FeedThreadStanding({
   );
 }
 
-function GroupsStanding({
+function GroupsDoneKey({
   tasks,
   agents,
   groups,
@@ -4357,6 +4338,6 @@ function GroupsStanding({
   );
 
   return entry === undefined ? null : (
-    <EntryStanding key={entry.key} entry={entry} doors={doors} keys={keys} />
+    <EntryDoneKey key={entry.key} entry={entry} doors={doors} keys={keys} />
   );
 }

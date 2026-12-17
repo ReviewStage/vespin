@@ -47,7 +47,7 @@ export function ThreadPane({
   tab,
   alone,
   findable,
-  standing,
+  doneKey,
   detail,
   back,
   expand,
@@ -57,7 +57,7 @@ export function ThreadPane({
   tab: ThreadStripTab | InboxThreadStripTab;
   alone: boolean;
   findable: boolean;
-  standing: ReactNode;
+  doneKey: ReactNode;
   detail?: ReactNode;
   back: { readonly label: string; readonly place: string };
   expand: ThreadPaneExpand | undefined;
@@ -71,21 +71,19 @@ export function ThreadPane({
       active={findable}
       subject={{ task: "", tab }}
     >
+      {doneKey}
       <PaneBar
         size={PANE_BAR_SIZE.HEAD}
         start={
-          <>
-            {alone ? (
-              <BackButton
-                look={BACK_BUTTON_LOOK.GLYPH}
-                label={back.label}
-                place={back.place}
-                command={NO_BACK_KEY}
-                onBack={onClose}
-              />
-            ) : undefined}
-            {standing}
-          </>
+          alone ? (
+            <BackButton
+              look={BACK_BUTTON_LOOK.GLYPH}
+              label={back.label}
+              place={back.place}
+              command={NO_BACK_KEY}
+              onBack={onClose}
+            />
+          ) : undefined
         }
         title={TAB_WORDS.THREAD}
         titleReplayUnmasked

@@ -116,7 +116,6 @@ import {
   GLYPH_GAP,
   LAYOUT_SIZE,
   MARK_SIZE,
-  PRESS_SIZE,
   READING_WIDTH,
   ROW_INSET,
   SPACE,
@@ -740,43 +739,6 @@ function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
   );
 }
 
-export interface FeedCardStanding {
-  readonly status: TaskStatus;
-  readonly label: string;
-  readonly settled?: string | undefined;
-  readonly onPress?: (() => void) | undefined;
-}
-
-function FeedRing({ standing }: { readonly standing: FeedCardStanding }) {
-  const pressArea = [
-    frame({ width: PRESS_SIZE, height: PRESS_SIZE }),
-    SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-  ];
-
-  const mark = (
-    <HStack modifiers={pressArea}>
-      <TaskStatusMark status={standing.status} />
-    </HStack>
-  );
-
-  if (standing.onPress === undefined) {
-    return (
-      <HStack modifiers={[accessibilityElement("ignore"), accessibilityLabel(standing.label)]}>
-        {mark}
-      </HStack>
-    );
-  }
-
-  return (
-    <Button
-      onPress={standing.onPress}
-      modifiers={[buttonStyle("plain"), accessibilityLabel(standing.label)]}
-    >
-      {mark}
-    </Button>
-  );
-}
-
 function FeedContext({
   place,
   mark,
@@ -1126,7 +1088,7 @@ function FeedMessageRow({
 export function FeedCard({
   title,
   place,
-  standing,
+  settled: settledWords,
   mark,
   unread,
   need,
@@ -1150,7 +1112,7 @@ export function FeedCard({
 }: {
   readonly title: string;
   readonly place: string;
-  readonly standing?: FeedCardStanding | undefined;
+  readonly settled?: string | undefined;
   readonly mark?: FeedPlaceMark | undefined;
   readonly unread: boolean;
   readonly need?: string | undefined;
@@ -1178,7 +1140,7 @@ export function FeedCard({
   const { width: windowWidth } = useWindowDimensions();
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
-  const settled = need === undefined ? standing?.settled : undefined;
+  const settled = need === undefined ? settledWords : undefined;
   const faceSize = LAYOUT_SIZE.INBOX_ROW.FACE;
   const words = inset.margin + faceSize + GLYPH_GAP.MESSAGE;
   const footRoom = Math.max(0, Math.min(windowWidth, READING_WIDTH) - words - inset.margin);
@@ -1264,7 +1226,7 @@ export function FeedCard({
             spacing={0}
             modifiers={[
               padding({
-                trailing: standing === undefined ? inset.margin : 0,
+                trailing: inset.margin,
                 top: SPACE_OFF_GRID.S2_5,
                 bottom: hasMessages ? SPACE.S2 : SPACE_OFF_GRID.S2_5,
               }),
@@ -1292,11 +1254,6 @@ export function FeedCard({
             </VStack>
           </HStack>
         </Button>
-        {standing === undefined ? null : (
-          <HStack modifiers={[padding({ trailing: GLYPH_GAP.COMPACT })]}>
-            <FeedRing standing={standing} />
-          </HStack>
-        )}
       </HStack>
       {hasMessages ? (
         <VStack
