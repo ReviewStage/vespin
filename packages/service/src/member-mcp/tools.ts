@@ -829,7 +829,7 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     "branch its sandbox is on if a turn has ended, one line of what it last did and when " +
     "(lastActivityAt), a Manager's owns (the first line of its instructions), its task (id " +
     "and name; null for one the member cannot open), and whether it is archived; the newest started " +
-    "first, at most " +
+    "first, or with words the Managers first and then the newest started, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand, which offset ` +
     "reads the next page by. Pass words to search by words of an agent's title, its task's " +
     "name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the " +

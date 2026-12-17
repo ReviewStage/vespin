@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import {
@@ -170,6 +170,7 @@ it.layer(getTestDB())(
           readonly title?: string;
           readonly automationName?: string;
           readonly model?: string;
+          readonly kind?: (typeof AGENT_KIND)[keyof typeof AGENT_KIND];
         } = {},
       ) =>
         Effect.gen(function* () {
@@ -197,6 +198,7 @@ it.layer(getTestDB())(
                   },
                 }),
             model: patch.model ?? "anthropic/claude-opus-5.5",
+            ...(patch.kind === undefined ? undefined : { kind: patch.kind }),
             effort: "high",
             prompt: "Sweep the flaky tests.",
             repository: patch.repository ?? "acme/api",
@@ -974,6 +976,47 @@ it.layer(getTestDB())(
               assert.deepEqual(yield* found(owner, "send 100%"), []);
               assert.equal((yield* found(owner, "  \t ")).length, 4);
               assert.deepEqual(yield* found(outsider, "invite"), []);
+            }),
+        );
+
+        it.effect(
+          "the words find a workspace's Managers before its coding agents, so newer coding agents never crowd a Manager past the limit",
+          () =>
+            Effect.gen(function* () {
+              const owner = yield* openAccount;
+              const workspace = yield* openWorkspace(owner);
+
+              const at = (hour: number) =>
+                new Date(`2026-10-14T${String(hour).padStart(2, "0")}:00:00Z`);
+
+              const manager = yield* workspaceAgent(owner, workspace, {
+                title: "Release captain",
+                kind: AGENT_KIND.MANAGER,
+                createdAt: at(8),
+              });
+
+              const coders = [];
+
+              for (const hour of [9, 10, 11]) {
+                coders.push(
+                  yield* workspaceAgent(owner, workspace, {
+                    title: "Release",
+                    createdAt: at(hour),
+                  }),
+                );
+              }
+
+              const first = (words: string | undefined) =>
+                Effect.map(
+                  listWorkspaceAgents(owner, workspace, {
+                    ...(words === undefined ? undefined : { words }),
+                    limit: 2,
+                  }),
+                  (agents) => agents.map((agent) => agent.id),
+                );
+
+              expect(yield* first("release")).toEqual([manager.agentId, coders[2]?.agentId]);
+              expect(yield* first(undefined)).toEqual([coders[2]?.agentId, coders[1]?.agentId]);
             }),
         );
       });
