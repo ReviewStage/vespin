@@ -30,7 +30,3 @@ attacker gains.
 
 We will acknowledge your report within 3 business days and keep you updated
 until it is resolved.
-
-We will not pursue legal action against research done in good faith that
-follows this policy, avoids harm to users and their data, and gives us a
-reasonable time to fix the issue before disclosing it.
