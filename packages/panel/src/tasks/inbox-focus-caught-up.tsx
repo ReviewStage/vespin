@@ -1,6 +1,5 @@
 import type { DeckPass } from "@repo/features/inbox-deck-model";
-import { INBOX_FEED_EMPTY } from "@repo/features/inbox-list-model";
-import { Card, CardStack, type CardStackAct, EMPTY_STATE_ACTION_LOOK, EmptyState } from "@repo/ui";
+import { Card, CardStack, type CardStackAct, EmptyState } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 
 const FOCUS_CAUGHT_UP_WORDS = {
@@ -13,40 +12,6 @@ const FOCUS_CAUGHT_UP_WORDS = {
   CLEARED: "done",
   SKIPPED: "skipped",
 } as const;
-
-const FOCUS_ZERO_WORDS = {
-  TITLE: "Inbox zero",
-  BODY: "You went through every card. New asks land here as agents send them.",
-  BACK: "Back to the feed",
-} as const;
-
-export function FocusZero({
-  hadCards,
-  toFeed,
-}: {
-  hadCards: boolean;
-  toFeed: (() => void) | undefined;
-}): React.JSX.Element {
-  return (
-    <EmptyState
-      icon={<GLYPH.DONE />}
-      title={hadCards ? FOCUS_ZERO_WORDS.TITLE : undefined}
-      replayUnmasked
-      action={
-        toFeed === undefined
-          ? undefined
-          : {
-              label: FOCUS_ZERO_WORDS.BACK,
-              look: EMPTY_STATE_ACTION_LOOK.QUIET,
-              icon: <GLYPH.INBOX />,
-              onClick: toFeed,
-            }
-      }
-    >
-      {hadCards ? FOCUS_ZERO_WORDS.BODY : INBOX_FEED_EMPTY.CAUGHT_UP_LINE}
-    </EmptyState>
-  );
-}
 
 export function focusTallyWords({ done, skipped }: Pick<DeckPass, "done" | "skipped">): string {
   const parts = [
