@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { agentSandboxRelease, recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import {
@@ -41,7 +41,7 @@ import {
 } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
-import type { AgentRunsOnRequest } from "@repo/features/agent-wire";
+import { AGENT_KIND, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -510,6 +510,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
           descriptionSnapshot: null,
           prompt: null,
           runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          kind: AGENT_KIND.MANAGER,
         });
 
         const manager = Option.getOrThrow(made).agent;
@@ -542,6 +543,10 @@ it.layer(SUITE)("an automation's runs", (it) => {
           agentSessions.sent.map((each) => each.sessionId),
           ["wrun_manager"],
         );
+
+        const said = JSON.stringify(agentSessions.sent.map((each) => each.message.message));
+        expect(said).toContain("in your chat with `chat_send`");
+        expect(said).not.toContain("post a thread");
       }),
   );
 
