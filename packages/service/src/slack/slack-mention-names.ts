@@ -3,7 +3,7 @@ import { readAccountNames } from "@repo/database/models/workspace-store";
 import { MENTION_KIND, slackUserMention } from "@repo/features/mention-link";
 import { Effect, Option } from "effect";
 import { writtenMention } from "../agents/written-mentions.js";
-import type { SlackTeammate } from "./slack-bot.js";
+import type { SlackBotFailure, SlackTeammate } from "./slack-bot.js";
 
 const SLACK_USER_MENTION = /<@([A-Z0-9]+)(?:\|[^>]*)?>/gu;
 
@@ -22,7 +22,22 @@ export interface SlackMentionNaming {
   readonly memberOf: (
     slackUserId: string,
   ) => Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices>;
-  readonly slackCard: (slackUserId: string) => Effect.Effect<Option.Option<SlackTeammate>>;
+  readonly slackCard: (
+    slackUserId: string,
+  ) => Effect.Effect<Option.Option<SlackTeammate>, SlackBotFailure>;
+}
+
+function cardOrNone(naming: SlackMentionNaming, slackUserId: string) {
+  return naming.slackCard(slackUserId).pipe(
+    Effect.catchTag("SlackBotFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning("a Slack mention keeps its id, since the person was not read", {
+          failure: failure.message,
+        }),
+        Option.none<SlackTeammate>(),
+      ),
+    ),
+  );
 }
 
 function oneLine(name: string): string {
@@ -44,7 +59,7 @@ const writtenPerson = Effect.fnUntraced(function* (
 
     const name =
       accountName ??
-      Option.match(yield* naming.slackCard(slackUserId), {
+      Option.match(yield* cardOrNone(naming, slackUserId), {
         onNone: () => "",
         onSome: (found) => found.name,
       });
@@ -55,7 +70,7 @@ const writtenPerson = Effect.fnUntraced(function* (
   }
 
   const named = Option.filter(
-    Option.map(yield* naming.slackCard(slackUserId), (found) => ({
+    Option.map(yield* cardOrNone(naming, slackUserId), (found) => ({
       ...found,
       name: oneLine(found.name),
     })),

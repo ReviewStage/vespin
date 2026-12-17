@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type PictureToKeep,
@@ -65,7 +65,14 @@ import {
   storeBurnedComparisonSlackVideo,
   storeBurnedSlackVideo,
 } from "./kept-recording-burn.js";
-import type { SlackBot, SlackMessage, SlackUpload, SlackWorkspaceBot } from "./slack-bot.js";
+import {
+  type SlackBot,
+  type SlackMessage,
+  type SlackSendFailure,
+  type SlackUpload,
+  type SlackWorkspaceBot,
+  slackFailureWords,
+} from "./slack-bot.js";
 import {
   SLACK_MARKDOWN_CHARS,
   slackClipped,
@@ -208,7 +215,18 @@ const writtenInSlack = Effect.fnUntraced(function* (
 
   if (slackId === undefined) {
     const member = yield* isWorkspaceMember(mention.userId, organizationId);
-    slackId = member ? yield* bot.memberSlackId(mention.userId) : Option.none<string>();
+    slackId = member
+      ? yield* bot.memberSlackId(mention.userId).pipe(
+          Effect.catch((failure) =>
+            Effect.as(
+              Effect.logWarning("A member's Slack id was not read, so they are named in words", {
+                failure: slackFailureWords(failure),
+              }),
+              Option.none<string>(),
+            ),
+          ),
+        )
+      : Option.none<string>();
     found.set(mention.userId, slackId);
   }
 
@@ -238,6 +256,21 @@ export const withSlackMentions = Effect.fn("web/slackMentions")(function* (
 
   return out + text.slice(at);
 });
+
+function sentOrNone<E extends SlackSendFailure | StoreFailure, R>(
+  sent: Effect.Effect<Option.Option<SlackMessage>, E, R>,
+) {
+  return sent.pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning("The Slack bot could not send an agent's message", {
+          failure: slackFailureWords(failure),
+        }),
+        Option.none<SlackMessage>(),
+      ),
+    ),
+  );
+}
 
 function openedIn(agent: Agent, clientKey: string) {
   const [messageId] = managerChatIdsOf(clientKey);
@@ -295,7 +328,7 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
 
     keptFor = userId;
 
-    posted = yield* bot.dm(userId, content, input.thread);
+    posted = yield* sentOrNone(bot.dm(userId, content, input.thread));
   } else {
     keptFor = reach.agent.userId;
     const current = Option.getOrUndefined(reach.thread);
@@ -310,8 +343,8 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
 
     posted =
       threadTs === undefined
-        ? yield* bot.post(channel.success.id, content)
-        : yield* bot.reply(channel.success.id, threadTs, content);
+        ? yield* sentOrNone(bot.post(channel.success.id, content))
+        : yield* sentOrNone(bot.reply(channel.success.id, threadTs, content));
   }
 
   if (Option.isNone(posted)) return Result.fail<string>(SLACK_MESSAGE_REFUSAL.NOT_POSTED);
@@ -685,7 +718,16 @@ export function runSendSlackMessage(
         yield* chatOfSlackPost(poster, message, where, call.clientKey, said);
       }
 
-      const link = yield* reach.bot.permalink(message.channel, message.ts);
+      const link = yield* reach.bot
+        .permalink(message.channel, message.ts)
+        .pipe(
+          Effect.catchTag("SlackBotFailure", (failure) =>
+            Effect.as(
+              Effect.logWarning("A sent Slack message's link was not read", failure.message),
+              Option.none<string>(),
+            ),
+          ),
+        );
 
       const answer: WireRecord = {
         status: ACTION_RESULT_STATUS.ACCEPTED,

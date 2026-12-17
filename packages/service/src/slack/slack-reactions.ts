@@ -247,7 +247,17 @@ const handFeedback = Effect.fnUntraced(function* (
   const reading = bots.find(({ bot }) => bot.connected)?.bot;
 
   if (reading === undefined) return;
-  const message = yield* reading.message(reacted.channel, reacted.ts);
+
+  const message = yield* reading.message(reacted.channel, reacted.ts).pipe(
+    Effect.catchTag("SlackBotFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning("A reacted Slack message was not read, so no feedback is handed on", {
+          failure: failure.message,
+        }),
+        Option.none(),
+      ),
+    ),
+  );
 
   if (Option.isNone(message) || !message.value.bot) return;
 
@@ -272,7 +282,17 @@ const handFeedback = Effect.fnUntraced(function* (
       return;
     }
 
-    const permalink = yield* bot.permalink(reacted.channel, reacted.ts);
+    const permalink = yield* bot.permalink(reacted.channel, reacted.ts).pipe(
+      Effect.catchTag("SlackBotFailure", (failure) =>
+        Effect.as(
+          Effect.logWarning("A reacted Slack message's link was not read", {
+            failure: failure.message,
+          }),
+          Option.none<string>(),
+        ),
+      ),
+    );
+
     const quote = quoteOf(message.value.text);
 
     const url = Option.getOrUndefined(
