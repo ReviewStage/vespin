@@ -239,7 +239,7 @@ export interface TaskListFollowing {
   readonly loaded: (loaded: boolean) => void;
   readonly deliver: (delivery: TaskListDelivery) => void;
   readonly trouble: (cause: unknown) => void;
-  readonly index: () => void;
+  readonly index: () => boolean;
   readonly stop: () => void;
 }
 
@@ -367,7 +367,6 @@ function taskListPager(asks: TaskListAsks): TaskListPager {
 export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowing {
   let version = -1;
   let laid = false;
-  let indexed = false;
   let early: TaskListDelivery[] = [];
 
   const feeds = {
@@ -391,6 +390,12 @@ export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowi
   };
 
   const collections: TaskListCollections = { ...lists, paging: pager.paging };
+
+  const unbuilt = [
+    () => collections.tasks.createIndex((task) => task.id, CODE_UNIT_INDEX),
+    () => collections.tasks.createIndex((task) => task.parentTaskId, CODE_UNIT_INDEX),
+    () => collections.agents.createIndex((agent) => agent.taskId, CODE_UNIT_INDEX),
+  ];
 
   const current = (at: number): boolean => {
     if (at < version) return false;
@@ -460,11 +465,9 @@ export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowi
       for (const feed of Object.values(feeds)) feed.trouble(cause);
     },
     index: () => {
-      if (indexed) return;
-      indexed = true;
-      collections.tasks.createIndex((task) => task.id, CODE_UNIT_INDEX);
-      collections.tasks.createIndex((task) => task.parentTaskId, CODE_UNIT_INDEX);
-      collections.agents.createIndex((agent) => agent.taskId, CODE_UNIT_INDEX);
+      unbuilt.shift()?.();
+
+      return unbuilt.length > 0;
     },
     stop: () => {
       pager.stop();

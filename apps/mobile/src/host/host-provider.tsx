@@ -1,3 +1,4 @@
+import { TASKS_READ } from "@repo/features/tasks-view";
 import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
@@ -38,7 +39,11 @@ import {
 } from "../launch-phases.js";
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
-import { type FollowedAppStateInto, followAppStateInto } from "./app-state-query.js";
+import {
+  type FollowedAppStateInto,
+  followAppStateInto,
+  latestAppState,
+} from "./app-state-query.js";
 import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
 import {
   deviceSeams,
@@ -423,31 +428,48 @@ function launchOptions(): MobileHostStartOptions {
 
 const INDEX_IDLE_TIMEOUT_MS = 2_000;
 
-function indexWhenListed(following: FollowedAppStateInto): () => void {
-  const { tasks } = following.taskList;
+const INDEX_UNANSWERED_MS = 30_000;
+
+function taskListAnswered(): boolean {
+  const tasks = latestAppState()?.tasks;
+
+  return tasks?.listAnswered === true || tasks?.listStatus === TASKS_READ.FAILED;
+}
+
+function indexWhenAnswered(following: FollowedAppStateInto, client: QueryClient): () => void {
   let idle: number | undefined;
-  let stopHearing = (): void => {};
+  let begun = false;
+  let stopWaiting: (() => void) | undefined;
 
-  const schedule = (): void => {
-    if (idle !== undefined || launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) === undefined) return;
-
-    if (tasks.size === 0) return;
-    stopHearing();
-    idle = requestIdleCallback(following.indexTaskList, { timeout: INDEX_IDLE_TIMEOUT_MS });
+  const build = (): void => {
+    idle = following.indexTaskList()
+      ? requestIdleCallback(build, { timeout: INDEX_IDLE_TIMEOUT_MS })
+      : undefined;
   };
 
-  const stopPhases = hearLaunchPhases(schedule);
-  const rows = tasks.subscribeChanges(schedule, { includeInitialState: false });
-
-  stopHearing = () => {
-    stopPhases();
-    rows.unsubscribe();
+  const begin = (): void => {
+    if (begun) return;
+    begun = true;
+    stopWaiting?.();
+    idle = requestIdleCallback(build, { timeout: INDEX_IDLE_TIMEOUT_MS });
   };
 
-  schedule();
+  if (taskListAnswered()) begin();
+  else {
+    const stopState = client.getQueryCache().subscribe(() => {
+      if (taskListAnswered()) begin();
+    });
+
+    const lapse = setTimeout(begin, INDEX_UNANSWERED_MS);
+
+    stopWaiting = () => {
+      stopState();
+      clearTimeout(lapse);
+    };
+  }
 
   return () => {
-    stopHearing();
+    stopWaiting?.();
 
     if (idle !== undefined) cancelIdleCallback(idle);
   };
@@ -493,7 +515,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
         const client = new QueryClient();
         const following = followAppStateInto(host.bridge, client);
-        const stopIndexing = indexWhenListed(following);
+        const stopIndexing = indexWhenAnswered(following, client);
 
         stopFollowing = () => {
           stopIndexing();
