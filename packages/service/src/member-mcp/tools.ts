@@ -1947,7 +1947,7 @@ const memberQueue = (call: AgentCall, userId: string, agent: Agent, text: string
     return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
       delivery: place === -1 ? QUEUE_DELIVERY.HANDED_ON : QUEUE_DELIVERY.QUEUED,
-      ...(place === -1 ? undefined : { ahead: place }),
+      ...(place === -1 ? undefined : { messageId: id, ahead: place }),
       ...(queued.success.paused === undefined ? undefined : { paused: queued.success.paused }),
       agent: { id: agent.id, title: agentName(agent), model: agent.model },
     };
@@ -2042,7 +2042,8 @@ const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
     "taken before it was sent where its delivery is sent, and a reply's threadRoot, the id of " +
     "its thread's first message, or `rejected` and " +
     "why nothing was sent. With queue true, it waits behind the agent's turn instead, and answers " +
-    "`accepted` with `delivery` `queued` and how many messages stand `ahead` of it, or " +
+    "`accepted` with `delivery` `queued`, the queued message's `messageId`, which " +
+    `${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} takes, and how many messages stand \`ahead\` of it, or ` +
     `\`handed-on\` where the agent stood idle and it goes at once, unconfirmed, since a refusal puts it back and pauses the queue; and \`paused\` with why where ` +
     `the queue stands paused, which sends nothing until ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it. ` +
     FOLLOW_WORDS,
@@ -2058,7 +2059,8 @@ const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
 
 const QUEUED_MESSAGE_ID_INPUT = describeWire(
   wireUuidSchema,
-  `The queued message's id, as ${MEMBER_MCP_TOOL.READ_AGENT}'s queue lists it.`,
+  `The queued message's id, as ${MEMBER_MCP_TOOL.MESSAGE_AGENT} answered it where it queued ` +
+    `it, or as ${MEMBER_MCP_TOOL.READ_AGENT}'s queue lists it.`,
 );
 
 const QUEUED_WORDS_INPUT = describeWire(
@@ -2167,7 +2169,8 @@ const CHANGE_AGENT_QUEUE_TOOL = memberMcpTool({
   description:
     "Change the queue of a coding agent or Manager the member may message, by its id, as their queue " +
     `controls would: the messages ${MEMBER_MCP_TOOL.MESSAGE_AGENT}'s queue left waiting behind ` +
-    `its turn, which ${MEMBER_MCP_TOOL.READ_AGENT} lists by id. Resume a queue a Stop, a ` +
+    `its turn, each by the id ${MEMBER_MCP_TOOL.MESSAGE_AGENT} answered as it queued it and ` +
+    `${MEMBER_MCP_TOOL.READ_AGENT} lists. Resume a queue a Stop, a ` +
     "failed turn, or a refused hand-off paused; hold a message, so the queue stops at it, or " +
     "let it go; edit its words; delete it; reorder the queue; or steer a message into the turn " +
     "under way now, which takes it out of the queue. Any member who may message the agent " +
