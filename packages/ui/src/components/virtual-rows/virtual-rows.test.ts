@@ -184,3 +184,16 @@ test("a row brought in after another is the only one handed over", () => {
 
   expect(handed).toEqual(["row-2"]);
 });
+
+test("measuring mounting rows never calls flushSync from a React lifecycle method", () => {
+  const errors: string[] = [];
+
+  vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+    errors.push(args.map(String).join(" "));
+  });
+
+  const { settle } = firstFrameRows(KEYS.slice(0, 10));
+  settle();
+
+  expect(errors.filter((message) => message.includes("flushSync"))).toEqual([]);
+});
