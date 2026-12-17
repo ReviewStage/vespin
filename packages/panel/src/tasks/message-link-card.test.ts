@@ -2,7 +2,11 @@
 
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "@repo/features/inbox-wire";
+import {
+  INBOX_IMAGE_TYPE,
+  INBOX_MESSAGE_AUTHOR,
+  type InboxMessage,
+} from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type ReadLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
@@ -15,8 +19,10 @@ import { entityHasCard } from "../entities/entity-card.js";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { cardMessageWords } from "./card-message-words.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { MessageChipCard, UnreadMessageCard } from "./chip-cards.js";
+import { ChipCards } from "./chip-cards-place.js";
 import { MessageWords } from "./inbox-message.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { OpenLinkProvider } from "./use-open-link.js";
@@ -163,6 +169,49 @@ test("a Manager chat message with a lone message link draws both the chip and qu
   const quote = container.querySelector('[data-message-quote="read"]');
   expect(quote).not.toBeNull();
   expect(quote?.textContent).toContain(PREVIEW.text);
+});
+
+test("a quoted message's picture draws as an inline picture chip read from its own chat, never as its [Picture 1] marker", async () => {
+  handState({});
+  const pictures: unknown[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
+      Promise.resolve({
+        preview: {
+          ...PREVIEW,
+          text: "Like this [Picture 1]",
+          pictures: [{ id: "picture-7", mediaType: INBOX_IMAGE_TYPE.PNG, name: "Picture 1" }],
+        },
+      }),
+    [ACT_KIND.AGENTS_PICTURE]: (request) => {
+      pictures.push(request);
+
+      return Promise.resolve({ contentType: INBOX_IMAGE_TYPE.PNG, base64: "iVBORw0KGgo=" });
+    },
+  });
+
+  const container = await mount(
+    createElement(
+      ChipCards,
+      { value: { taskCard: () => undefined, messageWords: cardMessageWords } },
+      createElement(TranscriptWords, { text: `Can we do something like ${MESSAGE_URL} here?` }),
+    ),
+  );
+
+  const words = container.querySelector('[data-message-quote="read"] .ui-message-quote-words');
+
+  expect({
+    marker: words?.textContent?.includes("[Picture 1]"),
+    chip: words?.textContent?.includes("Like this Picture 1"),
+    picture: words?.querySelector("img[src^='data:image/png']") !== null,
+    read: pictures,
+  }).toEqual({
+    marker: false,
+    chip: true,
+    picture: true,
+    read: [{ agentId: MANAGER_ID, pictureId: "picture-7" }],
+  });
 });
 
 test("a streaming coding agent message linking to a Vespin message draws the quote card", async () => {

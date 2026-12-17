@@ -9,6 +9,7 @@ import {
   MESSAGE_PREVIEW_SOURCE,
   type MessagePreview,
   messageLinksIn,
+  previewPicturesOf,
   QUOTE_PLACE,
 } from "@repo/features/message-preview-wire";
 import { agentName } from "@repo/features/model-label";
@@ -31,6 +32,7 @@ export interface QuotedSend {
 export function messagePreviewOf(agent: Agent, linked: LinkedMessage): MessagePreview {
   const byMember = linked.author === INBOX_MESSAGE_AUTHOR.MEMBER;
   const text = cutText(linked.text, MESSAGE_PREVIEW_BOUNDS.MAX_TEXT_CHARS);
+  const pictures = previewPicturesOf(linked.attachments);
 
   return {
     authorKind: byMember ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
@@ -47,6 +49,7 @@ export function messagePreviewOf(agent: Agent, linked: LinkedMessage): MessagePr
     ...(linked.itemId === null ? undefined : { itemId: linked.itemId }),
     text,
     ...(text.length < linked.text.length ? { cut: true } : undefined),
+    ...(pictures.length === 0 ? undefined : { pictures }),
   };
 }
 

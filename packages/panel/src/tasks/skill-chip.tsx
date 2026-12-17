@@ -26,7 +26,7 @@ import {
 import {
   AgentPicturesProvider,
   KeptFileChips,
-  useAgentPictureDoor,
+  useMessagePictureDoor,
   WordFilesOf,
 } from "./agent-pictures.js";
 import { CommandRef, SENT_COMMAND_NAMES } from "./command-ref.js";
@@ -296,16 +296,18 @@ export function clippedLineFiles<
 
 export function SentMessageWords({
   agentId,
+  itemId,
   files,
   words,
   clip,
 }: {
   agentId: string;
+  itemId?: string | undefined;
   files: readonly MessageFileChip[];
   words: string;
   clip?: number | undefined;
 }): ReactNode {
-  const pictures = useAgentPictureDoor(agentId);
+  const pictures = useMessagePictureDoor(agentId, itemId);
 
   const shown = useMemo(() => lineFiles(words, files, clip), [words, files, clip]);
 

@@ -17,7 +17,11 @@ import {
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
-import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
+import {
+  MESSAGE_PREVIEW_SOURCE,
+  type MessagePreview,
+  previewPictureFiles,
+} from "@repo/features/message-preview-wire";
 import type { PagePlace } from "@repo/features/page-wire";
 import { namedPlainLinks } from "@repo/features/place-chip-model";
 import { plainWords } from "@repo/features/plain-words";
@@ -47,7 +51,7 @@ import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HashIcon } from "lucide-react";
-import { createContext, type ReactNode, useContext } from "react";
+import { type ReactNode, useContext } from "react";
 import { ActorGlyph, ActorHead, ActorRef, AutomationCard, actorCard } from "../actor-ref.js";
 import {
   AutomationDirectory,
@@ -74,6 +78,7 @@ import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { agentActor, messageSender } from "./agent-model.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { chatMessageBodyText } from "./chat-message-summary.js";
+import { ChipCardsContext, type TaskFocus } from "./chip-cards-place.js";
 import {
   ElsewhereMark,
   LinkDirectory,
@@ -88,31 +93,6 @@ import { PageCard } from "./page-card.js";
 import { useTaskMentions } from "./task-mentions.js";
 import { useAgentFace, useKnownNames } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
-
-export interface CardMessageWords {
-  readonly agentId: string;
-  readonly text: string;
-  readonly typed: boolean;
-  readonly files: readonly MessageFileChip[];
-}
-
-interface ChipCardsPlace {
-  readonly taskCard: (
-    taskId: string,
-    now: number,
-    focus: TaskFocus | undefined,
-  ) => ReactNode | undefined;
-  readonly messageWords?: ((message: CardMessageWords) => ReactNode) | undefined;
-}
-
-export interface TaskFocus {
-  readonly glyph: ReactNode;
-  readonly words: ReactNode;
-}
-
-const ChipCardsContext = createContext<ChipCardsPlace | undefined>(undefined);
-
-export const ChipCards = ChipCardsContext.Provider;
 
 function versionWords(revision: number): string {
   return `Version ${revision}`;
@@ -363,6 +343,7 @@ interface FoundMessage {
   readonly text: string;
   readonly typed: boolean;
   readonly files: readonly MessageFileChip[];
+  readonly itemId?: string | undefined;
   readonly inThread: boolean;
   readonly threadTitle?: string | undefined;
   readonly replies: number;
@@ -599,7 +580,8 @@ function previewFound(
     at: preview.at,
     text: preview.text,
     typed: preview.authorKind !== MANAGER_CHAT_AUTHOR.AGENT,
-    files: [],
+    files: previewPictureFiles(preview),
+    itemId: preview.itemId,
     inThread: preview.sourceKind === MESSAGE_PREVIEW_SOURCE.THREAD,
     threadTitle:
       preview.sourceKind === MESSAGE_PREVIEW_SOURCE.THREAD ? preview.sourceName : undefined,

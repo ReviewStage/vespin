@@ -1,11 +1,14 @@
 import { isUuid, literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
+import { AGENT_BOUNDS } from "./agent-wire.js";
 import { LINK_DESTINATION, readLink } from "./link-grammar.js";
 import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
+import type { MessageFileChip } from "./message-files.js";
 
 export const MESSAGE_PREVIEW_BOUNDS = {
   MAX_TEXT_CHARS: 4_000,
   MAX_CARDS: 3,
+  MAX_PICTURES: AGENT_BOUNDS.MAX_ATTACHMENTS,
 } as const;
 
 export const QUOTE_PLACE = {
@@ -108,6 +111,33 @@ export const MESSAGE_PREVIEW_SOURCE = {
   THREAD: "thread",
 } as const;
 
+const messagePreviewPictureSchema = EffectSchema.Struct({
+  id: EffectSchema.String,
+  mediaType: EffectSchema.String,
+  name: EffectSchema.String,
+});
+
+type MessagePreviewPicture = typeof messagePreviewPictureSchema.Type;
+
+interface PreviewedAttachment {
+  readonly id?: string;
+  readonly mediaType: string;
+  readonly name?: string | undefined;
+  readonly caption?: string | undefined;
+}
+
+export function previewPicturesOf(
+  attachments: readonly PreviewedAttachment[],
+): readonly MessagePreviewPicture[] {
+  return attachments
+    .flatMap(({ id, mediaType, name, caption }) =>
+      id === undefined || !mediaType.startsWith("image/")
+        ? []
+        : [{ id, mediaType, name: name ?? caption ?? mediaType }],
+    )
+    .slice(0, MESSAGE_PREVIEW_BOUNDS.MAX_PICTURES);
+}
+
 export const messagePreviewSchema = EffectSchema.Struct({
   authorKind: literalsReadingUnknown(Object.values(MANAGER_CHAT_AUTHOR), MANAGER_CHAT_AUTHOR.AGENT),
   authorUserId: EffectSchema.optionalKey(EffectSchema.String),
@@ -123,8 +153,20 @@ export const messagePreviewSchema = EffectSchema.Struct({
   itemId: EffectSchema.optionalKey(EffectSchema.String),
   text: EffectSchema.String,
   cut: EffectSchema.optionalKey(EffectSchema.Boolean),
+  pictures: EffectSchema.optionalKey(EffectSchema.Array(messagePreviewPictureSchema)),
 });
 
 export type MessagePreview = typeof messagePreviewSchema.Type;
 
 export const messagePreviewAnswerSchema = EffectSchema.Struct({ preview: messagePreviewSchema });
+
+export function previewPictureFiles(
+  preview: Pick<MessagePreview, "pictures">,
+): readonly MessageFileChip[] {
+  return (preview.pictures ?? []).map(({ id, name, mediaType }) => ({
+    name,
+    mediaType,
+    url: "",
+    pictureId: id,
+  }));
+}

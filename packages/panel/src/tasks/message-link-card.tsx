@@ -8,9 +8,11 @@ import {
   type LinkedMessageKey,
   MESSAGE_PREVIEW_SOURCE,
   type MessagePreview,
+  previewPictureFiles,
 } from "@repo/features/message-preview-wire";
 import { MessageQuoteCard, MessageQuoteCardSkeleton } from "@repo/ui";
 import type { ReactNode } from "react";
+import { useCardMessageWords } from "./chip-cards-place.js";
 import { ElsewhereMark, LinkDirectory, useElsewhere } from "./link-workspace.js";
 import { LINKED_PREVIEW, useLinkedPreview } from "./message-preview-read.js";
 import { useOpenLink } from "./use-open-link.js";
@@ -32,6 +34,7 @@ export interface MessageCardDrawing {
   readonly useAuthor: (preview: MessagePreview | undefined) => QuoteAuthor;
   readonly chip: (href: string, label: string) => ReactNode;
   readonly words: (text: string) => ReactNode;
+  readonly inside: (words: ReactNode) => ReactNode;
 }
 
 function sourceWords(preview: MessagePreview): string {
@@ -101,6 +104,7 @@ function LinkedQuote({
   elsewhere: Elsewhere;
 }): ReactNode {
   const openLink = useOpenLink();
+  const drawPictured = useCardMessageWords();
   const read = useLinkedPreview(target);
   const author = drawing.useAuthor(read.state === LINKED_PREVIEW.SHOWN ? read.preview : undefined);
 
@@ -108,6 +112,7 @@ function LinkedQuote({
 
   if (read.state === LINKED_PREVIEW.REFUSED) return null;
   const { linked, preview } = read;
+  const files = previewPictureFiles(preview);
 
   return (
     <MessageQuoteCard
@@ -119,7 +124,17 @@ function LinkedQuote({
       onOpen={() => openLink(target)}
       onAuthor={author.open}
     >
-      {drawing.words(preview.text)}
+      {files.length === 0 || drawPictured === undefined
+        ? drawing.words(preview.text)
+        : drawing.inside(
+            drawPictured({
+              agentId: linked.agentId,
+              itemId: preview.itemId,
+              text: preview.text,
+              typed: true,
+              files,
+            }),
+          )}
     </MessageQuoteCard>
   );
 }
