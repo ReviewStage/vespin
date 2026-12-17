@@ -157,6 +157,7 @@ it.layer(getTestDB())(
               const { dean, charles, taskId, workspace } = yield* openSharedTask;
               const outsider = yield* openAccount;
               const elsewhere = yield* openWorkspace(dean);
+
               const { id: elsewhereTask } = yield* createTask(dean, {
                 organizationId: elsewhere,
                 name: "Elsewhere",
