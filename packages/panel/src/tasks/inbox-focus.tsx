@@ -25,7 +25,6 @@ import {
   CardStack,
   type CardStackAct,
   type CardStackPlace,
-  EMPTY_STATE_ACTION_LOOK,
   EmptyState,
   useMinute,
 } from "@repo/ui";
@@ -42,7 +41,7 @@ import {
   useReadWhileShown,
   type ViewedThread,
 } from "./inbox-feed.js";
-import { FocusCaughtUp } from "./inbox-focus-caught-up.js";
+import { FocusCaughtUp, FocusZero } from "./inbox-focus-caught-up.js";
 import { useFocusSteps } from "./inbox-focus-steps.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
@@ -55,9 +54,6 @@ const FOCUS_WORDS = {
   NEXT: "Skip to the next card",
   DONE: "Done",
   SKIP: "Skip",
-  ZERO_TITLE: "Inbox zero",
-  ZERO_BODY: "You went through every card. New asks land here as agents send them.",
-  ZERO_BACK: "Back to the feed",
   FAILED_TITLE: "Couldn't load your Inbox",
   RETRY: "Try again",
 } as const;
@@ -258,23 +254,7 @@ function FocusDeck({
           />
         ) : null}
         {reading || pending || failed ? null : (
-          <EmptyState
-            icon={<GLYPH.DONE />}
-            title={FOCUS_WORDS.ZERO_TITLE}
-            replayUnmasked
-            action={
-              toFeed === undefined
-                ? undefined
-                : {
-                    label: FOCUS_WORDS.ZERO_BACK,
-                    look: EMPTY_STATE_ACTION_LOOK.QUIET,
-                    icon: <GLYPH.INBOX />,
-                    onClick: toFeed,
-                  }
-            }
-          >
-            {FOCUS_WORDS.ZERO_BODY}
-          </EmptyState>
+          <FocusZero hadCards={cards.length > 0} toFeed={toFeed} />
         )}
       </div>
     );
