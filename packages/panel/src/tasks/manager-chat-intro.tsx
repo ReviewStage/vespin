@@ -2,14 +2,17 @@ import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-fac
 import { MANAGER_CHAT_INTRO, managerChatIntro } from "@repo/features/manager-greeting";
 import { dayRuleText } from "@repo/features/time-format";
 import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
   LabeledRule,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TextButton,
   useMinute,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { createContext, type ReactNode, useContext } from "react";
@@ -53,9 +56,16 @@ export function ManagerChatIntro({
         <ReplayMask>{managerChatIntro(name)}</ReplayMask>
       </Text>
       {onEdit === undefined ? null : (
-        <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          <TextButton onClick={onEdit}>{MANAGER_CHAT_INTRO.EDIT}</TextButton>
-        </Text>
+        <span className="mt-item-gap flex">
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            size={BUTTON_SIZE.COMPACT}
+            icon={<GLYPH.RENAME />}
+            onClick={onEdit}
+          >
+            {MANAGER_CHAT_INTRO.EDIT}
+          </Button>
+        </span>
       )}
     </header>
   );
