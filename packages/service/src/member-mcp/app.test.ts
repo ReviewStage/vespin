@@ -130,6 +130,14 @@ const decodeThreadRead = Schema.decodeUnknownSync(
 
 const decodeAgents = Schema.decodeUnknownSync(Schema.Struct({ agents: IdsSchema }));
 
+const decodeAgentGroups = Schema.decodeUnknownSync(
+  Schema.Struct({
+    workspaces: Schema.Array(
+      Schema.Struct({ workspace: Schema.Struct({ id: Schema.String }), agents: IdsSchema }),
+    ),
+  }),
+);
+
 const decodeWorkspaces = Schema.decodeUnknownSync(
   Schema.Struct({
     member: Schema.Struct({ userId: Schema.String, mention: Schema.String }),
@@ -484,7 +492,7 @@ it.effect(
 );
 
 it.effect(
-  "a member with several workspaces lists the one a list names, reads their own tasks, agents, and inbox, and reads, answers, or changes nothing of a workspace they are not in, an agent's pull request among it",
+  "a member with several workspaces lists the one a list names, or every one of theirs where a list of agents names none, reads their own tasks, agents, and inbox, and reads, answers, or changes nothing of a workspace they are not in, an agent's pull request among it",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* standing;
@@ -556,6 +564,8 @@ it.effect(
       const unnamed = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { workspace: "nowhere" });
       const tasks = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { workspace: slugOf(rows.own) });
       const agents = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { workspace: slugOf(rows.own) });
+      const everywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, {});
+      const pagedEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { offset: 20 });
       const inbox = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { workspace: slugOf(rows.own) });
 
       const strangers = yield* Effect.forEach(
@@ -722,6 +732,20 @@ it.effect(
         decodeInbox(JSON.parse(inbox.text)).threads.map(({ id }) => id),
         [rows.ownItem],
       );
+      assert.deepEqual(
+        decodeAgentGroups(JSON.parse(everywhere.text))
+          .workspaces.map(({ workspace, agents }) => [workspace.id, agents.map(({ id }) => id)])
+          .toSorted(),
+        [
+          [rows.own, [rows.ownAgent]],
+          [rows.second, []],
+        ].toSorted(),
+        "a list naming no workspace answers each of the member's workspaces, and only theirs",
+      );
+      assert.ok(
+        !everywhere.text.includes(rows.elsewhere) && !everywhere.text.includes(rows.strangerAgent),
+      );
+      assert.equal(pagedEverywhere.refused, true, pagedEverywhere.text);
 
       for (const refused of strangers) {
         assert.equal(refused.refused, true, refused.text);
