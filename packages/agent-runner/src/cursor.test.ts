@@ -6,6 +6,7 @@ import { type Cause, Deferred, Effect, Exit, Fiber, Layer, Match, Queue, Stream 
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import {
+  CURSOR_KEY_REFUSED,
   type CursorConfig,
   INPUT_LINE,
   type InputLine,
@@ -286,6 +287,38 @@ it.effect(
         NODE_PATH: "/usr/local/lib/node_modules",
       });
     }),
+);
+
+it.effect.each([
+  {
+    said: "marks a run Cursor refused the key for",
+    errorCode: "BAD_USER_API_KEY",
+    detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
+  },
+  {
+    said: "leaves any other failed run unmarked",
+    errorCode: "BAD_MODEL_NAME",
+    detail: "Invalid API key",
+  },
+])("$said in the failed launch's end", ({ errorCode, detail }) =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const { write, run } = yield* launch(
+      [{ messages: [], status: "error", error: "Invalid API key", errorCode }],
+      service,
+    );
+
+    yield* write(CONFIG);
+    yield* write(message("Read the README.", LINE.FIRST));
+
+    assert.equal(yield* outcomeOf(run), RUNNER_END.FAILED);
+    assert.deepEqual(messagesOf(service.applied).at(-1), {
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.FAILED,
+      detail,
+    });
+  }),
 );
 
 it.effect(

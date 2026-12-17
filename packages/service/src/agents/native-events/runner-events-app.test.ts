@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { it } from "@effect/vitest";
 import {
+  CURSOR_KEY_REFUSED,
   GEMINI_EVENT,
   RUNNER_END,
   RUNNER_EVENT,
@@ -62,6 +63,7 @@ import {
 import type { AfterResponse } from "../../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
@@ -146,6 +148,11 @@ const HARNESS = {
     model: "google/gemini-4-neon",
     runtime: CONVERSATION_RUNTIME.GEMINI,
     payer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
+  },
+  CURSOR: {
+    model: "cursor/composer-2.5",
+    runtime: CONVERSATION_RUNTIME.CURSOR,
+    payer: AGENT_PAYER.API_KEY,
   },
 } as const;
 
@@ -883,6 +890,68 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         );
       }),
   );
+  it.effect.each([
+    {
+      said: "refuses it fails the turn saying so and marks the key invalid",
+      ending: {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
+      },
+      status: PROVIDER_KEY_STATUS.INVALID,
+      failed: true,
+    },
+    {
+      said: "finishes a run on marks the key verified",
+      ending: { type: "status", agent_id: "agent-cursor", status: "FINISHED" },
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      failed: false,
+    },
+  ])("a Cursor API key that Cursor $said", ({ ending, status, failed }) =>
+    Effect.gen(function* () {
+      const post = yield* standing;
+      const agent = yield* agentOn(HARNESS.CURSOR, ["Find the queue."]);
+
+      const key = yield* saveProviderKey(
+        agent.userId,
+        PROVIDER_KEY_PROVIDER.CURSOR,
+        PROVIDER_KEY_KIND.API_KEY,
+        { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-cursor-key" },
+        "…mnop",
+        null,
+        new Date(0),
+      );
+
+      yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.API_KEY, key);
+
+      yield* post(
+        agent.bearer,
+        (
+          [
+            { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+            ending,
+          ] satisfies readonly WireValue[]
+        ).map(
+          // SAFETY: each message above is one the Cursor runner emits, written in its JSON shape.
+          (message, sequence) => ({ sequence, message }) as RunnerEvent,
+        ),
+      );
+
+      const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.API_KEY);
+      const { turns: written } = yield* transcriptOf(agent.target.conversationId);
+
+      assert.deepEqual(
+        rows.map((row) => row.status),
+        [status],
+      );
+      assert.equal(
+        written.some((turn) => turn.failureDetail?.includes(CODER_REFUSAL.ACCOUNT_KEY_REFUSED)),
+        failed,
+      );
+      assert.ok(written.every((turn) => turn.failureDetail?.includes(CURSOR_KEY_REFUSED) !== true));
+    }),
+  );
+
   it.effect(
     "a relaunch that fails before taking its line fails the queued follow-up as lost, though the launch before it idled warm",
     () =>
