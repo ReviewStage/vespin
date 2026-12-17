@@ -30,10 +30,10 @@ import {
   type AgentToolServices,
   agentToolRejected,
   callerAgent,
-  callerTask,
   callerUserId,
   callerWorkspace,
   FROM_MESSAGE_INPUT,
+  onYourTaskOf,
   orStoreRefusal,
 } from "../agent-tools.js";
 import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspace-agents.js";
@@ -416,7 +416,7 @@ export function runMessageAgent(
           title: agentName(target),
           model: target.model,
           status: AGENT_STATUS.RUNNING,
-          onYourTask: target.taskId === callerTask(caller),
+          ...onYourTaskOf(caller, target.taskId),
         },
       };
     }),

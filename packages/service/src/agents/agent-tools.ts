@@ -229,7 +229,6 @@ import {
   type AgentTaskReading,
   agentTaskOf,
   listedFilter,
-  taskReading,
   WORKSPACE_AGENTS_LIST_LIMIT,
   workspaceAgent,
   workspaceAgentsOf,
@@ -1462,7 +1461,7 @@ function rowEntriesOf(record: StoredMessageRecord, sent: LineSent | undefined): 
 interface AgentReading {
   readonly id: string;
   readonly task: AgentTask | null;
-  readonly onYourTask: boolean;
+  readonly onYourTask?: boolean;
   readonly archived: boolean;
   readonly title: string;
   readonly model: string;
@@ -1587,6 +1586,35 @@ export function callerTask(caller: AgentCaller): string | null {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.taskId : null;
 }
 
+export function onYourTaskOf(
+  caller: AgentCaller,
+  taskId: string | null,
+): { readonly onYourTask: boolean } | undefined {
+  return caller.kind === AGENT_CALLER.AGENT
+    ? { onYourTask: taskId !== null && taskId === caller.agent.taskId }
+    : undefined;
+}
+
+export function isYourTaskOf(
+  caller: AgentCaller,
+  taskId: string,
+): { readonly isYourTask: boolean } | undefined {
+  return caller.kind === AGENT_CALLER.AGENT
+    ? { isYourTask: taskId === caller.agent.taskId }
+    : undefined;
+}
+
+function taskReadingOf(caller: AgentCaller, task: AgentTask | null): AgentTaskReading {
+  return { task, ...onYourTaskOf(caller, task?.id ?? null) };
+}
+
+function taskAnswer({ task, onYourTask }: AgentTaskReading) {
+  return {
+    task: task === null ? null : { ...task },
+    ...(onYourTask === undefined ? undefined : { onYourTask }),
+  };
+}
+
 export const callerWorkspace = (
   caller: AgentCaller,
 ): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> =>
@@ -1613,7 +1641,7 @@ export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
 
     return Option.some({
       agent,
-      task: taskReading(task, callerTask(caller)),
+      task: taskReadingOf(caller, task),
       workspaceId: workspace.value,
     });
   });
@@ -1771,7 +1799,7 @@ function runOfCaller(calling: Agent) {
   );
 }
 
-const startedReading = (agent: Agent, offered: readonly OfferedModel[], ownTask: string | null) =>
+const startedReading = (agent: Agent, offered: readonly OfferedModel[], caller: AgentCaller) =>
   Effect.gen(function* () {
     const standing = yield* standingsOf([agent]);
 
@@ -1784,7 +1812,7 @@ const startedReading = (agent: Agent, offered: readonly OfferedModel[], ownTask:
       permissionMode: permissionModeOf(agent),
       runsOn: agentRunsOnOf(agent),
       status: standing(agent).status,
-      onYourTask: agent.taskId === ownTask,
+      ...onYourTaskOf(caller, agent.taskId),
     };
   });
 
@@ -1808,7 +1836,7 @@ const startedBefore = (call: AgentCall, userId: string) =>
       return Option.some(agentToolRejected(START_AGENT_REFUSAL.NO_SUCH_TASK));
     }
 
-    const reading = yield* startedReading(agent, yield* offeredModels, callerTask(caller));
+    const reading = yield* startedReading(agent, yield* offeredModels, caller);
     const from = agent.startedFrom;
 
     const continuedBy =
@@ -1843,7 +1871,6 @@ const listedReadings = (
   taskOf: (agent: Agent) => AgentTask | null,
 ) =>
   Effect.gen(function* () {
-    const ownTask = callerTask(caller);
     const reach = answerReachOf(callerAgent(caller));
     const agents = yield* answerableAgents(reach, callerUserId(caller), listed);
     const standing = yield* standingsOf(agents);
@@ -1854,7 +1881,7 @@ const listedReadings = (
       readingRecord(
         readAgentReading(
           agent,
-          taskReading(taskOf(agent), ownTask),
+          taskReadingOf(caller, taskOf(agent)),
           standing(agent),
           newest.get(agent.conversationId),
           offered,
@@ -2662,7 +2689,7 @@ export function runStartAgent(
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        agent: yield* startedReading(agent, yield* offeredModels, ownTask),
+        agent: yield* startedReading(agent, yield* offeredModels, caller),
         ...earlierContinuations(landing?.success.continuedBy, agent.id),
         ...(folderFallback === undefined
           ? undefined
@@ -3157,8 +3184,7 @@ export function runStopAgent(
         agent: {
           id: agent.id,
           title: agent.title ?? agent.model,
-          task: task.task === null ? null : { ...task.task },
-          onYourTask: task.onYourTask,
+          ...taskAnswer(task),
           status,
         },
         stopped,
@@ -3187,8 +3213,7 @@ function archiveAnswer(agent: Agent, task: AgentTaskReading): WireRecord {
     agent: {
       id: agent.id,
       title: agent.title ?? agent.model,
-      task: task.task === null ? null : { ...task.task },
-      onYourTask: task.onYourTask,
+      ...taskAnswer(task),
       archived: agent.archivedAt !== null,
     },
   };
@@ -3374,8 +3399,7 @@ export function runUpdateAgent(
           effort: agent.effort,
           contextWindow: agent.contextWindow,
           disabledServers: [...agent.disabledServers],
-          task: task.task === null ? null : { ...task.task },
-          onYourTask: task.onYourTask,
+          ...taskAnswer(task),
           archived: agent.archivedAt !== null,
           ...(pinned === undefined ? undefined : { pinned }),
           ...(face === undefined
@@ -3430,7 +3454,6 @@ export function runListTasks(
         return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
       }
 
-      const ownTask = callerTask(caller);
       const userId = callerUserId(caller);
       const listed = yield* listTasks(userId);
       const reach = answerReachOf(callerAgent(caller));
@@ -3477,7 +3500,7 @@ export function runListTasks(
         name: task.name,
         repository: task.repository ?? null,
         startedBy: task.createdBy?.name ?? null,
-        isYourTask: task.id === ownTask,
+        ...isYourTaskOf(caller, task.id),
         sectionId: sectionOf.get(task.id) ?? null,
         followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
       }));
@@ -3616,7 +3639,7 @@ function pageCut(html: string): PageCut {
 type PageStanding =
   | {
       readonly task: { readonly id: string; readonly name: string | null };
-      readonly isYourTask: boolean;
+      readonly isYourTask?: boolean;
     }
   | { readonly agent: { readonly id: string } }
   | Record<string, never>;
@@ -3635,7 +3658,7 @@ const pageStandingOf = (caller: AgentCaller, taskId: string) =>
 
     return Option.some<PageStanding>({
       task: { id: taskId, name: names.get(taskId)?.name ?? null },
-      isYourTask: taskId === callerTask(caller),
+      ...isYourTaskOf(caller, taskId),
     });
   });
 

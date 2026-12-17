@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { findUserName } from "@repo/database/models/account-store";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readAutomation } from "@repo/database/models/automation-store";
 import { chiefsOfStaffServing } from "@repo/database/models/chief-of-staff";
@@ -83,6 +84,7 @@ import {
 import { MCP_ACCESS_TOKEN_MINUTES, mcpClientIdSchema } from "@repo/features/mcp-client-wire";
 import { MEMBER_MCP_TOOL, type MemberMcpToolName } from "@repo/features/member-mcp-tool";
 import { MEMORY_BOUNDS, memoryIdSchema } from "@repo/features/memory-wire";
+import { MENTION_KIND } from "@repo/features/mention-link";
 import { contextWindowsOf } from "@repo/features/model-effort";
 import { agentName } from "@repo/features/model-label";
 import {
@@ -319,6 +321,7 @@ import {
 } from "../agents/task-tools.js";
 import type { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { WORKSPACE_AGENTS_LIST_LIMIT } from "../agents/workspace-agents.js";
+import { writtenMention } from "../agents/written-mentions.js";
 import {
   agentChaptersGenerate,
   agentChaptersRead,
@@ -704,7 +707,7 @@ const NoInputSchema = Schema.Struct({});
 const LIST_WORKSPACES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_WORKSPACES,
   description:
-    "List the workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, the member's role in it (owner, admin, or member), and chiefOfStaffId, the agent id of the member's own Chief of Staff there (absent where none stands yet). Call it first to learn which workspace to work in, and to find the member's Chief of Staff when they ask for theirs.",
+    "List the workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, the member's role in it (owner, admin, or member), and chiefOfStaffId, the agent id of the member's own Chief of Staff there (absent where none stands yet); and beside them the member themself, by their user id, their name, and their mention link (absent where they belong to no workspace), which a filter or field taking a member's mention link, such as assignee or startedBy, takes in any of their workspaces to mean them. Call it first to learn which workspace to work in, to find the member's Chief of Staff when they ask for theirs, and to name the member when they ask about their own tasks or agents.",
   input: NoInputSchema,
   annotations: READ_ONLY,
   run: () =>
@@ -712,8 +715,24 @@ const LIST_WORKSPACES_TOOL = memberMcpTool({
       const member = yield* AdmittedMember;
       const workspaces = yield* listWorkspaces(member.userId);
       const chiefs = yield* chiefsOfStaffServing(member.userId);
+      const found = yield* findUserName(member.userId);
+      const name = Option.match(found, { onNone: () => "", onSome: (row) => row.name });
+      const first = workspaces[0];
 
       return {
+        member: {
+          userId: member.userId,
+          name,
+          ...(first === undefined
+            ? undefined
+            : {
+                mention: writtenMention(
+                  { kind: MENTION_KIND.PERSON, userId: member.userId },
+                  name,
+                  first.slug ?? first.id,
+                ),
+              }),
+        },
         workspaces: workspaces.map(({ id, slug, name, role }) => {
           const chiefOfStaffId = chiefs.get(id);
 
