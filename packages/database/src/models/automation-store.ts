@@ -42,7 +42,6 @@ import {
   isNull,
   lte,
   not,
-  notExists,
   or,
   type SQL,
   sql,
@@ -1720,6 +1719,22 @@ export function pauseFailingAutomation(
   );
 }
 
+const recentlyActive = (activeSince: Date) =>
+  exists(
+    queryBuilder
+      .select({ one: memberPresence.userId })
+      .from(memberPresence)
+      .where(
+        and(
+          eq(memberPresence.userId, automation.userId),
+          or(
+            gte(memberPresence.lastActiveAt, activeSince),
+            gte(memberPresence.lastMessagedAt, activeSince),
+          ),
+        ),
+      ),
+  );
+
 const writeIdlePaused = SqlSchema.findAll({
   Request: Schema.Struct({ id: Schema.String, activeSince: Schema.Date, now: Schema.Date }),
   Result: AutomationRowSchema,
@@ -1738,20 +1753,7 @@ const writeIdlePaused = SqlSchema.findAll({
             eq(automation.id, id),
             eq(automation.enabled, true),
             lte(automation.createdAt, activeSince),
-            notExists(
-              queryBuilder
-                .select({ one: memberPresence.userId })
-                .from(memberPresence)
-                .where(
-                  and(
-                    eq(memberPresence.userId, automation.userId),
-                    or(
-                      gte(memberPresence.lastActiveAt, activeSince),
-                      gte(memberPresence.lastMessagedAt, activeSince),
-                    ),
-                  ),
-                ),
-            ),
+            not(recentlyActive(activeSince)),
           ),
         )
         .returning(AUTOMATION_COLUMNS),
@@ -1794,15 +1796,22 @@ const writeIdleResumed = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.String,
     nextRunAt: Schema.NullOr(Schema.Date),
+    activeSince: Schema.NullOr(Schema.Date),
     now: Schema.Date,
   }),
   Result: AutomationRowSchema,
-  execute: ({ id, nextRunAt, now }) =>
+  execute: ({ id, nextRunAt, activeSince, now }) =>
     Database.use((db) =>
       db
         .update(automation)
         .set({ enabled: true, pausedFor: null, nextRunAt, updatedAt: now })
-        .where(and(eq(automation.id, id), eq(automation.pausedFor, AUTOMATION_PAUSED_REASON.IDLE)))
+        .where(
+          and(
+            eq(automation.id, id),
+            eq(automation.pausedFor, AUTOMATION_PAUSED_REASON.IDLE),
+            activeSince === null ? undefined : recentlyActive(activeSince),
+          ),
+        )
         .returning(AUTOMATION_COLUMNS),
     ),
 });
@@ -1810,9 +1819,10 @@ const writeIdleResumed = SqlSchema.findAll({
 export function resumeIdleAutomation(
   automationId: string,
   nextRunAt: Date | null,
+  activeSince: Date | null = null,
 ): TaskStoreEffect<Option.Option<Automation>> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(writeIdleResumed({ id: automationId, nextRunAt, now }), (rows) =>
+    Effect.map(writeIdleResumed({ id: automationId, nextRunAt, activeSince, now }), (rows) =>
       Option.fromUndefinedOr(rows[0]),
     ),
   );

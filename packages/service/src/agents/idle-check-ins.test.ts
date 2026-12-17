@@ -14,7 +14,7 @@ import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { chiefOfStaffEnsured } from "./chief-of-staff.js";
 import {
   IDLE_CHECK_IN,
-  idleCheckInPaused,
+  idleCheckInSkipped,
   idleCheckInsResumed,
   memberMessaged,
 } from "./idle-check-ins.js";
@@ -63,8 +63,8 @@ it.layer(services)("a weekday check-in", (it) => {
 
         yield* TestClock.adjust(Duration.days(8));
 
-        expect(yield* idleCheckInPaused(returning.checkInId)).toBe(true);
-        expect(yield* idleCheckInPaused(away.checkInId)).toBe(true);
+        expect(yield* idleCheckInSkipped(returning.checkInId)).toBe(true);
+        expect(yield* idleCheckInSkipped(away.checkInId)).toBe(true);
 
         expect(yield* checkInOf(returning)).toMatchObject({
           enabled: false,
@@ -98,9 +98,29 @@ it.layer(services)("a weekday check-in", (it) => {
       yield* memberMessaged(member.userId);
       yield* TestClock.adjust(Duration.days(5));
 
-      expect(yield* idleCheckInPaused(member.checkInId)).toBe(false);
+      expect(yield* idleCheckInSkipped(member.checkInId)).toBe(false);
       expect(yield* checkInOf(member)).toMatchObject({ enabled: true, pausedFor: null });
     }),
+  );
+
+  it.effect(
+    "skips each firing while its member stays away, and a firing after a return the resume missed turns it on and runs",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* memberWithCheckIn;
+
+        yield* TestClock.adjust(Duration.days(8));
+        expect(yield* idleCheckInSkipped(member.checkInId)).toBe(true);
+
+        yield* TestClock.adjust(Duration.days(1));
+        expect(yield* idleCheckInSkipped(member.checkInId)).toBe(true);
+
+        yield* stampPresence(member.userId);
+
+        expect(yield* idleCheckInSkipped(member.checkInId)).toBe(false);
+        expect(yield* checkInOf(member)).toMatchObject({ enabled: true, pausedFor: null });
+        expect(yield* welcomesOf(member)).toHaveLength(1);
+      }),
   );
 
   it.effect("resumes on a message when its member comes back from their phone", () =>
@@ -108,7 +128,7 @@ it.layer(services)("a weekday check-in", (it) => {
       const member = yield* memberWithCheckIn;
 
       yield* TestClock.adjust(Duration.days(8));
-      expect(yield* idleCheckInPaused(member.checkInId)).toBe(true);
+      expect(yield* idleCheckInSkipped(member.checkInId)).toBe(true);
 
       yield* memberMessaged(member.userId);
 
