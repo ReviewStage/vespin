@@ -53,6 +53,10 @@
     background: var(--ui-color-fill-current);
   }
 
+  .ui-list-row[data-current="true"][data-current-look="fill"] {
+    background: var(--ui-color-fill-selected);
+  }
+
   .ui-list-row[data-selected="true"][data-current-look] {
     background: var(--ui-color-fill-selected);
   }
@@ -266,6 +270,11 @@
 
   .ui-list-row-description:has([role="alert"]) {
     white-space: normal;
+  }
+
+  .ui-list-row-foot :is(strong, b) {
+    color: inherit;
+    font-weight: inherit;
   }
 
   .ui-list-row-description[data-wrap="true"] {

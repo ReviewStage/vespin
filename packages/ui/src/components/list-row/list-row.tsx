@@ -76,6 +76,7 @@ export type ListRowCurrent = (typeof LIST_ROW_CURRENT)[keyof typeof LIST_ROW_CUR
 export const LIST_ROW_CURRENT_LOOK = {
   SHEET: "sheet",
   TINT: "tint",
+  FILL: "fill",
 } as const;
 
 export type ListRowCurrentLook = (typeof LIST_ROW_CURRENT_LOOK)[keyof typeof LIST_ROW_CURRENT_LOOK];

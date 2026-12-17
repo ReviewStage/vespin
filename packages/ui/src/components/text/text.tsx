@@ -7,6 +7,7 @@ export { TEXT_VARIANT, type TextVariant } from "./text-role.js";
 export const TEXT_TONE = {
   DEFAULT: "default",
   MUTED: "muted",
+  SOFT: "soft",
   DANGER: "danger",
 } as const;
 
@@ -40,7 +41,7 @@ export const TEXT_ELEMENT = {
 export type TextElement = (typeof TEXT_ELEMENT)[keyof typeof TEXT_ELEMENT];
 
 const TEXT_BASE =
-  "ui-text m-0 wrap-anywhere data-[tone=muted]:text-muted-foreground data-[tone=danger]:text-destructive data-[font=mono]:font-mono";
+  "ui-text m-0 wrap-anywhere data-[tone=muted]:text-muted-foreground data-[tone=soft]:text-soft-foreground data-[tone=danger]:text-destructive data-[font=mono]:font-mono";
 
 function roleClass(variant: TextVariant): string {
   if (variant === TEXT_VARIANT.INHERIT) return "[font:inherit] text-inherit";
