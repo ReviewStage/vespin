@@ -116,9 +116,10 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
       if (Option.isNone(versions)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return {
-        versions: versions.value.map(({ words, writtenAt }) => ({
+        versions: versions.value.map(({ words, writtenAt, replacedAt }) => ({
           text: words,
           writtenAt: writtenAt.getTime(),
+          replacedAt: replacedAt.getTime(),
         })),
       };
     }),

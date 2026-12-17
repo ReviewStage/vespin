@@ -920,9 +920,18 @@ it.layer(getTestDB())(
 
             expect(
               Option.map(yield* readCommentVersions(teammate, onShared.id, reply), (versions) =>
-                versions.map((version) => version.words),
+                versions.map(({ words, writtenAt, replacedAt }) => ({
+                  words,
+                  writtenAt: writtenAt.getTime(),
+                  replacedAt: replacedAt.getTime(),
+                })),
               ),
-            ).toEqual(Option.some(["Done, cropped.", "Done."]));
+            ).toEqual(
+              Option.some([
+                { words: "Done, cropped.", writtenAt: 0, replacedAt: 120_000 },
+                { words: "Done.", writtenAt: 0, replacedAt: 0 },
+              ]),
+            );
             expect(Option.isNone(yield* readCommentVersions(outsider, onShared.id, reply))).toBe(
               true,
             );

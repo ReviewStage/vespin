@@ -362,6 +362,7 @@ export const commentReadMarkAnswerSchema = EffectSchema.Struct({
 const commentVersionSchema = EffectSchema.Struct({
   text: EffectSchema.String,
   writtenAt: countedNumber,
+  replacedAt: countedNumber,
 });
 
 export const commentVersionsAnswerSchema = EffectSchema.Struct({

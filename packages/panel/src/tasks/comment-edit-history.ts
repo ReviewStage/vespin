@@ -43,11 +43,16 @@ export function useCommentEditHistory(comment: EditedComment, author: ReactNode)
           }
         : { state: EDIT_HISTORY_READ.FAILED };
 
+  const wordsSince =
+    versions.data !== undefined && "versions" in versions.data
+      ? versions.data.versions[0]?.replacedAt
+      : undefined;
+
   return {
     by: authorName,
     author,
     renderBody: renderEditHistoryMarkdown,
-    current: { text: words, writtenAt: editedAt },
+    current: { text: words, writtenAt: wordsSince ?? editedAt },
     read,
     onOpen: () => {
       setOpened(true);

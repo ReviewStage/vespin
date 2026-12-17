@@ -1611,9 +1611,10 @@ function commentVersionKept(entry: EntryRow, words: string, now: Date): TaskStor
           .select({
             commentId: descriptionComment.id,
             words: sql<string>`${previous}::text`.as("words"),
-            writtenAt: sql<Date>`coalesce(${LAST_REPLACED}, ${descriptionComment.createdAt})`.as(
-              "written_at",
-            ),
+            writtenAt:
+              sql<Date>`coalesce(${LAST_REPLACED}, ${descriptionComment.editedAt}, ${descriptionComment.createdAt})`.as(
+                "written_at",
+              ),
             replacedAt: sql<Date>`${now.toISOString()}::timestamptz`.as("replaced_at"),
           })
           .from(descriptionComment)
@@ -2180,6 +2181,7 @@ const MAX_COMMENT_VERSIONS_READ = 100;
 const CommentVersionSchema = Schema.Struct({
   words: Schema.String,
   writtenAt: InstantColumnSchema,
+  replacedAt: InstantColumnSchema,
 });
 
 export type CommentVersion = typeof CommentVersionSchema.Type;
@@ -2193,6 +2195,7 @@ const findCommentVersions = SqlSchema.findAll({
         .select({
           words: descriptionCommentVersion.words,
           writtenAt: descriptionCommentVersion.writtenAt,
+          replacedAt: descriptionCommentVersion.replacedAt,
         })
         .from(descriptionCommentVersion)
         .innerJoin(
