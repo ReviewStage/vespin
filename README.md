@@ -31,22 +31,31 @@
 
 ## What's Vespin?
 
-Vespin is one place to run a team of coding agents. You ask for a change in
-chat. Agents work on it in parallel, each on its own branch, in a cloud
-sandbox or on your own machine. They only ping you when they need a decision
-or a review, and they open pull requests you review and merge in the app.
+Vespin is an open-source, Slack-style app for working with your coding agents.
 
-It runs on the agent plans you already pay for. Vespin doesn't bill for model
-usage.
+When we worked on our last projects, running a few agents at once wore us out.
+Agents kept stopping to ask questions, and every chat turned into a wall of
+text. Past three or four agents, we spent most of our day switching between
+transcripts and splitting up work.
+
+So we built Vespin for ourselves. You talk to one agent, your Chief of Staff,
+and it does the coordinating. Your other agents only post to your Inbox when
+they need a decision or a review.
+
+It runs on the Claude, Codex, or Gemini plan you already pay for. We don't bill
+for model usage.
 
 ## How it works
 
-### 1. Ask your Chief of Staff
+### 1. Talk to your Chief of Staff
 
-Every member gets a Chief of Staff: one chat for all of your work. It turns a
-request into tasks, starts an agent on each, or hands the work to a
-**Manager**, a long-lived agent that owns one area of your codebase and
-remembers it.
+Everyone gets a persistent agent called their Chief of Staff. It turns what you
+ask for into tasks, hands them to other agents, and keeps an eye on how they're
+doing.
+
+For a part of your codebase that needs an owner, it can set up a **Manager**.
+A Manager is a long-lived agent that remembers its area, so you don't have to
+explain it twice.
 
 <p align="center">
   <img src="apps/docs/images/chief-of-staff.png" alt="A Chief of Staff chat with suggested requests, such as splitting a repository's open issues into tasks and starting agents on the top three" width="800">
@@ -55,8 +64,8 @@ remembers it.
 ### 2. Agents work in parallel
 
 Each task gets its own agent, branch, and pull request. Agents keep the task's
-description and sub-tasks current as they go, so you can see where things
-stand without reading transcripts.
+description and sub-tasks up to date as they go. You can see where things
+stand without reading a single transcript.
 
 <p align="center">
   <img src="apps/docs/images/tasks-overview.png" alt="A task called Teammate invitations with five sub-tasks, two done, and two cloud agents working on it" width="800">
@@ -64,8 +73,9 @@ stand without reading transcripts.
 
 ### 3. Answer in the Inbox
 
-An agent posts to your Inbox only when it needs you: a decision, a to-do, or
-a review. Pick an option, add a note, and it keeps going.
+Agents don't ping you for every little thing. When one needs you, it
+posts a thread to your Inbox with the options it sees. Pick one, add a note if
+you want, and it gets back to work.
 
 <p align="center">
   <img src="apps/docs/images/inbox-decide.png" alt="An agent's question in the Inbox, who can withdraw an invite, with three options and one marked Recommended" width="800">
@@ -73,9 +83,9 @@ a review. Pick an option, add a note, and it keeps going.
 
 ### 4. Review and merge
 
-Diffs, checks, and review comments live next to the agent that wrote the code.
-Agents hear about GitHub reviews and failed checks as they happen, and push
-fixes on their own.
+Diffs, checks, and review comments sit right next to the agent that wrote the
+code. When a reviewer leaves a comment or a check fails, the agent hears about
+it and pushes a fix.
 
 <p align="center">
   <img src="apps/docs/images/pull-request-tab.png" alt="An agent's chat beside its pull request, with checks passing, a review comment on a diff line, and the pull request queued to merge" width="800">
@@ -83,8 +93,8 @@ fixes on their own.
 
 You can also start work from Slack, the [`vespin` CLI](https://vespin.dev/docs/cli),
 [Vespin MCP](https://vespin.dev/docs/vespin-mcp) in another harness, or an
-[automation](https://vespin.dev/docs/automations) on a schedule, a GitHub or
-Sentry event, or a webhook.
+[automation](https://vespin.dev/docs/automations) that runs on a schedule, a
+GitHub or Sentry event, or a webhook.
 
 ## Supported agents
 
@@ -128,10 +138,10 @@ curl -fsSL https://vespin.dev/install.sh | sh
 ```
 
 Open the link it prints, check that the code matches, and approve the
-connection. Each agent gets a VM of its own where the machine can run one
-(Apple silicon, or Linux with KVM). To use the Mac you run the app on, open
+connection. Where the machine can run VMs (Apple silicon, or Linux with KVM),
+each agent gets one of its own. To use the Mac you run the app on, open
 **Settings › Your machines** and turn on **Run agents here when picked**. See
-[Machines](https://vespin.dev/docs/machines) for the isolation model.
+[Machines](https://vespin.dev/docs/machines) for how agents are kept apart.
 
 ### Use the CLI
 
@@ -145,9 +155,9 @@ vespin --help
 
 ## Architecture
 
-Vespin is a TypeScript monorepo built on [Effect](https://effect.website).
-Application logic lives in `packages/`; each app in `apps/` holds only what is
-specific to its platform.
+Vespin is a TypeScript monorepo built on [Effect](https://effect.website). Most
+of the code lives in `packages/`. Each app in `apps/` only holds what's specific
+to its platform.
 
 ```
 apps/
@@ -169,13 +179,19 @@ packages/
   ui/, ui-native/  Design systems for the web and iOS
 ```
 
-**Integration tokens stay out of the sandbox.** Each cloud agent runs in a
-sandbox of its own. Its integrations, such as Slack, Linear, or Sentry, reach
-it as MCP servers hosted by Vespin, called with the agent's own credential, so
-the tokens behind them never enter the sandbox. `git` and `gh` fetch a GitHub
-token for the repository only when they need one.
-Variables you add under **Cloud environment** are the exception: they're set
-in every sandbox so your tests and dev server can use them.
+### Cloud sandboxes
+
+By default, each agent runs in its own Firecracker VM in the cloud, so you can
+steer it from anywhere. We build a base snapshot for each repository, so a new
+agent starts on a machine that's already set up. When an agent finishes a
+turn, its VM pauses. Your next message picks it back up right where it left
+off.
+
+Your integration tokens stay on our server. Agents reach Slack, Linear, Sentry,
+and the rest through MCP servers that Vespin hosts, so those tokens never enter
+the VM. `git` and `gh` ask our server for a GitHub token only when they need
+one. The one exception is the variables you add under **Cloud environment**:
+those are set in every sandbox, so your tests and dev server can use them.
 
 ## Local development
 
@@ -195,12 +211,13 @@ for people and coding agents alike.
 
 ## Self-hosting and privacy
 
-Self-hosting the backend isn't supported yet. The apps and CLI use the hosted
-service at vespin.dev. You can keep agents on your own hardware by running them
-on [your machines](https://vespin.dev/docs/machines).
+You can't self-host the backend yet. The apps and the CLI talk to our hosted
+service at vespin.dev, which is free to use for now. If you'd rather keep your
+code on your own hardware, run your agents on
+[your machines](https://vespin.dev/docs/machines).
 
-[PRIVACY.md](PRIVACY.md) says what Vespin stores and where it sends it. Report
-vulnerabilities through [SECURITY.md](SECURITY.md), and bugs and feature
+[PRIVACY.md](PRIVACY.md) explains what we store and where we send it. Please
+report vulnerabilities through [SECURITY.md](SECURITY.md), and bugs and feature
 requests in [GitHub issues](https://github.com/ReviewStage/vespin/issues).
 
 ## License
