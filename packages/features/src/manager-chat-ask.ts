@@ -406,8 +406,7 @@ function withdrawRowsOf<Message extends ChatLaidMessage, Item extends Pick<Inbox
           index > floor &&
           !rows.has(message.id) &&
           message.authorKind === MANAGER_CHAT_AUTHOR.AGENT &&
-          noted !== undefined &&
-          !known.has(noted) &&
+          (noted === undefined || !known.has(noted)) &&
           (message.answers ?? undefined) === undefined &&
           message.createdAt === event.at &&
           message.text !== undefined &&
@@ -937,14 +936,10 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
     repliers.push(replier);
   }
 
-  const withdrawn = asks.flatMap(({ quiet }) =>
-    (quiet ?? []).flatMap((event) => (event.note === undefined ? [] : [event.at])),
-  );
-
-  const latest = [...(summary.lastAt === null ? [] : [summary.lastAt]), ...times, ...withdrawn];
+  const latest = [...(summary.lastAt === null ? [] : [summary.lastAt]), ...times];
 
   return {
-    count: summary.count + lines.length + withdrawn.length,
+    count: summary.count + lines.length,
     lastAt: latest.length === 0 ? undefined : Math.max(...latest),
     repliers,
   };
