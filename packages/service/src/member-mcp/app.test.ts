@@ -45,7 +45,12 @@ import {
   DESCRIPTION_COMMENT_STATUS,
 } from "@repo/features/description-comment-wire";
 import { NOTE_KIND } from "@repo/features/description-notes";
-import { INBOX_IMAGE_TYPE, INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
+import {
+  INBOX_IMAGE_TYPE,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
 import { LATER_FILTER } from "@repo/features/later-model";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
@@ -280,6 +285,7 @@ it.effect(
         const agent = yield* openTaskAgent(member.userId, workspace, task.id);
 
         return {
+          workspace,
           taskId: task.id,
           asked: yield* openInboxItem(member.userId, workspace, task.id, agent, true),
           replied: yield* openInboxItem(member.userId, workspace, task.id, agent, false),
@@ -301,6 +307,22 @@ it.effect(
 
       const { client } = yield* connected(fetch, token, REVISION.MODERN);
 
+      const waitingOf = () =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(
+            await client.callTool({
+              name: MEMBER_MCP_TOOL.READ_INBOX,
+              arguments: { workspace: `workspace-${rows.workspace}` },
+            }),
+          );
+
+          return decodeInbox(JSON.parse(answer.content[0].text))
+            .threads.filter(({ id }) => id === rows.asked)
+            .map(({ status, waitsOnMember }) => ({ status, waitsOnMember }));
+        });
+
+      const asking = yield* waitingOf();
+
       const answers = yield* Effect.forEach(
         [
           [MEMBER_MCP_TOOL.REPLY_TO_THREAD, { threadId: rows.replied, text: "Ship it." }],
@@ -319,6 +341,8 @@ it.effect(
             decodeAnswer(await client.callTool({ name, arguments: args })),
           ),
       );
+
+      const answered = yield* waitingOf();
 
       yield* Effect.promise(() => client.close());
 
@@ -350,6 +374,10 @@ it.effect(
 
       expect(answers.filter((answer) => answer.isError === true)).toEqual([]);
       expect(read).toEqual({ messages: [app, app], revisions: [undefined, app] });
+      expect({ asking, answered }).toEqual({
+        asking: [{ status: INBOX_STATUS.OPEN, waitsOnMember: true }],
+        answered: [{ status: INBOX_STATUS.ANSWERED, waitsOnMember: false }],
+      });
     }),
 );
 

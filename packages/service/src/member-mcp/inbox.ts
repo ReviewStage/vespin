@@ -109,7 +109,7 @@ function threadOf(item: InboxItem, userId: string): WireRecord {
     revision: item.revision,
     agentId: item.agentId,
     waitsOn: waitsOn?.name ?? null,
-    waitsOnMember: waitsOn?.userId === userId,
+    waitsOnMember: open && waitsOn?.userId === userId,
     unread: item.unread === true,
     ...(asking === undefined ? undefined : { askId: asking.message.id }),
     ...(earlier > 0 ? { earlier } : undefined),
