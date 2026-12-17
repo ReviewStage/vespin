@@ -418,6 +418,7 @@ import {
   saveInstallScript,
   saveRepositorySetup,
 } from "../workspace-sandbox-setup/workspace-sandbox-setup.js";
+import { ACROSS_WORKSPACES_BOUNDS, readAcrossWorkspaces } from "./across-workspaces.js";
 import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";
 import {
   acknowledgeThreadAsMember,
@@ -834,7 +835,13 @@ const MEMBER_READ_TASK_TOOL = memberMcpTool({
 });
 
 const ListAgentsInputSchema = Schema.Struct({
-  workspace: WORKSPACE_INPUT,
+  workspace: Schema.optionalKey(
+    describeWire(
+      WORKSPACE_SLUG,
+      `The workspace to list, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered; leave ` +
+        "it out to list every workspace the member belongs to in one answer.",
+    ),
+  ),
   taskId: LIST_AGENTS_TOOL.inputSchema.fields.taskId,
   words: LIST_AGENTS_TOOL.inputSchema.fields.words,
   repository: LIST_AGENTS_TOOL.inputSchema.fields.repository,
@@ -845,6 +852,21 @@ const ListAgentsInputSchema = Schema.Struct({
   pullRequest: LIST_AGENTS_TOOL.inputSchema.fields.pullRequest,
   offset: LIST_AGENTS_TOOL.inputSchema.fields.offset,
 });
+
+const ACROSS_WORKSPACES_REFUSAL = {
+  OFFSET:
+    "Not run: offset pages one workspace's list, so name that workspace in workspace by the " +
+    "slug its group answered, with the nextOffset that group answered.",
+} as const;
+
+const ACROSS_WORKSPACES_AGENTS_WORDS =
+  "Leave workspace out to list every workspace the member belongs to in one answer: " +
+  `workspaces, one group each in the order ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answers them, ` +
+  "each naming its workspace (id, slug, name, keyPrefix) beside that workspace's own list, at " +
+  `most ${ACROSS_WORKSPACES_BOUNDS.GROUP_ROWS} agents a group, with nextOffset where more ` +
+  "stand, which offset reads on by with that workspace named; once the answer passes about " +
+  `${ACROSS_WORKSPACES_BOUNDS.ANSWER_CHARS} characters, each group left answers cut instead, ` +
+  "to list by naming its workspace.";
 
 const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_AGENTS,
@@ -862,12 +884,35 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     "name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the " +
     "Managers alone, archived, startedBy, taskStatus, or pullRequest to narrow it further, or " +
     `a taskId for one task's agents. ${FIND_FIRST_WORDS} ` +
-    `${WORKSPACE_WORDS} Failed covers a session that ` +
+    `${ACROSS_WORKSPACES_AGENTS_WORDS} Failed covers a session that ` +
     "ended for good, which no message reaches again; an agent still running long after its " +
     "last activity may have lost its session.",
   input: ListAgentsInputSchema,
   annotations: READ_ONLY,
-  run: ({ workspace, ...asked }) => listAsMember(workspace, (call) => runListAgents(call, asked)),
+  run: ({ workspace, ...asked }) => {
+    if (workspace !== undefined) {
+      return listAsMember(workspace, (call) => runListAgents(call, asked));
+    }
+
+    if (asked.taskId !== undefined) {
+      return Effect.succeed(
+        agentToolRejected(MEMBER_WORKSPACE_REFUSAL.MISSING("a list by taskId")),
+      );
+    }
+
+    if (asked.offset !== undefined) {
+      return Effect.succeed(agentToolRejected(ACROSS_WORKSPACES_REFUSAL.OFFSET));
+    }
+
+    return Effect.gen(function* () {
+      const member = yield* AdmittedMember;
+      const workspaces = yield* listWorkspaces(member.userId);
+
+      return yield* readAcrossWorkspaces(workspaces, "agents", (workspaceId) =>
+        runListAgents(memberCaller(member, workspaceId), asked),
+      );
+    });
+  },
 });
 
 const ReadAgentInputSchema = Schema.Struct({
