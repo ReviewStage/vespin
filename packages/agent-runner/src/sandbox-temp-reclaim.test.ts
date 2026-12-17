@@ -162,6 +162,28 @@ describe("reclaimSandboxTemps", () => {
     ).toEqual([false, true, false, false, false, true, true, true, true, true, true, true]);
   });
 
+  it("removes all prior Claude SDK resume directories in temp regardless of age without following symlinks", async (t) => {
+    const checkout = await temporaryDirectory(t, "vespin-checkout-");
+    const temp = await temporaryDirectory(t, "vespin-tmp-");
+    const preservedTarget = agedFile(checkout, "keep.txt", STALE_AGE);
+
+    const staleResume = agedDirectory(temp, "claude-resume-old-session", STALE_AGE);
+    const freshResume = agedDirectory(temp, "claude-resume-recent-session", FRESH_AGE);
+    const resumeLink = join(temp, "claude-resume-link");
+    symlinkSync(preservedTarget, resumeLink);
+    const otherTemp = agedDirectory(temp, "other-resume-dir", FRESH_AGE);
+
+    const removed = reclaimSandboxTemps({ checkout, temp }, NOW);
+
+    expect(removed).toEqual(expect.arrayContaining([staleResume, freshResume, resumeLink]));
+
+    expect(
+      [staleResume, freshResume, resumeLink, preservedTarget, otherTemp].map((path) =>
+        existsSync(path),
+      ),
+    ).toEqual([false, false, false, true, true]);
+  });
+
   it("does nothing when folders do not exist or are omitted", async (t) => {
     const checkout = await temporaryDirectory(t, "vespin-none-");
 

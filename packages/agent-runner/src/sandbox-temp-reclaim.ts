@@ -12,6 +12,8 @@ const CLAUDE_DISPOSABLE_FOLDERS = [
   [".claude", "shell-snapshots"],
 ] as const;
 
+const CLAUDE_RESUME_PREFIX = "claude-resume-";
+
 const VESPIN_TEMP_PREFIXES = [
   "vespin-agy-",
   "vespin-codex-",
@@ -153,9 +155,15 @@ export function reclaimSandboxTemps(
   const tempEntries =
     temp === undefined || temp === ""
       ? []
-      : reclaimEntries(temp, before, (name) =>
-          VESPIN_TEMP_PREFIXES.some((prefix) => name.startsWith(prefix)),
-        );
+      : [
+          ...reclaimEntries(temp, before, (name) =>
+            VESPIN_TEMP_PREFIXES.some((prefix) => name.startsWith(prefix)),
+          ),
+          ...readEntries(temp)
+            .filter((name) => name.startsWith(CLAUDE_RESUME_PREFIX))
+            .map((name) => join(temp, name))
+            .filter(removeQuietly),
+        ];
 
   return [...git, ...claude, ...tempEntries];
 }
