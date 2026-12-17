@@ -1738,13 +1738,19 @@ function ownOfAgent(around: typeof AgentAroundSchema.Type): SQL {
 }
 
 function workspaceListOrder(request: typeof AgentsOfWorkspaceSchema.Type): SQL[] {
-  const { around } = request;
+  const { around, words } = request;
+  const newest = [desc(agentTable.createdAt), desc(agentTable.id)];
 
-  if (around === null) return [desc(agentTable.createdAt), desc(agentTable.id)];
+  if (around === null) {
+    return words === null
+      ? newest
+      : [sql`case when ${agentTable.kind} = ${AGENT_KIND.MANAGER} then 0 else 1 end`, ...newest];
+  }
+
   const onTask = around.taskId === null ? sql`false` : eq(agentTable.taskId, around.taskId);
   const nearness = sql`case when ${ownOfAgent(around)} then 0 when ${onTask} then 1 else 2 end`;
 
-  return [nearness, desc(agentTable.createdAt), desc(agentTable.id)];
+  return [nearness, ...newest];
 }
 
 const findAgentsOfWorkspace = SqlSchema.findAll({
