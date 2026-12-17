@@ -495,7 +495,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
   );
 
   it.effect(
-    "a clip whose own upload never lands is left out, never kept from the sandbox's cut-short read",
+    "a clip whose own upload never lands is refused, never kept from the sandbox's cut-short read",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
@@ -507,12 +507,27 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
           unlandedSandbox(clip, clip.subarray(0, 1_000_000)),
         ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
-        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
-        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
-        assert.deepEqual(
-          chat.map((line) => line.attachments.length),
-          [0],
-        );
+        expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "pictures that name nothing it may read are refused, each named, and write no chat line",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({ text: `The form.\n\n![Before](1a2b3c4d)\n\n![After](5e6f7a8b)` }),
+          sandboxWithScreenshot,
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+        expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(posted.reason)).toContain("1a2b3c4d");
+        expect(String(posted.reason)).toContain("5e6f7a8b");
+        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
       }),
   );
 
