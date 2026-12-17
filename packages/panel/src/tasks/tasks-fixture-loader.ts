@@ -1,6 +1,6 @@
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE } from "@repo/host/app-state";
-import type { PortActKind, PortActPayload } from "@repo/host/contract";
+import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import type {
   PostedComments,
   PullRequestMoves,
@@ -10,6 +10,7 @@ import type {
 import { applyFixtureStage } from "@repo/host/fixture-stage";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { QUERY_ROOT } from "../query-keys.js";
 import { fixtureMoved } from "./fixture-moves.js";
 
 type TasksModule = typeof import("./tasks-fixture.js");
@@ -88,6 +89,57 @@ function keepReadMarks(kind: PortActKind, payload: PortActPayload<PortActKind>):
   return true;
 }
 
+let demoOpened: string | undefined;
+
+function demoSelectAnswer(
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+): { readonly answer: PortActResult<PortActKind> } | undefined {
+  if (kind === ACT_KIND.TASKS_SELECT) {
+    // SAFETY: a select carries the task it names (`TASKS_SELECT`'s input).
+    demoOpened = (payload as PortActPayload<typeof ACT_KIND.TASKS_SELECT>).taskId;
+    fixtureMoved();
+
+    return { answer: true };
+  }
+
+  if (kind !== ACT_KIND.TASKS_CLOSE) return undefined;
+  demoOpened = undefined;
+  fixtureMoved();
+
+  return { answer: undefined };
+}
+
+function demoOpenedView(view: StagedList): StagedList {
+  const { activeTaskId: _open, ...rest } = view;
+
+  return demoOpened === undefined ? rest : { ...rest, activeTaskId: demoOpened };
+}
+
+const RUN_TICK_MS = 250;
+
+let ticking: ReturnType<typeof setInterval> | undefined;
+
+let changesRule: unknown;
+
+function tickWhileRunMoves(inbox: InboxModule): void {
+  if (ticking !== undefined || !inbox.demoRunTicking(Date.now())) return;
+
+  ticking = setInterval(() => {
+    fixtureMoved();
+    const { rule } = inbox.demoRunStanding(Date.now());
+
+    if (rule !== changesRule) {
+      changesRule = rule;
+      void documentClient?.invalidateQueries({ queryKey: [QUERY_ROOT.PULL_REQUEST_CHANGES] });
+    }
+
+    if (inbox.demoRunTicking(Date.now())) return;
+    clearInterval(ticking);
+    ticking = undefined;
+  }, RUN_TICK_MS);
+}
+
 type StagedList = NonNullable<ReturnType<TasksFixture["fixtureTasksView"]>>;
 
 let landed: TasksFixture | undefined;
@@ -101,6 +153,8 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
     {
       readonly profile: string;
       readonly moves: PullRequestMoves;
+      readonly moment: unknown;
+      readonly opened: string | undefined;
       readonly view: StagedList;
     }
   >();
@@ -110,15 +164,31 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
 
     if (view === undefined) return undefined;
     const { moves } = pullRequestWork;
+    const now = Date.now();
+    const moment = run.profile === RUN_PROFILE.DEMO ? inbox.demoRunMoment(now) : undefined;
     const kept = laid.get(view);
 
-    if (kept?.profile === run.profile && kept.moves === moves) return kept.view;
+    const opened = run.profile === RUN_PROFILE.DEMO ? demoOpened : undefined;
+
+    if (
+      kept?.profile === run.profile &&
+      kept.moves === moves &&
+      kept.moment === moment &&
+      kept.opened === opened
+    ) {
+      return kept.view;
+    }
+
     const staged = inbox.inboxTasksView(run.profile, view);
 
     const laidView =
-      run.profile === RUN_PROFILE.DEMO ? inbox.pullRequestMovesTasksView(staged, moves) : staged;
+      run.profile === RUN_PROFILE.DEMO
+        ? demoOpenedView(
+            inbox.demoRunTasksView(inbox.pullRequestMovesTasksView(staged, moves), now),
+          )
+        : staged;
 
-    laid.set(view, { profile: run.profile, moves, view: laidView });
+    laid.set(view, { profile: run.profile, moves, moment, opened, view: laidView });
 
     return laidView;
   };
@@ -127,9 +197,15 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
     fixtureSidePanel: tasks.fixtureSidePanel,
     fixtureColumnTab: tasks.fixtureColumnTab,
     fixturePlace: tasks.fixturePlace,
-    fixtureOpensTasks: tasks.fixtureOpensTasks,
+    fixtureOpensTasks: (run) =>
+      (run.fixtureMode && run.profile === RUN_PROFILE.DEMO) || tasks.fixtureOpensTasks(run),
     fixtureTasksView,
     fixtureActAnswer: (run, kind, payload) => {
+      const selected =
+        run.profile === RUN_PROFILE.DEMO ? demoSelectAnswer(kind, payload) : undefined;
+
+      if (selected !== undefined) return selected;
+
       if (run.profile === RUN_PROFILE.DEMO && inbox.demoRefuses(kind, payload)) return undefined;
 
       const staged = inbox.inboxActAnswer(run.profile, kind, payload);
@@ -156,6 +232,8 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
       if (staged !== undefined && run.profile === RUN_PROFILE.DEMO) {
         keepPullRequestWork(inbox, kind, payload);
       }
+
+      if (staged !== undefined && run.profile === RUN_PROFILE.DEMO) tickWhileRunMoves(inbox);
 
       if (
         staged !== undefined &&
@@ -189,6 +267,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
               pullRequestWork.moves,
               pullRequestWork.resolves,
               pullRequestWork.comments,
+              inbox.demoRunStanding(Date.now()),
             ),
             NO_LANDINGS,
           )

@@ -10,6 +10,12 @@ import {
   demoReacted,
   demoReplyLands,
 } from "./fixture-demo.js";
+import {
+  FIXTURE_PULL_REQUEST,
+  fixtureChanges,
+  WITHDRAW_RULE,
+  type WithdrawRule,
+} from "./fixture-pull-requests.js";
 
 const STORY: DemoStory = {
   landed: Date.parse("2026-12-17T18:00:00Z"),
@@ -17,6 +23,7 @@ const STORY: DemoStory = {
   chief: { id: "agent-chief", name: "Chief of Staff" },
   links: {
     invitesTask: "[@Teammate invitations](task)",
+    invitesAgent: "[@Ship teammate invitations](agent)",
     pullRequest: "[@#128 Invite a teammate by email](pull-request)",
     inbox: "[@Inbox](inbox)",
     roundingAgent: "[@Fix ledger rounding](agent)",
@@ -33,7 +40,7 @@ describe("demoChiefChat", () => {
       SENT_AT,
     );
 
-    const [sent] = demoChiefChat(STORY).messages;
+    const [sent] = demoChiefChat(STORY, SENT_AT).messages;
 
     expect(sent).toMatchObject({
       clientKey: "visitor-1",
@@ -44,7 +51,7 @@ describe("demoChiefChat", () => {
 
     demoReplyLands("visitor-1");
 
-    const [reply, mine] = demoChiefChat(STORY).messages;
+    const [reply, mine] = demoChiefChat(STORY, SENT_AT).messages;
 
     expect(mine?.clientKey).toBe("visitor-1");
     expect(reply?.authorKind).toBe(MANAGER_CHAT_AUTHOR.AGENT);
@@ -63,10 +70,10 @@ describe("demoChiefChat", () => {
     );
     demoReplyLands("visitor-2");
 
-    const [reply] = demoChiefChat(STORY).messages;
+    const [reply] = demoChiefChat(STORY, SENT_AT).messages;
 
     expect(reply?.threadRoot).toBe("demo-started");
-    expect(reply?.text).toContain("This is a demo, so nothing actually runs.");
+    expect(reply?.text).toContain("the invitations starter shows the whole loop");
   });
 
   test("lands only the reply whose wait ran out, so a quick second message still waits for its own", () => {
@@ -80,10 +87,11 @@ describe("demoChiefChat", () => {
     );
     demoReplyLands("visitor-3");
 
-    const [newest, reply] = demoChiefChat(STORY).messages;
+    const ids = demoChiefChat(STORY, SENT_AT).messages.map((each) => each.id);
 
-    expect(newest?.clientKey).toBe("visitor-4");
-    expect(reply?.authorKind).toBe(MANAGER_CHAT_AUTHOR.AGENT);
+    expect(ids).toContain("visitor-3-reply");
+    expect(ids).toContain("visitor-4");
+    expect(ids).not.toContain("visitor-4-reply");
   });
 
   test("keeps a message to another Manager in that Manager's own chat, answered in its name", () => {
@@ -96,27 +104,49 @@ describe("demoChiefChat", () => {
 
     expect(mine?.text).toBe("Ship it?");
     expect(reply?.authorName).toBe("Release manager");
-    expect(demoChiefChat(STORY).messages.map((each) => each.clientKey)).not.toContain("visitor-5");
+    expect(demoChiefChat(STORY, SENT_AT).messages.map((each) => each.clientKey)).not.toContain(
+      "visitor-5",
+    );
   });
 
   test("keeps a reaction, a pin, and an edit on the demo's own messages", () => {
     demoChatSent({ agentId: "agent-chief", clientKey: "visitor-6", text: "Merge it" }, SENT_AT);
-    demoReacted("agent-chief", { messageId: "demo-waiting", kind: "thumbsup", reacted: true });
+    demoReacted("agent-chief", { messageId: "demo-welcome", kind: "thumbsup", reacted: true });
     demoPinned("agent-chief", {
-      messageId: "demo-rounding",
+      messageId: "visitor-6",
       pinned: true,
       pinnedAt: SENT_AT,
       pinnedByName: "Ada Lovelace",
     });
     demoEdited("agent-chief", { messageId: "visitor-6", text: "Merge it now", editedAt: SENT_AT });
 
-    const messages = demoChiefChat(STORY).messages;
+    const messages = demoChiefChat(STORY, SENT_AT).messages;
     const byId = (id: string) => messages.find((each) => each.id === id);
 
-    expect(byId("demo-waiting")?.reactions).toEqual([
+    expect(byId("demo-welcome")?.reactions).toEqual([
       expect.objectContaining({ kind: "thumbsup", reacted: true }),
     ]);
-    expect(byId("demo-rounding")?.pinnedByName).toBe("Ada Lovelace");
+    expect(byId("visitor-6")?.pinnedByName).toBe("Ada Lovelace");
     expect(byId("visitor-6")?.text).toBe("Merge it now");
+  });
+});
+
+describe("fixtureChanges", () => {
+  const withdrawn = (rule: WithdrawRule | undefined): string | null | undefined => {
+    const changes = fixtureChanges(FIXTURE_PULL_REQUEST.READY, { ready: true, rule, at: SENT_AT });
+
+    if (!("pullRequest" in changes)) return undefined;
+
+    return changes.pullRequest?.files.find((file) => file.path === "src/invites/withdraw.ts")
+      ?.patch;
+  };
+
+  test("the pull request's withdraw rule follows the answer chosen in the Inbox", () => {
+    expect(withdrawn(undefined)).toBeUndefined();
+    expect(withdrawn(WITHDRAW_RULE.SENDER)).toContain("return invite.invitedBy === member.id;");
+    expect(withdrawn(WITHDRAW_RULE.ADMIN)).toContain("return isAdmin(member);");
+    expect(withdrawn(WITHDRAW_RULE.BOTH)).toContain(
+      "return invite.invitedBy === member.id || isAdmin(member);",
+    );
   });
 });

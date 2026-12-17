@@ -12,9 +12,15 @@ import {
 } from "@repo/features/manager-chat-live";
 import { Record as EffectRecord } from "effect";
 import type { AppManagerChat } from "./app-state.js";
+import {
+  type DemoRunMoment,
+  demoRunKickoff,
+  demoRunLines,
+  demoRunMoment,
+  demoRunReply,
+} from "./fixture-demo-run.js";
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
 
 export const DEMO_REPLY_AFTER_MS = 1_400;
 
@@ -34,6 +40,7 @@ export interface DemoStory {
   readonly chief: DemoSpeaker;
   readonly links: {
     readonly invitesTask: string;
+    readonly invitesAgent: string;
     readonly pullRequest: string;
     readonly inbox: string;
     readonly roundingAgent: string;
@@ -49,66 +56,13 @@ interface DemoLine {
   readonly threadRoot?: string;
 }
 
-const DEMO_ROOT = {
-  ASKED: "demo-asked",
-  STARTED: "demo-started",
-  WAITING: "demo-waiting",
-  ROUNDING: "demo-rounding",
-} as const;
-
 function storyLines({ links }: DemoStory): readonly DemoLine[] {
   return [
     {
-      id: DEMO_ROOT.ASKED,
-      ago: 3 * HOUR,
-      by: MANAGER_CHAT_AUTHOR.PERSON,
-      text: "Get teammate invitations ready to ship this week, and keep the ledger rounding fix moving.",
-    },
-    {
-      id: DEMO_ROOT.STARTED,
-      ago: 3 * HOUR - 2 * MINUTE,
+      id: "demo-welcome",
+      ago: 2 * MINUTE,
       by: MANAGER_CHAT_AUTHOR.AGENT,
-      text: `On it. I handed ${links.invitesTask} to the ${links.releaseManager}, which split it and started agents in parallel: the invite API, the invite email, and the accept page.`,
-    },
-    {
-      id: "demo-started-pr",
-      ago: 95 * MINUTE,
-      by: MANAGER_CHAT_AUTHOR.AGENT,
-      text: `The invite API agent opened ${links.pullRequest}. Its checks pass, and it touches 14 files.`,
-      threadRoot: DEMO_ROOT.STARTED,
-    },
-    {
-      id: "demo-started-review",
-      ago: 90 * MINUTE,
-      by: MANAGER_CHAT_AUTHOR.PERSON,
-      text: "Nice. Tell me when it's ready for my review.",
-      threadRoot: DEMO_ROOT.STARTED,
-    },
-    {
-      id: "demo-started-ready",
-      ago: 20 * MINUTE,
-      by: MANAGER_CHAT_AUTHOR.AGENT,
-      text: "It's ready. The diff is in the pull request's Files tab whenever you want it.",
-      threadRoot: DEMO_ROOT.STARTED,
-    },
-    {
-      id: DEMO_ROOT.WAITING,
-      ago: 14 * MINUTE,
-      by: MANAGER_CHAT_AUTHOR.AGENT,
-      text: `${links.pullRequest} is ready for your review. One call also waits on you in ${links.inbox}: who can withdraw an invite. Everything else keeps moving without you.`,
-    },
-    {
-      id: DEMO_ROOT.ROUNDING,
-      ago: 6 * MINUTE,
-      by: MANAGER_CHAT_AUTHOR.AGENT,
-      text: `Ledger rounding: ${links.roundingAgent} found the flake, a float sum in \`totals.ts\`, and is writing the fix now.`,
-    },
-    {
-      id: "demo-rounding-thanks",
-      ago: 4 * MINUTE,
-      by: MANAGER_CHAT_AUTHOR.PERSON,
-      text: "Good catch. Keep the old totals in the test so it can't come back.",
-      threadRoot: DEMO_ROOT.ROUNDING,
+      text: `Morning, Ada. The ${links.releaseManager} has five agents working through the release backlog. Pick a starter below to watch a run from your ask to a merged pull request, or ask me anything.`,
     },
   ];
 }
@@ -125,13 +79,13 @@ type DemoReply = (typeof DEMO_REPLY)[keyof typeof DEMO_REPLY];
 
 function replyWords({ links }: DemoStory): Readonly<Record<DemoReply, string>> {
   return {
-    [DEMO_REPLY.REVIEW]: `${links.pullRequest} is ready for your review, and its checks pass. Open it to read the diff file by file.`,
-    [DEMO_REPLY.INBOX]: `${links.inbox} holds only what needs you. Right now that's who can withdraw an invite: pick an option and the agent carries on.`,
+    [DEMO_REPLY.REVIEW]: `${links.pullRequest} is open, and its tests wait on one rule: who may withdraw a pending invite. Pick the invitations starter to watch an agent finish it.`,
+    [DEMO_REPLY.INBOX]: `${links.inbox} holds only what needs you: the decisions and reviews your agents can't settle alone. Start the invitations run and you'll see one land there within seconds.`,
     [DEMO_REPLY.PARALLEL]: `The ${links.releaseManager} has five agents working at once on the release backlog. Its Overview tab shows them side by side, with their pull requests.`,
     [DEMO_REPLY.ACCOUNT]:
       "Want me on your own repositories? Sign in with GitHub, or download the Mac app, and I'll set up your first Managers.",
     [DEMO_REPLY.GENERAL]:
-      "In your own workspace I'd turn that into a task, hand it to the right Manager, and start agents on it in parallel. You'd hear from me only when something needs your call. This is a demo, so nothing actually runs.",
+      "In your own workspace I'd turn that into a task, hand it to the right Manager, and start agents on it in parallel. Here, the invitations starter shows the whole loop in about half a minute.",
   };
 }
 
@@ -152,7 +106,7 @@ function demoReplyTo(story: DemoStory, text: string): string {
 }
 
 const MANAGER_REPLY =
-  "In your own workspace I'd take that on with my agents and come back here when something needs your call. This is a demo, so nothing actually runs.";
+  "In your own workspace I'd take that on with my agents and come back here when something needs your call. In this demo, runs start from the Chief of Staff.";
 
 interface DemoExchange {
   readonly agentId: string;
@@ -278,34 +232,56 @@ function message(
   };
 }
 
-function exchangeMessages(
+interface ChatLine {
+  readonly id: string;
+  readonly at: number;
+  readonly by: DemoLine["by"];
+  readonly text: string;
+  readonly threadRoot: string | null;
+}
+
+function replyOf(story: DemoStory, speaker: DemoSpeaker, exchange: DemoExchange): string {
+  if (speaker.id !== story.chief.id) return MANAGER_REPLY;
+
+  if (exchange.clientKey === demoRunKickoff()) {
+    return demoRunReply({ invites: story.links.invitesAgent, rounding: story.links.roundingAgent });
+  }
+
+  return demoReplyTo(story, exchange.text);
+}
+
+function exchangeLines(
   story: DemoStory,
   speaker: DemoSpeaker,
   exchange: DemoExchange,
-  seq: number,
-): readonly ManagerChatLiveMessage[] {
-  const sent = message(story.person, speaker, {
+): readonly ChatLine[] {
+  const sent = {
     id: exchange.clientKey,
-    seq,
     at: exchange.sentAt,
     by: MANAGER_CHAT_AUTHOR.PERSON,
     text: exchange.text,
     threadRoot: exchange.threadRoot,
-  });
+  };
 
   if (!exchange.replied) return [sent];
 
   return [
     sent,
-    message(story.person, speaker, {
+    {
       id: `${exchange.clientKey}-reply`,
-      seq: seq + 1,
       at: exchange.sentAt + DEMO_REPLY_AFTER_MS,
       by: MANAGER_CHAT_AUTHOR.AGENT,
-      text: speaker.id === story.chief.id ? demoReplyTo(story, exchange.text) : MANAGER_REPLY,
+      text: replyOf(story, speaker, exchange),
       threadRoot: exchange.threadRoot,
-    }),
+    },
   ];
+}
+
+function pressedFor(
+  agentId: string,
+  messages: readonly ManagerChatLiveMessage[],
+): readonly ManagerChatLiveMessage[] {
+  return presses.filter((each) => each.agentId === agentId).reduce(pressed, messages);
 }
 
 export function demoManagerChat(
@@ -317,31 +293,64 @@ export function demoManagerChat(
 
   const said = exchanges
     .filter((exchange) => exchange.agentId === speaker.id)
-    .flatMap((exchange, index) =>
-      exchangeMessages(story, speaker, exchange, after + 1 + index * 2),
-    );
+    .flatMap((exchange) => exchangeLines(story, speaker, exchange))
+    .map((line, index) => message(story.person, speaker, { ...line, seq: after + 1 + index }));
 
-  return {
-    ...chat,
-    messages: presses
-      .filter((each) => each.agentId === speaker.id)
-      .reduce(pressed, [...said.toReversed(), ...chat.messages]),
-  };
+  return { ...chat, messages: pressedFor(speaker.id, [...said.toReversed(), ...chat.messages]) };
 }
 
-export function demoChiefChat(story: DemoStory): AppManagerChat {
-  const told = storyLines(story).map((line, index) =>
-    message(story.person, story.chief, {
-      id: line.id,
-      seq: index + 1,
-      at: story.landed - line.ago,
-      by: line.by,
-      text: line.text,
-      threadRoot: line.threadRoot ?? null,
-    }),
-  );
+let chiefHeld:
+  | {
+      readonly moment: DemoRunMoment | undefined;
+      readonly exchanges: readonly DemoExchange[];
+      readonly presses: readonly DemoPress[];
+      readonly chat: AppManagerChat;
+    }
+  | undefined;
 
-  return demoManagerChat(story, story.chief, { messages: told.toReversed() });
+export function demoChiefChat(story: DemoStory, now: number): AppManagerChat {
+  const moment = demoRunMoment(now);
+
+  const kept = chiefHeld;
+
+  if (
+    kept !== undefined &&
+    kept.moment === moment &&
+    kept.exchanges === exchanges &&
+    kept.presses === presses
+  ) {
+    return kept.chat;
+  }
+
+  const { chief, links } = story;
+
+  const told = storyLines(story).map((line) => ({
+    id: line.id,
+    at: story.landed - line.ago,
+    by: line.by,
+    text: line.text,
+    threadRoot: line.threadRoot ?? null,
+  }));
+
+  const ran = demoRunLines(moment, {
+    pullRequest: links.pullRequest,
+    inbox: links.inbox,
+    invites: links.invitesAgent,
+    rounding: links.roundingAgent,
+  }).map((line) => ({ ...line, by: MANAGER_CHAT_AUTHOR.AGENT, threadRoot: null }));
+
+  const said = exchanges
+    .filter((exchange) => exchange.agentId === chief.id)
+    .flatMap((exchange) => exchangeLines(story, chief, exchange));
+
+  const messages = [...told, ...ran, ...said]
+    .toSorted((a, b) => a.at - b.at)
+    .map((line, index) => message(story.person, chief, { ...line, seq: index + 1 }));
+
+  const chat = { messages: pressedFor(chief.id, messages.toReversed()) };
+  chiefHeld = { moment, exchanges, presses, chat };
+
+  return chat;
 }
 
 function settled(status: IntegrationStatus): IntegrationStatus {

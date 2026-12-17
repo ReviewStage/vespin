@@ -195,7 +195,10 @@ import {
   type PictureSourceParams,
   type PictureSourceView,
 } from "@repo/features/picture-source-wire";
-import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
+import {
+  PULL_REQUEST_ACTION,
+  PULL_REQUEST_WRITE_OUTCOME,
+} from "@repo/features/pull-request-write-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
@@ -238,7 +241,7 @@ import {
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { Array as Arr, Option, Schema } from "effect";
+import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
   type AppHeldById,
@@ -278,6 +281,26 @@ import {
   demoPinned,
   demoReacted,
 } from "./fixture-demo.js";
+import {
+  DEMO_RUN_AGENT,
+  DEMO_RUN_TITLE,
+  type DemoRunAgent,
+  type DemoRunMoment,
+  demoRunAnswered,
+  demoRunAskedAt,
+  demoRunBegunAt,
+  demoRunMerged,
+  demoRunMoment,
+  demoRunMovedAt,
+  demoRunRanFrom,
+  demoRunReady,
+  demoRunRule,
+  demoRunShows,
+  demoRunStarts,
+  demoRunStatus,
+  demoRunTranscript,
+  demoRunTurn,
+} from "./fixture-demo-run.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
   fixtureDescriptionAgent,
@@ -328,11 +351,15 @@ import {
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
 import {
+  FIXTURE_PULL_REQUEST,
   fixtureChanges,
   fixtureGeneratedChapters,
   postedCommentOf,
   pullRequestMovedBy,
+  type ReadyStanding,
   threadResolveOf,
+  WITHDRAW_RULE,
+  type WithdrawRule,
 } from "./fixture-pull-requests.js";
 import {
   fixtureSetupChat,
@@ -378,6 +405,8 @@ import {
 export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
 export { DEMO_REPLY_AFTER_MS, demoReplyLands } from "./fixture-demo.js";
+
+export { demoRunMoment, demoRunTicking } from "./fixture-demo-run.js";
 
 export {
   FIXTURE_PULL_REQUEST,
@@ -3446,8 +3475,12 @@ const DEMO_STORY: DemoStory = {
       "your Inbox",
       linkOf({ kind: LINK_DESTINATION.INBOX }, FIXTURE_WORKSPACE_SLUG),
     ),
+    invitesAgent: mentionMarkdownLink(
+      DEMO_RUN_TITLE[DEMO_RUN_AGENT.INVITES],
+      linkOf({ kind: LINK_DESTINATION.AGENT, agentId: AGENT.INVITES }, FIXTURE_WORKSPACE_SLUG),
+    ),
     roundingAgent: mentionMarkdownLink(
-      "Fix ledger rounding",
+      DEMO_RUN_TITLE[DEMO_RUN_AGENT.ROUNDING],
       linkOf({ kind: LINK_DESTINATION.AGENT, agentId: AGENT.ROUNDING }, FIXTURE_WORKSPACE_SLUG),
     ),
     releaseManager: mentionMarkdownLink(
@@ -4769,6 +4802,217 @@ function demoChatsAppState(state: AppStateSnapshot): AppStateSnapshot {
   return { ...state, [LIVE_READ.MANAGER_CHAT]: { ...chats, ...Object.fromEntries(laid) } };
 }
 
+const WITHDRAW_ITEM = fixtureId(1);
+
+const WITHDRAW_RULES: ReadonlyMap<string, WithdrawRule> = new Map([
+  ["The member who sent it", WITHDRAW_RULE.SENDER],
+  ["Any admin", WITHDRAW_RULE.ADMIN],
+  ["Both", WITHDRAW_RULE.BOTH],
+]);
+
+const DEMO_RUN_AGENTS: ReadonlyMap<string, DemoRunAgent> = new Map([
+  [AGENT.INVITES, DEMO_RUN_AGENT.INVITES],
+  [AGENT.ROUNDING, DEMO_RUN_AGENT.ROUNDING],
+]);
+
+function demoRunAgentOf(agent: AgentSummary, moment: DemoRunMoment): AgentSummary {
+  const ran = DEMO_RUN_AGENTS.get(agent.id);
+
+  if (ran === undefined) return agent;
+
+  return {
+    ...Struct.omit(agent, ["startedByAgentId", "fromMessage"]),
+    title: DEMO_RUN_TITLE[ran],
+    status: demoRunStatus(moment, ran),
+    createdAt: demoRunBegunAt(moment),
+    runStartedAt: demoRunRanFrom(moment, ran),
+    pendingApprovals: [],
+    turn: demoRunTurn(moment, ran),
+  };
+}
+
+function demoRunListed(
+  agent: NonNullable<ListedTasksView["taskAgents"]>[number],
+  moment: DemoRunMoment,
+): NonNullable<ListedTasksView["taskAgents"]>[number] {
+  const ran = DEMO_RUN_AGENTS.get(agent.id);
+
+  if (ran === undefined) return agent;
+  const moved = demoRunMovedAt(moment, ran);
+  const status = demoRunStatus(moment, ran);
+
+  const listed = {
+    ...Struct.omit(agent, ["startedByAgentId", "fromMessage", "settledAt"]),
+    title: DEMO_RUN_TITLE[ran],
+    status,
+    createdAt: demoRunBegunAt(moment),
+    runStartedAt: demoRunRanFrom(moment, ran),
+    pendingApprovals: [],
+    messagedAt: moved,
+    turn: demoRunTurn(moment, ran),
+  };
+
+  return status === AGENT_STATUS.RUNNING ? listed : { ...listed, settledAt: moved };
+}
+
+export function demoRunTasksView(list: ListedTasksView, now: number): ListedTasksView {
+  const moment = demoRunMoment(now);
+  const shows = demoRunShows(moment);
+  const checks = demoRunReady(moment) ? CHECK_SUMMARY.PASSING : CHECK_SUMMARY.PENDING;
+  const done = moment?.merged !== undefined;
+
+  const checked = <Listed extends { readonly number: number }>(listed: Listed): Listed =>
+    listed.number === FIXTURE_PULL_REQUEST.READY ? { ...listed, checks } : listed;
+
+  return {
+    ...list,
+    tasks: done
+      ? list.tasks.map((task) =>
+          task.id === TASK.INVITES ? { ...task, status: TASK_STATUS.DONE } : task,
+        )
+      : list.tasks,
+    ...(list.taskAgents === undefined
+      ? undefined
+      : {
+          taskAgents: list.taskAgents.flatMap((agent) => {
+            if (!DEMO_RUN_AGENTS.has(agent.id)) return [agent];
+
+            return shows ? [demoRunListed(agent, moment)] : [];
+          }),
+        }),
+    ...(list.taskPullRequests === undefined
+      ? undefined
+      : {
+          taskPullRequests: list.taskPullRequests.map((each) => ({
+            ...each,
+            pullRequests: each.pullRequests.map(checked),
+          })),
+        }),
+    ...(list.agentPullRequests === undefined
+      ? undefined
+      : {
+          agentPullRequests: list.agentPullRequests.map((each) => ({
+            ...each,
+            pullRequest: checked(each.pullRequest),
+          })),
+        }),
+  };
+}
+
+const READY_STANDINGS = new WeakMap<DemoRunMoment, ReadyStanding>();
+
+const WAITING_STANDING: ReadyStanding = { ready: false, rule: undefined, at: LANDED };
+
+export function demoRunStanding(now: number): ReadyStanding {
+  const moment = demoRunMoment(now);
+
+  if (moment === undefined) return WAITING_STANDING;
+  const held = READY_STANDINGS.get(moment);
+
+  if (held !== undefined) return held;
+
+  const standing = {
+    ready: demoRunReady(moment),
+    rule: demoRunRule(moment),
+    at: moment.answer?.at ?? LANDED,
+  };
+
+  READY_STANDINGS.set(moment, standing);
+
+  return standing;
+}
+
+function demoRunItem(item: InboxItem, moment: DemoRunMoment | undefined): InboxItem | undefined {
+  if (item.id !== WITHDRAW_ITEM) return item;
+  const askedAt = demoRunAskedAt(moment);
+
+  if (askedAt === undefined) return undefined;
+
+  const asked = {
+    ...item,
+    ...(item.thread === undefined
+      ? undefined
+      : { thread: item.thread.map((each) => ({ ...each, createdAt: askedAt })) }),
+    postedAt: askedAt,
+    updatedAt: askedAt,
+  };
+
+  const answer = moment?.answer;
+
+  if (answer === undefined) return asked;
+
+  const sent = {
+    kind: INBOX_SENDING.REPLY,
+    key: "demo-run-answer",
+    text: "",
+    answers: answer.answers,
+    at: answer.at,
+  };
+
+  return inboxSendingDrawn(asked, [sent], ADA);
+}
+
+const DEMO_RUN_STATES = new WeakMap<
+  AppStateSnapshot,
+  { readonly moment: DemoRunMoment | undefined; readonly state: AppStateSnapshot }
+>();
+
+function demoRunAppState(state: AppStateSnapshot, now: number): AppStateSnapshot {
+  const moment = demoRunMoment(now);
+  const held = DEMO_RUN_STATES.get(state);
+
+  if (held !== undefined && held.moment === moment) return held.state;
+  const read = state[LIVE_READ.INBOX_ITEMS];
+  const { rows } = read;
+
+  const kept = (items: Readonly<Record<string, readonly InboxItem[]>>) =>
+    Object.fromEntries(
+      Object.entries(items).map(([id, each]) => [
+        id,
+        each.flatMap((item) => {
+          const shown = demoRunItem(item, moment);
+
+          return shown === undefined ? [] : [shown];
+        }),
+      ]),
+    );
+
+  const transcripts = state[LIVE_READ.TRANSCRIPT];
+
+  const ran = demoRunShows(moment)
+    ? Object.fromEntries(
+        [...DEMO_RUN_AGENTS].map(([agentId, agent]) => [
+          agentId,
+          {
+            ...transcripts[agentId],
+            [OWN_TRANSCRIPT]: {
+              rows: demoRunTranscript(moment, agent, DEMO_STORY.chief, ADA),
+            },
+          },
+        ]),
+      )
+    : {};
+
+  const laid = {
+    ...state,
+    [LIVE_READ.INBOX_ITEMS]:
+      rows === undefined
+        ? read
+        : {
+            ...read,
+            rows: {
+              [INBOX_SCOPE_KIND.TASK]: kept(rows[INBOX_SCOPE_KIND.TASK]),
+              ...(rows.agents === undefined ? undefined : { agents: kept(rows.agents) }),
+            },
+          },
+    [LIVE_READ.TRANSCRIPT]: { ...transcripts, ...ran },
+  };
+
+  DEMO_RUN_STATES.set(state, { moment, state: laid });
+
+  return laid;
+}
+
 export function inboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
@@ -4778,7 +5022,9 @@ export function inboxAppState(
 
   if (state.run.profile === RUN_PROFILE.INBOX_PRIORITY) return priorityAppState(laid);
 
-  if (state.run.profile === RUN_PROFILE.DEMO) return demoChatsAppState(laid);
+  if (state.run.profile === RUN_PROFILE.DEMO) {
+    return demoRunAppState(demoChatsAppState(laid), Date.now());
+  }
 
   return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
     ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS, DEVICE_UNTWINNED)
@@ -4953,7 +5199,7 @@ function stagedInboxAppState(
           state.run.profile === RUN_PROFILE.INBOX_ASKS
             ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, ADA, SETUP_STARTED)
             : state.run.profile === RUN_PROFILE.DEMO
-              ? demoChiefChat(DEMO_STORY)
+              ? demoChiefChat(DEMO_STORY, Date.now())
               : CHIEF_OF_STAFF_CHAT,
       },
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
@@ -5819,7 +6065,10 @@ function stagedItem(itemId: string): InboxItem | undefined {
 }
 
 function stagedAgent(agentId: string): AgentSummary | undefined {
-  return stagedAgents().find((each) => each.id === agentId);
+  const held = stagedAgents().find((each) => each.id === agentId);
+  const moment = demoRunMoment(Date.now());
+
+  return held === undefined || !demoRunShows(moment) ? held : demoRunAgentOf(held, moment);
 }
 
 function stagedAgents(): readonly AgentSummary[] {
@@ -6844,7 +7093,8 @@ const ANSWERS: StagedAnswers = {
     contentType: GITHUB_IMAGE_TYPE.PNG,
     base64: FIXTURE_PICTURE_PNG,
   }),
-  [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) => fixtureChanges(number),
+  [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) =>
+    fixtureChanges(number, demoRunStanding(Date.now())),
   [ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: ({ number }) => fixtureGeneratedChapters(number),
   [ACT_KIND.AGENTS_PORTS]: () => ({
     running: true,
@@ -7330,7 +7580,36 @@ function demoChatAnswer(
 ): PortActResult<PortActKind> | undefined {
   if (kind === ACT_KIND.AGENTS_CHAT_SEND) {
     // SAFETY: the act port pairs each kind with its own payload, and the kind is the chat send's.
-    demoChatSent(payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_SEND>, at);
+    const sent = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_SEND>;
+
+    if (sent.agentId === AGENT.CHIEF_OF_STAFF && sent.threadRoot === undefined) {
+      demoRunStarts(sent, at);
+    }
+
+    demoChatSent(sent, at);
+
+    return undefined;
+  }
+
+  if (kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+    // SAFETY: as above, the kind is an Inbox reply's.
+    const { itemId, answers } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_MESSAGE>;
+    const rule = WITHDRAW_RULES.get(answers?.choices?.[0] ?? "");
+
+    if (itemId === WITHDRAW_ITEM && answers !== undefined && rule !== undefined) {
+      demoRunAnswered(rule, answers, at);
+    }
+
+    return undefined;
+  }
+
+  if (kind === ACT_KIND.PULL_REQUESTS_ACTION) {
+    // SAFETY: as above, the kind is a pull request action's.
+    const { number, request } = payload as PortActPayload<typeof ACT_KIND.PULL_REQUESTS_ACTION>;
+
+    if (number === FIXTURE_PULL_REQUEST.READY && request.action === PULL_REQUEST_ACTION.MERGE) {
+      demoRunMerged(at);
+    }
 
     return undefined;
   }

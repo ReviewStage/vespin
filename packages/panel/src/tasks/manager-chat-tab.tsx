@@ -117,6 +117,8 @@ import type { AgentActAnswer } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
+import { selectDemoRun } from "../demo-run.js";
+import { DemoStarters } from "../demo-starters.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
@@ -132,6 +134,7 @@ import { QUERY_ROOT } from "../query-keys.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
@@ -1647,7 +1650,8 @@ function ManagerChatTabBody({
       readerThreads?.filter((thread) => thread.agentId === agent.id).length,
     );
 
-  const start = useChiefStart(agent, control.models, written, chief);
+  const demo = useAppStateSlice(selectDemoRun);
+  const start = useChiefStart(agent, control.models, written, chief && !demo);
   const starts = start.shown !== CHIEF_START_SHOWN.NONE;
   const seeksStart = chief && shown && !written && !olderFailed && !olderOut;
 
@@ -1949,6 +1953,17 @@ function ManagerChatTabBody({
               <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
             </CallPlaceProvider>
             {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
+            {chief ? (
+              <DemoStarters
+                shown={
+                  composer.sent.length === 0 &&
+                  !(chat?.messages ?? []).some(
+                    (each) => each.authorKind === MANAGER_CHAT_AUTHOR.PERSON,
+                  )
+                }
+                onStart={(prompt) => composer.sendWords(prompt)}
+              />
+            ) : null}
             <div className="manager-chat-box contents" ref={boxRef}>
               {chatBox.dock({
                 box,
