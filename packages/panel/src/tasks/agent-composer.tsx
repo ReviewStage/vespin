@@ -59,6 +59,7 @@ import { PayerValue, usePayerPlan } from "./agent-payer.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
 import { type NewAgentTalk, useAgentTalk } from "./agent-talk.js";
 import { useWordsOf } from "./box-words.js";
+import { CONNECT_AN_AGENT } from "./connect-agent-banner.js";
 import { useTakesPaneDrops } from "./drop-pane.js";
 import { MENTION_MENU_SIDE, type MentionMenuSide } from "./mention-picker.js";
 import {
@@ -405,7 +406,7 @@ export function AgentComposer({
     unpaid === undefined || !unpaidAsked
       ? undefined
       : {
-          words: unpaid.text,
+          words: CONNECT_AN_AGENT,
           failure: failureShown({
             surface: FAILURE_SURFACE.AGENT_SEND,
             cause: unpaid,
@@ -679,7 +680,11 @@ export function AgentComposer({
           refuses:
             unpaid === undefined
               ? answer?.refuses
-              : { onRefused: () => setUnpaidAsked(true), words: undefined, reason: unpaid.text },
+              : {
+                  onRefused: () => setUnpaidAsked(true),
+                  words: undefined,
+                  reason: CONNECT_AN_AGENT,
+                },
           chord: wording?.chord,
           onHold: queues || steersQueued ? () => sendOtherWay(queuesNow === true) : undefined,
           empty,
