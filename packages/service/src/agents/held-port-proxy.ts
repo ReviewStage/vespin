@@ -104,7 +104,10 @@ export function heldPortProxy(
     );
 
     return Effect.uninterruptibleMask((restore) =>
-      Effect.andThen(Effect.forkDetach(settled), restore(Deferred.await(entry.result))),
+      Effect.andThen(
+        Effect.forkDetach(settled, { startImmediately: true }),
+        restore(Deferred.await(entry.result)),
+      ),
     );
   });
 }
