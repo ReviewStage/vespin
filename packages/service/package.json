@@ -183,7 +183,6 @@
     "@better-auth/electron": "1.7.30",
     "@better-auth/oauth-provider": "catalog:",
     "@effect/sql-pg": "catalog:",
-    "@google/genai": "3.11.1",
     "@modelcontextprotocol/client": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "@orpc/contract": "catalog:",
