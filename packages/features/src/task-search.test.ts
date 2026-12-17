@@ -21,6 +21,11 @@ describe("taskHoldsEachWord", () => {
     ["skis", "Skill installs", false],
     ["bills", "Billing", false],
     ["as", "A new page", false],
+    ["not", "Release notes", false],
+    ["lin", "Trim lines", false],
+    ["notes", "Note the release", true],
+    ["box", "Mail boxes", true],
+    ["matches", "Match the theme", true],
   ])("%s in %s: %s", (asked, name, found) => {
     expect(holds(asked, name, "acme/relay")).toBe(found);
   });
