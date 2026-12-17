@@ -53,7 +53,6 @@ test("a cloud agent's ports chip with nothing forwarded or shared is named Ports
     createdAt: 1,
     status: AGENT_STATUS.COMPLETED,
     turnId: null,
-    machine: AGENT_MACHINE.VERCEL,
   };
 
   assert.equal(drawnChipLabel(true, cloud), "Ports");

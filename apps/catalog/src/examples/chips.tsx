@@ -217,7 +217,7 @@ function Chips(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="chips-status-glyph" title="A glyph wearing a status dot">
         <Inline>
-          <Chip look={CHIP_LOOK.TOOLBAR} iconOnly aria-label="Ports: Ports">
+          <Chip look={CHIP_LOOK.TOOLBAR} iconOnly aria-label="Ports">
             <PlugIcon aria-hidden="true" />
             <ChipName>Ports</ChipName>
           </Chip>
