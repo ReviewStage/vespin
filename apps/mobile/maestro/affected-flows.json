@@ -287,7 +287,7 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["sign-in", "catch-up"]
+      "flows": ["sign-in", "catch-up", "answer", "thread-latest"]
     },
     {
       "paths": ["packages/host/src/fixture-inbox.ts"],

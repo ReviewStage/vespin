@@ -104,7 +104,6 @@ import {
   type ChatCardPicture,
   chatAnswerParts,
   chatCardPictures,
-  FEED_FOOT,
   FeedAskFoot,
   FeedCard,
   type FeedCardEarlier,
@@ -119,7 +118,6 @@ import {
   FeedReplyPress,
   type FeedSwipes,
   feedCardSlice,
-  feedFootOf,
   GLYPH,
   type LaterKnownSubject,
   type ListScopes,
@@ -251,17 +249,15 @@ function FeedAskSummary({
 }
 
 function FeedFootSlot({
-  seen,
+  boxed,
   asking,
   readerId,
-  elsewhere = false,
   onOpenThread,
   box,
 }: {
-  readonly seen: boolean;
+  readonly boxed: boolean;
   readonly asking: FeedAsking | undefined;
   readonly readerId: string | undefined;
-  readonly elsewhere?: boolean | undefined;
   readonly onOpenThread: () => void;
   readonly box: (press: ReactNode, asked: FeedAsking | undefined) => ReactNode;
 }) {
@@ -278,7 +274,7 @@ function FeedFootSlot({
       <FeedAskSummary ask={ask} onOpenThread={onOpenThread} />
     );
 
-  return feedFootOf({ seen, elsewhere }) === FEED_FOOT.BOX ? box(press, asked) : press;
+  return boxed ? box(press, asked) : press;
 }
 
 function ItemCardBox({
@@ -918,12 +914,12 @@ function TaskThreadCard({
         videoAt={videoAt}
         onInView={doors.inView(entry.key)}
         onOpenThread={open}
-        foot={(seen) => (
+        footElsewhere={elsewhere}
+        foot={(boxed) => (
           <FeedFootSlot
-            seen={seen}
+            boxed={boxed}
             asking={entry}
             readerId={readerId}
-            elsewhere={elsewhere}
             onOpenThread={open}
             box={(press, asked) => (
               <ItemCardBox
@@ -1683,12 +1679,12 @@ function ManagerThreadCard({
         onOpenLink={onOpenLink}
         onInView={doors.inView(entry.key)}
         onOpenThread={open}
-        foot={(seen) => (
+        footElsewhere={elsewhere}
+        foot={(boxed) => (
           <FeedFootSlot
-            seen={seen}
+            boxed={boxed}
             asking={asking}
             readerId={readerId}
-            elsewhere={elsewhere}
             onOpenThread={open}
             box={(press, asked) =>
               asked === undefined ? (
