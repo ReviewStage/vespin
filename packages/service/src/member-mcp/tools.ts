@@ -829,7 +829,8 @@ const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
     "with their name and id, whether they are its assignee, and whether its " +
     "agents may use their machines; absent where the workspace keeps none), the sectionId of the " +
     "sidebar section the member keeps it in (null for none), the newest first and at most " +
-    `${TASKS_LIST_LIMIT} a page, with nextOffset where more stand; and beside them every ` +
+    `${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, how many match ` +
+    "in all; and beside them every " +
     "section the member keeps in that workspace's sidebar, each with its id and title. Narrow " +
     "it by words of a task's name or repository with nameContains, by its repository, by the " +
     "Manager it is under with manager, by where it stands with status, and by " +

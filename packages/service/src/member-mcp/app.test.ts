@@ -746,6 +746,13 @@ it.effect(
       const busyEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { status: ["running"] });
       const tasksEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, {});
       const tasksPagedEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { offset: 20 });
+
+      const openTasksEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, {
+        status: [TASK_STATUS.BACKLOG, TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS],
+        nameContains: "billing",
+      });
+
+      const partWordEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { nameContains: "bill" });
       const inbox = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { workspace: slugOf(rows.own) });
       const inboxEverywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, {});
       const pagedInboxEverywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { offset: 20 });
@@ -958,6 +965,22 @@ it.effect(
       expect(tasksEverywhere.text).not.toContain(rows.elsewhere);
       expect(tasksEverywhere.text).not.toContain(rows.strangerTask);
       expect(tasksPagedEverywhere.refused).toBe(true);
+      expect(
+        [openTasksEverywhere, partWordEverywhere].map((answer) =>
+          decodeTaskGroups(JSON.parse(answer.text))
+            .workspaces.map(({ workspace, tasks }) => [workspace.id, tasks.map(({ id }) => id)])
+            .toSorted(),
+        ),
+      ).toEqual([
+        [
+          [rows.own, [rows.ownTask]],
+          [rows.second, []],
+        ].toSorted(),
+        [
+          [rows.own, []],
+          [rows.second, []],
+        ].toSorted(),
+      ]);
       expect(
         decodeInboxGroups(JSON.parse(inboxEverywhere.text))
           .workspaces.map(({ workspace, threads }) => [workspace.id, threads.map(({ id }) => id)])

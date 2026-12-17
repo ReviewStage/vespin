@@ -1335,12 +1335,14 @@ export const UNARCHIVE_AGENT_TOOL = {
   inputSchema: READ_AGENT_INPUT,
 } as const;
 
+const TASK_OPEN_STATUSES = [TASK_STATUS.BACKLOG, TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS];
+
 const LIST_TASKS_INPUT = Schema.Struct({
   nameContains: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
-      "Only the tasks whose name or repository holds each of these words, whatever their case " +
-        "and punctuation; leave it out for all.",
+      "Only the tasks whose name or repository holds each of these as a whole word, whatever " +
+        "their case and punctuation, so ski finds no skill; leave it out for all.",
     ),
   ),
   repository: Schema.optionalKey(
@@ -1356,7 +1358,13 @@ const LIST_TASKS_INPUT = Schema.Struct({
         "its agent mention link, or null for the tasks under none; leave it out for all.",
     ),
   ),
-  status: Schema.optionalKey(describeWire(taskStatusSchema, "Filter by status; omit for all.")),
+  status: Schema.optionalKey(
+    describeWire(
+      Schema.Union([taskStatusSchema, Schema.Array(taskStatusSchema).check(Schema.isMinLength(1))]),
+      "Only the tasks at this status, or at any status of a list, such as " +
+        `${JSON.stringify(TASK_OPEN_STATUSES)} for the open ones; omit for all.`,
+    ),
+  ),
   assignee: Schema.optionalKey(
     describeWire(
       taskAssigneeWrittenSchema,
@@ -1384,7 +1392,8 @@ export const LIST_TASKS_TOOL = {
     "repository, who started it, whether it is the task you work on, " +
     "its followers (each with their name and id, and whether its agents may use their machines), " +
     "and the sectionId of the sidebar section the developer you work for keeps it in, the newest " +
-    `first and at most ${TASKS_LIST_LIMIT} a page, with nextOffset where more stand; and beside ` +
+    `first and at most ${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, ` +
+    "how many match in all; and beside " +
     "them every section that developer keeps in this workspace's sidebar, by its id and title.",
   inputSchema: LIST_TASKS_INPUT,
 } as const;
@@ -3454,6 +3463,8 @@ export function runListTasks(
 
   const offset = asked.success.offset ?? 0;
   const assigned = asked.success.assignee;
+  const statusAsked = asked.success.status;
+  const statuses = statusAsked === undefined ? undefined : new Set([statusAsked].flat());
 
   const assigneeId =
     assigned === undefined || assigned === null ? assigned : assigneeIdOf(assigned);
@@ -3486,7 +3497,7 @@ export function runListTasks(
           (words === undefined || taskHoldsEachWord(task, words)) &&
           (repository === undefined || task.repository?.toLowerCase() === repository) &&
           (managerId === undefined || (task.manager?.agentId ?? null) === managerId) &&
-          (asked.success.status === undefined || task.status === asked.success.status) &&
+          (statuses === undefined || (task.status !== undefined && statuses.has(task.status))) &&
           (assigned === undefined || (task.assignee?.userId ?? null) === assigneeId),
       );
 
@@ -3527,6 +3538,7 @@ export function runListTasks(
         status: ACTION_RESULT_STATUS.ACCEPTED,
         tasks,
         nextOffset: next < matching.length ? next : null,
+        total: matching.length,
         sections: sections.map((section) => ({ id: section.id, title: section.title })),
       };
     }),
