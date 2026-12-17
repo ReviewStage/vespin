@@ -423,7 +423,6 @@ export function AgentComposer({
     (composer.closed === undefined
       ? undefined
       : { ...refusedNote(composer.closed), mends: closedRemedy }) ??
-    unpaidNote ??
     own ??
     (sendNote === undefined
       ? (model?.note ?? mode?.note) === undefined
@@ -697,7 +696,7 @@ export function AgentComposer({
             ? { label: BUTTON.STOP, onStop: stop, busy: stopping, busyLabel: BUTTON.STOPPING }
             : undefined
         }
-        notes={[answer?.note, boxNote]}
+        notes={[answer?.note, unpaidNote, boxNote]}
       />
     </ComposerCard>
   );
