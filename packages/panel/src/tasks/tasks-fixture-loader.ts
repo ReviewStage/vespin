@@ -1,7 +1,12 @@
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload } from "@repo/host/contract";
-import type { PostedComments, PullRequestMoves, ThreadResolves } from "@repo/host/fixture-inbox";
+import type {
+  PostedComments,
+  PullRequestMoves,
+  ThreadResolves,
+  TopLanding,
+} from "@repo/host/fixture-inbox";
 import { applyFixtureStage } from "@repo/host/fixture-stage";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -25,6 +30,8 @@ type TasksFixture = {
 >;
 
 const readMarks = new Map<string, boolean>();
+
+const NO_LANDINGS: ReadonlySet<TopLanding> = new Set();
 
 interface PullRequestWork {
   readonly moves: PullRequestMoves;
@@ -89,17 +96,29 @@ let loading: Promise<void> | undefined;
 let documentClient: QueryClient | undefined;
 
 function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
-  const laid = new WeakMap<StagedList, { readonly profile: string; readonly view: StagedList }>();
+  const laid = new WeakMap<
+    StagedList,
+    {
+      readonly profile: string;
+      readonly moves: PullRequestMoves;
+      readonly view: StagedList;
+    }
+  >();
 
   const fixtureTasksView: TasksFixture["fixtureTasksView"] = (run) => {
     const view = tasks.fixtureTasksView(run);
 
     if (view === undefined) return undefined;
+    const { moves } = pullRequestWork;
     const kept = laid.get(view);
 
-    if (kept?.profile === run.profile) return kept.view;
-    const laidView = inbox.inboxTasksView(run.profile, view);
-    laid.set(view, { profile: run.profile, view: laidView });
+    if (kept?.profile === run.profile && kept.moves === moves) return kept.view;
+    const staged = inbox.inboxTasksView(run.profile, view);
+
+    const laidView =
+      run.profile === RUN_PROFILE.DEMO ? inbox.pullRequestMovesTasksView(staged, moves) : staged;
+
+    laid.set(view, { profile: run.profile, moves, view: laidView });
 
     return laidView;
   };
@@ -164,11 +183,14 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
       );
 
       return staged.run.profile === RUN_PROFILE.DEMO
-        ? inbox.pullRequestPartsAppState(
-            staged,
-            pullRequestWork.moves,
-            pullRequestWork.resolves,
-            pullRequestWork.comments,
+        ? inbox.managerChatThreadsAppState(
+            inbox.pullRequestPartsAppState(
+              staged,
+              pullRequestWork.moves,
+              pullRequestWork.resolves,
+              pullRequestWork.comments,
+            ),
+            NO_LANDINGS,
           )
         : staged;
     },

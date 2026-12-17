@@ -4,7 +4,10 @@ import {
   type DemoStory,
   demoChatSent,
   demoChiefChat,
+  demoEdited,
   demoManagerChat,
+  demoPinned,
+  demoReacted,
   demoReplyLands,
 } from "./fixture-demo.js";
 
@@ -94,5 +97,26 @@ describe("demoChiefChat", () => {
     expect(mine?.text).toBe("Ship it?");
     expect(reply?.authorName).toBe("Release manager");
     expect(demoChiefChat(STORY).messages.map((each) => each.clientKey)).not.toContain("visitor-5");
+  });
+
+  test("keeps a reaction, a pin, and an edit on the demo's own messages", () => {
+    demoChatSent({ agentId: "agent-chief", clientKey: "visitor-6", text: "Merge it" }, SENT_AT);
+    demoReacted("agent-chief", { messageId: "demo-waiting", kind: "thumbsup", reacted: true });
+    demoPinned("agent-chief", {
+      messageId: "demo-rounding",
+      pinned: true,
+      pinnedAt: SENT_AT,
+      pinnedByName: "Ada Lovelace",
+    });
+    demoEdited("agent-chief", { messageId: "visitor-6", text: "Merge it now", editedAt: SENT_AT });
+
+    const messages = demoChiefChat(STORY).messages;
+    const byId = (id: string) => messages.find((each) => each.id === id);
+
+    expect(byId("demo-waiting")?.reactions).toEqual([
+      expect.objectContaining({ kind: "thumbsup", reacted: true }),
+    ]);
+    expect(byId("demo-rounding")?.pinnedByName).toBe("Ada Lovelace");
+    expect(byId("visitor-6")?.text).toBe("Merge it now");
   });
 });

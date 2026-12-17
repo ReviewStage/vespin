@@ -2,6 +2,10 @@ import { type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
 
 export const DEMO_SIGN_IN = { LABEL: "Sign in", PATH: "/sign-in" } as const;
 
+export function signInFromDemo(): void {
+  window.location.assign(DEMO_SIGN_IN.PATH);
+}
+
 export const DEMO_ACT_WORDS = "The demo can't do that. Sign in to try it on your own work.";
 
 export function isDemoRun(run: {

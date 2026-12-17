@@ -1,6 +1,15 @@
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { INTEGRATION_STATUS, type IntegrationStatus } from "@repo/features/integration-wire";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatEditPress,
+  type ManagerChatLiveMessage,
+  type ManagerChatPinPress,
+  type ManagerChatReactionPress,
+  withEditPress,
+  withPinPress,
+  withReactionPress,
+} from "@repo/features/manager-chat-live";
 import { Record as EffectRecord } from "effect";
 import type { AppManagerChat } from "./app-state.js";
 
@@ -186,8 +195,59 @@ export function demoReplyLands(clientKey: string): void {
   );
 }
 
+const DEMO_PRESS = {
+  REACTION: "reaction",
+  PIN: "pin",
+  EDIT: "edit",
+} as const;
+
+type DemoPress =
+  | {
+      readonly kind: typeof DEMO_PRESS.REACTION;
+      readonly agentId: string;
+      readonly press: ManagerChatReactionPress;
+    }
+  | {
+      readonly kind: typeof DEMO_PRESS.PIN;
+      readonly agentId: string;
+      readonly press: ManagerChatPinPress;
+    }
+  | {
+      readonly kind: typeof DEMO_PRESS.EDIT;
+      readonly agentId: string;
+      readonly press: ManagerChatEditPress;
+    };
+
+let presses: readonly DemoPress[] = [];
+
+export function demoReacted(agentId: string, press: ManagerChatReactionPress): void {
+  presses = [...presses, { kind: DEMO_PRESS.REACTION, agentId, press }];
+}
+
+export function demoPinned(agentId: string, press: ManagerChatPinPress): void {
+  presses = [...presses, { kind: DEMO_PRESS.PIN, agentId, press }];
+}
+
+export function demoEdited(agentId: string, press: ManagerChatEditPress): void {
+  presses = [...presses, { kind: DEMO_PRESS.EDIT, agentId, press }];
+}
+
+function pressed(
+  messages: readonly ManagerChatLiveMessage[],
+  each: DemoPress,
+): readonly ManagerChatLiveMessage[] {
+  switch (each.kind) {
+    case DEMO_PRESS.REACTION:
+      return withReactionPress(messages, each.press);
+    case DEMO_PRESS.PIN:
+      return withPinPress(messages, each.press);
+    case DEMO_PRESS.EDIT:
+      return withEditPress(messages, each.press);
+  }
+}
+
 export function demoChatAgents(): ReadonlySet<string> {
-  return new Set(exchanges.map((each) => each.agentId));
+  return new Set([...exchanges, ...presses].map((each) => each.agentId));
 }
 
 function message(
@@ -261,7 +321,12 @@ export function demoManagerChat(
       exchangeMessages(story, speaker, exchange, after + 1 + index * 2),
     );
 
-  return { ...chat, messages: [...said.toReversed(), ...chat.messages] };
+  return {
+    ...chat,
+    messages: presses
+      .filter((each) => each.agentId === speaker.id)
+      .reduce(pressed, [...said.toReversed(), ...chat.messages]),
+  };
 }
 
 export function demoChiefChat(story: DemoStory): AppManagerChat {

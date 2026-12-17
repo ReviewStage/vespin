@@ -272,8 +272,11 @@ import {
   demoChatAgents,
   demoChatSent,
   demoChiefChat,
+  demoEdited,
   demoIntegrations,
   demoManagerChat,
+  demoPinned,
+  demoReacted,
 } from "./fixture-demo.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
@@ -385,6 +388,7 @@ export {
   type PullRequestMoves,
   postedCommentOf,
   pullRequestMovedBy,
+  pullRequestMovesTasksView,
   pullRequestPartsAppState,
   type ThreadResolves,
   threadResolveOf,
@@ -7319,6 +7323,54 @@ export function demoRefuses(kind: PortActKind, payload: PortActPayload<PortActKi
   );
 }
 
+function demoChatAnswer(
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+  at: number,
+): PortActResult<PortActKind> | undefined {
+  if (kind === ACT_KIND.AGENTS_CHAT_SEND) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is the chat send's.
+    demoChatSent(payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_SEND>, at);
+
+    return undefined;
+  }
+
+  if (kind === ACT_KIND.AGENTS_CHAT_REACT) {
+    // SAFETY: as above, the kind is a reaction's.
+    const { agentId, ...press } = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_REACT>;
+    demoReacted(agentId, press);
+
+    return { changed: true };
+  }
+
+  if (kind === ACT_KIND.AGENTS_CHAT_PIN) {
+    // SAFETY: as above, the kind is a pin's.
+    const { agentId, messageId, pinned, pinnedByName } = payload as PortActPayload<
+      typeof ACT_KIND.AGENTS_CHAT_PIN
+    >;
+
+    demoPinned(agentId, {
+      messageId,
+      pinned,
+      pinnedAt: at,
+      pinnedByName: pinnedByName ?? DEMO_STORY.person.name,
+    });
+
+    return { changed: true };
+  }
+
+  if (kind !== ACT_KIND.AGENTS_CHAT_EDIT) return undefined;
+
+  // SAFETY: as above, the kind is an edit's.
+  const { agentId, messageId, text, answers } = payload as PortActPayload<
+    typeof ACT_KIND.AGENTS_CHAT_EDIT
+  >;
+
+  demoEdited(agentId, { messageId, text, answers, editedAt: at });
+
+  return { changed: true };
+}
+
 export function inboxActAnswer(
   profile: string,
   kind: PortActKind,
@@ -7331,10 +7383,9 @@ export function inboxActAnswer(
 
   if (device !== undefined) return { answer: device };
 
-  if (profile === RUN_PROFILE.DEMO && kind === ACT_KIND.AGENTS_CHAT_SEND) {
-    // SAFETY: the kind is the chat send's, so its payload is the send's.
-    demoChatSent(payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_SEND>, Date.now());
-  }
+  const demo = profile === RUN_PROFILE.DEMO ? demoChatAnswer(kind, payload, Date.now()) : undefined;
+
+  if (demo !== undefined) return { answer: demo };
 
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;

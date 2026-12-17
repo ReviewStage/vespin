@@ -17,7 +17,7 @@ import {
 import { STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { actPort } from "./app-bridge.js";
-import { DEMO_ACT_WORDS, DEMO_SIGN_IN, isDemoRun } from "./demo-run.js";
+import { DEMO_ACT_WORDS, DEMO_SIGN_IN, isDemoRun, signInFromDemo } from "./demo-run.js";
 import type { ShownFailure } from "./failure-report.js";
 import { fixtureClient, loadedTasksFixture } from "./tasks/tasks-fixture-loader.js";
 import { showToast } from "./toast.js";
@@ -142,7 +142,7 @@ export function toastActFailure(failure: ShownFailure): void {
     showToast({
       words: DEMO_ACT_WORDS,
       tone: STATUS_TONE.ATTENTION,
-      action: { label: DEMO_SIGN_IN.LABEL, href: DEMO_SIGN_IN.PATH, onPress: () => undefined },
+      action: { label: DEMO_SIGN_IN.LABEL, href: DEMO_SIGN_IN.PATH, onPress: signInFromDemo },
     });
 
     return;
