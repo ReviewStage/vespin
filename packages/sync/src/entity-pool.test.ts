@@ -13,6 +13,7 @@ import {
   type KeptAnswer,
   type KeptLoad,
   type KeptRead,
+  type PoolRead,
   type PoolStore,
   QUEUE_BOUND,
   type QueuedEntry,
@@ -658,6 +659,7 @@ function keptStanding(
   kept: KeptRead<Row>,
   load?: KeptLoad,
   before: (pool: EntityPool) => Effect.Effect<unknown> = () => Effect.void,
+  read: Partial<PoolRead<Row>> = {},
 ) {
   return Effect.gen(function* () {
     const told: KeptAnswer[] = [];
@@ -678,7 +680,12 @@ function keptStanding(
     const scope = yield* Scope.make();
 
     const rows = yield* Scope.provide(scope)(
-      pool.stand(ROW, { redraw: () => Effect.void, confirmation: () => undefined, kept }),
+      pool.stand(ROW, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept,
+        ...read,
+      }),
     );
 
     return { pool, rows, told, letGo: Scope.close(scope, Exit.void) };
@@ -772,6 +779,39 @@ it.effect(
           cursor: { syncId: 4 },
         },
       ]);
+    }),
+);
+
+it.effect(
+  "a ranked kept read holds its leading rows before those it holds apart, each by rank, pinned first and ties in the order they were answered",
+  () =>
+    Effect.gen(function* () {
+      const { rows, told, letGo } = yield* keptStanding(
+        { name: "feed", kind: "row" },
+        undefined,
+        undefined,
+        {
+          ranks: (row) => (row.runs < 0 ? Number.NEGATIVE_INFINITY : row.runs),
+          restores: { leads: (row) => !row.name.startsWith("Apart") },
+        },
+      );
+
+      yield* rows.answer(
+        [
+          { id: "1", name: "Older", runs: 2 },
+          { id: "2", name: "Apart", runs: 0 },
+          { id: "3", name: "Pinned", runs: -1 },
+          { id: "4", name: "Tied", runs: 1 },
+          { id: "5", name: "Tied too", runs: 1 },
+          { id: "6", name: "Pinned too", runs: -1 },
+          { id: "7", name: "Apart pinned", runs: -1 },
+        ],
+        { cursor: { syncId: 1 } },
+      );
+
+      yield* letGo;
+
+      assert.deepEqual(told[0]?.held, { every: ["3", "6", "4", "5", "1", "7", "2"] });
     }),
 );
 
