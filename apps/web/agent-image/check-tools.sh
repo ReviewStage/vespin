@@ -116,7 +116,7 @@ desktop_session() {
   Xvfb ":$desktop_display" -screen 0 640x480x24 -nolisten tcp > desktop-xvfb.log 2>&1 &
   xvfb=$!
   deadline=$((SECONDS + 30))
-  until xdpyinfo -display ":$desktop_display" > xdpyinfo.out 2>&1; do
+  until timeout 5 xdpyinfo -display ":$desktop_display" > xdpyinfo.out 2>&1; do
     if ! kill -0 "$xvfb" 2> /dev/null; then
       cat desktop-xvfb.log
       echo "Xvfb exited before accepting connections on :$desktop_display" >&2
