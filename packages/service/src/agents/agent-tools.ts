@@ -225,10 +225,12 @@ import {
 } from "./task-manager.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
 import {
+  AGENT_LIST_FILTER_REFUSAL,
   AGENT_LIST_INPUT,
   type AgentTask,
   type AgentTaskReading,
   agentTaskOf,
+  COMPLETED_STATUS_WORDS,
   listedFilter,
   WORKSPACE_AGENTS_LIST_LIMIT,
   workspaceAgent,
@@ -973,8 +975,9 @@ export const LIST_AGENTS_TOOL = {
   name: AGENT_TOOL.LIST_AGENTS,
   description:
     "List the agents of your workspace, on any task and started by any member, yourself left out: " +
-    "each with its id, title, model and effort, status (starting, running, completed, failed, canceled) " +
-    "and why where it failed, its branch, one line of what it last did, its task and whether that is yours, " +
+    `each with its id, title, model and effort, status (${Object.values(AGENT_STATUS).join(", ")}; ` +
+    `${COMPLETED_STATUS_WORDS}) and why where it failed, ` +
+    "its branch, one line of what it last did, its task and whether that is yours, " +
     "whether it is archived, and a Manager's face. The agents that matter to you come first: the agent that started you and " +
     "the agents you started, then those on your task, then the rest, the newest started first, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand. ` +
@@ -1002,6 +1005,7 @@ export const CODER_READ_AGENT_TOOL = {
     "resolved standing instructions on agent.instructions (for example, before editing them " +
     `with ${AGENT_TOOL.UPDATE_AGENT}). Read one to learn why an agent went quiet, what it is ` +
     "stuck on, or what was said to it, before you message it or decide what comes next. " +
+    `A status of ${COMPLETED_STATUS_WORDS}. ` +
     "The agent is not told.",
   inputSchema: CODER_READ_AGENT_INPUT,
 } as const;
@@ -1922,11 +1926,19 @@ export function runListAgents(
 
       if (Result.isFailure(listedTask)) return agentToolRejected(listedTask.failure);
 
-      const listed = yield* workspaceAgentsOf(userId, workspace.value, callerAgent(caller), {
+      const found = yield* workspaceAgentsOf(userId, workspace.value, callerAgent(caller), {
         ...narrowed.success,
         taskId: listedTask.success,
-      });
+      }).pipe(
+        Effect.map(Option.some),
+        Effect.catchTag("StatusScanSpent", () => Effect.succeed(Option.none())),
+      );
 
+      if (Option.isNone(found)) {
+        return agentToolRejected(AGENT_LIST_FILTER_REFUSAL.STATUS_SCAN_SPENT);
+      }
+
+      const listed = found.value;
       const { taskOf, nextOffset } = listed;
 
       return {

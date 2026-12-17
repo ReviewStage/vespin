@@ -583,6 +583,8 @@ it.effect(
       const agents = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { workspace: slugOf(rows.own) });
       const everywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, {});
       const pagedEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { offset: 20 });
+      const idleEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { status: ["completed"] });
+      const busyEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { status: ["running"] });
       const inbox = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { workspace: slugOf(rows.own) });
       const inboxEverywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, {});
       const pagedInboxEverywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { offset: 20 });
@@ -785,6 +787,27 @@ it.effect(
         decodeThreadRead(JSON.parse(ownThreadAnywhere.text)).thread.id,
         "a thread read naming no workspace finds the thread in the member's own workspace",
       ).toBe(rows.ownItem);
+
+      const groupIds = (answer: typeof idleEverywhere) =>
+        decodeAgentGroups(JSON.parse(answer.text))
+          .workspaces.map(({ workspace, agents }) => [workspace.id, agents.map(({ id }) => id)])
+          .toSorted();
+
+      assert.deepEqual(
+        groupIds(idleEverywhere),
+        [
+          [rows.own, [rows.ownAgent]],
+          [rows.second, []],
+        ].toSorted(),
+        "a status list naming no workspace narrows each workspace's own list",
+      );
+      assert.deepEqual(
+        groupIds(busyEverywhere),
+        [
+          [rows.own, []],
+          [rows.second, []],
+        ].toSorted(),
+      );
 
       for (const refused of strangers) {
         assert.equal(refused.refused, true, refused.text);

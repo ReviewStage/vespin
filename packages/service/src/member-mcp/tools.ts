@@ -323,7 +323,7 @@ import {
   runReadTask,
 } from "../agents/task-tools.js";
 import type { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
-import { WORKSPACE_AGENTS_LIST_LIMIT } from "../agents/workspace-agents.js";
+import { COMPLETED_STATUS_WORDS, WORKSPACE_AGENTS_LIST_LIMIT } from "../agents/workspace-agents.js";
 import { writtenMention } from "../agents/written-mentions.js";
 import {
   agentChaptersGenerate,
@@ -885,6 +885,7 @@ const ListAgentsInputSchema = Schema.Struct({
   manager: LIST_AGENTS_TOOL.inputSchema.fields.manager,
   archived: LIST_AGENTS_TOOL.inputSchema.fields.archived,
   startedBy: LIST_AGENTS_TOOL.inputSchema.fields.startedBy,
+  status: LIST_AGENTS_TOOL.inputSchema.fields.status,
   taskStatus: LIST_AGENTS_TOOL.inputSchema.fields.taskStatus,
   pullRequest: LIST_AGENTS_TOOL.inputSchema.fields.pullRequest,
   offset: LIST_AGENTS_TOOL.inputSchema.fields.offset,
@@ -917,7 +918,8 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     "List the coding agents and Managers of a workspace the member belongs to, on any task and " +
     "started by any member: each with its id, its title (how the member sees it named), the " +
     "model and effort it runs on with the model's name to say it by, its status " +
-    `(${Object.values(AGENT_STATUS).join(", ")}) and why where it failed, its repository and the ` +
+    `(${Object.values(AGENT_STATUS).join(", ")}; ${COMPLETED_STATUS_WORDS}) and why where it ` +
+    "failed, its repository and the " +
     "branch its sandbox is on if a turn has ended, one line of what it last did and when " +
     "(lastActivityAt), a Manager's owns (the first line of its instructions), its task (id " +
     "and name; null for one the member cannot open), and whether it is archived; the newest started " +
@@ -925,7 +927,8 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand, which offset ` +
     "reads the next page by. Pass words to search by words of an agent's title, its task's " +
     "name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the " +
-    "Managers alone, archived, startedBy, taskStatus, or pullRequest to narrow it further, or " +
+    "Managers alone, status for the agents at work now or idle, archived, startedBy, taskStatus, " +
+    "or pullRequest to narrow it further, or " +
     `a taskId for one task's agents. ${FIND_FIRST_WORDS} ` +
     `${acrossWorkspacesWords("agents")} A taskId alone names its workspace. Failed covers a session that ` +
     "ended for good, which no message reaches again; an agent still running long after its " +
@@ -988,6 +991,7 @@ const MEMBER_READ_AGENT_TOOL = memberMcpTool({
     `and whether it went quiet; ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads what it said and ` +
     `did, ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} a Manager's chat as the member sees it, and ` +
     `${MEMBER_MCP_TOOL.READ_AGENT_CHANGES} a coding agent's branch and pull request. ` +
+    `A status of ${COMPLETED_STATUS_WORDS}. ` +
     shownPicturesWords("in its whole transcript") +
     "Pass includePictures: false to leave them out when you only need where it stands. " +
     "It only reads: the agent is not told. Answers `accepted` with the reading, or `rejected` and why.",
