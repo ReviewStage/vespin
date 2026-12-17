@@ -464,10 +464,12 @@ const OPTION_FILE_REFUSALS: SandboxImageRefusals = {
   UNREADABLE: "Not posted: an option's media file could not be read from your sandbox:",
 };
 
+export const UNNAMED_WRITER = "someone";
+
 function writerOf(message: InboxMessage, own: boolean): string {
   if (message.author === INBOX_MESSAGE_AUTHOR.AGENT) return own ? "you" : "agent";
 
-  return message.member?.name ?? "a former member";
+  return message.member?.name ?? UNNAMED_WRITER;
 }
 
 function askLineOf(ask: InboxReadAsk): AgentAskLine {
