@@ -89,7 +89,7 @@ import { useSteadyDoor } from "../steady-door.js";
 import { useNamedTask, useTaskListRows } from "../task-list-collections.js";
 import { cardMessageWords } from "../tasks/card-message-words.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
-import { ChipCards, type TaskFocus } from "../tasks/chip-cards.js";
+import { ChipCards, type TaskFocus } from "../tasks/chip-cards-place.js";
 import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { MentionedAgents } from "../tasks/mentioned-place.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";

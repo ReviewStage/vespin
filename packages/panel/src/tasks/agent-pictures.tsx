@@ -87,6 +87,24 @@ export function useAgentPictureDoor(agentId: string, callId?: string): AgentPict
   return useMemo(() => ({ owner: callId ?? agentId, read }), [agentId, callId, read]);
 }
 
+export function useMessagePictureDoor(
+  agentId: string,
+  itemId: string | undefined,
+): AgentPictureDoor {
+  const agentDoor = useAgentPictureDoor(agentId);
+
+  const readThread = useCallback(
+    (owner: string, attachmentId: string) =>
+      askAct(ACT_KIND.AGENTS_INBOX_ATTACHMENT, { itemId: owner, attachmentId }),
+    [],
+  );
+
+  return useMemo(
+    () => (itemId === undefined ? agentDoor : { owner: itemId, read: readThread }),
+    [agentDoor, itemId, readThread],
+  );
+}
+
 function viewerName(words: string, picture: KeptPicture): string {
   const extension = picture.mediaType.slice(picture.mediaType.indexOf("/") + 1);
 

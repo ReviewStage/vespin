@@ -5,6 +5,7 @@ import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { attachment } from "../schemas/attachment.js";
 import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
@@ -22,6 +23,14 @@ const LinkedMessageSchema = Schema.Struct({
   threadTitle: Schema.NullOr(Schema.String),
   itemId: Schema.NullOr(Schema.String),
   chatId: Schema.NullOr(Schema.String),
+  attachments: Schema.Array(
+    Schema.Struct({
+      id: Schema.optionalKey(Schema.String),
+      mediaType: Schema.String,
+      name: Schema.optionalKey(Schema.String),
+      caption: Schema.optionalKey(Schema.String),
+    }),
+  ),
 });
 
 export type LinkedMessage = typeof LinkedMessageSchema.Type;
@@ -63,6 +72,7 @@ const findLinkedMessage = SqlSchema.findAll({
           threadTitle: inboxItem.title,
           itemId: inboxMessage.itemId,
           chatId: inboxMessage.chatId,
+          attachments: sql<unknown>`case when ${inboxMessage.itemId} is null then ${inboxMessage.attachments} else coalesce((select jsonb_agg(jsonb_build_object('id', ${attachment.id}, 'name', coalesce(${attachment.name}, ${attachment.contentType}), 'mediaType', ${attachment.contentType}) order by ${attachment.position}) from ${attachment} where ${attachment.inboxMessageId} = ${inboxMessage.id}), '[]'::jsonb) end`,
         })
         .from(inboxMessage)
         .leftJoin(agentTable, eq(agentTable.id, inboxMessage.agentId))

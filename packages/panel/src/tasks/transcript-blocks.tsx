@@ -788,12 +788,12 @@ function useQuoteAuthor(preview: MessagePreview | undefined): QuoteAuthor {
 
 const InsideMessageCard = createContext(false);
 
+function insideQuote(words: ReactNode): ReactNode {
+  return <InsideMessageCard value={true}>{words}</InsideMessageCard>;
+}
+
 function quotedWords(text: string): ReactNode {
-  return (
-    <InsideMessageCard value={true}>
-      <TranscriptWords text={text} />
-    </InsideMessageCard>
-  );
+  return insideQuote(<TranscriptWords text={text} />);
 }
 
 function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
@@ -811,6 +811,7 @@ function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
         useAuthor: useQuoteAuthor,
         chip: (href, label) => linkChip(href, label, doors) ?? label,
         words: quotedWords,
+        inside: insideQuote,
       }}
     />
   );

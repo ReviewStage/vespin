@@ -52,6 +52,7 @@ it.layer(getTestDB())("a linked message", (it) => {
           threadTitle: null,
           itemId: null,
           chatId: "a1b2c3d4",
+          attachments: [],
         }),
         stranger: Option.none(),
       });
