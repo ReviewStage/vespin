@@ -5,8 +5,9 @@ import {
   frame,
   lineLimit,
 } from "@expo/ui/swift-ui/modifiers";
-import type { InboxLineKind } from "@repo/features/inbox-list-model";
+import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import type { MatchRange } from "@repo/features/search-tokens";
+import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { timeOfDayText } from "@repo/features/time-format";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
@@ -58,6 +59,19 @@ type MessageHitRowProps = RowActs & {
   readonly lead: MessageHitLead;
   readonly at: number;
 };
+
+function leadHeard(lead: MessageHitLead): string | undefined {
+  switch (lead.kind) {
+    case MESSAGE_HIT_LEAD.FACE:
+      return undefined;
+    case MESSAGE_HIT_LEAD.STATUS:
+      return TASK_STATUS_WORDS[lead.status];
+    case MESSAGE_HIT_LEAD.GLYPH:
+      return lead.line !== undefined && INBOX_LINE_LOOK[lead.line]?.tone === STATUS_TONE.ATTENTION
+        ? NEEDS_YOU.LABEL
+        : undefined;
+  }
+}
 
 function HitFace({ lead }: { readonly lead: MessageHitLead }) {
   const colors = useColors();
@@ -195,7 +209,12 @@ export function MessageHitRow(props: MessageHitRowProps) {
       id={id}
       testId={ROW_TEST_ID.THREAD}
       row={row}
-      heard={props.heard ?? { label: who, value: [place, snippet, timeOfDayText(at)] }}
+      heard={
+        props.heard ?? {
+          label: who,
+          value: [leadHeard(lead), place, snippet, timeOfDayText(at)],
+        }
+      }
       vertical={ROW_INSET.ACTIVITY_VERTICAL}
       rule={false}
     />
