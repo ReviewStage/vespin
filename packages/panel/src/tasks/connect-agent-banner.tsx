@@ -55,8 +55,10 @@ export interface ConnectAgent {
   readonly actions: (size: ButtonSize) => React.JSX.Element[];
 }
 
+export const CONNECT_AN_AGENT = "Connect an agent";
+
 const CONNECT_MENU = {
-  LABEL: "Connect an agent",
+  LABEL: CONNECT_AN_AGENT,
   detail: (provider: ModelProvider) =>
     HARNESS_SPEC[harnessOfProvider(provider)].plan === undefined
       ? `${harnessNameOf(provider)} API key`

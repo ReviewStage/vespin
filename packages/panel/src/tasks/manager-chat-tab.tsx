@@ -148,6 +148,7 @@ import { useCallRoute } from "./agent-machines.js";
 import {
   agentLines,
   agentName,
+  type ConnectFailure,
   macOwnerOf,
   providerOf,
   SENT_LINE_STATE,
@@ -1352,6 +1353,7 @@ function useManagerChatBox({
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
     readonly sendable?: boolean | undefined;
+    readonly unpaid?: ConnectFailure | undefined;
     readonly takesDrops?: boolean | undefined;
   }) => (
     <>
@@ -1374,6 +1376,7 @@ function useManagerChatBox({
         talks={wiring.talks}
         takesFocus={wiring.takesFocus}
         sendable={wiring.sendable}
+        unpaid={wiring.unpaid}
         takesDrops={wiring.takesDrops}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
@@ -1907,6 +1910,7 @@ function ManagerChatTabBody({
                     ? undefined
                     : managerFirstAsk(chat, name, agent.managerRole),
                 sendable: !chief || chiefBox.sendable,
+                unpaid: chief ? chiefBox.unpaid : undefined,
                 takesFocus: !(chief && phone),
                 takesDrops: true,
               })}

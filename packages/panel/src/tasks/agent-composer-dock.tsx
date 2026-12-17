@@ -9,7 +9,7 @@ import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
 import { AgentComposer, type ComposerWords } from "./agent-composer.js";
 import type { CallRoute } from "./agent-machines.js";
-import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
+import { ARCHIVED_AGENT_WORDS, type ConnectFailure } from "./agent-model.js";
 import {
   type AgentPictureDoor,
   AgentPicturesProvider,
@@ -72,6 +72,7 @@ function DrawnComposerDock({
   talks = true,
   takesFocus = true,
   sendable = true,
+  unpaid,
   takesDrops = false,
 }: {
   agent: AgentSummary;
@@ -104,6 +105,7 @@ function DrawnComposerDock({
   talks?: boolean | undefined;
   takesFocus?: boolean | undefined;
   sendable?: boolean | undefined;
+  unpaid?: ConnectFailure | undefined;
   takesDrops?: boolean | undefined;
 }): ReactNode {
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
@@ -128,6 +130,7 @@ function DrawnComposerDock({
             talksIn={talks && !archived ? agent.taskId : undefined}
             takesFocus={takesFocus}
             sendable={sendable}
+            unpaid={unpaid}
             takesDrops={takesDrops}
             composer={unarchivingSend(composer, archived, shared)}
             usage={transcript.usage}
