@@ -91,7 +91,7 @@ Agents respond to GitHub reviews and failed checks as they arrive.
 
 ## Platforms
 
-| Platform | |
+| Platform | Description |
 | --- | --- |
 | [macOS](https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg) | Desktop app for Apple silicon, macOS 14 or newer |
 | [Web](https://vespin.dev/app) | The same workspace in any browser |
