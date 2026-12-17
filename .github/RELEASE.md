@@ -125,7 +125,9 @@ the release that graduates it.
 **Links.** Every bullet and feature section links the pull requests that made it, as
 `([#123](https://github.com/ReviewStage/vespin/pull/123))`. A bullet's links close its
 last line, or continue on indented lines when they pass 80 columns. A feature section's
-links stand on their own lines under its prose and above its screenshot. Entries before
+links stand on their own lines under its prose and above its screenshot. Work merged
+through an integration branch links the pull requests behind it beside the one that
+landed it. Entries before
 0.25.0 were written at ReviewStage/luke and stay as written.
 
 **Screenshots.** Saved in `apps/web/public/changelog/<version>/`, named for what they
