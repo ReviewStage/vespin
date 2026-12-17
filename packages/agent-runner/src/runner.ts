@@ -331,6 +331,7 @@ function queryOptions(
 
   options.settings = {
     autoMemoryEnabled: false,
+    skillOverrides: { loop: "off", schedule: "off" },
     ...(config.fast === true ? { fastMode: true } : undefined),
   };
 

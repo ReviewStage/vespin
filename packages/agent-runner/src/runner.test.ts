@@ -688,6 +688,11 @@ it.effect(
         assert.ok(options.disallowedTools?.includes(tool), tool);
       }
 
+      assert.deepEqual(
+        typeof options.settings === "object" ? options.settings.skillOverrides : undefined,
+        { loop: "off", schedule: "off" },
+      );
+
       const { mcpServers, ...rest } = options;
       assert.deepEqual(mcpServers?.team, {
         type: "http",
