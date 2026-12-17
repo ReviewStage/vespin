@@ -132,6 +132,7 @@ export type DescriptionCommentSubject = { readonly pageId: string } | { readonly
 const ThreadHomeSchema = Schema.Union([
   Schema.Struct({ taskId: Schema.String }),
   Schema.Struct({ attachmentId: Schema.String }),
+  Schema.Struct({ attachmentIds: Schema.Array(Schema.String) }),
   Schema.Struct({ pageId: Schema.String }),
 ]);
 
@@ -141,6 +142,9 @@ function onHome(home: ThreadHome): SQL {
   if ("taskId" in home) return eq(descriptionCommentThread.taskId, home.taskId);
 
   if ("attachmentId" in home) return eq(descriptionCommentThread.attachmentId, home.attachmentId);
+
+  if ("attachmentIds" in home)
+    return inArray(descriptionCommentThread.attachmentId, [...home.attachmentIds]);
 
   return (
     and(
@@ -1330,6 +1334,9 @@ function homedOn(held: HeldHome, home: ThreadHome): boolean {
 
   if ("attachmentId" in home) return held.attachmentId === home.attachmentId;
 
+  if ("attachmentIds" in home)
+    return held.attachmentId !== null && home.attachmentIds.includes(held.attachmentId);
+
   return held.taskId === null && held.pageId === home.pageId;
 }
 
@@ -1980,13 +1987,9 @@ export function readMediaCopiesCommentThreads(
       workspaceId: picture.value.workspaceId,
     });
 
-    const threads = yield* Effect.forEach([id, ...copies.map((copy) => copy.id)], (each) =>
-      threadsOf({ attachmentId: each }, { readerId: userId }),
-    );
+    const attachmentIds = [id, ...copies.map((copy) => copy.id)];
 
-    return Option.some(
-      threads.flat().sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
-    );
+    return Option.some(yield* threadsOf({ attachmentIds }, { readerId: userId }));
   });
 }
 
