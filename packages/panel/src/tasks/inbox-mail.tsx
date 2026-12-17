@@ -44,6 +44,8 @@ import {
   GROUP_HEADING,
   GROUP_LOOK,
   GroupHeader,
+  INLINE_REF_TONE,
+  InlineRefToneScope,
   LIST_INSET,
   LIST_ROW_CURRENT,
   LIST_ROW_CURRENT_LOOK,
@@ -368,24 +370,26 @@ function Preview({
     <OneLine>
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.SOFT}>
         <ReplayPrivate>
-          <span ref={place}>
-            {card.kind === FEED_ENTRY.TASK_THREAD ? (
-              <TaskPreview
-                holder={card.holder}
-                item={card.item}
-                readerId={readerId}
-                near={near}
-                readImage={readImage}
-              />
-            ) : (
-              <ManagerThreadPreview
-                card={card}
-                readerId={readerId}
-                near={near}
-                readImage={readImage}
-              />
-            )}
-          </span>
+          <InlineRefToneScope tone={INLINE_REF_TONE.SOFT}>
+            <span ref={place}>
+              {card.kind === FEED_ENTRY.TASK_THREAD ? (
+                <TaskPreview
+                  holder={card.holder}
+                  item={card.item}
+                  readerId={readerId}
+                  near={near}
+                  readImage={readImage}
+                />
+              ) : (
+                <ManagerThreadPreview
+                  card={card}
+                  readerId={readerId}
+                  near={near}
+                  readImage={readImage}
+                />
+              )}
+            </span>
+          </InlineRefToneScope>
         </ReplayPrivate>
       </Text>
     </OneLine>
