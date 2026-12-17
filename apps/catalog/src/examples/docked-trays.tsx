@@ -16,7 +16,7 @@ import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
 const WORDS = {
-  reason: "Asked you",
+  reason: "Needs you",
   open: "Decide",
   close: "Hide",
   resize: "Resize ask",

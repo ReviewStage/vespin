@@ -152,7 +152,6 @@ import { SUGGESTION_LEAD, suggestionWords } from "@repo/features/reply-button-wi
 import {
   callHeading,
   dayRuleText,
-  repliedText,
   sameDay,
   timeOfDayText,
   WORKING_LINE,
@@ -450,7 +449,6 @@ export interface ChatThreadMark {
   readonly repliers: readonly ChatSender[];
   readonly words: string;
   readonly reason?: ThreadReason | undefined;
-  readonly last?: string | undefined;
 }
 
 interface SaidAgent {
@@ -2825,7 +2823,6 @@ function threadMarkOf(
     repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
     words,
     reason,
-    last: replies.lastAt === undefined ? undefined : repliedText(replies.lastAt, reading.now),
   };
 }
 

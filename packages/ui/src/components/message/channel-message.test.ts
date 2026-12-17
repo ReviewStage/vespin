@@ -51,10 +51,10 @@ test("an unread thread with an ask says Unread once, before the ask's reason", (
   const text = barText({
     count: 2,
     unread: true,
-    mark: { words: "Asked you", tone: STATUS_TONE.ATTENTION },
+    mark: { words: "Needs you", tone: STATUS_TONE.ATTENTION },
   });
 
-  expect(text).toBe("2 repliesUnread·Asked you");
+  expect(text).toBe("2 repliesUnread·Needs you");
 });
 
 function messageText(props: {

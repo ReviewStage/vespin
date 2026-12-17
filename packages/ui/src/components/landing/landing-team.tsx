@@ -296,7 +296,6 @@ function askStanding(answered: boolean): FeedCardStanding {
     ? {
         status: TASK_STATUS.DONE,
         label: INBOX_SETTLED_STANDING.ANSWERED,
-        settled: INBOX_SETTLED_STANDING.ANSWERED,
       }
     : { status: TASK_STATUS.TODO, label: RESOLVE, press: { onPress: still } };
 }
