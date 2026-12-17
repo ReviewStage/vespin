@@ -45,9 +45,15 @@ test("a host agent's ports chip says ports aren't available on its Mac yet, nami
 
 test("a cloud agent's ports chip with nothing forwarded or shared is named Ports once", () => {
   const cloud: AgentSummary = {
-    ...HOST_AGENT,
+    id: HOST_AGENT.id,
+    taskId: null,
+    model: HOST_AGENT.model,
+    effort: HOST_AGENT.effort,
+    title: HOST_AGENT.title,
+    createdAt: 1,
+    status: AGENT_STATUS.COMPLETED,
+    turnId: null,
     machine: AGENT_MACHINE.VERCEL,
-    portsUnavailable: false,
   };
 
   assert.equal(drawnChipLabel(true, cloud), "Ports");
