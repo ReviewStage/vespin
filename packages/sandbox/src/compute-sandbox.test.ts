@@ -200,6 +200,20 @@ it.effect.each([
     keepsDetail: false,
   },
   {
+    said: "a 409 writing a file to a stopped machine is sandbox gone",
+    call: MEMORY_CALL.WRITE,
+    message: "machine is stopped; start it first",
+    answered: "SandboxGone",
+    keepsDetail: false,
+  },
+  {
+    said: "a 409 running a command on a stopped machine is sandbox gone",
+    call: MEMORY_CALL.RUN,
+    message: "machine is stopped; start it first",
+    answered: "SandboxGone",
+    keepsDetail: false,
+  },
+  {
     said: "a 409 creating a sandbox is still a taken name",
     call: MEMORY_CALL.CREATE,
     message: "the name is taken",
