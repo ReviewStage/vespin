@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
 import { Database } from "@repo/database/core/query";
 import { pauseAgentQueue } from "@repo/database/models/agent-queue-store";
@@ -71,7 +71,6 @@ import { ACTION_RESULT_STATUS, MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } 
 import { and, eq } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { expect } from "vitest";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
 import { NEW_MEMORY } from "../agents/memory-tools.js";
 import { assigneeIdOf } from "../agents/task-assignee.js";
@@ -327,6 +326,72 @@ it.effect(
         [yield* listsShare(undefined), yield* listsShare(PAGE_SANDBOX)],
         [false, true],
       );
+    }),
+);
+
+it.effect(
+  "a tool listed without its id bounds or closed keys still refuses an id too long, an empty id, and a key it does not take",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch } = yield* standing;
+      const { cookie } = yield* Effect.promise(() => signUp(auth));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+      const { tools } = yield* Effect.promise(() => client.listTools());
+      const listed = tools.find((tool) => tool.name === MEMBER_MCP_TOOL.STOP_AGENT)?.inputSchema;
+      const agentId = randomUUID();
+
+      const refusals = yield* Effect.forEach(
+        [{ agentId: `${agentId}0` }, { agentId: "" }, { agentId, extra: true }],
+        (input) =>
+          Effect.map(
+            Effect.promise(() =>
+              client.callTool({ name: MEMBER_MCP_TOOL.STOP_AGENT, arguments: input }),
+            ),
+            decodeAnswer,
+          ),
+      );
+
+      expect(listed).toEqual({
+        type: "object",
+        properties: { agentId: { type: "string", description: expect.any(String) } },
+        required: ["agentId"],
+      });
+
+      const refusedFor = `Input validation error: Invalid arguments for tool ${MEMBER_MCP_TOOL.STOP_AGENT}: `;
+
+      expect(refusals).toEqual([
+        {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `${refusedFor}agentId: Expected a value with a length of at most 36`,
+            },
+          ],
+        },
+        {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `${refusedFor}agentId: Expected a value with a length of at least 1`,
+            },
+          ],
+        },
+        {
+          isError: true,
+          content: [{ type: "text", text: `${refusedFor}extra: Expected no excess property` }],
+        },
+      ]);
     }),
 );
 
