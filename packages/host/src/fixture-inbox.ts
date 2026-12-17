@@ -142,11 +142,13 @@ import {
   chatEditPressed,
   isChatPinned,
   MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_INTENT,
   MANAGER_CHAT_REACTION,
   type ManagerChatEditPress,
   type ManagerChatLiveMessage,
   type ManagerChatPinPress,
   type ManagerChatReactionPress,
+  managerChatMarksUnread,
   withEditPress,
   withPinPress,
   withReactionPress,
@@ -398,6 +400,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_MANAGER_TOP,
+  RUN_PROFILE.INBOX_MANAGER_QUIET,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
   RUN_PROFILE.INBOX_PRIORITY,
@@ -2700,6 +2703,15 @@ function ownInvites(task: TaskSummary): TaskSummary {
   };
 }
 
+function quietManagerRead(): Pick<AgentSummary, "readThrough" | "saidAt"> {
+  const saidAt = managerSaidAtOf([QUIET_MANAGER_MESSAGE, ...MANAGER_CHAT.messages]);
+
+  return {
+    readThrough: QUIET_MANAGER_READ_THROUGH,
+    ...(saidAt === undefined ? undefined : { saidAt }),
+  };
+}
+
 export function inboxTasksView(profile: string, list: ListedTasksView): ListedTasksView {
   if (!STAGED_PROFILES.has(profile)) return list;
 
@@ -2733,6 +2745,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
 
   const manager = {
     ...MANAGER,
+    ...(profile === RUN_PROFILE.INBOX_MANAGER_QUIET ? quietManagerRead() : undefined),
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: MANAGER_REPOSITORIES[0],
     settledAt: MANAGER.createdAt,
@@ -3700,6 +3713,36 @@ const MANAGER_CHAT: AppManagerChat = {
   ],
 };
 
+const QUIET_MANAGER_MESSAGE: ManagerChatLiveMessage = {
+  id: "f1c6a8e2",
+  clientKey: "fixture-manager-chat-f1c6a8e2",
+  seq: 13,
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Release manager",
+  text: "On it. I'll split the backlog into four tasks and start an agent on each.",
+  attachments: [],
+  threadRoot: null,
+  broadcast: false,
+  intent: MANAGER_CHAT_INTENT.QUIET,
+  turnId: MANAGER_LATER_TURN,
+  lineId: null,
+  createdAt: MANAGER_STARTED + 25 * MINUTE,
+  editedAt: null,
+};
+
+const QUIET_MANAGER_READ_THROUGH = MANAGER_STARTED + 23 * MINUTE;
+
+function managerSaidAtOf(messages: readonly ManagerChatLiveMessage[]): number | undefined {
+  const said = messages.flatMap((message) =>
+    message.authorKind === MANAGER_CHAT_AUTHOR.AGENT && managerChatMarksUnread(message.intent)
+      ? [message.createdAt]
+      : [],
+  );
+
+  return said.length === 0 ? undefined : Math.max(...said);
+}
+
 const TOP_RELEASE_MANAGER = fixtureTopReleaseManager(
   MANAGER_CHAT,
   { answered: MANAGER_THREAD_ROOT, asked: ["c81f0b37"], long: MANAGER_ASK_ROOT },
@@ -3974,6 +4017,10 @@ function reactedManagerChat(): AppManagerChat {
   const reacted = managerChatPresses.reduce(withReactionPress, edited);
 
   return { messages: managerChatPins.reduce(withPinPress, reacted) };
+}
+
+function quietManagerChat(): AppManagerChat {
+  return { messages: [QUIET_MANAGER_MESSAGE, ...reactedManagerChat().messages] };
 }
 
 function withQueued(transcript: AppTranscript): AppTranscript {
@@ -4876,7 +4923,9 @@ function stagedInboxAppState(
                 ? LONG_MANAGER_CHAT
                 : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
                   ? TOP_RELEASE_MANAGER.chat
-                  : reactedManagerChat(),
+                  : state.run.profile === RUN_PROFILE.INBOX_MANAGER_QUIET
+                    ? quietManagerChat()
+                    : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: {
         rows:

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import {
@@ -19,6 +20,8 @@ import {
 import { createTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { agentTable } from "@repo/database/schemas/agent";
+import { agentRead } from "@repo/database/schemas/agent-read";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { origin, originLink } from "@repo/database/schemas/origin";
 import { messages } from "@repo/database/schemas/storage";
@@ -42,10 +45,12 @@ import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wir
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
+import { managerChatUnread } from "@repo/features/workspace-managers-model";
 import { sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
 import { m4aBytes, mp4Bytes, mp4Padded, pngBytes, webmBytes } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
-import { DateTime, Effect, Layer, Option } from "effect";
+import { DateTime, Duration, Effect, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { agentInboxItemOfKey, memberAgentInboxItems } from "../../inbox/inbox-store.js";
@@ -612,6 +617,48 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
           [plain, result, question].map((sent) => intents.get(String(sent.message_id))),
         ).toEqual([null, MANAGER_CHAT_INTENT.RESULT, MANAGER_CHAT_INTENT.ASK]);
       }),
+  );
+
+  it.effect("a quiet message leaves the Manager's chat read, and a result marks it unread", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const manager = yield* openManager;
+      yield* markAgentRead(manager.userId, manager.id, new Date(0));
+
+      const unread = Effect.gen(function* () {
+        const [row] = yield* db
+          .select({ saidAt: agentTable.saidAt, readThrough: agentRead.readThrough })
+          .from(agentTable)
+          .innerJoin(
+            agentRead,
+            and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, manager.userId)),
+          )
+          .where(eq(agentTable.id, manager.id));
+
+        if (row === undefined) return yield* Effect.die("the Manager has no read mark");
+
+        return managerChatUnread({
+          kind: AGENT_KIND.MANAGER,
+          readThrough: row.readThrough.getTime(),
+          ...(row.saidAt === null ? undefined : { saidAt: row.saidAt.getTime() }),
+        });
+      });
+
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* asked(manager, { text: "On it.", intent: MANAGER_CHAT_INTENT.QUIET });
+      const afterQuiet = yield* unread;
+
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* asked(manager, {
+        text: "The queue drains again.",
+        intent: MANAGER_CHAT_INTENT.RESULT,
+      });
+
+      expect({ afterQuiet, afterResult: yield* unread }).toEqual({
+        afterQuiet: false,
+        afterResult: true,
+      });
+    }),
   );
 
   it.effect(

@@ -56,6 +56,10 @@ const PROFILE_FEATURE = {
     surface: "Inbox manager chat (top)",
     entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
   },
+  [RUN_PROFILE.INBOX_MANAGER_QUIET]: {
+    surface: "Inbox manager chat (quiet)",
+    entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
+  },
   [RUN_PROFILE.INBOX_ASKS]: {
     surface: "Inbox asks",
     entry: "packages/panel/src/tasks/inbox-ask-controls.tsx",

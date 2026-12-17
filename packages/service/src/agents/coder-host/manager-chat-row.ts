@@ -15,6 +15,7 @@ import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatAttachment,
   type ManagerChatIntent,
+  managerChatMarksUnread,
 } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
 import { Clock, Effect, Option } from "effect";
@@ -80,15 +81,17 @@ export function writeManagerSaid(
       });
 
       if (outcome.status === MANAGER_CHAT_OUTCOME.DONE) {
-        const { id, threadRoot, createdAt } = outcome.message;
+        const { id, threadRoot, createdAt, intent } = outcome.message;
 
         const saidAt =
           outcome.repeated === true ? createdAt : new Date(yield* Clock.currentTimeMillis);
 
-        yield* stampAgentSaid(manager.id, saidAt).pipe(
-          Effect.tapError(logStoreFailure),
-          Effect.ignore,
-        );
+        if (managerChatMarksUnread(intent)) {
+          yield* stampAgentSaid(manager.id, saidAt).pipe(
+            Effect.tapError(logStoreFailure),
+            Effect.ignore,
+          );
+        }
 
         return {
           kind: MANAGER_SAID.KEPT,

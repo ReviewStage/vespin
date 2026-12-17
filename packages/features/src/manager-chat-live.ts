@@ -45,6 +45,10 @@ export type ManagerChatIntent = (typeof MANAGER_CHAT_INTENT)[keyof typeof MANAGE
 
 export const managerChatIntentSchema = EffectSchema.Literals(Object.values(MANAGER_CHAT_INTENT));
 
+export function managerChatMarksUnread(intent: ManagerChatIntent | null | undefined): boolean {
+  return intent !== MANAGER_CHAT_INTENT.QUIET;
+}
+
 export const managerChatIntentRowField = {
   intent: EffectSchema.optionalKey(
     literalsOrNullReadingUnknown(Object.values(MANAGER_CHAT_INTENT)),
