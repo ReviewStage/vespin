@@ -600,6 +600,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const [elsewhereItem] = yield* taskInboxItems(agent.userId, elsewhere.taskId);
         assert.ok(elsewhereItem);
         const outsideRead = yield* readThread(agent, input({ threadId: elsewhereItem.id }));
+        const chatRead = yield* readThread(agent, input({ threadId: "c7208bf1" }));
 
         const teammateThread = [
           {
@@ -626,6 +627,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         assert.equal(refusalOf(misspelled), INBOX_REFUSAL.UNREADABLE_LIST);
         assert.equal(refusalOf(unnamed), INBOX_REFUSAL.UNREADABLE_LIST);
         assert.equal(refusalOf(outsideRead), INBOX_REFUSAL.NO_THREAD);
+        assert.equal(refusalOf(chatRead), INBOX_REFUSAL.CHAT_THREAD);
       }),
   );
 

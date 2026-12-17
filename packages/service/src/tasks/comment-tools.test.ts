@@ -19,6 +19,7 @@ import { user } from "@repo/database/schemas/auth";
 import {
   getTestDB,
   joinWorkspace,
+  openAgentConversation,
   openChiefOfStaff,
   openManagerAgent,
   openWorkspace,
@@ -130,18 +131,17 @@ const openManagerPictureThread = Effect.gen(function* () {
     etag: stored.id,
   });
 
-  const kept = yield* keepConversationPicture(
-    { userId: owner, conversationId: manager.conversationId },
-    {
-      stored,
-      sha256: randomUUID().replaceAll("-", "").repeat(2),
-      contentType: CONVERSATION_MEDIA_TYPE.PNG,
-      width: 1200,
-      height: 720,
-    },
-  );
+  const kept = {
+    stored,
+    sha256: randomUUID().replaceAll("-", "").repeat(2),
+    contentType: CONVERSATION_MEDIA_TYPE.PNG,
+    width: 1200,
+    height: 720,
+  } as const;
 
-  const picture = Option.getOrThrow(kept).id;
+  const picture = Option.getOrThrow(
+    yield* keepConversationPicture({ userId: owner, conversationId: manager.conversationId }, kept),
+  ).id;
 
   const thread = threadOf(
     yield* startMediaCommentThread(
@@ -154,7 +154,7 @@ const openManagerPictureThread = Effect.gen(function* () {
     ),
   );
 
-  return { owner, teammate, workspace, elsewhere, manager, picture, thread };
+  return { owner, teammate, workspace, elsewhere, manager, picture, thread, kept };
 });
 
 const openManagerPageThreads = Effect.gen(function* () {
@@ -489,6 +489,83 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         expect(repliedOutside).toEqual({
           status: ACTION_RESULT_STATUS.REJECTED,
           reason: COMMENT_TOOL_REFUSAL.NO_THREAD_SEEN,
+        });
+      }),
+  );
+
+  it.effect(
+    "an agent reads the threads members left on its Manager's chat copy of a picture by the id show_media answered it, never one on a copy in another workspace or another account's, and is told a short id is not one",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspace, elsewhere, manager, picture, thread, kept } =
+          yield* openManagerPictureThread;
+
+        const keptIn = (organizationId: string, userId = owner) =>
+          Effect.gen(function* () {
+            const conversationId = yield* openAgentConversation(userId, organizationId);
+
+            return Option.getOrThrow(
+              yield* keepConversationPicture(
+                { userId, conversationId },
+                { ...kept, stored: storedAttachmentOf(PICTURE_BYTES.length) },
+              ),
+            ).id;
+          });
+
+        const shown = yield* keptIn(workspace);
+        const stranger = yield* openAccount("Grace Hopper");
+
+        const unseen = yield* Effect.forEach(
+          [
+            { userId: owner, organizationId: elsewhere },
+            { userId: stranger, organizationId: yield* openWorkspace(stranger) },
+          ],
+          ({ userId, organizationId }) =>
+            Effect.gen(function* () {
+              const copy = yield* keptIn(organizationId, userId);
+
+              return threadOf(
+                yield* startMediaCommentThread(
+                  { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId },
+                  { clientKey: randomUUID(), media: { id: copy }, words: "Not yours to read." },
+                ),
+              ).id;
+            }),
+        );
+
+        const writer = {
+          actor: DESCRIPTION_COMMENT_ACTOR.AGENT,
+          userId: owner,
+          agentId: manager.id,
+        } as const;
+
+        const read = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          { workspaceId: workspace, writer },
+          unparsedWire({ media: shown, status: "open" }),
+        );
+
+        const short = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          { workspaceId: workspace, writer },
+          unparsedWire({ media: shown.slice(0, 8), status: "open" }),
+        );
+
+        expect(read).toEqual({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          threads: [
+            expect.objectContaining({
+              thread: thread.id,
+              mediaId: picture,
+              comments: [expect.objectContaining({ words: "Can we crop the header?" })],
+            }),
+          ],
+        });
+
+        for (const id of unseen) expect(JSON.stringify(read)).not.toContain(id);
+        expect(short).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: COMMENT_TOOL_REFUSAL.SHORT_MEDIA,
         });
       }),
   );

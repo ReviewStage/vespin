@@ -44,6 +44,7 @@ import {
   openAskOf,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
+import { CHAT_MESSAGE_ID } from "@repo/features/manager-chat-ask";
 import {
   decodeMention,
   MENTION_KIND,
@@ -366,6 +367,7 @@ export const INBOX_REFUSAL = {
     "Not read: name the thread by threadId as inbox_list_threads answered it, and before only as a page's older answered it.",
   NO_THREAD:
     "Not read: no thread of your workspace that the developer may see has that id; inbox_list_threads lists them.",
+  CHAT_THREAD: `Not read: that id names a message of a Manager's chat, not an Inbox thread; a Manager reads its chat's thread with ${AGENT_TOOL.READ_CHAT_THREAD} and that message_id.`,
   NO_OPEN_ASK:
     "Not withdrawn: your thread under that key is a notice, which asks nothing; a member settles it.",
   NO_KEYED_THREAD:
@@ -429,6 +431,15 @@ const readWithdraw = readEither(inboxWithdrawInputSchema, { excess: EXCESS_KEYS.
 
 const readList = readEither(inboxListInputSchema);
 const readThreadAsked = readEither(inboxReadThreadInputSchema);
+
+const readChatMessageNamed = readEither(
+  Schema.Struct({ threadId: Schema.String.check(Schema.isPattern(CHAT_MESSAGE_ID)) }),
+  { excess: EXCESS_KEYS.DROP },
+);
+
+function namesChatMessage(input: UnparsedWireValue): boolean {
+  return Result.isSuccess(readChatMessageNamed(input));
+}
 
 const PICTURE_REFUSALS: SandboxImageRefusals = {
   NO_FILE: "Not posted: a picture names no file in your sandbox:",
@@ -1465,7 +1476,14 @@ export function readThread(
 ): Effect.Effect<InboxReadResult, never, DatabaseServices> {
   const asked = readThreadAsked(input);
 
-  if (Result.isFailure(asked)) return Effect.succeed(inboxRejected(INBOX_REFUSAL.UNREADABLE_READ));
+  if (Result.isFailure(asked)) {
+    return Effect.succeed(
+      inboxRejected(
+        namesChatMessage(input) ? INBOX_REFUSAL.CHAT_THREAD : INBOX_REFUSAL.UNREADABLE_READ,
+      ),
+    );
+  }
+
   const { threadId, before } = asked.success;
 
   return orUnavailable(
