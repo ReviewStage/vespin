@@ -857,6 +857,13 @@ const ReadAgentInputSchema = Schema.Struct({
     `The agent's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} answered it.`,
   ),
   includeInstructions: CODER_READ_AGENT_TOOL.inputSchema.fields.includeInstructions,
+  includePictures: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "false to leave out the pictures the agent showed, which can come to megabytes, where you " +
+        "want only where it stands, such as its title or status; true or left out attaches them.",
+    ),
+  ),
 });
 
 const MEMBER_READ_AGENT_TOOL = memberMcpTool({
@@ -873,6 +880,7 @@ const MEMBER_READ_AGENT_TOOL = memberMcpTool({
     `did, ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} a Manager's chat as the member sees it, and ` +
     `${MEMBER_MCP_TOOL.READ_AGENT_CHANGES} a coding agent's branch and pull request. ` +
     shownPicturesWords("in its whole transcript") +
+    "Pass includePictures: false to leave them out when you only need where it stands. " +
     "It only reads: the agent is not told. Answers `accepted` with the reading, or `rejected` and why.",
   input: ReadAgentInputSchema,
   annotations: READ_ONLY,
@@ -883,7 +891,13 @@ const MEMBER_READ_AGENT_TOOL = memberMcpTool({
       (call) =>
         Effect.flatMap(
           runReadAgentStanding(call, asked.agentId, asked.includeInstructions === true),
-          (answer) => withShownPictures(call, asked.agentId, {}, answer),
+          (answer) =>
+            withShownPictures(
+              call,
+              asked.agentId,
+              asked.includePictures === false ? undefined : {},
+              answer,
+            ),
         ),
     ),
 });
