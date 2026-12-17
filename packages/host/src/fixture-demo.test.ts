@@ -73,10 +73,12 @@ describe("demoChiefChat", () => {
     const [reply] = demoChiefChat(STORY, SENT_AT).messages;
 
     expect(reply?.threadRoot).toBe("demo-started");
-    expect(reply?.text).toContain("the invitations starter shows the whole loop");
+    expect(reply?.text).toBe(
+      "This is just a demo, so I can't respond here. You can try out the full feature at [vespin.dev](https://vespin.dev).",
+    );
   });
 
-  test("lands only the reply whose wait ran out, so a quick second message still waits for its own", () => {
+  test("lands only the reply whose wait ran out, in a thread on its message, so a quick second message still waits for its own", () => {
     demoChatSent(
       { agentId: "agent-chief", clientKey: "visitor-3", text: "How's the release going?" },
       SENT_AT,
@@ -87,11 +89,14 @@ describe("demoChiefChat", () => {
     );
     demoReplyLands("visitor-3");
 
-    const ids = demoChiefChat(STORY, SENT_AT).messages.map((each) => each.id);
+    const { messages } = demoChiefChat(STORY, SENT_AT);
+    const ids = messages.map((each) => each.id);
 
     expect(ids).toContain("visitor-3-reply");
     expect(ids).toContain("visitor-4");
     expect(ids).not.toContain("visitor-4-reply");
+    expect(messages.find((each) => each.id === "visitor-3-reply")?.threadRoot).toBe("visitor-3");
+    expect(messages.find((each) => each.id === "visitor-3")?.thread?.count).toBe(1);
   });
 
   test("keeps a message to another Manager in that Manager's own chat, answered in its name", () => {

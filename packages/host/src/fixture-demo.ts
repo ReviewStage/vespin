@@ -6,6 +6,7 @@ import {
   type ManagerChatLiveMessage,
   type ManagerChatPinPress,
   type ManagerChatReactionPress,
+  type ManagerChatThreadSummary,
   withEditPress,
   withPinPress,
   withReactionPress,
@@ -67,6 +68,9 @@ function storyLines({ links }: DemoStory): readonly DemoLine[] {
   ];
 }
 
+const DEMO_ONLY_REPLY =
+  "This is just a demo, so I can't respond here. You can try out the full feature at [vespin.dev](https://vespin.dev).";
+
 const DEMO_REPLY = {
   REVIEW: "review",
   INBOX: "inbox",
@@ -84,8 +88,7 @@ function replyWords({ links }: DemoStory): Readonly<Record<DemoReply, string>> {
     [DEMO_REPLY.PARALLEL]: `The ${links.releaseManager} has four agents working at once on the release backlog. Its Overview tab shows them side by side, with their pull requests.`,
     [DEMO_REPLY.ACCOUNT]:
       "Want me on your own repositories? Sign in with GitHub, or download the Mac app, and I'll set up your first Managers.",
-    [DEMO_REPLY.GENERAL]:
-      "In your own workspace I'd turn that into a task, hand it to the right Manager, and start agents on it in parallel. Here, the invitations starter shows the whole loop in about half a minute.",
+    [DEMO_REPLY.GENERAL]: DEMO_ONLY_REPLY,
   };
 }
 
@@ -104,9 +107,6 @@ function demoReplyTo(story: DemoStory, text: string): string {
 
   return replyWords(story)[reply];
 }
-
-const MANAGER_REPLY =
-  "In your own workspace I'd take that on with my agents and come back here when something needs your call. In this demo, runs start from the Chief of Staff.";
 
 interface DemoExchange {
   readonly agentId: string;
@@ -260,7 +260,7 @@ interface ChatLine {
 }
 
 function replyOf(story: DemoStory, speaker: DemoSpeaker, exchange: DemoExchange): string {
-  if (speaker.id !== story.chief.id) return MANAGER_REPLY;
+  if (speaker.id !== story.chief.id) return DEMO_ONLY_REPLY;
 
   if (exchange.clientKey === demoRunKickoff()) {
     return demoRunReply({ invites: story.links.invitesAgent, rounding: story.links.roundingAgent });
@@ -291,9 +291,34 @@ function exchangeLines(
       at: exchange.sentAt + DEMO_REPLY_AFTER_MS,
       by: MANAGER_CHAT_AUTHOR.AGENT,
       text: replyOf(story, speaker, exchange),
-      threadRoot: exchange.threadRoot,
+      threadRoot: exchange.threadRoot ?? exchange.clientKey,
     },
   ];
+}
+
+function summaryOf(replies: readonly ManagerChatLiveMessage[]): ManagerChatThreadSummary {
+  const [first] = replies.toSorted((one, other) => one.createdAt - other.createdAt);
+
+  return {
+    count: replies.length,
+    lastAt: Math.max(...replies.map((reply) => reply.createdAt)),
+    repliers:
+      first === undefined
+        ? []
+        : [{ kind: MANAGER_CHAT_AUTHOR.AGENT, name: first.authorName, firstAt: first.createdAt }],
+    asked: [],
+  };
+}
+
+function threaded(messages: readonly ManagerChatLiveMessage[]): readonly ManagerChatLiveMessage[] {
+  const roots = new Set(exchanges.map((exchange) => exchange.clientKey));
+
+  return messages.map((message) => {
+    if (message.threadRoot !== null || !roots.has(message.id)) return message;
+    const replies = messages.filter((each) => each.threadRoot === message.id);
+
+    return replies.length === 0 ? message : { ...message, thread: summaryOf(replies) };
+  });
 }
 
 function pressedFor(
@@ -315,7 +340,10 @@ export function demoManagerChat(
     .flatMap((exchange) => exchangeLines(story, speaker, exchange))
     .map((line, index) => message(story.person, speaker, { ...line, seq: after + 1 + index }));
 
-  return { ...chat, messages: pressedFor(speaker.id, [...said.toReversed(), ...chat.messages]) };
+  return {
+    ...chat,
+    messages: pressedFor(speaker.id, threaded([...said.toReversed(), ...chat.messages])),
+  };
 }
 
 let chiefHeld:
@@ -356,7 +384,11 @@ export function demoChiefChat(story: DemoStory, now: number): AppManagerChat {
     inbox: links.inbox,
     invites: links.invitesAgent,
     rounding: links.roundingAgent,
-  }).map((line) => ({ ...line, by: MANAGER_CHAT_AUTHOR.AGENT, threadRoot: null }));
+  }).map((line) => ({
+    ...line,
+    by: MANAGER_CHAT_AUTHOR.AGENT,
+    threadRoot: demoRunKickoff() ?? null,
+  }));
 
   const said = exchanges
     .filter((exchange) => exchange.agentId === chief.id)
@@ -366,7 +398,7 @@ export function demoChiefChat(story: DemoStory, now: number): AppManagerChat {
     .toSorted((a, b) => a.at - b.at)
     .map((line, index) => message(story.person, chief, { ...line, seq: index + 1 }));
 
-  const chat = { messages: pressedFor(chief.id, messages.toReversed()) };
+  const chat = { messages: pressedFor(chief.id, threaded(messages.toReversed())) };
   chiefHeld = { moment, exchanges, presses, chat };
 
   return chat;
