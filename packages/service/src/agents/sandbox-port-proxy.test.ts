@@ -13,14 +13,19 @@ import { it } from "@effect/vitest";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { SESSION_CLAIM, withSessionClaim } from "@repo/database/models/session-claims";
 import { getTestDB } from "@repo/database/testing";
-import { SANDBOX_PORT_AUTH } from "@repo/sandbox";
+import {
+  SANDBOX_CALL,
+  SANDBOX_PORT_AUTH,
+  SandboxPlanLimit,
+  type SandboxService,
+} from "@repo/sandbox";
 import { MEMORY_PORT_ACCESS, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Deferred, Duration, Effect, Exit, Fiber, Predicate, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import type { TestContext } from "vitest";
+import { expect, type TestContext } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
-import { sessionRouteLock } from "./held-port-proxy.js";
+import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "./held-port-proxy.js";
 import {
   openPortProxy,
   PORT_PROXY,
@@ -441,11 +446,12 @@ const instaboxBox = (t: TestContext, routeLocked: PortRouteLock = unlocked) =>
       );
     });
 
-    const record = sandbox.stand({ name: "agent-sandbox-instabox" });
+    const record = sandbox.stand({ name: `agent-sandbox-instabox-${randomUUID()}` });
 
     return {
       box,
       sandbox,
+      record,
       revoked,
       minted,
       routeFile,
@@ -619,6 +625,78 @@ it.effect(
         const throughGatewayHop = { ...tokened, url: `http://127.0.0.1:${instabox.box.port}` };
         assert.deepEqual(yield* upgraded(throughGatewayHop), intact);
         assert.deepEqual(yield* upgraded(plain), intact);
+      }),
+    ).pipe(Effect.provideService(PortProxyKey, FIXTURE_KEY)),
+);
+
+it.effect(
+  "concurrent heldPortProxy callers share one in-flight open instead of stampeding sandbox execs, even if the first caller leaves",
+  (t) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const instabox = yield* instaboxBox(t);
+        const running = { name: instabox.record.name, running: instabox.record.running };
+        yield* Effect.addFinalizer(() => droppedPortProxy(running));
+
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let inFlight = 0;
+
+        const gated: SandboxService = {
+          ...instabox.sandbox.service,
+          run: (target, ask) =>
+            Effect.gen(function* () {
+              inFlight += 1;
+
+              if (inFlight > 1) {
+                inFlight -= 1;
+
+                return yield* new SandboxPlanLimit({
+                  call: SANDBOX_CALL.CMD,
+                  code: "quota_exceeded",
+                  detail: "too many concurrent execs",
+                });
+              }
+
+              return yield* Effect.ensuring(
+                Effect.gen(function* () {
+                  if (ask.command === "bash") {
+                    yield* Deferred.succeed(started, undefined);
+                    yield* Deferred.await(release);
+                  }
+
+                  return yield* instabox.sandbox.service.run(target, ask);
+                }),
+                Effect.sync(() => {
+                  inFlight -= 1;
+                }),
+              );
+            }),
+        };
+
+        const first = yield* Effect.forkChild(heldPortProxy(gated, running, unlocked));
+        yield* Deferred.await(started);
+
+        const waiters = yield* Effect.forEach(Array.from({ length: 7 }), () =>
+          Effect.forkChild(heldPortProxy(gated, running, unlocked)),
+        );
+
+        yield* Fiber.interrupt(first);
+        yield* Deferred.succeed(release, undefined);
+
+        const proxies = yield* Effect.forEach(waiters, Fiber.join, { concurrency: "unbounded" });
+        const [head, ...rest] = proxies;
+
+        expect(head).toBeDefined();
+
+        for (const proxy of rest) {
+          expect(proxy.url).toBe(head?.url);
+          expect(Redacted.value(proxy.bearer)).toBe(
+            Redacted.value(head?.bearer ?? Redacted.make("")),
+          );
+        }
+
+        expect(instabox.minted()).toHaveLength(1);
       }),
     ).pipe(Effect.provideService(PortProxyKey, FIXTURE_KEY)),
 );
