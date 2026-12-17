@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="apps/docs/images/chief-of-staff-dark.png" alt="The Chief of Staff chat in dark mode, in a Mac window on a Golden Gate wallpaper: its greeting offers to look through acme/relay and acme/ledger, the Try one of these card suggests requests, and the message box holds a request to add a CSV export to acme/relay's invoices page">
+  <img src="apps/docs/images/chief-of-staff-dark.png" alt="The Chief of Staff chat in dark mode, in a Mac window on a Golden Gate wallpaper: a member asks for a docs Manager, an agent on a flaky test, and a release backlog cleared, and the Chief of Staff starts the tasks, agents, and pull requests, with thread replies under its answers">
 </p>
 
 Vespin is a workspace for running many coding agents in parallel. You ask your
