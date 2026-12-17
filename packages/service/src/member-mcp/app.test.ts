@@ -29,11 +29,13 @@ import {
   readRunActions,
   setRunActions,
 } from "@repo/database/models/workspace-sandbox-script-store";
+import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { organization } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import {
+  fakeWorkspaceSeams,
   joinWorkspace,
   openInboxItem,
   openRunningTurn,
@@ -1112,6 +1114,64 @@ it.effect(
       expect(unknown.text).toContain("ZEPH-");
       expect(rows.strangerNumber).not.toBe(rows.number);
       expect(unheld.refused).toBe(true);
+    }),
+);
+
+const decodePersonalMarks = Schema.decodeUnknownSync(
+  Schema.Struct({
+    workspaces: Schema.Array(
+      Schema.Struct({ id: Schema.String, personal: Schema.optionalKey(Schema.Boolean) }),
+    ),
+  }),
+);
+
+it.effect(
+  "list_workspaces marks the member's own personal workspace as personal, and neither a team workspace nor another member's personal workspace they belong to",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+      const stranger = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const seams = yield* fakeWorkspaceSeams;
+        const mine = Option.getOrThrow(yield* ensurePersonalWorkspace(member.userId, seams));
+        const theirs = Option.getOrThrow(yield* ensurePersonalWorkspace(stranger.userId, seams));
+        const team = yield* openWorkspace(member.userId);
+        yield* joinWorkspace(theirs, member.userId);
+
+        return { mine, theirs, team };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const answer = decodeAnswer(
+        yield* Effect.promise(() =>
+          client.callTool({ name: MEMBER_MCP_TOOL.LIST_WORKSPACES, arguments: {} }),
+        ),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      expect(
+        decodePersonalMarks(JSON.parse(answer.content[0].text))
+          .workspaces.map(({ id, personal }) => [id, personal])
+          .toSorted(),
+      ).toEqual(
+        [
+          [rows.mine, true],
+          [rows.theirs, undefined],
+          [rows.team, undefined],
+        ].toSorted(),
+      );
     }),
 );
 

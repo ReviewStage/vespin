@@ -20,7 +20,7 @@ import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask, readTaskWorkspace } from "@repo/database/models/task-store";
-import { listWorkspaces } from "@repo/database/models/workspace-store";
+import { listWorkspaces, personalWorkspaceOf } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
@@ -738,7 +738,7 @@ const NoInputSchema = Schema.Struct({});
 
 const LIST_WORKSPACES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_WORKSPACES,
-  description: `List the ${PRODUCT_NAME} workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, keyPrefix, which every task key of it opens with (such as ACME in ACME-42), the member's role in it (owner, admin, or member), and chiefOfStaffId, the agent id of the member's own Chief of Staff there (absent where none stands yet); and beside them the member themself, by their user id, their name, their mention link (absent where they belong to no workspace), which a filter or field taking a member's mention link, such as assignee or startedBy, takes in any of their workspaces to mean them, and their timeZone, the IANA zone their device last reported, such as America/New_York (absent where none is kept), which a schedule, a reminder, or a time written to them reads in. Call it first to learn which workspace to work in, to find the member's Chief of Staff when they ask for theirs, and to name the member when they ask about their own tasks or agents.`,
+  description: `List the ${PRODUCT_NAME} workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, keyPrefix, which every task key of it opens with (such as ACME in ACME-42), the member's role in it (owner, admin, or member), personal, true on the member's own personal workspace alone (absent on every other), and chiefOfStaffId, the agent id of the member's own Chief of Staff there (absent where none stands yet); and beside them the member themself, by their user id, their name, their mention link (absent where they belong to no workspace), which a filter or field taking a member's mention link, such as assignee or startedBy, takes in any of their workspaces to mean them, and their timeZone, the IANA zone their device last reported, such as America/New_York (absent where none is kept), which a schedule, a reminder, or a time written to them reads in. Call it first to learn which workspace to work in, to find the member's Chief of Staff when they ask for theirs, and to name the member when they ask about their own tasks or agents.`,
   input: NoInputSchema,
   annotations: READ_ONLY,
   run: () =>
@@ -750,6 +750,7 @@ const LIST_WORKSPACES_TOOL = memberMcpTool({
       const name = Option.match(found, { onNone: () => "", onSome: (row) => row.name });
       const first = workspaces[0];
       const timeZone = yield* readAccountTimeZone(member.userId);
+      const personal = yield* personalWorkspaceOf(member.userId);
 
       return {
         member: {
@@ -771,7 +772,15 @@ const LIST_WORKSPACES_TOOL = memberMcpTool({
         },
         workspaces: workspaces.map(({ id, slug, name, role }) => {
           const chiefOfStaffId = chiefs.get(id);
-          const listed = { id, slug, name, keyPrefix: taskKeyPrefix(name), role };
+
+          const listed = {
+            id,
+            slug,
+            name,
+            keyPrefix: taskKeyPrefix(name),
+            role,
+            ...(Option.contains(personal, id) ? { personal: true } : undefined),
+          };
 
           return chiefOfStaffId === undefined ? listed : { ...listed, chiefOfStaffId };
         }),
