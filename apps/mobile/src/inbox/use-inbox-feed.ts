@@ -202,14 +202,16 @@ export function useAgentInboxStanding(agent: string): {
   return useMemo(() => ({ read, holds: entries.length > 0 }), [read, entries]);
 }
 
-export function useCatchUpCount(): number {
-  const { entries, readerId } = useFeedEntries(TAB_BADGE_SCOPE);
+export function useCatchUpCount(): number | undefined {
+  const { entries, groupsRead, threads, readerId } = useFeedEntries(TAB_BADGE_SCOPE);
+  const inbox = useInboxStanding(groupsRead);
+  const landed = groupsRead && standingHolds(inbox) && standingHolds(threads);
   const shown = useInboxShown();
   const now = useMinute();
 
   return useMemo(
-    () => (shown ? catchUpAsks(entries, readerId, now).length : 0),
-    [shown, entries, readerId, now],
+    () => (shown && landed ? catchUpAsks(entries, readerId, now).length : undefined),
+    [shown, landed, entries, readerId, now],
   );
 }
 

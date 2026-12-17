@@ -14,7 +14,7 @@ import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { DRAFTS_ROUTE } from "../drafts/drafts-routes.js";
 import {
   useDraftsSentInboxItems,
-  useWorkspaceDrafts,
+  useWorkspaceDraftsCount,
   useWorkspaceUnsentSends,
 } from "../drafts/use-drafts-sent.js";
 import { useTaskListCollections } from "../host/host-provider.js";
@@ -41,7 +41,7 @@ function tileShown(tile: HomeTile, opens: TileOpens): HomeTileShown | undefined 
             glyph: GLYPH.CATCH_UP,
             label: CATCH_UP_WORDS.TITLE,
             count: tile.count,
-            accent: true,
+            accent: tile.count !== undefined && tile.count > 0,
             onPress: opens.catchUp,
           };
     case HOME_TILE.DRAFTS:
@@ -90,7 +90,7 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
   const activityShown = useInboxShown();
   const catchUp = useCatchUpCount();
   const automations = useWorkspaceAutomations(workspaceId).rows;
-  const drafts = useWorkspaceDrafts(workspaceId).length;
+  const drafts = useWorkspaceDraftsCount(workspaceId);
   const inboxItems = useDraftsSentInboxItems();
   const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems);
   const tasksRead = useListRead();

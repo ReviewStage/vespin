@@ -1,6 +1,7 @@
 import { HStack, ScrollView, Spacer, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
@@ -14,6 +15,7 @@ import {
   listRowSeparator,
   type ModifierConfig,
   monospacedDigit,
+  opacity,
   padding,
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
@@ -28,6 +30,8 @@ import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { CARD_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+
+const COUNT_HELD_PLACE = "0";
 
 export interface HomeTileShown {
   readonly key: string;
@@ -106,9 +110,10 @@ const HomeTile = memo(function HomeTile({
               font({ textStyle: TYPE_ROLE.TIME }),
               monospacedDigit(),
               foregroundStyle(mutedInk),
+              ...(counted === undefined ? [opacity(0), accessibilityHidden(true)] : []),
             ]}
           >
-            {counted ?? ""}
+            {counted ?? COUNT_HELD_PLACE}
           </Text>
         </HStack>
         <Text

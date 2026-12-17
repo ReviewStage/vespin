@@ -257,18 +257,17 @@ export function homePinnedGroup<Agent>(home: HomeGroups<Agent>): TaskTreeGroup |
 }
 
 export function homeTiles(input: {
-  readonly catchUp?: number;
-  readonly drafts?: number | undefined;
+  readonly catchUp: number | undefined;
+  readonly drafts: number | undefined;
   readonly unsent?: number | undefined;
   readonly automations: readonly Pick<AutomationSummary, "id">[] | undefined;
-  readonly tasks?: number | undefined;
+  readonly tasks: number | undefined;
 }): readonly HomeTile[] {
-  const { catchUp = 0, drafts, unsent = 0, automations, tasks } = input;
-  const showDrafts = drafts !== undefined || unsent > 0;
+  const { catchUp, drafts, unsent = 0, automations, tasks } = input;
 
   return [
-    ...(catchUp > 0 ? [{ kind: HOME_TILE.CATCH_UP, count: catchUp }] : []),
-    ...(showDrafts ? [{ kind: HOME_TILE.DRAFTS, count: (drafts ?? 0) + unsent }] : []),
+    { kind: HOME_TILE.CATCH_UP, count: catchUp },
+    { kind: HOME_TILE.DRAFTS, count: drafts === undefined ? undefined : drafts + unsent },
     { kind: HOME_TILE.AUTOMATIONS, count: automations?.length },
     { kind: HOME_TILE.TASKS, count: tasks },
   ];
