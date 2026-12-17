@@ -14,8 +14,9 @@ import { AGENT_BOUNDS, AGENT_STATUS, type AgentStatus } from "@repo/features/age
 import { githubRepositoryFullNameSchema } from "@repo/features/link-grammar";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
 import { describeWire } from "@repo/wire/effect";
-import { Clock, Effect, Option, Result, Schema } from "effect";
+import { Clock, Data, Effect, Option, Result, Schema } from "effect";
 import { isRecord, TURN_STATUS, type UnparsedWireValue, wireUuidSchema } from "../core.js";
+import { answerableAgents, answerReachOf } from "./answer-reach.js";
 import { statusOfStanding } from "./coder-host/status.js";
 import { standingsReached } from "./coder-host/stop.js";
 import { assigneeIdOf, memberLinkWrittenSchema } from "./task-assignee.js";
@@ -27,6 +28,8 @@ export const COMPLETED_STATUS_WORDS =
   "completed means idle between turns, an agent never sent a message included";
 
 const STATUS_SCAN_ROWS = 200;
+
+const STATUS_SCAN_BATCHES = 10;
 
 const AGENT_STATUSES = Object.values(AGENT_STATUS);
 
@@ -54,6 +57,10 @@ export const AGENT_LIST_FILTER_REFUSAL = {
   MINE_KEY:
     "Not run: list_agents takes no mine; pass the developer you work for as startedBy, by the " +
     "mention link your instructions name for them.",
+  STATUS_SCAN_SPENT:
+    `Not run: a status list reads at most ${STATUS_SCAN_ROWS * STATUS_SCAN_BATCHES} agents to ` +
+    "find a page; ask for an earlier offset, or narrow it by a taskId, a repository, words, " +
+    "startedBy, manager, or archived.",
   NO_MEMBER:
     "Not run: startedBy names no person; name a member by their mention link, " +
     "`[@Name](…/person/<id>)`, or its address alone.",
@@ -256,8 +263,16 @@ function newestTurnOf(statuses: readonly AgentStatus[]): NewestTurnAsked {
   };
 }
 
-const standingIn = (agents: readonly Agent[], statuses: ReadonlySet<AgentStatus>) =>
+export class StatusScanSpent extends Data.TaggedError("StatusScanSpent") {}
+
+const standingIn = (
+  userId: string,
+  caller: Agent | undefined,
+  rows: readonly Agent[],
+  statuses: ReadonlySet<AgentStatus>,
+) =>
   Effect.gen(function* () {
+    const agents = yield* answerableAgents(answerReachOf(caller), userId, rows);
     const standingOf = yield* standingsReached(
       agents.map((agent) => agent.conversationId),
       agents.map(({ id, conversationId }) => ({ id, conversationId })),
@@ -275,7 +290,7 @@ const listedOf = (
   workspaceId: string,
   caller: Agent | undefined,
   filter: AgentListFilter,
-): Effect.Effect<readonly Agent[], StoreFailure, DatabaseServices> => {
+): Effect.Effect<readonly Agent[], StoreFailure | StatusScanSpent, DatabaseServices> => {
   const asked = {
     ...(filter.taskId === undefined ? undefined : { taskId: filter.taskId }),
     ...(filter.words === undefined ? undefined : { words: filter.words }),
@@ -309,20 +324,22 @@ const listedOf = (
   return Effect.gen(function* () {
     const matching: Agent[] = [];
 
-    for (let scanned = 0; ; scanned += STATUS_SCAN_ROWS) {
+    for (let batch = 0; batch < STATUS_SCAN_BATCHES; batch += 1) {
       const rows = yield* listWorkspaceAgents(userId, workspaceId, {
         ...asked,
         newestTurn,
-        offset: scanned,
+        offset: batch * STATUS_SCAN_ROWS,
         limit: STATUS_SCAN_ROWS,
       });
 
-      matching.push(...(yield* standingIn(rows, statuses)));
+      matching.push(...(yield* standingIn(userId, caller, rows, statuses)));
 
       if (rows.length < STATUS_SCAN_ROWS || matching.length >= filter.offset + wanted) {
         return matching.slice(filter.offset, filter.offset + wanted);
       }
     }
+
+    return yield* new StatusScanSpent();
   });
 };
 
@@ -331,7 +348,7 @@ export const workspaceAgentsOf = (
   workspaceId: string,
   caller: Agent | undefined,
   filter: AgentListFilter,
-): Effect.Effect<WorkspaceAgents, StoreFailure, DatabaseServices> =>
+): Effect.Effect<WorkspaceAgents, StoreFailure | StatusScanSpent, DatabaseServices> =>
   Effect.gen(function* () {
     const listed = yield* listedOf(userId, workspaceId, caller, filter);
 

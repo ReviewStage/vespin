@@ -225,6 +225,7 @@ import {
 } from "./task-manager.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
 import {
+  AGENT_LIST_FILTER_REFUSAL,
   AGENT_LIST_INPUT,
   type AgentTask,
   type AgentTaskReading,
@@ -1925,11 +1926,19 @@ export function runListAgents(
 
       if (Result.isFailure(listedTask)) return agentToolRejected(listedTask.failure);
 
-      const listed = yield* workspaceAgentsOf(userId, workspace.value, callerAgent(caller), {
+      const found = yield* workspaceAgentsOf(userId, workspace.value, callerAgent(caller), {
         ...narrowed.success,
         taskId: listedTask.success,
-      });
+      }).pipe(
+        Effect.map(Option.some),
+        Effect.catchTag("StatusScanSpent", () => Effect.succeed(Option.none())),
+      );
 
+      if (Option.isNone(found)) {
+        return agentToolRejected(AGENT_LIST_FILTER_REFUSAL.STATUS_SCAN_SPENT);
+      }
+
+      const listed = found.value;
       const { taskOf, nextOffset } = listed;
 
       return {
