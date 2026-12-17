@@ -109,9 +109,9 @@ export const AUTOMATION_TOOL_REFUSAL = {
     "scope as personal or workspace; archiveSuccessful as true or false; " +
     `and runsOn as ${IN_THE_CLOUD_WORDS} or a device of the developer's by its name or its id.`,
   MISSING_CREATE:
-    "Not made: every automation names its repositories, model, effort, scope, archiveSuccessful, " +
-    "and runsOn; none is taken from where you work or from the developer's " +
-    "defaults. repositories is an array of owner/name the workspace's GitHub installation " +
+    "Not made: every automation names its scope and archiveSuccessful, and its repositories, " +
+    "model, effort, and runsOn unless agentId hands every run to one agent; none is taken from " +
+    "where you work or from the developer's defaults. repositories is an array of owner/name the workspace's GitHub installation " +
     "reaches, the one you work in among them where the run should work there, or [] for none; " +
     `model is a catalog id and effort one of its efforts, as ${AGENT_TOOL.LIST_MODELS} answers them; ` +
     "scope is personal or workspace; archiveSuccessful is true or false; " +
@@ -309,6 +309,11 @@ const ARCHIVE_SUCCESSFUL = describeWire(
   "Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open.",
 );
 
+export const SAME_AGENT_CREATE_WORDS =
+  "With agentId, repositories, model, effort, and runsOn may be left out, since each run goes " +
+  "to that agent as it stands, on its own model and machine; repositories then default to its " +
+  "repository.";
+
 const AGENT_ID = describeWire(
   Schema.NullOr(wireUuidSchema),
   `Hand every run to this agent, by its ${AGENT_TOOL.LIST_AGENTS} id, so runs share its ` +
@@ -344,10 +349,10 @@ const AUTOMATION_FIELDS = {
 const CREATE_AUTOMATION_INPUT = Schema.Struct({
   ...Struct.mapOmit(
     AUTOMATION_FIELDS,
-    ["name", "prompt", "trigger", "repositories", "model", "effort", "scope", "archiveSuccessful"],
+    ["name", "prompt", "trigger", "scope", "archiveSuccessful"],
     Schema.optionalKey,
   ),
-  runsOn: RUNS_ON,
+  runsOn: Schema.optionalKey(RUNS_ON),
 });
 
 const UPDATE_AUTOMATION_INPUT = Schema.Struct({
@@ -374,6 +379,8 @@ const CREATE_REQUIRED = [
   "archiveSuccessful",
   "runsOn",
 ] as const;
+
+const SAME_AGENT_CREATE_REQUIRED = ["scope", "archiveSuccessful"] as const;
 
 const readListAsked = Schema.decodeUnknownResult(LIST_AUTOMATIONS_INPUT);
 const readCreateAsked = Schema.decodeUnknownResult(CREATE_AUTOMATION_INPUT);
@@ -404,10 +411,10 @@ export const CREATE_AUTOMATION_TOOL = {
     `page would: each time its trigger fires, ${PRODUCT_NAME} starts an agent on its prompt, in its ` +
     "repositories or in none, on its creator's keys and connections, on a task of its own with no one watching, or " +
     "hands the run to the one agent named. It is on as it is made, and runs as the developer. " +
-    "Name its repositories, model, effort, scope, archiveSuccessful, and the " +
+    "Name its scope and archiveSuccessful, and its repositories, model, effort, and the " +
     "machine its runs start on (runsOn): none is taken from where you work or the developer's " +
     `defaults; ${AGENT_TOOL.LIST_MODELS} answers the models and efforts, and ` +
-    `${AGENT_TOOL.LIST_MACHINES} the machines. ` +
+    `${AGENT_TOOL.LIST_MACHINES} the machines. ${SAME_AGENT_CREATE_WORDS} ` +
     `One fired by Sentry needs ${PRODUCT_NAME}'s Sentry integration installed on the workspace first, ` +
     `and one fired by Slack its Slack bot connected. ` +
     "Make one when the developer asks for it, or one whose runs land on your own agentId for a " +
@@ -537,7 +544,17 @@ const runsOnOfAutomation = Effect.fnUntraced(function* (
 function missingCreateFields(input: UnparsedWireValue): readonly string[] {
   const named = isRecord(input) ? input : {};
 
-  return CREATE_REQUIRED.filter((field) => named[field] === undefined);
+  if (!Predicate.isString(named.agentId)) {
+    return CREATE_REQUIRED.filter((field) => named[field] === undefined);
+  }
+
+  const missing = SAME_AGENT_CREATE_REQUIRED.filter((field) => named[field] === undefined);
+
+  if (named.model !== undefined && named.effort === undefined) return [...missing, "effort"];
+
+  if (named.effort !== undefined && named.model === undefined) return [...missing, "model"];
+
+  return missing;
 }
 
 function githubFlagsRefused(input: UnparsedWireValue): WireRecord | undefined {
@@ -724,25 +741,32 @@ const choiceRefused = (
         Effect.catch((refusal) => Effect.succeed(refusalWords(refusal))),
       );
 
+interface Landing {
+  readonly target: AutomationTarget;
+  readonly repository: string | null;
+}
+
 const landingNamed = (
   userId: string,
   workspaceId: string,
   agentId: string | null | undefined,
   callerId: string | undefined,
-): Effect.Effect<
-  Result.Result<AutomationTarget | undefined, string>,
-  StoreFailure,
-  DatabaseServices
-> => {
+): Effect.Effect<Result.Result<Landing | undefined, string>, StoreFailure, DatabaseServices> => {
   if (agentId === undefined) return Effect.succeed(Result.succeed(undefined));
 
-  if (agentId === null)
-    return Effect.succeed(Result.succeed({ kind: AUTOMATION_TARGET.NEW_AGENT }));
+  if (agentId === null) {
+    return Effect.succeed(
+      Result.succeed({ target: { kind: AUTOMATION_TARGET.NEW_AGENT }, repository: null }),
+    );
+  }
 
   return Effect.map(workspaceAgent(userId, workspaceId, agentId, callerId), (found) =>
     Option.isNone(found)
       ? Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AGENT)
-      : Result.succeed({ kind: AUTOMATION_TARGET.SAME_AGENT, agentId: found.value.id }),
+      : Result.succeed({
+          target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: found.value.id },
+          repository: found.value.repository,
+        }),
   );
 };
 
@@ -857,11 +881,15 @@ const automationPlanned = Effect.fnUntraced(function* (
   const integration = yield* integrationRefused(workspaceId, made.trigger);
 
   if (integration !== undefined) return Result.fail(integration);
-  const choice: ModelChoice = { model: made.model, effort: made.effort };
+  const choice = namedChoice(made) ?? undefined;
   const model = yield* choiceRefused(userId, choice, "Not made");
 
   if (model !== undefined) return Result.fail(model);
-  const runsOn = yield* runsOnOfAutomation(userId, made.runsOn, "Not made");
+
+  const runsOn =
+    made.runsOn === undefined
+      ? Result.succeed(null)
+      : yield* runsOnOfAutomation(userId, made.runsOn, "Not made");
 
   if (Result.isFailure(runsOn)) return Result.fail(runsOn.failure);
 
@@ -873,22 +901,23 @@ const automationPlanned = Effect.fnUntraced(function* (
   );
 
   if (Result.isFailure(landing)) return Result.fail(landing.failure);
+  const agentRepository = landing.success?.repository ?? null;
 
   const action: AutomationAction = {
     kind: AUTOMATION_ACTION.AGENT,
     prompt: made.prompt,
-    choice,
+    ...(choice === undefined ? undefined : { choice }),
     ...(made.disabledServers === undefined ? undefined : { disabledServers: made.disabledServers }),
   };
 
   return Result.succeed({
     request: {
-      repositories: made.repositories,
+      repositories: made.repositories ?? (agentRepository === null ? [] : [agentRepository]),
       name: made.name,
       trigger: made.trigger,
       action,
       scope: made.scope,
-      ...(landing.success === undefined ? undefined : { target: landing.success }),
+      ...(landing.success === undefined ? undefined : { target: landing.success.target }),
       archiveSuccessful: made.archiveSuccessful,
     },
     runsOn: runsOn.success,
@@ -1100,7 +1129,7 @@ export function runUpdateAutomation(
         {
           ...rest,
           ...(action === undefined ? undefined : { action }),
-          ...(landing.success === undefined ? undefined : { target: landing.success }),
+          ...(landing.success === undefined ? undefined : { target: landing.success.target }),
         },
         SERVER_AUTOMATION_SOURCE.AGENT,
         machine?.success,

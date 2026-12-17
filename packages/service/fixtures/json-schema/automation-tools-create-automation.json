@@ -401,12 +401,8 @@
     "name",
     "prompt",
     "trigger",
-    "repositories",
-    "model",
-    "effort",
     "scope",
-    "archiveSuccessful",
-    "runsOn"
+    "archiveSuccessful"
   ],
   "additionalProperties": false
 }
