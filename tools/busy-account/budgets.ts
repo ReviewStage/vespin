@@ -9,28 +9,47 @@ const BASELINE_NIGHTS = 5;
 
 const NIGHT_NOT_GOOD = ["failed.txt", "skipped.txt"] as const;
 
+const ONE_FRAME_MS = 16;
+
+const GATE = { CHANGE: "change", HIGHEST: "highest", NONE: "none" } as const;
+
+const MOVE = { ROSE: "rose", FELL: "fell" } as const;
+
 const BUDGETS = [
-  { key: "kept_rows_s", words: "Kept rows drawn (s)" },
-  { key: "screens_s", words: "Screens up (s)" },
-  { key: "app_ready_s", words: "app:ready (s)" },
-  { key: "tap_paint_p90_ms", words: "Tap → paint p90 (ms)" },
-  { key: "tap_lag_median_ms", words: "tap:lag median (ms)" },
-  { key: "tap_lag_max_ms", words: "tap:lag max (ms)", shownOnly: true },
-  { key: "key_lag_median_ms", words: "key:lag median (ms)" },
-  { key: "key_lag_max_ms", words: "key:lag max (ms)", shownOnly: true },
-  { key: "menu_shown_median_ms", words: "menu:shown median (ms)" },
-  { key: "longest_main_task_ms", words: "Longest main-thread task after first frame (ms)" },
-  { key: "longest_js_hold_ms", words: "Longest JS hold after screens (ms)" },
-  { key: "js_busy_max_percent", words: "JS busy, worst 30 s (%)" },
-  { key: "js_busy_mean_percent", words: "JS busy, mean of 30 s windows (%)" },
-  { key: "longest_record_us", words: "Longest mark record (µs)" },
+  { key: "kept_rows_s", words: "Kept rows drawn (s)", gate: GATE.CHANGE },
+  { key: "screens_s", words: "Screens up (s)", gate: GATE.CHANGE },
+  { key: "app_ready_s", words: "app:ready (s)", gate: GATE.CHANGE },
+  { key: "tap_paint_p90_ms", words: "Tap → paint p90 (ms)", gate: GATE.CHANGE },
+  { key: "tap_lag_median_ms", words: "tap:lag median (ms)", gate: GATE.CHANGE },
+  { key: "tap_lag_max_ms", words: "tap:lag max (ms)", gate: GATE.NONE },
+  { key: "key_lag_median_ms", words: "key:lag median (ms)", gate: GATE.CHANGE },
+  { key: "key_lag_max_ms", words: "key:lag max (ms)", gate: GATE.NONE },
+  { key: "menu_shown_median_ms", words: "menu:shown median (ms)", gate: GATE.CHANGE },
+  {
+    key: "longest_main_task_ms",
+    words: "Longest main-thread task after first frame (ms)",
+    gate: GATE.HIGHEST,
+  },
+  { key: "longest_js_hold_ms", words: "Longest JS hold after screens (ms)", gate: GATE.HIGHEST },
+  { key: "js_busy_max_percent", words: "JS busy, worst 30 s (%)", gate: GATE.CHANGE },
+  { key: "js_busy_mean_percent", words: "JS busy, mean of 30 s windows (%)", gate: GATE.CHANGE },
+  { key: "longest_record_us", words: "Longest mark record (µs)", gate: GATE.HIGHEST },
 ] as const;
 
-type BudgetKey = (typeof BUDGETS)[number]["key"];
+type Budget = (typeof BUDGETS)[number];
+
+type BudgetKey = Budget["key"];
 
 type ScaleBudgets = { [Key in BudgetKey]: number | null };
 
 type LaneBudgets = Record<(typeof SCALES)[number], ScaleBudgets>;
+
+interface Before {
+  readonly median: number;
+  readonly highest: number;
+}
+
+type LaneBaseline = Record<(typeof SCALES)[number], { [Key in BudgetKey]: Before | null }>;
 
 interface Hold {
   readonly ms: number;
@@ -150,37 +169,48 @@ function goodNights(laneDirectory: string, earlier: readonly string[]): readonly
     .slice(-BASELINE_NIGHTS);
 }
 
-function baseline(nights: readonly LaneBudgets[]): LaneBudgets {
+function baseline(nights: readonly LaneBudgets[]): LaneBaseline {
   // SAFETY: the entries are keyed by exactly the scales and budgets; the casts restore what `Object.fromEntries` widens away.
   return Object.fromEntries(
     SCALES.map((scale) => [
       scale,
       Object.fromEntries(
-        BUDGETS.map(({ key }) => [
-          key,
-          percentile(
-            nights.flatMap((night) => night[scale][key] ?? []),
-            0.5,
-          ),
-        ]),
-      ) as ScaleBudgets,
+        BUDGETS.map(({ key }) => {
+          const values = nights.flatMap((night) => night[scale][key] ?? []);
+          const median = percentile(values, 0.5);
+
+          return [key, median === null ? null : { median, highest: Math.max(...values) }];
+        }),
+      ),
     ]),
-  ) as LaneBudgets;
+  ) as LaneBaseline;
 }
 
-function flagged(now: number | null, before: number | null | undefined): boolean {
-  if (now === null || before === null || before === undefined) return false;
+function moved(
+  budget: Budget,
+  now: number | null,
+  before: Before | null | undefined,
+): (typeof MOVE)[keyof typeof MOVE] | null {
+  if (now === null || before === null || before === undefined || budget.gate === GATE.NONE) {
+    return null;
+  }
 
-  if (before === 0) return now !== 0;
+  const { median, highest } = before;
+  const under = budget.key.endsWith("_ms") && Math.abs(now - median) < ONE_FRAME_MS;
+  const past = median === 0 ? now !== 0 : Math.abs(now - median) > FLAG_CHANGE * median;
 
-  return Math.abs(now - before) > FLAG_CHANGE * Math.abs(before);
+  if (under || !past) return null;
+
+  if (now < median) return MOVE.FELL;
+
+  return budget.gate === GATE.HIGHEST && now <= highest ? null : MOVE.ROSE;
 }
 
-function cell(now: number | null, before: number | null | undefined, gates: boolean): string {
+function cell(budget: Budget, now: number | null, before: Before | null | undefined): string {
   if (now === null) return "–";
-  const was = before === null || before === undefined ? "" : ` (was ${before})`;
+  const was = before === null || before === undefined ? "" : ` (was ${before.median})`;
 
-  return gates && flagged(now, before) ? `**${now}**${was} ⚠` : `${now}${was}`;
+  return moved(budget, now, before) === MOVE.ROSE ? `**${now}**${was} ⚠` : `${now}${was}`;
 }
 
 function table(lane: LaneBudgets, nights: readonly string[]): string {
@@ -189,26 +219,33 @@ function table(lane: LaneBudgets, nights: readonly string[]): string {
 
   const rows = BUDGETS.map(
     (budget) =>
-      `| ${budget.words} | ${SCALES.map((scale) => cell(lane[scale][budget.key], previous?.[scale][budget.key], !("shownOnly" in budget))).join(" | ")} |`,
+      `| ${budget.words} | ${SCALES.map((scale) => cell(budget, lane[scale][budget.key], previous?.[scale][budget.key])).join(" | ")} |`,
   );
 
-  const moved = SCALES.flatMap((scale) =>
-    BUDGETS.flatMap((budget) =>
-      !("shownOnly" in budget) && flagged(lane[scale][budget.key], previous?.[scale][budget.key])
-        ? [`${budget.words} at ${scale}`]
-        : [],
-    ),
-  );
+  const listed = (move: (typeof MOVE)[keyof typeof MOVE]) =>
+    SCALES.flatMap((scale) =>
+      BUDGETS.flatMap((budget) =>
+        moved(budget, lane[scale][budget.key], previous?.[scale][budget.key]) === move
+          ? [`${budget.words} at ${scale}`]
+          : [],
+      ),
+    );
 
+  const rose = listed(MOVE.ROSE);
+  const fell = listed(MOVE.FELL);
   const percent = `${Math.round(FLAG_CHANGE * 100)}%`;
-  const against = `the median of ${nights.length === 1 ? "1 good night" : `${nights.length} good nights`} (${nights.map((night) => basename(night)).join(", ")})`;
+  const count = nights.length === 1 ? "1 good night" : `${nights.length} good nights`;
+
+  const rules = `"was" is the median of ${count} (${nights.map((night) => basename(night)).join(", ")}). Every budget is lower-is-better, so ⚠ marks only a rise of more than ${percent}; a ms row also needs ${ONE_FRAME_MS} ms (one frame) to count, and a longest-single row (main-thread task, JS hold, mark record) must also pass the highest of those nights, since one max swings night to night. A max row is shown, never flagged.`;
 
   const flags =
     previous === undefined
       ? "No good night before to compare with."
-      : moved.length === 0
-        ? `"was" is ${against}. Nothing moved more than ${percent}.`
-        : `"was" is ${against}. Moved more than ${percent}: ${moved.join("; ")}.`;
+      : [
+          rules,
+          rose.length === 0 ? "Nothing rose." : `Rose: ${rose.join("; ")}.`,
+          ...(fell.length === 0 ? [] : [`Fell: ${fell.join("; ")}.`]),
+        ].join("\n\n");
 
   return `${head}\n${rows.join("\n")}\n\n${flags}\n`;
 }
