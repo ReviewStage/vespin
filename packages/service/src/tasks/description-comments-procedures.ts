@@ -470,10 +470,13 @@ function reviewedThread(
   thread: DescriptionCommentThread,
   id: string,
 ) {
-  if (home.taskId !== null) return readDescriptionCommentThread(userId, home.taskId, id);
+  const read =
+    home.taskId === null
+      ? readCommentThread(userId, id, home.workspaceId)
+      : readDescriptionCommentThread(userId, home.taskId, id);
 
   return Effect.map(
-    readCommentThread(userId, id, home.workspaceId),
+    read,
     Option.filter((each) => sameSubject(each, thread)),
   );
 }

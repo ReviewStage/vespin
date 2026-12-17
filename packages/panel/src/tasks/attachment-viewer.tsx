@@ -756,6 +756,7 @@ export function AttachmentViewer({
   note,
   opening = IMAGE_OPENING.FITTED,
   withComments = false,
+  reviews = false,
 }: {
   files: readonly FileChip[];
   at: number;
@@ -765,6 +766,7 @@ export function AttachmentViewer({
   note?: React.ReactNode;
   opening?: ImageOpening;
   withComments?: boolean;
+  reviews?: boolean;
 }): React.JSX.Element | null {
   const titleId = useId();
   const viewer = useRef<HTMLDivElement>(null);
@@ -951,7 +953,7 @@ export function AttachmentViewer({
             setOpenThreadId(threadId);
           },
           onCancel: () => setPending(undefined),
-          reviewing: !phone,
+          reviewing: reviews && !phone,
         }
       : undefined;
 
@@ -1158,11 +1160,13 @@ export function AttachmentViewer({
                   )}
                   {mediaComments === undefined ? null : (
                     <>
-                      <MEDIA_REVIEW_PRESS
-                        control={mediaComments.control}
-                        mediaId={mediaComments.mediaId}
-                        fileName={file.name}
-                      />
+                      {mediaComments.reviewing ? (
+                        <MEDIA_REVIEW_PRESS
+                          control={mediaComments.control}
+                          mediaId={mediaComments.mediaId}
+                          fileName={file.name}
+                        />
+                      ) : null}
                       <HeaderButton
                         label={VIEWER_LABEL.COMMENT}
                         pressed={commenting}

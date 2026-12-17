@@ -200,6 +200,7 @@ function OpenViewer({
       onClose={onClose}
       action={action}
       withComments={withComments}
+      reviews
     />
   );
 }
@@ -869,6 +870,7 @@ export function KeptFileChips({
           onAt={setViewing}
           onClose={() => setViewing(undefined)}
           action={addToDescription}
+          reviews
         />
       )}
       <AttachedFileChips files={rest} uploading={sending} action={addToDescription} />
