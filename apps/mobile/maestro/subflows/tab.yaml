@@ -42,8 +42,8 @@ env:
                     id: "home-tile-${TAB.toLowerCase()}"
                 commands:
                   - swipe:
-                      start: "85%, 18%"
-                      end: "15%, 18%"
+                      start: "70%, 18%"
+                      end: "10%, 18%"
                       duration: 400
                   - waitForAnimationToEnd
             - extendedWaitUntil:
