@@ -5,7 +5,7 @@ import type { Client } from "@modelcontextprotocol/client";
 import { Database } from "@repo/database/core/query";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { pauseAgentQueue } from "@repo/database/models/agent-queue-store";
-import { readAgent } from "@repo/database/models/agent-store";
+import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import {
   createAutomation,
   listAutomationRuns,
@@ -34,6 +34,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { organization } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   fakeWorkspaceSeams,
   joinWorkspace,
@@ -2389,6 +2390,102 @@ it.effect(
         status: ACTION_RESULT_STATUS.ACCEPTED,
         waitCursor: expect.any(String),
       });
+      expect(before).toMatchObject({ outcome: AGENT_WAIT_OUTCOME.STILL_WORKING });
+      expect(replied).toMatchObject({
+        outcome: AGENT_WAIT_OUTCOME.ENDED,
+        latest: "Said: Seated them by the window.",
+      });
+    }),
+);
+
+it.effect(
+  "a message queued to an idle agent answers a waitCursor whose wait answers the agent's reply, and one held behind its turn answers none",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* memberMcpStanding();
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const agent = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+
+        const started = yield* createAgent(member.userId, {
+          taskId: task.id,
+          descriptionSnapshot: null,
+          repository: null,
+          prompt: null,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const opened = Option.getOrThrow(started).agent;
+        const now = yield* Clock.currentTimeMillis;
+        yield* endedAt(opened, RUN_STATUS.SUCCEEDED, now, "Read the floor plan.");
+
+        return opened;
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return JSON.parse(answer.content[0].text);
+        });
+
+      yield* TestClock.adjust("1 second");
+
+      const handedOn = yield* call(MEMBER_MCP_TOOL.MESSAGE_AGENT, {
+        agentId: agent.id,
+        text: "Seat the guests.",
+        queue: true,
+      });
+
+      const waitOn = () =>
+        call(MEMBER_MCP_TOOL.WAIT_FOR_AGENT, { agentId: agent.id, cursor: handedOn.waitCursor });
+
+      const waiting = yield* Effect.forkChild(waitOn());
+
+      const before = yield* TestClock.adjust("10 seconds").pipe(
+        Effect.andThen(Effect.sync(() => waiting.pollUnsafe() !== undefined)),
+        Effect.repeat({ until: (done) => done }),
+        Effect.andThen(Fiber.join(waiting)),
+      );
+
+      const held = yield* call(MEMBER_MCP_TOOL.MESSAGE_AGENT, {
+        agentId: agent.id,
+        text: "Then set the tables.",
+        queue: true,
+      });
+
+      const now = yield* Clock.currentTimeMillis;
+
+      yield* endedAt(agent, RUN_STATUS.SUCCEEDED, now, "Seated them by the window.").pipe(
+        Effect.provide(services),
+      );
+
+      const replied = yield* waitOn();
+
+      yield* Effect.promise(() => client.close());
+
+      expect(handedOn).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        delivery: QUEUE_DELIVERY.HANDED_ON,
+        waitCursor: expect.any(String),
+      });
+      expect(held).toMatchObject({ delivery: QUEUE_DELIVERY.QUEUED, ahead: 0 });
+      expect(held).not.toHaveProperty("waitCursor");
       expect(before).toMatchObject({ outcome: AGENT_WAIT_OUTCOME.STILL_WORKING });
       expect(replied).toMatchObject({
         outcome: AGENT_WAIT_OUTCOME.ENDED,

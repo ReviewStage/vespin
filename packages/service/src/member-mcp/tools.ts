@@ -272,7 +272,7 @@ import {
 import { chatOfLine } from "../agents/coder-host/manager-chat-line.js";
 import { CREATE_MANAGER_TOOL, runCreateManager } from "../agents/coder-host/manager-create.js";
 import { instancePublishedCache } from "../agents/coder-host/published.js";
-import { changeAgentQueue, changedAgentQueue } from "../agents/coder-host/queue-change.js";
+import { changedAgentQueue } from "../agents/coder-host/queue-change.js";
 import { productionSummaryModel } from "../agents/coder-host/replay-summary.js";
 import { sessionsRouter } from "../agents/coder-host/runtime-sessions.js";
 import { accountModelChoices } from "../agents/coder-host/start.js";
@@ -1081,8 +1081,8 @@ const WaitForAgentInputSchema = Schema.Struct({
     describeWire(
       Schema.String,
       `The cursor an earlier ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT} answered, or the waitCursor ` +
-        `${MEMBER_MCP_TOOL.MESSAGE_AGENT}, ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE}, or ` +
-        `${MEMBER_MCP_TOOL.START_AGENT} answered, to wait for ` +
+        `${MEMBER_MCP_TOOL.MESSAGE_AGENT} (a queued message only where it was handed on), ` +
+        `${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE}, or ${MEMBER_MCP_TOOL.START_AGENT} answered, to wait for ` +
         "what changed since; leave it out to wait from where the agent stands now.",
     ),
   ),
@@ -2053,26 +2053,6 @@ function queueRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-const memberQueue = (call: AgentCall, userId: string, agent: Agent, text: string) =>
-  Effect.gen(function* () {
-    const id = call.clientKey;
-
-    const queued = yield* Effect.result(
-      changeAgentQueue(userId, agent, { change: QUEUE_CHANGE.ADD, id, text }),
-    );
-
-    if (Result.isFailure(queued)) return agentToolRejected(queueRefusalWords(queued.failure));
-    const place = queued.success.messages.findIndex((message) => message.id === id);
-
-    return {
-      status: ACTION_RESULT_STATUS.ACCEPTED,
-      delivery: place === -1 ? QUEUE_DELIVERY.HANDED_ON : QUEUE_DELIVERY.QUEUED,
-      ...(place === -1 ? undefined : { messageId: id, ahead: place }),
-      ...(queued.success.paused === undefined ? undefined : { paused: queued.success.paused }),
-      agent: { id: agent.id, title: agentName(agent), model: agent.model },
-    };
-  });
-
 const waitCursorAnswerBefore = (call: AgentCall, agentId: string) =>
   waitCursorBefore(call, agentId).pipe(
     Effect.tapError(logStoreFailureAmong),
@@ -2084,6 +2064,29 @@ const waitCursorAnswerBefore = (call: AgentCall, agentId: string) =>
       }),
     ),
   );
+
+const memberQueue = (call: AgentCall, userId: string, agent: Agent, text: string) =>
+  Effect.gen(function* () {
+    const id = call.clientKey;
+    const before = yield* waitCursorAnswerBefore(call, agent.id);
+
+    const changed = yield* Effect.result(
+      changedAgentQueue(userId, agent, { change: QUEUE_CHANGE.ADD, id, text }),
+    );
+
+    if (Result.isFailure(changed)) return agentToolRejected(queueRefusalWords(changed.failure));
+    const { queue, handedOn } = changed.success;
+    const place = queue.messages.findIndex((message) => message.id === id);
+
+    return {
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      delivery: place === -1 ? QUEUE_DELIVERY.HANDED_ON : QUEUE_DELIVERY.QUEUED,
+      ...(place === -1 ? undefined : { messageId: id, ahead: place }),
+      ...(queue.paused === undefined ? undefined : { paused: queue.paused }),
+      agent: { id: agent.id, title: agentName(agent), model: agent.model },
+      ...(handedOn && place === -1 ? before : undefined),
+    };
+  });
 
 const memberMessage = (
   call: AgentCall,
@@ -2168,7 +2171,7 @@ const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
     "With queue true, a coding agent holds it behind its turn instead, and answers " +
     "`accepted` with `delivery` `queued`, the queued message's `messageId`, which " +
     `${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} takes, and how many messages stand \`ahead\` of it, or ` +
-    `\`handed-on\` where the agent stood idle and it goes at once, unconfirmed, since a refusal puts it back and pauses the queue; and \`paused\` with why where ` +
+    `\`handed-on\` where the agent stood idle and it goes at once, unconfirmed, since a refusal puts it back and pauses the queue, with a \`waitCursor\` ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT} takes to wait for the reply; and \`paused\` with why where ` +
     `the queue stands paused, which sends nothing until ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it. ` +
     "A Manager takes no queue: queue true posts to its chat as false does, and its answer's " +
     "`note` says it was not queued.",
