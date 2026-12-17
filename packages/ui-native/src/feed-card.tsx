@@ -608,7 +608,7 @@ export function FeedList<Entry>({
   );
 
   const landed = useListNewAbove(keys, folds, undefined);
-  const drawnRows = useRowsHeldWhileMoving(rows, landed);
+  const drawnRows = useRowsHeldWhileMoving(rows, folds, landed);
   const rowKeys = useMemo(() => drawnRows.map(feedRowKey), [drawnRows]);
   const lastKey = rowKeys.at(-1);
   const shown = empty === undefined || empty === null || holds;

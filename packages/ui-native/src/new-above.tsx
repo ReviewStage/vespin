@@ -21,14 +21,13 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import {
-  type DrawnRows,
   type HeldRows,
   type NewAboveCount,
   NO_NEW_ABOVE,
   newAboveCounted,
   rowsDrawn,
 } from "@repo/features/new-above-model";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
@@ -142,14 +141,31 @@ export const ALWAYS_RESTING: ListRest = {
   onRest: () => () => undefined,
 };
 
+export interface ListMotion {
+  readonly moving: () => boolean;
+  readonly onMove: (heard: () => void) => () => void;
+}
+
 interface HeldRest {
   readonly rest: ListRest;
+  readonly motion: ListMotion;
   readonly heard: (resting: boolean) => void;
+  readonly still: () => void;
 }
 
 function heldRest(): HeldRest {
   const waiting = new Set<() => void>();
+  const watching = new Set<() => void>();
   let resting = true;
+  let moving = false;
+
+  const moved = (now: boolean) => {
+    if (moving === now) return;
+    moving = now;
+    [...watching].forEach((heard) => {
+      heard();
+    });
+  };
 
   return {
     rest: {
@@ -162,9 +178,21 @@ function heldRest(): HeldRest {
         };
       },
     },
+    motion: {
+      moving: () => moving,
+      onMove: (heard) => {
+        watching.add(heard);
+
+        return () => {
+          watching.delete(heard);
+        };
+      },
+    },
+    still: () => moved(false),
     heard: (now) => {
       const settled = now && !resting;
       resting = now;
+      moved(!now);
 
       if (!settled) return;
       [...waiting].forEach((heard) => {
@@ -180,8 +208,7 @@ export interface ListNewAbove {
   readonly onShow: () => void;
   readonly drawn: number;
   readonly rest: ListRest;
-  readonly moving: boolean;
-  readonly release: number;
+  readonly motion: ListMotion;
 }
 
 export function useListNewAbove(
@@ -198,8 +225,6 @@ export function useListNewAbove(
   const { away } = place;
   const [count, setCount] = useState<NewAboveCount>(NO_NEW_ABOVE);
   const [drawn, setDrawn] = useState(0);
-  const [moving, setMoving] = useState(false);
-  const [release, setRelease] = useState(0);
   const [held] = useState(heldRest);
   const before = useRef({ keys, narrowing });
 
@@ -207,7 +232,6 @@ export function useListNewAbove(
     () =>
       onScrollPhaseChange((phase: ScrollPhase, at: ScrollGeometry) => {
         held.heard(phase === RESTING.IDLE);
-        setMoving(phase !== RESTING.IDLE);
 
         if (phase !== RESTING.IDLE && phase !== RESTING.INTERACTING) return;
 
@@ -258,7 +282,6 @@ export function useListNewAbove(
       leaving.current = anew;
       setSeen((held) => (held === undefined ? held : anew));
       setCount(NO_NEW_ABOVE);
-      setRelease((was) => was + 1);
 
       return;
     }
@@ -271,9 +294,8 @@ export function useListNewAbove(
     setCount(NO_NEW_ABOVE);
     setPlace((was) => ({ ...was, away: false }));
     setDrawn((was) => was + 1);
-    setMoving(false);
-    setRelease((was) => was + 1);
-  }, []);
+    held.still();
+  }, [held]);
 
   return {
     scroll,
@@ -281,25 +303,36 @@ export function useListNewAbove(
     onShow,
     drawn,
     rest: held.rest,
-    moving,
-    release,
+    motion: held.motion,
   };
 }
 
 export function useRowsHeldWhileMoving<Row>(
   latest: readonly Row[],
-  { moving, release }: Pick<ListNewAbove, "moving" | "release">,
+  narrowing: ListNarrowing,
+  { motion, drawn: shown }: Pick<ListNewAbove, "motion" | "drawn">,
 ): readonly Row[] {
-  const [drawn, setDrawn] = useState<DrawnRows<Row>>(() => ({
-    rows: latest,
+  const moving = useSyncExternalStore(motion.onMove, motion.moving);
+
+  const [held, setHeld] = useState(() => ({ rows: latest, latest, moving, narrowing, shown }));
+
+  if (
+    held.latest === latest &&
+    held.moving === moving &&
+    held.narrowing === narrowing &&
+    held.shown === shown
+  ) {
+    return held.rows;
+  }
+
+  const rows = rowsDrawn({
+    drawn: held.rows,
     latest,
     moving,
-    release,
-  }));
+    released: held.shown !== shown || !sameNarrowing(held.narrowing, narrowing),
+  });
 
-  const next = rowsDrawn(drawn, { latest, moving, release });
+  setHeld({ rows, latest, moving, narrowing, shown });
 
-  if (next !== drawn) setDrawn(next);
-
-  return next.rows;
+  return rows;
 }

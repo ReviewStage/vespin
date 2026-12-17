@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type DrawnRows, rowsDrawn } from "./new-above-model.js";
+import { rowsDrawn } from "./new-above-model.js";
 
 describe("rowsDrawn", () => {
   test("draws a row that lands mid-scroll only once the list is idle or released", () => {
@@ -8,22 +8,21 @@ describe("rowsDrawn", () => {
     const narrowed = ["c"];
 
     const steps = [
-      { latest: before, moving: true, release: 0 },
-      { latest: landed, moving: true, release: 0 },
-      { latest: landed, moving: false, release: 0 },
-      { latest: before, moving: true, release: 0 },
-      { latest: narrowed, moving: true, release: 1 },
+      { latest: before, moving: true, released: false },
+      { latest: landed, moving: true, released: false },
+      { latest: landed, moving: false, released: false },
+      { latest: before, moving: true, released: false },
+      { latest: narrowed, moving: true, released: true },
     ];
 
-    const start: DrawnRows<string> = { rows: before, latest: before, moving: false, release: 0 };
     const drawn: (readonly string[])[] = [];
 
-    steps.reduce((was, now) => {
-      const next = rowsDrawn(was, now);
-      drawn.push(next.rows);
+    steps.reduce<readonly string[]>((was, now) => {
+      const next = rowsDrawn({ drawn: was, ...now });
+      drawn.push(next);
 
       return next;
-    }, start);
+    }, before);
 
     expect(drawn).toEqual([before, before, landed, landed, narrowed]);
   });
