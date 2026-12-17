@@ -780,12 +780,16 @@ it.effect(
     }),
 );
 
+const decodeKeyPrefixes = Schema.decodeUnknownSync(
+  Schema.Struct({ workspaces: Schema.Array(Schema.Struct({ keyPrefix: Schema.String })) }),
+);
+
 const decodeReadTask = Schema.decodeUnknownSync(
   Schema.Struct({ task: Schema.Struct({ id: Schema.String }) }),
 );
 
 it.effect(
-  "a task key without a workspace reads and lists in whichever of the member's workspaces its prefix names, and never in a stranger's of that prefix",
+  "list_workspaces names each workspace's key prefix, and a task key without a workspace reads and lists in whichever of the member's workspaces its prefix names, and never in a stranger's of that prefix",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* standing;
@@ -841,6 +845,7 @@ it.effect(
           return { refused: answer.isError === true, text: answer.content[0].text };
         });
 
+      const listed = yield* call(MEMBER_MCP_TOOL.LIST_WORKSPACES, {});
       const read = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: `zeph-${rows.number}` });
       const agents = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { taskId: `ZEPH-${rows.number}` });
       const unprefixed = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: `${rows.number}` });
@@ -852,6 +857,11 @@ it.effect(
 
       yield* Effect.promise(() => client.close());
 
+      expect(
+        decodeKeyPrefixes(JSON.parse(listed.text))
+          .workspaces.map(({ keyPrefix }) => keyPrefix)
+          .toSorted(),
+      ).toEqual(["AL", "ZEPH"]);
       expect(read.refused, read.text).toBe(false);
       expect(decodeReadTask(JSON.parse(read.text)).task.id).toBe(rows.task);
       expect(agents.refused, agents.text).toBe(false);
