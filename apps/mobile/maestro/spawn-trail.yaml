@@ -14,7 +14,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: spawn-trail-chat
-- tapOn: "Started .*task.*"
+- tapOn: "Started 3 tasks.*"
 - extendedWaitUntil:
     visible: "Show .* more"
     timeout: 5000
@@ -38,6 +38,12 @@ env:
       ELEMENT: "Next, someone should write the weekly digest email.*"
       DIRECTION: UP
       PARTIAL: "true"
+- tapOn:
+    text: "Started 1 task"
+    below: "Next, someone should write the weekly digest email.*"
+- extendedWaitUntil:
+    visible: "Task Weekly digest email"
+    timeout: 5000
 - tapOn: "Task Weekly digest email"
 - extendedWaitUntil:
     visible: "Origin"

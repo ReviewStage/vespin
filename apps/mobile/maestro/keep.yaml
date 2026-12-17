@@ -103,9 +103,8 @@ env:
       - assertVisible: "Copy"
       - waitForAnimationToEnd
       - takeScreenshot: keep-viewer-share
-      - swipe:
-          start: "50%, 63%"
-          end: "50%, 98%"
+      - tapOn:
+          point: "50%, 80%"
       - waitForAnimationToEnd
       - assertNotVisible: "Save Image"
       - assertVisible:
