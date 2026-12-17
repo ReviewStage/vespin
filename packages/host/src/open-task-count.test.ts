@@ -15,11 +15,13 @@ function task(id: string, status?: TaskStatus, workspaceId = "workspace"): TaskS
   };
 }
 
-test("the open count follows tasks landing, settling, reopening, moving workspace, and leaving", () => {
+test("every listener reads the open count as it follows tasks landing, settling, reopening, moving workspace, and leaving", () => {
   const following = taskListFollowing();
   const count = openTaskCount(following.collections.tasks, "workspace");
   const seen: number[] = [];
+  const otherSeen: number[] = [];
   const stop = count.listen(() => seen.push(count.read()));
+  const stopOther = count.listen(() => otherSeen.push(count.read()));
 
   following.write(1, {
     tasks: [
@@ -39,7 +41,9 @@ test("the open count follows tasks landing, settling, reopening, moving workspac
   });
   following.write(3, { tasks: [task("two", TASK_STATUS.IN_PROGRESS)] });
   stop();
+  stopOther();
 
   expect(seen).toEqual([2, 3, 1]);
+  expect(otherSeen).toEqual([2, 3, 1]);
   expect(count.read()).toBe(1);
 });

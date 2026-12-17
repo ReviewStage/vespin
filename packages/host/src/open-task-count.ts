@@ -32,42 +32,48 @@ export function openTaskCount(
     return open;
   };
 
+  const listeners = new Set<() => void>();
   let held: number | undefined;
-  let listening = 0;
+  let stop: (() => void) | undefined;
+
+  const apply = (changes: readonly ChangeMessage<TaskSummary, string>[]) => {
+    const was = held ?? 0;
+    let now = was;
+    let unknown = false;
+
+    for (const change of changes) {
+      unknown ||= change.type === "update" && change.previousValue === undefined;
+      now += counts(change.type === "delete" ? undefined : change.value);
+      now -= counts(stoodBefore(change));
+    }
+
+    held = unknown ? scan() : now;
+
+    if (held !== was) for (const heard of listeners) heard();
+  };
 
   return {
     read: () => {
-      if (listening > 0 && held !== undefined) return held;
+      if (stop !== undefined && held !== undefined) return held;
       held = scan();
 
       return held;
     },
     listen: (heard) => {
-      listening += 1;
-      held = scan();
+      listeners.add(heard);
 
-      const subscription = tasks.subscribeChanges(
-        (changes) => {
-          const was = held ?? 0;
-          let now = was;
-          let unknown = false;
-
-          for (const change of changes) {
-            unknown ||= change.type === "update" && change.previousValue === undefined;
-            now += counts(change.type === "delete" ? undefined : change.value);
-            now -= counts(stoodBefore(change));
-          }
-
-          held = unknown ? scan() : now;
-
-          if (held !== was) heard();
-        },
-        { includeInitialState: false },
-      );
+      if (stop === undefined) {
+        held = scan();
+        const subscription = tasks.subscribeChanges(apply, { includeInitialState: false });
+        stop = () => subscription.unsubscribe();
+      }
 
       return () => {
-        listening -= 1;
-        subscription.unsubscribe();
+        listeners.delete(heard);
+
+        if (listeners.size > 0) return;
+        stop?.();
+        stop = undefined;
       };
     },
   };
