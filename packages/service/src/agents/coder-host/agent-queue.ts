@@ -92,7 +92,7 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
   const handedFor = yield* hostedStoreOrUnavailable(handedForOf(agent, message.line?.sender));
   const agentSessions = yield* sessionsFor(message.userId);
 
-  const { sent } = yield* steerAgentWritten(
+  const { sent, outcome } = yield* steerAgentWritten(
     agentSessions,
     storeWriter({ tools: CODER_TOOL_SET }),
     message.userId,
@@ -149,12 +149,14 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
     );
   }
 
-  if (!handedOff) return;
+  if (!handedOff) return outcome;
   yield* dropQueuedMessage(agent.id, message).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("agent-queue: a sent message's drop failed", cause),
     ),
   );
+
+  return outcome;
 });
 
 export const claimNext = Effect.fn("web/claimNextQueued")(function* (agent: Agent) {
