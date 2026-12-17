@@ -19,14 +19,19 @@ import {
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
+  INBOX_RUN_LABEL,
+  INBOX_RUNS,
   type InboxAnyHolder,
   type InboxGroup,
+  type InboxRun,
   inboxLatestMarkdown,
   inboxPreviewMarkdown,
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import type { MessageFileChip } from "@repo/features/message-files";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
+import { TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -36,6 +41,10 @@ import {
   Button,
   EMPTY_STATE_ACTION_LOOK,
   EmptyState,
+  GROUP_HEAD,
+  GROUP_HEADING,
+  GROUP_LOOK,
+  GroupHeader,
   LIST_INSET,
   LIST_ROW_CURRENT,
   LIST_ROW_INK,
@@ -43,6 +52,7 @@ import {
   LIST_ROW_META,
   List,
   ListRow,
+  NAV_COUNT_SHOWN,
   NewAboveFrame,
   OneLine,
   QuietWords,
@@ -59,12 +69,14 @@ import {
   useDropTarget,
   useMinute,
   useNearView,
+  useRovingKeys,
   useSideSplit,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { PICTURE_STATE, pictureStateOf } from "@repo/ui/picture-read";
 import { ReplayMask, ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQueries } from "@tanstack/react-query";
+import { Schema } from "effect";
 import {
   Fragment,
   type ReactNode,
@@ -76,10 +88,14 @@ import {
   useState,
 } from "react";
 import { useAppCommand } from "../app-commands.js";
+import { groupCount } from "../desktop/sidebar-fold.js";
 import type { InboxMailThread } from "../inbox-route.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
+import { keptKey } from "../use-kept.js";
+import { useDeviceFold } from "../view-choices.js";
 import { agentName } from "./agent-model.js";
 import { lineSubject } from "./agent-ref.js";
 import { chatFileChips } from "./chat-file-chips.js";
@@ -109,6 +125,7 @@ import {
   mailListed,
   mailPicked,
   mailPickOf,
+  mailRuns,
   mailStep,
 } from "./inbox-mail-model.js";
 import { clippedLineFiles, SentMessageWords } from "./skill-chip.js";
@@ -141,6 +158,28 @@ const DETAIL_MIN = 360;
 const NO_FAILED_AGENTS: readonly never[] = [];
 
 const ROW_SELECTOR = "[data-place-key]";
+
+const NO_RUNS: readonly InboxRun[] = [];
+
+const KEPT_RUN_FOLDS = keptKey(
+  "app.inboxFoldedRuns",
+  Schema.fromJsonString(Schema.Array(Schema.Literals(INBOX_RUNS))),
+);
+
+interface RunFolds {
+  readonly folded: readonly InboxRun[];
+  readonly onFold: (run: InboxRun, fold: boolean) => void;
+}
+
+function useRunFolds(): RunFolds {
+  const staged = useAppStateSlice(selectFixtureStaged) === true;
+  const folds = useDeviceFold(VIEW_CHOICE_KEY.INBOX_FOLDED_RUNS, KEPT_RUN_FOLDS, NO_RUNS, staged);
+
+  const onFold = (run: InboxRun, fold: boolean) =>
+    folds.change((held) => [...held.filter((each) => each !== run), ...(fold ? [run] : [])]);
+
+  return { folded: folds.value, onFold };
+}
 
 type MailCard = DeckCard<InboxAnyHolder, InboxRow>;
 
@@ -538,7 +577,24 @@ function MailPanes({
 
   if (nextHold !== hold) setHold(nextHold);
 
-  const remaining = mailHeld(listed, cards, nextHold, (card) => cardPutOff(card, now));
+  const folds = useRunFolds();
+
+  const runsWalk = useRovingKeys<HTMLDivElement>({
+    stop: ROVING_STOP.CHOSEN,
+    moveTo: (item) => {
+      item.focus();
+      const key = item.closest<HTMLElement>(ROW_SELECTOR)?.dataset["placeKey"];
+
+      if (key !== undefined) pickKey(key);
+    },
+  });
+
+  const { runs, shown: remaining } = mailRuns(
+    mailHeld(listed, cards, nextHold, (card) => cardPutOff(card, now)),
+    folds.folded,
+    pick.key,
+  );
+
   const picked = mailPicked(remaining, pick);
 
   const { current, at } = picked;
@@ -622,7 +678,7 @@ function MailPanes({
 
   useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
 
-  if (remaining.length === 0) {
+  if (runs === undefined && remaining.length === 0) {
     return (
       <div ref={frame} className="flex min-h-0 flex-1 flex-col">
         {head}
@@ -658,6 +714,29 @@ function MailPanes({
     );
   }
 
+  const threadList = (shownCards: readonly MailCard[], joinsWalk: boolean) => (
+    <List
+      label={MAIL_WORDS.LIST}
+      inset={LIST_INSET.ROW}
+      onStepTo={pickKey}
+      rovingStop={ROVING_STOP.CHOSEN}
+      joinsWalk={joinsWalk}
+    >
+      {shownCards.map((card) => (
+        <ThreadRow
+          key={card.key}
+          card={card}
+          current={card.key === currentKey}
+          agents={agents.agents}
+          models={agents.models}
+          readerId={readerId}
+          readImage={readImage}
+          onPick={openKey}
+        />
+      ))}
+    </List>
+  );
+
   const listPane = (
     <NewAboveFrame
       scroller={list}
@@ -666,25 +745,25 @@ function MailPanes({
       <ScrollArea ref={list}>
         <div className="p-row-inset">
           <ReplayMask>
-            <List
-              label={MAIL_WORDS.LIST}
-              inset={LIST_INSET.ROW}
-              onStepTo={pickKey}
-              rovingStop={ROVING_STOP.CHOSEN}
-            >
-              {remaining.map((card) => (
-                <ThreadRow
-                  key={card.key}
-                  card={card}
-                  current={card.key === currentKey}
-                  agents={agents.agents}
-                  models={agents.models}
-                  readerId={readerId}
-                  readImage={readImage}
-                  onPick={openKey}
-                />
-              ))}
-            </List>
+            {runs === undefined ? (
+              threadList(remaining, false)
+            ) : (
+              <div {...runsWalk}>
+                {runs.map(({ run, cards: inRun, count, folded }) => (
+                  <GroupHeader
+                    key={run}
+                    look={GROUP_LOOK.SECTION}
+                    heading={GROUP_HEADING.NONE}
+                    head={GROUP_HEAD.STICKS}
+                    label={INBOX_RUN_LABEL[run]}
+                    count={{ ...groupCount(count, TERM.INBOX_ITEM), shown: NAV_COUNT_SHOWN.ALWAYS }}
+                    fold={{ open: !folded, onOpenChange: (open) => folds.onFold(run, !open) }}
+                  >
+                    {inRun.length === 0 ? null : threadList(inRun, true)}
+                  </GroupHeader>
+                ))}
+              </div>
+            )}
           </ReplayMask>
         </div>
       </ScrollArea>
