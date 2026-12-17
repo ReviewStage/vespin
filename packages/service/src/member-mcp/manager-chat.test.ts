@@ -343,6 +343,9 @@ it.effect(
       expect(JSON.parse(replied.text)).toMatchObject({
         delivery: STEER_OUTCOME.SENT,
         threadRoot: "a1a1a1a1",
+        note: expect.stringMatching(
+          /^Not queued: a Manager takes no queue, so this went to its chat now/u,
+        ),
       });
 
       expect(
