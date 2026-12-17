@@ -101,38 +101,6 @@ Then sign in, connect an agent plan or API key and GitHub, and ask your Chief
 of Staff for a change. See [Install](https://vespin.dev/docs/install) and
 [Your first task](https://vespin.dev/docs/quickstart).
 
-## Architecture
-
-Vespin is a TypeScript monorepo built on [Effect](https://effect.website).
-Application logic lives in `packages/`; each app in `apps/` holds what is
-specific to its platform.
-
-```
-apps/
-  desktop/       Electron app for macOS
-  web/           Web app, public site, and the hosted service's routes
-  mobile/        iOS app (Expo, SwiftUI through @expo/ui)
-  cli/           The `vespin` command-line tool
-  host/          `vespin-host`, the daemon that runs agents on your machines
-  docs/          vespin.dev/docs
-packages/
-  panel/         The UI every client mounts
-  service/       The hosted service: accounts, agents, tasks, automations, integrations
-  agent-runner/  Runs Claude Code, Codex, Cursor, or Gemini inside each sandbox
-  sandbox/       Cloud sandboxes behind one provider-neutral interface
-  host/          The Node kernel of the desktop app and the host daemon
-  database/      Postgres schema and queries (Drizzle)
-  features/      The service's contract and its clients
-  wire/          Values every side speaks, declared once as Effect Schemas
-  ui/            Design system for the web
-  ui-native/     Design system for iOS
-```
-
-Each cloud agent runs in its own Firecracker VM, started from a snapshot of its
-repository and paused between turns. Integrations such as Slack, Linear, and
-Sentry reach agents through MCP servers that Vespin hosts, so their credentials
-stay on the server.
-
 ## Development
 
 Requires Node.js 24 and the pnpm version pinned in `package.json`
