@@ -20,8 +20,8 @@ import {
   LIVED_IN_ME,
   LIVED_IN_MEMBERS,
   LIVED_IN_REPOSITORY,
-  LIVED_IN_WORKSPACE,
   LIVED_IN_WORKSPACE_ID,
+  LIVED_IN_WORKSPACES,
 } from "./lived-in-people.js";
 import {
   LIVED_IN_AGENT_PULL_REQUESTS,
@@ -71,7 +71,7 @@ export function livedInTasksView(profile: string, list: ListedTasksView): Listed
     taskAgents: LIVED_IN_AGENTS,
     taskAgentPins: LIVED_IN_PINS,
     taskSections: LIVED_IN_SECTIONS,
-    workspaces: [LIVED_IN_WORKSPACE],
+    workspaces: LIVED_IN_WORKSPACES,
     taskPullRequests: LIVED_IN_TASK_PULL_REQUESTS,
     agentPullRequests: LIVED_IN_AGENT_PULL_REQUESTS,
     ...(opened === undefined ? undefined : { activeTaskId: opened }),
@@ -235,7 +235,7 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
     },
     tasks: {
       ...openedTasks(state.tasks),
-      workspaces: [LIVED_IN_WORKSPACE],
+      workspaces: LIVED_IN_WORKSPACES,
     },
     inbox: livedInInbox(state.inbox, taskInboxes),
     [LIVE_READ.WORKSPACE_MEMBERS]: {

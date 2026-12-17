@@ -60,7 +60,7 @@ export const LIVED_IN_MEMBERS: readonly WorkspaceMember[] = [
   LIVED_IN_PEOPLE.DEAN,
 ].map(({ userId, name, email, role, pictureUrl }) => ({ userId, name, email, role, pictureUrl }));
 
-export const LIVED_IN_WORKSPACE: Workspace = {
+const LIVED_IN_WORKSPACE: Workspace = {
   id: LIVED_IN_WORKSPACE_ID,
   name: "Stage",
   slug: LIVED_IN_SLUG,
@@ -70,3 +70,20 @@ export const LIVED_IN_WORKSPACE: Workspace = {
   pictureUrl: LIVED_IN_LOGO,
   experiments: [],
 };
+
+const LIVED_IN_PERSONAL_WORKSPACE: Workspace = {
+  id: "workspace-dean",
+  name: LIVED_IN_ME.name,
+  slug: "personal",
+  role: WORKSPACE_ROLE.OWNER,
+  github: null,
+  memberCount: 1,
+  pictureUrl: LIVED_IN_ME.pictureUrl,
+  personal: true,
+  experiments: [],
+};
+
+export const LIVED_IN_WORKSPACES: readonly Workspace[] = [
+  LIVED_IN_WORKSPACE,
+  LIVED_IN_PERSONAL_WORKSPACE,
+];
