@@ -500,13 +500,31 @@ test("a Manager's card with no ask reads as done while no message is newer than 
   });
 });
 
-test("a Manager's card is titled by its first ask, else by its first message's first line", () => {
-  const asked = taskThread([message("1", 10, false)]);
+test("a Manager's card is titled by its latest open ask, else its latest ask, else its first message's first line", () => {
+  const askWith = (title: string, status: (typeof INBOX_STATUS)[keyof typeof INBOX_STATUS]) => {
+    const asked = taskThread([message("1", 10, false)], { status });
 
-  assert.deepEqual(
-    [feedEntryTitle(managerThread([asked])), feedEntryTitle(managerThread([]))],
-    ["A thread", "Two asks."],
-  );
+    return { ...asked, item: { ...asked.item, title } };
+  };
+
+  const earlierAnswered = askWith("Earlier answered ask", INBOX_STATUS.ANSWERED);
+  const newerOpen = askWith("Newer open ask", INBOX_STATUS.OPEN);
+  const earlierOpen = askWith("Earlier open ask", INBOX_STATUS.OPEN);
+  const newerAnswered = askWith("Newer answered ask", INBOX_STATUS.ANSWERED);
+
+  expect([
+    feedEntryTitle(managerThread([earlierAnswered, newerOpen])),
+    feedEntryTitle(managerThread([earlierOpen, newerOpen])),
+    feedEntryTitle(managerThread([earlierOpen, newerAnswered])),
+    feedEntryTitle(managerThread([earlierAnswered, newerAnswered])),
+    feedEntryTitle(managerThread([])),
+  ]).toEqual([
+    "Newer open ask",
+    "Newer open ask",
+    "Earlier open ask",
+    "Newer answered ask",
+    "Two asks.",
+  ]);
 });
 
 test.each([

@@ -16,6 +16,7 @@ import {
   type FeedTaskThread,
   feedEntryMark,
   feedEntryRead,
+  feedEntryStoredTitle,
   feedEntryTitle,
   feedReminderMark,
   INBOX_FEED_WORDS,
@@ -1128,7 +1129,7 @@ function ManagerThreadCard({
 }) {
   const { asks } = entry;
   const writerOpen = useWriterOpen();
-  const links = useTitleLinkNames(asks[0]?.item.title ?? "");
+  const links = useTitleLinkNames(feedEntryStoredTitle(entry) ?? "");
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const hostActs = useHostActs();

@@ -701,7 +701,9 @@ export function feedEntryStoredTitle<Holder, Item extends InboxRow, Agent extend
     case FEED_ENTRY.TASK_THREAD:
       return entry.item.title;
     case FEED_ENTRY.MANAGER_THREAD:
-      return entry.asks[0]?.item.title;
+      return (
+        entry.asks.findLast(({ item }) => item.status === INBOX_STATUS.OPEN) ?? entry.asks.at(-1)
+      )?.item.title;
     case FEED_ENTRY.AGENT_FAILED:
       return undefined;
   }
