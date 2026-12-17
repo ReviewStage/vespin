@@ -34,8 +34,20 @@ const TITLE_SIZE = {
   [PANE_BAR_SIZE.HEAD]: "text-toolbar-title font-toolbar-title",
 } as const satisfies Record<PaneBarSize, string>;
 
+export const PANE_BAR_LEAD = {
+  ROW: "row",
+  CHANNEL_TEXT: "channel-text",
+} as const;
+
+export type PaneBarLead = (typeof PANE_BAR_LEAD)[keyof typeof PANE_BAR_LEAD];
+
+const LEAD_INSET = {
+  [PANE_BAR_LEAD.ROW]: "pl-row-inset",
+  [PANE_BAR_LEAD.CHANNEL_TEXT]: "pl-row-channel-text",
+} as const satisfies Record<PaneBarLead, string>;
+
 const LEAD =
-  "ui-pane-bar-lead flex min-w-0 flex-initial items-center gap-icon-gap-compact pl-row-inset whitespace-nowrap [.ui-pane-bar-start+&]:pl-0";
+  "ui-pane-bar-lead flex min-w-0 flex-initial items-center gap-icon-gap-compact whitespace-nowrap [.ui-pane-bar-start+&]:pl-0";
 
 const START = "ui-pane-bar-start flex flex-none items-center";
 
@@ -50,7 +62,7 @@ const LOOSE_ACTIONS = "font-sans text-caption text-muted-foreground";
 const WRAPPED = "flex-wrap gap-y-0";
 
 const TITLE_ROW =
-  "ui-pane-bar-title-row order-last flex min-h-control min-w-0 basis-full items-center pl-row-inset";
+  "ui-pane-bar-title-row order-last flex min-h-control min-w-0 basis-full items-center";
 
 const TITLE_SEAT: TitleSeat = { room: ".ui-pane-bar-lead", words: ".ui-pane-bar-title" };
 
@@ -112,6 +124,7 @@ type PaneBarHeading =
 export function PaneBar({
   frame: barFrame = PANE_BAR_FRAME.RULED,
   size = PANE_BAR_SIZE.REGULAR,
+  lead = PANE_BAR_LEAD.ROW,
   start,
   mark,
   title,
@@ -125,6 +138,7 @@ export function PaneBar({
 }: PaneBarHeading & {
   frame?: PaneBarFrame | undefined;
   size?: PaneBarSize | undefined;
+  lead?: PaneBarLead | undefined;
   start?: ReactNode;
   mark?: ReactNode;
   titleReplayUnmasked?: boolean | undefined;
@@ -160,14 +174,14 @@ export function PaneBar({
     >
       {said(start) ? <div className={START}>{start}</div> : null}
       {leads ? (
-        <div className={LEAD}>
+        <div className={cn(LEAD, LEAD_INSET[lead])}>
           {said(mark) ? <span className={MARK}>{mark}</span> : null}
           {said(path) ? <div className={PATH}>{path}</div> : null}
           {wrapped ? null : words}
           {said(detail) ? <span className="ui-pane-bar-detail flex-none">{detail}</span> : null}
         </div>
       ) : null}
-      {wrapped ? <div className={TITLE_ROW}>{words}</div> : null}
+      {wrapped ? <div className={cn(TITLE_ROW, LEAD_INSET[lead])}>{words}</div> : null}
       {said(middle) ? <div className={MIDDLE}>{middle}</div> : null}
       {acts ? (
         <div className={ACTIONS}>

@@ -563,6 +563,7 @@
   );
   --spacing-channel-avatar: var(--spacing-avatar-card);
   --spacing-channel-text: calc(var(--spacing-channel-avatar) + var(--ui-space-8));
+  --spacing-row-channel-text: calc(var(--spacing-row-inset) + var(--spacing-channel-text));
   --container-thread-replies: 600px;
   --spacing-avatar-page: var(--ui-space-48);
   --spacing-avatar-masthead: 56px;

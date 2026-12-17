@@ -187,6 +187,22 @@ function FeedCardTitle({
   );
 }
 
+function FeedCardPlace({
+  unread,
+  children,
+}: {
+  unread: boolean;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <span
+      className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact ps-channel-text text-caption ${unread ? "font-ui-semibold" : ""}`}
+    >
+      {children}
+    </span>
+  );
+}
+
 export function FeedCard({
   place,
   title,
@@ -240,9 +256,7 @@ export function FeedCard({
       drop={drop}
       head={
         <>
-          <span
-            className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
-          >
+          <FeedCardPlace unread={unread}>
             <span
               className={
                 title === undefined
@@ -281,7 +295,7 @@ export function FeedCard({
             {settled === undefined || need !== undefined || reminder !== undefined ? null : (
               <MetaReason reason={{ words: settled, tone: STATUS_TONE.NEUTRAL }} />
             )}
-          </span>
+          </FeedCardPlace>
           {(actions === undefined || actions === null) && fold === undefined ? null : (
             <span className="ui-feed-card-actions flex flex-none items-center gap-ui-2">
               {actions}
@@ -304,7 +318,14 @@ export function FeedCardSkeleton({
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <FeedCardFrame head={<Skeleton width={place} />} inert>
+    <FeedCardFrame
+      head={
+        <FeedCardPlace unread={false}>
+          <Skeleton width={place} />
+        </FeedCardPlace>
+      }
+      inert
+    >
       {children}
     </FeedCardFrame>
   );
