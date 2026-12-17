@@ -14,6 +14,7 @@ import {
 } from "./inbox-wire.js";
 import {
   CHAT_ASK,
+  CHAT_ASK_SURFACE,
   CHAT_THREAD_LINE,
   type ChatThreadAsk,
   chatAnswerShown,
@@ -392,10 +393,24 @@ describe("a Manager's settled ask on its own chat message", () => {
   it.each([
     { said: "withdrew", thread: [WITHDRAWN_ASK, WITHDRAW_NOTE] },
     { said: "replaced", thread: [replaced] },
-  ])("stands whole, every option unpicked, once the Manager $said it", ({ thread }) => {
+  ])(
+    "stands whole in its thread, every option unpicked, once the Manager $said it",
+    ({ thread }) => {
+      const item: InboxItem = { ...WITHDRAWN_ITEM, thread };
+
+      expect(chatSetAsideAsk(inboxRowOf(item), item.thread, CHAT_ASK_SURFACE.THREAD)).toEqual(
+        thread[0]?.ask,
+      );
+    },
+  );
+
+  it.each([
+    { said: "withdrew", thread: [WITHDRAWN_ASK, WITHDRAW_NOTE] },
+    { said: "replaced", thread: [replaced] },
+  ])("draws no options in the main chat once the Manager $said it", ({ thread }) => {
     const item: InboxItem = { ...WITHDRAWN_ITEM, thread };
 
-    expect(chatSetAsideAsk(inboxRowOf(item), item.thread)).toEqual(thread[0]?.ask);
+    expect(chatSetAsideAsk(inboxRowOf(item), item.thread, CHAT_ASK_SURFACE.CHAT)).toBe(undefined);
   });
 
   it("drops a resolved-without-answer ask from the agent's chat message", () => {
@@ -412,7 +427,7 @@ describe("a Manager's settled ask on its own chat message", () => {
 
     const item: InboxItem = { ...WITHDRAWN_ITEM, thread: [resolvedAsk] };
 
-    expect(chatSetAsideAsk(inboxRowOf(item), item.thread)).toBe(undefined);
+    expect(chatSetAsideAsk(inboxRowOf(item), item.thread, CHAT_ASK_SURFACE.THREAD)).toBe(undefined);
   });
 
   it("stands withdrawn as its row says, over an open copy the device kept before the withdraw", () => {
@@ -427,7 +442,7 @@ describe("a Manager's settled ask on its own chat message", () => {
 
     const row = inboxRowOf({ ...WITHDRAWN_ITEM, thread: [WITHDRAWN_ASK, WITHDRAW_NOTE] });
 
-    expect(chatSetAsideAsk(row, [keptOpen])).toEqual(WITHDRAWN_ASK.ask);
+    expect(chatSetAsideAsk(row, [keptOpen], CHAT_ASK_SURFACE.THREAD)).toEqual(WITHDRAWN_ASK.ask);
   });
 
   it("stands from the messages kept on the device once its message has fallen out of its row's digest", () => {
@@ -442,9 +457,9 @@ describe("a Manager's settled ask on its own chat message", () => {
 
     const thread = [WITHDRAWN_ASK, WITHDRAW_NOTE, ...later];
 
-    expect(chatSetAsideAsk(inboxRowOf({ ...WITHDRAWN_ITEM, thread }), thread)).toEqual(
-      WITHDRAWN_ASK.ask,
-    );
+    expect(
+      chatSetAsideAsk(inboxRowOf({ ...WITHDRAWN_ITEM, thread }), thread, CHAT_ASK_SURFACE.THREAD),
+    ).toEqual(WITHDRAWN_ASK.ask);
   });
 });
 

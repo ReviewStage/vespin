@@ -8,6 +8,7 @@ import { CHAT_ASK_FOCUS } from "@repo/features/ios-chat-ask-route";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
+  CHAT_ASK_SURFACE,
   type ChatThreadAsk,
   chatAskOf,
   chatThreadAsk,
@@ -344,6 +345,7 @@ export function useChatAskDrawing({
           files: rowFiles(itemId),
           openPage,
         }),
+        thread === undefined ? CHAT_ASK_SURFACE.CHAT : CHAT_ASK_SURFACE.THREAD,
       );
     },
     [mergedByMessage, thread, messagesOf, readerId, links, rowFiles, openPage, inPlace],
