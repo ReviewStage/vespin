@@ -289,7 +289,7 @@ Coding agents and Managers, newest first, 50 a page, with each one's status, mod
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace to list, by the slug list_workspaces answered; leave it out to list every workspace the member belongs to in one answer. (1–48 characters) |
+| `workspace` | string | The workspace to list, by the slug list_workspaces answered; leave it out to list every workspace the member belongs to in one answer, or with a taskId that task's agents in whichever of them it stands in. (1–48 characters) |
 | `taskId` | string | Only the agents on this task, by the id a listed agent's task answered or its key, such as ACME-42; leave it out for the whole workspace. (1–64 characters) |
 | `words` | string | Only the agents whose title, task's name, repository, or (for a Manager) instructions hold each of these words, whatever their case and punctuation, so a project's name finds its Manager and tasks; leave it out for every agent. (1–200 characters) |
 | `repository` | string | Only the agents working in this repository, as owner/name; leave it out for every repository. (up to 140 characters) |
