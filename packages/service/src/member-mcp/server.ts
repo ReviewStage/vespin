@@ -41,9 +41,8 @@ const SERVER_INSTRUCTIONS =
   "message, a run, or a queue change that hands a message on with " +
   `${MEMBER_MCP_TOOL.WAIT_FOR_AGENT}, passing the waitCursor the call answered where it ` +
   "answered one, so the wait never answers a turn that ended before it (without one, an " +
-  "`ended` at once may be the turn before: read its transcript, and wait again with the " +
-  "cursor that wait answered while the turn you asked for has not come), then read a " +
-  `Manager's answer with ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} and a coding agent's work with ` +
+  "`ended` at once may be the turn before), then read a Manager's answer with " +
+  `${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} and a coding agent's work with ` +
   `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}. A message or an inbox thread write is the ` +
   "member's own and reaches its agent at once, which takes it up in its next turn. A tool " +
   "never reopens a task or brings an agent back, so one to an agent that is archived, or " +

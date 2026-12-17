@@ -167,7 +167,7 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
   }
 });
 
-export const changeAgentQueue = Effect.fn("web/changeAgentQueue")(function* (
+export const changedAgentQueue = Effect.fn("web/changeAgentQueue")(function* (
   userId: string,
   agent: Agent,
   body: AgentQueueChange,
@@ -184,5 +184,11 @@ export const changeAgentQueue = Effect.fn("web/changeAgentQueue")(function* (
 
   const queue = yield* found(readAgentQueue(userId, agent.id));
 
-  return wireQueue(queue, yield* DateTime.nowAsDate);
+  return {
+    queue: wireQueue(queue, yield* DateTime.nowAsDate),
+    handedOn: body.change === QUEUE_CHANGE.STEER || Option.isSome(claimed),
+  };
 });
+
+export const changeAgentQueue = (userId: string, agent: Agent, body: AgentQueueChange) =>
+  Effect.map(changedAgentQueue(userId, agent, body), ({ queue }) => queue);

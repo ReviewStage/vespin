@@ -67,10 +67,21 @@ import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
 import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
+import { RUN_STATUS } from "@repo/features/turn-run";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACTION_RESULT_STATUS, MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, DateTime, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
+import {
+  Clock,
+  DateTime,
+  Effect,
+  Fiber,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
 import { NEW_MEMORY } from "../agents/memory-tools.js";
@@ -80,6 +91,7 @@ import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
 import type { PageSandbox } from "../pages/page-links.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
+import { endedAt } from "../testing/agent-turns.js";
 import { openAskOf } from "../testing/agents-app-support.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import {
@@ -2235,6 +2247,92 @@ it.effect(
       expect(deleted).toMatchObject({
         status: ACTION_RESULT_STATUS.ACCEPTED,
         queue: { messages: [] },
+      });
+    }),
+);
+
+it.effect(
+  "a queue change that hands a message on answers a waitCursor, whose wait holds past the turn before it and answers the agent's reply",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* memberMcpStanding();
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const agent = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+        const id = yield* openTaskAgent(member.userId, workspace, task.id);
+        const opened = Option.getOrThrow(yield* readAgent(member.userId, id));
+        const now = yield* Clock.currentTimeMillis;
+        yield* endedAt(opened, RUN_STATUS.SUCCEEDED, now, "Read the floor plan.");
+        yield* pauseAgentQueue(id, QUEUE_PAUSE.STOPPED);
+
+        return opened;
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return JSON.parse(answer.content[0].text);
+        });
+
+      const queued = yield* call(MEMBER_MCP_TOOL.MESSAGE_AGENT, {
+        agentId: agent.id,
+        text: "Seat the guests.",
+        queue: true,
+      });
+
+      const edited = yield* call(MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE, {
+        agentId: agent.id,
+        change: { change: QUEUE_CHANGE.EDIT, messageId: queued.messageId, text: "Seat them." },
+      });
+
+      const resumed = yield* call(MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE, {
+        agentId: agent.id,
+        change: { change: QUEUE_CHANGE.RESUME },
+      });
+
+      const waitOn = () =>
+        call(MEMBER_MCP_TOOL.WAIT_FOR_AGENT, { agentId: agent.id, cursor: resumed.waitCursor });
+
+      const held = yield* Effect.forkChild(waitOn());
+
+      const before = yield* TestClock.adjust("10 seconds").pipe(
+        Effect.andThen(Effect.sync(() => held.pollUnsafe() !== undefined)),
+        Effect.repeat({ until: (done) => done }),
+        Effect.andThen(Fiber.join(held)),
+      );
+
+      const now = yield* Clock.currentTimeMillis;
+
+      yield* endedAt(agent, RUN_STATUS.SUCCEEDED, now, "Seated them by the window.").pipe(
+        Effect.provide(services),
+      );
+
+      const replied = yield* waitOn();
+
+      yield* Effect.promise(() => client.close());
+
+      expect(edited).not.toHaveProperty("waitCursor");
+      expect(resumed).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        waitCursor: expect.any(String),
+      });
+      expect(before).toMatchObject({ outcome: AGENT_WAIT_OUTCOME.STILL_WORKING });
+      expect(replied).toMatchObject({
+        outcome: AGENT_WAIT_OUTCOME.ENDED,
+        latest: "Said: Seated them by the window.",
       });
     }),
 );
