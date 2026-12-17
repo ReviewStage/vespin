@@ -110,6 +110,7 @@ import {
   isRefusedForGood,
   isSandboxError,
   SANDBOX_CALL,
+  type SandboxCall,
   type SandboxError,
   type SandboxFile,
   SandboxGone,
@@ -936,6 +937,13 @@ function launchRefusalsOf(failure: { readonly _tag: string }) {
   };
 }
 
+const LAUNCH_GONE_CALLS: ReadonlySet<SandboxCall> = new Set([
+  SANDBOX_CALL.GET_OR_CREATE,
+  SANDBOX_CALL.RESUME,
+  SANDBOX_CALL.FS_WRITE,
+  SANDBOX_CALL.CMD,
+]);
+
 function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) {
     return failure.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE;
@@ -945,7 +953,9 @@ function mayTakeAgain(failure: { readonly _tag: string }): boolean {
 
   if (failure instanceof BlobStoreFailure) return failure.reason === BLOB_STORE_FAILURE.REQUEST;
 
-  if (failure instanceof SandboxGone) return failure.call === SANDBOX_CALL.GET_OR_CREATE;
+  if (failure instanceof SandboxGone) {
+    return failure.call !== undefined && LAUNCH_GONE_CALLS.has(failure.call);
+  }
 
   return failure instanceof SqlError || failure instanceof EffectDrizzleQueryError;
 }
@@ -2123,7 +2133,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               harness.ahead(agent),
               filesWritten(runnerPlace, sent).pipe(
                 Effect.map(Option.some),
-                Effect.catchIf(sandboxEnding, () => Effect.succeedNone),
+                Effect.catchIf(
+                  (failure) => sandboxGone(failure) || sandboxEnding(failure),
+                  () => Effect.succeedNone,
+                ),
               ),
               signInRenewed(agent, runnerPlace).pipe(
                 Effect.catch((failure) =>

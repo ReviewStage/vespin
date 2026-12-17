@@ -128,6 +128,7 @@ export function runnerSandboxApi(
 ) {
   const hooks: Hooks = {};
   const failCreate = { remaining: 0 };
+  const failWrite = { remaining: 0, status: 409, message: "machine is stopped; start it first" };
   const unreadable = new Set<string>();
   const failStart = { remaining: 0, status: 502 };
   const commands: FakeCommand[] = [];
@@ -140,6 +141,12 @@ export function runnerSandboxApi(
         failCreate.remaining -= 1;
 
         return { status: NOT_FOUND, message: "the create was refused" };
+      }
+
+      if (call === MEMORY_CALL.WRITE && failWrite.remaining > 0) {
+        failWrite.remaining -= 1;
+
+        return { status: failWrite.status, message: failWrite.message };
       }
 
       if (call === MEMORY_CALL.GET && unreadable.has(name)) {
@@ -238,6 +245,7 @@ export function runnerSandboxApi(
     goneSnapshots: state.goneSnapshots,
     failStart,
     failCreate,
+    failWrite,
     unreadable,
     exit,
     idleStop,
