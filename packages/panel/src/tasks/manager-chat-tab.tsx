@@ -118,7 +118,6 @@ import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
 import { selectDemoRun } from "../demo-run.js";
-import { DemoStarters } from "../demo-starters.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
@@ -174,7 +173,7 @@ import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { useChiefComposerAsks } from "./chief-composer.js";
 import { ChiefModelsUnread, isOwnChiefOfStaff, useChiefBox } from "./chief-setup.js";
-import { ChiefStartCard, useChiefStart } from "./chief-welcome.js";
+import { ChiefStartCard, DemoStartCard, useChiefStart } from "./chief-welcome.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import {
   AskQuietMessage,
@@ -1650,9 +1649,16 @@ function ManagerChatTabBody({
       readerThreads?.filter((thread) => thread.agentId === agent.id).length,
     );
 
-  const demo = useAppStateSlice(selectDemoRun);
+  const demo = useAppStateSlice(selectDemoRun) === true;
   const start = useChiefStart(agent, control.models, written, chief && !demo);
-  const starts = start.shown !== CHIEF_START_SHOWN.NONE;
+
+  const demoFresh =
+    demo &&
+    chief &&
+    composer.sent.length === 0 &&
+    view.messages.every((line) => line.message.authorKind !== MANAGER_CHAT_AUTHOR.PERSON);
+
+  const starts = demo ? demoFresh : start.shown !== CHIEF_START_SHOWN.NONE;
   const seeksStart = chief && shown && !written && !olderFailed && !olderOut;
 
   useEffect(() => {
@@ -1863,7 +1869,11 @@ function ManagerChatTabBody({
     if (row.kind === CHAT_ROW.DAY) return <ChatDayRule at={row.at} />;
 
     if (row.kind === CHAT_ROW.SETUP)
-      return <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />;
+      return demo ? (
+        <DemoStartCard onStart={composer.sendWords} />
+      ) : (
+        <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />
+      );
 
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
@@ -1953,17 +1963,6 @@ function ManagerChatTabBody({
               <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
             </CallPlaceProvider>
             {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
-            {chief ? (
-              <DemoStarters
-                shown={
-                  composer.sent.length === 0 &&
-                  !(chat?.messages ?? []).some(
-                    (each) => each.authorKind === MANAGER_CHAT_AUTHOR.PERSON,
-                  )
-                }
-                onStart={(prompt) => composer.sendWords(prompt)}
-              />
-            ) : null}
             <div className="manager-chat-box contents" ref={boxRef}>
               {chatBox.dock({
                 box,

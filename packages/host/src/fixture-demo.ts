@@ -62,7 +62,7 @@ function storyLines({ links }: DemoStory): readonly DemoLine[] {
       id: "demo-welcome",
       ago: 2 * MINUTE,
       by: MANAGER_CHAT_AUTHOR.AGENT,
-      text: `Morning, Ada. The ${links.releaseManager} has five agents working through the release backlog. Pick a starter below to watch a run from your ask to a merged pull request, or ask me anything.`,
+      text: `Morning, Ada. The ${links.releaseManager} has four agents working through the release backlog, and nothing needs you yet.`,
     },
   ];
 }
@@ -81,7 +81,7 @@ function replyWords({ links }: DemoStory): Readonly<Record<DemoReply, string>> {
   return {
     [DEMO_REPLY.REVIEW]: `${links.pullRequest} is open, and its tests wait on one rule: who may withdraw a pending invite. Pick the invitations starter to watch an agent finish it.`,
     [DEMO_REPLY.INBOX]: `${links.inbox} holds only what needs you: the decisions and reviews your agents can't settle alone. Start the invitations run and you'll see one land there within seconds.`,
-    [DEMO_REPLY.PARALLEL]: `The ${links.releaseManager} has five agents working at once on the release backlog. Its Overview tab shows them side by side, with their pull requests.`,
+    [DEMO_REPLY.PARALLEL]: `The ${links.releaseManager} has four agents working at once on the release backlog. Its Overview tab shows them side by side, with their pull requests.`,
     [DEMO_REPLY.ACCOUNT]:
       "Want me on your own repositories? Sign in with GitHub, or download the Mac app, and I'll set up your first Managers.",
     [DEMO_REPLY.GENERAL]:
@@ -91,7 +91,7 @@ function replyWords({ links }: DemoStory): Readonly<Record<DemoReply, string>> {
 
 const REPLY_CUES: readonly { readonly reply: DemoReply; readonly cue: RegExp }[] = [
   { reply: DEMO_REPLY.REVIEW, cue: /\b(?:pr|pull|review|diff|merge|#128)\b/iu },
-  { reply: DEMO_REPLY.INBOX, cue: /\b(?:inbox|decide|decision|ask|withdraw)\b/iu },
+  { reply: DEMO_REPLY.INBOX, cue: /\b(?:inbox|decide|decision|ask|withdraw|needs?|waiting)\b/iu },
   { reply: DEMO_REPLY.PARALLEL, cue: /\b(?:agents?|parallel|tasks?|status|progress)\b/iu },
   {
     reply: DEMO_REPLY.ACCOUNT,
@@ -198,6 +198,25 @@ function pressed(
     case DEMO_PRESS.EDIT:
       return withEditPress(messages, each.press);
   }
+}
+
+export function demoManagerOpening(
+  story: DemoStory,
+  speaker: DemoSpeaker,
+  opening: { readonly text: string; readonly at: number },
+): AppManagerChat {
+  return {
+    messages: [
+      message(story.person, speaker, {
+        id: `demo-opening-${speaker.id}`,
+        seq: 1,
+        at: opening.at,
+        by: MANAGER_CHAT_AUTHOR.AGENT,
+        text: opening.text,
+        threadRoot: null,
+      }),
+    ],
+  };
 }
 
 export function demoChatAgents(): ReadonlySet<string> {

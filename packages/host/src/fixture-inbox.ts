@@ -34,6 +34,7 @@ import {
 } from "@repo/features/agent-view";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_FAILURE,
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
@@ -241,6 +242,7 @@ import {
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { EXPERIMENT } from "@repo/settings";
+import { TURN_STATUS } from "@repo/wire";
 import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
@@ -278,6 +280,7 @@ import {
   demoEdited,
   demoIntegrations,
   demoManagerChat,
+  demoManagerOpening,
   demoPinned,
   demoReacted,
 } from "./fixture-demo.js";
@@ -289,6 +292,7 @@ import {
   demoRunAnswered,
   demoRunAskedAt,
   demoRunBegunAt,
+  demoRunKickoff,
   demoRunMerged,
   demoRunMoment,
   demoRunMovedAt,
@@ -314,6 +318,7 @@ import {
 } from "./fixture-device-messages.js";
 import {
   FIXTURE_ENDED_AGENT_IDS,
+  fixtureAlertsTranscript,
   fixtureEndedAgent,
   fixtureEndedTranscript,
 } from "./fixture-ended-agents.js";
@@ -1885,9 +1890,18 @@ const SWEEP_PULL_REQUESTS = SWEEP_AGENTS.flatMap((agent, index) =>
       ],
 );
 
+const ALERTS_TURN = "d637f97a-b2e3-4f0c-87ce-e3f4051627b5";
+
 const FAILED_ALERTS_AGENT: AgentSummary = {
   ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.FAILED, 2 * HOUR),
   readThrough: LANDED - 2 * HOUR,
+  turnId: ALERTS_TURN,
+  turn: {
+    id: ALERTS_TURN,
+    queuedAt: LANDED - 2 * HOUR,
+    status: TURN_STATUS.FAILED,
+    failure: AGENT_FAILURE.SANDBOX,
+  },
 };
 
 function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
@@ -3379,6 +3393,8 @@ const TODOS_TRANSCRIPT = fixtureTodosTranscript(LANDED - TODOS_AGENT_AGO, ADA);
 
 const ORCHESTRATOR_TRANSCRIPT = fixtureOrchestratorTranscript(LANDED - ORCHESTRATOR_AGO, ADA);
 
+const ALERTS_TRANSCRIPT = fixtureAlertsTranscript(LANDED - 2 * HOUR, ADA);
+
 const ENDED_TRANSCRIPTS = new Map(
   FIXTURE_ENDED_AGENT_IDS.map((agentId) => [
     agentId,
@@ -4135,6 +4151,7 @@ function stagedTranscripts(
     },
     [AGENT.ROUNDING]: { ...held[AGENT.ROUNDING], [OWN_TRANSCRIPT]: { rows: ROUNDING_TRANSCRIPT } },
     [AGENT.DIGEST]: { ...held[AGENT.DIGEST], [OWN_TRANSCRIPT]: { rows: DIGEST_TRANSCRIPT } },
+    [AGENT.ALERTS]: { ...held[AGENT.ALERTS], [OWN_TRANSCRIPT]: { rows: ALERTS_TRANSCRIPT } },
     [AGENT.MANAGER]: {
       ...held[AGENT.MANAGER],
       [OWN_TRANSCRIPT]: {
@@ -4786,6 +4803,56 @@ function priorityAppState(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
+const DEMO_QUIET_MANAGERS: ReadonlyMap<string, { readonly text: string; readonly at: number }> =
+  new Map([
+    [
+      AGENT.DOCS_MANAGER,
+      {
+        text: "The docs site matches the last release. I'll start an agent when a page falls behind the code.",
+        at: LANDED - DAY,
+      },
+    ],
+    [
+      AGENT.ALERTS_MANAGER,
+      {
+        text: "Usage and error alerts have been quiet all week. I'll tell you here when one needs you.",
+        at: LANDED - 3 * DAY,
+      },
+    ],
+    [
+      AGENT.TRIAGE_MANAGER,
+      {
+        text: "Two issues came in overnight. Both are filed as tasks, and neither needs you.",
+        at: LANDED - 2 * DAY,
+      },
+    ],
+  ]);
+
+const DEMO_OPENED = new WeakMap<AppStateSnapshot, AppStateSnapshot>();
+
+function demoOpenedAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const held = DEMO_OPENED.get(state);
+
+  if (held !== undefined) return held;
+  const chats = state[LIVE_READ.MANAGER_CHAT];
+
+  const opened = [...DEMO_QUIET_MANAGERS].flatMap(([agentId, opening]) => {
+    if (chats[agentId] !== undefined) return [];
+    const speaker = { id: agentId, name: stagedAgent(agentId)?.title ?? "" };
+
+    return [[agentId, { rows: demoManagerOpening(DEMO_STORY, speaker, opening) }] as const];
+  });
+
+  const laid = {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT]: { ...chats, ...Object.fromEntries(opened) },
+  };
+
+  DEMO_OPENED.set(state, laid);
+
+  return laid;
+}
+
 function demoChatsAppState(state: AppStateSnapshot): AppStateSnapshot {
   const chats = state[LIVE_READ.MANAGER_CHAT];
   const told = [...demoChatAgents()].filter((agentId) => agentId !== AGENT.CHIEF_OF_STAFF);
@@ -4928,8 +4995,20 @@ function demoRunItem(item: InboxItem, moment: DemoRunMoment | undefined): InboxI
 
   if (askedAt === undefined) return undefined;
 
+  const kickoff = demoRunKickoff();
+
   const asked = {
     ...item,
+    ...(kickoff === undefined
+      ? undefined
+      : {
+          fromMessage: {
+            agentId: AGENT.CHIEF_OF_STAFF,
+            chatId: kickoff,
+            how: FROM_MESSAGE_HOW.NAMED,
+            requesterUserId: ADA.userId,
+          },
+        }),
     ...(item.thread === undefined
       ? undefined
       : { thread: item.thread.map((each) => ({ ...each, createdAt: askedAt })) }),
@@ -5023,7 +5102,7 @@ export function inboxAppState(
   if (state.run.profile === RUN_PROFILE.INBOX_PRIORITY) return priorityAppState(laid);
 
   if (state.run.profile === RUN_PROFILE.DEMO) {
-    return demoRunAppState(demoChatsAppState(laid), Date.now());
+    return demoRunAppState(demoChatsAppState(demoOpenedAppState(laid)), Date.now());
   }
 
   return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
