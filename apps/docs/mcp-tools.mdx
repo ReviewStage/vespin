@@ -693,7 +693,7 @@ Reads one part of a pull request: its overview, checks, conversation, or changes
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered: required with repository; leave it out with agentId, whose agent settles it. (1–48 characters) |
+| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered, with repository; leave it out for whichever of the member's workspaces holds the repository, and with agentId, whose agent settles it. (1–48 characters) |
 | `agentId` | string | A coding agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1–36 characters) |
 | `repository` | string | The pull request's repository, as owner/name, one the workspace's GitHub installation reaches, with number; leave it out with agentId. (up to 140 characters) |
 | `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
@@ -717,7 +717,7 @@ Marks files viewed or not viewed.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered: required with repository; leave it out with agentId, whose agent settles it. (1–48 characters) |
+| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered, with repository; leave it out for whichever of the member's workspaces holds the repository, and with agentId, whose agent settles it. (1–48 characters) |
 | `agentId` | string | A coding agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1–36 characters) |
 | `repository` | string | The pull request's repository, as owner/name, one the workspace's GitHub installation reaches, with number; leave it out with agentId. (up to 140 characters) |
 | `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
@@ -733,7 +733,7 @@ Reads a pull request's chapters.
 | `agentId` | string | An agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1–36 characters) |
 | `repository` | string | The repository whose pull request to read, as owner/name, with number; leave it out with agentId. (up to 140 characters) |
 | `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
-| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered: required with repository; leave it out with agentId, whose agent settles it. (1–48 characters) |
+| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered, with repository; leave it out for whichever of the member's workspaces holds the repository, and with agentId, whose agent settles it. (1–48 characters) |
 
 ### generate_pull_request_chapters
 
@@ -744,7 +744,7 @@ Generates chapters on your own key of the provider you name, Anthropic or OpenAI
 | `agentId` | string | An agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1–36 characters) |
 | `repository` | string | The repository whose pull request to read, as owner/name, with number; leave it out with agentId. (up to 140 characters) |
 | `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
-| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered: required with repository; leave it out with agentId, whose agent settles it. (1–48 characters) |
+| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered, with repository; leave it out for whichever of the member's workspaces holds the repository, and with agentId, whose agent settles it. (1–48 characters) |
 | `provider` | `anthropic` \| `openai`, required | The provider whose API key the member saved to generate on, one of the chaptersProviders list_models answers. |
 
 ## Comments
@@ -853,7 +853,7 @@ Reads an issue or pull request's title, state, and author.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces holds the repository. (1–48 characters) |
 | `repository` | string, required | The repository, by its full name (owner/name), as list_repositories lists it. (up to 140 characters) |
 | `number` | integer, required | The issue's or pull request's number in the repository. (at least 1) |
 
