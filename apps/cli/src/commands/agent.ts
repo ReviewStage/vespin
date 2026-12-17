@@ -758,6 +758,7 @@ const sendCommand = Command.make(
 
       const text = yield* readInput(file);
       const { hosted } = yield* session;
+      const clientKey = Option.getOrElse(namedId, () => crypto.randomUUID());
 
       const queues =
         queue &&
@@ -765,7 +766,7 @@ const sendCommand = Command.make(
         (yield* askService(hosted.agents.read, { id })).agent.kind !== AGENT_KIND.MANAGER;
 
       if (queues) {
-        const messageId = Option.getOrElse(namedId, () => crypto.randomUUID());
+        const messageId = clientKey;
 
         const answered = yield* askService(
           hosted.messages.queue,
@@ -805,7 +806,7 @@ const sendCommand = Command.make(
           hosted.messages.chatSend,
           {
             params: { id },
-            body: { text, clientKey: crypto.randomUUID(), threadRoot: thread.value },
+            body: { text, clientKey, threadRoot: thread.value },
           },
           HOSTED_DEADLINE.STEER,
           THREAD_REPLY_REFUSAL_WORDS,
@@ -832,7 +833,7 @@ const sendCommand = Command.make(
 
       const { agent } = yield* askService(
         hosted.messages.send,
-        { params: { id }, body: { text, clientKey: crypto.randomUUID() } },
+        { params: { id }, body: { text, clientKey } },
         HOSTED_DEADLINE.STEER,
       );
 

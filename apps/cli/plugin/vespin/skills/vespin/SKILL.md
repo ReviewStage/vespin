@@ -52,7 +52,7 @@ Read a tool's own description before you call it: it says when to call it, and w
 - `start_agent`: Start a new coding agent as the member
 - `create_manager`: Make a new Manager in a workspace the member belongs to, as the member's own New Manager would
 - `message_agent`: Send a coding agent or Manager the member can see a message, by its id, as the member's own words, as their composer would
-- `change_agent_queue`: Change the queue of a coding agent or Manager the member may message, by its id, as their queue controls would
+- `change_agent_queue`: Change the queue of a coding agent the member may message, by its id, as their queue controls would
 - `stop_agent`: Stop a coding agent or Manager the member can see, by its id, as their Stop button would
 - `update_agent`: Change a coding agent or Manager the member can see, by its id, as the member's own menu, model chip, and composer would
 - `archive_agent`: Archive a coding agent or Manager the member can see, by its id, as the member's own Archive agent would, the archive recorded as the member's own
