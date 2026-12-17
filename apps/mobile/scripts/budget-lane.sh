@@ -3,13 +3,17 @@ set -euo pipefail
 
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 REPOSITORY=$(CDPATH= cd -- "$APP_DIRECTORY/../.." && pwd)
-USAGE="usage: $0 [--trace] <simulator udid> <output directory> [<previous budgets.json>]"
+USAGE="usage: $0 [--trace] [--seconds <s>] <simulator udid> <output directory> [<previous budgets.json>]"
 
 trace=()
-if [[ "${1:-}" == "--trace" ]]; then
-    trace=(--trace)
-    shift
-fi
+seconds=240
+while (($# > 0)); do
+    case "$1" in
+    --trace) trace=(--trace); shift ;;
+    --seconds) seconds=${2:?"--seconds needs a value"}; shift 2 ;;
+    *) break ;;
+    esac
+done
 if (($# < 2 || $# > 3)); then
     echo "$USAGE" >&2
     exit 2
@@ -21,7 +25,7 @@ previous=${3:-}
 failed=0
 for scale in 1 3; do
     echo "budget lane at ${scale}x"
-    "$APP_DIRECTORY/scripts/busy-account.sh" --scale "$scale" ${trace[@]+"${trace[@]}"} \
+    "$APP_DIRECTORY/scripts/busy-account.sh" --scale "$scale" --seconds "$seconds" ${trace[@]+"${trace[@]}"} \
         --flow "$APP_DIRECTORY/maestro/rig/input-lag.yaml" "$udid" "$output/${scale}x" || failed=1
 done
 
