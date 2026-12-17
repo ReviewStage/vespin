@@ -2,7 +2,6 @@ import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { CLI_EXIT, type CliExit } from "@repo/features/cli-exit";
 import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { valueKind } from "@repo/wire";
 import { Console, Effect, Exit, Layer, Stdio } from "effect";
 import { CliConfig, CliError, Command, GlobalFlag } from "effect/cli";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -11,7 +10,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { COMMANDS } from "./commands/index.js";
 import { VERSION } from "./commands/version.js";
 import { GLOBAL_FLAGS } from "./flags.js";
-import { CommandFailed } from "./output.js";
+import { CommandFailed, unexpectedFailureLine } from "./output.js";
 
 const EXIT_CODES_HELP = [
   `${CLI_EXIT.OK} done`,
@@ -62,12 +61,8 @@ function ended(cause: unknown): Effect.Effect<CliExit> {
   if (cause instanceof CommandFailed) return Effect.as(Console.error(cause.message), cause.exit);
 
   if (CliError.isCliError(cause)) return Effect.succeed(CLI_EXIT.USAGE);
-  const kind = cause instanceof Error ? cause.name : valueKind(cause);
 
-  return Effect.as(
-    Console.error(`${PRODUCT_NAME} CLI failed unexpectedly (${kind}).`),
-    CLI_EXIT.REFUSED,
-  );
+  return Effect.as(Console.error(unexpectedFailureLine(cause)), CLI_EXIT.REFUSED);
 }
 
 NodeRuntime.runMain(
