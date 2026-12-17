@@ -13,6 +13,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
+import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
 import { claimedRedPullRequestNotice } from "@repo/database/models/red-pull-requests";
 import { updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -26,8 +27,14 @@ import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_PAYER, type AgentPullRequest } from "@repo/features/agent-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
+import { RUN_STATUS } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { GITHUB_LINE_EVENT, MESSAGE_CHANNEL, type WireBoundaryInput } from "@repo/wire";
+import {
+  GITHUB_LINE_EVENT,
+  MESSAGE_CHANNEL,
+  TURN_STATUS,
+  type WireBoundaryInput,
+} from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Exit, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
@@ -38,6 +45,7 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
+import { endedAt } from "../testing/agent-turns.js";
 import {
   connectWorkspaceGitHub,
   type FakeGitHub,
@@ -56,6 +64,7 @@ import {
 } from "./agent-wakes.js";
 import { GitHubApp } from "./github-app.js";
 import { LINK_OUTCOME } from "./github-installations.js";
+import { postTurnToGitHub } from "./github-mentions.js";
 import { githubWebhookApp } from "./github-webhook-app.js";
 import { unqueuedPullRequestDueCheck } from "./unqueued-pull-requests.js";
 
@@ -608,6 +617,54 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         );
 
         assert.deepEqual(started, []);
+      }),
+  );
+  it.effect(
+    "an agent's answer to a mention is posted on GitHub with every credential redacted and its links kept",
+    () =>
+      Effect.gen(function* () {
+        const { github, agent } = yield* openAgent({
+          state: "open",
+          merged: false,
+          conclusion: "success",
+        });
+        yield* recordGitHubMentionAgent({
+          agentId: agent.id,
+          userId: agent.userId,
+          repository: RELAY_FULL_NAME,
+          number: 41,
+        });
+        const jwt = `eyJ${"a".repeat(20)}.${"b".repeat(20)}.${"c".repeat(20)}`;
+        const token = `ghp_${"f".repeat(36)}`;
+        const link = `https://github.com/${RELAY_FULL_NAME}/blob/main/packages/invitations/src/expiry.ts`;
+        const pull = "https://github.com/ReviewStage/vespin/pull/15290";
+
+        const turnId = yield* endedAt(
+          agent,
+          RUN_STATUS.SUCCEEDED,
+          yield* Clock.currentTimeMillis,
+          `Pushed with ${token} after curl -H "Authorization: Bearer ${jwt}" passed.\n\nThe fix is in [expiry.ts](${link}), as ${pull} did.`,
+        );
+
+        yield* postTurnToGitHub(
+          {
+            userId: agent.userId,
+            conversationId: agent.conversationId,
+            turnId,
+            status: TURN_STATUS.SETTLED,
+            failure: null,
+            failureDetail: null,
+            ranMs: 0,
+          },
+          Option.some(agent),
+        ).pipe(Effect.provide(github.layer));
+
+        const [posted] = appWrites(github);
+        assert.ok(posted !== undefined, "nothing was posted on GitHub");
+        expect(posted.path).toBe("/41/comments");
+        expect(JSON.parse(posted.body).body).toContain(
+          `Pushed with [redacted] after curl -H "Authorization: [redacted] passed.\n\nThe fix is in [expiry.ts](${link}), as ${pull} did.\n\n[Open in `,
+        );
       }),
   );
   it.effect(
