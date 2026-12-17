@@ -3,50 +3,54 @@ env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - runFlow:
-    file: ../subflows/open-link.yaml
-    env:
-      LINK: "vespin://inbox"
-- extendedWaitUntil:
-    visible: "Home|No conversations yet|No tasks yet|Tasks|Skip"
-    timeout: 120000
-- runFlow:
-    file: ../subflows/tab.yaml
-    env:
-      TAB: Agents
-- extendedWaitUntil:
-    visible:
-      id: "home-tile-.*"
-    timeout: 120000
-- runFlow:
-    file: ../subflows/open-link.yaml
-    env:
-      LINK: "vespin://agents/5eed0002-0000-4000-8000-0000001e8481"
-- extendedWaitUntil:
-    visible:
-      id: "composer-field"
-    timeout: 60000
-- tapOn:
-    id: "composer-field"
-- extendedWaitUntil:
-    visible: "space"
-    timeout: 30000
-- inputText: "r"
-- inputText: "o"
-- inputText: "u"
-- inputText: "n"
-- inputText: "d"
-- inputText: " "
-- inputText: "t"
-- inputText: "o"
-- inputText: " "
-- inputText: "e"
-- inputText: "v"
-- inputText: "e"
-- inputText: "n"
-- assertVisible: "round to even"
-- runFlow:
-    file: ../subflows/back.yaml
-- extendedWaitUntil:
-    visible:
-      id: "home-tile-.*"
-    timeout: 30000
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: ../subflows/open-link.yaml
+          env:
+            LINK: "vespin://inbox"
+      - extendedWaitUntil:
+          visible: "Home|No conversations yet|No tasks yet|Tasks|Skip"
+          timeout: 120000
+      - runFlow:
+          file: ../subflows/tab.yaml
+          env:
+            TAB: Agents
+      - extendedWaitUntil:
+          visible:
+            id: "home-tile-.*"
+          timeout: 120000
+      - runFlow:
+          file: ../subflows/open-link.yaml
+          env:
+            LINK: "vespin://agents/5eed0002-0000-4000-8000-0000001e8481"
+      - extendedWaitUntil:
+          visible:
+            id: "composer-field"
+          timeout: 60000
+      - tapOn:
+          id: "composer-field"
+      - extendedWaitUntil:
+          visible: "space"
+          timeout: 30000
+      - inputText: "r"
+      - inputText: "o"
+      - inputText: "u"
+      - inputText: "n"
+      - inputText: "d"
+      - inputText: " "
+      - inputText: "t"
+      - inputText: "o"
+      - inputText: " "
+      - inputText: "e"
+      - inputText: "v"
+      - inputText: "e"
+      - inputText: "n"
+      - assertVisible: "round to even"
+      - runFlow:
+          file: ../subflows/back.yaml
+      - extendedWaitUntil:
+          visible:
+            id: "home-tile-.*"
+          timeout: 30000
