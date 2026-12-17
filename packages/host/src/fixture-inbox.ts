@@ -4837,7 +4837,7 @@ function demoOpenedAppState(state: AppStateSnapshot): AppStateSnapshot {
   const chats = state[LIVE_READ.MANAGER_CHAT];
 
   const opened = [...DEMO_QUIET_MANAGERS].flatMap(([agentId, opening]) => {
-    if (chats[agentId] !== undefined) return [];
+    if ((chats[agentId]?.rows?.messages.length ?? 0) > 0) return [];
     const speaker = { id: agentId, name: stagedAgent(agentId)?.title ?? "" };
 
     return [[agentId, { rows: demoManagerOpening(DEMO_STORY, speaker, opening) }] as const];
