@@ -23,7 +23,7 @@ import { MEMBER_MCP_TOOLS, type MemberMcpServices, type MemberMcpToolResult } fr
 
 const SERVER_INFO = { name: `${PRODUCT_NAME}`, version: "1.0.0" } as const;
 
-export const SERVER_INSTRUCTIONS =
+const SERVER_INSTRUCTIONS =
   `In ${PRODUCT_NAME}, a member works through tasks with agents. In each workspace, Managers ` +
   "own areas of work, each named by the first line of its instructions, and the member's " +
   "Chief of Staff is their point person; work flows through them as tasks, which coding " +
