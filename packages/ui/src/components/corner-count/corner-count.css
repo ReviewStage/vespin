@@ -20,6 +20,7 @@
     font-weight: var(--ui-type-emphasis-weight);
     line-height: var(--ui-space-16);
     text-align: center;
+    white-space: nowrap;
   }
 
   .ui-corner-count[data-place="inline"] {

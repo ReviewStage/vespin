@@ -83,7 +83,7 @@ export function WordFileChip({
   const openCommentsOf = here ? onOpenComments : undefined;
 
   return openComments > 0 ? (
-    <span className="me-ui-24">
+    <span className="me-ui-4">
       <PictureCommentCount
         count={openComments}
         unread={unreadComments}
