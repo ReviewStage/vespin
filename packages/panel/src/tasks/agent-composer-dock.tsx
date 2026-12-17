@@ -113,13 +113,17 @@ function DrawnComposerDock({
   suggestsIn?: string | undefined;
 }): ReactNode {
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
+
   const followsSuggestion =
     suggestsIn !== undefined && onUnarchive === undefined && continuedNote === undefined;
+
   const suggestions = useQuery(agentSuggestionQuery(followsSuggestion ? agent.id : undefined)).data;
+
   const suggestion =
     suggestions === undefined
       ? undefined
       : (suggestions.find((row) => row.threadRoot === suggestsIn) ?? null);
+
   const queueEditing = queue?.editing;
   const shared = useSharedUnarchive(onUnarchive);
 
