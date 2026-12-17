@@ -70,6 +70,13 @@ function toolResult(result: MemberMcpToolResult): CallToolResult {
   return isRefusal(answer) ? { content, isError: true } : { content };
 }
 
+const MEMBER_MCP_TOOL_SPAN = {
+  NAME: "web/memberMcpTool",
+  METHOD: "mcp.method.name",
+  TOOL: "gen_ai.tool.name",
+  TOOLS_CALL: "tools/call",
+} as const;
+
 const TOOL_FAILED_RESULT: CallToolResult = {
   content: [{ type: "text", text: TOOL_FAILED }],
   isError: true,
@@ -91,6 +98,12 @@ async function throughDoor(
         TOOL_FAILED_RESULT,
       ),
     ),
+    Effect.withSpan(MEMBER_MCP_TOOL_SPAN.NAME, {
+      attributes: {
+        [MEMBER_MCP_TOOL_SPAN.METHOD]: MEMBER_MCP_TOOL_SPAN.TOOLS_CALL,
+        [MEMBER_MCP_TOOL_SPAN.TOOL]: name,
+      },
+    }),
     Effect.provide(agentSandbox),
     Effect.provideService(WorkspacePlugin, workspaces),
     Effect.provideService(AdmittedMember, member),

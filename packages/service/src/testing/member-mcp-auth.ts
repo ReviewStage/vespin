@@ -16,7 +16,7 @@ import type { WireRecord } from "@repo/wire";
 import { betterAuth } from "better-auth";
 import { jwt } from "better-auth/plugins";
 import { drizzle } from "drizzle-orm/pglite";
-import { Clock, Effect, Layer, type Redacted, Schema } from "effect";
+import { Clock, type Context, Effect, Layer, type Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import type * as HttpClient from "effect/http/HttpClient";
 import { vi } from "vitest";
@@ -202,6 +202,7 @@ export interface MemberMcpStandingOptions {
   readonly catalog?: readonly OfferedModel[];
   readonly pageSandbox?: PageSandbox;
   readonly blobStore?: Layer.Layer<never>;
+  readonly requestContext?: Context.Context<never>;
 }
 
 export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
@@ -258,7 +259,7 @@ export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
     yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
 
     const fetch = (input: string | URL | Request, init?: RequestInit) =>
-      web.handler(new Request(input, init));
+      web.handler(new Request(input, init), options.requestContext);
 
     return { auth, fetch, services, heard: harness.heard };
   });

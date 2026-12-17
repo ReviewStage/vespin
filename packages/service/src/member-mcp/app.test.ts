@@ -86,6 +86,7 @@ import {
   REVISION,
   signUp,
 } from "../testing/member-mcp-auth.js";
+import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
 import { MEMBER_MCP_PATH, MEMBER_MCP_SCOPE } from "./resource.js";
 import { SHOWN_PICTURE_BOUNDS } from "./shown-results.js";
 import { MEMBER_MCP_TOOL } from "./tools.js";
@@ -148,6 +149,21 @@ const decodeAnswer = Schema.decodeUnknownSync(
     isError: Schema.optionalKey(Schema.Boolean),
     content: Schema.Tuple([Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })]),
   }),
+);
+
+const decodeSpans = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      items: Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          attributes: Schema.optionalKey(
+            Schema.Record(Schema.String, Schema.Struct({ value: Schema.Unknown })),
+          ),
+        }),
+      ),
+    }),
+  ),
 );
 
 const ORIGIN = MEMBER_MCP_TEST.ORIGIN;
@@ -1588,4 +1604,48 @@ it.effect(
         queue: { messages: [] },
       });
     }),
+);
+
+it.effect("a tool call reaches Sentry as a span naming the tool, and never its input", () =>
+  Effect.gen(function* () {
+    const sentry = recordingSentry();
+    const query = `member words ${randomUUID()}`;
+
+    yield* Effect.gen(function* () {
+      const { auth, fetch } = yield* memberMcpStanding({
+        requestContext: yield* Effect.context<never>(),
+      });
+
+      const { cookie } = yield* Effect.promise(() => signUp(auth));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      yield* Effect.promise(() =>
+        client.callTool({
+          name: MEMBER_MCP_TOOL.SEARCH_MEMORY,
+          arguments: { workspace: "workspace-elsewhere", query },
+        }),
+      );
+    }).pipe(Effect.provide(sentry.layer));
+
+    const spans = sentOfType(sentry.sent, "span").flatMap((item) => decodeSpans(item.text).items);
+
+    expect(
+      spans
+        .filter((span) => span.name === "web/memberMcpTool")
+        .map(({ attributes }) => ({
+          method: attributes?.["mcp.method.name"]?.value,
+          tool: attributes?.["gen_ai.tool.name"]?.value,
+        })),
+    ).toEqual([{ method: "tools/call", tool: MEMBER_MCP_TOOL.SEARCH_MEMORY }]);
+    expect(JSON.stringify(spans)).not.toContain(query);
+  }),
 );
