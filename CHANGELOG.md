@@ -74,6 +74,165 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.64.0 — 2026-12-17
+
+### Message search
+
+Search messages across chats, threads, and tasks from the new Search page or the
+⌘K command palette, with matching snippets and your own messages ranked first.
+
+[#15107](https://github.com/ReviewStage/vespin/pull/15107)
+[#15105](https://github.com/ReviewStage/vespin/pull/15105)
+[#15101](https://github.com/ReviewStage/vespin/pull/15101)
+[#15093](https://github.com/ReviewStage/vespin/pull/15093)
+[#15176](https://github.com/ReviewStage/vespin/pull/15176)
+[#15169](https://github.com/ReviewStage/vespin/pull/15169)
+[#15173](https://github.com/ReviewStage/vespin/pull/15173)
+
+### Comment reviews, unread tracking, and edit history
+
+Comment on any picture or standalone Page, batch picture comments into a single
+review for the agent, track unread threads with dots and an Unread filter, and
+inspect a comment's edit history.
+
+[#15084](https://github.com/ReviewStage/vespin/pull/15084)
+[#15094](https://github.com/ReviewStage/vespin/pull/15094)
+[#15085](https://github.com/ReviewStage/vespin/pull/15085)
+[#15228](https://github.com/ReviewStage/vespin/pull/15228)
+[#15200](https://github.com/ReviewStage/vespin/pull/15200)
+[#15186](https://github.com/ReviewStage/vespin/pull/15186)
+[#15180](https://github.com/ReviewStage/vespin/pull/15180)
+[#15209](https://github.com/ReviewStage/vespin/pull/15209)
+[#15210](https://github.com/ReviewStage/vespin/pull/15210)
+[#15211](https://github.com/ReviewStage/vespin/pull/15211)
+[#15214](https://github.com/ReviewStage/vespin/pull/15214)
+[#15219](https://github.com/ReviewStage/vespin/pull/15219)
+
+### Needs your call and Needs your look in Inbox
+
+Your Inbox now splits Manager messages into Needs your call for asks waiting on
+a decision and Needs your look for updates, results, and alerts, while quiet
+replies stay out of your unread count.
+
+[#15081](https://github.com/ReviewStage/vespin/pull/15081)
+[#15078](https://github.com/ReviewStage/vespin/pull/15078)
+
+### Drag and drop across chats, Inbox, and sidebar
+
+Drop files, pictures, text, or links onto any Manager or coding agent row in the
+sidebar, an Inbox card, or a chat window to attach them straight into a reply.
+
+[#15088](https://github.com/ReviewStage/vespin/pull/15088)
+[#15191](https://github.com/ReviewStage/vespin/pull/15191)
+[#15177](https://github.com/ReviewStage/vespin/pull/15177)
+[#15182](https://github.com/ReviewStage/vespin/pull/15182)
+[#15184](https://github.com/ReviewStage/vespin/pull/15184)
+[#15091](https://github.com/ReviewStage/vespin/pull/15091)
+
+### Improvements
+
+- Review Manager and automation proposals with Create and Edit… buttons to
+  adjust details before creating
+  ([#15053](https://github.com/ReviewStage/vespin/pull/15053))
+- Hide Page comment pins from the page menu or with Shift+C, see open threads on
+  the page outline, and group overlapping pins automatically
+  ([#15165](https://github.com/ReviewStage/vespin/pull/15165),
+  [#15162](https://github.com/ReviewStage/vespin/pull/15162),
+  [#15158](https://github.com/ReviewStage/vespin/pull/15158),
+  [#15161](https://github.com/ReviewStage/vespin/pull/15161),
+  [#15155](https://github.com/ReviewStage/vespin/pull/15155),
+  [#15154](https://github.com/ReviewStage/vespin/pull/15154),
+  [#15156](https://github.com/ReviewStage/vespin/pull/15156))
+- Press ⌘F to find inside Drafts & Sent, a Manager's Pinned tab, and the Search
+  page
+  ([#15198](https://github.com/ReviewStage/vespin/pull/15198),
+  [#15197](https://github.com/ReviewStage/vespin/pull/15197),
+  [#15199](https://github.com/ReviewStage/vespin/pull/15199))
+- Quoted messages now show attached pictures as inline chips inside the quote
+  card
+  ([#15221](https://github.com/ReviewStage/vespin/pull/15221))
+- Typing a bare `@` now lists Managers at the top of the mention menu
+  ([#15227](https://github.com/ReviewStage/vespin/pull/15227),
+  [#15224](https://github.com/ReviewStage/vespin/pull/15224))
+- Managers now show a pinned count on their Pinned tab and hide their Inbox tab
+  when empty
+  ([#15151](https://github.com/ReviewStage/vespin/pull/15151),
+  [#15157](https://github.com/ReviewStage/vespin/pull/15157))
+- Coding agents now share your workspace-wide GitHub App access and clone
+  unseeded cloud repositories in the background
+  ([#15193](https://github.com/ReviewStage/vespin/pull/15193),
+  [#15195](https://github.com/ReviewStage/vespin/pull/15195))
+- Agents now tell you when a full disk stops a turn and offer to start a fresh
+  agent, and Managers automatically rotate a full sandbox
+  ([#15057](https://github.com/ReviewStage/vespin/pull/15057),
+  [#15220](https://github.com/ReviewStage/vespin/pull/15220),
+  [#15223](https://github.com/ReviewStage/vespin/pull/15223))
+- Manage Slack app tokens under Settings › Workspace › Slack as "Slack apps for
+  Managers"
+  ([#15159](https://github.com/ReviewStage/vespin/pull/15159))
+- Manage every supported model provider from `vespin keys` and the Connect agent
+  card
+  ([#14047](https://github.com/ReviewStage/vespin/pull/14047))
+
+### Fixes
+
+- Fixed Manager threads in Inbox not showing the latest open ask's title
+  ([#15234](https://github.com/ReviewStage/vespin/pull/15234))
+- Fixed Inbox answers appearing in the wrong Manager ask thread
+  ([#15231](https://github.com/ReviewStage/vespin/pull/15231))
+- Fixed withdrawn asks showing their reason twice or matching the wrong chat row
+  ([#15201](https://github.com/ReviewStage/vespin/pull/15201),
+  [#15204](https://github.com/ReviewStage/vespin/pull/15204))
+- Fixed before-and-after videos not autoplaying in the attachment viewer
+  ([#15208](https://github.com/ReviewStage/vespin/pull/15208))
+- Fixed Page comment pins overlapping list numbers or sitting inside text blocks
+  ([#15215](https://github.com/ReviewStage/vespin/pull/15215),
+  [#15152](https://github.com/ReviewStage/vespin/pull/15152))
+- Fixed Managers not reading comments on pictures copied into their chat
+  ([#15222](https://github.com/ReviewStage/vespin/pull/15222))
+- Fixed context menus staying open when clicking the button that opened them
+  ([#15128](https://github.com/ReviewStage/vespin/pull/15128))
+- Fixed a Manager's working animation playing outside its sidebar row, header,
+  and working line
+  ([#15160](https://github.com/ReviewStage/vespin/pull/15160))
+- Fixed "Back to the feed" appearing in Inbox when you had not navigated from
+  the feed
+  ([#15153](https://github.com/ReviewStage/vespin/pull/15153))
+- Fixed agents waking on pull request checks before CI ran or when no workflows
+  exist
+  ([#15118](https://github.com/ReviewStage/vespin/pull/15118),
+  [#15120](https://github.com/ReviewStage/vespin/pull/15120))
+- Fixed commands failing on This Mac right after a local agent resumes
+  ([#15171](https://github.com/ReviewStage/vespin/pull/15171),
+  [#15170](https://github.com/ReviewStage/vespin/pull/15170))
+- Fixed `vespin` CLI not explaining when a thread reply is queued while its
+  Manager starts
+  ([#15077](https://github.com/ReviewStage/vespin/pull/15077))
+- Fixed cloud agent sends failing immediately when the sandbox provider is
+  temporarily unavailable
+  ([#15233](https://github.com/ReviewStage/vespin/pull/15233),
+  [#15205](https://github.com/ReviewStage/vespin/pull/15205),
+  [#15129](https://github.com/ReviewStage/vespin/pull/15129))
+- Fixed drops onto a Manager row or chat composer being lost while the editor
+  loads
+  ([#15183](https://github.com/ReviewStage/vespin/pull/15183),
+  [#15181](https://github.com/ReviewStage/vespin/pull/15181))
+
+### Misc
+
+- Updated bundled smolvm to 1.41.3
+  ([#15171](https://github.com/ReviewStage/vespin/pull/15171))
+- Updated `PRIVACY.md` to a concise category-level policy and refreshed
+  `README.md` with getting-started steps
+  ([#15126](https://github.com/ReviewStage/vespin/pull/15126),
+  [#15127](https://github.com/ReviewStage/vespin/pull/15127))
+- Updated Settings › Billing to label cost sections as Spend and clarified
+  wording on Workspace machines, Connected accounts, and pull request footers
+  ([#15150](https://github.com/ReviewStage/vespin/pull/15150),
+  [#15124](https://github.com/ReviewStage/vespin/pull/15124),
+  [#15149](https://github.com/ReviewStage/vespin/pull/15149),
+  [#15164](https://github.com/ReviewStage/vespin/pull/15164))
+
 ## 0.63.0 — 2026-12-15
 
 ### Inbox Focus view
