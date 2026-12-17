@@ -13,7 +13,8 @@ import { memberLinkWrittenSchema } from "./task-assignee.js";
 import { writtenMention } from "./written-mentions.js";
 
 const TASK_MANAGER_WORDS =
-  "The Manager the task is under, apart from its assignee, by its agent mention link as " +
+  "The Manager the task is under, apart from its assignee, by its id as " +
+  `${AGENT_TOOL.LIST_AGENTS} answers it, or its agent mention link as ` +
   `${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.LIST_AGENTS} names it, ` +
   `\`[@Name](${LINK_ORIGIN}/<workspace>/agent/<id>)\`, or its address alone; an unarchived ` +
   "Manager of the task's workspace. null for none.";
@@ -25,7 +26,12 @@ export const TASK_MANAGER_INPUT = describeWire(taskManagerWrittenSchema, TASK_MA
 const isAgentId = Schema.is(wireUuidSchema);
 
 export function managerIdOf(written: string): string | undefined {
-  const mention = memberMentionOf(written);
+  const trimmed = written.trim();
+  const bare = trimmed.toLowerCase();
+
+  if (isAgentId(bare)) return bare;
+
+  const mention = memberMentionOf(trimmed);
 
   return mention?.kind === MENTION_KIND.AGENT && isAgentId(mention.agentId)
     ? mention.agentId

@@ -3534,7 +3534,7 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
   );
 });
 
-test("update_task puts a task under a Manager by its agent link, which read_task and list_tasks answer back unless the Manager is its starter's alone to see, and refuses any agent that is no Manager of the workspace", async () => {
+test("update_task puts a task under a Manager by its agent link or bare id, which read_task and list_tasks answer back unless the Manager is its starter's alone to see, and refuses any agent that is no Manager of the workspace", async () => {
   const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -3578,10 +3578,21 @@ test("update_task puts a task under a Manager by its agent link, which read_task
     [put.manager],
   );
 
+  for (const manager of [release.id, ` ${release.id.toUpperCase()} `]) {
+    const named = taskOf(
+      await call(AGENT_TOOL.UPDATE_TASK, { taskId: tasks.invitations, manager }, "call-bare"),
+    );
+
+    assert.equal(named.manager, put.manager, JSON.stringify(named));
+  }
+
   for (const manager of [
     agentLink(agents.teammates.id),
     agentLink(foreign.id),
+    agents.teammates.id,
+    foreign.id,
     "Release, please",
+    release.id.slice(0, -1),
   ]) {
     assert.deepEqual(await call(AGENT_TOOL.UPDATE_TASK, { taskId: tasks.invitations, manager }), {
       status: ACTION_RESULT_STATUS.REJECTED,
