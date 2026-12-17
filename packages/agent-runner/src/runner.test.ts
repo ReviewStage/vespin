@@ -688,12 +688,7 @@ it.effect(
         assert.ok(options.disallowedTools?.includes(tool), tool);
       }
 
-      expect(
-        typeof options.settings === "object" ? options.settings.skillOverrides : undefined,
-      ).toEqual({
-        loop: "off",
-        schedule: "off",
-      });
+      expect(options.settings).toMatchObject({ skillOverrides: { loop: "off", schedule: "off" } });
 
       const { mcpServers, ...rest } = options;
       assert.deepEqual(mcpServers?.team, {
