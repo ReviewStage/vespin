@@ -2170,8 +2170,8 @@ const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
     `${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} takes, and how many messages stand \`ahead\` of it, or ` +
     `\`handed-on\` where the agent stood idle and it goes at once, unconfirmed, since a refusal puts it back and pauses the queue; and \`paused\` with why where ` +
     `the queue stands paused, which sends nothing until ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it. ` +
-    "A Manager takes no queue: queue true posts to its chat at once, as false does, and its " +
-    "answer's `note` says it was not queued.",
+    "A Manager takes no queue: queue true posts to its chat as false does, and its answer's " +
+    "`note` says it was not queued.",
   input: MessageAgentInputSchema,
   annotations: ADDITIVE,
   run: (asked) =>
