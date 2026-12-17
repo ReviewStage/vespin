@@ -139,6 +139,17 @@ const decodeAgentGroups = Schema.decodeUnknownSync(
   }),
 );
 
+const decodeInboxGroups = Schema.decodeUnknownSync(
+  Schema.Struct({
+    workspaces: Schema.Array(
+      Schema.Struct({
+        workspace: Schema.Struct({ id: Schema.String }),
+        threads: Schema.Array(Schema.Struct({ id: Schema.String })),
+      }),
+    ),
+  }),
+);
+
 const decodeWorkspaces = Schema.decodeUnknownSync(
   Schema.Struct({
     member: Schema.Struct({ userId: Schema.String, mention: Schema.String }),
@@ -493,7 +504,7 @@ it.effect(
 );
 
 it.effect(
-  "a member with several workspaces lists the one a list names, or every one of theirs where a list of agents names none, reads their own tasks, agents, and inbox, and reads, answers, or changes nothing of a workspace they are not in, an agent's pull request among it",
+  "a member with several workspaces lists the one a list names, or every one of theirs where a list of agents or the inbox names none, reads their own tasks, agents, and inbox, and reads, answers, or changes nothing of a workspace they are not in, an agent's pull request among it",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* standing;
@@ -573,6 +584,9 @@ it.effect(
       const everywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, {});
       const pagedEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { offset: 20 });
       const inbox = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { workspace: slugOf(rows.own) });
+      const inboxEverywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, {});
+      const pagedInboxEverywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { offset: 20 });
+      const ownThreadAnywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { threadId: rows.ownItem });
 
       const strangers = yield* Effect.forEach(
         [
@@ -592,6 +606,7 @@ it.effect(
             MEMBER_MCP_TOOL.READ_INBOX,
             { workspace: slugOf(rows.own), threadId: rows.strangerItem },
           ],
+          [MEMBER_MCP_TOOL.READ_INBOX, { threadId: rows.strangerItem }],
           [
             MEMBER_MCP_TOOL.ANSWER_ASK,
             {
@@ -752,6 +767,24 @@ it.effect(
         !everywhere.text.includes(rows.elsewhere) && !everywhere.text.includes(rows.strangerAgent),
       );
       assert.equal(pagedEverywhere.refused, true, pagedEverywhere.text);
+      expect(
+        decodeInboxGroups(JSON.parse(inboxEverywhere.text))
+          .workspaces.map(({ workspace, threads }) => [workspace.id, threads.map(({ id }) => id)])
+          .toSorted(),
+        "an inbox read naming no workspace answers each of the member's workspaces, and only theirs",
+      ).toEqual(
+        [
+          [rows.own, [rows.ownItem]],
+          [rows.second, []],
+        ].toSorted(),
+      );
+      expect(inboxEverywhere.text).not.toContain(rows.elsewhere);
+      expect(inboxEverywhere.text).not.toContain(rows.strangerItem);
+      expect(pagedInboxEverywhere.refused, pagedInboxEverywhere.text).toBe(true);
+      expect(
+        decodeThreadRead(JSON.parse(ownThreadAnywhere.text)).thread.id,
+        "a thread read naming no workspace finds the thread in the member's own workspace",
+      ).toBe(rows.ownItem);
 
       for (const refused of strangers) {
         assert.equal(refused.refused, true, refused.text);

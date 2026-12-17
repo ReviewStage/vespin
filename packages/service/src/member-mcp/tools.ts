@@ -896,11 +896,11 @@ const ACROSS_WORKSPACES_REFUSAL = {
     "slug its group answered, with the nextOffset that group answered.",
 } as const;
 
-const ACROSS_WORKSPACES_AGENTS_WORDS =
+const acrossWorkspacesWords = (rows: string) =>
   "Leave workspace out to list every workspace the member belongs to in one answer: " +
   `workspaces, one group each in the order ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answers them, ` +
   "each naming its workspace (id, slug, name, keyPrefix) beside that workspace's own list, at " +
-  `most ${ACROSS_WORKSPACES_BOUNDS.GROUP_ROWS} agents a group, with nextOffset where more ` +
+  `most ${ACROSS_WORKSPACES_BOUNDS.GROUP_ROWS} ${rows} a group, with nextOffset where more ` +
   "stand, which offset reads on by with that workspace named; once the answer passes about " +
   `${ACROSS_WORKSPACES_BOUNDS.ANSWER_CHARS} characters, each group left answers cut instead, ` +
   "to list by naming its workspace, and omittedWorkspaces counts those past even that, which " +
@@ -927,7 +927,7 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     "name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the " +
     "Managers alone, archived, startedBy, taskStatus, or pullRequest to narrow it further, or " +
     `a taskId for one task's agents. ${FIND_FIRST_WORDS} ` +
-    `${ACROSS_WORKSPACES_AGENTS_WORDS} A taskId alone names its workspace. Failed covers a session that ` +
+    `${acrossWorkspacesWords("agents")} A taskId alone names its workspace. Failed covers a session that ` +
     "ended for good, which no message reaches again; an agent still running long after its " +
     "last activity may have lost its session.",
   input: ListAgentsInputSchema,
@@ -3448,7 +3448,14 @@ const READ_INBOX_REFUSAL = {
 } as const;
 
 const ReadInboxInputSchema = Schema.Struct({
-  workspace: WORKSPACE_INPUT,
+  workspace: Schema.optionalKey(
+    describeWire(
+      WORKSPACE_SLUG,
+      `The workspace to read, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered; leave ` +
+        "it out to list every workspace the member belongs to in one answer, or to read a " +
+        "threadId in whichever of them it stands.",
+    ),
+  ),
   threadId: Schema.optionalKey(
     describeWire(
       wireUuidSchema,
@@ -3512,18 +3519,44 @@ const READ_INBOX_TOOL = memberMcpTool({
     `which ${MEMBER_MCP_TOOL.ANSWER_ASK} takes, with openAsk holding it where it is older than ` +
     `the page. A page holds the latest messages up to about ${MEMBER_INBOX_BOUNDS.THREAD_CHARS} ` +
     "characters, and older, where earlier messages stand, is the before that reads the page " +
-    `before it. ${WORKSPACE_WORDS}`,
+    `before it. ${acrossWorkspacesWords("threads")} A threadId read with workspace left out ` +
+    "finds the thread in whichever of the member's workspaces it stands.",
   input: ReadInboxInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace, threadId, before, ...asked }) =>
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
+
+      if (workspace === undefined) {
+        const workspaces = yield* listWorkspaces(member.userId);
+
+        if (threadId !== undefined) {
+          return yield* readMemberThread(
+            member.userId,
+            workspaces.map(({ id }) => id),
+            { threadId, before },
+          );
+        }
+
+        if (before !== undefined) {
+          return agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD);
+        }
+
+        if (asked.offset !== undefined) {
+          return agentToolRejected(ACROSS_WORKSPACES_REFUSAL.OFFSET);
+        }
+
+        return yield* readAcrossWorkspaces(workspaces, "threads", (workspaceId) =>
+          readMemberInbox(member.userId, workspaceId, asked),
+        );
+      }
+
       const listed = yield* listedWorkspace(member.userId, workspace);
 
       if (Result.isFailure(listed)) return agentToolRejected(listed.failure);
 
       if (threadId !== undefined) {
-        return yield* readMemberThread(member.userId, listed.success, { threadId, before });
+        return yield* readMemberThread(member.userId, [listed.success], { threadId, before });
       }
 
       if (before !== undefined) return agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD);
