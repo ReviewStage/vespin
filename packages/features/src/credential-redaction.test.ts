@@ -84,6 +84,9 @@ it("a one-line summary keeps its paths and loses every credential, a path's segm
   expect(redactCredentialsKeepingPaths("token abcdefghijklmnop/qrstuvwxyz012345 refused")).toBe(
     "token [redacted] refused",
   );
+  expect(redactCredentialsKeepingPaths(`token ${"a".repeat(20)}/${"b".repeat(24)} refused`)).toBe(
+    "token [redacted] refused",
+  );
   expect(
     redactCredentialsKeepingPaths("Read: /tmp/run-1002/workspace-repository/b1chiyjxr/output"),
   ).toBe("Read: /tmp/run-1002/workspace-repository/b1chiyjxr/output");

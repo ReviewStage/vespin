@@ -262,7 +262,7 @@ it.layer(getTestDB())("a failed turn's phone alert", (it) => {
 });
 
 it.layer(getTestDB())("a finished turn's phone alert", (it) => {
-  it.effect("redacts a credential in what the agent last said", () => {
+  it.effect("redacts a credential in what the agent last said, one Markdown split included", () => {
     const sender = recordingApnsSender();
 
     return Effect.gen(function* () {
@@ -276,7 +276,7 @@ it.layer(getTestDB())("a finished turn's phone alert", (it) => {
         agent,
         RUN_STATUS.SUCCEEDED,
         yield* Clock.currentTimeMillis,
-        `Pushed with ${github} and it passed.`,
+        `Pushed with ${github} and **sk-fix**ture0001 and it passed.`,
       );
 
       yield* pushedFor({
@@ -290,7 +290,7 @@ it.layer(getTestDB())("a finished turn's phone alert", (it) => {
       });
 
       expect(sender.sent.at(-1)?.payload.aps.alert?.body).toBe(
-        "Pushed with [redacted] and it passed.",
+        "Pushed with [redacted] and [redacted] and it passed.",
       );
     }).pipe(
       Effect.provide(dueCheckListener),

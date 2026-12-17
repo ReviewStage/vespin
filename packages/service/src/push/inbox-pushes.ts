@@ -218,6 +218,13 @@ function bodyWords(text: string): string {
   return clippedWords(markdownPlainText(text), ALERT_BOUND.BODY_CHARS);
 }
 
+function saidWords(text: string): string {
+  return clippedWords(
+    redactCredentialsKeepingPaths(markdownPlainText(text)),
+    ALERT_BOUND.BODY_CHARS,
+  );
+}
+
 function titleWords(title: string): string {
   const plain = markdownPlainText(title).replaceAll("\n", " ");
 
@@ -605,7 +612,7 @@ function replyWords(agent: Agent, turnId: string) {
     (journal) => {
       const [newest] = journal.ok ? journal.value : [];
       const said = newest === undefined ? undefined : lastSaid(newest.message);
-      const words = said === undefined ? "" : bodyWords(redactCredentialsKeepingPaths(said));
+      const words = said === undefined ? "" : saidWords(said);
 
       return words === "" ? TURN_FINISHED_BODY : words;
     },
