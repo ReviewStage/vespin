@@ -162,7 +162,7 @@ describe("mentionOffer category order", () => {
     const offered = mentionOffer(allSources, "");
     const browse = offered.groups.find((group) => group.title === "Browse");
 
-    expect(offered.groups.map((group) => group.title)).toEqual(["Suggested", "Browse"]);
+    expect(offered.groups.map((group) => group.title)).toEqual(["Managers", "Suggested", "Browse"]);
     expect(browse?.rows.map((item) => item.name)).toEqual([
       "Managers",
       "Agents",
@@ -201,6 +201,23 @@ describe("mentionOffer category order", () => {
       "Apps",
       "MCP servers",
     ]);
+  });
+
+  it("offers the workspace's Managers above Suggested on a bare @, in their order, four at most", () => {
+    const managers = ["chief", "release", "billing", "triage", "docs"].map((id) =>
+      row(MENTION_OFFER_KIND.AGENT, id),
+    );
+
+    const [first, second] = mentionOffer({ ...allSources, managers }, "").groups.map((group) => ({
+      title: group.title,
+      rows: group.rows.map((item) => ("id" in item ? item.id : item.name)),
+    }));
+
+    expect(first).toEqual({
+      title: "Managers",
+      rows: ["chief", "release", "billing", "triage", "Show 1 more"],
+    });
+    expect(second).toEqual({ title: "Suggested", rows: ["suggested"] });
   });
 
   it("offers a Manager above a coding agent of the same name, and keeps each to its own kind", () => {
