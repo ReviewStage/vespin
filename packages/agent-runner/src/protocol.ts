@@ -775,6 +775,10 @@ const CURSOR_KEY_REFUSED_CODES: ReadonlySet<string> = new Set([
   "INVALID_AUTH_ID",
   "AUTH_TOKEN_NOT_FOUND",
   "AUTH_TOKEN_EXPIRED",
+  "NOT_HIGH_ENOUGH_PERMISSIONS",
+  "AGENT_REQUIRES_LOGIN",
+  "unauthenticated",
+  "permission_denied",
 ]);
 
 const CURSOR_AUTHENTICATION_ERROR = "AuthenticationError";

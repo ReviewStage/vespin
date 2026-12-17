@@ -52,6 +52,7 @@ import { Clock, Duration, Effect, ErrorReporter, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { DUE_CHECK_ACTED } from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
 import {
@@ -963,6 +964,71 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           written.every((turn) => turn.failureDetail?.includes(CURSOR_KEY_REFUSED) !== true),
       );
     }),
+  );
+
+  it.effect(
+    "a Cursor API key refused before the launch accepts its line fails as a model error, marks the key invalid, and opens no issue",
+    () =>
+      Effect.gen(function* () {
+        const reported: unknown[] = [];
+
+        const reporting = ErrorReporter.layer([
+          ErrorReporter.make(({ attributes }) => {
+            reported.push(attributes.agentId);
+          }),
+        ]);
+
+        const post = yield* standingWith({}, reporting);
+        const agent = yield* agentOn(HARNESS.CURSOR, ["Find the queue."]);
+
+        const key = yield* saveProviderKey(
+          agent.userId,
+          PROVIDER_KEY_PROVIDER.CURSOR,
+          PROVIDER_KEY_KIND.API_KEY,
+          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-cursor-key" },
+          "…mnop",
+          null,
+          new Date(0),
+        );
+
+        yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.API_KEY, key);
+
+        yield* post(
+          agent.bearer,
+          (
+            [
+              {
+                type: RUNNER_EVENT.END,
+                reason: RUNNER_END.FAILED,
+                detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
+              },
+            ] satisfies readonly WireValue[]
+          ).map(
+            // SAFETY: the message above is one the Cursor runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
+
+        const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.API_KEY);
+        const db = yield* Database;
+
+        const written = yield* db
+          .select({
+            status: turns.status,
+            failure: turns.failure,
+            failureDetail: turns.failureDetail,
+          })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        expect(rows.map((row) => row.status)).toEqual([PROVIDER_KEY_STATUS.INVALID]);
+        expect(written.map((turn) => [turn.status, turn.failure])).toEqual([
+          [TURN_STATUS.FAILED, TURN_FAILURE.MODEL],
+        ]);
+        expect(written[0]?.failureDetail).toContain(CODER_REFUSAL.ACCOUNT_KEY_REFUSED);
+        expect(written[0]?.failureDetail).not.toContain(CURSOR_KEY_REFUSED);
+        expect(reported).toEqual([]);
+      }),
   );
 
   it.effect(
