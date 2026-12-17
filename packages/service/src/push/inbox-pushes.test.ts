@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { CONNECTION_LOST_DETAIL, connectionLostFailure } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
+import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import {
@@ -50,7 +51,7 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
 import { PRESENCE } from "@repo/features/presence-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
-import { TURN_FAILURE } from "@repo/features/turn-run";
+import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
   CARRY_ON_REASON,
@@ -75,6 +76,7 @@ import {
   dueCheckMoved,
 } from "../due-checks/due-check-handler.js";
 import { dueCheckListener } from "../due-checks/due-checks.js";
+import { endedAt } from "../testing/agent-turns.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
 import {
   heldPushDueCheck,
@@ -251,6 +253,44 @@ it.layer(getTestDB())("a failed turn's phone alert", (it) => {
       assert.deepEqual(
         [sender.sent.length, refused.map((turn) => turn.status)],
         [1, [TURN_STATUS.FAILED]],
+      );
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+});
+
+it.layer(getTestDB())("a finished turn's phone alert", (it) => {
+  it.effect("redacts a credential in what the agent last said, one Markdown split included", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      yield* writeAccountPreferences(userId, { inbox: false });
+      const conversationId = yield* agentConversationOf(userId);
+      const agent = Option.getOrThrow(yield* readAgentOfConversation(userId, conversationId));
+      const github = `ghp_${"f".repeat(36)}`;
+
+      const turnId = yield* endedAt(
+        agent,
+        RUN_STATUS.SUCCEEDED,
+        yield* Clock.currentTimeMillis,
+        `Pushed with ${github} and **sk-fix**ture0001 and it passed.`,
+      );
+
+      yield* pushedFor({
+        userId,
+        conversationId,
+        turnId,
+        status: TURN_STATUS.SETTLED,
+        failure: null,
+        failureDetail: null,
+        ranMs: 0,
+      });
+
+      expect(sender.sent.at(-1)?.payload.aps.alert?.body).toBe(
+        "Pushed with [redacted] and [redacted] and it passed.",
       );
     }).pipe(
       Effect.provide(dueCheckListener),

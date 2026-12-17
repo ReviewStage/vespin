@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { it } from "vitest";
-import { redactCredentials } from "./credential-redaction.js";
+import { expect, it } from "vitest";
+import { redactCredentials, redactCredentialsKeepingPaths } from "./credential-redaction.js";
 
 it("a failure message keeps its words and loses every run shaped like a credential", () => {
   assert.equal(
@@ -53,4 +53,41 @@ it("a name however long its prefix still loses its whole value", () => {
     redactCredentials(`${"a".repeat(100)}_api_key=fixture.value refused`),
     "[redacted][redacted] refused",
   );
+});
+
+it("a one-line summary keeps its paths and loses every credential, a path's segment included", () => {
+  const jwt = `eyJ${"a".repeat(20)}.${"b".repeat(20)}.${"c".repeat(20)}`;
+  const github = `ghp_${"f".repeat(36)}`;
+
+  expect(
+    redactCredentialsKeepingPaths(
+      `Ran: curl -H "Authorization: Bearer ${jwt}" -H "X-Api ${github}" https://api.test/user`,
+    ),
+  ).toBe('Ran: curl -H "Authorization: [redacted] -H "X-Api [redacted]" https://api.test/user');
+  expect(
+    redactCredentialsKeepingPaths(
+      "Ran: pnpm exec vitest run packages/service/src/agents/agent-tools.test.ts",
+    ),
+  ).toBe("Ran: pnpm exec vitest run packages/service/src/agents/agent-tools.test.ts");
+  expect(
+    redactCredentialsKeepingPaths("Read: /Users/fixture/Projects/vespin/packages/service/index.ts"),
+  ).toBe("Read: /Users/fixture/Projects/vespin/packages/service/index.ts");
+  expect(redactCredentialsKeepingPaths(`Read: /tmp/${github}/notes.md`)).toBe(
+    "Read: /tmp/[redacted]/notes.md",
+  );
+  expect(redactCredentialsKeepingPaths(`blob ${"AbCdEfGh12/".repeat(4)} and bearer abc/def`)).toBe(
+    "blob [redacted] and [redacted]",
+  );
+  expect(redactCredentialsKeepingPaths(`blob /${"Ab+/".repeat(8)}= mismatched`)).toBe(
+    "blob [redacted] mismatched",
+  );
+  expect(redactCredentialsKeepingPaths("token abcdefghijklmnop/qrstuvwxyz012345 refused")).toBe(
+    "token [redacted] refused",
+  );
+  expect(redactCredentialsKeepingPaths(`token ${"a".repeat(20)}/${"b".repeat(24)} refused`)).toBe(
+    "token [redacted] refused",
+  );
+  expect(
+    redactCredentialsKeepingPaths("Read: /tmp/run-1002/workspace-repository/b1chiyjxr/output"),
+  ).toBe("Read: /tmp/run-1002/workspace-repository/b1chiyjxr/output");
 });

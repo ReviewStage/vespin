@@ -43,6 +43,7 @@ import {
   launchStoppedWords,
 } from "@repo/features/agent-failure-words";
 import { AGENT_FAILURE, AGENT_KIND, type AgentFailure } from "@repo/features/agent-wire";
+import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import { inboxAgentsTurn, inboxRowOf } from "@repo/features/inbox-digest";
 import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
 import {
@@ -215,6 +216,13 @@ export interface ThreadPushPost {
 
 function bodyWords(text: string): string {
   return clippedWords(markdownPlainText(text), ALERT_BOUND.BODY_CHARS);
+}
+
+function saidWords(text: string): string {
+  return clippedWords(
+    redactCredentialsKeepingPaths(markdownPlainText(text)),
+    ALERT_BOUND.BODY_CHARS,
+  );
 }
 
 function titleWords(title: string): string {
@@ -604,7 +612,7 @@ function replyWords(agent: Agent, turnId: string) {
     (journal) => {
       const [newest] = journal.ok ? journal.value : [];
       const said = newest === undefined ? undefined : lastSaid(newest.message);
-      const words = said === undefined ? "" : bodyWords(said);
+      const words = said === undefined ? "" : saidWords(said);
 
       return words === "" ? TURN_FINISHED_BODY : words;
     },
