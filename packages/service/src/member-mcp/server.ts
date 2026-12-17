@@ -38,11 +38,12 @@ const SERVER_INSTRUCTIONS =
   `${MEMBER_MCP_TOOL.START_AGENT} only where the member asked for one or the work is one ` +
   "change on a task you found. Each call that makes, starts, sends, or runs something does " +
   "so once, so call it once for each. Nothing reports back to you: follow a start, a " +
-  `message, or a run with ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT}, passing the waitCursor it ` +
-  "answered so the wait never answers a turn that ended before it (without one, an `ended` " +
-  "at once may be the turn before), then read a Manager's answer with " +
+  "message, a run, or a queue change that hands a message on with " +
+  `${MEMBER_MCP_TOOL.WAIT_FOR_AGENT}, passing the waitCursor the call answered where it ` +
+  "answered one, so the wait never answers a turn that ended before it (without one, an " +
+  "`ended` at once may be the turn before), then read a Manager's answer with " +
   `${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} and a coding agent's work with ` +
-  `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}. A message, a thread, or a reply is the ` +
+  `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}. A message or an inbox thread write is the ` +
   "member's own and reaches its agent at once, which takes it up in its next turn. A tool " +
   "never reopens a task or brings an agent back, so one to an agent that is archived, or " +
   `whose task is done or canceled, is refused until ${MEMBER_MCP_TOOL.UNARCHIVE_AGENT} or ` +
