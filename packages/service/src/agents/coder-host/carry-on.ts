@@ -9,10 +9,11 @@ import {
 } from "@repo/database/models/agent-store";
 import { liveDeviceAgents } from "@repo/database/models/device-agent-store";
 import { devicesNamed } from "@repo/database/models/device-store";
+import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { cutOffTurnLines, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import { AGENT_FAILURE, AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
+import { AGENT_FAILURE, AGENT_KIND, AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
@@ -24,6 +25,7 @@ import type { GitHubApp } from "../../github/github-app.js";
 import { afterResponse } from "../../http/after-response.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
+import { SESSION_RESET_OUTCOME } from "../sessions/agent-sessions.js";
 import { agentLogIds } from "./agent-log.js";
 import type { QueueSessions } from "./runtime-sessions.js";
 import { agentFailureOf, hostLostOf, hostVmLapsedOf } from "./status.js";
@@ -49,7 +51,11 @@ export const CARRY_ON_OUTCOME = {
 } as const;
 
 export type CarryOnDecision =
-  | { readonly outcome: typeof CARRY_ON_OUTCOME.RESUME; readonly reason: CarryOnReason }
+  | {
+      readonly outcome: typeof CARRY_ON_OUTCOME.RESUME;
+      readonly reason: CarryOnReason;
+      readonly freshSandbox?: true;
+    }
   | { readonly outcome: typeof CARRY_ON_OUTCOME.QUEUE_NEXT }
   | { readonly outcome: typeof CARRY_ON_OUTCOME.AWAIT_HOST }
   | { readonly outcome: typeof CARRY_ON_OUTCOME.NONE };
@@ -59,8 +65,10 @@ type CarryOnTurn = Pick<
   "status" | "failure" | "failureDetail" | "startedAt" | "settledAt"
 >;
 
+type CarryOnAgent = SandboxedAgent & Pick<Agent, "kind">;
+
 interface CarryOnInput {
-  readonly agent: Pick<Agent, "archivedAt" | "machine" | "sandboxProvider">;
+  readonly agent: CarryOnAgent & Pick<Agent, "archivedAt">;
   readonly turn: CarryOnTurn | undefined;
   readonly unanswered: number;
   readonly queued: boolean;
@@ -102,13 +110,23 @@ function carryOnPrompt(reason: CarryOnReason, sentMeanwhile: boolean): string {
   );
 }
 
+function managerDiskFull(agent: CarryOnAgent, turn: CarryOnTurn | undefined): boolean {
+  return (
+    agent.kind === AGENT_KIND.MANAGER &&
+    runsInSandbox(agent) &&
+    agentFailureOf(turn) === AGENT_FAILURE.DISK_FULL
+  );
+}
+
 function cutOffReasonOf(
-  agent: SandboxedAgent,
+  agent: CarryOnAgent,
   turn: CarryOnTurn | undefined,
 ): CarryOnReason | undefined {
   if (turn?.status !== TURN_STATUS.FAILED) return undefined;
 
-  if (agentFailureOf(turn) === AGENT_FAILURE.DISK_FULL) return undefined;
+  if (agentFailureOf(turn) === AGENT_FAILURE.DISK_FULL) {
+    return managerDiskFull(agent, turn) ? CARRY_ON_REASON.RUNNER_LOST : undefined;
+  }
 
   if (turn.failure === TURN_FAILURE.RUNNER_LOST || turn.failure === TURN_FAILURE.NO_PROGRESS) {
     return runsInSandbox(agent) ? CARRY_ON_REASON.RUNNER_LOST : CARRY_ON_REASON.HOST_RESTART;
@@ -126,8 +144,11 @@ function carryOnDecision(input: CarryOnInput): CarryOnDecision {
   if (reason === undefined || turn === undefined) return { outcome: CARRY_ON_OUTCOME.NONE };
 
   if (agent.archivedAt !== null) return { outcome: CARRY_ON_OUTCOME.NONE };
+  const freshSandbox = managerDiskFull(agent, turn);
 
-  if (turn.startedAt === null) return { outcome: CARRY_ON_OUTCOME.NONE };
+  if (turn.startedAt === null && !freshSandbox) return { outcome: CARRY_ON_OUTCOME.NONE };
+
+  if (freshSandbox && input.unanswered > 0) return { outcome: CARRY_ON_OUTCOME.NONE };
 
   if (input.unanswered >= CARRY_ON.LIMIT) return { outcome: CARRY_ON_OUTCOME.NONE };
   const settledAt = turn.settledAt?.getTime() ?? input.now;
@@ -137,6 +158,8 @@ function carryOnDecision(input: CarryOnInput): CarryOnDecision {
   }
 
   if (input.hostAway === true) return { outcome: CARRY_ON_OUTCOME.AWAIT_HOST };
+
+  if (freshSandbox) return { outcome: CARRY_ON_OUTCOME.RESUME, reason, freshSandbox: true };
 
   if (input.queued) return { outcome: CARRY_ON_OUTCOME.QUEUE_NEXT };
 
@@ -178,11 +201,38 @@ export const carriedOn = /* @__PURE__ */ Effect.fn("web/carriedOn")(function* (
   turnId: string,
   reason: CarryOnReason,
   occurrence?: number,
+  freshSandbox?: boolean,
 ) {
   return yield* Effect.gen(function* () {
     const agentSessions = yield* sessionsFor(agent.userId);
-    const writer = storeWriter({ tools: CODER_TOOL_SET });
     const target = { userId: agent.userId, conversationId: agent.conversationId };
+
+    if (freshSandbox === true) {
+      const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
+
+      if (sessionId !== undefined) {
+        const reset = yield* agentSessions
+          .reset(sessionId)
+          .pipe(
+            Effect.catchTag("SessionUnreachable", () =>
+              Effect.succeed({ outcome: SESSION_RESET_OUTCOME.FAILED, status: 503 } as const),
+            ),
+          );
+
+        if (
+          reset.outcome !== SESSION_RESET_OUTCOME.RESET &&
+          reset.outcome !== SESSION_RESET_OUTCOME.NO_ACTIVE_SESSION
+        ) {
+          yield* Effect.logWarning(
+            `a full-disk sandbox was not discarded before carry-on: ${reset.outcome}`,
+          ).pipe(Effect.annotateLogs({ turnId, reason }));
+
+          return false;
+        }
+      }
+    }
+
+    const writer = storeWriter({ tools: CODER_TOOL_SET });
     const meanwhile = yield* hostedStoreOrUnavailable(cutOffTurnLines(target, turnId));
     yield* steerAgentWritten(
       agentSessions,
@@ -261,7 +311,14 @@ const agentCarriedOnReturn = (
 
     if (
       decided.outcome === CARRY_ON_OUTCOME.RESUME &&
-      (yield* carriedOn(sessionsFor, agent.value, turn.id, decided.reason))
+      (yield* carriedOn(
+        sessionsFor,
+        agent.value,
+        turn.id,
+        decided.reason,
+        undefined,
+        decided.freshSandbox,
+      ))
     ) {
       return true;
     }
