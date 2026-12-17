@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 REPOSITORY=$(CDPATH= cd -- "$APP_DIRECTORY/../.." && pwd)
-USAGE="usage: $0 [--trace] [--seconds <s>] <simulator udid> <output directory> [<previous budgets.json>]"
+USAGE="usage: $0 [--trace] [--seconds <s>] <simulator udid> <output directory> [<earlier night directory or its budgets.json>...]"
 
 trace=()
 seconds=240
@@ -14,13 +14,17 @@ while (($# > 0)); do
     *) break ;;
     esac
 done
-if (($# < 2 || $# > 3)); then
+if (($# < 2)); then
     echo "$USAGE" >&2
     exit 2
 fi
 udid=$1
 output=$(mkdir -p "$2" && CDPATH= cd -- "$2" && pwd)
-previous=${3:-}
+shift 2
+earlier=()
+for night in "$@"; do
+    earlier+=("$(CDPATH= cd -- "$(dirname -- "$night")" && pwd)/$(basename -- "$night")")
+done
 
 failed=0
 for scale in 1 3; do
@@ -29,5 +33,5 @@ for scale in 1 3; do
         --flow "$APP_DIRECTORY/maestro/rig/input-lag.yaml" "$udid" "$output/${scale}x" || failed=1
 done
 
-pnpm --dir "$REPOSITORY" --filter @repo/busy-account budgets "$output" ${previous:+"$(CDPATH= cd -- "$(dirname -- "$previous")" && pwd)/$(basename -- "$previous")"}
+pnpm --dir "$REPOSITORY" --filter @repo/busy-account budgets "$output" ${earlier[@]+"${earlier[@]}"}
 exit "$failed"
