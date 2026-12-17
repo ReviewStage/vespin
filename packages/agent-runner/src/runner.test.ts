@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Cause, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -688,10 +688,12 @@ it.effect(
         assert.ok(options.disallowedTools?.includes(tool), tool);
       }
 
-      assert.deepEqual(
+      expect(
         typeof options.settings === "object" ? options.settings.skillOverrides : undefined,
-        { loop: "off", schedule: "off" },
-      );
+      ).toEqual({
+        loop: "off",
+        schedule: "off",
+      });
 
       const { mcpServers, ...rest } = options;
       assert.deepEqual(mcpServers?.team, {
