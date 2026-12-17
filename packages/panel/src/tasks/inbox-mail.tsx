@@ -39,7 +39,6 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  EMPTY_STATE_ACTION_LOOK,
   EmptyState,
   GROUP_HEAD,
   GROUP_HEADING,
@@ -128,6 +127,7 @@ import {
   mailRuns,
   mailStep,
 } from "./inbox-mail-model.js";
+import { INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
 import { clippedLineFiles, SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
 import { AgentPlaceMentions, HolderPlaceMentions } from "./task-mentions.js";
@@ -143,9 +143,6 @@ const MAIL_WORDS = {
   BACK_PLACE: "the thread list",
   DONE: "Done",
   OF: "of",
-  ZERO_TITLE: "Inbox zero",
-  ZERO_BODY: "Nothing needs you. New asks land here as agents send them.",
-  ZERO_BACK: "Back to the feed",
   FAILED_TITLE: "Couldn't load your Inbox",
   NONE_OPEN: "Choose a thread",
   RETRY: "Try again",
@@ -692,23 +689,7 @@ function MailPanes({
           />
         ) : null}
         {reading || pending || failed ? null : (
-          <EmptyState
-            icon={<GLYPH.DONE />}
-            title={MAIL_WORDS.ZERO_TITLE}
-            replayUnmasked
-            action={
-              toFeed === undefined
-                ? undefined
-                : {
-                    label: MAIL_WORDS.ZERO_BACK,
-                    look: EMPTY_STATE_ACTION_LOOK.QUIET,
-                    icon: <GLYPH.INBOX />,
-                    onClick: toFeed,
-                  }
-            }
-          >
-            {MAIL_WORDS.ZERO_BODY}
-          </EmptyState>
+          <InboxZero view={INBOX_ZERO_VIEW.MAIL} hadCards={cards.length > 0} toFeed={toFeed} />
         )}
       </div>
     );

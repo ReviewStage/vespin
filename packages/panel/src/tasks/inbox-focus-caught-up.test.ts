@@ -3,12 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import {
-  FocusCaughtUp,
-  FocusZero,
-  focusReviewWords,
-  focusTallyWords,
-} from "./inbox-focus-caught-up.js";
+import { FocusCaughtUp, focusReviewWords, focusTallyWords } from "./inbox-focus-caught-up.js";
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
@@ -121,24 +116,4 @@ test("dragging the card either way does nothing; only its buttons act", () => {
   act(() => vi.runAllTimers());
 
   expect(ran).toEqual([]);
-});
-
-function zeroMounted(hadCards: boolean): HTMLDivElement {
-  const frame = document.createElement("div");
-  host = frame;
-  document.body.append(frame);
-  root = createRoot(frame);
-
-  act(() => {
-    root?.render(createElement(FocusZero, { hadCards, toFeed: undefined }));
-  });
-
-  return frame;
-}
-
-test("a member who never had a card is told nothing waits on them, not Inbox zero", () => {
-  const frame = zeroMounted(false);
-
-  expect(frame.textContent).toContain("Nothing is waiting on you.");
-  expect(frame.textContent).not.toContain("Inbox zero");
 });

@@ -41,8 +41,9 @@ import {
   useReadWhileShown,
   type ViewedThread,
 } from "./inbox-feed.js";
-import { FocusCaughtUp, FocusZero } from "./inbox-focus-caught-up.js";
+import { FocusCaughtUp } from "./inbox-focus-caught-up.js";
 import { useFocusSteps } from "./inbox-focus-steps.js";
+import { INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
@@ -254,7 +255,7 @@ function FocusDeck({
           />
         ) : null}
         {reading || pending || failed ? null : (
-          <FocusZero hadCards={cards.length > 0} toFeed={toFeed} />
+          <InboxZero view={INBOX_ZERO_VIEW.FOCUS} hadCards={cards.length > 0} toFeed={toFeed} />
         )}
       </div>
     );
