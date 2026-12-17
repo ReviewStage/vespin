@@ -26,7 +26,7 @@ Read a tool's own description before you call it: it says when to call it, and w
 - `cancel_workspace_invitation`: Cancel a pending invitation to a workspace the member you act for owns or is an admin of, as its Settings › Members page would, so its accept link stops working
 - `set_workspace_photo`: Set or remove the photo of a workspace the member you act for belongs to, the picture beside its name in the sidebar and the workspace switcher, as its Settings › General page would
 - `list_tasks`: List the tasks of a workspace the member belongs to, started by any member, the Done and Canceled ones among them
-- `read_task`: Read one task the member can open, a teammate's included, by its id in whichever of the member's workspaces it stands, or by its key (such as ACME-42) in the workspace named
+- `read_task`: Read one task the member can open, a teammate's included, by its id or its key (such as ACME-42) in whichever of the member's workspaces it stands
 - `list_agents`: List the coding agents and Managers of a workspace the member belongs to, on any task and started by any member
 - `read_agent`: Read one coding agent or Manager the member can see, by its id, on any task and started by any member, in whichever of the member's workspaces it stands
 - `read_agent_changes`: Read what a coding agent the member can see published, by its id, as its Pull request and Changes tabs show it
@@ -40,10 +40,10 @@ Read a tool's own description before you call it: it says when to call it, and w
 - `list_machines`: List the places start_agent may run the member's agents (runsOn)
 - `update_preferences`: Change the member's own preferences, as their Settings would
 - `create_task`: Make a task in a workspace the member belongs to, as the member's own sidebar New task would
-- `update_task`: Change a task the member can open, by its id, or by its key in the workspace named, a teammate's included, as the member's own task menu would
+- `update_task`: Change a task the member can open, by its id or its key, a teammate's included, as the member's own task menu would
 - `change_task_relation`: Move one relation between a task the member can open and another task of its workspace from the kind it stands in to another, in one step, as the task head's menu changes a relation's kind in place
-- `delete_task`: Delete a task the member can open for good, by its id, a teammate's included, in whichever of the member's workspaces it stands, or by its key in the workspace named, as the app's Permanently delete would
-- `edit_description`: Take notes on the description of a task the member can open, by its taskId, its id or its key in the workspace named, as the member's own edit, which read_task reads first
+- `delete_task`: Delete a task the member can open for good, by its id or its key, a teammate's included, in whichever of the member's workspaces it stands, as the app's Permanently delete would
+- `edit_description`: Take notes on the description of a task the member can open, by its taskId, its id or its key, as the member's own edit, which read_task reads first
 - `list_description_revisions`: List the history of a task's description, by its taskId, as its History tab does
 - `read_description_revision`: Read one revision of a task's description, by its taskId and the revision's number (seq)
 - `restore_description_revision`: Put one revision of a task's description back as its text, by its taskId and the revision's number (seq), as the History tab's Restore does
