@@ -1,5 +1,6 @@
 import {
   type ComponentType,
+  createContext,
   type FocusEvent,
   type FocusEventHandler,
   type KeyboardEvent,
@@ -8,6 +9,7 @@ import {
   type ReactElement,
   type ReactNode,
   useCallback,
+  useContext,
   useMemo,
   useRef,
 } from "react";
@@ -44,14 +46,28 @@ export type InlineRefLook = (typeof INLINE_REF_LOOK)[keyof typeof INLINE_REF_LOO
 export const INLINE_REF_TONE = {
   MENTION: "mention",
   QUIET: "quiet",
+  SOFT: "soft",
   STRONG: "strong",
 } as const;
 
 export type InlineRefTone = (typeof INLINE_REF_TONE)[keyof typeof INLINE_REF_TONE];
 
+const InlineRefToneContext = createContext<InlineRefTone>(INLINE_REF_TONE.MENTION);
+
+export function InlineRefToneScope({
+  tone,
+  children,
+}: {
+  tone: InlineRefTone;
+  children: ReactNode;
+}): React.JSX.Element {
+  return <InlineRefToneContext value={tone}>{children}</InlineRefToneContext>;
+}
+
 const PILL_TONE = {
   [INLINE_REF_TONE.MENTION]: "text-foreground data-[look=pill]:font-tag",
   [INLINE_REF_TONE.QUIET]: "text-muted-foreground data-[look=pill]:font-tag",
+  [INLINE_REF_TONE.SOFT]: "text-soft-foreground",
   [INLINE_REF_TONE.STRONG]: "text-foreground data-[look=pill]:font-emphasis",
 } as const satisfies Record<InlineRefTone, string>;
 
@@ -514,7 +530,7 @@ function useButtonKeys(onBlur: FocusEventHandler<HTMLElement> | undefined): UseB
 
 function InlineRefRoot({
   look,
-  tone = INLINE_REF_TONE.MENTION,
+  tone: ownTone,
   fit: ownFit,
   glyph,
   before,
@@ -539,6 +555,8 @@ function InlineRefRoot({
     carded: boolean;
   }): React.JSX.Element {
   const onPress = useInlineRefStill() ? undefined : ownPress;
+  const scopedTone = useContext(InlineRefToneContext);
+  const tone = ownTone ?? scopedTone;
   const linkAddress = useLinkAddress(linkHref);
   const scoped = useInlineRefFit(ownFit);
   const fit = name === INLINE_REF_NAME.WHOLE ? INLINE_REF_FIT.LINE : scoped;
