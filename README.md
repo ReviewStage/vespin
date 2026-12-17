@@ -59,14 +59,6 @@ review. Answer in place and the agent continues.
   <img src="apps/docs/images/inbox.png" alt="The Vespin Inbox: questions from coding agents waiting under Needs you, one open with an agent asking how long an invite link should last" width="800">
 </p>
 
-### And more
-
-- Start work from Slack, the [CLI](https://vespin.dev/docs/cli), or
-  [Vespin MCP](https://vespin.dev/docs/vespin-mcp) in another harness.
-- [Automations](https://vespin.dev/docs/automations) on a schedule, a GitHub or
-  Sentry event, or a webhook.
-- [Shared memory](https://vespin.dev/docs/memory) of your team's conventions.
-
 ## Supported agents
 
 | Agent | Pays with |
@@ -101,9 +93,9 @@ Then sign in, connect an agent plan or API key and GitHub, and ask your Chief
 of Staff for a change. See [Install](https://vespin.dev/docs/install) and
 [Your first task](https://vespin.dev/docs/quickstart).
 
-## Development
+## Contributing
 
-Requires Node.js 24 and the pnpm version pinned in `package.json`
+Development requires Node.js 24 and the pnpm version pinned in `package.json`
 (`corepack enable`). The app runs on Apple silicon with macOS 14 or newer; the
 checks also run on Linux.
 
@@ -113,16 +105,9 @@ checks also run on Linux.
 ./scripts/check.sh                 # run every check CI runs
 ```
 
-## Contributing
-
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and pull requests, and
 [AGENTS.md](AGENTS.md) for the rules review checks against. Report bugs and
 request features in [GitHub issues](https://github.com/ReviewStage/vespin/issues).
-
-## Security and privacy
-
-Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
-[PRIVACY.md](PRIVACY.md) describes what Vespin stores and where it sends it.
 
 ## License
 
