@@ -702,17 +702,16 @@ it.layer(SUITE)("our Slack route", (it) => {
           false,
         );
 
-        assert.ok(work !== undefined);
         const services = yield* routeServices(Layer.succeed(SlackBot, refusing));
-        const settled = yield* Effect.exit(Effect.provide(work, services));
+        const settled = yield* Effect.exit(Effect.provide(work ?? Effect.void, services));
 
-        assert.ok(Exit.isSuccess(settled));
-        assert.deepEqual(
+        expect(work).toBeDefined();
+        expect(Exit.isSuccess(settled)).toBe(true);
+        expect(
           calls.flatMap(({ method }) =>
             method === "users.info" || method === "chat.postMessage" ? [method] : [],
           ),
-          ["users.info", "chat.postMessage"],
-        );
+        ).toEqual(["users.info", "chat.postMessage"]);
       }),
   );
 
