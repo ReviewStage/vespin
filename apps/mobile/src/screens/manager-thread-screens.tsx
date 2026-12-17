@@ -1,4 +1,8 @@
-import { messageRefusalWords } from "@repo/features/agent-refusal-words";
+import {
+  keptRefusedAgent,
+  messageRefusalWords,
+  type RefusedAgent,
+} from "@repo/features/agent-refusal-words";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
@@ -104,7 +108,6 @@ import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { usePlaceAddress } from "../agents/use-place-address.js";
-import { useRefusedAgent } from "../agents/use-refused-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
 import { useInboxThread } from "../inbox/use-inbox.js";
@@ -678,7 +681,7 @@ export function ManagerThread({
   );
 
   const messageLink = useMessageLink(id, shown?.workspaceId, inFlight);
-  const refusedAgent = useRefusedAgent(agent);
+  const refusedAgent = useKept<RefusedAgent | undefined>(agent, keptRefusedAgent);
 
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {

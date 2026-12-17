@@ -1,3 +1,4 @@
+import { Equal } from "effect";
 import { LIMIT_REACHED_WORDS } from "./agent-failure-words.js";
 import { harnessNameOf } from "./agent-runtime-models.js";
 import { teammateStarter } from "./agent-starter.js";
@@ -632,6 +633,19 @@ export interface RefusedAgent {
   readonly taskId: string | null;
   readonly runtime?: AgentRuntime | undefined;
   readonly startedBy?: DescriptionEditor | undefined;
+}
+
+export function keptRefusedAgent(
+  held: RefusedAgent | undefined,
+  built: RefusedAgent | undefined,
+): RefusedAgent | undefined {
+  return held !== undefined &&
+    built !== undefined &&
+    held.taskId === built.taskId &&
+    held.runtime === built.runtime &&
+    Equal.equals(held.startedBy, built.startedBy)
+    ? held
+    : built;
 }
 
 export function messageRefusalWords(

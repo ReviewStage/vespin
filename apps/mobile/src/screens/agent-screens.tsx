@@ -10,7 +10,11 @@ import {
   type PortAct,
   type PortRow,
 } from "@repo/features/agent-ports-model";
-import { messageRefusalWords } from "@repo/features/agent-refusal-words";
+import {
+  keptRefusedAgent,
+  messageRefusalWords,
+  type RefusedAgent,
+} from "@repo/features/agent-refusal-words";
 import { agentAtWork, offersStop } from "@repo/features/agent-status";
 import {
   AGENT_BRIEF,
@@ -240,7 +244,6 @@ import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { usePlaceAddress } from "../agents/use-place-address.js";
-import { useRefusedAgent } from "../agents/use-refused-agent.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
@@ -1270,7 +1273,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const messageLink = useMessageLink(id, shown?.workspaceId, ownSending);
-  const refusedAgent = useRefusedAgent(agent);
+  const refusedAgent = useKept<RefusedAgent | undefined>(agent, keptRefusedAgent);
 
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
