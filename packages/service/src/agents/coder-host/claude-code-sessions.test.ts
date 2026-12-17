@@ -15,7 +15,10 @@ import {
 } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
-import { claimAgentRunnerLease } from "@repo/database/models/agent-runner-lease";
+import {
+  claimAgentRunnerLease,
+  releaseAgentRunnerLease,
+} from "@repo/database/models/agent-runner-lease";
 import { readAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import {
   sessionSandboxOf,
@@ -3911,6 +3914,85 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const handed = yield* handedWords(agent);
 
         expect(handed.map((words) => words.split(told).length - 1)).toEqual([0, 1, 0]);
+      }),
+  );
+
+  it.effect(
+    "sending to a cloud session while its sandbox provider is unavailable queues the line for delivery and still retires another agent's session",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent, sessionId } = yield* openedIdle;
+        const other = yield* openAgent;
+
+        expect(
+          yield* sandboxStoppedIfUnheld({
+            userId: agent.userId,
+            agentId: agent.id,
+            sessionId,
+          }).pipe(Effect.provide(api.layer)),
+        ).toBe(true);
+
+        const unavailable = Effect.fail(
+          new SandboxUnavailable({ retryable: true, detail: "GET /v1/machines returned 502" }),
+        );
+
+        const flaky = registrySlowed((sandbox) => ({
+          ...sandbox,
+          get: () => unavailable,
+        })).pipe(Layer.provide(api.layer));
+
+        const degraded = Layer.merge(api.layer, flaky);
+
+        const sessions = yield* sessionsFor(agent.userId, { next: 2 }).pipe(
+          Effect.provide(services(api, degraded)),
+        );
+
+        const otherSessions = yield* sessionsFor(other.userId, { next: 0 }).pipe(
+          Effect.provide(services(api, degraded)),
+        );
+
+        const sent = yield* sessions.send(
+          sessionId,
+          yield* writtenLine(agent, "Ship the fix while the sandbox API is degraded."),
+        );
+
+        expect(sent.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const now = new Date(yield* Clock.currentTimeMillis);
+        const until = new Date(now.getTime() + Duration.toMillis(CODER.RUNNER_LEASE.HOLD));
+        const holder = randomUUID();
+        expect(yield* claimAgentRunnerLease(agent.id, holder, now, until)).toBe(true);
+
+        const sentWhileBusy = yield* sessions.send(
+          sessionId,
+          yield* writtenLine(agent, "Second message while lease is held."),
+        );
+
+        expect(sentWhileBusy.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const wrongAgent = yield* otherSessions.send(
+          sessionId,
+          yield* writtenLine(other.agent, "Not my session."),
+        );
+
+        expect(wrongAgent).toEqual({ outcome: SESSION_SEND_OUTCOME.RETIRED });
+
+        yield* releaseAgentRunnerLease(agent.id, holder);
+
+        const recovered = yield* sessionsFor(agent.userId, { next: 2 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        yield* recovered.deliverTurn(sessionId, agent.conversationId);
+
+        const resumed = api.commands[1];
+        expect(resumed).toBeDefined();
+
+        if (resumed === undefined) return;
+        const launched = yield* sandboxLaunch(agent.userId, resumed);
+
+        expect(launched.texts.some((text) => text.includes("Ship the fix"))).toBe(true);
+        expect(launched.texts.some((text) => text.includes("Second message"))).toBe(true);
       }),
   );
 });

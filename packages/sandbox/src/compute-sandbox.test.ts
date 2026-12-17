@@ -1037,3 +1037,21 @@ it.effect(
       expect(staleFailure._tag).toBe("SandboxGone");
     }),
 );
+
+it.effect("a hung sandbox get fails as unavailable after its read bound", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+
+    vi.spyOn(memory.provider.instances, "getById").mockImplementation(() => new Promise(() => {}));
+
+    const reading = yield* Effect.forkChild(Effect.flip(memory.service.get(NAME)));
+
+    yield* TestClock.adjust(Duration.seconds(8));
+
+    const failure = yield* Fiber.join(reading);
+
+    expect(Predicate.isTagged(failure, "SandboxUnavailable")).toBe(true);
+    expect(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable).toBe(true);
+    expect(detailOf(failure)).toContain("outlasted");
+  }),
+);
