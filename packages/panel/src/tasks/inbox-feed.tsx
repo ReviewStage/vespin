@@ -3323,27 +3323,6 @@ function useFeedTriage({
   return { current, sheet, onHideSheet: () => setSheet(false) };
 }
 
-function useOpenings(shown: boolean, onOpen: () => void): number {
-  const [openings, setOpenings] = useState(0);
-
-  const [was, setWas] = useState(() => {
-    if (shown) onOpen();
-
-    return shown;
-  });
-
-  if (shown !== was) {
-    setWas(shown);
-
-    if (shown) {
-      onOpen();
-      setOpenings((count) => count + 1);
-    }
-  }
-
-  return openings;
-}
-
 export interface InboxFeedProps {
   tasks: TasksControl;
   agents: AgentsControl;
@@ -3491,10 +3470,65 @@ function holderSession(readerId: string | undefined, holderId: string | undefine
   return session;
 }
 
+function keepSession(
+  readerId: string | undefined,
+  holderId: string | undefined,
+  session: FeedSession,
+): void {
+  sessionsByReader.get(readerId)?.set(holderId, session);
+}
+
+function forgottenSession(session: FeedSession): FeedSession {
+  return {
+    place: undefined,
+    order: undefined,
+    laid: FEED_NOTHING_LAID,
+    seen: new Map(),
+    measured: session.measured,
+  };
+}
+
+interface FeedOpening {
+  readonly shown: boolean;
+  readonly openings: number;
+  readonly of: FeedSession;
+  readonly session: FeedSession;
+}
+
+interface OpenedSession {
+  readonly session: FeedSession;
+  readonly openings: number;
+}
+
+function opening(shown: boolean, openings: number, stored: FeedSession): FeedOpening {
+  return { shown, openings, of: stored, session: shown ? forgottenSession(stored) : stored };
+}
+
+function useOpenings(
+  readerId: string | undefined,
+  holderId: string | undefined,
+  shown: boolean,
+): OpenedSession {
+  const stored = holderSession(readerId, holderId);
+  const [opened, setOpened] = useState(() => opening(shown, 0, stored));
+
+  if (shown !== opened.shown) {
+    setOpened(opening(shown, shown ? opened.openings + 1 : opened.openings, stored));
+  }
+
+  const session = opened.of === stored ? opened.session : stored;
+
+  useLayoutEffect(() => {
+    keepSession(readerId, holderId, session);
+  }, [readerId, holderId, session]);
+
+  return { session, openings: opened.openings };
+}
+
 export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
   const [layings, setLayings] = useState(0);
   const holderId = props.managerId ?? props.workspaceId;
-  const session = holderSession(props.tasks.me, holderId);
+  const { session, openings } = useOpenings(props.tasks.me, holderId, props.shown);
 
   const forget = useCallback(
     (laid: FeedLaid) => {
@@ -3510,8 +3544,6 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
     forget(FEED_NOTHING_LAID);
     setLayings((count) => count + 1);
   }, [forget]);
-
-  const openings = useOpenings(props.shown, () => forget(FEED_NOTHING_LAID));
 
   useInboxFeedAsked(props.managerId === undefined && props.shown ? bringUpToDate : undefined);
 
