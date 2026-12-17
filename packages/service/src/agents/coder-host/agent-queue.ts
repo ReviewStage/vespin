@@ -20,17 +20,49 @@ import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE, type QueuePause } from "@repo/features/agent-queue-wire";
 import { agentAtWorkPastBoot } from "@repo/features/agent-status";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import { MESSAGE_CHANNEL, TURN_STATUS } from "@repo/wire";
-import { Clock, DateTime, Effect, Option } from "effect";
+import { AGENT_FAILURE, AGENT_MACHINE } from "@repo/features/agent-wire";
+import {
+  DEFAULT_SANDBOX_PROVIDER,
+  MESSAGE_CHANNEL,
+  type SandboxProviderKey,
+  TURN_STATUS,
+} from "@repo/wire";
+import { Cause, Clock, Data, DateTime, Effect, ErrorReporter, Option } from "effect";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { handedForOf } from "../agent-reach.js";
+import { runsInCloudSandbox } from "../machine/in-sandbox.js";
+import { agentLogIds } from "./agent-log.js";
 import { CARRY_ON_OUTCOME, carriedOn, decidedCarryOn } from "./carry-on.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
-import { statusOfStanding } from "./status.js";
+import { agentFailureOf, statusOfStanding } from "./status.js";
 import { STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+
+class CloudSandboxDiskFull extends Data.TaggedError("CloudSandboxDiskFull")<{
+  readonly agentId: string;
+  readonly conversationId: string;
+  readonly turnId: string;
+  readonly agentKind: Agent["kind"];
+  readonly sandboxProvider: SandboxProviderKey;
+  readonly failure: string;
+}> {
+  override get message(): string {
+    return "a cloud sandbox ran out of disk space and was not recovered";
+  }
+
+  override get [ErrorReporter.attributes]() {
+    return {
+      agentId: this.agentId,
+      conversationId: this.conversationId,
+      turnId: this.turnId,
+      agentKind: this.agentKind,
+      sandboxProvider: this.sandboxProvider,
+      failure: this.failure,
+      reason: this._tag,
+    };
+  }
+}
 
 function handedOfQueued(file: QueuedMessageRow["attachments"][number]): HandedFile {
   const { name, mediaType, data, kept, stored } = file;
@@ -233,6 +265,34 @@ export const queueAtTurnEnd = Effect.fn("web/queueAtTurnEnd")(function* (
     }
 
     if (decided?.outcome === CARRY_ON_OUTCOME.AWAIT_HOST) return;
+
+    if (
+      turn !== undefined &&
+      runsInCloudSandbox(agent) &&
+      agentFailureOf(turn) === AGENT_FAILURE.DISK_FULL
+    ) {
+      const report = new CloudSandboxDiskFull({
+        agentId: agent.id,
+        conversationId: agent.conversationId,
+        turnId: turn.id,
+        agentKind: agent.kind,
+        sandboxProvider: agent.sandboxProvider ?? DEFAULT_SANDBOX_PROVIDER,
+        failure: AGENT_FAILURE.DISK_FULL,
+      });
+
+      yield* Effect.logError(
+        "agent-queue: an unrecovered cloud sandbox ran out of disk space",
+      ).pipe(
+        Effect.annotateLogs({
+          ...agentLogIds(agent),
+          turnId: turn.id,
+          failure: AGENT_FAILURE.DISK_FULL,
+          agentKind: agent.kind,
+          sandboxProvider: report.sandboxProvider,
+        }),
+      );
+      yield* ErrorReporter.report(Cause.fail(report));
+    }
 
     return yield* Effect.asVoid(pauseAgentQueue(agent.id, because)).pipe(
       Effect.catchCause((cause) => Effect.logWarning("agent-queue: a pause failed", cause)),
