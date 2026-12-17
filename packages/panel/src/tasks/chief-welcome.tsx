@@ -20,6 +20,7 @@ import {
   CircleCheckIcon,
   GLYPH_INK,
   GlyphSlot,
+  LIST_ROW_TITLE_LINES,
   LIST_VARIANT,
   List,
   ListRow,
@@ -35,6 +36,7 @@ import { type ReactNode, useMemo } from "react";
 import { useDraftWriter } from "../composer-drafts.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { repositoryListsQuery } from "../live-reads.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
@@ -145,6 +147,8 @@ function Asks({
   repositories: readonly string[];
   fill: (words: string) => void;
 }): React.JSX.Element {
+  const narrow = usePhoneRoom();
+
   return (
     <List label={CHIEF_START.ASKS_TITLE} variant={LIST_VARIANT.CARD}>
       {chiefAsks(repositories).map((ask) => (
@@ -152,7 +156,8 @@ function Asks({
           key={ask.kind}
           leading={ASK_GLYPH[ask.kind]}
           title={<AskTitle ask={ask} />}
-          description={<ReplayUnmask>{ask.what}</ReplayUnmask>}
+          titleLines={narrow ? LIST_ROW_TITLE_LINES.TWO : LIST_ROW_TITLE_LINES.ONE}
+          description={narrow ? undefined : <ReplayUnmask>{ask.what}</ReplayUnmask>}
           chevron
           onPress={() => fill(ask.words)}
         />
