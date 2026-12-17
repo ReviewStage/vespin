@@ -216,6 +216,7 @@ describe("mailRuns", () => {
         threadRow(key, [pinnedReply ? { ...reply, pinnedAt: 1 } : reply]),
         () => true,
       ),
+      asks: [],
     };
   };
 
@@ -229,6 +230,23 @@ describe("mailRuns", () => {
       [INBOX_RUN.REST, 2],
     ]);
     expect(shown.map(({ key }) => key)).toEqual(["b", "d", "a", "c"]);
+  });
+
+  it("stands a Manager thread first when it carries an ask of a pinned task", () => {
+    const pinnedTask = {
+      id: "3f2c8a51-6d0e-4b7a-9c14-2e5f7a9b0d36",
+      workspaceId: "workspace-personal",
+      name: "Teammate invitations",
+      createdAt: 1,
+      updatedAt: 2,
+      repository: null,
+      pinnedAt: 3,
+    };
+
+    const asking = { ...card("e", false), asks: [{ holder: { task: pinnedTask } }] };
+    const { shown } = mailRuns([card("a", false), asking], [], undefined);
+
+    expect(shown.map(({ key }) => key)).toEqual(["e", "a"]);
   });
 
   it("draws no sections while nothing is pinned", () => {

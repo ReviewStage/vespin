@@ -69,6 +69,7 @@ import {
   useDropTarget,
   useMinute,
   useNearView,
+  useRovingKeys,
   useSideSplit,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -578,6 +579,16 @@ function MailPanes({
 
   const folds = useRunFolds();
 
+  const runsWalk = useRovingKeys<HTMLDivElement>({
+    stop: ROVING_STOP.CHOSEN,
+    moveTo: (item) => {
+      item.focus();
+      const key = item.closest<HTMLElement>(ROW_SELECTOR)?.dataset["placeKey"];
+
+      if (key !== undefined) pickKey(key);
+    },
+  });
+
   const { runs, shown: remaining } = mailRuns(
     mailHeld(listed, cards, nextHold, (card) => cardPutOff(card, now)),
     folds.folded,
@@ -703,12 +714,13 @@ function MailPanes({
     );
   }
 
-  const threadList = (shownCards: readonly MailCard[]) => (
+  const threadList = (shownCards: readonly MailCard[], joinsWalk: boolean) => (
     <List
       label={MAIL_WORDS.LIST}
       inset={LIST_INSET.ROW}
       onStepTo={pickKey}
       rovingStop={ROVING_STOP.CHOSEN}
+      joinsWalk={joinsWalk}
     >
       {shownCards.map((card) => (
         <ThreadRow
@@ -733,9 +745,11 @@ function MailPanes({
       <ScrollArea ref={list}>
         <div className="p-row-inset">
           <ReplayMask>
-            {runs === undefined
-              ? threadList(remaining)
-              : runs.map(({ run, cards: inRun, count, folded }) => (
+            {runs === undefined ? (
+              threadList(remaining, false)
+            ) : (
+              <div {...runsWalk}>
+                {runs.map(({ run, cards: inRun, count, folded }) => (
                   <GroupHeader
                     key={run}
                     look={GROUP_LOOK.SECTION}
@@ -745,9 +759,11 @@ function MailPanes({
                     count={{ ...groupCount(count, TERM.INBOX_ITEM), shown: NAV_COUNT_SHOWN.ALWAYS }}
                     fold={{ open: !folded, onOpenChange: (open) => folds.onFold(run, !open) }}
                   >
-                    {inRun.length === 0 ? null : threadList(inRun)}
+                    {inRun.length === 0 ? null : threadList(inRun, true)}
                   </GroupHeader>
                 ))}
+              </div>
+            )}
           </ReplayMask>
         </div>
       </ScrollArea>

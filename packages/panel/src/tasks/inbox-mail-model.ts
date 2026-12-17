@@ -195,14 +195,22 @@ type MailRunCard = Keyed &
     | {
         readonly kind: typeof FEED_ENTRY.MANAGER_THREAD;
         readonly thread: Pick<ManagerThreadView, "root" | "askedEarlier" | "replies">;
+        readonly asks: readonly { readonly holder: InboxAnyHolder }[];
       }
   );
 
+function taskPinned(holder: InboxAnyHolder): boolean {
+  return holderTask(holder)?.pinnedAt !== undefined;
+}
+
 function cardPinned(card: MailRunCard): boolean {
-  if (card.kind === FEED_ENTRY.TASK_THREAD) return holderTask(card.holder)?.pinnedAt !== undefined;
+  if (card.kind === FEED_ENTRY.TASK_THREAD) return taskPinned(card.holder);
   const { root, askedEarlier, replies } = card.thread;
 
-  return [root, ...askedEarlier, ...replies].some(isChatPinned);
+  return (
+    [root, ...askedEarlier, ...replies].some(isChatPinned) ||
+    card.asks.some((ask) => taskPinned(ask.holder))
+  );
 }
 
 export interface MailRun<Card> {
