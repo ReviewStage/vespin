@@ -139,7 +139,8 @@ curl -fsSL https://vespin.dev/install.sh | sh
 
 Open the link it prints, check that the code matches, and approve the
 connection. Where the machine can run VMs (Apple silicon, or Linux with KVM),
-each agent gets one of its own. To use the Mac you run the app on, open
+each agent gets one of its own. Where it can't, agents run in folders with that
+user's tools, logins, and file access. To use the Mac you run the app on, open
 **Settings › Your machines** and turn on **Run agents here when picked**. See
 [Machines](https://vespin.dev/docs/machines) for how agents are kept apart.
 
@@ -190,13 +191,17 @@ off.
 Your integration tokens stay on our server. Agents reach Slack, Linear, Sentry,
 and the rest through MCP servers that Vespin hosts, so those tokens never enter
 the VM. `git` and `gh` ask our server for a GitHub token only when they need
-one. The one exception is the variables you add under **Cloud environment**:
-those are set in every sandbox, so your tests and dev server can use them.
+one.
+
+There are two exceptions. Your repository's setup script starts with a GitHub
+token already set, so it can install private dependencies. And the variables
+you add under **Cloud environment** are set in every sandbox, so your tests and
+dev server can use them.
 
 ## Local development
 
-You need Node.js 24 or newer and the pnpm version pinned in `package.json`
-(`corepack enable` installs it). The app runs on an Apple silicon Mac with
+You need Node.js 24 (the version in `.nvmrc`) and the pnpm version pinned in
+`package.json`, which `corepack enable` installs. The app runs on an Apple silicon Mac with
 macOS 14 or newer; the checks also run on Linux.
 
 ```sh
