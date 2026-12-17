@@ -27,7 +27,12 @@ import {
   WORKSPACE_MEMORY_SAVE,
 } from "../accounts/workspace-memories.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
-import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
+import {
+  recordServerEvent,
+  SERVER_EVENT,
+  SERVER_MEMORY_SEARCH_VIA,
+  type ServerMemorySearchVia,
+} from "../events/server-events.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type AgentCall, callerAgent, callerUserId, callerWorkspace } from "./agent-tools.js";
 import {
@@ -319,6 +324,19 @@ export function recordMemoryRecalls(
   );
 }
 
+export function recordMemorySearch(
+  call: Pick<MemoryCall, "workspaceId" | "userId">,
+  agentId: string | undefined,
+  via: ServerMemorySearchVia,
+  results: number,
+): Effect.Effect<void> {
+  return recordServerEvent(
+    SERVER_EVENT.MEMORY_SEARCH,
+    { userId: call.userId, workspaceId: call.workspaceId },
+    { via, results, ...(agentId === undefined ? undefined : { agent_id: agentId }) },
+  );
+}
+
 export function runRecall(
   call: MemoryCall,
   input: UnparsedWireValue,
@@ -337,6 +355,12 @@ export function runRecall(
       );
 
       if (answer.kind === WORKSPACE_MEMORY.NOT_MEMBER) return rejected(MEMORY_REFUSAL.UNAVAILABLE);
+      yield* recordMemorySearch(
+        call,
+        call.source?.agentId,
+        SERVER_MEMORY_SEARCH_VIA.TOOL,
+        answer.memories.length,
+      );
 
       if (call.source !== undefined) {
         yield* recordMemoryRecalls(
