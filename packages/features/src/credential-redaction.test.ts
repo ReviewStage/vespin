@@ -90,4 +90,26 @@ it("a one-line summary keeps its paths and loses every credential, a path's segm
   expect(
     redactCredentialsKeepingPaths("Read: /tmp/run-1002/workspace-repository/b1chiyjxr/output"),
   ).toBe("Read: /tmp/run-1002/workspace-repository/b1chiyjxr/output");
+  expect(
+    redactCredentialsKeepingPaths(
+      "See [expiry.ts](https://github.com/ReviewStage/Relay/blob/main/packages/Invitations/expiry.ts).",
+    ),
+  ).toBe(
+    "See [expiry.ts](https://github.com/ReviewStage/Relay/blob/main/packages/Invitations/expiry.ts).",
+  );
+  expect(
+    redactCredentialsKeepingPaths(`https://hooks.test/services/T0/B0/${"Ab1".repeat(8)}`),
+  ).toBe("https://hooks.[redacted]");
+  expect(redactCredentialsKeepingPaths(`https://hooks.test/in/${github}/notes`)).toBe(
+    "https://hooks.test/in/[redacted]/notes",
+  );
+  expect(
+    redactCredentialsKeepingPaths(`https://example.test/${"AbCdEfGh12/".repeat(4)}notes`),
+  ).toBe("https://example.[redacted]");
+  expect(
+    redactCredentialsKeepingPaths(`https://example.test/logs?sig=${"AbCdEfGhIj/".repeat(4)}`),
+  ).toBe("https://example.test/logs?[redacted]");
+  expect(redactCredentialsKeepingPaths(`no link ${"AbCdEfGh12/".repeat(4)}`)).toBe(
+    "no link [redacted]",
+  );
 });

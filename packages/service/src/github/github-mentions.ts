@@ -16,6 +16,7 @@ import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { fenceAfter } from "@repo/features/markdown-fence";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -482,8 +483,9 @@ function turnWords(turn: SettledAgentTurn, said: string | undefined): string {
   if (turn.status === TURN_STATUS.CANCELED) return "The agent was stopped.";
 
   if (said === undefined || said.trim() === "") return "The agent finished.";
+  const shown = redactCredentialsKeepingPaths(said);
 
-  return said.length <= REPLY_CHARS ? said : `${said.slice(0, REPLY_CHARS)}${REPLY_CUT}`;
+  return shown.length <= REPLY_CHARS ? shown : `${shown.slice(0, REPLY_CHARS)}${REPLY_CUT}`;
 }
 
 export function postTurnToGitHub(
