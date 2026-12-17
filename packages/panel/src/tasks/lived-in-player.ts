@@ -300,6 +300,12 @@ function say(stage: Stage, step: Extract<BeatStep, { readonly kind: typeof BEAT_
 
 function start(manager: string, story: StorySpec): void {
   played.started.set(story.n, { manager, story, at: storyNow() });
+  const managerId = livedInChatAgentId(manager);
+  const turn = managerId === undefined ? undefined : played.turns.get(managerId);
+
+  const idle = turn === undefined || turn.settledAt !== undefined;
+
+  if (managerId !== undefined && idle) work(managerId);
   moved();
 }
 
@@ -308,7 +314,33 @@ function finish(n: number): void {
 
   if (held === undefined) return;
   played.started.set(n, { ...held, finishedAt: storyNow() });
+
+  const managerId = livedInChatAgentId(held.manager);
+
+  const stillWorking = [...played.started.values()].some(
+    (each) => each.manager === held.manager && each.finishedAt === undefined,
+  );
+
+  if (managerId !== undefined && !stillWorking) rest(managerId);
   moved();
+}
+
+function managersClosing(stories: readonly number[]): void {
+  const now = Date.now();
+
+  for (const manager of new Set(
+    stories.flatMap((n) => {
+      const held = played.started.get(n);
+
+      return held === undefined ? [] : [held.manager];
+    }),
+  )) {
+    const managerId = livedInChatAgentId(manager);
+
+    if (managerId !== undefined) {
+      played.turns.set(managerId, { id: madeId("c"), queuedAt: now, settledAt: now });
+    }
+  }
 }
 
 function storyAgentIds(stories: readonly number[]): readonly string[] {
@@ -344,6 +376,7 @@ async function playStep(step: BeatStep, stage: Stage): Promise<void> {
 
       return;
     case BEAT_STEP.MERGE:
+      if (step.stories !== undefined) managersClosing(step.stories);
       merge(step.stories === undefined ? [stage.agentId] : storyAgentIds(step.stories));
 
       return;

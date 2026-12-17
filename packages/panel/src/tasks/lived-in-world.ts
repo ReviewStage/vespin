@@ -506,7 +506,7 @@ export const LIVED_IN_SECTIONS: NonNullable<TasksView["taskSections"]> = {
 };
 
 export const LIVED_IN_OPENED_MANAGERS: readonly string[] = CAST.managers
-  .slice(0, OPENED_SIZE)
+  .filter((manager, index) => index < OPENED_SIZE || manager.key === LIVED_IN_MANAGER_KEY.PRODUCT)
   .map(livedInManagerId);
 
 function pullRequestOf({ story }: CastStory) {

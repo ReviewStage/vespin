@@ -16,6 +16,7 @@ import {
   SCRIPTED_AGENT,
   SHIP_ASK_TITLE,
 } from "./lived-in-script.js";
+import { LIVED_IN_MANAGER_KEY } from "./lived-in-stories.js";
 import {
   LIVED_IN_AGENTS,
   livedInAgentInboxes,
@@ -27,6 +28,12 @@ const CHIEF = livedInChatAgentId(SCRIPTED_AGENT.CHIEF_OF_STAFF) ?? "";
 
 function lastWords(agentId: string): string | undefined {
   return playedChatLines().get(agentId)?.at(-1)?.text;
+}
+
+function productStatus() {
+  const product = livedInChatAgentId(LIVED_IN_MANAGER_KEY.PRODUCT);
+
+  return playedAgents(LIVED_IN_AGENTS).find((agent) => agent.id === product)?.status;
 }
 
 function chiefStatus() {
@@ -165,6 +172,7 @@ describe("the lived-in demo's scripted replies", () => {
       AGENT_STATUS.RUNNING,
       AGENT_STATUS.RUNNING,
     ]);
+    expect(productStatus()).toBe(AGENT_STATUS.RUNNING);
     expect(lastWords(CHIEF)).toMatch(
       /^On it\. I handed this to \[@Product\]\(https:\/\/vespin\.dev\/stage\/agent\//u,
     );
@@ -186,6 +194,7 @@ describe("the lived-in demo's scripted replies", () => {
       PULL_REQUEST_STATE.OPEN,
       PULL_REQUEST_STATE.OPEN,
     ]);
+    expect(productStatus()).toBe(AGENT_STATUS.COMPLETED);
     expect(posted?.replyTo).toBe(root);
     expect(posted?.text).toContain(
       "[@#15241 Keep each account's workspace order](https://github.com/ReviewStage/vespin/pull/15241)",
