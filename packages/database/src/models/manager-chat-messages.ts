@@ -1088,6 +1088,7 @@ export interface ManagerChatQuery {
   readonly from?: { readonly manager: true } | { readonly manager: false; readonly name: string };
   readonly words?: readonly string[];
   readonly takenBy?: string;
+  readonly writtenIn?: string;
   readonly sentAfter?: Date;
   readonly sentBefore?: Date;
   readonly beforeSeq?: number;
@@ -1106,6 +1107,7 @@ const findQueried = SqlSchema.findAll({
     name: Schema.optionalKey(Schema.String),
     words: Schema.Array(Schema.String),
     takenBy: Schema.optionalKey(Schema.String),
+    writtenIn: Schema.optionalKey(Schema.String),
     sentAfter: Schema.optionalKey(Schema.Date),
     sentBefore: Schema.optionalKey(Schema.Date),
     beforeSeq: Schema.optionalKey(Schema.Number),
@@ -1157,6 +1159,7 @@ const findQueried = SqlSchema.findAll({
                       and(eq(messages.id, chatColumns.lineId), eq(messages.turnId, query.takenBy)),
                     ),
                 ),
+            query.writtenIn === undefined ? undefined : eq(chatColumns.turnId, query.writtenIn),
             query.sentAfter === undefined
               ? undefined
               : sql`${chatColumns.createdAt} >= ${query.sentAfter.toISOString()}::timestamptz`,

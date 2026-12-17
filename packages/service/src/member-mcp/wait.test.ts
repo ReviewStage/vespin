@@ -1,11 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { readAgent } from "@repo/database/models/agent-store";
+import { type Agent, readAgent } from "@repo/database/models/agent-store";
+import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { createTask } from "@repo/database/models/task-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { getTestDB, openInboxItem, openTaskAgent, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  openInboxItem,
+  openManagerAgent,
+  openTaskAgent,
+  openWorkspace,
+} from "@repo/database/testing";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { RUN_STATUS } from "@repo/features/turn-run";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Fiber, Option, Schema } from "effect";
@@ -26,6 +34,51 @@ const decodeWait = Schema.decodeUnknownSync(
     asks: Schema.Array(Schema.Struct({ threadId: Schema.String })),
   }),
 );
+
+const decodeReply = Schema.decodeUnknownSync(
+  Schema.Struct({
+    outcome: Schema.String,
+    cursor: Schema.String,
+    reply: Schema.optionalKey(
+      Schema.Struct({
+        id: Schema.String,
+        threadRoot: Schema.optionalKey(Schema.String),
+        text: Schema.String,
+      }),
+    ),
+  }),
+);
+
+const chatSaid = (
+  manager: Agent,
+  said: {
+    readonly id: string;
+    readonly text: string;
+    readonly member?: string;
+    readonly inReplyTo?: string;
+    readonly turnId?: string;
+  },
+) =>
+  Effect.gen(function* () {
+    const now = new Date(yield* Clock.currentTimeMillis);
+
+    yield* writeManagerChatMessage(manager.userId, {
+      agentId: manager.id,
+      id: said.id,
+      clientKey: randomUUID(),
+      authorKind:
+        said.member === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: said.member ?? null,
+      authorName: said.member === undefined ? "Chief of Staff" : "Ada Lovelace",
+      text: said.text,
+      attachments: [],
+      inReplyTo: said.inReplyTo ?? null,
+      broadcast: false,
+      turnId: said.turnId ?? null,
+      lineId: null,
+      now,
+    });
+  });
 
 const untilJoined = <A, E>(held: Fiber.Fiber<A, E>) =>
   TestClock.adjust("10 seconds").pipe(
@@ -128,6 +181,43 @@ it.layer(getTestDB())("wait_for_agent", (it) => {
 
         expect(first.outcome).toBe(AGENT_WAIT_OUTCOME.ENDED);
         expect(decodeWait(second).outcome).toBe(AGENT_WAIT_OUTCOME.ENDED);
+      }).pipe(Effect.provide(modelCatalogOf([]))),
+  );
+
+  it.effect(
+    "a Manager's turn that replied in the member's thread answers that reply in full with its id and threadRoot, and a later turn that said nothing answers no reply",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(userId);
+        const manager = yield* openManagerAgent(userId, workspaceId);
+        const managerId = manager.id;
+        const plan = `A decluttering plan.\n${"One drawer a day.\n".repeat(200)}`;
+
+        const call = {
+          caller: { kind: AGENT_CALLER.MEMBER, userId, workspaceId, clientId: randomUUID() },
+        };
+
+        yield* chatSaid(manager, { id: "a1a1a1a1", text: "Plan my week?", member: userId });
+        const endedAtNow = yield* Clock.currentTimeMillis;
+        const turnId = yield* endedAt(manager, RUN_STATUS.SUCCEEDED, endedAtNow);
+
+        yield* chatSaid(manager, { id: "b2b2b2b2", text: plan, inReplyTo: "a1a1a1a1", turnId });
+        const replied = decodeReply(yield* runWaitForAgent(call, { agentId: managerId }));
+
+        yield* TestClock.adjust("1 second");
+        yield* endedAt(manager, RUN_STATUS.SUCCEEDED, yield* Clock.currentTimeMillis);
+
+        const quiet = decodeReply(
+          yield* runWaitForAgent(call, { agentId: managerId, cursor: replied.cursor }),
+        );
+
+        expect(replied).toMatchObject({
+          outcome: AGENT_WAIT_OUTCOME.ENDED,
+          reply: { id: "b2b2b2b2", threadRoot: "a1a1a1a1", text: plan },
+        });
+        expect(quiet.outcome).toBe(AGENT_WAIT_OUTCOME.ENDED);
+        expect(quiet.reply).toBeUndefined();
       }).pipe(Effect.provide(modelCatalogOf([]))),
   );
 });
