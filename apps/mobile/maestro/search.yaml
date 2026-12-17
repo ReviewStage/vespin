@@ -240,19 +240,15 @@ onFlowComplete:
 - takeScreenshot: search-recent
 - tapOn: "Search .+"
 - inputText: "rounding"
+- pressKey: Enter
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - pressKey: Enter
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    file: subflows/lower-keyboard.yaml
-- scrollUntilVisible:
-    element: "Search messages for .rounding."
-    direction: DOWN
-- tapOn: "Search messages for .rounding."
+      - scrollUntilVisible:
+          element: "Search messages for .rounding."
+          direction: DOWN
+      - tapOn: "Search messages for .rounding."
 - extendedWaitUntil:
     visible: "(Type, )?Messages"
     timeout: 10000
