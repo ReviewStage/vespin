@@ -51,16 +51,17 @@ Run `vespin <cmd> --help` for a group's commands and flags; `vespin --help` list
 - `pr`: view any pull request the workspace reaches, mark files viewed, read or generate its chapters.
 - `inbox`: list, view, answer, reply, close, start threads; read marks and reminders. `later`: messages you saved or set a reminder on.
 - `memory`: list, search, save, forget the workspace's shared memory. `automation`: list, view, create, update, run, delete.
-- `workspace`: list, use, create, members, invitations, rename, slug, photo, leave, transfer, delete. `repo`: the workspace's repositories, their files, skills, issues, and your pins. `github`: your connection and classic token.
+- `workspace`: list, use, create, members (remove, role), invitations (invite, uninvite), rename, slug, photo, leave, transfer, delete. `repo`: the workspace's repositories, their files, skills, issues, and your pins. `github`: your connection and classic token.
 - Settings: `env` (cloud agents' environment variables), `setup` (sandbox install and setup scripts, run actions), `slack`, `skills`, `integrations`, `sentry`, `mcp` (connected clients), `keys` (provider keys and plans), `preferences`, `models`.
 - `feedback <text…>`: tell Vespin's makers when a command is awkward, confusing, or missing something you needed. Never put a credential or anything private in it.
 
 Before you act:
 
-- Commands that delete, remove, disconnect, revoke, leave, or transfer ask at a terminal and need `--yes` when piped. Pass `--yes` only when the person asked for that change.
+- Commands that delete, remove, disconnect, revoke, leave, or transfer, and `agent rewind` and `memory forget`, lose data or access: run them only when the person asked. Those that ask at a terminal need `--yes` when piped. Never `mcp revoke` the client you are running in unless the person means to cut it off.
 - A key or token is read from stdin alone and never printed back. Pipe one in only where the person handed it to you for that use (`keys set`, `github token set`, `env set`); otherwise ask them to run it.
 - `description edit` and `setup edit` replace the whole text: run `show` first and edit that (piped, `show` prints JSON; take `.body`, or `.script`).
-- `comment add|reply` reaches an agent only through a link, `[@<title>](https://vespin.dev/<workspace>/agent/<agent-id>)`; a bare `@name` asks no one.
+- `comment add|reply` reaches an agent only through a link, `[@<title>](https://vespin.dev/<workspace>/agent/<agent-id>)`; a bare `@name` asks no one. An empty `unsent` in its JSON doesn't prove a mentioned agent got it.
+- `pr chapters --generate` is a slow model call on the person's own API key: read the chapters first, and generate only where none stand or they are stale.
 - `integrations connect` prints a sign-in link only the person can finish, so hand it to them. `skills install` hands outside instructions to every agent its scope reaches: show the person its preview before you pass `--yes`.
 - A cloud agent's ports, tabs, shells, and run actions need its sandbox running: `agent wake` it first.
 
