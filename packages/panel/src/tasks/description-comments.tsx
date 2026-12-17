@@ -204,15 +204,18 @@ import {
 import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
+import { MEDIA_REVIEW_LEAD, useMediaReview } from "./media-review.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import { keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { pagePinGroups } from "./page-pin-groups.js";
 import {
+  CommentReviewPress,
   type HeldComment,
   PAGE_REVIEW_WORDS,
   type PageReviewControl,
   type PendingComment,
   type ReviewControl,
+  type ThreadReview,
 } from "./page-review.js";
 import { PendingWords } from "./pending-comments.js";
 import { pressPlace, ReplyPress, roomAround } from "./reply-to-selection.js";
@@ -557,7 +560,7 @@ interface ThreadDoors {
   readonly control: DescriptionCommentsControl;
   readonly agents: EditAgents | undefined;
   readonly me: string | undefined;
-  readonly review?: PageReviewControl | undefined;
+  readonly review?: ThreadReview | undefined;
 }
 
 const DELETE_QUESTION: DialogQuestion = {
@@ -1669,28 +1672,11 @@ function ThreadCard({
           autoFocus={pressed}
           failure={note}
           review={
-            review === undefined || thread.page === undefined
+            review === undefined || (thread.page === undefined && thread.media === undefined)
               ? undefined
               : {
                   open: review.held.length > 0,
-                  onHold: (words, attachments) => {
-                    review.hold({
-                      clientKey: crypto.randomUUID(),
-                      version: thread.page?.version ?? 0,
-                      element: undefined,
-                      reply: {
-                        threadId: thread.id,
-                        quote: thread.quote,
-                        ...(thread.page?.element === undefined
-                          ? undefined
-                          : { path: thread.page.element }),
-                      },
-                      words,
-                      attachments,
-                    });
-
-                    return true;
-                  },
+                  onHold: (words, attachments) => review.holdReply(thread, words, attachments),
                 }
           }
           onCancel={onClose}
@@ -4315,6 +4301,7 @@ export function MediaComments({
   onOpen,
   onSeek,
   onPointed,
+  review,
 }: {
   control: DescriptionCommentsControl;
   doors: Omit<ThreadDoors, "control" | "review">;
@@ -4324,7 +4311,9 @@ export function MediaComments({
   onOpen: (thread: DescriptionCommentThread | undefined) => void;
   onSeek?: ((timeMs: number) => void) | undefined;
   onPointed?: ((threadId: string | undefined) => void) | undefined;
+  review?: MediaReviewOn | undefined;
 }): React.JSX.Element {
+  const reviewing = useMediaReview(control, control.mediaId, review?.fileName ?? "");
   const list = useRef<HTMLDivElement>(null);
   const run = useRef<VirtualRowsHandle>(null);
   const opened = control.threads.find((thread) => thread.id === open);
@@ -4350,7 +4339,7 @@ export function MediaComments({
   return (
     <ThreadsPane
       control={control}
-      doors={{ ...doors, control }}
+      doors={{ ...doors, control, review: review === undefined ? undefined : reviewing }}
       filter={filter}
       onFilter={onFilter}
       empty={NO_MEDIA_COMMENTS}
@@ -4363,6 +4352,32 @@ export function MediaComments({
 
         if (thread.media?.timestampMs !== undefined) onSeek?.(thread.media.timestampMs);
       }}
+    />
+  );
+}
+
+export interface MediaReviewOn {
+  readonly fileName: string;
+}
+
+export function MediaReviewPress({
+  control,
+  mediaId,
+  fileName,
+}: {
+  control: DescriptionCommentsControl;
+  mediaId: string;
+  fileName: string;
+}): React.JSX.Element | null {
+  const review = useMediaReview(control, mediaId, fileName);
+
+  if (review.held.length === 0) return null;
+
+  return (
+    <CommentReviewPress
+      review={review}
+      lead={MEDIA_REVIEW_LEAD}
+      pendingOf={(held, busy) => <PendingPageComment comment={held} review={review} busy={busy} />}
     />
   );
 }
@@ -4395,6 +4410,7 @@ export function MediaCommentLayer({
   onStarted,
   onCancel,
   onSeek,
+  review,
 }: {
   control: DescriptionCommentsControl;
   doors: Omit<ThreadDoors, "control" | "review">;
@@ -4419,8 +4435,11 @@ export function MediaCommentLayer({
   onStarted: (threadId: string) => void;
   onCancel: () => void;
   onSeek?: ((timeMs: number) => void) | undefined;
+  review?: MediaReviewOn | undefined;
 }): React.JSX.Element {
-  const full = { ...doors, control };
+  const reviewing = useMediaReview(control, mediaId, fileName);
+  const shownReview = review === undefined ? undefined : reviewing;
+  const full = { ...doors, control, review: shownReview };
   const starting = useRef<HTMLDivElement>(null);
   const pins = useRef(new Map<string, HTMLElement>());
 
@@ -4554,6 +4573,23 @@ export function MediaCommentLayer({
               })}
               onStarted={onStarted}
               onCancel={onCancel}
+              review={
+                shownReview === undefined
+                  ? undefined
+                  : {
+                      open: shownReview.held.length > 0,
+                      onHold: (words, attachments) => {
+                        shownReview.hold({
+                          region: pending.region,
+                          timestampMs: pending.timestampMs,
+                          words,
+                          attachments,
+                        });
+
+                        return true;
+                      },
+                    }
+              }
             />
           </div>
         )}

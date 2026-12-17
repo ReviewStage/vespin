@@ -273,6 +273,8 @@ export const descriptionCommentMediaStartSchema = EffectSchema.Struct({
   ),
   words: descriptionCommentWordsSchema,
   attachments: descriptionCommentFilesSchema,
+  held: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  along: reviewAlongSchema,
 });
 
 export type DescriptionCommentStartRequest = typeof descriptionCommentDescriptionStartSchema.Type;

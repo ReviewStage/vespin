@@ -3,6 +3,7 @@ import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_BOUNDS,
   type DescriptionCommentStart,
+  type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { REVIEW_SUBMIT_WORDS } from "@repo/features/pull-request-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -202,17 +203,18 @@ function startOf(comment: HeldComment): DescriptionCommentStart {
   };
 }
 
-function threadOfHeld(comment: HeldComment): string {
+function threadOfHeld(comment: PendingComment): string {
   return comment.reply?.threadId ?? comment.clientKey;
 }
 
-async function sendHeld(
+async function sendHeld<Held extends PendingComment>(
   control: DescriptionCommentsControl,
-  comment: HeldComment,
+  comment: Held,
+  begin: (comment: Held) => DescriptionCommentStart,
   review: { readonly held: true } | { readonly along?: readonly string[] },
 ): Promise<boolean> {
   if (comment.reply === undefined) {
-    const answer = await control.start({ ...startOf(comment), ...review });
+    const answer = await control.start({ ...begin(comment), ...review });
 
     return !("note" in answer);
   }
@@ -226,9 +228,10 @@ async function sendHeld(
   });
 }
 
-async function sendReview(
+export async function sendReview<Held extends PendingComment>(
   control: DescriptionCommentsControl,
-  comments: readonly HeldComment[],
+  comments: readonly Held[],
+  begin: (comment: Held) => DescriptionCommentStart,
   onLanded: (clientKey: string) => void,
 ): Promise<boolean> {
   const last = comments.at(-1);
@@ -239,13 +242,13 @@ async function sendReview(
   for (const comment of earlier) {
     if (comment.landed === true) continue;
 
-    if (!(await sendHeld(control, comment, { held: true }))) return false;
+    if (!(await sendHeld(control, comment, begin, { held: true }))) return false;
     onLanded(comment.clientKey);
   }
 
   const along = [...new Set(earlier.map(threadOfHeld))].filter((id) => id !== threadOfHeld(last));
 
-  return sendHeld(control, last, along.length === 0 ? {} : { along });
+  return sendHeld(control, last, begin, along.length === 0 ? {} : { along });
 }
 
 export interface ReviewControl<Held extends PendingComment = PendingComment> {
@@ -265,7 +268,16 @@ export interface ReviewControl<Held extends PendingComment = PendingComment> {
   readonly markEditing: (clientKey: string, open: boolean) => void;
 }
 
-export interface PageReviewControl extends ReviewControl<HeldComment> {
+export interface ThreadReview<Held extends PendingComment = PendingComment>
+  extends ReviewControl<Held> {
+  readonly holdReply: (
+    thread: DescriptionCommentThread,
+    words: string,
+    attachments: readonly AgentAttachment[],
+  ) => boolean;
+}
+
+export interface PageReviewControl extends ThreadReview<HeldComment> {
   readonly hold: (comment: Omit<HeldComment, "taskId" | "pageId">) => void;
 }
 
@@ -311,7 +323,7 @@ export function usePageReview(
     return sends.run(async () => {
       if (last.length > 0) setAll((now) => [...now, ...last]);
 
-      const sent = await sendReview(control, comments, (clientKey) =>
+      const sent = await sendReview(control, comments, startOf, (clientKey) =>
         setAll((now) =>
           now.map((comment) =>
             comment.clientKey === clientKey ? { ...comment, landed: true } : comment,
@@ -329,13 +341,32 @@ export function usePageReview(
 
   const drop = (keep: (comment: HeldComment) => boolean) => setAll((now) => now.filter(keep));
 
+  const hold = (comment: Omit<HeldComment, "taskId" | "pageId">) => {
+    if (taskId !== undefined) setAll((now) => [...now, { ...comment, taskId, pageId }]);
+  };
+
   return {
     held,
     landed: held.some((comment) => comment.landed === true),
     sending: sends.running,
     failed: sends.refusal === true,
-    hold: (comment) => {
-      if (taskId !== undefined) setAll((now) => [...now, { ...comment, taskId, pageId }]);
+    hold,
+    holdReply: (thread, words, attachments) => {
+      if (thread.page === undefined) return false;
+      hold({
+        clientKey: crypto.randomUUID(),
+        version: thread.page.version,
+        element: undefined,
+        reply: {
+          threadId: thread.id,
+          quote: thread.quote,
+          ...(thread.page.element === undefined ? undefined : { path: thread.page.element }),
+        },
+        words,
+        attachments,
+      });
+
+      return true;
     },
     edit: (clientKey, words, attachments) => editHeld(reviewLines, clientKey, words, attachments),
     remove: (clientKey) => removeHeld(reviewLines, clientKey),
