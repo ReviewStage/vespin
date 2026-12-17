@@ -273,6 +273,7 @@ const standingIn = (
 ) =>
   Effect.gen(function* () {
     const agents = yield* answerableAgents(answerReachOf(caller), userId, rows);
+
     const standingOf = yield* standingsReached(
       agents.map((agent) => agent.conversationId),
       agents.map(({ id, conversationId }) => ({ id, conversationId })),

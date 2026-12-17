@@ -748,10 +748,12 @@ it.effect(
         !everywhere.text.includes(rows.elsewhere) && !everywhere.text.includes(rows.strangerAgent),
       );
       assert.equal(pagedEverywhere.refused, true, pagedEverywhere.text);
+
       const groupIds = (answer: typeof idleEverywhere) =>
         decodeAgentGroups(JSON.parse(answer.text))
           .workspaces.map(({ workspace, agents }) => [workspace.id, agents.map(({ id }) => id)])
           .toSorted();
+
       assert.deepEqual(
         groupIds(idleEverywhere),
         [
