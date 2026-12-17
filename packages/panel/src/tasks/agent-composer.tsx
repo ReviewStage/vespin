@@ -422,8 +422,8 @@ export function AgentComposer({
     (composer.closed === undefined
       ? undefined
       : { ...refusedNote(composer.closed), mends: closedRemedy }) ??
-    own ??
     unpaidNote ??
+    own ??
     (sendNote === undefined
       ? (model?.note ?? mode?.note) === undefined
         ? undefined
@@ -531,11 +531,11 @@ export function AgentComposer({
   };
 
   const submit = () => {
-    if (unpaid !== undefined) return setUnpaidAsked(true);
-
     const command = editingQueued ? undefined : typedCommand(words.get(), reach);
 
     if (command !== undefined) return runCommand(command, false);
+
+    if (unpaid !== undefined) return setUnpaidAsked(true);
 
     if (editingQueued) return sentBy(queueing.onSave);
 

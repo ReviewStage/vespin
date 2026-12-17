@@ -45,7 +45,7 @@ test("a held Send with a reason says why it is off and answers a press with its 
     ),
   );
 
-  const send = document.querySelector<HTMLButtonElement>("button[type='submit']");
+  const send = document.querySelector<HTMLButtonElement>("[aria-label='Send']");
 
   expect(send).not.toBeNull();
   expect(send?.hasAttribute("disabled")).toBe(false);
