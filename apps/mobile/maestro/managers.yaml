@@ -470,7 +470,7 @@ env:
     direction: DOWN
 - tapOn: "Triage manager"
 - extendedWaitUntil:
-    visible: "(Send a follow-up|Reply…)"
+    visible: "(Send a follow-up|Reply)"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 5000
