@@ -3,6 +3,8 @@ import { basename, dirname, join, resolve } from "node:path";
 
 const SCALES = ["1x", "3x"] as const;
 
+const AGENT_LANE = "agent";
+
 const FLAG_CHANGE = 0.2;
 
 const BASELINE_NIGHTS = 5;
@@ -24,6 +26,7 @@ const BUDGETS = [
   { key: "tap_lag_max_ms", words: "tap:lag max (ms)", gate: GATE.NONE },
   { key: "key_lag_median_ms", words: "key:lag median (ms)", gate: GATE.CHANGE },
   { key: "key_lag_max_ms", words: "key:lag max (ms)", gate: GATE.NONE },
+  { key: "key_lag_agent_p95_ms", words: "key:lag p95, agent over Home (ms)", gate: GATE.CHANGE },
   { key: "menu_shown_median_ms", words: "menu:shown median (ms)", gate: GATE.CHANGE },
   {
     key: "longest_main_task_ms",
@@ -31,6 +34,11 @@ const BUDGETS = [
     gate: GATE.HIGHEST,
   },
   { key: "longest_js_hold_ms", words: "Longest JS hold after screens (ms)", gate: GATE.HIGHEST },
+  {
+    key: "longest_js_hold_agent_ms",
+    words: "Longest JS hold after screens, agent over Home (ms)",
+    gate: GATE.HIGHEST,
+  },
   { key: "js_busy_max_percent", words: "JS busy, worst 30 s (%)", gate: GATE.CHANGE },
   { key: "js_busy_mean_percent", words: "JS busy, mean of 30 s windows (%)", gate: GATE.CHANGE },
   { key: "longest_record_us", words: "Longest mark record (µs)", gate: GATE.HIGHEST },
@@ -100,9 +108,11 @@ function seconds(ms: number | undefined): number | null {
   return ms === undefined ? null : Math.round(ms / 100) / 10;
 }
 
-function scaleBudgets(directory: string): ScaleBudgets {
+function scaleBudgets(laneDirectory: string, scale: (typeof SCALES)[number]): ScaleBudgets {
+  const directory = join(laneDirectory, scale);
   const ready = readJson<AppReady>(join(directory, "app-ready.json"));
   const marks = readJson<Marks>(join(directory, "marks.json"));
+  const agent = readJson<Marks>(join(laneDirectory, AGENT_LANE, scale, "marks.json"));
   const main = readJson<{ readonly longest_ms?: number }>(join(directory, "main-holds.json"));
   const busy = marks?.js_busy_percent;
 
@@ -115,9 +125,11 @@ function scaleBudgets(directory: string): ScaleBudgets {
     tap_lag_max_ms: max(marks?.tap_lag),
     key_lag_median_ms: percentile(marks?.key_lag, 0.5),
     key_lag_max_ms: max(marks?.key_lag),
+    key_lag_agent_p95_ms: percentile(agent?.key_lag, 0.95),
     menu_shown_median_ms: percentile(marks?.menu_shown, 0.5),
     longest_main_task_ms: main?.longest_ms ?? null,
     longest_js_hold_ms: marks?.longest_js_hold_ms ?? null,
+    longest_js_hold_agent_ms: agent?.longest_js_hold_ms ?? null,
     js_busy_max_percent: max(busy),
     js_busy_mean_percent: mean(busy),
     longest_record_us: marks?.longest_record_us ?? null,
@@ -147,7 +159,7 @@ function holdsLines(laneDirectory: string): string {
 function laneBudgets(laneDirectory: string): LaneBudgets {
   // SAFETY: the entries are keyed by exactly the scales, each with its budgets; the cast restores what `Object.fromEntries` widens away.
   return Object.fromEntries(
-    SCALES.map((scale) => [scale, scaleBudgets(join(laneDirectory, scale))]),
+    SCALES.map((scale) => [scale, scaleBudgets(laneDirectory, scale)]),
   ) as LaneBudgets;
 }
 
@@ -206,9 +218,15 @@ function moved(
   return budget.gate === GATE.HIGHEST && now <= highest ? null : MOVE.ROSE;
 }
 
-function cell(budget: Budget, now: number | null, before: Before | null | undefined): string {
+function cell(
+  budget: Budget,
+  now: number | null,
+  before: Before | null | undefined,
+  compared: boolean,
+): string {
   if (now === null) return "–";
-  const was = before === null || before === undefined ? "" : ` (was ${before.median})`;
+  const fresh = compared ? " (new)" : "";
+  const was = before === null || before === undefined ? fresh : ` (was ${before.median})`;
 
   return moved(budget, now, before) === MOVE.ROSE ? `**${now}**${was} ⚠` : `${now}${was}`;
 }
@@ -219,7 +237,7 @@ function table(lane: LaneBudgets, nights: readonly string[]): string {
 
   const rows = BUDGETS.map(
     (budget) =>
-      `| ${budget.words} | ${SCALES.map((scale) => cell(budget, lane[scale][budget.key], previous?.[scale][budget.key])).join(" | ")} |`,
+      `| ${budget.words} | ${SCALES.map((scale) => cell(budget, lane[scale][budget.key], previous?.[scale][budget.key], previous !== undefined)).join(" | ")} |`,
   );
 
   const listed = (move: (typeof MOVE)[keyof typeof MOVE]) =>

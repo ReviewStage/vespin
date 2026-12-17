@@ -31,6 +31,9 @@ for scale in 1 3; do
     echo "budget lane at ${scale}x"
     "$APP_DIRECTORY/scripts/busy-account.sh" --scale "$scale" --seconds "$seconds" ${trace[@]+"${trace[@]}"} \
         --flow "$APP_DIRECTORY/maestro/rig/input-lag.yaml" "$udid" "$output/${scale}x" || failed=1
+    echo "agent composer budget lane at ${scale}x"
+    "$APP_DIRECTORY/scripts/busy-account.sh" --scale "$scale" --seconds "$seconds" ${trace[@]+"${trace[@]}"} \
+        --flow "$APP_DIRECTORY/maestro/rig/input-lag-agent.yaml" "$udid" "$output/agent/${scale}x" || failed=1
 done
 
 pnpm --dir "$REPOSITORY" --filter @repo/busy-account budgets "$output" ${earlier[@]+"${earlier[@]}"}
