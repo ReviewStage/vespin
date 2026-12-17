@@ -1922,14 +1922,54 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
     ],
   );
 
-  const billing = await call(AGENT_TOOL.LIST_TASKS, { nameContains: "BILL" });
+  const billing = await call(AGENT_TOOL.LIST_TASKS, { nameContains: "BILLING" });
   assert.deepEqual(
     isWireArray(billing.tasks) ? billing.tasks.map((task) => isRecord(task) && task.id) : [],
     [taskIds.billing],
   );
   assert.equal(billing.nextOffset, null);
+
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db
+        .update(task)
+        .set({ status: TASK_STATUS.IN_PROGRESS })
+        .where(eq(task.id, taskIds.invitations)),
+    ),
+  );
+
+  const narrowed = await Promise.all(
+    [
+      { nameContains: "bill" },
+      { nameContains: "relay invitations" },
+      { status: TASK_STATUS.TODO },
+      { status: [TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS] },
+      { status: [TASK_STATUS.BACKLOG, TASK_STATUS.IN_PROGRESS] },
+      { status: [TASK_STATUS.DONE] },
+    ].map(async (asked) => {
+      const answer = await call(AGENT_TOOL.LIST_TASKS, asked);
+
+      return isWireArray(answer.tasks)
+        ? answer.tasks.map((task) => (isRecord(task) ? task.name : answer)).toSorted()
+        : answer;
+    }),
+  );
+
+  expect(narrowed).toEqual([
+    [],
+    ["Teammate invitations"],
+    ["Billing"],
+    ["Billing", "Teammate invitations"],
+    ["Teammate invitations"],
+    [],
+  ]);
+  expect(await call(AGENT_TOOL.LIST_TASKS, { status: [] })).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: AGENT_TOOL_REFUSAL.UNREADABLE_TASKS,
+  });
   const paged = await call(AGENT_TOOL.LIST_TASKS, { offset: 1 });
   assert.equal(isWireArray(paged.tasks) ? paged.tasks.length : -1, 1);
+  expect([billing.total, paged.total]).toEqual([1, 2]);
   assert.deepEqual(await call(AGENT_TOOL.LIST_TASKS, { offset: -1 }), {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: AGENT_TOOL_REFUSAL.UNREADABLE_TASKS,
