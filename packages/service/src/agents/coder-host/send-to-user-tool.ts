@@ -73,6 +73,7 @@ import { causeOfChatAsk } from "./from-message.js";
 import {
   askWords,
   bodyFiles,
+  type EmbedTerms,
   openAskStanding,
   pictureWords,
   postChatAsk,
@@ -135,6 +136,8 @@ const SEND_TO_USER_INPUT = Schema.Struct({
 });
 
 const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
+
+const CHAT_EMBEDS: EmbedTerms = { lead: "Not sent:", pdf: false };
 
 const CHAT_THREAD_WORDS =
   "Reply in threads: set thread_ts to the parent message id when answering or following up; omit it only for a new topic.";
@@ -601,6 +604,13 @@ export function sentToUser(
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(askCause.failure));
     }
 
+    const named =
+      Option.isSome(sentBefore) && ask === undefined
+        ? Result.succeed({ body: text, files: [] })
+        : yield* bodyFiles(poster, text, sandbox, CHAT_EMBEDS);
+
+    if (Result.isFailure(named)) return agentToolRejected(named.failure);
+
     const asked =
       ask === undefined
         ? undefined
@@ -614,20 +624,13 @@ export function sentToUser(
               ...(to === undefined ? undefined : { to }),
             },
             sandbox,
+            named.success,
           );
 
     if (asked !== undefined && Result.isFailure(asked)) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(asked.failure));
     }
 
-    const named =
-      asked !== undefined
-        ? Result.succeed<{ readonly files: readonly InboxBodyPicture[] }>(asked.success)
-        : Option.isSome(sentBefore)
-          ? Result.succeed({ files: [] })
-          : yield* bodyFiles(poster, text, sandbox);
-
-    if (Result.isFailure(named)) return agentToolRejected(named.failure);
     const { files } = named.success;
 
     const chatPictures =

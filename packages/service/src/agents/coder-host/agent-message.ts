@@ -76,7 +76,7 @@ export const MESSAGE_AGENT_REFUSAL = {
   MESSAGE_KEY: "Not sent: message_agent takes no message; pass what to tell the agent as text.",
   IMAGES:
     `Not sent: images is a list of at most ${AGENT_BOUNDS.MAX_ATTACHMENTS} attachment ids of pictures ` +
-    "in your own conversation.",
+    "in your own conversation, each the whole 36-character id, never a prefix.",
   TOO_LONG: (length: number) =>
     `Not sent: the text is ${length} characters, over the ${MAX_MESSAGE_WORDS_CHARS} one message ` +
     "may spell; cut it to fit, or send it in parts.",

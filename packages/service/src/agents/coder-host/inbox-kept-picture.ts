@@ -24,9 +24,12 @@ import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 
 export const KEPT_PICTURE_REFUSAL = {
-  UNREACHED: `Not posted: a picture names no picture you may read: none in your own conversation, such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images, none an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA}, by the id it answered, and none of a task's description, by its address:`,
-  PDF: "Not posted: a picture names a description's PDF, which a post does not copy; draw a picture, a recording, or a sound clip:",
+  UNREACHED: `names no picture you may read: none in your own conversation, such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images, none an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA}, by the id it answered, and none of a task's description, by its address:`,
+  PDF: "names a description's PDF, which a post does not copy; draw a picture, a recording, or a sound clip:",
+  CUT_SHORT: `names an id cut short; write a picture's whole id, 36 characters such as 0b9f6c1e-3d2a-4c5b-8e7f-a1b2c3d4e5f6, as ${AGENT_TOOL.SHOW_MEDIA} answered it, never a prefix of it:`,
 } as const;
+
+const CUT_SHORT_ID = /^[0-9a-f]{8}[0-9a-f-]{0,27}$/iu;
 
 type KeptSource = { readonly shown: string } | { readonly description: DescriptionAttachmentRef };
 
@@ -193,6 +196,10 @@ export function readNamedPicture(
   DatabaseServices
 > {
   const unreached = Result.fail(`${KEPT_PICTURE_REFUSAL.UNREACHED} ${destination}`);
+
+  if (CUT_SHORT_ID.test(destination)) {
+    return Effect.succeed(Result.fail(`${KEPT_PICTURE_REFUSAL.CUT_SHORT} ${destination}`));
+  }
 
   return Effect.gen(function* () {
     const named = yield* readNamedFile(poster, destination);

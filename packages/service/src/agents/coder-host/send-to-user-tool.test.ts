@@ -507,7 +507,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
           unlandedSandbox(clip, clip.subarray(0, 1_000_000)),
         ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
-        expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(posted).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: `Not sent: a picture names a file that could not be read from your sandbox: ${SCREENSHOT_PATH}`,
+        });
         expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
       }),
   );
@@ -630,6 +633,178 @@ const handedPicture = (manager: Agent, name: string, bytes = pngBytes(4, 3)) =>
     return kept.id;
   });
 
+const sentWith = (
+  manager: Agent,
+  text: string,
+  sandbox: InboxSandboxDoor = sandboxWithScreenshot,
+) =>
+  runSendToUser(callOf(manager, randomUUID()), unparsedWire({ text }), sandbox).pipe(
+    Effect.provideService(SlackBot, NO_SLACK),
+  );
+
+const sandboxHolding =
+  (bytes: Uint8Array): InboxSandboxDoor =>
+  async () => ({
+    ...(await sandboxWithScreenshot()),
+    readFile: () =>
+      Promise.resolve(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        }),
+      ),
+  });
+
+const shownPicture = (manager: Agent) =>
+  Effect.gen(function* () {
+    const worker = yield* workerOf(manager);
+    const bytes = pngBytes(4, 3);
+    const blobKey = `kept/${randomUUID()}.png`;
+    blobs.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.PNG, etag: '"1"' });
+
+    const kept = yield* keepStoredPictures(
+      { userId: worker.userId, conversationId: worker.conversationId },
+      [
+        {
+          stored: { id: randomUUID(), blobKey, byteCount: bytes.byteLength },
+          sha256: sha256Hex(bytes),
+          contentType: CONVERSATION_MEDIA_TYPE.PNG,
+          width: 4,
+          height: 3,
+        },
+      ],
+    );
+
+    const id = Option.getOrThrow(kept)[0]?.id ?? "";
+    yield* shownBy(worker, [{ id }]);
+
+    return id;
+  });
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not resolve", (it) => {
+  it.effect(
+    "a picture named by a cut-short id is refused with the full id's form, and the full id embeds it",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const id = yield* shownPicture(manager);
+        const prefix = id.slice(0, 8);
+
+        const short = yield* sentWith(manager, `Home.\n\n![Home, dark](${prefix} "Home, dark")`);
+
+        expect(short.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(short.reason).toBe(
+          `Not sent: a picture names an id cut short; write a picture's whole id, 36 characters such as 0b9f6c1e-3d2a-4c5b-8e7f-a1b2c3d4e5f6, as ${AGENT_TOOL.SHOW_MEDIA} answered it, never a prefix of it: ${prefix}`,
+        );
+        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+
+        const whole = yield* sentWith(manager, `Home.\n\n![Home, dark](${id} "Home, dark")`);
+
+        expect(whole.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        expect(line?.text).toBe("Home.");
+        expect(line?.attachments.map((file) => file.mediaType)).toEqual([
+          CONVERSATION_MEDIA_TYPE.PNG,
+        ]);
+      }),
+  );
+
+  it.effect("a picture named by an id no one showed is refused and writes no chat line", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+      const unknown = randomUUID();
+
+      const sent = yield* sentWith(manager, `Home.\n\n![Home](${unknown})`);
+
+      expect(sent.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+      expect(String(sent.reason)).toMatch(/^Not sent: a picture names no picture you may read: /u);
+      expect(String(sent.reason)).toContain(unknown);
+      expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+    }),
+  );
+
+  it.effect("a picture too large for a message is refused and writes no chat line", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+      const screenshot = new Uint8Array(3_500_000);
+      screenshot.set(pngBytes(4, 3));
+      const large = yield* handedPicture(manager, "screen.png", screenshot);
+
+      const sent = yield* sentWith(manager, `Home.\n\n![Home](${large})`);
+
+      expect(sent.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+      expect(String(sent.reason)).toMatch(
+        /^Not sent: a picture names a picture by id larger than /u,
+      );
+      expect(String(sent.reason)).toContain(large);
+      expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+    }),
+  );
+
+  it.effect(
+    "a sandbox file that is no picture, or a PDF a chat message does not draw, is refused",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+
+        const notes = yield* sentWith(
+          manager,
+          WITH_SCREENSHOT,
+          sandboxHolding(new TextEncoder().encode("plain notes")),
+        );
+
+        expect(notes.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(notes.reason)).toMatch(
+          /^Not sent: a picture names a file that is not a PNG, JPEG, or WebP image.*: shots\/form\.png$/u,
+        );
+
+        const pdf = yield* sentWith(
+          manager,
+          WITH_SCREENSHOT,
+          sandboxHolding(new TextEncoder().encode("%PDF-1.7\n%plan")),
+        );
+
+        expect(pdf.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(pdf.reason).toBe(
+          `Not sent: a picture names a PDF, which a chat message does not draw; draw a picture of it instead: ${SCREENSHOT_PATH}`,
+        );
+        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      }),
+  );
+
+  it.effect("each embed that does not resolve is named with why, and none is posted", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+      const id = yield* shownPicture(manager);
+      const unknown = randomUUID();
+
+      const sent = yield* sentWith(
+        manager,
+        [
+          `![Home](${id})`,
+          `![Home, dark](${id.slice(0, 8)} "Home, dark")`,
+          `![Shot](${SCREENSHOT_PATH})`,
+          "![Missing](shots/missing.png)",
+          `![Gone](${unknown})`,
+        ].join("\n\n"),
+      );
+
+      expect(sent.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+      expect(String(sent.reason).split("\n")).toEqual([
+        "Not sent: 3 of the message's pictures do not resolve; fix each and call again:",
+        `- a picture names an id cut short; write a picture's whole id, 36 characters such as 0b9f6c1e-3d2a-4c5b-8e7f-a1b2c3d4e5f6, as ${AGENT_TOOL.SHOW_MEDIA} answered it, never a prefix of it: ${id.slice(0, 8)}`,
+        "- a picture names no file in your sandbox: shots/missing.png",
+        expect.stringMatching(
+          new RegExp(`^- a picture names no picture you may read: .*: ${unknown}$`, "u"),
+        ),
+      ]);
+      expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+    }),
+  );
+});
+
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
   it.effect(
     "a message keeps the intent it names, one naming none keeps none, and one with an ask is an ask whatever it names",
@@ -722,6 +897,30 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         );
         expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
       }),
+  );
+
+  it.effect("an option's media named by a cut-short id is refused and writes no chat line", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+      const prefix = (yield* handedPicture(manager, "after.png")).slice(0, 8);
+
+      const posted = yield* asked(manager, {
+        text: "Ship the new form?",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [
+            { label: "Approve", media: [{ path: prefix, caption: "After" }] },
+            { label: "Request changes" },
+          ],
+        },
+      });
+
+      expect(posted.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+      expect(String(posted.reason)).toMatch(
+        new RegExp(`Not posted: an option's media names an id cut short; .*: ${prefix}$`, "u"),
+      );
+      expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+    }),
   );
 
   it.effect(
