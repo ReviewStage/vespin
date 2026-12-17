@@ -466,6 +466,12 @@ export function VirtualRows({
     held.current = made.current === null ? undefined : heldRowOf(made.current);
   }
 
+  const inCommit = useRef(false);
+
+  useLayoutEffect(() => {
+    inCommit.current = true;
+  });
+
   const virtualizer = useVirtualizer<HTMLElement, HTMLElement>({
     count: keys.length,
     getScrollElement: () => scroller.current,
@@ -487,7 +493,11 @@ export function VirtualRows({
     observeElementRect: sizeWhileShown,
     initialRect: windowRect(),
     onChange: (instance, sync) => {
-      if (sync && viewUndrawn(instance)) flushSync(redraw);
+      if (sync && viewUndrawn(instance)) {
+        if (inCommit.current) redraw();
+        else flushSync(redraw);
+      }
+
       onAtEnd?.(instance.isAtEnd());
     },
     useFlushSync: false,
@@ -823,6 +833,21 @@ export function VirtualRows({
     bringing.current = undefined;
     asked.drawn?.(row);
   });
+
+  const measureRow = useCallback(
+    (element: HTMLElement | null) => {
+      const was = inCommit.current;
+      inCommit.current = true;
+
+      try {
+        virtualizer.measureElement(element);
+      } finally {
+        inCommit.current = was;
+      }
+    },
+    [virtualizer],
+  );
+
   const places = useRef(new Map<VirtualItem["key"], VirtualRowPlace>());
 
   const placeOf = (item: VirtualItem): VirtualRowPlace => {
@@ -837,7 +862,7 @@ export function VirtualRows({
     }
 
     const place: VirtualRowPlace = {
-      ref: virtualizer.measureElement,
+      ref: measureRow,
       style: ROW_STYLE,
       "data-index": item.index,
       [VIRTUAL_ROW_KEY_ATTRIBUTE]: String(item.key),
@@ -855,6 +880,9 @@ export function VirtualRows({
 
     for (const key of places.current.keys()) if (!listed.has(key)) places.current.delete(key);
   }, [steady]);
+  useLayoutEffect(() => {
+    inCommit.current = false;
+  });
   const items: VirtualItem[] = virtualizer.getVirtualItems();
   const own = listItems || options ? "ui-virtual-rows ui-virtual-items" : "ui-virtual-rows";
 
