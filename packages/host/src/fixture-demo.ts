@@ -14,10 +14,15 @@ interface DemoPerson {
   readonly name: string;
 }
 
+interface DemoSpeaker {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface DemoStory {
   readonly landed: number;
   readonly person: DemoPerson;
-  readonly chief: string;
+  readonly chief: DemoSpeaker;
   readonly links: {
     readonly invitesTask: string;
     readonly pullRequest: string;
@@ -131,13 +136,17 @@ const REPLY_CUES: readonly { readonly reply: DemoReply; readonly cue: RegExp }[]
   },
 ];
 
-export function demoReplyTo(story: DemoStory, text: string): string {
+function demoReplyTo(story: DemoStory, text: string): string {
   const reply = REPLY_CUES.find(({ cue }) => cue.test(text))?.reply ?? DEMO_REPLY.GENERAL;
 
   return replyWords(story)[reply];
 }
 
+const MANAGER_REPLY =
+  "In your own workspace I'd take that on with my agents and come back here when something needs your call. This is a demo, so nothing actually runs.";
+
 interface DemoExchange {
+  readonly agentId: string;
   readonly clientKey: string;
   readonly text: string;
   readonly threadRoot: string | null;
@@ -148,7 +157,12 @@ interface DemoExchange {
 let exchanges: readonly DemoExchange[] = [];
 
 export function demoChatSent(
-  sent: { readonly clientKey: string; readonly text: string; readonly threadRoot?: string },
+  sent: {
+    readonly agentId: string;
+    readonly clientKey: string;
+    readonly text: string;
+    readonly threadRoot?: string;
+  },
   at: number,
 ): void {
   if (exchanges.some((each) => each.clientKey === sent.clientKey)) return;
@@ -156,6 +170,7 @@ export function demoChatSent(
   exchanges = [
     ...exchanges,
     {
+      agentId: sent.agentId,
       clientKey: sent.clientKey,
       text: sent.text,
       threadRoot: sent.threadRoot ?? null,
@@ -165,26 +180,33 @@ export function demoChatSent(
   ];
 }
 
-export function demoRepliesLand(): void {
-  exchanges = exchanges.map((each) => (each.replied ? each : { ...each, replied: true }));
+export function demoReplyLands(clientKey: string): void {
+  exchanges = exchanges.map((each) =>
+    each.clientKey === clientKey ? { ...each, replied: true } : each,
+  );
+}
+
+export function demoChatAgents(): ReadonlySet<string> {
+  return new Set(exchanges.map((each) => each.agentId));
 }
 
 function message(
-  story: DemoStory,
+  person: DemoPerson,
+  speaker: DemoSpeaker,
   line: { readonly id: string; readonly seq: number; readonly at: number } & Pick<
     DemoLine,
     "by" | "text"
   > & { readonly threadRoot: string | null },
 ): ManagerChatLiveMessage {
-  const person = line.by === MANAGER_CHAT_AUTHOR.PERSON;
+  const byPerson = line.by === MANAGER_CHAT_AUTHOR.PERSON;
 
   return {
     id: line.id,
     clientKey: line.id,
     seq: line.seq,
     authorKind: line.by,
-    authorUserId: person ? story.person.userId : null,
-    authorName: person ? story.person.name : story.chief,
+    authorUserId: byPerson ? person.userId : null,
+    authorName: byPerson ? person.name : speaker.name,
     text: line.text,
     attachments: [],
     threadRoot: line.threadRoot,
@@ -198,10 +220,11 @@ function message(
 
 function exchangeMessages(
   story: DemoStory,
+  speaker: DemoSpeaker,
   exchange: DemoExchange,
   seq: number,
 ): readonly ManagerChatLiveMessage[] {
-  const sent = message(story, {
+  const sent = message(story.person, speaker, {
     id: exchange.clientKey,
     seq,
     at: exchange.sentAt,
@@ -214,20 +237,36 @@ function exchangeMessages(
 
   return [
     sent,
-    message(story, {
+    message(story.person, speaker, {
       id: `${exchange.clientKey}-reply`,
       seq: seq + 1,
       at: exchange.sentAt + DEMO_REPLY_AFTER_MS,
       by: MANAGER_CHAT_AUTHOR.AGENT,
-      text: demoReplyTo(story, exchange.text),
+      text: speaker.id === story.chief.id ? demoReplyTo(story, exchange.text) : MANAGER_REPLY,
       threadRoot: exchange.threadRoot,
     }),
   ];
 }
 
+export function demoManagerChat(
+  story: DemoStory,
+  speaker: DemoSpeaker,
+  chat: AppManagerChat,
+): AppManagerChat {
+  const after = Math.max(0, ...chat.messages.map((each) => each.seq));
+
+  const said = exchanges
+    .filter((exchange) => exchange.agentId === speaker.id)
+    .flatMap((exchange, index) =>
+      exchangeMessages(story, speaker, exchange, after + 1 + index * 2),
+    );
+
+  return { ...chat, messages: [...said.toReversed(), ...chat.messages] };
+}
+
 export function demoChiefChat(story: DemoStory): AppManagerChat {
   const told = storyLines(story).map((line, index) =>
-    message(story, {
+    message(story.person, story.chief, {
       id: line.id,
       seq: index + 1,
       at: story.landed - line.ago,
@@ -237,11 +276,7 @@ export function demoChiefChat(story: DemoStory): AppManagerChat {
     }),
   );
 
-  const said = exchanges.flatMap((exchange, index) =>
-    exchangeMessages(story, exchange, told.length + 1 + index * 2),
-  );
-
-  return { messages: [...told, ...said].toReversed() };
+  return demoManagerChat(story, story.chief, { messages: told.toReversed() });
 }
 
 function settled(status: IntegrationStatus): IntegrationStatus {

@@ -111,6 +111,8 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
     fixtureOpensTasks: tasks.fixtureOpensTasks,
     fixtureTasksView,
     fixtureActAnswer: (run, kind, payload) => {
+      if (run.profile === RUN_PROFILE.DEMO && inbox.demoRefuses(kind, payload)) return undefined;
+
       const staged = inbox.inboxActAnswer(run.profile, kind, payload);
 
       if (staged !== undefined && keepReadMarks(kind, payload)) fixtureMoved();
@@ -141,9 +143,12 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
         kind === ACT_KIND.AGENTS_CHAT_SEND &&
         run.profile === RUN_PROFILE.DEMO
       ) {
+        // SAFETY: the kind is the chat send's, so its payload is the send's.
+        const { clientKey } = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_SEND>;
+
         fixtureMoved();
         setTimeout(() => {
-          inbox.demoRepliesLand();
+          inbox.demoReplyLands(clientKey);
           fixtureMoved();
         }, inbox.DEMO_REPLY_AFTER_MS);
       }

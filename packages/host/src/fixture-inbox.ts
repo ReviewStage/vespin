@@ -267,7 +267,14 @@ import {
   fixtureManagerTranscript,
   fixtureStreamedManager,
 } from "./fixture-agent-transcript.js";
-import { type DemoStory, demoChatSent, demoChiefChat, demoIntegrations } from "./fixture-demo.js";
+import {
+  type DemoStory,
+  demoChatAgents,
+  demoChatSent,
+  demoChiefChat,
+  demoIntegrations,
+  demoManagerChat,
+} from "./fixture-demo.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
   fixtureDescriptionAgent,
@@ -317,7 +324,13 @@ import {
   fixtureOrchestratorAgent,
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
-import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
+import {
+  fixtureChanges,
+  fixtureGeneratedChapters,
+  postedCommentOf,
+  pullRequestMovedBy,
+  threadResolveOf,
+} from "./fixture-pull-requests.js";
 import {
   fixtureSetupChat,
   fixtureSetupIntegrations,
@@ -361,7 +374,7 @@ import {
 
 export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
-export { DEMO_REPLY_AFTER_MS, demoRepliesLand } from "./fixture-demo.js";
+export { DEMO_REPLY_AFTER_MS, demoReplyLands } from "./fixture-demo.js";
 
 export {
   FIXTURE_PULL_REQUEST,
@@ -3415,7 +3428,7 @@ const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
 const DEMO_STORY: DemoStory = {
   landed: LANDED,
   person: ADA,
-  chief: "Chief of Staff",
+  chief: { id: AGENT.CHIEF_OF_STAFF, name: "Chief of Staff" },
   links: {
     invitesTask: mentionMarkdownLink(
       "Teammate invitations",
@@ -4736,6 +4749,22 @@ function priorityAppState(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
+function demoChatsAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const chats = state[LIVE_READ.MANAGER_CHAT];
+  const told = [...demoChatAgents()].filter((agentId) => agentId !== AGENT.CHIEF_OF_STAFF);
+
+  if (told.length === 0) return state;
+
+  const laid = told.map((agentId) => {
+    const speaker = { id: agentId, name: stagedAgent(agentId)?.title ?? "" };
+    const rows = demoManagerChat(DEMO_STORY, speaker, chats[agentId]?.rows ?? { messages: [] });
+
+    return [agentId, { ...chats[agentId], rows }] as const;
+  });
+
+  return { ...state, [LIVE_READ.MANAGER_CHAT]: { ...chats, ...Object.fromEntries(laid) } };
+}
+
 export function inboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
@@ -4744,6 +4773,8 @@ export function inboxAppState(
   const laid = stagedInboxAppState(state, workspaceIds);
 
   if (state.run.profile === RUN_PROFILE.INBOX_PRIORITY) return priorityAppState(laid);
+
+  if (state.run.profile === RUN_PROFILE.DEMO) return demoChatsAppState(laid);
 
   return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
     ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS, DEVICE_UNTWINNED)
@@ -7275,6 +7306,19 @@ function deviceAnswer(
   return devicePinPressed(DEVICE_ITEMS, agentId, pressed) ? { changed: true } : undefined;
 }
 
+export function demoRefuses(kind: PortActKind, payload: PortActPayload<PortActKind>): boolean {
+  if (kind !== ACT_KIND.PULL_REQUESTS_ACTION) return false;
+
+  // SAFETY: the kind is the pull request action's, so its payload is the action's.
+  const { request } = payload as PortActPayload<typeof ACT_KIND.PULL_REQUESTS_ACTION>;
+
+  return (
+    pullRequestMovedBy(undefined, request) === undefined &&
+    threadResolveOf(request) === undefined &&
+    postedCommentOf(request, 0) === undefined
+  );
+}
+
 export function inboxActAnswer(
   profile: string,
   kind: PortActKind,
@@ -7289,9 +7333,7 @@ export function inboxActAnswer(
 
   if (profile === RUN_PROFILE.DEMO && kind === ACT_KIND.AGENTS_CHAT_SEND) {
     // SAFETY: the kind is the chat send's, so its payload is the send's.
-    const sent = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_SEND>;
-
-    if (sent.agentId === AGENT.CHIEF_OF_STAFF) demoChatSent(sent, Date.now());
+    demoChatSent(payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_SEND>, Date.now());
   }
 
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
