@@ -190,7 +190,7 @@ function lookAway(away: boolean): void {
   act(() => window.dispatchEvent(new Event(away ? "blur" : "focus")));
 }
 
-test("a chat in an unfocused window marks nothing and draws the New line when looked at again", async () => {
+test("a chat in an unfocused window marks nothing, draws the New line when looked at again, and drops it on a later look with nothing new", async () => {
   const marks = recordedMarks();
   lookAway(false);
   await draw("chat", true, 2, 2);
@@ -206,6 +206,13 @@ test("a chat in an unfocused window marks nothing and draws the New line when lo
 
   expect(marks).toEqual([READ_MARK.READ, READ_MARK.SEEN]);
   expect(chatMark?.newAfter).toBe(2);
+
+  await draw("chat", true, 4, 4);
+  lookAway(true);
+  lookAway(false);
+  await settleQueries();
+
+  expect(chatMark?.newAfter).toBeUndefined();
 });
 
 test("a chat shown in an unfocused window draws the New line over what landed before the first look", async () => {
