@@ -76,7 +76,7 @@ import {
   DELETE_AUTOMATION_TOOL,
   LIST_AUTOMATIONS_TOOL,
   RUN_AUTOMATION_TOOL,
-  runCreateAutomation,
+  runCreateOrProposeAutomation,
   runDeleteAutomation,
   runListAutomations,
   runRunAutomation,
@@ -132,7 +132,7 @@ import {
   runSearchChat,
   SEARCH_CHAT_TOOL,
 } from "../coder-host/manager-chat-tools.js";
-import { CREATE_MANAGER_TOOL, runCreateManager } from "../coder-host/manager-create.js";
+import { CREATE_MANAGER_TOOL, runCreateOrProposeManager } from "../coder-host/manager-create.js";
 import { OPEN_PULL_REQUEST_TOOL } from "../coder-host/pull-request.js";
 import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
@@ -598,7 +598,7 @@ const CATALOG = [
   agentTool(DELETE_SECTION_TOOL, runDeleteSection),
   agentTool(LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers),
   agentTool(LIST_AUTOMATIONS_TOOL, runListAutomations),
-  agentTool(CREATE_AUTOMATION_TOOL, runCreateAutomation),
+  agentTool(CREATE_AUTOMATION_TOOL, runCreateOrProposeAutomation),
   agentTool(UPDATE_AUTOMATION_TOOL, runUpdateAutomation),
   agentTool(DELETE_AUTOMATION_TOOL, runDeleteAutomation),
   agentTool(RUN_AUTOMATION_TOOL, runRunAutomation),
@@ -667,7 +667,7 @@ const CATALOG = [
   agentTool(SEARCH_CHAT_TOOL, runSearchChat, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(REACT_CHAT_TOOL, runReactChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(EDIT_CHAT_TOOL, runEditChat, { gates: [TOOL_GATE.MANAGER], linkedKeys: SENT_TEXT }),
-  agentTool(CREATE_MANAGER_TOOL, runCreateManager, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(CREATE_MANAGER_TOOL, runCreateOrProposeManager, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(SETTINGS_TOOL, runSettings, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(LIST_OPEN_ASKS_TOOL, runListOpenAsks, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
   agentTool(RANK_INBOX_TOOL, runRankInbox, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),

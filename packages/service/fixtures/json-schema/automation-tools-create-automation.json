@@ -391,6 +391,10 @@
         }
       ],
       "description": "Where each run's agent starts: {\"machine\":\"vercel\"} for the cloud, or {\"machine\":\"device\",\"device\":\"<name>\"} for one of the automation's creator's own devices (a Mac or a host) by its name, or {\"machine\":\"device\",\"deviceId\":\"<id>\"} by its id; list_machines lists each place with the runsOn to pass. A run that fires while its device is offline fails. It places each agent a run starts: a run handed to the one agent named runs where that agent already runs."
+    },
+    "propose": {
+      "type": "boolean",
+      "description": "true to propose it rather than make it: the member who started you gets a card to approve it as it stands or edit it first, and nothing is made until they do. Propose one the member didn't ask for outright; leave it out to make one they asked for."
     }
   },
   "required": [

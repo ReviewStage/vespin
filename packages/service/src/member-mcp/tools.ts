@@ -1829,8 +1829,11 @@ const MEMBER_START_AGENT_TOOL = memberMcpTool({
   run: startedAsMember,
 });
 
-const { fromMessage: _fromMessage, ...MEMBER_CREATE_MANAGER_FIELDS } =
-  CREATE_MANAGER_TOOL.inputSchema.fields;
+const {
+  fromMessage: _fromMessage,
+  propose: _proposeManager,
+  ...MEMBER_CREATE_MANAGER_FIELDS
+} = CREATE_MANAGER_TOOL.inputSchema.fields;
 
 const CreateManagerInputSchema = Schema.Struct({
   workspace: workspaceInput("to make the Manager in"),
@@ -4621,9 +4624,12 @@ const MEMBER_LIST_AUTOMATIONS_TOOL = memberMcpTool({
   },
 });
 
+const { propose: _proposeAutomation, ...MEMBER_CREATE_AUTOMATION_FIELDS } =
+  CREATE_AUTOMATION_TOOL.inputSchema.fields;
+
 const CreateAutomationInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
-  ...CREATE_AUTOMATION_TOOL.inputSchema.fields,
+  ...MEMBER_CREATE_AUTOMATION_FIELDS,
   ...MEMBER_AUTOMATION_FIELDS,
   repositories: MEMBER_AUTOMATION_FIELDS.repositories.schema,
   runsOn: describeWire(
