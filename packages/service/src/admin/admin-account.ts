@@ -122,6 +122,11 @@ function agentFailures(
   return failures;
 }
 
+const STANDING_KEY_STATUSES: ReadonlySet<string> = new Set([
+  PROVIDER_KEY_STATUS.VERIFIED,
+  PROVIDER_KEY_STATUS.UNVERIFIED,
+]);
+
 function credentialFailures(
   source: AdminAccountSource,
   windowStart: number,
@@ -129,7 +134,7 @@ function credentialFailures(
   const failures: AdminAccountFailure[] = [];
 
   for (const key of source.providerKeys) {
-    if (key.status === PROVIDER_KEY_STATUS.VERIFIED || key.statusAt < windowStart) continue;
+    if (STANDING_KEY_STATUSES.has(key.status) || key.statusAt < windowStart) continue;
     failures.push({
       kind: ADMIN_FAILURE_KIND.KEY,
       at: key.statusAt,

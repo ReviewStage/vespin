@@ -228,7 +228,9 @@ function credentialRows(support: AdminAccountSupport): CredentialRow[] {
       kind: "Provider key",
       provider: key.provider,
       status: key.status,
-      failed: key.status !== PROVIDER_KEY_STATUS.VERIFIED,
+      failed:
+        key.status !== PROVIDER_KEY_STATUS.VERIFIED &&
+        key.status !== PROVIDER_KEY_STATUS.UNVERIFIED,
       detail: key.fastAccess === null ? undefined : FAST_ACCESS_WORDS[key.fastAccess],
       at: key.statusAt,
     }),

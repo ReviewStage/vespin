@@ -11,6 +11,7 @@ import {
   type ChatGptDeviceStartAnswer,
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
+  FAST_ACCESS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -52,11 +53,6 @@ const KEY = {
   ANTHROPIC: "sk-ant-api03-test-key-0000000000000000wxyz",
   OPENAI: "sk-proj-test-key-00000000000000000000abcd",
   CURSOR: "crsr_test-key-0000000000000000000000000mnop",
-} as const;
-
-const PROVIDER_URL = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "https://api.anthropic.com/v1/models?limit=1",
-  [PROVIDER_KEY_PROVIDER.OPENAI]: "https://api.openai.com/v1/models",
 } as const;
 
 const AUTH_ORIGIN = "https://auth.openai.com";
@@ -438,9 +434,10 @@ const countedRejections = (userId: string) =>
 
 it.layer(getTestDB())("the provider keys route", (it) => {
   it.effect(
-    "a key the provider accepts is kept and answered as its hint, verified, at the instant it was saved, and never as itself",
+    "a key is kept and answered as its hint, unverified, at the instant it was saved, and never as itself; an Anthropic key is asked about fast mode alone",
     () =>
       Effect.gen(function* () {
+        const db = yield* Database;
         const { owner, ask, checks } = yield* openAccounts({ ring: KEK.ONE });
         yield* TestClock.adjust("1 hour");
         const savedAt = yield* Clock.currentTimeMillis;
@@ -455,7 +452,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
               provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
               hint: "sk-ant-…wxyz",
               addedAt: savedAt,
-              status: PROVIDER_KEY_STATUS.VERIFIED,
+              status: PROVIDER_KEY_STATUS.UNVERIFIED,
               statusAt: savedAt,
               id: kept?.id,
               position: 0,
@@ -467,13 +464,17 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         for (const answered of [saved, read]) assert.ok(!answered.text.includes(KEY.ANTHROPIC));
         assert.deepEqual(countedProviders(owner), [{ provider: PROVIDER_KEY_PROVIDER.ANTHROPIC }]);
         assert.deepEqual(
-          checks.map((check) => [check.url, keyOf(check.headers)]).sort(),
-          [
-            [FAST_CHECK_URL, KEY.ANTHROPIC],
-            [PROVIDER_URL[PROVIDER_KEY_PROVIDER.ANTHROPIC], KEY.ANTHROPIC],
-          ],
-          "the provider is asked once whether it accepts the key and once about fast mode, with the key",
+          checks.map((check) => [check.url, keyOf(check.headers)]),
+          [[FAST_CHECK_URL, KEY.ANTHROPIC]],
+          "the provider is asked once, about fast mode, and never whether it accepts the key",
         );
+
+        const rows = yield* db
+          .select({ fastAccess: accountProviderKey.fastAccess })
+          .from(accountProviderKey)
+          .where(eq(accountProviderKey.userId, owner));
+
+        assert.deepEqual(rows, [{ fastAccess: FAST_ACCESS.ENABLED }]);
       }),
   );
 
@@ -496,83 +497,98 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a key the provider refuses, one it cannot be asked about, and one spelled as another provider's keep nothing and say why, and none is logged",
+    "a key its provider would refuse with a 403 is still kept, unverified, for every provider, and the provider is never asked whether it accepts it",
     () =>
       Effect.gen(function* () {
-        const refused = "sk-ant-api03-refused-000000000000000000rfsd";
-        const failing = "sk-proj-failing-0000000000000000000000fail";
+        const googleKey = `${"AIza"}${"0".repeat(31)}rfsd`;
 
-        const { owner, ask, checks, logged } = yield* openAccounts({
+        const refusing: ProviderAnswers = new Map([
+          [KEY.ANTHROPIC, HTTP_STATUS.FORBIDDEN],
+          [KEY.OPENAI, HTTP_STATUS.FORBIDDEN],
+          [KEY.CURSOR, HTTP_STATUS.FORBIDDEN],
+        ]);
+
+        answerGemini(
+          new Map([
+            [
+              googleKey,
+              jsonResponse(
+                { error: { code: 403, message: "Your API key was reported as leaked." } },
+                HTTP_STATUS.FORBIDDEN,
+              ),
+            ],
+          ]),
+        );
+
+        const { owner, ask, checks } = yield* openAccounts({
           ring: KEK.ONE,
-          provider: new Map([[failing, HTTP_STATUS.SERVER_ERROR]]),
+          provider: refusing,
+          fast: new Map([[KEY.ANTHROPIC, jsonResponse({}, HTTP_STATUS.FORBIDDEN)]]),
         });
 
-        const invalid = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, refused));
-        const unreachable = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, failing));
+        const saves = [
+          [PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC],
+          [PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI],
+          [PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR],
+          [PROVIDER_KEY_PROVIDER.GOOGLE, googleKey],
+        ] as const;
+
+        for (const [provider, key] of saves) {
+          const saved = keysOf(yield* ask(save(owner, provider, key)));
+
+          assert.equal(saved.rejected, undefined, provider);
+          assert.deepEqual(
+            saved.keys.filter((kept) => kept.provider === provider).map((kept) => kept.status),
+            [PROVIDER_KEY_STATUS.UNVERIFIED],
+            provider,
+          );
+        }
+
+        assert.deepEqual(
+          checks.map((check) => check.url),
+          [FAST_CHECK_URL],
+          "only fast mode is asked about, after the save",
+        );
+      }),
+  );
+
+  it.effect(
+    "a key spelled as another provider's keeps nothing, says why, is never sent anywhere, and is not logged",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask, checks, logged } = yield* openAccounts({ ring: KEK.ONE });
+
         const misplaced = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.ANTHROPIC));
         const reversed = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.OPENAI));
         const toCursor = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.OPENAI));
         const fromCursor = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.CURSOR));
 
-        assert.deepEqual(keysOf(invalid), { keys: [], rejected: PROVIDER_KEY_REJECTION.INVALID });
-        assert.deepEqual(keysOf(unreachable), {
-          keys: [],
-          rejected: PROVIDER_KEY_REJECTION.UNREACHABLE,
-        });
-        assert.deepEqual(keysOf(misplaced), {
-          keys: [],
-          rejected: PROVIDER_KEY_REJECTION.WRONG_PROVIDER,
-        });
-
-        for (const answered of [reversed, toCursor, fromCursor]) {
+        for (const answered of [misplaced, reversed, toCursor, fromCursor]) {
           assert.deepEqual(keysOf(answered), {
             keys: [],
             rejected: PROVIDER_KEY_REJECTION.WRONG_PROVIDER,
           });
         }
 
-        assert.ok(
-          checks.every((check) => keyOf(check.headers) !== KEY.CURSOR),
-          "a Cursor key is never sent to OpenAI",
-        );
-        assert.ok(
-          checks.every((check) => keyOf(check.headers) !== KEY.ANTHROPIC),
-          "an Anthropic key is never sent to OpenAI",
-        );
-        assert.ok(
-          checks.every((check) => keyOf(check.headers) !== KEY.OPENAI),
-          "an OpenAI key is never sent to Anthropic or Cursor, not even to ask about fast mode",
-        );
+        assert.deepEqual(checks, [], "a misplaced key is sent to no provider");
 
-        for (const key of [refused, failing, KEY.ANTHROPIC]) {
+        for (const key of [KEY.ANTHROPIC, KEY.OPENAI, KEY.CURSOR]) {
           assert.ok(
             logged.every((line) => !line.includes(key)),
             "no line logs a key",
           );
 
-          for (const answered of [invalid, unreachable, misplaced]) {
+          for (const answered of [misplaced, reversed, toCursor, fromCursor]) {
             assert.ok(!answered.text.includes(key));
           }
         }
       }),
   );
 
-  const REFUSED_KEY = "sk-ant-api03-refused-000000000000000000rfsd";
-  const FAILING_KEY = "sk-proj-failing-0000000000000000000000fail";
+  const TRIED_KEY = "sk-ant-api03-tried-0000000000000000000000trid";
   const NOT_A_SETUP_TOKEN = "sk-ant-api03-not-a-setup-token-00000000000000tokn";
 
   it.effect.each([
-    {
-      path: "invalid",
-      key: REFUSED_KEY,
-      saves: (owner: string) => [save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, REFUSED_KEY)],
-      counted: {
-        provider: "anthropic",
-        kind: "api_key",
-        rejection: "invalid",
-        upstream_status: 401,
-      },
-    },
     {
       path: "wrong_provider",
       key: KEY.ANTHROPIC,
@@ -580,21 +596,10 @@ it.layer(getTestDB())("the provider keys route", (it) => {
       counted: { provider: "openai", kind: "api_key", rejection: "wrong_provider" },
     },
     {
-      path: "unreachable",
-      key: FAILING_KEY,
-      saves: (owner: string) => [save(owner, PROVIDER_KEY_PROVIDER.OPENAI, FAILING_KEY)],
-      counted: {
-        provider: "openai",
-        kind: "api_key",
-        rejection: "unreachable",
-        upstream_status: 500,
-      },
-    },
-    {
       path: "too_many_tries",
-      key: REFUSED_KEY,
+      key: TRIED_KEY,
       saves: (owner: string) =>
-        Array.from({ length: 11 }, () => save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, REFUSED_KEY)),
+        Array.from({ length: 11 }, () => save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, TRIED_KEY)),
       counted: { provider: "anthropic", kind: "api_key", rejection: "too_many_tries" },
     },
     {
@@ -609,10 +614,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
     "a key rejected as $path is logged and counted by its provider, kind, rejection and upstream status alone",
     ({ key, saves, counted }) =>
       Effect.gen(function* () {
-        const { owner, ask, logged } = yield* openAccounts({
-          ring: KEK.ONE,
-          provider: new Map([[FAILING_KEY, HTTP_STATUS.SERVER_ERROR]]),
-        });
+        const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE });
 
         let answered = keysOf(yield* ask(request(owner)));
 
@@ -627,90 +629,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         );
         assert.ok(logged.every((line) => !line.includes(key)));
         assert.ok(!JSON.stringify(countedRejections(owner)).includes(key));
-      }),
-  );
-
-  it.effect(
-    "a Gemini key Google lists models for but will not run Gemini 4 Neon on keeps nothing, and says why in the words Google's docs give each refusal",
-    () =>
-      Effect.gen(function* () {
-        const googleKey = (tail: string) => `${"AIza"}${"0".repeat(31)}${tail}`;
-
-        const documented = (tail: string, status: number, code: string, message: string) => ({
-          key: googleKey(tail),
-          answer: jsonResponse({ error: { code, message } }, status),
-        });
-
-        const refusals = [
-          [
-            documented(
-              "free",
-              429,
-              "quota_exceeded",
-              "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-neon",
-            ),
-            PROVIDER_KEY_REJECTION.NEEDS_BILLING,
-          ],
-          [
-            documented(
-              "pcnd",
-              400,
-              "failed_precondition",
-              "The request cannot be processed because a prerequisite is not met (for example, disabled billing).",
-            ),
-            PROVIDER_KEY_REJECTION.NEEDS_BILLING,
-          ],
-          [
-            documented("paid", 402, "payment_required", "Your Prepay credit balance is depleted."),
-            PROVIDER_KEY_REJECTION.OUT_OF_CREDIT,
-          ],
-          [
-            documented(
-              "unrs",
-              403,
-              "permission_denied",
-              "The Gemini API rejects requests from unrestricted standard keys.",
-            ),
-            PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY,
-          ],
-          [
-            documented(
-              "unkn",
-              400,
-              "invalid_argument",
-              "API key not valid. Please pass a valid API key. (API_KEY_INVALID)",
-            ),
-            PROVIDER_KEY_REJECTION.INVALID,
-          ],
-          [
-            documented(
-              "leak",
-              403,
-              "permission_denied",
-              "Your API key was reported as leaked. Please use another API key.",
-            ),
-            PROVIDER_KEY_REJECTION.LEAKED_KEY,
-          ],
-          [
-            documented(
-              "vrfy",
-              403,
-              "permission_denied",
-              "Your project has been denied access. FREE_TIER_VERIFICATION_REQUIRED",
-            ),
-            PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION,
-          ],
-        ] as const;
-
-        answerGemini(new Map(refusals.map(([{ key, answer }]) => [key, answer])));
-        const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE });
-
-        for (const [{ key }, rejected] of refusals) {
-          const saved = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, key));
-
-          assert.deepEqual(keysOf(saved), { keys: [], rejected }, key);
-          assert.ok(logged.every((line) => !line.includes(key)));
-        }
       }),
   );
 
@@ -864,6 +782,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
     () =>
       Effect.gen(function* () {
         const { owner, ask, checks, logged } = yield* openAccounts({ ring: KEK.ONE });
+        const askedUrls = () => checks.map((check) => check.url);
         const gateway = "https://gateway.example.test/v1";
         const token = "your-api-key-1";
 
@@ -915,9 +834,13 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         assert.deepEqual(
           cleared.keys.map((key) => [key.id, key.baseUrl, key.status]),
-          [[subscriptionId, undefined, PROVIDER_KEY_STATUS.VERIFIED]],
+          [[subscriptionId, undefined, PROVIDER_KEY_STATUS.UNVERIFIED]],
         );
-        assert.ok(checks.length > 0, "a key without a gateway is checked with its provider");
+        assert.deepEqual(
+          askedUrls(),
+          [FAST_CHECK_URL],
+          "a key without a gateway is asked about fast mode alone",
+        );
         assert.ok(logged.every((line) => !line.includes(token) && !line.includes(gateway)));
       }),
   );
