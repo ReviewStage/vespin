@@ -19,8 +19,10 @@ import {
 import { LIVED_IN_MANAGER_KEY } from "./lived-in-stories.js";
 import {
   LIVED_IN_AGENTS,
+  LIVED_IN_TASKS,
   livedInAgentInboxes,
   livedInChatAgentId,
+  livedInManagerChats,
   livedInTaskInboxes,
 } from "./lived-in-world.js";
 
@@ -223,5 +225,26 @@ describe("the lived-in demo's scripted replies", () => {
     expect(merged?.replyTo?.clientKey).toBe("sent-reorder");
     expect(merged?.text).toMatch(/^Merged \[@#15241 /u);
     expect(merged?.at ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(Date.now());
+  });
+});
+
+describe("the lived-in demo's seeded times", () => {
+  it("fall within the last two hours and keep the Chief of Staff's threads in order", () => {
+    const chief = livedInManagerChats(new Map())[CHIEF]?.messages ?? [];
+
+    const times = [
+      ...chief.map((message) => message.createdAt),
+      ...LIVED_IN_TASKS.flatMap((task) => [task.createdAt, task.updatedAt]),
+      ...LIVED_IN_AGENTS.map((agent) => agent.createdAt),
+    ];
+
+    const roots = chief
+      .toReversed()
+      .filter((message) => message.threadRoot === null)
+      .map((message) => message.createdAt);
+
+    expect(Math.min(...times)).toBeGreaterThanOrEqual(Date.now() - 2 * 60 * 60_000);
+    expect(Math.max(...times)).toBeLessThanOrEqual(Date.now());
+    expect(roots).toEqual(roots.toSorted((a, b) => a - b));
   });
 });

@@ -78,6 +78,16 @@ const LANDED = Date.now();
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+const SQUEEZED_SPAN = 2 * HOUR;
+const SQUEEZE_KNEE = 10 * MINUTE;
+const SQUEEZED_OLDEST = 30 * DAY;
+
+function landedAgo(ago: number): number {
+  if (ago <= 0) return LANDED - ago;
+  const squeezed = Math.log1p(ago / SQUEEZE_KNEE) / Math.log1p(SQUEEZED_OLDEST / SQUEEZE_KNEE);
+
+  return LANDED - Math.min(SQUEEZED_SPAN, SQUEEZED_SPAN * squeezed);
+}
 
 const MODEL = "anthropic/claude-opus-5.5";
 
@@ -180,7 +190,7 @@ function inboxMessage(id: string, line: InboxSpec["thread"][number]): InboxMessa
       author: INBOX_MESSAGE_AUTHOR.MEMBER,
       member: refOf(line.from),
       text: line.text,
-      createdAt: LANDED - line.ago,
+      createdAt: landedAgo(line.ago),
     };
   }
 
@@ -199,7 +209,7 @@ function inboxMessage(id: string, line: InboxSpec["thread"][number]): InboxMessa
           },
         }),
     ...filesOf(line),
-    createdAt: LANDED - line.ago,
+    createdAt: landedAgo(line.ago),
   };
 }
 
@@ -354,8 +364,8 @@ function summaryOf({ story, manager }: CastStory): TaskSummary {
     id: taskIdOf(story),
     workspaceId: LIVED_IN_WORKSPACE_ID,
     name: task.name,
-    createdAt: LANDED - task.createdAgo,
-    updatedAt: LANDED - task.updatedAgo,
+    createdAt: landedAgo(task.createdAgo),
+    updatedAt: landedAgo(task.updatedAgo),
     repository: task.repository ?? LIVED_IN_REPOSITORY.VESPIN,
     status: task.status,
     priority: task.priority,
@@ -370,14 +380,17 @@ function summaryOf({ story, manager }: CastStory): TaskSummary {
       : {
           manager: { agentId: livedInManagerId(manager), name: manager.title, face: manager.face },
         }),
-    ...(settled ? { completedAt: LANDED - task.updatedAgo } : undefined),
+    ...(settled ? { completedAt: landedAgo(task.updatedAgo) } : undefined),
     ...(agent === undefined
       ? undefined
       : {
           agents: {
             total: 1,
             working: agent.status === AGENT_STATUS.RUNNING ? 1 : 0,
-            activityAt: Math.max(LANDED - task.updatedAgo, ...items.map((item) => item.updatedAt)),
+            activityAt: Math.max(
+              landedAgo(task.updatedAgo),
+              ...items.map((item) => item.updatedAt),
+            ),
             pullRequestTotal: agent.pullRequest === undefined ? 0 : 1,
           },
         }),
@@ -402,7 +415,7 @@ function listedAgent({ story, manager }: CastStory): readonly ListedAgent[] {
   const agent = story.agent;
 
   if (agent === undefined) return [];
-  const createdAt = LANDED - agent.startedAgo;
+  const createdAt = landedAgo(agent.startedAgo);
   const items = TASK_INBOX_ITEMS.get(taskIdOf(story)) ?? [];
   const saidAt = Math.max(createdAt, ...items.map((item) => item.updatedAt));
 
@@ -436,8 +449,8 @@ function listedAgent({ story, manager }: CastStory): readonly ListedAgent[] {
 }
 
 function listedManager(spec: ManagerSpec): ListedAgent {
-  const createdAt = LANDED - spec.createdAgo;
-  const saidAt = LANDED - spec.saidAgo;
+  const createdAt = landedAgo(spec.createdAgo);
+  const saidAt = landedAgo(spec.saidAgo);
 
   return {
     id: livedInManagerId(spec),
@@ -461,9 +474,9 @@ function listedManager(spec: ManagerSpec): ListedAgent {
   };
 }
 
-const CHIEF_SAID = LANDED - 18 * MINUTE;
+const CHIEF_SAID = landedAgo(18 * MINUTE);
 
-const CHIEF_OF_STAFF_CREATED = LANDED - 27 * DAY;
+const CHIEF_OF_STAFF_CREATED = landedAgo(27 * DAY);
 
 const CHIEF_OF_STAFF: ListedAgent = {
   id: CHIEF_OF_STAFF_ID,
@@ -594,7 +607,7 @@ function chatLines(
       broadcast: false,
       turnId: null,
       lineId: null,
-      createdAt: line.at ?? LANDED - line.ago,
+      createdAt: line.at ?? landedAgo(line.ago),
       editedAt: null,
       ...(line.slack === true
         ? person === undefined
@@ -742,7 +755,7 @@ function transcriptOf(
   startedAgo: number,
   story: TranscriptSpec,
 ): AppTranscript {
-  const startedAt = LANDED - startedAgo;
+  const startedAt = landedAgo(startedAgo);
   const running = status === AGENT_STATUS.RUNNING;
   const followed = story.followUp !== undefined;
 
@@ -853,7 +866,7 @@ export const LIVED_IN_TRANSCRIPTS: ReadonlyMap<string, AppTranscript> = new Map(
 );
 
 function automationRun(n: number, agoHours: number, title: string): AutomationRunSummary {
-  const firedAt = LANDED - agoHours * HOUR;
+  const firedAt = landedAgo(agoHours * HOUR);
 
   return {
     id: livedInId(7, n),
@@ -903,7 +916,7 @@ export function livedInAutomations(): readonly AutomationSummary[] {
         target: inCast
           ? { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: livedInManagerId(manager) }
           : { kind: AUTOMATION_TARGET.NEW_AGENT },
-        createdAt: LANDED - manager.createdAgo + HOUR,
+        createdAt: landedAgo(manager.createdAgo - HOUR),
         mine: manager.owner === "DEAN",
         creatorId: refOf(manager.owner).userId,
       },
@@ -929,7 +942,7 @@ export function livedInAutomations(): readonly AutomationSummary[] {
       nextRunAt: LANDED + 14 * HOUR,
       lastRun: automationRun(1, 10, "Standup notes for Wednesday"),
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: CHIEF_OF_STAFF_ID },
-      createdAt: LANDED - 20 * DAY,
+      createdAt: landedAgo(20 * DAY),
       mine: true,
       creatorId: ME.userId,
     },
@@ -950,7 +963,7 @@ export function livedInAutomations(): readonly AutomationSummary[] {
       nextRunAt: null,
       lastRun: automationRun(2, 1, "Review #15196"),
       target: { kind: AUTOMATION_TARGET.NEW_AGENT },
-      createdAt: LANDED - 25 * DAY,
+      createdAt: landedAgo(25 * DAY),
       mine: false,
       creatorId: refOf("CHARLES").userId,
     },
