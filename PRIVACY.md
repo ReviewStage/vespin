@@ -158,7 +158,7 @@ data with:
 
 - **AI providers:** Anthropic, OpenAI, Google, and Cursor run your agents on
   the keys or plans you saved. We use our own Anthropic key to generate titles
-  and to suggest your next message from the end of an agent's conversation.
+  and to suggest your next reply in a Manager's thread from that thread alone.
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail

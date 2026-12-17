@@ -1,81 +1,55 @@
 import { queryBuilder } from "@repo/database/core/query";
-import { readVisibleAgent } from "@repo/database/models/agent-store";
-import { agentVisibleTo } from "@repo/database/models/workspace-store";
-import { agentTable } from "@repo/database/schemas/agent";
-import { turns } from "@repo/database/schemas/storage";
-import { TOPIC } from "@repo/database/sync/notification";
-import {
-  agentSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  memberSync,
-  taskSync,
-  turnsSync,
-} from "@repo/database/sync/tables";
+import { CHAT_AUTHOR_STORED, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { AGENT_SUGGESTION_READ } from "@repo/features/agent-suggestion-live";
-import { TURN_STATUS } from "@repo/wire";
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { and, eq, isNotNull, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option } from "effect";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
+import { admitManagerTopics, CHAT_READS, managerChatTopics } from "./manager-chat.js";
 
-const newer = alias(turns, "newer_turn");
+const later = alias(inboxMessage, "later_in_thread");
 
-function suggestionStatement(userId: string, id: string) {
-  const newest = queryBuilder
-    .select({ id: newer.id })
-    .from(newer)
-    .where(and(eq(newer.conversationId, turns.conversationId), eq(newer.userId, turns.userId)))
-    .orderBy(desc(newer.queuedAt), desc(newer.id))
-    .limit(1);
+function suggestionStatement(id: string) {
+  const laterReply = queryBuilder
+    .select({ id: later.id })
+    .from(later)
+    .where(
+      and(
+        eq(later.agentId, inboxMessage.agentId),
+        eq(later.threadRoot, inboxMessage.threadRoot),
+        sql`${later.seq} > ${inboxMessage.seq}`,
+      ),
+    );
 
   return liveRowsStatement(
     AGENT_SUGGESTION_READ.parts.suggestion,
-    { ordered: false, columns: { turnId: turns.id, text: sql<string>`${turns.suggestion}` } },
+    {
+      ordered: false,
+      columns: {
+        threadRoot: sql<string>`${inboxMessage.threadRoot}`,
+        text: sql<string>`${inboxMessage.suggestion}`,
+      },
+    },
     (selection) =>
       queryBuilder
         .select(selection)
-        .from(turns)
-        .innerJoin(
-          agentTable,
-          and(
-            eq(agentTable.conversationId, turns.conversationId),
-            eq(agentTable.userId, turns.userId),
-          ),
-        )
+        .from(inboxMessage)
         .where(
           and(
-            eq(agentTable.id, id),
-            agentVisibleTo(userId),
-            eq(turns.status, TURN_STATUS.SETTLED),
-            isNotNull(turns.suggestion),
-            eq(turns.id, newest),
+            eq(inboxMessage.agentId, id),
+            isNotNull(inboxMessage.threadRoot),
+            isNotNull(inboxMessage.suggestion),
+            eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
+            notExists(laterReply),
           ),
         ),
   );
 }
 
 export const agentSuggestionRead = bindLiveRead(AGENT_SUGGESTION_READ, {
-  reads: [
-    turnsSync,
-    agentSync,
-    taskSync,
-    memberSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
-  ],
-  topics: ({ userId, id, taskId }) => [
-    [TOPIC.AGENT, id],
-    [TOPIC.ACCOUNT, userId],
-    ...(taskId === "" ? [] : [[TOPIC.TASK, taskId] as const]),
-  ],
-  statements: ({ userId, id }) => ({ suggestion: suggestionStatement(userId, id) }),
+  reads: CHAT_READS,
+  topics: managerChatTopics,
+  statements: ({ id }) => ({ suggestion: suggestionStatement(id) }),
   delta: WHOLE_ON_MOVE,
-  serve: ({ userId, id }) =>
-    Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>
-      Option.isNone(agent)
-        ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND)
-        : Effect.succeed({ taskId: agent.value.taskId ?? "" }),
-    ),
+  admitTopics: admitManagerTopics,
 });

@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "b0a1f130-c265-4cad-9d22-fa7ee05e6f96",
-  "prevIds": ["9c391055-c52f-457a-93e5-194f994cd8de"],
+  "id": "962511ec-f988-4201-bd7a-74d64d8f1d14",
+  "prevIds": ["84b168ef-1198-435d-b5cb-e90b7ede1ef6"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -186,6 +186,18 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "description_comment",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "description_comment_thread",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "attachment_blob_tombstone",
       "entityType": "tables",
       "schema": "public"
@@ -324,7 +336,19 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "comment_thread_read",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "composer_draft",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "composer_draft_clear",
       "entityType": "tables",
       "schema": "public"
     },
@@ -348,13 +372,7 @@
     },
     {
       "isRlsEnabled": false,
-      "name": "description_comment",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "description_comment_thread",
+      "name": "description_comment_version",
       "entityType": "tables",
       "schema": "public"
     },
@@ -943,6 +961,12 @@
     {
       "isRlsEnabled": false,
       "name": "workspace_preference",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "workspace_rule",
       "entityType": "tables",
       "schema": "public"
     },
@@ -4663,6 +4687,448 @@
       "table": "attachment"
     },
     {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "thread_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "workspace_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "task_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "seq",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "kind",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "actor",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "words",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "asked_actor",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "asked_agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "client_key",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "edited_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "workspace_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "task_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "attachment_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "scope",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "quote",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "anchor_from",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "anchor_to",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "section",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "page_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "page_version",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "page_element",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "media_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "media_region",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "media_timestamp_ms",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "status",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "revision",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -7044,6 +7510,19 @@
     {
       "type": "text",
       "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "paused_for",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "automation"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
       "default": null,
@@ -7458,6 +7937,19 @@
       "table": "automation_run"
     },
     {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "retry_of",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "automation_run"
+    },
+    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -7848,6 +8340,58 @@
       "table": "claude_session_entries"
     },
     {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "comment_thread_read"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "thread_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "comment_thread_read"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "read_through",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "comment_thread_read"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "marked_unread",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "comment_thread_read"
+    },
+    {
       "type": "uuid",
       "typeSchema": null,
       "notNull": true,
@@ -8015,6 +8559,58 @@
       "entityType": "columns",
       "schema": "public",
       "table": "composer_draft"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "composer_draft_clear"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "composer_draft_clear"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "place_key",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "composer_draft_clear"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "cleared_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "composer_draft_clear"
     },
     {
       "type": "uuid",
@@ -8391,7 +8987,7 @@
       "name": "id",
       "entityType": "columns",
       "schema": "public",
-      "table": "description_comment"
+      "table": "description_comment_version"
     },
     {
       "type": "uuid",
@@ -8401,93 +8997,15 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "thread_id",
+      "name": "comment_id",
       "entityType": "columns",
       "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "task_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "seq",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment"
+      "table": "description_comment_version"
     },
     {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "kind",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "actor",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "user_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "agent_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
@@ -8495,46 +9013,7 @@
       "name": "words",
       "entityType": "columns",
       "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "asked_actor",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "asked_agent_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "client_key",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment"
+      "table": "description_comment_version"
     },
     {
       "type": "timestamp with time zone",
@@ -8544,218 +9023,10 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "created_at",
+      "name": "written_at",
       "entityType": "columns",
       "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "edited_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "gen_random_uuid()",
-      "generated": null,
-      "identity": null,
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "task_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "scope",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "quote",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "anchor_from",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "anchor_to",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "section",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "page_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "page_version",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "page_element",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "media_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "jsonb",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "media_region",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "media_timestamp_ms",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "status",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "revision",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
+      "table": "description_comment_version"
     },
     {
       "type": "timestamp with time zone",
@@ -8765,23 +9036,10 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "created_at",
+      "name": "replaced_at",
       "entityType": "columns",
       "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "description_comment_thread"
+      "table": "description_comment_version"
     },
     {
       "type": "uuid",
@@ -11896,6 +12154,19 @@
       "table": "inbox_message"
     },
     {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "intent",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message"
+    },
+    {
       "type": "jsonb",
       "typeSchema": null,
       "notNull": false,
@@ -11969,6 +12240,19 @@
       "generated": null,
       "identity": null,
       "name": "growing",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "suggestion",
       "entityType": "columns",
       "schema": "public",
       "table": "inbox_message"
@@ -13664,6 +13948,22 @@
       "table": "memory"
     },
     {
+      "type": "tsvector",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": {
+        "as": "to_tsvector('english', text)",
+        "type": "stored"
+      },
+      "identity": null,
+      "name": "search",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "memory"
+    },
+    {
       "type": "uuid",
       "typeSchema": null,
       "notNull": false,
@@ -14490,6 +14790,19 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "name": "tips_seen",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "account_preference"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
       "name": "github_wakes_off",
       "entityType": "columns",
       "schema": "public",
@@ -14530,6 +14843,19 @@
       "generated": null,
       "identity": null,
       "name": "inbox",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "account_preference"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "show_tips",
       "entityType": "columns",
       "schema": "public",
       "table": "account_preference"
@@ -14823,12 +15149,25 @@
     {
       "type": "timestamp with time zone",
       "typeSchema": null,
-      "notNull": true,
+      "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
       "name": "last_active_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "member_presence"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "last_messaged_at",
       "entityType": "columns",
       "schema": "public",
       "table": "member_presence"
@@ -17946,19 +18285,6 @@
       "table": "turns"
     },
     {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "suggestion",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "turns"
-    },
-    {
       "type": "bigint",
       "typeSchema": null,
       "notNull": true,
@@ -19961,6 +20287,162 @@
       "table": "workspace_preference"
     },
     {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "text",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "state",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "added_by_user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "pinned_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "edited_by_user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "edited_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "task_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -21842,6 +22324,237 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "thread_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "seq",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "description_comment_thread_seq",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "task_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "description_comment_task",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "workspace_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "description_comment_workspace",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "workspace_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "client_key",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"client_key\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "description_comment_client_key",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "task_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "created_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "description_comment_thread_task_created",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "task_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "media_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"media_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "description_comment_thread_task_media",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "attachment_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "created_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"attachment_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "description_comment_thread_attachment",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "workspace_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "description_comment_thread_workspace",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "page_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "created_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"page_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "description_comment_thread_on_page",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "user_id",
           "isExpression": false,
           "asc": true,
@@ -22605,6 +23318,27 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "retry_of",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"retry_of\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "automation_run_retry_of",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "automation_run"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "provider",
           "isExpression": false,
           "asc": true,
@@ -22724,6 +23458,27 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "thread_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "comment_thread_read_thread",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "comment_thread_read"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "user_id",
           "isExpression": false,
           "asc": true,
@@ -22768,6 +23523,55 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "composer_draft"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "cleared_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "composer_draft_clear_user_cleared",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "composer_draft_clear"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "composer_draft_clear_organization",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "composer_draft_clear"
     },
     {
       "nameExplicit": true,
@@ -22843,14 +23647,14 @@
       "nameExplicit": true,
       "columns": [
         {
-          "value": "thread_id",
+          "value": "comment_id",
           "isExpression": false,
           "asc": true,
           "nullsFirst": false,
           "opclass": null
         },
         {
-          "value": "seq",
+          "value": "replaced_at",
           "isExpression": false,
           "asc": true,
           "nullsFirst": false,
@@ -22862,115 +23666,10 @@
       "with": "",
       "method": "btree",
       "concurrently": false,
-      "name": "description_comment_thread_seq",
+      "name": "description_comment_version_comment",
       "entityType": "indexes",
       "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "task_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "description_comment_task",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "task_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "client_key",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": true,
-      "where": "\"client_key\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "description_comment_client_key",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "task_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "created_at",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "description_comment_thread_task_created",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "task_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "media_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": "\"media_id\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "description_comment_thread_task_media",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "description_comment_thread"
+      "table": "description_comment_version"
     },
     {
       "nameExplicit": true,
@@ -23718,6 +24417,48 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "search_doc(\"title\")",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "gin",
+      "concurrently": false,
+      "name": "inbox_item_search",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "inbox_item"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "search_trigram(\"title\") gin_trgm_ops",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "gin",
+      "concurrently": false,
+      "name": "inbox_item_search_trigram",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "inbox_item"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "item_id",
           "isExpression": false,
           "asc": true,
@@ -23906,6 +24647,48 @@
       "method": "btree",
       "concurrently": false,
       "name": "inbox_message_turn",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "inbox_message"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "search_doc(\"text\")",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "gin",
+      "concurrently": false,
+      "name": "inbox_message_search",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "inbox_message"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "search_trigram(\"text\") gin_trgm_ops",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "gin",
+      "concurrently": false,
+      "name": "inbox_message_search_trigram",
       "entityType": "indexes",
       "schema": "public",
       "table": "inbox_message"
@@ -24760,6 +25543,27 @@
       "method": "btree",
       "concurrently": false,
       "name": "memory_manager",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "memory"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "search",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "gin",
+      "concurrently": false,
+      "name": "memory_search",
       "entityType": "indexes",
       "schema": "public",
       "table": "memory"
@@ -26049,6 +26853,69 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "(setweight(search_doc(\"name\"), 'A') || setweight(search_doc(\"description\"), 'B'))",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "gin",
+      "concurrently": false,
+      "name": "task_search",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "task"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "search_trigram(\"name\") gin_trgm_ops",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "gin",
+      "concurrently": false,
+      "name": "task_name_search_trigram",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "task"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "search_trigram(\"description\") gin_trgm_ops",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "gin",
+      "concurrently": false,
+      "name": "task_description_search_trigram",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "task"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "task_id",
           "isExpression": false,
           "asc": true,
@@ -26513,6 +27380,83 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "workspace_former_slug"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "state",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "pinned_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "workspace_rule_organization_state",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"agent_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "workspace_rule_agent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "task_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"task_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "workspace_rule_task",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "workspace_rule"
     },
     {
       "nameExplicit": true,
@@ -27489,6 +28433,123 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["thread_id"],
+      "schemaTo": "public",
+      "tableTo": "description_comment_thread",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "plan_comment_thread_id_plan_comment_thread_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["workspace_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "description_comment_workspace_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["task_id"],
+      "schemaTo": "public",
+      "tableTo": "task",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "plan_comment_plan_id_plan_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "plan_comment_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "plan_comment_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["asked_agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "plan_comment_asked_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "description_comment"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["workspace_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "description_comment_thread_workspace_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["task_id"],
+      "schemaTo": "public",
+      "tableTo": "task",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "plan_comment_thread_plan_id_plan_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["attachment_id"],
+      "schemaTo": "public",
+      "tableTo": "attachment",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "description_comment_thread_attachment_id_attachment_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
@@ -27827,6 +28888,19 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["retry_of"],
+      "schemaTo": "public",
+      "tableTo": "automation_run",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "automation_run_retry_of_automation_run_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "automation_run"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversations",
@@ -27859,6 +28933,32 @@
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
+      "name": "comment_thread_read_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "comment_thread_read"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["thread_id"],
+      "schemaTo": "public",
+      "tableTo": "description_comment_thread",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "comment_thread_read_jF8o4sQjAfHg_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "comment_thread_read"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
       "name": "composer_draft_user_id_user_id_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -27876,6 +28976,32 @@
       "entityType": "fks",
       "schema": "public",
       "table": "composer_draft"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "composer_draft_clear_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "composer_draft_clear"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "composer_draft_clear_organization_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "composer_draft_clear"
     },
     {
       "nameExplicit": false,
@@ -27931,81 +29057,16 @@
     },
     {
       "nameExplicit": false,
-      "columns": ["thread_id"],
+      "columns": ["comment_id"],
       "schemaTo": "public",
-      "tableTo": "description_comment_thread",
+      "tableTo": "description_comment",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "plan_comment_thread_id_plan_comment_thread_id_fkey",
+      "name": "description_comment_version_pB9r08tkajpS_fkey",
       "entityType": "fks",
       "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["task_id"],
-      "schemaTo": "public",
-      "tableTo": "task",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "plan_comment_plan_id_plan_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["user_id"],
-      "schemaTo": "public",
-      "tableTo": "user",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "plan_comment_user_id_user_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["agent_id"],
-      "schemaTo": "public",
-      "tableTo": "agent",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "plan_comment_agent_id_agent_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["asked_agent_id"],
-      "schemaTo": "public",
-      "tableTo": "agent",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "plan_comment_asked_agent_id_agent_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "description_comment"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["task_id"],
-      "schemaTo": "public",
-      "tableTo": "task",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "plan_comment_thread_plan_id_plan_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "description_comment_thread"
+      "table": "description_comment_version"
     },
     {
       "nameExplicit": false,
@@ -30602,6 +31663,71 @@
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
+      "name": "workspace_rule_organization_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["added_by_user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "workspace_rule_added_by_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["edited_by_user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "workspace_rule_edited_by_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "workspace_rule_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["task_id"],
+      "schemaTo": "public",
+      "tableTo": "task",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "workspace_rule_task_id_task_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
       "name": "workspace_sandbox_provider_organization_id_organization_id_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -30858,6 +31984,22 @@
       "entityType": "pks",
       "schema": "public",
       "table": "claude_broken_sessions"
+    },
+    {
+      "columns": ["user_id", "thread_id"],
+      "nameExplicit": false,
+      "name": "comment_thread_read_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "comment_thread_read"
+    },
+    {
+      "columns": ["user_id", "organization_id", "place_key"],
+      "nameExplicit": true,
+      "name": "composer_draft_clear_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "composer_draft_clear"
     },
     {
       "columns": ["task_id", "seq"],
@@ -31292,6 +32434,22 @@
       "entityType": "pks"
     },
     {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "plan_comment_pkey",
+      "schema": "public",
+      "table": "description_comment",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "plan_comment_thread_pkey",
+      "schema": "public",
+      "table": "description_comment_thread",
+      "entityType": "pks"
+    },
+    {
       "columns": ["key"],
       "nameExplicit": false,
       "name": "attachment_blob_tombstone_pkey",
@@ -31494,17 +32652,9 @@
     {
       "columns": ["id"],
       "nameExplicit": false,
-      "name": "plan_comment_pkey",
+      "name": "description_comment_version_pkey",
       "schema": "public",
-      "table": "description_comment",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "plan_comment_thread_pkey",
-      "schema": "public",
-      "table": "description_comment_thread",
+      "table": "description_comment_version",
       "entityType": "pks"
     },
     {
@@ -32020,6 +33170,14 @@
       "entityType": "pks"
     },
     {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "workspace_rule_pkey",
+      "schema": "public",
+      "table": "workspace_rule",
+      "entityType": "pks"
+    },
+    {
       "columns": ["organization_id"],
       "nameExplicit": false,
       "name": "workspace_sandbox_provider_pkey",
@@ -32320,7 +33478,7 @@
       "table": "attachment"
     },
     {
-      "value": "\"description_comment_id\" is null or (\"task_id\" is not null and \"organization_id\" is not null and \"name\" is not null and \"position\" is not null and \"byte_count\" <= 3000000)",
+      "value": "\"description_comment_id\" is null or (\"organization_id\" is not null and \"name\" is not null and \"position\" is not null and \"byte_count\" <= 3000000)",
       "name": "attachment_description_comment_file",
       "entityType": "checks",
       "schema": "public",
@@ -32353,6 +33511,27 @@
       "entityType": "checks",
       "schema": "public",
       "table": "attachment"
+    },
+    {
+      "value": "\"task_id\" is not null or \"attachment_id\" is not null or \"page_id\" is not null",
+      "name": "description_comment_thread_home",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "value": "(\"page_id\" is null) = (\"page_version\" is null) and (\"page_element\" is null or \"page_id\" is not null)",
+      "name": "description_comment_thread_page",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "description_comment_thread"
+    },
+    {
+      "value": "(\"media_id\" is null or (\"page_id\" is null and \"anchor_from\" is null and \"anchor_to\" is null)) and ((\"media_region\" is null and \"media_timestamp_ms\" is null) or \"media_id\" is not null) and (\"media_timestamp_ms\" is null or \"media_timestamp_ms\" >= 0)",
+      "name": "description_comment_thread_media",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "description_comment_thread"
     },
     {
       "value": "\"refs\" >= 0",
@@ -32388,20 +33567,6 @@
       "entityType": "checks",
       "schema": "public",
       "table": "composer_draft"
-    },
-    {
-      "value": "(\"page_id\" is null) = (\"page_version\" is null) and (\"page_element\" is null or \"page_id\" is not null)",
-      "name": "description_comment_thread_page",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "description_comment_thread"
-    },
-    {
-      "value": "(\"media_id\" is null or (\"page_id\" is null and \"anchor_from\" is null and \"anchor_to\" is null)) and ((\"media_region\" is null and \"media_timestamp_ms\" is null) or \"media_id\" is not null) and (\"media_timestamp_ms\" is null or \"media_timestamp_ms\" >= 0)",
-      "name": "description_comment_thread_media",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "description_comment_thread"
     },
     {
       "value": "(\"inbox_item_id\" is not null) <> (\"agent_id\" is not null and \"turn_id\" is not null)",
@@ -32696,6 +33861,20 @@
       "entityType": "checks",
       "schema": "public",
       "table": "usage_charge"
+    },
+    {
+      "value": "\"state\" in ('pinned', 'proposed')",
+      "name": "workspace_rule_state",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "value": "(\"state\" = 'pinned') = (\"pinned_at\" is not null)",
+      "name": "workspace_rule_pinned_at",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "workspace_rule"
     },
     {
       "value": "\"provider\" <> 'host'",

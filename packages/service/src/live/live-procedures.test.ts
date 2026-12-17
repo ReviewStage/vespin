@@ -254,10 +254,8 @@ import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-m
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
-  MESSAGE_AUTHOR,
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
-  START_LINE_BRIEF,
   TURN_ORIGIN,
   TURN_STATUS,
   type WireBoundaryInput,
@@ -936,71 +934,102 @@ it.layer(getTestDB())("a task's live reads", (it) => {
   );
 
   it.effect(
-    "a settled turn's suggested next message is answered to a member, not found for a stranger, and gone once a new turn is queued",
+    "a Manager's thread reply gets a suggested next reply a member reads for that thread alone, never for a top-level line or a coding agent, until someone answers in the thread",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
         const teammate = yield* openUser;
         const stranger = yield* openUser;
+        const workspaceId = yield* openWorkspace(dana);
+        yield* joinWorkspace(workspaceId, teammate);
+        yield* openWorkspace(stranger);
+
+        const { agent: manager } = Option.getOrThrow(
+          yield* createAgent(dana, {
+            taskId: null,
+            workspaceId,
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: null,
+            descriptionSnapshot: null,
+            prompt: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            kind: AGENT_KIND.MANAGER,
+          }),
+        );
+
         const task = yield* startTask(dana, { name: "Relay invitations" });
-        yield* joinWorkspace(task.workspaceId, teammate);
 
-        const started = yield* createAgent(dana, {
-          taskId: task.id,
-          descriptionSnapshot: null,
-          prompt: "Fix the invitations.",
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          repository: "acme/relay",
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
+        const { agent: coder } = Option.getOrThrow(
+          yield* createAgent(dana, {
+            taskId: task.id,
+            descriptionSnapshot: null,
+            prompt: "Fix the invitations.",
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: "acme/relay",
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          }),
+        );
 
-        const { agent } = Option.getOrThrow(started);
         const db = yield* Database;
         const now = yield* Clock.currentTimeMillis;
 
-        const [turn] = yield* db
-          .insert(turns)
-          .values({
-            userId: dana,
-            conversationId: agent.conversationId,
-            origin: TURN_ORIGIN.TYPED,
-            status: TURN_STATUS.SETTLED,
-            queuedAt: new Date(now),
-            settledAt: new Date(now),
-          })
-          .returning({ id: turns.id });
+        const settledTurnOf = (conversationId: string) =>
+          Effect.map(
+            db
+              .insert(turns)
+              .values({
+                userId: dana,
+                conversationId,
+                origin: TURN_ORIGIN.TYPED,
+                status: TURN_STATUS.SETTLED,
+                queuedAt: new Date(now),
+                settledAt: new Date(now),
+              })
+              .returning({ id: turns.id }),
+            ([row]) => row?.id ?? assert.fail("the turn was not written"),
+          );
 
-        const turnId = turn?.id ?? assert.fail("the turn was not written");
+        const turnId = yield* settledTurnOf(manager.conversationId);
+        const coderTurnId = yield* settledTurnOf(coder.conversationId);
 
-        yield* db.insert(messages).values({
-          userId: dana,
-          conversationId: agent.conversationId,
-          seq: 99,
-          clientId: randomUUID(),
-          role: MESSAGE_ROLE.USER,
-          parts: [{ type: "text", text: "Ship the invitations fix tonight." }],
-          metadata: { channel: MESSAGE_CHANNEL.START, brief: START_LINE_BRIEF.PROMPT },
-          sender: MESSAGE_SENDER.AGENT,
-          createdAt: new Date(now),
-          placedAt: new Date(now),
-          finishedAt: new Date(now),
-        });
+        const say = (
+          id: string,
+          text: string,
+          inReplyTo: string | null,
+          author: { readonly turnId: string | null; readonly person: boolean },
+          at: number,
+        ) =>
+          writeManagerChatMessage(dana, {
+            agentId: manager.id,
+            id,
+            clientKey: randomUUID(),
+            authorKind: author.person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+            authorUserId: author.person ? dana : null,
+            authorName: author.person ? "Dana" : "Product",
+            text,
+            attachments: [],
+            inReplyTo,
+            broadcast: false,
+            turnId: author.turnId,
+            lineId: null,
+            now: new Date(now + at),
+          });
 
-        yield* db.insert(messages).values({
-          userId: dana,
-          conversationId: agent.conversationId,
-          seq: 100,
-          turnId,
-          clientId: randomUUID(),
-          role: MESSAGE_ROLE.ASSISTANT,
-          parts: [{ type: "text", text: "The fix is pushed. Should I open the pull request?" }],
-          metadata: { author: MESSAGE_AUTHOR.MODEL },
-          createdAt: new Date(now),
-          placedAt: new Date(now),
-          finishedAt: new Date(now),
-        });
+        const person = { turnId: null, person: true };
+        const managerTurn = { turnId, person: false };
+        yield* say("root0001", "Ship the invitations fix tonight.", null, person, 0);
+        yield* say(
+          "reply001",
+          "The fix is pushed. Open the pull request?",
+          "root0001",
+          managerTurn,
+          1,
+        );
+        yield* say("top00001", "I also started a coding agent on the docs.", null, managerTurn, 2);
 
         const prompts: string[] = [];
 
@@ -1028,54 +1057,55 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           },
         });
 
-        yield* suggestWith(
-          model,
-          {
-            userId: dana,
-            conversationId: agent.conversationId,
-            turnId,
-            status: TURN_STATUS.SETTLED,
-            failure: null,
-            failureDetail: null,
-            ranMs: 0,
-          },
-          Option.some(agent),
-        );
+        const settled = (conversationId: string, id: string) => ({
+          userId: dana,
+          conversationId,
+          turnId: id,
+          status: TURN_STATUS.SETTLED,
+          failure: null,
+          failureDetail: null,
+          ranMs: 0,
+        });
 
+        yield* suggestWith(model, settled(coder.conversationId, coderTurnId), Option.some(coder));
+        expect(prompts).toHaveLength(0);
+
+        yield* suggestWith(model, settled(manager.conversationId, turnId), Option.some(manager));
         expect(prompts).toHaveLength(1);
-        expect(prompts[0]).toContain("Agent: The fix is pushed. Should I open the pull request?");
-        expect(prompts[0]).toContain("Someone else: Ship the invitations fix tonight.");
-        expect(prompts[0]).not.toContain("Developer:");
+        expect(prompts[0]).toContain("Dana: Ship the invitations fix tonight.");
+        expect(prompts[0]).toContain("Manager: The fix is pushed. Open the pull request?");
+        expect(prompts[0]).not.toContain("coding agent on the docs");
 
         const path = "/api/live/agent-suggestion";
 
-        const suggestionFor = (bearer: string) =>
-          Effect.map(askTask({ bearer, taskId: agent.id, path }), ({ body }) =>
+        const suggestionFor = (bearer: string, root: string) =>
+          Effect.map(askTask({ bearer, taskId: manager.id, path }), ({ body }) =>
             agentSuggestionOfLive(
               Schema.decodeUnknownSync(AGENT_SUGGESTION_READ.answer)(body).queries.suggestion
                 .rows ?? [],
+              root,
             ),
           );
 
-        expect(yield* suggestionFor(teammate)).toEqual({
-          turnId,
+        expect(yield* suggestionFor(teammate, "root0001")).toEqual({
+          threadRoot: "root0001",
           text: "Yes, open it as ready for review.",
         });
 
-        expect(yield* askTask({ bearer: stranger, taskId: agent.id, path })).toEqual({
-          status: HOSTED_HTTP_STATUS.NOT_FOUND,
-          body: { error: HOSTED_API_ERROR.NOT_FOUND },
-        });
+        expect(yield* suggestionFor(teammate, "top00001")).toBeNull();
 
-        yield* db.insert(turns).values({
-          userId: dana,
-          conversationId: agent.conversationId,
-          origin: TURN_ORIGIN.TYPED,
-          status: TURN_STATUS.QUEUED,
-          queuedAt: new Date(now + 1_000),
-        });
+        for (const refused of [
+          { bearer: stranger, taskId: manager.id, path },
+          { bearer: dana, taskId: coder.id, path },
+        ]) {
+          expect(yield* askTask(refused)).toEqual({
+            status: HOSTED_HTTP_STATUS.NOT_FOUND,
+            body: { error: HOSTED_API_ERROR.NOT_FOUND },
+          });
+        }
 
-        expect(yield* suggestionFor(dana)).toBeNull();
+        yield* say("reply002", "Wait, one more test first.", "root0001", person, 3);
+        expect(yield* suggestionFor(dana, "root0001")).toBeNull();
       }),
   );
 

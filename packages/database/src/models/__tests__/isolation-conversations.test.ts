@@ -79,7 +79,6 @@ import {
 } from "../native-projection-store.js";
 import { claimRuntimeSession } from "../recorded-session.js";
 import { acceptRunnerLine, queueRunnerLine, runnerLinesPast } from "../runner-line-store.js";
-import { keepTurnSuggestion } from "../turn-state.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
 
 it.layer(getTestDB())(
@@ -673,31 +672,6 @@ it.layer(getTestDB())(
           assert.deepEqual(refused, Result.fail(REWIND_REFUSAL.NOT_FOUND));
           assert.deepEqual((yield* standing(target)).seqs, [1, 2, 3, 4, 5]);
         }),
-      );
-
-      it.effect(
-        "rewinding the opening line drops its turn's suggested next message, and a late one is never kept",
-        () =>
-          Effect.gen(function* () {
-            const db = yield* Database;
-            const target = yield* openConversation;
-            const first = yield* turnAt(target, 1_000);
-            const firstLine = yield* rowAt(target, 1, MESSAGE_ROLE.USER, first, 1_000);
-            const answer = yield* rowAt(target, 2, MESSAGE_ROLE.ASSISTANT, first, 1_001);
-            const kept = { turnId: first, readMessageId: answer, suggestion: "Ship it." };
-            yield* keepTurnSuggestion(target, kept);
-
-            const suggestionOf = Effect.map(
-              db.select({ suggestion: turns.suggestion }).from(turns).where(eq(turns.id, first)),
-              (rows) => rows.map((row) => row.suggestion),
-            );
-
-            expect(yield* suggestionOf).toEqual(["Ship it."]);
-            yield* rewindConversation(target, firstLine);
-            expect(yield* suggestionOf).toEqual([null]);
-            yield* keepTurnSuggestion(target, kept);
-            expect(yield* suggestionOf).toEqual([null]);
-          }),
       );
     });
 

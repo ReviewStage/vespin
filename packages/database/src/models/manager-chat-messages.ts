@@ -26,6 +26,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, inTransaction, queryBuilder } from "../core/query.js";
@@ -1292,4 +1293,76 @@ export function deleteOwnManagerChatThread(
       }),
     ),
   );
+}
+
+const LATER_IN_THREAD = alias(inboxMessage, "later_in_thread");
+
+const findThreadsOfTurn = SqlSchema.findAll({
+  Request: Schema.Struct({ agentId: Schema.String, turnId: Schema.String }),
+  Result: Schema.Struct({ root: Schema.String }),
+  execute: ({ agentId, turnId }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ root: sql<string>`${inboxMessage.threadRoot}` })
+        .from(inboxMessage)
+        .where(
+          and(
+            eq(inboxMessage.agentId, agentId),
+            eq(inboxMessage.turnId, turnId),
+            isNotNull(inboxMessage.threadRoot),
+            eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
+          ),
+        ),
+    ),
+});
+
+const writeThreadSuggestion = SqlSchema.void({
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    root: Schema.String,
+    messageId: Schema.String,
+    suggestion: Schema.String,
+  }),
+  execute: ({ agentId, root, messageId, suggestion }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ suggestion })
+        .where(
+          and(
+            eq(inboxMessage.agentId, agentId),
+            eq(inboxMessage.chatId, messageId),
+            eq(inboxMessage.threadRoot, root),
+            eq(inboxMessage.growing, false),
+            notExists(
+              db
+                .select({ id: LATER_IN_THREAD.id })
+                .from(LATER_IN_THREAD)
+                .where(
+                  and(
+                    eq(LATER_IN_THREAD.agentId, agentId),
+                    eq(LATER_IN_THREAD.threadRoot, root),
+                    sql`${LATER_IN_THREAD.seq} > ${inboxMessage.seq}`,
+                  ),
+                ),
+            ),
+          ),
+        ),
+    ),
+});
+
+export function managerThreadsOfTurn(
+  agentId: string,
+  turnId: string,
+): AgentStoreEffect<readonly string[]> {
+  return Effect.map(findThreadsOfTurn({ agentId, turnId }), (rows) => rows.map((row) => row.root));
+}
+
+export function keepThreadReplySuggestion(write: {
+  readonly agentId: string;
+  readonly root: string;
+  readonly messageId: string;
+  readonly suggestion: string;
+}): AgentStoreEffect<void> {
+  return writeThreadSuggestion(write);
 }

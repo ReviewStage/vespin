@@ -10,13 +10,13 @@ export const AGENT_SUGGESTION_BOUNDS = { MAX_CHARS: 400 } as const;
 export const AGENT_SUGGESTION_READ = liveRead({
   name: LIVE_READ.AGENT_SUGGESTION,
   path: HOSTED_SERVICE_PATH.LIVE_AGENT_SUGGESTION,
-  params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER, taskId: LIVE_PARAM.SERVED },
+  params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
   mode: LIVE_MODE.DELTA,
   parts: {
     suggestion: liveRows({
-      row: EffectSchema.Struct({ turnId: EffectSchema.String, text: EffectSchema.String }),
-      key: "turnId",
-      order: [["turnId", ORDER.ASC]],
+      row: EffectSchema.Struct({ threadRoot: EffectSchema.String, text: EffectSchema.String }),
+      key: "threadRoot",
+      order: [["threadRoot", ORDER.ASC]],
     }),
   },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
@@ -28,10 +28,11 @@ const readRows = EffectSchema.decodeUnknownOption(AGENT_SUGGESTION_READ.rows.fie
 
 export function agentSuggestionOfLive(
   rows: readonly unknown[],
+  threadRoot: string,
 ): AgentSuggestion | null | undefined {
   const read = readRows(rows);
 
   if (Option.isNone(read)) return undefined;
 
-  return read.value[0] ?? null;
+  return read.value.find((row) => row.threadRoot === threadRoot) ?? null;
 }
