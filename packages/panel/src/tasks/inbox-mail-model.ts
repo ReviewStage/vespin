@@ -101,18 +101,19 @@ export interface MailHold {
 export function mailHoldOf<Item extends Dated>(
   hold: MailHold | undefined,
   listed: readonly Item[],
+  all: readonly Item[],
   pick: MailPick,
 ): MailHold | undefined {
   if (pick.key === undefined) return undefined;
 
   if (hold?.key === pick.key) return hold;
   const index = listed.findIndex((each) => each.key === pick.key);
-  const item = listed[index];
+  const item = listed[index] ?? all.find((each) => each.key === pick.key);
 
   if (item === undefined) return undefined;
 
   const ahead = listed
-    .slice(0, index)
+    .slice(0, Math.max(index, 0))
     .flatMap((each) => (each.activityAt === item.activityAt ? [each.key] : []));
 
   return { key: item.key, at: item.activityAt, ahead: new Set(ahead) };
