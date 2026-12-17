@@ -66,6 +66,7 @@ import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { selectDemoRun } from "../demo-run.js";
 import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
 import { KeptPoolProvider } from "../kept-pool.js";
@@ -500,9 +501,10 @@ function usePlaceCommands(
           })
       : undefined,
   );
+  const demo = useAppStateSlice(selectDemoRun) === true;
   useAppCommand(
     APP_COMMAND.SETTINGS,
-    pastGate ? () => onTabChange(APP_PANEL_TAB.SETTINGS) : undefined,
+    pastGate && !demo ? () => onTabChange(APP_PANEL_TAB.SETTINGS) : undefined,
   );
   useAppCommand(
     APP_COMMAND.HOME,
@@ -1132,6 +1134,7 @@ export function DesktopShell({
   }, [onShowAgent, onSelect, me, workspaces, typedNames, cardModels, taskRows]);
 
   const { onSignOut } = settings;
+  const demo = useAppStateSlice(selectDemoRun) === true;
 
   const phoneAccount = useMemo(
     () =>
@@ -1139,11 +1142,11 @@ export function DesktopShell({
         <PhoneAccount
           tasks={tasks}
           account={account}
-          onSettings={() => onTabChange(APP_PANEL_TAB.SETTINGS)}
+          onSettings={demo ? undefined : () => onTabChange(APP_PANEL_TAB.SETTINGS)}
           onSignOut={onSignOut}
         />
       ) : null,
-    [room, tasks, account, onTabChange, onSignOut],
+    [room, tasks, account, onTabChange, onSignOut, demo],
   );
 
   const detailsShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;

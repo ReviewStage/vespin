@@ -1,7 +1,6 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_MESSAGE_LEAD,
-  AGENT_SENDER,
   AGENT_STATUS,
   type AgentStatus,
   type AgentTranscriptMessage,
@@ -327,7 +326,7 @@ function invitesBefore(moment: DemoRunMoment): readonly WireRecord[] {
     ),
     ...step(since >= RUN_AT.ASK, {
       type: "text",
-      text: "Inviting works and its tests pass. One call isn't mine to make: who may withdraw a pending invite. I've asked in your Inbox and I'll pick it up from your answer.",
+      text: "Inviting works and its tests pass. One call isn't mine to make: who may withdraw a pending invite. I've asked the Chief of Staff to put it to Ada, and I'll pick it up from the answer.",
     }),
   ];
 }
@@ -433,15 +432,12 @@ function messagesOf(
 
   if (answer === undefined) return before;
 
-  const answered: AgentTranscriptMessage = {
-    id: "demo-run-invites-answer",
-    role: MESSAGE_ROLE.USER,
-    parts: [
-      { type: "text", text: `Answered in Inbox: ${answer.answers.choices?.join(", ") ?? ""}` },
-    ],
-    sentAt: answer.at,
-    sentBy: { kind: AGENT_SENDER.MEMBER, userId: person.userId, name: person.name },
-  };
+  const answered = chiefAsked(
+    "demo-run-invites-answer",
+    answer.at,
+    chief,
+    `${person.name} answered in the Inbox: ${RULE_WORDS[answer.rule]}. Write that rule and finish #128.`,
+  );
 
   const done = answer.since >= ANSWER_AT.DONE ? answer.at + ANSWER_AT.DONE : undefined;
 
@@ -501,7 +497,7 @@ export function demoRunLines(
     ...step(moment.since >= RUN_AT.ROUNDING_DONE, {
       id: DEMO_RUN_LINE.ROUNDING,
       at: moment.startedAt + RUN_AT.ROUNDING_DONE + SECOND,
-      text: `${links.rounding} fixed the flake: totals now sum in whole cents, and the test passed 50 runs in a row. ${links.invites} waits on one call from you in ${links.inbox}.`,
+      text: `${links.rounding} fixed the flake: totals now sum in whole cents, and the test passed 50 runs in a row. ${links.invites} needs one call from you, so I've asked in ${links.inbox}.`,
     }),
     ...step(answer !== undefined && answer.since >= ANSWER_AT.DONE, {
       id: DEMO_RUN_LINE.READY,

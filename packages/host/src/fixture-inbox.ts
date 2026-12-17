@@ -4888,7 +4888,8 @@ function demoRunAgentOf(agent: AgentSummary, moment: DemoRunMoment): AgentSummar
   if (ran === undefined) return agent;
 
   return {
-    ...Struct.omit(agent, ["startedByAgentId", "fromMessage"]),
+    ...Struct.omit(agent, ["fromMessage"]),
+    startedByAgentId: AGENT.CHIEF_OF_STAFF,
     title: DEMO_RUN_TITLE[ran],
     status: demoRunStatus(moment, ran),
     createdAt: demoRunBegunAt(moment),
@@ -4909,7 +4910,8 @@ function demoRunListed(
   const status = demoRunStatus(moment, ran);
 
   const listed = {
-    ...Struct.omit(agent, ["startedByAgentId", "fromMessage", "settledAt"]),
+    ...Struct.omit(agent, ["fromMessage", "settledAt"]),
+    startedByAgentId: AGENT.CHIEF_OF_STAFF,
     title: DEMO_RUN_TITLE[ran],
     status,
     createdAt: demoRunBegunAt(moment),
@@ -4920,6 +4922,58 @@ function demoRunListed(
   };
 
   return status === AGENT_STATUS.RUNNING ? listed : { ...listed, settledAt: moved };
+}
+
+const DEMO_FACES: ReadonlyMap<string, ManagerFace> = new Map([
+  [
+    AGENT.CHIEF_OF_STAFF,
+    { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE, emoji: "🧭" },
+  ],
+  [
+    AGENT.MANAGER,
+    { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.PURPLE, emoji: "🚀" },
+  ],
+  [
+    AGENT.DOCS_MANAGER,
+    { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN, emoji: "📚" },
+  ],
+  [
+    AGENT.ALERTS_MANAGER,
+    { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.ORANGE, emoji: "🔔" },
+  ],
+  [
+    AGENT.TRIAGE_MANAGER,
+    { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.TEAL, emoji: "🩺" },
+  ],
+]);
+
+const DEMO_LEFT_OUT: ReadonlySet<string> = new Set([AGENT.ALERTS]);
+
+const DEMO_RUN_TASKS: ReadonlySet<string> = new Set([TASK.INVITES, TASK.ROUNDING]);
+
+function demoFaced<Agent extends { readonly id: string }>(agent: Agent): Agent {
+  const face = DEMO_FACES.get(agent.id);
+
+  return face === undefined ? agent : { ...agent, face };
+}
+
+function demoManaged(task: TaskSummary): TaskSummary {
+  if (DEMO_RUN_TASKS.has(task.id)) {
+    const face = DEMO_FACES.get(AGENT.CHIEF_OF_STAFF);
+
+    return face === undefined
+      ? task
+      : {
+          ...task,
+          manager: { agentId: AGENT.CHIEF_OF_STAFF, name: CHIEF_OF_STAFF.title ?? "", face },
+        };
+  }
+
+  const face = task.manager === undefined ? undefined : DEMO_FACES.get(task.manager.agentId);
+
+  return task.manager === undefined || face === undefined
+    ? task
+    : { ...task, manager: { ...task.manager, face } };
 }
 
 export function demoRunTasksView(list: ListedTasksView, now: number): ListedTasksView {
@@ -4933,16 +4987,22 @@ export function demoRunTasksView(list: ListedTasksView, now: number): ListedTask
 
   return {
     ...list,
-    tasks: done
-      ? list.tasks.map((task) =>
-          task.id === TASK.INVITES ? { ...task, status: TASK_STATUS.DONE } : task,
-        )
-      : list.tasks,
+    tasks: list.tasks.map((task) => {
+      const managed = demoManaged(task);
+
+      return done && task.id === TASK.INVITES ? { ...managed, status: TASK_STATUS.DONE } : managed;
+    }),
+    taskAgentPins: [],
+    ...(list.taskSections === undefined
+      ? undefined
+      : { taskSections: { sections: [], entries: [], agentEntries: [] } }),
     ...(list.taskAgents === undefined
       ? undefined
       : {
           taskAgents: list.taskAgents.flatMap((agent) => {
-            if (!DEMO_RUN_AGENTS.has(agent.id)) return [agent];
+            if (DEMO_LEFT_OUT.has(agent.id)) return [];
+
+            if (!DEMO_RUN_AGENTS.has(agent.id)) return [demoFaced(agent)];
 
             return shows ? [demoRunListed(agent, moment)] : [];
           }),
@@ -4989,6 +5049,9 @@ export function demoRunStanding(now: number): ReadyStanding {
   return standing;
 }
 
+const DEMO_ASK_WORDS =
+  "Ship teammate invitations has inviting working and its tests passing. One rule is yours to set before it finishes #128: an invite is a pending `memberships` row, so withdrawing one deletes it, and the description leaves open who may.";
+
 function demoRunItem(item: InboxItem, moment: DemoRunMoment | undefined): InboxItem | undefined {
   if (item.id !== WITHDRAW_ITEM) return item;
   const askedAt = demoRunAskedAt(moment);
@@ -4999,6 +5062,7 @@ function demoRunItem(item: InboxItem, moment: DemoRunMoment | undefined): InboxI
 
   const asked = {
     ...item,
+    agentId: AGENT.CHIEF_OF_STAFF,
     ...(kickoff === undefined
       ? undefined
       : {
@@ -5011,7 +5075,13 @@ function demoRunItem(item: InboxItem, moment: DemoRunMoment | undefined): InboxI
         }),
     ...(item.thread === undefined
       ? undefined
-      : { thread: item.thread.map((each) => ({ ...each, createdAt: askedAt })) }),
+      : {
+          thread: item.thread.map((each) => ({
+            ...each,
+            text: DEMO_ASK_WORDS,
+            createdAt: askedAt,
+          })),
+        }),
     postedAt: askedAt,
     updatedAt: askedAt,
   };
@@ -5036,6 +5106,45 @@ const DEMO_RUN_STATES = new WeakMap<
   { readonly moment: DemoRunMoment | undefined; readonly state: AppStateSnapshot }
 >();
 
+function askedByChief(items: Readonly<Record<string, readonly InboxItem[]>>) {
+  const asked = Object.values(items)
+    .flat()
+    .filter((item) => item.id === WITHDRAW_ITEM);
+
+  const rest = Object.fromEntries(
+    Object.entries(items).map(([id, each]) => [
+      id,
+      each.filter((item) => item.id !== WITHDRAW_ITEM),
+    ]),
+  );
+
+  return {
+    [AGENT.CHIEF_OF_STAFF]: [...asked, ...(rest[AGENT.CHIEF_OF_STAFF] ?? [])],
+    ...Struct.omit(rest, [AGENT.CHIEF_OF_STAFF]),
+  };
+}
+
+function demoRunWaiting(
+  waiting: readonly AppInboxTask[],
+  moment: DemoRunMoment | undefined,
+): readonly AppInboxTask[] {
+  const askedAt = moment?.answer === undefined ? demoRunAskedAt(moment) : undefined;
+
+  return waiting.flatMap((task) => {
+    const items = task.items.flatMap((item) => {
+      if (item.id === WITHDRAW_ITEM) {
+        return askedAt === undefined
+          ? []
+          : [{ ...item, agentId: AGENT.CHIEF_OF_STAFF, postedAt: askedAt }];
+      }
+
+      return DEMO_RUN_AGENTS.has(item.agentId) ? [] : [item];
+    });
+
+    return items.length === 0 ? [] : [{ ...task, items }];
+  });
+}
+
 function demoRunAppState(state: AppStateSnapshot, now: number): AppStateSnapshot {
   const moment = demoRunMoment(now);
   const held = DEMO_RUN_STATES.get(state);
@@ -5051,7 +5160,7 @@ function demoRunAppState(state: AppStateSnapshot, now: number): AppStateSnapshot
         each.flatMap((item) => {
           const shown = demoRunItem(item, moment);
 
-          return shown === undefined ? [] : [shown];
+          return shown === undefined || DEMO_RUN_AGENTS.has(shown.agentId) ? [] : [shown];
         }),
       ]),
     );
@@ -5081,10 +5190,13 @@ function demoRunAppState(state: AppStateSnapshot, now: number): AppStateSnapshot
             ...read,
             rows: {
               [INBOX_SCOPE_KIND.TASK]: kept(rows[INBOX_SCOPE_KIND.TASK]),
-              ...(rows.agents === undefined ? undefined : { agents: kept(rows.agents) }),
+              ...(rows.agents === undefined
+                ? undefined
+                : { agents: askedByChief(kept(rows.agents)) }),
             },
           },
     [LIVE_READ.TRANSCRIPT]: { ...transcripts, ...ran },
+    inbox: { ...state.inbox, waiting: demoRunWaiting(state.inbox.waiting, moment) },
   };
 
   DEMO_RUN_STATES.set(state, { moment, state: laid });

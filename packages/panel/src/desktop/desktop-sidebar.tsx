@@ -57,6 +57,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
+import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { StepGlyph } from "../entities/step-glyph.js";
 import { readFailedShown } from "../failure-report.js";
@@ -103,6 +104,7 @@ import { useFailedRuns } from "../tasks/use-inbox-slices.js";
 import { type Pins, usePins } from "../tasks/use-pin-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { runningRuns } from "./automation-runs-tab.js";
 import { useFailedRunsMark } from "./failed-runs.js";
@@ -725,7 +727,8 @@ function SidebarColumn({
     }),
   );
 
-  const folds = useFoldedGroups(sidebar.staged);
+  const demo = useAppStateSlice(selectDemoRun) === true;
+  const folds = useFoldedGroups(sidebar.staged, demo ? chief?.id : undefined);
   const newSectionButton = useRef<HTMLButtonElement | null>(null);
   const edge = useSidebarEdge(sidebar, sidebar.onToggle);
   const marking = onTasks && !standingIn && placeStands;
@@ -941,7 +944,7 @@ function SidebarColumn({
               <PhoneAccount
                 tasks={tasks}
                 account={account}
-                onSettings={chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS))}
+                onSettings={demo ? undefined : chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS))}
                 onSignOut={onSignOut}
               />
             ) : null
@@ -1035,7 +1038,7 @@ function SidebarColumn({
             settingsOpen={tab === APP_PANEL_TAB.SETTINGS}
             callDocked={!sidebar.collapsed}
             workspaceId={tasks.workspace?.id}
-            onSettings={placeDoors.onSettings}
+            onSettings={demo ? undefined : placeDoors.onSettings}
             onSettingsPreload={placeDoors.onSettingsPreload}
             onSignOut={placeDoors.onSignOut}
           />
