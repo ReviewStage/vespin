@@ -42,5 +42,5 @@ export const MANAGER_CHAT_INTRO = {
 } as const;
 
 export function managerChatIntro(name: string): string {
-  return `Message ${name} to kick off tasks, check progress, or plan what's next.`;
+  return `This is the start of your chat with ${name}.`;
 }
