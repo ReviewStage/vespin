@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <strong>The open-source Slack for you and your coding agents.</strong>
+  <strong>The open-source Slack for engineers and coding agents.</strong>
 </p>
 
 <p align="center">
@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="apps/docs/images/inbox.png" alt="The Vespin Inbox: questions from coding agents waiting under Needs you, one open with an agent asking how long an invite link should last">
+  <img src="apps/docs/images/chief-of-staff.png" alt="A Chief of Staff chat with suggested requests, such as splitting a repository's open issues into tasks and starting agents on the top three">
 </p>
 
 Vespin is a workspace for running many coding agents in parallel. You ask your
@@ -41,11 +41,7 @@ Every member has a Chief of Staff: one chat that turns requests into tasks,
 starts agents on them, and follows their progress. Managers are long-lived
 agents that each own an area of your codebase and remember it between tasks.
 
-<p align="center">
-  <img src="apps/docs/images/chief-of-staff.png" alt="A Chief of Staff chat with suggested requests, such as splitting a repository's open issues into tasks and starting agents on the top three" width="800">
-</p>
-
-### Tasks and parallel agents
+### Tasks
 
 Each task gets its own agent, branch, and pull request. Agents keep the task's
 description and sub-tasks current as they work.
@@ -60,16 +56,7 @@ Agents post a thread to your Inbox when they need a decision, a to-do, or a
 review. Answer in place and the agent continues.
 
 <p align="center">
-  <img src="apps/docs/images/inbox-decide.png" alt="An agent's question in the Inbox, who can withdraw an invite, with three options and one marked Recommended" width="800">
-</p>
-
-### Pull request review
-
-Review diffs, checks, and comments next to the agent that wrote the code.
-Agents respond to GitHub reviews and failed checks as they arrive.
-
-<p align="center">
-  <img src="apps/docs/images/pull-request-tab.png" alt="An agent's chat beside its pull request, with checks passing, a review comment on a diff line, and the pull request queued to merge" width="800">
+  <img src="apps/docs/images/inbox.png" alt="The Vespin Inbox: questions from coding agents waiting under Needs you, one open with an agent asking how long an invite link should last" width="800">
 </p>
 
 ### And more
@@ -82,21 +69,12 @@ Agents respond to GitHub reviews and failed checks as they arrive.
 
 ## Supported agents
 
-| Agent | Runs on | Pays with |
-| --- | --- | --- |
-| Claude Code | Cloud, your machines | Claude plan or Anthropic API key |
-| Codex | Cloud, your machines | ChatGPT plan or OpenAI API key |
-| Gemini | Cloud | Google AI plan or Gemini API key |
-| Cursor | Cloud | Cursor API key |
-
-## Platforms
-
-| Platform | Description |
+| Agent | Pays with |
 | --- | --- |
-| [macOS](https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg) | Desktop app for Apple silicon, macOS 14 or newer |
-| [Web](https://vespin.dev/app) | The same workspace in any browser |
-| [CLI](https://vespin.dev/docs/cli) | `vespin`, for people and agents in a terminal |
-| [Linux and macOS hosts](https://vespin.dev/docs/machines) | `vespin-host`, to run agents on your own machines |
+| Claude Code | Claude plan or Anthropic API key |
+| Codex | ChatGPT plan or OpenAI API key |
+| Gemini | Google AI plan or Gemini API key |
+| Cursor | Cursor API key |
 
 ## Installation
 
