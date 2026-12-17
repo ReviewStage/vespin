@@ -135,7 +135,10 @@ function askedItemOf(agentId: string, rows: readonly PooledMessage[]): InboxItem
     closedReason: item.closedReason,
   };
 
-  const thread = rows.toSorted(inboxThreadOrder).map((row) => inboxMessageOfRow(row, standing));
+  const thread = rows
+    .filter((row) => row.seq !== UNSEQUENCED)
+    .toSorted(inboxThreadOrder)
+    .map((row) => inboxMessageOfRow(row, standing));
 
   return {
     id: item.id,
