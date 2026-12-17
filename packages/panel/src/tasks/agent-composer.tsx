@@ -315,7 +315,7 @@ export function AgentComposer({
   const suggested =
     suggestion === undefined ||
     suggestion === null ||
-    suggestion.turnId === setAside ||
+    suggestion.text === setAside ||
     closed ||
     editingQueued ||
     answer !== undefined
@@ -329,7 +329,7 @@ export function AgentComposer({
   const box: MessageBoxControl<UploadedAttachment> = useMessageBox({
     draft: words,
     setDraft: (text) => {
-      if (text !== "" && suggested !== undefined) setSetAside(suggested.turnId);
+      if (text !== "" && suggested !== undefined) setSetAside(suggested.text);
       composer.updateHeld((now) => ({ ...now, text }));
     },
     suggestion: suggested?.text,
@@ -508,7 +508,7 @@ export function AgentComposer({
   };
 
   const sentBy = (go: () => void) => {
-    if (suggested !== undefined) setSetAside(suggested.turnId);
+    if (suggested !== undefined) setSetAside(suggested.text);
     box.quiet();
     refocus.current = frame.current?.contains(document.activeElement) === true;
     go();

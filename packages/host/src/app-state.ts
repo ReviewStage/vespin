@@ -316,7 +316,7 @@ export type AppAgentOrigins = Readonly<Record<string, AppAgentOrigin>>;
 
 export const NO_AGENT_ORIGINS: AppAgentOrigins = {};
 
-export type AppAgentSuggestions = Readonly<Record<string, AppHostRead<AgentSuggestion | null>>>;
+export type AppAgentSuggestions = Readonly<Record<string, AppHostRead<readonly AgentSuggestion[]>>>;
 
 export const NO_AGENT_SUGGESTIONS: AppAgentSuggestions = {};
 
@@ -736,7 +736,7 @@ export interface AppHostReads {
   [LIVE_READ.POOL_TURNS]: readonly PoolRow[];
   [LIVE_READ.ACCOUNT_PREFERENCES]: AccountPreferencesLive;
   [LIVE_READ.AGENT_ORIGINS]: AgentOrigin | null;
-  [LIVE_READ.AGENT_SUGGESTION]: AgentSuggestion | null;
+  [LIVE_READ.AGENT_SUGGESTION]: readonly AgentSuggestion[];
   [LIVE_READ.AGENT_TURN_CHANGES]: AgentTurnChangesAnswerView;
   [LIVE_READ.AGENT_FOLLOWERS]: readonly AgentFollowerWire[];
   [LIVE_READ.INBOX_THREAD_OLDER]: InboxThreadOlder;

@@ -76,7 +76,7 @@ function DrawnComposerDock({
   sendable = true,
   unpaid,
   takesDrops = false,
-  suggests = false,
+  suggestsIn,
 }: {
   agent: AgentSummary;
   box: AgentBox;
@@ -110,11 +110,16 @@ function DrawnComposerDock({
   sendable?: boolean | undefined;
   unpaid?: ConnectFailure | undefined;
   takesDrops?: boolean | undefined;
-  suggests?: boolean | undefined;
+  suggestsIn?: string | undefined;
 }): ReactNode {
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
-  const followsSuggestion = suggests && onUnarchive === undefined && continuedNote === undefined;
-  const suggestion = useQuery(agentSuggestionQuery(followsSuggestion ? agent.id : undefined)).data;
+  const followsSuggestion =
+    suggestsIn !== undefined && onUnarchive === undefined && continuedNote === undefined;
+  const suggestions = useQuery(agentSuggestionQuery(followsSuggestion ? agent.id : undefined)).data;
+  const suggestion =
+    suggestions === undefined
+      ? undefined
+      : (suggestions.find((row) => row.threadRoot === suggestsIn) ?? null);
   const queueEditing = queue?.editing;
   const shared = useSharedUnarchive(onUnarchive);
 
