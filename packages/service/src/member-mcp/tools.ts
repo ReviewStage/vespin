@@ -738,7 +738,7 @@ const NoInputSchema = Schema.Struct({});
 
 const LIST_WORKSPACES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_WORKSPACES,
-  description: `List the ${PRODUCT_NAME} workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, keyPrefix, which every task key of it opens with (such as ACME in ACME-42), the member's role in it (owner, admin, or member), personal, true on the member's own personal workspace alone (absent on every other), and chiefOfStaffId, the agent id of the member's own Chief of Staff there (absent where none stands yet); and beside them the member themself, by their user id, their name, their mention link (absent where they belong to no workspace), which a filter or field taking a member's mention link, such as assignee or startedBy, takes in any of their workspaces to mean them, and their timeZone, the IANA zone their device last reported, such as America/New_York (absent where none is kept), which a schedule, a reminder, or a time written to them reads in. Call it first to learn which workspace to work in, to find the member's Chief of Staff when they ask for theirs, and to name the member when they ask about their own tasks or agents.`,
+  description: `List the ${PRODUCT_NAME} workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, keyPrefix, which every task key of it opens with (such as ACME in ACME-42), the member's role in it (owner, admin, or member), personal, true on the member's own personal workspace alone (absent on every other), and chiefOfStaffId, the agent id of the member's own Chief of Staff there, a Manager (absent where none stands yet); and beside them the member themself, by their user id, their name, their mention link (absent where they belong to no workspace), which a filter or field taking a member's mention link, such as assignee or startedBy, takes in any of their workspaces to mean them, and their timeZone, the IANA zone their device last reported, such as America/New_York (absent where none is kept), which a schedule, a reminder, or a time written to them reads in. Call it first to learn which workspace to work in, to find the member's Chief of Staff when they ask for theirs, and to name the member when they ask about their own tasks or agents.`,
   input: NoInputSchema,
   annotations: READ_ONLY,
   run: () =>
@@ -1995,8 +1995,7 @@ const MessageAgentInputSchema = Schema.Struct({
         "start a turn on an idle agent; true to queue it behind the agent's turn, as the " +
         "composer's ⌘↩ would: it waits unsent, and goes as the member's next message once the " +
         "turn and every message queued before it are over, at once where the agent stands " +
-        "idle. Any member who may message the agent queues to it. A Manager takes no queue: " +
-        "true posts to its chat as false does.",
+        "idle. Any member who may message the agent queues to it. A Manager takes no queue.",
     ),
   ),
   threadRoot: Schema.optionalKey(
@@ -2032,6 +2031,11 @@ const threadReplyChat = (userId: string, agent: Agent, threadRoot: string | unde
     : Effect.result(
         chatOfLine(userId, agent, { sender: { kind: MESSAGE_SENDER.MEMBER, userId } }, threadRoot),
       );
+
+const MANAGER_QUEUE_NOTE = {
+  SENT: "Not queued: a Manager takes no queue, so this went to its chat now, as queue false sends it.",
+  HELD: "Not queued: a Manager takes no queue, so this goes to its chat as queue false sends it, held only until the Manager starts.",
+} as const;
 
 const QUEUE_MESSAGE_REFUSAL = {
   FULL: `Not queued: that agent's queue already holds ${AGENT_QUEUE_BOUNDS.MAX_MESSAGES} messages.`,
@@ -2140,6 +2144,14 @@ const memberMessage = (
         agent: { id: agent.id, title: agentName(agent), model: agent.model },
         ...(root === undefined ? undefined : { threadRoot: root }),
         ...(outcome === STEER_OUTCOME.SENT ? before : undefined),
+        ...(queue
+          ? {
+              note:
+                outcome === STEER_OUTCOME.QUEUED
+                  ? MANAGER_QUEUE_NOTE.HELD
+                  : MANAGER_QUEUE_NOTE.SENT,
+            }
+          : undefined),
       };
     }),
   );
@@ -2157,7 +2169,9 @@ const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
     "`accepted` with `delivery` `queued`, the queued message's `messageId`, which " +
     `${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} takes, and how many messages stand \`ahead\` of it, or ` +
     `\`handed-on\` where the agent stood idle and it goes at once, unconfirmed, since a refusal puts it back and pauses the queue; and \`paused\` with why where ` +
-    `the queue stands paused, which sends nothing until ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it.`,
+    `the queue stands paused, which sends nothing until ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it. ` +
+    "A Manager takes no queue: queue true posts to its chat as false does, and its answer's " +
+    "`note` says it was not queued.",
   input: MessageAgentInputSchema,
   annotations: ADDITIVE,
   run: (asked) =>
