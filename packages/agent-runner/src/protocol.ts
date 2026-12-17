@@ -782,11 +782,14 @@ const CURSOR_AUTHENTICATION_ERROR = "AuthenticationError";
 function cursorKeyRefused(cause: unknown): boolean {
   if (!Predicate.isObject(cause)) return false;
 
-  if (Predicate.hasProperty(cause, "code") && Predicate.isString(cause.code)) {
-    return CURSOR_KEY_REFUSED_CODES.has(cause.code);
-  }
+  const coded =
+    Predicate.hasProperty(cause, "code") &&
+    Predicate.isString(cause.code) &&
+    CURSOR_KEY_REFUSED_CODES.has(cause.code);
 
-  return Predicate.hasProperty(cause, "name") && cause.name === CURSOR_AUTHENTICATION_ERROR;
+  return (
+    coded || (Predicate.hasProperty(cause, "name") && cause.name === CURSOR_AUTHENTICATION_ERROR)
+  );
 }
 
 export function cursorFailureDetail(cause: unknown): string {

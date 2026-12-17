@@ -276,7 +276,7 @@ const follow = Effect.fn("agent-runner/cursor/follow")(function* (
       }),
     ),
     Effect.andThen(postCalls(launch)),
-    Effect.andThen(Effect.tryPromise(() => run.wait())),
+    Effect.andThen(Effect.tryPromise({ try: () => run.wait(), catch: (cause) => cause })),
     Effect.match({
       onSuccess: (result): Signal => ({
         kind: SIGNAL.RUN_ENDED,

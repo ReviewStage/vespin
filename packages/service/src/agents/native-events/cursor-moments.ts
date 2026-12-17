@@ -2,6 +2,7 @@ import {
   CURSOR_KEY_REFUSED,
   CURSOR_MODEL_CALL,
   parseMcpToolName,
+  RUNNER_END,
 } from "@repo/agent-runner/protocol";
 import {
   CURSOR_TOOL,
@@ -47,7 +48,7 @@ const RUN_ENDED: ReadonlyMap<string, boolean> = new Map([
 
 const RUN_RUNNING = "RUNNING";
 
-const KEY_REFUSED_LEAD = `${CURSOR_KEY_REFUSED} `;
+const KEY_REFUSED_LEAD = `${RUNNER_END.FAILED} ${CURSOR_KEY_REFUSED} `;
 
 const CALL_RUNNING = "running";
 
@@ -410,10 +411,13 @@ function messageMoments(
 
 function keyRefusedMoments(moments: readonly NativeMoment[]): readonly NativeMoment[] {
   return moments.flatMap((moment): readonly NativeMoment[] =>
-    moment.kind === NATIVE_MOMENT.ENDED && moment.detail?.includes(KEY_REFUSED_LEAD) === true
+    moment.kind === NATIVE_MOMENT.ENDED && moment.detail?.startsWith(KEY_REFUSED_LEAD) === true
       ? [
           { kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INVALID },
-          { ...moment, detail: moment.detail.replace(KEY_REFUSED_LEAD, "") },
+          {
+            ...moment,
+            detail: `${RUNNER_END.FAILED} ${moment.detail.slice(KEY_REFUSED_LEAD.length)}`,
+          },
         ]
       : [moment],
   );

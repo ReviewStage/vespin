@@ -902,6 +902,16 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       failed: true,
     },
     {
+      said: "fails a run on for another reason, though its words quote the refusal mark, leaves unverified",
+      ending: {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: `The model said ${CURSOR_KEY_REFUSED} mid-sentence`,
+      },
+      status: PROVIDER_KEY_STATUS.UNVERIFIED,
+      failed: false,
+    },
+    {
       said: "finishes a run on marks the key verified",
       ending: { type: "status", agent_id: "agent-cursor", status: "FINISHED" },
       status: PROVIDER_KEY_STATUS.VERIFIED,
@@ -948,7 +958,10 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         written.some((turn) => turn.failureDetail?.includes(CODER_REFUSAL.ACCOUNT_KEY_REFUSED)),
         failed,
       );
-      assert.ok(written.every((turn) => turn.failureDetail?.includes(CURSOR_KEY_REFUSED) !== true));
+      assert.ok(
+        !failed ||
+          written.every((turn) => turn.failureDetail?.includes(CURSOR_KEY_REFUSED) !== true),
+      );
     }),
   );
 
