@@ -52,6 +52,7 @@ import {
   type ScreenShareState,
   type ScreenShareStoppedBy,
   type ShareFailed,
+  type ShareSender,
   screenShare,
   shareSenderOf,
 } from "./call/screen-share.js";
@@ -350,8 +351,13 @@ function countShareStopped(by: ScreenShareStoppedBy, milliseconds: number): void
 }
 
 interface ShareTold {
-  pending: boolean;
+  stated: boolean;
   name: string | undefined;
+}
+
+interface VideoSender {
+  readonly rtp: RTCRtpSender;
+  readonly share: ShareSender<MediaStreamTrack>;
 }
 
 function sharedName(): string | undefined {
@@ -378,13 +384,14 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
   const opener = useRef(openMicrophone);
   const pressed = useRef<AudioContext | undefined>(undefined);
   const offersVideo = useRef(screenOn);
-  const videoSender = useRef<RTCRtpSender | undefined>(undefined);
+  const videoSender = useRef<VideoSender | undefined>(undefined);
+  const sharedWith = useRef<string | undefined>(undefined);
   const resumed = useRef<() => void>(() => undefined);
   const [shareState, setShareState] = useState<ScreenShareState<MediaStream>>(IDLE_SHARE);
   const [shareName, setShareName] = useState<string | undefined>(undefined);
   const [blockedOn, setBlockedOn] = useState<string | undefined>(undefined);
   const [shareMarks, setShareMarks] = useState<readonly CallShareMark[]>(NO_SHARE_MARKS);
-  const told = useRef<ShareTold>({ pending: false, name: undefined });
+  const told = useRef<ShareTold>({ stated: false, name: undefined });
 
   useEffect(() => {
     opener.current = openMicrophone;
@@ -410,10 +417,10 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
           {
             offered: offersVideo.current === true && canShareWindow(),
             onSender: (sender) => {
-              videoSender.current = sender;
+              videoSender.current = { rtp: sender, share: shareSenderOf(sender) };
             },
             onReleased: (sender) => {
-              if (videoSender.current === sender) videoSender.current = undefined;
+              if (videoSender.current?.rtp === sender) videoSender.current = undefined;
             },
           },
         );
@@ -447,20 +454,17 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
 
   const [share] = useState<ScreenShare<MediaStream>>(() => {
     const tell = (content: string) => {
-      told.current.pending = true;
+      told.current.stated = true;
       session.instruct({ eventId: crypto.randomUUID(), content });
     };
 
-    const mark = (made: (agentId: string) => CallShareMark) => {
-      const agentId = session.current()?.agentId;
-
+    const mark = (agentId: string | undefined, made: (agentId: string) => CallShareMark) => {
       if (agentId !== undefined) setShareMarks((marks) => [...marks, made(agentId)]);
     };
 
     return screenShare<MediaStreamTrack, MediaStream>({
       capture: captureWindow,
-      sender: () =>
-        videoSender.current === undefined ? undefined : shareSenderOf(videoSender.current),
+      sender: () => videoSender.current?.share,
       now: () => Date.now(),
       onChange: setShareState,
       onShared: (surface, changed) => {
@@ -470,17 +474,25 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
         tell(changed ? changedInstruction(surface, name) : sharedInstruction(surface, name));
 
         if (changed) return;
+        sharedWith.current = session.current()?.agentId;
         countShareStarted(surface);
-        mark((agentId) => ({ kind: SHARE_MARK_KIND.SHARED, agentId, at: Date.now(), surface }));
+        mark(sharedWith.current, (agentId) => ({
+          kind: SHARE_MARK_KIND.SHARED,
+          agentId,
+          at: Date.now(),
+          surface,
+        }));
       },
       onStopped: (by, milliseconds) => {
+        const agentId = sharedWith.current;
+        sharedWith.current = undefined;
         told.current.name = undefined;
         setShareName(undefined);
         tell(STOPPED_INSTRUCTION);
         countShareStopped(by, milliseconds);
-        mark((agentId) => ({
+        mark(agentId, (shared) => ({
           kind: SHARE_MARK_KIND.STOPPED,
-          agentId,
+          agentId: shared,
           at: Date.now(),
           lengthMs: milliseconds,
         }));
@@ -502,20 +514,20 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
 
   useEffect(() => {
     resumed.current = () => {
-      if (!told.current.pending) return;
+      if (!told.current.stated) return;
       const content = retold(share, told.current.name);
 
-      if (content === undefined) return;
-      told.current.pending = !session.instruct({ eventId: crypto.randomUUID(), content });
+      if (content !== undefined) session.instruct({ eventId: crypto.randomUUID(), content });
     };
   }, [share, session]);
 
   const shareable = call?.stage === VOICE_CALL_STAGE.LIVE && call.video;
+  const shareOffered = shareable && screenOn === true && canShareWindow();
 
   useEffect(() => {
-    if (shareable) return;
-    share.stop(SCREEN_SHARE_STOPPED_BY.CALL_END);
-  }, [shareable, share]);
+    if (shareOffered) return;
+    share.stop(shareable ? SCREEN_SHARE_STOPPED_BY.MEMBER : SCREEN_SHARE_STOPPED_BY.CALL_END);
+  }, [shareOffered, shareable, share]);
 
   const sharing = shareState.stage !== SCREEN_SHARE_STAGE.IDLE;
 
@@ -528,13 +540,13 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
 
   const start = (into: VoiceCallInto) => {
     pressed.current = pressedContext();
-    told.current = { pending: false, name: undefined };
+    told.current = { stated: false, name: undefined };
     session.start(into);
   };
 
   const startWhenStarted = (): CallWhenStarted => {
     pressed.current = pressedContext();
-    told.current = { pending: false, name: undefined };
+    told.current = { stated: false, name: undefined };
     let land: CallWhenStarted = () => undefined;
     session.startLanding(
       new Promise((resolve) => {
@@ -558,7 +570,6 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
   const steadyStart = useSteadyDoor(start);
   const steadyStartWhenStarted = useSteadyDoor(startWhenStarted);
 
-  const shareOffered = shareable && screenOn === true && canShareWindow();
   const blocked = blockedOn !== undefined && blockedOn === call?.callId;
 
   const shareDoor = useMemo<VoiceCallShare | undefined>(

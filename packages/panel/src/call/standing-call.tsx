@@ -155,8 +155,9 @@ export function StandingCallProvider({
     [presses],
   );
 
-  const popOut = useCallPopOut(call !== undefined);
-  const poppable = canPopOutCall() && standingShare?.surface !== STANDING_SHARE_SURFACE.SCREEN;
+  const apart = standingShare?.surface !== STANDING_SHARE_SURFACE.SCREEN;
+  const popOut = useCallPopOut(call !== undefined && apart);
+  const poppable = canPopOutCall() && apart;
 
   const share = useMemo(
     () => callShareOf(voice.share, poppable ? popOut.popOut : undefined),
