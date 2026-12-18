@@ -2116,6 +2116,12 @@ export function useTasksTab(input: {
     }
   };
 
+  const revealLinkedMessage = (place: InboxItemPlace) => {
+    if (place.messageId !== undefined) {
+      revealMessage({ itemId: place.itemId, messageId: place.messageId });
+    }
+  };
+
   const openInboxItemOn = (
     workspace: string,
     place: InboxItemPlace,
@@ -2136,6 +2142,7 @@ export function useTasksTab(input: {
           };
 
     standInbox(inboxIn(linked.id), chosen, linked.list);
+    revealLinkedMessage(place);
   };
 
   const openInboxItemById = (place: InboxItemPlace) => {
@@ -2145,7 +2152,11 @@ export function useTasksTab(input: {
     if (inboxView?.standingIn !== undefined && asked && standing.itemId === place.itemId) {
       standInbox(inboxView.standingIn, { ...standing, opened: true });
 
-      if ("taskId" in standing) return;
+      if ("taskId" in standing) {
+        revealLinkedMessage(place);
+
+        return;
+      }
     }
 
     const kept = keptItemHome(queryClient, place.itemId);
@@ -2158,11 +2169,7 @@ export function useTasksTab(input: {
           : listedRows.task(kept.taskId)?.workspaceId;
 
     if (kept !== undefined && keptHome !== undefined) {
-      const found = {
-        kind: LINK_DESTINATION.INBOX_ITEM,
-        agentId: kept.agentId,
-        itemId: place.itemId,
-      };
+      const found = { ...place, agentId: kept.agentId };
 
       openInboxItemOn(keptHome, found, kept.taskId ?? undefined);
 
@@ -2179,15 +2186,12 @@ export function useTasksTab(input: {
             itemId: place.itemId,
             opened: true,
           });
+          revealLinkedMessage(place);
 
           return;
         }
 
-        const found = {
-          kind: LINK_DESTINATION.INBOX_ITEM,
-          agentId: home.agentId,
-          itemId: place.itemId,
-        };
+        const found = { ...place, agentId: home.agentId };
 
         openInboxItemOn(home.workspaceId, found, home.taskId ?? undefined);
       });
@@ -2390,12 +2394,7 @@ export function useTasksTab(input: {
       }
 
       case LINK_ROUTED_PLACE.INBOX_ITEM:
-        if (place.kind !== LINK_DESTINATION.INBOX_ITEM) return;
-        openInboxItem(workspace, place);
-
-        if (place.messageId !== undefined) {
-          revealMessage({ itemId: place.itemId, messageId: place.messageId });
-        }
+        if (place.kind === LINK_DESTINATION.INBOX_ITEM) openInboxItem(workspace, place);
 
         return;
       case LINK_ROUTED_PLACE.AUTOMATIONS:

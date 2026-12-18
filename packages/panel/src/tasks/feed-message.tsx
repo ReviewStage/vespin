@@ -272,7 +272,7 @@ export function AskAnswerMessage({
   continues = false,
   settled,
   resolvedAsk,
-  laterable = true,
+  stored = true,
   marked,
 }: {
   item: InboxItem;
@@ -280,7 +280,7 @@ export function AskAnswerMessage({
   images: InboxImageReads;
   settled?: SettledSaid | undefined;
   resolvedAsk?: InboxKnownAsk | undefined;
-  laterable?: boolean | undefined;
+  stored?: boolean | undefined;
   onRemoveDue?: (() => void) | undefined;
   continues?: boolean | undefined;
   onView: (() => void) | undefined;
@@ -288,7 +288,7 @@ export function AskAnswerMessage({
 }): React.JSX.Element {
   const { chips } = useMessageFiles(item.id, message, images);
   const laters = useMessageLaters();
-  const later = laterable ? laters(itemLaterSubject(item.id, message.id)) : undefined;
+  const later = stored ? laters(itemLaterSubject(item.id, message.id)) : undefined;
   const marks = marked?.marks;
   const offered = useChatMarkOffers(marks?.message, marks?.react, marks?.pin);
 
@@ -297,7 +297,11 @@ export function AskAnswerMessage({
     files: filesByName(chips),
     raw: inboxRaw(item.agentId, message),
     onThread: onView,
-    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id, messageId: message.id },
+    link: {
+      kind: LINK_DESTINATION.INBOX_ITEM,
+      itemId: item.id,
+      ...(stored && { messageId: message.id }),
+    },
     later,
     removeDue: onRemoveDue,
     ...offered,
@@ -378,7 +382,7 @@ export function AskResolvedMessage({
       onView={undefined}
       settled={SETTLED_SAID.RESOLVED}
       resolvedAsk={resolvedAsk}
-      laterable={resolve.note !== undefined}
+      stored={resolve.note !== undefined}
       marked={noteMarked(resolve.note, marking)}
     />
   );
