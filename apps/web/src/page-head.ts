@@ -33,15 +33,23 @@ function withCanonical(html: string, url: string): string {
 }
 
 function withHeadAdditions(html: string, head: PageHead): string {
-  const additions = [
+  return withHeadTags(html, [
     ...(head.markdown === undefined
       ? []
       : [`<link rel="alternate" type="text/markdown" href="${escapeHtml(head.markdown)}" />`]),
-    ...(head.structuredData ?? []).map(
-      (json) => `<script type="application/ld+json">${json}</script>`,
-    ),
-  ];
+    ...structuredDataTags(head.structuredData ?? []),
+  ]);
+}
 
+function structuredDataTags(structuredData: readonly string[]): readonly string[] {
+  return structuredData.map((json) => `<script type="application/ld+json">${json}</script>`);
+}
+
+export function withStructuredData(html: string, structuredData: readonly string[]): string {
+  return withHeadTags(html, structuredDataTags(structuredData));
+}
+
+function withHeadTags(html: string, additions: readonly string[]): string {
   if (additions.length === 0) return html;
 
   if (!html.includes("</head>")) throw new Error("the page template has no </head>");

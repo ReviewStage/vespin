@@ -9,33 +9,42 @@ import {
   changelogRoutes,
   type PageHead,
 } from "./changelog-releases";
+import { faqStructuredData } from "./faq";
 import { GUIDES, GuidesPage } from "./GuidesPage";
 import { type GuideText, guideMarkdown, guideRoutes, LLMS_TEXT_FILE, llmsText } from "./guides";
+import { HOME_FAQ } from "./home-faq";
 import { NotFoundPage } from "./NotFoundPage";
 import { PrivacyPage } from "./PrivacyPage";
 import { SITE_PAGE } from "./SiteChrome";
 
+interface PrerenderedRoot {
+  readonly Page: () => React.JSX.Element;
+  readonly structuredData: readonly string[];
+}
+
 const PRERENDERED_PAGES = {
-  "index.html": App,
-  "about.html": AboutPage,
-  "privacy.html": PrivacyPage,
-  "404.html": NotFoundPage,
-} as const satisfies Readonly<Record<string, () => React.JSX.Element>>;
+  "index.html": { Page: App, structuredData: [faqStructuredData(HOME_FAQ)] },
+  "about.html": { Page: AboutPage, structuredData: [] },
+  "privacy.html": { Page: PrivacyPage, structuredData: [] },
+  "404.html": { Page: NotFoundPage, structuredData: [] },
+} as const satisfies Readonly<Record<string, PrerenderedRoot>>;
 
 export interface PrerenderedPage {
   readonly file: string;
   readonly template: string | undefined;
   readonly markup: string;
   readonly head: PageHead | undefined;
+  readonly structuredData: readonly string[];
 }
 
 export function renderPrerenderedPages(): readonly PrerenderedPage[] {
   const pages = Object.entries(PRERENDERED_PAGES).map(
-    ([file, Page]): PrerenderedPage => ({
+    ([file, { Page, structuredData }]): PrerenderedPage => ({
       file,
       template: undefined,
       markup: renderToString(<Page />),
       head: undefined,
+      structuredData,
     }),
   );
 
@@ -45,6 +54,7 @@ export function renderPrerenderedPages(): readonly PrerenderedPage[] {
       template: "changelog.html",
       markup: renderToString(<ChangelogPage view={route.view} />),
       head: route.head,
+      structuredData: [],
     }),
   );
 
@@ -54,6 +64,7 @@ export function renderPrerenderedPages(): readonly PrerenderedPage[] {
       template: "guides.html",
       markup: renderToString(<GuidesPage view={route.view} />),
       head: route.head,
+      structuredData: [],
     }),
   );
 
