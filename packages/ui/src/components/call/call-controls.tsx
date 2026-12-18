@@ -94,28 +94,21 @@ export interface CallMuteState {
 }
 
 export function TalkButton({
-  keyMissing = false,
   disabled = false,
   onPress,
 }: {
-  keyMissing?: boolean | undefined;
   disabled?: boolean | undefined;
   onPress: () => void;
 }): React.JSX.Element {
-  const label = keyMissing ? TALK_LABEL.KEY_MISSING : TALK_LABEL.TALK;
-  const refused = keyMissing && !disabled;
-
   return (
-    <Tooltip label={label}>
+    <Tooltip label={TALK_LABEL.TALK}>
       <IconButton
         icon={<WaveformIcon />}
         variant={BUTTON_VARIANT.INK}
         corners={BUTTON_CORNERS.ROUND}
-        label={label}
+        label={TALK_LABEL.TALK}
         type={BUTTON_TYPE.BUTTON}
-        disabled={disabled || keyMissing}
-        focusableWhenDisabled={refused}
-        onRefused={refused ? onPress : undefined}
+        disabled={disabled}
         onClick={onPress}
       />
     </Tooltip>

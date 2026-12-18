@@ -1,12 +1,10 @@
-import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { type CallAgentLine, callAgentLine } from "@repo/features/call-agent-line";
-import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { PROVIDER_KEY_PROVIDER, savesOpenAiKey } from "@repo/features/provider-key-wire";
 import {
   VOICE_CALL_FAILURE,
   VOICE_EVENTS_CHANNEL,
@@ -23,8 +21,7 @@ import { callLineWords } from "@repo/features/voice-call-words";
 import type { VoiceCallStage } from "@repo/features/voice-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectAppSettingsView, selectTranscript } from "@repo/host/app-state-reads";
+import { selectAppSettingsView, selectTranscript } from "@repo/host/app-state-reads";
 import {
   alertFailure,
   BUZZ,
@@ -34,11 +31,10 @@ import {
   type StandingCallCard,
 } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import {
   createContext,
   type ReactNode,
-  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -46,10 +42,8 @@ import {
   useState,
 } from "react";
 import type { MediaStream } from "react-native-webrtc";
-import { agentKeyPasteRoute, PASTE_KIND } from "./agent-keys/agent-keys.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs, useHostFollow } from "./host/host-provider.js";
-import { useLiveFollow } from "./host/live-follow.js";
 import { useCallLiveActivity } from "./live-activity/call-activity.js";
 import { useAgentRow, useTaskRow } from "./tasks/task-windows.js";
 import { voiceAudioModule } from "./voice-audio-module.js";
@@ -335,68 +329,6 @@ export function useStandingCallCard(
   };
 }
 
-function heldKeys(accountId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.PROVIDER_KEYS][accountId];
-}
-
-const OPENAI_KEY_SHEET = agentKeyPasteRoute(PROVIDER_KEY_PROVIDER.OPENAI, PASTE_KIND.KEY);
-
-function keysSaveOpenAi(read: ReturnType<ReturnType<typeof heldKeys>> | undefined): boolean {
-  const keys = read?.rows?.keys;
-
-  return keys === undefined || savesOpenAiKey(keys);
-}
-
-interface OpenAiKeyRead {
-  readonly read: boolean;
-  readonly whenSaved: (go: () => void) => void;
-}
-
-function useOpenAiKey(): OpenAiKeyRead {
-  const acts = useHostActs();
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
-  const key = accountId ?? "";
-  useLiveFollow(accountId, () => acts[ACT_KIND.PROVIDER_KEYS_FOLLOW]());
-  const held = useQuery({ ...appStateQuery, select: useCallback(heldKeys(key), [key]) }).data;
-  const presses = useRef(0);
-
-  useFocusEffect(
-    useCallback(
-      () => () => {
-        presses.current += 1;
-      },
-      [],
-    ),
-  );
-
-  const savedNow = async (): Promise<boolean> => {
-    await acts[ACT_KIND.PROVIDER_KEYS_RETRY]().catch((cause: unknown) =>
-      console.warn("The API keys were not read again.", cause),
-    );
-    await new Promise((landed) => setTimeout(landed, 0));
-    const state = queryClient.getQueryData(appStateQuery.queryKey);
-
-    return keysSaveOpenAi(state === undefined ? undefined : heldKeys(key)(state));
-  };
-
-  return {
-    read: held?.rows !== undefined || held?.failed === true,
-    whenSaved: (go) => {
-      const press = ++presses.current;
-
-      if (keysSaveOpenAi(held)) return go();
-      void savedNow().then((saved) => {
-        if (presses.current !== press) return;
-
-        if (saved) go();
-        else router.push(OPENAI_KEY_SHEET);
-      });
-    },
-  };
-}
-
 const SWITCH_QUESTION = {
   TITLE: "End your other call?",
   MESSAGE: "You are on a call with another agent. Talking to this one ends that call.",
@@ -418,7 +350,6 @@ export interface AgentTalk {
 
 export function useAgentTalk(agentId: string, taskId: string | null | undefined): AgentTalk {
   const voice = useVoiceCall();
-  const key = useOpenAiKey();
   const [asking, setAsking] = useState(false);
   const { call } = voice;
   const standing = useRef(call);
@@ -466,14 +397,13 @@ export function useAgentTalk(agentId: string, taskId: string | null | undefined)
   return {
     call: {
       kind: COMPOSER_CALL.TALK,
-      onTalk: () =>
-        key.whenSaved(() => {
-          const now = standing.current;
+      onTalk: () => {
+        const now = standing.current;
 
-          if (now === undefined) return start();
+        if (now === undefined) return start();
 
-          if (now.agentId !== agentId) setAsking(true);
-        }),
+        if (now.agentId !== agentId) setAsking(true);
+      },
     },
     stage,
     switching,
@@ -482,7 +412,6 @@ export function useAgentTalk(agentId: string, taskId: string | null | undefined)
 
 export interface NewAgentTalk {
   readonly onTalk: () => void;
-  readonly ready: boolean;
   readonly switching: AgentTalk["switching"];
 }
 
@@ -490,7 +419,6 @@ export function useNewAgentTalk(
   start: () => Promise<VoiceCallInto | undefined>,
 ): NewAgentTalk | undefined {
   const voice = useVoiceCall();
-  const key = useOpenAiKey();
   const [asking, setAsking] = useState(false);
   const standing = useRef(voice.call);
 
@@ -505,12 +433,10 @@ export function useNewAgentTalk(
 
   if (!voice.offered) return undefined;
 
-  const onTalk = () =>
-    key.whenSaved(() => (standing.current === undefined ? go() : setAsking(true)));
+  const onTalk = () => (standing.current === undefined ? go() : setAsking(true));
 
   return {
     onTalk,
-    ready: key.read,
     switching: {
       title: SWITCH_QUESTION.TITLE,
       message: SWITCH_QUESTION.MESSAGE,
