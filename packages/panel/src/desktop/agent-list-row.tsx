@@ -51,6 +51,7 @@ import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
+import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { failedUnderMark } from "../state-glyph.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -244,6 +245,7 @@ export function AgentListRow({
 
   const { face } = actions;
   const [startingAgent, setStartingAgent] = useState(false);
+  const demo = useInDemo();
 
   const startsAgents: ManagerOfAgent | undefined =
     look === AGENT_ROW_LOOK.SIDEBAR && isManager(agent) && agent.workspaceId !== undefined
@@ -407,7 +409,7 @@ export function AgentListRow({
                   icon={<PlusIcon />}
                   label={MANAGER_AGENT_WORDS.NEW(name)}
                   size={BUTTON_SIZE.COMPACT}
-                  onClick={() => setStartingAgent(true)}
+                  onClick={() => (demo ? inviteFromDemo() : setStartingAgent(true))}
                 />
               </Tooltip>
             )

@@ -1,16 +1,15 @@
+import { PANEL_PATH } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
 
 export const DEMO_TITLE = `Demo — ${PRODUCT_NAME}`;
 
-export const DEMO_SIGN_IN = { LABEL: "Sign in", PATH: "/sign-in" } as const;
+export const DEMO_SIGN_IN_PATH = "/sign-in";
+
+export const DEMO_WEB_PATH = PANEL_PATH;
 
 export function resetDemo(): void {
   window.location.reload();
-}
-
-export function signInFromDemo(): void {
-  window.location.assign(DEMO_SIGN_IN.PATH);
 }
 
 export const DEMO_STARTER = {

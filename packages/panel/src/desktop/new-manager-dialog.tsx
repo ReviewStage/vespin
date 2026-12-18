@@ -59,6 +59,7 @@ import { useAgentDefault } from "../account-choices.js";
 import { unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedWith, useConfirmAct } from "../confirm-act.js";
+import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
 import { PromptEditor } from "../prompt-editor.js";
 import { modelsRunOn } from "../tasks/agent-model.js";
@@ -375,6 +376,7 @@ export function useNewManagerDialog({
   onOpen: (agentId: string, home: string) => void;
 }): NewManagerAsk {
   const { newTask } = tasks;
+  const demo = useInDemo();
 
   const homeOf = (id: string) => {
     const made = tasks.workspaces.find((each) => each.id === id);
@@ -591,6 +593,12 @@ export function useNewManagerDialog({
 
   return {
     ask: (proposed) => {
+      if (demo) {
+        inviteFromDemo();
+
+        return;
+      }
+
       const request = proposed?.request;
 
       key.current = crypto.randomUUID();

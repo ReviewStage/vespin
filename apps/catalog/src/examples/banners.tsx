@@ -8,6 +8,7 @@ import {
   Button,
   ConnectionLostNotice,
   DemoBanner,
+  DemoInviteDialog,
   GAP,
   NoticeCard,
   PauseIcon,
@@ -19,6 +20,7 @@ import {
   ViewingAsBanner,
 } from "@repo/ui";
 import { CONNECTION_LOST_PROVIDER, USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
+import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -166,8 +168,20 @@ function Banners(): React.JSX.Element {
         </Stack>
       </CatalogSection>
       <CatalogSection id="banner-demo" title="Demo workspace">
-        <DemoBanner signInHref="/sign-in" onReset={() => undefined} />
+        <DemoBanner signInHref="/sign-in" webHref="/app" onReset={() => undefined} />
+        <DemoInviteExample />
       </CatalogSection>
+    </>
+  );
+}
+
+function DemoInviteExample(): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Show the demo invite</Button>
+      <DemoInviteDialog open={open} webHref="/app" onDismiss={() => setOpen(false)} />
     </>
   );
 }
