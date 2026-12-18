@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type AgentAttachment, base64Bytes } from "./agent-wire.js";
 import {
+  type AgentDraftPicks,
+  agentDraftPicksOf,
   COMPOSER_DRAFT_DEBOUNCE_MS,
   COMPOSER_DRAFT_PUT_REFUSAL,
   createComposerDraftSync,
@@ -461,6 +463,66 @@ describe("createComposerDraftSync", () => {
     clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
     expect(puts).toEqual([]);
     expect(removes).toEqual([]);
+  });
+
+  it("carries a thread ask's picks and revision to the cloud and back, since the ask box and the thread box share its place", async () => {
+    const clock = makeFakeClock(1_000);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const puts: ComposerDraftPutParams[] = [];
+    const applied: Array<AgentDraftPicks | undefined> = [];
+
+    const stored: AgentDraftPicks = {
+      picks: { ...EMPTY_INBOX_DRAFT, choices: ["Friday"] },
+      revision: 3,
+    };
+
+    const sync = createComposerDraftSync({
+      now: clock.now,
+      schedule: clock.schedule,
+      onApplyAgent: (_agentId, _thread, _text, _files, row) => applied.push(agentDraftPicksOf(row)),
+      onClearAgent: () => undefined,
+      onApplyInbox: () => undefined,
+      onClearInbox: () => undefined,
+      threadPicks: (agentId, thread) =>
+        agentId === THREAD_PLACE.agentId && thread === THREAD_PLACE.thread ? stored : undefined,
+    });
+
+    sync.setTransport({
+      put: async (params) => {
+        puts.push(params);
+      },
+      remove: async () => undefined,
+    });
+
+    sync.noteAgentDraft(WORKSPACE_ID, THREAD_PLACE, "", [], stored);
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+    sync.noteAgentDraft(WORKSPACE_ID, THREAD_PLACE, "Ship it Friday");
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+
+    expect(puts.map(({ text, choices, revision }) => ({ text, choices, revision }))).toEqual([
+      { text: "", choices: ["Friday"], revision: 3 },
+      { text: "Ship it Friday", choices: ["Friday"], revision: 3 },
+    ]);
+
+    sync.reconcile([
+      rowOf({
+        place: THREAD_PLACE,
+        placeKey: "agent:manager-1:thread-1",
+        text: "Ship it",
+        choices: ["Monday"],
+        revision: 4,
+        updatedAt: 9_000,
+      }),
+    ]);
+
+    expect(applied).toEqual([
+      {
+        picks: { choices: ["Monday"], values: [], steps: undefined, press: undefined },
+        revision: 4,
+      },
+    ]);
   });
 
   it("debounces edits, flushes on blur/background, and removes on send without stale resurrection", () => {

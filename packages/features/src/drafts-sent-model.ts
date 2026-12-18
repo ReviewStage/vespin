@@ -342,19 +342,21 @@ type InboxDraftPlace = Extract<
   { readonly kind: typeof COMPOSER_DRAFT_PLACE.INBOX }
 >;
 
+type AgentDraftPlace = Extract<
+  ComposerDraftPlace,
+  { readonly kind: typeof COMPOSER_DRAFT_PLACE.AGENT }
+>;
+
+type AskStanding = Pick<InboxItem, "revision" | "status">;
+
 function draftWithoutLapsedPicks(
   draft: ListedComposerDraft,
-  item: Pick<InboxItem, "revision" | "status"> | undefined,
+  item: AskStanding | undefined,
 ): ListedComposerDraft {
-  if (
-    draft.place.kind !== COMPOSER_DRAFT_PLACE.INBOX ||
-    item === undefined ||
-    !draftHasPicks(draft)
-  ) {
-    return draft;
-  }
+  if (!draftHasPicks(draft)) return draft;
 
-  const standing = item.status === INBOX_STATUS.OPEN && draft.revision === item.revision;
+  const standing =
+    item !== undefined && item.status === INBOX_STATUS.OPEN && draft.revision === item.revision;
 
   if (standing) return draft;
 
@@ -376,9 +378,8 @@ export function mergeWorkspaceDrafts(input: {
   readonly clearedLocal?: ReadonlyMap<string, number> | undefined;
   readonly agentIds: ReadonlySet<string>;
   readonly inboxOn: boolean;
-  readonly inboxItemOf?:
-    | ((place: InboxDraftPlace) => Pick<InboxItem, "revision" | "status"> | undefined)
-    | undefined;
+  readonly inboxItemOf?: ((place: InboxDraftPlace) => AskStanding | undefined) | undefined;
+  readonly threadAskOf?: ((place: AgentDraftPlace) => AskStanding | undefined) | undefined;
 }): readonly ListedComposerDraft[] {
   const byKey = new Map<string, ListedComposerDraft>();
 
@@ -407,9 +408,11 @@ export function mergeWorkspaceDrafts(input: {
 
   for (const raw of byKey.values()) {
     const draft =
-      input.inboxItemOf !== undefined && raw.place.kind === COMPOSER_DRAFT_PLACE.INBOX
-        ? draftWithoutLapsedPicks(raw, input.inboxItemOf(raw.place))
-        : raw;
+      raw.place.kind === COMPOSER_DRAFT_PLACE.INBOX
+        ? input.inboxItemOf === undefined
+          ? raw
+          : draftWithoutLapsedPicks(raw, input.inboxItemOf(raw.place))
+        : draftWithoutLapsedPicks(raw, input.threadAskOf?.(raw.place));
 
     if (
       draftHasContent(draft) &&

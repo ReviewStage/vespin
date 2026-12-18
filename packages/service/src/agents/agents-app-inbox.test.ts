@@ -1198,6 +1198,41 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
+  it.effect("a Manager's chat ask reads back the chat thread it was asked in", () =>
+    Effect.gen(function* () {
+      const asked = yield* askedOnManagerChat(fakeAgentSessions());
+      const { owner, agent, post, read } = asked;
+
+      yield* writeManagerChatMessage(owner, {
+        agentId: agent.id,
+        id: "b2c3d4e5",
+        clientKey: randomUUID(),
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        authorUserId: null,
+        authorName: "Chief of Staff",
+        text: "One more thing on the icon.",
+        attachments: [],
+        inReplyTo: "a1b2c3d4",
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        now: new Date(yield* Clock.currentTimeMillis),
+      });
+
+      const inThread = yield* post({ ...APP_ICON_ASK, key: "b2c3d4e5", title: "Dark mode too?" });
+
+      assert.ok(Result.isSuccess(inThread));
+      const items = (yield* read()).items;
+
+      assert.deepEqual(
+        [asked.item.id, inThread.success.id].map(
+          (id) => items.find((each) => each.id === id)?.chatThread,
+        ),
+        ["a1b2c3d4", "a1b2c3d4"],
+      );
+    }),
+  );
+
   it.effect(
     "a member's answer on a Manager's chat ask is their message in the ask's thread, with an id of its own the Manager hears it by",
     () =>

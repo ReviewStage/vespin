@@ -1273,28 +1273,35 @@ const MANAGER_ASK_ROOT = "a3c9e1f4";
 
 const AGENT_INBOXES = {
   [AGENT.MANAGER]: [
-    item(61, AGENT.MANAGER, MANAGER_ASK_ROOT, "Ship invites without the audit log line?", [
-      agentSaid(
-        610,
-        20 * MINUTE,
-        `The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it? ${mentionMarkdownLink(
-          FIXTURE_MANAGER_PAGE.title,
-          linkOf(
-            {
-              kind: LINK_DESTINATION.PAGE,
-              agentId: AGENT.MANAGER,
-              pageId: FIXTURE_MANAGER_PAGE.id,
-            },
-            FIXTURE_WORKSPACE_SLUG,
-          ),
-        )} has both paths.`,
-        {
-          type: INBOX_ASK.DECIDE,
-          options: [{ label: "Ship without it" }, { label: "Hold for the audit log" }],
-          ...OPEN,
-        },
-      ),
-    ]),
+    item(
+      61,
+      AGENT.MANAGER,
+      MANAGER_ASK_ROOT,
+      "Ship invites without the audit log line?",
+      [
+        agentSaid(
+          610,
+          20 * MINUTE,
+          `The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it? ${mentionMarkdownLink(
+            FIXTURE_MANAGER_PAGE.title,
+            linkOf(
+              {
+                kind: LINK_DESTINATION.PAGE,
+                agentId: AGENT.MANAGER,
+                pageId: FIXTURE_MANAGER_PAGE.id,
+              },
+              FIXTURE_WORKSPACE_SLUG,
+            ),
+          )} has both paths.`,
+          {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Ship without it" }, { label: "Hold for the audit log" }],
+            ...OPEN,
+          },
+        ),
+      ],
+      { chatThread: MANAGER_ASK_ROOT },
+    ),
     item(
       62,
       AGENT.MANAGER,
@@ -1317,7 +1324,12 @@ const AGENT_INBOXES = {
           choices: ["Merge now"],
         }),
       ],
-      { status: INBOX_STATUS.ANSWERED, answeredBy: ADA, settledAt: LANDED - 112 * MINUTE },
+      {
+        status: INBOX_STATUS.ANSWERED,
+        answeredBy: ADA,
+        settledAt: LANDED - 112 * MINUTE,
+        chatThread: MANAGER_THREAD_ROOT,
+      },
     ),
     item(
       63,
@@ -1331,7 +1343,7 @@ const AGENT_INBOXES = {
           ...OPEN,
         }),
       ],
-      { waitsOn: GRACE },
+      { waitsOn: GRACE, chatThread: MANAGER_THREAD_ROOT },
     ),
     item(60, AGENT.MANAGER, "cut-the-release", "Cut the release?", [
       agentSaid(

@@ -198,7 +198,7 @@ import {
 } from "../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import type { SyncMoved } from "../sync/live-query.js";
-import { REPLACED_BY, REPLACED_IN_THREAD } from "./replaced-by.js";
+import { CHAT_THREAD, REPLACED_BY, REPLACED_IN_THREAD } from "./replaced-by.js";
 
 export type InboxStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -501,6 +501,7 @@ const INBOX_ITEM_COLUMNS = {
   >`(select "name" from ${user} where ${user.id} = ${inboxItem.closedBy})`,
   replacedBy: REPLACED_BY,
   openAskMessageId: inboxItem.openAskMessageId,
+  chatThread: CHAT_THREAD,
   postedAt: inboxItem.postedAt,
   settledAt: SETTLED_AT,
   updatedAt: inboxItem.updatedAt,
@@ -586,6 +587,7 @@ const InboxRowSchema = Schema.Struct({
   fromMessage: Schema.NullOr(fromMessageSchema),
   thread: Schema.Array(MessageRowSchema),
   openAskMessageId: Schema.NullOr(Schema.String),
+  chatThread: Schema.NullOr(Schema.String),
   postedAt: InstantColumnSchema,
   settledAt: Schema.NullOr(Schema.Number),
   updatedAt: InstantColumnSchema,
@@ -629,6 +631,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
         : { closedBy: { userId: row.closedBy, name: row.closedByName } }),
       ...(row.replacedBy === null ? undefined : { replacedBy: row.replacedBy }),
       ...(row.fromMessage === null ? undefined : { fromMessage: row.fromMessage }),
+      ...(row.chatThread === null ? undefined : { chatThread: row.chatThread }),
       ...(row.thread.length === 0 ? undefined : { thread: row.thread.map(message) }),
       postedAt: row.postedAt.getTime(),
       ...(row.settledAt === null ? undefined : { settledAt: row.settledAt }),
@@ -2023,6 +2026,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
     closedByName: INBOX_ITEM_COLUMNS.closedByName,
     replacedBy: REPLACED_BY,
     openAskMessageId: inboxItem.openAskMessageId,
+    chatThread: CHAT_THREAD,
     fromMessage: fromMessageReachedBy(readerId, threadFromMessage(readerId, ITEM_ID)),
     touched: inboxItem.touched,
     unread: unreadFor(readerId),

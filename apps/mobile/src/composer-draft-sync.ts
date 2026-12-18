@@ -4,6 +4,7 @@ import {
   createComposerDraftSync,
 } from "@repo/features/composer-draft-sync";
 import type { ComposerDraftRow } from "@repo/features/composer-draft-wire";
+import { keptPicks } from "./agents/composer-drafts.js";
 
 type RemoteHandlers = Pick<
   ComposerDraftSyncCallbacks,
@@ -27,11 +28,13 @@ export const composerDraftSync = createComposerDraftSync({
     thread: string | undefined,
     text: string,
     files: readonly AgentAttachment[],
-  ) => handlers.onApplyAgent(agentId, thread, text, files),
+    row: ComposerDraftRow,
+  ) => handlers.onApplyAgent(agentId, thread, text, files, row),
   onClearAgent: (agentId: string, thread: string | undefined) =>
     handlers.onClearAgent(agentId, thread),
   onApplyInbox: (itemId: string, row: ComposerDraftRow, files: readonly AgentAttachment[]) =>
     handlers.onApplyInbox(itemId, row, files),
   onClearInbox: (itemId: string) => handlers.onClearInbox(itemId),
   localFiles: (place: ComposerDraftRow["place"]) => handlers.localFiles?.(place) ?? [],
+  threadPicks: keptPicks,
 });

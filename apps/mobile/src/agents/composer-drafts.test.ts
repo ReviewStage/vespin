@@ -1,4 +1,5 @@
 import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
+import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { expect, it, vi } from "vitest";
 import {
   type DraftFilesKeeper,
@@ -15,16 +16,21 @@ import {
 import type { HeldPicture } from "../use-attached-pictures.js";
 import {
   applyRemoteDraft,
+  applyRemotePicks,
   clearRemoteDraft,
   clearSentAgentDraft,
   discardAgentDraft,
   followDraftsAccount,
   keepDraft,
+  keepPicks,
   keepPictures,
   keptDraft,
+  keptPicks,
   keptPictures,
+  lapseThreadPicks,
   localAgentDrafts,
   localDraftAgents,
+  standingPicks,
   subscribeRemoteAgentDraft,
 } from "./composer-drafts.js";
 
@@ -120,6 +126,85 @@ it("lists local agent and thread drafts and records discarded keys", () => {
   clearSentAgentDraft("manager-c", "thread-1");
   expect(localAgentDrafts().drafts).toEqual([]);
   expect(localAgentDrafts().cleared.has("agent:manager-c:thread-1")).toBe(true);
+
+  followDraftsAccount(false);
+});
+
+it("holds a thread ask's picks beside the thread's words as one draft, gone with a send or a remote clear", () => {
+  followDraftsAccount(true);
+  keepDraft("manager-f", "thread-1", { words: "Ship it Friday", laidFor: undefined });
+  keepPicks("manager-f", "thread-1", {
+    picks: { choices: ["Friday"], values: [] },
+    revision: 2,
+  });
+
+  expect(
+    localAgentDrafts().drafts.map(({ placeKey, text, choices, revision }) => ({
+      placeKey,
+      text,
+      choices,
+      revision,
+    })),
+  ).toEqual([
+    {
+      placeKey: "agent:manager-f:thread-1",
+      text: "Ship it Friday",
+      choices: ["Friday"],
+      revision: 2,
+    },
+  ]);
+
+  clearSentAgentDraft("manager-f", "thread-1");
+  expect([keptDraft("manager-f", "thread-1"), keptPicks("manager-f", "thread-1")]).toEqual([
+    undefined,
+    undefined,
+  ]);
+
+  applyRemotePicks("manager-f", "thread-1", { picks: { choices: ["Monday"], values: [] } });
+  expect(localAgentDrafts().drafts.map((draft) => draft.choices)).toEqual([["Monday"]]);
+
+  clearRemoteDraft("manager-f", "thread-1");
+  expect(localAgentDrafts().drafts).toEqual([]);
+
+  followDraftsAccount(false);
+});
+
+it("opens a thread's ask box on its kept picks only while the ask stands open at their revision", () => {
+  followDraftsAccount(true);
+  keepDraft("manager-h", "thread-1", { words: "Ship it", laidFor: undefined });
+  keepPicks("manager-h", "thread-1", { picks: { choices: ["Friday"], values: [] }, revision: 1 });
+
+  expect(standingPicks("manager-h", "thread-1", { status: INBOX_STATUS.OPEN, revision: 2 })).toBe(
+    undefined,
+  );
+  expect(
+    standingPicks("manager-h", "thread-1", { status: INBOX_STATUS.ANSWERED, revision: 1 }),
+  ).toBe(undefined);
+  expect(
+    standingPicks("manager-h", "thread-1", { status: INBOX_STATUS.OPEN, revision: 1 })?.picks
+      .choices,
+  ).toEqual(["Friday"]);
+
+  followDraftsAccount(false);
+});
+
+it("lets a thread's picks go once no ask in the thread stands open at their revision", () => {
+  followDraftsAccount(true);
+  keepDraft("manager-g", "thread-1", { words: "Ship it", laidFor: undefined });
+  keepPicks("manager-g", "thread-1", { picks: { choices: ["Friday"], values: [] }, revision: 2 });
+
+  const asked = { agentId: "manager-g", chatThread: "thread-1", revision: 2 };
+
+  expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.OPEN }])).toEqual([]);
+  expect(keptPicks("manager-g", "thread-1")?.revision).toBe(2);
+
+  expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.ANSWERED }])).toEqual([
+    { agentId: "manager-g", thread: "thread-1" },
+  ]);
+  expect([keptDraft("manager-g", "thread-1")?.words, keptPicks("manager-g", "thread-1")]).toEqual([
+    "Ship it",
+    undefined,
+  ]);
 
   followDraftsAccount(false);
 });

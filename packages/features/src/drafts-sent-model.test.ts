@@ -512,6 +512,65 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       ["inbox:item-open", "", ["Continue"]],
     ]);
   });
+
+  it("lists only the picks a box would open on: an open ask's at its revision, never a settled or missing ask's", () => {
+    const threadPlace = (thread: string) =>
+      ({ kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId: AGENT_1, thread }) as const;
+
+    const missingAsk = cloudRow({
+      id: "draft-missing",
+      placeKey: "inbox:item-missing",
+      place: {
+        kind: COMPOSER_DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: AGENT_1,
+        itemId: "item-missing",
+      },
+      text: "",
+      choices: ["1 checked"],
+      revision: 1,
+      updatedAt: 3000,
+    });
+
+    const settledThread = cloudRow({
+      id: "draft-settled-thread",
+      placeKey: `agent:${AGENT_1}:thread-settled`,
+      place: threadPlace("thread-settled"),
+      text: "",
+      choices: ["Ship it"],
+      revision: 2,
+      updatedAt: 3100,
+    });
+
+    const openThread = cloudRow({
+      id: "draft-open-thread",
+      placeKey: `agent:${AGENT_1}:thread-open`,
+      place: threadPlace("thread-open"),
+      text: "Plain text, please",
+      choices: ["Rendered markdown"],
+      revision: 5,
+      updatedAt: 3200,
+    });
+
+    const asks = new Map([
+      ["thread-settled", { revision: 3, status: INBOX_STATUS.ANSWERED }],
+      ["thread-open", { revision: 5, status: INBOX_STATUS.OPEN }],
+    ]);
+
+    const merged = mergeWorkspaceDrafts({
+      workspaceId: WORKSPACE_1,
+      cloud: [missingAsk, settledThread, openThread],
+      local: [],
+      agentIds: new Set([AGENT_1]),
+      inboxOn: true,
+      inboxItemOf: () => undefined,
+      threadAskOf: (place) => (place.thread === undefined ? undefined : asks.get(place.thread)),
+    });
+
+    expect(merged.map((d) => [d.placeKey, d.text, d.choices])).toEqual([
+      [`agent:${AGENT_1}:thread-open`, "Plain text, please", ["Rendered markdown"]],
+    ]);
+  });
 });
 
 describe("unsent sends helpers", () => {

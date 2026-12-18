@@ -56,7 +56,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { DraftCard, SentCard } from "./draft-cards.js";
 import { PhoneHead } from "./phone-head.js";
-import { findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
+import { draftItemOf, findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
 
 const WORDS = DRAFTS_SENT_WORDS;
 
@@ -313,11 +313,7 @@ function DraftsList({
         <DraftCard
           key={JSON.stringify(draft.place)}
           draft={draft}
-          item={
-            draft.place.kind === DRAFT_PLACE.INBOX
-              ? findInboxItem(inboxItems, draft.place)
-              : undefined
-          }
+          item={draftItemOf(inboxItems, draft.place)}
           onEdit={() => edit(draft)}
           onOpenAgent={() => openPlace?.(agentPlace(draft.place.agentId, draft.place.taskId))}
         />

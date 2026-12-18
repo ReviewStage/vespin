@@ -902,6 +902,10 @@ export function chatWordsSent(left: InboxItem, words: string): boolean {
   );
 }
 
+export function leftAskWords(left: InboxItem, words: string): string {
+  return left.status !== INBOX_STATUS.OPEN && chatWordsSent(left, words) ? "" : words;
+}
+
 export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAsk | undefined {
   const asking = item.status === INBOX_STATUS.OPEN ? openAskOf(inboxAskingThread(item)) : undefined;
 
