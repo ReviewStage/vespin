@@ -100,6 +100,8 @@ const TILE_FACE = "ui-share-picker-tile-face flex min-w-0 flex-1 flex-col items-
 
 const TILE_NAME = "flex min-w-0 items-center gap-icon-gap-compact";
 
+const EMPTY = "ui-share-picker-empty flex flex-col py-ui-12 [&>.ui-empty-state]:flex-auto";
+
 const TILE_ICON = "size-control-icon flex-none";
 
 function ShareTileGrid({
@@ -312,9 +314,11 @@ function PickerBody({
     const words = KIND_WORDS[kind];
 
     return (
-      <EmptyState icon={<GLYPH.SCREEN_SHARE />} title={words.EMPTY}>
-        {words.EMPTY_HINT}
-      </EmptyState>
+      <div className={EMPTY}>
+        <EmptyState icon={<GLYPH.SCREEN_SHARE />} title={words.EMPTY}>
+          {words.EMPTY_HINT}
+        </EmptyState>
+      </div>
     );
   }
 
