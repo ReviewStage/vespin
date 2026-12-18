@@ -1,7 +1,7 @@
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
-import type { SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect } from "effect";
 import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
 import { releaseDeletedSandboxes, releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
@@ -12,8 +12,13 @@ import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js
 import type { WebRoutes } from "../route.js";
 import { MAINTENANCE_RECONCILE, MAINTENANCE_RECONCILE_PATH } from "./maintenance-bounds.js";
 import { scheduledCallApp } from "./scheduled-call-app.js";
+import {
+  pruneSupersededVercelBaseSnapshots,
+  pruneUnusedVercelWorkspaceSeeds,
+  reapOrphanedVercelDrives,
+} from "./vercel-retention.js";
 
-type ReconcileServices = DueCheckServices | SandboxRegistry;
+type ReconcileServices = DueCheckServices | SandboxRegistry | VercelSnapshots;
 
 interface ReconcileStep {
   readonly name: string;
@@ -74,6 +79,9 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   },
   { name: "releaseDeletedSandboxes", caught: releaseDeletedSandboxes },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
+  { name: "reapOrphanedVercelDrives", caught: reapOrphanedVercelDrives },
+  { name: "pruneUnusedVercelWorkspaceSeeds", caught: pruneUnusedVercelWorkspaceSeeds },
+  { name: "pruneSupersededVercelBaseSnapshots", caught: pruneSupersededVercelBaseSnapshots },
 ];
 
 const STEP_BUDGET = Duration.seconds(

@@ -78,6 +78,14 @@ const PREVIEW_ID = new RegExp(
   `^${PREVIEW_NAMESPACE.MARK}[0-9a-f]{${PREVIEW_NAMESPACE.DIGEST_LENGTH}}${PREVIEW_NAMESPACE.SEPARATOR}`,
 );
 
+export function isPreviewNamespaceName(id: string): boolean {
+  return PREVIEW_ID.test(id);
+}
+
+export function stripPreviewNamespace(id: string): string {
+  return id.replace(PREVIEW_ID, "");
+}
+
 export function deploymentNamespaceHolds(namespace: string, id: string): boolean {
   return namespace === "" ? !PREVIEW_ID.test(id) : id.startsWith(namespace);
 }
