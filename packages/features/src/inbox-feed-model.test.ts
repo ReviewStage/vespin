@@ -456,6 +456,39 @@ test("a quiet reply the reader has not seen adds nothing to the count of new rep
   });
 });
 
+test("a Manager thread's unread ask stands in Needs you while open, and once its Manager withdraws or replaces it, no longer needs the reader nor reads as new", () => {
+  const asking = intentThread(undefined, [{ intent: ASK }]);
+  const [reply] = asking.replies;
+
+  if (reply === undefined) throw new Error("The thread holds no ask.");
+  const key = "5e6f7a8b";
+  const thread = { ...asking, unread: false, replies: [{ ...reply, id: key }] };
+  const { item } = taskThread([ASK_MESSAGE]);
+
+  const laneWith = (settled: Pick<InboxItem, "status" | "closedReason">) => {
+    const asked = { ...item, ...settled, key, agentId: thread.agentId, unread: false };
+
+    const entries = inboxFeedEntries({
+      groups: [{ holder: undefined, items: [asked] }],
+      threads: [thread],
+      agents: [],
+      readerId: READER,
+      now: 100,
+    });
+
+    const laid = feedLay(entries, FEED_NOTHING_LAID);
+
+    if (laid.needsYou.length > 0) return "needs you";
+
+    return laid.fresh.length > 0 ? "new" : "earlier";
+  };
+
+  expect(laneWith({ status: INBOX_STATUS.OPEN })).toBe("needs you");
+  expect(
+    laneWith({ status: INBOX_STATUS.CLOSED, closedReason: "Replaced by the updated ask." }),
+  ).toBe("earlier");
+});
+
 test("a quiet Manager thread the reader set a reminder on or marked unread keeps its card", () => {
   const quiet = intentThread(QUIET, [{ intent: QUIET }]);
 
