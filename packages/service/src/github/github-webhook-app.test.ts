@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { agentQueueNow } from "@repo/database/models/agent-queue-store";
+import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
   archiveAgent,
@@ -23,6 +24,7 @@ import { account, user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openRunningTurn, startTask } from "@repo/database/testing";
+import { noDatabase } from "@repo/database/testing/no-database";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_PAYER, type AgentPullRequest } from "@repo/features/agent-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -65,7 +67,11 @@ import {
 import { GitHubApp } from "./github-app.js";
 import { LINK_OUTCOME } from "./github-installations.js";
 import { postTurnToGitHub } from "./github-mentions.js";
-import { githubWebhookApp } from "./github-webhook-app.js";
+import {
+  type DeliveryToRead,
+  GitHubDeliveryReads,
+  githubWebhookApp,
+} from "./github-webhook-app.js";
 import { unqueuedPullRequestDueCheck } from "./unqueued-pull-requests.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -1702,5 +1708,408 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         yield* writeWakeLine("committed-human", GITHUB_LINE_EVENT.COMMENT, "dean");
         expect(yield* sendBotReview(9_005)).toBe(1);
       }),
+  );
+
+  it.effect(
+    "preserves mentions and deliveryTarget deliveries while short-circuiting wake-only deliveries with no matching agent",
+    () =>
+      Effect.gen(function* () {
+        const recorded: DeliveryToRead[] = [];
+
+        const recordHand = Layer.succeed(GitHubDeliveryReads, {
+          hand: (item) =>
+            Effect.sync(() => {
+              recorded.push(item);
+
+              return { read: 0, told: 0 };
+            }),
+        });
+
+        const sendRecorded = (github: FakeGitHub, request: Request) =>
+          Effect.gen(function* () {
+            const client = yield* SqlClient.SqlClient;
+
+            const services = Layer.mergeAll(
+              memorySandbox().layer,
+              Layer.succeed(SqlClient.SqlClient, client),
+              Layer.succeed(Database, yield* Database),
+              Layer.succeed(Clock.Clock, yield* Clock.Clock),
+              Layer.succeed(HostedEnvironment, environment(SECRET)),
+              github.layer,
+              MODEL_CATALOG,
+              HARNESS.layer,
+              recordHand,
+            );
+
+            const { handler, dispose } = HttpRouter.toWebHandler(
+              githubWebhookApp().pipe(HttpRouter.provideRequest(services)),
+              { disableLogger: true },
+            );
+
+            const response = yield* Effect.promise(() => handler(request));
+            // SAFETY: the group answers JSON; the test compares it as the wire value it is.
+            const body = (yield* Effect.promise(() => response.json())) as WireBoundaryInput;
+            yield* Effect.promise(() => dispose());
+
+            return { status: response.status, body } satisfies Answer;
+          });
+
+        const pull: PullRequestFixture = { state: "open", merged: false, conclusion: "success" };
+        const prNumber = 42_101;
+        const { github, ref, owner, agent, task } = yield* openAgent(pull, prNumber);
+
+        const lowerRepo = {
+          full_name: RELAY_FULL_NAME.toLowerCase(),
+          html_url: `https://github.com/${RELAY_FULL_NAME.toLowerCase()}`,
+          private: true,
+        };
+
+        const unmatchedRepo = {
+          full_name: "OtherOrg/Unmatched",
+          html_url: "https://github.com/OtherOrg/Unmatched",
+          private: true,
+        };
+
+        const checkRunPayload = (
+          repo: typeof lowerRepo,
+          headBranch: string,
+          headSha: string,
+          number: number,
+        ) => ({
+          action: "completed",
+          repository: repo,
+          check_run: {
+            head_sha: headSha,
+            completed_at: "2026-12-18T12:00:00Z",
+            app: { slug: "github-actions", id: 15_368 },
+            check_suite: { head_branch: headBranch },
+            pull_requests: [{ number, head: { ref: headBranch } }],
+          },
+        });
+
+        const reviewPayload = (repo: typeof lowerRepo, headBranch: string, number: number) => ({
+          action: "submitted",
+          repository: repo,
+          sender: { login: "alice" },
+          review: {
+            id: 77_001,
+            state: "COMMENTED",
+            body: "Looks good",
+            html_url: `https://github.com/${repo.full_name}/pull/${number}#pullrequestreview-77001`,
+            submitted_at: "2026-12-18T12:00:00Z",
+          },
+          pull_request: { number, head: { ref: headBranch } },
+        });
+
+        const commentPayload = (
+          repo: typeof lowerRepo,
+          number: number,
+          body: string,
+          installationId?: number,
+        ) => {
+          const base = {
+            action: "created",
+            repository: repo,
+            sender: { login: "alice" },
+            issue: {
+              number,
+              title: "Teammate invitations",
+              html_url: `https://github.com/${repo.full_name}/pull/${number}`,
+              pull_request: {},
+            },
+            comment: {
+              id: 88_001,
+              html_url: `https://github.com/${repo.full_name}/pull/${number}#issuecomment-88001`,
+              created_at: "2026-12-18T12:00:00Z",
+              body,
+              author_association: "MEMBER",
+              user: { id: 101, login: "alice", type: "User" },
+            },
+          };
+
+          if (installationId === undefined) return base;
+
+          return { ...base, installation: { id: installationId } };
+        };
+
+        const checkSuiteWithoutHeadRef = (
+          repo: typeof lowerRepo,
+          headBranch: string,
+          headSha: string,
+          number: number,
+        ) => ({
+          action: "completed",
+          repository: repo,
+          check_suite: {
+            head_branch: headBranch,
+            head_sha: headSha,
+            conclusion: "failure",
+            updated_at: "2026-12-18T12:00:00Z",
+            app: { slug: "github-actions", id: 15_368 },
+            pull_requests: [{ number }],
+          },
+        });
+
+        expect(
+          (yield* sendRecorded(
+            github,
+            delivery(
+              "issue_comment",
+              commentPayload(unmatchedRepo, 999, `@${GITHUB_FIXTURE.SLUG} please check`, 1),
+            ),
+          )).status,
+        ).toBe(200);
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        expect(
+          (yield* sendRecorded(
+            github,
+            delivery("pull_request", {
+              action: "opened",
+              repository: unmatchedRepo,
+              pull_request: { number: 999, title: "Ignored", head: { ref: "feature/other" } },
+            }),
+          )).status,
+        ).toBe(200);
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        expect(
+          (yield* sendRecorded(
+            github,
+            delivery("check_suite", {
+              action: "completed",
+              repository: unmatchedRepo,
+              check_suite: {
+                head_branch: "feature/other",
+                pull_requests: [{ head: { ref: "feature/other" } }],
+              },
+            }),
+          )).status,
+        ).toBe(200);
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        expect(
+          (yield* sendRecorded(
+            github,
+            delivery("status", {
+              state: "success",
+              sha: HEAD_SHA,
+              updated_at: "2026-12-18T12:00:00Z",
+              repository: unmatchedRepo,
+              sender: { login: "ci" },
+              branches: [{ name: "feature/other" }],
+            }),
+          )).status,
+        ).toBe(200);
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        const droppedCheckRun = yield* sendRecorded(
+          github,
+          delivery("check_run", checkRunPayload(unmatchedRepo, "feature/other", HEAD_SHA, 999)),
+        );
+
+        expect(droppedCheckRun.status).toBe(200);
+        expect(droppedCheckRun.body).toEqual({ read: 0, queued: 0, told: 0 });
+        expect(recorded).toHaveLength(0);
+
+        yield* sendRecorded(
+          github,
+          delivery("pull_request_review", reviewPayload(unmatchedRepo, "feature/other", 999)),
+        );
+        expect(recorded).toHaveLength(0);
+
+        yield* sendRecorded(
+          github,
+          delivery("issue_comment", commentPayload(unmatchedRepo, 999, "Plain comment")),
+        );
+        expect(recorded).toHaveLength(0);
+
+        yield* sendRecorded(
+          github,
+          delivery(
+            "check_suite",
+            checkSuiteWithoutHeadRef(unmatchedRepo, "feature/other", HEAD_SHA, 999),
+          ),
+        );
+        expect(recorded).toHaveLength(0);
+
+        yield* sendRecorded(
+          github,
+          delivery("pull_request_review", reviewPayload(lowerRepo, ref, prNumber)),
+        );
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        const extraBranch = "agent/extra-repo-branch";
+
+        const extraRepo = {
+          full_name: "Acme/Sidecar",
+          html_url: "https://github.com/Acme/Sidecar",
+          private: true,
+        };
+
+        const extraStarted = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Extra repo\n",
+          prompt: null,
+          repository: RELAY_FULL_NAME,
+          extraRepositories: [{ repository: extraRepo.full_name, baseBranch: "main" }],
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.API_KEY,
+        });
+
+        const extraAgent = Option.getOrElse(extraStarted, () =>
+          assert.fail("the start made no extra agent"),
+        ).agent;
+
+        yield* recordAgentRepositoryHead(owner, extraAgent.id, extraRepo.full_name, extraBranch);
+        yield* sendRecorded(
+          github,
+          delivery(
+            "pull_request_review",
+            reviewPayload(
+              { ...extraRepo, full_name: extraRepo.full_name.toLowerCase() },
+              extraBranch,
+              501,
+            ),
+          ),
+        );
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+        yield* archiveAgent(owner, extraAgent.id, true);
+        yield* sendRecorded(
+          github,
+          delivery(
+            "pull_request_review",
+            reviewPayload(
+              { ...extraRepo, full_name: extraRepo.full_name.toLowerCase() },
+              extraBranch,
+              501,
+            ),
+          ),
+        );
+        expect(recorded).toHaveLength(0);
+
+        yield* answer(
+          github,
+          SECRET,
+          delivery("pull_request", pullRequestDelivery("opened", ref, prNumber)),
+        );
+
+        yield* sendRecorded(
+          github,
+          delivery("check_run", checkRunPayload(lowerRepo, ref, HEAD_SHA, prNumber)),
+        );
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        yield* sendRecorded(
+          github,
+          delivery("check_run", checkRunPayload(lowerRepo, ref, "deadbeef", prNumber)),
+        );
+        expect(recorded).toHaveLength(0);
+
+        yield* sendRecorded(
+          github,
+          delivery("check_run", checkRunPayload(lowerRepo, "other-branch", HEAD_SHA, prNumber)),
+        );
+        expect(recorded).toHaveLength(0);
+
+        yield* sendRecorded(
+          github,
+          delivery("issue_comment", commentPayload(lowerRepo, prNumber, "Plain PR comment")),
+        );
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        yield* updateAgentBranch(owner, agent.id, "agent/moved-branch");
+        yield* sendRecorded(
+          github,
+          delivery("pull_request_review", reviewPayload(lowerRepo, ref, prNumber)),
+        );
+        expect(recorded).toHaveLength(1);
+        recorded.length = 0;
+
+        yield* archiveAgent(owner, agent.id, true);
+
+        yield* sendRecorded(
+          github,
+          delivery("check_run", checkRunPayload(lowerRepo, ref, HEAD_SHA, prNumber)),
+        );
+        yield* sendRecorded(
+          github,
+          delivery("pull_request_review", reviewPayload(lowerRepo, ref, prNumber)),
+        );
+        yield* sendRecorded(
+          github,
+          delivery("issue_comment", commentPayload(lowerRepo, prNumber, "Plain PR comment")),
+        );
+        expect(recorded).toHaveLength(0);
+
+        yield* sendRecorded(
+          github,
+          delivery("check_suite", checkSuiteWithoutHeadRef(lowerRepo, ref, HEAD_SHA, prNumber)),
+        );
+        expect(recorded).toHaveLength(1);
+      }),
+  );
+
+  it.effect("fails open and enqueues wake-only deliveries when the database pre-check errors", () =>
+    Effect.gen(function* () {
+      const recorded: DeliveryToRead[] = [];
+      const github = githubReaching([installationOfRelay()]);
+
+      const services = Layer.mergeAll(
+        memorySandbox().layer,
+        noDatabase,
+        Layer.succeed(Clock.Clock, yield* Clock.Clock),
+        Layer.succeed(HostedEnvironment, environment(SECRET)),
+        github.layer,
+        MODEL_CATALOG,
+        HARNESS.layer,
+        Layer.succeed(GitHubDeliveryReads, {
+          hand: (item) =>
+            Effect.sync(() => {
+              recorded.push(item);
+
+              return { read: 0, told: 0 };
+            }),
+        }),
+      );
+
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        githubWebhookApp().pipe(HttpRouter.provideRequest(services)),
+        { disableLogger: true },
+      );
+
+      const request = delivery("check_run", {
+        action: "completed",
+        repository: {
+          full_name: RELAY_FULL_NAME,
+          html_url: `https://github.com/${RELAY_FULL_NAME}`,
+        },
+        check_run: {
+          head_sha: HEAD_SHA,
+          completed_at: "2026-12-18T12:00:00Z",
+          app: { slug: "github-actions", id: 15_368 },
+          check_suite: { head_branch: "feature/fail-open" },
+          pull_requests: [{ number: 42, head: { ref: "feature/fail-open" } }],
+        },
+      });
+
+      const response = yield* Effect.promise(() => handler(request));
+      yield* Effect.promise(() => dispose());
+
+      expect(response.status).toBe(200);
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]?.event).toBe("check_run");
+    }),
   );
 });

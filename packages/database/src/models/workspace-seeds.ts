@@ -122,6 +122,37 @@ const deleteSeed = SqlSchema.findAll({
     ),
 });
 
+const WorkspaceSeedRowSchema = Schema.Struct({
+  organizationId: Schema.String,
+  ...WorkspaceSeedSchema.fields,
+});
+
+export type WorkspaceSeedRow = typeof WorkspaceSeedRowSchema.Type;
+
+const findSeedsForHome = SqlSchema.findAll({
+  Request: Schema.Struct({ provider: Schema.String, namespace: Schema.String }),
+  Result: WorkspaceSeedRowSchema,
+  execute: ({ provider, namespace }) =>
+    Database.use((db) =>
+      db
+        .select({
+          organizationId: workspaceSeedTable.organizationId,
+          provider: workspaceSeedTable.provider,
+          namespace: workspaceSeedTable.namespace,
+          baseSnapshotId: workspaceSeedTable.baseSnapshotId,
+          snapshotId: workspaceSeedTable.snapshotId,
+          builtAt: workspaceSeedTable.builtAt,
+        })
+        .from(workspaceSeedTable)
+        .where(
+          and(
+            eq(workspaceSeedTable.provider, provider),
+            eq(workspaceSeedTable.namespace, namespace),
+          ),
+        ),
+    ),
+});
+
 export function workspaceSeedOf(
   organizationId: string,
   home: SandboxHome,
@@ -141,6 +172,12 @@ export function recordWorkspaceSeed(
   seed: BuiltWorkspaceSeed,
 ): WorkspaceSeedEffect<void> {
   return upsertSeed({ organizationId, ...seed });
+}
+
+export function workspaceSeedsForHome(
+  home: SandboxHome,
+): WorkspaceSeedEffect<readonly WorkspaceSeedRow[]> {
+  return findSeedsForHome(home);
 }
 
 export function forgetWorkspaceSeed(

@@ -59,7 +59,17 @@ const listedChannels = Effect.fn("web/slackBotChannels")(function* (
   bot: SlackWorkspaceBot,
   channels: readonly SlackChannelRepository[],
 ) {
-  const listed = yield* bot.channels;
+  const listed = yield* bot.channels.pipe(
+    Effect.catchTag("SlackBotFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning(
+          "The Slack bot's settings leave out the channels Slack did not list",
+          failure.message,
+        ),
+        Option.none(),
+      ),
+    ),
+  );
 
   if (Option.isNone(listed)) return undefined;
   const named = new Map(channels.map((channel) => [channel.channelId, channel.repository]));

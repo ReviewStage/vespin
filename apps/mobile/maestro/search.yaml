@@ -61,12 +61,32 @@ onFlowComplete:
                 start: "40%, 42%"
                 end: "40%, 12%"
                 duration: 1200
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - repeat:
+          times: 10
+          while:
+            notVisible:
+              text: "Ledger rounding"
+              id: "task-row"
+          commands:
+            - swipe:
+                start: "20%, 60%"
+                end: "20%, 25%"
+                duration: 1200
 - scrollUntilVisible:
     element:
       text: "Ledger rounding"
       id: "task-row"
     direction: DOWN
 - takeScreenshot: search-results
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "rounding"
 - eraseText
 - inputText: "grace"
 - assertVisible: "People"
@@ -109,6 +129,21 @@ onFlowComplete:
           visible: "(Type, )?All"
           timeout: 10000
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - repeat:
+          times: 10
+          while:
+            notVisible:
+              text: "Ledger rounding"
+              id: "task-row"
+          commands:
+            - swipe:
+                start: "20%, 60%"
+                end: "20%, 25%"
+                duration: 1200
 - scrollUntilVisible:
     element:
       text: "Ledger rounding"
@@ -166,6 +201,11 @@ onFlowComplete:
       - eraseText
       - inputText: "grace"
       - assertVisible: "Grace Hopper"
+      - swipe:
+          start: "41%, 45%"
+          end: "41%, 20%"
+          duration: 1200
+      - waitForAnimationToEnd
       - tapOn: "Grace Hopper"
       - waitForAnimationToEnd
       - assertVisible: "People"
@@ -210,13 +250,6 @@ onFlowComplete:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - pressKey: Enter
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    file: subflows/lower-keyboard.yaml
-- scrollUntilVisible:
-    element: "Search messages for .rounding."
-    direction: DOWN
 - tapOn: "Search messages for .rounding."
 - extendedWaitUntil:
     visible: "(Type, )?Messages"

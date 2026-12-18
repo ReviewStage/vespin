@@ -61,13 +61,9 @@ value and upload nothing, and neither does a rehearsal (below).
    release's entry to `CHANGELOG.md` at the repository root in the same change. The
    landing page renders that file at `/changelog`. The entry's heading dates the release
    by the day its tag will be pushed in Eastern time (America/New_York), whatever zone you
-   are in: `TZ=America/New_York date +%F` prints it. Every bullet and feature section links the pull request or
-   requests that made it, in the form the comment atop `CHANGELOG.md` gives.
-   A feature section's screenshot is taken on a Mac from the release's own build
-   with mock data staged for it, and framed by `scripts/changelog-screenshot.sh` on
-   the wallpaper every release uses; the comment atop `CHANGELOG.md` gives the rules
-   and the `changelog-screenshots` skill the method. Merge it through protected
-   `main` like any other change.
+   are in: `TZ=America/New_York date +%F` prints it. Write the entry as
+   [Write the changelog entry](#write-the-changelog-entry) describes. Merge it through
+   protected `main` like any other change.
 
 2. **Confirm the hosted service is live.** The service deploys from `main` on merge while
    the desktop ships on the tag, so a build released ahead of its service answers 404
@@ -102,6 +98,49 @@ Re-running the workflow on the same tag is safe: an existing release is reused a
 assets are replaced with `gh release upload --clobber`. The release must stay non-draft
 and non-prerelease — `releases/latest` and the app's own update check both ignore drafts
 and prereleases, so a draft is a release nobody can reach.
+
+## Write the changelog entry
+
+The landing page renders `CHANGELOG.md` at `vespin.dev/changelog`, ten releases a page,
+and each release at `vespin.dev/changelog/<version>`.
+
+**Heading.** Exactly `## <version> — <YYYY-MM-DD>` (`scripts/repository-checks.sh`
+enforces it). The date is the day the tag is pushed in Eastern time, never UTC. A
+release's first feature section, first paragraph, and first screenshot become the title,
+description, and image of its share card.
+
+**Style.** Short, plain, and skimmable: say what changed for the reader, never how it
+works. A big feature gets a `###` section named for it, with one or two short sentences
+and a screenshot where one helps. Everything else goes under these sections, in order:
+
+- `### Improvements`: present tense, to "you"
+- `### Fixes`: "Fixed <symptom you could see>"
+- `### Misc`: brand, packaging, documentation; "Added/Updated …"
+
+A bullet is one short sentence of about a dozen words with no trailing period. Use
+everyday words over internal ones, name features and shortcuts concretely, and fold small
+related changes into one bullet. A feature behind Settings › Experimental stays out until
+the release that graduates it.
+
+**Links.** Every bullet and feature section links the pull requests that made it, as
+`([#123](https://github.com/ReviewStage/vespin/pull/123))`. A bullet's links close its
+last line, or continue on indented lines when they pass 80 columns. A feature section's
+links stand on their own lines under its prose and above its screenshot. Work merged
+through an integration branch links the pull requests behind it beside the one that
+landed it. Entries before
+0.25.0 were written at ReviewStage/luke and stay as written.
+
+**Screenshots.** Saved in `apps/web/public/changelog/<version>/`, named for what they
+show, and linked repository-relative so GitHub renders them too. Each is taken from the
+release's own build in fixture mode, staged for the one feature it shows, and framed by
+`scripts/changelog-screenshot.sh`; the `changelog-screenshots` skill
+(`.agents/skills/changelog-screenshots`) is the method and names the signed-in account
+every picture uses. A section gets a picture only where one helps, and no two share a
+composition. Each is the whole window at 1600 by 1000 points or, with `--crop`, a
+same-height close-up cut from it. A picture shows the state the feature is for, never an
+error or empty state unless that state is the news, with synthetic data only (the `acme`
+organization), no development chrome, and times minutes or days before the capture. A UI change gets a new screenshot in the release that
+changed it, and a screenshot redone later is taken from that release's commit.
 
 ## Rehearse the release
 
@@ -166,9 +205,9 @@ previous release.
 The iOS app (`apps/mobile`) reaches testers through TestFlight, by the **Release iOS**
 workflow (`.github/workflows/release-ios.yml`) on GitHub's `xcode-27` runner with Xcode 27.1. It
 runs on an `ios-vX.Y.Z` tag, whose version must match `version` in
-`apps/mobile/app.config.ts`, and on a manual dispatch. Both build, upload, and hand the
-build to every tester group, as below; a dispatch given a `build_number` only hands that
-uploaded build out.
+`apps/mobile/package.json`, which `app.config.ts` reads, and on a manual dispatch. Both
+build, upload, and hand the build to every tester group, as below; a dispatch given a
+`build_number` only hands that uploaded build out.
 
 The run generates the native project with `expo prebuild` and archives it signed to run
 locally: an ad-hoc signature, which needs no certificate and never reaches the account,
@@ -221,7 +260,7 @@ printf '%s' 'issuer-uuid' | gh secret set APP_STORE_CONNECT_ISSUER_ID
 gh variable set APPLE_TEAM_ID --body 'TEAMID'
 ```
 
-To cut a build, bump `version` in `apps/mobile/app.config.ts` through a merged PR, then
+To cut a build, bump `version` in `apps/mobile/package.json` through a merged PR, then
 tag the merged commit with that version in place of `X.Y.Z`:
 
 ```sh

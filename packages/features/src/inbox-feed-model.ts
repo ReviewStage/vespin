@@ -60,7 +60,7 @@ export const FEED_NEED = {
 export type FeedNeed = (typeof FEED_NEED)[keyof typeof FEED_NEED];
 
 export const FEED_NEED_WORDS = {
-  [FEED_NEED.ASK]: "Asked you",
+  [FEED_NEED.ASK]: "Needs you",
   [FEED_NEED.MENTION]: "Mentioned you",
   [FEED_NEED.REMINDER]: "Reminder",
 } as const satisfies Record<FeedNeed, string>;
@@ -79,7 +79,6 @@ type ThreadAskStanding =
   | { readonly kind: typeof THREAD_ASK.RESOLVED };
 
 const THREAD_ASK_WORDS = {
-  ANSWERED: "Answered",
   RESOLVED: INBOX_SETTLED_STANDING.RESOLVED,
 } as const;
 
@@ -491,8 +490,6 @@ export function managerThreadReason(
   switch (standing?.kind) {
     case THREAD_ASK.WAITING_ON:
       return { words: waitingOnWords(standing.waitsOn.name), needsReader: false };
-    case THREAD_ASK.ANSWERED:
-      return { words: THREAD_ASK_WORDS.ANSWERED, needsReader: false };
     case THREAD_ASK.RESOLVED:
       return { words: THREAD_ASK_WORDS.RESOLVED, needsReader: false };
     default:
@@ -620,6 +617,7 @@ export interface FeedCardMark<Item> {
   readonly status: TaskStatus;
   readonly label: string;
   readonly settled?: string | undefined;
+  readonly reason?: string | undefined;
   readonly settle?: FeedSettle<Item> | undefined;
 }
 
@@ -655,6 +653,15 @@ function entrySettle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
       };
 }
 
+function settledMark(status: TaskStatus, settled: string): FeedCardMark<never> {
+  return {
+    status,
+    label: settled,
+    settled,
+    reason: settled === INBOX_SETTLED_STANDING.ANSWERED ? undefined : settled,
+  };
+}
+
 export function feedItemsMark(
   items: readonly InboxRow[],
   readerId: string | undefined,
@@ -664,7 +671,7 @@ export function feedItemsMark(
   const status = FEED_HANDLING_STATUS[handling.handling];
 
   return "settled" in handling
-    ? { status, label: handling.settled, settled: handling.settled }
+    ? settledMark(status, handling.settled)
     : { status, label: FEED_OPEN_WORDS[handling.handling] };
 }
 
@@ -678,7 +685,7 @@ export function feedEntryMark<Holder, Item extends InboxRow, Agent extends FeedA
   if (handling === undefined) return undefined;
   const status = FEED_HANDLING_STATUS[handling.handling];
 
-  if ("settled" in handling) return { status, label: handling.settled, settled: handling.settled };
+  if ("settled" in handling) return settledMark(status, handling.settled);
   const unasked = handling.handling === FEED_HANDLING.OPEN && !handling.asked;
 
   return {

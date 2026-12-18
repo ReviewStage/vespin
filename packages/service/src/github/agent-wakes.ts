@@ -7,6 +7,9 @@ import { agentQueueNow } from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
   type AgentLatestTurn,
+  hasAgentOnBranches,
+  hasAgentOnHead,
+  hasAgentOnPullRequest,
   hasRepository,
   latestTurnsOfReached,
   listAgentsOnBranches,
@@ -1441,6 +1444,31 @@ const notifyManagerOfRedPullRequest = (
       ),
     ),
   );
+
+export function wakeHasAgent(
+  wake: AgentWake,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  const ofChecks =
+    wake.kind === AGENT_WAKE.CHECKS_COMPLETED || wake.kind === AGENT_WAKE.CHECK_FAILED;
+
+  if (ofChecks) {
+    if (wake.sha === undefined) return Effect.succeed(false);
+
+    return hasAgentOnHead(wake.repository, wake.branches, wake.sha, {
+      unarchivedOnly: wake.kind !== AGENT_WAKE.CHECK_FAILED,
+    });
+  }
+
+  const unarchived = { unarchivedOnly: true };
+
+  if (wake.branches.length > 0) {
+    return hasAgentOnBranches(wake.repository, wake.branches, unarchived);
+  }
+
+  if (wake.pullRequest === undefined) return Effect.succeed(false);
+
+  return hasAgentOnPullRequest(wake.repository, wake.pullRequest, unarchived);
+}
 
 function agentsOf(wake: AgentWake) {
   const ofChecks =

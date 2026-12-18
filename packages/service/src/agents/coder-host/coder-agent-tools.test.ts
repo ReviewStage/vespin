@@ -2813,6 +2813,16 @@ test("message_agent hands on a picture of the sender's own conversation, or one 
     assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
   }
 
+  const cutShort = await call(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: agents.teammates.id, text: NOTE, images: [shown.slice(0, 8)] },
+    "call-cut-short",
+  );
+
+  expect(cutShort).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: expect.stringContaining("each the whole 36-character id, never a prefix."),
+  });
   assert.equal(agentSessions.sent.length, sentBefore);
 });
 

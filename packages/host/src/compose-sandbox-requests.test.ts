@@ -36,6 +36,7 @@ import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { HOST_VM_GATEWAY_STAND_IN } from "./daemon/gateway-decider.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
+import type { DiskFreeBytes } from "./daemon/smolvm-disk.js";
 import { reporterLayer } from "./effect/seams.js";
 import {
   SMOLVM_EGRESS_ACTION,
@@ -629,6 +630,8 @@ const ROOMY_MAC: HostCapacity = { cpus: 16, memoryMib: 65536 };
 interface AnsweringOptions extends FakeSmolvmOptions {
   readonly heard?: string[];
   readonly capacity?: HostCapacity;
+  readonly machines?: string;
+  readonly diskFreeBytes?: DiskFreeBytes;
 }
 
 const answeringAll = (
@@ -684,6 +687,8 @@ const answeringAll = (
       socket,
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
+      machines: options.machines,
+      diskFreeBytes: options.diskFreeBytes,
       arch: DEVICE_ARCH.ARM64,
       capacity: options.capacity ?? ROOMY_MAC,
       serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
@@ -1006,20 +1011,12 @@ describe("composeSandboxRequests", () => {
       ],
     },
     {
-      name: "pauses a running VM, keeping its memory",
+      name: "stops a running VM when asked to pause it, never calling smolvm pause",
       kind: SANDBOX_REQUEST_KIND.PAUSE,
       before: "running",
-      after: "paused",
+      after: "stopped",
       answer: { kind: SANDBOX_REQUEST_KIND.PAUSE },
-      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/pause`],
-    },
-    {
-      name: "waits out a pause still in flight, answering it only once smolvm has paused the VM",
-      kind: SANDBOX_REQUEST_KIND.PAUSE,
-      before: "pausing",
-      after: "paused",
-      answer: { kind: SANDBOX_REQUEST_KIND.PAUSE },
-      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/pause`],
+      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/stop`],
     },
     {
       name: "resumes a VM still pausing that it is asked to start, never starting it",
@@ -1809,10 +1806,11 @@ describe("composeSandboxRequests", () => {
   );
 
   it.effect(
-    "ends the runner left across a pause, so the runner launched after resume is the only one",
+    "ends the runner left across a preexisting pause, so the runner launched after resume is the only one",
     () =>
       Effect.gen(function* () {
         const vm = fakeVm();
+        vm.sessions.set(COMMAND_ID, startedSession(["node", "runner.js"]));
 
         const launched = (commandId: string) => ({
           kind: SANDBOX_REQUEST_KIND.START_COMMAND,
@@ -1821,25 +1819,11 @@ describe("composeSandboxRequests", () => {
 
         const { outcomes, calls } = yield* answeringAll(
           vm,
-          [
-            { kind: SANDBOX_REQUEST_KIND.GET, args: {} },
-            launched(COMMAND_ID),
-            { kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} },
-            { kind: SANDBOX_REQUEST_KIND.RESUME, args: {} },
-            launched(RESUMED_COMMAND_ID),
-          ],
-          "running",
+          [{ kind: SANDBOX_REQUEST_KIND.RESUME, args: {} }, launched(RESUMED_COMMAND_ID)],
+          SMOLVM_MACHINE_STATE.PAUSED,
         );
 
         expect(outcomes).toEqual([
-          done({
-            kind: SANDBOX_REQUEST_KIND.GET,
-            state: SANDBOX_VM_STATE.RUNNING,
-            arch: DEVICE_ARCH.ARM64,
-            session: "0",
-          }),
-          done({ kind: SANDBOX_REQUEST_KIND.START_COMMAND }),
-          done({ kind: SANDBOX_REQUEST_KIND.PAUSE }),
           done({ kind: SANDBOX_REQUEST_KIND.RESUME, restarted: false, session: "1" }),
           done({ kind: SANDBOX_REQUEST_KIND.START_COMMAND }),
         ]);
@@ -1849,28 +1833,16 @@ describe("composeSandboxRequests", () => {
   );
 
   it.effect(
-    "keeps a command started after the resume when it ends the runners left across a pause",
+    "keeps a command started after the resume when it ends the runners left across a preexisting pause",
     () =>
       Effect.gen(function* () {
         const vm = fakeVm();
+        vm.sessions.set(COMMAND_ID, startedSession(["node", "runner.js"]));
 
         yield* answeringAll(
           vm,
-          [
-            { kind: SANDBOX_REQUEST_KIND.GET, args: {} },
-            {
-              kind: SANDBOX_REQUEST_KIND.START_COMMAND,
-              args: {
-                commandId: COMMAND_ID,
-                command: ["node", "runner.js"],
-                user: "agent",
-                env: {},
-              },
-            },
-            { kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} },
-            { kind: SANDBOX_REQUEST_KIND.RESUME, args: {} },
-          ],
-          SMOLVM_MACHINE_STATE.RUNNING,
+          [{ kind: SANDBOX_REQUEST_KIND.RESUME, args: {} }],
+          SMOLVM_MACHINE_STATE.PAUSED,
           { startedOnResume: RESUMED_COMMAND_ID },
         );
 
@@ -1878,35 +1850,30 @@ describe("composeSandboxRequests", () => {
       }),
   );
 
-  it.effect("starts a resumed VM afresh when the runners left across a pause can't be ended", () =>
-    Effect.gen(function* () {
-      const vm = fakeVm();
+  it.effect(
+    "starts a resumed VM afresh when the runners left across a preexisting pause can't be ended",
+    () =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+        vm.sessions.set(COMMAND_ID, startedSession(["node", "runner.js"]));
 
-      const { outcomes, calls } = yield* answeringAll(
-        vm,
-        [
-          { kind: SANDBOX_REQUEST_KIND.GET, args: {} },
-          {
-            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
-            args: { commandId: COMMAND_ID, command: ["node", "runner.js"], user: "agent", env: {} },
-          },
-          { kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} },
-          { kind: SANDBOX_REQUEST_KIND.RESUME, args: {} },
-        ],
-        SMOLVM_MACHINE_STATE.RUNNING,
-        { execDeletesFailed: true },
-      );
+        const { outcomes, calls } = yield* answeringAll(
+          vm,
+          [{ kind: SANDBOX_REQUEST_KIND.RESUME, args: {} }],
+          SMOLVM_MACHINE_STATE.PAUSED,
+          { execDeletesFailed: true },
+        );
 
-      expect(outcomes.at(-1)).toEqual(
-        done({ kind: SANDBOX_REQUEST_KIND.RESUME, restarted: true, session: "2" }),
-      );
-      expect(touched(calls).slice(-3)).toEqual([
-        `DELETE ${MACHINES}/${SANDBOX}/execs/${COMMAND_ID}`,
-        `POST ${MACHINES}/${SANDBOX}/stop`,
-        `POST ${MACHINES}/${SANDBOX}/start`,
-      ]);
-      expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
-    }),
+        expect(outcomes.at(-1)).toEqual(
+          done({ kind: SANDBOX_REQUEST_KIND.RESUME, restarted: true, session: "2" }),
+        );
+        expect(touched(calls).slice(-3)).toEqual([
+          `DELETE ${MACHINES}/${SANDBOX}/execs/${COMMAND_ID}`,
+          `POST ${MACHINES}/${SANDBOX}/stop`,
+          `POST ${MACHINES}/${SANDBOX}/start`,
+        ]);
+        expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
+      }),
   );
 
   it.effect("starts a paused VM afresh when its memory image is lost, saying it restarted", () =>
@@ -2001,11 +1968,11 @@ describe("composeSandboxRequests", () => {
       sent: [`GET ${MACHINES}/${SANDBOX}`],
     },
     {
-      name: "answers a pause of a VM deleted as it paused as missing",
+      name: "answers a pause of a VM deleted as it stopped as missing",
       kind: SANDBOX_REQUEST_KIND.PAUSE,
       before: SMOLVM_MACHINE_STATE.RUNNING,
-      options: { goneOn: "pause" },
-      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/pause`],
+      options: { goneOn: "stop" },
+      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/stop`],
     },
     {
       name: "answers a stop of a VM smolvm no longer holds as missing",
@@ -2030,28 +1997,6 @@ describe("composeSandboxRequests", () => {
       expect(outcomes).toEqual([{ outcome: SANDBOX_OUTCOME.MISSING }]);
       expect(touched(calls)).toEqual(sent);
       expect(vm.machines.has(SANDBOX)).toBe(false);
-    }),
-  );
-
-  it.effect("stops a running VM whose pause failed, so it is put away all the same", () =>
-    Effect.gen(function* () {
-      const vm = fakeVm();
-
-      const { outcomes, calls } = yield* answeringAll(
-        vm,
-        [{ kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} }],
-        SMOLVM_MACHINE_STATE.RUNNING,
-        { pausesFailed: true },
-      );
-
-      expect(outcomes).toEqual([done({ kind: SANDBOX_REQUEST_KIND.PAUSE })]);
-      expect(touched(calls)).toEqual([
-        `GET ${MACHINES}/${SANDBOX}`,
-        `POST ${MACHINES}/${SANDBOX}/pause`,
-        `GET ${MACHINES}/${SANDBOX}`,
-        `POST ${MACHINES}/${SANDBOX}/stop`,
-      ]);
-      expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.STOPPED);
     }),
   );
 
@@ -2391,5 +2336,41 @@ describe("composeSandboxRequests", () => {
       ]);
       expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
     }),
+  );
+
+  it.effect("refuses publishing a seed when free disk space on the seeds folder is too low", () =>
+    Effect.gen(function* () {
+      const machines = yield* temporaryDirectoryScoped();
+      const heard: string[] = [];
+      const checked: string[] = [];
+      const vm = fakeVm();
+
+      const { outcomes, calls } = yield* answeringAll(
+        vm,
+        [{ kind: SANDBOX_REQUEST_KIND.PUBLISH_SEED, args: { base: "seed-v1.qcow2" } }],
+        SMOLVM_MACHINE_STATE.RUNNING,
+        {
+          machines,
+          diskFreeBytes: (folder) => {
+            checked.push(folder);
+
+            return Effect.succeed(folder === machines ? 100 * 1024 ** 3 : 512 * 1024 ** 2);
+          },
+          heard,
+        },
+      );
+
+      expect(outcomes).toEqual([
+        {
+          outcome: SANDBOX_OUTCOME.FAILED,
+          code: SANDBOX_FAILURE_CODE.SEED_UNWRITTEN,
+          reason: expect.stringContaining("free disk space"),
+        },
+      ]);
+      expect(checked.length).toBe(1);
+      expect(checked[0]).not.toBe(machines);
+      expect(touched(calls)).not.toContain(`POST ${MACHINES}/${SANDBOX}/cache-disk/publish`);
+      expect(heard.some((line) => line.includes("free disk space is low"))).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });

@@ -886,7 +886,14 @@ test("clicking a Sent Manager item opens the Manager page and thread instead of 
   });
 });
 
-test("clicking an unloaded Manager inbox draft opens the Manager page at its message instead of the inbox feed", async () => {
+test("clicking an unloaded Manager inbox draft opens the Manager page at its message, in one step, instead of the inbox feed", async () => {
+  const home = Promise.withResolvers<{
+    agentId: string;
+    taskId: null;
+    workspaceId: string;
+    messageId: string;
+  }>();
+
   const { container, openedLinks, openedAgents, revealedMessages } = await mountDrafts(
     [
       {
@@ -899,19 +906,23 @@ test("clicking an unloaded Manager inbox draft opens the Manager page at its mes
         draft: { text: "Draft for settled Manager ask" },
       },
     ],
-    {
-      inboxItemHome: () =>
-        Promise.resolve({
-          agentId: MANAGER_ID,
-          taskId: null,
-          workspaceId: WORKSPACE_ID,
-          messageId: ASK_MESSAGE_ID,
-        }),
-    },
+    { inboxItemHome: () => home.promise },
   );
 
   await act(async () => {
     buttonByLabel(container, "Edit").click();
+    await settleQueries();
+  });
+
+  expect(openedAgents).toEqual([]);
+
+  await act(async () => {
+    home.resolve({
+      agentId: MANAGER_ID,
+      taskId: null,
+      workspaceId: WORKSPACE_ID,
+      messageId: ASK_MESSAGE_ID,
+    });
     await settleQueries();
   });
 

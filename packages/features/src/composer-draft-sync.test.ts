@@ -525,15 +525,11 @@ describe("createComposerDraftSync", () => {
     clock.setTime(3_000);
     sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Sending now");
     clock.setTime(3_100);
-    sync.clearAgentDraftOnSend(WORKSPACE_ID, AGENT_PLACE);
-
-    expect(removes).toEqual([
-      {
-        workspaceId: WORKSPACE_ID,
-        placeKey: "agent:agent-1",
-        updatedAt: 3_100,
-      },
-    ]);
+    expect(sync.clearAgentDraftOnSend(AGENT_PLACE)).toEqual({
+      placeKey: "agent:agent-1",
+      updatedAt: 3_100,
+    });
+    expect(removes).toEqual([]);
 
     sync.reconcile([
       rowOf({
@@ -585,7 +581,7 @@ describe("composer-draft-sync race and healing guards", () => {
     expect(events).toEqual(["put:start:1000"]);
 
     clock.setTime(1_100);
-    sync.clearAgentDraftOnSend(WORKSPACE_ID, AGENT_PLACE);
+    sync.clearAgentDraft(WORKSPACE_ID, AGENT_PLACE);
     expect(events).toEqual(["put:start:1000"]);
 
     releasePut?.();
@@ -622,7 +618,7 @@ describe("composer-draft-sync race and healing guards", () => {
       },
     });
 
-    sync.clearAgentDraftOnSend(WORKSPACE_ID, AGENT_PLACE);
+    sync.clearAgentDraft(WORKSPACE_ID, AGENT_PLACE);
     expect(removes).toEqual([]);
 
     sync.reconcile([
@@ -654,7 +650,7 @@ describe("composer-draft-sync race and healing guards", () => {
 
     failNextRemove = true;
     clock.setTime(3_100);
-    sync.clearInboxDraftOnSend(WORKSPACE_ID, INBOX_PLACE);
+    sync.clearInboxDraft(WORKSPACE_ID, INBOX_PLACE);
     await flushMicrotasks();
     expect(removes).toHaveLength(2);
 
@@ -705,7 +701,7 @@ describe("composer-draft-sync race and healing guards", () => {
     sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Account A draft");
     sync.flushAgentDraft(AGENT_PLACE.agentId, undefined);
     clock.setTime(1_100);
-    sync.clearAgentDraftOnSend(WORKSPACE_ID, AGENT_PLACE);
+    sync.clearAgentDraft(WORKSPACE_ID, AGENT_PLACE);
 
     sync.reset();
     sync.setTransport({

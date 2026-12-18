@@ -30,6 +30,7 @@ import {
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
+import type { ComposerDraftClear } from "./composer-draft-clear.js";
 import { accountContract } from "./contract/account.js";
 import { agentPullRequestsContract } from "./contract/agent-pull-requests.js";
 import { agentsContract } from "./contract/agents.js";
@@ -729,6 +730,7 @@ export interface SendingMessage {
   readonly taskId?: string;
   readonly sentBy?: string;
   readonly comment?: MessageComment;
+  readonly clearsDraft?: ComposerDraftClear;
   readonly refused?: AgentMessageRefusal;
 }
 
@@ -760,6 +762,7 @@ export interface ManagerChatSending {
   readonly sentAt: number;
   readonly threadRoot?: string;
   readonly sentBy?: string;
+  readonly clearsDraft?: ComposerDraftClear;
   readonly refused?: ManagerChatRefusal;
 }
 

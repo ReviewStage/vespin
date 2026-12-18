@@ -6,9 +6,9 @@ Effective date: December 16, 2026
 
 Stage Inc., a Delaware corporation ("we," "us," or "our"), operates the
 vespin.dev website, the Vespin Mac, web, and iOS apps, and the hosted service
-behind them (collectively, the "Service"). Vespin is an inbox for all your
-coding agents. This Privacy Policy explains how we collect, use, disclose, and
-safeguard your information when you use the Service.
+behind them (collectively, the "Service"). Vespin is a shared workspace for
+your team and its coding agents. This Privacy Policy explains how we collect,
+use, disclose, and safeguard your information when you use the Service.
 
 By using the Service, you agree to the collection and use of information in
 accordance with this policy.
@@ -30,7 +30,9 @@ except tasks on repositories their GitHub access doesn't reach and other
 members' private agents. Your drafts sync to your other devices and are
 visible only to you. A message that links to another Vespin message keeps a
 copy of it for anyone who can read yours. Content is not end-to-end
-encrypted, and our operators can read it.
+encrypted. No one at Vespin reads it except to run and secure the Service, at
+your request, or where the law requires; signing in as you requires the
+support access in section 4.
 
 ### Agent conversations
 

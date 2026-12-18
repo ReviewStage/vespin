@@ -26,7 +26,6 @@ const CHAT_WORK_WORDS = {
 
 export const CHAT_THREAD_WORDS = {
   REPLY: "Reply in thread",
-  LAST_REPLY: "Last reply",
   BOX: "Reply",
   TITLE: "Thread",
   GONE: "This thread is no longer in the chat.",

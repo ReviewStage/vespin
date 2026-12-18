@@ -117,7 +117,7 @@ import {
 import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { setupThreadCard } from "@repo/features/setup-card-model";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
@@ -218,7 +218,7 @@ import { unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { chatSlackAuthor } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
-import { centerWithin, topWithin } from "../scroll-within.js";
+import { centerWithin, scrollerOf, topWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
   useNamedTask,
@@ -302,6 +302,12 @@ import {
   useDueLaterClear,
   useMessageLaters,
 } from "./message-later.js";
+import {
+  messageElement,
+  THREAD_MESSAGE_GONE,
+  useItemMessageAsked,
+  useMessageReveal,
+} from "./message-links.js";
 import { PlaceMark } from "./place-mark.js";
 import { PlaceSkillFiles } from "./place-skill-files.js";
 import { usePlaceSkills } from "./repository-skills.js";
@@ -1010,9 +1016,9 @@ function useCardStanding(
   const mark = feedEntryMark(entry, tasks.me, now);
 
   if (mark === undefined) return { fold };
-  const { status, label, settled, settle } = mark;
+  const { status, label, settled, reason, settle } = mark;
 
-  if (settled !== undefined) return { standing: { status, label, settled }, fold };
+  if (settled !== undefined) return { standing: { status, label, settled: reason }, fold };
 
   return {
     fold,
@@ -1227,6 +1233,40 @@ function TaskThread(props: TaskThreadProps): React.JSX.Element {
   );
 }
 
+function replyGone(itemId: string): void {
+  showToast({
+    replayUnmasked: true,
+    words: THREAD_MESSAGE_GONE,
+    tone: STATUS_TONE.DANGER,
+    failure: {
+      surface: FAILURE_SURFACE.MESSAGE_REVEAL,
+      cause: FAILURE_CONDITION.GONE,
+      about: { inboxItemId: itemId },
+      refused: true,
+    },
+  });
+}
+
+function landWithin(
+  scope: HTMLElement | null,
+  messageId: string,
+  then: (row: HTMLElement) => void,
+): boolean {
+  const row = scope === null ? undefined : messageElement(scope, messageId);
+
+  if (row === undefined) return false;
+  const scroller = scrollerOf(row);
+
+  if (scroller !== undefined) {
+    centerWithin(scroller, row);
+    scroller.dispatchEvent(new Event("scroll"));
+  }
+
+  then(row);
+
+  return true;
+}
+
 function TaskThreadBody({
   holder,
   row,
@@ -1400,6 +1440,10 @@ function TaskThreadBody({
   const lineNow = markedLine === undefined ? drawnLine : belowWrote(markedLine.line);
   const newFrom = cardNewFrom(root, lineReplies, lineNow);
   const from = newFrom ?? replies.length;
+  const revealAsked = useItemMessageAsked(row.id);
+
+  if (revealAsked !== undefined && !earlierOpen) openEarlier();
+
   const unfolded = earlierOpen || finding;
 
   const latest = useShownReplies(
@@ -1509,6 +1553,20 @@ function TaskThreadBody({
   };
 
   const laters = useMessageLaters();
+
+  useMessageReveal({
+    itemId: row.id,
+    shown: tasks.shown,
+    caughtUp: item !== undefined,
+    whole: older.load === undefined,
+    olderFailed: older.failed,
+    loadOlder: () => older.load?.(),
+    pages: drawnThread.length,
+    settled: true,
+    drawn: (messageId) => drawnThread.some((each) => each.id === messageId),
+    bringIn: (messageId, then) => landWithin(scope.current, messageId, then),
+    gone: () => replyGone(row.id),
+  });
 
   const afterwards = (each: InboxMessage) =>
     resolvedAfter.has(each.id) || quietAfter.has(each.id) || withdrawNotes.has(each.id)
@@ -3323,27 +3381,6 @@ function useFeedTriage({
   return { current, sheet, onHideSheet: () => setSheet(false) };
 }
 
-function useOpenings(shown: boolean, onOpen: () => void): number {
-  const [openings, setOpenings] = useState(0);
-
-  const [was, setWas] = useState(() => {
-    if (shown) onOpen();
-
-    return shown;
-  });
-
-  if (shown !== was) {
-    setWas(shown);
-
-    if (shown) {
-      onOpen();
-      setOpenings((count) => count + 1);
-    }
-  }
-
-  return openings;
-}
-
 export interface InboxFeedProps {
   tasks: TasksControl;
   agents: AgentsControl;
@@ -3491,10 +3528,65 @@ function holderSession(readerId: string | undefined, holderId: string | undefine
   return session;
 }
 
+function keepSession(
+  readerId: string | undefined,
+  holderId: string | undefined,
+  session: FeedSession,
+): void {
+  sessionsByReader.get(readerId)?.set(holderId, session);
+}
+
+function forgottenSession(session: FeedSession): FeedSession {
+  return {
+    place: undefined,
+    order: undefined,
+    laid: FEED_NOTHING_LAID,
+    seen: new Map(),
+    measured: session.measured,
+  };
+}
+
+interface FeedOpening {
+  readonly shown: boolean;
+  readonly openings: number;
+  readonly of: FeedSession;
+  readonly session: FeedSession;
+}
+
+interface OpenedSession {
+  readonly session: FeedSession;
+  readonly openings: number;
+}
+
+function opening(shown: boolean, openings: number, stored: FeedSession): FeedOpening {
+  return { shown, openings, of: stored, session: shown ? forgottenSession(stored) : stored };
+}
+
+function useOpenings(
+  readerId: string | undefined,
+  holderId: string | undefined,
+  shown: boolean,
+): OpenedSession {
+  const stored = holderSession(readerId, holderId);
+  const [opened, setOpened] = useState(() => opening(shown, 0, stored));
+
+  if (shown !== opened.shown) {
+    setOpened(opening(shown, shown ? opened.openings + 1 : opened.openings, stored));
+  }
+
+  const session = opened.of === stored ? opened.session : stored;
+
+  useLayoutEffect(() => {
+    keepSession(readerId, holderId, session);
+  }, [readerId, holderId, session]);
+
+  return { session, openings: opened.openings };
+}
+
 export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
   const [layings, setLayings] = useState(0);
   const holderId = props.managerId ?? props.workspaceId;
-  const session = holderSession(props.tasks.me, holderId);
+  const { session, openings } = useOpenings(props.tasks.me, holderId, props.shown);
 
   const forget = useCallback(
     (laid: FeedLaid) => {
@@ -3510,8 +3602,6 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
     forget(FEED_NOTHING_LAID);
     setLayings((count) => count + 1);
   }, [forget]);
-
-  const openings = useOpenings(props.shown, () => forget(FEED_NOTHING_LAID));
 
   useInboxFeedAsked(props.managerId === undefined && props.shown ? bringUpToDate : undefined);
 

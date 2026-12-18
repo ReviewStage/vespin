@@ -21,6 +21,7 @@ import {
 } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
 import { taskRefSchema } from "./cli-task-ref.js";
+import { composerDraftClearSchema } from "./composer-draft-clear.js";
 import { fileMarkers, markersAsNames, unescapedMarkers } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
@@ -34,7 +35,13 @@ import {
   recordingComparisonSchema,
   recordingMarksReadSchema,
 } from "./recording-wire.js";
-import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
+import {
+  chosenIdSchema,
+  countedNumber,
+  LATEST_INSTANT,
+  memberRefSchema,
+  wireUuidSchema,
+} from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
 import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
@@ -1245,6 +1252,7 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
   revision: EffectSchema.optionalKey(countedNumber),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
   showLinked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
 }).check(
   EffectSchema.makeFilter(
     ({ id, text, clientKey, attachments, answers }) =>
@@ -1545,8 +1553,6 @@ export const inboxReadMarkRequestSchema = EffectSchema.Struct({
 });
 
 export type InboxReadMarkRequest = typeof inboxReadMarkRequestSchema.Type;
-
-export const LATEST_INSTANT = 8_640_000_000_000_000;
 
 export const inboxRemindRequestSchema = EffectSchema.Struct({
   until: EffectSchema.NullOr(countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT))),

@@ -30,7 +30,11 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { deleteThreadMessageQuotes } from "@repo/database/models/message-quotes";
 import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
-import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "@repo/database/models/task-stalls";
+import {
+  QUIET_TASK_SUBJECT,
+  quietTaskChecksTried,
+  tasksHeldByManagerAsk,
+} from "@repo/database/models/task-stalls";
 import {
   agentReachableBy,
   agentVisibleTo,
@@ -3706,11 +3710,37 @@ function keepWithdrawChat(
   });
 }
 
-function quietTaskArmedAfter(written: Option.Option<Pick<InboxItem, "agentId">>) {
-  return Option.match(written, {
-    onNone: () => Effect.void,
-    onSome: (item) => quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, item.agentId),
+function quietTasksArmedAround<A, E, R>(
+  itemId: string,
+  settle: Effect.Effect<Option.Option<A>, E, R>,
+  settledBy: (settled: A) => Option.Option<string>,
+): Effect.Effect<Option.Option<A>, E, R | DatabaseServices> {
+  return Effect.gen(function* () {
+    const held = yield* tasksHeldByManagerAsk(itemId).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a Manager's ask's held tasks were not read: ${failure._tag}`),
+          [],
+        ),
+      ),
+    );
+
+    const settled = yield* settle;
+
+    const agentId = Option.flatMap(settled, settledBy);
+
+    if (Option.isSome(agentId)) yield* quietTasksArmed(agentId.value, held);
+
+    return settled;
   });
+}
+
+function quietTasksArmed(agentId: string, held: readonly string[]) {
+  return Effect.andThen(quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, agentId), () =>
+    Effect.forEach(held, (taskId) => quietTaskChecksTried(QUIET_TASK_SUBJECT.TASK, taskId), {
+      discard: true,
+    }),
+  );
 }
 
 export function closeInboxItem(
@@ -3722,10 +3752,13 @@ export function closeInboxItem(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
+        yield* lockAgent(agent);
+        const open = yield* findAgentItemOfKey({ ...agent, key });
+        const held = Option.isSome(open) ? yield* tasksHeldByManagerAsk(open.value.id) : [];
         const now = yield* DateTime.nowAsDate;
         const closed = yield* closeItem({ ...agent, key, reason, now });
 
-        if (Option.isNone(closed)) return Option.none();
+        if (Option.isNone(closed)) return { closed: Option.none<InboxItem>(), held };
         const itemId = closed.value.id;
 
         const withdrawnNote =
@@ -3742,9 +3775,14 @@ export function closeInboxItem(
 
         yield* finishSettledAsksLater(withdrawn);
 
-        return Option.some(yield* itemAsWritten(agent.userId, itemId));
+        return { closed: Option.some(yield* itemAsWritten(agent.userId, itemId)), held };
       }),
     ),
+  ).pipe(
+    Effect.tap(({ closed, held }) =>
+      Option.isSome(closed) ? quietTasksArmed(agent.agentId, held) : Effect.void,
+    ),
+    Effect.map(({ closed }) => closed),
   );
 }
 
@@ -4193,12 +4231,16 @@ export function closeInboxItemAsMember(
 ): InboxFileWriteEffect<Option.Option<InboxItemWritten>> {
   return withAttachmentUploads(
     Effect.flatMap(memberFilesOf(note.files), (files) =>
-      closeAsMember(userId, itemId, revision, closeKey, {
-        text: note.text,
-        files,
-        id: note.id,
-        kept: note.kept === true,
-      }).pipe(Effect.tap((closed) => quietTaskArmedAfter(closed))),
+      quietTasksArmedAround(
+        itemId,
+        closeAsMember(userId, itemId, revision, closeKey, {
+          text: note.text,
+          files,
+          id: note.id,
+          kept: note.kept === true,
+        }),
+        (closed) => Option.some(closed.agentId),
+      ),
     ),
   );
 }
@@ -4411,7 +4453,7 @@ export function handOffInboxItem(
   revision: number,
   handOffKey: string,
 ): InboxStoreEffect<Option.Option<InboxItemWritten>> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+  const handOff = Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         const now = yield* DateTime.nowAsDate;
@@ -4440,6 +4482,8 @@ export function handOffInboxItem(
       }),
     ),
   );
+
+  return quietTasksArmedAround(itemId, handOff, (handed) => Option.some(handed.agentId));
 }
 
 export function withdrawInboxHandOff(
@@ -4553,7 +4597,7 @@ export function acknowledgeInboxItem(
   revision: number,
   answerKey: string,
 ): InboxStoreEffect<Option.Option<InboxItemWritten>> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+  const nod = Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         const now = yield* DateTime.nowAsDate;
@@ -4572,7 +4616,9 @@ export function acknowledgeInboxItem(
         }));
       }),
     ),
-  ).pipe(Effect.tap((nodded) => quietTaskArmedAfter(nodded)));
+  );
+
+  return quietTasksArmedAround(itemId, nod, (nodded) => Option.some(nodded.agentId));
 }
 
 export const INBOX_ASK_ANSWER = {
@@ -4611,8 +4657,13 @@ export function answerInboxAsk(
 ): InboxFileWriteEffect<Option.Option<InboxAskAnswered>> {
   return withAttachmentUploads(
     Effect.flatMap(memberFilesOf(sent.files ?? []), (files) =>
-      answerAsk(userId, itemId, sent, files, refusalOf).pipe(
-        Effect.tap((answered) => quietTaskArmedAfter(Option.map(answered, (each) => each.item))),
+      quietTasksArmedAround(
+        itemId,
+        answerAsk(userId, itemId, sent, files, refusalOf),
+        (answered) =>
+          answered.outcome === INBOX_ASK_ANSWER.TAKEN
+            ? Option.some(answered.item.agentId)
+            : Option.none(),
       ),
     ),
   );

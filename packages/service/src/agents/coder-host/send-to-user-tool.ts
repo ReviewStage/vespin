@@ -72,10 +72,12 @@ import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
 import { causeOfChatAsk } from "./from-message.js";
 import {
   askWords,
+  bodyFiles,
+  type EmbedTerms,
   openAskStanding,
   pictureWords,
+  placeChatAsk,
   postChatAsk,
-  readableBodyFiles,
   readyChatAsk,
   type ThreadPoster,
 } from "./inbox.js";
@@ -135,6 +137,8 @@ const SEND_TO_USER_INPUT = Schema.Struct({
 });
 
 const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
+
+const CHAT_EMBEDS: EmbedTerms = { lead: "Not sent:", pdf: false };
 
 const CHAT_THREAD_WORDS =
   "Reply in threads: set thread_ts to the parent message id when answering or following up; omit it only for a new topic.";
@@ -601,27 +605,39 @@ export function sentToUser(
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(askCause.failure));
     }
 
-    const asked =
+    const post =
       ask === undefined
         ? undefined
-        : yield* readyChatAsk(
-            poster,
-            input,
-            {
-              title: title ?? titleOf(text),
-              body: text,
-              ask,
-              ...(to === undefined ? undefined : { to }),
-            },
-            sandbox,
-          );
+        : {
+            title: title ?? titleOf(text),
+            body: text,
+            ask,
+            ...(to === undefined ? undefined : { to }),
+          };
+
+    const place = post === undefined ? undefined : yield* placeChatAsk(poster, input, post);
+
+    if (place !== undefined && Result.isFailure(place)) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(place.failure));
+    }
+
+    const named =
+      Option.isSome(sentBefore) && ask === undefined
+        ? Result.succeed({ body: text, files: [] })
+        : yield* bodyFiles(poster, text, sandbox, CHAT_EMBEDS);
+
+    if (Result.isFailure(named)) return agentToolRejected(named.failure);
+
+    const asked =
+      post === undefined || place === undefined
+        ? undefined
+        : yield* readyChatAsk(poster, post, place.success, named.success, sandbox);
 
     if (asked !== undefined && Result.isFailure(asked)) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(asked.failure));
     }
 
-    const files =
-      asked === undefined ? yield* readableBodyFiles(poster, text, sandbox) : asked.success.files;
+    const { files } = named.success;
 
     const chatPictures =
       files.length === 0 || Option.isSome(sentBefore)

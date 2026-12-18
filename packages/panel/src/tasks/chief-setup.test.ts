@@ -230,8 +230,8 @@ test("the reader's Chief of Staff, where the models' read failed with none liste
   assert.deepEqual(sent, []);
 });
 
-test("a Chief of Staff's message asking the reader, with no reply yet, says Asked you under it", async () => {
+test("a Chief of Staff's message asking the reader, with no reply yet, says Needs you under it", async () => {
   const { container } = await openChief([ASKED]);
 
-  assert.match(container.textContent ?? "", /Asked you/u);
+  assert.match(container.textContent ?? "", /Needs you/u);
 });

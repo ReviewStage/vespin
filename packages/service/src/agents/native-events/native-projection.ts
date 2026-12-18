@@ -115,6 +115,8 @@ const NativeProjectionSchema = Schema.Struct({
   rateLimit: Schema.optionalKey(Schema.String),
   rateLimitResetsAt: Schema.optionalKey(Schema.Number),
   quotaResetsAt: Schema.optionalKey(Schema.Number),
+  refused: Schema.optionalKey(Schema.Boolean),
+  sessionLost: Schema.optionalKey(Schema.Boolean),
   metered: Schema.optionalKey(UsageSchema),
   keptAliveAt: Schema.optionalKey(Schema.Number),
   warm: Schema.optionalKey(Schema.Boolean),
@@ -239,6 +241,7 @@ export type NativeWrite =
       readonly detail: string;
       readonly expected: boolean;
       readonly refused: boolean;
+      readonly unopened?: true;
     }
   | { readonly kind: typeof NATIVE_WRITE.RETRY; readonly turnId: string; readonly replay?: true }
   | { readonly kind: typeof NATIVE_WRITE.WAIT; readonly turnId: string; readonly until: number }
@@ -598,18 +601,26 @@ class Fold {
 
   #endedTurn(
     moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.ENDED }>,
-  ): { readonly turn: Turn; readonly openedForEnd: boolean } | undefined {
+  ):
+    | { readonly turn: Turn; readonly openedForEnd: boolean }
+    | { readonly unopened: string }
+    | undefined {
     const held = this.state.turn;
 
     if (held !== undefined) return { turn: held, openedForEnd: false };
 
     if (moment.launchFailed !== true || this.#warmHere()) return undefined;
+    const queued = this.#context.queuedTurnId;
 
-    if (this.#context.queuedTurnId === undefined) {
+    if (queued === undefined) {
       this.#context.report(`A launch with no turn under way ended: ${moment.detail ?? "failed"}`);
 
       return undefined;
     }
+
+    const { refused, sessionLost } = this.state;
+
+    if (refused !== true && sessionLost !== true) return { unopened: queued };
 
     return { turn: this.turn(), openedForEnd: true };
   }
@@ -617,7 +628,7 @@ class Fold {
   #warmHere(): boolean {
     const { warm, warmLaunch } = this.state;
 
-    return warm === true && (warmLaunch === undefined || warmLaunch === this.#context.attempt);
+    return warm === true && warmLaunch === this.#context.attempt;
   }
 
   #ended(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.ENDED }>): void {
@@ -629,6 +640,8 @@ class Fold {
       rateLimit,
       rateLimitResetsAt,
       quotaResetsAt,
+      refused: launchRefused,
+      sessionLost: launchSessionLost,
       ...cold
     } = this.state;
 
@@ -636,9 +649,25 @@ class Fold {
       moment.warm === true ? { ...cold, warm: true, warmLaunch: this.#context.attempt } : cold;
 
     if (ended === undefined) return;
+
+    if ("unopened" in ended) {
+      const detail = [moment.detail, rateLimit].filter((word) => word !== undefined).join("; ");
+      this.writes.push({
+        kind: NATIVE_WRITE.FAILED,
+        turnId: ended.unopened,
+        failure: TURN_FAILURE.RUNNER_LOST,
+        detail,
+        expected: rateLimit !== undefined,
+        refused: false,
+        unopened: true,
+      });
+
+      return;
+    }
+
     let turn = this.#closed(ended.turn);
 
-    if (this.#replayed(turn, ended.openedForEnd, moment.ending)) return;
+    if (this.#replayed(turn, moment.ending, launchSessionLost === true)) return;
 
     if (
       this.#retried(turn, ended.openedForEnd, moment.ending, rateLimitResetsAt ?? quotaResetsAt)
@@ -653,23 +682,24 @@ class Fold {
     const status = statusOf(moment.ending, turn.failure ?? turn.refusing);
     const failed = status === RUN_STATUS.FAILED;
     const refusal = turn.refusal === true || turn.refusing !== undefined;
+    const refused = turn.refused === true || launchRefused === true;
 
-    const failure = ended.openedForEnd
-      ? TURN_FAILURE.RUNNER_LOST
-      : turn.limited === true
-        ? TURN_FAILURE.PLAN_LIMIT
-        : refusal
-          ? TURN_FAILURE.REFUSAL
-          : TURN_FAILURE.MODEL;
+    const failure =
+      ended.openedForEnd && !refused
+        ? TURN_FAILURE.RUNNER_LOST
+        : turn.limited === true
+          ? TURN_FAILURE.PLAN_LIMIT
+          : refusal
+            ? TURN_FAILURE.REFUSAL
+            : TURN_FAILURE.MODEL;
 
-    const credentialRefused =
-      turn.refused !== true
-        ? undefined
-        : this.#context.ownKey
-          ? CODER_REFUSAL.ACCOUNT_KEY_REFUSED
-          : this.#context.machineLogin === true
-            ? CODER_REFUSAL.MACHINE_SIGNED_OUT
-            : undefined;
+    const credentialRefused = !refused
+      ? undefined
+      : this.#context.ownKey
+        ? CODER_REFUSAL.ACCOUNT_KEY_REFUSED
+        : this.#context.machineLogin === true
+          ? CODER_REFUSAL.MACHINE_SIGNED_OUT
+          : undefined;
 
     const detail = [
       credentialRefused,
@@ -710,7 +740,7 @@ class Fold {
           refusal ||
           turn.planExcludesModel === true ||
           turn.reconnecting !== undefined,
-        refused: turn.refused === true,
+        refused,
       });
     }
 
@@ -766,10 +796,10 @@ class Fold {
     return true;
   }
 
-  #replayed(turn: Turn, openedForEnd: boolean, ending: NativeEnding): boolean {
-    if (turn.sessionLost !== true || turn.replayed === true) return false;
+  #replayed(turn: Turn, ending: NativeEnding, launchSessionLost: boolean): boolean {
+    if ((turn.sessionLost !== true && !launchSessionLost) || turn.replayed === true) return false;
 
-    if (openedForEnd || ending === NATIVE_ENDING.STOPPED) return false;
+    if (ending === NATIVE_ENDING.STOPPED) return false;
 
     const {
       failure: _failure,
@@ -837,6 +867,7 @@ class Fold {
         const turn = this.state.turn;
 
         if (turn !== undefined) this.#setTurn({ ...turn, sessionLost: true });
+        else this.state = { ...this.state, sessionLost: true };
 
         return;
       }
@@ -1012,11 +1043,17 @@ class Fold {
 
         if (turn !== undefined && moment.status === PLAN_STATUS.LIMIT_REACHED) {
           this.#setTurn({ ...turn, limited: true });
-        } else if (turn !== undefined && moment.status === PLAN_STATUS.VERIFIED) {
-          const { limited: _limited, ...verified } = turn;
-          this.#setTurn(verified);
-        } else if (turn !== undefined && REFUSED_STATUSES.has(moment.status)) {
-          this.#setTurn({ ...turn, refused: true });
+        } else if (moment.status === PLAN_STATUS.VERIFIED) {
+          const { refused: _refused, ...verifiedState } = this.state;
+          this.state = verifiedState;
+
+          if (turn !== undefined) {
+            const { limited: _limited, ...verified } = turn;
+            this.#setTurn(verified);
+          }
+        } else if (REFUSED_STATUSES.has(moment.status)) {
+          if (turn !== undefined) this.#setTurn({ ...turn, refused: true });
+          else this.state = { ...this.state, refused: true };
         }
 
         this.writes.push({

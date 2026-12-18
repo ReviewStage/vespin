@@ -1,5 +1,6 @@
 import { Equal } from "effect";
 import { type AgentAttachment, base64Bytes } from "./agent-wire.js";
+import type { ComposerDraftClear } from "./composer-draft-clear.js";
 import type {
   ComposerDraftFileParams,
   ComposerDraftPutParams,
@@ -300,7 +301,8 @@ export interface ComposerDraftSync {
     text: string,
     files?: readonly AgentAttachment[],
   ) => void;
-  readonly clearAgentDraftOnSend: (workspaceId: string, place: AgentDraftPlace) => void;
+  readonly clearAgentDraftOnSend: (place: AgentDraftPlace) => ComposerDraftClear;
+  readonly clearAgentDraft: (workspaceId: string, place: AgentDraftPlace) => void;
   readonly flushAgentDraft: (agentId: string, thread: string | undefined) => void;
   readonly noteInboxDraft: (
     workspaceId: string,
@@ -308,7 +310,8 @@ export interface ComposerDraftSync {
     draft: InboxDraft,
     revision?: number | undefined,
   ) => void;
-  readonly clearInboxDraftOnSend: (workspaceId: string, place: InboxDraftPlace) => void;
+  readonly clearInboxDraftOnSend: (place: InboxDraftPlace) => ComposerDraftClear;
+  readonly clearInboxDraft: (workspaceId: string, place: InboxDraftPlace) => void;
   readonly flushInboxDraft: (itemId: string) => void;
   readonly reconcile: (rows: readonly ComposerDraftRow[]) => void;
   readonly flushAll: () => void;
@@ -714,7 +717,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     setAgentPending(place.agentId, place.thread, { cancel: cancelPending, flush });
   };
 
-  const clearAgentDraftOnSend = (workspaceId: string, place: AgentDraftPlace): void => {
+  const clearAgentDraftOnSend = (place: AgentDraftPlace): ComposerDraftClear => {
     const prev = agentStampOf(place.agentId, place.thread);
     cancelAgentPending(place.agentId, place.thread);
     const stamp = sentLocalStamp(prev, now());
@@ -722,14 +725,15 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     const placeKey = composerDraftPlaceKey(place);
     cloudFiles.delete(placeKey);
 
+    return { placeKey, updatedAt: stamp.updatedAt };
+  };
+
+  const clearAgentDraft = (workspaceId: string, place: AgentDraftPlace): void => {
+    const prev = agentStampOf(place.agentId, place.thread);
+    const cleared = clearAgentDraftOnSend(place);
+
     if (prev?.hadRemote === true || prev?.dirty === true) {
-      enqueueWrite(placeKey, () =>
-        transport?.remove({
-          workspaceId,
-          placeKey,
-          updatedAt: stamp.updatedAt,
-        }),
-      );
+      enqueueWrite(cleared.placeKey, () => transport?.remove({ workspaceId, ...cleared }));
     }
   };
 
@@ -784,22 +788,22 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     inboxPending.set(place.itemId, { cancel: cancelPending, flush });
   };
 
-  const clearInboxDraftOnSend = (workspaceId: string, place: InboxDraftPlace): void => {
-    const prev = inboxStamps.get(place.itemId);
+  const clearInboxDraftOnSend = (place: InboxDraftPlace): ComposerDraftClear => {
     cancelInboxPending(place.itemId);
-    const stamp = sentLocalStamp(prev, now());
+    const stamp = sentLocalStamp(inboxStamps.get(place.itemId), now());
     inboxStamps.set(place.itemId, stamp);
     const placeKey = composerDraftPlaceKey(place);
     cloudFiles.delete(placeKey);
 
+    return { placeKey, updatedAt: stamp.updatedAt };
+  };
+
+  const clearInboxDraft = (workspaceId: string, place: InboxDraftPlace): void => {
+    const prev = inboxStamps.get(place.itemId);
+    const cleared = clearInboxDraftOnSend(place);
+
     if (prev?.hadRemote === true || prev?.dirty === true) {
-      enqueueWrite(placeKey, () =>
-        transport?.remove({
-          workspaceId,
-          placeKey,
-          updatedAt: stamp.updatedAt,
-        }),
-      );
+      enqueueWrite(cleared.placeKey, () => transport?.remove({ workspaceId, ...cleared }));
     }
   };
 
@@ -1016,9 +1020,11 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     },
     noteAgentDraft,
     clearAgentDraftOnSend,
+    clearAgentDraft,
     flushAgentDraft,
     noteInboxDraft,
     clearInboxDraftOnSend,
+    clearInboxDraft,
     flushInboxDraft,
     reconcile,
     flushAll,

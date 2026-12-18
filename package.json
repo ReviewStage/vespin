@@ -27,6 +27,8 @@
     "prepare": "husky",
     "probe:claude-code": "pnpm --filter @repo/claude-code-probe probe",
     "release:macos": "./scripts/release-macos.sh",
+    "demo": "./scripts/run.sh --instance demo --fixture lived-in",
+    "demo:check": "tsx tools/polish/demo-check.ts",
     "see": "tsx tools/polish/see.ts",
     "tips:clips": "tsx tools/polish/tip-clips.ts",
     "start": "pnpm --filter @repo/desktop start",
@@ -39,7 +41,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@oxlint/plugins": "1.95.0",
-    "@withturnstile/select": "0.1.15",
+    "@withturnstile/select": "0.1.16",
     "effect": "catalog:",
     "husky": "9.1.7",
     "knip": "6.48.0",

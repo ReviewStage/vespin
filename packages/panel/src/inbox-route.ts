@@ -8,7 +8,12 @@ import { useSelector } from "@tanstack/react-store";
 import { useCallback, useMemo } from "react";
 import { listedInboxChoice } from "./inbox-choice.js";
 import { useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
-import { ROUTED_PLACE, useWindowPlaceOf, type WindowPlace } from "./places/routed-places.js";
+import {
+  ROUTED_PLACE,
+  useWindowPlaceNow,
+  useWindowPlaceOf,
+  type WindowPlace,
+} from "./places/routed-places.js";
 import { useTaskListCollections, useTaskListRow } from "./task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "./tasks/agent-reads.js";
 import { type KeptInboxItem, keptInboxItemIn } from "./tasks/use-inbox-items.js";
@@ -255,13 +260,15 @@ export function useInboxRoute(): InboxRoute {
 
 export function useInboxMailThread(managerId?: string): InboxMailThread {
   const navigate = useNavigate();
-  const workspace = useWindowPlaceOf((here) => mailAt(here, managerId)?.workspace);
+  const placeNow = useWindowPlaceNow();
   const thread = useWindowPlaceOf((here) => mailAt(here, managerId)?.thread);
 
   return useMemo(
     () => ({
       thread,
       onThread: (key, replace) => {
+        const workspace = mailAt(placeNow(), managerId)?.workspace;
+
         if (workspace === undefined || key === thread) return;
         void navigate({
           ...mailListAt(workspace, managerId),
@@ -270,7 +277,7 @@ export function useInboxMailThread(managerId?: string): InboxMailThread {
         });
       },
     }),
-    [navigate, workspace, thread, managerId],
+    [navigate, placeNow, thread, managerId],
   );
 }
 

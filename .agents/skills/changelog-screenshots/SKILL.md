@@ -5,8 +5,8 @@ description: Take the CHANGELOG.md screenshots for a Vespin release, or redo an 
 
 # Changelog screenshots
 
-The rules every picture follows are in the comment atop `CHANGELOG.md`; this
-is how to meet them. A release's pictures come from its own build: the commit
+The rules every picture follows are in `.github/RELEASE.md` (Write the
+changelog entry); this is how to meet them. A release's pictures come from its own build: the commit
 the release's tag (`v<version>`, what shipped), or for a release not yet
 tagged, the head of its version pull request. The
 work is in four parts: plan the shots, stage them in a throwaway patch, build

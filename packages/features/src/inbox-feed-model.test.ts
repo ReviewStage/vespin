@@ -483,6 +483,13 @@ test("a Manager's card whose asks were answered and resolved reads as answered, 
     handling: FEED_HANDLING.HANDLED,
     settled: "Answered",
   });
+  expect(feedEntryMark(manager, READER, 100)).toMatchObject({
+    label: "Answered",
+    reason: undefined,
+  });
+  expect(managerThreadReason(manager.thread, [resolved.item, answered.item], READER, 100)).toBe(
+    undefined,
+  );
 });
 
 test("a Manager's card with no ask reads as done while no message is newer than the reader's mark", () => {

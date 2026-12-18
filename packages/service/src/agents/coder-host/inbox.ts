@@ -105,7 +105,12 @@ import {
   storeSandboxBodyFile,
   storeSandboxMedia,
 } from "./inbox-image.js";
-import { KEPT_PICTURE_REFUSAL, keptAddressesIn, readNamedPicture } from "./inbox-kept-picture.js";
+import {
+  isCutShortId,
+  KEPT_PICTURE_REFUSAL,
+  keptAddressesIn,
+  readNamedPicture,
+} from "./inbox-kept-picture.js";
 import { withdrawChatOf } from "./manager-chat-line.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
@@ -147,10 +152,11 @@ export function askWords(words: string): string {
 
 export function pictureWords(kept: { readonly pdf: boolean }): string {
   return (
-    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id, the attachment id of a picture in your own conversation (such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images), or a ${AGENT_TOOL.READ_TASK} picture address (copied in): ` +
+    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id (the whole 36-character id, never a prefix), the attachment id of a picture in your own conversation (such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images), or a ${AGENT_TOOL.READ_TASK} picture address (copied in): ` +
     `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4 video or WAV/MP3/M4A/AAC/Ogg audio ≤${MAX_VIDEO_MB} MB` +
     (kept.pdf ? `, or PDF ≤${MAX_PDF_MB} MB` : "") +
-    `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} per message (adjacent items show side by side). `
+    `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} per message (adjacent items show side by side). ` +
+    "An embed that does not resolve refuses the whole call, naming each and why. "
   );
 }
 
@@ -344,7 +350,6 @@ export const INBOX_REFUSAL = {
     "an option's media is {path, caption}, {page, version} with the version show_page answered, or {url, label}.",
   NO_TITLE:
     "Not posted: you have no thread under that key, and the first post under a key names its title.",
-  TOO_MANY_PICTURES: `Not posted: a message draws at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} pictures from your sandbox.`,
   NO_OPTIONS: "Not posted: a decide's options each stand under a label of their own.",
   NONE_OFFERED: `Not posted: an option carrying media may not be labeled "${NONE_OF_THESE}", which the reader is offered beside your options already.`,
   TOO_MUCH_MEDIA: `Not posted: a decide's option media and the message's own pictures total at most ${INBOX_BOUNDS.MAX_ASK_MEDIA} pieces.`,
@@ -442,19 +447,46 @@ function namesChatMessage(input: UnparsedWireValue): boolean {
 }
 
 const PICTURE_REFUSALS: SandboxImageRefusals = {
-  NO_FILE: "Not posted: a picture names no file in your sandbox:",
+  NO_FILE: "names no file in your sandbox:",
   NOT_IMAGE:
-    "Not posted: a picture names a file that is not a PNG, JPEG, or WebP image, a WebM or H.264 MP4 video that states its size, a WAV, MP3, M4A, AAC, or Ogg sound clip, or a PDF:",
-  TOO_LARGE: `Not posted: a picture names a file larger than ${MAX_PICTURE_MB} MB, a video or a sound clip larger than ${MAX_VIDEO_MB} MB, or a PDF larger than ${MAX_PDF_MB} MB; render it smaller, or record a shorter flow or clip:`,
-  UNREADABLE: "Not posted: a picture's file could not be read from your sandbox:",
+    "names a file that is not a PNG, JPEG, or WebP image, a WebM or H.264 MP4 video that states its size, a WAV, MP3, M4A, AAC, or Ogg sound clip, or a PDF:",
+  TOO_LARGE: `names a file larger than ${MAX_PICTURE_MB} MB, a video or a sound clip larger than ${MAX_VIDEO_MB} MB, or a PDF larger than ${MAX_PDF_MB} MB; render it smaller, or record a shorter flow or clip:`,
+  UNREADABLE: "names a file that could not be read from your sandbox:",
 };
 
 const KEPT_TOO_LARGE = `names a picture by id larger than ${MAX_PDF_MB} MB, or a video or a sound clip larger than ${MAX_VIDEO_MB} MB, the most a post holds; render it smaller, or record a shorter flow or clip:`;
 
-const KEPT_SIZE_REFUSAL = {
-  BODY: `Not posted: a picture ${KEPT_TOO_LARGE}`,
-  OPTION: `Not posted: an option's media ${KEPT_TOO_LARGE}`,
-} as const;
+const UNDRAWN_PDF =
+  "names a PDF, which a chat message does not draw; draw a picture of it instead:";
+
+const OPTION_MEDIA_REFUSED = "Not posted: an option's media";
+
+export interface EmbedTerms {
+  readonly lead: string;
+  readonly pdf: boolean;
+}
+
+const POST_EMBEDS: EmbedTerms = { lead: "Not posted:", pdf: true };
+
+function cutShortOr(
+  failure: string,
+  refusals: SandboxImageRefusals,
+  lead: string,
+  path: string,
+): string {
+  return failure.startsWith(refusals.NO_FILE) && isCutShortId(path)
+    ? `${lead}${KEPT_PICTURE_REFUSAL.CUT_SHORT} ${path}`
+    : failure;
+}
+
+function embedsRefusal(lead: string, failures: readonly string[]): string {
+  const [only] = failures;
+
+  if (failures.length === 1 && only !== undefined) return `${lead} a picture ${only}`;
+  const each = failures.map((failure) => `\n- a picture ${failure}`).join("");
+
+  return `${lead} ${failures.length} of the message's pictures do not resolve; fix each and call again:${each}`;
+}
 
 const OPTION_FILE_REFUSALS: SandboxImageRefusals = {
   NO_FILE: "Not posted: an option's media names no file in your sandbox:",
@@ -765,7 +797,7 @@ function storeRefusal(refusal: InboxPostRefusal): string {
   }
 }
 
-interface BodyFiles {
+export interface BodyFiles {
   readonly body: string;
   readonly files: readonly InboxBodyPicture[];
 }
@@ -799,15 +831,19 @@ function bodyFile(
         ? Effect.succeed(kept)
         : Effect.map(
             storeSandboxBodyFile(sandbox, path, PICTURE_REFUSALS),
-            Result.map((file) => ({ ...file, path, name: posix.basename(path) || path })),
+            (read): Result.Result<InboxBodyPicture, string> =>
+              Result.isFailure(read)
+                ? Result.fail(cutShortOr(read.failure, PICTURE_REFUSALS, "", path))
+                : Result.succeed({ ...read.success, path, name: posix.basename(path) || path }),
           ),
   );
 }
 
-function bodyFiles(
+export function bodyFiles(
   poster: ThreadPoster,
   body: string,
   sandbox: InboxSandboxDoor,
+  terms: EmbedTerms,
 ): Effect.Effect<
   Result.Result<BodyFiles, string>,
   StoreFailure | BlobStoreFailure,
@@ -816,20 +852,32 @@ function bodyFiles(
   const paths = [...inboxSandboxPicturePaths(body), ...keptAddressesIn(body)];
 
   if (paths.length > INBOX_BOUNDS.MAX_MESSAGE_PICTURES) {
-    return Effect.succeed(Result.fail(INBOX_REFUSAL.TOO_MANY_PICTURES));
+    return Effect.succeed(
+      Result.fail(
+        `${terms.lead} a message draws at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} pictures.`,
+      ),
+    );
   }
 
   return Effect.gen(function* () {
     const read: InboxBodyPicture[] = [];
+    const failures: string[] = [];
 
     for (const path of paths) {
       const file = yield* bodyFile(poster, path, sandbox);
 
-      if (Result.isFailure(file)) return Result.fail(file.failure);
-
-      if (overPostedBytes(file.success)) return Result.fail(`${KEPT_SIZE_REFUSAL.BODY} ${path}`);
-      read.push(file.success);
+      if (Result.isFailure(file)) {
+        failures.push(file.failure);
+      } else if (overPostedBytes(file.success)) {
+        failures.push(`${KEPT_TOO_LARGE} ${path}`);
+      } else if (!terms.pdf && file.success.contentType === INBOX_FILE_TYPE.PDF) {
+        failures.push(`${UNDRAWN_PDF} ${path}`);
+      } else {
+        read.push(file.success);
+      }
     }
+
+    if (failures.length > 0) return Result.fail(embedsRefusal(terms.lead, failures));
 
     const pdfs = new Set(
       read.flatMap((file) => (file.contentType === INBOX_FILE_TYPE.PDF ? [file.path] : [])),
@@ -838,33 +886,6 @@ function bodyFiles(
     const words = pdfs.size === 0 ? body : withoutSandboxPictures(body, (path) => pdfs.has(path));
 
     return Result.succeed({ body: words, files: read });
-  });
-}
-
-export function readableBodyFiles(
-  poster: ThreadPoster,
-  body: string,
-  sandbox: InboxSandboxDoor,
-): Effect.Effect<
-  readonly InboxBodyPicture[],
-  StoreFailure | BlobStoreFailure,
-  DatabaseServices | AttachmentUploads
-> {
-  const paths = [...inboxSandboxPicturePaths(body), ...keptAddressesIn(body)].slice(
-    0,
-    INBOX_BOUNDS.MAX_MESSAGE_PICTURES,
-  );
-
-  return Effect.gen(function* () {
-    const read: InboxBodyPicture[] = [];
-
-    for (const path of paths) {
-      const file = yield* bodyFile(poster, path, sandbox);
-
-      if (Result.isSuccess(file)) read.push(file.success);
-    }
-
-    return read;
   });
 }
 
@@ -900,7 +921,9 @@ function keptOptionUrl(
     if (read === undefined) return link;
 
     if (Result.isFailure(read)) {
-      return read.failure.startsWith(KEPT_PICTURE_REFUSAL.PDF) ? link : Result.fail(read.failure);
+      return read.failure.startsWith(KEPT_PICTURE_REFUSAL.PDF)
+        ? link
+        : Result.fail(`${OPTION_MEDIA_REFUSED} ${read.failure}`);
     }
 
     return (yield* pictureOption(read.success, label)) ?? link;
@@ -945,9 +968,7 @@ function namedOptionPicture(
 
     if (Result.isFailure(read)) return Result.fail(read.failure);
 
-    if (overPostedBytes(read.success)) {
-      return Result.fail(`${KEPT_SIZE_REFUSAL.OPTION} ${path}`);
-    }
+    if (overPostedBytes(read.success)) return Result.fail(`${KEPT_TOO_LARGE} ${path}`);
 
     return (
       (yield* pictureOption(read.success, caption)) ??
@@ -972,35 +993,39 @@ function keptOptionMedia(
   const { path } = posted;
 
   const fromSandbox: Effect.Effect<KeptOptionPiece, BlobStoreFailure, AttachmentUploads> =
-    Effect.map(
-      storeSandboxMedia(sandbox, path, OPTION_FILE_REFUSALS),
-      Result.map((read) => {
-        const file = { ...read, name: posix.basename(path) || path };
-        const caption = posted.caption === undefined ? {} : { caption: posted.caption };
+    Effect.map(storeSandboxMedia(sandbox, path, OPTION_FILE_REFUSALS), (read) => {
+      if (Result.isFailure(read)) {
+        return Result.fail(
+          cutShortOr(read.failure, OPTION_FILE_REFUSALS, `${OPTION_MEDIA_REFUSED} `, path),
+        );
+      }
 
-        const media = {
-          type: INBOX_OPTION_MEDIA.FILE,
-          attachmentId: file.stored.id,
-          mediaType: file.contentType,
-          ...caption,
-        };
+      const file = { ...read.success, name: posix.basename(path) || path };
+      const caption = posted.caption === undefined ? {} : { caption: posted.caption };
 
-        return { media, file };
-      }),
-    );
+      const media = {
+        type: INBOX_OPTION_MEDIA.FILE,
+        attachmentId: file.stored.id,
+        mediaType: file.contentType,
+        ...caption,
+      };
+
+      return Result.succeed({ media, file });
+    });
 
   return Effect.flatMap(namedOptionPicture(agent, path, posted.caption), (named) => {
     if (named === undefined) return fromSandbox;
 
-    if (Result.isSuccess(named) || !named.failure.startsWith(KEPT_PICTURE_REFUSAL.UNREACHED)) {
-      return Effect.succeed(named);
-    }
+    if (Result.isSuccess(named)) return Effect.succeed(named);
+    const refused: KeptOptionPiece = Result.fail(`${OPTION_MEDIA_REFUSED} ${named.failure}`);
+
+    if (!named.failure.startsWith(KEPT_PICTURE_REFUSAL.UNREACHED)) return Effect.succeed(refused);
 
     return Effect.map(
       fromSandbox,
       (read): KeptOptionPiece =>
         Result.isFailure(read) && read.failure.startsWith(OPTION_FILE_REFUSALS.NO_FILE)
-          ? named
+          ? refused
           : read,
     );
   });
@@ -1086,7 +1111,7 @@ function optionMedia(
   });
 }
 
-interface ThreadPlace {
+export interface ThreadPlace {
   readonly addresseeId?: string;
 }
 
@@ -1204,6 +1229,37 @@ export interface ReadyPost {
   readonly options: KeptOptionMedia;
 }
 
+function placedPost(
+  agent: ThreadPoster,
+  input: UnparsedWireValue,
+  post: UnkeyedPost,
+  key: string | undefined,
+): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
+  const refused = postRefusal(input, post);
+
+  if (refused !== undefined) return Effect.succeed(Result.fail(refused));
+
+  return placeOf(agent, post, key);
+}
+
+function readiedPost(
+  agent: ThreadPoster,
+  post: UnkeyedPost,
+  place: ThreadPlace,
+  named: BodyFiles,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<
+  Result.Result<ReadyPost, string>,
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices | AttachmentUploads
+> {
+  const { body, files } = named;
+
+  return Effect.map(optionMedia(agent, post.ask, body, files.length, sandbox), (options) =>
+    Result.map(options, (kept) => ({ post: { ...post, body }, place, files, options: kept })),
+  );
+}
+
 function readyPost(
   agent: ThreadPoster,
   input: UnparsedWireValue,
@@ -1215,28 +1271,15 @@ function readyPost(
   StoreFailure | BlobStoreFailure,
   DatabaseServices | AttachmentUploads
 > {
-  const refused = postRefusal(input, post);
-
-  if (refused !== undefined) return Effect.succeed(Result.fail(refused));
-
   return Effect.gen(function* () {
-    const place = yield* placeOf(agent, post, key);
+    const place = yield* placedPost(agent, input, post, key);
 
     if (Result.isFailure(place)) return Result.fail(place.failure);
-    const named = yield* bodyFiles(agent, post.body, sandbox);
+    const named = yield* bodyFiles(agent, post.body, sandbox, POST_EMBEDS);
 
     if (Result.isFailure(named)) return Result.fail(named.failure);
-    const { body, files } = named.success;
-    const options = yield* optionMedia(agent, post.ask, body, files.length, sandbox);
 
-    if (Result.isFailure(options)) return Result.fail(options.failure);
-
-    return Result.succeed({
-      post: { ...post, body },
-      place: place.success,
-      files,
-      options: options.success,
-    });
+    return yield* readiedPost(agent, post, place.success, named.success, sandbox);
   });
 }
 
@@ -1331,13 +1374,18 @@ export function postToInbox(
   );
 }
 
+export function placeChatAsk(agent: ThreadPoster, input: UnparsedWireValue, post: UnkeyedPost) {
+  return placedPost(agent, input, post, undefined);
+}
+
 export function readyChatAsk(
   agent: ThreadPoster,
-  input: UnparsedWireValue,
   post: UnkeyedPost,
+  place: ThreadPlace,
+  named: BodyFiles,
   sandbox: InboxSandboxDoor,
 ) {
-  return readyPost(agent, input, post, undefined, sandbox);
+  return readiedPost(agent, post, place, named, sandbox);
 }
 
 export function postChatAsk(

@@ -31,7 +31,7 @@ import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recordin
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { m4aBytes, mp4Bytes, mp4Padded, pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Result } from "effect";
 import { ACTION_RESULT_STATUS, MESSAGE_ROLE } from "../../core.js";
 import { type InboxAgent, readInboxAttachment, taskInboxItems } from "../../inbox/inbox-store.js";
 import { keepDescriptionFileBytes, keepPictureBytesOne } from "../../storage/attachment-keeps.js";
@@ -39,12 +39,12 @@ import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { CODER } from "./bounds.js";
 import {
+  bodyFiles,
   INBOX_REFUSAL,
   type InboxListResult,
   type InboxReadResult,
   listThreads,
   postToInbox,
-  readableBodyFiles,
   readThread,
   type ThreadPoster,
 } from "./inbox.js";
@@ -215,6 +215,8 @@ const input = (value: WireBoundaryInput) => unparsedWire(value);
 
 const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
+const CHAT_EMBEDS = { lead: "Not sent:", pdf: false } as const;
+
 const sandboxHolding =
   (path: string, bytes: Uint8Array): InboxSandboxDoor =>
   () =>
@@ -302,7 +304,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
 
           assert.equal(
             refusalOf(yield* post(agent, drawing)),
-            `${KEPT_PICTURE_REFUSAL.UNREACHED} ${id}`,
+            `Not posted: a picture ${KEPT_PICTURE_REFUSAL.UNREACHED} ${id}`,
           );
         }
 
@@ -365,12 +367,15 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         expect(new Uint8Array(blobs.bytesOf(Option.getOrThrow(copy).body))).toEqual(before);
 
         const own = yield* withAttachmentUploads(
-          readableBodyFiles(teammate, drawing.body, noSandbox),
+          bodyFiles(teammate, drawing.body, noSandbox, CHAT_EMBEDS),
         );
 
-        expect(own.map((file) => ({ marks: file.marks, before: file.pair?.before.marks }))).toEqual(
-          [{ marks: AFTER_MARKS, before: BEFORE_MARKS }],
-        );
+        expect(
+          Result.getOrThrow(own).files.map((file) => ({
+            marks: file.marks,
+            before: file.pair?.before.marks,
+          })),
+        ).toEqual([{ marks: AFTER_MARKS, before: BEFORE_MARKS }]);
       }),
   );
 
@@ -393,7 +398,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
   );
 
   it.effect(
-    "a Manager's chat message copies any picture kept beside its own transcript, a computer tool's window among them, but never another agent's it did not show",
+    "a Manager's chat message copies any picture kept beside its own transcript, a computer tool's window among them, but refuses another agent's it did not show",
     () =>
       Effect.gen(function* () {
         const agent = yield* openAgent;
@@ -402,16 +407,22 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const window = pngBytes(4, 3, 5);
         const ownId = yield* keptBeside(agent, window, false);
         const theirsId = yield* keptBeside(teammate, pngBytes(4, 3, 6), false);
-        const body = `![Epic's error](${ownId} "After Purchase")\n\n![Theirs](${theirsId})`;
+        const own = `![Epic's error](${ownId} "After Purchase")`;
+        const read = yield* withAttachmentUploads(bodyFiles(agent, own, noSandbox, CHAT_EMBEDS));
 
-        const read = yield* withAttachmentUploads(readableBodyFiles(agent, body, noSandbox));
-
-        assert.deepEqual(
-          read.map((file) => ({
+        expect(
+          Result.getOrThrow(read).files.map((file) => ({
             path: file.path,
             bytes: "bytes" in file ? new Uint8Array(file.bytes) : undefined,
           })),
-          [{ path: ownId, bytes: window }],
+        ).toEqual([{ path: ownId, bytes: window }]);
+
+        const theirs = yield* withAttachmentUploads(
+          bodyFiles(agent, `${own}\n\n![Theirs](${theirsId})`, noSandbox, CHAT_EMBEDS),
+        );
+
+        expect(theirs).toEqual(
+          Result.fail(`Not sent: a picture ${KEPT_PICTURE_REFUSAL.UNREACHED} ${theirsId}`),
         );
       }),
   );

@@ -123,7 +123,13 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
 
   const preloadPath = path.join(config.resourceDirectory, "preload.js");
   const rendererHtmlPath = path.join(config.resourceDirectory, "renderer", "index.html");
-  const rendererUrl = pathToFileURL(rendererHtmlPath).href;
+  const { scenario } = config.launch;
+  const rendererSearch = scenario === undefined ? undefined : new URLSearchParams({ scenario });
+  const rendererFileUrl = pathToFileURL(rendererHtmlPath).href;
+
+  const rendererUrl =
+    rendererSearch === undefined ? rendererFileUrl : `${rendererFileUrl}?${rendererSearch}`;
+
   const callHtmlPath = path.join(config.resourceDirectory, "renderer", "call.html");
   const callUrl = pathToFileURL(callHtmlPath).href;
 
@@ -135,6 +141,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     instance: config.instance,
     preloadPath,
     rendererHtmlPath,
+    rendererSearch: rendererSearch?.toString(),
     rendererUrl,
     zoomFactor: () => zoomFactorOf(state.snapshot().settings?.stored.zoom),
     placementPath: runMode.takesFocus ? path.join(config.stateRoot, "main-window.json") : undefined,

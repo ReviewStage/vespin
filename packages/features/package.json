@@ -90,6 +90,7 @@
     "./list-read-model": "./src/list-read-model.js",
     "./live-read": "./src/live-read.js",
     "./client-identity": "./src/client-identity.js",
+    "./composer-draft-clear": "./src/composer-draft-clear.js",
     "./composer-draft-live": "./src/composer-draft-live.js",
     "./composer-draft-sync": "./src/composer-draft-sync.js",
     "./composer-draft-view": "./src/composer-draft-view.js",

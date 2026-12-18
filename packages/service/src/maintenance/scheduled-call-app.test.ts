@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { noDatabase } from "@repo/database/testing/no-database";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { memorySandbox, memoryVercelSnapshots } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
 import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
@@ -49,6 +49,7 @@ const called = (call: ScheduledCall, cronSecret: string | undefined, bearer: str
       noNetwork,
       overNoGitHub(fixtureGitHubApp(undefined)),
       memorySandbox().layer,
+      memoryVercelSnapshots().layer,
       Layer.succeed(HostedEnvironment, environment(cronSecret)),
     );
 

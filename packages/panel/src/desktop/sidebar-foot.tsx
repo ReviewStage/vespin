@@ -58,7 +58,12 @@ import { useOpenPerson } from "../person-door.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { SidebarTip } from "../tips/sidebar-tip.js";
 import { useReadyToastStanding } from "../update-toast.js";
-import { selectCapability, selectUpdateNeeded, useAppStateSlice } from "../use-app-state.js";
+import {
+  selectCapability,
+  selectFixtureMode,
+  selectUpdateNeeded,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import { ActionMenu, type MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
 import { usePlacePreload } from "./place-preload.js";
@@ -124,7 +129,9 @@ function useSidebarUpdatePill(updates: UpdateControl): UpdatePillLook | undefine
 
   const toastStanding = useReadyToastStanding();
 
-  if (!offered) return undefined;
+  const fixtureMode = useAppStateSlice(selectFixtureMode);
+
+  if (!offered || fixtureMode) return undefined;
 
   if (updateNeeded && update.status === UPDATE_STATUS.IDLE) {
     return {

@@ -11,6 +11,11 @@ const NATIVE_INPUTS = [
   },
   {
     type: "contents",
+    id: "appVersion",
+    contents: JSON.parse(readFileSync(join(__dirname, "package.json"), "utf8")).version,
+  },
+  {
+    type: "contents",
     id: "lucideReactVersion",
     contents: createRequire(join(__dirname, "../../packages/ui/package.json"))(
       "lucide-react/package.json",

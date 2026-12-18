@@ -584,8 +584,28 @@ const KEPT_TRANSCRIPT_CHARACTERS = 512 * 1024;
 
 const KEPT_OLDER_CHARACTERS = 256 * 1024;
 
+const keptMessageSizes = new WeakMap<AgentTranscriptMessage, number>();
+
 function keptSize(message: AgentTranscriptMessage): number {
-  return JSON.stringify(message).length;
+  const cached = keptMessageSizes.get(message);
+
+  if (cached !== undefined) return cached;
+  const measured = JSON.stringify(message).length;
+  keptMessageSizes.set(message, measured);
+
+  return measured;
+}
+
+function fitsKeptMessages(messages: readonly AgentTranscriptMessage[], room: number): boolean {
+  let size = 0;
+
+  for (const message of messages) {
+    size += keptSize(message) + 1;
+
+    if (size > room) return false;
+  }
+
+  return true;
 }
 
 const {
@@ -651,17 +671,34 @@ export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, A
     entries: number,
     characters: number,
     keyOf: (key: TranscriptKey) => string,
-  ) =>
-    keptHeld(store, {
+  ): HeldKept<TranscriptKey, AppTranscript> => {
+    const kept = keptHeld(store, {
       read,
       version: 1,
       entries,
       characters,
       keyOf,
       schema: keptLogSchema,
-      keptOf: keptLog,
-      rowsOf: loggedTranscript,
+      keptOf: (log: KeptLog) => log,
+      rowsOf: (log: KeptLog) => log,
     });
+
+    return {
+      loaded: (key) =>
+        Effect.map(kept.loaded(key), (log) =>
+          log === undefined ? undefined : loggedTranscript(log),
+        ),
+      keep: (key, rows) =>
+        Effect.suspend(() => {
+          const log = keptLog(rows);
+
+          return fitsKeptMessages(log.messages, characters)
+            ? kept.keep(key, log)
+            : kept.forget(key);
+        }),
+      forget: kept.forget,
+    };
+  };
 
   const own = logged(
     "transcriptLog",

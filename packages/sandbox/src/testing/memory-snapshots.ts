@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import {
+  type VercelListedDrive,
   type VercelListedSandbox,
   type VercelListedSnapshot,
   VercelSnapshots,
@@ -13,6 +14,8 @@ export interface MemoryVercelSnapshots {
   readonly sandboxSnapshots: Map<string, VercelListedSnapshot[]>;
   readonly projectSnapshots: VercelListedSnapshot[];
   readonly deleted: string[];
+  readonly drives: VercelListedDrive[];
+  readonly deletedDrives: string[];
 }
 
 export function memoryVercelSnapshots(): MemoryVercelSnapshots {
@@ -20,6 +23,8 @@ export function memoryVercelSnapshots(): MemoryVercelSnapshots {
   const sandboxSnapshots = new Map<string, VercelListedSnapshot[]>();
   const projectSnapshots: VercelListedSnapshot[] = [];
   const deleted: string[] = [];
+  const drives: VercelListedDrive[] = [];
+  const deletedDrives: string[] = [];
 
   const service: VercelSnapshotsService = {
     listSandboxes: (namePrefix) =>
@@ -57,6 +62,14 @@ export function memoryVercelSnapshots(): MemoryVercelSnapshots {
 
         if (index !== -1) projectSnapshots.splice(index, 1);
       }),
+    listDrives: () => Effect.sync(() => [...drives]),
+    deleteDrive: (name) =>
+      Effect.sync(() => {
+        deletedDrives.push(name);
+        const index = drives.findIndex((each) => each.name === name);
+
+        if (index !== -1) drives.splice(index, 1);
+      }),
   };
 
   return {
@@ -66,5 +79,7 @@ export function memoryVercelSnapshots(): MemoryVercelSnapshots {
     sandboxSnapshots,
     projectSnapshots,
     deleted,
+    drives,
+    deletedDrives,
   };
 }

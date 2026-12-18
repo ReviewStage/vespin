@@ -37,6 +37,12 @@ export interface BootstrapDependencies {
   flavor: AppFlavor;
 }
 
+const SCENARIO_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+
+function fixtureProfileOf(fixtureName: string | undefined): string | undefined {
+  return Object.values(RUN_PROFILE).find((profile) => profile === fixtureName);
+}
+
 function argumentValue(argv: readonly string[], name: string): string | undefined {
   const index = argv.indexOf(name);
 
@@ -70,7 +76,21 @@ export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopCo
   const fixtureName = argumentValue(argv, "--fixture");
   const captureMode = captureOutput !== undefined;
   const fixtureMode = captureMode || fixtureName !== undefined;
-  const profile = argumentValue(argv, "--profile") ?? RUN_PROFILE.IDLE;
+
+  const profile =
+    argumentValue(argv, "--profile") ?? fixtureProfileOf(fixtureName) ?? RUN_PROFILE.IDLE;
+
+  const scenarioName = fixtureMode
+    ? (argumentValue(argv, "--scenario") ?? (environment.APP_DEMO_SCENARIO || undefined))
+    : undefined;
+
+  const scenario =
+    scenarioName === undefined || SCENARIO_NAME.test(scenarioName) ? scenarioName : undefined;
+
+  if (scenario !== scenarioName) {
+    dependencies.report(`--scenario "${scenarioName}" is not a scenario name; playing the default`);
+  }
+
   const runMode = runModeFor({ capture: captureMode, fixture: fixtureName !== undefined });
   dependencies.initializeCrashReporting(runMode, sentryEnvironment(identity));
 
@@ -97,6 +117,7 @@ export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopCo
       profile,
       captureMode,
       fixtureMode,
+      ...(scenario === undefined ? undefined : { scenario }),
     },
     report: dependencies.report,
     openExternal: dependencies.openExternal,

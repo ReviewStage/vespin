@@ -61,6 +61,7 @@ import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
 import {
   memo,
+  type RefObject,
   useCallback,
   useEffect,
   useId,
@@ -124,7 +125,7 @@ import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js"
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { selectDeveloperMode, selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
-import { type AgentActions, agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
+import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import {
   AGENT_THING,
   AgentPageLoading,
@@ -306,22 +307,32 @@ function useOwnAgentThreads(
 
 function OwnAgentHead({
   tasks,
+  agents,
   agent,
-  actions,
   label,
   away,
   phoneStart,
+  instructions,
 }: {
   tasks: TasksControl;
+  agents: AgentsControl;
   agent: ListedAgent;
-  actions: AgentActions;
   label: string;
   away: TaskHeadBack | undefined;
   phoneStart: React.ReactNode;
+  instructions: RefObject<(() => void) | undefined>;
 }): React.JSX.Element {
   const { shown } = tasks;
   const titleMenu = useMenu(shown);
   const ownChief = isOwnChiefOfStaff(agent, tasks.me);
+
+  const actions = useAgentActions(agent, agents, {
+    label,
+    shown,
+    terminals: {},
+    onDeleted: away?.onPress,
+    faceIn: away === undefined ? FACE_IN.EDITOR : FACE_IN.PANEL,
+  });
 
   const editor = useRef<InlineEditHandle | null>(null);
 
@@ -345,6 +356,11 @@ function OwnAgentHead({
   );
 
   const { onSettings } = actions.doors;
+
+  useLayoutEffect(() => {
+    instructions.current = onSettings;
+  }, [instructions, onSettings]);
+
   const groups = agentMenuGroups({ ...actions.doors, subject: actions.subject });
 
   const barGroups = agentMenuGroups({
@@ -623,13 +639,8 @@ function OwnAgentPage({
   const views = useTabViews();
   const label = agentName(agent, agents.models);
 
-  const actions = useAgentActions(agent, agents, {
-    label,
-    shown: tasks.shown,
-    terminals: {},
-    onDeleted: away?.onPress,
-    faceIn: away === undefined ? FACE_IN.EDITOR : FACE_IN.PANEL,
-  });
+  const instructions = useRef<(() => void) | undefined>(undefined);
+  const editInstructions = useCallback(() => instructions.current?.(), []);
 
   const pagePlace = useMemo(() => ({ agentId: agent.id }), [agent.id]);
   const cards = taskCards({ agents, held: views.held, chosen: () => false, pages: pagePlace });
@@ -951,11 +962,12 @@ function OwnAgentPage({
               >
                 <OwnAgentHead
                   tasks={tasks}
+                  agents={agents}
                   agent={agent}
-                  actions={actions}
                   label={label}
                   away={away}
                   phoneStart={phoneStart}
+                  instructions={instructions}
                 />
                 {split.crowded ? viewTabs : null}
                 <SideSplit
@@ -1026,7 +1038,7 @@ function OwnAgentPage({
                               >
                                 <ChatPlaceProvider value={manager ? held.chat : undefined}>
                                   <ManagerInstructionsProvider
-                                    value={manager ? actions.doors.onSettings : undefined}
+                                    value={manager ? editInstructions : undefined}
                                   >
                                     <AgentPane
                                       label={label}

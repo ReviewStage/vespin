@@ -88,3 +88,12 @@ export function newAboveCounted(input: {
     ? was
     : { counted, risen: sameRisen ? was.risen : risen };
 }
+
+export function rowsDrawn<Row>(input: {
+  readonly drawn: readonly Row[];
+  readonly latest: readonly Row[];
+  readonly moving: boolean;
+  readonly released: boolean;
+}): readonly Row[] {
+  return input.moving && !input.released ? input.drawn : input.latest;
+}

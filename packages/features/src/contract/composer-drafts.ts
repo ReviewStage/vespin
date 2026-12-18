@@ -2,12 +2,12 @@ import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { MAXIMUM_ATTACHMENTS_BODY_BYTES } from "../agent-wire.js";
+import { composerDraftPlaceKeySchema } from "../composer-draft-clear.js";
 import {
   COMPOSER_DRAFT_BOUNDS,
   COMPOSER_DRAFT_QUERY,
   composerDraftFileReadSchema,
   composerDraftListedSchema,
-  composerDraftPlaceKeySchema,
   composerDraftPutRequestSchema,
   composerDraftRemovedSchema,
   composerDraftUpdatedAtQuerySchema,

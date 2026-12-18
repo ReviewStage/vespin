@@ -79,6 +79,8 @@ const HOSTED_API_ERROR_NAMES = Object.values(HOSTED_API_ERROR);
 
 export const countedNumber = EffectSchema.Finite.check(EffectSchema.isGreaterThanOrEqualTo(0));
 
+export const LATEST_INSTANT = 8_640_000_000_000_000;
+
 export const readServiceAnswer = <S extends EffectSchema.ConstraintDecoder<unknown>>(schema: S) =>
   readEither(schema, { excess: EXCESS_KEYS.DROP });
 

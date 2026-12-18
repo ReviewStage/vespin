@@ -1230,6 +1230,7 @@ function useManagerChatBox({
       ...(message.retry === undefined ? undefined : { retry: message.retry }),
       ...(thread === undefined ? undefined : { threadRoot: thread }),
       ...(message.showLinked === undefined ? undefined : { showLinked: message.showLinked }),
+      ...(message.clearsDraft === undefined ? undefined : { clearsDraft: message.clearsDraft }),
     } satisfies AgentChatSendParams).then((answer): AgentActAnswer => {
       if (messageLinksIn(message.text).length > 0) {
         void queryClient.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW] });

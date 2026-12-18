@@ -10,12 +10,8 @@ import {
   type DescriptionAttachmentRef,
   descriptionAttachmentOf,
 } from "@repo/features/description-attachment-link";
-import {
-  INBOX_PICTURE_IN_WORDS,
-  inboxPictureDestination,
-} from "@repo/features/inbox-attachment-link";
+import { closedPictureDestinations } from "@repo/features/inbox-attachment-link";
 import { INBOX_FILE_TYPE } from "@repo/features/inbox-wire";
-import { insideCode } from "@repo/features/mention-link";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import { isLowercaseUuid } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
@@ -24,9 +20,12 @@ import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 
 export const KEPT_PICTURE_REFUSAL = {
-  UNREACHED: `Not posted: a picture names no picture you may read: none in your own conversation, such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images, none an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA}, by the id it answered, and none of a task's description, by its address:`,
-  PDF: "Not posted: a picture names a description's PDF, which a post does not copy; draw a picture, a recording, or a sound clip:",
+  UNREACHED: `names no picture you may read: none in your own conversation, such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images, none an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA}, by the id it answered, and none of a task's description, by its address:`,
+  PDF: "names a description's PDF, which a post does not copy; draw a picture, a recording, or a sound clip:",
+  CUT_SHORT: `names an id cut short; write a picture's whole id, 36 characters such as 0b9f6c1e-3d2a-4c5b-8e7f-a1b2c3d4e5f6, as ${AGENT_TOOL.SHOW_MEDIA} answered it, never a prefix of it:`,
 } as const;
+
+const CUT_SHORT_ID = /^[0-9a-f]{8}[0-9a-f-]{0,27}$/iu;
 
 type KeptSource = { readonly shown: string } | { readonly description: DescriptionAttachmentRef };
 
@@ -38,19 +37,13 @@ function keptSourceOf(destination: string): KeptSource | undefined {
 }
 
 export function keptAddressesIn(text: string): readonly string[] {
-  const addresses = new Set<string>();
+  return closedPictureDestinations(text).filter(
+    (destination) => descriptionAttachmentOf(destination) !== undefined,
+  );
+}
 
-  for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
-    const destination = inboxPictureDestination(match[2] ?? "");
-
-    if (insideCode(text, match.index) || descriptionAttachmentOf(destination) === undefined) {
-      continue;
-    }
-
-    addresses.add(destination);
-  }
-
-  return [...addresses];
+export function isCutShortId(destination: string): boolean {
+  return CUT_SHORT_ID.test(destination);
 }
 
 interface KeptFile {

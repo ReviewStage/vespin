@@ -134,6 +134,7 @@ import {
   selectAdminAccess,
   selectAdminAccessPending,
   selectAppSettingsView,
+  selectFixtureMode,
   selectRun,
   selectSessionReplay,
   selectSharesUsageData,
@@ -160,8 +161,6 @@ const NOTHING_MORE = (): void => undefined;
 const NO_CAPABILITIES: readonly HostCapability[] = [];
 
 const IDLE_RUN = { fixtureMode: false, profile: RUN_PROFILE.IDLE } as const;
-
-const selectFixtureMode = (state: AppStateSnapshot): boolean => state.run.fixtureMode === true;
 
 const selectUnseenAgents = (state: AppStateSnapshot): readonly string[] => state.agents.unseen;
 

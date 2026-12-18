@@ -397,8 +397,10 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
             if (fastAccess === undefined) return;
             yield* setProviderKeyFastAccess(userId, savedId, sealed.sealedKey, fastAccess);
           }).pipe(
-            Effect.catch(() =>
-              Effect.logWarning("a saved Anthropic key's fast mode was not written"),
+            Effect.catch((failure) =>
+              Effect.logWarning("a saved Anthropic key's fast mode was not written", {
+                failure: failure._tag,
+              }),
             ),
           ),
         );

@@ -791,17 +791,18 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   const sessionId = yield* recordedRuntimeSession(target);
 
   if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) return false;
-  const line = yield* turnOpeningLine(target, turn.turnId);
+  const opening = yield* turnOpeningLine(target, turn.turnId);
+  const waiting = yield* turnWaitingLines(target, turn.turnId);
+  const [first, ...rest] = Option.isSome(opening) ? [opening.value, ...waiting] : waiting;
 
-  if (Option.isNone(line)) return false;
-  const message = yield* lostLineMessage(target, agent.value, line.value);
+  if (first === undefined) return false;
+  const message = yield* lostLineMessage(target, agent.value, first);
   const sessions = yield* reached.value;
   const sent = yield* sessions.retry(sessionId, message, replayed);
 
   if (sent.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return false;
-  const waiting = yield* turnWaitingLines(target, turn.turnId);
 
-  for (const each of waiting) {
+  for (const each of rest) {
     yield* sessions.send(sessionId, yield* lostLineMessage(target, agent.value, each));
   }
 

@@ -24,6 +24,7 @@ import {
   keptDraft,
   keptPictures,
   localAgentDrafts,
+  localDraftAgents,
   subscribeRemoteAgentDraft,
 } from "./composer-drafts.js";
 
@@ -119,6 +120,25 @@ it("lists local agent and thread drafts and records discarded keys", () => {
   clearSentAgentDraft("manager-c", "thread-1");
   expect(localAgentDrafts().drafts).toEqual([]);
   expect(localAgentDrafts().cleared.has("agent:manager-c:thread-1")).toBe(true);
+
+  followDraftsAccount(false);
+});
+
+it("keeps the drafted agents unchanged while typing, so a drafts count isn't redrawn per keystroke", () => {
+  followDraftsAccount(true);
+  keepDraft("agent-e", undefined, { words: "S", laidFor: undefined });
+  const drafting = localDraftAgents();
+
+  keepDraft("agent-e", undefined, { words: "Sh", laidFor: undefined });
+  keepDraft("agent-e", undefined, { words: "Ship", laidFor: undefined });
+  expect(localDraftAgents()).toBe(drafting);
+
+  keepDraft("manager-e", "thread-1", { words: "Follow up", laidFor: undefined });
+  expect([...localDraftAgents()]).toEqual(["agent-e", "manager-e"]);
+
+  discardAgentDraft("agent-e", undefined);
+  discardAgentDraft("manager-e", "thread-1");
+  expect(localDraftAgents().size).toBe(0);
 
   followDraftsAccount(false);
 });

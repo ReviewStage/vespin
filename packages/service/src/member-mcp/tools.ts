@@ -1923,7 +1923,8 @@ const startedAsMember = ({ workspace, ...asked }: StartAgentInput) =>
   );
 
 const MEMBER_START_AGENT_WORDS =
-  "Start a new coding agent as the member: on a task " +
+  "Start a new coding agent as the member, carrying their connected apps and MCP servers, or " +
+  "on a teammate's Mac as that teammate, carrying theirs: on a task " +
   "they can open by its taskId, on the task's description itself with no prompt, or on the prompt " +
   "given in the description's place, with the note after either; make a task for it first with " +
   `${MEMBER_MCP_TOOL.CREATE_TASK}, or rather find the task that fits it first. ` +

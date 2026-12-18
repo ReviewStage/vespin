@@ -28,6 +28,7 @@ import { agentBootSchema } from "./agent-boot.js";
 import { AGENT_QUEUE_BOUNDS, agentQueueSchema } from "./agent-queue-wire.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
+import { composerDraftClearSchema } from "./composer-draft-clear.js";
 import {
   DEVICE_LAUNCH_STEP,
   DEVICE_LAUNCH_UNSTARTED,
@@ -772,6 +773,7 @@ export const agentMessageRequestSchema = EffectSchema.Struct({
   attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   comment: EffectSchema.optionalKey(messageCommentSchema),
+  clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
   ...spokenFields,
 }).check(
   EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)),
@@ -789,6 +791,7 @@ export const agentChatSendRequestSchema = EffectSchema.Struct({
   threadRoot: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS)),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
   showLinked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
 }).check(
   EffectSchema.makeFilter(
     ({ id, text, clientKey, attachments }) =>
@@ -816,6 +819,7 @@ export const agentQueueChangeSchema = EffectSchema.Union([
     id: queuedMessageIdSchema,
     text: messageWordsSchema,
     attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
+    clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
     ...spokenFields,
   }).check(
     EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)),

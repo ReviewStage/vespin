@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { expect, test } from "vitest";
 import { describedSettings, snapshotAccountPreferences } from "./schema-access.js";
 import { settingsView } from "./testing.js";
@@ -12,7 +11,7 @@ test("nothing a setting says about itself names a credential or its shape", () =
 
     for (const line of lines) {
       for (const pattern of forbidden) {
-        assert.ok(!pattern.test(line), `${entry.id} says "${line}"`);
+        expect(line, `${entry.id} says "${line}"`).not.toMatch(pattern);
       }
     }
   }

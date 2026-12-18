@@ -243,7 +243,21 @@ const workspaceChannelNames = Effect.fn("web/slackManagerChannelNames")(function
   organizationId: string,
 ) {
   const bot = yield* (yield* SlackBot).forWorkspace(organizationId);
-  const listed = yield* bot.channels.pipe(Effect.timeoutOption(CHANNEL_NAMES_DEADLINE));
+
+  const listed = yield* bot.channels.pipe(
+    Effect.timeoutOption(CHANNEL_NAMES_DEADLINE),
+    Effect.catchTag("SlackBotFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning(
+          "A Manager's Slack app is drawn without the channels Slack did not list",
+          {
+            failure: failure.message,
+          },
+        ),
+        Option.none(),
+      ),
+    ),
+  );
 
   return Option.match(Option.flatten(listed), {
     onNone: () => undefined,

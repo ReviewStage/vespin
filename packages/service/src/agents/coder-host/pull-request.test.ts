@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
   type Agent,
@@ -60,11 +60,23 @@ const opened = () =>
     { status: 201 },
   );
 
+const LOOKED_UP = new Map<string, () => Response>([
+  ["7", () => Response.json({ state: "open" })],
+  ["8", () => Response.json({ state: "closed" })],
+  ["10", () => Response.json({ message: "Server Error" }, { status: 500 })],
+]);
+
 function repository(answer: Opening) {
   const openings: SentToGitHub[] = [];
 
   const script = (sent: SentToGitHub): Response | undefined => {
-    if (new URL(sent.url).pathname !== PULLS || sent.method !== "POST") return undefined;
+    const { pathname } = new URL(sent.url);
+
+    if (sent.method === "GET" && pathname.startsWith(`${PULLS}/`)) {
+      return LOOKED_UP.get(pathname.slice(PULLS.length + 1))?.();
+    }
+
+    if (pathname !== PULLS || sent.method !== "POST") return undefined;
     openings.push(sent);
 
     return answer(sent.headers.get("authorization") ?? "");
@@ -400,6 +412,33 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
             "<!-- /vespin:started -->",
           ].join("\n"),
         );
+      }),
+  );
+
+  it.effect(
+    "a closing keyword before an open pull request refuses to open, while one before an issue, a closed pull request, or a failed lookup opens",
+    () =>
+      Effect.gen(function* () {
+        const managers = yield* openManagersAgent(56);
+
+        const refused = yield* open(managers, managers.target, opened, {
+          ...INPUT,
+          body: "Builds on the expiry work.\n\ncloses #7",
+        });
+
+        expect(refused.result).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason:
+            'Not opened: the body says "closes #7", and #7 is an open pull request, which GitHub would close when this one merges. ' +
+            'Write "see #7" to refer to it; keep a closing keyword for an issue.',
+        });
+        expect(refused.openings).toEqual([]);
+
+        for (const body of ["Fixes #8", "Resolves: #9", "fixed #10", "See #7, a prefix #7"]) {
+          const { result } = yield* open(managers, managers.target, opened, { ...INPUT, body });
+
+          expect(result.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        }
       }),
   );
 });

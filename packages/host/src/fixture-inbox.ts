@@ -459,6 +459,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
   RUN_PROFILE.DEMO,
+  RUN_PROFILE.LIVED_IN,
 ]);
 
 const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;

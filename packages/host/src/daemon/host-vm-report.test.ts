@@ -1,3 +1,4 @@
+import { utimesSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
@@ -83,6 +84,7 @@ const EVERYTHING_UNTOUCHED = guardOf(() => true);
 interface Reporting {
   readonly answer: (vms: readonly HeldVm[]) => readonly WantedVm[] | undefined;
   readonly guard?: HostVmGuard;
+  readonly machines?: string;
 }
 
 const hostWith = (machines: Map<string, MachineState>) =>
@@ -94,7 +96,7 @@ const hostWith = (machines: Map<string, MachineState>) =>
     const reported: (readonly HeldVm[])[] = [];
     const forgotten: string[] = [];
 
-    const report = ({ answer, guard }: Reporting) =>
+    const report = ({ answer, guard, machines: machinesDir }: Reporting) =>
       hostVmsReported({
         deviceId: DEVICE_ID,
         client: {
@@ -107,6 +109,7 @@ const hostWith = (machines: Map<string, MachineState>) =>
         },
         socket,
         unknownFile,
+        machines: machinesDir,
         guard: guard ?? EVERYTHING_UNTOUCHED,
         forget: (name) => Effect.sync(() => forgotten.push(name)),
       });
@@ -393,6 +396,44 @@ describe("hostVmsReported", () => {
         constructor: Duration.toMillis(Duration.hours(1)),
         "agent-orphan": Duration.toMillis(Duration.hours(1)),
       });
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("prunes unreferenced older image seeds during periodic reporting", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const machinesDir = yield* temporaryDirectoryScoped();
+      const now = 1_800_000_000_000;
+      const oldest = now - Duration.toMillis(Duration.hours(3));
+      const newer = now - Duration.toMillis(Duration.hours(2));
+      yield* TestClock.setTime(now);
+
+      const cache = path.join(machinesDir, "Library", "Caches", "smolvm");
+      const oldSeed = path.join(cache, "image-seeds", "seed-old");
+      const newSeed = path.join(cache, "image-seeds", "seed-new");
+      yield* fileSystem.makeDirectory(oldSeed, { recursive: true });
+      yield* fileSystem.makeDirectory(newSeed, { recursive: true });
+      const oldDisk = path.join(oldSeed, "storage.qcow2");
+      const newDisk = path.join(newSeed, "storage.qcow2");
+      yield* fileSystem.writeFileString(oldDisk, "old");
+      yield* fileSystem.writeFileString(newDisk, "new");
+      utimesSync(oldDisk, oldest / 1000, oldest / 1000);
+      utimesSync(oldSeed, oldest / 1000, oldest / 1000);
+      utimesSync(newDisk, newer / 1000, newer / 1000);
+      utimesSync(newSeed, newer / 1000, newer / 1000);
+
+      const machines = new Map<string, MachineState>([
+        ["agent-idle", SMOLVM_MACHINE_STATE.STOPPED],
+      ]);
+
+      const host = yield* hostWith(machines);
+      yield* host.report({
+        machines: machinesDir,
+        answer: allWanted({ "agent-idle": SANDBOX_VM_WANTED.STOPPED }),
+      });
+
+      expect(yield* fileSystem.exists(oldSeed)).toBe(false);
+      expect(yield* fileSystem.exists(newSeed)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 });

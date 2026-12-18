@@ -226,7 +226,7 @@ export function ThreadSummary({
 
   const messages = [root, ...ids];
   const mark = useThreadMark(agentId, messages);
-  const { count, lastAt, repliers } = useThreadReplies(root, answered, fresh, pending);
+  const { count, repliers } = useThreadReplies(root, answered, fresh, pending);
   const drafted = useThreadDrafted(agentId, root) && !open;
 
   if (count === 0 && !drafted && mark?.tone !== STATUS_TONE.ATTENTION) return null;
@@ -234,7 +234,6 @@ export function ThreadSummary({
   return (
     <ThreadReplies
       count={count}
-      lastAt={lastAt}
       faces={replierFaces(repliers, face)}
       open={open}
       mark={mark}

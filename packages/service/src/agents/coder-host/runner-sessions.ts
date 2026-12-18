@@ -9,7 +9,6 @@ import {
   type IntegrationServer,
   LAUNCH_PATH,
   type LaunchPath,
-  RUNNER_END,
   RUNNER_ENV,
   RUNNER_GATEWAY,
   RUNNER_HARNESS,
@@ -3495,7 +3494,6 @@ const leftAtEnd = Effect.fn("web/leftAtEnd")(function* (
   if (
     launch?.linesRead === true &&
     agentId !== undefined &&
-    ending.reason !== RUNNER_END.FAILED &&
     Option.isSome(yield* runnerLineWaitingSince(ending.target.userId, agentId))
   ) {
     return RUNNER_ENDED.LINES_WAITING;

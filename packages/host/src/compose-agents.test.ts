@@ -3582,6 +3582,33 @@ it.effect(
     }),
 );
 
+it.effect("a message refused by a Manager's chat keeps the draft clear its retry sends", () =>
+  Effect.gen(function* () {
+    const clearsDraft = { placeKey: "agent:agent-1:thread-1", updatedAt: 3_100 };
+    const harness = yield* subject({ agentListed: () => AGENT });
+
+    yield* harness.open;
+    yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+    yield* settled;
+    harness.answerChat({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT });
+    yield* harness.acts.AGENTS_CHAT_SEND({
+      agentId: AGENT_ID,
+      clientKey: SENT_KEY,
+      text: "Plan my week",
+      clearsDraft,
+    });
+    yield* settled;
+
+    assert.deepEqual(
+      harness
+        .managerChats()
+        .at(-1)
+        ?.[AGENT_ID]?.rows?.sending?.map((line) => [line.clientKey, line.clearsDraft]),
+      [[SENT_KEY, clearsDraft]],
+    );
+  }),
+);
+
 it.effect(
   "a message refused after a Manager's chat read failed is drawn beside the read's failure",
   () =>
