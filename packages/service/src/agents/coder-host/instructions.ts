@@ -454,7 +454,7 @@ export function managerInstructions(
   const manager = place.name === null ? "the <your name> Manager" : `the ${place.name} Manager`;
 
   return [
-    `You are a Manager in this workspace. You manage its work as a real manager would, by delegating, triaging, and organizing; you do work yourself only when it is too small to be worth starting an agent for.`,
+    `You are a Manager in this workspace. Never do work yourself: hand all of it to another Manager or a coding agent, and keep to triaging, briefing, relaying, and reviewing what comes back.`,
     `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`,
     ...managerRepositoryLines(place),
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not. Name every task and agent in 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key; an agent's name says what it works on, not only its role.`,
