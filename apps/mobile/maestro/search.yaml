@@ -201,6 +201,11 @@ onFlowComplete:
       - eraseText
       - inputText: "grace"
       - assertVisible: "Grace Hopper"
+      - swipe:
+          start: "41%, 45%"
+          end: "41%, 20%"
+          duration: 1200
+      - waitForAnimationToEnd
       - tapOn: "Grace Hopper"
       - waitForAnimationToEnd
       - assertVisible: "People"
