@@ -100,6 +100,7 @@ import {
   dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
 import { HostedEnvironment } from "../../environment.js";
+import { afterResponse } from "../../http/after-response.js";
 import { heldUntil } from "../../http/held-read.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { AGENT_TAG, ORGANIZATION_TAG } from "../agent-sandbox-open.js";
@@ -1269,20 +1270,20 @@ const claimedIdle = (row: HostSandboxRow, before: Date) => {
       );
 };
 
+const reopenIdleClaim = (row: HostSandboxRow) =>
+  Effect.ignore(
+    reopenHostSandboxIdleClaim(row.name, row.startedAt).pipe(Effect.tapError(logStoreFailure)),
+  );
+
+const pauseClaimedIdle = (sandbox: SandboxService, row: HostSandboxRow) =>
+  sandbox
+    .pause({ name: row.name, running: runningOf(row) })
+    .pipe(Effect.onError(() => reopenIdleClaim(row)));
+
 const stoppedIfStillIdle = (sandbox: SandboxService, row: HostSandboxRow, before: Date) =>
   Effect.gen(function* () {
     if (!(yield* claimedIdle(row, before))) return false;
-    yield* sandbox
-      .pause({ name: row.name, running: runningOf(row) })
-      .pipe(
-        Effect.onError(() =>
-          Effect.ignore(
-            reopenHostSandboxIdleClaim(row.name, row.startedAt).pipe(
-              Effect.tapError(logStoreFailure),
-            ),
-          ),
-        ),
-      );
+    yield* pauseClaimedIdle(sandbox, row);
 
     return true;
   });
@@ -1309,6 +1310,17 @@ export const hostVmSandbox: Effect.Effect<SandboxService, SandboxUnavailable, Sa
         );
   });
 
+const machineOnline = (row: HostSandboxRow, now: number) =>
+  Effect.map(
+    hostMachineOf(row.userId, row.deviceId),
+    Option.exists(
+      (machine) =>
+        now - machine.lastSeenAt.getTime() <= MAC_PRESENCE.FRESH_MS &&
+        !machine.refusesVms &&
+        machine.runsVms,
+    ),
+  );
+
 export const stopIdleHostSandboxes = (
   now: number,
 ): Effect.Effect<number, unknown, DatabaseServices | SandboxRegistry> =>
@@ -1316,19 +1328,51 @@ export const stopIdleHostSandboxes = (
     const sandbox = yield* hostVmSandbox;
     const before = new Date(now - IDLE_MS);
     const idle = yield* idleHostSandboxes(before, IDLE_SWEEP.BATCH);
+    const claimed: HostSandboxRow[] = [];
 
-    const stopped = yield* Effect.forEach(
-      idle,
-      (row) =>
-        stoppedIfStillIdle(sandbox, row, before).pipe(
-          Effect.catch((failure) =>
-            Effect.as(Effect.logWarning(`an idle host VM was not stopped: ${failure._tag}`), false),
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        yield* restore(
+          Effect.forEach(
+            idle,
+            (row) =>
+              Effect.gen(function* () {
+                if (!(yield* machineOnline(row, now))) return;
+
+                if (yield* claimedIdle(row, before)) claimed.push(row);
+              }),
+            { concurrency: IDLE_SWEEP.CONCURRENCY, discard: true },
           ),
-        ),
-      { concurrency: IDLE_SWEEP.CONCURRENCY },
-    );
+        ).pipe(
+          Effect.onError(() =>
+            Effect.forEach(claimed, reopenIdleClaim, {
+              concurrency: IDLE_SWEEP.CONCURRENCY,
+              discard: true,
+            }),
+          ),
+        );
 
-    return stopped.filter(Boolean).length;
+        if (claimed.length === 0) return 0;
+
+        yield* afterResponse(
+          "the sweep's idle host VM stops",
+          restore(
+            Effect.forEach(
+              claimed,
+              (row) =>
+                pauseClaimedIdle(sandbox, row).pipe(
+                  Effect.catch((failure) =>
+                    Effect.logWarning(`an idle host VM was not stopped: ${failure._tag}`),
+                  ),
+                ),
+              { concurrency: IDLE_SWEEP.CONCURRENCY, discard: true },
+            ),
+          ),
+        );
+
+        return claimed.length;
+      }),
+    );
   });
 
 const idleRowOf = (name: string, now: number) =>
