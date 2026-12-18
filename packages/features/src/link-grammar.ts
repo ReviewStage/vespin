@@ -1064,6 +1064,39 @@ export function issueAddressOf(target: string): NumberedAddress | undefined {
     : undefined;
 }
 
+export const GITHUB_COMMENT = {
+  COMMENT: "comment",
+  REVIEW: "review",
+} as const;
+
+export type GitHubCommentKind = (typeof GITHUB_COMMENT)[keyof typeof GITHUB_COMMENT];
+
+export interface GitHubComment {
+  readonly kind: GitHubCommentKind;
+  readonly page: string;
+}
+
+const GITHUB_COMMENT_FRAGMENT = {
+  [GITHUB_COMMENT.COMMENT]: /^#(?:(?:discussion_)?r|issuecomment-)\d{1,20}$/u,
+  [GITHUB_COMMENT.REVIEW]: /^#pullrequestreview-\d{1,20}$/u,
+} as const;
+
+export function githubCommentOf(target: string): GitHubComment | undefined {
+  const page = readGitHubPage(target);
+
+  if (page?.kind !== GITHUB_PAGE.PULL_REQUEST && page?.kind !== GITHUB_PAGE.ISSUE) {
+    return undefined;
+  }
+
+  const hash = parsedUrl(target)?.hash ?? "";
+
+  const kind = Object.values(GITHUB_COMMENT).find((each) =>
+    GITHUB_COMMENT_FRAGMENT[each].test(hash),
+  );
+
+  return kind === undefined ? undefined : { kind, page: gitHubPageLink(page) };
+}
+
 export const OPENABLE_LINK = {
   WEB: "web",
   MAIL: "mail",

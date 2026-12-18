@@ -15,11 +15,14 @@ import {
   decodedStep,
   encodedPath,
   encodedStep,
+  GITHUB_COMMENT,
   GITHUB_DEFAULT_BRANCH,
   GITHUB_ORIGIN,
   GITHUB_PAGE,
+  type GitHubCommentKind,
   gitHubFilePageRepositoryOf,
   gitHubPageLink,
+  githubCommentOf,
   LINK_DESTINATION,
   type LinkDestination,
   linkOf,
@@ -918,14 +921,36 @@ export function linkChipOf(
   return { kind: LINK_CHIP.PLACE, link, name };
 }
 
+const GITHUB_COMMENT_WORDS: Readonly<Record<GitHubCommentKind, string>> = {
+  [GITHUB_COMMENT.COMMENT]: "Comment on",
+  [GITHUB_COMMENT.REVIEW]: "Review on",
+};
+
+export function githubCommentLabel(url: string, key: string): string {
+  const comment = githubCommentOf(url);
+
+  return comment === undefined ? key : `${GITHUB_COMMENT_WORDS[comment.kind]} ${key}`;
+}
+
+function commentWordsIn(url: string, name: string): string {
+  const comment = githubCommentOf(url);
+
+  if (comment === undefined) return "";
+  const words = `${GITHUB_COMMENT_WORDS[comment.kind]} `;
+
+  return name.startsWith(words) ? words : "";
+}
+
 export function mentionChipLabel(mention: Mention, name: string): string {
   if (mention.kind !== MENTION_KIND.LINK) return name;
   const page = readGitHubPage(mention.url);
 
   if (page?.kind !== GITHUB_PAGE.PULL_REQUEST) return name;
-  const [key = ""] = name.split(/\s/u, 1);
+  const words = commentWordsIn(mention.url, name);
+  const named = name.slice(words.length);
+  const [key = ""] = named.split(/\s/u, 1);
 
-  return key.length < name.length && key.endsWith(`#${page.number}`) ? key : name;
+  return key.length < named.length && key.endsWith(`#${page.number}`) ? `${words}${key}` : name;
 }
 
 export function mentionWrittenTitle(mention: Mention, name: string): string | undefined {
@@ -933,8 +958,10 @@ export function mentionWrittenTitle(mention: Mention, name: string): string | un
   const page = readGitHubPage(mention.url);
 
   if (page?.kind !== GITHUB_PAGE.PULL_REQUEST) return undefined;
-  const shown = mentionChipLabel(mention, name);
-  const title = shown === name ? name.trim() : name.slice(shown.length).trim();
+  const words = commentWordsIn(mention.url, name);
+  const named = name.slice(words.length);
+  const shown = mentionChipLabel(mention, named);
+  const title = shown === named ? named.trim() : named.slice(shown.length).trim();
 
   return title === "" || /^\S*#\d+$/u.test(title) ? undefined : title;
 }
