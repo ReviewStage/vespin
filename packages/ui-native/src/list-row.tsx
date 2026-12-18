@@ -2,6 +2,7 @@ import {
   Button,
   Circle,
   DisclosureGroup,
+  Group,
   HStack,
   Image,
   Label,
@@ -10,7 +11,6 @@ import {
   RoundedRectangle,
   Spacer,
   Toggle,
-  ViewThatFits,
   VStack,
   ZStack,
 } from "@expo/ui/swift-ui";
@@ -61,7 +61,7 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard, sinceText, timeOfDayText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
-import { createContext, type ReactElement, type ReactNode, useContext } from "react";
+import { createContext, Fragment, type ReactElement, type ReactNode, useContext } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import {
   useAccessibilitySize,
@@ -88,6 +88,7 @@ import {
   rowMenu,
   rowSwipes,
   rowTime,
+  sparedMarks,
 } from "./interactions.js";
 import { KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
@@ -987,9 +988,16 @@ function TitleWords({
   );
 }
 
-type RowSpare = {
-  readonly after: ReactNode;
-  readonly end: ReactNode;
+type RowSparedMark = {
+  readonly key: string;
+  readonly mark: ReactNode;
+  readonly drops?: number | undefined;
+};
+
+type RowSpared = {
+  readonly after: readonly RowSparedMark[];
+  readonly end: readonly RowSparedMark[];
+  readonly endInset: number;
 };
 
 export function RowHead({
@@ -1007,7 +1015,7 @@ export function RowHead({
   ink,
   end,
   trail,
-  spares,
+  spared,
 }: {
   readonly look?: RowHeadLook | undefined;
   readonly dot?: boolean | undefined;
@@ -1023,7 +1031,7 @@ export function RowHead({
   readonly ink: string;
   readonly end: ReactNode;
   readonly trail?: ReactNode;
-  readonly spares?: readonly [RowSpare, ...RowSpare[]] | undefined;
+  readonly spared?: RowSpared | undefined;
 }) {
   const colors = useColors();
   const system = useContext(RowSystemLookContext);
@@ -1060,27 +1068,67 @@ export function RowHead({
       </HStack>
     );
 
-  const spareMarks = (spare: RowSpare, key?: number) => (
-    <HStack key={key} spacing={0}>
-      {spare.after === undefined ? null : (
-        <HStack modifiers={[padding({ leading: SPACE.S1 }), fixedSize()]}>{spare.after}</HStack>
-      )}
-      <Spacer minLength={spare.end === undefined ? SPACE_OFF_GRID.S2_5 : SPACE.S5} />
-      {spare.end}
-    </HStack>
-  );
+  const sparedMarksOf = (given: RowSpared) =>
+    given.after.length + given.end.length === 0 ? (
+      <Spacer minLength={SPACE_OFF_GRID.S2_5} />
+    ) : (
+      <Group
+        modifiers={[
+          sparedMarks({
+            drops: [...given.after, ...given.end].map((piece) => piece.drops ?? 0),
+            ends: [...given.after.map(() => false), ...given.end.map(() => true)],
+            endGap: END_GAP,
+            gap: SPACE.S5,
+            bareGap: SPACE_OFF_GRID.S2_5,
+            endInset: given.endInset,
+          }),
+        ]}
+      >
+        {given.after.map((piece) => (
+          <HStack key={piece.key} modifiers={[padding({ leading: SPACE.S1 }), fixedSize()]}>
+            {piece.mark}
+          </HStack>
+        ))}
+        {given.end.map((piece) => (
+          <Fragment key={piece.key}>{piece.mark}</Fragment>
+        ))}
+      </Group>
+    );
+
+  const [onlyAfter, ...moreAfter] = spared?.after ?? [];
+
+  const fullAfter =
+    onlyAfter === undefined ? undefined : moreAfter.length === 0 ? (
+      onlyAfter.mark
+    ) : (
+      <HStack spacing={SPACE.S1}>
+        {[onlyAfter, ...moreAfter].map((piece) => (
+          <Fragment key={piece.key}>{piece.mark}</Fragment>
+        ))}
+      </HStack>
+    );
+
+  const fullEnd =
+    spared === undefined || spared.end.length === 0 ? undefined : (
+      <HStack
+        spacing={END_GAP}
+        modifiers={
+          spared.endInset === 0
+            ? [fixedSize()]
+            : [padding({ trailing: spared.endInset }), fixedSize()]
+        }
+      >
+        {spared.end.map((piece) => (
+          <Fragment key={piece.key}>{piece.mark}</Fragment>
+        ))}
+      </HStack>
+    );
 
   const fitted =
-    spares === undefined || stacked ? undefined : (
+    spared === undefined || stacked ? undefined : (
       <HStack spacing={0}>
         <HStack modifiers={[layoutPriority(1)]}>{titled}</HStack>
-        {spares.length === 1 ? (
-          spareMarks(spares[0])
-        ) : (
-          <ViewThatFits axes="horizontal">
-            {spares.map((spare, at) => spareMarks(spare, at))}
-          </ViewThatFits>
-        )}
+        {sparedMarksOf(spared)}
       </HStack>
     );
 
@@ -1119,12 +1167,12 @@ export function RowHead({
       {stacked ? (
         <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
           {titled}
-          {spares === undefined ? after : spares[0].after}
-          {spares === undefined ? (
+          {spared === undefined ? after : fullAfter}
+          {spared === undefined ? (
             end
           ) : (
             <HStack spacing={SPACE_OFF_GRID.S2_5}>
-              {spares[0].end}
+              {fullEnd}
               {end}
             </HStack>
           )}
@@ -1595,21 +1643,29 @@ const NO_ASSIGNEE_HEARD = "No assignee";
 
 const BLOCKED_WORDS = "Blocked";
 
-const SPARED_MARK = {
+const SPARED_PIECE = {
   BADGE: "badge",
+  CARET: "caret",
+  BLOCKED: "blocked",
+  NEEDS_YOU: "needs-you",
+  SUB_TASKS: "sub-tasks",
   PULL_REQUEST: "pull-request",
   AGENTS: "agents",
 } as const;
 
-type SparedMark = (typeof SPARED_MARK)[keyof typeof SPARED_MARK];
+type SparedPiece = (typeof SPARED_PIECE)[keyof typeof SPARED_PIECE];
+
+const SPARED_DROPS: Readonly<Record<SparedPiece, number | undefined>> = {
+  [SPARED_PIECE.BADGE]: 1,
+  [SPARED_PIECE.CARET]: undefined,
+  [SPARED_PIECE.BLOCKED]: undefined,
+  [SPARED_PIECE.NEEDS_YOU]: undefined,
+  [SPARED_PIECE.SUB_TASKS]: undefined,
+  [SPARED_PIECE.PULL_REQUEST]: 2,
+  [SPARED_PIECE.AGENTS]: 3,
+};
 
 const END_GAP = SPACE_OFF_GRID.S1_5;
-
-function sparedAside(
-  spared: readonly SparedMark[],
-): readonly [ReadonlySet<SparedMark>, ...ReadonlySet<SparedMark>[]] {
-  return [new Set(), ...spared.map((_, at) => new Set(spared.slice(0, at + 1)))];
-}
 
 function PullRequestStateMark({ pullRequest }: { readonly pullRequest: TaskRowPullRequest }) {
   const pull = pullRequestRowMark(pullRequest);
@@ -1851,7 +1907,6 @@ export function TaskRow(props: TaskRowProps) {
     : depth * column + look.column.gutter + lead - LEAD_COLUMN.ROW.span;
 
   const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
-  const pullRequestMarked = props.pullRequest !== undefined;
 
   const system = useContext(RowSystemLookContext);
 
@@ -1874,58 +1929,34 @@ export function TaskRow(props: TaskRowProps) {
   const kept =
     props.assignee !== undefined || props.unassigned === true || timed || taskKey !== undefined;
 
-  const spareOf = (aside: ReadonlySet<SparedMark>) => {
-    const pullRequestMark =
-      !pullRequestMarked ||
-      aside.has(SPARED_MARK.PULL_REQUEST) ||
-      props.pullRequest === undefined ? null : (
-        <PullRequestStateMark pullRequest={props.pullRequest} />
-      );
+  const pieceOf = (key: SparedPiece, mark: ReactNode): readonly RowSparedMark[] =>
+    mark === null || mark === undefined ? [] : [{ key, mark, drops: SPARED_DROPS[key] }];
 
-    const agents =
-      !agentsMarked || aside.has(SPARED_MARK.AGENTS) ? null : (
-        <TaskAgentsMark agents={props.agents} />
-      );
-
-    const marks = [blockedMark, needsYouMark, subTasksMark, pullRequestMark, agents].some(
-      Predicate.isNotNull,
-    );
-
-    const badge =
-      props.agent === undefined || !badged || aside.has(SPARED_MARK.BADGE) ? undefined : (
-        <KindBadge kind={props.agent.kind} />
-      );
-
-    return {
-      after:
-        caret === undefined || badge === undefined ? (
-          (caret ?? badge)
-        ) : (
-          <HStack spacing={SPACE.S1}>
-            {badge}
-            {caret}
-          </HStack>
+  const spared: RowSpared = {
+    after: [
+      ...pieceOf(
+        SPARED_PIECE.BADGE,
+        props.agent === undefined || !badged ? null : <KindBadge kind={props.agent.kind} />,
+      ),
+      ...pieceOf(SPARED_PIECE.CARET, caret),
+    ],
+    end: [
+      ...pieceOf(SPARED_PIECE.BLOCKED, blockedMark),
+      ...pieceOf(SPARED_PIECE.NEEDS_YOU, needsYouMark),
+      ...pieceOf(SPARED_PIECE.SUB_TASKS, subTasksMark),
+      ...pieceOf(
+        SPARED_PIECE.PULL_REQUEST,
+        props.pullRequest === undefined ? null : (
+          <PullRequestStateMark pullRequest={props.pullRequest} />
         ),
-      end: marks ? (
-        <HStack
-          spacing={END_GAP}
-          modifiers={kept ? [padding({ trailing: -SPACE.S1 }), fixedSize()] : [fixedSize()]}
-        >
-          {blockedMark}
-          {needsYouMark}
-          {subTasksMark}
-          {pullRequestMark}
-          {agents}
-        </HStack>
-      ) : undefined,
-    };
+      ),
+      ...pieceOf(
+        SPARED_PIECE.AGENTS,
+        agentsMarked ? <TaskAgentsMark agents={props.agents} /> : null,
+      ),
+    ],
+    endInset: kept ? -SPACE.S1 : 0,
   };
-
-  const [fullest, ...lesser] = sparedAside([
-    ...(badged ? [SPARED_MARK.BADGE] : []),
-    ...(pullRequestMarked ? [SPARED_MARK.PULL_REQUEST] : []),
-    ...(agentsMarked ? [SPARED_MARK.AGENTS] : []),
-  ]);
 
   const row: ReactElement = (
     <HStack modifiers={[padding({ leading: depth * column })]}>
@@ -1954,7 +1985,7 @@ export function TaskRow(props: TaskRowProps) {
         }
         title={name}
         ink={titleInk(colors, unread, finished)}
-        spares={[spareOf(fullest), ...lesser.map(spareOf)]}
+        spared={spared}
         end={
           !kept ? null : (
             <HStack spacing={END_GAP}>
