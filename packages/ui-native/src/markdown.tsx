@@ -39,6 +39,7 @@ import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
 import { chipStanding, type StandingLook } from "./chip-standing-model.js";
+import { type ChipWithin, chipWithin } from "./chip-within-model.js";
 import { closedChipMenu } from "./closed-chip-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
@@ -93,7 +94,7 @@ import {
 } from "./picture-source.js";
 import { Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
-import type { LongPressGroup } from "./row-menu-model.js";
+import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
@@ -266,8 +267,21 @@ function chipHeard(chip: MarkdownChip, drawing: Drawing): string {
 function useChipMenu(
   target: LinkTarget,
   onOpen: (() => void) | undefined,
+  within: readonly ChipWithin[],
+  drawing: Drawing,
 ): readonly LongPressGroup[] {
-  return useLinkHoldMenu(target.kind === LINK_TARGET.NONE ? undefined : target.href, onOpen);
+  const held = useLinkHoldMenu(target.kind === LINK_TARGET.NONE ? undefined : target.href, onOpen);
+
+  if (within.length === 0 || held.length === 0) return held;
+
+  const rows = within.map((row) => ({
+    label: row.label,
+    symbol: row.glyph,
+    tone: ROW_ACTION_TONE.NEUTRAL,
+    onPress: () => drawing.openLink(row.href),
+  }));
+
+  return [rows, ...held];
 }
 
 function useChipPreview(
@@ -296,17 +310,22 @@ function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
 type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> & {
   readonly mark?: ChipMark;
   readonly reach: ChipReach;
+  readonly within: readonly ChipWithin[];
 };
 
-function useNamedChip(chip: MarkdownChip): NamedChip {
+function useNamedChip(chip: MarkdownChip, drawing: Drawing): NamedChip {
   const workspace = chip.target.kind === LINK_TARGET.PLACE ? chip.target.workspace : undefined;
   const named = useChipNames(chip.of, workspace);
   const { names: known, foundTaskId, mark } = named;
   const reach = named.reach ?? CHIP_REACH.OPEN;
   const of = chip.of === undefined ? undefined : entityFound(chip.of, foundTaskId);
+  const standing = chip.github === undefined ? undefined : drawing.linkStanding(chip.github);
+  const within = reach === CHIP_REACH.OPEN ? chipWithin(chip, known, standing) : [];
 
   const held =
-    mark === undefined || reach !== CHIP_REACH.OPEN ? { of, reach } : { of, mark, reach };
+    mark === undefined || reach !== CHIP_REACH.OPEN
+      ? { of, reach, within }
+      : { of, mark, reach, within };
 
   const live =
     known === undefined || chip.of === undefined
@@ -333,7 +352,7 @@ function MentionChip({
   readonly drawing: Drawing;
 }) {
   const { colors, fontScale } = drawing;
-  const named = useNamedChip(chip);
+  const named = useNamedChip(chip, drawing);
   const onPress = closedOr(named, open(chip.target, drawing));
   const closed = named.reach === CHIP_REACH.CLOSED;
   const size = ROLE_SIZE.ROW_LINE;
@@ -345,7 +364,7 @@ function MentionChip({
   useEffect(() => onNamed(chip, heardNow), [chip, heardNow, onNamed]);
   const heard = standing?.heard ?? named.heard;
   const name = standing?.name ?? named.name;
-  const menu = useChipMenu(chip.target, onPress);
+  const menu = useChipMenu(chip.target, onPress, named.within, drawing);
   const preview = useChipPreview(chip, drawing, onPress);
 
   const mark =
@@ -412,10 +431,10 @@ function MentionCard({
 }) {
   const { colors } = drawing;
   const standing = standingLook(chip, drawing);
-  const named = useNamedChip(chip);
+  const named = useNamedChip(chip, drawing);
   const onPress = closedOr(named, open(chip.target, drawing));
   const closed = named.reach === CHIP_REACH.CLOSED;
-  const menu = useChipMenu(chip.target, onPress);
+  const menu = useChipMenu(chip.target, onPress, named.within, drawing);
   const preview = useChipPreview(chip, drawing, onPress);
   const glyph = useScaledSize(LINK_CARD_SIZE.GLYPH);
   const name = standing?.name ?? named.name;

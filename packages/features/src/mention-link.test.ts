@@ -1,16 +1,25 @@
 import assert from "node:assert/strict";
 import { expect, test } from "vitest";
 import type { KnownNames } from "./entity-kind.js";
-import { LINK_DESTINATION, linkOf } from "./link-grammar.js";
+import { INTEGRATION_PROVIDER } from "./integration-wire.js";
+import {
+  githubCommentOf,
+  LINK_DESTINATION,
+  linkOf,
+  PULL_REQUEST_THREAD_VIEW,
+} from "./link-grammar.js";
 import {
   decodeMention,
   encodeMention,
+  githubCommentLabel,
   LINK_CHIP,
   linkChipOf,
   MENTION_KIND,
+  mentionChipLabel,
+  mentionWrittenTitle,
   slackUserMention,
 } from "./mention-link.js";
-import { placeChipLook } from "./place-chip-model.js";
+import { PLACE_WITHIN, placeChipLook } from "./place-chip-model.js";
 
 test("a Slack user whose photo address runs past a link's bound is written without it", () => {
   const avatar = `https://avatars.slack-edge.com/${"a".repeat(2_100)}.png`;
@@ -77,12 +86,95 @@ test("a comment's link is a comment chip on the page its thread is on, never its
     automations: new Map(),
   };
 
+  const task = { at: PLACE_WITHIN.IN, place: { kind: LINK_DESTINATION.TASK, taskId } };
+
   expect(placeChipLook(onPage, "Comment", known)).toEqual({
     name: "Comment on Invite funnel",
-    within: { task: "Teammate invitations", page: "Invite funnel" },
+    within: [
+      {
+        at: PLACE_WITHIN.ON,
+        place: { kind: LINK_DESTINATION.PAGE, taskId, pageId },
+        name: "Invite funnel",
+      },
+      { ...task, name: "Teammate invitations" },
+    ],
   });
   expect(placeChipLook(onDescription, undefined, known)).toEqual({
     name: "Comment",
-    within: { task: "Teammate invitations", page: undefined },
+    within: [{ ...task, name: "Teammate invitations" }],
   });
+});
+
+test("a review thread's chip sits on its agent's changes and in its task, as a comment's does", () => {
+  const taskId = "38722a0f-2c74-50d3-8848-f596fe278703";
+  const agentId = "5ed554f9-500f-43cf-b3e3-b61c0dbfe5eb";
+
+  const thread = {
+    kind: LINK_DESTINATION.PULL_REQUEST_THREAD,
+    taskId,
+    agentId,
+    threadId: "PRRT_kwDOabc",
+    view: PULL_REQUEST_THREAD_VIEW.FILES,
+  } as const;
+
+  const known: KnownNames = {
+    tasks: new Map([[taskId, "Teammate invitations"]]),
+    agents: new Map([[agentId, "Invite emails"]]),
+    agentModels: new Map(),
+    pages: new Map(),
+    inboxItems: new Map(),
+    people: new Map(),
+    automations: new Map(),
+  };
+
+  const changes = {
+    at: PLACE_WITHIN.ON,
+    place: { kind: LINK_DESTINATION.CHANGES, agentId, taskId },
+    name: "Changes by Invite emails",
+  };
+
+  expect(placeChipLook(thread, undefined, known)).toEqual({
+    name: "Review thread",
+    within: [
+      changes,
+      {
+        at: PLACE_WITHIN.IN,
+        place: { kind: LINK_DESTINATION.TASK, taskId },
+        name: "Teammate invitations",
+      },
+    ],
+  });
+
+  const { taskId: _taskId, ...taskless } = thread;
+
+  expect(placeChipLook(taskless, undefined, known).within).toEqual([
+    { ...changes, place: { kind: LINK_DESTINATION.CHANGES, agentId } },
+  ]);
+});
+
+test("a GitHub comment, review, or line comment link names itself on its pull request", () => {
+  const pull = "https://github.com/acme/relay/pull/42";
+
+  expect(githubCommentLabel(`${pull}#discussion_r1893`, "#42")).toBe("Comment on #42");
+  expect(githubCommentLabel(`${pull}#issuecomment-2210`, "#42")).toBe("Comment on #42");
+  expect(githubCommentLabel(`${pull}#pullrequestreview-7781`, "#42")).toBe("Review on #42");
+  expect(githubCommentLabel(`${pull}/files#r1893`, "#42")).toBe("Comment on #42");
+  expect(
+    githubCommentLabel("https://github.com/acme/relay/issues/7#issuecomment-5", "#7 Flaky"),
+  ).toBe("Comment on #7 Flaky");
+  expect(githubCommentLabel(pull, "#42")).toBe("#42");
+  expect(githubCommentLabel(`${pull}#top`, "#42")).toBe("#42");
+  expect(githubCommentOf(`${pull}#discussion_r1893`)?.page).toBe(pull);
+});
+
+test("a GitHub comment chip named after its pull request's title shows the number alone, as a pull request chip does", () => {
+  const url = "https://github.com/acme/relay/pull/42#discussion_r1893";
+  const mention = { kind: MENTION_KIND.LINK, provider: INTEGRATION_PROVIDER.GITHUB, url } as const;
+  const named = githubCommentLabel(url, "#42 Resend an expired invite");
+
+  expect([mentionChipLabel(mention, named), mentionWrittenTitle(mention, named)]).toEqual([
+    "Comment on #42",
+    "Resend an expired invite",
+  ]);
+  expect(mentionWrittenTitle(mention, githubCommentLabel(url, "#42"))).toBeUndefined();
 });

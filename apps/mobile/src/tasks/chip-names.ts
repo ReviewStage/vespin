@@ -43,7 +43,24 @@ function namedIdsOf(entity: Entity | undefined) {
     taskId: entity !== undefined && "taskId" in entity ? entity.taskId : undefined,
     agentId: entity !== undefined && "agentId" in entity ? entity.agentId : undefined,
     userId: entity !== undefined && "userId" in entity ? entity.userId : undefined,
+    pageId: entity !== undefined && "pageId" in entity ? entity.pageId : undefined,
   };
+}
+
+function heldPageTitle(state: AppStateSnapshot, pageId: string): string | undefined {
+  return Object.values(state[LIVE_READ.PAGES])
+    .flatMap((owner) => Object.values(owner))
+    .flatMap((held) => held.rows ?? [])
+    .find((page) => page.id === pageId)?.title;
+}
+
+function usePageTitle(pageId: string | undefined): string | undefined {
+  const { data } = useQuery({
+    ...appStateQuery,
+    select: (state) => (pageId === undefined ? undefined : heldPageTitle(state, pageId)),
+  });
+
+  return data;
 }
 
 function namedAutomationOf(entity: Entity | undefined): string | undefined {
@@ -179,6 +196,7 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
   const agent = useAgentRow(ids.agentId);
   const member = useMemberFaces();
   const person = ids.userId === undefined ? undefined : member(ids.userId)?.name;
+  const page = usePageTitle(ids.pageId);
   const taskName = task?.name;
   const agentNamed = agent === undefined ? undefined : agentName(agent);
   const outside = !numbered && task === undefined ? ids.taskId : undefined;
@@ -193,7 +211,9 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
   }, [acts, outside]);
 
   return useMemo(() => {
-    if (taskName === undefined && agentNamed === undefined && person === undefined) {
+    const unnamed = [taskName, agentNamed, person, page].every((name) => name === undefined);
+
+    if (unnamed) {
       return { names: undefined, foundTaskId, mark, reach };
     }
 
@@ -202,7 +222,7 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
         tasks: oneName(ids.taskId, taskName),
         agents: oneName(ids.agentId, agentNamed),
         agentModels: NONE,
-        pages: NONE,
+        pages: oneName(ids.pageId, page),
         inboxItems: NONE,
         people: oneName(ids.userId, person),
         automations: NONE,
@@ -211,5 +231,17 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
       mark,
       reach,
     };
-  }, [ids.taskId, ids.agentId, ids.userId, taskName, agentNamed, person, foundTaskId, mark, reach]);
+  }, [
+    ids.taskId,
+    ids.agentId,
+    ids.userId,
+    ids.pageId,
+    taskName,
+    agentNamed,
+    person,
+    page,
+    foundTaskId,
+    mark,
+    reach,
+  ]);
 }
