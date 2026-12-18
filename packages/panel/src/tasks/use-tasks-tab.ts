@@ -125,7 +125,7 @@ import {
 } from "./cloud-browser-tabs.js";
 import type { SectionReveal } from "./description-body.js";
 import type { RevisionSource } from "./description-history-model.js";
-import type { MessageReveal } from "./message-links.js";
+import type { ItemMessagePlace, MessageReveal } from "./message-links.js";
 import { askPageSection } from "./page-section-ask.js";
 import {
   stripTabClosesIdle,
@@ -303,7 +303,10 @@ export interface TasksControl {
   onOpenLink: (link: ReadLink, landed?: () => void) => void;
   messageReveal: MessageReveal | undefined;
   onMessageRevealed: (ask: number) => void;
-  onRevealMessage: (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>, thread?: boolean) => void;
+  onRevealMessage: (
+    place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE> | ItemMessagePlace,
+    thread?: boolean,
+  ) => void;
   onOpenThread: (agentId: string, root: string) => void;
   threadReveal: ThreadReveal | undefined;
   onThreadRevealed: (ask: number) => void;
@@ -1894,10 +1897,13 @@ export function useTasksTab(input: {
       ask: (last?.ask ?? 0) + 1,
     }));
 
-  const revealMessage = (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>, thread = false) => {
+  const revealMessage = (
+    place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE> | ItemMessagePlace,
+    thread = false,
+  ) => {
     messageAsks.current += 1;
     setMessageReveal({
-      agentId: place.agentId,
+      ...("itemId" in place ? { itemId: place.itemId } : { agentId: place.agentId }),
       messageId: place.messageId,
       ask: messageAsks.current,
       ...(thread ? { thread } : undefined),
