@@ -211,7 +211,11 @@ const taskIndexRoute = createRoute({
   validateSearch: taskSearchSchema,
 });
 
-const taskPageRoute = createRoute({ getParentRoute: () => taskRoute, path: "page/$pageId" });
+const taskPageRoute = createRoute({
+  getParentRoute: () => taskRoute,
+  path: "page/$pageId",
+  validateSearch: taskSearchSchema,
+});
 
 const taskInboxItemRoute = createRoute({ getParentRoute: () => taskRoute, path: "inbox/$itemId" });
 

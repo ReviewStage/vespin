@@ -174,6 +174,16 @@ describe("a page's route on iOS", () => {
     );
     expect(new URLSearchParams(onAgent.split("?")[1]).get(IOS_PAGE_PARAM.SECTION)).toBe("seats");
   });
+
+  it("opens the page a comment link's thread is on, as the page's own link does", () => {
+    const taskId = "38722a0f-2c74-50d3-8848-f596fe278703";
+    const pageId = "0c212492-542a-438f-a68b-05e2728aee56";
+    const threadId = "f3b0c7a1-1d2e-4c5b-9a8f-7e6d5c4b3a21";
+
+    expect(iosAppRouteOf({ kind: LINK_DESTINATION.COMMENT, taskId, pageId, threadId })).toBe(
+      iosAppRouteOf({ kind: LINK_DESTINATION.PAGE, taskId, pageId }),
+    );
+  });
 });
 
 describe("a message search hit's route on iOS", () => {

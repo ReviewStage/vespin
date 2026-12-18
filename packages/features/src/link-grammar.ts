@@ -226,6 +226,7 @@ const linkDestinationSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.COMMENT),
     taskId: idSchema,
+    pageId: EffectSchema.optionalKey(idSchema),
     threadId: idSchema,
   }),
   EffectSchema.Struct({
@@ -584,6 +585,22 @@ function anchoredPlace(place: LinkDestination | undefined, hash: string) {
   return anchor === undefined ? place : { ...place, anchor };
 }
 
+function pageComment(
+  place: LinkDestination | undefined,
+  thread: readonly string[],
+): LinkDestination | undefined {
+  const onTask = place?.kind === LINK_DESTINATION.PAGE && "taskId" in place;
+
+  if (!onTask || place.anchor !== undefined || thread.length !== 1) return place;
+  const { taskId, pageId } = place;
+
+  return (
+    Option.getOrUndefined(
+      readPlace({ kind: LINK_DESTINATION.COMMENT, taskId, pageId, threadId: thread[0] }),
+    ) ?? place
+  );
+}
+
 function personLink(userId: string, hash: string): LinkDestination | undefined {
   const machineId = machineOfFragment(hash.replace(/^#/u, ""));
 
@@ -604,8 +621,11 @@ function placePath(place: LinkDestination): readonly string[] {
       return [STEP.TASKS];
     case LINK_DESTINATION.TASK:
     case LINK_DESTINATION.SECTION:
-    case LINK_DESTINATION.COMMENT:
       return [STEP.TASK, place.taskId];
+    case LINK_DESTINATION.COMMENT:
+      return place.pageId === undefined
+        ? [STEP.TASK, place.taskId]
+        : [STEP.TASK, place.taskId, STEP.PAGE, place.pageId];
     case LINK_DESTINATION.VERSION:
       return [STEP.TASK, place.taskId, STEP.VERSION, String(place.revision)];
     case LINK_DESTINATION.PAGE:
@@ -731,7 +751,10 @@ export function readLink(target: string): ReadLink | undefined {
         )
       : taskOwn
         ? taskLink(taskId, url.hash)
-        : anchoredPlace(Option.getOrUndefined(readPlace(placeFields(placeSteps))), url.hash);
+        : pageComment(
+            anchoredPlace(Option.getOrUndefined(readPlace(placeFields(placeSteps))), url.hash),
+            thread,
+          );
 
   const place = read?.kind === LINK_DESTINATION.PERSON ? personLink(read.userId, url.hash) : read;
 
@@ -748,6 +771,34 @@ export function taskNumberOf(place: LinkDestination): number | undefined {
 
 export function withTaskId(place: LinkDestination, taskId: string): LinkDestination {
   return "taskId" in place ? { ...place, taskId: taskId } : place;
+}
+
+type CommentDestination = Extract<
+  LinkDestination,
+  { readonly kind: typeof LINK_DESTINATION.COMMENT }
+>;
+
+export function commentPlace(
+  taskId: string,
+  threadId: string,
+  pageId: string | undefined,
+): CommentDestination {
+  const place = { kind: LINK_DESTINATION.COMMENT, taskId, threadId };
+
+  return pageId === undefined ? place : { ...place, pageId };
+}
+
+export type PageDestination = Extract<
+  LinkDestination,
+  { readonly kind: typeof LINK_DESTINATION.PAGE }
+>;
+
+export function pageOfPlace(place: LinkDestination | undefined): PageDestination | undefined {
+  if (place?.kind === LINK_DESTINATION.PAGE) return place;
+
+  return place?.kind === LINK_DESTINATION.COMMENT && place.pageId !== undefined
+    ? { kind: LINK_DESTINATION.PAGE, taskId: place.taskId, pageId: place.pageId }
+    : undefined;
 }
 
 export function pageOnAgentTask(

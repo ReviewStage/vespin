@@ -5,6 +5,7 @@ import {
   gitHubPageLink,
   LINK_DESTINATION,
   type LinkDestination,
+  pageOfPlace,
   pullRequestAddressOf,
   readLink,
   readShownLink,
@@ -166,6 +167,14 @@ export function iosAppRouteOf(place: LinkDestination, workspace?: string): strin
       return taskRoute(place.taskId, workspace);
     case LINK_DESTINATION.PAGE:
       return iosPageRoute(place, workspace);
+    case LINK_DESTINATION.COMMENT: {
+      const page = pageOfPlace(place);
+
+      return page === undefined
+        ? taskRoute(place.taskId, workspace)
+        : iosPageRoute(page, workspace);
+    }
+
     case LINK_DESTINATION.AGENT:
       return iosAgentRoute(place.agentId);
     case LINK_DESTINATION.MESSAGE:

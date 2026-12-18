@@ -167,7 +167,14 @@ const ENTITY_NAME: EntityNames = {
       return taskName === undefined ? undefined : `${taskName}, version ${version.revision}`;
     },
   },
-  [ENTITY_KIND.COMMENT]: NO_LIVE_NAME,
+  [ENTITY_KIND.COMMENT]: {
+    live: true,
+    held: (comment, known) => {
+      const page = comment.pageId === undefined ? undefined : known.pages.get(comment.pageId);
+
+      return page === undefined ? undefined : `Comment on ${page}`;
+    },
+  },
   [ENTITY_KIND.PAGE]: {
     live: true,
     held: (page, known) => known.pages.get(page.pageId),
