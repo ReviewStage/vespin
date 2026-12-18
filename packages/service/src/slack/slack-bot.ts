@@ -29,7 +29,7 @@ import {
   flow,
   Layer,
   Option,
-  Redacted,
+  type Redacted,
   Result,
   Schedule,
   Schema,
@@ -43,34 +43,15 @@ import { readIntegrationConnections } from "../integrations/integration-store.js
 import { BlobStore, logBlobStoreFailure } from "../storage/blob-store.js";
 import { SlackApp } from "./slack-app.js";
 import { managerFaceUrl, type SlackSender, slackSenderOf } from "./slack-sender.js";
+import {
+  SLACK_CALL_AUTH,
+  SLACK_METHOD,
+  type SlackCallFailure,
+  type SlackMethod,
+  slackCall,
+} from "./slack-web-api.js";
 
 const SLACK_MEMBER_MISS_LIFETIME = Duration.days(1);
-
-const SLACK_API_ORIGIN = "https://slack.com";
-
-const SLACK_METHOD = {
-  AUTH_TEST: "auth.test",
-  USERS_LOOKUP_BY_EMAIL: "users.lookupByEmail",
-  CHAT_POST_MESSAGE: "chat.postMessage",
-  CHAT_UPDATE: "chat.update",
-  CHAT_POST_EPHEMERAL: "chat.postEphemeral",
-  CHAT_GET_PERMALINK: "chat.getPermalink",
-  CONVERSATIONS_REPLIES: "conversations.replies",
-  CONVERSATIONS_HISTORY: "conversations.history",
-  USERS_INFO: "users.info",
-  CONVERSATIONS_LIST: "conversations.list",
-  CONVERSATIONS_INFO: "conversations.info",
-  CONVERSATIONS_JOIN: "conversations.join",
-  CONVERSATIONS_LEAVE: "conversations.leave",
-  CONVERSATIONS_OPEN: "conversations.open",
-  REACTIONS_ADD: "reactions.add",
-  REACTIONS_REMOVE: "reactions.remove",
-  FILES_GET_UPLOAD_URL_EXTERNAL: "files.getUploadURLExternal",
-  FILES_COMPLETE_UPLOAD_EXTERNAL: "files.completeUploadExternal",
-  FILES_INFO: "files.info",
-} as const;
-
-type SlackMethod = (typeof SLACK_METHOD)[keyof typeof SLACK_METHOD];
 
 const SLACK_USERS_NOT_FOUND = "users_not_found";
 
@@ -79,8 +60,6 @@ const SLACK_REACTION_ERROR = {
   NO_REACTION: "no_reaction",
   MISSING_SCOPE: "missing_scope",
 } as const;
-
-const SLACK_CODE_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
 
 export type SlackBlock = WireRecord;
 
@@ -425,12 +404,6 @@ const SINGLE_MESSAGE_READ = "2";
 const THREAD_PAGES_READ = 10;
 
 const CUSTOMIZE_SCOPE = "chat:write.customize";
-
-const AnswerSchema = Schema.Struct({ ok: Schema.Boolean, error: Schema.optional(Schema.String) });
-
-function codeOf(code: string | undefined): string | undefined {
-  return code !== undefined && SLACK_CODE_PATTERN.test(code) ? code : undefined;
-}
 
 function readAnswer<A>(method: SlackMethod, schema: Schema.Codec<A, unknown>) {
   return flow(
@@ -1214,13 +1187,17 @@ function tokenFor(
   token: Redacted.Redacted<string>,
   members: ConnectorService,
   memberSubject: string | undefined,
-): Effect.Effect<string, SlackBotFailure> {
-  if (memberSubject === undefined) return Effect.succeed(Redacted.value(token));
+): Effect.Effect<Redacted.Redacted<string>, SlackBotFailure> {
+  if (memberSubject === undefined) return Effect.succeed(token);
 
   return members.token(memberSubject, { fresh: false }).pipe(
-    Effect.map((issued) => Redacted.value(issued.token)),
+    Effect.map((issued) => issued.token),
     Effect.mapError(() => new SlackBotFailure({ method })),
   );
+}
+
+function botFailureOf({ method, code }: SlackCallFailure): SlackBotFailure {
+  return new SlackBotFailure(code === undefined ? { method } : { method, code });
 }
 
 function slackWebApi(
@@ -1229,33 +1206,12 @@ function slackWebApi(
   client: HttpClient.HttpClient,
 ): SlackWebApi {
   return (method, args, memberSubject) =>
-    Effect.gen(function* () {
-      const bearer = yield* tokenFor(method, token, members, memberSubject);
-
-      const request = HttpClientRequest.post(`${SLACK_API_ORIGIN}/api/${method}`).pipe(
-        HttpClientRequest.bearerToken(bearer),
-        HttpClientRequest.acceptJson,
-        HttpClientRequest.bodyUrlParams(args),
-      );
-
-      const answer = yield* client.execute(request).pipe(
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Unknown)),
-        Effect.scoped,
-        Effect.mapError(() => new SlackBotFailure({ method })),
-      );
-
-      const said = yield* readAnswer(method, AnswerSchema)(answer);
-
-      if (!said.ok) {
-        const code = codeOf(said.error);
-
-        return yield* Effect.fail(
-          new SlackBotFailure(code === undefined ? { method } : { method, code }),
-        );
-      }
-
-      return answer;
-    });
+    tokenFor(method, token, members, memberSubject).pipe(
+      Effect.flatMap((bearer) =>
+        slackCall(method, args, SLACK_CALL_AUTH.bearer(bearer)).pipe(Effect.mapError(botFailureOf)),
+      ),
+      Effect.provideService(HttpClient.HttpClient, client),
+    );
 }
 
 const SLACK_FILE_HOST = "files.slack.com";

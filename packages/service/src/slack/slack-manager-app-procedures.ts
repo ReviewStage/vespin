@@ -21,7 +21,7 @@ import {
   slackManagerAppUrl,
 } from "@repo/features/slack-manager-app-wire";
 import { Data, Duration, Effect, Option, Redacted, Result, Schema } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import type { HttpClient } from "effect/http";
 import { answeredWorkspace } from "../accounts/workspace-access.js";
 import { listMembers } from "../accounts/workspace-members.js";
 import {
@@ -47,33 +47,18 @@ import {
   readManagerApp,
   workspaceManager,
 } from "./slack-manager-app-reach.js";
-
-const SLACK_MANIFEST_CREATE_URL = "https://slack.com/api/apps.manifest.create";
-
-const SLACK_MANIFEST_UPDATE_URL = "https://slack.com/api/apps.manifest.update";
-
-const MANIFEST_CALL_DEADLINE = Duration.seconds(10);
+import {
+  SLACK_CALL_AUTH,
+  SLACK_CALL_DEADLINE,
+  SLACK_CALL_OUTCOME,
+  SLACK_METHOD,
+  type SlackCallFailure,
+  slackCallReading,
+} from "./slack-web-api.js";
 
 const CHANNEL_NAMES_DEADLINE = Duration.seconds(3);
 
-const AnswerSchema = Schema.Struct({ ok: Schema.Boolean });
-
 const REFUSAL_DETAIL_CHARS = 500;
-
-const RefusalSchema = Schema.Struct({
-  error: Schema.optionalKey(Schema.String),
-  errors: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        message: Schema.optionalKey(Schema.String),
-        pointer: Schema.optionalKey(Schema.String),
-      }),
-    ),
-  ),
-  response_metadata: Schema.optionalKey(
-    Schema.Struct({ messages: Schema.optionalKey(Schema.Array(Schema.String)) }),
-  ),
-});
 
 const CreatedSchema = Schema.Struct({
   app_id: Schema.String,
@@ -106,15 +91,8 @@ export interface SlackManagerAppProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-function refusalDetail(refusal: typeof RefusalSchema.Type): string | undefined {
-  const { error, errors = [], response_metadata } = refusal;
-
-  const reasons = [
-    ...(response_metadata?.messages ?? []),
-    ...errors.map(({ message, pointer }) => [pointer, message].filter(Boolean).join(" ")),
-  ].filter((reason) => reason.length > 0);
-
-  const detail = [error, reasons.join("; ")].filter(Boolean).join(": ");
+function refusalDetail({ code, reasons = [] }: SlackCallFailure): string | undefined {
+  const detail = [code, reasons.join("; ")].filter(Boolean).join(": ");
 
   return detail.length > 0 ? detail.slice(0, REFUSAL_DETAIL_CHARS) : undefined;
 }
@@ -135,46 +113,38 @@ function answerOf(app: Pick<SlackManagerApp, "appId" | "state">): SlackManagerAp
   return { app: { appId: app.appId, state: app.state } };
 }
 
-function manifestCall(
-  url: string,
+type ManifestMethod =
+  | typeof SLACK_METHOD.APPS_MANIFEST_CREATE
+  | typeof SLACK_METHOD.APPS_MANIFEST_UPDATE;
+
+const appRefusalOf = Effect.fnUntraced(function* (failure: SlackCallFailure) {
+  if (failure.outcome !== SLACK_CALL_OUTCOME.REFUSED) {
+    return refused(SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED)();
+  }
+
+  const detail = refusalDetail(failure);
+
+  yield* Effect.logWarning("Slack refused a Manager's app manifest", {
+    method: failure.method,
+    detail,
+  });
+
+  return new SlackManagerAppRefused({ failure: SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED, detail });
+});
+
+function manifestCall<A>(
+  method: ManifestMethod,
   token: Redacted.Redacted<string>,
   params: Readonly<Record<string, string>>,
-): Effect.Effect<unknown, SlackManagerAppRefused, HttpClient.HttpClient> {
-  const request = HttpClientRequest.post(url).pipe(
-    HttpClientRequest.acceptJson,
-    HttpClientRequest.bearerToken(Redacted.value(token)),
-    HttpClientRequest.bodyUrlParams(params),
-  );
-
-  return Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
-
-    const body = yield* client
-      .execute(request)
-      .pipe(
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Unknown)),
-        Effect.scoped,
-        Effect.timeout(MANIFEST_CALL_DEADLINE),
-        Effect.mapError(refused(SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED)),
-      );
-
-    const said = yield* Schema.decodeUnknownEffect(AnswerSchema)(body).pipe(
-      Effect.mapError(refused(SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED)),
-    );
-
-    if (said.ok) return body;
-
-    const detail = Option.match(Schema.decodeUnknownOption(RefusalSchema)(body), {
-      onNone: () => undefined,
-      onSome: refusalDetail,
-    });
-
-    yield* Effect.logWarning("Slack refused a Manager's app manifest", { url, detail });
-
-    return yield* Effect.fail(
-      new SlackManagerAppRefused({ failure: SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED, detail }),
-    );
-  });
+  schema: Schema.Codec<A, unknown>,
+): Effect.Effect<A, SlackManagerAppRefused, HttpClient.HttpClient> {
+  return slackCallReading(
+    method,
+    params,
+    SLACK_CALL_AUTH.bearer(token),
+    schema,
+    SLACK_CALL_DEADLINE,
+  ).pipe(Effect.catch((failure) => Effect.flatMap(appRefusalOf(failure), Effect.fail)));
 }
 
 function createFromManifest(
@@ -182,12 +152,11 @@ function createFromManifest(
   manifest: SlackManagerAppManifest,
 ): Effect.Effect<CreatedApp, SlackManagerAppRefused, HttpClient.HttpClient> {
   return Effect.gen(function* () {
-    const body = yield* manifestCall(SLACK_MANIFEST_CREATE_URL, token, {
-      manifest: JSON.stringify(manifest),
-    });
-
-    const created = yield* Schema.decodeUnknownEffect(CreatedSchema)(body).pipe(
-      Effect.mapError(refused(SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED)),
+    const created = yield* manifestCall(
+      SLACK_METHOD.APPS_MANIFEST_CREATE,
+      token,
+      { manifest: JSON.stringify(manifest) },
+      CreatedSchema,
     );
 
     return {
@@ -288,10 +257,12 @@ const syncManagerSlackApp = Effect.fn("web/syncManagerSlackApp")(function* (
 
   const manifest = yield* managerManifest(agent, app.handle, origin);
 
-  yield* manifestCall(SLACK_MANIFEST_UPDATE_URL, token, {
-    app_id: app.appId,
-    manifest: JSON.stringify(manifest),
-  });
+  yield* manifestCall(
+    SLACK_METHOD.APPS_MANIFEST_UPDATE,
+    token,
+    { app_id: app.appId, manifest: JSON.stringify(manifest) },
+    Schema.Unknown,
+  );
 
   if (agent.face) yield* setManagerAppIcon(token, app.appId, origin, agent.face);
 });

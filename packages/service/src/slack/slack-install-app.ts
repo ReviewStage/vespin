@@ -15,14 +15,7 @@ import {
 } from "@repo/features/integration-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { Data, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
-import {
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import { type HttpClient, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import {
   INTEGRATION_REFUSED_LANDING,
@@ -39,6 +32,16 @@ import {
 import { hostedKeyRing } from "../orpc/base.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { SlackApp, type SlackAppSettings } from "./slack-app.js";
+import {
+  SLACK_CALL_AUTH,
+  SLACK_CALL_OUTCOME,
+  SLACK_METHOD,
+  type SlackCallAuth,
+  type SlackCallFailure,
+  type SlackMethod,
+  slackCallReading,
+  slackCode,
+} from "./slack-web-api.js";
 
 const SLACK_ORIGIN = "https://slack.com";
 
@@ -57,27 +60,13 @@ export const SLACK_CALLBACK_QUERY = {
   ERROR: "error",
 } as const;
 
-const SLACK_METHOD = {
-  OAUTH_V2_ACCESS: "oauth.v2.access",
-  AUTH_TEST: "auth.test",
-} as const;
-
-type SlackMethod = (typeof SLACK_METHOD)[keyof typeof SLACK_METHOD];
-
 const SLACK_ACCESS_DENIED = "access_denied";
-
-const SLACK_CODE_PATTERN = /^[a-z][a-z0-9_]{0,62}$/u;
 
 export const SLACK_GRANT_CODE = /^[A-Za-z0-9._-]{1,256}$/u;
 
 const SEE_OTHER = 303;
 
 const SLACK = INTEGRATION_PROVIDER.SLACK;
-
-const AnswerSchema = Schema.Struct({
-  ok: Schema.Boolean,
-  error: Schema.optionalKey(Schema.String),
-});
 
 const AccessSchema = Schema.Struct({
   access_token: Schema.String,
@@ -103,59 +92,23 @@ export class SlackInstallFailure extends Data.TaggedError("SlackInstallFailure")
   }
 }
 
-function codeOf(error: string | undefined): string | undefined {
-  return error !== undefined && SLACK_CODE_PATTERN.test(error) ? error : undefined;
-}
-
 type SlackClientCredentials = Pick<SlackAppSettings, "clientId" | "clientSecret">;
 
-type CallAuth = (
-  request: HttpClientRequest.HttpClientRequest,
-) => HttpClientRequest.HttpClientRequest;
+function installFailureOf({ method, outcome, code }: SlackCallFailure): SlackInstallFailure {
+  return new SlackInstallFailure({
+    method,
+    answered: outcome !== SLACK_CALL_OUTCOME.UNANSWERED,
+    ...(code === undefined ? undefined : { code }),
+  });
+}
 
-const CALL_AUTH = {
-  client: (settings: SlackClientCredentials): CallAuth =>
-    HttpClientRequest.basicAuth(settings.clientId, Redacted.value(settings.clientSecret)),
-  bot: (token: Redacted.Redacted<string>): CallAuth =>
-    HttpClientRequest.bearerToken(Redacted.value(token)),
-} as const;
-
-function slackCall<A>(
+function slackInstallCall<A>(
   method: SlackMethod,
   args: Readonly<Record<string, string>>,
   schema: Schema.Codec<A, unknown>,
-  auth: CallAuth,
+  auth: SlackCallAuth,
 ): Effect.Effect<A, SlackInstallFailure, HttpClient.HttpClient> {
-  const refused = (code?: string) =>
-    new SlackInstallFailure({
-      method,
-      answered: true,
-      ...(code === undefined ? undefined : { code }),
-    });
-
-  const request = HttpClientRequest.post(`${SLACK_ORIGIN}/api/${method}`).pipe(
-    HttpClientRequest.acceptJson,
-    HttpClientRequest.bodyUrlParams(args),
-    auth,
-  );
-
-  return Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
-
-    const body = yield* client.execute(request).pipe(
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Unknown)),
-      Effect.scoped,
-      Effect.mapError(() => new SlackInstallFailure({ method, answered: false })),
-    );
-
-    const said = yield* Schema.decodeUnknownEffect(AnswerSchema)(body).pipe(
-      Effect.mapError(() => refused()),
-    );
-
-    if (!said.ok) return yield* Effect.fail(refused(codeOf(said.error)));
-
-    return yield* Schema.decodeUnknownEffect(schema)(body).pipe(Effect.mapError(() => refused()));
-  });
+  return slackCallReading(method, args, auth, schema).pipe(Effect.mapError(installFailureOf));
 }
 
 export function slackInstallCallback(origin: string): string {
@@ -181,18 +134,18 @@ export const landedOnSlackError = Effect.fn("web/slackInstallError")(function* (
   if (error === SLACK_ACCESS_DENIED) return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   yield* Effect.logWarning(
     "Slack returned an install with an error",
-    codeOf(error) ?? "unreadable",
+    slackCode(error) ?? "unreadable",
   );
 
   return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
 });
 
 function exchangeCode(settings: SlackClientCredentials, code: string, redirectUri: string) {
-  return slackCall(
+  return slackInstallCall(
     SLACK_METHOD.OAUTH_V2_ACCESS,
     { code, redirect_uri: redirectUri },
     AccessSchema,
-    CALL_AUTH.client(settings),
+    SLACK_CALL_AUTH.client(settings.clientId, settings.clientSecret),
   );
 }
 
@@ -252,7 +205,13 @@ export const grantedSlackBot = Effect.fn("web/grantedSlackBot")(function* (
   }
 
   const token = Redacted.make(access.access_token);
-  const bot = yield* slackCall(SLACK_METHOD.AUTH_TEST, {}, AuthTestSchema, CALL_AUTH.bot(token));
+
+  const bot = yield* slackInstallCall(
+    SLACK_METHOD.AUTH_TEST,
+    {},
+    AuthTestSchema,
+    SLACK_CALL_AUTH.bearer(token),
+  );
 
   return Option.some({ access, team: access.team, botId: bot.bot_id });
 });
