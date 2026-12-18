@@ -523,11 +523,7 @@ export function NewAgentScreen({
             submenus: machine === undefined ? [] : [machine],
           },
         }}
-        onTalk={
-          talk === undefined || fork !== undefined || !talk.ready || starting
-            ? undefined
-            : talk.onTalk
-        }
+        onTalk={talk === undefined || fork !== undefined || starting ? undefined : talk.onTalk}
         testIds={{ field: TEST_IDS.NEW_AGENT.WORDS, add: TEST_IDS.NEW_AGENT.ATTACH }}
         pills={pills}
         ready={ready}

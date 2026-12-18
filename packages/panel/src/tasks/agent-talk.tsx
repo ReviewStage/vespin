@@ -9,7 +9,6 @@ import {
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { type ReactNode, useMemo } from "react";
 import { confirmFailure } from "../failure-report.js";
-import { useOpenAiKeyMissing, useOpenApiKeys } from "../openai-key.js";
 import { type CallWhenStarted, useVoiceCall } from "../voice-call.js";
 import type { DictationControl } from "./use-dictation.js";
 
@@ -43,8 +42,6 @@ export function useAgentTalk(
   dictation: DictationControl,
 ): AgentTalk | undefined {
   const voice = useVoiceCall();
-  const keyMissing = useOpenAiKeyMissing();
-  const openApiKeys = useOpenApiKeys();
   const { call } = voice;
 
   const start = () => {
@@ -55,7 +52,6 @@ export function useAgentTalk(
 
     if (!("start" in into)) return voice.start(into);
 
-    if (keyMissing) return openApiKeys();
     into.start(voice.startWhenStarted());
   };
 
@@ -75,7 +71,7 @@ export function useAgentTalk(
   const agentId = "start" in into ? undefined : into.agentId;
 
   const talk = () => {
-    if (keyMissing || call === undefined || call.agentId === agentId) return start();
+    if (call === undefined || call.agentId === agentId) return start();
     switching.ask();
   };
 
@@ -103,6 +99,6 @@ export function useAgentTalk(
   return {
     onCall: false,
     press: switchQuestion,
-    talk: { keyMissing, disabled: "start" in into && into.starting, onPress: talk },
+    talk: { disabled: "start" in into && into.starting, onPress: talk },
   };
 }
