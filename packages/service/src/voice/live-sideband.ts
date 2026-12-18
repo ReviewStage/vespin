@@ -12,7 +12,7 @@ import {
 } from "effect";
 import { WebSocket } from "ws";
 import { EXCESS_KEYS, unparsedWire, valueFromJsonText, type WireValue } from "../core.js";
-import { SOCKET_CLOSE_CODE, voiceSocket } from "../http/socket.js";
+import { SOCKET_CLOSE_CODE, type VoiceFrame, voiceSocket } from "../http/socket.js";
 import { HOSTED_OPENAI_DEFAULTS } from "../providers/openai.js";
 import { LIVE_SESSION } from "./live-session.js";
 import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
@@ -33,6 +33,10 @@ const HANDSHAKE_TIMEOUT_MS = 10_000;
 const PASSING_REFUSALS: ReadonlySet<number> = new Set([408, 429]);
 
 const UNAVAILABLE_STATUS = 503;
+
+const VIDEO_EVENT_TYPE = /"type"\s*:\s*"[^"\\]*\.video\.[^"\\]*"/u;
+
+const VIDEO_EVENT = /\.video\./u;
 
 const LiveEventHeadSchema = Schema.Struct({ type: Schema.String, event_id: Schema.String });
 
@@ -80,12 +84,21 @@ export function closedSeconds(event: LiveEvent): Option.Option<number> {
 }
 
 function eventOf(text: string): Option.Option<LiveEvent> {
+  if (VIDEO_EVENT_TYPE.test(text)) return Option.none();
   const body = valueFromJsonText(text);
   const head = readEither(LiveEventHeadSchema, { excess: EXCESS_KEYS.DROP })(unparsedWire(body));
 
-  if (Result.isFailure(head)) return Option.none();
+  if (Result.isFailure(head) || VIDEO_EVENT.test(head.success.type)) return Option.none();
 
   return Option.some({ type: head.success.type, eventId: head.success.event_id, body });
+}
+
+export function liveEventsOf(frames: Stream.Stream<VoiceFrame>): Stream.Stream<LiveEvent> {
+  return Stream.filterMap(frames, (frame) => {
+    const event = "text" in frame ? eventOf(frame.text) : Option.none();
+
+    return Option.isSome(event) ? Result.succeed(event.value) : Result.fail(undefined);
+  });
 }
 
 function attachUrl(sessionId: string): string {
@@ -131,13 +144,7 @@ const attachOverWs = (
     socket.resume();
 
     return {
-      events: frames.frames.pipe(
-        Stream.filterMap((frame) => {
-          const event = "text" in frame ? eventOf(frame.text) : Option.none();
-
-          return Option.isSome(event) ? Result.succeed(event.value) : Result.fail(undefined);
-        }),
-      ),
+      events: liveEventsOf(frames.frames),
       send: (event) => frames.send({ text: JSON.stringify(event) }),
     };
   });
