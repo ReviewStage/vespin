@@ -1829,6 +1829,8 @@ export function taskCards(input: {
           : { kind: TAB_KIND.PLAN, taskId, name: task?.name, status: task?.status };
       case TOOL_TARGET.TASK:
         return { kind: TAB_KIND.PLAN, taskId: opened.task, name };
+      case TOOL_TARGET.COMMENT:
+        return { kind: TAB_KIND.PLAN, taskId: opened.task, name };
       case TOOL_TARGET.INBOX:
         return { kind: TAB_KIND.PANEL, tab: SIDE_PANEL_TAB.INBOX };
     }

@@ -972,7 +972,10 @@ function TargetCallView({
 const UNTITLED_PAGE = "Page";
 
 function madeLabel(target: ToolTarget, subject: string | undefined, href: string): string {
-  const bare = target.kind === TOOL_TARGET.DESCRIPTION || target.kind === TOOL_TARGET.PULL_REQUEST;
+  const bare =
+    target.kind === TOOL_TARGET.DESCRIPTION ||
+    target.kind === TOOL_TARGET.COMMENT ||
+    target.kind === TOOL_TARGET.PULL_REQUEST;
 
   return bare || subject === undefined || subject === "" ? href : subject;
 }

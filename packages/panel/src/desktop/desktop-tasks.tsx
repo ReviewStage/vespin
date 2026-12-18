@@ -12,7 +12,12 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskBlockRequest, TaskStanding, TaskSummary } from "@repo/features/task-wire";
 import { RENAME_FAILED_NOTE, TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
+import {
+  placeOfCommentTarget,
+  placeOfTaskTarget,
+  TOOL_TARGET,
+  type ToolTarget,
+} from "@repo/features/tool-call-model";
 import { taskKey } from "@repo/features/workspace-key";
 import { INTRO } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -630,6 +635,8 @@ function DescriptionDocument({
         if (target.agent === undefined && target.task === taskId) return openOverview();
 
         return openPlace?.(placeOfTaskTarget(target));
+      case TOOL_TARGET.COMMENT:
+        return openPlace?.(placeOfCommentTarget(target));
     }
   };
 
