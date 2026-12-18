@@ -30,7 +30,11 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { deleteThreadMessageQuotes } from "@repo/database/models/message-quotes";
 import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
-import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "@repo/database/models/task-stalls";
+import {
+  QUIET_TASK_SUBJECT,
+  quietTaskChecksTried,
+  tasksHeldByManagerAsk,
+} from "@repo/database/models/task-stalls";
 import {
   agentReachableBy,
   agentVisibleTo,
@@ -3706,10 +3710,33 @@ function keepWithdrawChat(
   });
 }
 
-function quietTaskArmedAfter(written: Option.Option<Pick<InboxItem, "agentId">>) {
-  return Option.match(written, {
-    onNone: () => Effect.void,
-    onSome: (item) => quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, item.agentId),
+function quietTasksArmedAround<A, E, R>(
+  itemId: string,
+  settle: Effect.Effect<Option.Option<A>, E, R>,
+  agentOf: (settled: A) => string,
+): Effect.Effect<Option.Option<A>, E, R | DatabaseServices> {
+  return Effect.gen(function* () {
+    const held = yield* tasksHeldByManagerAsk(itemId).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a Manager's ask's held tasks were not read: ${failure._tag}`),
+          [],
+        ),
+      ),
+    );
+
+    const settled = yield* settle;
+
+    if (Option.isSome(settled)) {
+      yield* quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, agentOf(settled.value));
+      yield* Effect.forEach(
+        held,
+        (taskId) => quietTaskChecksTried(QUIET_TASK_SUBJECT.TASK, taskId),
+        { discard: true },
+      );
+    }
+
+    return settled;
   });
 }
 
@@ -3719,7 +3746,7 @@ export function closeInboxItem(
   reason: string,
   chat?: WithdrawChat,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+  const close = Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         const now = yield* DateTime.nowAsDate;
@@ -3745,6 +3772,22 @@ export function closeInboxItem(
         return Option.some(yield* itemAsWritten(agent.userId, itemId));
       }),
     ),
+  );
+
+  const open = findAgentItemOfKey({ ...agent, key }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a withdrawn item was not read before its close: ${failure._tag}`),
+        Option.none(),
+      ),
+    ),
+  );
+
+  return Effect.flatMap(open, (found) =>
+    Option.match(found, {
+      onNone: () => close,
+      onSome: (row) => quietTasksArmedAround(row.id, close, () => agent.agentId),
+    }),
   );
 }
 
@@ -4193,12 +4236,16 @@ export function closeInboxItemAsMember(
 ): InboxFileWriteEffect<Option.Option<InboxItemWritten>> {
   return withAttachmentUploads(
     Effect.flatMap(memberFilesOf(note.files), (files) =>
-      closeAsMember(userId, itemId, revision, closeKey, {
-        text: note.text,
-        files,
-        id: note.id,
-        kept: note.kept === true,
-      }).pipe(Effect.tap((closed) => quietTaskArmedAfter(closed))),
+      quietTasksArmedAround(
+        itemId,
+        closeAsMember(userId, itemId, revision, closeKey, {
+          text: note.text,
+          files,
+          id: note.id,
+          kept: note.kept === true,
+        }),
+        (closed) => closed.agentId,
+      ),
     ),
   );
 }
@@ -4411,7 +4458,7 @@ export function handOffInboxItem(
   revision: number,
   handOffKey: string,
 ): InboxStoreEffect<Option.Option<InboxItemWritten>> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+  const handOff = Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         const now = yield* DateTime.nowAsDate;
@@ -4440,6 +4487,8 @@ export function handOffInboxItem(
       }),
     ),
   );
+
+  return quietTasksArmedAround(itemId, handOff, (handed) => handed.agentId);
 }
 
 export function withdrawInboxHandOff(
@@ -4553,7 +4602,7 @@ export function acknowledgeInboxItem(
   revision: number,
   answerKey: string,
 ): InboxStoreEffect<Option.Option<InboxItemWritten>> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+  const nod = Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         const now = yield* DateTime.nowAsDate;
@@ -4572,7 +4621,9 @@ export function acknowledgeInboxItem(
         }));
       }),
     ),
-  ).pipe(Effect.tap((nodded) => quietTaskArmedAfter(nodded)));
+  );
+
+  return quietTasksArmedAround(itemId, nod, (nodded) => nodded.agentId);
 }
 
 export const INBOX_ASK_ANSWER = {
@@ -4611,8 +4662,10 @@ export function answerInboxAsk(
 ): InboxFileWriteEffect<Option.Option<InboxAskAnswered>> {
   return withAttachmentUploads(
     Effect.flatMap(memberFilesOf(sent.files ?? []), (files) =>
-      answerAsk(userId, itemId, sent, files, refusalOf).pipe(
-        Effect.tap((answered) => quietTaskArmedAfter(Option.map(answered, (each) => each.item))),
+      quietTasksArmedAround(
+        itemId,
+        answerAsk(userId, itemId, sent, files, refusalOf),
+        (answered) => answered.item.agentId,
       ),
     ),
   );
