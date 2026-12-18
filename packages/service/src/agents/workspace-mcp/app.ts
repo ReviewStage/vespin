@@ -263,7 +263,7 @@ function callWorkspaceTool(
 
     const context = {
       sandbox: sandbox.files,
-      callKey: workspaceMcpCallKey(admitted, name, input),
+      callKey: workspaceMcpCallKey(admitted, called, input),
       seams,
     };
 

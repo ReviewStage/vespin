@@ -1011,7 +1011,7 @@ Creates an automation on a schedule, or a GitHub, Sentry, or Slack event, or cha
 | `agentId` | string or null | Hand every run to this agent, by its list_agents id, so runs share its memory; null for a new agent each run, the default. (1–36 characters) |
 | `scope` | `personal` \| `workspace` | personal is for the creator's own use and workspace is shared with every member; any member may change, run, or delete either. |
 | `archiveSuccessful` | boolean | Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open. |
-| `runsOn` | object | Where each run's agent starts: &#123;"machine":"vercel"&#125; for the cloud, or &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the member's own devices (a Mac or a host) by its name, or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; list_machines lists each place with the runsOn to pass. A run that fires while its device is offline fails. It places each agent a run starts: a run handed to the one agent named runs where that agent already runs. |
+| `runsOn` | object | Where each run's agent starts: &#123;"machine":"vercel"&#125; for the cloud, or &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the automation's creator's own devices (a Mac or a host) by its name, the member's for a new one, or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; list_machines lists each place with the runsOn to pass. A run that fires while its device is offline fails. It places each agent a run starts: a run handed to the one agent named runs where that agent already runs. |
 
 ### run_automation
 

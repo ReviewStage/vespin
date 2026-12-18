@@ -4782,7 +4782,8 @@ const SaveAutomationInputSchema = Schema.Struct({
       AUTOMATION_RUNS_ON,
       `Where each run's agent starts: ${JSON.stringify({ machine: AGENT_MACHINE.VERCEL })} for ` +
         `the cloud, or ${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, device: "<name>" })} for ` +
-        "one of the member's own devices (a Mac or a host) by its name, or " +
+        "one of the automation's creator's own devices (a Mac or a host) by its name, the " +
+        "member's for a new one, or " +
         `${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, deviceId: "<id>" })} by its id; ` +
         `${MEMBER_MCP_TOOL.LIST_MACHINES} lists each place with the runsOn to pass. A run that ` +
         "fires while its device is offline fails. It places each agent a run starts: a run handed " +
