@@ -400,7 +400,7 @@ export function agentPlaceName(
   return agent === undefined ? (fallbackTitle ?? DRAFTS_SENT_WORDS.AGENT) : agentName(agent);
 }
 
-export function useDraftsSentInboxItems(wanted = true): AppInboxItems | undefined {
+export function useDraftsSentInboxItems(wanted: boolean): AppInboxItems | undefined {
   const feed = useQuery({ ...appStateQuery, select: selectInboxFeed }).data;
   const kept = useInboxRows(wanted && feed?.stored === true ? INBOX_WHOLE : undefined);
 
