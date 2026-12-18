@@ -208,7 +208,8 @@
   --ui-scroll-band: var(--ui-space-32);
 
   --ui-focus-ring-width: 2px;
-  --ui-focus-ring-offset: 1px;
+  --ui-focus-ring-outset: 1px;
+  --ui-focus-ring-offset: var(--ui-focus-ring-outset);
   --ui-focus-ring-inset: calc(-1 * var(--ui-focus-ring-width));
   --ui-focus-ring-reach: calc(var(--ui-focus-ring-width) + var(--ui-focus-ring-offset));
   --ui-focus-ring-room: padding-box var(--ui-focus-ring-reach);
@@ -424,7 +425,8 @@
   --ui-scroll-band: var(--ui-space-32);
 
   --ui-focus-ring-width: 2px;
-  --ui-focus-ring-offset: 1px;
+  --ui-focus-ring-outset: 1px;
+  --ui-focus-ring-offset: var(--ui-focus-ring-outset);
   --ui-focus-ring-inset: calc(-1 * var(--ui-focus-ring-width));
   --ui-focus-ring-reach: calc(var(--ui-focus-ring-width) + var(--ui-focus-ring-offset));
   --ui-focus-ring-room: padding-box var(--ui-focus-ring-reach);
