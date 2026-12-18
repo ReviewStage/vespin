@@ -1,4 +1,4 @@
-import { open, statfs } from "node:fs/promises";
+import { open, stat, statfs } from "node:fs/promises";
 import path from "node:path";
 import { Clock, Duration, Effect, Option } from "effect";
 import * as FileSystem from "effect/FileSystem";
@@ -29,6 +29,8 @@ const SCRATCH = {
   TMP_SUFFIX: ".tmp",
   EVICTING_PREFIX: ".evicting-",
   LOCK_SUFFIX: ".lock",
+  PUBLISHED_SEED_FILES: new Set(["storage.qcow2", "storage.raw"]),
+  BLOCK_BYTES: 512,
   MAX_SCAN_DEPTH: 4,
 } as const;
 
@@ -372,7 +374,16 @@ interface SeedEntry {
   readonly bytes: number;
   readonly mtimeMs: number;
   readonly files: readonly string[];
+  readonly hasPublishedDisk: boolean;
 }
+
+const allocatedBytesOf = (filePath: string, fallbackSize: number) =>
+  Effect.tryPromise(() => stat(filePath)).pipe(
+    Effect.map((stats) =>
+      stats.blocks > 0 ? stats.blocks * SCRATCH.BLOCK_BYTES : Math.max(fallbackSize, stats.size),
+    ),
+    Effect.orElseSucceed(() => fallbackSize),
+  );
 
 const inspectSeedDir = Effect.fnUntraced(function* (
   fileSystem: FileSystem.FileSystem,
@@ -383,6 +394,7 @@ const inspectSeedDir = Effect.fnUntraced(function* (
 
   let bytes = 0;
   let mtimeMs = 0;
+  let hasPublishedDisk = false;
   const files: string[] = [];
 
   for (const name of entries) {
@@ -390,7 +402,9 @@ const inspectSeedDir = Effect.fnUntraced(function* (
     const info = yield* fileSystem.stat(full).pipe(Effect.orElseSucceed(() => undefined));
 
     if (info === undefined || info.type !== "File") continue;
-    bytes += Number(info.size);
+
+    if (SCRATCH.PUBLISHED_SEED_FILES.has(name)) hasPublishedDisk = true;
+    bytes += yield* allocatedBytesOf(full, Number(info.size));
     const modified = mtimeMsOf(info);
 
     if (modified !== undefined && modified > mtimeMs) mtimeMs = modified;
@@ -403,7 +417,7 @@ const inspectSeedDir = Effect.fnUntraced(function* (
     mtimeMs = dirInfo === undefined ? 0 : (mtimeMsOf(dirInfo) ?? 0);
   }
 
-  return { key, dir, bytes, mtimeMs, files } satisfies SeedEntry;
+  return { key, dir, bytes, mtimeMs, files, hasPublishedDisk } satisfies SeedEntry;
 });
 
 export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
@@ -449,9 +463,39 @@ export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
       seeds.push(yield* inspectSeedDir(fileSystem, name, target));
     }
 
-    let totalBytes = seeds.reduce((sum, seed) => sum + seed.bytes, 0);
+    let nonce = 0;
+    const published: SeedEntry[] = [];
 
-    if (totalBytes <= maxBytes) continue;
+    for (const seed of seeds) {
+      if (seed.hasPublishedDisk) {
+        published.push(seed);
+        continue;
+      }
+
+      if (seed.mtimeMs > recentCutoff) continue;
+
+      const lockPath = path.join(seedsRoot, `${seed.key}${SCRATCH.LOCK_SUFFIX}`);
+      const lockMtime = yield* newestMtimeMs(fileSystem, lockPath);
+
+      if (lockMtime !== undefined && lockMtime > recentCutoff) continue;
+
+      nonce += 1;
+      const evicting = path.join(seedsRoot, `${SCRATCH.EVICTING_PREFIX}${seed.key}-${nonce}`);
+
+      const renamed = yield* fileSystem.rename(seed.dir, evicting).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+
+      if (!renamed) continue;
+      freedBytes += seed.bytes;
+      removed += 1;
+      yield* removedQuietly(fileSystem, evicting);
+    }
+
+    let totalBytes = published.reduce((sum, seed) => sum + seed.bytes, 0);
+
+    if (totalBytes <= maxBytes || published.length <= 1) continue;
 
     const referenced = new Set<string>();
 
@@ -463,13 +507,13 @@ export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
 
     if (!scanComplete) continue;
 
-    seeds.sort((left, right) => left.mtimeMs - right.mtimeMs);
-    let nonce = 0;
+    published.sort((left, right) => left.mtimeMs - right.mtimeMs);
+    const newestKey = published.at(-1)?.key;
 
-    for (const seed of seeds) {
+    for (const seed of published) {
       if (totalBytes <= maxBytes) break;
 
-      if (seed.mtimeMs > recentCutoff) continue;
+      if (seed.key === newestKey || seed.mtimeMs > recentCutoff) continue;
 
       const lockPath = path.join(seedsRoot, `${seed.key}${SCRATCH.LOCK_SUFFIX}`);
       const lockMtime = yield* newestMtimeMs(fileSystem, lockPath);

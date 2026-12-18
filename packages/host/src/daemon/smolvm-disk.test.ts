@@ -240,7 +240,7 @@ describe("pruneSmolvmImageSeeds", () => {
         setMtime(recentDisk, recent);
         setMtime(recentSeedDir, recent);
 
-        const result = yield* pruneSmolvmImageSeeds(machines, { maxBytes: 3500 });
+        const result = yield* pruneSmolvmImageSeeds(machines, { maxBytes: 12 * 1024 + 1 });
 
         expect(result.removed).toBe(2);
         expect(yield* fileSystem.exists(evicting)).toBe(false);
@@ -290,5 +290,39 @@ describe("pruneSmolvmImageSeeds", () => {
       expect(result.removed).toBe(0);
       expect(yield* fileSystem.exists(seedDir)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect(
+    "removes abandoned unpublished seed staging dirs and always keeps the single newest published seed",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const machines = yield* temporaryDirectoryScoped();
+        const now = 1_800_000_000_000;
+        const old = now - Duration.toMillis(Duration.hours(3));
+        yield* TestClock.setTime(now);
+
+        const cache = path.join(machines, "Library", "Caches", "smolvm");
+        const abandonedDir = path.join(cache, "image-seeds", "seed-abandoned");
+        const onlyPublishedDir = path.join(cache, "image-seeds", "seed-only");
+        yield* fileSystem.makeDirectory(abandonedDir, { recursive: true });
+        yield* fileSystem.makeDirectory(onlyPublishedDir, { recursive: true });
+
+        const abandonedStaging = path.join(abandonedDir, "storage.qcow2.12345");
+        const publishedDisk = path.join(onlyPublishedDir, "storage.qcow2");
+        yield* fileSystem.writeFile(abandonedStaging, new Uint8Array(1024));
+        yield* fileSystem.writeFile(publishedDisk, new Uint8Array(1024));
+
+        setMtime(abandonedStaging, old);
+        setMtime(abandonedDir, old);
+        setMtime(publishedDisk, old);
+        setMtime(onlyPublishedDir, old);
+
+        const result = yield* pruneSmolvmImageSeeds(machines, { maxBytes: 1 });
+
+        expect(result.removed).toBe(1);
+        expect(yield* fileSystem.exists(abandonedDir)).toBe(false);
+        expect(yield* fileSystem.exists(onlyPublishedDir)).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });
