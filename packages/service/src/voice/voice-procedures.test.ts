@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
@@ -23,6 +22,7 @@ import {
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Cause, type Context, Effect, Layer, Logger, Option, Schema } from "effect";
+import { expect } from "vitest";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
@@ -89,7 +89,7 @@ const openAgent = (ownerId: string, workspaceId: string, said = CALL_HELD) =>
       .from(agentTable)
       .where(eq(agentTable.id, agentId));
 
-    assert.ok(row);
+    if (row === undefined) return yield* Effect.die("the agent has no row");
 
     yield* db.insert(messages).values(
       said.map(([role, text, metadata], seq) => ({
@@ -202,15 +202,13 @@ it.layer(getTestDB())("the voice routes", (it) => {
         const stranger = yield* openVoiceCaller();
         const router = openRouter();
 
-        assert.deepEqual(
-          yield* router.open(keyless, agentId),
+        expect(yield* router.open(keyless, agentId)).toEqual(
           refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.OPENAI_KEY_MISSING),
         );
-        assert.deepEqual(
-          yield* router.open(stranger, agentId),
+        expect(yield* router.open(stranger, agentId)).toEqual(
           refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
         );
-        assert.equal(router.calls.length, 0);
+        expect(router.calls).toHaveLength(0);
       }),
   );
 
@@ -225,19 +223,15 @@ it.layer(getTestDB())("the voice routes", (it) => {
 
         const answered = yield* router.open(ownerId, agentId);
 
-        assert.deepEqual(
-          router.calls.map((call) => call.pathname),
-          ["/v1/live/sessions"],
-        );
-        assert.deepEqual(router.sessionModels, ["gpt-live-1.2"]);
-        assert.deepEqual(
-          answered,
+        expect(router.calls.map((call) => call.pathname)).toEqual(["/v1/live/sessions"]);
+        expect(router.sessionModels).toEqual(["gpt-live-1.2"]);
+        expect(answered).toEqual(
           refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
         );
-        assert.ok(router.logged.length > 0, "the failure is logged");
+        expect(router.logged).not.toHaveLength(0);
 
         for (const secret of [VOICE_CALLER_KEY, OFFER]) {
-          assert.ok(router.logged.every((line) => !line.includes(secret)));
+          expect(router.logged.filter((line) => line.includes(secret))).toEqual([]);
         }
       }),
   );
