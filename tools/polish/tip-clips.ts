@@ -38,6 +38,7 @@ import {
   tipClipProblems,
 } from "./tip-clip-budget.ts";
 import { TIP_RECIPES, type TipFocus, type TipRecipe } from "./tip-recipes.ts";
+import { uploadTipClips } from "./upload-tip-clips.ts";
 import { WIDE_FRAME } from "./viewport.ts";
 
 const LEAD_MS = 900;
@@ -49,10 +50,13 @@ const ASPECT = TIP_CLIP.WIDTH / TIP_CLIP.HEIGHT;
 const CRF_STEPS = [24, 27, 30, 33, 36, 40] as const;
 const WEBP_QUALITY_STEPS = [80, 70, 60, 50, 40, 30] as const;
 
-const USAGE = `usage: pnpm tips:clips [tip-id ...]
+const USAGE = `usage: pnpm tips:clips [--upload] [tip-id ...]
 
 Records each tip's clip from the web fixture in light and dark, and writes
 ${path.relative(REPOSITORY_ROOT, TIP_CLIPS_DIR)}/<id>.<theme>.mp4 and .webp.
+Pass --upload with PUBLIC_ASSETS_READ_WRITE_TOKEN set (from
+\`vercel env pull --environment=development\`) to upload to vespin-public-assets
+and update packages/panel/src/tips/tip-clips.ts.
 Tips: ${TIP_RECIPES.map((recipe) => recipe.id).join(", ")}`;
 
 const FFMPEG_MISSING = `ffmpeg with libx264 and libwebp is needed to cut tip clips:
@@ -384,7 +388,10 @@ function recipesNamed(ids: readonly string[]): readonly TipRecipe[] {
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { help: { type: "boolean", default: false } },
+    options: {
+      help: { type: "boolean", default: false },
+      upload: { type: "boolean", default: false },
+    },
   });
 
   if (values.help) {
@@ -418,7 +425,14 @@ async function main(): Promise<void> {
 
     say(`wrote ${written.length} file(s) in ${path.relative(REPOSITORY_ROOT, TIP_CLIPS_DIR)}`);
 
-    for (const problem of tipClipProblems(TIP_RECIPES, TIP_CLIPS_DIR)) say(`note: ${problem}`);
+    for (const problem of tipClipProblems(recipes, TIP_CLIPS_DIR)) say(`note: ${problem}`);
+
+    if (values.upload) {
+      await uploadTipClips(
+        recipes.map((recipe) => recipe.id),
+        TIP_CLIPS_DIR,
+      );
+    }
   } finally {
     await browser?.close();
     await stopWeb?.();
