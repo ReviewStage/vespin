@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { appendFile, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { WORKING_STYLE } from "@repo/settings";
+import { Predicate } from "effect";
 import { CASES, type EvalCase } from "./cases.js";
 import {
   ACTION,
@@ -36,6 +37,8 @@ const PRICE_PER_MILLION = {
 
 const ESTIMATE_PER_RUN_USD = 0.07;
 
+const DEFAULT_REPS = 3;
+
 function rankOf(id: string): string {
   return createHash("sha256").update(id).digest("hex");
 }
@@ -57,7 +60,57 @@ export function testIds(cases: readonly EvalCase[]): ReadonlySet<string> {
 function flagOf(args: readonly string[], name: string): string | undefined {
   const at = args.indexOf(`--${name}`);
 
-  return at === -1 ? undefined : args[at + 1];
+  if (at === -1) return undefined;
+
+  const value = args[at + 1];
+
+  if (value === undefined || value.startsWith("--")) throw new Error(`--${name} needs a value`);
+
+  return value;
+}
+
+function repsOf(args: readonly string[]): number {
+  const given = flagOf(args, "reps");
+  const reps = given === undefined ? DEFAULT_REPS : Number(given);
+
+  if (!Number.isSafeInteger(reps) || reps < 1)
+    throw new Error("--reps must be a whole number of 1 or more");
+
+  return reps;
+}
+
+function casesOf(args: readonly string[]): readonly EvalCase[] {
+  const only = flagOf(args, "case");
+
+  if (only === undefined) return CASES;
+
+  const found = CASES.filter((each) => each.id === only);
+
+  if (found.length === 0) throw new Error(`No case is named ${only}; see \`eval list\`.`);
+
+  return found;
+}
+
+function blockText(block: Anthropic.ContentBlockParam): readonly string[] {
+  if (block.type === "text") return [block.text];
+
+  if (block.type === "tool_use") return [`[${block.name}] ${JSON.stringify(block.input)}`];
+
+  return [];
+}
+
+function situationOf(each: EvalCase): string {
+  const earlier = each.history.flatMap((message) => {
+    const { content } = message;
+    const lines = Predicate.isString(content) ? [content] : content.flatMap(blockText);
+
+    return lines.map(
+      (line) =>
+        `${message.role === "user" ? "Earlier, to the Manager" : "Earlier, the Manager"}: ${line}`,
+    );
+  });
+
+  return [...earlier, each.turn].join("\n\n");
 }
 
 function listCases(): void {
@@ -118,10 +171,9 @@ function costOf(model: string, usage: Billed): number {
 }
 
 async function runCases(args: readonly string[]): Promise<void> {
-  const reps = Number(flagOf(args, "reps") ?? "3");
+  const reps = repsOf(args);
   const out = resolve(flagOf(args, "out") ?? ".claude/hillclimb/manager-messages/baseline");
-  const only = flagOf(args, "case");
-  const cases = only === undefined ? CASES : CASES.filter((each) => each.id === only);
+  const cases = casesOf(args);
   const runs = cases.length * reps;
 
   say(
@@ -137,10 +189,10 @@ async function runCases(args: readonly string[]): Promise<void> {
   const client = new Anthropic();
   const tools = managerTools();
   const test = testIds(CASES);
-  await rm(join(out, "results.jsonl"), { force: true });
-  await rm(join(out, "summary.json"), { force: true });
-  await rm(join(out, "traces"), { recursive: true, force: true });
-  await mkdir(join(out, "traces"), { recursive: true });
+  await mkdir(dirname(out), { recursive: true });
+  const draft = await mkdtemp(`${out}.run-`);
+  await mkdir(join(draft, "traces"));
+  say(`Writing to ${draft} until the run finishes.`);
   let spent = 0;
 
   for (const each of cases) {
@@ -150,12 +202,17 @@ async function runCases(args: readonly string[]): Promise<void> {
       const run = await runCase(client, each, system, tools);
       const sent = sentOf(run.calls);
 
+      await writeFile(
+        join(draft, "traces", `${each.id}_rep${rep}.json`),
+        JSON.stringify(run.trace, null, 2),
+      );
+
       const items = each.expected.action === ACTION.NONE ? [] : judgedItems(each.expected);
 
       const judged =
         sent === undefined || items.length === 0
           ? undefined
-          : await judge(client, each.turn, sent, items);
+          : await judge(client, situationOf(each), sent, items);
 
       const grade = gradeOf(each.expected, run.calls, judged?.verdicts ?? {});
 
@@ -165,13 +222,8 @@ async function runCases(args: readonly string[]): Promise<void> {
 
       spent += cost;
 
-      await writeFile(
-        join(out, "traces", `${each.id}_rep${rep}.json`),
-        JSON.stringify(run.trace, null, 2),
-      );
-
       await appendFile(
-        join(out, "results.jsonl"),
+        join(draft, "results.jsonl"),
         `${JSON.stringify({
           prompt_id: each.id,
           rep,
@@ -193,7 +245,7 @@ async function runCases(args: readonly string[]): Promise<void> {
   }
 
   await writeFile(
-    join(out, "summary.json"),
+    join(draft, "summary.json"),
     JSON.stringify(
       {
         description: "Manager writing words as on main",
@@ -205,6 +257,10 @@ async function runCases(args: readonly string[]): Promise<void> {
       2,
     ),
   );
+
+  await rm(out, { recursive: true, force: true });
+  await rename(draft, out);
+  say(`Done: ${out}`);
 }
 
 const [command = COMMAND.LIST, ...rest] = process.argv.slice(2);

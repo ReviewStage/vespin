@@ -103,6 +103,8 @@ const LINK_TARGET = /\]\([^)]*\)/gu;
 
 const IMAGE = /!\[[^\]]*\]\([^)]*\)/gu;
 
+const IMAGE_DESTINATION = /!\[[^\]]*\]\(\s*([^\s)]+)[^)]*\)/gu;
+
 const TOOL_NAMES: readonly string[] = Object.values(AGENT_TOOL).filter((name) =>
   name.includes("_"),
 );
@@ -117,6 +119,7 @@ const OptionSchema = Schema.Struct({
 const AskSchema = Schema.Struct({
   type: Schema.String,
   options: Schema.optionalKey(Schema.Array(OptionSchema)),
+  multiple: Schema.optionalKey(Schema.Boolean),
   recommended: Schema.optionalKey(
     Schema.NullOr(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
   ),
@@ -146,6 +149,10 @@ function recommendedLabels(ask: AskInput): readonly string[] {
   return Predicate.isString(recommended) ? [recommended] : recommended;
 }
 
+function distinct(values: readonly string[]): boolean {
+  return new Set(values).size === values.length;
+}
+
 function validOf(ask: AskInput): boolean {
   if (ask.type !== ASK_KIND.DECIDE) return true;
 
@@ -157,7 +164,10 @@ function validOf(ask: AskInput): boolean {
 
   return (
     labels.length >= 2 &&
+    distinct(labels) &&
     recommended.length > 0 &&
+    distinct(recommended) &&
+    (recommended.length === 1 || ask.multiple === true) &&
     recommended.every((label) => labels.includes(label))
   );
 }
@@ -222,16 +232,14 @@ function plainOf(sent: Sent): boolean {
 }
 
 function embedded(text: string): readonly string[] {
-  return Array.from(text.matchAll(IMAGE), (image) => image[0]);
+  return Array.from(text.matchAll(IMAGE_DESTINATION), (image) => image[1] ?? "");
 }
 
 function picturesDrawn(sent: Sent, pictures: readonly string[]): boolean {
   const images = embedded(sent.text);
 
   return pictures.every(
-    (picture) =>
-      images.some((image) => image.includes(`](${picture}`)) ||
-      (sent.ask?.mediaPaths.includes(picture) ?? false),
+    (picture) => images.includes(picture) || (sent.ask?.mediaPaths.includes(picture) ?? false),
   );
 }
 
@@ -261,7 +269,7 @@ export function judgedItems(expected: Expected): readonly Judged[] {
   if (expected.action !== ACTION.SEND) return [];
 
   return [
-    ...(expected.answerFirst === ANSWER_FIRST.ANSWER ? [CRITERION.ANSWER_FIRST] : []),
+    ...(expected.answerFirst === undefined ? [] : [CRITERION.ANSWER_FIRST]),
     ...(expected.ask === undefined ? [] : [CRITERION.ASK_COMPLETE]),
     CRITERION.WHAT_CHANGED,
     CRITERION.ONE_POINT,

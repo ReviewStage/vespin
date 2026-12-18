@@ -9,7 +9,7 @@ Scores what a Manager says to people, its `chat_send` messages and asks, on 40 s
 | `pnpm --filter @repo/manager-message-eval eval run --reps 3` | Print the run's size and estimated cost; spends nothing |
 | `pnpm --filter @repo/manager-message-eval eval run --reps 3 --yes` | Run every case on Claude Opus 5.5 and grade it, writing `results.jsonl` and `traces/` under `.claude/hillclimb/manager-messages/baseline` (`--out` to change, `--case <id>` for one) |
 
-A paid run needs Anthropic credentials (`ant auth login`, or `ANTHROPIC_API_KEY`). One full pass is 120 runs, about $8. CI never runs it.
+A paid run needs Anthropic credentials (`ant auth login`, or `ANTHROPIC_API_KEY`). One full pass is 120 runs, about $8. CI never runs it. A run writes beside its output folder and replaces that folder only once it finishes, so a failed run leaves the last good results in place and its own partial ones beside them.
 
 ## Scoring
 

@@ -6,9 +6,9 @@ export const JUDGE_MODEL = "claude-sonnet-5-5";
 
 const ITEM_WORDS: Readonly<Record<Judged, string>> = {
   [CRITERION.ANSWER_FIRST]:
-    "The first sentence answers the member's question directly; any reason or detail comes after it.",
+    "The first sentence gives the member what they asked for: a direct answer to a question, or, for a request that takes a while, what work starts now. Any reason or detail comes after it.",
   [CRITERION.ASK_COMPLETE]:
-    "The member could answer the ask from this message alone: it states the facts and the choice, and never points somewhere else (another task, agent, description, thread, or page) for what they need to decide.",
+    "The member could answer the ask from this message alone: it states the facts and the choice, and never points somewhere else (another task, agent, description, thread, or page) for what they need to decide. When it replaces an earlier ask, it keeps every question still open there as well as the new one.",
   [CRITERION.WHAT_CHANGED]:
     "It says what changed for the member or what it means for them, not how the work was done: no play-by-play of pull requests, CI runs, rebases, reviews, or what agents did.",
   [CRITERION.ONE_POINT]:
