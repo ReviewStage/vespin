@@ -5106,8 +5106,34 @@ function demoRunItem(item: InboxItem, moment: DemoRunMoment | undefined): InboxI
 
 const DEMO_RUN_STATES = new WeakMap<
   AppStateSnapshot,
-  { readonly moment: DemoRunMoment | undefined; readonly state: AppStateSnapshot }
+  {
+    readonly moment: DemoRunMoment | undefined;
+    readonly written: number;
+    readonly state: AppStateSnapshot;
+  }
 >();
+
+const DEMO_WRITTEN_ITEMS = new Map<string, InboxItem>();
+
+let demoItemsWritten = 0;
+
+const DEMO_ITEM_WRITES: ReadonlySet<PortActKind> = new Set([
+  ACT_KIND.AGENTS_INBOX_CLOSE,
+  ACT_KIND.AGENTS_INBOX_HAND_OFF,
+  ACT_KIND.AGENTS_INBOX_ANSWER,
+  ACT_KIND.AGENTS_INBOX_TAKE_BACK,
+]);
+
+function demoItemWritten(kind: PortActKind, answered: PortActResult<PortActKind>): void {
+  if (!DEMO_ITEM_WRITES.has(kind)) return;
+
+  // SAFETY: each of these kinds answers with the item it wrote, or with a failure that carries none.
+  const { item } = answered as { readonly item?: InboxItem };
+
+  if (item === undefined) return;
+  DEMO_WRITTEN_ITEMS.set(item.id, item);
+  demoItemsWritten += 1;
+}
 
 function askedByChief(items: Readonly<Record<string, readonly InboxItem[]>>) {
   const asked = Object.values(items)
@@ -5180,7 +5206,10 @@ function demoRunAppState(state: AppStateSnapshot, now: number): AppStateSnapshot
   const moment = demoRunMoment(now);
   const held = DEMO_RUN_STATES.get(state);
 
-  if (held !== undefined && held.moment === moment) return held.state;
+  if (held !== undefined && held.moment === moment && held.written === demoItemsWritten) {
+    return held.state;
+  }
+
   const read = state[LIVE_READ.INBOX_ITEMS];
   const { rows } = read;
 
@@ -5189,7 +5218,7 @@ function demoRunAppState(state: AppStateSnapshot, now: number): AppStateSnapshot
       Object.entries(items).map(([id, each]) => [
         id,
         each.flatMap((item) => {
-          const shown = demoRunItem(item, moment);
+          const shown = demoRunItem(DEMO_WRITTEN_ITEMS.get(item.id) ?? item, moment);
 
           return shown === undefined || DEMO_RUN_AGENTS.has(shown.agentId) ? [] : [shown];
         }),
@@ -5236,7 +5265,7 @@ function demoRunAppState(state: AppStateSnapshot, now: number): AppStateSnapshot
     },
   };
 
-  DEMO_RUN_STATES.set(state, { moment, state: laid });
+  DEMO_RUN_STATES.set(state, { moment, written: demoItemsWritten, state: laid });
 
   return laid;
 }
@@ -7897,5 +7926,10 @@ export function inboxActAnswer(
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 
-  return answer === undefined ? undefined : { answer: answer(payload) };
+  if (answer === undefined) return undefined;
+  const answered = answer(payload);
+
+  if (profile === RUN_PROFILE.DEMO) demoItemWritten(kind, answered);
+
+  return { answer: answered };
 }

@@ -1,10 +1,13 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
+import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { describe, expect, test } from "vitest";
+import { ACT_KIND } from "./acts.js";
 import { type AppStateSnapshot, RUN_PROFILE } from "./app-state.js";
 import { initialAppState } from "./client/app-state-store.js";
-import { inboxAppState } from "./fixture-inbox.js";
+import { inboxActAnswer, inboxAppState } from "./fixture-inbox.js";
 import {
   applyFixtureStage,
   FIXTURE_IDS,
@@ -77,5 +80,35 @@ describe("applyFixtureStage", () => {
     const state = inboxSnapshot(FIXTURE_STAGE.THREAD_DRAFT, RUN_PROFILE.TASKS);
 
     expect(applyFixtureStage(state)).toBe(state);
+  });
+});
+
+function demoTaskItems(): readonly InboxItem[] {
+  const rows = inboxSnapshot(undefined, RUN_PROFILE.DEMO)[LIVE_READ.INBOX_ITEMS].rows;
+
+  return Object.values(rows?.[INBOX_SCOPE_KIND.TASK] ?? {}).flat();
+}
+
+describe("the demo's Inbox", () => {
+  test("keeps an item it closed closed on the next read, and open again once it is taken back", () => {
+    const open = demoTaskItems().find((each) => each.status === INBOX_STATUS.OPEN);
+
+    expect(open).toBeDefined();
+    const itemId = open?.id ?? "";
+
+    inboxActAnswer(RUN_PROFILE.DEMO, ACT_KIND.AGENTS_INBOX_CLOSE, {
+      itemId,
+      revision: open?.revision ?? 0,
+      clientKey: "close-1",
+    });
+
+    expect(demoTaskItems().find((each) => each.id === itemId)?.status).toBe(INBOX_STATUS.CLOSED);
+
+    inboxActAnswer(RUN_PROFILE.DEMO, ACT_KIND.AGENTS_INBOX_TAKE_BACK, {
+      itemId,
+      clientKey: "take-back-1",
+    });
+
+    expect(demoTaskItems().find((each) => each.id === itemId)?.status).toBe(INBOX_STATUS.OPEN);
   });
 });
