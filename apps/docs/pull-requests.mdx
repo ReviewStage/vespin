@@ -3,7 +3,7 @@ title: "Pull requests"
 description: "Review, discuss, and merge an agent's pull request without leaving Vespin"
 ---
 
-An agent opens its pull request on GitHub as the member who asked for its work, or as Vespin's app if that member chose it in **Settings › Preferences › Commit author**. If GitHub refuses the member's sign-in or access, it opens as the app. The PR's row sits over the agent's message box, and pressing it opens the **Pull request** tab in the side panel.
+An agent opens its pull request on GitHub as the member who asked for the work. If that member chose Vespin's app in **Settings › Preferences › Commit author**, or GitHub refuses their sign-in or access, it opens as the app instead. The PR's row sits above the agent's message box. Click it to open the **Pull request** tab in the side panel.
 
 To open pull requests on GitHub instead, set **Settings › Preferences › Open pull requests in** to **GitHub**.
 
@@ -13,29 +13,29 @@ To open pull requests on GitHub instead, set **Settings › Preferences › Open
   <img src="/images/pull-request-tab.png" alt="An agent's transcript beside its Pull request tab for #214: queued second to merge, with its description, Checks, Chapters, Files changed, and the review conversation" />
 </Frame>
 
-| Tab | What it holds |
+| Tab | What it shows |
 | --- | --- |
 | **Conversation** | Comments and reviews. **View options** hides resolved threads and bots. |
-| **Checks** | The newest deployment per environment, then every check, failures first. A check opens its page on GitHub. |
-| **Chapters** | The diff split into chapters to review in order, each with a risk, a summary, and what to look at |
-| **Files changed** | The whole diff. Mark each file **Viewed** as you go. |
+| **Checks** | The newest deployment per environment, then every check, failures first. Click a check to open it on GitHub. |
+| **Chapters** | The diff split into chapters to review in order, each with a risk level, a summary, and what to look for |
+| **Files changed** | The full diff. Mark each file **Viewed** as you go. |
 
-Chapters are made only when someone generates them, on their own Anthropic or OpenAI API key from **Settings › Agents**. After new commits, **Regenerate** makes them again for the new head.
+Chapters are generated on demand, using the requesting member's own Anthropic or OpenAI API key from **Settings › Agents**. After new commits, click **Regenerate** to rebuild them for the new head.
 
-In **Files changed**, press <kbd>J</kbd> and <kbd>K</kbd> to move between files, <kbd>V</kbd> to mark one viewed and go to the next, and <kbd>⇧/</kbd> for the rest. In **Chapters**, <kbd>←</kbd> and <kbd>→</kbd> step between chapters. For every key, see [Keyboard shortcuts](/shortcuts).
+In **Files changed**, press <kbd>J</kbd> and <kbd>K</kbd> to move between files, <kbd>V</kbd> to mark a file viewed and jump to the next, and <kbd>⇧/</kbd> for the rest. In **Chapters**, press <kbd>←</kbd> and <kbd>→</kbd> to step between chapters. For every key, see [Keyboard shortcuts](/shortcuts).
 
 ## Review
 
-Comment on a line from the gutter's **+** in **Files changed**, or select lines to comment on a range, and submit with **Review** at the end of the tab row. Everything you write is posted on GitHub as you.
+Comment on a line from the **+** in the gutter of **Files changed**, or select lines to comment on a range. Submit with **Review** at the end of the tab row. Everything you write is posted to GitHub as you.
 
 ## Merge
 
-The merge button merges with the method you pick, and remembers it per repository for your account. While checks run, **Enable auto-merge** has GitHub merge it once its checks and reviews pass. With admin rights, **Bypass rules and merge** merges without waiting for required checks or reviews.
+The merge button merges with the method you pick and remembers it per repository for your account. While checks are running, **Enable auto-merge** lets GitHub merge once checks and reviews pass. With admin rights, **Bypass rules and merge** merges without waiting for required checks or reviews.
 
-<kbd>⇧⌘O</kbd> opens the PR on GitHub.
+Press <kbd>⇧⌘O</kbd> to open the PR on GitHub.
 
 ## What reaches the agent
 
-With Vespin's GitHub App installed, a review, a comment on the PR, a failed check, its checks finishing, its removal from a merge queue, and its merge or close reach the agent as messages from GitHub, drawn as cards in its transcript. The agent reads them, fixes what they ask, and pushes. Turn off any kind for the agents you start in **Settings › Preferences › Wake agents on GitHub activity**.
+With Vespin's GitHub App installed, GitHub activity on the PR wakes the agent: reviews, comments, a failed check, checks finishing, removal from a merge queue, and a merge or close. Each arrives as a card in the agent's transcript, and the agent fixes what it asks for and pushes. To turn off any of these for agents you start, use **Settings › Preferences › Wake agents on GitHub activity**.
 
 With a [personal access token](/install#connect-github) instead of the App, nothing wakes the agent. It reads the PR's reviews itself through GitHub's API.
