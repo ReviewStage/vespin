@@ -1,4 +1,4 @@
-import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
+import { SITE_DOWNLOAD_PATH } from "@repo/features/desktop-download";
 import { DownloadIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { ProductMark } from "../../marks/product-mark.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button, ButtonLink } from "../button/button.js";
@@ -38,7 +38,7 @@ export function DemoBanner({
             variant={BUTTON_VARIANT.INK}
             size={BUTTON_SIZE.COMPACT}
             icon={<DownloadIcon />}
-            href={DESKTOP_DOWNLOAD_URL}
+            href={SITE_DOWNLOAD_PATH}
           >
             Download for Mac
           </ButtonLink>

@@ -1,7 +1,7 @@
-import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
+import { SITE_DOWNLOAD_PATH } from "@repo/features/desktop-download";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { INTEGRATION_STATUS, type IntegrationStatus } from "@repo/features/integration-wire";
-import { LINK_ORIGIN, PANEL_PATH } from "@repo/features/link-home";
+import { PANEL_PATH } from "@repo/features/link-home";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatEditPress,
@@ -70,7 +70,7 @@ function storyLines({ links }: DemoStory): readonly DemoLine[] {
   ];
 }
 
-const DEMO_ONLY_REPLY = `This is just a demo, so I can't respond here. [Continue in web](${LINK_ORIGIN}${PANEL_PATH}) / [Download for Mac](${DESKTOP_DOWNLOAD_URL})`;
+const DEMO_ONLY_REPLY = `This is just a demo, so I can't respond here. [Continue in web](${PANEL_PATH}) / [Download for Mac](${SITE_DOWNLOAD_PATH})`;
 
 const DEMO_REPLY = {
   REVIEW: "review",

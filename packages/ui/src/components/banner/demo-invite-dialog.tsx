@@ -1,4 +1,4 @@
-import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
+import { SITE_DOWNLOAD_PATH } from "@repo/features/desktop-download";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { useId } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
@@ -10,7 +10,7 @@ import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
 const INVITE = {
   TITLE: `Download ${PRODUCT_NAME} to get started`,
-  WORDS: "This is a preview. Sign in to run real coding agents on your own repos.",
+  WORDS: `This is a preview. Sign in to try the full ${PRODUCT_NAME} app.`,
   CLOSE: "Close",
   WEB: "Continue in web",
   DOWNLOAD: "Download for Mac",
@@ -44,7 +44,7 @@ export function DemoInviteDialog({
           <ButtonLink
             variant={BUTTON_VARIANT.INK}
             icon={<DownloadIcon />}
-            href={DESKTOP_DOWNLOAD_URL}
+            href={SITE_DOWNLOAD_PATH}
           >
             {INVITE.DOWNLOAD}
           </ButtonLink>

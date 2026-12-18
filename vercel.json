@@ -513,6 +513,13 @@
           }
         },
         {
+          "src": "/download/?",
+          "status": 302,
+          "headers": {
+            "Location": "https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg"
+          }
+        },
+        {
           "src": "/app\\.html",
           "status": 308,
           "headers": {
