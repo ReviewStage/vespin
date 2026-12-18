@@ -91,6 +91,12 @@ steps:
   wait-for-text <text>
   scroll <role> <pixels>`;
 
+const FAKE_MEDIA = [
+  "--use-fake-ui-for-media-stream",
+  "--use-fake-device-for-media-stream",
+  "--auto-select-desktop-capture-source=Entire screen",
+] as const;
+
 function say(line: string): void {
   process.stdout.write(`${line}\n`);
 }
@@ -202,7 +208,7 @@ async function runCapture(plan: CapturePlan): Promise<void> {
   try {
     const web = await serveWeb(WEB_ROOT);
     stopWeb = web.stop;
-    browser = await playwright.chromium.launch();
+    browser = await playwright.chromium.launch({ args: FAKE_MEDIA });
     rmSync(plan.outDir, { recursive: true, force: true });
     mkdirSync(plan.outDir, { recursive: true });
     outDirReady = true;

@@ -196,8 +196,12 @@ export interface ElectronApplication {
   process(): ChildProcess;
 }
 
+export interface BrowserLaunchOptions {
+  readonly args?: readonly string[];
+}
+
 export interface Playwright {
-  chromium: { launch(): Promise<PlaywrightBrowser> };
+  chromium: { launch(options?: BrowserLaunchOptions): Promise<PlaywrightBrowser> };
   _electron: { launch(options: ElectronLaunchOptions): Promise<ElectronApplication> };
 }
 
