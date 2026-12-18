@@ -88,6 +88,9 @@ import {
   messagePreviewParamsSchema,
   thisMacHostSetAnswerViewSchema,
   thisMacHostSetParamsSchema,
+  thisMacVmFolderChooseAnswerViewSchema,
+  thisMacVmFolderSetAnswerViewSchema,
+  thisMacVmFolderSetParamsSchema,
 } from "@repo/features/agent-view";
 import { attachmentUploadRequestSchema } from "@repo/features/agent-wire";
 import {
@@ -190,6 +193,22 @@ export const AGENT_ACTS = declaredActs({
     input: thisMacHostSetParamsSchema,
     output: thisMacHostSetAnswerViewSchema,
     refusal: "Could not change this Mac on this system.",
+    panelOnly: true,
+    door: ACT.LOCAL_WRITE,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  HOSTS_THIS_MAC_VM_FOLDER_CHOOSE: hostAct({
+    input: EffectSchema.Struct({}),
+    output: thisMacVmFolderChooseAnswerViewSchema,
+    refusal: "Could not choose a folder for VM files on this system.",
+    panelOnly: true,
+    door: ACT.LOCAL_WRITE,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  HOSTS_THIS_MAC_VM_FOLDER_SET: hostAct({
+    input: thisMacVmFolderSetParamsSchema,
+    output: thisMacVmFolderSetAnswerViewSchema,
+    refusal: "Could not move this Mac's VM files on this system.",
     panelOnly: true,
     door: ACT.LOCAL_WRITE,
     unanswered: AGENT_UNANSWERED,

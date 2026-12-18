@@ -324,6 +324,14 @@ export const CLIENT_PARITY = {
     byDesign("Runs agents on the Mac the app is on, which a tab is not"),
     byDesign("Runs agents on the Mac the app is on, which a phone is not"),
   ),
+  [PORT_ACT_KIND.HOSTS_THIS_MAC_VM_FOLDER_CHOOSE]: desktopOnly(
+    byDesign("Places VM files on the Mac the app is on, which a tab is not"),
+    byDesign("Places VM files on the Mac the app is on, which a phone is not"),
+  ),
+  [PORT_ACT_KIND.HOSTS_THIS_MAC_VM_FOLDER_SET]: desktopOnly(
+    byDesign("Places VM files on the Mac the app is on, which a tab is not"),
+    byDesign("Places VM files on the Mac the app is on, which a phone is not"),
+  ),
   [PORT_ACT_KIND.HOSTS_ALLOWED_APPS]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_APP_ICON]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_READ]: EVERYWHERE,

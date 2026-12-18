@@ -2,7 +2,7 @@ import path from "node:path";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import { HOST_SMOLVM } from "@repo/features/host-release";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Duration, Effect, Stream } from "effect";
+import { Data, Duration, Effect, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess } from "effect/process";
 import { SMOLVM_DISK } from "./smolvm-disk.js";
@@ -36,6 +36,7 @@ const SMOLVM_STATE = {
   SERVE_ENGINE: "serve-engine",
   SERVE_SEEN: "serve-seen",
   CACHE_DISKS: "cache-disks",
+  VM_FOLDER: "vm-folder",
 } as const;
 
 const TEMPLATE_ARCHIVE = ".zst";
@@ -59,6 +60,9 @@ const STDERR_TAIL = 2048;
 
 export interface SmolvmPlaces {
   readonly state: string;
+  readonly vmFolderRecord: string;
+  readonly chosenVmFolder: string | undefined;
+  readonly vmFiles: string;
   readonly socketFolder: string;
   readonly socket: string;
   readonly machines: string;
@@ -92,22 +96,48 @@ export interface SmolvmServeInstall {
   readonly log: string;
 }
 
-export function smolvmPlaces(stateRoot: string): SmolvmPlaces {
+export function smolvmPlaces(stateRoot: string, chosenVmFolder?: string): SmolvmPlaces {
   const state = path.join(stateRoot, SMOLVM_STATE.FOLDER);
   const socketFolder = path.join(state, SMOLVM_STATE.SOCKET_FOLDER);
 
+  const vmFiles =
+    chosenVmFolder === undefined ? state : path.join(chosenVmFolder, path.basename(stateRoot));
+
   return {
     state,
+    vmFolderRecord: path.join(state, SMOLVM_STATE.VM_FOLDER),
+    chosenVmFolder,
+    vmFiles,
     socketFolder,
     socket: path.join(socketFolder, SMOLVM_STATE.SOCKET),
-    machines: path.join(state, SMOLVM_STATE.MACHINES),
+    machines: path.join(vmFiles, SMOLVM_STATE.MACHINES),
     rootfs: path.join(state, SMOLVM_STATE.ROOTFS),
     docker: path.join(state, SMOLVM_STATE.DOCKER),
     engines: path.join(state, SMOLVM_STATE.ENGINE),
     serveEngine: path.join(state, SMOLVM_STATE.SERVE_ENGINE),
     serveSeen: path.join(state, SMOLVM_STATE.SERVE_SEEN),
-    cacheDisks: path.join(state, SMOLVM_STATE.CACHE_DISKS),
+    cacheDisks: path.join(vmFiles, SMOLVM_STATE.CACHE_DISKS),
   };
+}
+
+export const chosenVmFolderRead = Effect.fnUntraced(function* (stateRoot: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const record = smolvmPlaces(stateRoot).vmFolderRecord;
+  const kept = yield* Effect.orElseSucceed(fileSystem.readFileString(record), () => "");
+  const folder = kept.trim();
+
+  return path.isAbsolute(folder) ? folder : undefined;
+});
+
+export const smolvmPlacesRead = (stateRoot: string) =>
+  Effect.map(chosenVmFolderRead(stateRoot), (chosen) => smolvmPlaces(stateRoot, chosen));
+
+export class SmolvmVmFolderMissing extends Data.TaggedError("SmolvmVmFolderMissing")<{
+  readonly folder: string;
+}> {
+  override get message() {
+    return `the folder chosen for VM files, ${this.folder}, is not there, so its drive may be disconnected`;
+  }
 }
 
 export function smolvmServeArgs(places: SmolvmPlaces): readonly string[] {
@@ -271,10 +301,28 @@ const ownerOnlyFolder = Effect.fnUntraced(function* (folder: string) {
   yield* fileSystem.chmod(folder, OWNER_ONLY);
 });
 
-export const smolvmServeFolders = Effect.fnUntraced(function* (places: SmolvmPlaces) {
+const homeFolders = Effect.fnUntraced(function* (places: SmolvmPlaces) {
   yield* ownerOnlyFolder(places.state);
   yield* ownerOnlyFolder(places.socketFolder);
   yield* ownerOnlyFolder(places.docker);
+});
+
+export const smolvmServeFolders = Effect.fnUntraced(function* (places: SmolvmPlaces) {
+  yield* homeFolders(places);
+
+  if (places.chosenVmFolder !== undefined) {
+    const fileSystem = yield* FileSystem.FileSystem;
+
+    const standing = yield* fileSystem.stat(places.chosenVmFolder).pipe(
+      Effect.map((info) => info.type === "Directory"),
+      Effect.orElseSucceed(() => false),
+    );
+
+    if (!standing)
+      return yield* Effect.fail(new SmolvmVmFolderMissing({ folder: places.chosenVmFolder }));
+    yield* ownerOnlyFolder(places.vmFiles);
+  }
+
   yield* ownerOnlyFolder(places.cacheDisks);
 });
 
@@ -341,7 +389,7 @@ export const smolvmEngineServed = Effect.fnUntraced(function* (input: {
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const places = smolvmPlaces(input.stateRoot);
-  yield* smolvmServeFolders(places);
+  yield* homeFolders(places);
   const engine = yield* engineCopied(input.smolvm, places);
   const partial = `${places.serveEngine}${PARTIAL}`;
   yield* fileSystem.writeFileString(partial, SMOLVM_VERSION);
@@ -379,7 +427,7 @@ const systemdLoaded = Effect.fnUntraced(function* (changed: boolean) {
 
 export const smolvmServeInstalled = Effect.fnUntraced(function* (install: SmolvmServeInstall) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const places = smolvmPlaces(install.stateRoot);
+  const places = yield* smolvmPlacesRead(install.stateRoot);
   yield* smolvmServeFolders(places);
   const engine = yield* engineCopied(install.smolvm, places);
 

@@ -59,3 +59,5 @@ export {
   type SmolvmServeRoute,
   smolvmEngineServed,
 } from "./smolvm-serve.js";
+
+export { vmFilesKept, vmFilesMoved } from "./vm-folder.js";

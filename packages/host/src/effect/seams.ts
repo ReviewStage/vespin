@@ -267,6 +267,16 @@ export interface ThisMacHostSeam {
     command: HostVmsCommand,
   ) => Effect.Effect<Result.Result<void, string>, never, ChildProcessSpawner.ChildProcessSpawner>;
   readonly serveUnregistered: Effect.Effect<Result.Result<void, string>>;
+  readonly vmFolderAsked: Effect.Effect<string | undefined>;
+  readonly vmFiles: Effect.Effect<{ readonly folder: string; readonly chosen: boolean }>;
+  readonly vmFilesMoved: (input: {
+    readonly folder: string | undefined;
+    readonly deleteOld: boolean;
+    readonly vmsStopped: boolean;
+  }) => Effect.Effect<Result.Result<string | undefined, string>>;
+  readonly vmFolderChecked: (
+    folder: string,
+  ) => Effect.Effect<Result.Result<void, string>, never, ChildProcessSpawner.ChildProcessSpawner>;
   readonly loaded: Effect.Effect<boolean, never, ChildProcessSpawner.ChildProcessSpawner>;
   readonly install: (
     script: string,

@@ -1015,7 +1015,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         )
       : {
           ...unavailableConcern(HOST_PLATFORM_CONCERN.THIS_MAC_HOST),
-          acts: { HOSTS_THIS_MAC_SET: () => Effect.fail(new Error(NOT_ON_THIS_PLATFORM)) },
+          acts: {
+            HOSTS_THIS_MAC_SET: () => Effect.fail(new Error(NOT_ON_THIS_PLATFORM)),
+            HOSTS_THIS_MAC_VM_FOLDER_CHOOSE: () => Effect.fail(new Error(NOT_ON_THIS_PLATFORM)),
+            HOSTS_THIS_MAC_VM_FOLDER_SET: () => Effect.fail(new Error(NOT_ON_THIS_PLATFORM)),
+          },
         };
 
     const terminals: TerminalsComposer =

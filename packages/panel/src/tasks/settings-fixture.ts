@@ -2096,6 +2096,14 @@ function thisMacStaged(state: AppStateSnapshot): Partial<AppStateSnapshot> {
       capabilities: [...new Set([...state.run.capabilities, ...DESKTOP_CAPABILITIES])],
     },
     audio: { ...state.audio, microphoneStatus: MICROPHONE_STATUS.GRANTED },
+    [LIVE_READ.THIS_MAC_HOST]: {
+      [ACCOUNT_ID]: {
+        rows: {
+          enrolled: true,
+          vmFiles: { folder: "/Users/ada/.local/state/vespin-host/smolvm", chosen: false },
+        },
+      },
+    },
     notifications: { ...state.notifications, status: NOTIFICATIONS_STATUS.ON },
     [LIVE_READ.COMPUTER_USE_STATUS]: {
       [ACCOUNT_ID]: {
