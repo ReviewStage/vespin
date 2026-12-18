@@ -21,6 +21,8 @@ import {
   Logger,
   Option,
   Queue,
+  References,
+  Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
@@ -57,6 +59,12 @@ const SPOKEN = "session.input_transcript.delta";
 const MUTED = "session.input_audio.muted";
 
 const UNMUTED = "session.input_audio.unmuted";
+
+const VOICED = "session.output_transcript.delta";
+
+const DELEGATED = "session.delegation.created";
+
+const SCREEN_SENTINEL = "sentinel-7f3a-checkout-banner";
 
 const VIDEO_DELTA = "session.delegation.video.delta";
 
@@ -106,7 +114,7 @@ const metered = (callerId: string) =>
 const storedOf = (userId: string) =>
   Effect.flatMap(Database, (db) =>
     db
-      .select({ parts: messages.parts, metadata: messages.metadata })
+      .select({ role: messages.role, parts: messages.parts, metadata: messages.metadata })
       .from(messages)
       .where(eq(messages.userId, userId)),
   );
@@ -471,6 +479,101 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
         for (const seen of [heard, stored, session.sent, logged]) {
           expect(JSON.stringify(seen)).not.toContain(SCREEN_PIXELS);
           expect(JSON.stringify(seen)).not.toContain(VIDEO_DELTA);
+        }
+      }),
+  );
+
+  it.effect(
+    "a handoff the voice model makes from what it sees, with the developer silent, hands the agent its words, and no log or span carries them",
+    () =>
+      Effect.gen(function* () {
+        const { call, callerId } = yield* openVoiceCall;
+        yield* startedNow(call.id);
+        const session = fakeLiveSession(30);
+        const leases = yield* recordingLeases(true);
+        const logged: string[] = [];
+        const spans: Tracer.NativeSpan[] = [];
+        const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
+        const attached = Deferred.makeUnsafe<void>();
+        const description = `Safari shows a red banner reading ${SCREEN_SENTINEL} on the checkout page.`;
+
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
+
+            return span;
+          },
+        });
+
+        const recorder = Logger.make(({ message, cause, fiber }) => {
+          logged.push(
+            JSON.stringify([
+              message,
+              Cause.pretty(cause),
+              fiber.getRef(References.CurrentLogAnnotations),
+            ]),
+          );
+        });
+
+        const listening: typeof voiceCallDelegations = (holder) =>
+          voiceCallDelegations(holder).pipe(
+            Effect.tap(() => Deferred.succeed(attached, undefined)),
+          );
+
+        yield* Effect.gen(function* () {
+          const holding = yield* Effect.forkChild(
+            holdVoiceCall({ callId: call.id, callerId, epoch: 1, delivery: 1 }, listening),
+          );
+
+          yield* Deferred.await(attached);
+          yield* session.say(VOICED, { delta: description, start_ms: 0, end_ms: 900 });
+          yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
+            until: (rows) => JSON.stringify(rows).includes(SCREEN_SENTINEL),
+            times: 30,
+          });
+          yield* session.say(DELEGATED, {
+            delegation: { id: "item_screen", target: "client", type: "delegation" },
+            offset_ms: 1_000,
+          });
+          yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
+            until: (rows) => rows.some((row) => JSON.stringify(row).includes("voice assistant")),
+            times: 30,
+          });
+          yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
+
+          expect(yield* Fiber.join(holding)).toBe(VOICE_CALL_HELD.ENDED);
+        }).pipe(
+          Effect.withTracer(tracer),
+          Effect.provideService(References.MinimumLogLevel, "All"),
+          Effect.provide(
+            Layer.mergeAll(world(session, leases), titles.layer, Logger.layer([recorder])),
+          ),
+        );
+
+        const stored = yield* storedOf(callerId);
+
+        expect(stored).toContainEqual(
+          expect.objectContaining({
+            role: "user",
+            parts: [
+              expect.objectContaining({
+                text: `The call's voice assistant, which sees any screen the developer shares, said: ${description}`,
+              }),
+            ],
+          }),
+        );
+        expect(session.sent).not.toContain("session.thinking.append");
+        expect(spans).not.toHaveLength(0);
+
+        const traced = spans.map((span) => [
+          span.name,
+          [...span.attributes],
+          span.events.map(([name, , attributes]) => [name, attributes]),
+        ]);
+
+        for (const seen of [logged, traced]) {
+          expect(JSON.stringify(seen)).not.toContain(SCREEN_SENTINEL);
         }
       }),
   );
