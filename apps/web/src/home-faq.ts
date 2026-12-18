@@ -59,7 +59,7 @@ export const HOME_FAQ: readonly FaqEntry[] = [
         link("one of your machines", DOCS.MACHINES),
         ", opens a pull request on GitHub, and posts to your ",
         link("Inbox", DOCS.INBOX),
-        " only when it needs a decision or an answer from you.",
+        " when it needs a decision, a to-do, a form, or an answer from you, or has a notice for you.",
       ),
     ],
   },
@@ -78,7 +78,7 @@ export const HOME_FAQ: readonly FaqEntry[] = [
         ],
         [
           link("Inbox", DOCS.INBOX),
-          " — the threads agents post when they need a decision, a to-do, a form, or an answer from you.",
+          " — the threads agents post when they need a decision, a to-do, a form, or an answer from you, or have a notice for you.",
         ],
         [
           link("Memory", DOCS.MEMORY),
@@ -404,7 +404,7 @@ export const HOME_FAQ: readonly FaqEntry[] = [
     question: "Can I approve what an agent does before it does it?",
     answer: [
       paragraph(
-        "Yes. Choose Ask for approval and the agent stops before each file edit or shell command, outside the commands you always allow, and waits in its transcript for you. Approve for me asks only before actions Claude Code flags as unsafe, and Full access asks before nothing. A Cursor agent runs on Approve for me or Full access. See ",
+        "Yes. In Ask for approval, the agent stops and waits in its transcript for you: a Claude Code agent before every file edit and shell command outside the commands you always allow, and a Codex agent before writing outside its checkout or using the network. In Approve for me, Claude Code asks only before actions it flags as unsafe, and Codex's own review answers for you. Full access asks before nothing. A Cursor agent runs on Approve for me or Full access. See ",
         link("Permissions", DOCS.PERMISSIONS),
         ".",
       ),
