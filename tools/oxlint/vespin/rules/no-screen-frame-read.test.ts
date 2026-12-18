@@ -25,9 +25,13 @@ const UI_CALL_FILE = at("packages/ui/src/components/call/call-tile.tsx");
 const DESKTOP_CALL_FILE = at("apps/desktop/src/renderer/call/call-window-card.tsx");
 const DESKTOP_CALL_WINDOW = at("apps/desktop/src/main/window/call-window.ts");
 const DICTATION_FILE = at("packages/panel/src/tasks/use-dictation.ts");
+const DESKTOP_DISPLAY_MEDIA = at("apps/desktop/src/main/screen-share/display-media.ts");
+const DESKTOP_MAIN_FILE = at("apps/desktop/src/main/window/example.ts");
 const TOOL_FILE = at("scripts/example.ts");
 
 const DISPLAY = "const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });";
+const PICKER =
+  'import { desktopCapturer } from "electron";\nconst sources = await desktopCapturer.getSources({ types: ["screen"] });\nconst previews = sources.map((source) => source.thumbnail.toDataURL());';
 const DRAW = 'canvas.getContext("2d").drawImage(video, 0, 0);';
 
 RuleTester.describe = describe;
@@ -39,6 +43,7 @@ tester.run("no-screen-frame-read", noScreenFrameReadRule, {
   valid: [
     { code: DISPLAY, filename: SHARE_FILE },
     { code: `${DRAW}\ncanvas.toBlob(save);`, filename: PANEL_FILE },
+    { code: PICKER, filename: DESKTOP_DISPLAY_MEDIA },
     { code: "const recorder = new MediaRecorder(microphone);", filename: DICTATION_FILE },
     { code: "const recorder = new MediaRecorder(stream);", filename: TOOL_FILE },
     {
@@ -109,6 +114,23 @@ tester.run("no-screen-frame-read", noScreenFrameReadRule, {
       code: 'const url = canvas["toDataURL"]();',
       filename: DESKTOP_CALL_FILE,
       errors: [{ messageId: "callCanvasRead", data: { name: "toDataURL" } }],
+    },
+    {
+      code: PICKER,
+      filename: DESKTOP_MAIN_FILE,
+      errors: [
+        { messageId: "desktopCapturerOutsideHandler", data: { name: "desktopCapturer" } },
+        { messageId: "desktopCapturerOutsideHandler", data: { name: "desktopCapturer" } },
+      ],
+    },
+    {
+      code: PICKER,
+      filename: DESKTOP_CALL_WINDOW,
+      errors: [
+        { messageId: "desktopCapturerOutsideHandler", data: { name: "desktopCapturer" } },
+        { messageId: "desktopCapturerOutsideHandler", data: { name: "desktopCapturer" } },
+        { messageId: "callCanvasRead", data: { name: "toDataURL" } },
+      ],
     },
     {
       code: DRAW,
