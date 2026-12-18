@@ -45,9 +45,11 @@ export const noScreenFrameReadRule = defineRule({
     let reported = new Set<number>();
 
     const check = (node: ESTree.Node, name: string): void => {
-      if (allowed.has(name) || reported.has(node.range[0])) return;
+      if (reported.has(node.range[0])) return;
       const messageId = FRAME_READS.has(name)
-        ? MESSAGE.FRAME_READ
+        ? allowed.has(name)
+          ? undefined
+          : MESSAGE.FRAME_READ
         : name === DISPLAY_MEDIA && !shares
           ? MESSAGE.DISPLAY_MEDIA
           : name === DESKTOP_CAPTURER && !handlesDesktopCapture
