@@ -390,10 +390,18 @@ function lookMessage(message: ManagerThreadMessage): boolean {
   return intent !== undefined && intent !== null && LOOK_INTENTS.has(intent);
 }
 
-function settledAskMessages(asks: readonly InboxRow[]): ReadonlySet<string> {
+function closedByAgent(item: InboxRow): boolean {
+  return (
+    item.status === INBOX_STATUS.CLOSED &&
+    item.closedBy === undefined &&
+    item.closedReason !== undefined
+  );
+}
+
+function withdrawnAskMessages(asks: readonly InboxRow[]): ReadonlySet<string> {
   return new Set(
     asks.flatMap((item) => {
-      const message = item.status === INBOX_STATUS.OPEN ? undefined : chatAskMessage(item);
+      const message = closedByAgent(item) ? chatAskMessage(item) : undefined;
 
       return message === undefined ? [] : [message];
     }),
@@ -406,12 +414,12 @@ function managerThreadLane(
   asks: readonly InboxRow[],
 ): ThreadLane | undefined {
   const { readThrough } = thread;
-  const settled = settledAskMessages(asks);
+  const withdrawn = withdrawnAskMessages(asks);
 
   const unread = [...thread.askedEarlier, ...thread.replies].filter(
     (message) =>
       fromOthers(message, readerId) &&
-      !settled.has(message.id) &&
+      !withdrawn.has(message.id) &&
       (readThrough === null || message.createdAt > readThrough),
   );
 
