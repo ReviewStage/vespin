@@ -23,6 +23,7 @@ import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
+import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
 import { conversations, messages, turns } from "../../schemas/storage.js";
 import {
   CONVERSATION_KIND,
@@ -51,6 +52,7 @@ import {
   appendSessionEntries,
   deleteSessionEntries,
   listSessionEntrySessions,
+  listSessionEntrySubkeys,
   loadSessionEntries,
   loadSessionEntryPage,
   type SessionEntry,
@@ -467,6 +469,88 @@ it.layer(getTestDB())(
             assert.ok(pages.every((page) => page.length > 0));
             assert.deepEqual(pages.flat(), large);
             assert.deepEqual(yield* paged(other.userId, owner.conversationId, MAIN), [[]]);
+          }),
+      );
+
+      it.effect(
+        "a cloud session written under either /workspace/repository or /data/workspace/repository loads, pages, lists, and deletes from both paths",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAgent;
+            const other = yield* openAgent;
+            const instaboxProject = "-data-workspace-repository";
+            const instaboxMain = { projectKey: instaboxProject, sessionId: SESSION };
+            const legacySession = randomUUID();
+
+            yield* appendSessionEntries(
+              owner.userId,
+              owner.conversationId,
+              MAIN,
+              written([entry("vercel-1")]),
+            );
+            yield* appendSessionEntries(
+              owner.userId,
+              owner.conversationId,
+              SUBAGENT,
+              written([entry("sub-1")]),
+            );
+
+            expect(yield* loaded(owner.userId, owner.conversationId, instaboxMain)).toEqual([
+              entry("vercel-1"),
+            ]);
+            expect((yield* paged(owner.userId, owner.conversationId, instaboxMain)).flat()).toEqual(
+              [entry("vercel-1")],
+            );
+            expect(
+              (yield* listSessionEntrySessions(
+                owner.userId,
+                owner.conversationId,
+                instaboxProject,
+              )).map((row) => row.sessionId),
+            ).toEqual([SESSION]);
+            expect(
+              yield* listSessionEntrySubkeys(owner.userId, owner.conversationId, instaboxMain),
+            ).toEqual(["subagents/agent-1"]);
+
+            yield* (yield* Database).insert(claudeSessionEntries).values({
+              conversationId: owner.conversationId,
+              projectKey: instaboxProject,
+              sessionId: legacySession,
+              subpath: null,
+              entry: entry("legacy-instabox-1"),
+              opens: true,
+            });
+            yield* appendSessionEntries(
+              owner.userId,
+              owner.conversationId,
+              { projectKey: instaboxProject, sessionId: legacySession },
+              written([entry("instabox-2")]),
+            );
+
+            expect(
+              yield* loaded(owner.userId, owner.conversationId, {
+                projectKey: instaboxProject,
+                sessionId: legacySession,
+              }),
+            ).toEqual([entry("legacy-instabox-1"), entry("instabox-2")]);
+            expect(
+              (yield* paged(owner.userId, owner.conversationId, {
+                projectKey: PROJECT,
+                sessionId: legacySession,
+              })).flat(),
+            ).toEqual([entry("legacy-instabox-1"), entry("instabox-2")]);
+            expect(yield* loaded(other.userId, owner.conversationId, instaboxMain)).toEqual([]);
+
+            yield* deleteSessionEntries(owner.userId, owner.conversationId, {
+              projectKey: PROJECT,
+              sessionId: legacySession,
+            });
+            expect(
+              yield* loaded(owner.userId, owner.conversationId, {
+                projectKey: instaboxProject,
+                sessionId: legacySession,
+              }),
+            ).toEqual([]);
           }),
       );
     });
