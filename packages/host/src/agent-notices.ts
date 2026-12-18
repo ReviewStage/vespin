@@ -195,7 +195,12 @@ function laterPlace(subject: LaterLiveRow["subject"]): LinkDestination | undefin
 
   if (subject.itemId === null) return undefined;
 
-  return { kind: LINK_DESTINATION.INBOX_ITEM, ...task, itemId: subject.itemId };
+  return {
+    kind: LINK_DESTINATION.INBOX_ITEM,
+    ...task,
+    itemId: subject.itemId,
+    messageId: subject.messageId,
+  };
 }
 
 function earliest(one: number | undefined, other: number | undefined): number | undefined {

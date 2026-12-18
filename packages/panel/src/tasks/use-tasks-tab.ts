@@ -2390,7 +2390,12 @@ export function useTasksTab(input: {
       }
 
       case LINK_ROUTED_PLACE.INBOX_ITEM:
-        if (place.kind === LINK_DESTINATION.INBOX_ITEM) openInboxItem(workspace, place);
+        if (place.kind !== LINK_DESTINATION.INBOX_ITEM) return;
+        openInboxItem(workspace, place);
+
+        if (place.messageId !== undefined) {
+          revealMessage({ itemId: place.itemId, messageId: place.messageId });
+        }
 
         return;
       case LINK_ROUTED_PLACE.AUTOMATIONS:

@@ -5,6 +5,7 @@ import {
   IOS_PAGE_PARAM,
   IOS_TAB,
   iosAppRouteOf,
+  iosAppRouteOfAddress,
   iosMessageHitRoute,
   iosRouteHidesTabs,
   iosRouteOnTab,
@@ -138,6 +139,17 @@ describe("Inbox link routing", () => {
     expect(iosRouteOnTab(route, IOS_TAB.TASKS)).toBe("/(tasks)/inbox/catch-up");
     expect(iosRouteOnTab("/inbox/item-1", undefined)).toBe("/(agents)/inbox/item-1");
     expect(iosRouteOnTab("/inbox/item-1", IOS_TAB.SEARCH)).toBe("/(search)/inbox/item-1");
+  });
+
+  it("opens a link to one message in a thread at that message, as the thread's reminder push does", () => {
+    for (const home of ["inbox", "task/13410/inbox", "agent/agent-1/inbox"]) {
+      const path = `/stage/${home}/item-1/message/said-1`;
+
+      expect(aasaClaims(path)).toBe(true);
+      expect(iosAppRouteOfAddress(`https://vespin.dev${path}`, undefined)).toBe(
+        "/inbox/item-1?message=said-1",
+      );
+    }
   });
 });
 

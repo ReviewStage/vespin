@@ -215,6 +215,11 @@ const taskPageRoute = createRoute({ getParentRoute: () => taskRoute, path: "page
 
 const taskInboxItemRoute = createRoute({ getParentRoute: () => taskRoute, path: "inbox/$itemId" });
 
+const taskInboxMessageRoute = createRoute({
+  getParentRoute: () => taskRoute,
+  path: "inbox/$itemId/message/$messageId",
+});
+
 const taskAgentRoute = createRoute({ getParentRoute: () => taskRoute, path: "agent/$agentId" });
 
 const taskAgentIndexRoute = createRoute({ getParentRoute: () => taskAgentRoute, path: "/" });
@@ -284,6 +289,11 @@ const agentInboxItemRoute = createRoute({
   path: "inbox/$itemId",
 });
 
+const agentInboxMessageRoute = createRoute({
+  getParentRoute: () => agentRoute,
+  path: "inbox/$itemId/message/$messageId",
+});
+
 const inboxRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "inbox",
@@ -320,6 +330,11 @@ const inboxItemRoute = createRoute({
   getParentRoute: () => inboxRoute,
   path: "$itemId",
   validateSearch: inboxItemSearchSchema,
+});
+
+const inboxMessageRoute = createRoute({
+  getParentRoute: () => inboxRoute,
+  path: "$itemId/message/$messageId",
 });
 
 const automationPagesRoute = createRoute({
@@ -598,6 +613,7 @@ const routeTree = rootRoute.addChildren([
         taskIndexRoute,
         taskPageRoute,
         taskInboxItemRoute,
+        taskInboxMessageRoute,
         taskAgentRoute.addChildren([
           taskAgentIndexRoute,
           taskAgentWorkerRoute,
@@ -612,8 +628,9 @@ const routeTree = rootRoute.addChildren([
         agentMessageRoute,
         agentPageRoute,
         agentInboxItemRoute,
+        agentInboxMessageRoute,
       ]),
-      inboxRoute.addChildren([inboxIndexRoute, inboxTaskRoute, inboxItemRoute]),
+      inboxRoute.addChildren([inboxIndexRoute, inboxTaskRoute, inboxItemRoute, inboxMessageRoute]),
       automationPagesRoute.addChildren([
         automationsRoute.addChildren([
           automationsIndexRoute,

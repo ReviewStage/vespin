@@ -157,7 +157,9 @@ export function iosAppRouteOf(place: LinkDestination, workspace?: string): strin
     case LINK_DESTINATION.INBOX:
       return IOS_ROUTE.CATCH_UP;
     case LINK_DESTINATION.INBOX_ITEM:
-      return `${IOS_ROUTE.INBOX}/${encodeURIComponent(place.itemId)}`;
+      return place.messageId === undefined
+        ? `${IOS_ROUTE.INBOX}/${encodeURIComponent(place.itemId)}`
+        : iosInboxMessageRoute(place.itemId, place.messageId);
     case LINK_DESTINATION.BOARD:
       return IOS_ROUTE.TASKS;
     case LINK_DESTINATION.TASK:
