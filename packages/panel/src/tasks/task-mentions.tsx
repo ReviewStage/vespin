@@ -14,6 +14,7 @@ import {
 import type { MentionHolder } from "@repo/features/mention-holder";
 import type { MentionPlace } from "@repo/features/mention-link";
 import type { CatalogModel } from "@repo/features/models-wire";
+import type { PagePlace } from "@repo/features/page-wire";
 import { sectionAnchors } from "@repo/features/section-anchor";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { renamedTask, type TaskNames } from "@repo/features/tasks-model";
@@ -43,7 +44,12 @@ import type { MentionNode } from "../description-editor/contract.js";
 import { heldTaskQuery } from "../live-reads.js";
 import type { LinkDrawer } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
+import {
+  useAgentPending,
+  useTaskListCollections,
+  useTaskListRow,
+  useTaskListRowAs,
+} from "../task-list-collections.js";
 import { AGENTS_LISTED } from "../use-app-state.js";
 import { agentActor, agentName } from "./agent-model.js";
 import { type MentionDoors, mentionLinkDrawer, type OpenFileLines } from "./mention-chip.js";
@@ -394,6 +400,27 @@ export function HolderPlaceMentions({
       {children}
     </AgentPlaceMentions>
   );
+}
+
+export function PagePlaceMentions({
+  place,
+  children,
+}: {
+  place: PagePlace;
+  children: ReactNode;
+}): React.JSX.Element {
+  const shared = useContext(SharedMentionsContext) !== undefined;
+  const { tasks, agents } = useTaskListCollections();
+  const task = useTaskListRow(tasks, shared && "taskId" in place ? place.taskId : undefined);
+  const agentId = shared && "agentId" in place ? place.agentId : undefined;
+  const agent = useTaskListRow(agents, agentId);
+  useAgentPending(agentId);
+
+  if (task !== undefined) return <TaskPlaceMentions task={task}>{children}</TaskPlaceMentions>;
+
+  if (agent !== undefined) return <AgentPlaceMentions agent={agent}>{children}</AgentPlaceMentions>;
+
+  return <>{children}</>;
 }
 
 const NO_AGENTS: readonly MentionableAgent[] = [];
