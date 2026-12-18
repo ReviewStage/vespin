@@ -362,6 +362,8 @@ env:
     visible: "Answered.*"
     timeout: 5000
 - assertVisible: "Who can withdraw an invite\\?"
+- assertVisible: "The member who sent it"
+- assertVisible: "Any admin"
 - tapOn:
     id: "feed-card-composer-field"
     index: 0

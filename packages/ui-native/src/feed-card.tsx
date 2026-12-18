@@ -354,8 +354,8 @@ function FeedRow({
     <HStack
       modifiers={[
         ...(swiped === undefined ? [] : [swiped]),
-        ...(place?.feet.veil === undefined ? [] : [onAppear(() => liftVeilOnceDrawn(place.feet))]),
-        ...(veiled ? [opacity(0)] : []),
+        ...(place === undefined ? [] : [onAppear(() => liftVeilOnceDrawn(place.feet))]),
+        opacity(veiled ? 0 : 1),
         ...PLAIN_ROW,
         frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
         frame({ maxWidth: Number.POSITIVE_INFINITY }),
