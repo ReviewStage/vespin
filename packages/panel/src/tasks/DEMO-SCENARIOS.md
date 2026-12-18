@@ -6,11 +6,16 @@ Pan, their Managers, tasks, and Inbox) whose agents answer from a script. A
 
 ## Run a demo
 
-On the desktop app, from a Mac:
+On the desktop app, from a Mac, in a checkout of the branch to show (`main`
+for the latest app):
 
 ```sh
-./scripts/run.sh --instance demo --fixture lived-in --scenario launch-reorder
+pnpm demo                       # launch-reorder
+pnpm demo --scenario tip-clips
 ```
+
+It builds the app from the checkout and runs it, so it always shows that
+checkout's app. It is `./scripts/run.sh --instance demo --fixture lived-in`.
 
 - `--instance demo` runs a separate "Vespin Dev" app with its own state, next
   to an installed Vespin, and leaves the installed app's account alone.
@@ -33,7 +38,7 @@ a11y snapshot, and `run.webm` under `artifacts/see/lived-in-tip-clips/`.
 
 | Name | What it plays |
 | --- | --- |
-| `launch-reorder` (default) | The launch video: the Chief of Staff hands workspace reordering to Product, which merges #15241 on green and brings #15242 back for approval, plus the standing Inbox answers. |
+| `launch-reorder` (default) | The launch video: the Chief of Staff hands workspace reordering to Product, whose two agents bring #15241 and #15242 back together for approval, plus the standing Inbox answers. |
 | `tip-clips` | The sidebar tip clips (`pnpm tips:clips` uses it): only the standing Inbox answers and Chief of Staff replies, on a clock that never jumps. |
 
 ## Add a scenario

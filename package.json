@@ -27,6 +27,7 @@
     "prepare": "husky",
     "probe:claude-code": "pnpm --filter @repo/claude-code-probe probe",
     "release:macos": "./scripts/release-macos.sh",
+    "demo": "./scripts/run.sh --instance demo --fixture lived-in",
     "see": "tsx tools/polish/see.ts",
     "tips:clips": "tsx tools/polish/tip-clips.ts",
     "start": "pnpm --filter @repo/desktop start",
