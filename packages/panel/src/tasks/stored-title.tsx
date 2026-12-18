@@ -54,13 +54,15 @@ export function useStoredTitle(title: string): DrawnTitle {
 function StartFileChip({
   root,
   name,
+  file,
   mediaType,
 }: {
   root: ManagerThreadMessage;
   name: string;
+  file: string;
   mediaType: string | undefined;
 }): ReactNode {
-  const kept = chatFileChips(root).find((file) => file.name === name);
+  const kept = chatFileChips(root).find((each) => each.name === file);
   const door = useAgentPictureDoor(root.agentId);
   const pictureId = kept?.mediaType.startsWith("image/") === true ? kept.pictureId : undefined;
 
@@ -91,7 +93,9 @@ function startPieceDrawn(
 ): ReactNode {
   if (piece.kind !== START_TITLE_PIECE.FILE) return pieceDrawn(piece, doors, links);
 
-  return <StartFileChip root={root} name={piece.name} mediaType={piece.mediaType} />;
+  return (
+    <StartFileChip root={root} name={piece.name} file={piece.file} mediaType={piece.mediaType} />
+  );
 }
 
 export function useFeedTitle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
