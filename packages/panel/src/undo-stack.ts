@@ -573,7 +573,7 @@ export function pressTakeBack<Doors, Change, Answer, TakenBack>(
   write: TakeBackWrite<Doors, Change, Answer, TakenBack>,
   doors: Doors,
   change: Change,
-): Promise<void> {
+): Promise<boolean> {
   let taken = false;
   const answered = write.act(doors, change);
 
@@ -615,7 +615,7 @@ export function pressTakeBack<Doors, Change, Answer, TakenBack>(
   return answered.then((answer) => {
     const refusal = taken ? undefined : write.refused(change, answer);
 
-    if (refusal === undefined) return;
+    if (refusal === undefined) return false;
 
     if (refusal.whole) {
       undoLine.setState((now) => ({ ...now, undo: now.undo.filter((each) => each !== entry) }));
@@ -627,6 +627,8 @@ export function pressTakeBack<Doors, Change, Answer, TakenBack>(
       tone: STATUS_TONE.DANGER,
       failure: refusal.failure,
     });
+
+    return true;
   });
 }
 

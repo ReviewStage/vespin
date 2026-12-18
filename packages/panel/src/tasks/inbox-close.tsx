@@ -47,7 +47,11 @@ function refusalWords(answer: InboxAnswer): string | undefined {
   return answer.taken ? undefined : NOT_RESOLVED[answer.item.status];
 }
 
-export type InboxResolver = (items: readonly InboxFields[], words?: string) => void;
+export type InboxResolver = (
+  items: readonly InboxFields[],
+  words?: string,
+  onRefused?: () => void,
+) => void;
 
 export type Send<Kind extends PortActKind> = (
   variables: ActVariables<Kind>,
@@ -167,7 +171,7 @@ export function useInboxResolver(): InboxResolver {
   const out = useRef(new Set<string>());
 
   return useCallback(
-    (items: readonly InboxFields[], words?: string) => {
+    (items: readonly InboxFields[], words?: string, onRefused?: () => void) => {
       const open = items.filter(
         (item) => item.status === INBOX_STATUS.OPEN && !out.current.has(item.id),
       );
@@ -176,8 +180,10 @@ export function useInboxResolver(): InboxResolver {
 
       for (const item of open) out.current.add(item.id);
       const resolving = { items: open, keys: open.map(() => crypto.randomUUID()), words };
-      void pressTakeBack(RESOLVE_WRITE, { close, takeBack }, resolving).then(() => {
+      void pressTakeBack(RESOLVE_WRITE, { close, takeBack }, resolving).then((refused) => {
         for (const item of open) out.current.delete(item.id);
+
+        if (refused) onRefused?.();
       });
     },
     [close, takeBack],
