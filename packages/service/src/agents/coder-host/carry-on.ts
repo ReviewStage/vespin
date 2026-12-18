@@ -38,7 +38,7 @@ export type CarryOnServices =
   | GitHubApp
   | SandboxRegistry;
 
-const CARRY_ON = {
+export const CARRY_ON = {
   WINDOW: Duration.hours(1),
   LIMIT: 3,
 } as const;
@@ -86,7 +86,7 @@ const CUT_OFF_WORDS = {
     "the connection to the model's provider was lost, and is back now",
 } as const satisfies Record<CarryOnReason, string>;
 
-function carryOnKey(turnId: string, occurrence?: number): string {
+export function carryOnKey(turnId: string, occurrence?: number): string {
   return JSON.stringify(
     occurrence === undefined
       ? [MESSAGE_CHANNEL.CARRY_ON, turnId]
