@@ -336,6 +336,55 @@ describe("write-time tool payload trimming", () => {
         output: "ok",
       }),
     ).toBe("Edited: packages/service/src/large.ts");
+
+    const multiFileDiffs = Array.from({ length: 20 }, (_, index) => ({
+      path: `packages/service/src/file-${index}.ts`,
+      oldText: repeatedLines(`old-${index}`, 500),
+      newText: repeatedLines(`new-${index}`, 500),
+    }));
+
+    const trimmedMultiEdit = trimToolInput({ diffs: multiFileDiffs });
+
+    expect(Buffer.byteLength(JSON.stringify(trimmedMultiEdit), "utf8")).toBeLessThan(12_000);
+    expect(
+      callEntry({
+        type: toolPartType(GEMINI_TOOL.EDIT),
+        toolCallId: "edit-20",
+        state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
+        input: trimmedMultiEdit,
+        output: "ok",
+      }),
+    ).toContain("packages/service/src/file-19.ts");
+
+    const bigShell = trimToolSettlement(
+      AGENT_TOOL.RUN_ON_MAC,
+      okSettlement({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        stdout: repeatedLines("out", 2000),
+        stderr: repeatedLines("err", 2000),
+        exitCode: 1,
+      }),
+    );
+
+    expect(isRecord(bigShell.output) && bigShell.output.exitCode).toBe(1);
+    expect(isRecord(bigShell.output) && bigShell.output.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+    expect(Buffer.byteLength(JSON.stringify(bigShell.output), "utf8")).toBeLessThan(
+      MAX_PERSISTED_TOOL_BYTES + 512,
+    );
+
+    const manyFields = Object.fromEntries([
+      ["status", ACTION_RESULT_STATUS.ACCEPTED],
+      ...Array.from({ length: 25 }, (_, index) => [`field_${index}`, "x".repeat(1000)]),
+    ]);
+
+    const boundedRecord = trimToolSettlement(AGENT_TOOL.LIST_TASKS, okSettlement(manyFields));
+
+    expect(isRecord(boundedRecord.output) && boundedRecord.output.status).toBe(
+      ACTION_RESULT_STATUS.ACCEPTED,
+    );
+    expect(Buffer.byteLength(JSON.stringify(boundedRecord.output), "utf8")).toBeLessThan(
+      MAX_PERSISTED_TOOL_BYTES * 2,
+    );
   });
 
   it("trims tool inputs and outputs at write time through projectMoments", () => {

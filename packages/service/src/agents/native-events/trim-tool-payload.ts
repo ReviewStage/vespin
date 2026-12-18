@@ -17,6 +17,10 @@ const ARRAY_OMISSION_HEADROOM_BYTES = 128;
 
 const ARRAY_HALF_BYTES = Math.floor((MAX_PERSISTED_TOOL_BYTES - ARRAY_OMISSION_HEADROOM_BYTES) / 2);
 
+const MIN_DISTRIBUTED_STRING_BYTES = 128;
+
+const MAX_AGGREGATE_STRUCT_BYTES = MAX_PERSISTED_TOOL_BYTES * 2;
+
 const FILE_READ_TOOLS: ReadonlySet<string> = new Set([
   AGENT_TOOL.READ_FILE,
   CLAUDE_CODE_TOOL.READ,
@@ -167,25 +171,59 @@ function serializedBytes(value: WireValue): number {
   return encoded === undefined ? 0 : Buffer.byteLength(encoded, "utf8");
 }
 
-function trimInputNode(value: WireValue): WireValue {
-  if (isWireString(value)) return capToolText(value);
+function countOversizedStrings(
+  value: WireValue,
+  preservedKeys: ReadonlySet<string>,
+  threshold: number,
+): number {
+  if (isWireString(value)) return Buffer.byteLength(value, "utf8") > threshold ? 1 : 0;
 
-  if (isWireArray(value)) return value.map(trimInputNode);
+  if (isWireArray(value)) {
+    return value.reduce<number>(
+      (sum, item) => sum + countOversizedStrings(item, preservedKeys, threshold),
+      0,
+    );
+  }
+
+  if (!isRecord(value)) return 0;
+
+  return Object.entries(value).reduce(
+    (sum, [key, item]) =>
+      preservedKeys.has(key) ? sum : sum + countOversizedStrings(item, preservedKeys, threshold),
+    0,
+  );
+}
+
+function trimInputNode(value: WireValue, maxStringBytes: number): WireValue {
+  if (isWireString(value)) return capToolText(value, maxStringBytes);
+
+  if (isWireArray(value)) return value.map((item) => trimInputNode(item, maxStringBytes));
 
   if (!isRecord(value)) return value;
 
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
       key,
-      PRESERVED_INPUT_KEYS.has(key) ? item : trimInputNode(item),
+      PRESERVED_INPUT_KEYS.has(key) ? item : trimInputNode(item, maxStringBytes),
     ]),
   );
 }
 
 export function trimToolInput(input: UnparsedWireValue): UnparsedWireValue {
   if (input === undefined) return undefined;
+  const trimmed = trimInputNode(input, MAX_PERSISTED_TOOL_BYTES);
 
-  return trimInputNode(input);
+  if (serializedBytes(trimmed) <= MAX_AGGREGATE_STRUCT_BYTES) return trimmed;
+  const count = countOversizedStrings(input, PRESERVED_INPUT_KEYS, MIN_DISTRIBUTED_STRING_BYTES);
+
+  if (count <= 1) return trimmed;
+
+  const perStringBytes = Math.max(
+    MIN_DISTRIBUTED_STRING_BYTES,
+    Math.floor(MAX_PERSISTED_TOOL_BYTES / count),
+  );
+
+  return trimInputNode(input, perStringBytes);
 }
 
 function trimOutputArray(items: readonly WireValue[]): WireValue {
@@ -229,20 +267,59 @@ function trimOutputArray(items: readonly WireValue[]): WireValue {
   return [...head, ...tail];
 }
 
-function trimOutputNode(value: WireValue): WireValue {
-  if (isWireString(value)) return capToolText(value);
+function trimOutputRecord(record: WireRecord, maxStringBytes: number): WireRecord {
+  return Object.fromEntries(
+    Object.entries(record).map(([key, item]) => [key, trimOutputNode(item, maxStringBytes)]),
+  );
+}
+
+function trimOutputNode(
+  value: WireValue,
+  maxStringBytes: number = MAX_PERSISTED_TOOL_BYTES,
+): WireValue {
+  if (isWireString(value)) return capToolText(value, maxStringBytes);
 
   if (isWireArray(value)) return trimOutputArray(value);
 
   if (!isRecord(value)) return value;
 
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, trimOutputNode(item)]),
-  );
+  return trimOutputRecord(value, maxStringBytes);
 }
 
 function hasPreservedStructKey(record: WireRecord): boolean {
   return Object.keys(record).some((key) => PRESERVED_OUTPUT_STRUCT_KEYS.has(key));
+}
+
+function trimPreservedOutputRecord(original: WireRecord, trimmed: WireRecord): WireRecord {
+  const count = countOversizedStrings(
+    original,
+    PRESERVED_OUTPUT_STRUCT_KEYS,
+    MIN_DISTRIBUTED_STRING_BYTES,
+  );
+
+  const tightened =
+    count <= 1
+      ? trimmed
+      : trimOutputRecord(
+          original,
+          Math.max(MIN_DISTRIBUTED_STRING_BYTES, Math.floor(MAX_PERSISTED_TOOL_BYTES / count)),
+        );
+
+  if (serializedBytes(tightened) <= MAX_AGGREGATE_STRUCT_BYTES) return tightened;
+
+  const kept: Record<string, WireValue> = {};
+  const extra: Record<string, WireValue> = {};
+
+  for (const [key, item] of Object.entries(tightened)) {
+    if (PRESERVED_OUTPUT_STRUCT_KEYS.has(key)) kept[key] = item;
+    else extra[key] = item;
+  }
+
+  if (Object.keys(extra).length > 0) {
+    kept.truncatedOutput = capToolText(JSON.stringify(extra), MAX_PERSISTED_TOOL_BYTES);
+  }
+
+  return kept;
 }
 
 function trimOutputValue(output: UnparsedWireValue): UnparsedWireValue {
@@ -261,7 +338,9 @@ function trimOutputValue(output: UnparsedWireValue): UnparsedWireValue {
     return trimmed;
   }
 
-  if (isRecord(trimmed) && hasPreservedStructKey(trimmed)) return trimmed;
+  if (isRecord(output) && isRecord(trimmed) && hasPreservedStructKey(trimmed)) {
+    return trimPreservedOutputRecord(output, trimmed);
+  }
 
   return capToolText(serialized);
 }
