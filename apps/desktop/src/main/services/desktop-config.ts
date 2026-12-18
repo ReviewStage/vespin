@@ -8,6 +8,7 @@ import type { MenuBarChange } from "../app-menu";
 interface DesktopLaunch {
   readonly captureOutput: string | undefined;
   readonly profile: string;
+  readonly fixtureStage?: string;
   readonly captureMode: boolean;
   readonly fixtureMode: boolean;
   readonly scenario?: string;
