@@ -67,3 +67,60 @@ describe("a shown page's link", () => {
     ).toEqual(link);
   });
 });
+
+describe("a comment call's link", () => {
+  const holder = { taskId: "task-1" };
+  const page = { id: "page-1", version: 2 };
+  const thread = { status: "accepted", thread: "thread-1", state: "open", comments: [] };
+
+  it.each([
+    {
+      name: "a reply to a description thread",
+      tool: AGENT_TOOL.REPLY_TO_COMMENT,
+      input: { taskId: "task-2", thread: "thread-1", words: "Done" },
+      output: thread,
+      link: `${LINK_ORIGIN}/stage/task/task-2?comment=thread-1`,
+    },
+    {
+      name: "a reply to a page thread",
+      tool: AGENT_TOOL.REPLY_TO_COMMENT,
+      input: { taskId: "task-2", thread: "thread-1", words: "Done" },
+      output: { ...thread, page },
+      link: `${LINK_ORIGIN}/stage/task/task-2/page/page-1?comment=thread-1`,
+    },
+    {
+      name: "a resolved page thread named without its task",
+      tool: AGENT_TOOL.UPDATE_COMMENT,
+      input: { thread: "thread-1", resolved: true },
+      output: { ...thread, page },
+      link: `${LINK_ORIGIN}/stage/task/task-1/page/page-1?comment=thread-1`,
+    },
+    {
+      name: "a read of a page's threads",
+      tool: AGENT_TOOL.READ_COMMENTS,
+      input: { taskId: "task-2", page: "page-1", status: "open" },
+      output: { status: "accepted", threads: [] },
+      link: `${LINK_ORIGIN}/stage/task/task-2/page/page-1`,
+    },
+    {
+      name: "a read of a description's threads",
+      tool: AGENT_TOOL.READ_COMMENTS,
+      input: { taskId: "task-2", status: "open" },
+      output: { status: "accepted", threads: [] },
+      link: `${LINK_ORIGIN}/stage/task/task-2`,
+    },
+    {
+      name: "a read of the agent's own description's threads",
+      tool: AGENT_TOOL.READ_COMMENTS,
+      input: { status: "open" },
+      output: { status: "accepted", threads: [] },
+      link: `${LINK_ORIGIN}/stage/task/task-1`,
+    },
+  ])("opens $name", ({ tool, input, output, link }) => {
+    const target = toolTarget({ tool, callId: "call-1", input, output });
+
+    expect(
+      target && targetLink(target, { workspace: "stage", holder, agentId: "agent-1" }),
+    ).toEqual(link);
+  });
+});

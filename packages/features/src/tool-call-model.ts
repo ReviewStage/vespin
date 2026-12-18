@@ -39,7 +39,7 @@ import {
   integrationOfRemoteTool,
   integrationRemoteCallSchema,
 } from "./integration-wire.js";
-import { LINK_DESTINATION, type LinkDestination, linkOf } from "./link-grammar.js";
+import { commentPlace, LINK_DESTINATION, type LinkDestination, linkOf } from "./link-grammar.js";
 import {
   COMPUTER_PERMISSION,
   type ComputerPermission,
@@ -1742,6 +1742,7 @@ export const TOOL_TARGET = {
   DESCRIPTION: "description",
   INBOX: "inbox",
   TASK: "task",
+  COMMENT: "comment",
   PULL_REQUEST: "pull-request",
 } as const;
 
@@ -1759,7 +1760,24 @@ export type ToolTarget =
       readonly task: string;
       readonly agent?: string;
     }
+  | {
+      readonly kind: typeof TOOL_TARGET.COMMENT;
+      readonly task: string | undefined;
+      readonly page: string | undefined;
+      readonly thread: string | undefined;
+    }
   | { readonly kind: typeof TOOL_TARGET.PULL_REQUEST; readonly url: string };
+
+export function placeOfCommentTarget(
+  target: Extract<ToolTarget, { readonly kind: typeof TOOL_TARGET.COMMENT }>,
+  taskId: string,
+): LinkDestination {
+  if (target.thread !== undefined) return commentPlace(taskId, target.thread, target.page);
+
+  return target.page === undefined
+    ? { kind: LINK_DESTINATION.TASK, taskId }
+    : { kind: LINK_DESTINATION.PAGE, taskId, pageId: target.page };
+}
 
 export function placeOfTaskTarget(
   target: Extract<ToolTarget, { readonly kind: typeof TOOL_TARGET.TASK }>,
@@ -1775,6 +1793,7 @@ export const TARGET_HINT = {
   [TOOL_TARGET.DESCRIPTION]: "Open the description",
   [TOOL_TARGET.INBOX]: "Open the Inbox",
   [TOOL_TARGET.TASK]: "Open the task",
+  [TOOL_TARGET.COMMENT]: "Open the comments",
   [TOOL_TARGET.PULL_REQUEST]: "Open the pull request",
 } as const satisfies Record<ToolTarget["kind"], string>;
 
@@ -1856,6 +1875,17 @@ function namedDescription(call: TargetedCall): ToolTarget {
   return planOf(stringAt(call.input, "taskId"));
 }
 
+function commentedOn(call: TargetedCall): ToolTarget {
+  const answer = isRecord(call.output) ? call.output.page : undefined;
+
+  return {
+    kind: TOOL_TARGET.COMMENT,
+    task: stringAt(call.input, "taskId"),
+    page: stringAt(call.input, "page") ?? stringAt(answer, "id"),
+    thread: stringAt(call.input, "thread"),
+  };
+}
+
 function lookedDescription(call: TargetedCall): ToolTarget {
   if (threadPictureOf(call.input) !== undefined) return INBOX_TARGET;
   const address = stringAt(call.input, "address");
@@ -1933,11 +1963,11 @@ const TOOL_TARGETS: ReadonlyMap<string, (call: TargetedCall) => ToolTarget | und
   [AGENT_TOOL.EDIT_DESCRIPTION, namedDescription],
   [RETIRED_TOOL.EDIT_PLAN, namedDescription],
   [AGENT_TOOL.LOOK_AT_PICTURE, lookedDescription],
-  [AGENT_TOOL.READ_COMMENTS, namedDescription],
-  [AGENT_TOOL.REPLY_TO_COMMENT, namedDescription],
-  [AGENT_TOOL.UPDATE_COMMENT, namedDescription],
-  [RETIRED_TOOL.RESOLVE_THREAD, namedDescription],
-  [RETIRED_TOOL.REOPEN_THREAD, namedDescription],
+  [AGENT_TOOL.READ_COMMENTS, commentedOn],
+  [AGENT_TOOL.REPLY_TO_COMMENT, commentedOn],
+  [AGENT_TOOL.UPDATE_COMMENT, commentedOn],
+  [RETIRED_TOOL.RESOLVE_THREAD, commentedOn],
+  [RETIRED_TOOL.REOPEN_THREAD, commentedOn],
   [AGENT_TOOL.OPEN_PULL_REQUEST, openedPullRequest],
   [AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE, openedPullRequest],
   [AGENT_TOOL.POST_THREAD, namedThread],
@@ -1986,6 +2016,12 @@ export function targetLink(target: ToolTarget, place: TargetPlace): string | und
       return taskId === undefined
         ? undefined
         : linked({ kind: LINK_DESTINATION.TASK, taskId: taskId });
+    }
+
+    case TOOL_TARGET.COMMENT: {
+      const taskId = target.task ?? place.holder?.taskId;
+
+      return taskId === undefined ? undefined : linked(placeOfCommentTarget(target, taskId));
     }
 
     case TOOL_TARGET.PAGE: {
