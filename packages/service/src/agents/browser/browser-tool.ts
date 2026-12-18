@@ -12,16 +12,23 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
+  BROWSER_ACTION_FIELDS,
   BROWSER_AGENT_ACTION,
   BROWSER_AGENT_LIMITS,
   BROWSER_STEP_STATUS,
+  type BrowserActionField,
+  type BrowserActionFields,
   type BrowserAgentAction,
+  type BrowserAgentActionInput,
+  type BrowserAgentActionName,
   type BrowserAgentStep,
   type BrowserKeptScreenshot,
+  browserAgentActionInputSchema,
   browserAgentActionsSchema,
+  readBrowserAgentAction,
 } from "@repo/features/browser-agent-actions";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
-import { RECORDING_FAILURE } from "@repo/features/recording-wire";
+import { RECORDING_FAILURE, RECORDING_MARK_KIND } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES, webmDimensions } from "@repo/features/video-signature";
 import { cutText, isRecord, isWireArray, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
@@ -47,12 +54,19 @@ import { RECORDING_START_EXIT } from "./sandbox-recorder.js";
 
 const BROWSER_INPUT = Schema.Struct({
   actions: describeWire(
-    browserAgentActionsSchema,
+    Schema.Array(browserAgentActionInputSchema).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(BROWSER_AGENT_LIMITS.MAX_ACTIONS),
+    ),
     `The actions to take, in order, 1 to ${BROWSER_AGENT_LIMITS.MAX_ACTIONS}; the call stops at the first that fails.`,
   ),
 });
 
 const readInput = readEither(BROWSER_INPUT);
+
+const readActions = readEither(Schema.Struct({ actions: browserAgentActionsSchema }));
+
+const isBrowserAction = Schema.is(Schema.Literals(Object.values(BROWSER_AGENT_ACTION)));
 
 export const BROWSER_TOOL = {
   name: AGENT_TOOL.BROWSER,
@@ -62,7 +76,8 @@ export const BROWSER_TOOL = {
     "there, such as http://localhost:3000/. Use it for what the developer should see or finish " +
     "themselves, such as a flow to show them or a sign-in, and keep your own checks on Playwright " +
     "from your shell. Each call takes up to " +
-    `${BROWSER_AGENT_LIMITS.MAX_ACTIONS} actions, run in order. Take a snapshot for ` +
+    `${BROWSER_AGENT_LIMITS.MAX_ACTIONS} actions, run in order, each with only its own fields, which ` +
+    "`action` lists; a call naming another is refused. Take a snapshot for " +
     "the refs before you click or type on an element. Choose in a native dropdown, a select " +
     "the snapshot shows as a combobox or listbox, with select on its ref and the option's " +
     "label, since no click reaches its popup. Every action on a tab names it, by the id list or " +
@@ -130,33 +145,120 @@ export const BROWSER_TOOL_REFUSAL = {
   UNSUPPORTED: "Not run: the browser isn't available yet on the Mac you run on.",
 } as const;
 
-const ACTION_FIELD_WORDS: ReadonlyMap<unknown, string> = new Map([
-  [
-    BROWSER_AGENT_ACTION.CLICK,
-    "A click takes `tab` and `target`, either {ref} for an element or {x, y} for a point, and no other field.",
-  ],
-  [
-    BROWSER_AGENT_ACTION.TYPE,
-    "A type takes `tab`, `text`, and `target`, either {ref} for a field or {focused: true} for the element that has the focus, and no other field.",
-  ],
-  [
-    BROWSER_AGENT_ACTION.SCROLL,
-    "A scroll takes `tab` and `by`, either {ref} to bring an element into view or {deltaX, deltaY} for a distance, and no other field.",
-  ],
+const TARGET_WORDS: ReadonlyMap<string, string> = new Map([
+  [BROWSER_AGENT_ACTION.CLICK, "`target` ({ref} or {x, y})"],
+  [BROWSER_AGENT_ACTION.TYPE, "`target` ({ref} or {focused: true})"],
+  [BROWSER_AGENT_ACTION.SCROLL, "`by` ({ref} or {deltaX, deltaY})"],
 ]);
+
+function listed(words: readonly string[]): string {
+  const last = words.at(-1);
+
+  if (last === undefined) return "";
+
+  if (words.length === 1) return last;
+
+  return `${words.slice(0, -1).join(", ")}${words.length > 2 ? "," : ""} and ${last}`;
+}
+
+function fieldWords(action: BrowserAgentActionName, field: BrowserActionField): string {
+  const aimed = field === "target" || field === "by" ? TARGET_WORDS.get(action) : undefined;
+
+  return aimed ?? `\`${field}\``;
+}
+
+function takes(action: BrowserAgentActionName): string {
+  const { needs, may }: BrowserActionFields = BROWSER_ACTION_FIELDS[action];
+  const needed = listed(needs.map((field) => fieldWords(action, field)));
+  const optional = listed(may.map((field) => fieldWords(action, field)));
+
+  if (needed === "" && optional === "") return `${action} takes no other field.`;
+
+  if (optional === "") return `${action} takes ${needed}, and no other field.`;
+
+  if (needed === "") return `${action} may take ${optional}, and no other field.`;
+
+  return `${action} takes ${needed}, may take ${optional}, and no other field.`;
+}
+
+const NAME_ACTIONS =
+  `Name 1 to ${BROWSER_AGENT_LIMITS.MAX_ACTIONS} actions, each an \`action\` with only the ` +
+  "fields that action takes.";
+
+const DISTINCT_NAMES = "Not run: each open in one call names its own new tab.";
+
+function isActionField(key: string): key is BrowserActionField {
+  return key !== "action" && key in browserAgentActionInputSchema.fields;
+}
 
 function unreadable(input: UnparsedWireValue, path: readonly (string | number)[]): string {
   const at = path.join(".");
-  const [, index] = path;
+  const [, index, field] = path;
   const actions = isRecord(input) && isWireArray(input.actions) ? input.actions : [];
   const named = Predicate.isNumber(index) ? actions.at(index) : undefined;
-  const takes = isRecord(named) ? ACTION_FIELD_WORDS.get(named.action) : undefined;
+  const action = isRecord(named) ? named.action : undefined;
+  const refused = `Not run: the input did not read${at === "" ? "" : ` at ${at}`}.`;
 
-  return (
-    `Not run: the input did not read${at === "" ? "" : ` at ${at}`}. ` +
-    (takes ??
-      `Name 1 to ${BROWSER_AGENT_LIMITS.MAX_ACTIONS} actions, each as the tool's input says.`)
-  );
+  if (field === undefined || field === "action" || !isBrowserAction(action)) {
+    return `${refused} ${NAME_ACTIONS}`;
+  }
+
+  return `${refused} ${takes(action)}`;
+}
+
+function misfit(action: BrowserAgentActionInput, index: number): string | undefined {
+  const { needs, may }: BrowserActionFields = BROWSER_ACTION_FIELDS[action.action];
+  const missing = needs.filter((field) => action[field] === undefined);
+
+  const extra = Object.keys(action)
+    .filter(isActionField)
+    .filter((field) => !needs.includes(field) && !may.includes(field));
+
+  const chapterNote =
+    action.action === BROWSER_AGENT_ACTION.MARK &&
+    action.kind === RECORDING_MARK_KIND.CHAPTER &&
+    action.note !== undefined;
+
+  const why = [
+    missing.length === 0
+      ? undefined
+      : `${action.action} needs ${listed(missing.map((field) => `\`${field}\``))}`,
+    extra.length === 0
+      ? undefined
+      : `${action.action} takes no ${listed(extra.map((field) => `\`${field}\``))}`,
+    chapterNote ? "a chapter mark takes no `note`, only a step mark does" : undefined,
+  ].filter(Predicate.isNotUndefined);
+
+  if (why.length === 0) return undefined;
+
+  return `Not run: at actions.${index}, ${why.join(", and ")}. ${takes(action.action)}`;
+}
+
+function readBrowserActions(
+  input: UnparsedWireValue,
+): Result.Result<readonly BrowserAgentAction[], string> {
+  const flat = readInput(input);
+
+  if (Result.isFailure(flat)) return Result.fail(unreadable(input, flat.failure.path));
+
+  const given = isRecord(input) && isWireArray(input.actions) ? input.actions : [];
+
+  for (const [index, action] of flat.success.actions.entries()) {
+    const refused = misfit(action, index);
+
+    if (refused !== undefined) return Result.fail(refused);
+    const read = readBrowserAgentAction(given[index] ?? null, action.action);
+
+    if (Result.isFailure(read)) {
+      return Result.fail(unreadable(input, ["actions", index, ...read.failure.path]));
+    }
+  }
+
+  const read = readActions(input);
+
+  return Result.isSuccess(read)
+    ? Result.succeed(read.success.actions)
+    : Result.fail(DISTINCT_NAMES);
 }
 
 export interface BrowserCall {
@@ -521,13 +623,11 @@ export function runBrowserTool(
   call: BrowserCall,
   input: UnparsedWireValue,
 ): Effect.Effect<BrowserToolResult, never, AgentBrowser | DatabaseServices> {
-  const read = readInput(input);
+  const read = readBrowserActions(input);
 
-  if (Result.isFailure(read)) {
-    return Effect.succeed(browserNotRun(unreadable(input, read.failure.path)));
-  }
+  if (Result.isFailure(read)) return Effect.succeed(browserNotRun(read.failure));
 
-  const { actions } = read.success;
+  const actions = read.success;
 
   return Effect.gen(function* () {
     const ran = yield* Effect.result(
