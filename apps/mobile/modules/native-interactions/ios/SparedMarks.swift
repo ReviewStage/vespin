@@ -21,12 +21,14 @@ internal struct SparedMarksModifier: ViewModifier, Record {
       bareGap: bareGap,
       endInset: endInset
     ) {
-      ForEach(subviews: content) { subview in
-        subview
-          .visualEffect { effect, proxy in
-            effect.opacity(SparedPlace.isSpared(proxy) ? 0 : 1)
-          }
-          .accessibilityHidden(true)
+      Group(subviews: content) { subviews in
+        ForEach(Array(subviews.enumerated()), id: \.element.id) { index, subview in
+          subview
+            .visualEffect { effect, proxy in
+              effect.opacity(SparedPlace.isSpared(proxy) ? 0 : 1)
+            }
+            .accessibilityHidden(index < drops.count && drops[index] > 0)
+        }
       }
     }
     .coordinateSpace(.named(SparedPlace.space))

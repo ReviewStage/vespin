@@ -1095,12 +1095,14 @@ export function RowHead({
       </Group>
     );
 
+  const [onlyAfter, ...moreAfter] = spared?.after ?? [];
+
   const fullAfter =
-    spared === undefined || spared.after.length === 0 ? undefined : spared.after.length === 1 ? (
-      spared.after[0].mark
+    onlyAfter === undefined ? undefined : moreAfter.length === 0 ? (
+      onlyAfter.mark
     ) : (
       <HStack spacing={SPACE.S1}>
-        {spared.after.map((piece) => (
+        {[onlyAfter, ...moreAfter].map((piece) => (
           <Fragment key={piece.key}>{piece.mark}</Fragment>
         ))}
       </HStack>
