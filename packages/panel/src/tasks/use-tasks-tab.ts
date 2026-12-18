@@ -178,7 +178,7 @@ import {
 } from "./use-side-panel.js";
 import { useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
 import { useEndTerminalTab } from "./use-terminal-session.js";
-import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
+import { useWarmAgent, warmableAgent, warmSandbox } from "./use-warm-agent.js";
 import { listedAgentIn } from "./use-workspace-agents.js";
 import { sayRestored } from "./version-restored.js";
 
@@ -1075,8 +1075,11 @@ export function useTasksTab(input: {
     (shownInbox === null || inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen));
 
   const warmListed = useTaskListRowAs(listCollections.agents, warmAgent, warmableAgent);
-  const warmHeld = warmableAgent(agents.rows.held?.find((agent) => agent.id === warmAgent));
-  useWarmAgent(warmAgent, warmListed || warmHeld);
+  const warmHeldAgent = agents.rows.held?.find((agent) => agent.id === warmAgent);
+  const warmHeld = warmableAgent(warmHeldAgent);
+
+  const warmListedSandbox = useTaskListRowAs(listCollections.agents, warmAgent, warmSandbox);
+  useWarmAgent(warmAgent, warmListed || warmHeld, warmListedSandbox ?? warmHeldAgent?.sandbox);
 
   useQuery(heldTaskQuery(boundForGood ? undefined : boundFor));
 
