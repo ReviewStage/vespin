@@ -47,6 +47,71 @@ const MUTE = {
   },
 } as const;
 
+export const CALL_SHARE_STATE = {
+  IDLE: "idle",
+  BLOCKED: "blocked",
+  STARTING: "starting",
+  SHARING: "sharing",
+} as const;
+
+export type CallShareState = (typeof CALL_SHARE_STATE)[keyof typeof CALL_SHARE_STATE];
+
+export const CALL_SHARE_SURFACE = {
+  WINDOW: "window",
+  SCREEN: "screen",
+  TAB: "tab",
+} as const;
+
+export type CallShareSurface = (typeof CALL_SHARE_SURFACE)[keyof typeof CALL_SHARE_SURFACE];
+
+export interface CallShareSource {
+  readonly surface: CallShareSurface;
+  readonly name: string | undefined;
+  readonly preview: MediaStream | undefined;
+}
+
+export type CallShare =
+  | {
+      readonly state: typeof CALL_SHARE_STATE.IDLE;
+      readonly onShare: () => void;
+    }
+  | {
+      readonly state: typeof CALL_SHARE_STATE.BLOCKED;
+      readonly onShare: () => void;
+      readonly onOpenSettings: () => void;
+    }
+  | {
+      readonly state: typeof CALL_SHARE_STATE.STARTING;
+      readonly source: CallShareSource;
+      readonly onStop: () => void;
+    }
+  | {
+      readonly state: typeof CALL_SHARE_STATE.SHARING;
+      readonly source: CallShareSource;
+      readonly onStop: () => void;
+      readonly onChange?: (() => void) | undefined;
+      readonly onPopOut?: (() => void) | undefined;
+    };
+
+export type CallShareLive = Extract<
+  CallShare,
+  { readonly state: typeof CALL_SHARE_STATE.STARTING | typeof CALL_SHARE_STATE.SHARING }
+>;
+
+export function callShareLive(share: CallShare | undefined): CallShareLive | undefined {
+  if (share === undefined) return undefined;
+
+  return share.state === CALL_SHARE_STATE.STARTING || share.state === CALL_SHARE_STATE.SHARING
+    ? share
+    : undefined;
+}
+
+export const CALL_SHARE_LABEL = {
+  SHARE: "Share a window",
+  STOP: "Stop sharing",
+  STARTING: "Starting to share",
+} as const;
+
 export interface CallStatus {
   readonly stageWord: string | undefined;
   readonly agent: { readonly action: string | undefined } | undefined;
@@ -162,15 +227,44 @@ export function EndCallButton({ onPress }: { onPress: () => void }): React.JSX.E
   );
 }
 
+export function CallShareButton({
+  share,
+  corners = BUTTON_CORNERS.ROUND,
+}: {
+  share: CallShare;
+  corners?: ButtonCorners | undefined;
+}): React.JSX.Element {
+  const starting = share.state === CALL_SHARE_STATE.STARTING;
+  const sharing = share.state === CALL_SHARE_STATE.SHARING;
+  const label = sharing ? CALL_SHARE_LABEL.STOP : CALL_SHARE_LABEL.SHARE;
+
+  return (
+    <Tooltip label={starting ? CALL_SHARE_LABEL.STARTING : label}>
+      <IconButton
+        variant={BUTTON_VARIANT.QUIET}
+        corners={corners}
+        icon={sharing ? <GLYPH.STOP /> : <GLYPH.SCREEN_SHARE />}
+        label={label}
+        pressed={sharing}
+        busy={starting}
+        busyLabel={CALL_SHARE_LABEL.STARTING}
+        onClick={"onShare" in share ? share.onShare : share.onStop}
+      />
+    </Tooltip>
+  );
+}
+
 export function CallComposerControls({
   microphone,
   speaker,
   levels,
+  share,
   onEnd,
 }: {
   microphone: CallMuteState;
   speaker: CallMuteState;
   levels?: CallLevels | undefined;
+  share?: CallShare | undefined;
   onEnd: () => void;
 }): React.JSX.Element {
   return (
@@ -192,6 +286,9 @@ export function CallComposerControls({
         levels={levels}
         onPress={microphone.onPress}
       />
+      {share === undefined ? null : (
+        <CallShareButton share={share} corners={BUTTON_CORNERS.SQUARE} />
+      )}
       <EndCallButton onPress={onEnd} />
     </fieldset>
   );
@@ -256,6 +353,7 @@ export function CallBar({
   microphone,
   speaker,
   levels,
+  share,
   onEnd,
   titled = false,
 }: {
@@ -263,6 +361,7 @@ export function CallBar({
   microphone: CallMuteState;
   speaker: CallMuteState;
   levels?: CallLevels | undefined;
+  share?: CallShare | undefined;
   onEnd: () => void;
   titled?: boolean | undefined;
 }): React.JSX.Element {
@@ -283,6 +382,7 @@ export function CallBar({
             levels={levels}
             onPress={microphone.onPress}
           />
+          {share === undefined ? null : <CallShareButton share={share} />}
         </div>
         <EndCallButton onPress={onEnd} />
       </div>
