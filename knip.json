@@ -88,7 +88,7 @@
         "src/testing/index.ts",
         "src/effect/index.ts",
         "src/analytics/index.ts",
-        "src/tasks/tasks-fixture-loader-left-out.ts"
+        "src/tasks/tasks-lived-in-left-out.ts"
       ],
       "project": ["src/**"]
     },

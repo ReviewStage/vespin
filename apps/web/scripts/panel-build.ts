@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import {
   assertDemoFixtureLeftOut,
+  assertDemoFixtureShipped,
   HIGHLIGHT_WORKER_BUILD,
   LUCIDE_WHOLE,
   livedInFixtureLeftOut,
@@ -61,12 +62,14 @@ export function panelResolve(): Plugin {
 
 function panelFixtureLeftOut(): Plugin {
   let leftOut = false;
+  let client = false;
 
   return {
     name: "panel-fixture-left-out",
     enforce: "pre",
     configResolved(config) {
       leftOut = config.command === "build";
+      client = !config.build.ssr;
     },
     resolveId(source, importer) {
       return leftOut ? livedInFixtureLeftOut(source, importer) : undefined;
@@ -74,12 +77,13 @@ function panelFixtureLeftOut(): Plugin {
     generateBundle(_options, bundle) {
       if (!leftOut) return;
 
-      assertDemoFixtureLeftOut(
-        "The web build",
-        Object.values(bundle).flatMap((output) =>
-          output.type === "chunk" ? [output.fileName, ...output.moduleIds] : [output.fileName],
-        ),
+      const files = Object.values(bundle).flatMap((output) =>
+        output.type === "chunk" ? [output.fileName, ...output.moduleIds] : [output.fileName],
       );
+
+      assertDemoFixtureLeftOut("The web build", files);
+
+      if (client) assertDemoFixtureShipped("The web build", files);
     },
   };
 }

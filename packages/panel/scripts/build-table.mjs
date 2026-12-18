@@ -56,6 +56,21 @@ export function assertDemoFixtureLeftOut(build, files) {
   );
 }
 
+const DEMO_RUNS_ON = [
+  /[\\/]panel[\\/]src[\\/]tasks[\\/]tasks-fixture-loader\.ts(?:\?|$)/,
+  /[\\/]host[\\/]src[\\/]fixture-inbox\.ts(?:\?|$)/,
+];
+
+export function assertDemoFixtureShipped(build, files) {
+  const missing = DEMO_RUNS_ON.filter((module) => !files.some((file) => module.test(file)));
+
+  if (missing.length === 0) return;
+
+  throw new Error(
+    `${build} leaves out the fixture the public /demo runs on:\n${missing.map(String).join("\n")}`,
+  );
+}
+
 export const LUCIDE_WHOLE = panelRequire.resolve("lucide-react");
 
 export function lucideWholeModule(file) {

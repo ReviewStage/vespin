@@ -14,6 +14,8 @@ export function livedInFixtureLeftOut(
 
 export function assertDemoFixtureLeftOut(build: string, files: readonly string[]): void;
 
+export function assertDemoFixtureShipped(build: string, files: readonly string[]): void;
+
 export const LUCIDE_WHOLE: string;
 
 export function lucideWholeModule(file: string): string;
