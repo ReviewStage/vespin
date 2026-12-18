@@ -1,3 +1,4 @@
+import type { AgentSummary } from "./agent-wire.js";
 import {
   COMPOSER_DRAFT_PLACE,
   type ComposerDraftPlace,
@@ -13,9 +14,11 @@ import {
   type InboxReplyKind,
 } from "./inbox-wire.js";
 import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
+import { chatAskMessage } from "./manager-chat-ask.js";
 import { SENT_PLACE, type SentRow } from "./sent-wire.js";
 import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "./unsent-sends.js";
 import { countWords, IRREVERSIBLE_WORDS } from "./words.js";
+import { isManager } from "./workspace-managers-model.js";
 
 export const DRAFTS_AND_SENT_WORDS = "Drafts & sent";
 
@@ -117,6 +120,36 @@ export function sentDestination(sent: SentRow, inboxOn: boolean, manager = false
   return messageId === null
     ? agentPlace(sent.agentId, sent.taskId)
     : messagePlace(sent.agentId, sent.taskId, messageId);
+}
+
+export const INBOX_OPENING = {
+  CHAT: "chat",
+  HOME: "home",
+  THREAD: "thread",
+} as const;
+
+export type InboxOpening =
+  | {
+      readonly kind: typeof INBOX_OPENING.CHAT;
+      readonly agentId: string;
+      readonly message: string;
+    }
+  | { readonly kind: typeof INBOX_OPENING.HOME }
+  | { readonly kind: typeof INBOX_OPENING.THREAD };
+
+export function inboxOpening(
+  item: Pick<InboxItem, "agentId" | "key"> | undefined,
+  agent: Pick<AgentSummary, "kind" | "taskId"> | undefined,
+): InboxOpening {
+  const message = item === undefined ? undefined : chatAskMessage(item);
+
+  if (item !== undefined && message !== undefined) {
+    return { kind: INBOX_OPENING.CHAT, agentId: item.agentId, message };
+  }
+
+  return agent === undefined || isManager(agent)
+    ? { kind: INBOX_OPENING.HOME }
+    : { kind: INBOX_OPENING.THREAD };
 }
 
 export function sentPlaceTitle(sent: SentRow): string | undefined {

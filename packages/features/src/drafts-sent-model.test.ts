@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AGENT_KIND } from "./agent-wire.js";
 import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "./composer-draft-wire.js";
 import {
   DRAFTS_SENT_WORDS,
@@ -6,6 +7,8 @@ import {
   draftHasContent,
   draftPickSummary,
   draftPlaceTitle,
+  INBOX_OPENING,
+  inboxOpening,
   initialDraftsTab,
   type ListedComposerDraft,
   mergeWorkspaceDrafts,
@@ -142,6 +145,31 @@ describe("sentDestination", () => {
     ).toEqual({
       kind: LINK_DESTINATION.AGENT,
       agentId: AGENT_1,
+    });
+  });
+});
+
+describe("inboxOpening", () => {
+  const manager = { kind: AGENT_KIND.MANAGER, taskId: null };
+  const coder = { taskId: "task-1" };
+
+  it("opens a held Manager ask in its chat", () => {
+    expect(inboxOpening({ agentId: AGENT_1, key: "a1b2c3d4" }, manager)).toEqual({
+      kind: INBOX_OPENING.CHAT,
+      agentId: AGENT_1,
+      message: "a1b2c3d4",
+    });
+  });
+
+  it("asks where a Manager's or an unknown agent's thread stands rather than opening it as an Inbox thread", () => {
+    expect(inboxOpening(undefined, manager)).toEqual({ kind: INBOX_OPENING.HOME });
+    expect(inboxOpening(undefined, undefined)).toEqual({ kind: INBOX_OPENING.HOME });
+  });
+
+  it("opens a coding agent's thread as an Inbox thread", () => {
+    expect(inboxOpening(undefined, coder)).toEqual({ kind: INBOX_OPENING.THREAD });
+    expect(inboxOpening({ agentId: AGENT_2, key: "thread-key" }, coder)).toEqual({
+      kind: INBOX_OPENING.THREAD,
     });
   });
 });
