@@ -5,6 +5,7 @@ import {
   claimVoiceCallLease,
   endVoiceCall,
   readVoiceCall,
+  saveVoiceCallState,
   type VoiceCallRow,
 } from "@repo/database/models/voice-calls";
 import { causeKind, failureKind } from "@repo/runtime/effect";
@@ -63,7 +64,6 @@ const VoiceCallLeaseMessageSchema = Schema.Struct({
   callId: Schema.String,
   callerId: Schema.String,
   epoch: Schema.Int,
-  pausedAt: Schema.optionalKey(Schema.Number),
 });
 
 export type VoiceCallLeaseMessage = typeof VoiceCallLeaseMessageSchema.Type;
@@ -139,20 +139,28 @@ const AWAKE: ReadonlySet<string> = new Set([
   LIVE_SIDEBAND_EVENT.RESUMED,
   LIVE_SIDEBAND_EVENT.INPUT_TRANSCRIPT_DELTA,
   LIVE_SIDEBAND_EVENT.OUTPUT_TRANSCRIPT_DELTA,
+  LIVE_SIDEBAND_EVENT.DELEGATION_CREATED,
 ]);
 
-const standbyAfter = (
+const standbyAfter = Effect.fnUntraced(function* (
+  call: VoiceCallRow,
   standby: SubscriptionRef.SubscriptionRef<Option.Option<number>>,
   type: string,
-) => {
-  if (AWAKE.has(type)) return SubscriptionRef.set(standby, Option.none());
+) {
+  const since = yield* SubscriptionRef.get(standby);
 
-  if (type !== LIVE_SIDEBAND_EVENT.PAUSED) return Effect.void;
+  if (AWAKE.has(type) && Option.isSome(since)) {
+    yield* SubscriptionRef.set(standby, Option.none());
+    yield* saveVoiceCallState(call.id, call.leaseEpoch, { pausedAt: null });
 
-  return Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    SubscriptionRef.update(standby, (since) => Option.orElse(since, () => Option.some(now))),
-  );
-};
+    return;
+  }
+
+  if (type !== LIVE_SIDEBAND_EVENT.PAUSED || Option.isSome(since)) return;
+  const now = yield* Clock.currentTimeMillis;
+  yield* SubscriptionRef.set(standby, Option.some(now));
+  yield* saveVoiceCallState(call.id, call.leaseEpoch, { pausedAt: new Date(now) });
+});
 
 const idleFrom = (standby: SubscriptionRef.SubscriptionRef<Option.Option<number>>) =>
   SubscriptionRef.changes(standby).pipe(
@@ -217,7 +225,11 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 
       const sideband = attached.success;
       const claimedAt = yield* Clock.currentTimeMillis;
-      const standby = yield* SubscriptionRef.make(Option.fromUndefinedOr(lease.pausedAt));
+
+      const standby = yield* SubscriptionRef.make(
+        Option.map(Option.fromNullishOr(call.pausedAt), (since) => since.getTime()),
+      );
+
       let lost = false;
 
       const stillHolds = Effect.gen(function* () {
@@ -249,7 +261,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 
         yield* Stream.runForEachWhile(sideband.events, (event) => {
           if (event.type !== LIVE_SIDEBAND_EVENT.CLOSED) {
-            return standbyAfter(standby, event.type).pipe(
+            return standbyAfter(call, standby, event.type).pipe(
               Effect.andThen(observing.observe(event)),
               Effect.map(() => !lost),
             );
@@ -288,19 +300,10 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
       const held = Effect.gen(function* () {
         yield* sleepUntil(startedAt + Duration.toMillis(VOICE_CALL_LEASE.HAND_OVER_AFTER));
         const leases = yield* VoiceCallLeases;
-        const pausedAt = yield* SubscriptionRef.get(standby);
 
-        const next: VoiceCallLeaseMessage = Option.match(pausedAt, {
-          onNone: () => ({ callId: call.id, callerId: call.callerId, epoch: call.leaseEpoch }),
-          onSome: (since) => ({
-            callId: call.id,
-            callerId: call.callerId,
-            epoch: call.leaseEpoch,
-            pausedAt: since,
-          }),
-        });
-
-        const published = yield* Effect.result(leases.publish(next));
+        const published = yield* Effect.result(
+          leases.publish({ callId: call.id, callerId: call.callerId, epoch: call.leaseEpoch }),
+        );
 
         if (Result.isSuccess(published)) {
           yield* sleepUntil(startedAt + Duration.toMillis(VOICE_CALL_LEASE.LET_GO_AFTER));

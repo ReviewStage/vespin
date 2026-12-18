@@ -102,13 +102,13 @@ const world = (
     ANALYTICS.layer,
   );
 
-const startedNow = (callId: string) =>
+const startedNow = (callId: string, ago: Duration.Duration = Duration.zero) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const now = yield* Clock.currentTimeMillis;
     yield* db
       .update(voiceCallTable)
-      .set({ startedAt: new Date(now) })
+      .set({ startedAt: new Date(now - Duration.toMillis(ago)) })
       .where(eq(voiceCallTable.id, callId));
 
     return now;
@@ -204,7 +204,7 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
     () =>
       Effect.gen(function* () {
         const { call, callerId } = yield* openVoiceCall;
-        const startedAt = yield* startedNow(call.id);
+        yield* startedNow(call.id);
         const session = fakeLiveSession(420);
         const leases = yield* recordingLeases(true);
         const { heard, observe } = yield* hearing;
@@ -226,13 +226,12 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           yield* session.say(MUTED);
           yield* session.say(UNMUTED);
           yield* nextHeard(heard, 3);
-          const pausedAt = startedAt + Duration.toMillis(Duration.minutes(10));
 
           yield* TestClock.adjust(
             Duration.subtract(VOICE_CALL_LEASE.HAND_OVER_AFTER, Duration.minutes(10)),
           );
           const next = yield* Queue.take(leases.published);
-          assert.deepEqual(next, { callId: call.id, callerId, epoch: 2, pausedAt });
+          assert.deepEqual(next, { callId: call.id, callerId, epoch: 2 });
 
           const second = yield* Effect.forkChild(holdVoiceCall({ ...next, delivery: 1 }, observe));
           yield* nextHeard(heard, LIVE_REPLAYED);
@@ -255,6 +254,65 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
 
         assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
         assert.deepEqual(yield* metered(callerId), [{ voiceSeconds: 420 }]);
+      }),
+  );
+
+  it.effect(
+    "a caller who wakes after the handover is published, and then falls silent, is not hung up on by the next lease for the pause before",
+    () =>
+      Effect.gen(function* () {
+        const { call, callerId } = yield* openVoiceCall;
+        yield* startedNow(call.id, Duration.minutes(40));
+        const told = yield* Queue.unbounded<{ readonly type: string }>();
+        const session = fakeLiveSession(1200, told);
+        const leases = yield* recordingLeases(true);
+        const { heard, observe } = yield* hearing;
+
+        yield* Effect.gen(function* () {
+          const first = yield* Effect.forkChild(
+            holdVoiceCall({ callId: call.id, callerId, epoch: 1, delivery: 1 }, observe),
+          );
+
+          yield* TestClock.adjust(Duration.minutes(10));
+          yield* session.say(LIVE_SIDEBAND_EVENT.PAUSED);
+          yield* nextHeard(heard, 1);
+
+          yield* TestClock.adjust(
+            Duration.subtract(VOICE_CALL_LEASE.HAND_OVER_AFTER, Duration.minutes(10)),
+          );
+          const next = yield* Queue.take(leases.published);
+
+          yield* session.say(LIVE_SIDEBAND_EVENT.RESUMED);
+          yield* session.say(MUTED);
+          yield* session.say(UNMUTED);
+          yield* nextHeard(heard, 3);
+
+          const second = yield* Effect.forkChild(holdVoiceCall({ ...next, delivery: 1 }, observe));
+          yield* nextHeard(heard, LIVE_REPLAYED);
+
+          yield* TestClock.adjust(
+            Duration.subtract(VOICE_CALL_LEASE.LET_GO_AFTER, VOICE_CALL_LEASE.HAND_OVER_AFTER),
+          );
+          assert.equal(yield* Fiber.join(first), VOICE_CALL_HELD.HANDED_OVER);
+
+          yield* TestClock.adjust(
+            Duration.subtract(
+              Duration.sum(Duration.minutes(10), VOICE_CALL_LIMIT.IDLE),
+              VOICE_CALL_LEASE.LET_GO_AFTER,
+            ),
+          );
+          yield* TestClock.adjust(Duration.minutes(3));
+          assert.equal((yield* Queue.take(told)).type, LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND);
+
+          yield* TestClock.adjust(VOICE_CALL_LIMIT.WARN_AHEAD);
+          assert.equal(yield* Fiber.join(second), VOICE_CALL_HELD.ENDED);
+          assert.deepEqual(session.sent, [
+            LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
+            LIVE_SIDEBAND_EVENT.CLOSE,
+          ]);
+        }).pipe(Effect.provide(world(session, leases)));
+
+        assert.deepEqual(yield* metered(callerId), [{ voiceSeconds: 1200 }]);
       }),
   );
 
