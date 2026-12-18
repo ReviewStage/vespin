@@ -1,6 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import { AGENT_KIND, type AgentAttachment } from "@repo/features/agent-wire";
+import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import {
   type InboxDraftPlace,
   inboxDraftClearedFromCloud,
@@ -192,6 +193,7 @@ interface ReplySent {
   readonly attachments: readonly AgentAttachment[];
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
+  readonly clearsDraft?: ComposerDraftClear | undefined;
 }
 
 function sentWords({ text, attachments, answers }: ReplySent): string {
@@ -325,12 +327,22 @@ function withoutInboxPicks(draft: InboxDraft): InboxDraft {
   };
 }
 
-function clearInboxPlace(place: InboxDraftPlace, workspaceId: string | undefined): void {
+function forgetInboxPlace(place: InboxDraftPlace): void {
   inboxDraftMeta.delete(place.itemId);
   clearedInboxAt.set(composerDraftPlaceKey(place), Date.now());
   publishLocalInboxDrafts();
+}
 
-  if (workspaceId !== undefined) composerDraftSync.clearInboxDraftOnSend(workspaceId, place);
+function clearInboxPlace(place: InboxDraftPlace, workspaceId: string | undefined): void {
+  forgetInboxPlace(place);
+
+  if (workspaceId !== undefined) composerDraftSync.clearInboxDraft(workspaceId, place);
+}
+
+function sentInboxPlace(place: InboxDraftPlace): ComposerDraftClear {
+  forgetInboxPlace(place);
+
+  return composerDraftSync.clearInboxDraftOnSend(place);
 }
 
 function syncInboxDraftChange(
@@ -1128,6 +1140,7 @@ export function useThreadAnswer(
       files: sent.attachments.length,
       answers: sent.answers,
       revision: sent.revision,
+      clearsDraft: sent.clearsDraft,
       at,
     };
 
@@ -1141,6 +1154,7 @@ export function useThreadAnswer(
           ...(sent.attachments.length === 0 ? undefined : { attachments: [...sent.attachments] }),
           ...(sent.answers === undefined ? undefined : { answers: sent.answers }),
           ...(sent.revision === undefined ? undefined : { revision: sent.revision }),
+          ...(sent.clearsDraft === undefined ? undefined : { clearsDraft: sent.clearsDraft }),
           clientKey: key,
         }).then(
           (answer) => {
@@ -1210,13 +1224,14 @@ export function useThreadAnswer(
     const edited = fromBox ? heldNow(itemId).edited : undefined;
     const key = edited?.words === sentWords(sent) ? edited.key : randomUUID();
 
-    if (fromBox || !emptyDraft(sending)) {
+    const clears = fromBox || !emptyDraft(sending);
+
+    if (clears) {
       hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
-      clearInboxPlace(inboxPlace, workspaceId);
     }
 
     sendReply(
-      sent,
+      clears ? { ...sent, clearsDraft: sentInboxPlace(inboxPlace) } : sent,
       key,
       Date.now(),
       fromBox ? undefined : () => clearInboxPicks(inboxPlace, workspaceId, item.revision),

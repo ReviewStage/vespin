@@ -539,11 +539,11 @@ export function useDraftsSentActions(
       if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
         discardInboxDraft(place);
 
-        if (workspaceId !== undefined) composerDraftSync.clearInboxDraftOnSend(workspaceId, place);
+        if (workspaceId !== undefined) composerDraftSync.clearInboxDraft(workspaceId, place);
       } else {
         discardAgentDraft(place.agentId, place.thread);
 
-        if (workspaceId !== undefined) composerDraftSync.clearAgentDraftOnSend(workspaceId, place);
+        if (workspaceId !== undefined) composerDraftSync.clearAgentDraft(workspaceId, place);
       }
 
       buzz(BUZZ.WARNING);

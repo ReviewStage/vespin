@@ -47,7 +47,7 @@ function keptReplyEnd(
     const pictures = keptPictures(agentId, root);
     clearSentAgentDraft(agentId, root);
 
-    if (workspaceId !== undefined) composerDraftSync.clearAgentDraftOnSend(workspaceId, place);
+    if (workspaceId !== undefined) composerDraftSync.clearAgentDraft(workspaceId, place);
 
     return { words, files: pictures.map((picture) => picture.file) };
   };

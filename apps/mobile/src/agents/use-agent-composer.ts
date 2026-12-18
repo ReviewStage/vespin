@@ -31,6 +31,7 @@ import {
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
+import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import type { AgentDraftPlace } from "@repo/features/composer-draft-sync";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import type { DraftEnd, InboxDraft } from "@repo/features/inbox-draft";
@@ -578,8 +579,7 @@ export function useAgentComposer(
     setNote(undefined);
 
     clearSentAgentDraft(agentId, draftAs);
-
-    if (workspaceId !== undefined) composerDraftSync.clearAgentDraftOnSend(workspaceId, agentPlace);
+    const clearsDraft = composerDraftSync.clearAgentDraftOnSend(agentPlace);
 
     const saying = {
       inPlace: (words: string) => handBack(sent, words),
@@ -587,13 +587,20 @@ export function useAgentComposer(
     } as const;
 
     if (chat) {
-      sendChat(sent, attachments?.attachments);
+      sendChat(sent, attachments?.attachments, clearsDraft);
 
       return true;
     }
 
     if (sendQueues) {
-      const change = { change: QUEUE_CHANGE.ADD, id: sent.id, text, ...attachments } as const;
+      const change = {
+        change: QUEUE_CHANGE.ADD,
+        id: sent.id,
+        text,
+        ...attachments,
+        clearsDraft,
+      } as const;
+
       write(() => acts[ACT_KIND.AGENTS_QUEUE]({ agentId, change }), {
         ...saying,
         refused: (answer) =>
@@ -612,6 +619,7 @@ export function useAgentComposer(
       clientKey: sent.id,
       ...attachments,
       steers,
+      clearsDraft,
       ...(taskId === undefined ? undefined : { taskId: taskId }),
     });
 
@@ -645,7 +653,11 @@ export function useAgentComposer(
     });
   };
 
-  const sendChat = (sent: Sent, attachments: readonly AgentAttachment[] | undefined) => {
+  const sendChat = (
+    sent: Sent,
+    attachments: readonly AgentAttachment[] | undefined,
+    clearsDraft?: ComposerDraftClear,
+  ) => {
     heldSends.set(sent.id, sent);
     void write(
       () =>
@@ -655,6 +667,7 @@ export function useAgentComposer(
           clientKey: sent.id,
           ...(attachments === undefined ? undefined : { attachments: [...attachments] }),
           ...(thread === undefined ? undefined : { threadRoot: thread }),
+          ...(clearsDraft === undefined ? undefined : { clearsDraft }),
         }),
       {
         went: BUZZ.LIGHT,
@@ -791,6 +804,7 @@ export function useAgentComposer(
           clientKey,
           ...(line.attachments === undefined ? undefined : { attachments: line.attachments }),
           ...(line.threadRoot === undefined ? undefined : { threadRoot: line.threadRoot }),
+          ...(line.clearsDraft === undefined ? undefined : { clearsDraft: line.clearsDraft }),
           retry: true,
         }),
       {
@@ -848,6 +862,7 @@ export function useAgentComposer(
                 },
               }),
           ...(taskId === undefined ? undefined : { taskId }),
+          ...(line.clearsDraft === undefined ? undefined : { clearsDraft: line.clearsDraft }),
         }),
       {
         went: BUZZ.LIGHT,
@@ -1067,9 +1082,7 @@ export function useAgentComposer(
       setWords("");
       clearSentAgentDraft(agentId, draftAs);
 
-      if (workspaceId !== undefined) {
-        composerDraftSync.clearAgentDraftOnSend(workspaceId, agentPlace);
-      }
+      if (workspaceId !== undefined) composerDraftSync.clearAgentDraft(workspaceId, agentPlace);
 
       return { words, files: held.map((picture) => picture.file) };
     },

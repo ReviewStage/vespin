@@ -260,7 +260,7 @@ export interface QueueEditing {
 }
 
 export function useQueueEditing(
-  composer: Pick<HeldComposer, "heldNow" | "updateHeld">,
+  composer: Pick<HeldComposer, "heldNow" | "sentHeld" | "updateHeld">,
   queue: Pick<AgentQueueControl, "change" | "listed">,
   files: AgentPictureDoor,
 ): QueueEditing {
@@ -326,12 +326,13 @@ export function useQueueEditing(
       const again = refused.current;
       const id = again !== undefined && again.text === text ? again.id : crypto.randomUUID();
       refused.current = undefined;
-      composer.updateHeld(() => ({ text: "", attachments: [] }));
+      const clearsDraft = composer.sentHeld();
       void change({
         change: QUEUE_CHANGE.ADD,
         id,
         text,
         ...(attachments.length === 0 ? undefined : { attachments }),
+        ...(clearsDraft === undefined ? undefined : { clearsDraft }),
       }).then((answer) => {
         if (!("failure" in answer)) return;
         putBackRefused({

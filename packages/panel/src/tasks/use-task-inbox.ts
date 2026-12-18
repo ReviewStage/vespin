@@ -16,6 +16,7 @@ import {
   isUploadedAttachment,
   type MessageAttachment,
 } from "@repo/features/agent-wire";
+import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import {
   type InboxFields,
   inboxAskingThread,
@@ -359,6 +360,7 @@ interface ReplySent {
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
   readonly showLinked?: true | undefined;
+  readonly clearsDraft?: ComposerDraftClear | undefined;
 }
 
 function sentWords({ text, attachments, answers, revision }: ReplySent): string {
@@ -366,7 +368,7 @@ function sentWords({ text, attachments, answers, revision }: ReplySent): string 
 }
 
 function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply {
-  const { text, attachments, answers, revision, showLinked } = sent;
+  const { text, attachments, answers, revision, showLinked, clearsDraft } = sent;
   const at = Date.now();
 
   return {
@@ -377,6 +379,7 @@ function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply 
       ...(answers === undefined ? undefined : { answers }),
       ...(revision === undefined ? undefined : { revision }),
       ...(showLinked === undefined ? undefined : { showLinked }),
+      ...(clearsDraft === undefined ? undefined : { clearsDraft }),
       clientKey: key,
     },
     at,
@@ -394,7 +397,15 @@ function undeliveredOf(
   taskId: string | null,
   { why, failed }: Undelivered,
 ): UndeliveredReply {
-  const { itemId, clientKey: key, text, attachments, answers, revision } = reply.params;
+  const {
+    itemId,
+    clientKey: key,
+    text,
+    attachments,
+    answers,
+    revision,
+    clearsDraft,
+  } = reply.params;
 
   return {
     key,
@@ -405,6 +416,7 @@ function undeliveredOf(
     files: attachments?.length ?? 0,
     ...(answers === undefined ? undefined : { answers }),
     ...(revision === undefined ? undefined : { revision }),
+    ...(clearsDraft === undefined ? undefined : { clearsDraft }),
     at: reply.at,
     why,
     failed,
@@ -993,8 +1005,8 @@ export function useHeldTaskInbox(input: {
 
       const key = keyFor(attempts.current, item.id, sentWords(sent));
       note(item.id, undefined);
-      writer.update(draftPlace(item, draftsOn), () => EMPTY_DRAFT);
-      sendReply(item, queuedReply(item.id, sent, key), settled);
+      const clearsDraft = writer.sent(draftPlace(item, draftsOn));
+      sendReply(item, queuedReply(item.id, { ...sent, clearsDraft }, key), settled);
     },
     [note, writer, draftsOn, sendReply, readerId],
   );

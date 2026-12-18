@@ -20,6 +20,7 @@ import {
   messageAttachmentsSchema,
 } from "@repo/features/agent-wire";
 import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
+import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -34,6 +35,7 @@ import {
   type Draft,
   type DraftPlace,
   EMPTY_DRAFT,
+  sentDraft,
   useDraftBeside,
   useDraftWords,
 } from "../composer-drafts.js";
@@ -176,6 +178,7 @@ function lineOf(
     ...(message.rewinds === undefined ? undefined : { rewinds: message.rewinds }),
     ...(message.restoresFiles === true ? { restoresFiles: true } : undefined),
     ...(message.comment === undefined ? undefined : { comment: message.comment }),
+    ...(message.clearsDraft === undefined ? undefined : { clearsDraft: message.clearsDraft }),
     ...(message.refused !== undefined && "rewound" in message.refused
       ? { rewound: true }
       : undefined),
@@ -211,6 +214,7 @@ export function agentDraftPlace(
 
 export interface HeldComposer extends AgentComposerControl {
   readonly heldNow: () => BoxHeld;
+  readonly sentHeld: () => ComposerDraftClear | undefined;
   readonly unsent: () => {
     readonly words: string;
     readonly attachments: readonly MessageAttachment[];
@@ -224,6 +228,7 @@ export interface HeldComposer extends AgentComposerControl {
     attachments?: readonly MessageAttachment[],
     unheard?: (went: UnheardWords) => void,
     showLinked?: true,
+    clearsDraft?: ComposerDraftClear,
   ) => void;
   readonly editing: string | undefined;
   readonly edit: (messageId: string) => void;
@@ -292,8 +297,6 @@ export function useAgentComposer(input: {
 
   const ours = (change: (was: Held) => Held) =>
     setHeld((was) => (was.agentId === agentId ? change(was) : was));
-
-  const { update } = kept;
 
   const updateHeld = heldUpdateOver(kept.update);
 
@@ -371,6 +374,7 @@ export function useAgentComposer(input: {
     readonly comment?: MessageComment | undefined;
     readonly unheard?: ((went: UnheardWords) => void) | undefined;
     readonly showLinked?: true | undefined;
+    readonly clearsDraft?: ComposerDraftClear | undefined;
   }) => {
     const pictures = line.attachments.map((file) => {
       const id = crypto.randomUUID();
@@ -394,6 +398,7 @@ export function useAgentComposer(input: {
         steers: line.steers,
         ...(line.showLinked === undefined ? undefined : { showLinked: line.showLinked }),
         ...(line.comment === undefined ? undefined : { comment: line.comment }),
+        ...(line.clearsDraft === undefined ? undefined : { clearsDraft: line.clearsDraft }),
         ...(taskId === null ? undefined : { taskId }),
         ...(line.rewinds === undefined
           ? undefined
@@ -459,20 +464,19 @@ export function useAgentComposer(input: {
     const steers = input.running === true;
 
     if (linkAsk === undefined || !linkAsk.needed(text)) {
-      update(() => EMPTY_DRAFT);
-      deliver({ clientKey, text, attachments, steers });
+      deliver({ clientKey, text, attachments, steers, clearsDraft: sentDraft(place) });
 
       return;
     }
 
     void linkAsk.ask(text).then((shown) => {
       if (shown === undefined || !mounted.current || kept.now().text.trim() !== text) return;
-      update((was) => (was.text.trim() === text ? EMPTY_DRAFT : was));
       deliver({
         clientKey,
         text,
         attachments,
         steers,
+        clearsDraft: sentDraft(place),
         ...(shown ? { showLinked: true } : undefined),
       });
     });
@@ -571,6 +575,7 @@ export function useAgentComposer(input: {
       attachments: line.attachments,
       steers: line.rewinds === undefined && input.running === true,
       comment: line.comment,
+      clearsDraft: line.clearsDraft,
       ...(line.rewinds === undefined || line.rewound === true
         ? undefined
         : { rewinds: { messageId: line.rewinds, restoreFiles: line.restoresFiles === true } }),
@@ -632,6 +637,7 @@ export function useAgentComposer(input: {
     {
       held: heldDrawn,
       heldNow: () => (closed === undefined ? kept.now() : EMPTY_DRAFT),
+      sentHeld: () => sentDraft(place, (was) => ({ ...was, text: "", attachments: [] })),
       updateHeld,
       sending: false,
       note: closed === undefined ? (held.revertFailed?.note ?? remediedNote) : undefined,
@@ -650,7 +656,13 @@ export function useAgentComposer(input: {
       dropLine,
       takeBackLine,
       failedNotes,
-      sendWords: (text, attachments = NO_FILES, unheard = undefined, showLinked = undefined) => {
+      sendWords: (
+        text,
+        attachments = NO_FILES,
+        unheard = undefined,
+        showLinked = undefined,
+        clearsDraft = undefined,
+      ) => {
         if ((text.trim() === "" && attachments.length === 0) || closed !== undefined) return;
         deliver({
           clientKey: crypto.randomUUID(),
@@ -658,6 +670,7 @@ export function useAgentComposer(input: {
           attachments,
           steers: input.running === true,
           unheard,
+          clearsDraft,
           ...(showLinked === undefined ? undefined : { showLinked }),
         });
       },

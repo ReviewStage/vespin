@@ -161,6 +161,7 @@ test("Edit on a queued message whose video is too large to send inline holds it 
     editing = useQueueEditing(
       {
         heldNow: () => held,
+        sentHeld: () => undefined,
         updateHeld: (next) => {
           held = next(held) ?? held;
         },

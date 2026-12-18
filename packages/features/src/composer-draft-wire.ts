@@ -7,8 +7,13 @@ import {
   agentAttachmentSchema,
   base64Bytes,
 } from "./agent-wire.js";
-import { INBOX_BOUNDS, INBOX_REPLY, inboxFormValueSchema, LATEST_INSTANT } from "./inbox-wire.js";
-import { countedNumber, wireUuidSchema } from "./service-wire.js";
+import {
+  COMPOSER_DRAFT_PLACE_KEY_MAX_CHARS,
+  composerDraftInstantSchema,
+  composerDraftPlaceKeySchema,
+} from "./composer-draft-clear.js";
+import { INBOX_BOUNDS, INBOX_REPLY, inboxFormValueSchema } from "./inbox-wire.js";
+import { countedNumber, LATEST_INSTANT, wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
 export const COMPOSER_DRAFT_PLACE = {
@@ -19,7 +24,7 @@ export const COMPOSER_DRAFT_PLACE = {
 const COMPOSER_DRAFT_PLACE_UNKNOWN = "unknown";
 
 export const COMPOSER_DRAFT_BOUNDS = {
-  MAX_PLACE_KEY_CHARS: 256,
+  MAX_PLACE_KEY_CHARS: COMPOSER_DRAFT_PLACE_KEY_MAX_CHARS,
   MAX_TEXT_CHARS: 64_000,
   MAX_CHOICES: 20,
   MAX_VALUES: INBOX_BOUNDS.MAX_FIELDS,
@@ -83,15 +88,6 @@ const composerDraftFilesPutSchema = EffectSchema.Array(
     (files: readonly ComposerDraftFilePut[]) =>
       newBytesOf(files) <= AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES,
   ),
-);
-
-export const composerDraftPlaceKeySchema = EffectSchema.NonEmptyString.check(
-  EffectSchema.isMaxLength(COMPOSER_DRAFT_BOUNDS.MAX_PLACE_KEY_CHARS),
-);
-
-export const composerDraftInstantSchema = countedNumber.check(
-  EffectSchema.isGreaterThanOrEqualTo(0),
-  EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT),
 );
 
 export const composerDraftUpdatedAtQuerySchema = EffectSchema.NumberFromString.check(
