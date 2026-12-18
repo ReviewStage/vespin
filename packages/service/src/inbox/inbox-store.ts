@@ -3727,17 +3727,18 @@ function quietTasksArmedAround<A, E, R>(
 
     const settled = yield* settle;
 
-    if (Option.isSome(settled)) {
-      yield* quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, agentOf(settled.value));
-      yield* Effect.forEach(
-        held,
-        (taskId) => quietTaskChecksTried(QUIET_TASK_SUBJECT.TASK, taskId),
-        { discard: true },
-      );
-    }
+    if (Option.isSome(settled)) yield* quietTasksArmed(agentOf(settled.value), held);
 
     return settled;
   });
+}
+
+function quietTasksArmed(agentId: string, held: readonly string[]) {
+  return Effect.andThen(quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, agentId), () =>
+    Effect.forEach(held, (taskId) => quietTaskChecksTried(QUIET_TASK_SUBJECT.TASK, taskId), {
+      discard: true,
+    }),
+  );
 }
 
 export function closeInboxItem(
@@ -3746,13 +3747,16 @@ export function closeInboxItem(
   reason: string,
   chat?: WithdrawChat,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
-  const close = Effect.flatMap(SqlClient.SqlClient, (client) =>
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
+        yield* lockAgent(agent);
+        const open = yield* findAgentItemOfKey({ ...agent, key });
+        const held = Option.isSome(open) ? yield* tasksHeldByManagerAsk(open.value.id) : [];
         const now = yield* DateTime.nowAsDate;
         const closed = yield* closeItem({ ...agent, key, reason, now });
 
-        if (Option.isNone(closed)) return Option.none();
+        if (Option.isNone(closed)) return { closed: Option.none<InboxItem>(), held };
         const itemId = closed.value.id;
 
         const withdrawnNote =
@@ -3769,25 +3773,14 @@ export function closeInboxItem(
 
         yield* finishSettledAsksLater(withdrawn);
 
-        return Option.some(yield* itemAsWritten(agent.userId, itemId));
+        return { closed: Option.some(yield* itemAsWritten(agent.userId, itemId)), held };
       }),
     ),
-  );
-
-  const open = findAgentItemOfKey({ ...agent, key }).pipe(
-    Effect.catch((failure) =>
-      Effect.as(
-        Effect.logWarning(`a withdrawn item was not read before its close: ${failure._tag}`),
-        Option.none(),
-      ),
+  ).pipe(
+    Effect.tap(({ closed, held }) =>
+      Option.isSome(closed) ? quietTasksArmed(agent.agentId, held) : Effect.void,
     ),
-  );
-
-  return Effect.flatMap(open, (found) =>
-    Option.match(found, {
-      onNone: () => close,
-      onSome: (row) => quietTasksArmedAround(row.id, close, () => agent.agentId),
-    }),
+    Effect.map(({ closed }) => closed),
   );
 }
 

@@ -30,7 +30,7 @@ import { Duration, Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckMoved } from "../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
-import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
+import { answerInboxAsk, closeInboxItem, postInboxThread } from "../inbox/inbox-store.js";
 import { endedAt } from "../testing/agent-turns.js";
 
 const SWITCHED_ON = Date.UTC(2026, 11, 10, 12);
@@ -258,6 +258,33 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
         );
 
         expect(yield* nudgedAtOf(taskId)).toEqual([answeredAt]);
+      }),
+    ),
+  );
+  it.effect("is armed when its Manager withdraws the ask that held it", () =>
+    withArmed((armed) =>
+      Effect.gen(function* () {
+        const start = SWITCHED_ON + HOUR;
+        yield* TestClock.setTime(start);
+        const { owner, organizationId, taskId, agent } = yield* openQuietTaskAgent;
+        yield* endedAt(agent, RUN_STATUS.SUCCEEDED, start);
+        const manager = yield* openManagerAgent(owner, organizationId);
+        const managerTurn = yield* managerTurnFrom(manager, agent.id, start + MINUTE);
+        yield* TestClock.setTime(start + 2 * MINUTE);
+        yield* managerAskedIn(manager, managerTurn);
+        const withdrawnAt = start + 3 * HOUR;
+        yield* TestClock.setTime(withdrawnAt);
+        armed.length = 0;
+
+        yield* closeInboxItem(
+          { userId: manager.userId, agentId: manager.id },
+          "which-base",
+          "Settled on main.",
+        );
+
+        expect(quietChecks(armed)).toEqual([
+          { kind: DUE_CHECK_KIND.QUIET_TASK, id: taskId, dueAt: withdrawnAt },
+        ]);
       }),
     ),
   );
