@@ -40,7 +40,11 @@ import { Effect, Option, Result, Schema } from "effect";
 import { type GitHubBearer, githubRead, readOptional } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
-import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import {
+  type BlobStoreFailure,
+  PublicBlobStore,
+  type PublicBlobStoreValues,
+} from "../../storage/blob-store.js";
 import type { RenderedComparison } from "../machine/agent-machine.js";
 import {
   formatComparisonEvidenceBlock,
@@ -142,6 +146,8 @@ export const EVIDENCE_WORDS = {
   TOO_LONG: `Not written: the description would pass GitHub's ${EVIDENCE_BOUNDS.MAX_BODY_CHARS} characters. Write fewer or shorter lines.`,
   NO_ASSETS_BRANCH: `Written in words alone: this repository has no \`${ASSETS_BRANCH}\` branch, so no picture went up. Tell the developer that making one turns pictures on.`,
   NOT_COPIED: `Written in words alone: the pictures could not be put on \`${ASSETS_BRANCH}\`. The call may be made again.`,
+  NOT_UPLOADED:
+    "Written in words alone: the pictures could not be uploaded. The call may be made again.",
 } as const;
 
 export type EvidenceToolResult =
@@ -200,9 +206,16 @@ const DRAWN = {
 
 type Drawn = (typeof DRAWN)[keyof typeof DRAWN];
 
-interface PostedFile {
+const GIF_MEDIA_TYPE = "image/gif";
+
+interface PostedMedia {
   readonly bytes: Uint8Array;
+  readonly contentType: string;
   readonly name: string;
+  readonly blobName: string;
+}
+
+interface PostedFile extends PostedMedia {
   readonly drawn: Drawn;
   readonly caption: string;
   readonly messageId: string | undefined;
@@ -212,7 +225,7 @@ interface PostedFile {
     readonly beforeLabel?: string | undefined;
     readonly afterLabel?: string | undefined;
   };
-  readonly preview?: { readonly bytes: Uint8Array; readonly name: string } | undefined;
+  readonly preview?: PostedMedia | undefined;
 }
 
 const PullRequestSchema = Schema.Struct({
@@ -220,8 +233,22 @@ const PullRequestSchema = Schema.Struct({
   body: Schema.NullOr(Schema.String),
   head: Schema.Struct({
     ref: Schema.String,
-    repo: Schema.NullOr(Schema.Struct({ full_name: Schema.String })),
+    repo: Schema.NullOr(
+      Schema.Struct({
+        full_name: Schema.String,
+        private: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
   }),
+  base: Schema.optionalKey(
+    Schema.Struct({
+      repo: Schema.NullOr(
+        Schema.Struct({
+          private: Schema.Boolean,
+        }),
+      ),
+    }),
+  ),
 });
 
 type PullRequestRead = typeof PullRequestSchema.Type;
@@ -255,6 +282,23 @@ function unmarked(text: string): string {
 
 function fileAddress(fullName: string, number: number, name: string): string {
   return `https://github.com/${fullName}/blob/${ASSETS_BRANCH}/pr-${number}/${name}?raw=true`;
+}
+
+function publicBlobPath(fullName: string, number: number, blobName: string): string {
+  const { owner, repo } = repositoryParts(fullName);
+
+  return `pr-evidence/${owner}/${repo}/pr-${number}/${blobName}`;
+}
+
+function isPublicPullRequest(pullRequest: PullRequestRead): boolean {
+  const basePrivate = pullRequest.base?.repo?.private;
+  const headPrivate = pullRequest.head.repo?.private;
+
+  if (basePrivate !== undefined) {
+    return basePrivate === false && headPrivate !== true;
+  }
+
+  return headPrivate === false;
 }
 
 function itemOf(line: string): string {
@@ -477,30 +521,46 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
 
       if (rendered !== undefined) {
         const { video, preview } = rendered;
-        const named = `${index + 1}-${slugOf(each.caption)}`;
+        const slug = slugOf(each.caption);
+        const named = `${index + 1}-${slug}`;
+        const videoHash = sha256Hex(video).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
+
+        const previewHash =
+          preview === undefined
+            ? undefined
+            : sha256Hex(preview).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
 
         files.push({
           bytes: video,
-          name: `${named}-${sha256Hex(video).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.mp4`,
+          contentType: CONVERSATION_MEDIA_TYPE.MP4,
+          name: `${named}-${videoHash}.mp4`,
+          blobName: `${slug}.${videoHash}.mp4`,
           drawn: DRAWN.RECORDING,
           caption: each.caption,
           messageId,
           marks,
           comparison,
           preview:
-            preview === undefined
+            preview === undefined || previewHash === undefined
               ? undefined
               : {
                   bytes: preview,
-                  name: `${named}-${sha256Hex(preview).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.gif`,
+                  contentType: GIF_MEDIA_TYPE,
+                  name: `${named}-${previewHash}.gif`,
+                  blobName: `${slug}.${previewHash}.gif`,
                 },
         });
         continue;
       }
 
+      const fallbackSlug = slugOf(each.caption);
+      const fallbackHash = sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
+
       files.push({
         bytes: bytes.value,
-        name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
+        contentType: type,
+        name: `${index + 1}-${fallbackSlug}-${fallbackHash}.${extension}`,
+        blobName: `${fallbackSlug}.${fallbackHash}.${extension}`,
         drawn: DRAWN.RECORDING,
         caption: each.caption,
         messageId,
@@ -514,9 +574,14 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
       const gif = yield* renderedGifOf(sandbox, bytes.value, extension, marks ?? []);
 
       if (gif !== undefined) {
+        const slug = slugOf(each.caption);
+        const hash = sha256Hex(gif).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
+
         files.push({
           bytes: gif,
-          name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(gif).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.gif`,
+          contentType: GIF_MEDIA_TYPE,
+          name: `${index + 1}-${slug}-${hash}.gif`,
+          blobName: `${slug}.${hash}.gif`,
           drawn: DRAWN.RECORDING_GIF,
           caption: each.caption,
           messageId,
@@ -526,9 +591,14 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
       }
     }
 
+    const slug = slugOf(each.caption);
+    const hash = sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
+
     files.push({
       bytes: bytes.value,
-      name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
+      contentType: type,
+      name: `${index + 1}-${slug}-${hash}.${extension}`,
+      blobName: `${slug}.${hash}.${extension}`,
       drawn: isVideo ? DRAWN.RECORDING : DRAWN.STILL,
       caption: each.caption,
       messageId,
@@ -642,6 +712,57 @@ const commitFiles = /* @__PURE__ */ Effect.fn("web/evidenceCommitFiles")(functio
 
   return yield* commitOnHead(bearer, fullName, number, committed);
 });
+
+interface UploadedMedia {
+  readonly addresses: ReadonlyMap<string, string>;
+  readonly note?: string;
+}
+
+const uploadPublicFiles = /* @__PURE__ */ Effect.fn("web/evidenceUploadPublicFiles")(function* (
+  publicBlobs: PublicBlobStoreValues,
+  fullName: string,
+  number: number,
+  files: readonly PostedFile[],
+): Effect.fn.Return<UploadedMedia> {
+  const entries = files.flatMap((file) =>
+    file.preview === undefined ? [file] : [file, file.preview],
+  );
+
+  return yield* Effect.forEach(entries, (file) =>
+    publicBlobs
+      .put(publicBlobPath(fullName, number, file.blobName), file.bytes, file.contentType)
+      .pipe(Effect.map((url): readonly [string, string] => [file.name, url])),
+  ).pipe(
+    Effect.map((pairs): UploadedMedia => ({ addresses: new Map(pairs) })),
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(
+          `A pull request's pictures were not uploaded to public blob storage: ${failure.reason}`,
+        ),
+        { addresses: new Map<string, string>(), note: EVIDENCE_WORDS.NOT_UPLOADED },
+      ),
+    ),
+  );
+});
+
+function uploadEvidenceMedia(
+  bearer: GitHubBearer,
+  fullName: string,
+  number: number,
+  files: readonly PostedFile[],
+  publicBlobs: PublicBlobStoreValues | undefined,
+): Effect.Effect<UploadedMedia> {
+  if (files.length === 0) return Effect.succeed({ addresses: new Map<string, string>() });
+
+  if (publicBlobs !== undefined) {
+    return uploadPublicFiles(publicBlobs, fullName, number, files);
+  }
+
+  return Effect.map(copiedNote(bearer, fullName, number, files), (note) => ({
+    addresses: new Map<string, string>(),
+    ...(note === undefined ? undefined : { note }),
+  }));
+}
 
 function copiedNote(
   bearer: GitHubBearer,
@@ -783,11 +904,14 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   const vespinUrl = (messageId: string | undefined) =>
     step === undefined ? undefined : linkOf(recordingPlaceOf(agent, messageId), step);
 
-  const sectionWith = (posted: readonly PostedFile[]) =>
+  const sectionWith = (
+    posted: readonly PostedFile[],
+    addresses: ReadonlyMap<string, string> = new Map(),
+  ) =>
     evidenceSection(
       input.lines,
       posted,
-      (name) => fileAddress(fullName, input.number, name),
+      (name) => addresses.get(name) ?? fileAddress(fullName, input.number, name),
       vespinUrl,
     );
 
@@ -798,9 +922,25 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
     return evidenceRejected(EVIDENCE_WORDS.TOO_LONG);
   }
 
-  const note = yield* copiedNote(bearer, fullName, input.number, named.success);
-  const posted = note === undefined ? named.success : [];
-  const written = yield* writeDescription(bearer, fullName, input.number, sectionWith(posted));
+  const publicBlobs = yield* PublicBlobStore;
+  const usePublicBlobs = publicBlobs.configured && isPublicPullRequest(read.success.value);
+
+  const uploaded = yield* uploadEvidenceMedia(
+    bearer,
+    fullName,
+    input.number,
+    named.success,
+    usePublicBlobs ? publicBlobs : undefined,
+  );
+
+  const posted = uploaded.note === undefined ? named.success : [];
+
+  const written = yield* writeDescription(
+    bearer,
+    fullName,
+    input.number,
+    sectionWith(posted, uploaded.addresses),
+  );
 
   if (Result.isFailure(written)) return evidenceRejected(written.failure);
 
@@ -808,7 +948,7 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
     status: ACTION_RESULT_STATUS.ACCEPTED,
     url: written.success,
     posted: posted.length,
-    ...(note === undefined ? undefined : { note }),
+    ...(uploaded.note === undefined ? undefined : { note: uploaded.note }),
   };
 });
 

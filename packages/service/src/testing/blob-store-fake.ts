@@ -6,9 +6,11 @@ import {
   BLOB_STORE_OPERATION,
   BlobStore,
   BlobStoreFailure,
+  PublicBlobStore,
 } from "../storage/blob-store.js";
 
 const FAKE_BLOB_HOST = "https://blob.test";
+const FAKE_PUBLIC_BLOB_HOST = "https://public-blob.test";
 
 interface MemoryBlobObject {
   readonly bytes: Uint8Array;
@@ -157,4 +159,32 @@ export function memoryBlobStore(): MemoryBlobStore {
   };
 
   return { layer, objects, presigned, bytesOf, acceptUpload };
+}
+
+export interface MemoryPublicBlobObject {
+  readonly bytes: Uint8Array;
+  readonly contentType: string;
+  readonly url: string;
+}
+
+export interface MemoryPublicBlobStore {
+  readonly layer: Layer.Layer<never>;
+  readonly objects: Map<string, MemoryPublicBlobObject>;
+}
+
+export function memoryPublicBlobStore(): MemoryPublicBlobStore {
+  const objects = new Map<string, MemoryPublicBlobObject>();
+
+  const layer = Layer.succeed(PublicBlobStore, {
+    configured: true,
+    put: (pathname, bytes, contentType) =>
+      Effect.sync(() => {
+        const url = `${FAKE_PUBLIC_BLOB_HOST}/${pathname}`;
+        objects.set(pathname, { bytes: bytes.slice(), contentType, url });
+
+        return url;
+      }),
+  });
+
+  return { layer, objects };
 }
