@@ -163,14 +163,14 @@ describe("mentionOffer category order", () => {
     const browse = offered.groups.find((group) => group.title === "Browse");
 
     expect(offered.groups.map((group) => group.title)).toEqual([
-      "People",
       "Managers",
+      "People",
       "Suggested",
       "Browse",
     ]);
     expect(browse?.rows.map((item) => item.name)).toEqual([
-      "People",
       "Managers",
+      "People",
       "Agents",
       "Tasks",
       "Pull requests",
@@ -191,8 +191,8 @@ describe("mentionOffer category order", () => {
     const offered = mentionOffer(allSources, "Alpha");
 
     expect(offered.groups.map((group) => group.title)).toEqual([
-      "People",
       "Managers",
+      "People",
       "Agents",
       "Tasks",
       "Pull requests",
@@ -208,7 +208,7 @@ describe("mentionOffer category order", () => {
     ]);
   });
 
-  it("offers the workspace's people, then its Managers, above Suggested on a bare @, four at most", () => {
+  it("offers the workspace's Managers, then its people, above Suggested on a bare @, four at most", () => {
     const ids = (...each: readonly string[]) =>
       each.map((id) => row(MENTION_OFFER_KIND.PERSON, id));
 
@@ -226,17 +226,17 @@ describe("mentionOffer category order", () => {
     );
 
     expect(first).toEqual({
-      title: "People",
-      rows: ["dean", "ada", "grace", "linus", "Show 1 more"],
-    });
-    expect(second).toEqual({
       title: "Managers",
       rows: ["chief", "release", "billing", "triage", "Show 1 more"],
+    });
+    expect(second).toEqual({
+      title: "People",
+      rows: ["dean", "ada", "grace", "linus", "Show 1 more"],
     });
     expect(third).toEqual({ title: "Suggested", rows: ["suggested"] });
   });
 
-  it("offers a person whose name matches above an agent and a task whose names hold it", () => {
+  it("offers a Manager, then a person whose name matches, above an agent and a task holding it", () => {
     const sources = {
       ...allSources,
       people: [{ ...row(MENTION_OFFER_KIND.PERSON, "person"), name: "Ada Lovelace" }],
@@ -245,9 +245,11 @@ describe("mentionOffer category order", () => {
       tasks: [{ ...row(MENTION_OFFER_KIND.TASK, "task"), name: "Invite Ada" }],
     };
 
-    const first = mentionOffer(sources, "Ada").groups[0];
+    const ids = mentionOffer(sources, "Ada").groups.map((group) =>
+      group.rows.flatMap((item) => ("id" in item ? [item.id] : [])),
+    );
 
-    expect(first?.rows.flatMap((item) => ("id" in item ? [item.id] : []))).toEqual(["person"]);
+    expect(ids.slice(0, 4)).toEqual([["manager"], ["person"], ["agent"], ["task"]]);
   });
 
   it("offers a Manager above a coding agent of the same name, and keeps each to its own kind", () => {

@@ -9,6 +9,7 @@ import {
   linkWorkspaceStep,
 } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { readerLast } from "@repo/features/member-order";
 import { MENTION_FROM } from "@repo/features/mention-kind";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import {
@@ -168,7 +169,9 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
       return { ...row, holderTaskId, updatedAt: item.updatedAt };
     });
 
-  const people = reads.members.map((member) => personCandidate(member, member.you, step));
+  const people = readerLast(reads.members, reads.members.find((member) => member.you)?.userId).map(
+    (member) => personCandidate(member, member.you, step),
+  );
 
   const unread: readonly [MentionOfferFrom, boolean][] = [
     [MENTION_FROM.AUTOMATIONS, reads.automations === undefined],
