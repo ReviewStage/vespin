@@ -586,7 +586,7 @@ if ((privacy_words > privacy_word_budget)); then
 fi
 
 concurrent_migrations=$(git -C "$APP_REPO_ROOT" ls-files 'packages/database/migrations/*.sql' | while IFS= read -r file; do
-    sed 's/--.*//' "$APP_REPO_ROOT/$file" | grep -niE '\bCONCURRENTLY\b' | sed "s|^|$file:|" || true
+    perl -0777 -pe 's{/\*.*?\*/}{"\n" x ($& =~ tr/\n//)}gse; s/--[^\n]*//g' "$APP_REPO_ROOT/$file" | grep -niE '\bCONCURRENTLY\b' | sed "s|^|$file:|" || true
 done)
 if [[ -n "$concurrent_migrations" ]]; then
     printf 'error: migrations run inside one transaction, so CONCURRENTLY is invalid in migration SQL:\n%s\n' \
@@ -636,34 +636,78 @@ if [[ -n "$forbidden_css_features" ]]; then
     exit 1
 fi
 
-anti_slop_suppression_baseline='3 apps/mobile/src/host/expo-file-system.ts
-2 apps/web/src/app/local-storage-file-system.ts
-1 packages/agent-runner/src/testing/fake-agy.ts
-1 packages/agent-runner/src/testing/fake-app-server.ts
-1 packages/host/src/compose-local-agents.test.ts
-1 packages/host/src/compose-this-mac-host.test.ts
-1 packages/host/src/node/armed-watch.ts
-1 packages/host/src/settings-store.test.ts
-1 packages/host/src/testing/memory-file-system.ts
-1 packages/host/src/testing/scripted-spawner.ts
-5 packages/ui-native/src/button.tsx
-1 packages/ui-native/src/card.tsx
-1 packages/ui-native/src/glass-bar.tsx
-1 packages/ui-native/src/home-tiles.tsx
-2 packages/ui-native/src/icon-picker.tsx
-4 packages/ui-native/src/manager-face-picker.tsx
-1 packages/ui-native/src/marks.tsx
-1 packages/ui-native/src/thread-page.tsx
-2 tools/oxlint/vespin/shared/press-guard.test.ts'
-anti_slop_suppression_counts=$(git -C "$APP_REPO_ROOT" grep -cE '(oxlint|eslint)-disable[-a-z]*[[:space:]].*anti-slop(-effect)?/' |
-    awk -F: '{ count = $NF; sub(/:[0-9]+$/, ""); print count " " $0 }' | LC_ALL=C sort -k2 || true)
-if [[ "$anti_slop_suppression_counts" != "$anti_slop_suppression_baseline" ]]; then
-    printf 'error: a disable comment must not silence an anti-slop rule; fix the code the rule flags instead.\n' >&2
-    printf 'Per-file counts differ from the allowlist in scripts/repository-checks.sh (- allowed, + found); lower an entry when a suppression is removed:\n' >&2
-    diff <(printf '%s\n' "$anti_slop_suppression_baseline") <(printf '%s\n' "$anti_slop_suppression_counts") | grep -E '^[<>]' |
-        sed -e 's/^</  -/' -e 's/^>/  +/' >&2 || true
-    exit 1
-fi
+anti_slop_suppression_baseline='3 apps/mobile/src/host/expo-file-system.ts anti-slop-effect/no-manual-tagged-construction
+2 apps/web/src/app/local-storage-file-system.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/agent-runner/src/testing/fake-agy.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/agent-runner/src/testing/fake-app-server.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/compose-local-agents.test.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/compose-this-mac-host.test.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/node/armed-watch.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/settings-store.test.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/testing/memory-file-system.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/testing/scripted-spawner.ts anti-slop-effect/no-manual-tagged-construction
+5 packages/ui-native/src/button.tsx anti-slop/no-shape-in-symbol-names
+1 packages/ui-native/src/card.tsx anti-slop/no-shape-in-symbol-names
+1 packages/ui-native/src/glass-bar.tsx anti-slop/no-shape-in-symbol-names
+1 packages/ui-native/src/home-tiles.tsx anti-slop/no-shape-in-symbol-names
+2 packages/ui-native/src/icon-picker.tsx anti-slop/no-shape-in-symbol-names
+4 packages/ui-native/src/manager-face-picker.tsx anti-slop/no-shape-in-symbol-names
+1 packages/ui-native/src/marks.tsx anti-slop/no-shape-in-symbol-names
+1 packages/ui-native/src/thread-page.tsx anti-slop/no-shape-in-symbol-names
+2 tools/oxlint/vespin/shared/press-guard.test.ts anti-slop/no-runtime-typeof'
+node --input-type=module -e '
+  import { execFileSync } from "node:child_process";
+  import { readFileSync } from "node:fs";
+  const repository = process.argv[1];
+  const allowed = new Map(
+    process.argv[2].trim().split("\n").map((line) => {
+      const [count, file, rule] = line.trim().split(/\s+/);
+      return [`${file} ${rule}`, Number(count)];
+    }),
+  );
+  const directives = [
+    /\/\/\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?![\w-])([^\n]*)/g,
+    /\/\*\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?![\w-])([\s\S]*?)\*\//g,
+  ];
+  let listed = "";
+  try {
+    listed = execFileSync(
+      "git",
+      ["-C", repository, "grep", "-l", "--all-match", "-e", "-disable", "-e", "anti-slop"],
+      { encoding: "utf8" },
+    );
+  } catch (error) {
+    if (error.status !== 1) throw error;
+  }
+  const found = new Map();
+  for (const file of listed.split("\n").filter((line) => line.length > 0)) {
+    const text = readFileSync(`${repository}/${file}`, "utf8");
+    for (const directive of directives) {
+      for (const match of text.matchAll(directive)) {
+        const rules = (match[1].split("--")[0] ?? "").split(/[\s,]+/);
+        for (const rule of rules.filter((name) => /^anti-slop(?:-effect)?\//.test(name))) {
+          const key = `${file} ${rule}`;
+          found.set(key, (found.get(key) ?? 0) + 1);
+        }
+      }
+    }
+  }
+  const problems = [];
+  for (const [key, count] of found) {
+    const limit = allowed.get(key) ?? 0;
+    if (count > limit) problems.push(`  ${key}: ${count} found, ${limit} allowed`);
+  }
+  for (const [key, limit] of allowed) {
+    const count = found.get(key) ?? 0;
+    if (count < limit) problems.push(`  ${key}: ${count} found, ${limit} allowed; lower the allowlist entry to ${count}`);
+  }
+  if (problems.length > 0) {
+    console.error(
+      `error: a disable comment must not silence an anti-slop rule; fix the code the rule flags instead.\nCounts differ from the allowlist in scripts/repository-checks.sh, keyed by file and rule:\n${problems.sort().join("\n")}`,
+    );
+    process.exit(1);
+  }
+' "$APP_REPO_ROOT" "$anti_slop_suppression_baseline"
 
 node --input-type=module -e '
   import { readdirSync, readFileSync, existsSync } from "node:fs";
