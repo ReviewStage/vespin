@@ -428,6 +428,8 @@ function launchOptions(): MobileHostStartOptions {
 
 const INDEX_IDLE_TIMEOUT_MS = 2_000;
 
+const INDEX_QUIET_MS = 1_000;
+
 const INDEX_UNANSWERED_MS = 30_000;
 
 function taskListAnswered(): boolean {
@@ -437,8 +439,10 @@ function taskListAnswered(): boolean {
 }
 
 function indexWhenAnswered(following: FollowedAppStateInto, client: QueryClient): () => void {
+  const { tasks, agents } = following.taskList;
+  let answered = false;
+  let quiet: ReturnType<typeof setTimeout> | undefined;
   let idle: number | undefined;
-  let begun = false;
   let stopWaiting: (() => void) | undefined;
 
   const build = (): void => {
@@ -447,29 +451,47 @@ function indexWhenAnswered(following: FollowedAppStateInto, client: QueryClient)
       : undefined;
   };
 
-  const begin = (): void => {
-    if (begun) return;
-    begun = true;
+  const settled = (): void => {
+    quiet = undefined;
     stopWaiting?.();
+    stopWaiting = undefined;
     idle = requestIdleCallback(build, { timeout: INDEX_IDLE_TIMEOUT_MS });
   };
 
-  if (taskListAnswered()) begin();
-  else {
-    const stopState = client.getQueryCache().subscribe(() => {
-      if (taskListAnswered()) begin();
-    });
+  const moved = (): void => {
+    if (!answered) return;
 
-    const lapse = setTimeout(begin, INDEX_UNANSWERED_MS);
+    if (quiet !== undefined) clearTimeout(quiet);
+    quiet = setTimeout(settled, INDEX_QUIET_MS);
+  };
 
-    stopWaiting = () => {
-      stopState();
-      clearTimeout(lapse);
-    };
-  }
+  const answer = (): void => {
+    if (answered) return;
+    answered = true;
+    moved();
+  };
+
+  const stopState = client.getQueryCache().subscribe(() => {
+    if (taskListAnswered()) answer();
+  });
+
+  const taskMoves = tasks.subscribeChanges(moved, { includeInitialState: false });
+  const agentMoves = agents.subscribeChanges(moved, { includeInitialState: false });
+  const lapse = setTimeout(answer, INDEX_UNANSWERED_MS);
+
+  stopWaiting = () => {
+    stopState();
+    taskMoves.unsubscribe();
+    agentMoves.unsubscribe();
+    clearTimeout(lapse);
+  };
+
+  if (taskListAnswered()) answer();
 
   return () => {
     stopWaiting?.();
+
+    if (quiet !== undefined) clearTimeout(quiet);
 
     if (idle !== undefined) cancelIdleCallback(idle);
   };
