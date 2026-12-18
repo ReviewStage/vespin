@@ -302,6 +302,7 @@ import {
   useDueLaterClear,
   useMessageLaters,
 } from "./message-later.js";
+import { useItemMessageAsked, useMessageReveal } from "./message-links.js";
 import { PlaceMark } from "./place-mark.js";
 import { PlaceSkillFiles } from "./place-skill-files.js";
 import { usePlaceSkills } from "./repository-skills.js";
@@ -1227,6 +1228,8 @@ function TaskThread(props: TaskThreadProps): React.JSX.Element {
   );
 }
 
+const NO_REVEAL_GONE = (): void => {};
+
 function TaskThreadBody({
   holder,
   row,
@@ -1400,6 +1403,10 @@ function TaskThreadBody({
   const lineNow = markedLine === undefined ? drawnLine : belowWrote(markedLine.line);
   const newFrom = cardNewFrom(root, lineReplies, lineNow);
   const from = newFrom ?? replies.length;
+  const revealAsked = useItemMessageAsked(row.id);
+
+  if (revealAsked !== undefined && !earlierOpen) openEarlier();
+
   const unfolded = earlierOpen || finding;
 
   const latest = useShownReplies(
@@ -1509,6 +1516,19 @@ function TaskThreadBody({
   };
 
   const laters = useMessageLaters();
+
+  useMessageReveal({
+    itemId: row.id,
+    shown: tasks.shown,
+    caughtUp: item !== undefined,
+    whole: older.load === undefined,
+    olderFailed: older.failed,
+    loadOlder: () => older.load?.(),
+    pages: drawnThread.length,
+    settled: true,
+    drawn: (messageId) => drawnThread.some((each) => each.id === messageId),
+    gone: NO_REVEAL_GONE,
+  });
 
   const afterwards = (each: InboxMessage) =>
     resolvedAfter.has(each.id) || quietAfter.has(each.id) || withdrawNotes.has(each.id)

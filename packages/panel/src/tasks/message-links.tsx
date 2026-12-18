@@ -5,10 +5,16 @@ import { createContext, useContext, useEffect, useReducer, useRef } from "react"
 import { centerWithin, scrollerOf } from "../scroll-within.js";
 
 export interface MessageReveal {
-  readonly agentId: string;
+  readonly agentId?: string | undefined;
+  readonly itemId?: string | undefined;
   readonly messageId: string;
   readonly ask: number;
   readonly thread?: boolean | undefined;
+}
+
+export interface ItemMessagePlace {
+  readonly itemId: string;
+  readonly messageId: string;
 }
 
 const MESSAGE_ID_ATTRIBUTE = "data-message-id";
@@ -50,6 +56,12 @@ export function useMessageAsked(agentId: string): MessageReveal | undefined {
   return reveal?.agentId === agentId ? reveal : undefined;
 }
 
+export function useItemMessageAsked(itemId: string): MessageReveal | undefined {
+  const reveal = useContext(MessageRevealContext)?.reveal;
+
+  return reveal?.itemId === itemId ? reveal : undefined;
+}
+
 export function drawnMessages(root: ParentNode): ReadonlyMap<string, HTMLElement> {
   const drawn = new Map<string, HTMLElement>();
 
@@ -67,7 +79,8 @@ export function messageElement(root: ParentNode, messageId: string): HTMLElement
 }
 
 export function useMessageReveal(input: {
-  agentId: string;
+  agentId?: string | undefined;
+  itemId?: string | undefined;
   shown: boolean;
   caughtUp: boolean;
   whole: boolean;
@@ -79,9 +92,10 @@ export function useMessageReveal(input: {
   bringIn?: ((messageId: string, then: (row: HTMLElement) => void) => boolean) | undefined;
   gone: () => void;
 }): void {
-  const { agentId, shown, caughtUp, pages, settled } = input;
+  const { agentId, itemId, shown, caughtUp, pages, settled } = input;
   const standing = useContext(MessageRevealContext);
-  const asked = standing?.reveal?.agentId === agentId ? standing.reveal : undefined;
+  const reveal = standing?.reveal;
+  const asked = reveal?.agentId === agentId && reveal?.itemId === itemId ? reveal : undefined;
   const seen = useRef(new Map<number, number>());
   const bringing = useRef<number | undefined>(undefined);
   const answered = useRef<number | undefined>(undefined);
