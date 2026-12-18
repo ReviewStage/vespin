@@ -435,9 +435,9 @@ const OTA_CHANNEL = otaChannel(process.env.VESPIN_IOS_OTA_CHANNEL);
 
 const SENTRY = {
   ORGANIZATION: "stage-review",
-  PROJECT: "vespin-desktop",
+  PROJECT: "vespin-ios",
   URL: "https://sentry.io/",
-  DSN: process.env.SENTRY_DSN ?? "",
+  DSN: process.env.SENTRY_IOS_DSN ?? "",
   RELEASED: process.env.VESPIN_IOS_BUILD_NUMBER !== undefined || OTA_CHANNEL !== undefined,
 } as const;
 

@@ -260,6 +260,10 @@ printf '%s' 'issuer-uuid' | gh secret set APP_STORE_CONNECT_ISSUER_ID
 gh variable set APPLE_TEAM_ID --body 'TEAMID'
 ```
 
+Its crash reports go to Sentry's `vespin-ios` project, whose DSN the iOS workflows read
+from the `SENTRY_IOS_DSN` secret; its source maps and dSYMs upload there with the shared
+`SENTRY_AUTH_TOKEN`.
+
 To cut a build, bump `version` in `apps/mobile/package.json` through a merged PR, then
 tag the merged commit with that version in place of `X.Y.Z`:
 
