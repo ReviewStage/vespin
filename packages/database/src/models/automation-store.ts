@@ -300,7 +300,17 @@ function triggerColumns(
 
 const WrittenSchema = Schema.Struct({ id: Schema.String, txid: Schema.String });
 
-const insertAutomation = SqlSchema.findAll({
+const CommittedAutomationRowSchema = Schema.Struct({
+  ...AutomationRowSchema.fields,
+  txid: Schema.String,
+});
+
+const COMMITTED_AUTOMATION_COLUMNS = {
+  ...AUTOMATION_COLUMNS,
+  txid: CURRENT_TXID,
+};
+
+const insertAutomation = SqlSchema.findOneOption({
   Request: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
     userId: Schema.String,
@@ -321,7 +331,7 @@ const insertAutomation = SqlSchema.findAll({
     runsOnDeviceId: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
-  Result: WrittenSchema,
+  Result: CommittedAutomationRowSchema,
   execute: (row) =>
     Database.use((db) =>
       db
@@ -347,7 +357,7 @@ const insertAutomation = SqlSchema.findAll({
           updatedAt: row.now,
         })
         .onConflictDoNothing({ target: automation.id })
-        .returning({ id: automation.id, txid: CURRENT_TXID }),
+        .returning(COMMITTED_AUTOMATION_COLUMNS),
     ),
 });
 
@@ -384,7 +394,7 @@ const findAutomation = SqlSchema.findOneOption({
     ),
 });
 
-const writeAutomation = SqlSchema.findAll({
+const writeAutomation = SqlSchema.findOneOption({
   Request: Schema.Struct({
     ...AutomationKeySchema.fields,
     access: automationAccessSchema,
@@ -404,7 +414,7 @@ const writeAutomation = SqlSchema.findAll({
     runsOnDeviceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     now: Schema.Date,
   }),
-  Result: WrittenSchema,
+  Result: CommittedAutomationRowSchema,
   execute: ({ userId, id, access, now, trigger, nextRunAt, webhookSecretHash, ...changes }) =>
     Database.use((db) =>
       db
@@ -420,13 +430,13 @@ const writeAutomation = SqlSchema.findAll({
           updatedAt: now,
         })
         .where(allowedTo(userId, access, id))
-        .returning({ id: automation.id, txid: CURRENT_TXID }),
+        .returning(COMMITTED_AUTOMATION_COLUMNS),
     ),
 });
 
-const writeTakenOver = SqlSchema.findAll({
+const writeTakenOver = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String, now: Schema.Date }),
-  Result: WrittenSchema,
+  Result: CommittedAutomationRowSchema,
   execute: ({ userId, id, now }) =>
     Database.use((db) =>
       db
@@ -439,7 +449,7 @@ const writeTakenOver = SqlSchema.findAll({
           updatedAt: now,
         })
         .where(allowedTo(userId, AUTOMATION_ACCESS.TAKE_OVER, id))
-        .returning({ id: automation.id, txid: CURRENT_TXID }),
+        .returning(COMMITTED_AUTOMATION_COLUMNS),
     ),
 });
 
@@ -1065,10 +1075,6 @@ const findOwnFailedRuns = SqlSchema.findAll({
     ),
 });
 
-function readWritten(userId: string, id: string): TaskStoreEffect<Option.Option<Automation>> {
-  return findAutomation({ userId, id, access: AUTOMATION_ACCESS.READ });
-}
-
 export function createAutomation(
   userId: string,
   made: NewAutomation,
@@ -1085,6 +1091,13 @@ function automationOf({ automation: written }: AutomationCommitted): Automation 
   return written;
 }
 
+function committedOf({
+  txid,
+  ...written
+}: typeof CommittedAutomationRowSchema.Type): AutomationCommitted {
+  return { automation: written, txid };
+}
+
 export function createAutomationCommitted(
   userId: string,
   made: NewAutomation,
@@ -1095,7 +1108,7 @@ export function createAutomationCommitted(
 
     const { runsOn, ...rest } = made;
 
-    const [row] = yield* insertAutomation({
+    const row = yield* insertAutomation({
       ...rest,
       userId,
       repositories: made.repositories ?? [],
@@ -1108,13 +1121,7 @@ export function createAutomationCommitted(
       now,
     });
 
-    if (row === undefined) return Option.none();
-    const { txid } = row;
-
-    return Option.map(yield* readWritten(userId, row.id), (written) => ({
-      automation: written,
-      txid,
-    }));
+    return Option.map(row, committedOf);
   });
 }
 
@@ -1166,7 +1173,7 @@ export function updateAutomationCommitted(
     const now = yield* DateTime.nowAsDate;
     const { runsOn, ...rest } = changes;
 
-    const [written] = yield* writeAutomation({
+    const written = yield* writeAutomation({
       ...rest,
       ...(runsOn === undefined ? undefined : runsOnColumns(runsOn)),
       userId,
@@ -1175,10 +1182,7 @@ export function updateAutomationCommitted(
       now,
     });
 
-    if (written === undefined) return Option.none();
-    const { txid } = written;
-
-    return Option.map(yield* readWritten(userId, id), (automation) => ({ automation, txid }));
+    return Option.map(written, committedOf);
   });
 }
 
@@ -1187,14 +1191,9 @@ export function takeOverAutomationCommitted(
   id: string,
 ): TaskStoreEffect<Option.Option<AutomationCommitted>> {
   return Effect.gen(function* () {
-    const [written] = yield* writeTakenOver({ userId, id, now: yield* DateTime.nowAsDate });
+    const written = yield* writeTakenOver({ userId, id, now: yield* DateTime.nowAsDate });
 
-    if (written === undefined) return Option.none();
-
-    return Option.map(yield* readWritten(userId, id), (taken) => ({
-      automation: taken,
-      txid: written.txid,
-    }));
+    return Option.map(written, committedOf);
   });
 }
 

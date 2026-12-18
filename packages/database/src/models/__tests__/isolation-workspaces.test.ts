@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AUTOMATION_ACTION,
@@ -20,6 +20,7 @@ import {
 import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Redacted, Result } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import {
@@ -55,6 +56,7 @@ import {
 import {
   automationRunPayload,
   createAutomation,
+  createAutomationCommitted,
   deleteAutomation,
   integrationAutomationsOn,
   listAutomationRuns,
@@ -64,6 +66,7 @@ import {
   recordAutomationRun,
   takeOverAutomationCommitted,
   updateAutomation,
+  updateAutomationCommitted,
 } from "../automation-store.js";
 import { chiefsOfStaffServing, ensureChiefOfStaff } from "../chief-of-staff.js";
 import { githubMentionMember, githubMentionWorkspace } from "../github-mention-store.js";
@@ -1605,6 +1608,82 @@ it.layer(getTestDB())(
                   enabled: automation.enabled,
                 })),
                 Option.some({ userId: owner, enabled: false }),
+              );
+            }),
+        );
+
+        it.effect(
+          "creating, updating, and taking over an automation return the row written by the statement without re-reading outside it",
+          () =>
+            Effect.gen(function* () {
+              const owner = yield* openAccount;
+              const creator = yield* openAccount;
+              const workspaceId = yield* openWorkspace(owner);
+              yield* joinWorkspace(workspaceId, creator);
+
+              const sql = yield* SqlClient.SqlClient;
+              const suffix = randomUUID().replaceAll("-", "");
+              const fnName = `mutate_automation_after_write_${suffix}`;
+              const triggerName = `trg_${fnName}`;
+
+              yield* Effect.ensuring(
+                Effect.gen(function* () {
+                  yield* sql.unsafe(`
+                    create function ${fnName}() returns trigger as $$
+                    begin
+                      if new.organization_id = '${workspaceId}' then
+                        if new.user_id = '${owner}' and new.name <> 'mutated-on-takeover' then
+                          update automation set name = 'mutated-on-takeover' where id = new.id;
+                        elsif new.user_id <> '${owner}' and new.name <> 'mutated-after-write' then
+                          update automation set name = 'mutated-after-write' where id = new.id;
+                        end if;
+                      end if;
+                      return new;
+                    end;
+                    $$ language plpgsql
+                  `);
+                  yield* sql.unsafe(`
+                    create trigger ${triggerName}
+                    after insert or update on automation
+                    for each row execute function ${fnName}()
+                  `);
+
+                  const created = Option.getOrThrow(
+                    yield* createAutomationCommitted(creator, {
+                      ...nightly(workspaceId),
+                      name: "Created name",
+                    }),
+                  );
+
+                  expect(created.automation.name).toBe("Created name");
+                  expect(created.txid).toMatch(/^\d+$/u);
+
+                  const updated = Option.getOrThrow(
+                    yield* updateAutomationCommitted(creator, created.automation.id, {
+                      name: "Updated name",
+                    }),
+                  );
+
+                  expect(updated.automation.name).toBe("Updated name");
+                  expect(updated.txid).toMatch(/^\d+$/u);
+
+                  yield* leaveWorkspace(workspaceId, creator);
+
+                  const taken = Option.getOrThrow(
+                    yield* takeOverAutomationCommitted(owner, created.automation.id),
+                  );
+
+                  expect(taken.automation.userId).toBe(owner);
+                  expect(taken.automation.enabled).toBe(false);
+                  expect(taken.automation.name).toBe("mutated-after-write");
+                  expect(taken.txid).toMatch(/^\d+$/u);
+                }),
+                sql
+                  .unsafe(`drop trigger if exists ${triggerName} on automation`)
+                  .pipe(
+                    Effect.andThen(sql.unsafe(`drop function if exists ${fnName}()`)),
+                    Effect.ignore,
+                  ),
               );
             }),
         );
