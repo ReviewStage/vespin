@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
   createAgent,
@@ -526,6 +526,51 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
               "| `0:01` | Click Accept invite | This invite has expired | Hunter Park joined Acme |",
             ),
         );
+      }),
+  );
+
+  it.effect(
+    "a line or caption with a closing keyword before a reference writes nothing, and names the phrase",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(48);
+
+        const refusals = [
+          {
+            lines: [LINES[0], "Fails shared with main (fix #15358/#15359)."],
+            reason:
+              'Not written: line 2 says "fix #15358", which GitHub reads as closing #15358 when this pull request merges. Write "see #15358" to refer to it.',
+          },
+          {
+            lines: LINES,
+            media: [
+              { id: yield* keptBeside(opened.target, 1, true), caption: "Closes: Acme/Relay#9" },
+            ],
+            reason:
+              'Not written: the caption of media 1 says "Closes: Acme/Relay#9", which GitHub reads as closing Acme/Relay#9 when this pull request merges. Write "see Acme/Relay#9" to refer to it.',
+          },
+        ];
+
+        for (const { reason, ...asked } of refusals) {
+          const github = repository(ASSETS.STANDS);
+
+          const result = yield* post(opened, github, {
+            repository: RELAY_FULL_NAME,
+            number: NUMBER,
+            ...asked,
+          });
+
+          expect(result).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason });
+          expect(github.sent).toEqual([]);
+        }
+
+        const written = yield* post(opened, repository(ASSETS.STANDS), {
+          repository: RELAY_FULL_NAME,
+          number: NUMBER,
+          lines: ["Fails shared with main, see #15358; the prefix #3 stays."],
+        });
+
+        expect(written.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
       }),
   );
 });
