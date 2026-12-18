@@ -17,7 +17,7 @@ import {
   type ButtonCorners,
   IconButton,
 } from "../button/button.js";
-import { SpinnerRing } from "../spinner/spinner.js";
+import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
@@ -245,7 +245,15 @@ export function CallShareButton({
       <IconButton
         variant={BUTTON_VARIANT.QUIET}
         corners={corners}
-        icon={starting ? <SpinnerRing /> : sharing ? <GLYPH.STOP /> : <GLYPH.SCREEN_SHARE />}
+        icon={
+          starting ? (
+            <SpinnerRing size={SPINNER_SIZE.INLINE} />
+          ) : sharing ? (
+            <GLYPH.STOP />
+          ) : (
+            <GLYPH.SCREEN_SHARE />
+          )
+        }
         label={label}
         pressed={sharing}
         onClick={"onShare" in share ? share.onShare : share.onStop}
