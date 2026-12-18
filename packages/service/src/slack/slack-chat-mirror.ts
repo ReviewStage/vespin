@@ -58,7 +58,7 @@ import {
   slackMarkdownBlock,
   slackOpenInBlock,
 } from "./slack-markdown.js";
-import { slackUsergroupsNamed } from "./slack-mention-names.js";
+import { slackMentionsNamed } from "./slack-mention-names.js";
 import { withSlackMentions } from "./slack-message-tool.js";
 import { slackPageFilesOf } from "./slack-page-files.js";
 import type { SlackSender } from "./slack-sender.js";
@@ -339,12 +339,16 @@ export function managerWordsNamed(
   manager: Agent,
   text: string,
 ): Effect.Effect<string, StoreFailure, SlackBot | DatabaseServices> {
-  return slackUsergroupsNamed(
+  return slackMentionsNamed(
     Effect.gen(function* () {
       const bot = yield* (yield* SlackBot).forAgent(manager);
       const workspace = yield* workspaceStepOf(manager.userId, manager.organizationId);
 
-      return { workspace, usergroupHandles: bot.usergroupHandles };
+      return {
+        workspace,
+        slackCard: bot.userCard,
+        usergroupHandles: bot.usergroupHandles,
+      };
     }),
     text,
   );

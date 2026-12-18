@@ -1498,7 +1498,7 @@ it.layer(SUITE)("our Slack route", (it) => {
               clientKey: "call-2",
             },
             unparsedWire({
-              text: "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), <!subteam^S0123456790> <#C0123456789>.",
+              text: "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), <!subteam^S0123456790> <#C0123456789>. <@U0OUTSIDE> and <@U0NOBODY>, can you confirm, not `<@U0NOBODY>`?",
               thread_ts: root,
             }),
             () => Promise.reject(new Error("no sandbox")),
@@ -1521,7 +1521,7 @@ it.layer(SUITE)("our Slack route", (it) => {
               "C0001",
               "1700000003.000100",
               "Pricing",
-              "Friday, as planned, <@U0OUTSIDE>, cc <!subteam^S0123456789>, <!subteam^S0123456790> <#C0123456789>.",
+              "Friday, as planned, <@U0OUTSIDE>, cc <!subteam^S0123456789>, <!subteam^S0123456790> <#C0123456789>. <@U0OUTSIDE> and <@U0NOBODY>, can you confirm, not `<@U0NOBODY>`?",
             ],
             ["C0001", "1700000003.000100", "Ada Lovelace", "Thanks !channel!"],
           ],
@@ -1546,7 +1546,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         assert.equal(
           managerAnswer?.text,
-          "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), [@design](mention://slack-usergroup/S0123456790) <#C0123456789>.",
+          "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), [@design](mention://slack-usergroup/S0123456790) <#C0123456789>. [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png) and [@U0NOBODY](mention://slack-user/U0NOBODY), can you confirm, not `<@U0NOBODY>`?",
         );
 
         assert.match(
