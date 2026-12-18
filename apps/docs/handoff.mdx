@@ -1,29 +1,29 @@
 ---
 title: "Handoff"
-description: "Go on with a teammate's agent, and whose plan and Mac it uses"
+description: "Pick up a teammate's agent, and whose plan and Mac it uses"
 ---
 
-Anyone in the workspace can open a teammate's agent, and most agents can be messaged and taken up by anyone too. What changes is whose plan pays and whose Mac its terminal commands reach.
+Anyone in the workspace can open a teammate's agent, and most agents take messages from anyone. A handoff changes two things: whose plan pays, and whose Mac gets its terminal commands.
 
 ## Message a teammate's agent
 
-A message you send to a teammate's agent runs on its starter's plan or API key, not yours. The model chip's menu says whose plan pays.
+A message you send to a teammate's agent runs on its starter's plan or API key, not yours. The model chip's menu shows whose plan pays.
 
-The agent's [integrations](/integrations) are its starter's own accounts, and it uses them whoever messages it.
+The agent's [integrations](/integrations) are its starter's accounts. It uses them no matter who messages it.
 
 ## Go on as yourself
 
 To keep going on your own plan, start your own agent from theirs:
 
 - **Fork to new agent**, on any of its messages, starts your agent with the conversation up to that message. Their agent keeps running.
-- **Continue in new agent**, offered once the agent's session ends or its context runs out, starts your agent with the whole conversation and its work, and stops theirs.
+- **Continue in new agent** shows once the agent's session ends or its context runs out. It starts your agent with the whole conversation and its work, and stops theirs.
 
-Either way the new agent is yours. It runs and bills on your plan, uses your integrations, and is listed with you as its starter. To take over a teammate's agent, fork it from its newest message.
+Either way, the new agent is yours. It runs and bills on your plan, uses your integrations, and lists you as its starter. To take over a teammate's agent, fork it from its newest message.
 
 ## Where terminal commands go
 
-An agent's terminal commands go to the machine picked for that agent, if there is one. Otherwise they go to the default Mac of its task's assignee, or of its starter if no one is assigned. Assign the task to yourself to move commands to your Mac. Your Mac's **Terminal commands** setting still decides whether they run. See [Machines](/machines#terminal-commands).
+An agent's terminal commands go to the machine picked for that agent, if there is one. Otherwise they go to the default Mac of the task's assignee, or of the agent's starter when no one is assigned. Assign the task to yourself to move commands to your Mac. Your Mac's **Terminal commands** setting still decides whether they run. See [Machines](/machines#terminal-commands).
 
 ## Limits
 
-- To continue or fork an agent that runs on a teammate's machine, pick **Cloud** or one of your own machines under **Machine** in the new agent's box. It starts from the branch the agent pushed.
+- To continue or fork an agent that runs on a teammate's machine, pick **Cloud** or one of your own machines under **Machine** in the new agent's box. The new agent starts from the branch the old one pushed.

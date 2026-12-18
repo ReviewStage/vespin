@@ -16,7 +16,7 @@ const FENCE = /^\s*(```|~~~)/u;
 const TABLE_HEADER = ["Input", "Type", "Description"] as const;
 const TABLE_DELIMITER = /^:?-{3,}:?$/u;
 const LIMIT_NOTE = /^\([^()]*\)$/u;
-const STATED_MAXIMUM = /(?:–|up to )(\d+)/u;
+const STATED_MAXIMUM = /\bto (\d+)/u;
 const REQUIRED = /, required$/u;
 const UNESCAPED_PIPE = /(?<!\\)\|/u;
 
@@ -245,7 +245,7 @@ function boundsLabel(described: JsonSchemaNode): string {
           ? [node.minimum, node.maximum, ""]
           : [undefined, undefined, ""];
 
-  if (low !== undefined && high !== undefined) return ` (${low}–${high}${unit})`;
+  if (low !== undefined && high !== undefined) return ` (${low} to ${high}${unit})`;
 
   if (high !== undefined) return ` (up to ${high}${unit})`;
 
