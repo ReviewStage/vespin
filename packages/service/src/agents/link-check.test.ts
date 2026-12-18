@@ -157,7 +157,25 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("a link an agent sen
 
       expect(opened).toEqual(Result.succeed(`See [@Seats](${thread}).`));
 
+      const elsewhere = yield* openWorkspace(sender.userId);
+      const away = yield* createTask(sender.userId, { name: "Billing", organizationId: elsewhere });
+      const awayAgentId = yield* openTaskAgent(sender.userId, elsewhere, away.id);
+
+      const postedAway = Result.getOrThrow(
+        yield* postInboxThread(
+          { userId: sender.userId, taskId: away.id, agentId: awayAgentId },
+          {
+            key: "invoice-terms",
+            title: "Change the invoice terms",
+            body: "Change the invoice terms to net 30.",
+            ask: { type: INBOX_ASK.DO, steps: [] },
+            needsReply: false,
+          },
+        ),
+      );
+
       const missing = [
+        `${home}/inbox/${postedAway.id}`,
         `${home}/inbox/${randomUUID()}`,
         `${home}/task/${task.id}/inbox/${randomUUID()}/message/${randomUUID()}`,
         `${home}/agent/${agentId}/inbox/${randomUUID()}`,
