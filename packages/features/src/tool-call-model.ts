@@ -1987,9 +1987,13 @@ export function targetLink(target: ToolTarget, place: TargetPlace): string | und
     case TOOL_TARGET.PAGE: {
       const taskId = place.holder?.taskId;
 
-      return taskId === undefined
+      if (taskId !== undefined) {
+        return linked({ kind: LINK_DESTINATION.PAGE, taskId: taskId, pageId: target.page });
+      }
+
+      return place.agentId === undefined
         ? undefined
-        : linked({ kind: LINK_DESTINATION.PAGE, taskId: taskId, pageId: target.page });
+        : linked({ kind: LINK_DESTINATION.PAGE, agentId: place.agentId, pageId: target.page });
     }
 
     case TOOL_TARGET.INBOX:
