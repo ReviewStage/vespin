@@ -5,6 +5,7 @@ import {
   LANDING_SCENE,
   LandingBackedBy,
   LandingFacts,
+  LandingFaq,
   LandingMore,
   LandingPage,
   LandingSection,
@@ -113,6 +114,22 @@ function Landing(): React.JSX.Element {
             icon: <TerminalIcon />,
             title: "MCP and CLI",
             words: "Work from Claude Code, Codex, Cursor, or your terminal.",
+          },
+        ]}
+      />
+      <LandingFaq
+        title="Questions"
+        lead="Each answer stays in the page while it is folded."
+        items={[
+          {
+            id: "what",
+            question: `What is ${PRODUCT_NAME}?`,
+            answer: <p>A workspace where a team and its coding agents work through tasks.</p>,
+          },
+          {
+            id: "install",
+            question: "How do I install it?",
+            answer: <p>Download the Mac app, or sign in on the web.</p>,
           },
         ]}
       />
