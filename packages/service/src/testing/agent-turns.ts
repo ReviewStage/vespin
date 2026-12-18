@@ -24,6 +24,23 @@ export const endedAt = (
   failure: TurnFailure = TURN_FAILURE.MODEL,
   failureDetail?: string,
 ) =>
+  endedSaying(
+    agent,
+    status,
+    at,
+    said === undefined ? undefined : (answer) => answer.text(said),
+    failure,
+    failureDetail,
+  );
+
+export const endedSaying = (
+  agent: Agent,
+  status: RunStatus,
+  at: number,
+  says?: (answer: AssistantMessageBuilder) => void,
+  failure: TurnFailure = TURN_FAILURE.MODEL,
+  failureDetail?: string,
+) =>
   Effect.gen(function* () {
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
     const target = { userId: agent.userId, conversationId: agent.conversationId };
@@ -43,12 +60,12 @@ export const endedAt = (
       at: at - 1,
     });
 
-    if (said !== undefined) {
+    if (says !== undefined) {
       const answer = new AssistantMessageBuilder();
       answer.stepStart();
       answer.text("Reading the description first.");
       answer.stepStart();
-      answer.text(said);
+      says(answer);
 
       yield* writer.consume(target, {
         ...turn,
