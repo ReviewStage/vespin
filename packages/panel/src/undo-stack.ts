@@ -613,9 +613,11 @@ export function pressTakeBack<Doors, Change, Answer, TakenBack>(
   });
 
   return answered.then((answer) => {
-    const refusal = taken ? undefined : write.refused(change, answer);
+    const refusal = write.refused(change, answer);
 
     if (refusal === undefined) return false;
+
+    if (taken) return true;
 
     if (refusal.whole) {
       undoLine.setState((now) => ({ ...now, undo: now.undo.filter((each) => each !== entry) }));

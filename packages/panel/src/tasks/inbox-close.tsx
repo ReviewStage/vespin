@@ -168,22 +168,26 @@ const RESOLVE_WRITE = {
 export function useInboxResolver(): InboxResolver {
   const { mutateAsync: close } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_CLOSE));
   const { mutateAsync: takeBack } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_TAKE_BACK));
-  const out = useRef(new Set<string>());
+  const out = useRef(new Map<string, Set<() => void>>());
 
   return useCallback(
     (items: readonly InboxFields[], words?: string, onRefused?: () => void) => {
-      const open = items.filter(
-        (item) => item.status === INBOX_STATUS.OPEN && !out.current.has(item.id),
-      );
+      const open = items.filter((item) => item.status === INBOX_STATUS.OPEN);
+      const refusals = onRefused === undefined ? [] : [onRefused];
 
-      if (open.length === 0) return;
+      for (const item of open) for (const each of refusals) out.current.get(item.id)?.add(each);
+      const fresh = open.filter((item) => !out.current.has(item.id));
 
-      for (const item of open) out.current.add(item.id);
-      const resolving = { items: open, keys: open.map(() => crypto.randomUUID()), words };
+      if (fresh.length === 0) return;
+
+      for (const item of fresh) out.current.set(item.id, new Set(refusals));
+      const resolving = { items: fresh, keys: fresh.map(() => crypto.randomUUID()), words };
       void pressTakeBack(RESOLVE_WRITE, { close, takeBack }, resolving).then((refused) => {
-        for (const item of open) out.current.delete(item.id);
+        const waiting = new Set(fresh.flatMap((item) => [...(out.current.get(item.id) ?? [])]));
 
-        if (refused) onRefused?.();
+        for (const item of fresh) out.current.delete(item.id);
+
+        if (refused) for (const each of waiting) each();
       });
     },
     [close, takeBack],
