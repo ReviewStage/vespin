@@ -586,7 +586,7 @@ if ((privacy_words > privacy_word_budget)); then
 fi
 
 concurrent_migrations=$(git -C "$APP_REPO_ROOT" ls-files 'packages/database/migrations/*.sql' | while IFS= read -r file; do
-    perl -0777 -pe 's{/\*.*?\*/}{"\n" x ($& =~ tr/\n//)}gse; s/--[^\n]*//g' "$APP_REPO_ROOT/$file" | grep -niE '\bCONCURRENTLY\b' | sed "s|^|$file:|" || true
+    perl -0777 -pe 's{(\x27(?:[^\x27]|\x27\x27)*\x27)|/\*.*?\*/|--[^\n]*}{defined $1 ? $1 : "\n" x ($& =~ tr/\n//)}gse' "$APP_REPO_ROOT/$file" | grep -niE '\bCONCURRENTLY\b' | sed "s|^|$file:|" || true
 done)
 if [[ -n "$concurrent_migrations" ]]; then
     printf 'error: migrations run inside one transaction, so CONCURRENTLY is invalid in migration SQL:\n%s\n' \
@@ -601,7 +601,16 @@ if [[ -n "$forbidden_tracked" ]]; then
     exit 1
 fi
 
-json_schema_make=$(git -C "$APP_REPO_ROOT" grep -n 'JSONSchema\.make' -- 'packages/**/*.ts' 'packages/**/*.tsx' 'apps/**/*.ts' 'apps/**/*.tsx' || true)
+member_access() {
+    local pattern=$1
+    shift
+    git -C "$APP_REPO_ROOT" grep -lzE "${pattern%%\\s*}" -- "$@" | while IFS= read -r -d '' file; do
+        perl -0777 -ne 'while (/'"$pattern"'/g) { printf "%s:%d: %s\n", $ARGV, 1 + (substr($_, 0, $-[0]) =~ tr/\n//), $& =~ s/\s+//gr }' \
+            "$APP_REPO_ROOT/$file" | sed "s|^$APP_REPO_ROOT/||"
+    done || true
+}
+
+json_schema_make=$(member_access '\bJSONSchema\s*\.\s*make\b' 'packages/**/*.ts' 'packages/**/*.tsx' 'apps/**/*.ts' 'apps/**/*.tsx')
 if [[ -n "$json_schema_make" ]]; then
     printf 'error: use @repo/wire JSON Schema helpers instead of Effect JSONSchema.make:\n%s\n' \
         "$json_schema_make" >&2
@@ -615,7 +624,7 @@ if [[ -n "$mobile_use_dom" ]]; then
     exit 1
 fi
 
-host_layer_merge=$(git -C "$APP_REPO_ROOT" grep -nE 'Layer\.merge(All)?\b' -- 'packages/host/src/compose-host.ts' || true)
+host_layer_merge=$(member_access '\bLayer\s*\.\s*merge(All)?\b' 'packages/host/src/compose-host.ts')
 if [[ -n "$host_layer_merge" ]]; then
     printf 'error: packages/host/src/compose-host.ts builds layers sequentially for reverse teardown, never via Layer.merge:\n%s\n' \
         "$host_layer_merge" >&2
@@ -728,7 +737,8 @@ node --input-type=module -e '
     if (!existsSync(pkgPath)) continue;
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
     const walk = (value, key = "") => {
-      if (typeof value === "string" && key !== "types" && value.endsWith(".ts")) {
+      if (key === "types") return;
+      if (typeof value === "string" && value.endsWith(".ts")) {
         tsExports.push(`packages/${dir}/package.json (${key}): ${value}`);
       } else if (value && typeof value === "object") {
         for (const [childKey, childValue] of Object.entries(value)) walk(childValue, childKey);
