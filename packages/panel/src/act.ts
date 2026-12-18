@@ -45,7 +45,9 @@ class ActRefusal extends Error {
 function stagedAnswer(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
-): { readonly answer: PortActResult<PortActKind> } | undefined {
+):
+  | { readonly answer: PortActResult<PortActKind> | Promise<PortActResult<PortActKind>> }
+  | undefined {
   const fixture = loadedTasksFixture();
 
   if (fixture === undefined) return undefined;
