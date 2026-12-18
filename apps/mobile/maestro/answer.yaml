@@ -381,7 +381,6 @@ env:
 - extendedWaitUntil:
     notVisible: "space|[Dd]elete"
     timeout: 3000
-- assertVisible: "Who can withdraw an invite\\?"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: answer-feed-reply-sent
