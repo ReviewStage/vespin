@@ -108,7 +108,7 @@ function refusal(method: SlackMethod, error: string | undefined, reasons: readon
   });
 }
 
-export function readSlackAnswer<A>(method: SlackMethod, schema: Schema.Codec<A, unknown>) {
+function readSlackAnswer<A>(method: SlackMethod, schema: Schema.Codec<A, unknown>) {
   return flow(
     Schema.decodeUnknownEffect(schema),
     Effect.mapError(() => new SlackCallFailure({ method, outcome: SLACK_CALL_OUTCOME.UNREADABLE })),
