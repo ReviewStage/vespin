@@ -82,8 +82,9 @@ never hand-build one. A missing control or variant is added there.
   across shadow roots). Wrap any new surface showing user content or secrets
   in `ReplayPrivate`.
 - The iOS app's replay (`apps/mobile/src/crash-reports.ts`) masks everything.
-- PR media goes only to the `pr-assets` branch and shows only fixture or test
-  data: never a transcript, customer data, a credential, or a member's screen.
+- PR media goes to the public Vercel Blob store for a public repository and to
+  the `pr-assets` branch for a private one, and shows only fixture or test data:
+  never a transcript, customer data, a credential, or a member's screen.
 - Never add to this file (`AGENTS.md`, which `CLAUDE.md` links to) unless the
   user explicitly approved the addition. Keep entries in AGENTS.md and
   PRIVACY.md to 1–2 plain sentences by category or invariant — never
