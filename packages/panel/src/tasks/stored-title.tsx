@@ -1,5 +1,6 @@
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
+  FEED_ENTRY,
   type FeedAgent,
   type FeedEntry,
   feedEntryStartTitle,
@@ -7,11 +8,17 @@ import {
   feedEntryTitle,
 } from "@repo/features/inbox-feed-model";
 import { START_TITLE_PIECE, type StartTitlePiece } from "@repo/features/inbox-wire";
+import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import { LINK_PIECE, type LinkPiece } from "@repo/features/mention-link";
 import { namedPlainLinks, type PlainLinkNames } from "@repo/features/place-chip-model";
 import { storedTitle, storedTitlePieces } from "@repo/features/plain-words";
+import { PICTURE_STATE, pictureStateOf } from "@repo/ui/picture-read";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode } from "react";
+import { pictureQuery } from "../picture-query.js";
+import { useAgentPictureDoor } from "./agent-pictures.js";
+import { chatFileChips } from "./chat-file-chips.js";
 import { WordFileChip } from "./file-chips.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
@@ -44,22 +51,47 @@ export function useStoredTitle(title: string): DrawnTitle {
   return storedTitleDrawn(title, useMentionDoors(), usePlainLinkNames());
 }
 
-function startPieceDrawn(
-  piece: StartTitlePiece,
-  doors: MentionDoors,
-  links: PlainLinkNames,
-): ReactNode {
-  if (piece.kind !== START_TITLE_PIECE.FILE) return pieceDrawn(piece, doors, links);
-  const { name, mediaType } = piece;
+function StartFileChip({
+  root,
+  name,
+  mediaType,
+}: {
+  root: ManagerThreadMessage;
+  name: string;
+  mediaType: string | undefined;
+}): ReactNode {
+  const kept = chatFileChips(root).find((file) => file.name === name);
+  const door = useAgentPictureDoor(root.agentId);
+  const pictureId = kept?.mediaType.startsWith("image/") === true ? kept.pictureId : undefined;
+
+  const read = pictureStateOf(
+    useQuery(
+      pictureQuery(door.owner, pictureId ?? "", pictureId === undefined ? undefined : door.read),
+    ).data,
+  );
+
+  const url = read.kind === PICTURE_STATE.READY ? read.url : (kept?.url ?? "");
+  const type = kept?.mediaType ?? mediaType;
 
   return (
     <ReplayPrivate>
       <WordFileChip
         name={name}
-        file={mediaType === undefined ? undefined : { name, mediaType, url: "" }}
+        file={type === undefined ? undefined : { name, mediaType: type, url }}
       />
     </ReplayPrivate>
   );
+}
+
+function startPieceDrawn(
+  piece: StartTitlePiece,
+  root: ManagerThreadMessage,
+  doors: MentionDoors,
+  links: PlainLinkNames,
+): ReactNode {
+  if (piece.kind !== START_TITLE_PIECE.FILE) return pieceDrawn(piece, doors, links);
+
+  return <StartFileChip root={root} name={piece.name} mediaType={piece.mediaType} />;
 }
 
 export function useFeedTitle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
@@ -83,10 +115,10 @@ export function useFeedTitle<Holder, Item extends InboxRow, Agent extends FeedAg
   return {
     words,
     drawn:
-      started === undefined
+      started === undefined || entry.kind !== FEED_ENTRY.MANAGER_THREAD
         ? words
         : started.map((piece, at) => (
-            <Fragment key={at}>{startPieceDrawn(piece, doors, links)}</Fragment>
+            <Fragment key={at}>{startPieceDrawn(piece, entry.thread.root, doors, links)}</Fragment>
           )),
   };
 }

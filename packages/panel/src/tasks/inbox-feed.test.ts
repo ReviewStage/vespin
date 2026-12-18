@@ -1032,7 +1032,18 @@ test("the Inbox opens again on the view the reader last chose, once the window i
   expect(chosen?.textContent).toBe("Feed");
 });
 
-test("a Manager's thread with no title draws its first line's picture and mention as chips", async () => {
+test("a Manager's thread with no title draws its first line's picture, with its thumbnail, and mention as chips", async () => {
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_PICTURE]: ({ pictureId }) =>
+      Promise.resolve(
+        pictureId === "picture-page"
+          ? { contentType: "image/png", base64: "iVBORw0KGgo=" }
+          : { failure: "not-found" },
+      ),
+  });
+
   const thread = managerThread(
     6,
     `T[Picture 1]his page broke, ask [@Digest](https://vespin.dev/${ACME.slug}/agent/${AGENT.id})`,
@@ -1064,6 +1075,9 @@ test("a Manager's thread with no title draws its first line's picture and mentio
     ),
   ).toEqual(["Picture 1", "Digest"]);
   expect(title?.textContent).not.toMatch(/\[Picture 1\]/u);
+  expect(
+    [...(title?.querySelectorAll<HTMLImageElement>("img") ?? [])].map((picture) => picture.src),
+  ).toEqual(["data:image/png;base64,iVBORw0KGgo="]);
 });
 
 test("a Manager's thread card says Slack, linking the Slack thread, only where the thread is mirrored there", async () => {
