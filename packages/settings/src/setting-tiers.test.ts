@@ -23,7 +23,7 @@ test("a setup card opens the Settings place and workspace it carries, even for a
         workspaceId: "workspace-b",
       },
     }),
-  ).toEqual({
+  ).toStrictEqual({
     link: { page: "environment", workspaceId: "workspace-b" },
     anchor: "environment-variables",
   });
@@ -35,7 +35,7 @@ test("a setup card for an account page leaves the workspace where the member has
       key: "a-row-from-a-later-release",
       destination: { page: "agents", anchor: "always-allowed", workspaceId: "workspace-b" },
     }),
-  ).toEqual({ link: { page: "agents" }, anchor: "always-allowed" });
+  ).toStrictEqual({ link: { page: "agents" }, anchor: "always-allowed" });
 });
 
 test("workingStyleFrom falls back to Check with me on unknown values", () => {
