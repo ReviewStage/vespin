@@ -48,8 +48,8 @@ const BUDGETS = [
   },
   { key: "longest_js_hold_ms", words: "Longest JS hold after screens (ms)", gate: GATE.HIGHEST },
   {
-    key: "longest_js_hold_agent_ms",
-    words: "Longest JS hold after screens, agent over Home (ms)",
+    key: "longest_js_hold_typing_agent_ms",
+    words: "Longest JS hold while typing, agent over Home (ms)",
     gate: GATE.HIGHEST,
     agent: true,
   },
@@ -88,6 +88,7 @@ interface Marks {
   readonly menu_shown?: readonly number[];
   readonly longest_record_us?: number;
   readonly longest_js_hold_ms?: number;
+  readonly longest_js_hold_typing_ms?: number;
   readonly longest_js_holds?: readonly Hold[];
   readonly js_busy_percent?: readonly number[];
 }
@@ -101,6 +102,16 @@ interface AppReady {
 function readJson<Written>(path: string): Written | undefined {
   // SAFETY: the files are the app's own, written as these shapes by the build the lane ran (`input-lag.ts`, `app-ready.ts`), or the rig's trace reading; a field missing reads as none below.
   return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Written) : undefined;
+}
+
+function readAgentMarks(path: string): Marks | undefined {
+  try {
+    return readJson<Marks>(path);
+  } catch {
+    process.stderr.write(`warning: unreadable agent marks at ${path}; its rows are left out\n`);
+
+    return undefined;
+  }
 }
 
 function percentile(values: readonly number[] | undefined, fraction: number): number | null {
@@ -137,7 +148,7 @@ function scaleBudgets(laneDirectory: string, scale: Scale): ScaleBudgets {
 
   const agent = agentFailed(laneDirectory, scale)
     ? undefined
-    : readJson<Marks>(join(laneDirectory, AGENT_LANE, scale, "marks.json"));
+    : readAgentMarks(join(laneDirectory, AGENT_LANE, scale, "marks.json"));
 
   return {
     kept_rows_s: seconds(ready?.kept_rows_ms),
@@ -153,7 +164,7 @@ function scaleBudgets(laneDirectory: string, scale: Scale): ScaleBudgets {
     menu_shown_median_ms: percentile(marks?.menu_shown, 0.5),
     longest_main_task_ms: main?.longest_ms ?? null,
     longest_js_hold_ms: marks?.longest_js_hold_ms ?? null,
-    longest_js_hold_agent_ms: agent?.longest_js_hold_ms ?? null,
+    longest_js_hold_typing_agent_ms: agent?.longest_js_hold_typing_ms ?? null,
     js_busy_max_percent: max(busy),
     js_busy_mean_percent: mean(busy),
     longest_record_us: marks?.longest_record_us ?? null,

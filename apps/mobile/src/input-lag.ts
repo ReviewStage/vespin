@@ -14,6 +14,7 @@ import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { LAUNCH_PHASE, type LaunchPhase, launchPhaseMs, sinceLaunch } from "./launch-phases.js";
 import { hearInputs } from "./native-interactions-module.js";
 import { RIG_FILE, writeRigFile } from "./rig-files.js";
+import { hearTypedKey, hearTypingHold, typingHold, typingHoldMs } from "./rig-typing-hold.js";
 import { keepTapEnd, TOUCH_ENDS } from "./taps.js";
 
 const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
@@ -71,6 +72,7 @@ interface RigMarks {
   longest_record_us: number;
   longest_js_hold_ms: number;
   longest_js_holds: RigHold[];
+  longest_js_hold_typing_ms: number | undefined;
   js_busy_percent: number[];
 }
 
@@ -107,9 +109,12 @@ const rig: RigMarks | undefined = ON_RIG
       longest_record_us: 0,
       longest_js_hold_ms: 0,
       longest_js_holds: [],
+      longest_js_hold_typing_ms: undefined,
       js_busy_percent: [],
     }
   : undefined;
+
+const typing = ON_RIG ? typingHold() : undefined;
 
 function percentile95(lags: readonly number[]): number {
   const sorted = [...lags].sort((left, right) => left - right);
@@ -263,6 +268,8 @@ export function noteKey(typedAt: number, field: KeyField): void {
   stretch.lags.push(lag);
   stretch.lastAt = heardAt;
   rig?.key_lag.push(productLagMilliseconds(lag));
+
+  if (typing !== undefined) hearTypedKey(typing, typedAt, heardAt);
   noteFirstInput(INPUT_MARK.FIRST_KEY, typedAt);
 
   if (!endWatched) watchStretchEnd();
@@ -280,6 +287,8 @@ function startRig(marks: RigMarks): void {
     const now = performance.now();
     const held = Math.max(0, now - lastBeat - RIG_BEAT_MS);
     windowHeld += held;
+
+    if (typing !== undefined) hearTypingHold(typing, lastBeat + RIG_BEAT_MS, now);
 
     if (screensMountedAt !== undefined) {
       const startedAt = Math.max(lastBeat + RIG_BEAT_MS, screensMountedAt);
@@ -310,6 +319,7 @@ function startRig(marks: RigMarks): void {
   taps.observe(watch);
   setInterval(() => {
     marks.longest_js_holds = holdsPlaced();
+    marks.longest_js_hold_typing_ms = typing === undefined ? undefined : typingHoldMs(typing);
     writeRigFile(RIG_FILE.MARKS, JSON.stringify(marks));
   }, RIG_WRITE_EVERY_MS);
 }
