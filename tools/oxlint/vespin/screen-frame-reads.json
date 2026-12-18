@@ -1,0 +1,14 @@
+{
+  "packages/panel/src/tasks/use-dictation.ts": {
+    "names": ["MediaRecorder"],
+    "reason": "Dictation records the microphone's audio track for transcription; no video track reaches it."
+  },
+  "packages/panel/src/tasks/use-dictation.test.ts": {
+    "names": ["MediaRecorder"],
+    "reason": "The dictation test stands a fake recorder in for the global `MediaRecorder`."
+  },
+  "apps/catalog/src/examples/video-player.tsx": {
+    "names": ["captureStream", "MediaRecorder"],
+    "reason": "The catalog's video player example records a canvas it draws itself into a sample WebM; no capture reaches it."
+  }
+}
