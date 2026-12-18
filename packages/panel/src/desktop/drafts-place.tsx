@@ -213,14 +213,17 @@ function useDraftEditor(
       const agent = agents.get(place.agentId);
 
       if (agent !== undefined && isManager(agent)) {
-        tasks.agentView.onOpen(place.agentId);
         void queryClient
           .fetchQuery(inboxItemHomeQueryOptions(place.itemId))
           .then((answer) => {
+            tasks.agentView.onOpen(place.agentId);
+
             if ("failure" in answer || answer.messageId === undefined) return;
             tasks.onRevealMessage(messagePlace(place.agentId, place.taskId, answer.messageId));
           })
-          .catch(() => undefined);
+          .catch(() => {
+            tasks.agentView.onOpen(place.agentId);
+          });
 
         return;
       }
