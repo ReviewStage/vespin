@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { TIP_CLIP_CDN_PREFIX } from "../../packages/panel/src/tips/tip-clips.ts";
 import { THEMES } from "./driver.ts";
 import { REPOSITORY_ROOT } from "./see-fixture.ts";
 import {
@@ -138,6 +139,14 @@ export async function uploadTipClips(
           contentType: CONTENT_TYPE[kind],
           token,
         });
+
+        const expectedUrl = `${TIP_CLIP_CDN_PREFIX}${hashedName}`;
+
+        if (result.url !== expectedUrl) {
+          throw new Error(
+            `${TOKEN_ENV} uploaded to ${result.url}, expected ${expectedUrl}; check that ${TOKEN_ENV} belongs to vespin-public-assets`,
+          );
+        }
 
         const existingPattern = new RegExp(
           `${escapeRegExp(id)}\\.${theme}\\.[0-9a-f]{${HASH_LENGTH}}\\.${kind}`,
