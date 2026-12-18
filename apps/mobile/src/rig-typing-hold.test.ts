@@ -34,6 +34,16 @@ describe("typingHoldMs", () => {
     expect(typingHoldMs(typing)).toBe(450);
   });
 
+  it("counts the hold the first key landed in when a later beat ran before the key was heard", () => {
+    const typing = typingHold();
+
+    hearTypingHold(typing, 9_800, 10_250);
+    hearTypingHold(typing, 10_350, 10_380);
+    hearTypedKey(typing, 10_000, 10_382);
+
+    expect(typingHoldMs(typing)).toBe(450);
+  });
+
   it("reads nothing before any key", () => {
     const typing = typingHold();
 

@@ -1,5 +1,7 @@
 const TYPING_TAIL_MS = 500;
 
+const HOLDS_BEFORE_KEYS_KEPT = 8;
+
 interface Hold {
   readonly endedAt: number;
   readonly ms: number;
@@ -10,11 +12,11 @@ export interface TypingHold {
   lastKeyAt: number;
   longest: number;
   pending: number;
-  beforeKeys: Hold | undefined;
+  beforeKeys: readonly Hold[];
 }
 
 export function typingHold(): TypingHold {
-  return { firstKeyAt: undefined, lastKeyAt: 0, longest: 0, pending: 0, beforeKeys: undefined };
+  return { firstKeyAt: undefined, lastKeyAt: 0, longest: 0, pending: 0, beforeKeys: [] };
 }
 
 export function hearTypingHold(typing: TypingHold, startedAt: number, endedAt: number): void {
@@ -23,7 +25,7 @@ export function hearTypingHold(typing: TypingHold, startedAt: number, endedAt: n
   if (ms <= 0) return;
 
   if (typing.firstKeyAt === undefined) {
-    typing.beforeKeys = { endedAt, ms };
+    typing.beforeKeys = [...typing.beforeKeys, { endedAt, ms }].slice(-HOLDS_BEFORE_KEYS_KEPT);
 
     return;
   }
@@ -40,13 +42,12 @@ export function hearTypingHold(typing: TypingHold, startedAt: number, endedAt: n
 export function hearTypedKey(typing: TypingHold, typedAt: number, heardAt: number): void {
   if (typing.firstKeyAt === undefined) {
     typing.firstKeyAt = typedAt;
-    const before = typing.beforeKeys;
 
-    if (before !== undefined && before.endedAt >= typedAt) {
-      typing.longest = Math.max(typing.longest, before.ms);
+    for (const before of typing.beforeKeys) {
+      if (before.endedAt >= typedAt) typing.longest = Math.max(typing.longest, before.ms);
     }
 
-    typing.beforeKeys = undefined;
+    typing.beforeKeys = [];
   }
 
   typing.lastKeyAt = Math.max(typing.lastKeyAt, heardAt);
