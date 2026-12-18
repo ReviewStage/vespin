@@ -636,6 +636,35 @@ if [[ -n "$forbidden_css_features" ]]; then
     exit 1
 fi
 
+anti_slop_suppression_baseline='3 apps/mobile/src/host/expo-file-system.ts
+2 apps/web/src/app/local-storage-file-system.ts
+1 packages/agent-runner/src/testing/fake-agy.ts
+1 packages/agent-runner/src/testing/fake-app-server.ts
+1 packages/host/src/compose-local-agents.test.ts
+1 packages/host/src/compose-this-mac-host.test.ts
+1 packages/host/src/node/armed-watch.ts
+1 packages/host/src/settings-store.test.ts
+1 packages/host/src/testing/memory-file-system.ts
+1 packages/host/src/testing/scripted-spawner.ts
+5 packages/ui-native/src/button.tsx
+1 packages/ui-native/src/card.tsx
+1 packages/ui-native/src/glass-bar.tsx
+1 packages/ui-native/src/home-tiles.tsx
+2 packages/ui-native/src/icon-picker.tsx
+4 packages/ui-native/src/manager-face-picker.tsx
+1 packages/ui-native/src/marks.tsx
+1 packages/ui-native/src/thread-page.tsx
+2 tools/oxlint/vespin/shared/press-guard.test.ts'
+anti_slop_suppression_counts=$(git -C "$APP_REPO_ROOT" grep -cE '(oxlint|eslint)-disable[-a-z]*[[:space:]].*anti-slop(-effect)?/' |
+    awk -F: '{ count = $NF; sub(/:[0-9]+$/, ""); print count " " $0 }' | LC_ALL=C sort -k2 || true)
+if [[ "$anti_slop_suppression_counts" != "$anti_slop_suppression_baseline" ]]; then
+    printf 'error: a disable comment must not silence an anti-slop rule; fix the code the rule flags instead.\n' >&2
+    printf 'Per-file counts differ from the allowlist in scripts/repository-checks.sh (- allowed, + found); lower an entry when a suppression is removed:\n' >&2
+    diff <(printf '%s\n' "$anti_slop_suppression_baseline") <(printf '%s\n' "$anti_slop_suppression_counts") | grep -E '^[<>]' |
+        sed -e 's/^</  -/' -e 's/^>/  +/' >&2 || true
+    exit 1
+fi
+
 node --input-type=module -e '
   import { readdirSync, readFileSync, existsSync } from "node:fs";
   const repository = process.argv[1];
