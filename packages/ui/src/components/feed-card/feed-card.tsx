@@ -196,7 +196,7 @@ function FeedCardPlace({
 }): React.JSX.Element {
   return (
     <span
-      className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact ps-channel-text text-caption ${unread ? "font-ui-semibold" : ""}`}
+      className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
     >
       {children}
     </span>
