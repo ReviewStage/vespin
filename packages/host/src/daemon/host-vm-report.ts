@@ -18,6 +18,7 @@ import {
   smolvmDeleteForcedOnConflict,
   smolvmMachinesListed,
 } from "../node/smolvm/smolvm-client.js";
+import { pruneSmolvmImageSeeds, sweepSmolvmScratch } from "./smolvm-disk.js";
 
 export const HOST_VM_REPORT = {
   EVERY: Duration.minutes(5),
@@ -55,6 +56,7 @@ export interface HostVmReportDependencies {
   readonly client: Pick<HostedDeviceAgentClient, "reportSandboxes">;
   readonly socket: string;
   readonly unknownFile: string;
+  readonly machines?: string | undefined;
   readonly guard: HostVmGuard;
   readonly forget: (name: string) => Effect.Effect<void>;
 }
@@ -111,9 +113,21 @@ export const hostVmsReported = (
   dependencies: HostVmReportDependencies,
 ): Effect.Effect<void, never, Reporter | HttpClient.HttpClient | FileSystem.FileSystem> =>
   Effect.gen(function* () {
-    const { deviceId, client, socket, unknownFile, guard, forget } = dependencies;
+    const { deviceId, client, socket, unknownFile, machines, guard, forget } = dependencies;
     const mark = guard.mark();
     const listed = yield* smolvmMachinesListed(socket);
+
+    if (machines !== undefined) {
+      const pausingVms = new Set(
+        listed
+          .filter((machine) => machine.state === SMOLVM_MACHINE_STATE.PAUSING)
+          .map((machine) => machine.name),
+      );
+
+      yield* Effect.ignore(sweepSmolvmScratch(machines, { pausingVms }));
+      yield* Effect.ignore(pruneSmolvmImageSeeds(machines));
+    }
+
     const kept = yield* unknownSeenRead(unknownFile, deviceId);
     const now = yield* Clock.currentTimeMillis;
     const grace = Duration.toMillis(HOST_VM_REPORT.UNKNOWN_GRACE);

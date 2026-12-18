@@ -1,3 +1,4 @@
+import { utimesSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
@@ -83,6 +84,7 @@ const EVERYTHING_UNTOUCHED = guardOf(() => true);
 interface Reporting {
   readonly answer: (vms: readonly HeldVm[]) => readonly WantedVm[] | undefined;
   readonly guard?: HostVmGuard;
+  readonly machines?: string;
 }
 
 const hostWith = (machines: Map<string, MachineState>) =>
@@ -94,7 +96,7 @@ const hostWith = (machines: Map<string, MachineState>) =>
     const reported: (readonly HeldVm[])[] = [];
     const forgotten: string[] = [];
 
-    const report = ({ answer, guard }: Reporting) =>
+    const report = ({ answer, guard, machines: machinesDir }: Reporting) =>
       hostVmsReported({
         deviceId: DEVICE_ID,
         client: {
@@ -107,6 +109,7 @@ const hostWith = (machines: Map<string, MachineState>) =>
         },
         socket,
         unknownFile,
+        machines: machinesDir,
         guard: guard ?? EVERYTHING_UNTOUCHED,
         forget: (name) => Effect.sync(() => forgotten.push(name)),
       });
@@ -394,5 +397,42 @@ describe("hostVmsReported", () => {
         "agent-orphan": Duration.toMillis(Duration.hours(1)),
       });
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect(
+    "sweeps stale checkpoint scratch during periodic reporting while skipping pausing VMs",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const machinesDir = yield* temporaryDirectoryScoped();
+        const now = 1_800_000_000_000;
+        const old = now - Duration.toMillis(Duration.minutes(20));
+        yield* TestClock.setTime(now);
+
+        const cache = path.join(machinesDir, "Library", "Caches", "smolvm");
+        const idleCapture = path.join(cache, "vms", "agent-idle", "checkpoint-capture-old");
+        const pausingCapture = path.join(cache, "vms", "agent-pausing", "checkpoint-capture-old");
+        yield* fileSystem.makeDirectory(idleCapture, { recursive: true });
+        yield* fileSystem.makeDirectory(pausingCapture, { recursive: true });
+        utimesSync(idleCapture, old / 1000, old / 1000);
+        utimesSync(pausingCapture, old / 1000, old / 1000);
+
+        const machines = new Map<string, MachineState>([
+          ["agent-idle", SMOLVM_MACHINE_STATE.RUNNING],
+          ["agent-pausing", SMOLVM_MACHINE_STATE.PAUSING],
+        ]);
+
+        const host = yield* hostWith(machines);
+        yield* host.report({
+          machines: machinesDir,
+          answer: allWanted({
+            "agent-idle": SANDBOX_VM_WANTED.RUNNING,
+            "agent-pausing": SANDBOX_VM_WANTED.STOPPED,
+          }),
+        });
+
+        expect(yield* fileSystem.exists(idleCapture)).toBe(false);
+        expect(yield* fileSystem.exists(pausingCapture)).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 });

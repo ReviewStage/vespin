@@ -32,10 +32,12 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { HOST_VM_GATEWAY_STAND_IN } from "./daemon/gateway-decider.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
+import type { DiskFreeBytes } from "./daemon/smolvm-disk.js";
 import { reporterLayer } from "./effect/seams.js";
 import {
   SMOLVM_EGRESS_ACTION,
@@ -629,6 +631,8 @@ const ROOMY_MAC: HostCapacity = { cpus: 16, memoryMib: 65536 };
 interface AnsweringOptions extends FakeSmolvmOptions {
   readonly heard?: string[];
   readonly capacity?: HostCapacity;
+  readonly machines?: string;
+  readonly diskFreeBytes?: DiskFreeBytes;
 }
 
 const answeringAll = (
@@ -684,6 +688,8 @@ const answeringAll = (
       socket,
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
+      machines: options.machines,
+      diskFreeBytes: options.diskFreeBytes,
       arch: DEVICE_ARCH.ARM64,
       capacity: options.capacity ?? ROOMY_MAC,
       serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
@@ -2391,5 +2397,94 @@ describe("composeSandboxRequests", () => {
       ]);
       expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
     }),
+  );
+
+  it.effect("stops instead of pausing when free disk space is too low for a checkpoint", () =>
+    Effect.gen(function* () {
+      const machines = yield* temporaryDirectoryScoped();
+      const heard: string[] = [];
+      const vm = fakeVm();
+
+      const { outcomes, calls } = yield* answeringAll(
+        vm,
+        [{ kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} }],
+        SMOLVM_MACHINE_STATE.RUNNING,
+        {
+          machines,
+          diskFreeBytes: () => Effect.succeed(1024 ** 3),
+          heard,
+        },
+      );
+
+      expect(outcomes).toEqual([done({ kind: SANDBOX_REQUEST_KIND.PAUSE })]);
+      expect(touched(calls)).not.toContain(`POST ${MACHINES}/${SANDBOX}/pause`);
+      expect(touched(calls)).toContain(`POST ${MACHINES}/${SANDBOX}/stop`);
+      expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.STOPPED);
+      expect(heard.some((line) => line.includes("free disk space is low"))).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("cleans up checkpoint scratch after a failed pause settles the VM", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const machines = yield* temporaryDirectoryScoped();
+      const cache = path.join(machines, "Library", "Caches", "smolvm");
+      const staging = path.join(cache, "checkpoint-staging-abc");
+      const capture = path.join(cache, "vms", SANDBOX, "checkpoint-capture-123");
+      const pauseDir = path.join(cache, "vms", `.${SANDBOX}.pause`);
+      const tmpFile = path.join(pauseDir, "pause-1.smolcheckpoint.tmp");
+
+      yield* fileSystem.makeDirectory(staging, { recursive: true });
+      yield* fileSystem.makeDirectory(capture, { recursive: true });
+      yield* fileSystem.makeDirectory(pauseDir, { recursive: true });
+      yield* fileSystem.writeFileString(tmpFile, "partial");
+
+      const vm = fakeVm();
+
+      const { outcomes } = yield* answeringAll(
+        vm,
+        [{ kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} }],
+        SMOLVM_MACHINE_STATE.RUNNING,
+        {
+          machines,
+          diskFreeBytes: () => Effect.succeed(100 * 1024 ** 3),
+          pausesFailed: true,
+        },
+      );
+
+      expect(outcomes).toEqual([done({ kind: SANDBOX_REQUEST_KIND.PAUSE })]);
+      expect(yield* fileSystem.exists(staging)).toBe(false);
+      expect(yield* fileSystem.exists(capture)).toBe(false);
+      expect(yield* fileSystem.exists(tmpFile)).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("refuses publishing a seed when free disk space is too low", () =>
+    Effect.gen(function* () {
+      const machines = yield* temporaryDirectoryScoped();
+      const heard: string[] = [];
+      const vm = fakeVm();
+
+      const { outcomes, calls } = yield* answeringAll(
+        vm,
+        [{ kind: SANDBOX_REQUEST_KIND.PUBLISH_SEED, args: { base: "seed-v1.qcow2" } }],
+        SMOLVM_MACHINE_STATE.RUNNING,
+        {
+          machines,
+          diskFreeBytes: () => Effect.succeed(512 * 1024 ** 2),
+          heard,
+        },
+      );
+
+      expect(outcomes).toEqual([
+        {
+          outcome: SANDBOX_OUTCOME.FAILED,
+          code: SANDBOX_FAILURE_CODE.SEED_UNWRITTEN,
+          reason: expect.stringContaining("free disk space"),
+        },
+      ]);
+      expect(touched(calls)).not.toContain(`POST ${MACHINES}/${SANDBOX}/cache-disk/publish`);
+      expect(heard.some((line) => line.includes("free disk space is low"))).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });
