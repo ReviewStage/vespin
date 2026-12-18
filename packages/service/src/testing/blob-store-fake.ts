@@ -161,7 +161,7 @@ export function memoryBlobStore(): MemoryBlobStore {
   return { layer, objects, presigned, bytesOf, acceptUpload };
 }
 
-export interface MemoryPublicBlobObject {
+interface MemoryPublicBlobObject {
   readonly bytes: Uint8Array;
   readonly contentType: string;
   readonly url: string;

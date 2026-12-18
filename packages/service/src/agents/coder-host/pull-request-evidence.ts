@@ -291,14 +291,7 @@ function publicBlobPath(fullName: string, number: number, blobName: string): str
 }
 
 function isPublicPullRequest(pullRequest: PullRequestRead): boolean {
-  const basePrivate = pullRequest.base?.repo?.private;
-  const headPrivate = pullRequest.head.repo?.private;
-
-  if (basePrivate !== undefined) {
-    return basePrivate === false && headPrivate !== true;
-  }
-
-  return headPrivate === false;
+  return pullRequest.base?.repo?.private === false && pullRequest.head.repo?.private !== true;
 }
 
 function itemOf(line: string): string {

@@ -52,8 +52,8 @@ conversation and the call's length.
 Through your workspace's GitHub App installation, agents read and write the
 repositories it grants, working on checkouts in cloud sandboxes or on your own
 machines. If an agent adds screenshots to a pull request, they become
-repository content on GitHub, visible to anyone who can read the repository,
-and stay in its history after they are deleted in Vespin.
+repository content on GitHub or our public file host, visible to anyone who can
+read the repository, and stay after they are deleted in Vespin.
 
 ### Credentials and environment variables
 
