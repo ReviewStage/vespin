@@ -80,6 +80,7 @@ import {
   inboxSendingFile,
   inboxSendingFiles,
 } from "@repo/features/inbox-writes";
+import { leftAskWords } from "@repo/features/manager-chat-ask";
 import { ACT_KIND } from "@repo/host/acts";
 import { QUEUED_MESSAGE_SEND_KIND } from "@repo/host/app-state";
 import {
@@ -111,6 +112,7 @@ import {
   keptPicks,
   keptPictures,
   type LocalDraftsSnapshot,
+  lapseThreadPicks,
   tellThreadBox,
 } from "../agents/composer-drafts.js";
 import { composerDraftSync } from "../composer-draft-sync.js";
@@ -256,10 +258,11 @@ type AskPlace = InboxDraftPlace | ThreadPlace;
 
 const askThreads = new Map<string, ThreadPlace>();
 
-function threadAskOf(
-  item: Pick<InboxItem, "id" | "agentId" | "chatThread">,
-): ThreadPlace | undefined {
+const askItems = new Map<string, InboxItem>();
+
+function threadAskOf(item: InboxItem): ThreadPlace | undefined {
   if (item.chatThread === undefined) return undefined;
+  askItems.set(item.id, item);
   const kept = askThreads.get(item.id);
 
   if (kept !== undefined) return kept;
@@ -519,11 +522,19 @@ function syncAskDraftChange(
 
 function foldAskDraft(itemId: string): void {
   const at = askThreads.get(itemId);
+  const item = askItems.get(itemId);
   const meta = inboxDraftMeta.get(itemId);
 
-  if (at === undefined || meta === undefined) return;
+  if (at === undefined || item === undefined || meta === undefined) return;
   const own = threads.get(itemId);
-  const left = own?.read().draft ?? EMPTY_INBOX_DRAFT;
+  const kept = own?.read().draft ?? EMPTY_INBOX_DRAFT;
+  const standing = item.status === INBOX_STATUS.OPEN && meta.revision === item.revision;
+
+  const left: InboxDraft = {
+    ...(standing ? kept : withoutInboxPicks(kept)),
+    note: leftAskWords(item, kept.note),
+  };
+
   const was = threadAskDraft(at);
   const takesPicks = !inboxDraftHasPicks(was) && inboxDraftHasPicks(left);
 
@@ -545,10 +556,24 @@ function foldAskDraft(itemId: string): void {
 }
 
 export function placeThreadAsks(
-  items: readonly Pick<InboxItem, "id" | "agentId" | "chatThread">[],
+  items: readonly InboxItem[],
+  workspaceOf: (agentId: string) => string | undefined,
 ): void {
   for (const item of items) {
     if (threadAskOf(item) !== undefined) foldAskDraft(item.id);
+  }
+
+  for (const { agentId, thread } of lapseThreadPicks(items)) {
+    const workspaceId = workspaceOf(agentId);
+
+    if (workspaceId === undefined) continue;
+
+    composerDraftSync.noteAgentDraft(
+      workspaceId,
+      { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId, thread },
+      keptDraft(agentId, thread)?.words ?? "",
+      keptPictures(agentId, thread).map((picture) => picture.file),
+    );
   }
 }
 
@@ -867,6 +892,7 @@ export function clearRemoteInboxDraft(itemId: string): void {
 
 export function clearInboxDraftsOnSignOut(): void {
   askThreads.clear();
+  askItems.clear();
   askDrafts.clear();
 
   for (const thread of threads.values()) thread.set(NOTHING_HELD);

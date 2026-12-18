@@ -31,6 +31,7 @@ import {
   type InboxReplyKind,
   inboxFormValueSchema,
 } from "@repo/features/inbox-wire";
+import { leftAskWords } from "@repo/features/manager-chat-ask";
 import { ACT_KIND } from "@repo/host/acts";
 import { heldValue } from "@repo/host/held-read";
 import type { TaskListCollections } from "@repo/host/task-list-following";
@@ -1931,17 +1932,20 @@ function foldedInto(was: Draft, left: Draft): Draft {
       };
 }
 
-export function foldAskDrafts(
-  items: readonly (PlacedItem & Pick<InboxItem, "revision" | "status">)[],
-): void {
+export function foldAskDrafts(items: readonly InboxItem[]): void {
   for (const kept of draftsStore.state) {
     if (!isInbox(kept)) continue;
     const { itemId } = kept.place;
     const item = items.find((each) => each.id === itemId && each.chatThread !== undefined);
 
     if (item === undefined) continue;
-    const left = draftOfItem(kept, item);
-    changeOwned({ place: inboxItemPlace(item, null), next: (was) => foldedInto(was, left) });
+    const standing = draftOfItem(kept, item);
+    const left = { ...standing, text: leftAskWords(item, standing.text) };
+
+    if (holds(left)) {
+      changeOwned({ place: inboxItemPlace(item, null), next: (was) => foldedInto(was, left) });
+    }
+
     changeOwned({ drop: (place) => Equal.equals(place, kept.place) });
   }
 }

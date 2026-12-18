@@ -259,6 +259,7 @@ async function mountDrafts(
   entries: readonly { readonly place: DraftPlace; readonly draft: Partial<Draft> }[],
   options: {
     readonly sentList?: () => Promise<{ readonly messages: readonly SentRow[] }>;
+    readonly managerItems?: readonly InboxItem[];
     readonly inboxItemHome?: (payload: { readonly itemId: string }) => Promise<{
       readonly agentId: string;
       readonly taskId: string | null;
@@ -300,7 +301,11 @@ async function mountDrafts(
       rows: {
         [INBOX_SCOPE_KIND.TASK]: { [TASK_ID]: [WORKER_INBOX_ITEM] },
         agents: {
-          [MANAGER_ID]: [MANAGER_ASK_ITEM, MANAGER_DECIDE_ITEM, MANAGER_FORM_ITEM],
+          [MANAGER_ID]: options.managerItems ?? [
+            MANAGER_ASK_ITEM,
+            MANAGER_DECIDE_ITEM,
+            MANAGER_FORM_ITEM,
+          ],
         },
       },
     },
@@ -737,6 +742,45 @@ test("picks kept for an ask the inbox no longer lists are not listed, as its box
     },
   ]);
 
+  expect(container.querySelector(".ui-channel-message-words")).toBeNull();
+});
+
+test("an old draft kept under a settled ask holding words already sent there folds into nothing, so Drafts lists none", async () => {
+  const sentWords = "When you say plain text, you mean rendered markdown";
+
+  const settled: InboxItem = {
+    ...MANAGER_ASK_ITEM,
+    id: "item-manager-settled",
+    status: INBOX_STATUS.ANSWERED,
+    chatThread: ASK_MESSAGE_ID,
+    thread: [
+      {
+        id: "msg-settled-ask",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Plain text or rendered?",
+        createdAt: 10,
+        ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.ANSWERED },
+      },
+      {
+        id: "msg-settled-reply",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        text: sentWords,
+        createdAt: 11,
+      },
+    ],
+  };
+
+  const { container } = await mountDrafts(
+    [
+      {
+        place: { kind: DRAFT_PLACE.INBOX, taskId: null, agentId: MANAGER_ID, itemId: settled.id },
+        draft: { text: `${sentWords}\n` },
+      },
+    ],
+    { managerItems: [settled] },
+  );
+
+  expect(container.textContent).not.toContain(sentWords);
   expect(container.querySelector(".ui-channel-message-words")).toBeNull();
 });
 

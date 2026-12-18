@@ -892,6 +892,20 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
   };
 }
 
+export function chatWordsSent(left: InboxItem, words: string): boolean {
+  const said = words.trim();
+
+  if (said === "") return false;
+
+  return inboxRowThread(inboxRowOf(left).digest, left.thread).some(
+    (message) => message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.text.trim() === said,
+  );
+}
+
+export function leftAskWords(left: InboxItem, words: string): string {
+  return left.status !== INBOX_STATUS.OPEN && chatWordsSent(left, words) ? "" : words;
+}
+
 export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAsk | undefined {
   const asking = item.status === INBOX_STATUS.OPEN ? openAskOf(inboxAskingThread(item)) : undefined;
 

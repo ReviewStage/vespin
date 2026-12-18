@@ -274,8 +274,6 @@ function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraft
   const inboxItems = useDraftsSentInboxItems();
   const inboxOn = useInboxShown();
 
-  useEffect(() => placeThreadAsks(inboxItemsIn(inboxItems)), [inboxItems]);
-
   const candidateAgentIds = useMemo(() => {
     const ids = new Set<string>();
 
@@ -298,6 +296,15 @@ function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraft
   }, [cloud, localAgents, localInbox, workspaceId]);
 
   const agents = useAgentRowsOf(candidateAgentIds);
+
+  useEffect(
+    () =>
+      placeThreadAsks(
+        inboxItemsIn(inboxItems),
+        (agentId) => agents.find((agent) => agent.id === agentId)?.workspaceId,
+      ),
+    [inboxItems, agents],
+  );
 
   return useMemo(
     () => ({ workspaceId, cloud, agents, inboxOn, inboxItems, holds }),

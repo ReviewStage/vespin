@@ -465,10 +465,16 @@ describe("createComposerDraftSync", () => {
     expect(removes).toEqual([]);
   });
 
-  it("carries a thread ask's picks and revision to the cloud and back, since the ask box and the thread box share its place", () => {
+  it("carries a thread ask's picks and revision to the cloud and back, since the ask box and the thread box share its place", async () => {
     const clock = makeFakeClock(1_000);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     const puts: ComposerDraftPutParams[] = [];
     const applied: Array<AgentDraftPicks | undefined> = [];
+
+    const stored: AgentDraftPicks = {
+      picks: { ...EMPTY_INBOX_DRAFT, choices: ["Friday"] },
+      revision: 3,
+    };
 
     const sync = createComposerDraftSync({
       now: clock.now,
@@ -477,6 +483,8 @@ describe("createComposerDraftSync", () => {
       onClearAgent: () => undefined,
       onApplyInbox: () => undefined,
       onClearInbox: () => undefined,
+      threadPicks: (agentId, thread) =>
+        agentId === THREAD_PLACE.agentId && thread === THREAD_PLACE.thread ? stored : undefined,
     });
 
     sync.setTransport({
@@ -486,14 +494,16 @@ describe("createComposerDraftSync", () => {
       remove: async () => undefined,
     });
 
-    sync.noteAgentDraft(WORKSPACE_ID, THREAD_PLACE, "", [], {
-      picks: { ...EMPTY_INBOX_DRAFT, choices: ["Friday"] },
-      revision: 3,
-    });
+    sync.noteAgentDraft(WORKSPACE_ID, THREAD_PLACE, "", [], stored);
     clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+    sync.noteAgentDraft(WORKSPACE_ID, THREAD_PLACE, "Ship it Friday");
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
 
     expect(puts.map(({ text, choices, revision }) => ({ text, choices, revision }))).toEqual([
       { text: "", choices: ["Friday"], revision: 3 },
+      { text: "Ship it Friday", choices: ["Friday"], revision: 3 },
     ]);
 
     sync.reconcile([

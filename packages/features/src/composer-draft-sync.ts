@@ -320,6 +320,9 @@ export interface ComposerDraftSyncCallbacks {
   readonly localFiles?:
     | ((place: ComposerDraftRow["place"]) => readonly AgentAttachment[])
     | undefined;
+  readonly threadPicks?:
+    | ((agentId: string, thread: string) => AgentDraftPicks | undefined)
+    | undefined;
   readonly now?: (() => number) | undefined;
   readonly debounceMs?: number | undefined;
   readonly schedule?: ((fn: () => void, ms: number) => () => void) | undefined;
@@ -716,8 +719,14 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     place: AgentDraftPlace,
     text: string,
     files: readonly AgentAttachment[] = [],
-    picked?: AgentDraftPicks | undefined,
+    given?: AgentDraftPicks | undefined,
   ): void => {
+    const picked =
+      given ??
+      (place.thread === undefined
+        ? undefined
+        : callbacks.threadPicks?.(place.agentId, place.thread));
+
     const prev = agentStampOf(place.agentId, place.thread);
     const placeKey = composerDraftPlaceKey(place);
 

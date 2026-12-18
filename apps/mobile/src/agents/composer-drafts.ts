@@ -4,6 +4,7 @@ import {
 } from "@repo/features/composer-draft-sync";
 import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { draftHasContent, type ListedComposerDraft } from "@repo/features/drafts-sent-model";
+import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { useEffect, useSyncExternalStore } from "react";
 import { forgetKeptDraftFiles, keepDraftFiles } from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
@@ -367,6 +368,34 @@ export function keepPicks(
   }
 
   draftsChanged();
+}
+
+export interface LapsedPicks {
+  readonly agentId: string;
+  readonly thread: string;
+}
+
+export function lapseThreadPicks(
+  items: readonly Pick<InboxItem, "agentId" | "chatThread" | "revision" | "status">[],
+): readonly LapsedPicks[] {
+  const lapsed = [...unsentReplyPicks].flatMap(([agentId, byThread]) =>
+    [...byThread].flatMap(([thread, { revision }]) => {
+      const asked = items.filter((item) => item.agentId === agentId && item.chatThread === thread);
+
+      const gone =
+        asked.length > 0 &&
+        asked.every((item) => revision === undefined || item.revision >= revision) &&
+        !asked.some((item) => item.status === INBOX_STATUS.OPEN && item.revision === revision);
+
+      return gone ? [{ agentId, thread }] : [];
+    }),
+  );
+
+  for (const { agentId, thread } of lapsed) holdPicks(agentId, thread, undefined);
+
+  if (lapsed.length > 0) draftsChanged();
+
+  return lapsed;
 }
 
 export function applyRemotePicks(

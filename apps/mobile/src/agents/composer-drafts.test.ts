@@ -1,4 +1,5 @@
 import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
+import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { expect, it, vi } from "vitest";
 import {
   type DraftFilesKeeper,
@@ -26,6 +27,7 @@ import {
   keptDraft,
   keptPicks,
   keptPictures,
+  lapseThreadPicks,
   localAgentDrafts,
   localDraftAgents,
   subscribeRemoteAgentDraft,
@@ -162,6 +164,27 @@ it("holds a thread ask's picks beside the thread's words as one draft, gone with
 
   clearRemoteDraft("manager-f", "thread-1");
   expect(localAgentDrafts().drafts).toEqual([]);
+
+  followDraftsAccount(false);
+});
+
+it("lets a thread's picks go once no ask in the thread stands open at their revision", () => {
+  followDraftsAccount(true);
+  keepDraft("manager-g", "thread-1", { words: "Ship it", laidFor: undefined });
+  keepPicks("manager-g", "thread-1", { picks: { choices: ["Friday"], values: [] }, revision: 2 });
+
+  const asked = { agentId: "manager-g", chatThread: "thread-1", revision: 2 };
+
+  expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.OPEN }])).toEqual([]);
+  expect(keptPicks("manager-g", "thread-1")?.revision).toBe(2);
+
+  expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.ANSWERED }])).toEqual([
+    { agentId: "manager-g", thread: "thread-1" },
+  ]);
+  expect([keptDraft("manager-g", "thread-1")?.words, keptPicks("manager-g", "thread-1")]).toEqual([
+    "Ship it",
+    undefined,
+  ]);
 
   followDraftsAccount(false);
 });
