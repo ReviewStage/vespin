@@ -3,44 +3,64 @@ title: "Introduction"
 description: "What Vespin is and where to start"
 ---
 
-Vespin is one workspace for your team and its coding agents. You ask for a change, agents work on it in the cloud and open pull requests, and you answer them from one Inbox and merge.
+Vespin is one workspace for your team and its coding agents. You ask for a change, agents build it in the cloud and open pull requests, and you answer them and merge from one Inbox.
 
 ## How work moves
 
-1. **You ask your Chief of Staff.** Every member has one: a single chat for all of their work. It turns what you ask for into tasks, starts a coding agent on each, or hands the work to the Manager that owns that area.
-2. **A Manager owns an area.** A Manager, such as a Backend Engineer, remembers its area, so you don't explain it twice. It starts the agents that work in that area and follows them.
-3. **Agents do the work.** Claude Code, Codex, Cursor, and Gemini agents each work on their own branch, in a cloud sandbox or on one of your [machines](/machines), and open pull requests as you.
-4. **You answer in the Inbox.** An agent posts there only when it needs a decision, a to-do, or your review.
+<Steps>
+  <Step title="Ask your Chief of Staff">
+    Every member gets a Chief of Staff: one chat for all of their work. It turns your request into tasks and starts a coding agent on each, or hands the work to the Manager that owns that area.
+  </Step>
+  <Step title="A Manager owns each area">
+    A Manager, such as a Backend Engineer, remembers its area, so you never explain it twice. It starts the agents that work there and follows them through.
+  </Step>
+  <Step title="Agents do the work">
+    Claude Code, Codex, Cursor, and Gemini agents each work on their own branch, in a cloud sandbox or on one of your [machines](/machines), and open pull requests as you.
+  </Step>
+  <Step title="You answer in the Inbox">
+    An agent posts to your Inbox only when it needs a decision, a to-do, or your review.
+  </Step>
+</Steps>
 
 <Frame>
-  <img src="/images/inbox.png" alt="The Inbox in its Feed view, with Focus, Feed, and Later at its top: the Invite emails agent's question about how long an invite link should last open as a card with three options, and other threads waiting under Needs you" />
+  <img src="/images/inbox-dark.png" alt="The Inbox in its Feed view, with Focus, Feed, and Later at its top: an agent's question about who can withdraw a teammate invite open as a card with three options, and the Release manager's question below it under Needs your call" />
 </Frame>
 
 ## Start work from anywhere
 
-- **The Mac app or the web app.** Both open the same workspace, and the web app at [vespin.dev/app](https://vespin.dev/app) works on your phone.
-- **Slack.** Mention @Vespin in a channel the bot is in, or DM it. See [Slack](/slack).
-- **A terminal.** Run the `vespin` [CLI](/cli), or drive Vespin from another harness through [Vespin MCP](/vespin-mcp).
-- **A trigger.** An [automation](/automations) starts an agent on a schedule, on a GitHub or Sentry event, or from a webhook.
+<Columns cols={2}>
+  <Card title="Mac and web app" icon="laptop" href="/install">
+    Both open the same workspace. The web app at vespin.dev/app also works on your phone.
+  </Card>
+  <Card title="Slack" icon="slack" iconType="brands" href="/slack">
+    Mention @Vespin in a channel the bot is in, or send it a DM.
+  </Card>
+  <Card title="Terminal" icon="terminal" href="/cli">
+    Run the `vespin` CLI, or drive Vespin from another harness with Vespin MCP.
+  </Card>
+  <Card title="Automations" icon="clock" href="/automations">
+    Start an agent on a schedule, on a GitHub or Sentry event, or from a webhook.
+  </Card>
+</Columns>
 
-## Your plans and keys
+## Bring your own plan
 
-Agents run on your Claude, Codex, or Google AI plan, or on your own Anthropic, OpenAI, Cursor, or Gemini API key. Vespin doesn't bill for model usage. See [Install](/install#connect-a-provider).
+Agents run on your Claude, Codex, or Google AI plan, or on your own Anthropic, OpenAI, Cursor, or Gemini API key. Vespin doesn't bill for model usage. See [Connect a provider](/install#connect-a-provider).
 
 ## Get started
 
-<CardGroup cols={2}>
-  <Card title="Install" href="/install">
-    Get Vespin running and connect an agent and GitHub.
+<Columns cols={2}>
+  <Card title="Install" icon="download" href="/install">
+    Get Vespin running, then connect an agent and GitHub.
   </Card>
-  <Card title="Your first task" href="/quickstart">
-    Set up, ask your Chief of Staff for a change, and merge its pull request.
+  <Card title="Your first task" icon="rocket" href="/quickstart">
+    Ask your Chief of Staff for a change and merge its pull request.
   </Card>
-</CardGroup>
+</Columns>
 
 ## Learn more
 
-- [Managers](/managers): the Chief of Staff and the Managers that own each area.
+- [Managers](/managers): the Chief of Staff, and the Managers that own each area.
 - [Tasks](/tasks): what a piece of work holds, from its description to its agents.
 - [Inbox](/inbox): every kind of ask, and how to answer it.
 - [Pull requests](/pull-requests): review, checks, and what agents fix on their own.
@@ -48,4 +68,4 @@ Agents run on your Claude, Codex, or Google AI plan, or on your own Anthropic, O
 
 ## Talk to us
 
-In Vespin, click **Send feedback** at the bottom of the sidebar, or open an issue on [GitHub](https://github.com/ReviewStage/vespin/issues).
+Click **Send feedback** at the bottom of the sidebar, or open an issue on [GitHub](https://github.com/ReviewStage/vespin/issues).

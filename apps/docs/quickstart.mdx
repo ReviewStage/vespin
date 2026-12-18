@@ -1,32 +1,31 @@
 ---
 title: "Your first task"
-description: "Set up, ask your Chief of Staff for a change, and merge its pull request"
+description: "Ask your Chief of Staff for a change and merge its pull request"
 ---
 
 A task is one piece of work, from the sentence that starts it to its merged pull request. Your Chief of Staff turns what you ask for into tasks and starts the agents that work on them.
 
-## Set up
+<Steps>
+  <Step title="Set up">
+    Sign in with Google or GitHub, then connect a provider (the plan or API key your agents run on) and GitHub (which gives agents your repositories). For each option, see [Install](/install).
 
-Sign in with Google or GitHub. Setup asks you to connect a provider, the plan or API key your agents run on, and GitHub, which gives agents your repositories. For each choice, see [Install](/install).
+    Until both are connected, your Chief of Staff's chat opens on a **Get set up** checklist with the steps left.
+  </Step>
+  <Step title="Ask your Chief of Staff">
+    Vespin opens on your **Chief of Staff**. Press <kbd>⌘N</kbd> (<kbd>⌥⌘N</kbd> in a browser) to message it from anywhere. Name the repository and describe the change the way you would in a GitHub issue.
 
-Until both are connected, your Chief of Staff's chat opens on a **Get set up** checklist with the steps left.
+    <Frame>
+      <img src="/images/chief-of-staff-dark.png" alt="The Chief of Staff's chat: earlier requests show the tasks, agents, and pull requests it started, and the message box holds a request to add a CSV export to acme/ledger's invoices page" />
+    </Frame>
 
-## Ask the Chief of Staff
+    It makes a task and starts a coding agent on it, or hands the work to the Manager that owns that area. The agent works in a cloud sandbox with its own checkout of the repository, not in your local checkout. See [Tasks](/tasks) and [Managers](/managers).
 
-Vespin opens on your **Chief of Staff**. Press <kbd>⌘N</kbd> (<kbd>⌥⌘N</kbd> in a browser) to message it from anywhere. Name the repository and describe the change as you would in a GitHub issue.
-
-<Frame>
-  <img src="/images/chief-of-staff.png" alt="The Chief of Staff's chat: its greeting offers to look through ada/relay and ada/ledger, the Try one of these card suggests requests, and the message box holds a request to add a CSV export to ada/relay's invoices page" />
-</Frame>
-
-It makes a task and starts a coding agent on it, or hands the work to the Manager that owns that area. The agent works in a cloud sandbox with its own checkout of the repository, not in your local checkout. See [Tasks](/tasks) and [Managers](/managers).
-
-You can also start work by mentioning @Vespin in [Slack](/slack), or with the `vespin` [CLI](/cli).
-
-## Answer in the Inbox
-
-When the work needs a decision, a to-do, or your review, the Chief of Staff asks you in its chat, and the ask also stands in your Inbox (<kbd>⇧⌘I</kbd>). Press <kbd>1</kbd>–<kbd>9</kbd> to pick an option, and <kbd>⏎</kbd> to send it. For every kind of ask, see [Inbox](/inbox).
-
-## Review and merge
-
-The agent opens a pull request as you. Its **Pull request** tab shows the conversation, checks, and diff, and **Chapters** splits the diff into sections to review in order. With Vespin's GitHub App installed, the agent answers reviews and comments, and fixes failing checks. See [Pull requests](/pull-requests).
+    You can also start work by mentioning @Vespin in [Slack](/slack), or with the `vespin` [CLI](/cli).
+  </Step>
+  <Step title="Answer in the Inbox">
+    When the work needs a decision, a to-do, or your review, your Chief of Staff asks in its chat, and the ask also shows up in your Inbox (<kbd>⇧⌘I</kbd>). Press a number from <kbd>1</kbd> to <kbd>9</kbd> to pick an option, then <kbd>⏎</kbd> to send it. For every kind of ask, see [Inbox](/inbox).
+  </Step>
+  <Step title="Review and merge">
+    The agent opens a pull request as you. Its **Pull request** tab shows the conversation, checks, and diff, and **Chapters** splits the diff into sections to review in order. With Vespin's GitHub App installed, the agent answers reviews and comments and fixes failing checks. See [Pull requests](/pull-requests).
+  </Step>
+</Steps>
