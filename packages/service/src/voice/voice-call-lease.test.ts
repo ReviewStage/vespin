@@ -393,7 +393,7 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
   );
 
   it.effect(
-    "a camera frame on the sideband is dropped unread: no event, stored line, sent command, or log carries it, while the words around it are kept",
+    "a camera frame on the sideband is dropped unread wherever its type sits: no event, stored line, sent command, or log carries it, while the words around it are kept, even one holding a nested video type",
     () =>
       Effect.gen(function* () {
         const { call, callerId } = yield* openVoiceCall;
@@ -432,7 +432,7 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           yield* session.say(SPOKEN, { delta: "The checkout button is gray.", start_ms: 0 });
           yield* session.sayFrame(
             JSON.stringify({
-              type: VIDEO_DELTA,
+              delta: SCREEN_PIXELS,
               event_id: "event_frame",
               delegation_id: "item_frame",
               frame_index: 0,
@@ -440,10 +440,14 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
               chunk_count: 1,
               mime_type: "image/png",
               offset_ms: 400,
-              delta: SCREEN_PIXELS,
+              type: VIDEO_DELTA,
             }),
           );
-          yield* session.say(SPOKEN, { delta: " It never turns blue.", start_ms: 800 });
+          yield* session.say(SPOKEN, {
+            delta: " It never turns blue.",
+            start_ms: 800,
+            item: { type: "caption.video.label" },
+          });
           yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
             until: (rows) => JSON.stringify(rows).includes("It never turns blue"),
             times: 30,
