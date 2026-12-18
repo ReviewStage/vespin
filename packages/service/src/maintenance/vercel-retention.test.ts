@@ -464,7 +464,9 @@ it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
           "snap_seed_instabox_ws_vercel",
         ]);
         expect(Option.isNone(yield* workspaceSeedOf(instaboxWorkspace, vercelHome))).toBe(true);
-        expect(yield* workspaceDriveRepositories(instaboxWorkspace, vercelHome)).toEqual([]);
+        expect(yield* workspaceDriveRepositories(instaboxWorkspace, vercelHome)).toEqual([
+          "acme/relay",
+        ]);
         expect(Option.isSome(yield* workspaceSeedOf(instaboxWorkspace, instaboxHome))).toBe(true);
         expect(Option.isSome(yield* workspaceSeedOf(recentSwitchWorkspace, vercelHome))).toBe(true);
         expect(Option.isSome(yield* workspaceSeedOf(vercelWorkspace, vercelHome))).toBe(true);

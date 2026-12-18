@@ -170,12 +170,6 @@ const deleteRepositories = SqlSchema.void({
     ),
 });
 
-const deleteAllRepositories = SqlSchema.void({
-  Request: OwnerSchema,
-  execute: ({ organizationId, home }) =>
-    Database.use((db) => db.delete(workspaceDriveRepository).where(ownedBy(organizationId, home))),
-});
-
 function driveNames(repositories: readonly string[]): readonly string[] {
   return [...new Set(repositories.map((repository) => repository.toLowerCase()))];
 }
@@ -254,13 +248,6 @@ export function forgetWorkspaceDriveRepositories(
   if (names.length === 0) return Effect.void;
 
   return deleteRepositories({ organizationId, home, repositories: names });
-}
-
-export function forgetAllWorkspaceDriveRepositories(
-  organizationId: string,
-  home: WorkspaceDriveHome,
-): AgentStoreEffect<void> {
-  return deleteAllRepositories({ organizationId, home });
 }
 
 export function workspacesWithRepositories(): AgentStoreEffect<readonly string[]> {

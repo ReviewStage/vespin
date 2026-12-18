@@ -9,7 +9,6 @@ import {
   type ReadyBaseSnapshotRow,
   readyBaseSnapshotsIn,
 } from "@repo/database/models/base-snapshots";
-import { forgetAllWorkspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import {
   forgetWorkspaceSeed,
   type WorkspaceSeedRow,
@@ -176,13 +175,8 @@ export const pruneUnusedVercelWorkspaceSeeds = Effect.fn("web/pruneUnusedVercelW
       (seed) =>
         Effect.gen(function* () {
           yield* vercelSnapshots.deleteSnapshot(seed.snapshotId);
-          const forgotten = yield* forgetWorkspaceSeed(seed.organizationId, seed.snapshotId);
 
-          if (forgotten) {
-            yield* forgetAllWorkspaceDriveRepositories(seed.organizationId, home);
-          }
-
-          return forgotten;
+          return yield* forgetWorkspaceSeed(seed.organizationId, seed.snapshotId);
         }).pipe(
           Effect.catch((failure) =>
             Effect.as(
