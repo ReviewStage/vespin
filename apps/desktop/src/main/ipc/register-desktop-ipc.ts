@@ -67,6 +67,8 @@ const MORE_PAGES = { taskListMore: true } as const;
 
 const TCCUTIL = "/usr/bin/tccutil";
 
+const DOWNLOAD_WITHIN_MS = 120_000;
+
 const PERMISSION_STATUS_KEY = {
   [MAC_PERMISSION.FULL_DISK_ACCESS]: "fullDiskAccess",
   [MAC_PERMISSION.SCREEN_RECORDING]: "screenRecording",
@@ -237,7 +239,16 @@ export function registerDesktopIpc(services: DesktopServices): void {
     }),
   };
 
-  const dropped = droppedFileGrants<WebContents>(Date.now);
+  const dropped = droppedFileGrants<WebContents>({
+    now: Date.now,
+    download: (file) =>
+      promisify(execFile)(nativeHelperPath("mac-download-file"), [file], {
+        timeout: DOWNLOAD_WITHIN_MS,
+      }).then(
+        () => true,
+        () => false,
+      ),
+  });
 
   const answers: AnswerHandlers = {
     lookDroppedFile: (context, file) => dropped.look(context.sender, file),

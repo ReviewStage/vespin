@@ -16,7 +16,15 @@ async function lookAt(file: string): Promise<DroppedFileLook> {
   return { kind: DROPPED_FILE.FILE, inCloud: stats.size > 0 && stats.blocks === 0 };
 }
 
-async function readAt(file: string): Promise<Uint8Array | undefined> {
+async function readAt(
+  file: string,
+  download: (file: string) => Promise<boolean>,
+): Promise<Uint8Array | undefined> {
+  const look = await lookAt(file);
+
+  if (look.kind !== DROPPED_FILE.FILE) return undefined;
+
+  if (look.inCloud && !(await download(file))) return undefined;
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => undefined);
 
   if (handle === undefined) return undefined;
@@ -40,9 +48,15 @@ export interface DroppedFileGrants<Owner extends object> {
   readonly read: (owner: Owner, file: string) => Promise<Uint8Array | undefined>;
 }
 
-export function droppedFileGrants<Owner extends object>(
-  now: () => number,
-): DroppedFileGrants<Owner> {
+export interface DroppedFileMachine {
+  readonly now: () => number;
+  readonly download: (file: string) => Promise<boolean>;
+}
+
+export function droppedFileGrants<Owner extends object>({
+  now,
+  download,
+}: DroppedFileMachine): DroppedFileGrants<Owner> {
   const granted = new WeakMap<Owner, Map<string, number>>();
 
   const holds = (owner: Owner, file: string) => {
@@ -61,6 +75,7 @@ export function droppedFileGrants<Owner extends object>(
       granted.set(owner, held);
     },
     look: (owner, file) => (holds(owner, file) ? lookAt(file) : Promise.resolve(ELSEWHERE)),
-    read: (owner, file) => (holds(owner, file) ? readAt(file) : Promise.resolve(undefined)),
+    read: (owner, file) =>
+      holds(owner, file) ? readAt(file, download) : Promise.resolve(undefined),
   };
 }

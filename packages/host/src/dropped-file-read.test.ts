@@ -11,12 +11,14 @@ const OTHER_WINDOW = {};
 
 const WORDS = new TextEncoder().encode("dropped words");
 
+const MACHINE = { now: () => 0, download: () => Promise.resolve(true) };
+
 describe("droppedFileGrants", () => {
   it("reads a file its window dropped", async (t) => {
     const folder = await temporaryDirectory(t, "dropped-");
     const file = path.join(folder, "notes.txt");
     await writeFile(file, WORDS);
-    const grants = droppedFileGrants<object>(() => 0);
+    const grants = droppedFileGrants<object>(MACHINE);
 
     grants.grant(WINDOW, [file]);
 
@@ -28,7 +30,7 @@ describe("droppedFileGrants", () => {
     const folder = await temporaryDirectory(t, "dropped-");
     const file = path.join(folder, "notes.txt");
     await writeFile(file, WORDS);
-    const grants = droppedFileGrants<object>(() => 0);
+    const grants = droppedFileGrants<object>(MACHINE);
 
     grants.grant(OTHER_WINDOW, [file]);
 
@@ -41,7 +43,7 @@ describe("droppedFileGrants", () => {
     const file = path.join(folder, "notes.txt");
     await writeFile(file, WORDS);
     let now = 0;
-    const grants = droppedFileGrants<object>(() => now);
+    const grants = droppedFileGrants<object>({ ...MACHINE, now: () => now });
 
     grants.grant(WINDOW, [file]);
     now = 120_001;
@@ -57,7 +59,7 @@ describe("droppedFileGrants", () => {
     await mkdir(inner);
     await writeFile(file, WORDS);
     await symlink(file, link);
-    const grants = droppedFileGrants<object>(() => 0);
+    const grants = droppedFileGrants<object>(MACHINE);
 
     grants.grant(WINDOW, [inner, link]);
 
