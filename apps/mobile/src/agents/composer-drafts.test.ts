@@ -30,6 +30,7 @@ import {
   lapseThreadPicks,
   localAgentDrafts,
   localDraftAgents,
+  standingPicks,
   subscribeRemoteAgentDraft,
 } from "./composer-drafts.js";
 
@@ -164,6 +165,25 @@ it("holds a thread ask's picks beside the thread's words as one draft, gone with
 
   clearRemoteDraft("manager-f", "thread-1");
   expect(localAgentDrafts().drafts).toEqual([]);
+
+  followDraftsAccount(false);
+});
+
+it("opens a thread's ask box on its kept picks only while the ask stands open at their revision", () => {
+  followDraftsAccount(true);
+  keepDraft("manager-h", "thread-1", { words: "Ship it", laidFor: undefined });
+  keepPicks("manager-h", "thread-1", { picks: { choices: ["Friday"], values: [] }, revision: 1 });
+
+  expect(standingPicks("manager-h", "thread-1", { status: INBOX_STATUS.OPEN, revision: 2 })).toBe(
+    undefined,
+  );
+  expect(
+    standingPicks("manager-h", "thread-1", { status: INBOX_STATUS.ANSWERED, revision: 1 }),
+  ).toBe(undefined);
+  expect(
+    standingPicks("manager-h", "thread-1", { status: INBOX_STATUS.OPEN, revision: 1 })?.picks
+      .choices,
+  ).toEqual(["Friday"]);
 
   followDraftsAccount(false);
 });

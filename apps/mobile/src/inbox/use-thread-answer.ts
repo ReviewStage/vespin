@@ -113,6 +113,7 @@ import {
   keptPictures,
   type LocalDraftsSnapshot,
   lapseThreadPicks,
+  standingPicks,
   tellThreadBox,
 } from "../agents/composer-drafts.js";
 import { composerDraftSync } from "../composer-draft-sync.js";
@@ -289,11 +290,11 @@ const askDrafts = new Map<
   }
 >();
 
-function threadAskDraft(place: ThreadPlace): InboxDraft {
+function threadAskDraft(place: ThreadPlace, item: InboxItem | undefined): InboxDraft {
   const { agentId, thread } = place;
   const words = keptDraft(agentId, thread)?.words ?? "";
   const pictures = keptPictures(agentId, thread);
-  const picked = keptPicks(agentId, thread);
+  const picked = standingPicks(agentId, thread, item);
   const key = composerDraftPlaceKey(place);
   const was = askDrafts.get(key);
 
@@ -520,12 +521,16 @@ function syncAskDraftChange(
   else noteAskDraft(place, draft, revision, workspaceId);
 }
 
-function foldAskDraft(itemId: string): void {
+function foldAskDraft(itemId: string, known?: string | undefined): void {
   const at = askThreads.get(itemId);
   const item = askItems.get(itemId);
   const meta = inboxDraftMeta.get(itemId);
+  const workspaceId = known ?? meta?.workspaceId;
 
-  if (at === undefined || item === undefined || meta === undefined) return;
+  if (at === undefined || item === undefined || meta === undefined || workspaceId === undefined) {
+    return;
+  }
+
   const own = threads.get(itemId);
   const kept = own?.read().draft ?? EMPTY_INBOX_DRAFT;
   const standing = item.status === INBOX_STATUS.OPEN && meta.revision === item.revision;
@@ -535,7 +540,7 @@ function foldAskDraft(itemId: string): void {
     note: leftAskWords(item, kept.note),
   };
 
-  const was = threadAskDraft(at);
+  const was = threadAskDraft(at, item);
   const takesPicks = !inboxDraftHasPicks(was) && inboxDraftHasPicks(left);
 
   const folded: InboxDraft = {
@@ -547,12 +552,11 @@ function foldAskDraft(itemId: string): void {
   if (own !== undefined) own.set({ ...own.read(), draft: EMPTY_INBOX_DRAFT });
   forgetAskPlace(meta.place);
 
-  if (meta.workspaceId === undefined) composerDraftSync.clearInboxDraftOnSend(meta.place);
-  else composerDraftSync.clearInboxDraft(meta.workspaceId, meta.place);
+  composerDraftSync.clearInboxDraft(workspaceId, meta.place);
 
   if (inboxDraftIsEmpty(left)) return;
   keepAskDraft(at, folded);
-  noteAskDraft(at, folded, takesPicks ? meta.revision : revisionAt(at), meta.workspaceId);
+  noteAskDraft(at, folded, takesPicks ? meta.revision : revisionAt(at), workspaceId);
 }
 
 export function placeThreadAsks(
@@ -560,9 +564,16 @@ export function placeThreadAsks(
   workspaceOf: (agentId: string) => string | undefined,
 ): void {
   for (const item of items) {
-    if (threadAskOf(item) !== undefined) foldAskDraft(item.id);
+    if (threadAskOf(item) !== undefined) foldAskDraft(item.id, workspaceOf(item.agentId));
   }
 
+  lapseAskPicks(items, workspaceOf);
+}
+
+function lapseAskPicks(
+  items: readonly InboxItem[],
+  workspaceOf: (agentId: string) => string | undefined,
+): void {
   for (const { agentId, thread } of lapseThreadPicks(items)) {
     const workspaceId = workspaceOf(agentId);
 
@@ -716,7 +727,7 @@ function heldOf(itemId: string): HeldValue<ThreadHeld> {
     const at = askThreads.get(itemId);
 
     if (at === undefined) return base;
-    const draft = threadAskDraft(at);
+    const draft = threadAskDraft(at, askItems.get(itemId));
 
     if (shown?.own === base && shown.draft === draft) return shown.held;
     shown = { own: base, draft, held: { ...base, draft } };
@@ -1237,7 +1248,11 @@ export function useThreadAnswer(
 
   const draftPlace: AskPlace = threadPlace ?? inboxPlace;
 
-  useEffect(() => foldAskDraft(itemId), [itemId, threadPlace]);
+  useEffect(() => {
+    if (threadPlace === undefined) return;
+    foldAskDraft(itemId, workspaceId);
+    lapseAskPicks([item], () => workspaceId);
+  }, [itemId, threadPlace, workspaceId, item]);
 
   useEffect(
     () => () =>

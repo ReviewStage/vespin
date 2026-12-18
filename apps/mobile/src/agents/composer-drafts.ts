@@ -398,6 +398,18 @@ export function lapseThreadPicks(
   return lapsed;
 }
 
+export function standingPicks(
+  agentId: string,
+  thread: string,
+  item: Pick<InboxItem, "revision" | "status"> | undefined,
+): AgentDraftPicks | undefined {
+  const picked = keptPicks(agentId, thread);
+
+  return item?.status === INBOX_STATUS.OPEN && picked?.revision === item.revision
+    ? picked
+    : undefined;
+}
+
 export function applyRemotePicks(
   agentId: string,
   thread: string,
