@@ -9,9 +9,11 @@ import { AttachmentRef, PICTURE_COMMENT_MARK_PLACE, PictureCommentCount } from "
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useState } from "react";
+import { mediaIdsOf } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { useMediaCommentCounts } from "./media-comment-counts.js";
+import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 export interface WordFiles {
   readonly names: ReadonlySet<string>;
@@ -127,6 +129,12 @@ function useWordFileViewer(
   >(undefined);
 
   const at = viewing === undefined ? -1 : files.findIndex((file) => file.name === viewing.name);
+
+  useOpenOnPictureAsk(mediaIdsOf(files), (mediaId) => {
+    const name = files.find((file) => file.mediaId === mediaId)?.name;
+
+    if (name !== undefined) setViewing({ name, withComments: true });
+  });
 
   const viewer =
     viewing === undefined || at === -1 ? null : (

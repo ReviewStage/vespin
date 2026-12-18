@@ -11,6 +11,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import type { CommentHolder } from "@repo/features/link-grammar";
 import { diagramAlt } from "@repo/features/mermaid-diagram";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SHORTCUT_KEY, type ShortcutChord } from "@repo/settings/shortcuts";
@@ -103,7 +104,13 @@ import { useRecountMediaComments } from "./media-comment-counts.js";
 import {
   type MediaCommentsContextValue,
   useMediaCommentsContext,
+  usePictureCommentHolder,
 } from "./media-comments-context.js";
+import {
+  type PictureCommentAsk,
+  settlePictureComment,
+  usePictureCommentAsk,
+} from "./page-section-ask.js";
 import { useDescriptionComments } from "./use-description-comments.js";
 import { linkPressOf } from "./use-open-link.js";
 import { WholeFile, type WholeFileNote } from "./whole-file.js";
@@ -757,6 +764,7 @@ export function AttachmentViewer({
   opening = IMAGE_OPENING.FITTED,
   withComments = false,
   reviews = false,
+  commentHolder,
 }: {
   files: readonly FileChip[];
   at: number;
@@ -767,6 +775,7 @@ export function AttachmentViewer({
   opening?: ImageOpening;
   withComments?: boolean;
   reviews?: boolean;
+  commentHolder?: CommentHolder | undefined;
 }): React.JSX.Element | null {
   const titleId = useId();
   const viewer = useRef<HTMLDivElement>(null);
@@ -820,7 +829,8 @@ export function AttachmentViewer({
     [commentable, mediaContext, mediaId],
   );
 
-  const commentsControl = useDescriptionComments(commentsSubject, true);
+  const heldBy = usePictureCommentHolder();
+  const commentsControl = useDescriptionComments(commentsSubject, true, commentHolder ?? heldBy);
   const recountComments = useRecountMediaComments();
   const { readerId } = useMemberDirectory();
   const openComments = commentsControl?.threads.filter(openThread).length;
@@ -846,7 +856,24 @@ export function AttachmentViewer({
     setPointedThreadId(undefined);
   }, [at, mediaId]);
 
-  if (selecting && commentsControl?.read === true) {
+  const commentAsk = usePictureCommentAsk(commentable ? mediaId : undefined);
+  const askedThread = commentsControl?.threads.find((thread) => thread.id === commentAsk?.threadId);
+  const [heardAsk, setHeardAsk] = useState<PictureCommentAsk | undefined>(undefined);
+
+  if (commentAsk !== undefined && askedThread !== undefined && heardAsk !== commentAsk) {
+    setHeardAsk(commentAsk);
+    setSelecting(false);
+    setCommenting(false);
+    setPending(undefined);
+    setCommentsFilter(openThread(askedThread) ? COMMENTS_FILTER.OPEN : COMMENTS_FILTER.RESOLVED);
+    setOpenThreadId(askedThread.id);
+  }
+
+  useEffect(() => {
+    if (heardAsk !== undefined) settlePictureComment(heardAsk);
+  }, [heardAsk]);
+
+  if (selecting && commentsControl?.read === true && askedThread === undefined) {
     setSelecting(false);
 
     const [first] = commentsControl.threads

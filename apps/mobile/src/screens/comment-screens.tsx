@@ -13,7 +13,7 @@ import {
   type DescriptionCommentEntry,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
-import { commentPlace, linkOf, taskLinkStep } from "@repo/features/link-grammar";
+import { commentPlace, commentSubjectOf, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
@@ -446,13 +446,19 @@ function CommentThread({
           ),
         };
 
-  const link =
-    task === undefined || overview?.workspace === undefined
+  const place =
+    task === undefined
       ? undefined
-      : linkOf(
-          commentPlace(taskLinkStep(task), id, thread?.page?.id),
-          overview.workspace.slug ?? overview.workspace.id,
+      : commentPlace(
+          { taskId: taskLinkStep(task) },
+          id,
+          thread === undefined ? undefined : commentSubjectOf(thread),
         );
+
+  const link =
+    place === undefined || overview?.workspace === undefined
+      ? undefined
+      : linkOf(place, overview.workspace.slug ?? overview.workspace.id);
 
   const menuOf = (entry: DescriptionCommentEntry) => {
     const acts = thread === undefined ? [] : commentActs(thread, entry, readerId);

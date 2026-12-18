@@ -184,6 +184,36 @@ describe("a page's route on iOS", () => {
       iosAppRouteOf({ kind: LINK_DESTINATION.PAGE, taskId, pageId }),
     );
   });
+
+  it("opens a taskless page's comment on its page, and a picture's comment where the picture is", () => {
+    const taskId = "38722a0f-2c74-50d3-8848-f596fe278703";
+    const agentId = "5ed554f9-500f-43cf-b3e3-b61c0dbfe5eb";
+    const pageId = "0c212492-542a-438f-a68b-05e2728aee56";
+    const mediaId = "9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e";
+    const threadId = "f3b0c7a1-1d2e-4c5b-9a8f-7e6d5c4b3a21";
+    const comment = `?comment=${threadId}`;
+
+    expect(
+      iosAppRouteOfAddress(
+        `https://vespin.dev/stage/agent/${agentId}/page/${pageId}${comment}`,
+        "stage",
+      ),
+    ).toBe(iosAppRouteOf({ kind: LINK_DESTINATION.PAGE, agentId, pageId }));
+    expect(
+      iosAppRouteOfAddress(
+        `https://vespin.dev/stage/task/${taskId}/files/${mediaId}${comment}`,
+        "stage",
+      ),
+    ).toBe(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId }));
+    expect(
+      iosAppRouteOfAddress(
+        `https://vespin.dev/stage/agent/${agentId}/files/${mediaId}${comment}`,
+        "stage",
+      ),
+    ).toBe(iosAppRouteOf({ kind: LINK_DESTINATION.AGENT, agentId }));
+    expect(aasaClaims(`/stage/task/${taskId}/files/${mediaId}`)).toBe(true);
+    expect(aasaClaims(`/stage/agent/${agentId}/files/${mediaId}`)).toBe(true);
+  });
 });
 
 describe("a message search hit's route on iOS", () => {

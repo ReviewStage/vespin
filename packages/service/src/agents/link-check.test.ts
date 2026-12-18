@@ -9,7 +9,7 @@ import { getTestDB, openManagerAgent, openTaskAgent, openWorkspace } from "@repo
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import { INBOX_ASK } from "@repo/features/inbox-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
-import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result } from "effect";
 import { postInboxThread } from "../inbox/inbox-store.js";
@@ -75,6 +75,27 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("a link an agent sen
       expect(section).toEqual(
         Result.succeed(`Read [@Seats](${home}/task/${task.id}/page/${page.id}#seats).`),
       );
+    }),
+  );
+
+  it.effect("to a comment on a Manager's own page keeps its thread on that page", () =>
+    Effect.gen(function* () {
+      const { sender, home } = yield* openTeam;
+      const manager = yield* openManagerAgent(sender.userId, sender.workspaceId);
+
+      const page = Option.getOrThrow(
+        yield* writePage(
+          sender.userId,
+          agentPageOwner(manager.id),
+          { title: "Release plan", html: "<h1>Release plan</h1>" },
+          { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+        ),
+      );
+
+      const link = `${home}/agent/${manager.id}/page/${page.id}?comment=${randomUUID()}`;
+      const sent = `See [@Comment](${link}).`;
+
+      expect(yield* checkedLinks(sender, sent)).toEqual(Result.succeed(sent));
     }),
   );
 
