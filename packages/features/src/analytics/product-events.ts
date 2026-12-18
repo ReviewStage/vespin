@@ -73,6 +73,8 @@ export const PRODUCT_EVENT = {
   MENTION_PICKER_PICK: "mention_picker:pick",
   PROVIDER_KEY_CLIENT_REJECT: "provider_key:client_reject",
   TIP_STEP: "tip:step",
+  CALL_SHARE_START: "call:share_start",
+  CALL_SHARE_STOP: "call:share_stop",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -105,6 +107,8 @@ export const PRODUCT_SURFACE_EVENT = {
   MENTION_PICKER_PICK: PRODUCT_EVENT.MENTION_PICKER_PICK,
   PROVIDER_KEY_CLIENT_REJECT: PRODUCT_EVENT.PROVIDER_KEY_CLIENT_REJECT,
   TIP_STEP: PRODUCT_EVENT.TIP_STEP,
+  CALL_SHARE_START: PRODUCT_EVENT.CALL_SHARE_START,
+  CALL_SHARE_STOP: PRODUCT_EVENT.CALL_SHARE_STOP,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -240,6 +244,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   REJECTION_REASON: "rejection_reason",
   TIP: "tip",
   TIP_OUTCOME: "tip_outcome",
+  SHARE_SURFACE: "share_surface",
+  SHARE_STOPPED_BY: "share_stopped_by",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -411,6 +417,7 @@ export const PRODUCT_EXPERIMENT = {
   TIPS: "tips",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
+  SCREEN_SHARE: "screen-share",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",
@@ -705,6 +712,24 @@ export const PRODUCT_TIP_OUTCOME = {
 } as const;
 
 export type ProductTipOutcome = (typeof PRODUCT_TIP_OUTCOME)[keyof typeof PRODUCT_TIP_OUTCOME];
+
+export const PRODUCT_SHARE_SURFACE = {
+  WINDOW: "window",
+  SCREEN: "screen",
+  TAB: "tab",
+} as const;
+
+export type ProductShareSurface =
+  (typeof PRODUCT_SHARE_SURFACE)[keyof typeof PRODUCT_SHARE_SURFACE];
+
+export const PRODUCT_SHARE_STOPPED_BY = {
+  MEMBER: "member",
+  OS: "os",
+  CALL_END: "call_end",
+} as const;
+
+export type ProductShareStoppedBy =
+  (typeof PRODUCT_SHARE_STOPPED_BY)[keyof typeof PRODUCT_SHARE_STOPPED_BY];
 
 export const PRODUCT_LANDING = {
   HOME: "home",
@@ -1271,6 +1296,8 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.REJECTION_REASON]: PastedKeyRejection;
   [PRODUCT_EVENT_PROPERTY.TIP]: ProductTip;
   [PRODUCT_EVENT_PROPERTY.TIP_OUTCOME]: ProductTipOutcome;
+  [PRODUCT_EVENT_PROPERTY.SHARE_SURFACE]: ProductShareSurface;
+  [PRODUCT_EVENT_PROPERTY.SHARE_STOPPED_BY]: ProductShareStoppedBy;
 }
 
 type EnumeratedProductEventProperty = Exclude<
@@ -1397,6 +1424,8 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.REJECTION_REASON]: Object.values(PASTED_KEY_REJECTION),
   [PRODUCT_EVENT_PROPERTY.TIP]: Object.values(PRODUCT_TIP),
   [PRODUCT_EVENT_PROPERTY.TIP_OUTCOME]: Object.values(PRODUCT_TIP_OUTCOME),
+  [PRODUCT_EVENT_PROPERTY.SHARE_SURFACE]: Object.values(PRODUCT_SHARE_SURFACE),
+  [PRODUCT_EVENT_PROPERTY.SHARE_STOPPED_BY]: Object.values(PRODUCT_SHARE_STOPPED_BY),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 const PRODUCT_EVENT_PROPERTIES = {
@@ -1526,6 +1555,11 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.REJECTION_REASON,
   ],
   [PRODUCT_EVENT.TIP_STEP]: [PRODUCT_EVENT_PROPERTY.TIP, PRODUCT_EVENT_PROPERTY.TIP_OUTCOME],
+  [PRODUCT_EVENT.CALL_SHARE_START]: [PRODUCT_EVENT_PROPERTY.SHARE_SURFACE],
+  [PRODUCT_EVENT.CALL_SHARE_STOP]: [
+    PRODUCT_EVENT_PROPERTY.SHARE_STOPPED_BY,
+    PRODUCT_EVENT_PROPERTY.ELAPSED_SECONDS,
+  ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {

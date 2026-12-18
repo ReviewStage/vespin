@@ -130,6 +130,7 @@ const IOS = {
   ),
   TIPS: notYet("Sidebar tips are tried on the desktop and the web first"),
   SUGGESTED_REPLIES: notYet("Suggested replies are tried on the desktop and the web first"),
+  SCREEN_SHARE: byDesign("iOS can't capture another app's window to share on a call"),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
@@ -737,6 +738,7 @@ const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.QUIET_TASK_NUDGES]: EVERYWHERE,
   [EXPERIMENT.INBOX_VIEWS]: panel(IOS.INBOX_VIEWS),
   [EXPERIMENT.TIPS]: panel(IOS.TIPS),
+  [EXPERIMENT.SCREEN_SHARE]: panel(IOS.SCREEN_SHARE),
   [EXPERIMENT.INBOX_PRIORITY_VIEW]: EVERYWHERE,
   [EXPERIMENT.SANDBOX_INSTABOX]: EVERYWHERE,
   [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: EVERYWHERE,

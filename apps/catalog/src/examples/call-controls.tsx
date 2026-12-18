@@ -17,9 +17,13 @@ import {
   CallMute,
   type CallShare,
   CallShareButton,
+  CallShareNote,
   type CallShareState,
+  CallShareStrip,
   type CallShareSurface,
+  CallShareWindowLine,
   type CallStatus,
+  callShareCaptioned,
   EndCallButton,
   GAP,
   HarnessMark,
@@ -281,6 +285,30 @@ function SharingCard({
   );
 }
 
+const COMPOSER_HEAD_WIDTH = 480;
+
+function ComposerShareHead({ state }: { state: CallShareState }): React.JSX.Element {
+  const { share } = useShare(state, { popOut: true, pick: stay });
+
+  return (
+    <div style={{ width: COMPOSER_HEAD_WIDTH }}>
+      <CallShareNote share={share} />
+      <CallShareStrip share={share} />
+    </div>
+  );
+}
+
+function WindowShareLine({ state }: { state: CallShareState }): React.JSX.Element | null {
+  const { share } = useShare(state);
+  const captioned = callShareCaptioned(share);
+
+  return captioned === undefined ? null : (
+    <div style={{ width: WINDOW_CARD_WIDTH }}>
+      <CallShareWindowLine share={captioned} />
+    </div>
+  );
+}
+
 const SPEAKING: CallLevels = (draw) => {
   draw({ you: 0.5, voice: 1 });
 
@@ -419,6 +447,18 @@ function CallControls(): React.JSX.Element {
             shared={{ surface: CALL_SHARE_SURFACE.SCREEN, name: undefined }}
           />
           <SharingCard state={CALL_SHARE_STATE.SHARING} width={220} />
+        </Stack>
+      </CatalogSection>
+      <CatalogSection
+        id="call-share-head"
+        title="The sharing strip and the Screen Recording note on their own, as the Talk view's composer draws them above the message: starting, sharing with Change and Pop out, and Screen Recording off; then the floating window's head line sharing and with Screen Recording off"
+      >
+        <Stack gap={GAP.SECTION}>
+          <ComposerShareHead state={CALL_SHARE_STATE.STARTING} />
+          <ComposerShareHead state={CALL_SHARE_STATE.SHARING} />
+          <ComposerShareHead state={CALL_SHARE_STATE.BLOCKED} />
+          <WindowShareLine state={CALL_SHARE_STATE.SHARING} />
+          <WindowShareLine state={CALL_SHARE_STATE.BLOCKED} />
         </Stack>
       </CatalogSection>
       <CatalogSection
