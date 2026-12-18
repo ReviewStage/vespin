@@ -23,6 +23,7 @@ import {
   type LinkDestination,
   linkOf,
   MENTION_SIGIL,
+  pageOfPlace,
   pullRequestAddressOf,
   type ReadLink,
   readGitHubPage,
@@ -50,13 +51,16 @@ import {
   pastedLinkChip,
 } from "@repo/features/mention-link";
 import type { MessagePreview } from "@repo/features/message-preview-wire";
-import { placeChipLook } from "@repo/features/place-chip-model";
+import { type PlaceChipWithin, placeChipLook } from "@repo/features/place-chip-model";
 import { sectionAnchors } from "@repo/features/section-anchor";
 import { isWebAddress } from "@repo/host/acts";
 import {
+  HOVER_CARD_ROW_LOOK,
   HoverCard,
   HoverCardHead,
   HoverCardNote,
+  HoverCardRow,
+  HoverCardRule,
   INLINE_REF_FIT,
   INLINE_REF_LOOK,
   INLINE_REF_NAME,
@@ -680,6 +684,7 @@ function PlaceChip({
   read,
   drawnLabel,
   threadRoot,
+  carded = true,
 }: {
   href: string;
   place: LinkDestination;
@@ -689,25 +694,27 @@ function PlaceChip({
   read?: ((known: KnownNames) => KnownNames) | undefined;
   drawnLabel?: ReactNode;
   threadRoot?: string | undefined;
+  carded?: boolean;
 }): React.JSX.Element {
   const openLink = useOpenLink();
   const held = useNamesOf(place);
   const known = read === undefined ? held : read(held);
-  const { name, note } = placeChipLook(place, label, known);
+  const { name, within } = placeChipLook(place, label, known);
 
   const glyph = (
     <PlaceGlyph place={place} name={name} workspace={workspace} known={known} doors={doors} />
   );
 
   const own =
-    note === undefined ? undefined : (
+    within === undefined || !carded ? undefined : (
       <HoverCard data-mention-card="">
         <HoverCardHead glyph={glyph} name={name} />
-        <HoverCardNote>{note}</HoverCardNote>
+        <HoverCardRule />
+        <PlaceWithinRows place={place} within={within} workspace={workspace} doors={doors} />
       </HoverCard>
     );
 
-  const hasCard = entityHasCard(entityOfDestination(place), own !== undefined);
+  const hasCard = carded && entityHasCard(entityOfDestination(place), own !== undefined);
 
   const card = hasCard ? (
     <PlaceCard
@@ -737,6 +744,71 @@ function PlaceChip({
       data-mention-ref=""
       data-kind={MENTION_KIND_PLACE}
     />
+  );
+}
+
+const PLACE_WITHIN_WORDS = {
+  ON: "On",
+  IN: "In",
+} as const;
+
+function PlaceWithinRows({
+  place,
+  within,
+  workspace,
+  doors,
+}: {
+  place: LinkDestination;
+  within: PlaceChipWithin;
+  workspace: string;
+  doors: MentionDoors;
+}): ReactNode {
+  const taskId = placeTaskId(place);
+  const page = pageOfPlace(place);
+
+  if (taskId === undefined) return null;
+  const task = { kind: LINK_DESTINATION.TASK, taskId } as const;
+
+  const taskChip = (
+    <PlaceChip
+      href={linkOf(task, workspace)}
+      place={task}
+      workspace={workspace}
+      label={within.task}
+      doors={doors}
+      carded={false}
+    />
+  );
+
+  return (
+    <>
+      {page === undefined || within.page === undefined ? null : (
+        <HoverCardRow
+          look={HOVER_CARD_ROW_LOOK.DETAIL}
+          label={
+            <>
+              {PLACE_WITHIN_WORDS.ON}{" "}
+              <PlaceChip
+                href={linkOf(page, workspace)}
+                place={page}
+                workspace={workspace}
+                label={within.page}
+                doors={doors}
+                carded={false}
+              />
+            </>
+          }
+        />
+      )}
+      <HoverCardRow
+        look={HOVER_CARD_ROW_LOOK.DETAIL}
+        label={
+          <>
+            {PLACE_WITHIN_WORDS.IN} {taskChip}
+          </>
+        }
+      />
+    </>
   );
 }
 

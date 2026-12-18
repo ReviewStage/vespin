@@ -79,10 +79,10 @@ test("a comment's link is a comment chip on the page its thread is on, never its
 
   expect(placeChipLook(onPage, "Comment", known)).toEqual({
     name: "Comment on Invite funnel",
-    note: "On Invite funnel · In Teammate invitations",
+    within: { task: "Teammate invitations", page: "Invite funnel" },
   });
   expect(placeChipLook(onDescription, undefined, known)).toEqual({
     name: "Comment",
-    note: "In Teammate invitations",
+    within: { task: "Teammate invitations", page: undefined },
   });
 });

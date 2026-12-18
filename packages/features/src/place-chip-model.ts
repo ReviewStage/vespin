@@ -16,9 +16,14 @@ import {
 } from "./link-grammar.js";
 import { bareAddressesIn, type NumberedTaskIdOf } from "./mention-link.js";
 
+export interface PlaceChipWithin {
+  readonly task: string;
+  readonly page: string | undefined;
+}
+
 export interface PlaceChipLook {
   readonly name: string;
-  readonly note: string | undefined;
+  readonly within: PlaceChipWithin | undefined;
 }
 
 function taskOf(place: LinkDestination): string | undefined {
@@ -46,9 +51,7 @@ export function placeChipLook(
   const { live, held } = entityName(entity, known, NOTHING_SAID);
   const name = (live ? (held ?? label) : (label ?? held)) ?? entityKindName(entity.kind);
 
-  if (under === undefined) return { name, note: undefined };
-
-  return { name, note: page === undefined ? `In ${under}` : `On ${page} · In ${under}` };
+  return { name, within: under === undefined ? undefined : { task: under, page } };
 }
 
 export function heldChipName(
