@@ -44,6 +44,7 @@ import {
   presentationBackground,
   presentationDetents,
   presentationDragIndicator,
+  presentationSizing,
   resizable,
   scrollDismissesKeyboard,
   strokeBorder,
@@ -953,6 +954,7 @@ function ManagerFaceHost(props: ManagerFaceSheetProps) {
         <Group
           modifiers={[
             presentationDetents(["large"]),
+            presentationSizing("page"),
             presentationDragIndicator("hidden"),
             presentationBackground(colors.GROUPED),
           ]}
