@@ -34,6 +34,26 @@ const PAGE_BYTES = 2 * 1024 * 1024;
 
 const { CODEX_PROJECT, CURSOR_PROJECT } = RUNNER_TRANSCRIPTS;
 
+const CLOUD_PROJECT_KEY = {
+  CANONICAL: "-workspace-repository",
+  INSTABOX: "-data-workspace-repository",
+} as const;
+
+const CLOUD_PROJECT_KEYS: readonly string[] = [
+  CLOUD_PROJECT_KEY.CANONICAL,
+  CLOUD_PROJECT_KEY.INSTABOX,
+];
+
+function canonicalProjectKey(projectKey: string): string {
+  return projectKey === CLOUD_PROJECT_KEY.INSTABOX ? CLOUD_PROJECT_KEY.CANONICAL : projectKey;
+}
+
+function projectKeysFor(projectKey: string): readonly string[] {
+  return canonicalProjectKey(projectKey) === CLOUD_PROJECT_KEY.CANONICAL
+    ? CLOUD_PROJECT_KEYS
+    : [projectKey];
+}
+
 const CONVERSATION_TYPES: ReadonlySet<unknown> = new Set([
   "user",
   "assistant",
@@ -106,10 +126,26 @@ const KeyFields = {
 const ownConversation = (userId: string, conversationId: string) =>
   and(eq(conversations.id, conversationId), eq(conversations.userId, userId));
 
+const matchesProjectKey = (projectKey: string) => {
+  const keys = projectKeysFor(projectKey);
+
+  return keys.length === 1
+    ? eq(claudeSessionEntries.projectKey, keys[0] ?? projectKey)
+    : inArray(claudeSessionEntries.projectKey, [...keys]);
+};
+
+const storedMatchesProjectKey = (client: SqlClient.SqlClient, projectKey: string) => {
+  const keys = projectKeysFor(projectKey);
+
+  return keys.length === 1
+    ? client`stored.project_key = ${keys[0] ?? projectKey}`
+    : client`stored.project_key in ${client.in([...keys])}`;
+};
+
 const sessionRows = (conversationId: string, projectKey: string, sessionId: string) =>
   and(
     eq(claudeSessionEntries.conversationId, conversationId),
-    eq(claudeSessionEntries.projectKey, projectKey),
+    matchesProjectKey(projectKey),
     eq(claudeSessionEntries.sessionId, sessionId),
   );
 
@@ -135,25 +171,28 @@ const EntryWriteSchema = Schema.Struct({
 const insertEntries = SqlSchema.findAll({
   Request: Schema.Struct({ ...KeyFields, entries: Schema.Array(EntryWriteSchema) }),
   Result: Schema.Struct({ id: Schema.Number, entryUuid: Schema.NullOr(Schema.String) }),
-  execute: ({ conversationId, projectKey, sessionId, subpath, entries }) =>
-    Database.use((db) =>
+  execute: ({ conversationId, projectKey, sessionId, subpath, entries }) => {
+    const storedProjectKey = canonicalProjectKey(projectKey);
+
+    return Database.use((db) =>
       db
         .insert(claudeSessionEntries)
         .values(
           entries.map(({ entry, blobKeys, blobBytes }) => ({
             conversationId,
-            projectKey,
+            projectKey: storedProjectKey,
             sessionId,
             subpath,
             entry,
-            opens: opensTranscript(projectKey, subpath, entry),
-            ...resumeMarks(projectKey, entry),
+            opens: opensTranscript(storedProjectKey, subpath, entry),
+            ...resumeMarks(storedProjectKey, entry),
             blobKeys: blobKeys.length === 0 ? null : [...blobKeys],
             blobBytes: blobKeys.length === 0 ? null : blobBytes,
           })),
         )
         .returning({ id: claudeSessionEntries.id, entryUuid: claudeSessionEntries.entryUuid }),
-    ),
+    );
+  },
 });
 
 const resolveCompaction = SqlSchema.void({
@@ -167,7 +206,9 @@ const resolveCompaction = SqlSchema.void({
             then least(compaction.id, min(kept.id)) end
           from claude_session_entries kept
           where kept.conversation_id = compaction.conversation_id
-            and kept.project_key = compaction.project_key
+            and (kept.project_key = compaction.project_key
+              or (compaction.project_key = ${CLOUD_PROJECT_KEY.CANONICAL}
+                and kept.project_key = ${CLOUD_PROJECT_KEY.INSTABOX}))
             and kept.session_id = compaction.session_id
             and kept.subpath is null
             and kept.id < compaction.id
@@ -190,7 +231,7 @@ const findResumeStart = SqlSchema.findOneOption({
       (client) => client`
         select stored.resume_from::text as "resumeFrom" from claude_session_entries stored
           where stored.conversation_id = ${conversationId}
-            and stored.project_key = ${projectKey} and stored.session_id = ${sessionId}
+            and ${storedMatchesProjectKey(client, projectKey)} and stored.session_id = ${sessionId}
             and stored.subpath is null
             and stored.resume_role = ${RESUME_ROLE.COMPACTION}
           order by stored.subpath desc, stored.id desc limit 1`,
@@ -235,6 +276,8 @@ const findPage = SqlSchema.findAll({
       const ofSubpath =
         subpath === null ? client`stored.subpath is null` : client`stored.subpath = ${subpath}`;
 
+      const ofProject = storedMatchesProjectKey(client, projectKey);
+
       const inResume = client`(stored.id >= ${startFrom} or stored.resume_role is null or stored.resume_role = ${RESUME_ROLE.OTHER})`;
 
       return client`
@@ -244,7 +287,7 @@ const findPage = SqlSchema.findAll({
             join conversations on conversations.id = stored.conversation_id
             where conversations.id = ${conversationId} and conversations.user_id = ${userId}
               and stored.conversation_id = ${conversationId}
-              and stored.project_key = ${projectKey} and stored.session_id = ${sessionId}
+              and ${ofProject} and stored.session_id = ${sessionId}
               and ${ofSubpath}
               and stored.id > ${after ?? 0}
               and ${inResume}
@@ -255,7 +298,7 @@ const findPage = SqlSchema.findAll({
             from walk cross join lateral (
               select stored.id, stored.entry, stored.blob_bytes from claude_session_entries stored
                 where stored.conversation_id = ${conversationId}
-                  and stored.project_key = ${projectKey} and stored.session_id = ${sessionId}
+                  and ${ofProject} and stored.session_id = ${sessionId}
                   and ${ofSubpath}
                   and stored.id > walk.id
                   and ${inResume}
@@ -287,7 +330,7 @@ const findSessions = SqlSchema.findAll({
           and(
             ownConversation(userId, conversationId),
             eq(claudeSessionEntries.conversationId, conversationId),
-            eq(claudeSessionEntries.projectKey, projectKey),
+            matchesProjectKey(projectKey),
             isNull(claudeSessionEntries.subpath),
           ),
         )
