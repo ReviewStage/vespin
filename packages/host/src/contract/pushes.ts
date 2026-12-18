@@ -4,7 +4,12 @@ import {
   isLinkDestination,
   type ShownLink,
 } from "@repo/features/link-grammar";
-import { type VoiceCallPress, voiceCallPressSchema } from "@repo/features/voice-wire";
+import {
+  type SharePickerOffer,
+  sharePickerOfferSchema,
+  type VoiceCallPress,
+  voiceCallPressSchema,
+} from "@repo/features/voice-wire";
 import { type AppCommand, isAppCommand } from "@repo/settings/shortcuts";
 import { isRecord, isWireString } from "@repo/wire";
 import { COMPLETION_SOUNDS, type CompletionSound } from "@repo/wire/app-settings";
@@ -20,6 +25,7 @@ export const PUSH = {
   SHOW_LINK: "app:show-link",
   CHIME: "app:chime",
   VOICE_CALL_PRESS: "app:voice-call-press",
+  SHARE_PICKER: "app:share-picker",
 } as const;
 
 export type PushName = (typeof PUSH)[keyof typeof PUSH];
@@ -40,6 +46,7 @@ export const PUSH_GUARD = {
     COMPLETION_SOUNDS.some((sound) => sound === value),
   ),
   [PUSH.VOICE_CALL_PRESS]: result<VoiceCallPress>(EffectSchema.is(voiceCallPressSchema)),
+  [PUSH.SHARE_PICKER]: result<SharePickerOffer>(EffectSchema.is(sharePickerOfferSchema)),
 } as const satisfies { readonly [Name in PushName]: WireGuard<unknown> };
 
 export type PushPayload<Name extends PushName> = WireGuardValue<(typeof PUSH_GUARD)[Name]>;
@@ -55,6 +62,7 @@ export const PUSH_METHOD = {
   onShowLink: PUSH.SHOW_LINK,
   onChime: PUSH.CHIME,
   onVoiceCallPress: PUSH.VOICE_CALL_PRESS,
+  onSharePicker: PUSH.SHARE_PICKER,
 } as const;
 
 export type PushMethod = keyof typeof PUSH_METHOD;

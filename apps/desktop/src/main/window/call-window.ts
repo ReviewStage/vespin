@@ -41,6 +41,7 @@ export class CallWindow implements CallWindowSurface {
   #ready = false;
   #wanted = false;
   #closedForGood = false;
+  #protected = false;
 
   constructor(options: CallWindowOptions) {
     this.#options = options;
@@ -57,6 +58,12 @@ export class CallWindow implements CallWindowSurface {
   hide(): void {
     this.#wanted = false;
     this.current()?.hide();
+  }
+
+  protect(sharing: boolean): void {
+    if (sharing === this.#protected) return;
+    this.#protected = sharing;
+    this.current()?.setContentProtection(sharing);
   }
 
   #open(): BrowserWindow {
@@ -95,6 +102,7 @@ export class CallWindow implements CallWindowSurface {
 
     this.#window = window;
     this.#ready = false;
+    window.setContentProtection(this.#protected);
     window.setAlwaysOnTop(true, "floating");
     window.excludedFromShownWindowsMenu = true;
     window.setVisibleOnAllWorkspaces(true, {

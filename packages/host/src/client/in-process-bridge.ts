@@ -125,6 +125,7 @@ export function createInProcessBridge(
       onSwipeCommand: neverDelivered,
       onChime: neverDelivered,
       onVoiceCallPress: neverDelivered,
+      onSharePicker: neverDelivered,
     };
 
     const events: InProcessEvents = {
