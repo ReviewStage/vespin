@@ -15,9 +15,9 @@ export function DemoBanner({ webHref }: { webHref: string }): React.JSX.Element 
     <nav
       aria-label={`${PRODUCT_NAME} demo`}
       data-tone={STATUS_TONE.NEUTRAL}
-      className="box-border flex items-center justify-between gap-control-gap border-b border-banner-strip-edge bg-banner-strip p-demo-bar-inset"
+      className="box-border flex flex-wrap items-center justify-between gap-control-gap border-b border-banner-strip-edge bg-banner-strip p-demo-bar-inset"
     >
-      <span className="inline-flex min-w-0 items-center gap-control-gap">
+      <span className="inline-flex flex-none items-center gap-control-gap">
         <ButtonLink
           variant={BUTTON_VARIANT.QUIET}
           size={BUTTON_SIZE.PROMINENT}
@@ -28,7 +28,7 @@ export function DemoBanner({ webHref }: { webHref: string }): React.JSX.Element 
         </ButtonLink>
         <Badge>{DEMO_WORD}</Badge>
       </span>
-      <span className="inline-flex flex-none items-center gap-control-gap">
+      <span className="ml-auto inline-flex min-w-0 flex-wrap items-center justify-end gap-control-gap">
         <ButtonLink variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.PROMINENT} href={webHref}>
           Continue in web
         </ButtonLink>
