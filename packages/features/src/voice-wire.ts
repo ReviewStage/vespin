@@ -53,6 +53,51 @@ export const standingCallSchema = EffectSchema.Struct({
 
 export type StandingCall = typeof standingCallSchema.Type;
 
+export const SHARE_PICKER_BOUNDS = {
+  MAX_SOURCES: 64,
+  MAX_IMAGE_CHARS: 1_048_576,
+} as const;
+
+export const SHARE_PICK_SOURCE_KIND = {
+  WINDOW: "window",
+  DISPLAY: "display",
+} as const;
+
+export type SharePickSourceKind =
+  (typeof SHARE_PICK_SOURCE_KIND)[keyof typeof SHARE_PICK_SOURCE_KIND];
+
+const pickerImage = EffectSchema.String.check(
+  EffectSchema.isMaxLength(SHARE_PICKER_BOUNDS.MAX_IMAGE_CHARS),
+  EffectSchema.isPattern(/^data:image\/png;base64,[A-Za-z0-9+/]*={0,2}$/u),
+);
+
+const sharePickSourceSchema = EffectSchema.Struct({
+  id: cardText,
+  kind: EffectSchema.Literals(Object.values(SHARE_PICK_SOURCE_KIND)),
+  name: cardText,
+  thumbnail: EffectSchema.optionalKey(pickerImage),
+  icon: EffectSchema.optionalKey(pickerImage),
+});
+
+export type SharePickSource = typeof sharePickSourceSchema.Type;
+
+export const sharePickerOfferSchema = EffectSchema.Struct({
+  pickId: cardText,
+  agentName: cardText,
+  sources: EffectSchema.Array(sharePickSourceSchema).check(
+    EffectSchema.isMaxLength(SHARE_PICKER_BOUNDS.MAX_SOURCES),
+  ),
+});
+
+export type SharePickerOffer = typeof sharePickerOfferSchema.Type;
+
+export const sharePickSchema = EffectSchema.Struct({
+  pickId: cardText,
+  sourceId: EffectSchema.NullOr(cardText),
+});
+
+export type SharePick = typeof sharePickSchema.Type;
+
 export const VOICE_CALL_PRESS = {
   MICROPHONE: "microphone",
   SPEAKER: "speaker",

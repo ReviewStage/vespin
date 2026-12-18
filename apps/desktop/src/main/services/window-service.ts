@@ -6,8 +6,11 @@ import { LINK_DESTINATION, type ShownLink } from "@repo/features/link-grammar";
 import { PAGE_SCHEME } from "@repo/features/page-frame";
 import { NO_TASK_LIST, type TaskListParts } from "@repo/features/tasks-view";
 import {
+  type SharePick,
   type StandingCall,
+  sharePickerOfferSchema,
   VOICE_CALL_PRESS,
+  VOICE_CALL_STAGE,
   type VoiceCallPress,
 } from "@repo/features/voice-wire";
 import {
@@ -29,7 +32,7 @@ import { devBuildBadge } from "@repo/settings/dev-build";
 import type { PermissionCoach } from "@repo/settings/mac-permissions";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import {
   app,
   type BrowserWindow,
@@ -47,6 +50,12 @@ import type { BuildLabelMenu } from "../app-menu";
 import { whenPageGone } from "../ipc/page-gone";
 import { appBundlePath, appNotificationSettings } from "../native/app-bundle";
 import { permissionGuideHelper } from "../native/permission-guide-helper";
+import {
+  answerDisplayMedia,
+  type CapturedSource,
+  listShareSources,
+} from "../screen-share/display-media";
+import { sharePicking, systemPickerAnswers } from "../screen-share/share-picking";
 import { CallWindow } from "../window/call-window";
 import { CallWindowPresence } from "../window/call-window-presence";
 import { drawDockIconWithBand } from "../window/dock-icon";
@@ -69,6 +78,8 @@ import { reportUnresponsivePanel } from "./telemetry-service";
 
 const DISPLAY_SETTLE_MS = 100;
 
+const isSharePickerOffer = Schema.is(sharePickerOfferSchema);
+
 const COACH_FLOW = {
   GUIDE: "guide",
   NOTIFICATIONS: "notifications",
@@ -83,6 +94,7 @@ export interface WindowServiceDependencies {
   run: <A>(effect: Effect.Effect<A>) => Promise<A>;
   launchStanding: () => boolean;
   notificationsAnswered: (status: NotificationsStatus) => void;
+  screenRecording: () => Promise<boolean | undefined>;
   quietLaunch: boolean;
 }
 
@@ -98,6 +110,7 @@ export interface WindowService extends DesktopService {
   reporterOf: (sender: WebContents) => string;
   tellVoiceCall: (sender: WebContents, call: StandingCall | null) => void;
   pressVoiceCall: (sender: WebContents, press: VoiceCallPress) => boolean;
+  pickShare: (sender: WebContents, pick: SharePick) => boolean;
   readonly permissionGuide: PermissionGuideWindow;
   readonly notificationPrompt: NotificationPrompt;
   trustedSender: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
@@ -105,8 +118,16 @@ export interface WindowService extends DesktopService {
 }
 
 export function createWindowService(dependencies: WindowServiceDependencies): WindowService {
-  const { config, state, operator, run, launchStanding, notificationsAnswered, quietLaunch } =
-    dependencies;
+  const {
+    config,
+    state,
+    operator,
+    run,
+    launchStanding,
+    notificationsAnswered,
+    screenRecording,
+    quietLaunch,
+  } = dependencies;
 
   const { runMode } = config;
 
@@ -224,6 +245,24 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   let callHolder: WebContents | undefined;
   const callPagesFollowed = new WeakSet<WebContents>();
 
+  const liveCall = () => {
+    const call = state.snapshot().voiceCall;
+
+    return call?.stage === VOICE_CALL_STAGE.LIVE ? call : undefined;
+  };
+
+  const callLiveIn = (page: WebContents) => page === callHolder && liveCall() !== undefined;
+
+  const sharePicks = sharePicking<WebContents, CapturedSource>({
+    systemPicker: systemPickerAnswers(config.platform, process.getSystemVersion()),
+    screenRecording: async () => config.platform !== "darwin" || (await screenRecording()) === true,
+    list: () => listShareSources((windows) => guideHelper.owners(windows)),
+    agentName: () => liveCall()?.agentName,
+    offer: (page, offer) =>
+      isSharePickerOffer(offer) && windowPushes.push(page, PUSH.SHARE_PICKER, offer),
+    mintId: randomUUID,
+  });
+
   let stopRendererErrors = (): void => undefined;
 
   const withNativeTheme = Effect.provideService(NativeTheme, nativeTheme);
@@ -291,7 +330,14 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     }
 
     state.update({ voiceCall: call });
+    callWindow.protect(call?.share !== undefined);
+
+    if (call?.stage !== VOICE_CALL_STAGE.LIVE) sharePicks.end();
     callPresence.callChanged(call !== null);
+  }
+
+  function pickShare(sender: WebContents, pick: SharePick): boolean {
+    return panels.owns(sender) && sharePicks.pick(sender, pick);
   }
 
   function pressVoiceCall(sender: WebContents, press: VoiceCallPress): boolean {
@@ -371,7 +417,16 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   }
 
   function configurePermissions(): void {
-    grantWindowPermissions(session.defaultSession, (webContents) => panels.owns(webContents));
+    const ownPanel = (webContents: WebContents) => panels.owns(webContents);
+    grantWindowPermissions(session.defaultSession, ownPanel, {
+      live: callLiveIn,
+      ask: sharePicks.ask,
+    });
+    answerDisplayMedia(session.defaultSession, {
+      ownPanel,
+      live: callLiveIn,
+      picking: sharePicks,
+    });
   }
 
   function handleDisplayChange(): void {
@@ -424,6 +479,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     reporterOf,
     tellVoiceCall,
     pressVoiceCall,
+    pickShare,
     permissionGuide,
     notificationPrompt,
     trustedSender: trustedSenderOf([rendererUrl, callUrl, guideUrl, coachUrl]),
@@ -517,6 +573,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
         session.defaultSession.protocol.unhandle(PAGE_SCHEME);
       }
 
+      sharePicks.end();
       callWindow.closeForGood();
       permissionGuide.close();
       notificationPrompt.end();

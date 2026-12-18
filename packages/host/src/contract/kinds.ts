@@ -533,6 +533,7 @@ export const WINDOW_SURFACE_ACT_KIND = {
   WINDOW_HANDOFF: "window.handoff",
   WINDOW_VOICE_CALL: "window.voiceCall",
   VOICE_CALL_PRESS: "window.voiceCallPress",
+  WINDOW_SHARE_PICK: "window.sharePick",
   FEEDBACK_SEND: "feedback.send",
 } as const;
 
@@ -993,6 +994,7 @@ export const PORT_ACT_USE = {
   WINDOW_HANDOFF: ACT_USE.WRITE,
   WINDOW_VOICE_CALL: ACT_USE.WRITE,
   VOICE_CALL_PRESS: ACT_USE.WRITE,
+  WINDOW_SHARE_PICK: ACT_USE.WRITE,
   FEEDBACK_SEND: ACT_USE.WRITE,
 
   WORKSPACE_CREATE: ACT_USE.WRITE,

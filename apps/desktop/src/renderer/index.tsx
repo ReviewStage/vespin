@@ -3,6 +3,7 @@ import { createPanelRouter, PanelRouterProvider } from "@repo/panel/panel-router
 import { queryClient } from "@repo/panel/query-client";
 import { createMemoryHistory, type HistoryLocation } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
+import { SharePickerHost } from "./share-picker/share-picker-host";
 import { mountWindow } from "./window-root";
 
 const ROUTE_KEY = "app.route";
@@ -42,4 +43,10 @@ history.subscribe(() => keepRoute(history.location));
 
 const router = createPanelRouter(history, queryClient);
 
-mountWindow(<PanelRouterProvider router={router} />, { timesStart: true });
+mountWindow(
+  <>
+    <PanelRouterProvider router={router} />
+    <SharePickerHost />
+  </>,
+  { timesStart: true },
+);
