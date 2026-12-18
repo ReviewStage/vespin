@@ -4,7 +4,9 @@ import { askAct, pressAct, tellAct } from "@repo/panel/act";
 import { appBridge } from "@repo/panel/app-bridge";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import { openBrowserLiveOverPort } from "@repo/panel/browser-live-port";
+import { MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import { applySessionReplay } from "./session-replay";
+import { sharedWindowName } from "./share-picker/shared-window-name";
 
 const unsaved = { page: false, descriptionWords: false };
 
@@ -23,6 +25,9 @@ export const DESKTOP_PLATFORM: AppPlatform = {
   menuOffers: (commands) => tellAct(ACT_KIND.WINDOW_MENU_OFFERS, { commands }),
   handoff: (activity) => tellAct(ACT_KIND.WINDOW_HANDOFF, { activity }),
   voiceCall: (call) => tellAct(ACT_KIND.WINDOW_VOICE_CALL, { call }),
+  openScreenRecordingSettings: () =>
+    tellAct(ACT_KIND.PERMISSION_GUIDE_OPEN, { permission: MAC_PERMISSION.SCREEN_RECORDING }),
+  sharedWindowName,
   pageFrameUrl,
   assetBase: () => new URL(".", document.baseURI).href,
   onMenuCommand: (listener) => appBridge().onMenuCommand(listener),

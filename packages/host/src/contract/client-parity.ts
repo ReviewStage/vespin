@@ -40,6 +40,7 @@ const WEB = {
   CALL_WINDOW: byDesign(
     "A tab cannot float a window over other apps; its call card docks inside the tab",
   ),
+  SHARE_PICKER: byDesign("The browser shows its own picker for the window a call shares"),
   CLI: byDesign(
     "A tab cannot run the install script; the MCP & CLI page shows the command to paste",
   ),
@@ -654,6 +655,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WINDOW_HANDOFF]: desktopOnly(WEB.HANDOFF, IOS.HANDOFF),
   [PORT_ACT_KIND.WINDOW_VOICE_CALL]: desktopOnly(WEB.CALL_WINDOW, IOS.CALL_WINDOW),
   [PORT_ACT_KIND.VOICE_CALL_PRESS]: desktopOnly(WEB.CALL_WINDOW, IOS.CALL_WINDOW),
+  [PORT_ACT_KIND.WINDOW_SHARE_PICK]: desktopOnly(WEB.SHARE_PICKER, IOS.SCREEN_SHARE),
   [PORT_ACT_KIND.FEEDBACK_SEND]: EVERYWHERE,
 
   [PORT_ACT_KIND.WORKSPACE_CREATE]: EVERYWHERE,

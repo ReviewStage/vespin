@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
 import type { Session, WebContents } from "electron";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { grantWindowPermissions } from "./window-permissions";
 
 type CheckHandler = Parameters<Session["setPermissionCheckHandler"]>[0];
@@ -13,7 +12,7 @@ const own = {} as WebContents;
 // SAFETY: the pages are only identities the handlers compare, which nothing here reads further.
 const foreign = {} as WebContents;
 
-function grantedSession() {
+function grantedSession(standing: { live: boolean; picked?: boolean } = { live: false }) {
   let check: CheckHandler = null;
   let request: RequestHandler = null;
   grantWindowPermissions(
@@ -26,6 +25,10 @@ function grantedSession() {
       },
     },
     (webContents) => webContents === own,
+    {
+      live: () => standing.live,
+      ask: (_page, grant) => grant(standing.picked === true),
+    },
   );
 
   const asked = (
@@ -34,13 +37,13 @@ function grantedSession() {
     details: Partial<Electron.MediaAccessPermissionRequest> = {},
   ): boolean => {
     let granted: boolean | undefined;
-    // SAFETY: the handlers read only the media types of a request's details.
+    // SAFETY: the handlers read only the frame and media types of a request's details.
     request?.(webContents, permission, (answer) => (granted = answer), {
       requestingUrl: "app://desktop/panel",
       isMainFrame: true,
       ...details,
     } as Electron.MediaAccessPermissionRequest);
-    assert.notEqual(granted, undefined, "every request is answered");
+    expect(granted, "every request is answered").not.toBeUndefined();
 
     return granted === true;
   };
@@ -49,10 +52,11 @@ function grantedSession() {
     webContents: WebContents | null,
     permission: Parameters<NonNullable<CheckHandler>>[1],
     mediaType?: "audio" | "video",
+    isMainFrame = true,
   ): boolean =>
     // SAFETY: the handlers read only whether the frame is the main one and its media type.
     check?.(webContents, permission, "app://desktop/panel", {
-      isMainFrame: true,
+      isMainFrame,
       ...(mediaType === undefined ? undefined : { mediaType }),
     } as Electron.PermissionCheckHandlerHandlerDetails) === true;
 
@@ -60,25 +64,48 @@ function grantedSession() {
 }
 
 test("a window of Vespin's own takes the microphone, never the camera", () => {
-  const { asked, checked } = grantedSession();
-  assert.equal(asked(own, "media", { mediaTypes: ["audio"] }), true);
-  assert.equal(asked(own, "media", { mediaTypes: ["audio", "video"] }), false);
-  assert.equal(asked(own, "media", { mediaTypes: [] }), false);
-  assert.equal(checked(own, "media", "audio"), true);
-  assert.equal(checked(own, "media", "video"), false);
+  const { asked, checked } = grantedSession({ live: true, picked: true });
+  expect(asked(own, "media", { mediaTypes: ["audio"] })).toBe(true);
+  expect(asked(own, "media", { mediaTypes: ["audio", "video"] })).toBe(false);
+  expect(asked(own, "media", { mediaTypes: ["video"] })).toBe(false);
+  expect(checked(own, "media", "audio")).toBe(true);
+  expect(checked(own, "media", "video")).toBe(false);
 });
 
 test("a window of Vespin's own is refused every other permission", () => {
-  const { asked, checked } = grantedSession();
-  assert.equal(asked(own, "notifications"), false);
-  assert.equal(asked(own, "pointerLock"), false);
-  assert.equal(checked(own, "geolocation"), false);
+  const { asked, checked } = grantedSession({ live: true, picked: true });
+  expect(asked(own, "notifications")).toBe(false);
+  expect(asked(own, "pointerLock")).toBe(false);
+  expect(checked(own, "geolocation")).toBe(false);
 });
 
-test("a page that is no window of Vespin's is refused full screen and the microphone alike", () => {
-  const { asked, checked } = grantedSession();
-  assert.equal(asked(foreign, "fullscreen"), false);
-  assert.equal(asked(foreign, "media", { mediaTypes: ["audio"] }), false);
-  assert.equal(checked(foreign, "fullscreen"), false);
-  assert.equal(checked(null, "media", "audio"), false);
+test("a page that is no window of Vespin's is refused full screen, the microphone, and the screen alike", () => {
+  const { asked, checked } = grantedSession({ live: true, picked: true });
+  expect(asked(foreign, "fullscreen")).toBe(false);
+  expect(asked(foreign, "media", { mediaTypes: ["audio"] })).toBe(false);
+  expect(asked(foreign, "media", { mediaTypes: [] })).toBe(false);
+  expect(asked(foreign, "display-capture")).toBe(false);
+  expect(checked(foreign, "fullscreen")).toBe(false);
+  expect(checked(null, "media", "audio")).toBe(false);
+  expect(checked(foreign, "media")).toBe(false);
+});
+
+test("the panel shares a screen only while a call is live, and only from its own page", () => {
+  const idle = grantedSession({ live: false, picked: true });
+  expect(idle.asked(own, "media", { mediaTypes: [] })).toBe(false);
+  expect(idle.asked(own, "display-capture")).toBe(false);
+  expect(idle.checked(own, "media")).toBe(false);
+
+  const calling = grantedSession({ live: true, picked: true });
+  expect(calling.asked(own, "media", { mediaTypes: [], isMainFrame: false })).toBe(false);
+  expect(calling.asked(own, "display-capture", { isMainFrame: false })).toBe(false);
+  expect(calling.checked(own, "media", undefined, false)).toBe(false);
+  expect(calling.asked(own, "display-capture")).toBe(true);
+  expect(calling.checked(own, "media")).toBe(true);
+  expect(calling.asked(own, "media", { mediaTypes: [] })).toBe(true);
+});
+
+test("a screen the member picks nothing for is refused", () => {
+  const { asked } = grantedSession({ live: true, picked: false });
+  expect(asked(own, "media", { mediaTypes: [] })).toBe(false);
 });

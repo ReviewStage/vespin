@@ -202,6 +202,14 @@ export function composeDesktop(
         workingAgents: () => workingAgentCount(host.agentsListed()),
       });
 
+      const computerPermissions = () =>
+        run(
+          host.acts.COMPUTER_USE_STATUS({}).pipe(
+            Effect.map((status) => status.permissions),
+            Effect.orElseSucceed(() => undefined),
+          ),
+        );
+
       const windows = createWindowService({
         config,
         state,
@@ -209,6 +217,7 @@ export function composeDesktop(
         run,
         launchStanding: quit.launchStanding,
         notificationsAnswered,
+        screenRecording: () => computerPermissions().then((held) => held?.screenRecording),
         quietLaunch: takeQuietRelaunch(config.stateRoot, config.appVersion, config.report),
       });
 
@@ -344,13 +353,7 @@ export function composeDesktop(
           void run(SubscriptionRef.set(online, found));
         },
         askBeforeLeaving: askFirst,
-        computerPermissions: () =>
-          run(
-            host.acts.COMPUTER_USE_STATUS({}).pipe(
-              Effect.map((status) => status.permissions),
-              Effect.orElseSucceed(() => undefined),
-            ),
-          ),
+        computerPermissions,
       };
     }),
   );

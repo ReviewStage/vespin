@@ -91,6 +91,8 @@ export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopCo
     dependencies.report(`--scenario "${scenarioName}" is not a scenario name; playing the default`);
   }
 
+  const fixtureStage = fixtureMode ? argumentValue(argv, "--stage") : undefined;
+
   const runMode = runModeFor({ capture: captureMode, fixture: fixtureName !== undefined });
   dependencies.initializeCrashReporting(runMode, sentryEnvironment(identity));
 
@@ -115,6 +117,7 @@ export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopCo
     launch: {
       captureOutput,
       profile,
+      ...(fixtureStage === undefined ? undefined : { fixtureStage }),
       captureMode,
       fixtureMode,
       ...(scenario === undefined ? undefined : { scenario }),

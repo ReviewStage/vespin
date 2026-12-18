@@ -1,7 +1,11 @@
 import { DESCRIPTION_MARKDOWN_MAX_CHARS } from "@repo/features/description-markdown";
 import { type FeedbackSubmission, feedbackSubmission } from "@repo/features/feedback";
 import { handoffActivitySchema } from "@repo/features/ios-system-activity";
-import { standingCallSchema, voiceCallPressSchema } from "@repo/features/voice-wire";
+import {
+  sharePickSchema,
+  standingCallSchema,
+  voiceCallPressSchema,
+} from "@repo/features/voice-wire";
 import { GUIDED_PERMISSIONS, MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import {
   LID_STATE,
@@ -197,6 +201,9 @@ export const windowSurfaceActsContract = {
     .output(EffectSchema.Void),
   [WINDOW_SURFACE_ACT_KIND.VOICE_CALL_PRESS]: actProcedure("Could not reach the call.")
     .input(exactInput(EffectSchema.Struct({ press: voiceCallPressSchema })))
+    .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.WINDOW_SHARE_PICK]: actProcedure("Could not share that window.")
+    .input(exactInput(sharePickSchema))
     .output(EffectSchema.Void),
   [WINDOW_SURFACE_ACT_KIND.FEEDBACK_SEND]: actProcedure("Could not send that on this system.")
     .input(exactInput(EffectSchema.Struct({ submission: feedbackSubmissionSchema })))
