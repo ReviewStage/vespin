@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { orderTasks } from "./task-list-model.js";
-import { taskReadsUnread } from "./task-tree-model.js";
+import { TASK_ROW_FACE, taskReadsUnread, taskRowFace } from "./task-tree-model.js";
 import type { TaskSummary } from "./task-wire.js";
 
 function task(name: string, createdAt: number): TaskSummary {
@@ -40,5 +40,24 @@ describe("task activity", () => {
       false,
       true,
     ]);
+  });
+});
+
+describe("task row face", () => {
+  it("marks an unassigned task only once the workspace is known to have other members", () => {
+    const unassigned = task("Unassigned", 100);
+    const theirs = { ...unassigned, assignee: { userId: "ada", name: "Ada" } };
+
+    expect([undefined, 1, 3].map((count) => taskRowFace(unassigned, "reader", count))).toEqual([
+      undefined,
+      undefined,
+      { kind: TASK_ROW_FACE.NOBODY },
+    ]);
+
+    expect(taskRowFace(theirs, "reader", undefined)).toEqual({
+      kind: TASK_ROW_FACE.PERSON,
+      userId: "ada",
+      name: "Ada",
+    });
   });
 });

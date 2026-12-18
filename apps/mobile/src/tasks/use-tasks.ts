@@ -506,6 +506,7 @@ export interface TasksListing {
   readonly tree: TaskTree;
   readonly treeView: TaskListView;
   readonly treeViewReady: boolean;
+  readonly treeViewKnown: boolean;
   readonly changeTreeView: (part: Partial<TaskListView>) => void;
   readonly shared: boolean;
   readonly found: readonly TaskSummary[];
@@ -823,6 +824,7 @@ export function useTasksListing(
   const {
     view: treeView,
     ready: treeViewReady,
+    known: treeViewKnown,
     change: changeTreeView,
   } = useTreeView(workspace?.id);
 
@@ -891,7 +893,7 @@ export function useTasksListing(
     const byTask = agentsByTask(listedAgents);
 
     const counts = childTaskCounts(drawn);
-    const soleMember = workspace?.memberCount === 1;
+    const memberCount = workspace?.memberCount;
 
     const glanceOf = (taskId: string): TaskGlance => ({
       waiting: waiting.byTask.get(taskId) ?? 0,
@@ -902,12 +904,13 @@ export function useTasksListing(
       tree,
       treeView,
       treeViewReady,
+      treeViewKnown,
       changeTreeView,
       shared,
       workspace,
       lookOf,
       subTasksOf: (taskId: string) => counts.get(taskId),
-      faceOf: (task: TaskSummary) => taskRowFace(task, readerId, soleMember),
+      faceOf: (task: TaskSummary) => taskRowFace(task, readerId, memberCount),
       pictureOf: (userId: string) => pictureOf(userId),
       menuPhotoOf,
       readerId,
@@ -955,6 +958,7 @@ export function useTasksListing(
     pin,
     treeView,
     treeViewReady,
+    treeViewKnown,
     changeTreeView,
   ]);
 

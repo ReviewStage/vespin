@@ -58,7 +58,12 @@ import {
   taskLinkStep,
   taskNumberOf,
 } from "@repo/features/link-grammar";
-import { LIST_READ, LIST_SHOWS, type ListShows, listShows } from "@repo/features/list-read-model";
+import {
+  heldListShows,
+  LIST_READ,
+  LIST_SHOWS,
+  type ListShows,
+} from "@repo/features/list-read-model";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { ORIGIN_ROOT, ORIGIN_WORDS, taskRequesterOf } from "@repo/features/origin-trail-model";
@@ -1581,7 +1586,11 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const { tree } = listing;
   const listRead = useListRead();
   const read = useWholeListRead() ? listRead : LIST_READ.READING;
-  const shows = listShows(!treeEmpty(tree), read);
+
+  const viewHeld =
+    listing.treeViewKnown || (listing.workspace === undefined && listRead === LIST_READ.READ);
+
+  const shows = heldListShows(!treeEmpty(tree), read, viewHeld);
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, shows === LIST_SHOWS.ROWS);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();

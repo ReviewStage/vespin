@@ -1,11 +1,13 @@
 import { ACT_KIND } from "@repo/host/acts";
 import { useRef } from "react";
 import { useHostActs } from "./host/host-provider.js";
+import { forgetKeptWorkspaceName } from "./kept-workspace-name.js";
 import { clearAccountNotifications } from "./notifications.js";
 import { forgetPictureFiles } from "./picture-files.js";
 import { reregisterPushDevice, unregisterPushDevice, useFixtureRun } from "./push-device.js";
 import { forgetServiceFiles } from "./service-file.js";
 import { useWrite } from "./use-write.js";
+import { forgetKeptViewChoices } from "./view-choices.js";
 
 interface SignOutSaying {
   readonly inPlace?: ((words: string) => void) | undefined;
@@ -29,6 +31,17 @@ export function useSignOut(): (saying?: SignOutSaying) => Promise<boolean> {
         .then(
           () =>
             Promise.all([
+              Promise.resolve()
+                .then(() => {
+                  forgetKeptWorkspaceName();
+                  forgetKeptViewChoices();
+                })
+                .catch((cause: unknown) =>
+                  console.error(
+                    "The account's kept workspace name and view were not let go.",
+                    cause,
+                  ),
+                ),
               clearAccountNotifications().catch((cause: unknown) =>
                 console.error("The account's notifications were not cleared.", cause),
               ),
