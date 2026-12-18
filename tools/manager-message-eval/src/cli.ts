@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { WORKING_STYLE } from "@repo/settings";
@@ -137,6 +137,9 @@ async function runCases(args: readonly string[]): Promise<void> {
   const client = new Anthropic();
   const tools = managerTools();
   const test = testIds(CASES);
+  await rm(join(out, "results.jsonl"), { force: true });
+  await rm(join(out, "summary.json"), { force: true });
+  await rm(join(out, "traces"), { recursive: true, force: true });
   await mkdir(join(out, "traces"), { recursive: true });
   let spent = 0;
 

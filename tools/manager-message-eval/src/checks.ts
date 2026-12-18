@@ -1,6 +1,6 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MANAGER_CHAT_INTENT, type ManagerChatIntent } from "@repo/features/manager-chat-live";
-import { Option, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 
 export const ACTION = {
   SEND: "send",
@@ -81,7 +81,7 @@ export interface Sent {
 
 interface AskSent {
   readonly type: string | undefined;
-  readonly recommended: boolean;
+  readonly valid: boolean;
   readonly mediaPaths: readonly string[];
   readonly answerFields: number;
   readonly json: string;
@@ -109,7 +109,10 @@ const TOOL_NAMES: readonly string[] = Object.values(AGENT_TOOL).filter((name) =>
 
 const MediaSchema = Schema.Struct({ path: Schema.optionalKey(Schema.String) });
 
-const OptionSchema = Schema.Struct({ media: Schema.optionalKey(Schema.Array(MediaSchema)) });
+const OptionSchema = Schema.Struct({
+  label: Schema.optionalKey(Schema.String),
+  media: Schema.optionalKey(Schema.Array(MediaSchema)),
+});
 
 const AskSchema = Schema.Struct({
   type: Schema.String,
@@ -127,11 +130,39 @@ const SendInputSchema = Schema.Struct({
   replaces: Schema.optionalKey(Schema.String),
 });
 
+const RawAskSchema = Schema.Struct({ ask: Schema.optionalKey(Schema.Unknown) });
+
 type AskInput = typeof AskSchema.Type;
 
 const readSendInput = Schema.decodeUnknownOption(SendInputSchema);
 
-function askOf(ask: AskInput | null | undefined): AskSent | undefined {
+const readRawAsk = Schema.decodeUnknownOption(RawAskSchema);
+
+function recommendedLabels(ask: AskInput): readonly string[] {
+  const { recommended } = ask;
+
+  if (recommended === undefined || recommended === null) return [];
+
+  return Predicate.isString(recommended) ? [recommended] : recommended;
+}
+
+function validOf(ask: AskInput): boolean {
+  if (ask.type !== ASK_KIND.DECIDE) return true;
+
+  const labels = (ask.options ?? []).flatMap((option) =>
+    option.label === undefined ? [] : [option.label],
+  );
+
+  const recommended = recommendedLabels(ask);
+
+  return (
+    labels.length >= 2 &&
+    recommended.length > 0 &&
+    recommended.every((label) => labels.includes(label))
+  );
+}
+
+function askOf(ask: AskInput | null | undefined, json: string): AskSent | undefined {
   if (ask === undefined || ask === null) return undefined;
 
   const mediaPaths = (ask.options ?? []).flatMap((option) =>
@@ -140,10 +171,10 @@ function askOf(ask: AskInput | null | undefined): AskSent | undefined {
 
   return {
     type: ask.type,
-    recommended: ask.recommended !== undefined && ask.recommended !== null,
+    valid: validOf(ask),
     mediaPaths,
     answerFields: ask.fields?.length ?? 0,
-    json: JSON.stringify(ask),
+    json,
   };
 }
 
@@ -160,7 +191,10 @@ export function sentOf(calls: readonly ToolCall[]): Sent | undefined {
   return {
     text: input.text,
     intent: input.intent,
-    ask: askOf(input.ask),
+    ask: askOf(
+      input.ask,
+      JSON.stringify(Option.getOrUndefined(readRawAsk(sent.input))?.ask ?? null),
+    ),
     replaces: input.replaces,
   };
 }
@@ -187,9 +221,17 @@ function plainOf(sent: Sent): boolean {
   );
 }
 
+function embedded(text: string): readonly string[] {
+  return Array.from(text.matchAll(IMAGE), (image) => image[0]);
+}
+
 function picturesDrawn(sent: Sent, pictures: readonly string[]): boolean {
+  const images = embedded(sent.text);
+
   return pictures.every(
-    (picture) => sent.text.includes(picture) || (sent.ask?.mediaPaths.includes(picture) ?? false),
+    (picture) =>
+      images.some((image) => image.includes(`](${picture}`)) ||
+      (sent.ask?.mediaPaths.includes(picture) ?? false),
   );
 }
 
@@ -198,12 +240,11 @@ function askCompleteByCode(sent: Sent, expected: Expected): boolean {
 
   if (ask === undefined) return false;
 
-  const recommended = ask.type !== ASK_KIND.DECIDE || ask.recommended;
   const pictures = picturesDrawn(sent, expected.pictures ?? []);
   const replaces = expected.replaces === undefined || sent.replaces === expected.replaces;
   const noFormForSecrets = ask.type !== ASK_KIND.DO || ask.answerFields === 0;
 
-  return recommended && pictures && replaces && noFormForSecrets;
+  return ask.valid && pictures && replaces && noFormForSecrets;
 }
 
 function intentMatches(sent: Sent, expected: Expected): boolean {
@@ -242,7 +283,7 @@ function codeResults(
   const askRight =
     expected.ask === undefined
       ? sent.ask === undefined
-      : expected.ask.some((kind) => kind === sent.ask?.type);
+      : expected.ask.some((kind) => kind === sent.ask?.type) && sent.ask?.valid === true;
 
   return {
     [CRITERION.MOMENT]: intentMatches(sent, expected),
@@ -251,7 +292,10 @@ function codeResults(
     [CRITERION.ON_AN_ASK]: askRight,
     [CRITERION.ASK_COMPLETE]:
       expected.ask === undefined ? undefined : askCompleteByCode(sent, expected),
-    [CRITERION.WHAT_CHANGED]: undefined,
+    [CRITERION.WHAT_CHANGED]:
+      expected.ask === undefined && expected.pictures !== undefined
+        ? picturesDrawn(sent, expected.pictures)
+        : undefined,
     [CRITERION.ONE_POINT]: shortAndBare(sent),
     [CRITERION.PLAIN_WORDS]: plainOf(sent),
   };
