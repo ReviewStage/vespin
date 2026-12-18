@@ -1122,6 +1122,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   closedBy: EffectSchema.optionalKey(memberRefSchema),
   replacedBy: optionalReadingUnknown(inboxReplacementSchema),
   fromMessage: optionalReadingUnknown(fromMessageSchema),
+  chatThread: EffectSchema.optionalKey(EffectSchema.String),
   thread: EffectSchema.optionalKey(EffectSchema.Array(inboxMessageSchema)),
   postedAt: countedNumber,
   settledAt: EffectSchema.optionalKey(countedNumber),

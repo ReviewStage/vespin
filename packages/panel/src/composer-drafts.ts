@@ -1904,26 +1904,99 @@ export function draftOfItem<D extends Draft>(
   return draftAt(draft, item.status === INBOX_STATUS.OPEN ? item.revision : null);
 }
 
-export function useInboxItemDrafted(item: Pick<InboxItem, "id" | "revision" | "status">): boolean {
+export type PlacedItem = Pick<InboxItem, "id" | "agentId" | "chatThread">;
+
+export function inboxItemPlace(item: PlacedItem, taskId: string | null): DraftPlace {
+  return item.chatThread === undefined
+    ? { kind: DRAFT_PLACE.INBOX, taskId, agentId: item.agentId, itemId: item.id }
+    : { kind: DRAFT_PLACE.AGENT, taskId: null, agentId: item.agentId, thread: item.chatThread };
+}
+
+function foldedInto(was: Draft, left: Draft): Draft {
+  const words = {
+    ...was,
+    text: [was.text, left.text].filter((each) => each !== "").join("\n"),
+    attachments: [...was.attachments, ...left.attachments],
+  };
+
+  return holdsPicks(was) || !holdsPicks(left)
+    ? words
+    : {
+        ...words,
+        choices: left.choices,
+        values: left.values,
+        steps: left.steps,
+        press: left.press,
+        revision: left.revision,
+      };
+}
+
+export function foldAskDrafts(
+  items: readonly (PlacedItem & Pick<InboxItem, "revision" | "status">)[],
+): void {
+  for (const kept of draftsStore.state) {
+    if (!isInbox(kept)) continue;
+    const { itemId } = kept.place;
+    const item = items.find((each) => each.id === itemId && each.chatThread !== undefined);
+
+    if (item === undefined) continue;
+    const left = draftOfItem(kept, item);
+    changeOwned({ place: inboxItemPlace(item, null), next: (was) => foldedInto(was, left) });
+    changeOwned({ drop: (place) => Equal.equals(place, kept.place) });
+  }
+}
+
+export function placeHoldsItem(place: DraftPlace, item: PlacedItem): boolean {
+  if (item.chatThread === undefined) {
+    return place.kind === DRAFT_PLACE.INBOX && place.itemId === item.id;
+  }
+
+  return (
+    place.kind === DRAFT_PLACE.AGENT &&
+    place.agentId === item.agentId &&
+    place.thread === item.chatThread
+  );
+}
+
+function rowKeyOf(place: DraftPlace): string | undefined {
+  if (place.kind === DRAFT_PLACE.AGENT && place.thread === undefined) return undefined;
+  const cloudPlace = cloudPlaceOf(place);
+
+  return cloudPlace === undefined ? undefined : composerDraftPlaceKey(cloudPlace);
+}
+
+export function useInboxItemDrafted(
+  item: PlacedItem & Pick<InboxItem, "revision" | "status">,
+): boolean {
   return useSelector(draftsStore, (drafts) =>
-    drafts.some(
-      (kept) => isInbox(kept) && kept.place.itemId === item.id && holds(draftOfItem(kept, item)),
-    ),
+    drafts.some((kept) => placeHoldsItem(kept.place, item) && holds(draftOfItem(kept, item))),
   );
 }
 
 export interface InboxRowDraft extends Pick<Draft, "choices" | "values" | "steps" | "press"> {
-  readonly itemId: string;
+  readonly key: string;
   readonly revision: number | undefined;
   readonly words: boolean;
 }
 
+export function inboxRowDraftOf(
+  drafts: ReadonlyMap<string, InboxRowDraft>,
+  item: PlacedItem,
+): InboxRowDraft | undefined {
+  const key = rowKeyOf(inboxItemPlace(item, null));
+
+  return key === undefined ? undefined : drafts.get(key);
+}
+
 function inboxRowDrafts(drafts: readonly KeptDraft[]): readonly InboxRowDraft[] {
-  return drafts.flatMap((kept) =>
-    isInbox(kept)
-      ? [
+  return drafts.flatMap((kept) => {
+    const key = rowKeyOf(kept.place);
+
+    return key === undefined
+      ? []
+      : [
           {
-            itemId: kept.place.itemId,
+            key,
             revision: kept.revision,
             words:
               kept.text !== "" || kept.attachments.length > 0 || (kept.dropped ?? []).length > 0,
@@ -1932,9 +2005,8 @@ function inboxRowDrafts(drafts: readonly KeptDraft[]): readonly InboxRowDraft[] 
             steps: kept.steps,
             press: kept.press,
           },
-        ]
-      : [],
-  );
+        ];
+  });
 }
 
 const NO_ROW_DRAFTS: ReadonlyMap<string, InboxRowDraft> = new Map();
@@ -1947,9 +2019,9 @@ export function useInboxRowDrafts(): ReadonlyMap<string, InboxRowDraft> {
     const was = last.current;
 
     const kept = drafts.map((draft): [string, InboxRowDraft] => {
-      const held = was.get(draft.itemId);
+      const held = was.get(draft.key);
 
-      return [draft.itemId, held !== undefined && Equal.equals(held, draft) ? held : draft];
+      return [draft.key, held !== undefined && Equal.equals(held, draft) ? held : draft];
     });
 
     const same = kept.length === was.size && kept.every(([id, draft]) => was.get(id) === draft);
@@ -1988,6 +2060,21 @@ export function useInboxDraftStandings(): readonly InboxDraftStanding[] {
   return useSelector(draftsStore, inboxDraftStandings, { compare: Equal.equals });
 }
 
+export interface ThreadDraftStanding {
+  readonly place: DraftPlace;
+  readonly revision: number | undefined;
+}
+
+function threadPicksStandings(drafts: readonly KeptDraft[]): readonly ThreadDraftStanding[] {
+  return drafts.flatMap((kept) =>
+    threadDraft(kept) && holdsPicks(kept) ? [{ place: kept.place, revision: kept.revision }] : [],
+  );
+}
+
+export function useThreadPicksStandings(): readonly ThreadDraftStanding[] {
+  return useSelector(draftsStore, threadPicksStandings, { compare: Equal.equals });
+}
+
 export function rowDrafted(
   draft: InboxRowDraft | undefined,
   item: Pick<InboxItem, "revision" | "status">,
@@ -2002,11 +2089,17 @@ export function rowPicks(
   return draft === undefined || !picksStand(draft, item) ? undefined : draft;
 }
 
-export function useInboxDraftsBeside(taskId: string | null): readonly KeptDraft<InboxPlace>[] {
-  const last = useRef<readonly KeptDraft<InboxPlace>[]>([]);
+function threadDraft(kept: KeptDraft): boolean {
+  return kept.place.kind === DRAFT_PLACE.AGENT && kept.place.thread !== undefined;
+}
+
+export function useInboxDraftsBeside(taskId: string | null): readonly KeptDraft[] {
+  const last = useRef<readonly KeptDraft[]>([]);
 
   return useSelector(draftsStore, (drafts) => {
-    const found = drafts.filter(isInbox).filter((kept) => kept.place.taskId === taskId);
+    const found = drafts.filter(
+      (kept) => (isInbox(kept) && kept.place.taskId === taskId) || threadDraft(kept),
+    );
 
     const same =
       found.length === last.current.length &&

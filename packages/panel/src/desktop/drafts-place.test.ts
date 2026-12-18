@@ -724,7 +724,7 @@ test("Sent tab shows a FeedCard/ChannelMessage loading skeleton while reading", 
   expect(container.querySelector(".ui-channel-message")).not.toBeNull();
 });
 
-test("staged picks fallback without a loaded inbox item renders cleanly without a leading middot", async () => {
+test("picks kept for an ask the inbox no longer lists are not listed, as its box would not open on them", async () => {
   const { container } = await mountDrafts([
     {
       place: {
@@ -737,8 +737,7 @@ test("staged picks fallback without a loaded inbox item renders cleanly without 
     },
   ]);
 
-  const words = container.querySelector(".ui-channel-message-words");
-  expect(words?.textContent).toBe("Ship tonight");
+  expect(container.querySelector(".ui-channel-message-words")).toBeNull();
 });
 
 test("SentCard renders mention and picture chips, ask answers, attachments, and middot-free empty fallback", async () => {

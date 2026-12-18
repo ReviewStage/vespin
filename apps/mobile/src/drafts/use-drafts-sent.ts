@@ -16,7 +16,7 @@ import {
   workspaceUnsentSends,
 } from "@repo/features/drafts-sent-model";
 import { UNHEARD_UNDELIVERED, type UndeliveredReply } from "@repo/features/inbox-undelivered";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf, iosChatThreadRoute } from "@repo/features/ios-app-links";
 import { CHAT_ASK_FOCUS } from "@repo/features/ios-chat-ask-route";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -77,6 +77,21 @@ function heldComposerDrafts(accountId: string) {
 
 function selectInboxRows(state: AppStateSnapshot): AppInboxItems | undefined {
   return state[LIVE_READ.INBOX_ITEMS].rows ?? undefined;
+}
+
+function threadAskIn(
+  items: AppInboxItems | undefined,
+  agentId: string,
+  thread: string,
+): InboxItem | undefined {
+  if (items === undefined) return undefined;
+
+  return [...Object.values(items[INBOX_SCOPE_KIND.TASK]), ...Object.values(items.agents ?? {})]
+    .flat()
+    .find(
+      (item) =>
+        item.agentId === agentId && item.chatThread === thread && item.status === INBOX_STATUS.OPEN,
+    );
 }
 
 export function findWorkspaceInboxItem(
@@ -239,6 +254,8 @@ function workspaceDraftsOf(
     inboxOn,
     inboxItemOf: (place) =>
       findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId),
+    threadAskOf: (place) =>
+      place.thread === undefined ? undefined : threadAskIn(inboxItems, place.agentId, place.thread),
   });
 }
 

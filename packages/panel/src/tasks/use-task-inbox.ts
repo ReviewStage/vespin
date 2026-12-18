@@ -69,17 +69,19 @@ import { Equal } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import {
-  DRAFT_PLACE,
   type Draft,
   type DraftPlace,
   draftOfItem,
   EMPTY_DRAFT,
+  foldAskDrafts,
   holdsPicks,
-  type InboxPlace,
+  inboxItemPlace,
   picksStandOn,
+  placeHoldsItem,
   useDraftWriter,
   useInboxDraftStandings,
   useInboxDraftsBeside,
+  useThreadPicksStandings,
   withoutPicks,
 } from "../composer-drafts.js";
 import {
@@ -332,7 +334,7 @@ function notTakenNote(item: InboxItem): string {
 interface Restored {
   readonly itemId: string;
   readonly said: InboxNote;
-  readonly place: InboxPlace;
+  readonly place: DraftPlace;
   readonly draft: Draft;
 }
 
@@ -458,8 +460,8 @@ export interface InboxImageReads {
   readonly read: PictureReader;
 }
 
-function draftPlace(item: InboxFields, taskId: string | null): InboxPlace {
-  return { kind: DRAFT_PLACE.INBOX, taskId: taskId, agentId: item.agentId, itemId: item.id };
+function draftPlace(item: InboxFields, taskId: string | null): DraftPlace {
+  return inboxItemPlace(item, taskId);
 }
 
 function withItem(items: readonly InboxItem[], item: InboxItem): readonly InboxItem[] {
@@ -1111,11 +1113,26 @@ export function useInboxDraftsLetGo(
 ): void {
   const { taskId } = scope;
   const standings = useInboxDraftStandings();
+  const threadPicks = useThreadPicksStandings();
   const { drop, update } = useDraftWriter();
   const { board, drawn, whole } = control;
   const items = useMemo(() => [...board.open, ...board.settled], [board]);
   useEffect(() => {
-    if (!drawn || taskId === undefined) return;
+    if (!drawn) return;
+    foldAskDrafts(items);
+
+    for (const kept of threadPicks) {
+      const asked = items.filter((item) => placeHoldsItem(kept.place, item));
+
+      const lapsed =
+        asked.length > 0 &&
+        asked.every((item) => caughtUp(item, kept)) &&
+        !asked.some((item) => picksStandOn(kept.revision, true, item));
+
+      if (lapsed) update(kept.place, withoutPicks);
+    }
+
+    if (taskId === undefined) return;
     const covered = standings.filter(({ place }) => place.taskId === taskId);
 
     const gone =
@@ -1134,7 +1151,7 @@ export function useInboxDraftsLetGo(
     for (const kept of lapsed) update(kept.place, withoutPicks);
 
     if (gone.length > 0) drop((place) => gone.some((kept) => Equal.equals(kept.place, place)));
-  }, [drawn, items, whole, taskId, standings, drop, update]);
+  }, [drawn, items, whole, taskId, standings, threadPicks, drop, update]);
 }
 
 function useInboxCardDrafts(
@@ -1149,7 +1166,7 @@ function useInboxCardDrafts(
 
   const draftOf = useCallback(
     (item: InboxFields): InboxDraft => {
-      const found = drafts.find((each) => each.place.itemId === item.id);
+      const found = drafts.find((each) => placeHoldsItem(each.place, item));
 
       const now =
         found === undefined
@@ -1175,7 +1192,9 @@ function useInboxCardDrafts(
   const placeOf = useCallback((item: InboxFields) => draftPlace(item, draftsOn), [draftsOn]);
 
   const drafted = drafts.some((kept) =>
-    items.some((item) => item.id === kept.place.itemId && !holdsNothing(draftOfItem(kept, item))),
+    items.some(
+      (item) => placeHoldsItem(kept.place, item) && !holdsNothing(draftOfItem(kept, item)),
+    ),
   );
 
   const onDraft = useCallback(

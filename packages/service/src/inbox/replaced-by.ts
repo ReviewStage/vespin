@@ -43,3 +43,12 @@ export const REPLACED_BY = sql<InboxReplacement | null>`case when ${at(REPLACED,
   order by ${at(REPLACING, inboxItem.postedAt)} asc, ${at(SIBLING, inboxMessage.seq)} asc
   limit 1
 ) end`;
+
+const ASKED_IN = "item_chat_message";
+
+export const CHAT_THREAD = sql<string | null>`(
+  select ${chatThreadOf(ASKED_IN)}
+  from ${sql.identifier(MESSAGES)} as ${sql.identifier(ASKED_IN)}
+  where ${at(ASKED_IN, inboxMessage.agentId)} = ${at(REPLACED, inboxItem.agentId)}
+    and ${at(ASKED_IN, inboxMessage.chatId)} = ${at(REPLACED, inboxItem.key)}
+)`;
