@@ -99,25 +99,16 @@ const elementIndexValue = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: COMPUTER_BOUNDS.MAX_ELEMENT_INDEX }),
 );
 
-const coordinateValue = (words: string) =>
-  describeWire(
-    Schema.Finite.check(
-      Schema.isBetween({
-        minimum: -COMPUTER_BOUNDS.MAX_COORDINATE,
-        maximum: COMPUTER_BOUNDS.MAX_COORDINATE,
-      }),
-    ),
-    words,
-  );
-
-const coordinate = (words: string) => Schema.optionalKey(coordinateValue(words));
-
 const coordinatePoint = Schema.Finite.check(
   Schema.isBetween({
     minimum: -COMPUTER_BOUNDS.MAX_COORDINATE,
     maximum: COMPUTER_BOUNDS.MAX_COORDINATE,
   }),
 );
+
+const coordinateValue = (words: string) => describeWire(coordinatePoint, words);
+
+const coordinate = (words: string) => Schema.optionalKey(coordinateValue(words));
 
 const clickTarget = describeWire(
   Schema.Union([
