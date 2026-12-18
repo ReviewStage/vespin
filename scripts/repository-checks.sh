@@ -585,4 +585,88 @@ if ((privacy_words > privacy_word_budget)); then
     exit 1
 fi
 
+concurrent_migrations=$(git -C "$APP_REPO_ROOT" ls-files 'packages/database/migrations/*.sql' | while IFS= read -r file; do
+    sed 's/--.*//' "$APP_REPO_ROOT/$file" | grep -niE '\bCONCURRENTLY\b' | sed "s|^|$file:|" || true
+done)
+if [[ -n "$concurrent_migrations" ]]; then
+    printf 'error: migrations run inside one transaction, so CONCURRENTLY is invalid in migration SQL:\n%s\n' \
+        "$concurrent_migrations" >&2
+    exit 1
+fi
+
+forbidden_tracked=$(git -C "$APP_REPO_ROOT" ls-files apps/web/api apps/mobile/ios)
+if [[ -n "$forbidden_tracked" ]]; then
+    printf 'error: generated or unowned paths must not be committed under apps/web/api or apps/mobile/ios:\n%s\n' \
+        "$forbidden_tracked" >&2
+    exit 1
+fi
+
+json_schema_make=$(git -C "$APP_REPO_ROOT" grep -n 'JSONSchema\.make' -- 'packages/**/*.ts' 'packages/**/*.tsx' 'apps/**/*.ts' 'apps/**/*.tsx' || true)
+if [[ -n "$json_schema_make" ]]; then
+    printf 'error: use @repo/wire JSON Schema helpers instead of Effect JSONSchema.make:\n%s\n' \
+        "$json_schema_make" >&2
+    exit 1
+fi
+
+mobile_use_dom=$(git -C "$APP_REPO_ROOT" grep -n "['\"]use dom['\"]" -- 'apps/mobile/src' || true)
+if [[ -n "$mobile_use_dom" ]]; then
+    printf 'error: apps/mobile/src must not use the "use dom" directive:\n%s\n' \
+        "$mobile_use_dom" >&2
+    exit 1
+fi
+
+host_layer_merge=$(git -C "$APP_REPO_ROOT" grep -nE 'Layer\.merge(All)?\b' -- 'packages/host/src/compose-host.ts' || true)
+if [[ -n "$host_layer_merge" ]]; then
+    printf 'error: packages/host/src/compose-host.ts builds layers sequentially for reverse teardown, never via Layer.merge:\n%s\n' \
+        "$host_layer_merge" >&2
+    exit 1
+fi
+
+sync_transactions=$(git -C "$APP_REPO_ROOT" grep -nE '\b(createOptimisticAction|createTransaction)\b' -- 'packages/sync/src' || true)
+if [[ -n "$sync_transactions" ]]; then
+    printf 'error: packages/sync/src must not use TanStack optimistic actions or transactions:\n%s\n' \
+        "$sync_transactions" >&2
+    exit 1
+fi
+
+forbidden_css_features=$(git -C "$APP_REPO_ROOT" grep -nE '@starting-style|scroll-snap-type' -- '*.css' || true)
+if [[ -n "$forbidden_css_features" ]]; then
+    printf 'error: @starting-style and scroll-snap-type are disallowed in stylesheets:\n%s\n' \
+        "$forbidden_css_features" >&2
+    exit 1
+fi
+
+node --input-type=module -e '
+  import { readdirSync, readFileSync, existsSync } from "node:fs";
+  const repository = process.argv[1];
+  const syncPkg = JSON.parse(readFileSync(`${repository}/packages/sync/package.json`, "utf8"));
+  for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
+    for (const dep of Object.keys(syncPkg[field] ?? {})) {
+      if (dep.startsWith("@repo/")) {
+        console.error(`error: packages/sync/package.json must not depend on workspace package ${dep}`);
+        process.exit(1);
+      }
+    }
+  }
+  const tsExports = [];
+  for (const dir of readdirSync(`${repository}/packages`)) {
+    if (dir === "brand") continue;
+    const pkgPath = `${repository}/packages/${dir}/package.json`;
+    if (!existsSync(pkgPath)) continue;
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    const walk = (value, key = "") => {
+      if (typeof value === "string" && key !== "types" && value.endsWith(".ts")) {
+        tsExports.push(`packages/${dir}/package.json (${key}): ${value}`);
+      } else if (value && typeof value === "object") {
+        for (const [childKey, childValue] of Object.entries(value)) walk(childValue, childKey);
+      }
+    };
+    walk(pkg.exports);
+  }
+  if (tsExports.length > 0) {
+    console.error(`error: package exports must point to .js entries, never .ts:\n${tsExports.join("\n")}`);
+    process.exit(1);
+  }
+' "$APP_REPO_ROOT"
+
 printf 'Repository contract checks passed.\n'
