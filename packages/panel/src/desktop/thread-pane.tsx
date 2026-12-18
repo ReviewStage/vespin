@@ -6,7 +6,6 @@ import {
   ExpandIcon,
   IconButton,
   NO_BACK_KEY,
-  PANE_BAR_LEAD,
   PANE_BAR_SIZE,
   PaneBar,
   Tooltip,
@@ -75,7 +74,6 @@ export function ThreadPane({
       {doneKey}
       <PaneBar
         size={PANE_BAR_SIZE.HEAD}
-        lead={PANE_BAR_LEAD.CHANNEL_TEXT}
         start={
           alone ? (
             <BackButton

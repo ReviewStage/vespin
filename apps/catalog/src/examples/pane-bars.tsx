@@ -8,8 +8,6 @@ import {
   DownloadIcon,
   IconButton,
   ONE_LINE_END,
-  PANE_BAR_LEAD,
-  PANE_BAR_SIZE,
   PaneBar,
   PaneBarActions,
   type PaneBarMenu,
@@ -113,17 +111,6 @@ function PaneBars(): React.JSX.Element {
             menu={PAGE_MENU}
           />
         </div>
-      </CatalogSection>
-      <CatalogSection
-        id="pane-bar-channel-text"
-        title="A thread's head, its title on the column its messages' words start at"
-      >
-        <PaneBar
-          size={PANE_BAR_SIZE.HEAD}
-          lead={PANE_BAR_LEAD.CHANNEL_TEXT}
-          title="Thread"
-          actions={<ViewSource />}
-        />
       </CatalogSection>
       <CatalogSection id="pane-bar-actions" title="Actions and ⋯ drawn in another bar's row">
         <PaneBarActions actions={<ViewSource />} menu={PAGE_MENU} />
