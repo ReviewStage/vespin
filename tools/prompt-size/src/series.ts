@@ -158,21 +158,25 @@ function commitMeta(repo: string, shas: readonly string[]): Map<string, CommitMe
   );
 }
 
-function largestJump(points: readonly Point[], since: number, get: (point: Point) => number) {
-  let best: Jump | null = null;
-
-  points.forEach((point, index) => {
+function largestJump(
+  points: readonly Point[],
+  since: number,
+  get: (point: Point) => number,
+): Jump | null {
+  const jumps = points.flatMap((point, index): Jump[] => {
     const before = points[index - 1];
 
-    if (before === undefined || Date.parse(point.date) <= since) return;
-    const delta = get(point) - get(before);
+    if (before === undefined || Date.parse(point.date) <= since) return [];
 
-    if (best === null || delta > best.delta) {
-      best = { delta, sha: point.sha, pr: point.pr, title: point.title };
-    }
+    return [{ delta: get(point) - get(before), sha: point.sha, pr: point.pr, title: point.title }];
   });
 
-  return best;
+  const best = jumps.reduce<Jump | null>(
+    (top, jump) => (top === null || jump.delta > top.delta ? jump : top),
+    null,
+  );
+
+  return best !== null && best.delta > 0 ? best : null;
 }
 
 function toolsByName(entry: Measured, count: (text: string) => number): Map<string, Size> {
