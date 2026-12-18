@@ -7,6 +7,7 @@ import {
   joinedChipReach,
   MESSAGE_QUOTE,
   messageChipReach,
+  reachAgentOf,
   reachedChipName,
   workspaceChipReach,
   workspaceMember,
@@ -83,6 +84,14 @@ test("a quote its sender kept opens a message chip even outside the reader's wor
     CHIP_REACH.CLOSED,
   );
   expect(entityChipReach(AGENT, { ...closed, quote: MESSAGE_QUOTE.SHOWN })).toBe(CHIP_REACH.CLOSED);
+});
+
+test("an inbox item kept under an agent is held to that agent, and one under a task only to its workspace", () => {
+  const underAgent: Entity = { kind: ENTITY_KIND.INBOX_ITEM, agentId: "a1", itemId: "i1" };
+  const underTask: Entity = { kind: ENTITY_KIND.INBOX_ITEM, taskId: "t1", itemId: "i1" };
+
+  expect(reachAgentOf(underAgent)).toBe("a1");
+  expect(reachAgentOf(underTask)).toBeUndefined();
 });
 
 test("a chip that names nothing in a workspace, such as a date, is never held back", () => {

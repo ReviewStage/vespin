@@ -97,6 +97,7 @@ export function reachAgentOf(entity: Entity): string | undefined {
     case ENTITY_KIND.MESSAGE:
       return entity.agentId;
     case ENTITY_KIND.PAGE:
+    case ENTITY_KIND.INBOX_ITEM:
       return "agentId" in entity ? entity.agentId : undefined;
     default:
       return undefined;
