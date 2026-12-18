@@ -68,6 +68,18 @@ export const MAINTENANCE_RECONCILE = {
   SYNC_LOG_BUDGET: Duration.seconds(30),
 } as const;
 
+export const VERCEL_RETENTION = {
+  PREVIEW_DRIVE_TTL: Duration.hours(48),
+  PROD_DRIVE_TTL: Duration.days(7),
+  DRIVES_PER_RUN: 25,
+  WORKSPACE_SEED_SWITCH_GRACE: Duration.hours(1),
+  WORKSPACE_SEEDS_PER_RUN: 20,
+  BASE_SNAPSHOT_KEEP_PER_VCPU: 1,
+  BASE_SNAPSHOT_MIN_AGE: Duration.hours(24),
+  BASE_SNAPSHOTS_PER_RUN: 20,
+  DELETE_CONCURRENCY: 5,
+} as const;
+
 export const LATE_CATCH = {
   GRACE_MS: 30_000,
 } as const;

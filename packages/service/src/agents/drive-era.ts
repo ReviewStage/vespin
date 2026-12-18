@@ -129,14 +129,23 @@ export interface DriveSweepSorted {
   readonly unknown: readonly string[];
 }
 
+const TRUNCATED_DRIVE_SUFFIX = new RegExp(`-[0-9a-f]{${DRIVE_NAME.DIGEST}}$`);
+
+export function isDriveEraName(name: string): boolean {
+  if (name.startsWith(DRIVE_NAME.BASE_PREFIX) || name.startsWith(DRIVE_NAME.WORKSPACE_PREFIX)) {
+    return true;
+  }
+
+  if (!name.startsWith(DRIVE_NAME.SANDBOX_PREFIX)) return false;
+
+  return name.endsWith(DRIVE_NAME.OWN_SUFFIX) || TRUNCATED_DRIVE_SUFFIX.test(name);
+}
+
 export function drivesSorted(listed: readonly string[], known: DriveSweepKnown): DriveSweepSorted {
   const standing = new Set(known.sandboxNames.map(ownDriveOf));
 
   const driveEra = (name: string) =>
-    name.startsWith(`${known.namespace}${DRIVE_NAME.BASE_PREFIX}`) ||
-    name.startsWith(`${known.namespace}${DRIVE_NAME.WORKSPACE_PREFIX}`) ||
-    (name.startsWith(`${known.namespace}${DRIVE_NAME.SANDBOX_PREFIX}`) &&
-      name.endsWith(DRIVE_NAME.OWN_SUFFIX));
+    name.startsWith(known.namespace) && isDriveEraName(name.slice(known.namespace.length));
 
   return {
     kept: listed.filter((name) => standing.has(name)),
