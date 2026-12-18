@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { CHIP_REACH } from "@repo/features/chip-reach";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import {
   INBOX_IMAGE_TYPE,
@@ -8,22 +9,26 @@ import {
   type InboxMessage,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type ReadLink } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
+import { agentGoneFacts } from "@repo/features/shown-agent-read";
+import { TASKS_READ } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { demoChatSent, demoChiefChat, demoReplyLands } from "@repo/host/fixture-inbox";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { entityHasCard } from "../entities/entity-card.js";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
-import { handState } from "../testing/app-state.js";
+import { handState, stateWith } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { cardMessageWords } from "./card-message-words.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { MessageChipCard, UnreadMessageCard } from "./chip-cards.js";
 import { ChipCards } from "./chip-cards-place.js";
+import { ClosedChipCard } from "./chip-reach.js";
 import { MessageWords } from "./inbox-message.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { OpenLinkProvider } from "./use-open-link.js";
@@ -46,6 +51,10 @@ const roots: Root[] = [];
 
 beforeAll(async () => {
   await loadMarkdown();
+});
+
+beforeEach(() => {
+  fakeAppBridge({ wantTaskListRows: () => () => undefined });
 });
 
 afterEach(() => {
@@ -279,14 +288,8 @@ test("a coding agent transcript message linking to a Vespin message draws the qu
   expect(quote?.textContent).toContain(PREVIEW.text);
 });
 
-test("a Manager message link to an unreadable message keeps the link chip without a quote card", async () => {
-  handState({});
-  fakeActPort({
-    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
-      Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
-  });
-
-  const message: ManagerChatLiveMessage = {
+function privateNoteMessage(): ManagerChatLiveMessage {
+  return {
     id: "00000011",
     seq: 11,
     clientKey: "key-11",
@@ -302,17 +305,67 @@ test("a Manager message link to an unreadable message keeps the link chip withou
     createdAt: Date.UTC(2026, 11, 11, 19, 10),
     editedAt: null,
   };
+}
 
-  const container = await mount(
+async function mountPrivateNote(onOpen: (link: ReadLink) => void = () => undefined) {
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
+      Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+  });
+
+  return mount(
     createElement(ChatMessageBody, {
       agentId: MANAGER_ID,
-      message,
+      message: privateNoteMessage(),
       children: (body) => createElement("div", null, body.words),
+    }),
+    onOpen,
+  );
+}
+
+test("a link to a message whose agent is still being read draws only the kind word, never its written label", async () => {
+  handState({});
+
+  const container = await mountPrivateNote();
+
+  expect(container.querySelector("[data-message-quote]")).toBeNull();
+  expect(container.textContent?.trim()).toBe("See Message here.");
+});
+
+test("a link to a message the reader can't open draws a locked Message chip that opens nothing", async () => {
+  const listed = stateWith({}, {});
+
+  handState(
+    {},
+    {
+      tasks: { ...listed.tasks, listed: true, listStatus: TASKS_READ.READY },
+      [LIVE_READ.SHOWN_AGENTS]: {
+        [MANAGER_ID]: { failed: true, cause: agentGoneFacts(undefined) },
+      },
+    },
+  );
+
+  const opened: ReadLink[] = [];
+  const container = await mountPrivateNote((link) => opened.push(link));
+  const chip = container.querySelector("[data-mention-ref]");
+
+  expect(container.querySelector("[data-message-quote]")).toBeNull();
+  expect(container.textContent?.trim()).toBe("See Message here.");
+  expect(chip?.getAttribute("data-state")).toBe(CHIP_REACH.CLOSED);
+  expect(container.querySelector("a, button")).toBeNull();
+
+  await act(async () => {
+    chip?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(opened).toEqual([]);
+
+  const card = await mount(
+    createElement(ClosedChipCard, {
+      entity: { kind: ENTITY_KIND.MESSAGE, agentId: MANAGER_ID, messageId: QUOTED_ID },
     }),
   );
 
-  expect(container.querySelector("[data-message-quote]")).toBeNull();
-  expect(container.textContent).toContain("Private note");
+  expect(card.textContent).toBe("MessageYou can't open this message.");
 });
 
 test("an inline message chip with a generic label names the message's author once preview resolves, never its thread or chat", async () => {

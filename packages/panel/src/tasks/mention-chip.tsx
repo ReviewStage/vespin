@@ -1,4 +1,5 @@
 import { checkoutRelativePath } from "@repo/features/checkout-path";
+import { CHIP_REACH, type ChipReach, reachedChipName } from "@repo/features/chip-reach";
 import {
   type DateSpan,
   dateChipText,
@@ -86,6 +87,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { type AgentTiles, entityMark } from "../entities/entity-mark.js";
 import type { LinkDrawer, MarkdownSpan } from "../markdown-message.js";
 import { LinkAutomations, useSectionHeading } from "./chip-cards.js";
+import { ClosedChip, useChipReach } from "./chip-reach.js";
 import {
   DATE_PICKER_CLOSE,
   type DatePicked,
@@ -434,21 +436,36 @@ export function githubName(
   return pullRequestLabelOf({ number: address.number, title: standing.title });
 }
 
-function MentionChip({
-  mention,
-  target,
-  name: written,
-  doors,
-  bare = false,
-  state: told,
-}: {
+interface MentionChipProps {
   mention: Mention;
   target: string;
   name: string;
   doors: MentionDoors;
   bare?: boolean;
   state?: ReactNode;
-}): React.JSX.Element {
+}
+
+function MentionChip(props: MentionChipProps): React.JSX.Element {
+  const { mention, target, doors, state } = props;
+  const entity = entityOfMention(mention);
+  const reach = useChipReach(entity, readLink(target)?.workspace ?? doors.place.workspace);
+
+  if (reach === CHIP_REACH.CLOSED) {
+    return <ClosedChip entity={entity} state={state} kind={mention.kind} />;
+  }
+
+  return <OpenMentionChip {...props} reach={reach} />;
+}
+
+function OpenMentionChip({
+  mention,
+  target,
+  name: written,
+  doors,
+  bare = false,
+  state: told,
+  reach,
+}: MentionChipProps & { reach: ChipReach }): React.JSX.Element {
   const openLink = useOpenLink();
   const known = useNamesOf(mention);
 
@@ -472,11 +489,15 @@ function MentionChip({
 
   const github = githubName(mention, standing);
 
-  const name =
+  const name = reachedChipName(
+    reach,
     github ??
-    (keyed
-      ? written
-      : chipName(mention, written, bare, known, standing, heading, doors.place.repository));
+      (keyed
+        ? written
+        : chipName(mention, written, bare, known, standing, heading, doors.place.repository)),
+    written,
+    entityOfMention(mention).kind,
+  );
 
   const pull = mention.kind === MENTION_KIND.LINK ? pullRequestAddressOf(mention.url) : undefined;
   const onGitHub = usePullRequestsOnGitHub();
@@ -675,17 +696,7 @@ function PlaceGlyph({
   });
 }
 
-function PlaceChip({
-  href,
-  place,
-  workspace,
-  label,
-  doors,
-  read,
-  drawnLabel,
-  threadRoot,
-  carded = true,
-}: {
+interface PlaceChipProps {
   href: string;
   place: LinkDestination;
   workspace: string;
@@ -695,11 +706,38 @@ function PlaceChip({
   drawnLabel?: ReactNode;
   threadRoot?: string | undefined;
   carded?: boolean;
-}): React.JSX.Element {
+}
+
+function PlaceChip(props: PlaceChipProps): React.JSX.Element {
+  const entity = entityOfDestination(props.place);
+  const reach = useChipReach(entity, props.workspace);
+
+  if (reach === CHIP_REACH.CLOSED) {
+    return <ClosedChip entity={entity} kind={MENTION_KIND_PLACE} />;
+  }
+
+  return <OpenPlaceChip {...props} reach={reach} />;
+}
+
+function OpenPlaceChip({
+  href,
+  place,
+  workspace,
+  label,
+  doors,
+  read,
+  drawnLabel: written,
+  threadRoot,
+  carded = true,
+  reach,
+}: PlaceChipProps & { reach: ChipReach }): React.JSX.Element {
   const openLink = useOpenLink();
   const held = useNamesOf(place);
   const known = read === undefined ? held : read(held);
-  const { name, within } = placeChipLook(place, label, known);
+  const look = placeChipLook(place, label, known);
+  const name = reachedChipName(reach, look.name, label, entityOfDestination(place).kind);
+  const { within } = look;
+  const drawnLabel = reach === CHIP_REACH.OPEN ? written : undefined;
 
   const glyph = (
     <PlaceGlyph place={place} name={name} workspace={workspace} known={known} doors={doors} />
