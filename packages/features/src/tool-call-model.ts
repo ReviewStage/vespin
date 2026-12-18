@@ -1762,7 +1762,7 @@ export type ToolTarget =
     }
   | {
       readonly kind: typeof TOOL_TARGET.COMMENT;
-      readonly task: string | undefined;
+      readonly task: string;
       readonly page: string | undefined;
       readonly thread: string | undefined;
     }
@@ -1770,8 +1770,9 @@ export type ToolTarget =
 
 export function placeOfCommentTarget(
   target: Extract<ToolTarget, { readonly kind: typeof TOOL_TARGET.COMMENT }>,
-  taskId: string,
 ): LinkDestination {
+  const taskId = target.task;
+
   if (target.thread !== undefined) return commentPlace(taskId, target.thread, target.page);
 
   return target.page === undefined
@@ -1876,13 +1877,17 @@ function namedDescription(call: TargetedCall): ToolTarget {
 }
 
 function commentedOn(call: TargetedCall): ToolTarget {
+  const task = stringAt(call.input, "taskId");
+
+  if (task === undefined) return TASK_TARGET;
   const answer = isRecord(call.output) ? call.output.page : undefined;
+  const onMedia = stringAt(call.output, "mediaId") !== undefined;
 
   return {
     kind: TOOL_TARGET.COMMENT,
-    task: stringAt(call.input, "taskId"),
+    task,
     page: stringAt(call.input, "page") ?? stringAt(answer, "id"),
-    thread: stringAt(call.input, "thread"),
+    thread: onMedia ? undefined : stringAt(call.input, "thread"),
   };
 }
 
@@ -2018,11 +2023,8 @@ export function targetLink(target: ToolTarget, place: TargetPlace): string | und
         : linked({ kind: LINK_DESTINATION.TASK, taskId: taskId });
     }
 
-    case TOOL_TARGET.COMMENT: {
-      const taskId = target.task ?? place.holder?.taskId;
-
-      return taskId === undefined ? undefined : linked(placeOfCommentTarget(target, taskId));
-    }
+    case TOOL_TARGET.COMMENT:
+      return linked(placeOfCommentTarget(target));
 
     case TOOL_TARGET.PAGE: {
       const taskId = place.holder?.taskId;

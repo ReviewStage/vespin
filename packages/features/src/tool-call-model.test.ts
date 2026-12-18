@@ -89,11 +89,18 @@ describe("a comment call's link", () => {
       link: `${LINK_ORIGIN}/stage/task/task-2/page/page-1?comment=thread-1`,
     },
     {
-      name: "a resolved page thread named without its task",
+      name: "a picture's thread as its task",
+      tool: AGENT_TOOL.REPLY_TO_COMMENT,
+      input: { taskId: "task-2", thread: "thread-1", words: "Done" },
+      output: { ...thread, mediaId: "media-1" },
+      link: `${LINK_ORIGIN}/stage/task/task-2`,
+    },
+    {
+      name: "a page thread named without its task as the agent's own task",
       tool: AGENT_TOOL.UPDATE_COMMENT,
       input: { thread: "thread-1", resolved: true },
       output: { ...thread, page },
-      link: `${LINK_ORIGIN}/stage/task/task-1/page/page-1?comment=thread-1`,
+      link: `${LINK_ORIGIN}/stage/task/task-1`,
     },
     {
       name: "a read of a page's threads",

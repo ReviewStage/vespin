@@ -635,11 +635,8 @@ function DescriptionDocument({
         if (target.agent === undefined && target.task === taskId) return openOverview();
 
         return openPlace?.(placeOfTaskTarget(target));
-      case TOOL_TARGET.COMMENT: {
-        const at = target.task ?? taskId;
-
-        return at === undefined ? undefined : openPlace?.(placeOfCommentTarget(target, at));
-      }
+      case TOOL_TARGET.COMMENT:
+        return openPlace?.(placeOfCommentTarget(target));
     }
   };
 
