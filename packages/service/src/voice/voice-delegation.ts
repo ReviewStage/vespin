@@ -2,19 +2,20 @@ import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { EXCESS_KEYS, unparsedWire, type WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Result, Schema, Stream } from "effect";
+import { LIVE_SIDEBAND_EVENT } from "./live-sideband.js";
 import { bytesOf } from "./voice-instructions.js";
 
 const LIVE_SERVER_EVENT = {
-  INPUT_TRANSCRIPT_DELTA: "session.input_transcript.delta",
-  OUTPUT_TRANSCRIPT_DELTA: "session.output_transcript.delta",
-  DELEGATION_CREATED: "session.delegation.created",
-  PAUSED: "session.paused",
-  CLOSED: "session.closed",
+  INPUT_TRANSCRIPT_DELTA: LIVE_SIDEBAND_EVENT.INPUT_TRANSCRIPT_DELTA,
+  OUTPUT_TRANSCRIPT_DELTA: LIVE_SIDEBAND_EVENT.OUTPUT_TRANSCRIPT_DELTA,
+  DELEGATION_CREATED: LIVE_SIDEBAND_EVENT.DELEGATION_CREATED,
+  PAUSED: LIVE_SIDEBAND_EVENT.PAUSED,
+  CLOSED: LIVE_SIDEBAND_EVENT.CLOSED,
 } as const;
 
 const LIVE_CLIENT_EVENT = {
   THINKING_APPEND: "session.thinking.append",
-  COMMENTARY_APPEND: "session.commentary.append",
+  COMMENTARY_APPEND: LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
 } as const;
 
 const LIVE_APPEND_MAX_BYTES = 500;

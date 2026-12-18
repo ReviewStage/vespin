@@ -30,6 +30,7 @@ const VoiceCallRowSchema = Schema.Struct({
   leaseEpoch: Schema.Number,
   leaseUntil: InstantColumnSchema,
   toldSeq: Schema.NullOr(EpochMillisColumnSchema),
+  pausedAt: Schema.NullOr(InstantColumnSchema),
 });
 
 export type VoiceCallRow = typeof VoiceCallRowSchema.Type;
@@ -61,6 +62,7 @@ const voiceCallColumns = {
   leaseEpoch: voiceCallTable.leaseEpoch,
   leaseUntil: voiceCallTable.leaseUntil,
   toldSeq: voiceCallTable.toldSeq,
+  pausedAt: voiceCallTable.pausedAt,
 };
 
 const insertOne = SqlSchema.findOne({
@@ -128,14 +130,15 @@ const saveOne = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.String,
     epoch: Schema.Number,
-    toldSeq: Schema.Number,
+    toldSeq: Schema.optionalKey(Schema.Number),
+    pausedAt: Schema.optionalKey(Schema.NullOr(Schema.Date)),
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ id, epoch, toldSeq }) =>
+  execute: ({ id, epoch, ...state }) =>
     Database.use((db) =>
       db
         .update(voiceCallTable)
-        .set({ toldSeq })
+        .set(state)
         .where(and(eq(voiceCallTable.id, id), eq(voiceCallTable.leaseEpoch, epoch)))
         .returning({ id: voiceCallTable.id }),
     ),
@@ -353,7 +356,7 @@ export function claimVoiceCallLease(
 export function saveVoiceCallState(
   id: string,
   epoch: number,
-  state: { readonly toldSeq: number },
+  state: { readonly toldSeq: number } | { readonly pausedAt: Date | null },
 ): VoiceCallEffect<boolean> {
   return Effect.map(saveOne({ id, epoch, ...state }), (rows) => rows.length > 0);
 }
