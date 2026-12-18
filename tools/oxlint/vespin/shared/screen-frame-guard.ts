@@ -22,6 +22,10 @@ export const FRAME_READS: ReadonlySet<string> = new Set([
 
 export const DISPLAY_MEDIA = "getDisplayMedia";
 
+export const DESKTOP_DISPLAY_MEDIA_FILE = "apps/desktop/src/main/screen-share/display-media.ts";
+
+export const DESKTOP_CAPTURER = "desktopCapturer";
+
 export const CALL_CANVAS_READS: ReadonlySet<string> = new Set([
   "drawImage",
   "toDataURL",
@@ -70,7 +74,7 @@ export function isCallSource(file: string): boolean {
 }
 
 const NAMES_FRAME_READ = new RegExp(
-  `\\b(?:${[...FRAME_READS, DISPLAY_MEDIA, ...CALL_CANVAS_READS].join("|")})\\b`,
+  `\\b(?:${[...FRAME_READS, DISPLAY_MEDIA, DESKTOP_CAPTURER, ...CALL_CANVAS_READS].join("|")})\\b`,
   "u",
 );
 
