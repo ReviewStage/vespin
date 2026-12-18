@@ -1,14 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { startPageCommentThread } from "@repo/database/models/description-comments";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
 import { organization, user } from "@repo/database/schemas/auth";
 import { getTestDB, openManagerAgent, openTaskAgent, openWorkspace } from "@repo/database/testing";
+import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
+import { INBOX_ASK } from "@repo/features/inbox-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { eq } from "drizzle-orm";
-import { Effect, Option, Result } from "effect";
+import { Effect, Layer, Option, Result } from "effect";
+import { postInboxThread } from "../inbox/inbox-store.js";
+import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { checkedLinks } from "./link-check.js";
 
 const openAccount = Effect.gen(function* () {
@@ -35,7 +40,10 @@ const openTeam = Effect.gen(function* () {
   return { sender: { userId: dean, workspaceId }, home, task };
 });
 
-it.layer(getTestDB())("a link an agent sends", (it) => {
+const missedLinks = (checked: Result.Result<string, string>) =>
+  Result.isFailure(checked) ? checked.failure : "";
+
+it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("a link an agent sends", (it) => {
   it.effect("to a task's page written under the agent that showed it opens under the task", () =>
     Effect.gen(function* () {
       const { sender, home, task } = yield* openTeam;
@@ -123,6 +131,106 @@ it.layer(getTestDB())("a link an agent sends", (it) => {
       const checked = yield* checkedLinks(sender, `See [@Invites](${missing}).`);
 
       expect(Result.isFailure(checked) && checked.failure).toContain(`\`${missing}\``);
+    }),
+  );
+
+  it.effect("to an Inbox thread opens only where the thread stands", () =>
+    Effect.gen(function* () {
+      const { sender, home, task } = yield* openTeam;
+      const agentId = yield* openTaskAgent(sender.userId, sender.workspaceId, task.id);
+
+      const posted = Result.getOrThrow(
+        yield* postInboxThread(
+          { userId: sender.userId, taskId: task.id, agentId },
+          {
+            key: "seat-limit",
+            title: "Raise the seat limit",
+            body: "Raise the seat limit to 50.",
+            ask: { type: INBOX_ASK.DO, steps: [] },
+            needsReply: false,
+          },
+        ),
+      );
+
+      const thread = `${home}/inbox/${posted.id}`;
+      const opened = yield* checkedLinks(sender, `See [@Seats](${thread}).`);
+
+      expect(opened).toEqual(Result.succeed(`See [@Seats](${thread}).`));
+
+      const elsewhere = yield* openWorkspace(sender.userId);
+      const away = yield* createTask(sender.userId, { name: "Billing", organizationId: elsewhere });
+      const awayAgentId = yield* openTaskAgent(sender.userId, elsewhere, away.id);
+
+      const postedAway = Result.getOrThrow(
+        yield* postInboxThread(
+          { userId: sender.userId, taskId: away.id, agentId: awayAgentId },
+          {
+            key: "invoice-terms",
+            title: "Change the invoice terms",
+            body: "Change the invoice terms to net 30.",
+            ask: { type: INBOX_ASK.DO, steps: [] },
+            needsReply: false,
+          },
+        ),
+      );
+
+      const missing = [
+        `${home}/inbox/${postedAway.id}`,
+        `${home}/inbox/${randomUUID()}`,
+        `${home}/task/${task.id}/inbox/${randomUUID()}/message/${randomUUID()}`,
+        `${home}/agent/${agentId}/inbox/${randomUUID()}`,
+      ];
+
+      for (const link of missing) {
+        expect(missedLinks(yield* checkedLinks(sender, `See [@Seats](${link}).`))).toContain(
+          `\`${link}\``,
+        );
+      }
+    }),
+  );
+
+  it.effect("to a comment thread opens only where the thread stands", () =>
+    Effect.gen(function* () {
+      const { sender, home, task } = yield* openTeam;
+      const manager = yield* openManagerAgent(sender.userId, sender.workspaceId);
+
+      const page = Option.getOrThrow(
+        yield* writePage(
+          sender.userId,
+          taskPageOwner(task.id),
+          { title: "Seats", html: "<h1>Seats</h1>" },
+          { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+        ),
+      );
+
+      const started = yield* startPageCommentThread(
+        { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: sender.userId },
+        {
+          clientKey: randomUUID(),
+          page: { id: page.id, version: 1 },
+          words: "Why 50?",
+          attachments: [],
+        },
+      );
+
+      const threadId =
+        "answer" in started && "thread" in started.answer ? started.answer.thread.id : "";
+
+      const comment = `${home}/task/${task.id}/page/${page.id}?comment=${threadId}`;
+      const opened = yield* checkedLinks(sender, `See [@Why 50](${comment}).`);
+
+      expect(opened).toEqual(Result.succeed(`See [@Why 50](${comment}).`));
+
+      const missing = [
+        `${home}/task/${task.id}/page/${page.id}?comment=${randomUUID()}`,
+        `${home}/task/${task.id}?comment=${randomUUID()}`,
+      ];
+
+      for (const link of missing) {
+        expect(missedLinks(yield* checkedLinks(sender, `See [@Why 50](${link}).`))).toContain(
+          `\`${link}\``,
+        );
+      }
     }),
   );
 });
