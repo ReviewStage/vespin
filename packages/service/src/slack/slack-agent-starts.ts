@@ -729,6 +729,7 @@ const mentionNaming = Effect.fnUntraced(function* (
         slackUserId,
       }),
     slackCard: bot.userCard,
+    usergroupHandles: bot.usergroupHandles,
   };
 
   return naming;

@@ -20,6 +20,7 @@ export const SLACK_METHOD = {
   CONVERSATIONS_REPLIES: "conversations.replies",
   CONVERSATIONS_HISTORY: "conversations.history",
   USERS_INFO: "users.info",
+  USERGROUPS_LIST: "usergroups.list",
   CONVERSATIONS_LIST: "conversations.list",
   CONVERSATIONS_INFO: "conversations.info",
   CONVERSATIONS_JOIN: "conversations.join",

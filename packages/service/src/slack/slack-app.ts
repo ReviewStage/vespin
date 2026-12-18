@@ -29,6 +29,7 @@ export const SLACK_BOT_SCOPES = [
   "reactions:read",
   "reactions:write",
   "team:read",
+  "usergroups:read",
   "users.profile:read",
   "users:read",
   "users:read.email",

@@ -365,7 +365,7 @@ function chatReplyContent(
   drawn: ChatReplyDrawing,
 ): Effect.Effect<SlackMessageContent, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
-    const plain = direct ? text : slackControlsPlain(text);
+    const plain = "member" in author ? slackControlsPlain(text) : text;
     const sharedAt = drawn.sharedAt ?? (yield* Clock.currentTimeMillis);
 
     const shared =

@@ -47,6 +47,7 @@ describe("slackManagerAppManifest", () => {
             "im:write",
             "reactions:read",
             "reactions:write",
+            "usergroups:read",
             "users:read",
             "users:read.email",
           ],
