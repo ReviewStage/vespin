@@ -62,6 +62,7 @@
         "server/workflows/web-workflow-steps.ts",
         "src/*.tsx",
         "src/app/main.tsx",
+        "src/app/demo-main.tsx",
         "src/entry-server.tsx",
         "scripts/*.ts",
         "server/feedback.mjs",
@@ -87,7 +88,7 @@
         "src/testing/index.ts",
         "src/effect/index.ts",
         "src/analytics/index.ts",
-        "src/tasks/tasks-fixture-loader-left-out.ts"
+        "src/tasks/tasks-lived-in-left-out.ts"
       ],
       "project": ["src/**"]
     },

@@ -109,8 +109,35 @@ export function fixtureEndedTranscript(
   startedAt: number,
   starter: { readonly userId: string; readonly name: string },
 ): AppTranscript {
-  const { title, status, run } = ENDED[agentId];
+  return endedTranscript(ENDED[agentId], startedAt, starter);
+}
 
+const ALERTS_ENDED: EndedAgent = {
+  title: "Wire usage alerts",
+  status: AGENT_STATUS.FAILED,
+  run: {
+    turn: TURN_STATUS.FAILED,
+    turnId: "d637f97a-b2e3-4f0c-87ce-e3f4051627b5",
+    askedId: "fixture-alerts-asked",
+    wroteId: "fixture-alerts-turn",
+    failure: AGENT_FAILURE.SANDBOX,
+    asked: "Email a workspace's admins when its usage passes 80% of its plan.",
+    wrote: "Reading how the nightly billing job totals each workspace's usage.",
+  },
+};
+
+export function fixtureAlertsTranscript(
+  startedAt: number,
+  starter: { readonly userId: string; readonly name: string },
+): AppTranscript {
+  return endedTranscript(ALERTS_ENDED, startedAt, starter);
+}
+
+function endedTranscript(
+  { title, status, run }: EndedAgent,
+  startedAt: number,
+  starter: { readonly userId: string; readonly name: string },
+): AppTranscript {
   const messages: readonly AgentTranscriptMessage[] =
     run === undefined
       ? []

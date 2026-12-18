@@ -162,6 +162,7 @@ import {
   type PanelCommand,
   panelCommandOf,
 } from "../command-items.js";
+import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { MessageHitAuthorIcon, MessageHitIcon } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
@@ -1913,7 +1914,16 @@ const PaletteBody = memo(function PaletteBody({
 
   const offered = tasks.activeTaskId === undefined ? TASKLESS_FILTERS : PALETTE_FILTERS;
   const inboxOn = useInboxOn();
-  const filters = inboxOn ? offered : offered.filter((each) => each !== PALETTE_FILTER.INBOX);
+  const demo = useAppStateSlice(selectDemoRun) === true;
+
+  const filters = useMemo(
+    () =>
+      offered.filter(
+        (each) =>
+          (inboxOn || each !== PALETTE_FILTER.INBOX) && !(demo && each === PALETTE_FILTER.SETTINGS),
+      ),
+    [offered, inboxOn, demo],
+  );
 
   if (!filters.includes(filter)) setFilter(PALETTE_FILTER.ALL);
   const openings = opening.count;

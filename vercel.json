@@ -494,6 +494,32 @@
           "continue": true
         },
         {
+          "src": "/demo\\.html",
+          "status": 308,
+          "headers": {
+            "Location": "/demo"
+          }
+        },
+        {
+          "src": "/demo/?",
+          "dest": "/demo.html",
+          "headers": {
+            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-ZR9TdSzwT79fdZSbP6SnZrwGzl9sScjCO0dM2Nu/Gls=' 'sha256-CVUfye640lNLPaIab92wg/Mrb15fSNpSO4h+zC3ffwc='; style-src 'self'; img-src 'self' data: blob: https://avatars.githubusercontent.com https://github.com; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+            "X-Frame-Options": "DENY",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+            "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+            "Permissions-Policy": "camera=(), geolocation=(), microphone=(), payment=(), usb=()"
+          }
+        },
+        {
+          "src": "/download/?",
+          "status": 302,
+          "headers": {
+            "Location": "https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg"
+          }
+        },
+        {
           "src": "/app\\.html",
           "status": 308,
           "headers": {
@@ -537,7 +563,7 @@
           }
         },
         {
-          "src": "/(?!(?:404|about|accept-invitation|account|admin|agents|api|app|assets|auth|billing|blog|board|changelog|cli|connect|connect-github|consent|dashboard|desktop-session|docs|download|downloads|feed|github-installed|guides|help|home|inbox|install|integration-connected|integrations|invite|join|k7x2|legal|login|logout|mac|mcp|mintlify-assets|new|notifications|oauth|open|page-in-mac-app|pages|plan|plans|pricing|privacy|r8v3|search|security|settings|sign-in|sign-out|sign-up|status|support|task|tasks|team|teams|terms|workspaces)/?$)(?=[A-Za-z0-9_-]{1,96}/?$)(?:[a-z0-9-]+|[A-Za-z0-9]{32}|personal-[A-Za-z0-9_-]+)/?",
+          "src": "/(?!(?:404|about|accept-invitation|account|admin|agents|api|app|assets|auth|billing|blog|board|changelog|cli|connect|connect-github|consent|dashboard|demo|desktop-session|docs|download|downloads|feed|github-installed|guides|help|home|inbox|install|integration-connected|integrations|invite|join|k7x2|legal|login|logout|mac|mcp|mintlify-assets|new|notifications|oauth|open|page-in-mac-app|pages|plan|plans|pricing|privacy|r8v3|search|security|settings|sign-in|sign-out|sign-up|status|support|task|tasks|team|teams|terms|workspaces)/?$)(?=[A-Za-z0-9_-]{1,96}/?$)(?:[a-z0-9-]+|[A-Za-z0-9]{32}|personal-[A-Za-z0-9_-]+)/?",
           "dest": "/app.html",
           "headers": {
             "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-ZR9TdSzwT79fdZSbP6SnZrwGzl9sScjCO0dM2Nu/Gls=' 'sha256-CVUfye640lNLPaIab92wg/Mrb15fSNpSO4h+zC3ffwc=' 'sha256-yQtHUIYbp/7uEpk4etoMHUf+ncQvch1kK7cF33ZOT24='; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://github.com https://avatars.githubusercontent.com https://avatars.slack-edge.com https://*.public.blob.vercel-storage.com; font-src 'self' data:; media-src 'self' blob: https://*.public.blob.vercel-storage.com; manifest-src 'self'; connect-src 'self' https://*.ingest.us.sentry.io https://vercel.com/api/blob/; worker-src 'self' blob:; frame-src 'self' https://vespin.page; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",

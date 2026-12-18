@@ -29,6 +29,7 @@ import { pressMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { agentPlace, useLinkItems, useOpenInTab } from "../copy-link-item.js";
+import { selectDemoRun } from "../demo-run.js";
 import { useThisMac } from "../machine-name.js";
 import { renameWrite } from "../rename-write.js";
 import {
@@ -356,6 +357,7 @@ export function useAgentActions(
   const { onOpenLocal } = terminals;
 
   const macTerminal = useAppStateSlice(selectCapability(HOST_CAPABILITY.MAC_TERMINAL)) === true;
+  const demo = useAppStateSlice(selectDemoRun) === true;
 
   const { mutate: openMacTerminal } = useMutation(pressMutation(ACT_KIND.MAC_TERMINAL_LOCAL_AGENT));
   const thisMac = useThisMac();
@@ -441,7 +443,7 @@ export function useAgentActions(
                 />
               ),
             },
-      onSettings: manager ? settings.ask : undefined,
+      onSettings: manager && !demo ? settings.ask : undefined,
       onOpenTerminal: agent.archivedAt !== undefined ? undefined : terminal,
       onOpenLocal:
         agent.archivedAt !== undefined || local || onOpenLocal === undefined

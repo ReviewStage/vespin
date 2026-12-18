@@ -1,6 +1,7 @@
 import type { AppStateSnapshot } from "@repo/host/app-state";
 
 import { createContext, useContext, useState } from "react";
+import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import type { PlaceLeave } from "../places/place-leave.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { selectFixtureStaged, selectSignedIn, useAppStateSlice } from "../use-app-state.js";
@@ -49,7 +50,11 @@ export function useNewWorkspace(placeLeave: PlaceLeave): NewWorkspace {
     setFounding(undefined);
   }
 
-  const onOpen = useSteadyDoor(() => placeLeave.arrive(NOTHING, () => setFounding({ accountId })));
+  const demo = useInDemo();
+
+  const onOpen = useSteadyDoor(() =>
+    demo ? inviteFromDemo() : placeLeave.arrive(NOTHING, () => setFounding({ accountId })),
+  );
 
   return {
     open: signedIn && founding !== undefined && founding.accountId === accountId,

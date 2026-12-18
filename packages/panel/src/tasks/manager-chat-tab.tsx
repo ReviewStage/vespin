@@ -117,6 +117,7 @@ import type { AgentActAnswer } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
+import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
@@ -132,6 +133,7 @@ import { QUERY_ROOT } from "../query-keys.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
@@ -171,7 +173,7 @@ import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { useChiefComposerAsks } from "./chief-composer.js";
 import { ChiefModelsUnread, isOwnChiefOfStaff, useChiefBox } from "./chief-setup.js";
-import { ChiefStartCard, useChiefStart } from "./chief-welcome.js";
+import { ChiefStartCard, DemoStartCard, useChiefStart } from "./chief-welcome.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import {
   AskQuietMessage,
@@ -819,9 +821,16 @@ function withDayRows(rows: readonly ChatRow[]): readonly ChatRow[] {
   });
 }
 
+const SETUP_PLACE = {
+  OPENING: "opening",
+  LAST: "last",
+} as const;
+
+type SetupPlace = (typeof SETUP_PLACE)[keyof typeof SETUP_PLACE];
+
 function chatRowsOf(
   start: boolean,
-  setup: boolean,
+  setup: SetupPlace | undefined,
   lines: readonly ManagerChatLine[],
   gaps: readonly ManagerChatGap[],
   headed: Set<string>,
@@ -830,7 +839,16 @@ function chatRowsOf(
   const laid = messageRowsOf(lines, gaps, headed);
   const intro = start ? [{ kind: CHAT_ROW.INTRO, key: INTRO_KEY } as const] : [];
 
-  if (!(start && setup)) return [...intro, ...withDayRows([...laid, ...sent])];
+  if (setup === undefined || (setup === SETUP_PLACE.OPENING && !start))
+    return [...intro, ...withDayRows([...laid, ...sent])];
+
+  if (setup === SETUP_PLACE.LAST) {
+    return [
+      ...intro,
+      ...withDayRows([...laid, ...sent]),
+      { kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const,
+    ];
+  }
 
   const opening = laid.findIndex(
     (row) =>
@@ -1649,8 +1667,40 @@ function ManagerChatTabBody({
       readerThreads?.filter((thread) => thread.agentId === agent.id).length,
     );
 
-  const start = useChiefStart(agent, control.models, written, chief);
-  const starts = start.shown !== CHIEF_START_SHOWN.NONE;
+  const demo = useAppStateSlice(selectDemoRun) === true;
+  const start = useChiefStart(agent, control.models, written, chief && !demo);
+
+  const demoQuestions = useMemo(
+    () =>
+      view.messages.filter(
+        (line) =>
+          line.message.authorKind === MANAGER_CHAT_AUTHOR.PERSON &&
+          line.message.threadRoot === null,
+      ),
+    [view.messages],
+  );
+
+  const demoAnswered =
+    demo &&
+    chief &&
+    composer.sent.length === 0 &&
+    demoQuestions.every((line) => (line.message.thread?.count ?? 0) > 0);
+
+  const demoAsked = useMemo(
+    () => new Set(demoQuestions.map((line) => line.message.text)),
+    [demoQuestions],
+  );
+
+  const setup = demo
+    ? demoAnswered
+      ? demoQuestions.length === 0
+        ? SETUP_PLACE.OPENING
+        : SETUP_PLACE.LAST
+      : undefined
+    : start.shown === CHIEF_START_SHOWN.NONE
+      ? undefined
+      : SETUP_PLACE.OPENING;
+
   const seeksStart = chief && shown && !written && !olderFailed && !olderOut;
 
   useEffect(() => {
@@ -1661,13 +1711,13 @@ function ManagerChatTabBody({
     () =>
       chatRowsOf(
         before === undefined,
-        starts,
+        setup,
         view.top,
         chat?.gaps ?? NO_GAPS,
         headed.current,
         sendingRowsOf(composer.sent, view.sending.channel),
       ),
-    [before, starts, view.top, chat?.gaps, composer.sent, view.sending],
+    [before, setup, view.top, chat?.gaps, composer.sent, view.sending],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
@@ -1861,7 +1911,11 @@ function ManagerChatTabBody({
     if (row.kind === CHAT_ROW.DAY) return <ChatDayRule at={row.at} />;
 
     if (row.kind === CHAT_ROW.SETUP)
-      return <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />;
+      return demo ? (
+        <DemoStartCard asked={demoAsked} onStart={composer.sendWords} />
+      ) : (
+        <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />
+      );
 
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;

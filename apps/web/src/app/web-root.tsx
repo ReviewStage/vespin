@@ -2,7 +2,7 @@ import { CLIENT_PLATFORM, layerNamedOnService } from "@repo/features/client-iden
 import type { LinkPlatform } from "@repo/features/link-open";
 import type { DuplicateGatewayMethod, DuplicateHostAct, HostTag } from "@repo/host/effect";
 import { startMarkdownForLanding } from "@repo/panel/markdown-landing";
-import { createBrowserHistory } from "@tanstack/react-router";
+import { createBrowserHistory, type RouterHistory } from "@tanstack/react-router";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -10,6 +10,7 @@ import { browserLinkPlatform } from "../link-platform";
 import { BOOT_MARK } from "./boot-marks";
 import { fetchTakingEarlySession } from "./early-session";
 import { browserLoadedFresh, handOffToMacApp } from "./mac-app-handoff";
+import { developmentFixture, type WebFixture } from "./web-fixture";
 import { composeWeb, WebHostTag } from "./web-host";
 import type { WebPanel } from "./web-panel";
 import {
@@ -25,6 +26,8 @@ export interface WebAppOptions {
   readonly linkPlatform?: LinkPlatform;
   readonly openMacApp?: (appLink: string) => void;
   readonly sentry?: WebSentryBuild;
+  readonly history?: RouterHistory;
+  readonly fixture?: WebFixture;
 }
 
 const TAB_HTTP_CLIENT = Layer.provide(
@@ -32,10 +35,7 @@ const TAB_HTTP_CLIENT = Layer.provide(
   Layer.succeed(FetchHttpClient.Fetch, fetchTakingEarlySession),
 );
 
-function panelAfterHost(
-  history: ReturnType<typeof createBrowserHistory>,
-  sentry: WebSentryReports,
-): Promise<WebPanel> {
+function panelAfterHost(history: RouterHistory, sentry: WebSentryReports): Promise<WebPanel> {
   let hiddenBeforePanel = document.visibilityState !== "visible";
 
   const noteHidden = () => {
@@ -66,7 +66,8 @@ export async function mountWebApp(
   options: WebAppOptions = {},
 ): Promise<WebApp | undefined> {
   const loadedAt = location.href;
-  const tabHistory = createBrowserHistory();
+  const tabHistory = options.history ?? createBrowserHistory();
+  const fixture = options.fixture ?? developmentFixture(location.search);
   const loadedFresh = browserLoadedFresh(tabHistory.location);
   const linkPlatform = options.linkPlatform ?? browserLinkPlatform();
   const sentry = startWebSentry(options.sentry ?? webSentryBuild());
@@ -83,7 +84,7 @@ export async function mountWebApp(
 
   runtime = ManagedRuntime.make(
     Layer.provideMerge(
-      composeWeb({ httpClient, fork, linkPlatform, history: tabHistory }),
+      composeWeb({ httpClient, fork, linkPlatform, history: tabHistory, fixture }),
       sentry.errorReporting,
     ),
   );
@@ -122,24 +123,26 @@ export async function mountWebApp(
 
   const shown = panel;
 
-  runtime.runFork(
-    Effect.provide(
-      handOffToMacApp(
-        {
-          address: loadedAt,
-          fresh: loadedFresh,
-          platform: linkPlatform,
-          open: options.openMacApp ?? ((appLink) => location.assign(appLink)),
-        },
-        location.origin,
+  if (fixture === undefined) {
+    runtime.runFork(
+      Effect.provide(
+        handOffToMacApp(
+          {
+            address: loadedAt,
+            fresh: loadedFresh,
+            platform: linkPlatform,
+            open: options.openMacApp ?? ((appLink) => location.assign(appLink)),
+          },
+          location.origin,
+        ),
+        layerNamedOnService(
+          { platform: CLIENT_PLATFORM.WEB, version: webDeploymentCommit() },
+          location.origin,
+          httpClient,
+        ),
       ),
-      layerNamedOnService(
-        { platform: CLIENT_PLATFORM.WEB, version: webDeploymentCommit() },
-        location.origin,
-        httpClient,
-      ),
-    ),
-  );
+    );
+  }
 
   return {
     close: async () => {

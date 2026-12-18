@@ -1054,6 +1054,18 @@ export const PORT_ACT_USE = {
   WORKSPACE_MACHINES_READ: ACT_USE.FETCH,
 } as const satisfies Record<keyof typeof PORT_ACT_KIND, ActUse>;
 
+const USE_OF_KIND: ReadonlyMap<string, ActUse> = new Map(
+  Object.entries(PORT_ACT_KIND).map(([name, kind]) => [
+    kind,
+    // SAFETY: both tables are keyed by the same act names, which `satisfies` above holds.
+    PORT_ACT_USE[name as keyof typeof PORT_ACT_USE],
+  ]),
+);
+
+export function portActUse(kind: PortActKind): ActUse | undefined {
+  return USE_OF_KIND.get(kind);
+}
+
 export const PLATFORM_PORT_ACT_KIND = {
   ...BROWSER_LIVE_ACT_KIND,
   ...CLI_ACT_KIND,

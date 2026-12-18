@@ -323,7 +323,7 @@ export function SidebarFoot({
   workspaceId: string | undefined;
   shown: boolean;
   settingsOpen: boolean;
-  onSettings: () => void;
+  onSettings: (() => void) | undefined;
   onSettingsPreload: () => void;
   onSignOut: () => Promise<void>;
 }): React.JSX.Element {
@@ -349,15 +349,17 @@ export function SidebarFoot({
               onClick={() => runAppCommand(APP_COMMAND.SEND_FEEDBACK)}
             />
           </Tooltip>
-          <Tooltip label="Settings" command={APP_COMMAND.SETTINGS}>
-            <IconButton
-              icon={<GearIcon />}
-              label="Settings"
-              aria-current={settingsOpen ? "page" : undefined}
-              onPointerEnter={preloadSettings}
-              onClick={onSettings}
-            />
-          </Tooltip>
+          {onSettings === undefined ? null : (
+            <Tooltip label="Settings" command={APP_COMMAND.SETTINGS}>
+              <IconButton
+                icon={<GearIcon />}
+                label="Settings"
+                aria-current={settingsOpen ? "page" : undefined}
+                onPointerEnter={preloadSettings}
+                onClick={onSettings}
+              />
+            </Tooltip>
+          )}
         </span>
       </SidebarAccountRow>
     </SidebarFootBox>

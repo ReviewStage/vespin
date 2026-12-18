@@ -287,8 +287,9 @@ export function fixtureChatThreads(chat: AppManagerChat): ChatThreadReads {
 
   const reads = Object.fromEntries(
     chat.messages.flatMap((root) => {
-      if (root.threadRoot !== null || root.thread !== undefined) return [];
       const thread = replies.get(root.id) ?? [];
+
+      if (root.threadRoot !== null || (root.thread !== undefined && thread.length === 0)) return [];
       const read = { rows: { messages: thread, root } };
 
       return [root.id, ...thread.map((reply) => reply.id)].map((id) => [id, read] as const);

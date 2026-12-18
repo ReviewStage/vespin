@@ -67,6 +67,7 @@ import { type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState 
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandAction, commandHead, PANEL_COMMAND } from "../command-items.js";
 import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { confirmFailure } from "../failure-report.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSectionWrites, useTaskSections } from "../tasks/use-pin-writes.js";
@@ -240,6 +241,7 @@ export function useSectionDialogs(
 ): SectionDialogs {
   const taskSections = useTaskSections();
   const onWriteSections = useSectionWrites();
+  const demo = useInDemo();
   const [ask, setAsk] = useState<SectionAsk | undefined>(undefined);
   const [title, setTitle] = useState("");
   const [icon, setIcon] = useState<TaskSectionIcon | undefined>(undefined);
@@ -350,6 +352,12 @@ export function useSectionDialogs(
 
   return {
     askNew: (workspaceId, after, moving) => {
+      if (demo) {
+        inviteFromDemo();
+
+        return;
+      }
+
       setAsk({ workspaceId, after, moving });
       setTitle("");
       setIcon(undefined);
