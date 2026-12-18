@@ -334,6 +334,9 @@ export const selectSupportAccessInputs = (
   account: state.account,
 });
 
+export const selectFixtureMode = (state: AppStateSnapshot): boolean =>
+  state.run.fixtureMode === true;
+
 export const selectFixtureStaged = (state: AppStateSnapshot): boolean =>
   loadedTasksFixture()?.fixtureTasksView(state.run) !== undefined;
 

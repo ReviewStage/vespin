@@ -31,6 +31,34 @@ export function redirectOf(specifier, importer) {
   return target === undefined || importer === target ? undefined : target;
 }
 
+const TASKS_FIXTURE_LOADER = path.join(panelRoot, "src/tasks/tasks-fixture-loader.ts");
+
+const TASKS_FIXTURE_LOADER_LEFT_OUT = path.join(
+  panelRoot,
+  "src/tasks/tasks-fixture-loader-left-out.ts",
+);
+
+const FIXTURE_LOADER = /(?:^|\/)tasks-fixture-loader\.js$/;
+
+export function fixtureLoaderLeftOut(specifier, importer) {
+  if (importer === undefined || !FIXTURE_LOADER.test(specifier)) return undefined;
+  const resolved = path.resolve(path.dirname(importer), specifier.replace(/\.js$/, ".ts"));
+
+  return resolved === TASKS_FIXTURE_LOADER ? TASKS_FIXTURE_LOADER_LEFT_OUT : undefined;
+}
+
+const DEMO_FIXTURE_FILE = /(?:^|[\\/])lived-in-[^\\/]*$/;
+
+export function assertDemoFixtureLeftOut(build, files) {
+  const shipped = [...new Set(files.filter((file) => DEMO_FIXTURE_FILE.test(file)))];
+
+  if (shipped.length === 0) return;
+
+  throw new Error(
+    `${build} ships the lived-in demo fixture, which only source builds may hold:\n${shipped.join("\n")}`,
+  );
+}
+
 export const LUCIDE_WHOLE = panelRequire.resolve("lucide-react");
 
 export function lucideWholeModule(file) {

@@ -9,6 +9,8 @@ type TasksModule = typeof import("./tasks-fixture.js");
 
 type InboxModule = typeof import("@repo/host/fixture-inbox");
 
+type LivedInModule = typeof import("./lived-in-fixture.js");
+
 type TasksFixture = {
   readonly fixtureReader: (run: { readonly profile: string }) => string | undefined;
 } & Pick<
@@ -49,7 +51,7 @@ let loading: Promise<void> | undefined;
 
 let documentClient: QueryClient | undefined;
 
-function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
+function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule): TasksFixture {
   const laid = new WeakMap<StagedList, { readonly profile: string; readonly view: StagedList }>();
 
   const fixtureTasksView: TasksFixture["fixtureTasksView"] = (run) => {
@@ -58,21 +60,25 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
     if (view === undefined) return undefined;
     const kept = laid.get(view);
 
-    if (kept?.profile === run.profile) return kept.view;
-    const laidView = inbox.inboxTasksView(run.profile, view);
-    laid.set(view, { profile: run.profile, view: laidView });
+    const inboxView =
+      kept?.profile === run.profile ? kept.view : inbox.inboxTasksView(run.profile, view);
 
-    return laidView;
+    if (kept?.profile !== run.profile) laid.set(view, { profile: run.profile, view: inboxView });
+
+    return livedIn.livedInTasksView(run.profile, inboxView);
   };
 
   return {
     fixtureSidePanel: tasks.fixtureSidePanel,
     fixtureColumnTab: tasks.fixtureColumnTab,
     fixturePlace: tasks.fixturePlace,
-    fixtureOpensTasks: tasks.fixtureOpensTasks,
+    fixtureOpensTasks: (run) =>
+      tasks.fixtureOpensTasks(run) || (run.fixtureMode && livedIn.isLivedIn(run.profile)),
     fixtureTasksView,
     fixtureActAnswer: (run, kind, payload) => {
-      const staged = inbox.inboxActAnswer(run.profile, kind, payload);
+      const staged =
+        livedIn.livedInActAnswer(run.profile, kind, payload) ??
+        inbox.inboxActAnswer(run.profile, kind, payload);
 
       if (staged !== undefined && keepReadMarks(kind, payload)) fixtureMoved();
 
@@ -84,6 +90,9 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
           kind === ACT_KIND.AGENTS_INBOX_OLDER_PAGE ||
           kind === ACT_KIND.AGENTS_INBOX_SEARCH ||
           kind === ACT_KIND.AGENTS_INBOX_RANK_NOW ||
+          kind === ACT_KIND.AGENTS_INBOX_CLOSE ||
+          kind === ACT_KIND.AGENTS_INBOX_ANSWER ||
+          kind === ACT_KIND.AGENTS_INBOX_TAKE_BACK ||
           kind === ACT_KIND.LATER_PUT ||
           kind === ACT_KIND.LATER_CHANGE ||
           kind === ACT_KIND.LATER_REMOVE ||
@@ -98,7 +107,9 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
     fixtureAppState: (state) =>
       applyFixtureStage(
         inbox.inboxReadMarksAppState(
-          inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+          livedIn.livedInAppState(
+            inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+          ),
           readMarks,
         ),
       ),
@@ -107,9 +118,13 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
 }
 
 export function loadTasksFixture(): Promise<void> {
-  loading ??= Promise.all([import("./tasks-fixture.js"), import("@repo/host/fixture-inbox")]).then(
-    ([tasks, inbox]) => {
-      landed = laidOver(tasks, inbox);
+  loading ??= Promise.all([
+    import("./tasks-fixture.js"),
+    import("@repo/host/fixture-inbox"),
+    import("./lived-in-fixture.js"),
+  ]).then(
+    ([tasks, inbox, livedIn]) => {
+      landed = laidOver(tasks, inbox, livedIn);
     },
     () => undefined,
   );

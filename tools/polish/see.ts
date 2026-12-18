@@ -3,6 +3,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import type { RunProfile } from "../../packages/host/src/app-state.ts";
 import type { FixtureStage } from "../../packages/host/src/fixture-stage.ts";
+import type { LivedInScenarioName } from "../../packages/panel/src/tasks/lived-in-variant.ts";
 import {
   FIRST_LOAD_TIMEOUT_MS,
   loadPlaywright,
@@ -21,7 +22,9 @@ import { CLIENT, type Step } from "./scenes.ts";
 import {
   profileNamed,
   REPOSITORY_ROOT,
+  scenarioNamed,
   stageNamed,
+  variantNamed,
   WEB_ROOT,
   webFixtureUrl,
 } from "./see-fixture.ts";
@@ -63,6 +66,8 @@ interface ConsoleEntry {
 interface CapturePlan {
   readonly profile: RunProfile;
   readonly stage: FixtureStage | undefined;
+  readonly variant: number | undefined;
+  readonly scenario: LivedInScenarioName | undefined;
   readonly steps: readonly Step[];
   readonly viewports: readonly Viewport[];
   readonly themes: readonly Theme[];
@@ -72,7 +77,8 @@ interface CapturePlan {
 }
 
 const USAGE = `usage: pnpm see --list
-       pnpm see <profile> [--stage <name>] [--step "<dsl>"]...
+       pnpm see <profile> [--stage <name>] [--variant <n>] [--scenario <name>]
+                [--step "<dsl>"]...
                 [--viewport desktop|phone]... [--theme light|dark]...
                 [--video] [--sidebar] [--out <dir>]
 
@@ -148,7 +154,9 @@ async function captureShot(
       });
     });
 
-    await page.goto(webFixtureUrl(base, plan.profile, plan.stage), {
+    const choices = { stage: plan.stage, variant: plan.variant, scenario: plan.scenario };
+
+    await page.goto(webFixtureUrl(base, plan.profile, choices), {
       timeout: primary ? FIRST_LOAD_TIMEOUT_MS : READY_TIMEOUT_MS,
     });
     await waitForAppReady(page, problems);
@@ -253,6 +261,8 @@ async function main(): Promise<void> {
     options: {
       list: { type: "boolean", default: false },
       stage: { type: "string" },
+      variant: { type: "string" },
+      scenario: { type: "string" },
       step: { type: "string", multiple: true },
       viewport: { type: "string", multiple: true },
       theme: { type: "string", multiple: true },
@@ -286,14 +296,25 @@ async function main(): Promise<void> {
 
   const profile = profileNamed(profileArg);
   const stage = stageNamed(values.stage, profile);
+  const variant = variantNamed(values.variant);
+  const scenario = scenarioNamed(values.scenario, profile);
   const steps = (values.step ?? []).map(parseStep);
   const viewports = wantedValues(values.viewport, VIEWPORTS, "viewport");
   const themes = wantedValues(values.theme, THEMES, "theme");
-  const outDir = path.resolve(values.out ?? path.join(DEFAULT_OUT_ROOT, profile));
+
+  const outName = [
+    profile,
+    ...(scenario === undefined ? [] : [scenario]),
+    ...(variant === undefined ? [] : [`variant-${variant}`]),
+  ].join("-");
+
+  const outDir = path.resolve(values.out ?? path.join(DEFAULT_OUT_ROOT, outName));
 
   await runCapture({
     profile,
     stage,
+    variant,
+    scenario,
     steps,
     viewports,
     themes,

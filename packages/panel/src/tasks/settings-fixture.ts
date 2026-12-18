@@ -261,6 +261,7 @@ const SIGNED_IN_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.AUTOMATIONS,
   RUN_PROFILE.AUTOMATIONS_EDITOR,
   RUN_PROFILE.AUTOMATIONS_RUNS,
+  RUN_PROFILE.LIVED_IN,
 ]);
 
 const PERSON_USAGE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([
