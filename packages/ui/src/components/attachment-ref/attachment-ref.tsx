@@ -43,6 +43,7 @@ export function AttachmentRef({
   onOpen,
   hint = true,
   uploading = false,
+  state,
 }: {
   name: string;
   image?: string | undefined;
@@ -50,6 +51,7 @@ export function AttachmentRef({
   onOpen?: (() => void) | undefined;
   hint?: boolean | undefined;
   uploading?: boolean | undefined;
+  state?: string | undefined;
 }): React.JSX.Element {
   const [broken, setBroken] = useState<string | undefined>(undefined);
   const shown = image === broken ? undefined : image;
@@ -71,6 +73,7 @@ export function AttachmentRef({
       kind={glyph === undefined ? "picture" : "file"}
       label={name}
       glyph={pillGlyph({ image: shown, glyph, onBroken })}
+      state={state}
       card={card}
       hint={hint ? undefined : false}
       onPress={uploading ? undefined : onOpen}

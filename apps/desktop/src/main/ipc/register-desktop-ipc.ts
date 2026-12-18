@@ -25,6 +25,7 @@ import {
 } from "@repo/host/act-port";
 import type { AppStateRead } from "@repo/host/app-state";
 import type { ComputerUseStatus } from "@repo/host/contract";
+import { droppedFileGrants } from "@repo/host/dropped-file-read";
 import { LEAVE } from "@repo/host/quit";
 import {
   type GuidedPermission,
@@ -43,7 +44,7 @@ import {
   type WebContents,
   webContents,
 } from "electron";
-import { type ReportHandlers, registerBridgeHost } from "../bridge-host";
+import { type AnswerHandlers, type ReportHandlers, registerBridgeHost } from "../bridge-host";
 import { appBundleId, appNotificationSettings } from "../native/app-bundle";
 import { installCli } from "../native/cli-install";
 import { photoAsJpeg } from "../native/mac-photo";
@@ -236,9 +237,17 @@ export function registerDesktopIpc(services: DesktopServices): void {
     }),
   };
 
+  const dropped = droppedFileGrants<WebContents>(Date.now);
+
+  const answers: AnswerHandlers = {
+    lookDroppedFile: (context, file) => dropped.look(context.sender, file),
+    readDroppedFile: (context, file) => dropped.read(context.sender, file),
+  };
+
   const reports: ReportHandlers = {
     ...windowSurfaceReports({ recordProductEvent }),
     reportOnline: (_context, online) => services.tellOnline(online),
+    grantDroppedFiles: (context, files) => dropped.grant(context.sender, files),
     pageTaskList: (context, ask) => windowPushes.askPage(context.sender, ask),
     wantTaskListRows: (context, ask, wanted) => windowPushes.wantRows(context.sender, ask, wanted),
     notifyReady: async (context) => {
@@ -305,6 +314,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
     ),
     services: effectServices,
     reports,
+    answers,
     snapshotFor: async (sender): Promise<AppStateRead> => {
       await run(operator.readBootstrap());
       native.refreshMicrophoneStatus();

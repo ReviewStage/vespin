@@ -24,6 +24,8 @@
     "./fixture-stage": "./src/fixture-stage.js",
     "./fixture-inbox": "./src/fixture-inbox.js",
     "./bridge": "./src/bridge.js",
+    "./dropped-files": "./src/dropped-files.js",
+    "./dropped-file-read": "./src/dropped-file-read.js",
     "./contract": "./src/contract/index.js",
     "./agent-notices": "./src/agent-notices.js",
     "./app-flavor": "./src/app-flavor.js",

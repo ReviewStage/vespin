@@ -64,7 +64,7 @@ import { type BoxWords, useWordsOf } from "./box-words.js";
 import { ComposerField, type ComposerFieldFiles } from "./composer-field.js";
 import { type ComposerPickers, useComposerPickers } from "./composer-pickers.js";
 import { DictateButton, DictationStrip } from "./dictation-strip.js";
-import { useWordFiles } from "./file-chips.js";
+import { useWordFiles, WordFileChip } from "./file-chips.js";
 import { type HandedDrop, useHandedDrops } from "./handed-drops.js";
 import { copiedFiles, linkedFiles } from "./pasted-files.js";
 import type { DictationControl } from "./use-dictation.js";
@@ -74,6 +74,7 @@ const EDITOR_LOAD_FAILED = "The message box could not be loaded.";
 const BOX_WORDS = {
   ADD: "Add files and more",
   DICTATE: "Dictate",
+  DOWNLOADING: "Downloading from iCloud",
   MORE_THING: "Composer",
 } as const;
 
@@ -328,7 +329,7 @@ function useBoxFiles<Uploaded extends UploadedAttachment>(
   words: BoxWords,
   files: AttachedFiles<Uploaded>,
 ): BoxFiles {
-  const { attachments } = files;
+  const { attachments, downloading } = files;
   const chips = attachmentChips(attachments);
   const markers = useWordsOf(words, (text) => (takes ? markersOf(text) : ""));
   const shown = useWordFiles(chips, markers);
@@ -339,7 +340,12 @@ function useBoxFiles<Uploaded extends UploadedAttachment>(
   return {
     field: {
       names,
-      chip: shown.chip,
+      chip: (name) =>
+        downloading.has(name) ? (
+          <WordFileChip name={name} file={undefined} state={BOX_WORDS.DOWNLOADING} />
+        ) : (
+          shown.chip(name)
+        ),
       copies: {
         copied: (name) => {
           const file = files.known(name);

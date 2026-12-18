@@ -23,6 +23,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { DROP_PAYLOAD, type DropTarget, useDropTarget } from "@repo/ui";
 import { useEffect, useRef, useState } from "react";
+import { droppedFileReader } from "./app-platform.js";
 import { attachmentKindOf, countAttachmentTooLarge } from "./attachment-too-large.js";
 import { uploadedTypeOf } from "./attachment-upload.js";
 import { reportShownFailure } from "./failure-report.js";
@@ -166,6 +167,29 @@ async function attachmentOf<Uploaded extends UploadedAttachment>(
   return { attachment: { name, mediaType, data: base64Of(bytes) } };
 }
 
+interface Downloads {
+  readonly start: (name: string) => void;
+  readonly end: (name: string) => void;
+}
+
+const NO_NAMES: ReadonlySet<string> = new Set();
+
+const NO_DOWNLOADS: Downloads = { start: () => undefined, end: () => undefined };
+
+async function fromDisk(file: File, name: string, downloads: Downloads): Promise<File> {
+  const read = droppedFileReader();
+
+  if (read === undefined) return file;
+
+  try {
+    return (await read(file, () => downloads.start(name))) ?? file;
+  } catch {
+    return file;
+  } finally {
+    downloads.end(name);
+  }
+}
+
 interface FilesRead<Uploaded> {
   readonly attachments: readonly Held<Uploaded>[];
   readonly refusal: string | undefined;
@@ -176,6 +200,7 @@ async function readFiles<Uploaded extends UploadedAttachment>(
   names: readonly string[] | undefined,
   upload: FileUploader<Uploaded> | undefined,
   room: Room,
+  downloads: Downloads = NO_DOWNLOADS,
 ): Promise<FilesRead<Uploaded>> {
   const attachments: Held<Uploaded>[] = [];
   let refusal: string | undefined;
@@ -187,7 +212,8 @@ async function readFiles<Uploaded extends UploadedAttachment>(
       break;
     }
 
-    const read = await attachmentOf(file, upload, inlineBytes);
+    const local = await fromDisk(file, names?.[at] ?? file.name, downloads);
+    const read = await attachmentOf(local, upload, inlineBytes);
 
     if ("refusal" in read) {
       refusal ??= read.refusal;
@@ -290,6 +316,7 @@ export interface AttachedFilesOptions<Uploaded extends UploadedAttachment = neve
 export interface AttachedFiles<Uploaded extends UploadedAttachment = never> {
   readonly attachments: readonly Held<Uploaded>[];
   readonly reading: boolean;
+  readonly downloading: ReadonlySet<string>;
   readonly attach: (files: readonly File[]) => void;
   readonly paste: (files: readonly File[]) => boolean;
   readonly adopt: (files: readonly PendingFile[]) => readonly string[] | undefined;
@@ -321,6 +348,7 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
   const holderNow = () => latest.current.holder ?? ownHolder;
   const heldNow = () => latest.current.holder?.attachments ?? ownNow.current;
   const [reading, setReading] = useState(0);
+  const [downloading, setDownloading] = useState<ReadonlySet<string>>(NO_NAMES);
 
   const [opened] = useState(
     () => new Set(writtenMarkers(options.words ?? "").map((marker) => marker.name)),
@@ -340,6 +368,18 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
       mounted.current = false;
     };
   }, []);
+
+  const downloads: Downloads = {
+    start: (name) => {
+      if (mounted.current) setDownloading((now) => new Set([...now, name]));
+    },
+    end: (name) => {
+      if (!mounted.current) return;
+      setDownloading((now) =>
+        now.has(name) ? new Set([...now].filter((each) => each !== name)) : now,
+      );
+    },
+  };
 
   const usedNames = () =>
     new Set([...heldNow().map((file) => file.name), ...stashed.current.keys(), ...minted.current]);
@@ -413,7 +453,7 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
     for (const name of chipped) placed.current.add(name);
     setReading((count) => count + 1);
 
-    void readFiles(files, names, upload, roomOf(heldNow(), most))
+    void readFiles(files, names, upload, roomOf(heldNow(), most), downloads)
       .then((read) => {
         if (mounted.current) take({ ...read, refusal: read.refusal ?? full }, chipped);
       })
@@ -430,6 +470,7 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
   return {
     attachments: (options.holder ?? ownHolder).attachments,
     reading: reading > 0,
+    downloading,
     attach,
     paste: (files) => {
       if (files.length === 0) return false;
