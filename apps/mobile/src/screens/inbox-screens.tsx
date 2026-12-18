@@ -1,6 +1,7 @@
 import { slackAvatarUrl } from "@repo/features/account-picture";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_LANDING, PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import { inboxOpening } from "@repo/features/drafts-sent-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { ImageDimensions } from "@repo/features/image-signature";
 import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
@@ -174,7 +175,7 @@ import {
   useOpenThreadOnWeb,
 } from "../inbox/message-files.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
-import { useChatAskRoute } from "../inbox/use-held-route.js";
+import { useChatAskRoute, useOpeningRoute } from "../inbox/use-held-route.js";
 import {
   type InboxThreadHeld,
   useInboxActs,
@@ -1606,7 +1607,7 @@ export function InboxThreadScreen() {
 
   const { id } = params;
   const fromList = params[OPENED_FROM.PARAM] === OPENED_FROM.LIST;
-  const { listed, readerId, feed, retry } = useInboxThread(id);
+  const { listed, readerId, feed, retry, home } = useInboxThread(id);
   const steps = useThreadSteps(id);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -1616,6 +1617,21 @@ export function InboxThreadScreen() {
   const chatRoot = chat?.root;
   const chatPlaced = chat?.placed === true;
   const steppedAside = useRef(false);
+  const homeAgent = useAgentRow(home?.agentId);
+  const openingRoute = useOpeningRoute();
+
+  const homeRoute =
+    listed === undefined && home !== undefined
+      ? openingRoute(inboxOpening(undefined, homeAgent, home))
+      : undefined;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (homeRoute === undefined || steppedAside.current) return;
+      steppedAside.current = true;
+      router.replace(onOwnTab(homeRoute));
+    }, [homeRoute, onOwnTab, router]),
+  );
 
   useFocusEffect(
     useCallback(() => {

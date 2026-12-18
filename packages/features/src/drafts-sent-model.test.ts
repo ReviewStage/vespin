@@ -166,6 +166,31 @@ describe("inboxOpening", () => {
     expect(inboxOpening(undefined, undefined)).toEqual({ kind: INBOX_OPENING.HOME });
   });
 
+  it("opens a thread the phone does not hold at its Manager's chat once its home is read", () => {
+    const askedHome = { agentId: AGENT_1, taskId: null, messageId: "a1b2c3d4" };
+    const postedHome = { agentId: AGENT_1, taskId: null };
+
+    expect(inboxOpening(undefined, undefined, askedHome)).toEqual({
+      kind: INBOX_OPENING.CHAT,
+      agentId: AGENT_1,
+      message: "a1b2c3d4",
+    });
+    expect(inboxOpening(undefined, manager, postedHome)).toEqual({
+      kind: INBOX_OPENING.AGENT,
+      agentId: AGENT_1,
+    });
+    expect(inboxOpening(undefined, undefined, postedHome)).toEqual({
+      kind: INBOX_OPENING.AGENT,
+      agentId: AGENT_1,
+    });
+    expect(inboxOpening(undefined, undefined, { agentId: AGENT_2, taskId: "task-1" })).toEqual({
+      kind: INBOX_OPENING.THREAD,
+    });
+    expect(inboxOpening(undefined, coder, { agentId: AGENT_2, taskId: "task-1" })).toEqual({
+      kind: INBOX_OPENING.THREAD,
+    });
+  });
+
   it("opens a coding agent's thread as an Inbox thread", () => {
     expect(inboxOpening(undefined, coder)).toEqual({ kind: INBOX_OPENING.THREAD });
     expect(inboxOpening({ agentId: AGENT_2, key: "thread-key" }, coder)).toEqual({

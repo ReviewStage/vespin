@@ -11,6 +11,7 @@ import {
   type InboxAnswers,
   type InboxFormValue,
   type InboxItem,
+  type InboxItemHome,
   type InboxReplyKind,
 } from "./inbox-wire.js";
 import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
@@ -123,6 +124,7 @@ export function sentDestination(sent: SentRow, inboxOn: boolean, manager = false
 }
 
 export const INBOX_OPENING = {
+  AGENT: "agent",
   CHAT: "chat",
   HOME: "home",
   THREAD: "thread",
@@ -134,19 +136,29 @@ export type InboxOpening =
       readonly agentId: string;
       readonly message: string;
     }
+  | { readonly kind: typeof INBOX_OPENING.AGENT; readonly agentId: string }
   | { readonly kind: typeof INBOX_OPENING.HOME }
   | { readonly kind: typeof INBOX_OPENING.THREAD };
 
 export function inboxOpening(
   item: Pick<InboxItem, "agentId" | "key"> | undefined,
   agent: Pick<AgentSummary, "kind" | "taskId"> | undefined,
+  home?: Pick<InboxItemHome, "agentId" | "taskId" | "messageId">,
 ): InboxOpening {
   if (agent !== undefined && !isManager(agent)) return { kind: INBOX_OPENING.THREAD };
   const message = item === undefined ? undefined : chatAskMessage(item);
 
-  return item !== undefined && message !== undefined
-    ? { kind: INBOX_OPENING.CHAT, agentId: item.agentId, message }
-    : { kind: INBOX_OPENING.HOME };
+  if (item !== undefined && message !== undefined) {
+    return { kind: INBOX_OPENING.CHAT, agentId: item.agentId, message };
+  }
+
+  if (home === undefined) return { kind: INBOX_OPENING.HOME };
+
+  if (agent === undefined && home.taskId !== null) return { kind: INBOX_OPENING.THREAD };
+
+  return home.messageId === undefined
+    ? { kind: INBOX_OPENING.AGENT, agentId: home.agentId }
+    : { kind: INBOX_OPENING.CHAT, agentId: home.agentId, message: home.messageId };
 }
 
 export function sentPlaceTitle(sent: SentRow): string | undefined {
