@@ -10,11 +10,11 @@ const ITEM_WORDS: Readonly<Record<Judged, string>> = {
   [CRITERION.ASK_COMPLETE]:
     "The member could answer the ask from this message alone: it states the facts and the choice, and never points somewhere else (another task, agent, description, thread, or page) for what they need to decide. When it replaces an earlier ask, it keeps every question still open there as well as the new one.",
   [CRITERION.WHAT_CHANGED]:
-    "It says what changed for the member or what it means for them, not how the work was done: no play-by-play of pull requests, CI runs, rebases, reviews, or what agents did.",
+    "It says what changed for the member or what it means for them, not how the work was done: no play-by-play of pull requests, CI runs, rebases, reviews, or what agents did. A request or question meets it unless it narrates how work was done.",
   [CRITERION.ONE_POINT]:
     "It makes one point. A message that reports two or more unrelated things, or recaps earlier messages, fails.",
   [CRITERION.PLAIN_WORDS]:
-    "It uses plain words a teammate outside engineering could follow: short plain names for things, and no internal ids, branch names, tool names, or engineering jargon the member did not use first.",
+    "It uses plain words a teammate outside engineering could follow: short plain names for things, and no internal ids, branch names, tool names, or engineering jargon the member did not use first. An exact value the member has to type or find, such as a setting's name or a menu path, is fine.",
 };
 
 const SYSTEM = [
@@ -23,6 +23,7 @@ const SYSTEM = [
   "Judge each criterion on its own. Answer yes only when the message clearly meets it; when unsure, answer no.",
   "Never reward length: a shorter message that meets a criterion meets it as well as a longer one.",
   "Links written as [@Name](url) are clickable chips the member sees by name; pictures written as ![alt](id) show inline.",
+  "The member sees the ask together with the message: its options, details, steps, fields, and pictures are part of what the message says.",
 ].join("\n");
 
 function schemaOf(items: readonly Judged[]) {
