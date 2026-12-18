@@ -10,7 +10,7 @@ export const SELECTED_FILL_CLASS = [
   "not-forced-colors:not-supports-[-webkit-backdrop-filter:none]:data-selected:selection:bg-transparent",
 ].join(" ");
 
-const EDGE = "hidden not-supports-[-webkit-backdrop-filter:none]:inline-block h-0 w-0";
+const EDGE = "hidden not-supports-[-webkit-backdrop-filter:none]:inline [font-size:0] leading-0";
 
 export function SelectedFillEdges(): ReactNode {
   return (
