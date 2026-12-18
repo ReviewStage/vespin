@@ -10,7 +10,7 @@ import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
 const INVITE = {
   TITLE: `Download ${PRODUCT_NAME} to get started`,
-  WORDS: `This is a live preview. In ${PRODUCT_NAME}, your Chief of Staff and Managers work on your own repositories.`,
+  WORDS: "This is a preview. Sign in to run real coding agents on your own repos.",
   CLOSE: "Close",
   WEB: "Continue in web",
   DOWNLOAD: "Download for Mac",

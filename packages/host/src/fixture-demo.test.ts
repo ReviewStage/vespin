@@ -75,7 +75,7 @@ describe("demoChiefChat", () => {
 
     expect(reply?.threadRoot).toBe("demo-started");
     expect(reply?.text).toBe(
-      "This is a live preview, so I can't reply to custom messages here. [Continue in web](https://vespin.dev/app) or [download for Mac](https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg) to run agents on your own repos.",
+      "This is just a demo, so I can't respond here. [Continue in web](https://vespin.dev/app) / [Download for Mac](https://github.com/ReviewStage/vespin/releases/latest/download/Vespin.dmg)",
     );
   });
 

@@ -70,7 +70,7 @@ function storyLines({ links }: DemoStory): readonly DemoLine[] {
   ];
 }
 
-const DEMO_ONLY_REPLY = `This is a live preview, so I can't reply to custom messages here. [Continue in web](${LINK_ORIGIN}${PANEL_PATH}) or [download for Mac](${DESKTOP_DOWNLOAD_URL}) to run agents on your own repos.`;
+const DEMO_ONLY_REPLY = `This is just a demo, so I can't respond here. [Continue in web](${LINK_ORIGIN}${PANEL_PATH}) / [Download for Mac](${DESKTOP_DOWNLOAD_URL})`;
 
 const DEMO_REPLY = {
   REVIEW: "review",
