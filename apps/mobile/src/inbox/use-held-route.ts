@@ -1,4 +1,6 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { INBOX_OPENING, type InboxOpening } from "@repo/features/drafts-sent-model";
+import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import {
   agentMessageOfRoute,
   CHAT_ASK_FOCUS,
@@ -12,6 +14,7 @@ import {
   listedChatRoot,
   replyThreadRootOf,
 } from "@repo/features/ios-chat-ask-route";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
@@ -159,6 +162,27 @@ export function useHeldRoute(): (route: string) => string {
       return heldMessageRoute(route, client.getQueryData(appStateQuery.queryKey));
     },
     [client, routeOf],
+  );
+}
+
+export function useOpeningRoute(): (opening: InboxOpening) => string | undefined {
+  const heldRoute = useHeldRoute();
+
+  return useCallback(
+    (opening) => {
+      if (opening.kind === INBOX_OPENING.AGENT) return iosAgentRoute(opening.agentId);
+
+      if (opening.kind !== INBOX_OPENING.CHAT) return undefined;
+
+      return heldRoute(
+        iosAppRouteOf({
+          kind: LINK_DESTINATION.MESSAGE,
+          agentId: opening.agentId,
+          messageId: opening.message,
+        }),
+      );
+    },
+    [heldRoute],
   );
 }
 

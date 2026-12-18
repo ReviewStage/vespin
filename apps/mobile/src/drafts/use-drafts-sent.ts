@@ -53,7 +53,7 @@ import { useHostActs, useInboxRowsSource } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { dropUndelivered, keepUndelivered, undeliveredLine } from "../inbox/undelivered.js";
-import { useChatAskRoute, useHeldRoute } from "../inbox/use-held-route.js";
+import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
 import {
   discardInboxDraft,
   heardLocalInboxDrafts,
@@ -404,6 +404,7 @@ export function useDraftsSentActions(
   const inboxOn = useInboxShown();
   const chatAskRoute = useChatAskRoute();
   const heldRoute = useHeldRoute();
+  const openingRoute = useOpeningRoute();
   const acts = useHostActs();
   const stored = useInboxRowsSource();
   const agentOf = useHeldAgentOf();
@@ -487,15 +488,7 @@ export function useDraftsSentActions(
           arrive(
             "failure" in home
               ? unplaced
-              : home.messageId === undefined
-                ? threadRoute
-                : heldRoute(
-                    iosAppRouteOf({
-                      kind: LINK_DESTINATION.MESSAGE,
-                      agentId: home.agentId,
-                      messageId: home.messageId,
-                    }),
-                  ),
+              : (openingRoute(inboxOpening(held, owner, home)) ?? threadRoute),
           );
         },
         (cause: unknown) => {
@@ -504,7 +497,7 @@ export function useDraftsSentActions(
         },
       );
     },
-    [acts, agentOf, chatAskRoute, go, heldRoute, onOwnTab, router, stored],
+    [acts, agentOf, chatAskRoute, go, onOwnTab, openingRoute, router, stored],
   );
 
   const openDraft = useCallback(

@@ -37,6 +37,7 @@ import {
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxItem,
+  type InboxItemHome,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
 import {
@@ -357,6 +358,7 @@ type UseInboxThreadResult = {
   readonly readerId: string | undefined;
   readonly feed: InboxFeed;
   readonly retry: () => void;
+  readonly home: InboxItemHome | undefined;
 };
 
 export function useInboxThread(id: string | undefined): UseInboxThreadResult {
@@ -480,7 +482,7 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     }
   };
 
-  return { listed, readerId, feed, retry };
+  return { listed, readerId, feed, retry, home: found };
 }
 
 function listsThread(
