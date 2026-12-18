@@ -66,15 +66,21 @@ function taskPlaceOf({ params, search, hash }: LinkAddress): LinkDestination | u
   return placeOf({ kind: LINK_DESTINATION.TASK, taskId: params.taskId });
 }
 
-function inboxItemOf({ taskId, agentId, itemId }: PlaceParams): LinkDestination | undefined {
-  if (taskId !== undefined)
-    return placeOf({ kind: LINK_DESTINATION.INBOX_ITEM, taskId: taskId, itemId });
+function inboxItemOf({
+  taskId,
+  agentId,
+  itemId,
+  messageId,
+}: PlaceParams): LinkDestination | undefined {
+  const item = {
+    kind: LINK_DESTINATION.INBOX_ITEM,
+    itemId,
+    ...(messageId !== undefined && { messageId }),
+  };
 
-  if (agentId !== undefined) {
-    return placeOf({ kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId });
-  }
+  if (taskId !== undefined) return placeOf({ ...item, taskId: taskId });
 
-  return placeOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId });
+  return placeOf(agentId === undefined ? item : { ...item, agentId });
 }
 
 function adminOf({ userId, workspaceId, day, section }: PlaceParams): LinkDestination | undefined {
@@ -250,7 +256,11 @@ export const LINK_ROUTED_PLACE = {
   INBOX_ITEM: {
     kind: LINK_DESTINATION.INBOX_ITEM,
     onStandingTask: ON_STANDING_TASK.GO,
-    routes: [],
+    routes: [
+      "/places/$workspace/inbox/$itemId/message/$messageId",
+      "/places/$workspace/task/$taskId/inbox/$itemId/message/$messageId",
+      "/places/$workspace/agent/$agentId/inbox/$itemId/message/$messageId",
+    ],
     ownPlaceRoutes: [
       "/places/$workspace/inbox/$itemId",
       "/places/$workspace/task/$taskId/inbox/$itemId",

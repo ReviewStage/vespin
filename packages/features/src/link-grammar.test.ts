@@ -135,3 +135,37 @@ describe("a link to a section of a page", () => {
     });
   });
 });
+
+describe("a link to one message in an Inbox thread", () => {
+  const scopes = [
+    { written: "inbox/item-1", scope: {} },
+    { written: "task/task-1/inbox/item-1", scope: { taskId: "task-1" } },
+    { written: "agent/agent-1/inbox/item-1", scope: { agentId: "agent-1" } },
+  ] as const;
+
+  it("reads the message after its thread under each home a thread link takes, and writes it back", () => {
+    for (const { written, scope } of scopes) {
+      const link = `https://vespin.dev/stage/${written}/message/said-1`;
+      const read = readLink(link);
+
+      expect(read).toEqual({
+        workspace: "stage",
+        place: {
+          kind: LINK_DESTINATION.INBOX_ITEM,
+          ...scope,
+          itemId: "item-1",
+          messageId: "said-1",
+        },
+      });
+      expect(read === undefined ? undefined : linkOf(read.place, read.workspace)).toBe(link);
+    }
+  });
+
+  it("is no link when the message step names no one message", () => {
+    expect(readLink("https://vespin.dev/stage/inbox/item-1/message")).toBeUndefined();
+    expect(readLink("https://vespin.dev/stage/inbox/item-1/message/said-1/more")).toBeUndefined();
+    expect(
+      readLink("https://vespin.dev/stage/task/task-1/agent/agent-1/inbox/item-1/message/said-1"),
+    ).toBeUndefined();
+  });
+});

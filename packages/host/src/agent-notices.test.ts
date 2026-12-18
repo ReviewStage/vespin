@@ -80,7 +80,7 @@ function launched(posted: AgentNotice[], opened: LinkDestination[], remindsLater
 }
 
 it.effect(
-  "a Later item is told once on the desktop as it comes due, never once completed, removed, or moved, nor again after a relaunch, nor on a client that leaves reminders to the push",
+  "a Later item is told once on the desktop as it comes due and opens at its message, never once completed, removed, or moved, nor again after a relaunch, nor on a client that leaves reminders to the push",
   () =>
     Effect.gen(function* () {
       const posted: AgentNotice[] = [];
@@ -143,7 +143,12 @@ it.effect(
       );
       posted[0]?.onClick();
       assert.deepEqual(opened, [
-        { kind: LINK_DESTINATION.INBOX_ITEM, taskId: "task-1", itemId: "item-due" },
+        {
+          kind: LINK_DESTINATION.INBOX_ITEM,
+          taskId: "task-1",
+          itemId: "item-due",
+          messageId: "message-due",
+        },
       ]);
     }),
 );

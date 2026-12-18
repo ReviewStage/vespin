@@ -281,15 +281,18 @@ const linkDestinationSchema = EffectSchema.Union([
     kind: EffectSchema.Literal(LINK_DESTINATION.INBOX_ITEM),
     taskId: idSchema,
     itemId: idSchema,
+    messageId: EffectSchema.optionalKey(idSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.INBOX_ITEM),
     agentId: idSchema,
     itemId: idSchema,
+    messageId: EffectSchema.optionalKey(idSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.INBOX_ITEM),
     itemId: idSchema,
+    messageId: EffectSchema.optionalKey(idSchema),
   }),
   EffectSchema.Struct({ kind: EffectSchema.Literal(LINK_DESTINATION.AUTOMATIONS) }),
   EffectSchema.Struct({
@@ -376,6 +379,18 @@ function namesItemPicture(more: readonly string[]): boolean {
   return step === STEP.FILES && id !== undefined && isLowercaseUuid(id) && after.length === 0;
 }
 
+function inboxItemFields(itemId: string, more: readonly string[]) {
+  const [step, messageId, ...after] = more;
+
+  if (more.length === 0 || namesItemPicture(more)) {
+    return { kind: LINK_DESTINATION.INBOX_ITEM, itemId };
+  }
+
+  return step === STEP.MESSAGE && messageId !== undefined && after.length === 0
+    ? { kind: LINK_DESTINATION.INBOX_ITEM, itemId, messageId }
+    : undefined;
+}
+
 function taskStepOf(step: string): string {
   const key = writtenTaskKeyOf(step);
 
@@ -387,8 +402,10 @@ function taskFields(taskId: string, rest: readonly string[]) {
 
   if (step === STEP.AGENT && id !== undefined) return agentFields(taskId, id, more);
 
-  if (step === STEP.INBOX && id !== undefined && namesItemPicture(more)) {
-    return { kind: LINK_DESTINATION.INBOX_ITEM, taskId: taskId, itemId: id };
+  if (step === STEP.INBOX && id !== undefined) {
+    const item = inboxItemFields(id, more);
+
+    return item === undefined ? undefined : { ...item, taskId: taskId };
   }
 
   if (id === undefined || more.length > 0) return undefined;
@@ -404,8 +421,6 @@ function taskFields(taskId: string, rest: readonly string[]) {
       return WHOLE.test(id) ? { kind: LINK_DESTINATION.TASK, taskId: taskId } : undefined;
     case STEP.WORKER:
       return { kind: LINK_DESTINATION.TASK, taskId: taskId };
-    case STEP.INBOX:
-      return { kind: LINK_DESTINATION.INBOX_ITEM, taskId: taskId, itemId: id };
     case STEP.FILES:
       return isLowercaseUuid(id) ? { kind: LINK_DESTINATION.TASK, taskId: taskId } : undefined;
     default:
@@ -424,8 +439,10 @@ function agentFields(taskId: string | undefined, agentId: string, rest: readonly
 
   if (step === STEP.CHANGES) return threadFields(task, agentId, rest);
 
-  if (step === STEP.INBOX && taskId === undefined && id !== undefined && namesItemPicture(more)) {
-    return { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId: id };
+  if (step === STEP.INBOX && taskId === undefined && id !== undefined) {
+    const item = inboxItemFields(id, more);
+
+    return item === undefined ? undefined : { ...item, agentId };
   }
 
   if (id === undefined || more.length > 0) return undefined;
@@ -435,10 +452,6 @@ function agentFields(taskId: string | undefined, agentId: string, rest: readonly
 
   if (step === STEP.PAGE && taskId === undefined)
     return { kind: LINK_DESTINATION.PAGE, agentId, pageId: id };
-
-  if (step === STEP.INBOX && taskId === undefined) {
-    return { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId: id };
-  }
 
   if (step === STEP.WORKER) return { kind: LINK_DESTINATION.WORKER, ...task, agentId, callId: id };
 
@@ -517,9 +530,7 @@ function inboxFields(step: string | undefined, rest: readonly string[]) {
     return taskId === undefined || more.length > 0 ? undefined : { kind: LINK_DESTINATION.INBOX };
   }
 
-  return rest.length === 0 || namesItemPicture(rest)
-    ? { kind: LINK_DESTINATION.INBOX_ITEM, itemId: step }
-    : undefined;
+  return inboxItemFields(step, rest);
 }
 
 function adminFields(step: string | undefined, rest: readonly string[]) {
@@ -620,13 +631,7 @@ function placePath(place: LinkDestination): readonly string[] {
     case LINK_DESTINATION.INBOX:
       return [STEP.INBOX];
     case LINK_DESTINATION.INBOX_ITEM:
-      if ("taskId" in place && place.taskId !== undefined) {
-        return [STEP.TASK, place.taskId, STEP.INBOX, place.itemId];
-      }
-
-      return "agentId" in place
-        ? [STEP.AGENT, place.agentId, STEP.INBOX, place.itemId]
-        : [STEP.INBOX, place.itemId];
+      return [...inboxItemPath(place), ...messagePath(place.messageId)];
     case LINK_DESTINATION.AUTOMATIONS:
       return [STEP.AUTOMATIONS];
     case LINK_DESTINATION.AUTOMATION:
@@ -650,6 +655,22 @@ function placePath(place: LinkDestination): readonly string[] {
 
       return place.section === undefined ? [STEP.ADMIN] : [STEP.ADMIN, place.section];
   }
+}
+
+function inboxItemPath(
+  place: Extract<LinkDestination, { readonly kind: typeof LINK_DESTINATION.INBOX_ITEM }>,
+): readonly string[] {
+  if ("taskId" in place && place.taskId !== undefined) {
+    return [STEP.TASK, place.taskId, STEP.INBOX, place.itemId];
+  }
+
+  return "agentId" in place
+    ? [STEP.AGENT, place.agentId, STEP.INBOX, place.itemId]
+    : [STEP.INBOX, place.itemId];
+}
+
+function messagePath(messageId: string | undefined): readonly string[] {
+  return messageId === undefined ? [] : [STEP.MESSAGE, messageId];
 }
 
 function agentPath(taskId: string | undefined, agentId: string): readonly string[] {

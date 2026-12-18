@@ -781,11 +781,6 @@ export function useThreadDrawn(
 
   const persisted = new Set(itemThread.map((message) => message.id));
 
-  const threadLink = linkOf(
-    { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
-    workspaceStep,
-  );
-
   const openAskMessageId =
     item.status === INBOX_STATUS.OPEN ? openAskOf(itemThread)?.message.id : undefined;
 
@@ -797,7 +792,10 @@ export function useThreadDrawn(
     const offered = reacting.offersOf(id);
 
     return {
-      link: threadLink,
+      link: linkOf(
+        { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id, messageId: id },
+        workspaceStep,
+      ),
       more:
         id === openAskMessageId
           ? [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress: answer.resolve }]
