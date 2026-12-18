@@ -12,6 +12,7 @@ working through a task with coding agents.
 | `./scripts/check.sh` | Every portable check: for a release, a broad refactor, or on request |
 | `./scripts/run.sh` | Run the desktop app against live sessions (`--fixture smoke`, `--keep-running`, `--instance <name>`, `--preview`) |
 | `pnpm see <profile>` | Drive the web fixture in a sandbox or Mac (`--list`, `--stage`, `--step`, `--video`) and write PNG, a11y, and console output under `artifacts/see/` |
+| `pnpm test:e2e` | Run the Playwright web user-journey tests in Chromium against seeded fixtures |
 | `./scripts/evidence.sh` | Write the fixture PNG under `artifacts/` |
 | `pnpm release:macos` | Local signed, notarized DMG, zip, and update manifest |
 | `pnpm lint:fix` | Formatting and safe lint fixes |
