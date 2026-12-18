@@ -34,9 +34,11 @@ const PASSING_REFUSALS: ReadonlySet<number> = new Set([408, 429]);
 
 const UNAVAILABLE_STATUS = 503;
 
-const VIDEO_EVENT_TYPE = /"type"\s*:\s*"[^"\\]*\.video\.[^"\\]*"/u;
-
 const VIDEO_EVENT = /\.video\./u;
+
+const TYPE_KEY = "type";
+
+const KEYED_STRING = /\s*:\s*"((?:[^"\\]|\\.)*)"/uy;
 
 const LiveEventHeadSchema = Schema.Struct({ type: Schema.String, event_id: Schema.String });
 
@@ -83,8 +85,47 @@ export function closedSeconds(event: LiveEvent): Option.Option<number> {
   return Result.isSuccess(read) ? Option.some(read.success.usage.seconds) : Option.none();
 }
 
+function stringEnd(text: string, start: number): number {
+  let at = start + 1;
+
+  while (at < text.length && text[at] !== '"') at += text[at] === "\\" ? 2 : 1;
+
+  return at;
+}
+
+function typeKeyAt(text: string, start: number, end: number): boolean {
+  return end - start - 1 === TYPE_KEY.length && text.startsWith(TYPE_KEY, start + 1);
+}
+
+function topLevelType(text: string): string | undefined {
+  let depth = 0;
+
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+
+    if (char === "{" || char === "[") depth += 1;
+    else if (char === "}" || char === "]") depth -= 1;
+    else if (char === '"') {
+      const end = stringEnd(text, at);
+
+      if (depth === 1 && typeKeyAt(text, at, end)) {
+        KEYED_STRING.lastIndex = end + 1;
+        const value = KEYED_STRING.exec(text);
+
+        if (value !== null) return value[1];
+      }
+
+      at = end;
+    }
+  }
+
+  return undefined;
+}
+
 function eventOf(text: string): Option.Option<LiveEvent> {
-  if (VIDEO_EVENT_TYPE.test(text)) return Option.none();
+  const rawType = topLevelType(text);
+
+  if (rawType !== undefined && VIDEO_EVENT.test(rawType)) return Option.none();
   const body = valueFromJsonText(text);
   const head = readEither(LiveEventHeadSchema, { excess: EXCESS_KEYS.DROP })(unparsedWire(body));
 
