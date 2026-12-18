@@ -127,6 +127,7 @@ import {
   ListSection,
   LoadingRow,
   MenuPickRow,
+  NOTE_PRIVATE,
   NoteRow,
   PickRows,
   PUSH_ROW_GOES,
@@ -1250,6 +1251,7 @@ function EditorForm({
                   ? AUTOMATION_EDITOR_WORDS.PROMPT_PLACEHOLDER
                   : markdownPlainText(draft.prompt)
               }
+              private={NOTE_PRIVATE.WORDS}
               line={WORDS.PROMPT_LINE}
               onPress={() => router.push(PROMPT_ROUTE)}
             />

@@ -34,6 +34,7 @@ import { MARKDOWN_LOOK, type MarkdownLook, proseType } from "./markdown-model.js
 import { NativeText as Text } from "./native-text.js";
 import { OwnPresses } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { filledGroups, type LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
@@ -768,7 +769,7 @@ function SelectedWords({
   const bold = useBoldText();
 
   return (
-    <View>
+    <ReplayPrivate>
       <Text
         allowFontScaling={false}
         accessible={false}
@@ -787,6 +788,6 @@ function SelectedWords({
         onEnd={onDone}
         style={StyleSheet.absoluteFill}
       />
-    </View>
+    </ReplayPrivate>
   );
 }

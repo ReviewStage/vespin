@@ -22,6 +22,7 @@ import { useRowInset } from "./layout-margin.js";
 import { RowFrame } from "./list-row.js";
 import { Markdown } from "./markdown.js";
 import { Avatar, type Face, ToneGlyph } from "./marks.js";
+import { replayPrivate } from "./replay-private.js";
 import type { RowAction, RowSubmenu } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, useColors } from "./tokens/colors.js";
@@ -93,6 +94,7 @@ function SaidWords({ said, role }: { readonly said: Said; readonly role: TypeRol
   return (
     <Text
       modifiers={[
+        replayPrivate(),
         font({ textStyle: role }),
         foregroundStyle(muted ? colors.TEXT_MUTED : colors.TEXT_BODY),
         lineLimit(PREVIEW_LINES),

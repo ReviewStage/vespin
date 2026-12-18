@@ -54,6 +54,7 @@ import {
   type ListScopes,
   ListSection,
   LoadingRow,
+  NOTE_PRIVATE,
   NoteRow,
   PUSH_ROW_GOES,
   PushRow,
@@ -347,6 +348,7 @@ function AutomationDetail({
           <ListSection title={AUTOMATION_PHONE_WORDS.PROMPT}>
             <NoteRow
               words={markdownPlainText(automation.action.prompt)}
+              private={NOTE_PRIVATE.WORDS}
               line={automationWhereWords(automation)}
             />
           </ListSection>

@@ -647,6 +647,8 @@ export {
   type MemberRowLook,
   MenuRow,
   type MenuRowAct,
+  NOTE_PRIVATE,
+  type NotePrivate,
   NoteRow,
   type PersonPickOption,
   PersonPickRows,

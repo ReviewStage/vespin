@@ -22,6 +22,7 @@ import {
   GLYPH,
   glyphSymbol,
   ListSection,
+  NOTE_PRIVATE,
   NoteRow,
   SCREEN_GROUND,
   Screen,
@@ -96,6 +97,7 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
         symbol={SKILLS_SYMBOL}
         words={row.skill.name}
         detail={row.skill.description}
+        private={NOTE_PRIVATE.DETAIL}
         line={PENDING_SKILL_LINE}
       />
     ) : (
@@ -104,6 +106,7 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
         symbol={SKILLS_SYMBOL}
         words={row.skill.name}
         detail={row.skill.description}
+        private={NOTE_PRIVATE.DETAIL}
         line={row.line}
         onPress={() =>
           router.push({
