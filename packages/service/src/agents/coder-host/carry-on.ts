@@ -48,6 +48,14 @@ export const REDELIVERY = {
   LIMIT: 2,
 } as const;
 
+export const REDELIVERED = {
+  SENT: "sent",
+  NOTHING_LEFT: "nothing_left",
+  REFUSED: "refused",
+} as const;
+
+type Redelivered = (typeof REDELIVERED)[keyof typeof REDELIVERED];
+
 export const CARRY_ON_OUTCOME = {
   RESUME: "resume",
   QUEUE_NEXT: "queue_next",
@@ -347,7 +355,7 @@ export const redelivered = /* @__PURE__ */ Effect.fn("web/redelivered")(function
   sessionsFor: QueueSessions,
   agent: Agent,
   turnId: string,
-) {
+): Effect.fn.Return<Redelivered, never, CarryOnServices> {
   return yield* Effect.gen(function* () {
     const agentSessions = yield* sessionsFor(agent.userId);
     const writer = storeWriter({ tools: CODER_TOOL_SET });
@@ -357,14 +365,14 @@ export const redelivered = /* @__PURE__ */ Effect.fn("web/redelivered")(function
       Effect.annotateLogs({ turnId, handedOn: taken.length }),
     );
 
-    return taken.length > 0;
+    return taken.length > 0 ? REDELIVERED.SENT : REDELIVERED.NOTHING_LEFT;
   }).pipe(
     Effect.catch((refusal) =>
       Effect.as(
         Effect.logWarning(`an unstarted launch was not delivered again: ${refusal.error}`).pipe(
           Effect.annotateLogs({ turnId }),
         ),
-        false,
+        REDELIVERED.REFUSED,
       ),
     ),
     Effect.catchCause((cause) =>
@@ -372,7 +380,7 @@ export const redelivered = /* @__PURE__ */ Effect.fn("web/redelivered")(function
         Effect.logWarning(`an unstarted launch was not delivered again: ${causeKind(cause)}`).pipe(
           Effect.annotateLogs({ turnId }),
         ),
-        false,
+        REDELIVERED.REFUSED,
       ),
     ),
     Effect.annotateLogs(agentLogIds(agent)),
@@ -405,11 +413,16 @@ const agentCarriedOnReturn = (
 
     if (decided.outcome === CARRY_ON_OUTCOME.AWAIT_HOST || turn === undefined) return false;
 
-    if (
-      decided.outcome === CARRY_ON_OUTCOME.REDELIVER &&
-      (yield* redelivered(sessionsFor, agent.value, turn.id))
-    ) {
-      return true;
+    if (decided.outcome === CARRY_ON_OUTCOME.REDELIVER) {
+      const went = yield* redelivered(sessionsFor, agent.value, turn.id);
+
+      if (went === REDELIVERED.SENT) return true;
+
+      if (went === REDELIVERED.NOTHING_LEFT) {
+        yield* handOn(agent.value);
+
+        return false;
+      }
     }
 
     if (

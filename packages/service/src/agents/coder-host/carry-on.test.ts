@@ -8,6 +8,7 @@ import { type Agent, latestTurnsOf, readAgent } from "@repo/database/models/agen
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
+import { messages } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -179,6 +180,31 @@ it.layer(SUITE)("a cut-off turn's carry-on", (it) => {
             paused: QUEUE_PAUSE.TURN_FAILED,
           },
         ]);
+      }),
+  );
+
+  it.effect(
+    "hands on the queue rather than pausing it when a launch that never opened left nothing to deliver again",
+    () =>
+      Effect.gen(function* () {
+        const { agent } = yield* cloudAgentWithSession;
+        yield* queuedLine(agent);
+        yield* runnerLost(agent.conversationId);
+        const db = yield* Database;
+
+        yield* db
+          .update(messages)
+          .set({ withdrawnAt: new Date(yield* Clock.currentTimeMillis) })
+          .where(eq(messages.clientId, sentLineId("plan")));
+
+        const { decided, handed, paused } = yield* turnEnded(agent);
+
+        expect({ decided, handed: handed.length, paused }).toEqual({
+          decided: { outcome: CARRY_ON_OUTCOME.REDELIVER },
+          handed: 1,
+          paused: undefined,
+        });
+        expect(handed).not.toContain(sentLineId("plan"));
       }),
   );
 

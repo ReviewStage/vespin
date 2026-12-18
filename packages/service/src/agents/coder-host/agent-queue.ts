@@ -33,7 +33,13 @@ import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-ef
 import { handedForOf } from "../agent-reach.js";
 import { runsInCloudSandbox } from "../machine/in-sandbox.js";
 import { agentLogIds } from "./agent-log.js";
-import { CARRY_ON_OUTCOME, carriedOn, decidedCarryOn, redelivered } from "./carry-on.js";
+import {
+  CARRY_ON_OUTCOME,
+  carriedOn,
+  decidedCarryOn,
+  REDELIVERED,
+  redelivered,
+} from "./carry-on.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { agentFailureOf, statusOfStanding } from "./status.js";
 import { STEER_DELIVERY, steerAgentWritten } from "./steer.js";
@@ -263,7 +269,11 @@ export const queueAtTurnEnd = Effect.fn("web/queueAtTurnEnd")(function* (
     }
 
     if (decided?.outcome === CARRY_ON_OUTCOME.REDELIVER && turn !== undefined) {
-      if (yield* redelivered(sessionsFor, agent, turn.id)) return;
+      const went = yield* redelivered(sessionsFor, agent, turn.id);
+
+      if (went === REDELIVERED.SENT) return;
+
+      if (went === REDELIVERED.NOTHING_LEFT) return yield* handOnQueue(sessionsFor, agent);
     }
 
     if (decided?.outcome === CARRY_ON_OUTCOME.QUEUE_NEXT) {
