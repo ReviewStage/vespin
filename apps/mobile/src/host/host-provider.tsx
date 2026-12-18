@@ -3,7 +3,7 @@ import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
-import type { TaskListCollections } from "@repo/host/task-list-following";
+import { indexWhenSettled, type TaskListCollections } from "@repo/host/task-list-following";
 import {
   listenToGroups,
   listenToRow,
@@ -428,10 +428,6 @@ function launchOptions(): MobileHostStartOptions {
 
 const INDEX_IDLE_TIMEOUT_MS = 2_000;
 
-const INDEX_QUIET_MS = 1_000;
-
-const INDEX_UNANSWERED_MS = 30_000;
-
 function taskListAnswered(): boolean {
   const tasks = latestAppState()?.tasks;
 
@@ -440,61 +436,30 @@ function taskListAnswered(): boolean {
 
 function indexWhenAnswered(following: FollowedAppStateInto, client: QueryClient): () => void {
   const { tasks, agents } = following.taskList;
-  let answered = false;
-  let quiet: ReturnType<typeof setTimeout> | undefined;
-  let idle: number | undefined;
-  let stopWaiting: (() => void) | undefined;
 
-  const build = (): void => {
-    idle = following.indexTaskList()
-      ? requestIdleCallback(build, { timeout: INDEX_IDLE_TIMEOUT_MS })
-      : undefined;
-  };
+  return indexWhenSettled(following.indexTaskList, {
+    answered: taskListAnswered,
+    hearAnswer: (heard) => client.getQueryCache().subscribe(heard),
+    hearMoves: (heard) => {
+      const taskMoves = tasks.subscribeChanges(heard, { includeInitialState: false });
+      const agentMoves = agents.subscribeChanges(heard, { includeInitialState: false });
 
-  const settled = (): void => {
-    quiet = undefined;
-    stopWaiting?.();
-    stopWaiting = undefined;
-    idle = requestIdleCallback(build, { timeout: INDEX_IDLE_TIMEOUT_MS });
-  };
+      return () => {
+        taskMoves.unsubscribe();
+        agentMoves.unsubscribe();
+      };
+    },
+    after: (ms, then) => {
+      const timer = setTimeout(then, ms);
 
-  const moved = (): void => {
-    if (!answered) return;
+      return () => clearTimeout(timer);
+    },
+    whenIdle: (then) => {
+      const idle = requestIdleCallback(then, { timeout: INDEX_IDLE_TIMEOUT_MS });
 
-    if (quiet !== undefined) clearTimeout(quiet);
-    quiet = setTimeout(settled, INDEX_QUIET_MS);
-  };
-
-  const answer = (): void => {
-    if (answered) return;
-    answered = true;
-    moved();
-  };
-
-  const stopState = client.getQueryCache().subscribe(() => {
-    if (taskListAnswered()) answer();
+      return () => cancelIdleCallback(idle);
+    },
   });
-
-  const taskMoves = tasks.subscribeChanges(moved, { includeInitialState: false });
-  const agentMoves = agents.subscribeChanges(moved, { includeInitialState: false });
-  const lapse = setTimeout(answer, INDEX_UNANSWERED_MS);
-
-  stopWaiting = () => {
-    stopState();
-    taskMoves.unsubscribe();
-    agentMoves.unsubscribe();
-    clearTimeout(lapse);
-  };
-
-  if (taskListAnswered()) answer();
-
-  return () => {
-    stopWaiting?.();
-
-    if (quiet !== undefined) clearTimeout(quiet);
-
-    if (idle !== undefined) cancelIdleCallback(idle);
-  };
 }
 
 export function HostProvider({ children }: { readonly children: ReactNode }) {

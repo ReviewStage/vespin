@@ -476,3 +476,69 @@ export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowi
     },
   };
 }
+
+const INDEX_QUIET_MS = 1_000;
+
+const INDEX_LATEST_MS = 30_000;
+
+export interface TaskListIndexSeams {
+  readonly answered: () => boolean;
+  readonly hearAnswer: (heard: () => void) => () => void;
+  readonly hearMoves: (heard: () => void) => () => void;
+  readonly after: (ms: number, then: () => void) => () => void;
+  readonly whenIdle: (then: () => void) => () => void;
+}
+
+export function indexWhenSettled(index: () => boolean, seams: TaskListIndexSeams): () => void {
+  let answered = false;
+  let started = false;
+  let hearing = true;
+  let cancelQuiet: (() => void) | undefined;
+  let cancelIdle: (() => void) | undefined;
+
+  const build = (): void => {
+    cancelIdle = index() ? seams.whenIdle(build) : undefined;
+  };
+
+  const moved = (): void => {
+    if (!answered || started) return;
+    cancelQuiet?.();
+    cancelQuiet = seams.after(INDEX_QUIET_MS, start);
+  };
+
+  const answer = (): void => {
+    if (answered) return;
+    answered = true;
+    moved();
+  };
+
+  const stopAnswer = seams.hearAnswer(() => {
+    if (seams.answered()) answer();
+  });
+
+  const stopMoves = seams.hearMoves(moved);
+  const cancelLatest = seams.after(INDEX_LATEST_MS, start);
+
+  const stopHearing = (): void => {
+    if (!hearing) return;
+    hearing = false;
+    stopAnswer();
+    stopMoves();
+    cancelLatest();
+    cancelQuiet?.();
+  };
+
+  function start(): void {
+    if (started) return;
+    started = true;
+    stopHearing();
+    cancelIdle = seams.whenIdle(build);
+  }
+
+  if (seams.answered()) answer();
+
+  return () => {
+    stopHearing();
+    cancelIdle?.();
+  };
+}
