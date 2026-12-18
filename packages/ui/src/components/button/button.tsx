@@ -148,6 +148,8 @@ function boxSize(
 
   if (iconOnly && size === ICON_BUTTON_SIZE.PICKER) return "icon-picker";
 
+  if (iconOnly && size === BUTTON_SIZE.PROMINENT) return "icon-prominent";
+
   if (iconOnly) return compact ? "icon-compact" : "icon";
 
   if (variant === BUTTON_VARIANT.ROW) return "row";
