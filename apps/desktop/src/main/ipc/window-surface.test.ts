@@ -88,6 +88,8 @@ function fixture() {
         heard.push(`call:${sender === panelContents ? "panel" : "other"}:${call?.stage ?? "none"}`),
       pressVoiceCall: (sender, press) =>
         sender === otherContents && heard.push(`press:${press.press}`) > 0,
+      pickShare: (sender, pick) =>
+        sender === panelContents && heard.push(`pick:${pick.sourceId ?? "none"}`) > 0,
       permissionGuide: {
         open: async (permission) => void heard.push(`guide:${permission}`),
         close: () => void heard.push("guide closed"),

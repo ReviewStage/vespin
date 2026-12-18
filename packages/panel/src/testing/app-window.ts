@@ -49,6 +49,7 @@ export async function drawAppWindow(): Promise<(address: string) => Promise<void
     onChime: () => () => undefined,
     notifyReady: () => () => undefined,
     onVoiceCallPress: () => () => undefined,
+    onSharePicker: () => () => undefined,
   });
 
   fakeAppPlatform({ ...QUIET_PANEL, ...DESKTOP_LINKS, applySessionReplay: () => undefined });
