@@ -60,6 +60,7 @@ import {
 import { TestClock } from "effect/testing";
 import { DUE_CHECK_ACTED, dueCheckMoved } from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
+import { keptAfterResponse } from "../../http/after-response.js";
 import {
   answeredUntilDone,
   DEVICE_POLL,
@@ -952,6 +953,47 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         HOST_SANDBOX_STATE.RUNNING,
       );
     }),
+  );
+
+  it.effect(
+    "hands idle VM pauses to after-response so a silent Mac does not hold up the sweep",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
+        const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+        yield* answeredUntilDone(openedOn(api, ask), answering);
+        yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+        yield* macSeenNow(deviceId);
+        mac.silentOn.add(SANDBOX_REQUEST_KIND.PAUSE);
+
+        const now = yield* Clock.currentTimeMillis;
+        const after = keptAfterResponse();
+
+        const claimedCount = yield* stopIdleHostSandboxes(now).pipe(
+          Effect.provideService(SandboxRegistry, sandboxRegistryOver(api)),
+          Effect.provide(after.layer),
+        );
+
+        expect(claimedCount).toBe(1);
+
+        const claimed = yield* hostSandboxNamed(ask.label);
+        expect(Option.map(claimed, (each) => each.desiredState)).toEqual(
+          Option.some(HOST_SANDBOX_STATE.STOPPED),
+        );
+
+        const pausing = yield* Effect.forkChild(after.run);
+
+        while (pausing.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.seconds(5));
+        }
+
+        yield* Fiber.join(pausing);
+        const reopened = yield* hostSandboxNamed(ask.label);
+        expect(Option.map(reopened, (each) => each.desiredState)).toEqual(
+          Option.some(HOST_SANDBOX_STATE.RUNNING),
+        );
+      }),
   );
 
   it.effect("queues no stop for the run a wake began after the sweep's claim", () =>
