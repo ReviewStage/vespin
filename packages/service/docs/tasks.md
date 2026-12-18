@@ -3,7 +3,7 @@
 ## The tasks group
 
 `src/tasks/tasks-procedures.ts`, on the hosted oRPC router, is the Mac's Tasks tab's
-route group over the account's named tasks (`docs/TASKS.md`): `GET /api/tasks` lists them, newest
+route group over the account's named tasks: `GET /api/tasks` lists them, newest
 started first and the archived ones left out unless `?archived=include` asks
 for them, so a build from before archiving never draws one, `POST /api/tasks`
 starts one with its name, the untouched

@@ -48,7 +48,7 @@ Post at most five findings, the most severe first.
 
 - Style, naming, or formatting.
 - Test style: call-count assertions, test structure, or a missing test.
-- The conventions in `AGENTS.md` and `docs/STYLE.md`, such as `as const`,
+- The conventions in `AGENTS.md`, such as `as const`,
   design tokens, and file order. Lint and CI hold what they
   can, and the rest isn't worth a review round. The rules under Always check
   are not conventions.
