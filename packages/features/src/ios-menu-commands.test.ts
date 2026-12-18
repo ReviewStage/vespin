@@ -54,6 +54,7 @@ describe("the menu's subject on an agent's routes", () => {
 
     const [pathname = ""] = route.split("?");
     const page = menuOwnPageOf(pathname, { page: "page-1" });
+
     const stepOf = (workspaceId: string | undefined) =>
       workspaceId === "workspace-1" ? "stage" : undefined;
 
