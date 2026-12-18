@@ -7,15 +7,7 @@ import { Duration, Effect } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
 import { TestClock } from "effect/testing";
-import {
-  cleanupVmPauseScratch,
-  pauseRequiredBytes,
-  pruneSmolvmImageSeeds,
-  SMOLVM_DISK,
-  sweepSmolvmScratch,
-} from "./smolvm-disk.js";
-
-const MIB = 1024 ** 2;
+import { pruneSmolvmImageSeeds, sweepSmolvmScratch } from "./smolvm-disk.js";
 
 const QCOW2_MAGIC = 0x514649fb;
 
@@ -38,51 +30,36 @@ const setMtime = (target: string, epochMs: number) => {
   utimesSync(target, seconds, seconds);
 };
 
-describe("pauseRequiredBytes", () => {
-  it("reserves 3x VM memory plus headroom with a floor", () => {
-    expect(pauseRequiredBytes(4096)).toBe(3 * 4096 * MIB + SMOLVM_DISK.PAUSE_HEADROOM_BYTES);
-    expect(pauseRequiredBytes(undefined)).toBe(
-      3 * SMOLVM_DISK.PAUSE_DEFAULT_MEMORY_MIB * MIB + SMOLVM_DISK.PAUSE_HEADROOM_BYTES,
-    );
-    expect(pauseRequiredBytes(512)).toBe(SMOLVM_DISK.PAUSE_MIN_FREE_BYTES);
-  });
-});
-
 describe("sweepSmolvmScratch", () => {
   it.effect(
-    "removes stale staging, capture, and pause tmp files while keeping fresh, pausing, and finalized ones",
+    "removes leftover checkpoint, pause, capture, staging, and transfer files while skipping actively pausing VMs",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const machines = yield* temporaryDirectoryScoped();
-        const now = 1_800_000_000_000;
-        const old = now - Duration.toMillis(Duration.minutes(20));
-        const fresh = now - Duration.toMillis(Duration.minutes(1));
-        yield* TestClock.setTime(now);
 
         const macCache = path.join(machines, "Library", "Caches", "smolvm");
-        const staleStaging = path.join(macCache, "checkpoint-staging-old");
-        const staleStagingMem = path.join(staleStaging, "checkpoint", "memory.bin");
-        const freshStaging = path.join(macCache, "checkpoint-staging-live");
-        const freshStagingMem = path.join(freshStaging, "checkpoint", "memory.bin");
-        const staleTransfer = path.join(macCache, "checkpoint-transfer-old");
+        const staging = path.join(macCache, "checkpoint-staging-1");
+        const stagingMem = path.join(staging, "checkpoint", "memory.bin");
+        const transfer = path.join(macCache, "checkpoint-transfer-1");
+        const rootCheckpoint = path.join(macCache, "leftover.smolcheckpoint");
 
-        const idleCapture = path.join(macCache, "vms", "vm-idle", "checkpoint-capture-old");
+        const idleCapture = path.join(macCache, "vms", "vm-idle", "checkpoint-capture-1");
         const idleCaptureMem = path.join(idleCapture, "memory.bin");
-        const pausingCapture = path.join(macCache, "vms", "vm-pausing", "checkpoint-capture-old");
+        const idleVmCheckpoint = path.join(macCache, "vms", "vm-idle", "old.smolcheckpoint");
+        const idleVmDisk = path.join(macCache, "vms", "vm-idle", "storage.qcow2");
+        const pausingCapture = path.join(macCache, "vms", "vm-pausing", "checkpoint-capture-1");
 
         const idlePauseDir = path.join(macCache, "vms", ".vm-idle.pause");
         const staleTmp = path.join(idlePauseDir, "pause-1.smolcheckpoint.tmp");
         const finalized = path.join(idlePauseDir, "pause-2.smolcheckpoint");
-        const freshTmp = path.join(idlePauseDir, "pause-3.smolcheckpoint.tmp");
 
         const pausingDir = path.join(macCache, "vms", ".vm-pausing.pause");
         const pausingTmp = path.join(pausingDir, "pause-active.smolcheckpoint.tmp");
 
         for (const dir of [
-          path.dirname(staleStagingMem),
-          path.dirname(freshStagingMem),
-          staleTransfer,
+          path.dirname(stagingMem),
+          transfer,
           idleCapture,
           pausingCapture,
           idlePauseDir,
@@ -91,100 +68,46 @@ describe("sweepSmolvmScratch", () => {
           yield* fileSystem.makeDirectory(dir, { recursive: true });
         }
 
-        yield* fileSystem.writeFileString(staleStagingMem, "old-ram");
-        yield* fileSystem.writeFileString(freshStagingMem, "live-ram");
-        yield* fileSystem.writeFileString(idleCaptureMem, "old-capture");
-        yield* fileSystem.writeFileString(staleTmp, "old-tmp");
+        yield* fileSystem.writeFileString(stagingMem, "ram");
+        yield* fileSystem.writeFileString(rootCheckpoint, "checkpoint");
+        yield* fileSystem.writeFileString(idleCaptureMem, "capture");
+        yield* fileSystem.writeFileString(idleVmCheckpoint, "vm-checkpoint");
+        yield* fileSystem.writeFileString(idleVmDisk, "disk");
+        yield* fileSystem.writeFileString(staleTmp, "tmp");
         yield* fileSystem.writeFileString(finalized, "good-checkpoint");
-        yield* fileSystem.writeFileString(freshTmp, "fresh-tmp");
         yield* fileSystem.writeFileString(pausingTmp, "active-tmp");
-
-        for (const entry of [
-          staleStagingMem,
-          path.dirname(staleStagingMem),
-          staleStaging,
-          staleTransfer,
-          idleCaptureMem,
-          idleCapture,
-          pausingCapture,
-          staleTmp,
-          finalized,
-          pausingTmp,
-        ]) {
-          setMtime(entry, old);
-        }
-
-        setMtime(freshStaging, old);
-        setMtime(path.dirname(freshStagingMem), old);
-        setMtime(freshStagingMem, fresh);
-        setMtime(freshTmp, fresh);
 
         const result = yield* sweepSmolvmScratch(machines, {
           pausingVms: new Set(["vm-pausing"]),
         });
 
-        expect(result.removed).toBe(2);
+        expect(result.removed).toBe(3);
         expect(yield* fileSystem.exists(idleCapture)).toBe(false);
-        expect(yield* fileSystem.exists(staleTmp)).toBe(false);
-        expect(yield* fileSystem.exists(staleStaging)).toBe(true);
-        expect(yield* fileSystem.exists(freshStaging)).toBe(true);
-        expect(yield* fileSystem.exists(finalized)).toBe(true);
-        expect(yield* fileSystem.exists(freshTmp)).toBe(true);
+        expect(yield* fileSystem.exists(idleVmCheckpoint)).toBe(false);
+        expect(yield* fileSystem.exists(idlePauseDir)).toBe(false);
+        expect(yield* fileSystem.exists(idleVmDisk)).toBe(true);
+        expect(yield* fileSystem.exists(staging)).toBe(true);
+        expect(yield* fileSystem.exists(transfer)).toBe(true);
+        expect(yield* fileSystem.exists(rootCheckpoint)).toBe(true);
         expect(yield* fileSystem.exists(pausingCapture)).toBe(true);
-        expect(yield* fileSystem.exists(pausingTmp)).toBe(true);
+        expect(yield* fileSystem.exists(pausingDir)).toBe(true);
 
         const second = yield* sweepSmolvmScratch(machines);
 
-        expect(second.removed).toBe(4);
-        expect(yield* fileSystem.exists(staleStaging)).toBe(false);
-        expect(yield* fileSystem.exists(staleTransfer)).toBe(false);
+        expect(second.removed).toBe(5);
+        expect(yield* fileSystem.exists(staging)).toBe(false);
+        expect(yield* fileSystem.exists(transfer)).toBe(false);
+        expect(yield* fileSystem.exists(rootCheckpoint)).toBe(false);
         expect(yield* fileSystem.exists(pausingCapture)).toBe(false);
-        expect(yield* fileSystem.exists(pausingTmp)).toBe(false);
-        expect(yield* fileSystem.exists(freshStaging)).toBe(true);
-        expect(yield* fileSystem.exists(finalized)).toBe(true);
-        expect(yield* fileSystem.exists(freshTmp)).toBe(true);
+        expect(yield* fileSystem.exists(pausingDir)).toBe(false);
+        expect(yield* fileSystem.exists(idleVmDisk)).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
-  );
-});
-
-describe("cleanupVmPauseScratch", () => {
-  it.effect("cleans only the failed VM's scratch and optionally staging dirs", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const machines = yield* temporaryDirectoryScoped();
-      const linuxCache = path.join(machines, ".cache", "smolvm");
-      const staging = path.join(linuxCache, "checkpoint-staging-1");
-      const failedCapture = path.join(linuxCache, "vms", "vm-a", "checkpoint-capture-1");
-      const otherCapture = path.join(linuxCache, "vms", "vm-b", "checkpoint-capture-1");
-      const failedPause = path.join(linuxCache, "vms", ".vm-a.pause");
-      const failedTmp = path.join(failedPause, "pause-1.smolcheckpoint.tmp");
-      const failedGood = path.join(failedPause, "pause-0.smolcheckpoint");
-
-      for (const dir of [staging, failedCapture, otherCapture, failedPause]) {
-        yield* fileSystem.makeDirectory(dir, { recursive: true });
-      }
-
-      yield* fileSystem.writeFileString(failedTmp, "tmp");
-      yield* fileSystem.writeFileString(failedGood, "good");
-
-      yield* cleanupVmPauseScratch(machines, "vm-a", { includeStaging: false });
-
-      expect(yield* fileSystem.exists(failedCapture)).toBe(false);
-      expect(yield* fileSystem.exists(failedTmp)).toBe(false);
-      expect(yield* fileSystem.exists(failedGood)).toBe(true);
-      expect(yield* fileSystem.exists(otherCapture)).toBe(true);
-      expect(yield* fileSystem.exists(staging)).toBe(true);
-
-      yield* cleanupVmPauseScratch(machines, "vm-a", { includeStaging: true });
-
-      expect(yield* fileSystem.exists(staging)).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });
 
 describe("pruneSmolvmImageSeeds", () => {
   it.effect(
-    "evicts oldest unreferenced seeds over budget while preserving referenced and recent ones",
+    "keeps only the single newest published seed, referenced seeds, and recent builds, removing all other unreferenced seeds immediately",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -201,16 +124,18 @@ describe("pruneSmolvmImageSeeds", () => {
 
         const evicting = path.join(seedsRoot, ".evicting-abandoned");
         const oldestSeedDir = path.join(seedsRoot, "seed-oldest");
+        const olderUnreferencedDir = path.join(seedsRoot, "seed-older-unreferenced");
         const referencedSeedDir = path.join(seedsRoot, "seed-referenced");
-        const recentSeedDir = path.join(seedsRoot, "seed-recent");
-        const keptSeedDir = path.join(seedsRoot, "seed-kept");
+        const newestSeedDir = path.join(seedsRoot, "seed-newest");
+        const activeBuildDir = path.join(seedsRoot, "seed-building");
 
         for (const dir of [
           evicting,
           oldestSeedDir,
+          olderUnreferencedDir,
           referencedSeedDir,
-          recentSeedDir,
-          keptSeedDir,
+          newestSeedDir,
+          activeBuildDir,
           path.join(vmsRoot, "vm-1"),
         ]) {
           yield* fileSystem.makeDirectory(dir, { recursive: true });
@@ -218,14 +143,16 @@ describe("pruneSmolvmImageSeeds", () => {
 
         const payload = new Uint8Array(1024);
         const oldestDisk = path.join(oldestSeedDir, "storage.qcow2");
+        const olderDisk = path.join(olderUnreferencedDir, "storage.qcow2");
         const referencedDisk = path.join(referencedSeedDir, "storage.qcow2");
-        const recentDisk = path.join(recentSeedDir, "storage.qcow2");
-        const keptDisk = path.join(keptSeedDir, "storage.qcow2");
+        const newestDisk = path.join(newestSeedDir, "storage.qcow2");
+        const buildingDisk = path.join(activeBuildDir, "storage.qcow2.9999");
 
         yield* fileSystem.writeFile(oldestDisk, payload);
+        yield* fileSystem.writeFile(olderDisk, payload);
         yield* fileSystem.writeFile(referencedDisk, payload);
-        yield* fileSystem.writeFile(recentDisk, payload);
-        yield* fileSystem.writeFile(keptDisk, payload);
+        yield* fileSystem.writeFile(newestDisk, payload);
+        yield* fileSystem.writeFile(buildingDisk, payload);
 
         const vmDisk = path.join(vmsRoot, "vm-1", "storage.qcow2");
         yield* fileSystem.writeFile(vmDisk, qcow2WithBacking(referencedDisk));
@@ -233,21 +160,24 @@ describe("pruneSmolvmImageSeeds", () => {
         setMtime(evicting, oldest);
         setMtime(oldestDisk, oldest);
         setMtime(oldestSeedDir, oldest);
+        setMtime(olderDisk, older);
+        setMtime(olderUnreferencedDir, older);
         setMtime(referencedDisk, oldest);
         setMtime(referencedSeedDir, oldest);
-        setMtime(keptDisk, older);
-        setMtime(keptSeedDir, older);
-        setMtime(recentDisk, recent);
-        setMtime(recentSeedDir, recent);
+        setMtime(newestDisk, older + 1000);
+        setMtime(newestSeedDir, older + 1000);
+        setMtime(buildingDisk, recent);
+        setMtime(activeBuildDir, recent);
 
-        const result = yield* pruneSmolvmImageSeeds(machines, { maxBytes: 12 * 1024 + 1 });
+        const result = yield* pruneSmolvmImageSeeds(machines);
 
-        expect(result.removed).toBe(2);
+        expect(result.removed).toBe(3);
         expect(yield* fileSystem.exists(evicting)).toBe(false);
         expect(yield* fileSystem.exists(oldestSeedDir)).toBe(false);
+        expect(yield* fileSystem.exists(olderUnreferencedDir)).toBe(false);
         expect(yield* fileSystem.exists(referencedSeedDir)).toBe(true);
-        expect(yield* fileSystem.exists(recentSeedDir)).toBe(true);
-        expect(yield* fileSystem.exists(keptSeedDir)).toBe(true);
+        expect(yield* fileSystem.exists(newestSeedDir)).toBe(true);
+        expect(yield* fileSystem.exists(activeBuildDir)).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
@@ -257,17 +187,24 @@ describe("pruneSmolvmImageSeeds", () => {
       const machines = yield* temporaryDirectoryScoped();
       const now = 1_800_000_000_000;
       const old = now - Duration.toMillis(Duration.hours(3));
+      const newer = now - Duration.toMillis(Duration.hours(2));
       yield* TestClock.setTime(now);
 
       const cache = path.join(machines, "Library", "Caches", "smolvm");
-      const seedDir = path.join(cache, "image-seeds", "seed-old");
+      const oldSeedDir = path.join(cache, "image-seeds", "seed-old");
+      const newSeedDir = path.join(cache, "image-seeds", "seed-new");
       const vmsDir = path.join(cache, "vms");
-      yield* fileSystem.makeDirectory(seedDir, { recursive: true });
+      yield* fileSystem.makeDirectory(oldSeedDir, { recursive: true });
+      yield* fileSystem.makeDirectory(newSeedDir, { recursive: true });
       yield* fileSystem.makeDirectory(vmsDir, { recursive: true });
-      const disk = path.join(seedDir, "storage.qcow2");
-      yield* fileSystem.writeFile(disk, new Uint8Array(1024));
-      setMtime(disk, old);
-      setMtime(seedDir, old);
+      const oldDisk = path.join(oldSeedDir, "storage.qcow2");
+      const newDisk = path.join(newSeedDir, "storage.qcow2");
+      yield* fileSystem.writeFile(oldDisk, new Uint8Array(1024));
+      yield* fileSystem.writeFile(newDisk, new Uint8Array(1024));
+      setMtime(oldDisk, old);
+      setMtime(oldSeedDir, old);
+      setMtime(newDisk, newer);
+      setMtime(newSeedDir, newer);
 
       const failingFs = FileSystem.make({
         ...fileSystem,
@@ -283,12 +220,13 @@ describe("pruneSmolvmImageSeeds", () => {
             : fileSystem.readDirectory(target, options),
       });
 
-      const result = yield* pruneSmolvmImageSeeds(machines, { maxBytes: 100 }).pipe(
+      const result = yield* pruneSmolvmImageSeeds(machines).pipe(
         Effect.provideService(FileSystem.FileSystem, failingFs),
       );
 
       expect(result.removed).toBe(0);
-      expect(yield* fileSystem.exists(seedDir)).toBe(true);
+      expect(yield* fileSystem.exists(oldSeedDir)).toBe(true);
+      expect(yield* fileSystem.exists(newSeedDir)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
@@ -318,7 +256,7 @@ describe("pruneSmolvmImageSeeds", () => {
         setMtime(publishedDisk, old);
         setMtime(onlyPublishedDir, old);
 
-        const result = yield* pruneSmolvmImageSeeds(machines, { maxBytes: 1 });
+        const result = yield* pruneSmolvmImageSeeds(machines);
 
         expect(result.removed).toBe(1);
         expect(yield* fileSystem.exists(abandonedDir)).toBe(false);

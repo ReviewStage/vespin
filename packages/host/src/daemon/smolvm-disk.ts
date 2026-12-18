@@ -1,9 +1,8 @@
-import { open, stat, statfs } from "node:fs/promises";
+import { open, statfs } from "node:fs/promises";
 import path from "node:path";
 import { Clock, Duration, Effect, Option } from "effect";
 import * as FileSystem from "effect/FileSystem";
 
-const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 
 const NO_ENTRIES: readonly string[] = [];
@@ -26,22 +25,15 @@ const SCRATCH = {
   CAPTURE_PREFIX: "checkpoint-capture-",
   PAUSE_DIR_PREFIX: ".",
   PAUSE_DIR_SUFFIX: ".pause",
-  TMP_SUFFIX: ".tmp",
+  CHECKPOINT_SUFFIXES: [".smolcheckpoint", ".smolcheckpoint.tmp"],
   EVICTING_PREFIX: ".evicting-",
   LOCK_SUFFIX: ".lock",
   PUBLISHED_SEED_FILES: new Set(["storage.qcow2", "storage.raw"]),
-  BLOCK_BYTES: 512,
   MAX_SCAN_DEPTH: 4,
 } as const;
 
 export const SMOLVM_DISK = {
-  PAUSE_HEADROOM_BYTES: 4 * GIB,
-  PAUSE_MEMORY_MULTIPLIER: 3,
-  PAUSE_DEFAULT_MEMORY_MIB: 4096,
-  PAUSE_MIN_FREE_BYTES: 8 * GIB,
   SEED_MIN_FREE_BYTES: 4 * GIB,
-  IMAGE_SEED_MAX_BYTES: 8 * GIB,
-  STALE_SCRATCH_AGE: Duration.minutes(10),
   SEED_RECENT_AGE: Duration.minutes(10),
 } as const;
 
@@ -49,22 +41,10 @@ export type DiskFreeBytes = (folder: string) => Effect.Effect<number | undefined
 
 export interface ScratchSweepOptions {
   readonly pausingVms?: ReadonlySet<string> | undefined;
-  readonly staleAge?: Duration.Duration | undefined;
 }
 
 export interface ImageSeedPruneOptions {
-  readonly maxBytes?: number | undefined;
   readonly recentAge?: Duration.Duration | undefined;
-}
-
-export function pauseRequiredBytes(memoryMb: number | undefined): number {
-  const guestMb =
-    memoryMb !== undefined && memoryMb > 0 ? memoryMb : SMOLVM_DISK.PAUSE_DEFAULT_MEMORY_MIB;
-
-  return Math.max(
-    SMOLVM_DISK.PAUSE_MIN_FREE_BYTES,
-    guestMb * MIB * SMOLVM_DISK.PAUSE_MEMORY_MULTIPLIER + SMOLVM_DISK.PAUSE_HEADROOM_BYTES,
-  );
 }
 
 const statfsAvailable = (folder: string) =>
@@ -138,6 +118,9 @@ const removedQuietly = (fileSystem: FileSystem.FileSystem, target: string) =>
 const isStagingName = (name: string) =>
   SCRATCH.STAGING_PREFIXES.some((prefix) => name.startsWith(prefix));
 
+const isCheckpointName = (name: string) =>
+  SCRATCH.CHECKPOINT_SUFFIXES.some((suffix) => name.endsWith(suffix));
+
 const pauseDirOwner = (name: string): string | undefined =>
   name.startsWith(SCRATCH.PAUSE_DIR_PREFIX) &&
   name.endsWith(SCRATCH.PAUSE_DIR_SUFFIX) &&
@@ -145,37 +128,9 @@ const pauseDirOwner = (name: string): string | undefined =>
     ? name.slice(SCRATCH.PAUSE_DIR_PREFIX.length, -SCRATCH.PAUSE_DIR_SUFFIX.length)
     : undefined;
 
-const cleanPauseDirTmp = Effect.fnUntraced(function* (
-  fileSystem: FileSystem.FileSystem,
-  pauseDir: string,
-  cutoffMs: number | undefined,
-) {
-  const entries = yield* fileSystem
-    .readDirectory(pauseDir)
-    .pipe(Effect.orElseSucceed(() => NO_ENTRIES));
-
-  let removed = 0;
-
-  for (const name of entries) {
-    if (!name.endsWith(SCRATCH.TMP_SUFFIX)) continue;
-    const file = path.join(pauseDir, name);
-
-    if (cutoffMs !== undefined) {
-      const mtime = yield* newestMtimeMs(fileSystem, file);
-
-      if (mtime === undefined || mtime > cutoffMs) continue;
-    }
-
-    if (yield* removedQuietly(fileSystem, file)) removed += 1;
-  }
-
-  return removed;
-});
-
-const cleanVmCaptureDirs = Effect.fnUntraced(function* (
+const cleanVmCheckpointFiles = Effect.fnUntraced(function* (
   fileSystem: FileSystem.FileSystem,
   vmDir: string,
-  cutoffMs: number | undefined,
 ) {
   const entries = yield* fileSystem
     .readDirectory(vmDir)
@@ -184,53 +139,12 @@ const cleanVmCaptureDirs = Effect.fnUntraced(function* (
   let removed = 0;
 
   for (const name of entries) {
-    if (!name.startsWith(SCRATCH.CAPTURE_PREFIX)) continue;
-    const captureDir = path.join(vmDir, name);
+    if (!name.startsWith(SCRATCH.CAPTURE_PREFIX) && !isCheckpointName(name)) continue;
 
-    if (cutoffMs !== undefined) {
-      const mtime = yield* newestMtimeMs(fileSystem, captureDir);
-
-      if (mtime === undefined || mtime > cutoffMs) continue;
-    }
-
-    if (yield* removedQuietly(fileSystem, captureDir)) removed += 1;
+    if (yield* removedQuietly(fileSystem, path.join(vmDir, name))) removed += 1;
   }
 
   return removed;
-});
-
-export const cleanupVmPauseScratch = Effect.fnUntraced(function* (
-  machinesDir: string,
-  vmName: string,
-  options?: { readonly includeStaging?: boolean | undefined },
-) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const roots = yield* cacheRootsOf(machinesDir);
-  let removed = 0;
-
-  for (const root of roots) {
-    const vmsDir = path.join(root, SCRATCH.VMS);
-    removed += yield* cleanVmCaptureDirs(fileSystem, path.join(vmsDir, vmName), undefined);
-    removed += yield* cleanPauseDirTmp(
-      fileSystem,
-      path.join(vmsDir, `${SCRATCH.PAUSE_DIR_PREFIX}${vmName}${SCRATCH.PAUSE_DIR_SUFFIX}`),
-      undefined,
-    );
-
-    if (options?.includeStaging === true) {
-      const entries = yield* fileSystem
-        .readDirectory(root)
-        .pipe(Effect.orElseSucceed(() => NO_ENTRIES));
-
-      for (const name of entries) {
-        if (!isStagingName(name)) continue;
-
-        if (yield* removedQuietly(fileSystem, path.join(root, name))) removed += 1;
-      }
-    }
-  }
-
-  return { removed };
 });
 
 export const sweepSmolvmScratch = Effect.fnUntraced(function* (
@@ -238,9 +152,6 @@ export const sweepSmolvmScratch = Effect.fnUntraced(function* (
   options?: ScratchSweepOptions,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const now = yield* Clock.currentTimeMillis;
-  const staleMs = Duration.toMillis(options?.staleAge ?? SMOLVM_DISK.STALE_SCRATCH_AGE);
-  const cutoffMs = now - staleMs;
   const pausingVms = options?.pausingVms ?? new Set<string>();
   const roots = yield* cacheRootsOf(machinesDir);
   let removed = 0;
@@ -252,13 +163,9 @@ export const sweepSmolvmScratch = Effect.fnUntraced(function* (
         .pipe(Effect.orElseSucceed(() => NO_ENTRIES));
 
       for (const name of entries) {
-        if (!isStagingName(name)) continue;
-        const target = path.join(root, name);
-        const mtime = yield* newestMtimeMs(fileSystem, target);
+        if (!isStagingName(name) && !isCheckpointName(name)) continue;
 
-        if (mtime === undefined || mtime > cutoffMs) continue;
-
-        if (yield* removedQuietly(fileSystem, target)) removed += 1;
+        if (yield* removedQuietly(fileSystem, path.join(root, name))) removed += 1;
       }
     }
 
@@ -273,12 +180,20 @@ export const sweepSmolvmScratch = Effect.fnUntraced(function* (
 
       if (pauseOwner !== undefined) {
         if (pausingVms.has(pauseOwner)) continue;
-        removed += yield* cleanPauseDirTmp(fileSystem, path.join(vmsDir, name), cutoffMs);
+
+        if (yield* removedQuietly(fileSystem, path.join(vmsDir, name))) removed += 1;
+        continue;
+      }
+
+      if (isCheckpointName(name)) {
+        if (pausingVms.size > 0) continue;
+
+        if (yield* removedQuietly(fileSystem, path.join(vmsDir, name))) removed += 1;
         continue;
       }
 
       if (name.startsWith(".") || pausingVms.has(name)) continue;
-      removed += yield* cleanVmCaptureDirs(fileSystem, path.join(vmsDir, name), cutoffMs);
+      removed += yield* cleanVmCheckpointFiles(fileSystem, path.join(vmsDir, name));
     }
   }
 
@@ -371,19 +286,10 @@ const collectBackingReferences = Effect.fnUntraced(function* (
 interface SeedEntry {
   readonly key: string;
   readonly dir: string;
-  readonly bytes: number;
   readonly mtimeMs: number;
   readonly files: readonly string[];
   readonly hasPublishedDisk: boolean;
 }
-
-const allocatedBytesOf = (filePath: string, fallbackSize: number) =>
-  Effect.tryPromise(() => stat(filePath)).pipe(
-    Effect.map((stats) =>
-      stats.blocks > 0 ? stats.blocks * SCRATCH.BLOCK_BYTES : Math.max(fallbackSize, stats.size),
-    ),
-    Effect.orElseSucceed(() => fallbackSize),
-  );
 
 const inspectSeedDir = Effect.fnUntraced(function* (
   fileSystem: FileSystem.FileSystem,
@@ -392,7 +298,6 @@ const inspectSeedDir = Effect.fnUntraced(function* (
 ) {
   const entries = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => NO_ENTRIES));
 
-  let bytes = 0;
   let mtimeMs = 0;
   let hasPublishedDisk = false;
   const files: string[] = [];
@@ -404,7 +309,6 @@ const inspectSeedDir = Effect.fnUntraced(function* (
     if (info === undefined || info.type !== "File") continue;
 
     if (SCRATCH.PUBLISHED_SEED_FILES.has(name)) hasPublishedDisk = true;
-    bytes += yield* allocatedBytesOf(full, Number(info.size));
     const modified = mtimeMsOf(info);
 
     if (modified !== undefined && modified > mtimeMs) mtimeMs = modified;
@@ -417,7 +321,7 @@ const inspectSeedDir = Effect.fnUntraced(function* (
     mtimeMs = dirInfo === undefined ? 0 : (mtimeMsOf(dirInfo) ?? 0);
   }
 
-  return { key, dir, bytes, mtimeMs, files, hasPublishedDisk } satisfies SeedEntry;
+  return { key, dir, mtimeMs, files, hasPublishedDisk } satisfies SeedEntry;
 });
 
 export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
@@ -426,11 +330,9 @@ export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const now = yield* Clock.currentTimeMillis;
-  const maxBytes = options?.maxBytes ?? SMOLVM_DISK.IMAGE_SEED_MAX_BYTES;
   const recentCutoff = now - Duration.toMillis(options?.recentAge ?? SMOLVM_DISK.SEED_RECENT_AGE);
   const roots = yield* cacheRootsOf(machinesDir);
   let removed = 0;
-  let freedBytes = 0;
 
   for (const root of roots) {
     const seedsRoot = path.join(root, SCRATCH.IMAGE_SEEDS);
@@ -488,14 +390,11 @@ export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
       );
 
       if (!renamed) continue;
-      freedBytes += seed.bytes;
       removed += 1;
       yield* removedQuietly(fileSystem, evicting);
     }
 
-    let totalBytes = published.reduce((sum, seed) => sum + seed.bytes, 0);
-
-    if (totalBytes <= maxBytes || published.length <= 1) continue;
+    if (published.length <= 1) continue;
 
     const referenced = new Set<string>();
 
@@ -511,8 +410,6 @@ export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
     const newestKey = published.at(-1)?.key;
 
     for (const seed of published) {
-      if (totalBytes <= maxBytes) break;
-
       if (seed.key === newestKey || seed.mtimeMs > recentCutoff) continue;
 
       const lockPath = path.join(seedsRoot, `${seed.key}${SCRATCH.LOCK_SUFFIX}`);
@@ -531,12 +428,10 @@ export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
       );
 
       if (!renamed) continue;
-      totalBytes = Math.max(0, totalBytes - seed.bytes);
-      freedBytes += seed.bytes;
       removed += 1;
       yield* removedQuietly(fileSystem, evicting);
     }
   }
 
-  return { removed, freedBytes };
+  return { removed };
 });

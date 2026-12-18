@@ -60,10 +60,9 @@ const SmolvmCapacitySchema = Schema.Struct(
   Struct.pick(SmolvmApi.CapacityResponse.schema.fields, ["boot_id", "host_memory_available_mb"]),
 );
 
-const SmolvmMachineSchema = Schema.Struct({
-  ...Struct.pick(SmolvmApi.MachineInfo.schema.fields, ["name", "state", "runtime", "egressRules"]),
-  memoryMb: Schema.optionalKey(SmolvmApi.MachineInfo.schema.fields.memoryMb),
-});
+const SmolvmMachineSchema = Schema.Struct(
+  Struct.pick(SmolvmApi.MachineInfo.schema.fields, ["name", "state", "runtime", "egressRules"]),
+);
 
 export type SmolvmMachine = typeof SmolvmMachineSchema.Type;
 

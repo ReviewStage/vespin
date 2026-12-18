@@ -18,7 +18,7 @@ import {
   smolvmDeleteForcedOnConflict,
   smolvmMachinesListed,
 } from "../node/smolvm/smolvm-client.js";
-import { pruneSmolvmImageSeeds, sweepSmolvmScratch } from "./smolvm-disk.js";
+import { pruneSmolvmImageSeeds } from "./smolvm-disk.js";
 
 export const HOST_VM_REPORT = {
   EVERY: Duration.minutes(5),
@@ -118,13 +118,6 @@ export const hostVmsReported = (
     const listed = yield* smolvmMachinesListed(socket);
 
     if (machines !== undefined) {
-      const pausingVms = new Set(
-        listed
-          .filter((machine) => machine.state === SMOLVM_MACHINE_STATE.PAUSING)
-          .map((machine) => machine.name),
-      );
-
-      yield* Effect.ignore(sweepSmolvmScratch(machines, { pausingVms }));
       yield* Effect.ignore(pruneSmolvmImageSeeds(machines));
     }
 
