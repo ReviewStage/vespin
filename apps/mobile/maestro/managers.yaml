@@ -207,10 +207,9 @@ env:
 - assertVisible: "Release manager reacted with :tada:"
 - assertVisible: "Grace Hopper reacted with :eyes:"
 - runFlow:
-    file: subflows/scroll-in.yaml
+    file: subflows/scroll-to.yaml
     env:
       ELEMENT: "Ship without it"
-      PARTIAL: "true"
 - assertVisible: "Ship invites without the audit log line\\?"
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
