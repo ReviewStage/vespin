@@ -129,7 +129,7 @@ export function CallCard({
       />
       <div>
         {inWindow ? null : <CallShareNote share={share} />}
-        {inWindow ? null : <CallShareStrip agentName={agent.name} share={share} />}
+        {inWindow ? null : <CallShareStrip share={share} />}
         <CallBar
           status={status}
           microphone={microphone}

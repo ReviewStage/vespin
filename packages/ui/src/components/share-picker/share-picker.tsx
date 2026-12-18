@@ -93,10 +93,14 @@ const SKELETON_TILES = COLUMNS;
 
 const GRID = "ui-share-picker-grid grid grid-cols-3 gap-ui-12 p-ui-4";
 
-const TILE =
-  "ui-share-picker-tile flex min-w-0 m-0 p-0 border-0 rounded-control bg-transparent text-start text-inherit [font:inherit] cursor-press aria-selected:[&_.ui-page-thumb]:outline-2 aria-selected:[&_.ui-page-thumb]:outline-offset-1 aria-selected:[&_.ui-page-thumb]:outline-foreground aria-selected:[&_.ui-page-thumb]:outline-solid";
+const TILE_COLUMN = "flex min-w-0 flex-col items-stretch gap-ui-6";
 
-const TILE_FACE = "ui-share-picker-tile-face flex min-w-0 flex-1 flex-col items-stretch gap-ui-6";
+const TILE = `ui-share-picker-tile relative ${TILE_COLUMN} m-0 p-0 border-0 bg-transparent text-start text-inherit [font:inherit] cursor-press aria-selected:not-focus-visible:[&_.ui-page-thumb]:outline-2 aria-selected:not-focus-visible:[&_.ui-page-thumb]:outline-offset-1 aria-selected:not-focus-visible:[&_.ui-page-thumb]:outline-foreground aria-selected:not-focus-visible:[&_.ui-page-thumb]:outline-solid`;
+
+const TILE_STAND_IN = `ui-share-picker-tile-stand-in ${TILE_COLUMN}`;
+
+const TILE_RING =
+  "ui-share-picker-tile-ring pointer-events-none absolute inset-x-0 top-0 aspect-[16/10] rounded-control";
 
 const TILE_NAME = "flex min-w-0 items-center gap-icon-gap-compact";
 
@@ -126,11 +130,15 @@ function ShareTileGrid({
 
 function ShareTileFace({ thumb, name }: { thumb: ReactNode; name: ReactNode }): React.JSX.Element {
   return (
-    <span className={TILE_FACE}>
+    <>
       {thumb}
       <span className={TILE_NAME}>{name}</span>
-    </span>
+    </>
   );
+}
+
+function ShareTileColumn({ children }: { children: ReactNode }): React.JSX.Element {
+  return <span className={TILE_STAND_IN}>{children}</span>;
 }
 
 function ShareSourceTile({
@@ -182,6 +190,7 @@ function ShareSourceTile({
           </>
         }
       />
+      <span className={TILE_RING} data-focus-ring="" aria-hidden="true" />
     </button>
   );
 }
@@ -193,7 +202,9 @@ function SharePickerSkeleton({ kind }: { kind: ShareSourceKind }): React.JSX.Ele
     <SkeletonRegion label={words.LOADING}>
       <ShareTileGrid label={words.LIST}>
         {Array.from({ length: SKELETON_TILES }, (_, at) => (
-          <ShareTileFace key={at} thumb={<PageThumb />} name={<Skeleton width="60%" />} />
+          <ShareTileColumn key={at}>
+            <ShareTileFace thumb={<PageThumb />} name={<Skeleton width="60%" />} />
+          </ShareTileColumn>
         ))}
       </ShareTileGrid>
     </SkeletonRegion>

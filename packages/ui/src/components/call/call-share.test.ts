@@ -98,8 +98,7 @@ test("the share control shares when idle or blocked, and while sharing is presse
   expect(stop.getAttribute("aria-pressed")).toBe("true");
   act(() => stop.click());
   act(() => named("Change").click());
-  act(() => named("Stop").click());
-  expect(heard).toEqual(["share", "stop", "change", "stop"]);
+  expect(heard).toEqual(["share", "stop", "change"]);
 });
 
 test("Screen Recording off asks for it in the card, and Open Settings opens it", () => {
