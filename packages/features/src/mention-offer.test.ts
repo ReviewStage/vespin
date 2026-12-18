@@ -158,16 +158,21 @@ describe("mentionOffer category order", () => {
     dates: () => NONE,
   };
 
-  it("lists Pull requests and Files after People and places Description below Automations in Browse", () => {
+  it("lists Pull requests and Files after Tasks and places Description below Automations in Browse", () => {
     const offered = mentionOffer(allSources, "");
     const browse = offered.groups.find((group) => group.title === "Browse");
 
-    expect(offered.groups.map((group) => group.title)).toEqual(["Managers", "Suggested", "Browse"]);
+    expect(offered.groups.map((group) => group.title)).toEqual([
+      "People",
+      "Managers",
+      "Suggested",
+      "Browse",
+    ]);
     expect(browse?.rows.map((item) => item.name)).toEqual([
+      "People",
       "Managers",
       "Agents",
       "Tasks",
-      "People",
       "Pull requests",
       "Files and folders",
       "Pages",
@@ -186,10 +191,10 @@ describe("mentionOffer category order", () => {
     const offered = mentionOffer(allSources, "Alpha");
 
     expect(offered.groups.map((group) => group.title)).toEqual([
+      "People",
       "Managers",
       "Agents",
       "Tasks",
-      "People",
       "Pull requests",
       "Files and folders",
       "Pages",
@@ -203,21 +208,46 @@ describe("mentionOffer category order", () => {
     ]);
   });
 
-  it("offers the workspace's Managers above Suggested on a bare @, in their order, four at most", () => {
+  it("offers the workspace's people, then its Managers, above Suggested on a bare @, four at most", () => {
+    const ids = (...each: readonly string[]) =>
+      each.map((id) => row(MENTION_OFFER_KIND.PERSON, id));
+
     const managers = ["chief", "release", "billing", "triage", "docs"].map((id) =>
       row(MENTION_OFFER_KIND.AGENT, id),
     );
 
-    const [first, second] = mentionOffer({ ...allSources, managers }, "").groups.map((group) => ({
-      title: group.title,
-      rows: group.rows.map((item) => ("id" in item ? item.id : item.name)),
-    }));
+    const people = ids("dean", "ada", "grace", "linus", "barbara");
+
+    const [first, second, third] = mentionOffer({ ...allSources, people, managers }, "").groups.map(
+      (group) => ({
+        title: group.title,
+        rows: group.rows.map((item) => ("id" in item ? item.id : item.name)),
+      }),
+    );
 
     expect(first).toEqual({
+      title: "People",
+      rows: ["dean", "ada", "grace", "linus", "Show 1 more"],
+    });
+    expect(second).toEqual({
       title: "Managers",
       rows: ["chief", "release", "billing", "triage", "Show 1 more"],
     });
-    expect(second).toEqual({ title: "Suggested", rows: ["suggested"] });
+    expect(third).toEqual({ title: "Suggested", rows: ["suggested"] });
+  });
+
+  it("offers a person whose name matches above an agent and a task whose names hold it", () => {
+    const sources = {
+      ...allSources,
+      people: [{ ...row(MENTION_OFFER_KIND.PERSON, "person"), name: "Ada Lovelace" }],
+      managers: [{ ...row(MENTION_OFFER_KIND.AGENT, "manager"), name: "Ada's release manager" }],
+      agents: [{ ...row(MENTION_OFFER_KIND.AGENT, "agent"), name: "Ada onboarding" }],
+      tasks: [{ ...row(MENTION_OFFER_KIND.TASK, "task"), name: "Invite Ada" }],
+    };
+
+    const first = mentionOffer(sources, "Ada").groups[0];
+
+    expect(first?.rows.flatMap((item) => ("id" in item ? [item.id] : []))).toEqual(["person"]);
   });
 
   it("offers a Manager above a coding agent of the same name, and keeps each to its own kind", () => {
