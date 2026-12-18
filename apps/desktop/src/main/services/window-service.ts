@@ -55,6 +55,7 @@ import {
   type CapturedSource,
   listShareSources,
 } from "../screen-share/display-media";
+import { fixtureShareSources } from "../screen-share/fixture-sources";
 import { sharePicking, systemPickerAnswers } from "../screen-share/share-picking";
 import { CallWindow } from "../window/call-window";
 import { CallWindowPresence } from "../window/call-window-presence";
@@ -248,10 +249,18 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
 
   const callLiveIn = (page: WebContents) => page === callHolder && liveCall() !== undefined;
 
+  const { fixtureMode } = config.launch;
+  const fixtureSources = fixtureMode ? fixtureShareSources() : undefined;
+
+  const systemPicker =
+    !fixtureMode && systemPickerAnswers(config.platform, process.getSystemVersion());
+
   const sharePicks = sharePicking<WebContents, CapturedSource>({
-    systemPicker: systemPickerAnswers(config.platform, process.getSystemVersion()),
-    screenRecording: async () => config.platform !== "darwin" || (await screenRecording()) === true,
-    list: () => listShareSources((windows) => guideHelper.owners(windows)),
+    systemPicker,
+    screenRecording: async () =>
+      fixtureMode || config.platform !== "darwin" || (await screenRecording()) === true,
+    list: () =>
+      fixtureSources?.list() ?? listShareSources((windows) => guideHelper.owners(windows)),
     agentName: () => liveCall()?.agentName,
     offer: (page, offer) =>
       isSharePickerOffer(offer) && windowPushes.push(page, PUSH.SHARE_PICKER, offer),
@@ -326,6 +335,8 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
 
     state.update({ voiceCall: call });
     callWindow.protect(call?.share !== undefined);
+
+    if (call === null) fixtureSources?.close();
 
     if (call?.stage !== VOICE_CALL_STAGE.LIVE) sharePicks.end();
     callPresence.callChanged(call !== null);
@@ -418,6 +429,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       ask: sharePicks.ask,
     });
     answerDisplayMedia(session.defaultSession, {
+      systemPicker,
       ownPanel,
       live: callLiveIn,
       picking: sharePicks,
@@ -569,6 +581,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       }
 
       sharePicks.end();
+      fixtureSources?.close();
       callWindow.closeForGood();
       permissionGuide.close();
       notificationPrompt.end();
