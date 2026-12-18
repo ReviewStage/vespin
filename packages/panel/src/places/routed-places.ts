@@ -10,7 +10,7 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { adminLinkFields, adminViewWords } from "../admin/routing.js";
 import {
   ADMIN_WORDS,
@@ -830,9 +830,9 @@ export function useWindowPlaceNow(): () => WindowPlace {
   const router = useRouter();
   const access = useRouteAccess();
 
-  return () => {
+  return useCallback(() => {
     const { pathname, href, search } = router.history.location;
 
     return windowPlaceOf(router.matchRoutes(pathname), access, href, search);
-  };
+  }, [router, access]);
 }
