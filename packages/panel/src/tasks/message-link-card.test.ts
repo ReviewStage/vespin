@@ -11,6 +11,7 @@ import { LINK_DESTINATION, type ReadLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { demoChatSent, demoChiefChat, demoReplyLands } from "@repo/host/fixture-inbox";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -462,4 +463,41 @@ test("no-op echo hover pills are suppressed when a chip has no extra metadata", 
   const chip = container.querySelector("[data-mention-ref]");
   expect(chip).not.toBeNull();
   expect(chip?.hasAttribute("data-carded")).toBe(false);
+});
+
+test("the demo's unscripted reply draws Continue in web and Download for Mac as links to the web app and the Mac download", async () => {
+  handState({});
+  const landed = Date.UTC(2026, 11, 18, 18, 0);
+  demoChatSent({ agentId: "agent-chief", clientKey: "visitor", text: "Write me a haiku" }, landed);
+  demoReplyLands("visitor");
+
+  const reply = demoChiefChat(
+    {
+      landed,
+      person: { userId: "user-ada", name: "Ada Lovelace" },
+      chief: { id: "agent-chief", name: "Chief of Staff" },
+      links: {
+        invitesTask: "",
+        invitesAgent: "",
+        pullRequest: "",
+        inbox: "",
+        roundingAgent: "",
+        releaseManager: "",
+      },
+    },
+    landed,
+  ).messages.find((each) => each.id === "visitor-reply");
+
+  const container = await mount(createElement(TranscriptWords, { text: reply?.text ?? "" }));
+
+  const links = [...container.querySelectorAll("a")].map((link) => [
+    link.textContent,
+    link.getAttribute("href"),
+  ]);
+
+  expect(links).toEqual([
+    ["Continue in web", "https://vespin.dev/app"],
+    ["Download for Mac", "https://vespin.dev/download"],
+  ]);
+  expect(container.querySelector("[data-mention-ref], [data-site-chip]")).toBeNull();
 });
