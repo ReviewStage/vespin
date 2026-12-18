@@ -67,10 +67,12 @@
         "scripts/*.ts",
         "server/feedback.mjs",
         "server/feedback.d.mts",
+        "playwright.config.ts",
+        "e2e/*.spec.ts",
         "vite.config.ts"
       ],
       "vite": false,
-      "project": ["src/**", "server/**", "scripts/**", "tests/**"],
+      "project": ["src/**", "server/**", "scripts/**", "tests/**", "e2e/**"],
       "ignoreDependencies": ["@repo/brand"]
     },
     "packages/*": {
