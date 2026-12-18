@@ -34,7 +34,7 @@ import { useSteadyDoor } from "../steady-door.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import {
   FeedManagerThreadTab,
-  FeedThreadStanding,
+  FeedThreadDoneKey,
   FeedThreadsProvider,
   InboxThreadTab,
   type ViewedThread,
@@ -369,8 +369,8 @@ const DrawnInbox = memo(function DrawnInbox({
         tab={paneTab}
         alone={split.crowded}
         findable={tasks.shown && threadFocused}
-        standing={
-          <FeedThreadStanding
+        doneKey={
+          <FeedThreadDoneKey
             tasks={tasks}
             agents={named}
             groups={shownGroups}

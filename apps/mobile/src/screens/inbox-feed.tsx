@@ -108,7 +108,6 @@ import {
   FeedCard,
   type FeedCardEarlier,
   type FeedCardMessage,
-  type FeedCardStanding,
   type FeedCatchUp,
   FeedList,
   type FeedListSection,
@@ -355,22 +354,12 @@ interface FeedDoors {
   readonly opened: (key: string) => void;
   readonly remind: Pick<ReturnType<typeof useRemind>, "removeDue">;
   readonly reminders: HeldReminders;
-  readonly settle: FeedSettleAction;
   readonly newLines: NewLineHolds;
   readonly shownReplies: ShownHolds;
   readonly earlierOpened: Set<string>;
 }
 
 type FeedSettleAction = (entry: PhoneFeedEntry) => RowAction | undefined;
-
-function feedStanding(entry: PhoneFeedEntry, doors: FeedDoors): FeedCardStanding | undefined {
-  const mark = feedEntryMark(entry, doors.readerId, Date.now());
-
-  if (mark === undefined) return undefined;
-  const { status, label, reason } = mark;
-
-  return { status, label, settled: reason, onPress: doors.settle(entry)?.onPress };
-}
 
 function needWords(
   entry: { readonly need?: FeedNeed | undefined },
@@ -897,7 +886,7 @@ function TaskThreadCard({
         title={storedTitle(item.title, links)}
         place={holderName(holder)}
         mark={holderMark(holder)}
-        standing={feedStanding(entry, doors)}
+        settled={feedEntryMark(entry, doors.readerId, Date.now())?.reason}
         unread={entry.unread}
         need={needWords(entry, reminder)}
         reminder={reminder}
@@ -1666,7 +1655,7 @@ function ManagerThreadCard({
         title={feedEntryTitle(entry, links) ?? name}
         place={name}
         mark={{ face: read.managerFace ?? undefined }}
-        standing={feedStanding(entry, doors)}
+        settled={feedEntryMark(entry, doors.readerId, Date.now())?.reason}
         unread={entry.unread}
         need={needWords(entry, reminder)}
         reminder={reminder}
@@ -2005,7 +1994,6 @@ export function InboxFeedList({
       opened,
       remind,
       reminders,
-      settle,
       newLines,
       shownReplies,
       earlierOpened,
@@ -2019,7 +2007,6 @@ export function InboxFeedList({
       opened,
       remind,
       reminders,
-      settle,
       newLines,
       shownReplies,
       earlierOpened,
