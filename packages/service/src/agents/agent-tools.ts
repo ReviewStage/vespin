@@ -1037,7 +1037,7 @@ export const START_AGENT_TOOL = {
     "It answers the agent's model, effort, permissionMode, and runsOn, whether named or your own. " +
     "The agent messages you when it finishes or needs you. " +
     "It carries the connected apps and MCP servers of the developer you work for, or on a " +
-    "teammate's Mac that teammate's, never those of whoever asked for the work. " +
+    "teammate's Mac that teammate's, whoever asked for the work. " +
     `A rejected model or effort lists the choices, which ${AGENT_TOOL.LIST_MODELS} lists beforehand. ` +
     "Use from to continue an agent that failed, ended, or ran out of context, again if need be, " +
     "or to fork one; that start copies its work and summarizes its transcript, so it may take a " +
