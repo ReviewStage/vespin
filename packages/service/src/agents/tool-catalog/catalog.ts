@@ -146,6 +146,7 @@ import { runScheduleWakeup, SCHEDULE_WAKEUP_TOOL } from "../coder-host/wakeup-to
 import {
   COMPUTER_TOOL,
   computerScreenshot,
+  computerToolOf,
   computerWatched,
   runComputerTool,
   storedComputerOutput,
@@ -502,6 +503,8 @@ const SENT_TEXT: ReadonlySet<string> = new Set(["text"]);
 
 const POSTED_BODY: ReadonlySet<string> = new Set(["body"]);
 
+const BROWSER_GATES = [TOOL_GATE.TASK, TOOL_GATE.SANDBOX] as const;
+
 const CATALOG = [
   served(
     INBOX_TOOLS.POST,
@@ -632,10 +635,15 @@ const CATALOG = [
       content: computerContent,
       watched: (result) => computerWatched(unparsedWire(result)),
       refused: machineCommandNotRun,
+      variant: (_experiments, open) =>
+        computerToolOf({
+          sandbox: open.has(TOOL_GATE.SANDBOX),
+          browser: BROWSER_GATES.every((gate) => open.has(gate)),
+        }),
     },
   ),
   served(BROWSER_TOOL, runAgentBrowser, {
-    gates: [TOOL_GATE.TASK, TOOL_GATE.SANDBOX],
+    gates: BROWSER_GATES,
     content: browserContent,
     refused: browserNotRun,
   }),
