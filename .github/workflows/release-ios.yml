@@ -56,14 +56,14 @@ jobs:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_P8_BASE64 }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_IOS_DSN: ${{ secrets.SENTRY_IOS_DSN }}
         run: |
           for secret_name in \
             APP_STORE_CONNECT_KEY_P8_BASE64 \
             APP_STORE_CONNECT_KEY_ID \
             APP_STORE_CONNECT_ISSUER_ID \
             SENTRY_AUTH_TOKEN \
-            SENTRY_DSN; do
+            SENTRY_IOS_DSN; do
             if [[ -z "${!secret_name:-}" ]]; then
               echo "error: required GitHub Actions secret is missing: $secret_name" >&2
               exit 1
@@ -103,7 +103,7 @@ jobs:
         working-directory: apps/mobile
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_IOS_DSN: ${{ secrets.SENTRY_IOS_DSN }}
         run: pnpm exec expo prebuild --platform ios --clean
 
       - name: Archive, export, and upload
@@ -115,7 +115,7 @@ jobs:
           SENTRY_ALLOW_FAILURE: "true"
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_DISABLE_XCODE_DEBUG_UPLOAD: "true"
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_IOS_DSN: ${{ secrets.SENTRY_IOS_DSN }}
         run: |
           set -o pipefail
           key_directory=$(mktemp -d "$RUNNER_TEMP/vespin-asc.XXXXXX")
