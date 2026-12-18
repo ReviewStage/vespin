@@ -41,17 +41,13 @@ Every member has a Chief of Staff: one chat that turns requests into tasks,
 starts agents on them, and follows their progress. Managers are long-lived
 agents that each own an area of your codebase and remember it between tasks.
 
-<p align="center">
-  <img src="apps/docs/images/managers-dark.png" alt="A Release manager's Overview in dark mode: two questions waiting on you, its five agents with their pull requests, its open tasks, and four pull requests, with each Manager's emoji face in the sidebar" width="800">
-</p>
-
 ### Tasks
 
 Each task gets its own agent, branch, and pull request. Agents keep the task's
 description and sub-tasks current as they work.
 
 <p align="center">
-  <img src="apps/docs/images/tasks-overview.png" alt="A task called Teammate invitations with five sub-tasks, two done, and two cloud agents working on it" width="800">
+  <img src="apps/docs/images/tasks-overview.png" alt="The Teammate invitations task in dark mode, in a Mac window on a Golden Gate wallpaper beside the sidebar: its status, priority, and assignee, the Release manager message it came from, two sub-tasks one of them done, two blocking tasks, and a cloud agent with its pull request, above the start of the description" width="800">
 </p>
 
 ### Inbox
@@ -60,7 +56,7 @@ Agents post a thread to your Inbox when they need a decision, a to-do, or a
 review. Answer in place and the agent continues.
 
 <p align="center">
-  <img src="apps/docs/images/inbox-dark.png" alt="The Vespin Inbox in dark mode, in its Feed view: questions from coding agents and the Release manager waiting under Needs your call, the first open with an agent asking who can withdraw an invite" width="800">
+  <img src="apps/docs/images/inbox-dark.png" alt="The Inbox in dark mode in its Focus view, in a Mac window on a Golden Gate wallpaper: one thread at a time, 1 of 13, where an agent asks who can withdraw a teammate invite with three options, one marked Recommended, and Skip and Done below it" width="800">
 </p>
 
 ## Supported agents
