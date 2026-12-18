@@ -125,8 +125,8 @@ export const PULL_REQUEST_EVIDENCE_TOOL = {
     "Write the How I checked this section of your pull request's description, so a reviewer on GitHub sees how you checked it: " +
     "a few short lines of what ran and what you clicked or reproduced, and the pictures and recordings you showed with " +
     `${AGENT_TOOL.SHOW_MEDIA}, by the ids it answered. Call it once the pull request is open, and again after a push that changes what you checked: ` +
-    "each call replaces the section and leaves the rest of the description alone. Pictures go up only where the repository has a " +
-    `\`${ASSETS_BRANCH}\` branch, where whoever can read the repository reads them, the whole world on a public one, and they stay in its history: ` +
+    "each call replaces the section and leaves the rest of the description alone. Pictures on a public repository go to a public file host where one is set up, " +
+    `and otherwise only where the repository has a \`${ASSETS_BRANCH}\` branch; whoever can read the repository reads them, the whole world on a public one, and they stay: ` +
     "post only pictures of the change itself on fixture or test data, never a transcript, a Slack message, a customer's or production data, " +
     "a credential, or a window of someone's Mac.",
   inputSchema: evidenceInputSchema,
