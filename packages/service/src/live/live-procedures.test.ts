@@ -51,6 +51,8 @@ import {
 } from "@repo/database/models/machine-command-store";
 import {
   deleteDroppedManagerChat,
+  editManagerSaid,
+  keepThreadReplySuggestion,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { pinManagerChat, pinMessage } from "@repo/database/models/manager-chat-pins";
@@ -125,6 +127,7 @@ import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire"
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origin-live";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
+import { AGENT_SUGGESTION_READ, agentSuggestionOfLive } from "@repo/features/agent-suggestion-live";
 import {
   AGENT_TRANSCRIPT_READ,
   TRANSCRIPT_HEAD,
@@ -259,6 +262,7 @@ import {
   TURN_STATUS,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { MockLanguageModelV4 } from "ai/test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   Clock,
@@ -277,6 +281,7 @@ import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
+import { suggestWith } from "../agents/coder-host/suggestion.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -927,6 +932,217 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         const sql = yield* SqlClient.SqlClient;
         assert.deepEqual(yield* sql.unsafe(statement.sql, [...statement.params]), []);
+      }),
+  );
+
+  it.effect(
+    "a Manager's thread reply gets a suggested next reply a member reads for that thread alone, never for a top-level line or a coding agent, until someone answers in the thread",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const teammate = yield* openUser;
+        const stranger = yield* openUser;
+        const workspaceId = yield* openWorkspace(dana);
+        yield* joinWorkspace(workspaceId, teammate);
+        yield* openWorkspace(stranger);
+
+        const { agent: manager } = Option.getOrThrow(
+          yield* createAgent(dana, {
+            taskId: null,
+            workspaceId,
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: null,
+            descriptionSnapshot: null,
+            prompt: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            kind: AGENT_KIND.MANAGER,
+          }),
+        );
+
+        const task = yield* startTask(dana, { name: "Relay invitations" });
+
+        const { agent: coder } = Option.getOrThrow(
+          yield* createAgent(dana, {
+            taskId: task.id,
+            descriptionSnapshot: null,
+            prompt: "Fix the invitations.",
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: "acme/relay",
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          }),
+        );
+
+        const db = yield* Database;
+        const now = yield* Clock.currentTimeMillis;
+
+        const settledTurnOf = (conversationId: string) =>
+          Effect.map(
+            db
+              .insert(turns)
+              .values({
+                userId: dana,
+                conversationId,
+                origin: TURN_ORIGIN.TYPED,
+                status: TURN_STATUS.SETTLED,
+                queuedAt: new Date(now),
+                settledAt: new Date(now),
+              })
+              .returning({ id: turns.id }),
+            ([row]) => row?.id ?? assert.fail("the turn was not written"),
+          );
+
+        const turnId = yield* settledTurnOf(manager.conversationId);
+        const coderTurnId = yield* settledTurnOf(coder.conversationId);
+
+        const say = (
+          id: string,
+          text: string,
+          inReplyTo: string | null,
+          author: { readonly turnId: string | null; readonly person: boolean },
+          at: number,
+        ) =>
+          writeManagerChatMessage(dana, {
+            agentId: manager.id,
+            id,
+            clientKey: randomUUID(),
+            authorKind: author.person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+            authorUserId: author.person ? dana : null,
+            authorName: author.person ? "Dana" : "Product",
+            text,
+            attachments: [],
+            inReplyTo,
+            broadcast: false,
+            turnId: author.turnId,
+            lineId: null,
+            now: new Date(now + at),
+          });
+
+        const person = { turnId: null, person: true };
+        const managerTurn = { turnId, person: false };
+        yield* say("root0001", "Ship the invitations fix tonight.", null, person, 0);
+        yield* say(
+          "reply001",
+          "The fix is pushed. Open the pull request?",
+          "root0001",
+          managerTurn,
+          1,
+        );
+        yield* say("top00001", "I also started a coding agent on the docs.", null, managerTurn, 2);
+
+        const prompts: string[] = [];
+
+        const model = new MockLanguageModelV4({
+          doGenerate: async (options) => {
+            prompts.push(
+              options.prompt
+                .flatMap((message) =>
+                  message.role === "user"
+                    ? message.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
+                    : [],
+                )
+                .join("\n"),
+            );
+
+            return {
+              content: [{ type: "text" as const, text: '"Yes, open it as ready for review."' }],
+              finishReason: { unified: "stop" as const, raw: "end_turn" },
+              usage: {
+                inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+                outputTokens: { total: 1, text: 1, reasoning: 0 },
+              },
+              warnings: [],
+            };
+          },
+        });
+
+        const settled = (conversationId: string, id: string) => ({
+          userId: dana,
+          conversationId,
+          turnId: id,
+          status: TURN_STATUS.SETTLED,
+          failure: null,
+          failureDetail: null,
+          ranMs: 0,
+        });
+
+        yield* suggestWith(model, settled(coder.conversationId, coderTurnId), Option.some(coder));
+        expect(prompts).toHaveLength(0);
+
+        yield* suggestWith(model, settled(manager.conversationId, turnId), Option.some(manager));
+        expect(prompts).toHaveLength(1);
+        expect(prompts[0]).toContain("Dana: Ship the invitations fix tonight.");
+        expect(prompts[0]).toContain("Manager: The fix is pushed. Open the pull request?");
+        expect(prompts[0]).not.toContain("coding agent on the docs");
+
+        const path = "/api/live/agent-suggestion";
+
+        const suggestionFor = (bearer: string, root: string) =>
+          Effect.map(askTask({ bearer, taskId: manager.id, path }), ({ body }) =>
+            agentSuggestionOfLive(
+              Schema.decodeUnknownSync(AGENT_SUGGESTION_READ.answer)(body).queries.suggestion
+                .rows ?? [],
+              root,
+            ),
+          );
+
+        expect(yield* suggestionFor(teammate, "root0001")).toEqual({
+          threadRoot: "root0001",
+          text: "Yes, open it as ready for review.",
+        });
+
+        expect(yield* suggestionFor(teammate, "top00001")).toBeNull();
+
+        for (const refused of [
+          { bearer: stranger, taskId: manager.id, path },
+          { bearer: dana, taskId: coder.id, path },
+        ]) {
+          expect(yield* askTask(refused)).toEqual({
+            status: HOSTED_HTTP_STATUS.NOT_FOUND,
+            body: { error: HOSTED_API_ERROR.NOT_FOUND },
+          });
+        }
+
+        const readBeforeEdit = new Date(now + 3);
+
+        yield* editManagerSaid({
+          userId: dana,
+          managerId: manager.id,
+          messageId: "reply001",
+          text: "The fix is pushed and the pull request is open.",
+          now: new Date(now + 4),
+        });
+
+        expect(yield* suggestionFor(dana, "root0001")).toBeNull();
+
+        yield* keepThreadReplySuggestion({
+          agentId: manager.id,
+          root: "root0001",
+          messageId: "reply001",
+          readAt: readBeforeEdit,
+          suggestion: "Yes, open it as ready for review.",
+        });
+
+        expect(yield* suggestionFor(dana, "root0001")).toBeNull();
+
+        yield* keepThreadReplySuggestion({
+          agentId: manager.id,
+          root: "root0001",
+          messageId: "reply001",
+          readAt: new Date(now + 5),
+          suggestion: "Thanks, I'll review it.",
+        });
+
+        expect(yield* suggestionFor(dana, "root0001")).toEqual({
+          threadRoot: "root0001",
+          text: "Thanks, I'll review it.",
+        });
+
+        yield* say("reply002", "Wait, one more test first.", "root0001", person, 6);
+        expect(yield* suggestionFor(dana, "root0001")).toBeNull();
       }),
   );
 

@@ -60,6 +60,7 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_TASK_PAGES: "/api/live/task-pages",
   LIVE_AGENT_PAGES: "/api/live/agent-pages",
   LIVE_AGENT_ORIGIN: "/api/live/agent-origin",
+  LIVE_AGENT_SUGGESTION: "/api/live/agent-suggestion",
   LIVE_TASK_HISTORY: "/api/live/task-history",
   LIVE_TASK_COMMENTS: "/api/live/task-comments",
   LIVE_MEDIA_COMMENTS: "/api/live/media-comments",
