@@ -176,10 +176,13 @@ export const pruneUnusedVercelWorkspaceSeeds = Effect.fn("web/pruneUnusedVercelW
       (seed) =>
         Effect.gen(function* () {
           yield* vercelSnapshots.deleteSnapshot(seed.snapshotId);
-          yield* forgetWorkspaceSeed(seed.organizationId, seed.snapshotId);
-          yield* forgetAllWorkspaceDriveRepositories(seed.organizationId, home);
+          const forgotten = yield* forgetWorkspaceSeed(seed.organizationId, seed.snapshotId);
 
-          return true;
+          if (forgotten) {
+            yield* forgetAllWorkspaceDriveRepositories(seed.organizationId, home);
+          }
+
+          return forgotten;
         }).pipe(
           Effect.catch((failure) =>
             Effect.as(
@@ -291,4 +294,27 @@ export const pruneSupersededVercelBaseSnapshots = Effect.fn(
   );
 
   return results.filter(Boolean).length;
+});
+
+const subStepCaught = (
+  name: string,
+  run: Effect.Effect<number, unknown, VercelRetentionServices>,
+) =>
+  run.pipe(
+    Effect.tap((count) =>
+      count > 0 ? Effect.logInfo(`vercel retention ${name}: ${count} cleaned`) : Effect.void,
+    ),
+    Effect.catch((failure) =>
+      Effect.as(Effect.logWarning(`vercel retention ${name} failed: ${failureKind(failure)}`), 0),
+    ),
+  );
+
+export const reapVercelRetention = Effect.fn("web/reapVercelRetention")(function* (
+  now: number,
+): Effect.fn.Return<number, unknown, VercelRetentionServices> {
+  const drives = yield* subStepCaught("drives", reapOrphanedVercelDrives(now));
+  const seeds = yield* subStepCaught("workspaceSeeds", pruneUnusedVercelWorkspaceSeeds(now));
+  const bases = yield* subStepCaught("baseSnapshots", pruneSupersededVercelBaseSnapshots(now));
+
+  return drives + seeds + bases;
 });
