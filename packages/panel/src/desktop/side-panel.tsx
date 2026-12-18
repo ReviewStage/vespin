@@ -183,6 +183,7 @@ import {
   tabLook,
 } from "../tasks/tab-look.js";
 import { COLUMN, type Column, type ColumnKeysHeard } from "../tasks/tab-press.js";
+import { PagePlaceMentions } from "../tasks/task-mentions.js";
 import {
   type FixedSidePanelTab,
   PULL_REQUEST_VIEW,
@@ -1905,11 +1906,13 @@ function TaskPagePane({
   );
 
   return (
-    <PagePane
-      {...pane}
-      comments={control === undefined ? undefined : { control, doors }}
-      dock={<PageAskDock pageId={pageId} agents={agents} />}
-    />
+    <PagePlaceMentions place={pane.place}>
+      <PagePane
+        {...pane}
+        comments={control === undefined ? undefined : { control, doors }}
+        dock={<PageAskDock pageId={pageId} agents={agents} />}
+      />
+    </PagePlaceMentions>
   );
 }
 
