@@ -25,7 +25,11 @@ export const INBOX_PICTURE_IN_WORDS = new RegExp(
 
 const SCHEMED = /^[A-Za-z][A-Za-z0-9+.-]*:/u;
 
-const TITLE_CLOSE: Readonly<Record<string, string>> = { '"': '"', "'": "'", "(": ")" };
+const TITLE_CLOSE: ReadonlyMap<string, string> = new Map([
+  ['"', '"'],
+  ["'", "'"],
+  ["(", ")"],
+]);
 
 function blanksEndAt(text: string, from: number): number {
   let at = from;
@@ -43,7 +47,7 @@ function blanksEndAt(text: string, from: number): number {
 
 function pictureClosedAt(text: string, from: number): number | undefined {
   let at = blanksEndAt(text, from);
-  const close = TITLE_CLOSE[text[at] ?? ""];
+  const close = TITLE_CLOSE.get(text[at] ?? "");
 
   if (close !== undefined && at > from) {
     at += 1;
@@ -52,6 +56,7 @@ function pictureClosedAt(text: string, from: number): number | undefined {
       if (at >= text.length || text[at] === "\n" || (close === ")" && text[at] === "(")) {
         return undefined;
       }
+
       at += text[at] === "\\" ? 2 : 1;
     }
 
