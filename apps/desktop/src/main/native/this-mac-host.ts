@@ -50,6 +50,8 @@ const KILL_GRACE = Duration.seconds(1);
 
 const INSTALL_WITHIN = Duration.minutes(10);
 
+const VM_FOLDER_CHECK_WITHIN = Duration.seconds(10);
+
 const machine = Effect.sync(() => ({
   name: DARWIN_HOST.deviceName(),
   platform: DARWIN_HOST.platform,
@@ -85,6 +87,7 @@ const completed = (
   args: readonly string[],
   input?: string,
   env?: Readonly<Record<string, string>>,
+  within: Duration.Duration = INSTALL_WITHIN,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -107,10 +110,10 @@ const completed = (
         : Result.fail(said.trim() || `${command} ${args.join(" ")} exited ${Number(code)}`);
     }),
   ).pipe(
-    Effect.timeoutOption(INSTALL_WITHIN),
+    Effect.timeoutOption(within),
     Effect.map(
       Option.getOrElse(() =>
-        Result.fail<string>(`${command} did not answer in ${Duration.format(INSTALL_WITHIN)}`),
+        Result.fail<string>(`${command} did not answer in ${Duration.format(within)}`),
       ),
     ),
     Effect.catch((failure) => Effect.succeed(Result.fail(`${command}: ${String(failure)}`))),
@@ -334,7 +337,14 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
 
       return chosen.canceled ? undefined : chosen.filePaths[0];
     }),
-    vmFolderChecked: (folder) => completed(smolvmLauncher, [VM_FOLDER_CHECK, folder]),
+    vmFolderChecked: (folder) =>
+      completed(
+        smolvmLauncher,
+        [VM_FOLDER_CHECK, folder],
+        undefined,
+        undefined,
+        VM_FOLDER_CHECK_WITHIN,
+      ),
     vmFiles: vmFilesKept(path.join(os.homedir(), facts.host.stateFolder)).pipe(
       Effect.provide(NodeFileSystem.layer),
     ),

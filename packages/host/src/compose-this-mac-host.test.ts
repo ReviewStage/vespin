@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { HOSTED_SERVICE_PATH, type OwnEnrollOutcome } from "@repo/features";
@@ -362,7 +362,7 @@ const STANDING = { deviceId: KEPT_ID, deviceSecret: OLD_SECRET, serviceOrigin: S
 const ANOTHER_ACCOUNTS = { failure: "not-found", anotherAccount: true } as const;
 
 it.effect(
-  "moving VM files restarts this Mac's host on the chosen folder and deletes the old files, where a folder macOS can't hold them on changes nothing",
+  "moving VM files restarts this Mac's host on the chosen folder and deletes only the old VM files, where a folder macOS can't hold them, or another name for the same folder, changes nothing",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -400,6 +400,33 @@ it.effect(
         expect(yield* fileSystem.exists(oldDisk)).toBe(false);
         expect(yield* fileSystem.exists(drive)).toBe(true);
         expect(mac.held()?.vmFiles).toEqual({ folder: drive, chosen: true });
+
+        const kept = join(drive, basename(stateRoot), "notes.txt");
+
+        const driveDisk = join(
+          drive,
+          basename(stateRoot),
+          "machines",
+          "vms",
+          "agent-a",
+          "storage.raw",
+        );
+
+        const alias = join(dirname(stateRoot), "alias");
+
+        yield* fileSystem.makeDirectory(dirname(driveDisk), { recursive: true });
+        yield* fileSystem.writeFileString(driveDisk, "disk");
+        yield* fileSystem.writeFileString(kept, "the member's own");
+        yield* fileSystem.symlink(drive, alias);
+
+        expect(yield* mac.moveVmFiles(alias, true)).toEqual({ done: true });
+        expect(yield* chosenVmFolderRead(stateRoot)).toBe(alias);
+        expect(yield* fileSystem.exists(driveDisk)).toBe(true);
+
+        expect(yield* mac.moveVmFiles(null, true)).toEqual({ done: true });
+        expect(yield* chosenVmFolderRead(stateRoot)).toBeUndefined();
+        expect(yield* fileSystem.exists(driveDisk)).toBe(false);
+        expect(yield* fileSystem.readFileString(kept)).toBe("the member's own");
       }).pipe(Effect.provide(FILES)),
     ),
 );

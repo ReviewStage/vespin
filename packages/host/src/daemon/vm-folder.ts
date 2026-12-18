@@ -1,5 +1,5 @@
 import path from "node:path";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { hostVmsBootProofForgotten } from "./host-vms.js";
 import {
@@ -13,12 +13,24 @@ const PARTIAL = ".partial";
 
 const VMS_NOT_STOPPED = "its VMs did not stop, so their files were kept";
 
-function vmFilesOverlap(one: SmolvmPlaces, other: SmolvmPlaces): boolean {
+const UNRESOLVED = "its folder could not be read, so its files were kept";
+
+const vmFilesResolved = Effect.fnUntraced(function* (places: SmolvmPlaces) {
+  const fileSystem = yield* FileSystem.FileSystem;
+
+  const holder = yield* fileSystem.realPath(path.dirname(places.vmFiles));
+
+  return path.join(holder, path.basename(places.vmFiles));
+});
+
+const vmFilesOverlap = Effect.fnUntraced(function* (one: SmolvmPlaces, other: SmolvmPlaces) {
+  const [first, second] = yield* Effect.all([vmFilesResolved(one), vmFilesResolved(other)]);
+
   const within = (inner: string, outer: string) =>
     inner === outer || inner.startsWith(`${outer}${path.sep}`);
 
-  return within(one.vmFiles, other.vmFiles) || within(other.vmFiles, one.vmFiles);
-}
+  return within(first, second) || within(second, first);
+});
 
 const chosenVmFolderWritten = Effect.fnUntraced(function* (
   places: SmolvmPlaces,
@@ -36,10 +48,8 @@ const chosenVmFolderWritten = Effect.fnUntraced(function* (
 const vmFilesRemoved = Effect.fnUntraced(function* (places: SmolvmPlaces) {
   const fileSystem = yield* FileSystem.FileSystem;
 
-  const gone =
-    places.chosenVmFolder === undefined ? [places.machines, places.cacheDisks] : [places.vmFiles];
-
-  for (const folder of gone) yield* fileSystem.remove(folder, { recursive: true, force: true });
+  for (const folder of [places.machines, places.cacheDisks])
+    yield* fileSystem.remove(folder, { recursive: true, force: true });
 });
 
 export const vmFilesKept = Effect.fnUntraced(function* (stateRoot: string) {
@@ -59,7 +69,13 @@ export const vmFilesMoved = Effect.fnUntraced(function* (input: {
   yield* chosenVmFolderWritten(next, input.folder);
   yield* Effect.ignore(hostVmsBootProofForgotten(input.stateRoot));
 
-  if (!input.deleteOld || vmFilesOverlap(before, next)) return undefined;
+  if (!input.deleteOld) return undefined;
+
+  const overlap = yield* vmFilesOverlap(before, next).pipe(Effect.option);
+
+  if (Option.isNone(overlap)) return UNRESOLVED;
+
+  if (overlap.value) return undefined;
 
   if (!input.vmsStopped) return VMS_NOT_STOPPED;
 

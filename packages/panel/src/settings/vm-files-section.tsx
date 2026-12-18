@@ -83,6 +83,7 @@ function moveQuestion(asked: MoveAsked | undefined) {
   return {
     title: asked?.folder === null ? "Move VM files back to your home folder?" : "Move VM files?",
     body: `Agents running on this Mac stop now. From now on, VMs keep their files in ${asked?.shown ?? ""} and start fresh on their next run. Nothing is copied over.`,
+    bodyReplayMasked: true,
     verb: "Move VM Files",
     running: "Moving",
     loss: CONFIRM_LOSS.IRREVERSIBLE,
@@ -206,7 +207,11 @@ function VmFilesRows({ vmFiles }: { vmFiles: AppThisMacVmFiles }): React.JSX.Ele
         />
       )}
       <ConfirmDialog open confirm={confirm} question={moveQuestion(asked)}>
-        <Checkbox checked={deleteOld} onChange={setDeleteOld} detail={vmFiles.folder}>
+        <Checkbox
+          checked={deleteOld}
+          onChange={setDeleteOld}
+          detail={<ReplayPrivate>{vmFiles.folder}</ReplayPrivate>}
+        >
           {WORDS.DELETE_OLD}
         </Checkbox>
       </ConfirmDialog>
