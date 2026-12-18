@@ -150,7 +150,7 @@ import {
   usePageReview,
 } from "./page-review.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
-import { settlePageComment, usePageCommentAsk } from "./page-section-ask.js";
+import { type PageCommentAsk, settlePageComment, usePageCommentAsk } from "./page-section-ask.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { usePageZoom } from "./page-zoom.js";
 import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
@@ -891,15 +891,23 @@ function PagePaneBody({
 
   const commentAsk = usePageCommentAsk(page.id);
   const askedThread = threads?.find((thread) => thread.id === commentAsk?.threadId);
-  const { setOpen } = commenting;
+  const [heardAsk, setHeardAsk] = useState<PageCommentAsk | undefined>(undefined);
 
-  useEffect(() => {
-    if (commentAsk === undefined || askedThread === undefined) return;
-    settlePageComment(commentAsk);
+  if (commentAsk !== undefined && askedThread !== undefined && heardAsk !== commentAsk) {
+    setHeardAsk(commentAsk);
     setShowing(undefined);
     setCommentsFilter(openThread(askedThread) ? COMMENTS_FILTER.OPEN : COMMENTS_FILTER.RESOLVED);
-    setOpen([askedThread.id]);
-  }, [commentAsk, askedThread, setOpen]);
+    commenting.setOpen([askedThread.id]);
+  }
+
+  useEffect(() => {
+    if (heardAsk !== undefined) settlePageComment(heardAsk);
+  }, [heardAsk]);
+
+  const linkedOpen =
+    heardAsk !== undefined && commenting.open?.includes(heardAsk.threadId) === true;
+
+  const columnShown = commenting.column || (pins.hidden && linkedOpen);
 
   const copyWithToast = useCopyToast();
   const queryClient = useQueryClient();
@@ -914,7 +922,7 @@ function PagePaneBody({
   const source = showingSource || sourceQuery.isSuccess ? sourceRead(sourceQuery) : undefined;
   const toggleLabel = showingSource ? "View page" : "View source";
   const toggleView = () => setView(showingSource ? PAGE_VIEW.PAGE : PAGE_VIEW.SOURCE);
-  const commentsLabel = commenting.column ? "Hide comments" : "Show comments";
+  const commentsLabel = columnShown ? "Hide comments" : "Show comments";
 
   const unreadThreads =
     comments === undefined ? 0 : unreadComments(comments.control.threads, comments.doors.me);
@@ -1123,7 +1131,7 @@ function PagePaneBody({
                 </CornerCount>
               }
               label={unreadLabel(commentsLabel, unreadThreads)}
-              aria-expanded={commenting.column}
+              aria-expanded={columnShown}
               onClick={commenting.toggleColumn}
             />
           </Tooltip>
@@ -1190,7 +1198,7 @@ function PagePaneBody({
                   picking={commenting.picking}
                   pending={commenting.pending}
                   open={commenting.open}
-                  floats={!commenting.column}
+                  floats={!columnShown}
                   pinsHidden={pins.hidden}
                   onOpen={commenting.setOpen}
                   onHint={setHinted}
@@ -1211,7 +1219,7 @@ function PagePaneBody({
               <PageOutline outline={outline} marks={outlineMarks} />
             </PageFrame>
           )}
-          {comments === undefined || !commenting.column ? null : (
+          {comments === undefined || !columnShown ? null : (
             <aside
               className="page-comments-column"
               aria-label="Comments"
