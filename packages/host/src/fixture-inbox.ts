@@ -925,18 +925,15 @@ const INVITES_ITEMS: readonly InboxItem[] = [
             "",
             "It goes out with the digest, on the day [@Which day the digest goes out](https://vespin.dev/personal/inbox/81e2a425-6d9f-4ab7-92df-00000000000d) settled.",
             "",
-            `Grace left a question on the funnel page: ${mentionMarkdownLink(
-              "Expired invites",
-              linkOf(
-                {
-                  kind: LINK_DESTINATION.COMMENT,
-                  taskId: TASK.INVITES,
-                  pageId: FIXTURE_PAGE.id,
-                  threadId: EXPIRED_THREAD,
-                },
-                FIXTURE_WORKSPACE_SLUG,
-              ),
-            )}.`,
+            `Grace left a question on the funnel page: ${linkOf(
+              {
+                kind: LINK_DESTINATION.COMMENT,
+                taskId: TASK.INVITES,
+                pageId: FIXTURE_PAGE.id,
+                threadId: EXPIRED_THREAD,
+              },
+              FIXTURE_WORKSPACE_SLUG,
+            )}`,
             "",
             `For the launch: [@Relay on X](${LINKED.X_POST}), [@the invites walkthrough](${LINKED.VIDEO}), [@REL-42](${LINKED.ISSUE}) and [@Launch plan](${LINKED.PAGE}). Also [@OPS-7](${LINKED.UNCONNECTED_ISSUE}), [@Invite funnel](${LINKED.INSIGHT}), [@Invite copy](${LINKED.DOC}) and [@Relay's profile](${LINKED.X_ACCOUNT}).`,
           ].join("\n"),

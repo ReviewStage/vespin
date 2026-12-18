@@ -693,17 +693,17 @@ function PlaceChip({
   const openLink = useOpenLink();
   const held = useNamesOf(place);
   const known = read === undefined ? held : read(held);
-  const { name, under } = placeChipLook(place, label, known);
+  const { name, note } = placeChipLook(place, label, known);
 
   const glyph = (
     <PlaceGlyph place={place} name={name} workspace={workspace} known={known} doors={doors} />
   );
 
   const own =
-    under === undefined ? undefined : (
+    note === undefined ? undefined : (
       <HoverCard data-mention-card="">
         <HoverCardHead glyph={glyph} name={name} />
-        <HoverCardNote>{`In ${under}`}</HoverCardNote>
+        <HoverCardNote>{note}</HoverCardNote>
       </HoverCard>
     );
 

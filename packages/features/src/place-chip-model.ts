@@ -18,7 +18,7 @@ import { bareAddressesIn, type NumberedTaskIdOf } from "./mention-link.js";
 
 export interface PlaceChipLook {
   readonly name: string;
-  readonly under: string | undefined;
+  readonly note: string | undefined;
 }
 
 function taskOf(place: LinkDestination): string | undefined {
@@ -28,6 +28,12 @@ function taskOf(place: LinkDestination): string | undefined {
   return "taskId" in place ? place.taskId : undefined;
 }
 
+function commentPageTitle(place: LinkDestination, known: KnownNames): string | undefined {
+  return place.kind === LINK_DESTINATION.COMMENT && place.pageId !== undefined
+    ? known.pages.get(place.pageId)
+    : undefined;
+}
+
 export function placeChipLook(
   place: LinkDestination,
   label: string | undefined,
@@ -35,11 +41,14 @@ export function placeChipLook(
 ): PlaceChipLook {
   const taskId = taskOf(place);
   const under = taskId === undefined ? undefined : known.tasks.get(taskId);
+  const page = commentPageTitle(place, known);
   const entity = entityOfDestination(place);
   const { live, held } = entityName(entity, known, NOTHING_SAID);
   const name = (live ? (held ?? label) : (label ?? held)) ?? entityKindName(entity.kind);
 
-  return { name, under };
+  if (under === undefined) return { name, note: undefined };
+
+  return { name, note: page === undefined ? `In ${under}` : `On ${page} · In ${under}` };
 }
 
 export function heldChipName(

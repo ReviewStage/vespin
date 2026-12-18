@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, test } from "vitest";
+import type { KnownNames } from "./entity-kind.js";
 import { LINK_DESTINATION, linkOf } from "./link-grammar.js";
 import {
   decodeMention,
@@ -9,6 +10,7 @@ import {
   MENTION_KIND,
   slackUserMention,
 } from "./mention-link.js";
+import { placeChipLook } from "./place-chip-model.js";
 
 test("a Slack user whose photo address runs past a link's bound is written without it", () => {
   const avatar = `https://avatars.slack-edge.com/${"a".repeat(2_100)}.png`;
@@ -63,5 +65,24 @@ test("a comment's link is a comment chip on the page its thread is on, never its
     kind: LINK_CHIP.PLACE,
     link: { workspace: "stage", place: onDescription },
     name: undefined,
+  });
+
+  const known: KnownNames = {
+    tasks: new Map([[taskId, "Teammate invitations"]]),
+    agents: new Map(),
+    agentModels: new Map(),
+    pages: new Map([[pageId, "Invite funnel"]]),
+    inboxItems: new Map(),
+    people: new Map(),
+    automations: new Map(),
+  };
+
+  expect(placeChipLook(onPage, "Comment", known)).toEqual({
+    name: "Comment on Invite funnel",
+    note: "On Invite funnel · In Teammate invitations",
+  });
+  expect(placeChipLook(onDescription, undefined, known)).toEqual({
+    name: "Comment",
+    note: "In Teammate invitations",
   });
 });
