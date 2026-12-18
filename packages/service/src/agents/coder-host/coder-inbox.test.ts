@@ -215,6 +215,8 @@ const input = (value: WireBoundaryInput) => unparsedWire(value);
 
 const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
+const CHAT_EMBEDS = { lead: "Not sent:", pdf: false } as const;
+
 const sandboxHolding =
   (path: string, bytes: Uint8Array): InboxSandboxDoor =>
   () =>
@@ -302,7 +304,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
 
           assert.equal(
             refusalOf(yield* post(agent, drawing)),
-            `${KEPT_PICTURE_REFUSAL.UNREACHED} ${id}`,
+            `Not posted: a picture ${KEPT_PICTURE_REFUSAL.UNREACHED} ${id}`,
           );
         }
 
@@ -364,7 +366,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
 
         expect(new Uint8Array(blobs.bytesOf(Option.getOrThrow(copy).body))).toEqual(before);
 
-        const own = yield* withAttachmentUploads(bodyFiles(teammate, drawing.body, noSandbox));
+        const own = yield* withAttachmentUploads(
+          bodyFiles(teammate, drawing.body, noSandbox, CHAT_EMBEDS),
+        );
 
         expect(
           Result.getOrThrow(own).files.map((file) => ({
@@ -404,8 +408,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const ownId = yield* keptBeside(agent, window, false);
         const theirsId = yield* keptBeside(teammate, pngBytes(4, 3, 6), false);
         const own = `![Epic's error](${ownId} "After Purchase")`;
-
-        const read = yield* withAttachmentUploads(bodyFiles(agent, own, noSandbox));
+        const read = yield* withAttachmentUploads(bodyFiles(agent, own, noSandbox, CHAT_EMBEDS));
 
         expect(
           Result.getOrThrow(read).files.map((file) => ({
@@ -415,11 +418,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         ).toEqual([{ path: ownId, bytes: window }]);
 
         const theirs = yield* withAttachmentUploads(
-          bodyFiles(agent, `${own}\n\n![Theirs](${theirsId})`, noSandbox),
+          bodyFiles(agent, `${own}\n\n![Theirs](${theirsId})`, noSandbox, CHAT_EMBEDS),
         );
 
-        expect(Result.isFailure(theirs) ? theirs.failure : undefined).toBe(
-          `${KEPT_PICTURE_REFUSAL.UNREACHED} ${theirsId}`,
+        expect(theirs).toEqual(
+          Result.fail(`Not sent: a picture ${KEPT_PICTURE_REFUSAL.UNREACHED} ${theirsId}`),
         );
       }),
   );

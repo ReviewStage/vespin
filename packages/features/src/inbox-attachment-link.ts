@@ -25,8 +25,20 @@ export const INBOX_PICTURE_IN_WORDS = new RegExp(
 
 const SCHEMED = /^[A-Za-z][A-Za-z0-9+.-]*:/u;
 
+const TITLE_CLOSE: ReadonlyMap<string, string> = new Map([
+  ['"', '"'],
+  ["'", "'"],
+  ["(", ")"],
+]);
+
 function blanksEndAt(text: string, from: number): number {
   let at = from;
+
+  while (text[at] === " " || text[at] === "\t") at += 1;
+
+  if (text[at] === "\r") at += 1;
+
+  if (text[at] === "\n") at += 1;
 
   while (text[at] === " " || text[at] === "\t") at += 1;
 
@@ -35,13 +47,16 @@ function blanksEndAt(text: string, from: number): number {
 
 function pictureClosedAt(text: string, from: number): number | undefined {
   let at = blanksEndAt(text, from);
-  const quote = text[at];
+  const close = TITLE_CLOSE.get(text[at] ?? "");
 
-  if (quote === '"' || quote === "'") {
+  if (close !== undefined && at > from) {
     at += 1;
 
-    while (text[at] !== quote) {
-      if (at >= text.length || text[at] === "\n") return undefined;
+    while (text[at] !== close) {
+      if (at >= text.length || text[at] === "\n" || (close === ")" && text[at] === "(")) {
+        return undefined;
+      }
+
       at += text[at] === "\\" ? 2 : 1;
     }
 
@@ -102,16 +117,23 @@ export function inboxPictureDestination(destination: string): string {
   return destination.startsWith("<") ? destination.slice(1, -1) : destination;
 }
 
-export function inboxSandboxPicturePaths(text: string): readonly string[] {
-  const paths = new Set<string>();
+export function closedPictureDestinations(text: string): readonly string[] {
+  const destinations = new Set<string>();
 
   for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
-    const path = inboxPictureDestination(match[2] ?? "");
+    const destination = inboxPictureDestination(match[2] ?? "");
+    const closed = pictureClosedAt(text, match.index + match[0].length);
 
-    if (path !== "" && !SCHEMED.test(path) && !insideCode(text, match.index)) paths.add(path);
+    if (destination !== "" && closed !== undefined && !insideCode(text, match.index)) {
+      destinations.add(destination);
+    }
   }
 
-  return [...paths];
+  return [...destinations];
+}
+
+export function inboxSandboxPicturePaths(text: string): readonly string[] {
+  return closedPictureDestinations(text).filter((path) => !SCHEMED.test(path));
 }
 
 export interface PicturesCut {

@@ -31,6 +31,21 @@ describe("inboxSandboxPicturePaths", () => {
       paths: ["/tmp/shared/plot.png"],
     },
     {
+      case: "a picture whose closing parenthesis stands on the next line",
+      written: "![diagram](shots/plan.png\n)",
+      paths: ["shots/plan.png"],
+    },
+    {
+      case: "a picture with a parenthesized title",
+      written: "![diagram](shots/plan.png (The plan))",
+      paths: ["shots/plan.png"],
+    },
+    {
+      case: "no picture where its destination's parenthesis never closes",
+      written: "See ![diagram](shots/missing.png and the notes ![plan](shots/plan.png)",
+      paths: ["shots/plan.png"],
+    },
+    {
       case: "no picture where the alt text's brackets never close",
       written: "![Open [bracket](/tmp/shared/d.png)",
       paths: [],
@@ -45,5 +60,12 @@ describe("withoutSandboxPictures", () => {
     const written = `Pick one:\n\n![Option 1: [face] Author · Place [ws tile]](${ID} "Chip")\n\nThanks.`;
 
     expect(withoutSandboxPictures(written, (path) => path === ID)).toBe("Pick one:\n\n\n\nThanks.");
+  });
+
+  it("cuts a picture whose title is in parentheses and whose parenthesis closes on the next line", () => {
+    const written = "Before.\n\n![Plan](shots/plan.png (The plan)\n)\n\nAfter.";
+    expect(withoutSandboxPictures(written, (path) => path === "shots/plan.png")).toBe(
+      "Before.\n\n\n\nAfter.",
+    );
   });
 });
