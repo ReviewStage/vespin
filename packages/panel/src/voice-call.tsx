@@ -1,5 +1,13 @@
 import { callRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import {
+  PRODUCT_SHARE_STOPPED_BY,
+  PRODUCT_SHARE_SURFACE,
+  PRODUCT_SURFACE_EVENT,
+  type ProductShareStoppedBy,
+  type ProductShareSurface,
+  productElapsedSeconds,
+} from "@repo/features/analytics";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   VOICE_CALL_FAILURE,
@@ -12,8 +20,14 @@ import {
   type VoiceCallState,
   voiceCallSession,
 } from "@repo/features/voice-call-session";
+import {
+  STANDING_SHARE_SURFACE,
+  type StandingShareSurface,
+  VOICE_CALL_STAGE,
+} from "@repo/features/voice-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
+import { EXPERIMENT } from "@repo/settings";
 import { type CallLevel, type CallLevels, STATUS_TONE } from "@repo/ui";
 import { OPENAI_KEY_MISSING_NOTE } from "@repo/ui/microphone-access";
 import { useQueryClient } from "@tanstack/react-query";
@@ -27,6 +41,28 @@ import {
   useState,
 } from "react";
 import { sendAct } from "./act.js";
+import { appPlatform } from "./app-platform.js";
+import {
+  canShareWindow,
+  captureWindow,
+  SCREEN_SHARE_FAILURE,
+  SCREEN_SHARE_STAGE,
+  SCREEN_SHARE_STOPPED_BY,
+  type ScreenShare,
+  type ScreenShareState,
+  type ScreenShareStoppedBy,
+  type ShareFailed,
+  screenShare,
+  shareSenderOf,
+} from "./call/screen-share.js";
+import { type CallShareMark, SHARE_MARK_KIND } from "./call/share-marks.js";
+import {
+  changedInstruction,
+  SHARE_FAILURE_NOTE,
+  STOPPED_INSTRUCTION,
+  sharedInstruction,
+  stillSharingInstruction,
+} from "./call/share-words.js";
 import { useSteadyDoor } from "./steady-door.js";
 import { frameLevel } from "./tasks/frame-level.js";
 import {
@@ -35,7 +71,22 @@ import {
   useOpenMicrophone,
 } from "./tasks/use-open-microphone.js";
 import { showToast } from "./toast.js";
-import { appStateQuery, selectAppSettingsView } from "./use-app-state.js";
+import {
+  appStateQuery,
+  selectAppSettingsView,
+  selectExperiment,
+  useAppStateSlice,
+} from "./use-app-state.js";
+
+export interface VoiceCallShare {
+  readonly state: ScreenShareState<MediaStream>;
+  readonly name: string | undefined;
+  readonly blocked: boolean;
+  readonly start: () => void;
+  readonly change: () => void;
+  readonly stop: () => void;
+  readonly openSettings: (() => void) | undefined;
+}
 
 export interface VoiceCall {
   readonly call: VoiceCallState | undefined;
@@ -45,6 +96,8 @@ export interface VoiceCall {
   readonly setMicrophoneMuted: (muted: boolean) => void;
   readonly setSpeakerMuted: (muted: boolean) => void;
   readonly levels: CallLevels;
+  readonly share: VoiceCallShare | undefined;
+  readonly shareMarks: readonly CallShareMark[];
 }
 
 export type CallWhenStarted = (into: VoiceCallInto | undefined) => void;
@@ -70,6 +123,8 @@ interface Meters {
   voice: AnalyserNode | undefined;
 }
 
+const NO_SHARE_MARKS: readonly CallShareMark[] = [];
+
 const NO_CALL: VoiceCall = {
   call: undefined,
   start: () => undefined,
@@ -78,7 +133,35 @@ const NO_CALL: VoiceCall = {
   setMicrophoneMuted: () => undefined,
   setSpeakerMuted: () => undefined,
   levels: () => () => undefined,
+  share: undefined,
+  shareMarks: NO_SHARE_MARKS,
 };
+
+const SELECT_SCREEN_SHARE = selectExperiment(EXPERIMENT.SCREEN_SHARE);
+
+const IDLE_SHARE: ScreenShareState<MediaStream> = { stage: SCREEN_SHARE_STAGE.IDLE };
+
+const SHARE_SURFACE_COUNTED_AS = {
+  [STANDING_SHARE_SURFACE.WINDOW]: PRODUCT_SHARE_SURFACE.WINDOW,
+  [STANDING_SHARE_SURFACE.SCREEN]: PRODUCT_SHARE_SURFACE.SCREEN,
+  [STANDING_SHARE_SURFACE.TAB]: PRODUCT_SHARE_SURFACE.TAB,
+} as const satisfies Record<StandingShareSurface, ProductShareSurface>;
+
+const SHARE_STOPPED_COUNTED_AS = {
+  [SCREEN_SHARE_STOPPED_BY.MEMBER]: PRODUCT_SHARE_STOPPED_BY.MEMBER,
+  [SCREEN_SHARE_STOPPED_BY.OS]: PRODUCT_SHARE_STOPPED_BY.OS,
+  [SCREEN_SHARE_STOPPED_BY.CALL_END]: PRODUCT_SHARE_STOPPED_BY.CALL_END,
+} as const satisfies Record<ScreenShareStoppedBy, ProductShareStoppedBy>;
+
+const H264 = "video/h264";
+
+const VIDEO_SENDS = "sendonly";
+
+interface VideoOffer {
+  readonly offered: boolean;
+  readonly onSender: (sender: RTCRtpSender) => void;
+  readonly onReleased: (sender: RTCRtpSender) => void;
+}
 
 const VoiceCallContext = createContext<VoiceCall>(NO_CALL);
 
@@ -110,11 +193,28 @@ function analyzerOf(context: AudioContext, stream: MediaStream): AnalyserNode {
   return analyzer;
 }
 
+function preferH264(transceiver: RTCRtpTransceiver): void {
+  const codecs = RTCRtpReceiver.getCapabilities("video")?.codecs ?? [];
+  const h264 = codecs.filter((codec) => codec.mimeType.toLowerCase() === H264);
+
+  if (h264.length === 0) return;
+
+  try {
+    transceiver.setCodecPreferences([
+      ...h264,
+      ...codecs.filter((codec) => codec.mimeType.toLowerCase() !== H264),
+    ]);
+  } catch {
+    return;
+  }
+}
+
 async function connectWindow(
   open: () => Promise<OpenedMicrophone>,
   context: AudioContext | undefined,
   onMeters: (meters: Meters | undefined) => void,
   events: VoiceCallPeerEvents,
+  video: VideoOffer,
 ): Promise<VoiceCallConnected> {
   const opened = await open();
 
@@ -151,11 +251,19 @@ async function connectWindow(
   };
 
   for (const track of microphone.getTracks()) peer.addTrack(track, microphone);
+
+  const screen = video.offered
+    ? peer.addTransceiver("video", { direction: VIDEO_SENDS })
+    : undefined;
+
+  if (screen !== undefined) preferH264(screen);
   const channel = peer.createDataChannel(VOICE_EVENTS_CHANNEL);
   channel.onmessage = (message) => events.onMessage(String(message.data));
   channel.onopen = () => events.onChannelOpen();
   channel.onclose = () => events.onChannelClosed();
   onMeters(meters);
+
+  if (screen !== undefined) video.onSender(screen.sender);
 
   return {
     peer: {
@@ -175,7 +283,9 @@ async function connectWindow(
       silenceSpeaker: (muted) => {
         speaker.muted = muted;
       },
+      videoAccepted: () => screen?.currentDirection === VIDEO_SENDS,
       release: () => {
+        if (screen !== undefined) video.onReleased(screen.sender);
         peer.close();
 
         for (const track of microphone.getTracks()) track.stop();
@@ -226,18 +336,63 @@ function levelsOf(standing: { readonly current: Meters | undefined }): CallLevel
   };
 }
 
+function countShareStarted(surface: StandingShareSurface): void {
+  appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.CALL_SHARE_START, {
+    share_surface: SHARE_SURFACE_COUNTED_AS[surface],
+  });
+}
+
+function countShareStopped(by: ScreenShareStoppedBy, milliseconds: number): void {
+  appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.CALL_SHARE_STOP, {
+    share_stopped_by: SHARE_STOPPED_COUNTED_AS[by],
+    elapsed_seconds: productElapsedSeconds(milliseconds),
+  });
+}
+
+interface ShareTold {
+  pending: boolean;
+  name: string | undefined;
+}
+
+function sharedName(): string | undefined {
+  return appPlatform().sharedWindowName?.();
+}
+
+function retold(share: ScreenShare<MediaStream>, name: string | undefined): string | undefined {
+  const now = share.state();
+
+  if (now.stage === SCREEN_SHARE_STAGE.STARTING) return undefined;
+
+  return now.stage === SCREEN_SHARE_STAGE.SHARING
+    ? stillSharingInstruction(now.surface, name)
+    : STOPPED_INSTRUCTION;
+}
+
 export function VoiceCallProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const queryClient = useQueryClient();
   const openMicrophone = useOpenMicrophone();
+  const screenOn = useAppStateSlice(SELECT_SCREEN_SHARE);
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
   const meters = useRef<Meters | undefined>(undefined);
   const [levels] = useState(() => levelsOf(meters));
   const opener = useRef(openMicrophone);
   const pressed = useRef<AudioContext | undefined>(undefined);
+  const offersVideo = useRef(screenOn);
+  const videoSender = useRef<RTCRtpSender | undefined>(undefined);
+  const resumed = useRef<() => void>(() => undefined);
+  const [shareState, setShareState] = useState<ScreenShareState<MediaStream>>(IDLE_SHARE);
+  const [shareName, setShareName] = useState<string | undefined>(undefined);
+  const [blockedOn, setBlockedOn] = useState<string | undefined>(undefined);
+  const [shareMarks, setShareMarks] = useState<readonly CallShareMark[]>(NO_SHARE_MARKS);
+  const told = useRef<ShareTold>({ pending: false, name: undefined });
 
   useEffect(() => {
     opener.current = openMicrophone;
   }, [openMicrophone]);
+
+  useEffect(() => {
+    offersVideo.current = screenOn;
+  }, [screenOn]);
 
   const [session] = useState<VoiceCallSession>(() =>
     voiceCallSession({
@@ -252,6 +407,15 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
             if (made !== undefined || meters.current?.context === context) meters.current = made;
           },
           events,
+          {
+            offered: offersVideo.current === true && canShareWindow(),
+            onSender: (sender) => {
+              videoSender.current = sender;
+            },
+            onReleased: (sender) => {
+              if (videoSender.current === sender) videoSender.current = undefined;
+            },
+          },
         );
       },
       open: async ({ agentId, sdp, starter }) => {
@@ -277,16 +441,100 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
       onChange: setCall,
       onFailure: (failure, cause, words) =>
         toastCallFailure(words ?? VOICE_CALL_NOTE[failure], cause),
+      onResumed: () => resumed.current(),
     }),
   );
 
+  const [share] = useState<ScreenShare<MediaStream>>(() => {
+    const tell = (content: string) => {
+      told.current.pending = true;
+      session.instruct({ eventId: crypto.randomUUID(), content });
+    };
+
+    const mark = (made: (agentId: string) => CallShareMark) => {
+      const agentId = session.current()?.agentId;
+
+      if (agentId !== undefined) setShareMarks((marks) => [...marks, made(agentId)]);
+    };
+
+    return screenShare<MediaStreamTrack, MediaStream>({
+      capture: captureWindow,
+      sender: () =>
+        videoSender.current === undefined ? undefined : shareSenderOf(videoSender.current),
+      now: () => Date.now(),
+      onChange: setShareState,
+      onShared: (surface, changed) => {
+        const name = sharedName();
+        told.current.name = name;
+        setShareName(name);
+        tell(changed ? changedInstruction(surface, name) : sharedInstruction(surface, name));
+
+        if (changed) return;
+        countShareStarted(surface);
+        mark((agentId) => ({ kind: SHARE_MARK_KIND.SHARED, agentId, at: Date.now(), surface }));
+      },
+      onStopped: (by, milliseconds) => {
+        told.current.name = undefined;
+        setShareName(undefined);
+        tell(STOPPED_INSTRUCTION);
+        countShareStopped(by, milliseconds);
+        mark((agentId) => ({
+          kind: SHARE_MARK_KIND.STOPPED,
+          agentId,
+          at: Date.now(),
+          lengthMs: milliseconds,
+        }));
+      },
+      onFailed: (failed: ShareFailed) => {
+        if (failed.failure === SCREEN_SHARE_FAILURE.DENIED) return;
+
+        if (
+          failed.failure === SCREEN_SHARE_FAILURE.OS_BLOCKED &&
+          appPlatform().openScreenRecordingSettings !== undefined
+        ) {
+          return setBlockedOn(session.current()?.callId);
+        }
+
+        toastCallFailure(SHARE_FAILURE_NOTE[failed.failure], failed.name);
+      },
+    });
+  });
+
+  useEffect(() => {
+    resumed.current = () => {
+      if (!told.current.pending) return;
+      const content = retold(share, told.current.name);
+
+      if (content === undefined) return;
+      told.current.pending = !session.instruct({ eventId: crypto.randomUUID(), content });
+    };
+  }, [share, session]);
+
+  const shareable = call?.stage === VOICE_CALL_STAGE.LIVE && call.video;
+
+  useEffect(() => {
+    if (shareable) return;
+    share.stop(SCREEN_SHARE_STOPPED_BY.CALL_END);
+  }, [shareable, share]);
+
+  const sharing = shareState.stage !== SCREEN_SHARE_STAGE.IDLE;
+
+  useEffect(() => {
+    if (!sharing) return;
+    appPlatform().markSharing?.(true);
+
+    return () => appPlatform().markSharing?.(false);
+  }, [sharing]);
+
   const start = (into: VoiceCallInto) => {
     pressed.current = pressedContext();
+    told.current = { pending: false, name: undefined };
     session.start(into);
   };
 
   const startWhenStarted = (): CallWhenStarted => {
     pressed.current = pressedContext();
+    told.current = { pending: false, name: undefined };
     let land: CallWhenStarted = () => undefined;
     session.startLanding(
       new Promise((resolve) => {
@@ -310,6 +558,31 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
   const steadyStart = useSteadyDoor(start);
   const steadyStartWhenStarted = useSteadyDoor(startWhenStarted);
 
+  const shareOffered = shareable && screenOn === true && canShareWindow();
+  const blocked = blockedOn !== undefined && blockedOn === call?.callId;
+
+  const shareDoor = useMemo<VoiceCallShare | undefined>(
+    () =>
+      shareOffered
+        ? {
+            state: shareState,
+            name: shareName,
+            blocked,
+            start: () => {
+              setBlockedOn(undefined);
+              share.start();
+            },
+            change: share.change,
+            stop: () => share.stop(SCREEN_SHARE_STOPPED_BY.MEMBER),
+            openSettings:
+              appPlatform().openScreenRecordingSettings === undefined
+                ? undefined
+                : () => appPlatform().openScreenRecordingSettings?.(),
+          }
+        : undefined,
+    [shareOffered, shareState, shareName, blocked, share],
+  );
+
   const value = useMemo<VoiceCall>(
     () => ({
       call,
@@ -319,8 +592,10 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
       setMicrophoneMuted: session.setMicrophoneMuted,
       setSpeakerMuted: session.setSpeakerMuted,
       levels,
+      share: shareDoor,
+      shareMarks,
     }),
-    [call, steadyStart, steadyStartWhenStarted, session, levels],
+    [call, steadyStart, steadyStartWhenStarted, session, levels, shareDoor, shareMarks],
   );
 
   return <VoiceCallContext value={value}>{children}</VoiceCallContext>;

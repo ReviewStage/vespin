@@ -50,6 +50,9 @@ export interface AppPlatform {
   menuOffers?(commands: readonly AppCommand[]): void;
   handoff?(activity: HandoffActivity | null): void;
   voiceCall?(call: StandingCall | null): void;
+  markSharing?(sharing: boolean): void;
+  openScreenRecordingSettings?(): void;
+  sharedWindowName?(): string | undefined;
   stopImpersonating?(memberId: string): Promise<string | undefined>;
   askForNotifications?(): void;
   captureScreen?(rect: ScreenRect): Promise<CapturedScreen>;

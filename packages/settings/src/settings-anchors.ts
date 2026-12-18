@@ -72,6 +72,7 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.SANDBOX_INSTABOX]: "experiment-sandbox-instabox",
   [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: "experiment-chief-of-staff-rounds",
   [EXPERIMENT.SUGGESTED_REPLIES]: "experiment-suggested-replies",
+  [EXPERIMENT.SCREEN_SHARE]: "experiment-screen-share",
   ...bySyncSwitch((family) => family.anchor),
 } as const satisfies Record<Experiment, string>;
 
