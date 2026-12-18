@@ -994,7 +994,7 @@ The workspace's automations, or one in full with its runs.
 
 ### save_automation
 
-Creates an automation on a schedule, or a GitHub, Sentry, or Slack event, or changes one when given its `automationId`: what you leave out stays, and a new trigger replaces the old one whole. Webhook triggers are made in the app.
+Creates an automation on a schedule, or a GitHub, Sentry, or Slack event, or changes one when given its `automationId`: what you leave out stays, and a new trigger replaces the old one whole. Creating one takes `workspace`, `name`, `prompt`, `trigger`, `scope`, and `archiveSuccessful`, and also `repositories`, `model`, `effort`, and `runsOn` unless `agentId` hands every run to one agent. Webhook triggers are made in the app.
 
 | Input | Type | Description |
 | --- | --- | --- |
