@@ -42,7 +42,7 @@ export function DemoInviteDialog({
             {INVITE.WEB}
           </ButtonLink>
           <ButtonLink
-            variant={BUTTON_VARIANT.PRIMARY}
+            variant={BUTTON_VARIANT.INK}
             icon={<DownloadIcon />}
             href={DESKTOP_DOWNLOAD_URL}
           >
