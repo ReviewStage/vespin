@@ -42,9 +42,9 @@ jobs:
       - name: Check publish secrets
         env:
           IOS_OTA_SIGNING_PRIVATE_KEY: ${{ secrets.IOS_OTA_SIGNING_PRIVATE_KEY }}
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_IOS_DSN: ${{ secrets.SENTRY_IOS_DSN }}
         run: |
-          for secret_name in IOS_OTA_SIGNING_PRIVATE_KEY SENTRY_DSN; do
+          for secret_name in IOS_OTA_SIGNING_PRIVATE_KEY SENTRY_IOS_DSN; do
             if [[ -z "${!secret_name:-}" ]]; then
               echo "error: required GitHub Actions secret is missing: $secret_name" >&2
               exit 1
@@ -68,7 +68,7 @@ jobs:
       - name: Export the bundle
         working-directory: apps/mobile
         env:
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_IOS_DSN: ${{ secrets.SENTRY_IOS_DSN }}
         run: |
           rm -rf dist
           pnpm exec expo export --platform ios --output-dir dist --source-maps

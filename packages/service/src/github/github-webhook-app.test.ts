@@ -1182,7 +1182,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }),
   );
   it.effect(
-    "cancels only CI wakeups on check-failed and cancels all pending wakeups on merged or closed without skipping wakes",
+    "cancels only CI wakeups on check-failed, merged, or closed without skipping wakes",
     () =>
       Effect.gen(function* () {
         const pull: PullRequestFixture = {
@@ -1270,11 +1270,11 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
           ),
         ).toBe(1);
-        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(true);
 
         yield* bookAgentWakeup(agent.id, {
           at: due,
-          prompt: "Follow up on Slack if Dean has not replied",
+          prompt: "Check CI on PR #41",
         });
 
         const closedWake = endWake(false);

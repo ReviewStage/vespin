@@ -25,18 +25,17 @@ export function finishDeckCard(
   { resolve, marks, acts, onDeck }: DeckDoneDoors,
 ): void {
   const act = deckDone(card);
+  const unhandled = () => onDeck((held) => deckUnhandled(held, card));
+
+  onDeck((held) => deckHandled(held, card));
 
   if (act.kind === DECK_DONE.RESOLVE) {
-    resolve(act.items);
+    resolve(act.items, undefined, unhandled);
 
     return;
   }
 
-  onDeck((held) => deckHandled(held, card));
-
-  if (act.items.length > 0) {
-    marks.onMarkEach(act.items, () => onDeck((held) => deckUnhandled(held, card)));
-  }
+  if (act.items.length > 0) marks.onMarkEach(act.items, unhandled);
 
   if (act.thread !== undefined) {
     acts.markAgent(
@@ -45,7 +44,7 @@ export function finishDeckCard(
         readMark: READ_MARK.READ,
         thread: act.thread.rootId,
       },
-      () => onDeck((held) => deckUnhandled(held, card)),
+      unhandled,
     );
   }
 }
