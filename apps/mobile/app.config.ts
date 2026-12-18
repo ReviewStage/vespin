@@ -441,6 +441,8 @@ const SENTRY = {
   RELEASED: process.env.VESPIN_IOS_BUILD_NUMBER !== undefined || OTA_CHANNEL !== undefined,
 } as const;
 
+const POSTHOG_PROJECT_API_KEY = process.env.POSTHOG_PROJECT_API_KEY ?? "";
+
 const SENTRY_LAUNCH_ENVIRONMENT: SentryEnvironment = SENTRY.RELEASED ? "production" : "test";
 
 const SENTRY_LAUNCH_OPTIONS = {
@@ -1301,7 +1303,10 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
         },
       ],
     ],
-    extra: { sentry: { dsn: SENTRY.DSN, released: SENTRY.RELEASED } },
+    extra: {
+      sentry: { dsn: SENTRY.DSN, released: SENTRY.RELEASED },
+      posthog: { projectApiKey: POSTHOG_PROJECT_API_KEY },
+    },
     runtimeVersion: { policy: "fingerprint" },
     updates:
       OTA_CHANNEL === undefined

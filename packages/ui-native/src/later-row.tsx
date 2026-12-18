@@ -24,6 +24,7 @@ import { ROW_TEST_ID, type RowActs, RowFrame, type RowHeard } from "./list-row.j
 import { AgentTile, Avatar } from "./marks.js";
 import { useMinute } from "./minute.js";
 import { MESSAGE_MARK_LOOK, ReminderDue, ReminderMark } from "./reminder-mark.js";
+import { replayPrivate } from "./replay-private.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -128,6 +129,7 @@ function MessageBody({
             foregroundStyle(colors.TEXT_BODY),
             lineLimit(large ? PREVIEW_LINES.ACCESSIBILITY : PREVIEW_LINES.STANDARD),
             frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            replayPrivate(),
           ]}
         >
           {subject.preview}

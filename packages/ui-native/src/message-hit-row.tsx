@@ -17,6 +17,7 @@ import type { Glyph } from "./glyph.js";
 import { INBOX_LINE_LOOK } from "./inbox-line-model.js";
 import { ROW_AT_LOOK, ROW_TEST_ID, type RowActs, RowFrame, RowTime } from "./list-row.js";
 import { AgentTile, Avatar, TaskStatusMark, ToneGlyph, UnreadDot } from "./marks.js";
+import { replayPrivate } from "./replay-private.js";
 import { markedWordsMarkdown } from "./searched-title-model.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, toneWash, useColors } from "./tokens/colors.js";
@@ -158,6 +159,7 @@ export function MessageHitRow(props: MessageHitRowProps) {
     foregroundStyle(colors.TEXT_BODY),
     lineLimit(snippetLines),
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" as const }),
+    replayPrivate(),
   ];
 
   const row = (

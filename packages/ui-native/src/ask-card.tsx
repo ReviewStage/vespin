@@ -64,6 +64,7 @@ import { heldValue, useHeldValue } from "./held-value.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { PickedCheck } from "./picked-check.js";
+import { replayPrivate } from "./replay-private.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
@@ -426,6 +427,7 @@ function StepCode({ code }: { readonly code: string }) {
         textSelection(true),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         padding({ leading: wordsInset.MARKED, bottom: rowPadding.vertical }),
+        replayPrivate(),
       ]}
     >
       {code}
@@ -696,6 +698,7 @@ function TypedFieldRow({
         onTextChange={change}
         onFocusChange={(focused) => onFocused(fieldRef.current, focused)}
         modifiers={[
+          replayPrivate(),
           textFieldStyle("plain"),
           font({ textStyle: TYPE_ROLE.ROW_TITLE }),
           foregroundStyle(colors.TEXT),

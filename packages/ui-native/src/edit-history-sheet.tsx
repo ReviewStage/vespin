@@ -38,6 +38,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { ProblemLine } from "./problem-line.js";
+import { replayPrivate } from "./replay-private.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
@@ -70,7 +71,7 @@ function ChangedWords({
   readonly changes: readonly WordChange[] | undefined;
 }) {
   const colors = useColors(true);
-  const body = [font({ textStyle: TYPE_ROLE.ROW_TITLE }), textSelection(true)];
+  const body = [font({ textStyle: TYPE_ROLE.ROW_TITLE }), textSelection(true), replayPrivate()];
 
   if (changes === undefined)
     return <Text modifiers={[...body, foregroundStyle(colors.TEXT)]}>{text}</Text>;

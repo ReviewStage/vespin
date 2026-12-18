@@ -29,6 +29,7 @@ import {
 } from "./list-row.js";
 import { AgentTile } from "./marks.js";
 import { useMinute } from "./minute.js";
+import { replayPrivate } from "./replay-private.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -185,6 +186,7 @@ function MessageListRowBody({
               foregroundStyle(bodyInk),
               lineLimit(previewLimit),
               frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+              replayPrivate(),
             ]}
           >
             {plain}

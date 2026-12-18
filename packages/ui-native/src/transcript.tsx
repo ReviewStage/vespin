@@ -125,6 +125,7 @@ import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
+import { ReplayPrivate } from "./replay-private.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
@@ -3401,7 +3402,7 @@ export function AgentTranscript({
 
   return (
     <SafeAreaView edges={SIDE_EDGES} style={[styles.list, { backgroundColor: colors.GROUND }]}>
-      <View
+      <ReplayPrivate
         style={styles.list}
         onLayout={(event) => {
           setWidth(event.nativeEvent.layout.width);
@@ -3479,7 +3480,7 @@ export function AgentTranscript({
         {react === undefined ? null : (
           <ReactionSheet look={held} onDismiss={() => setHeld(undefined)} />
         )}
-      </View>
+      </ReplayPrivate>
     </SafeAreaView>
   );
 }

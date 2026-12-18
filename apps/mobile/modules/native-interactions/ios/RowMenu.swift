@@ -300,7 +300,7 @@ private struct RowMenuPreview: View {
   var body: some View {
     let _ = InputWatch.menuBuilt()
     if let tree = readTree(json, as: RowMenuData.self)?.preview {
-      PreviewCard(tree: tree, bordered: true)
+      PreviewCard(tree: tree, bordered: true).modifier(ReplayPrivateModifier())
     }
   }
 }
@@ -331,7 +331,7 @@ func treeUIMenu(_ json: String, press: @escaping ([Int]) -> Void) -> UIMenu? {
 
 func treePreviewController(_ json: String) -> UIViewController? {
   guard let tree = readTree(json, as: RowMenuData.self)?.preview else { return nil }
-  let controller = UIHostingController(rootView: PreviewCard(tree: tree, bordered: false))
+  let controller = UIHostingController(rootView: PreviewCard(tree: tree, bordered: false).modifier(ReplayPrivateModifier()))
   if let heard = tree.heard?.said(at: Date()) {
     controller.view.isAccessibilityElement = true
     controller.view.accessibilityLabel = heard

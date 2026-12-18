@@ -16,6 +16,7 @@ import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
+import { replayPrivate } from "./replay-private.js";
 import { askForWords, WORDS_KIND } from "./system-asks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
@@ -128,7 +129,11 @@ function ApprovalPresses({
     <VStack alignment="leading" spacing={SPACE.S2}>
       {row}
       <Text
-        modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LINE }),
+          foregroundStyle(colors.TEXT_MUTED),
+          replayPrivate(),
+        ]}
       >
         <Text>{ALWAYS_ALLOW_COMMAND_WORDS.BEFORE}</Text>
         <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" })]}>

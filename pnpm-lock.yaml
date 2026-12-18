@@ -715,6 +715,9 @@ importers:
       '@orpc/client':
         specifier: 'catalog:'
         version: 2.0.0-beta.44
+      '@posthog/react-native-plugin':
+        specifier: 3.0.2
+        version: 3.0.2(react-native@0.88.1)(react@19.3.0)
       '@react-native-community/netinfo':
         specifier: 12.0.1
         version: 12.0.1(react-native@0.88.1)(react@19.3.0)
@@ -826,6 +829,9 @@ importers:
       expo-web-browser:
         specifier: 58.0.7
         version: 58.0.7(expo@58.0.23)(react-native@0.88.1)
+      posthog-react-native:
+        specifier: 5.4.5
+        version: 5.4.5(@posthog/react-native-plugin@3.0.2)(expo-application@58.1.2)(expo-file-system@58.0.13)(expo-localization@58.0.5)(expo-updates@58.0.21)(metro@0.87.3)(react-native-safe-area-context@5.11.1)(react-native@0.88.1)(react@19.3.0)
       react:
         specifier: catalog:mobile
         version: 19.3.0
@@ -2036,6 +2042,9 @@ importers:
       mermaid:
         specifier: 'catalog:'
         version: 11.17.2
+      posthog-react-native:
+        specifier: 5.4.5
+        version: 5.4.5(@posthog/react-native-plugin@3.0.2)(expo-application@58.1.2)(expo-file-system@58.0.13)(expo-localization@58.0.5)(expo-updates@58.0.21)(metro@0.87.3)(react-native-safe-area-context@5.11.1)(react-native@0.88.1)(react@19.3.0)
       react:
         specifier: catalog:mobile
         version: 19.3.0
@@ -4863,8 +4872,20 @@ packages:
   '@posthog/core@1.71.5':
     resolution: {integrity: sha512-Pb4naVWUO6EwdlB1PkBp0sQxQVCTFPCYD1uHIktlIOWbsiwxz85KyHjrGMaj80evf6H4dC7IJXXMQMXi0jInSQ==}
 
+  '@posthog/core@1.74.0':
+    resolution: {integrity: sha512-QQpSwEfm7rV/ZLx+/u73T42FBfzGsbqH6A5KixApnWm6qFvfssSSTHq9kCM87s5FsYUw0R02NllrWsCrSqPLcQ==}
+
+  '@posthog/react-native-plugin@3.0.2':
+    resolution: {integrity: sha512-2q37PyNBAegE1xjta/pcZEXLG9l0OiEzEmmYunsZkVL7yQAAHcV4qV2g+IKkgaIXIJ2+ZDroc9eVzjSIYFGDQw==}
+    peerDependencies:
+      react: '*'
+      react-native: '>=0.75'
+
   '@posthog/types@1.428.1':
     resolution: {integrity: sha512-Aq35UVDX/fUIlsfIYtau18Rn10ZCcNy9fEwkED6GfsvCjYn+VGE1EtXj/qZN+3RmBkltBxRAzNw2XTXgxuXD7Q==}
+
+  '@posthog/types@1.430.2':
+    resolution: {integrity: sha512-lArG9BNKELOS0nf2POs5muxeouUjc8ZkLx/Dy5dVk0dLoL5v8UygaySyGfMdTlw9GsbLRspNVw+0Ctz86rYwCA==}
 
   '@radix-ui/primitive@1.1.7':
     resolution: {integrity: sha512-rqWnm76nYT8HoNNqEjpgJ7Pw/DrBj5iBTrmEPo6HTX5+VJyBNOqTdv4g89G63HuR5g0AaENoAcH7Is5fF2kZ8Q==}
@@ -10607,6 +10628,56 @@ packages:
   posthog-js@1.418.17:
     resolution: {integrity: sha512-CP5CxuMcEcJtX4RkBfcwMvrt3jsvyu1UWm2nKCqnlhQp/ejrlz6JADT9vCwq+IZjhC9n4WPiPvmyj//ZrBYZHA==}
 
+  posthog-react-native@5.4.5:
+    resolution: {integrity: sha512-kvcYQVcQXcXWgXn/e2wg6p34Y2Z04sZ4WGW2xocRBMda3wRl8KD8Zmo+Ay3o6/IKIwEELBp7A6CJrwz91YkNKQ==}
+    hasBin: true
+    peerDependencies:
+      '@posthog/react-native-plugin': ^3.0.0
+      '@react-native-async-storage/async-storage': '>=1.0.0'
+      '@react-navigation/native': '>= 5.0.0'
+      expo-application: '>= 4.0.0'
+      expo-device: '>= 4.0.0'
+      expo-file-system: '>= 13.0.0'
+      expo-localization: '>= 11.0.0'
+      expo-updates: '>= 0.25.0'
+      metro: '*'
+      react: '*'
+      react-native: '*'
+      react-native-device-info: '>= 10.0.0'
+      react-native-localize: '>= 3.0.0'
+      react-native-navigation: '>= 6.0.0'
+      react-native-safe-area-context: '>= 4.0.0'
+      react-native-svg: '>= 15.0.0'
+    peerDependenciesMeta:
+      '@posthog/react-native-plugin':
+        optional: true
+      '@react-native-async-storage/async-storage':
+        optional: true
+      '@react-navigation/native':
+        optional: true
+      expo-application:
+        optional: true
+      expo-device:
+        optional: true
+      expo-file-system:
+        optional: true
+      expo-localization:
+        optional: true
+      expo-updates:
+        optional: true
+      metro:
+        optional: true
+      react-native-device-info:
+        optional: true
+      react-native-localize:
+        optional: true
+      react-native-navigation:
+        optional: true
+      react-native-safe-area-context:
+        optional: true
+      react-native-svg:
+        optional: true
+
   postject@1.0.0-alpha.6:
     resolution: {integrity: sha512-b9Eb8h2eVqNE8edvKdwqkrY6O7kAwmI8kcnBv1NScolYJbo59XUF0noFq+lxbC1yN20bmC0WBEbDC5H/7ASb0A==}
     engines: {node: '>=14.0.0'}
@@ -14697,14 +14768,25 @@ snapshots:
 
   '@posthog/browser-common@0.5.2':
     dependencies:
-      '@posthog/core': 1.71.5
-      '@posthog/types': 1.428.1
+      '@posthog/core': 1.74.0
+      '@posthog/types': 1.430.2
 
   '@posthog/core@1.71.5':
     dependencies:
-      '@posthog/types': 1.428.1
+      '@posthog/types': 1.430.2
+
+  '@posthog/core@1.74.0':
+    dependencies:
+      '@posthog/types': 1.430.2
+
+  '@posthog/react-native-plugin@3.0.2(react-native@0.88.1)(react@19.3.0)':
+    dependencies:
+      react: 19.3.0
+      react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
 
   '@posthog/types@1.428.1': {}
+
+  '@posthog/types@1.430.2': {}
 
   '@radix-ui/primitive@1.1.7': {}
 
@@ -21098,6 +21180,22 @@ snapshots:
       web-vitals-soft-navs: web-vitals@6.0.0
     transitivePeerDependencies:
       - preact-render-to-string
+
+  posthog-react-native@5.4.5(@posthog/react-native-plugin@3.0.2)(expo-application@58.1.2)(expo-file-system@58.0.13)(expo-localization@58.0.5)(expo-updates@58.0.21)(metro@0.87.3)(react-native-safe-area-context@5.11.1)(react-native@0.88.1)(react@19.3.0):
+    dependencies:
+      '@babel/runtime': 7.29.10
+      '@posthog/core': 1.74.0
+      '@posthog/types': 1.430.2
+      react: 19.3.0
+      react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
+    optionalDependencies:
+      '@posthog/react-native-plugin': 3.0.2(react-native@0.88.1)(react@19.3.0)
+      expo-application: 58.1.2(expo@58.0.23)
+      expo-file-system: 58.0.13(expo@58.0.23)(react-native@0.88.1)
+      expo-localization: 58.0.5(expo@58.0.23)(react@19.3.0)
+      expo-updates: 58.0.21(expo@58.0.23)(react-native@0.88.1)(react@19.3.0)
+      metro: 0.87.3
+      react-native-safe-area-context: 5.11.1(react-native@0.88.1)(react@19.3.0)
 
   postject@1.0.0-alpha.6:
     dependencies:

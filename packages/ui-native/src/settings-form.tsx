@@ -79,6 +79,7 @@ import {
 import { useServiceReached } from "./offline-read-model.js";
 import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
+import { replayPrivate } from "./replay-private.js";
 import { FOOTER_TONE, ListSection } from "./row-list.js";
 import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
@@ -632,6 +633,7 @@ export function CodeRow({ code, testId }: { readonly code: string; readonly test
         listRowBackground(colors.RAISED),
         accessibilityLabel(spelled),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
+        replayPrivate(),
       ]}
     >
       {code}
@@ -661,6 +663,7 @@ export function ScriptRow({
         modifiers={[
           font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
           foregroundStyle(colors.TEXT_BODY),
+          replayPrivate(),
         ]}
       >
         {script}

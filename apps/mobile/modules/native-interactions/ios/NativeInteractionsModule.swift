@@ -29,10 +29,11 @@ private enum ModifierName {
   static let workingBreath = WorkingBreathModifier.name
   static let dictationWave = DictationWaveModifier.name
   static let sparedMarks = SparedMarksModifier.name
+  static let replayPrivate = ReplayPrivateModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
     keepsPlace, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, dropOnRow, rowMenu, rowSwipes, rowHeard, headerMenu,
-    rowTime, workingBreath, dictationWave, sparedMarks,
+    rowTime, workingBreath, dictationWave, sparedMarks, replayPrivate,
   ]
 }
 
@@ -122,6 +123,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.sparedMarks) { params, appContext, _ in
         return try SparedMarksModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.replayPrivate) { params, appContext, _ in
+        return try ReplayPrivateModifier(from: params, appContext: appContext)
       }
     }
 
@@ -884,6 +888,7 @@ enum EditingField {
     let center = NotificationCenter.default
     center.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { notice in
       field = notice.object as? UITextField
+      if field?.accessibilityIdentifier?.isEmpty ?? true { field?.accessibilityIdentifier = ReplayPrivateModifier.noCapture }
     }
     center.addObserver(forName: UITextField.textDidEndEditingNotification, object: nil, queue: .main) { notice in
       if notice.object as? UITextField === field { field = nil }

@@ -24,6 +24,7 @@ import {
   usePictureRef,
 } from "./picture-source.js";
 import { Press } from "./press.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -492,7 +493,7 @@ function PlayingVideo({
 
   return (
     <MediaBox frame={frame}>
-      <View style={styles.stack}>
+      <ReplayPrivate style={styles.stack}>
         {playerBlock}
         <VideoStepList
           marks={marks}
@@ -500,7 +501,7 @@ function PlayingVideo({
           ready={ready}
           onSeek={seekTo}
         />
-      </View>
+      </ReplayPrivate>
     </MediaBox>
   );
 }

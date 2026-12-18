@@ -31,6 +31,7 @@ import { type ReactNode, useState } from "react";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
+import { replayPrivate } from "./replay-private.js";
 import type { MenuPhotoFile } from "./row-menu-model.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
@@ -195,6 +196,7 @@ function AskSubject({ subject }: { readonly subject: MachineAskSheetSubject }) {
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE, design: "monospaced" }),
         foregroundStyle(colors.TEXT),
+        replayPrivate(),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         padding({ all: SPACE.S3 }),
         background(
@@ -299,6 +301,7 @@ function DenyFaceView({
             placeholder={MACHINE_ASK_WORDS.NOTE}
             onTextChange={setWords}
             modifiers={[
+              replayPrivate(),
               textFieldStyle("plain"),
               font({ textStyle: TYPE_ROLE.ROW_TITLE }),
               foregroundStyle(colors.TEXT),

@@ -82,7 +82,10 @@ never hand-build one. A missing control or variant is added there.
   user content or secrets wrapped in `@repo/ui`'s `ReplayPrivate` (inherited
   across shadow roots). Wrap any new surface showing user content or secrets
   in `ReplayPrivate`.
-- The iOS app's replay (`apps/mobile/src/crash-reports.ts`) masks everything.
+- The iOS app's replay (`apps/mobile/src/session-replay.ts`) records chrome
+  and names as desktop's does, and masks inputs, code, media, and any member
+  content or secrets wrapped in `@repo/ui-native`'s `ReplayPrivate` or
+  `replayPrivate()`.
 - PR media goes to the public Vercel Blob store for a public repository and to
   the `pr-assets` branch for a private one, and shows only fixture or test data:
   never a transcript, customer data, a credential, or a member's screen.
