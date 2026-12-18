@@ -51,6 +51,23 @@ describe("droppedFileGrants", () => {
     expect(await grants.read(WINDOW, file)).toBeUndefined();
   });
 
+  it("keeps a drop's later files readable while an earlier one downloads", async (t) => {
+    const folder = await temporaryDirectory(t, "dropped-");
+    const first = path.join(folder, "first.txt");
+    const second = path.join(folder, "second.txt");
+    await writeFile(first, WORDS);
+    await writeFile(second, WORDS);
+    let now = 0;
+    const grants = droppedFileGrants<object>({ ...MACHINE, now: () => now });
+
+    grants.grant(WINDOW, [first, second]);
+    now = 100_000;
+    await grants.read(WINDOW, first);
+    now = 200_000;
+
+    expect(await grants.read(WINDOW, second)).toEqual(Buffer.from(WORDS));
+  });
+
   it("refuses a dropped folder or symlink", async (t) => {
     const folder = await temporaryDirectory(t, "dropped-");
     const inner = path.join(folder, "inner");

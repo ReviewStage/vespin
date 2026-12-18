@@ -75,7 +75,16 @@ export function droppedFileGrants<Owner extends object>({
       granted.set(owner, held);
     },
     look: (owner, file) => (holds(owner, file) ? lookAt(file) : Promise.resolve(ELSEWHERE)),
-    read: (owner, file) =>
-      holds(owner, file) ? readAt(file, download) : Promise.resolve(undefined),
+    read: async (owner, file) => {
+      if (!holds(owner, file)) return undefined;
+      const bytes = await readAt(file, download);
+      const held = granted.get(owner);
+
+      for (const [each, at] of held ?? []) {
+        if (now() - at <= HELD_FOR_MS) held?.set(each, now());
+      }
+
+      return bytes;
+    },
   };
 }
