@@ -36,6 +36,11 @@ import { logStoreFailure } from "../../http/store-failure.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
 import { agentRepositoryToken, agentRequesters, type CheckoutServices } from "./checkout.js";
 import { agentPublished } from "./published.js";
+import {
+  type ClosingReference,
+  closedOpenPullRequest,
+  plainReference,
+} from "./pull-request-closing.js";
 import { pullRequestFooter, withFooter } from "./pull-request-footer.js";
 
 const PULL_REQUEST_BOUNDS = {
@@ -176,6 +181,13 @@ type Attempt =
 
 type Settled = Exclude<Attempt, { readonly kind: typeof ATTEMPT.TOKEN_REFUSED }>;
 
+function closesPullRequestRefusal(reference: ClosingReference): string {
+  return (
+    `Not opened: the body says "${reference.phrase}", and ${reference.repository ?? ""}#${reference.number} is an open pull request, ` +
+    `which GitHub would close when this one merges. Write "${plainReference(reference)}" to refer to it; keep a closing keyword for an issue.`
+  );
+}
+
 function refusalWords(words: string): string {
   return `Not opened: GitHub said: ${words.slice(0, PULL_REQUEST_BOUNDS.MAX_REFUSAL_CHARS)}`;
 }
@@ -285,6 +297,9 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
 
   if (Result.isFailure(minted)) return pullRequestRejected(`Not opened: ${minted.failure.reason}`);
   const { bearer, fullName, access } = minted.success;
+  const closed = yield* closedOpenPullRequest(bearer, fullName, input.body);
+
+  if (closed !== undefined) return pullRequestRejected(closesPullRequestRefusal(closed));
   const pullRequest = pullRequestOf(input, yield* pullRequestFooter(target.userId, agent));
 
   if (access.kind === GITHUB_ACCESS.TOKEN) {

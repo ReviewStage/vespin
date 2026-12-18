@@ -51,6 +51,7 @@ import { workspaceStepOf } from "../written-mentions.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { chosenExtra, listedRepositories } from "./pull-request.js";
+import { closingReferences, plainReference } from "./pull-request-closing.js";
 import { beforeFooter, withoutFooter } from "./pull-request-footer.js";
 import { ASSETS_BRANCH } from "./repository-media.js";
 
@@ -166,6 +167,29 @@ function unreadableReason(input: UnparsedWireValue): string {
   if (overlong === -1) return EVIDENCE_WORDS.UNREADABLE;
 
   return `Not written: line ${overlong + 1} is ${lengths[overlong]} characters, past the ${EVIDENCE_BOUNDS.MAX_LINE_CHARS} a line may hold. Shorten it to fit.`;
+}
+
+function closingReason(input: EvidenceInput): string | undefined {
+  const texts = [
+    ...input.lines.map((line, index) => ({ place: `line ${index + 1}`, text: line })),
+    ...(input.media ?? []).map((each, index) => ({
+      place: `the caption of media ${index + 1}`,
+      text: each.caption,
+    })),
+  ];
+
+  for (const { place, text } of texts) {
+    const [reference] = closingReferences(text);
+
+    if (reference !== undefined) {
+      return (
+        `Not written: ${place} says "${reference.phrase}", which GitHub reads as closing ${reference.repository ?? ""}#${reference.number} ` +
+        `when this pull request merges. Write "${plainReference(reference)}" to refer to it.`
+      );
+    }
+  }
+
+  return undefined;
 }
 
 const DRAWN = {
@@ -798,6 +822,9 @@ export const postPullRequestEvidence = /* @__PURE__ */ Effect.fn("web/postPullRe
     const read = readInput(input);
 
     if (Result.isFailure(read)) return evidenceRejected(unreadableReason(input));
+    const closing = closingReason(read.success);
+
+    if (closing !== undefined) return evidenceRejected(closing);
 
     const repositories = yield* Effect.result(
       Effect.tapError(readAgentRepositories(target.userId, agent.id), logStoreFailure),
