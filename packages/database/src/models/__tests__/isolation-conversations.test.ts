@@ -553,6 +553,35 @@ it.layer(getTestDB())(
             ).toEqual([]);
           }),
       );
+
+      it.effect(
+        "a long cloud session written under both paths pages in order, within a launch's wait",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAgent;
+            const legacySession = randomUUID();
+            const uuids = Array.from({ length: 8000 }, (_, at) => `long-${at}`);
+
+            yield* (yield* Database).insert(claudeSessionEntries).values(
+              uuids.map((uuid, at) => ({
+                conversationId: owner.conversationId,
+                projectKey: at % 2 === 0 ? "-data-workspace-repository" : PROJECT,
+                sessionId: legacySession,
+                subpath: null,
+                entry: entry(uuid),
+                opens: at === 0,
+              })),
+            );
+
+            expect(
+              (yield* paged(owner.userId, owner.conversationId, {
+                projectKey: PROJECT,
+                sessionId: legacySession,
+              })).flat(),
+            ).toEqual(uuids.map(entry));
+          }),
+        4_000,
+      );
     });
 
     describe("a conversation's pictures", () => {
