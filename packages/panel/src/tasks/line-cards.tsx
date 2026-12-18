@@ -5,6 +5,7 @@ import { SUGGESTION_LEAD } from "@repo/features/reply-button-wire";
 import {
   COMMENT_LINE_LEAD,
   CONCLUSION_WORDS,
+  commentLinePlace,
   commentLineSubject,
   GITHUB_LINE_MARK,
   type GitHubLineFold,
@@ -37,7 +38,7 @@ import type {
 import { type ReactNode, useContext, useMemo } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
 import { FileTypeIcon } from "./file-type-icon.js";
-import { ChipOrLink, linkChip, type MentionDoors } from "./mention-chip.js";
+import { ChipOrLink, drawnLinkChip, linkChip, type MentionDoors } from "./mention-chip.js";
 import { CheckList, CheckRow } from "./pull-request-check-rows.js";
 import { ReviewBadge } from "./pull-request-people.js";
 import { EntryPictures, usePictureDrawer } from "./pull-request-pictures.js";
@@ -115,14 +116,11 @@ export function SuggestionLineHead({
 }
 
 function commentLink(line: CommentLineMetadata, doors: MentionDoors): string | undefined {
-  if (line.task_id === undefined || doors.place.workspace === "") return undefined;
+  const place = commentLinePlace(line);
 
-  return line.page_id === undefined
-    ? linkOf({ kind: LINK_DESTINATION.TASK, taskId: line.task_id }, doors.place.workspace)
-    : linkOf(
-        { kind: LINK_DESTINATION.PAGE, taskId: line.task_id, pageId: line.page_id },
-        doors.place.workspace,
-      );
+  if (place === undefined || doors.place.workspace === "") return undefined;
+
+  return linkOf(place, doors.place.workspace);
 }
 
 export function CommentLineHead({
@@ -137,8 +135,8 @@ export function CommentLineHead({
   const doors = useMentionDoors();
   const href = commentLink(line, doors);
 
-  const chip =
-    href === undefined ? commentLineSubject(line) : linkChip(href, commentLineSubject(line), doors);
+  const subject = commentLineSubject(line);
+  const chip = href === undefined ? subject : drawnLinkChip(href, subject, subject, doors);
 
   return (
     <SubjectLine lead={leadOf(COMMENT_LINE_LEAD, received)} fit={fit} data-comment-line="">

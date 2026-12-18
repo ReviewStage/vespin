@@ -408,6 +408,7 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
       thread.page === undefined || shown === undefined
         ? undefined
         : { id: thread.page.id, title: shown.title },
+    mediaId: thread.media?.id,
   };
 
   yield* handCommentAskOver({
@@ -694,6 +695,7 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
       taskId: task?.id,
       quote: undefined,
       page: on.page === undefined ? undefined : { id: on.page.id, title: on.page.title },
+      mediaId: "media" in on ? on.media.id : undefined,
     },
   }).pipe(
     Effect.onError(() =>

@@ -107,6 +107,7 @@ export const COMMENT_LINE_BOUNDS = {
   WORDS_CHARS: 8_000,
   QUOTE_CHARS: 2_000,
   TITLE_CHARS: 80,
+  MEDIA_ID_CHARS: 200,
 } as const;
 
 export const SLACK_LINE_BOUNDS = {
@@ -196,6 +197,9 @@ const COMMENT_LINE_METADATA = EffectSchema.Struct({
   page_id: EffectSchema.optional(identifier),
   page_title: EffectSchema.optional(
     EffectSchema.String.check(EffectSchema.isMaxLength(COMMENT_LINE_BOUNDS.TITLE_CHARS)),
+  ),
+  media_id: EffectSchema.optional(
+    trimmedText.check(EffectSchema.isMaxLength(COMMENT_LINE_BOUNDS.MEDIA_ID_CHARS)),
   ),
   words: EffectSchema.optional(
     EffectSchema.String.check(EffectSchema.isMaxLength(COMMENT_LINE_BOUNDS.WORDS_CHARS)),

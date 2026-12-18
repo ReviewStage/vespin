@@ -187,6 +187,7 @@ import {
   COMMENT_LINE_LEAD,
   carryOnLineOf,
   commentLineOf,
+  commentLinePlace,
   commentLineSubject,
   commentLineWords,
   type GitHubLineFold,
@@ -1129,17 +1130,8 @@ function saidReadingOf(
   const comment = commentLineOf(line);
 
   if (comment !== undefined) {
-    const taskId = comment.task_id;
-    const pageId = comment.page_id;
-
-    const address =
-      taskId === undefined
-        ? undefined
-        : reading.placeAddress?.(
-            pageId === undefined
-              ? { kind: LINK_DESTINATION.TASK, taskId }
-              : { kind: LINK_DESTINATION.PAGE, taskId, pageId },
-          );
+    const place = commentLinePlace(comment);
+    const address = place === undefined ? undefined : reading.placeAddress?.(place);
 
     return {
       words: commentLineWords(comment),

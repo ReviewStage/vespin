@@ -31,7 +31,7 @@ import {
   REVIEW_STATE,
   type ReviewState,
 } from "./agent-wire.js";
-import { GITHUB_PAGE, gitHubPageLink } from "./link-grammar.js";
+import { commentPlace, GITHUB_PAGE, gitHubPageLink, type LinkDestination } from "./link-grammar.js";
 import { MESSAGE_BLOCK, messageText } from "./reply-quote.js";
 import { workingTime } from "./time-format.js";
 import { countWords, TERM } from "./words.js";
@@ -453,8 +453,18 @@ export const COMMENT_LINE_LEAD = {
 
 const DESCRIPTION_WORDS = "the description";
 
+const PICTURE_WORDS = "a picture";
+
 export function commentLineSubject(line: CommentLineMetadata): string {
+  if (line.media_id !== undefined) return PICTURE_WORDS;
+
   return line.page_title ?? DESCRIPTION_WORDS;
+}
+
+export function commentLinePlace(line: CommentLineMetadata): LinkDestination | undefined {
+  if (line.task_id === undefined || line.media_id !== undefined) return undefined;
+
+  return commentPlace(line.task_id, line.thread_id, line.page_id);
 }
 
 export const SLACK_LINE_LEAD = {

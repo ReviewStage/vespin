@@ -242,9 +242,10 @@ export function commentLineMetadata(line: {
   readonly taskId?: string | undefined;
   readonly quote?: string | undefined;
   readonly page?: { readonly id?: string; readonly title: string } | undefined;
+  readonly mediaId?: string | undefined;
   readonly words: string;
 }): CommentLineMetadata {
-  const { threadId, taskId, quote, page, words } = line;
+  const { threadId, taskId, quote, page, mediaId, words } = line;
 
   return {
     channel: MESSAGE_CHANNEL.COMMENT,
@@ -254,6 +255,7 @@ export function commentLineMetadata(line: {
     words,
     ...(page?.id === undefined ? undefined : { page_id: page.id }),
     ...(page === undefined ? undefined : { page_title: page.title }),
+    ...(mediaId === undefined ? undefined : { media_id: mediaId }),
   };
 }
 
@@ -269,6 +271,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
     readonly taskId: string | undefined;
     readonly quote: string | undefined;
     readonly page: { readonly id: string; readonly title: string } | undefined;
+    readonly mediaId: string | undefined;
   };
 }) {
   const { userId, to, clientKey, text, threadId, words, line, attachments } = input;
@@ -285,6 +288,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
       taskId: line.taskId,
       quote: line.quote,
       page: line.page,
+      mediaId: line.mediaId,
       words,
     }),
   });
