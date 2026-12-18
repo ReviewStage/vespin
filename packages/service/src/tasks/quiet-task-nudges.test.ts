@@ -30,7 +30,12 @@ import { Duration, Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckMoved } from "../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
-import { answerInboxAsk, closeInboxItem, postInboxThread } from "../inbox/inbox-store.js";
+import {
+  answerInboxAsk,
+  closeInboxItem,
+  INBOX_ASK_ANSWER,
+  postInboxThread,
+} from "../inbox/inbox-store.js";
 import { endedAt } from "../testing/agent-turns.js";
 
 const SWITCHED_ON = Date.UTC(2026, 11, 10, 12);
@@ -285,6 +290,38 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
         expect(quietChecks(armed)).toEqual([
           { kind: DUE_CHECK_KIND.QUIET_TASK, id: taskId, dueAt: withdrawnAt },
         ]);
+      }),
+    ),
+  );
+  it.effect("is not armed by an answer its Manager's ask refuses", () =>
+    withArmed((armed) =>
+      Effect.gen(function* () {
+        const start = SWITCHED_ON + HOUR;
+        yield* TestClock.setTime(start);
+        const { owner, organizationId, agent } = yield* openQuietTaskAgent;
+        yield* endedAt(agent, RUN_STATUS.SUCCEEDED, start);
+        const manager = yield* openManagerAgent(owner, organizationId);
+        const managerTurn = yield* managerTurnFrom(manager, agent.id, start + MINUTE);
+        yield* TestClock.setTime(start + 2 * MINUTE);
+        const { itemId, askId } = yield* managerAskedIn(manager, managerTurn);
+        yield* TestClock.setTime(start + 3 * HOUR);
+        armed.length = 0;
+
+        const answered = yield* answerInboxAsk(
+          owner,
+          itemId,
+          {
+            answers: { ask: askId, reply: INBOX_REPLY.DONE },
+            text: "",
+            clientKey: randomUUID(),
+          },
+          () => "This ask takes another reply.",
+        );
+
+        expect(Option.map(answered, (each) => each.outcome)).toEqual(
+          Option.some(INBOX_ASK_ANSWER.REFUSED),
+        );
+        expect(quietChecks(armed)).toEqual([]);
       }),
     ),
   );
