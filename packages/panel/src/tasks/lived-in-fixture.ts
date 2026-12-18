@@ -1,0 +1,353 @@
+import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { INBOX_TAKE_BACK, type InboxItem } from "@repo/features/inbox-wire";
+import { acknowledgedNow, closedNow, takenBackNow } from "@repo/features/inbox-writes";
+import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
+import { ACT_KIND } from "@repo/host/acts";
+import { type AppStateSnapshot, OWN_TRANSCRIPT, RUN_PROFILE } from "@repo/host/app-state";
+import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
+import { fixtureMoved } from "./fixture-moves.js";
+import {
+  LIVED_IN_ME,
+  LIVED_IN_MEMBERS,
+  LIVED_IN_REPOSITORY,
+  LIVED_IN_WORKSPACE,
+  LIVED_IN_WORKSPACE_ID,
+} from "./lived-in-people.js";
+import {
+  LIVED_IN_AGENT,
+  LIVED_IN_AGENT_PULL_REQUESTS,
+  LIVED_IN_AGENTS,
+  LIVED_IN_BILLING_CHAT,
+  LIVED_IN_CHIEF_CHAT,
+  LIVED_IN_ME_REF,
+  LIVED_IN_PINS,
+  LIVED_IN_SECTIONS,
+  LIVED_IN_TASK_PULL_REQUESTS,
+  LIVED_IN_TASKS,
+  LIVED_IN_TRANSCRIPTS,
+  livedInAgentInboxes,
+  livedInAutomations,
+  livedInDocument,
+  livedInInbox,
+  livedInItem,
+  livedInTaskInboxes,
+} from "./lived-in-world.js";
+
+export function isLivedIn(profile: string): boolean {
+  return profile === RUN_PROFILE.LIVED_IN;
+}
+
+let opened: string | undefined;
+
+const LAID_LISTS = new WeakMap<
+  ListedTasksView,
+  { readonly opened: string | undefined; readonly laid: ListedTasksView }
+>();
+
+export function livedInTasksView(profile: string, list: ListedTasksView): ListedTasksView {
+  if (!isLivedIn(profile)) return list;
+  const kept = LAID_LISTS.get(list);
+
+  if (kept !== undefined && kept.opened === opened) return kept.laid;
+  const { activeTaskId: _open, ...rest } = list;
+
+  const laid: ListedTasksView = {
+    ...rest,
+    tasks: LIVED_IN_TASKS,
+    listed: true,
+    listStatus: TASKS_READ.READY,
+    listAnswered: true,
+    taskAgents: LIVED_IN_AGENTS,
+    taskAgentPins: LIVED_IN_PINS,
+    taskSections: LIVED_IN_SECTIONS,
+    workspaces: [LIVED_IN_WORKSPACE],
+    taskPullRequests: LIVED_IN_TASK_PULL_REQUESTS,
+    agentPullRequests: LIVED_IN_AGENT_PULL_REQUESTS,
+    ...(opened === undefined ? undefined : { activeTaskId: opened }),
+  };
+
+  LAID_LISTS.set(list, { opened, laid });
+
+  return laid;
+}
+
+function healthyIntegrations(
+  held: AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS],
+): AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS] {
+  return Object.fromEntries(
+    Object.entries(held).map(([userId, read]) => {
+      const rows = read?.rows;
+
+      if (rows === undefined) return [userId, read];
+
+      const integrations = Object.fromEntries(
+        Object.entries(rows.integrations).map(([provider, status]) => [
+          provider,
+          status === INTEGRATION_STATUS.EXPIRED ? INTEGRATION_STATUS.CONNECTED : status,
+        ]),
+      );
+
+      const accounts = rows.accounts?.map((account) =>
+        account.status === INTEGRATION_STATUS.EXPIRED
+          ? { ...account, status: INTEGRATION_STATUS.CONNECTED }
+          : account,
+      );
+
+      return [
+        userId,
+        {
+          ...read,
+          rows: { ...rows, integrations, ...(accounts === undefined ? undefined : { accounts }) },
+        },
+      ];
+    }),
+  );
+}
+
+const SLACK_CHANNELS = [
+  { id: "C0HARBORENG", name: "eng", private: false, member: true },
+  { id: "C0HARBORBILL", name: "billing", private: false, member: true },
+  { id: "C0HARBORMOB", name: "mobile", private: false, member: true },
+  { id: "G0HARBORINC", name: "incidents", private: true, member: true },
+  { id: "C0HARBORGEN", name: "general", private: false, member: false },
+] as const;
+
+const REPOSITORIES = {
+  installed: true,
+  repositories: Object.values(LIVED_IN_REPOSITORY).map((fullName, index) => {
+    const [owner = "", name = ""] = fullName.split("/");
+
+    return {
+      owner,
+      name,
+      fullName,
+      defaultBranch: "main",
+      private: true,
+      updatedAt: Date.now() - index * 86_400_000,
+    };
+  }),
+  installationUrl: "https://github.com/apps/vespin/installations/new",
+};
+
+const SETTLED = new Map<string, InboxItem>();
+let revision = 0;
+
+function settle(item: InboxItem): InboxItem {
+  SETTLED.set(item.id, item);
+  revision += 1;
+
+  return item;
+}
+
+function openedTasks(tasks: AppStateSnapshot["tasks"]): AppStateSnapshot["tasks"] {
+  const { activeTaskId: _open, ...rest } = tasks;
+
+  return opened === undefined ? rest : { ...rest, activeTaskId: opened };
+}
+
+function settledItems(items: readonly InboxItem[]): readonly InboxItem[] {
+  return items.map((item) => SETTLED.get(item.id) ?? item);
+}
+
+const LAID_STATES = new WeakMap<
+  AppStateSnapshot,
+  { readonly revision: number; readonly laid: AppStateSnapshot }
+>();
+
+export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
+  if (!isLivedIn(state.run.profile)) return state;
+  const kept = LAID_STATES.get(state);
+
+  if (kept?.revision === revision) return kept.laid;
+
+  const taskInboxes = new Map(
+    [...livedInTaskInboxes()].map(([taskId, items]) => [taskId, settledItems(items)]),
+  );
+
+  const agentInboxes = Object.fromEntries(
+    Object.entries(livedInAgentInboxes()).map(([agentId, items]) => [agentId, settledItems(items)]),
+  );
+
+  const documents = Object.fromEntries(
+    LIVED_IN_TASKS.flatMap((task) => {
+      const document = livedInDocument(task.id);
+
+      return document === undefined ? [] : [[task.id, { rows: { task: document } }]];
+    }),
+  );
+
+  const transcripts = Object.fromEntries(
+    [...LIVED_IN_TRANSCRIPTS].map(([agentId, rows]) => [
+      agentId,
+      { ...state[LIVE_READ.TRANSCRIPT][agentId], [OWN_TRANSCRIPT]: { rows } },
+    ]),
+  );
+
+  const laid: AppStateSnapshot = {
+    ...state,
+    account: {
+      status: ACCOUNT_STATUS.SIGNED_IN,
+      provider: ACCOUNT_PROVIDER.GITHUB,
+      id: LIVED_IN_ME.userId,
+      name: LIVED_IN_ME.name,
+      email: LIVED_IN_ME.email,
+      pictureUrl: LIVED_IN_ME.pictureUrl,
+    },
+    tasks: {
+      ...openedTasks(state.tasks),
+      workspaces: [LIVED_IN_WORKSPACE],
+    },
+    inbox: livedInInbox(state.inbox, taskInboxes),
+    [LIVE_READ.WORKSPACE_MEMBERS]: {
+      ...state[LIVE_READ.WORKSPACE_MEMBERS],
+      [LIVED_IN_WORKSPACE_ID]: { rows: { members: LIVED_IN_MEMBERS } },
+    },
+    [LIVE_READ.INBOX_ITEMS]: {
+      ...state[LIVE_READ.INBOX_ITEMS],
+      rows: {
+        [INBOX_SCOPE_KIND.TASK]: Object.fromEntries(taskInboxes),
+        agents: agentInboxes,
+      },
+    },
+    [LIVE_READ.MANAGER_CHAT]: {
+      ...state[LIVE_READ.MANAGER_CHAT],
+      [LIVED_IN_AGENT.CHIEF_OF_STAFF]: { rows: LIVED_IN_CHIEF_CHAT },
+      [LIVED_IN_AGENT.BILLING_MANAGER]: { rows: LIVED_IN_BILLING_CHAT },
+    },
+    [LIVE_READ.HELD_TASK]: { ...state[LIVE_READ.HELD_TASK], ...documents },
+    [LIVE_READ.TRANSCRIPT]: { ...state[LIVE_READ.TRANSCRIPT], ...transcripts },
+    [LIVE_READ.AUTOMATIONS]: {
+      ...state[LIVE_READ.AUTOMATIONS],
+      [LIVED_IN_WORKSPACE_ID]: { rows: livedInAutomations() },
+    },
+    [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: {
+      ...state[LIVE_READ.AUTOMATION_WORKSPACE_RUNS],
+      [LIVED_IN_WORKSPACE_ID]: { rows: [] },
+    },
+    [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [LIVED_IN_ME.userId]: { rows: [] } },
+    [LIVE_READ.COMPOSER_DRAFTS]: {
+      ...state[LIVE_READ.COMPOSER_DRAFTS],
+      [LIVED_IN_ME.userId]: { rows: [] },
+    },
+    [LIVE_READ.INTEGRATIONS]: healthyIntegrations(state[LIVE_READ.INTEGRATIONS]),
+    [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
+      ...state[LIVE_READ.WORKSPACE_INTEGRATIONS],
+      [LIVED_IN_WORKSPACE_ID]: {
+        rows: {
+          linear: {
+            configured: true,
+            organizations: [{ organizationId: "linear-harbor", name: "Harbor" }],
+          },
+          sentry: {
+            configured: true,
+            installations: [{ installationId: "sentry-harbor", account: "harbor" }],
+          },
+          slack: {
+            configured: true,
+            team: { id: "T0HARBOR", name: "Harbor" },
+            defaultRepository: LIVED_IN_REPOSITORY.WEB,
+            channelRepositories: {
+              C0HARBORENG: LIVED_IN_REPOSITORY.API,
+              C0HARBORMOB: LIVED_IN_REPOSITORY.IOS,
+            },
+          },
+        },
+      },
+    },
+    [LIVE_READ.SLACK_CHANNELS]: {
+      ...state[LIVE_READ.SLACK_CHANNELS],
+      [LIVED_IN_WORKSPACE_ID]: { rows: SLACK_CHANNELS },
+    },
+    [LIVE_READ.REPOSITORY_LISTS]: {
+      ...state[LIVE_READ.REPOSITORY_LISTS],
+      [LIVED_IN_WORKSPACE_ID]: { rows: REPOSITORIES },
+    },
+  };
+
+  LAID_STATES.set(state, { revision, laid });
+
+  return laid;
+}
+
+export function livedInActAnswer(
+  profile: string,
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+): { readonly answer: PortActResult<PortActKind> } | undefined {
+  if (!isLivedIn(profile)) return undefined;
+
+  if (kind === ACT_KIND.AGENTS_WORKSPACE_LIST) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is a workspace list's.
+    const { words } = payload as PortActPayload<typeof ACT_KIND.AGENTS_WORKSPACE_LIST>;
+    const sought = (words ?? "").toLowerCase();
+
+    return {
+      answer: {
+        agents: LIVED_IN_AGENTS.filter((agent) =>
+          (agent.title ?? "").toLowerCase().includes(sought),
+        ),
+      },
+    };
+  }
+
+  if (kind === ACT_KIND.TASKS_SELECT) {
+    // SAFETY: a select carries the task it names (`TASKS_SELECT`'s input).
+    opened = (payload as PortActPayload<typeof ACT_KIND.TASKS_SELECT>).taskId;
+    revision += 1;
+    fixtureMoved();
+
+    return { answer: true };
+  }
+
+  if (kind === ACT_KIND.TASKS_MARK_READ) return { answer: true };
+
+  if (kind === ACT_KIND.TASKS_CLOSE) {
+    opened = undefined;
+    revision += 1;
+    fixtureMoved();
+
+    return { answer: undefined };
+  }
+
+  if (kind === ACT_KIND.AGENTS_INBOX_CLOSE) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is a close's.
+    const { itemId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_CLOSE>;
+    const held = livedInItem(itemId);
+
+    return held === undefined
+      ? undefined
+      : { answer: { item: settle(closedNow(held, LIVED_IN_ME_REF, Date.now())), taken: true } };
+  }
+
+  if (kind === ACT_KIND.AGENTS_INBOX_ANSWER) {
+    // SAFETY: as above, the kind is an answer's.
+    const { itemId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_ANSWER>;
+    const held = livedInItem(itemId);
+
+    return held === undefined
+      ? undefined
+      : {
+          answer: { item: settle(acknowledgedNow(held, LIVED_IN_ME_REF, Date.now())), taken: true },
+        };
+  }
+
+  if (kind === ACT_KIND.AGENTS_INBOX_TAKE_BACK) {
+    // SAFETY: as above, the kind is a take-back's.
+    const { itemId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_TAKE_BACK>;
+    const held = SETTLED.get(itemId);
+
+    return held === undefined
+      ? undefined
+      : {
+          answer: {
+            item: settle(takenBackNow(held, Date.now())),
+            outcome: INBOX_TAKE_BACK.TAKEN,
+          },
+        };
+  }
+
+  return undefined;
+}
