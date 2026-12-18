@@ -6,6 +6,8 @@ import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import {
   DRAFTS_SENT_WORDS,
+  INBOX_OPENING,
+  inboxOpening,
   type ListedComposerDraft,
   mergeWorkspaceDrafts,
   sentDestination,
@@ -19,10 +21,10 @@ import { iosAgentRoute, iosAppRouteOf, iosChatThreadRoute } from "@repo/features
 import { CHAT_ASK_FOCUS } from "@repo/features/ios-chat-ask-route";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { UNSENT_SEND_KIND, type UnsentSend } from "@repo/features/unsent-sends";
+import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import {
@@ -35,7 +37,7 @@ import { heldValue, standingHolds } from "@repo/host/held-read";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   discardAgentDraft,
@@ -47,7 +49,7 @@ import {
 } from "../agents/composer-drafts.js";
 import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
+import { useHostActs, useInboxRowsSource } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { dropUndelivered, keepUndelivered, undeliveredLine } from "../inbox/undelivered.js";
@@ -62,7 +64,7 @@ import {
 } from "../inbox/use-thread-answer.js";
 import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { useAgentRowsOf } from "../tasks/task-windows.js";
+import { useAgentRowsOf, useHeldAgentOf } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 
 const NO_CLOUD_DRAFTS: readonly ComposerDraftLiveRow[] = [];
@@ -403,6 +405,8 @@ export function useDraftsSentActions(
   const chatAskRoute = useChatAskRoute();
   const heldRoute = useHeldRoute();
   const acts = useHostActs();
+  const stored = useInboxRowsSource();
+  const agentOf = useHeldAgentOf();
   const write = useWrite();
   const queryClient = useQueryClient();
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
@@ -416,11 +420,91 @@ export function useDraftsSentActions(
     setRetryingKeys(new Set(retryingRef.current));
   }, []);
 
-  const openAgent = useCallback(
-    (agentId: string) => {
-      router.push(onOwnTab(iosAgentRoute(agentId)));
+  const openRound = useRef(0);
+
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        openRound.current += 1;
+      },
+      [],
+    ),
+  );
+
+  const go = useCallback(
+    (route: string) => {
+      openRound.current += 1;
+      router.push(onOwnTab(route));
     },
     [router, onOwnTab],
+  );
+
+  const openAgent = useCallback(
+    (agentId: string) => {
+      go(iosAgentRoute(agentId));
+    },
+    [go],
+  );
+
+  const openInboxItem = useCallback(
+    (itemId: string, agentId: string | undefined, item: InboxItem | undefined) => {
+      const chatRoute = chatAskRoute(itemId, CHAT_ASK_FOCUS.MESSAGE, item);
+
+      if (chatRoute !== undefined) {
+        go(chatRoute);
+
+        return;
+      }
+
+      const held = item ?? stored.row(itemId);
+      const ownerId = agentId ?? held?.agentId;
+      const owner = ownerId === undefined ? undefined : agentOf(ownerId);
+      const opening = inboxOpening(held, owner);
+      const threadRoute = iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId });
+
+      if (opening.kind === INBOX_OPENING.CHAT) {
+        go(iosChatThreadRoute(opening.agentId, opening.message));
+
+        return;
+      }
+
+      if (opening.kind === INBOX_OPENING.THREAD) {
+        go(threadRoute);
+
+        return;
+      }
+
+      const unplaced = ownerId === undefined ? threadRoute : iosAgentRoute(ownerId);
+      openRound.current += 1;
+      const round = openRound.current;
+
+      const arrive = (route: string) => {
+        if (round === openRound.current) router.push(onOwnTab(route));
+      };
+
+      acts[ACT_KIND.AGENTS_INBOX_ITEM_HOME]({ itemId }).then(
+        (home) => {
+          arrive(
+            "failure" in home
+              ? unplaced
+              : home.messageId === undefined
+                ? threadRoute
+                : heldRoute(
+                    iosAppRouteOf({
+                      kind: LINK_DESTINATION.MESSAGE,
+                      agentId: home.agentId,
+                      messageId: home.messageId,
+                    }),
+                  ),
+          );
+        },
+        (cause: unknown) => {
+          console.error("Where the draft's thread stands was not read.", cause);
+          arrive(unplaced);
+        },
+      );
+    },
+    [acts, agentOf, chatAskRoute, go, heldRoute, onOwnTab, router, stored],
   );
 
   const openDraft = useCallback(
@@ -428,36 +512,24 @@ export function useDraftsSentActions(
       const { place } = draft;
 
       if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
-        const item = findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId);
-        const chatMessage = item === undefined ? undefined : chatAskMessage(item);
-
-        if (chatMessage !== undefined) {
-          router.push(
-            onOwnTab(
-              chatAskRoute(place.itemId, CHAT_ASK_FOCUS.MESSAGE, item) ??
-                iosChatThreadRoute(place.agentId, chatMessage),
-            ),
-          );
-
-          return;
-        }
-
-        router.push(
-          onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: place.itemId })),
+        openInboxItem(
+          place.itemId,
+          place.agentId,
+          findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId),
         );
 
         return;
       }
 
       if (place.thread !== undefined) {
-        router.push(onOwnTab(iosChatThreadRoute(place.agentId, place.thread)));
+        go(iosChatThreadRoute(place.agentId, place.thread));
 
         return;
       }
 
-      router.push(onOwnTab(iosAgentRoute(place.agentId)));
+      go(iosAgentRoute(place.agentId));
     },
-    [inboxItems, onOwnTab, router, chatAskRoute],
+    [inboxItems, go, openInboxItem],
   );
 
   const deleteDraft = useCallback(
@@ -485,53 +557,41 @@ export function useDraftsSentActions(
         (sent.place === SENT_PLACE.CHAT || sent.place === SENT_PLACE.ITEM) &&
         sent.threadRoot !== null
       ) {
-        router.push(
-          onOwnTab(iosChatThreadRoute(sent.agentId, sent.threadRoot, sent.chatId ?? undefined)),
-        );
+        go(iosChatThreadRoute(sent.agentId, sent.threadRoot, sent.chatId ?? undefined));
 
         return;
       }
 
-      const route = iosAppRouteOf(sentDestination(sent, inboxOn, false));
+      const agent = agentOf(sent.agentId);
+      const manager = agent !== undefined && isManager(agent);
+      const route = iosAppRouteOf(sentDestination(sent, inboxOn, manager));
 
-      if (route !== undefined) router.push(onOwnTab(heldRoute(route)));
+      if (route !== undefined) go(heldRoute(route));
     },
-    [inboxOn, onOwnTab, router, heldRoute],
+    [inboxOn, go, heldRoute, agentOf],
   );
 
   const openUnsent = useCallback(
     (send: UnsentSend) => {
       if (send.kind === UNSENT_SEND_KIND.CHAT_SEND) {
         if (send.threadRoot !== undefined) {
-          router.push(onOwnTab(iosChatThreadRoute(send.agentId, send.threadRoot)));
+          go(iosChatThreadRoute(send.agentId, send.threadRoot));
 
           return;
         }
 
-        router.push(onOwnTab(iosAgentRoute(send.agentId)));
+        go(iosAgentRoute(send.agentId));
 
         return;
       }
 
-      const item = findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId);
-      const chatMessage = item === undefined ? undefined : chatAskMessage(item);
-
-      if (item !== undefined && chatMessage !== undefined) {
-        router.push(
-          onOwnTab(
-            chatAskRoute(send.itemId, CHAT_ASK_FOCUS.MESSAGE, item) ??
-              iosChatThreadRoute(item.agentId, chatMessage),
-          ),
-        );
-
-        return;
-      }
-
-      router.push(
-        onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: send.itemId })),
+      openInboxItem(
+        send.itemId,
+        undefined,
+        findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId),
       );
     },
-    [inboxItems, onOwnTab, router, chatAskRoute],
+    [inboxItems, go, openInboxItem],
   );
 
   const retryUnsent = useCallback(
