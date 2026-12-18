@@ -11,6 +11,8 @@ const SLACK_CHANNEL_MENTION = /<#[A-Z0-9]+\|([^>]+)>/gu;
 
 const SLACK_BROADCAST = /<!(here|channel|everyone)(?:\|[^>]*)?>/gu;
 
+const SLACK_USERGROUP = /<!subteam\^([A-Z0-9]+)(?:\|@?([^>]+))?>/gu;
+
 const MARKDOWN_PUNCTUATION = /[\\`*_[\]()<>#~|!]/gu;
 
 const SLACK_USER_ID = /^[UW][A-Z0-9]+$/u;
@@ -25,6 +27,7 @@ export interface SlackMentionNaming {
   readonly slackCard: (
     slackUserId: string,
   ) => Effect.Effect<Option.Option<SlackTeammate>, SlackBotFailure>;
+  readonly usergroupHandles: Effect.Effect<ReadonlyMap<string, string>, SlackBotFailure>;
 }
 
 function cardOrNone(naming: SlackMentionNaming, slackUserId: string) {
@@ -35,6 +38,19 @@ function cardOrNone(naming: SlackMentionNaming, slackUserId: string) {
           failure: failure.message,
         }),
         Option.none<SlackTeammate>(),
+      ),
+    ),
+  );
+}
+
+function handlesOrNone(naming: SlackMentionNaming) {
+  return naming.usergroupHandles.pipe(
+    Effect.catchTag("SlackBotFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning("a Slack user group keeps its id, since its handle was not read", {
+          failure: failure.message,
+        }),
+        new Map<string, string>(),
       ),
     ),
   );
@@ -98,10 +114,21 @@ export const slackTextsNamed = Effect.fnUntraced(function* (
     people.set(id, yield* writtenPerson(naming, id));
   }
 
+  const unlabeled = texts.some((text) =>
+    [...text.matchAll(SLACK_USERGROUP)].some(([, , label]) => label === undefined),
+  );
+
+  const handles = unlabeled ? yield* handlesOrNone(naming) : new Map<string, string>();
+
   return texts.map((text) =>
     text
       .replace(SLACK_USER_MENTION, (mention, id: string) => people.get(id) ?? mention)
       .replace(SLACK_CHANNEL_MENTION, (_mention, name: string) => `#${plainName(name)}`)
-      .replace(SLACK_BROADCAST, (_mention, broadcast: string) => `@${broadcast}`),
+      .replace(SLACK_BROADCAST, (_mention, broadcast: string) => `@${broadcast}`)
+      .replace(
+        SLACK_USERGROUP,
+        (_mention, id: string, label: string | undefined) =>
+          `@${plainName(label ?? handles.get(id) ?? id)}`,
+      ),
   );
 });

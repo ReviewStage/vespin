@@ -232,6 +232,7 @@ export interface SlackWorkspaceBot {
     teamId: string,
   ) => Effect.Effect<Option.Option<SlackTeammate>, SlackBotFailure>;
   readonly channelName: (channel: string) => Effect.Effect<Option.Option<string>, SlackBotFailure>;
+  readonly usergroupHandles: Effect.Effect<ReadonlyMap<string, string>, SlackBotFailure>;
   readonly channels: Effect.Effect<Option.Option<readonly SlackChannel[]>, SlackBotFailure>;
   readonly join: (channel: string) => Effect.Effect<boolean>;
   readonly leave: (channel: string) => Effect.Effect<boolean>;
@@ -369,6 +370,10 @@ const ChannelsSchema = Schema.Struct({
 });
 
 const ChannelInfoSchema = Schema.Struct({ channel: Schema.Struct({ name: Schema.String }) });
+
+const UsergroupsSchema = Schema.Struct({
+  usergroups: Schema.Array(Schema.Struct({ id: Schema.String, handle: Schema.String })),
+});
 
 const UploadUrlSchema = Schema.Struct({ upload_url: Schema.String, file_id: Schema.String });
 
@@ -877,6 +882,7 @@ function slackWorkspaceBotOver(
       userEmail: () => Effect.succeedNone,
       teammate: () => Effect.succeedNone,
       channelName: () => Effect.succeedNone,
+      usergroupHandles: Effect.succeed(new Map<string, string>()),
       channels: Effect.succeedNone,
       join: () => Effect.succeed(false),
       leave: () => Effect.succeed(false),
@@ -1033,6 +1039,14 @@ function slackWorkspaceBotOver(
         ),
         Effect.map((answer) => Option.some(answer.channel.name)),
       ),
+    usergroupHandles: api(SLACK_METHOD.USERGROUPS_LIST, {}).pipe(
+      Effect.flatMap((answer) =>
+        readAnswer(SLACK_METHOD.USERGROUPS_LIST, UsergroupsSchema)(answer),
+      ),
+      Effect.map(
+        (answer) => new Map(answer.usergroups.map((group) => [group.id, group.handle] as const)),
+      ),
+    ),
     channels: api(SLACK_METHOD.CONVERSATIONS_LIST, {
       types: CHANNEL_TYPES,
       exclude_archived: "true",

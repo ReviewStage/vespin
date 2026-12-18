@@ -182,6 +182,8 @@ function fakeSlack(
 
       case "conversations.info":
         return Effect.succeed({ ok: true, channel: { name: "feedback" } });
+      case "usergroups.list":
+        return Effect.succeed({ ok: true, usergroups: [{ id: "S0123456790", handle: "design" }] });
       case "chat.getPermalink": {
         const thread = args.message_ts === undefined ? undefined : replyThreads[args.message_ts];
         const query = thread === undefined ? "" : `?thread_ts=${thread}`;
@@ -825,7 +827,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           type: "message",
           channel_type: "im",
           user: `U-${yield* ownerEmail(owner)}`,
-          text: `<@U0MANAGER> where do we stand on pricing, <@U0CHARLES> and <@${OUTSIDE_SLACK_USER.ID}>? See <#C0001|feedback>, <!here>`,
+          text: `<@U0MANAGER> where do we stand on pricing, <@U0CHARLES> and <@${OUTSIDE_SLACK_USER.ID}>? See <#C0001|feedback>, <!here>, <!subteam^S0123456789|@team> and <!subteam^S0123456790>`,
           ts: "1700000004.000100",
           channel: "D0MANAGER",
         },
@@ -843,7 +845,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         {
           metadata: {
             channel: "slack",
-            words: `where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here`,
+            words: `where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here, @team and @design`,
             url: "https://team.slack.com/archives/D0MANAGER/p1700000004000100",
           },
           sender: owner,
@@ -1465,7 +1467,7 @@ it.layer(SUITE)("our Slack route", (it) => {
               clientKey: "call-2",
             },
             unparsedWire({
-              text: "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png).",
+              text: "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc <!subteam^S0123456789|@team> <#C0123456789>.",
               thread_ts: root,
             }),
             () => Promise.reject(new Error("no sandbox")),
@@ -1484,7 +1486,12 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.deepEqual(
           mirroredPosts.map(({ args }) => [args.channel, args.thread_ts, args.username, args.text]),
           [
-            ["C0001", "1700000003.000100", "Pricing", "Friday, as planned, <@U0OUTSIDE>."],
+            [
+              "C0001",
+              "1700000003.000100",
+              "Pricing",
+              "Friday, as planned, <@U0OUTSIDE>, cc <!subteam^S0123456789|@team> <#C0123456789>.",
+            ],
             ["C0001", "1700000003.000100", "Ada Lovelace", "Thanks !channel!"],
           ],
         );
