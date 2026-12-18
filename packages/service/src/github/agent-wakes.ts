@@ -18,7 +18,7 @@ import {
   type OwnedAgent,
   readAgent,
 } from "@repo/database/models/agent-store";
-import { cancelAgentWakeup, cancelAgentWakeupMatching } from "@repo/database/models/agent-wakeups";
+import { cancelAgentWakeupMatching } from "@repo/database/models/agent-wakeups";
 import { linkedGitHubUserIds } from "@repo/database/models/github-token-store";
 import {
   type GitHubPullRequestWakeRow,
@@ -1559,20 +1559,13 @@ function autoMergeHoldFor(
   );
 }
 
-function cancelPendingWakeups(
-  wake: AgentWake,
+function cancelCiWakeups(
   targets: readonly OwnedAgent[],
 ): Effect.Effect<void, never, DatabaseServices> {
-  if (targets.length === 0) return Effect.void;
-  const cancelAll = ENDED_WAKES.has(wake.kind);
-
   return Effect.forEach(
     targets,
     ({ agent }) =>
-      (cancelAll
-        ? cancelAgentWakeup(agent.id)
-        : Effect.asVoid(cancelAgentWakeupMatching(agent.id, isCiCheckWakeupPrompt))
-      ).pipe(
+      Effect.asVoid(cancelAgentWakeupMatching(agent.id, isCiCheckWakeupPrompt)).pipe(
         Effect.catch((failure) =>
           Effect.logWarning("github webhook: a pending wakeup could not be canceled", {
             failure: failure._tag,
@@ -1600,7 +1593,7 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
       return (yield* notifyManagerOfRedPullRequest(sessionsFor, wake)) > 0 ? [true] : [];
     }
 
-    if (ENDED_WAKES.has(wake.kind)) yield* cancelPendingWakeups(wake, agents);
+    if (ENDED_WAKES.has(wake.kind)) yield* cancelCiWakeups(agents);
     const turns = yield* latestTurnsOfReached(agents.map(({ agent }) => agent.conversationId));
     const boots = yield* agentBootsOf(agents.map(({ agent }) => agent.id));
 
@@ -1646,7 +1639,7 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
 
     if (checksCompleted && Option.isNone(checks)) return [];
 
-    if (CHECK_WAKES.has(wake.kind)) yield* cancelPendingWakeups(wake, woken);
+    if (CHECK_WAKES.has(wake.kind)) yield* cancelCiWakeups(woken);
 
     const hold =
       checksCompleted && Option.isSome(checks) && !checks.value.failing
