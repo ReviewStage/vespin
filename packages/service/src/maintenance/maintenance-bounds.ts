@@ -54,6 +54,7 @@ export const CONFLICTING_PULL_REQUEST_SWEEP = {
   PULL_REQUESTS_PER_QUERY: 50,
   READ_CONCURRENCY: 4,
   READ_BUDGET: Duration.seconds(15),
+  READS_BUDGET: Duration.seconds(120),
 } as const;
 
 export const CRON_ENVIRONMENT = {
