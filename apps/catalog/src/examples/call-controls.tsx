@@ -405,9 +405,10 @@ function CallControls(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="call-card-share"
-        title="The call card sharing: ready to share, Screen Recording off, starting, sharing a window with Change and Pop out, sharing a display, and narrow"
+        title="The call card sharing: as it stands with no share, ready to share, Screen Recording off, starting, sharing a window with Change and Pop out, sharing a display, and narrow"
       >
         <Stack gap={GAP.SECTION}>
+          <OwnedCard status={WORKING} width={280} surface={CALL_CARD_SURFACE.SIDEBAR} />
           <SharingCard state={CALL_SHARE_STATE.IDLE} />
           <SharingCard state={CALL_SHARE_STATE.BLOCKED} />
           <SharingCard state={CALL_SHARE_STATE.STARTING} />
@@ -422,11 +423,18 @@ function CallControls(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="call-window-share"
-        title="The floating call window at its own width: ready to share, starting, sharing a window, and sharing while working"
+        title="The floating call window at its own width: as it stands with no share, ready to share, Screen Recording off, starting, sharing a window, and sharing while working"
       >
         <Stack gap={GAP.SECTION}>
+          <OwnedCard status={IDLE} width={WINDOW_CARD_WIDTH} surface={CALL_CARD_SURFACE.WINDOW} />
           <SharingCard
             state={CALL_SHARE_STATE.IDLE}
+            status={IDLE}
+            surface={CALL_CARD_SURFACE.WINDOW}
+            width={WINDOW_CARD_WIDTH}
+          />
+          <SharingCard
+            state={CALL_SHARE_STATE.BLOCKED}
             status={IDLE}
             surface={CALL_CARD_SURFACE.WINDOW}
             width={WINDOW_CARD_WIDTH}

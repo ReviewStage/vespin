@@ -16,11 +16,14 @@ import {
   type CallLevels,
   type CallMuteState,
   type CallShare,
-  type CallShareLive,
   type CallStatus,
-  callShareLive,
 } from "./call-controls.js";
-import { CallShareNote, CallShareStrip, CallShareWindowLine } from "./call-share.js";
+import {
+  CallShareNote,
+  CallShareStrip,
+  CallShareWindowLine,
+  callShareCaptioned,
+} from "./call-share.js";
 
 const CALL_CARD_LABEL = "Call";
 
@@ -48,15 +51,17 @@ function CallCardHead({
   agent,
   taskName,
   titled,
-  live,
+  share,
   onReturn,
 }: {
   agent: CallAgent;
   taskName: string | undefined;
   titled: boolean;
-  live: CallShareLive | undefined;
+  share: CallShare | undefined;
   onReturn: () => void;
 }): React.JSX.Element {
+  const captioned = callShareCaptioned(share);
+
   return (
     <div className="ui-call-card-head flex min-w-0 flex-col gap-ui-2">
       <span className="ui-call-card-agent flex min-w-0" title={titled ? agent.name : undefined}>
@@ -69,8 +74,8 @@ function CallCardHead({
           hint={titled ? false : undefined}
         />
       </span>
-      {live !== undefined ? (
-        <CallShareWindowLine live={live} />
+      {captioned !== undefined ? (
+        <CallShareWindowLine share={captioned} />
       ) : taskName === undefined ? null : (
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} className="min-w-0">
           <OneLine>{taskName}</OneLine>
@@ -119,7 +124,7 @@ export function CallCard({
         agent={agent}
         taskName={taskName}
         titled={inWindow}
-        live={inWindow ? callShareLive(share) : undefined}
+        share={inWindow ? share : undefined}
         onReturn={onReturn}
       />
       <div>

@@ -152,6 +152,6 @@ export const SHARE_SOURCES: readonly ShareSource[] = [
     id: "display:2",
     kind: SHARE_SOURCE_KIND.DISPLAY,
     name: "Studio Display",
-    thumbnail: picture("#8a7fc0", "#e3e3e8", ["#f5f5f7"]),
+    thumbnail: picture("#5f6b7a", "#e3e3e8", ["#f5f5f7"]),
   },
 ];

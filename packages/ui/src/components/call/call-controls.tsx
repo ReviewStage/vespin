@@ -17,6 +17,7 @@ import {
   type ButtonCorners,
   IconButton,
 } from "../button/button.js";
+import { SpinnerRing } from "../spinner/spinner.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
@@ -234,20 +235,19 @@ export function CallShareButton({
   share: CallShare;
   corners?: ButtonCorners | undefined;
 }): React.JSX.Element {
-  const starting = share.state === CALL_SHARE_STATE.STARTING;
+  const live = callShareLive(share);
   const sharing = share.state === CALL_SHARE_STATE.SHARING;
-  const label = sharing ? CALL_SHARE_LABEL.STOP : CALL_SHARE_LABEL.SHARE;
+  const starting = share.state === CALL_SHARE_STATE.STARTING;
+  const label = live === undefined ? CALL_SHARE_LABEL.SHARE : CALL_SHARE_LABEL.STOP;
 
   return (
     <Tooltip label={starting ? CALL_SHARE_LABEL.STARTING : label}>
       <IconButton
         variant={BUTTON_VARIANT.QUIET}
         corners={corners}
-        icon={sharing ? <GLYPH.STOP /> : <GLYPH.SCREEN_SHARE />}
+        icon={starting ? <SpinnerRing /> : sharing ? <GLYPH.STOP /> : <GLYPH.SCREEN_SHARE />}
         label={label}
         pressed={sharing}
-        busy={starting}
-        busyLabel={CALL_SHARE_LABEL.STARTING}
         onClick={"onShare" in share ? share.onShare : share.onStop}
       />
     </Tooltip>
