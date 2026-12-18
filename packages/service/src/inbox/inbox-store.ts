@@ -3713,7 +3713,7 @@ function keepWithdrawChat(
 function quietTasksArmedAround<A, E, R>(
   itemId: string,
   settle: Effect.Effect<Option.Option<A>, E, R>,
-  agentOf: (settled: A) => string,
+  settledBy: (settled: A) => Option.Option<string>,
 ): Effect.Effect<Option.Option<A>, E, R | DatabaseServices> {
   return Effect.gen(function* () {
     const held = yield* tasksHeldByManagerAsk(itemId).pipe(
@@ -3727,17 +3727,20 @@ function quietTasksArmedAround<A, E, R>(
 
     const settled = yield* settle;
 
-    if (Option.isSome(settled)) {
-      yield* quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, agentOf(settled.value));
-      yield* Effect.forEach(
-        held,
-        (taskId) => quietTaskChecksTried(QUIET_TASK_SUBJECT.TASK, taskId),
-        { discard: true },
-      );
-    }
+    const agentId = Option.flatMap(settled, settledBy);
+
+    if (Option.isSome(agentId)) yield* quietTasksArmed(agentId.value, held);
 
     return settled;
   });
+}
+
+function quietTasksArmed(agentId: string, held: readonly string[]) {
+  return Effect.andThen(quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, agentId), () =>
+    Effect.forEach(held, (taskId) => quietTaskChecksTried(QUIET_TASK_SUBJECT.TASK, taskId), {
+      discard: true,
+    }),
+  );
 }
 
 export function closeInboxItem(
@@ -3746,13 +3749,16 @@ export function closeInboxItem(
   reason: string,
   chat?: WithdrawChat,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
-  const close = Effect.flatMap(SqlClient.SqlClient, (client) =>
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
+        yield* lockAgent(agent);
+        const open = yield* findAgentItemOfKey({ ...agent, key });
+        const held = Option.isSome(open) ? yield* tasksHeldByManagerAsk(open.value.id) : [];
         const now = yield* DateTime.nowAsDate;
         const closed = yield* closeItem({ ...agent, key, reason, now });
 
-        if (Option.isNone(closed)) return Option.none();
+        if (Option.isNone(closed)) return { closed: Option.none<InboxItem>(), held };
         const itemId = closed.value.id;
 
         const withdrawnNote =
@@ -3769,25 +3775,14 @@ export function closeInboxItem(
 
         yield* finishSettledAsksLater(withdrawn);
 
-        return Option.some(yield* itemAsWritten(agent.userId, itemId));
+        return { closed: Option.some(yield* itemAsWritten(agent.userId, itemId)), held };
       }),
     ),
-  );
-
-  const open = findAgentItemOfKey({ ...agent, key }).pipe(
-    Effect.catch((failure) =>
-      Effect.as(
-        Effect.logWarning(`a withdrawn item was not read before its close: ${failure._tag}`),
-        Option.none(),
-      ),
+  ).pipe(
+    Effect.tap(({ closed, held }) =>
+      Option.isSome(closed) ? quietTasksArmed(agent.agentId, held) : Effect.void,
     ),
-  );
-
-  return Effect.flatMap(open, (found) =>
-    Option.match(found, {
-      onNone: () => close,
-      onSome: (row) => quietTasksArmedAround(row.id, close, () => agent.agentId),
-    }),
+    Effect.map(({ closed }) => closed),
   );
 }
 
@@ -4244,7 +4239,7 @@ export function closeInboxItemAsMember(
           id: note.id,
           kept: note.kept === true,
         }),
-        (closed) => closed.agentId,
+        (closed) => Option.some(closed.agentId),
       ),
     ),
   );
@@ -4488,7 +4483,7 @@ export function handOffInboxItem(
     ),
   );
 
-  return quietTasksArmedAround(itemId, handOff, (handed) => handed.agentId);
+  return quietTasksArmedAround(itemId, handOff, (handed) => Option.some(handed.agentId));
 }
 
 export function withdrawInboxHandOff(
@@ -4623,7 +4618,7 @@ export function acknowledgeInboxItem(
     ),
   );
 
-  return quietTasksArmedAround(itemId, nod, (nodded) => nodded.agentId);
+  return quietTasksArmedAround(itemId, nod, (nodded) => Option.some(nodded.agentId));
 }
 
 export const INBOX_ASK_ANSWER = {
@@ -4665,7 +4660,10 @@ export function answerInboxAsk(
       quietTasksArmedAround(
         itemId,
         answerAsk(userId, itemId, sent, files, refusalOf),
-        (answered) => answered.item.agentId,
+        (answered) =>
+          answered.outcome === INBOX_ASK_ANSWER.TAKEN
+            ? Option.some(answered.item.agentId)
+            : Option.none(),
       ),
     ),
   );
