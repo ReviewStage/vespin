@@ -104,6 +104,16 @@ function readJson<Written>(path: string): Written | undefined {
   return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Written) : undefined;
 }
 
+function readAgentMarks(path: string): Marks | undefined {
+  try {
+    return readJson<Marks>(path);
+  } catch {
+    process.stderr.write(`warning: unreadable agent marks at ${path}; its rows are left out\n`);
+
+    return undefined;
+  }
+}
+
 function percentile(values: readonly number[] | undefined, fraction: number): number | null {
   if (values === undefined || values.length === 0) return null;
   const sorted = [...values].sort((left, right) => left - right);
@@ -138,7 +148,7 @@ function scaleBudgets(laneDirectory: string, scale: Scale): ScaleBudgets {
 
   const agent = agentFailed(laneDirectory, scale)
     ? undefined
-    : readJson<Marks>(join(laneDirectory, AGENT_LANE, scale, "marks.json"));
+    : readAgentMarks(join(laneDirectory, AGENT_LANE, scale, "marks.json"));
 
   return {
     kept_rows_s: seconds(ready?.kept_rows_ms),
