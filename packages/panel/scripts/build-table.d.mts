@@ -7,7 +7,7 @@ export const REDIRECTED: RegExp;
 
 export function redirectOf(specifier: string, importer: string | undefined): string | undefined;
 
-export function fixtureLoaderLeftOut(
+export function livedInFixtureLeftOut(
   specifier: string,
   importer: string | undefined,
 ): string | undefined;

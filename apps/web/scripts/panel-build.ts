@@ -2,9 +2,9 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import {
   assertDemoFixtureLeftOut,
-  fixtureLoaderLeftOut,
   HIGHLIGHT_WORKER_BUILD,
   LUCIDE_WHOLE,
+  livedInFixtureLeftOut,
   lucideWholeModule,
   panelDefines,
   panelStaticDirectories,
@@ -69,7 +69,7 @@ function panelFixtureLeftOut(): Plugin {
       leftOut = config.command === "build";
     },
     resolveId(source, importer) {
-      return leftOut ? fixtureLoaderLeftOut(source, importer) : undefined;
+      return leftOut ? livedInFixtureLeftOut(source, importer) : undefined;
     },
     generateBundle(_options, bundle) {
       if (!leftOut) return;
