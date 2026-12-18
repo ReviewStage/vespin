@@ -75,3 +75,29 @@ test("a shown card waits for the page to be visible before it sets the clip's so
 
   expect(host.querySelector("video")?.getAttribute("src")).toBe(CLIP.src);
 });
+
+test("collapses the clip area cleanly when the poster fails to load", () => {
+  document.body.style.setProperty("--ui-duration-fast", "0ms");
+
+  const host = drawCard(true);
+  const poster = host.querySelector("img");
+
+  expect(poster).not.toBeNull();
+  act(() => {
+    poster?.dispatchEvent(new Event("error"));
+  });
+
+  expect(host.querySelector(".ui-sidebar-card-clip")).toBeNull();
+});
+
+test("collapses the clip area cleanly when the video fails to load", () => {
+  const host = drawCard(true);
+  const video = host.querySelector("video");
+
+  expect(video).not.toBeNull();
+  act(() => {
+    video?.dispatchEvent(new Event("error"));
+  });
+
+  expect(host.querySelector(".ui-sidebar-card-clip")).toBeNull();
+});
