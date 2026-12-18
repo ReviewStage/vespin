@@ -10,7 +10,6 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
-  writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { Option, Schema } from "effect";
@@ -181,17 +180,13 @@ export function probeVersion(): string {
 }
 
 function run(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv) {
-  return new Promise<string>((resolve) => {
-    const child = spawn(command, args, { cwd, env, stdio: ["ignore", "ignore", "pipe"] });
-    let stderr = "";
+  return new Promise<void>((resolve) => {
+    const child = spawn(command, args, { cwd, env, stdio: "ignore" });
     const timer = setTimeout(() => child.kill("SIGKILL"), RENDER_TIMEOUT_MS);
 
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString()).slice(-2000);
-    });
     child.on("close", () => {
       clearTimeout(timer);
-      resolve(stderr);
+      resolve();
     });
   });
 }
@@ -202,22 +197,18 @@ async function renderCommit(worktree: string, sha: string, out: string): Promise
   try {
     git(worktree, "checkout", "-q", "--detach", "--force", sha);
   } catch {
-    writeFileSync(out, JSON.stringify({ crash: "checkout failed" }));
-
     return;
   }
 
   const probe = path.join(worktree, PROBE_IN_WORKTREE);
   copyFileSync(PROBE, probe);
 
-  const stderr = await run(path.join(worktree, "node_modules/.bin/tsx"), [probe], worktree, {
+  await run(path.join(worktree, "node_modules/.bin/tsx"), [probe], worktree, {
     ...process.env,
     PROMPT_SIZE_OUT: out,
   });
 
   rmSync(probe, { force: true });
-
-  if (!existsSync(out)) writeFileSync(out, JSON.stringify({ crash: stderr.slice(-600) }));
 }
 
 export function readWhole(file: string): Option.Option<WholeRendered> {

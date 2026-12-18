@@ -36,7 +36,8 @@ whose output changed down to the commit that changed it.
 
 Renders are cached under `artifacts/prompt-size/renders/<probe hash>/` and
 token counts in `tokens.json`, so a later run only renders new commits.
-Changing `probe.mjs` starts a fresh cache. The first run takes about an
+Changing `probe.mjs` starts a fresh cache. A render that crashes or times out
+is not cached, so the next run tries it again. The first run takes about an
 hour on four workers; a refresh takes minutes.
 
 ## Refresh the page
