@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System prompt and tool size over time</title>
+<style>
+  html, body { background: transparent; margin: 0; }
+  body { font-family: var(--app-font-sans, system-ui, sans-serif); color: var(--app-foreground); }
+  .muted { color: var(--app-muted-foreground); }
+  .lede { font-size: 1.05em; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--app-border); border-radius: var(--app-radius, 8px); overflow: hidden; }
+  .seg button { font: inherit; font-size: 0.9em; padding: 8px 14px; min-height: 36px; border: 0; background: transparent; color: var(--app-foreground); cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--app-border); }
+  .seg button[aria-pressed="true"] { background: var(--app-accent); color: var(--app-accent-foreground); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 12px 0 8px; }
+  .tile { background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--app-radius, 8px); padding: 12px 14px; }
+  .tile .k { font-size: 0.85em; color: var(--app-muted-foreground); }
+  .tile .v { font-size: 1.7em; font-weight: 600; margin: 2px 0; }
+  .tile .s { font-size: 0.85em; color: var(--app-muted-foreground); line-height: 1.4; }
+  .tile .s b { color: var(--app-foreground); font-weight: 600; }
+  .chart { position: relative; margin: 6px 0 4px; }
+  .chart svg { display: block; width: 100%; overflow: visible; }
+  .chart .hit { cursor: crosshair; outline: none; }
+  .chart .hit:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.85em; color: var(--app-muted-foreground); margin: 4px 0; }
+  .legend span::before { content: ""; display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; background: var(--c); }
+  .tip { position: absolute; pointer-events: none; z-index: 5; background: var(--app-surface); border: 1px solid var(--app-border-strong); border-radius: var(--app-radius, 8px); padding: 8px 10px; font-size: 0.82em; line-height: 1.4; max-width: 330px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); display: none; }
+  .tip .hd { color: var(--app-muted-foreground); }
+  .tip .ti { font-weight: 600; margin: 2px 0 6px; }
+  .tip .row { display: grid; grid-template-columns: 14px auto 1fr auto; gap: 6px; align-items: center; white-space: nowrap; }
+  .tip .row i { display: block; width: 12px; height: 2px; background: var(--c); }
+  .tip .row b { font-variant-numeric: tabular-nums; }
+  .tip .row .d { font-variant-numeric: tabular-nums; color: var(--app-muted-foreground); text-align: right; }
+  .tip .row .l { color: var(--app-muted-foreground); overflow: hidden; text-overflow: ellipsis; }
+  .tip .foot { margin-top: 6px; color: var(--app-muted-foreground); }
+  .pin { background: var(--app-well); border: 1px solid var(--app-border); border-radius: var(--app-radius, 8px); padding: 10px 12px; margin: 8px 0 18px; font-size: 0.9em; }
+  .pin a { color: var(--app-accent-text); word-break: break-all; }
+  .grid10 { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 18px; }
+  .grid10 h4 { margin: 8px 0 0; font-size: 0.9em; font-weight: 600; font-family: var(--app-font-mono); }
+  .grid10 .sub { font-size: 0.8em; color: var(--app-muted-foreground); }
+  table { font-size: 0.82em; font-variant-numeric: tabular-nums; }
+  td.n, th.n { text-align: right; }
+  .tablewrap { overflow-x: auto; max-height: 520px; overflow-y: auto; }
+  code { font-size: 0.9em; }
+  @media (max-width: 560px) { .tile .v { font-size: 1.4em; } }
+</style>
+</head>
+<body>
+<h1 id="title">System prompt and tool size over time</h1>
+{{VERDICT}}
+<div class="controls">
+  <div class="seg" id="metric">
+    <button type="button" data-m="0" aria-pressed="true" id="tokensButton">Tokens</button>
+    <button type="button" data-m="1" aria-pressed="false">Characters</button>
+  </div>
+  <span class="muted" id="rangeNote"></span>
+</div>
+<div class="tiles" id="tiles"></div>
+
+<h2 id="prompts">System prompt: our appended part</h2>
+<p class="muted">What Vespin appends to Claude Code's <code>claude_code</code> preset (<code>systemPrompt.append</code> in <code>packages/agent-runner/src/runner.ts</code>). Claude Code's own preset, the task's description, and per-turn context are not counted.</p>
+<div class="legend" id="legPrompts"></div>
+<div class="chart" id="chPrompts"></div>
+<div class="pin" id="pinPrompts" hidden></div>
+
+<h2 id="tools">Workspace MCP tools: descriptions plus input schemas</h2>
+<p class="muted">Every tool <code>tools/list</code> offers each agent, serialized as <code>{"name","description","input_schema"}</code>. Switch to "Loaded up front" to count only the tools marked <code>anthropic/alwaysLoad</code>. The rest reach the model only after ToolSearch fetches them.</p>
+<div class="controls">
+  <div class="seg" id="scope">
+    <button type="button" data-s="t" aria-pressed="true">All offered tools</button>
+    <button type="button" data-s="tl" aria-pressed="false">Loaded up front</button>
+  </div>
+</div>
+<div class="legend" id="legTools"></div>
+<div class="chart" id="chTools"></div>
+<div class="pin" id="pinTools" hidden></div>
+
+<h2 id="top10">The 10 largest tools today</h2>
+<p class="muted">One panel per tool, all on the same y-scale. Each tool's coding-agent version is shown, or its Manager version for a Manager-only tool. A flat zero means the tool didn't exist yet.</p>
+<div class="grid10" id="grid10"></div>
+<div class="pin" id="pinTop" hidden></div>
+
+<h2 id="method">How this was measured</h2>
+<div id="methodBody">{{METHOD}}</div>
+
+<details>
+<summary>Table view: every point</summary>
+<div class="tablewrap"><table id="tbl"></table></div>
+</details>
+
+<script type="application/json" id="page-data">null</script>
+<script>
+const DATA = JSON.parse(document.getElementById("page-data").textContent);
+const PROMPTS = [["coder","Coding agent","--app-chart-1"],["coderManaged","Coding agent, Manager-started","--app-chart-2"],["manager","Manager","--app-chart-3"],["chiefOfStaff","Chief of Staff","--app-chart-4"]];
+const SETS = [["coder","Coding agent tools","--app-chart-1"],["manager","Manager tools","--app-chart-3"]];
+let METRIC = 0, SCOPE = "t";
+const pts = DATA.points.map((p, i) => ({...p, ts: Date.parse(p.date), idx: i}));
+const T0 = pts[0].ts, T1 = Date.parse(DATA.generatedAt);
+const fmt = (v) => v.toLocaleString("en-US");
+const fmtK = (v) => Math.abs(v) >= 10000 ? `${(v/1000).toFixed(0)}k` : Math.abs(v) >= 1000 ? `${(v/1000).toFixed(1)}k` : String(v);
+const sgn = (v) => (v > 0 ? "+" : v < 0 ? "−" : "±") + fmt(Math.abs(v));
+const sgnK = (v) => (v > 0 ? "+" : v < 0 ? "−" : "±") + fmtK(Math.abs(v));
+const tokenUnit = () => DATA.tokens === "estimated" ? "est. tokens" : "tokens";
+const unit = () => METRIC === 1 ? "chars" : tokenUnit();
+const dfmt = (ts) => new Date(ts).toLocaleString("en-US", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York"});
+const dday = (ts) => new Date(ts).toLocaleDateString("en-US", {month: "short", day: "numeric", timeZone: "America/New_York"});
+const prUrl = (p) => p.pr ? `https://github.com/ReviewStage/vespin/pull/${p.pr}` : `https://github.com/ReviewStage/vespin/commit/${p.sha}`;
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function h(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+
+function changedOnly(list, gets) {
+  const out = [];
+  for (const p of list) {
+    const prev = out[out.length - 1];
+    if (!prev || gets.some((g) => g(p, 0) !== g(prev, 0) || g(p, 1) !== g(prev, 1))) out.push(p);
+  }
+  return out;
+}
+function niceStep(v, n) { const raw = v / n, e = 10 ** Math.floor(Math.log10(raw)); for (const m of [1, 2, 2.5, 5, 10]) if (m * e >= raw) return m * e; return 10 * e; }
+function niceMax(v, n = 4) { const st = niceStep(v, n); return Math.ceil(v / st) * st; }
+
+function showPin(pinEl, p, series) {
+  pinEl.hidden = false; pinEl.replaceChildren();
+  const a = h("a", prUrl(p)); a.href = prUrl(p); a.target = "_blank"; a.rel = "noopener";
+  const head = h("div"); head.append(h("b", p.pr ? `#${p.pr} ` : ""), document.createTextNode(p.title));
+  const meta = h("div", `${p.sha} · ${dfmt(p.ts)} ET`, "muted");
+  const lines = h("div"); lines.style.margin = "6px 0";
+  for (const s of series) lines.append(h("div", `${s.label}: ${fmt(s.v)} ${unit()} (${sgn(s.d)})`));
+  pinEl.append(head, meta, lines, document.createTextNode("Open on GitHub: "), a);
+  try { window.open(prUrl(p), "_blank", "noopener"); } catch (e) {}
+}
+
+function lineChart(host, opts) {
+  host.replaceChildren();
+  const W = Math.max(320, host.clientWidth || 720), H = opts.height || 300;
+  const m = {l: 52, r: 14, t: opts.mini ? 10 : 34, b: 26};
+  const list = opts.points;
+  const ys = opts.series.flatMap((s) => list.map((p) => s.get(p, METRIC)));
+  const yMax = opts.yMax ?? niceMax(Math.max(1, ...ys) * 1.05, opts.mini ? 2 : 4);
+  const X = (ts) => m.l + (ts - T0) / (T1 - T0) * (W - m.l - m.r);
+  const Y = (v) => H - m.b - v / yMax * (H - m.t - m.b);
+  const svg = el("svg", {viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": opts.aria || ""}, host);
+  const nT = Math.max(1, Math.round(yMax / niceStep(yMax, opts.mini ? 2 : 4)));
+  for (let i = 0; i <= nT; i++) {
+    const v = yMax * i / nT, y = Y(v);
+    el("line", {x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: i === 0 ? "var(--app-border-strong)" : "var(--app-border)", "stroke-width": 1}, svg);
+    const t = el("text", {x: m.l - 8, y: y + 4, "text-anchor": "end", "font-size": 11, fill: "var(--app-muted-foreground)", style: "font-variant-numeric: tabular-nums"}, svg); t.textContent = fmtK(v);
+  }
+  const days = [];
+  let first = new Date(T0); first.setUTCHours(5, 0, 0, 0); while (first.getUTCDay() !== 1 || first.getTime() <= T0) first = new Date(first.getTime() + 864e5);
+  for (let d = first; d.getTime() < T1; d = new Date(d.getTime() + 7 * 864e5)) days.push(d.getTime());
+  for (const d of days) {
+    const x = X(d); if (x < m.l + 10 || x > W - m.r - 10) continue;
+    if (opts.mini && W < 300 && days.indexOf(d) % 2) continue;
+    const t = el("text", {x, y: H - 8, "text-anchor": "middle", "font-size": 11, fill: "var(--app-muted-foreground)"}, svg); t.textContent = dday(d);
+  }
+  for (const s of opts.series) {
+    let d = "";
+    list.forEach((p, i) => { const x = X(p.ts), y = Y(s.get(p, METRIC)); d += i === 0 ? `M${x},${y}` : `H${x}V${y}`; });
+    d += `H${X(T1)}`;
+    el("path", {d, fill: "none", stroke: `var(${s.color})`, "stroke-width": 2, "stroke-linejoin": "round"}, svg);
+  }
+  if (opts.annotate) {
+    const moves = list.slice(1).map((p, i) => {
+      const prev = list[i];
+      let best = 0, shown = 0; for (const s of opts.series) { const d = s.get(p, 0) - s.get(prev, 0); if (Math.abs(d) > Math.abs(best)) { best = d; shown = s.get(p, METRIC) - s.get(prev, METRIC); } }
+      return {p, prev, d: best, shown};
+    }).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, opts.annotate).sort((a, b) => a.p.ts - b.p.ts);
+    const placed = [];
+    for (const mv of moves) {
+      let peak = 0; for (const s of opts.series) peak = Math.max(peak, s.get(mv.p, METRIC), s.get(mv.prev, METRIC));
+      const x = X(mv.p.ts);
+      let y = Y(peak) - 8;
+      const label = `${mv.p.pr ? `#${mv.p.pr}` : mv.p.sha} ${sgnK(mv.shown)}`;
+      const w = label.length * 6.2;
+      for (const q of placed) if (Math.abs(q.x - x) < (q.w + w) / 2 + 4 && Math.abs(q.y - y) < 13) y = q.y - 14;
+      y = Math.max(12, y);
+      placed.push({x, y, w});
+      el("line", {x1: x, x2: x, y1: y + 3, y2: Y(peak), stroke: "var(--app-border-strong)", "stroke-width": 1}, svg);
+      const t = el("text", {x, y, "text-anchor": x > W - 80 ? "end" : x < m.l + 60 ? "start" : "middle", "font-size": 11, fill: "var(--app-foreground)"}, svg);
+      t.textContent = label;
+    }
+  }
+  const cross = el("line", {y1: m.t, y2: H - m.b, stroke: "var(--app-muted-foreground)", "stroke-width": 1, visibility: "hidden"}, svg);
+  const dots = opts.series.map((s) => el("circle", {r: 4, fill: `var(${s.color})`, stroke: "var(--app-background)", "stroke-width": 2, visibility: "hidden"}, svg));
+  const hit = el("rect", {x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: "transparent", class: "hit", tabindex: 0, role: "slider", "aria-label": `${opts.aria || ""}: use arrow keys to step through points`}, svg);
+  const tip = h("div", null, "tip"); host.appendChild(tip);
+  let cur = -1;
+  const seriesAt = (i) => opts.series.map((s) => ({label: s.label, color: s.color, v: s.get(list[i], METRIC), d: i > 0 ? s.get(list[i], METRIC) - s.get(list[i - 1], METRIC) : 0}));
+  function show(i) {
+    cur = i; const p = list[i], x = X(p.ts);
+    cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+    opts.series.forEach((s, k) => { dots[k].setAttribute("cx", x); dots[k].setAttribute("cy", Y(s.get(p, METRIC))); dots[k].setAttribute("visibility", "visible"); });
+    tip.replaceChildren();
+    tip.append(h("div", `${p.sha} · ${dfmt(p.ts)} ET${p.pr ? ` · #${p.pr}` : ""}`, "hd"), h("div", p.title, "ti"));
+    for (const s of seriesAt(i)) {
+      const r = h("div", null, "row"); const k = h("i"); k.style.setProperty("--c", `var(${s.color})`);
+      r.append(k, h("b", fmt(s.v)), h("span", s.label, "l"), h("span", i > 0 ? sgn(s.d) : "start", "d")); tip.append(r);
+    }
+    tip.append(h("div", i > 0 ? `Change from the previous point, in ${unit()}. Click to open the PR.` : `First point measured, in ${unit()}.`, "foot"));
+    tip.style.display = "block";
+    const bw = host.clientWidth, tw = tip.offsetWidth;
+    const px = x / W * bw;
+    tip.style.left = `${Math.min(Math.max(0, px > bw / 2 ? px - tw - 12 : px + 12), bw - tw)}px`;
+    tip.style.top = `${opts.mini ? 0 : m.t}px`;
+  }
+  function hide() { cur = -1; tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); for (const d of dots) d.setAttribute("visibility", "hidden"); }
+  function nearest(evt) {
+    const r = svg.getBoundingClientRect(); const x = (evt.clientX - r.left) / r.width * W;
+    let best = 0, bd = Infinity; list.forEach((p, i) => { const d = Math.abs(X(p.ts) - x); if (d < bd) { bd = d; best = i; } }); return best;
+  }
+  hit.addEventListener("pointermove", (e) => show(nearest(e)));
+  hit.addEventListener("pointerleave", hide);
+  hit.addEventListener("click", (e) => { const i = nearest(e); show(i); showPin(opts.pin, list[i], seriesAt(i)); });
+  hit.addEventListener("focus", () => show(cur < 0 ? list.length - 1 : cur));
+  hit.addEventListener("blur", hide);
+  hit.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") { show(Math.max(0, cur - 1)); e.preventDefault(); }
+    else if (e.key === "ArrowRight") { show(Math.min(list.length - 1, cur + 1)); e.preventDefault(); }
+    else if (e.key === "Enter" || e.key === " ") { if (cur >= 0) showPin(opts.pin, list[cur], seriesAt(cur)); e.preventDefault(); }
+  });
+}
+
+function legend(host, series) { host.replaceChildren(); for (const s of series) { const sp = h("span", s.label); sp.style.setProperty("--c", `var(${s.color})`); host.append(sp); } }
+
+function tiles() {
+  const host = document.getElementById("tiles"); host.replaceChildren();
+  const now = pts[pts.length - 1], ago = DATA.ago;
+  const C = DATA.contrib;
+  const defs = [
+    ["Coding agent prompt", (p) => p.p.coder[METRIC], C.coder, "Largest single jump"],
+    ["Manager prompt", (p) => p.p.manager[METRIC], C.manager, "Largest single jump"],
+    ["Coding agent tools", (p) => p.t.coder[METRIC], C.toolsCoder, "Largest single jump", (p) => p.n.coder],
+    ["Manager tools", (p) => p.t.manager[METRIC], C.toolsManager, "Largest single jump", (p) => p.n.manager],
+  ];
+  for (const [k, get, c, cl, n] of defs) {
+    const t = h("div", null, "tile");
+    const v = get(now), a = get(ago), pct = a ? Math.round((v - a) / a * 100) : 0;
+    t.append(h("div", k, "k"), h("div", `${fmt(v)}`, "v"));
+    const s1 = h("div", null, "s"); s1.append(document.createTextNode(`${unit()} now${n ? ` · ${n(now)} tools` : ""}`)); t.append(s1);
+    const s2 = h("div", null, "s"); s2.append(document.createTextNode(`30 days ago (${dday(Date.parse(DATA.agoDate))}): `), h("b", fmt(a)), document.createTextNode(` · ${pct >= 0 ? "+" : "−"}${Math.abs(pct)}%`)); t.append(s2);
+    if (c) { const s3 = h("div", null, "s"); s3.append(document.createTextNode(`${cl}: `), h("b", `${c.pr ? `#${c.pr}` : c.sha} ${sgn(c.delta)} ${tokenUnit()}`), document.createTextNode(` · ${c.title}`)); t.append(s3); }
+    host.append(t);
+  }
+  const g = DATA.contrib.toolGrowth;
+  const t = h("div", null, "tile"); t.append(h("div", "Biggest growth, last 30 days", "k"), h("div", g[0].name, "v"));
+  t.querySelector(".v").style.fontSize = "1.2em"; t.querySelector(".v").style.fontFamily = "var(--app-font-mono)";
+  for (const x of g) { const s = h("div", null, "s"); s.append(h("b", x.name), document.createTextNode(` ${sgn(x.delta)} ${tokenUnit()}${x.new ? " (new tool)" : ""}`)); t.append(s); }
+  host.append(t);
+}
+
+function render() {
+  document.getElementById("rangeNote").textContent = `${pts.length} measured points from ${dday(T0)} to ${dday(T1)}`;
+  tiles();
+  const ps = PROMPTS.map(([k, label, color]) => ({label, color, get: (p, m) => p.p[k][m]}));
+  legend(document.getElementById("legPrompts"), ps);
+  lineChart(document.getElementById("chPrompts"), {series: ps, points: changedOnly(pts, ps.map((s) => s.get)), annotate: 7, aria: "System prompt size over time", pin: document.getElementById("pinPrompts"), height: 320});
+  const ts = SETS.map(([k, label, color]) => ({label, color, get: (p, m) => p[SCOPE][k][m]}));
+  legend(document.getElementById("legTools"), ts);
+  lineChart(document.getElementById("chTools"), {series: ts, points: changedOnly(pts, ts.map((s) => s.get)), annotate: 7, aria: "Tool set size over time", pin: document.getElementById("pinTools"), height: 300});
+  const grid = document.getElementById("grid10"); grid.replaceChildren();
+  const yMax = niceMax(Math.max(...DATA.top.flatMap((n) => pts.map((p) => p.top[n][METRIC]))) * 1.05, 2);
+  for (const n of DATA.top) {
+    const cell = h("div"); const now = pts[pts.length - 1].top[n][METRIC];
+    cell.append(h("h4", n), h("div", `${fmt(now)} ${unit()} now`, "sub"));
+    const ch = h("div", null, "chart"); cell.append(ch); grid.append(cell);
+    const s = [{label: n, color: "--app-chart-1", get: (p, m) => p.top[n][m]}];
+    requestAnimationFrame(() => lineChart(ch, {series: s, points: changedOnly(pts, s.map((x) => x.get)), mini: true, height: 130, yMax, aria: `${n} size over time`, pin: document.getElementById("pinTop")}));
+  }
+  table();
+}
+
+function table() {
+  const t = document.getElementById("tbl"); t.replaceChildren();
+  const cols = [["Commit", (p) => p.sha], ["Date (ET)", (p) => dfmt(p.ts)], ["PR", (p) => p.pr ? `#${p.pr}` : ""], ["Title", (p) => p.title],
+    ...PROMPTS.map(([k, l]) => [`${l} prompt`, (p) => fmt(p.p[k][METRIC]), 1]),
+    ...SETS.map(([k, l]) => [l, (p) => fmt(p.t[k][METRIC]), 1]), ...SETS.map(([k, l]) => [`${l}, loaded up front`, (p) => fmt(p.tl[k][METRIC]), 1])];
+  const hr = h("tr"); for (const [c, , n] of cols) hr.append(h("th", c, n ? "n" : "")); const th = h("thead"); th.append(hr); t.append(th);
+  const tb = h("tbody");
+  for (const p of [...pts].reverse()) { const r = h("tr"); for (const [, g, n] of cols) r.append(h("td", g(p), n ? "n" : "")); tb.append(r); }
+  t.append(tb);
+}
+
+function seg(id, attr, set) {
+  const g = document.getElementById(id);
+  g.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; for (const x of g.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === b)); set(b.dataset[attr]); render(); });
+}
+if (DATA.tokens === "estimated") document.getElementById("tokensButton").textContent = "Est. tokens";
+seg("metric", "m", (v) => { METRIC = Number(v); });
+seg("scope", "s", (v) => { SCOPE = v; });
+let lastW = 0;
+new ResizeObserver(() => { const w = document.body.clientWidth; if (Math.abs(w - lastW) > 40) { lastW = w; render(); } }).observe(document.body);
+</script>
+</body>
+</html>

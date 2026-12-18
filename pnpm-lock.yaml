@@ -2234,6 +2234,22 @@ importers:
         specifier: ^7.0.0
         version: 7.0.0
 
+  tools/prompt-size:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.0.4
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.16
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   tools/strip-comments:
     dependencies:
       '@repomix/tree-sitter-wasms':

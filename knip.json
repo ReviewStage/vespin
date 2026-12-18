@@ -136,6 +136,10 @@
       "entry": ["repository-guard.ts"],
       "project": ["**/*.ts"]
     },
+    "tools/prompt-size": {
+      "entry": ["src/probe.mjs"],
+      "project": ["src/**"]
+    },
     "tools/strip-comments": {
       "entry": ["src/tree-sitter-read.ts"],
       "project": ["src/**"]
