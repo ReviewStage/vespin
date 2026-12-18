@@ -48,6 +48,7 @@ export type ButtonCorners = (typeof BUTTON_CORNERS)[keyof typeof BUTTON_CORNERS]
 export const BUTTON_SIZE = {
   CONTROL: "control",
   COMPACT: "compact",
+  PROMINENT: "prominent",
 } as const;
 
 export type ButtonSize = (typeof BUTTON_SIZE)[keyof typeof BUTTON_SIZE];
@@ -150,6 +151,8 @@ function boxSize(
   if (iconOnly) return compact ? "icon-compact" : "icon";
 
   if (variant === BUTTON_VARIANT.ROW) return "row";
+
+  if (size === BUTTON_SIZE.PROMINENT) return "prominent";
 
   return compact ? "compact" : "control";
 }

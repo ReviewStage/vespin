@@ -4,13 +4,7 @@ import { type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
 
 export const DEMO_TITLE = `Demo — ${PRODUCT_NAME}`;
 
-export const DEMO_SIGN_IN_PATH = "/sign-in";
-
 export const DEMO_WEB_PATH = PANEL_PATH;
-
-export function resetDemo(): void {
-  window.location.reload();
-}
 
 export const DEMO_STARTER = {
   RUN: "run",
