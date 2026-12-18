@@ -8,10 +8,10 @@ Stage Inc., a Delaware corporation ("we," "us," or "our"), operates the
 vespin.dev website, the Vespin Mac, web, and iOS apps, and the hosted service
 behind them (collectively, the "Service"). Vespin is a shared workspace for
 your team and its coding agents. This Privacy Policy explains how we collect,
-use, disclose, and safeguard your information when you use the Service.
+use, disclose, and safeguard your information.
 
-By using the Service, you agree to the collection and use of information in
-accordance with this policy.
+By using the Service, you agree to the collection and use of information
+under this policy.
 
 ## 2\. Information we collect
 
@@ -37,14 +37,15 @@ support access in section 4.
 ### Agent conversations
 
 For each agent, we store its transcript: your messages and attachments, the
-agent's replies, its tool calls and their results, and the agent's own
+agent's replies, its tool calls and their results, and its own
 session record so it can resume. Tool results can include repository files,
 command output, web pages, screenshots, and answers from your integrations.
 
 ### Voice and dictation
 
-Call and dictation audio go to OpenAI on our key. We store no audio, only
-lengths and call transcripts, in the agent's conversation.
+Call and dictation audio, and any screen you share on a call, go to OpenAI on
+our key. We store no audio or screens, only lengths and call transcripts,
+including the agent's notes from a shared screen, in the agent's conversation.
 
 ### Repository and GitHub data
 
@@ -126,7 +127,7 @@ you're viewing to your other Apple devices through Handoff.
 
 ## 3\. Legal basis for processing
 
-We process your personal information on the following legal bases, as
+We process your personal information on these legal bases, as
 applicable under the EU General Data Protection Regulation (GDPR) and similar
 laws:
 
@@ -148,7 +149,7 @@ laws:
 - Comply with legal obligations
 
 A maintainer may sign in as your account only while you have granted support
-access in Settings, which lasts seven days and which you can revoke at any time.
+access in Settings, which lasts seven days and which you can revoke anytime.
 
 We do not use your code or conversations to train AI models.
 
@@ -211,8 +212,8 @@ in. Our PostHog project discards IP addresses.
 ## 10\. Third-party services
 
 The Service connects to third-party services you choose, including GitHub,
-your model providers, and your integrations. Their privacy practices are
-governed by their own policies.
+your model providers, and your integrations. Their own policies govern their
+privacy practices.
 
 ## 11\. Children's privacy
 
@@ -252,8 +253,8 @@ https://myaccount.google.com/permissions.
 
 ## 15\. Changes to this policy
 
-We may update this policy from time to time. We will post material changes
-here and update the effective date.
+We may update this policy and will post material changes here and update the
+effective date.
 
 ## 16\. Governing law
 
