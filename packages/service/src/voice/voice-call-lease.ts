@@ -24,6 +24,7 @@ import {
   Result,
   Schema,
   Stream,
+  SubscriptionRef,
 } from "effect";
 import type { HttpClient } from "effect/http";
 import { harnessOf } from "../agents/coder-host/native-runtime.js";
@@ -34,7 +35,7 @@ import type { GitHubApp } from "../github/github-app.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { closedSeconds, LIVE_SIDEBAND_EVENT, LiveSidebands, sessionGone } from "./live-sideband.js";
-import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
+import { VOICE_CALL_LEASE, VOICE_CALL_LIMIT } from "./voice-call-bounds.js";
 import { voiceCallDelegations } from "./voice-call-delegations.js";
 import type { VoiceCallHolder, VoiceCallObserver } from "./voice-call-holder.js";
 import { vespinVoiceKey } from "./voice-key.js";
@@ -62,6 +63,7 @@ const VoiceCallLeaseMessageSchema = Schema.Struct({
   callId: Schema.String,
   callerId: Schema.String,
   epoch: Schema.Int,
+  pausedAt: Schema.optionalKey(Schema.Number),
 });
 
 export type VoiceCallLeaseMessage = typeof VoiceCallLeaseMessageSchema.Type;
@@ -133,6 +135,37 @@ const sleepUntil = (at: number) =>
     Effect.sleep(Duration.millis(Math.max(0, at - now))),
   );
 
+const AWAKE: ReadonlySet<string> = new Set([
+  LIVE_SIDEBAND_EVENT.RESUMED,
+  LIVE_SIDEBAND_EVENT.INPUT_TRANSCRIPT_DELTA,
+  LIVE_SIDEBAND_EVENT.OUTPUT_TRANSCRIPT_DELTA,
+]);
+
+const standbyAfter = (
+  standby: SubscriptionRef.SubscriptionRef<Option.Option<number>>,
+  type: string,
+) => {
+  if (AWAKE.has(type)) return SubscriptionRef.set(standby, Option.none());
+
+  if (type !== LIVE_SIDEBAND_EVENT.PAUSED) return Effect.void;
+
+  return Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    SubscriptionRef.update(standby, (since) => Option.orElse(since, () => Option.some(now))),
+  );
+};
+
+const idleFrom = (standby: SubscriptionRef.SubscriptionRef<Option.Option<number>>) =>
+  SubscriptionRef.changes(standby).pipe(
+    Stream.switchMap(
+      Option.match({
+        onNone: () => Stream.empty,
+        onSome: (since) =>
+          Stream.fromEffect(sleepUntil(since + Duration.toMillis(VOICE_CALL_LIMIT.IDLE))),
+      }),
+    ),
+    Stream.runHead,
+  );
+
 export const VoiceCallLeases = Context.Reference<VoiceCallLeasesService>(
   "@repo/service/VoiceCallLeases",
   { defaultValue: () => ({ publish: inProcessPublish }) },
@@ -183,6 +216,8 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
       }
 
       const sideband = attached.success;
+      const claimedAt = yield* Clock.currentTimeMillis;
+      const standby = yield* SubscriptionRef.make(Option.fromUndefinedOr(lease.pausedAt));
       let lost = false;
 
       const stillHolds = Effect.gen(function* () {
@@ -214,7 +249,10 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 
         yield* Stream.runForEachWhile(sideband.events, (event) => {
           if (event.type !== LIVE_SIDEBAND_EVENT.CLOSED) {
-            return Effect.map(observing.observe(event), () => !lost);
+            return standbyAfter(standby, event.type).pipe(
+              Effect.andThen(observing.observe(event)),
+              Effect.map(() => !lost),
+            );
           }
 
           closed = true;
@@ -234,24 +272,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
         return yield* new SidebandDropped();
       });
 
-      const held = Effect.gen(function* () {
-        yield* sleepUntil(startedAt + Duration.toMillis(VOICE_CALL_LEASE.HAND_OVER_AFTER));
-        const leases = yield* VoiceCallLeases;
-
-        const published = yield* Effect.result(
-          leases.publish({ callId: call.id, callerId: call.callerId, epoch: call.leaseEpoch }),
-        );
-
-        if (Result.isSuccess(published)) {
-          yield* sleepUntil(startedAt + Duration.toMillis(VOICE_CALL_LEASE.LET_GO_AFTER));
-
-          return VOICE_CALL_HELD.HANDED_OVER;
-        }
-
-        yield* Effect.logWarning(
-          `a voice call's next lease was not published (${published.failure.reason}); the call is closed`,
-        );
-
+      const closed = Effect.gen(function* () {
         if (!(yield* holder.send({ type: LIVE_SIDEBAND_EVENT.CLOSE }))) {
           return VOICE_CALL_HELD.STALE;
         }
@@ -264,9 +285,68 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
         return VOICE_CALL_HELD.CLOSED;
       });
 
+      const held = Effect.gen(function* () {
+        yield* sleepUntil(startedAt + Duration.toMillis(VOICE_CALL_LEASE.HAND_OVER_AFTER));
+        const leases = yield* VoiceCallLeases;
+        const pausedAt = yield* SubscriptionRef.get(standby);
+
+        const next: VoiceCallLeaseMessage = Option.match(pausedAt, {
+          onNone: () => ({ callId: call.id, callerId: call.callerId, epoch: call.leaseEpoch }),
+          onSome: (since) => ({
+            callId: call.id,
+            callerId: call.callerId,
+            epoch: call.leaseEpoch,
+            pausedAt: since,
+          }),
+        });
+
+        const published = yield* Effect.result(leases.publish(next));
+
+        if (Result.isSuccess(published)) {
+          yield* sleepUntil(startedAt + Duration.toMillis(VOICE_CALL_LEASE.LET_GO_AFTER));
+
+          return VOICE_CALL_HELD.HANDED_OVER;
+        }
+
+        yield* Effect.logWarning(
+          `a voice call's next lease was not published (${published.failure.reason}); the call is closed`,
+        );
+
+        return yield* closed;
+      });
+
+      const endsAt = call.startedAt.getTime() + Duration.toMillis(VOICE_CALL_LIMIT.LONGEST);
+      const warnAt = endsAt - Duration.toMillis(VOICE_CALL_LIMIT.WARN_AHEAD);
+
+      const capped = Effect.gen(function* () {
+        if (claimedAt <= warnAt) {
+          yield* sleepUntil(warnAt);
+
+          const warning = {
+            type: LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
+            delegation_id: null,
+            content: VOICE_CALL_LIMIT.WARNING,
+          };
+
+          if (!(yield* holder.send(warning))) return VOICE_CALL_HELD.STALE;
+        }
+
+        yield* sleepUntil(endsAt);
+        yield* Effect.logInfo("a voice call reached its longest length; the call is closed");
+
+        return yield* closed;
+      });
+
+      const idled = Effect.gen(function* () {
+        yield* idleFrom(standby);
+        yield* Effect.logInfo("a voice call stood idle on standby; the call is closed");
+
+        return yield* closed;
+      });
+
       const beside = Effect.as(observing.beside, VOICE_CALL_HELD.STALE);
 
-      return yield* Effect.raceFirst(Effect.raceFirst(listened, held), beside);
+      return yield* Effect.raceAllFirst([listened, held, capped, idled, beside]);
     }),
   );
 });
