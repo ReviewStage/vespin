@@ -19,7 +19,7 @@ export type VoiceCallStage = (typeof VOICE_CALL_STAGE)[keyof typeof VOICE_CALL_S
 
 const cardText = EffectSchema.String.check(EffectSchema.isMaxLength(VOICE_BOUNDS.MAX_CARD_CHARS));
 
-export const STANDING_SHARE_STAGE = {
+const STANDING_SHARE_STAGE = {
   STARTING: "starting",
   SHARING: "sharing",
 } as const;

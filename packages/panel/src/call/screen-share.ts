@@ -309,6 +309,13 @@ export function screenShare<Track extends ShareTrack, Preview>(
     }
 
     if (ask !== asked) return held.release();
+
+    if (captured.track.readyState === TRACK_ENDED) {
+      held.release();
+
+      return stop(SCREEN_SHARE_STOPPED_BY.OS);
+    }
+
     const replaced = live;
     live = held;
     replaced?.release();
@@ -370,7 +377,13 @@ export async function captureWindow(): Promise<CapturedShare<MediaStreamTrack, M
 
 const SHARE_ENCODING = { maxFramerate: 2, maxBitrate: 600_000 } as const;
 
-async function capEncodings(sender: RTCRtpSender): Promise<void> {
+interface RtpSender<Track> {
+  getParameters(): RTCRtpSendParameters;
+  setParameters(parameters: RTCRtpSendParameters): Promise<void>;
+  replaceTrack(track: Track | null): Promise<void>;
+}
+
+async function capEncodings<Track>(sender: RtpSender<Track>): Promise<void> {
   const parameters = sender.getParameters();
 
   if (parameters.encodings.length === 0) return;
@@ -383,11 +396,21 @@ async function capEncodings(sender: RTCRtpSender): Promise<void> {
     .catch(() => undefined);
 }
 
-export function shareSenderOf(sender: RTCRtpSender): ShareSender<MediaStreamTrack> {
+export function shareSenderOf<Track extends ShareTrack>(
+  sender: RtpSender<Track>,
+): ShareSender<Track> {
+  let settled: Promise<void> = Promise.resolve();
+
   return {
-    send: async (track) => {
-      if (track !== null) await capEncodings(sender);
-      await sender.replaceTrack(track);
+    send: (track) => {
+      const sent = settled.then(async () => {
+        if (track !== null) await capEncodings(sender);
+        await sender.replaceTrack(track);
+      });
+
+      settled = sent.catch(() => undefined);
+
+      return sent;
     },
   };
 }

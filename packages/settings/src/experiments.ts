@@ -142,7 +142,7 @@ export const EXPERIMENTS = [
     listed: true,
     name: "Screen sharing on calls",
     detail:
-      "Share one window with the agent you're talking to on a call. The voice model sees it; nothing is recorded.",
+      "Share one window with the agent you're talking to on a call. The voice model sees it while you share, and the agent's notes from it stay in the call's transcript.",
     owner: "Charles",
     since: "2026-12-18",
   },

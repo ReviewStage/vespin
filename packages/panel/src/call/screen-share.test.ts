@@ -7,6 +7,7 @@ import {
   type ShareTrack,
   screenShare,
   shareFailureOf,
+  shareSenderOf,
 } from "./screen-share.js";
 
 class StandInTrack implements ShareTrack {
@@ -140,7 +141,7 @@ test.each([
   },
 );
 
-test("a cancelled picker shares nothing and leaves the call as it was", async () => {
+test("a canceled picker shares nothing and leaves the call as it was", async () => {
   const call = sharing([new DOMException("Permission denied", "NotAllowedError")]);
   call.share.start();
   await settled();
@@ -150,7 +151,7 @@ test("a cancelled picker shares nothing and leaves the call as it was", async ()
   expect(call.failed.map(({ failure }) => failure)).toEqual([SCREEN_SHARE_FAILURE.DENIED]);
 });
 
-test("Change keeps sharing when its picker is cancelled, and swaps to what is picked otherwise", async () => {
+test("Change keeps sharing when its picker is canceled, and swaps to what is picked otherwise", async () => {
   const window = new StandInTrack();
   const screen = new StandInTrack("monitor");
   const call = sharing([window, new DOMException("Permission denied", "NotAllowedError"), screen]);
@@ -198,4 +199,58 @@ test("stopping a share that is still starting stops the capture and reports no s
   expect(window.stopped).toBe(true);
   expect(call.shared).toEqual([]);
   expect(call.stopped).toEqual([]);
+});
+
+test("a window that closes while Change hands it to the call ends the share, stopped by the OS", async () => {
+  const window = new StandInTrack();
+  const closing = new StandInTrack();
+  let sends = 0;
+
+  const call = sharing([window, closing], async () => {
+    sends += 1;
+
+    if (sends === 2) closing.endFromBrowser();
+  });
+
+  call.share.start();
+  await settled();
+  call.pass(5_000);
+  call.share.change();
+  await settled();
+
+  expect(call.share.state().stage).toBe(SCREEN_SHARE_STAGE.IDLE);
+  expect(call.sent).toEqual([window, closing, null]);
+  expect(call.stopped).toEqual([[SCREEN_SHARE_STOPPED_BY.OS, 5_000]]);
+  expect(call.shared).toEqual([["window", false]]);
+});
+
+test("Stop's detach waits for a share still capping its encodings, so the call ends up sending nothing", async () => {
+  const replaced: (StandInTrack | null)[] = [];
+  let capped: () => void = () => undefined;
+
+  const sender = shareSenderOf<StandInTrack>({
+    getParameters: () => ({
+      transactionId: "parameters",
+      encodings: [{}],
+      codecs: [],
+      headerExtensions: [],
+      rtcp: {},
+    }),
+    setParameters: () =>
+      new Promise((resolve) => {
+        capped = resolve;
+      }),
+    replaceTrack: async (track) => {
+      replaced.push(track);
+    },
+  });
+
+  const window = new StandInTrack();
+  const shared = sender.send(window);
+  const detached = sender.send(null);
+  await settled();
+  capped();
+  await Promise.all([shared, detached]);
+
+  expect(replaced).toEqual([window, null]);
 });

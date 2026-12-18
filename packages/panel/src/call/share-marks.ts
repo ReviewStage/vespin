@@ -29,7 +29,7 @@ interface MarkedRow {
   readonly sentAt: number | undefined;
 }
 
-export const NO_SHARE_MARKS: PlacedShareMarks = { before: new Map(), after: [] };
+const NO_SHARE_MARKS: PlacedShareMarks = { before: new Map(), after: [] };
 
 export function placeShareMarks(
   rows: readonly MarkedRow[],
