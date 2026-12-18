@@ -485,15 +485,17 @@ export function useDraftsSentActions(
       acts[ACT_KIND.AGENTS_INBOX_ITEM_HOME]({ itemId }).then(
         (home) => {
           arrive(
-            "failure" in home || home.messageId === undefined
+            "failure" in home
               ? unplaced
-              : heldRoute(
-                  iosAppRouteOf({
-                    kind: LINK_DESTINATION.MESSAGE,
-                    agentId: home.agentId,
-                    messageId: home.messageId,
-                  }),
-                ),
+              : home.messageId === undefined
+                ? threadRoute
+                : heldRoute(
+                    iosAppRouteOf({
+                      kind: LINK_DESTINATION.MESSAGE,
+                      agentId: home.agentId,
+                      messageId: home.messageId,
+                    }),
+                  ),
           );
         },
         (cause: unknown) => {
