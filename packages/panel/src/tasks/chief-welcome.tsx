@@ -297,14 +297,20 @@ export function ChiefStartCard({
 }
 
 export function DemoStartCard({
+  asked,
   onStart,
 }: {
+  asked: ReadonlySet<string>;
   onStart: (words: string) => void;
 }): React.JSX.Element {
+  const offered = DEMO_STARTERS.filter(
+    (starter) => starter.kind !== DEMO_STARTER.RUN || !asked.has(starter.words),
+  );
+
   return (
     <StartCard title={CHIEF_START.ASKS_TITLE}>
       <List label={CHIEF_START.ASKS_TITLE} variant={LIST_VARIANT.CARD}>
-        {DEMO_STARTERS.map((starter) => (
+        {offered.map((starter) => (
           <ListRow
             key={starter.kind}
             leading={DEMO_GLYPH[starter.kind]}

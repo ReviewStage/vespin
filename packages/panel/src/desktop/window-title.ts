@@ -1,6 +1,8 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { useEffect } from "react";
+import { DEMO_TITLE, selectDemoRun } from "../demo-run.js";
+import { useAppStateSlice } from "../use-app-state.js";
 
 export function windowTitle(input: {
   readonly signedIn: boolean;
@@ -17,7 +19,8 @@ export function windowTitle(input: {
 }
 
 export function useWindowTitle(input: Parameters<typeof windowTitle>[0]): void {
-  const title = windowTitle(input);
+  const demo = useAppStateSlice(selectDemoRun) === true;
+  const title = demo ? DEMO_TITLE : windowTitle(input);
   useEffect(() => {
     document.title = title;
   }, [title]);

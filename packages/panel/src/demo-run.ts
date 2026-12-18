@@ -1,4 +1,7 @@
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
+
+export const DEMO_TITLE = `Demo — ${PRODUCT_NAME}`;
 
 export const DEMO_SIGN_IN = { LABEL: "Sign in", PATH: "/sign-in" } as const;
 
