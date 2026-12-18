@@ -2,6 +2,7 @@ import path from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import type { HostedDeviceAgentClient } from "@repo/features";
 import type { DeviceArch } from "@repo/features/device-agent-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   type ClaimedSandboxRequest,
   SANDBOX_FAILURE_CODE,
@@ -51,6 +52,15 @@ import {
   SMOLVM_SERVE_STATE,
 } from "./daemon/host-vms.js";
 import { blankQcow2, SEED_DISK } from "./daemon/seed-disk.js";
+import {
+  cleanupVmPauseScratch,
+  type DiskFreeBytes,
+  diskFreeBytes,
+  pauseRequiredBytes,
+  pruneSmolvmImageSeeds,
+  SMOLVM_DISK,
+  sweepSmolvmScratch,
+} from "./daemon/smolvm-disk.js";
 import { Reporter } from "./effect/seams.js";
 import {
   SMOLVM_ACTED,
@@ -195,6 +205,10 @@ const REASON = {
     code: SANDBOX_FAILURE_CODE.SEED_UNWRITTEN,
     said: "the seed's empty base was not written",
   },
+  DISK_LOW: {
+    code: SANDBOX_FAILURE_CODE.SEED_UNWRITTEN,
+    said: "free disk space is too low to publish the seed",
+  },
 } as const;
 
 const DOT_SEGMENTS: ReadonlySet<string> = new Set([".", ".."]);
@@ -227,6 +241,8 @@ interface SandboxRequestsDependencies {
   readonly socket: string;
   readonly decider: GatewayDecider;
   readonly seeds: string;
+  readonly machines?: string | undefined;
+  readonly diskFreeBytes?: DiskFreeBytes | undefined;
   readonly arch: DeviceArch;
   readonly capacity: HostCapacity;
   readonly serve: Stream.Stream<HostVmsServe>;
@@ -773,6 +789,13 @@ interface SeedFiles {
   readonly emptyWritten: Effect.Effect<void, VmStepFailed>;
 }
 
+interface DiskGuard {
+  readonly availableForPause: () => Effect.Effect<number | undefined>;
+  readonly availableForSeed: () => Effect.Effect<number | undefined>;
+  readonly cleanVmPause: (name: string, includeStaging: boolean) => Effect.Effect<void>;
+  readonly sweep: (pausingVms: ReadonlySet<string>) => Effect.Effect<void>;
+}
+
 const seedFilesIn = (fileSystem: FileSystem.FileSystem, folder: string): SeedFiles => {
   const empty = path.join(folder, SEED_DISK.EMPTY_BASE);
   const partial = `${empty}.partial`;
@@ -794,8 +817,10 @@ const vmAnswers = (
   capacity: HostCapacity,
   following: CommandFollowing,
   seeds: SeedFiles,
+  disk: DiskGuard | undefined,
 ) => {
   const seedLock = Semaphore.makeUnsafe(1);
+  const activePauses = new Set<string>();
 
   const ran = (name: string, step: string, ask: SmolvmExecAsk) =>
     Effect.flatMap(smolvmExec(socket, name, ask), (exec: SmolvmExec) =>
@@ -1102,17 +1127,54 @@ const vmAnswers = (
         : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_UNSETTLED }));
     });
 
+  const pauseBlockedByDisk = (name: string, memoryMb: number | undefined) =>
+    disk === undefined
+      ? Effect.succeed(false)
+      : Effect.gen(function* () {
+          const available = yield* disk.availableForPause();
+          const required = pauseRequiredBytes(memoryMb);
+
+          if (available === undefined || available >= required) return false;
+          const { report } = yield* Reporter;
+
+          report(
+            `${PRODUCT_NAME} host: skipped pausing VM ${name} because free disk space is low; stopping it instead.`,
+            { reason: `${available} bytes free, ${required} bytes required` },
+          );
+
+          return true;
+        });
+
+  const pauseExecuted = (name: string, machine: SmolvmMachine) =>
+    Effect.gen(function* () {
+      if (isRunning(machine) && (yield* pauseBlockedByDisk(name, machine.memoryMb))) {
+        yield* stoppedNow(name);
+
+        if (disk !== undefined) yield* disk.sweep(activePauses);
+
+        return;
+      }
+
+      activePauses.add(name);
+
+      yield* smolvmPause(socket, name).pipe(
+        Effect.ensuring(Effect.sync(() => activePauses.delete(name))),
+        Effect.matchEffect({
+          onFailure: () =>
+            putAwayAfterFailedPause(name).pipe(
+              Effect.tap(() =>
+                disk === undefined ? Effect.void : disk.cleanVmPause(name, activePauses.size === 0),
+              ),
+            ),
+          onSuccess: stood,
+        }),
+      );
+    });
+
   const paused = (name: string) =>
     standing(name).pipe(
       Effect.flatMap((machine) =>
-        isRunning(machine) || isPausing(machine)
-          ? smolvmPause(socket, name).pipe(
-              Effect.matchEffect({
-                onFailure: () => putAwayAfterFailedPause(name),
-                onSuccess: stood,
-              }),
-            )
-          : Effect.void,
+        isRunning(machine) || isPausing(machine) ? pauseExecuted(name, machine) : Effect.void,
       ),
       Effect.andThen(following.forgotten(name)),
       Effect.as<SandboxOutcome>({
@@ -1200,8 +1262,28 @@ const vmAnswers = (
     });
   };
 
+  const seedSpaceChecked = (base: string) =>
+    disk === undefined
+      ? Effect.void
+      : Effect.gen(function* () {
+          const available = yield* disk.availableForSeed();
+
+          if (available === undefined || available >= SMOLVM_DISK.SEED_MIN_FREE_BYTES) return;
+          const { report } = yield* Reporter;
+
+          report(
+            `${PRODUCT_NAME} host: refused publishing seed ${base} because free disk space is low.`,
+            {
+              reason: `${available} bytes free, ${SMOLVM_DISK.SEED_MIN_FREE_BYTES} bytes required`,
+            },
+          );
+
+          return yield* new VmStepFailed({ reason: REASON.DISK_LOW });
+        });
+
   const published = (name: string, base: string) =>
-    standing(name).pipe(
+    seedSpaceChecked(base).pipe(
+      Effect.andThen(standing(name)),
       Effect.flatMap((machine) => flushedAndStopped(name, machine)),
       Effect.andThen(following.forgotten(name)),
       Effect.andThen(smolvmPublishCacheDisk(socket, name, base)),
@@ -1297,6 +1379,8 @@ export function composeSandboxRequests(
       socket,
       decider,
       seeds,
+      machines,
+      diskFreeBytes: readDiskFree,
       arch,
       capacity,
       serve,
@@ -1482,6 +1566,25 @@ export function composeSandboxRequests(
       const answering = yield* FiberSet.make();
       const followers = yield* FiberSet.make();
 
+      const diskGuard: DiskGuard | undefined =
+        machines === undefined
+          ? undefined
+          : {
+              availableForPause: () => (readDiskFree ?? diskFreeBytes)(machines),
+              availableForSeed: () => (readDiskFree ?? diskFreeBytes)(seeds),
+              cleanVmPause: (name, includeStaging) =>
+                Effect.ignore(
+                  cleanupVmPauseScratch(machines, name, { includeStaging }).pipe(
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  ),
+                ),
+              sweep: (pausingVms) =>
+                Effect.andThen(
+                  Effect.ignore(sweepSmolvmScratch(machines, { pausingVms })),
+                  Effect.ignore(pruneSmolvmImageSeeds(machines)),
+                ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem)),
+            };
+
       const outcomeOf = vmAnswers(
         socket,
         decider,
@@ -1489,6 +1592,7 @@ export function composeSandboxRequests(
         capacity,
         commandFollowing(socket, followers),
         seedFilesIn(fileSystem, seeds),
+        diskGuard,
       );
 
       const { loop, guard } = followed(answering, outcomeOf);
@@ -1500,6 +1604,7 @@ export function composeSandboxRequests(
           client: reporting.client,
           socket,
           unknownFile: reporting.unknownFile,
+          machines,
           guard,
           forget: decider.forget,
         }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));

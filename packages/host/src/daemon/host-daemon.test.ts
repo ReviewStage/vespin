@@ -284,6 +284,7 @@ describe("a host's daemon", () => {
           socket: places.socket,
           decider: ENV_KEPT_DECIDER,
           seeds: places.cacheDisks,
+          machines: places.machines,
           restarted: false,
           serve: Stream.empty,
         }),
