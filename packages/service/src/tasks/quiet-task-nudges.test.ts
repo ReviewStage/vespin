@@ -30,7 +30,12 @@ import { Duration, Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckMoved } from "../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
-import { answerInboxAsk, closeInboxItem, postInboxThread } from "../inbox/inbox-store.js";
+import {
+  answerInboxAsk,
+  closeInboxItem,
+  INBOX_ASK_ANSWER,
+  postInboxThread,
+} from "../inbox/inbox-store.js";
 import { endedAt } from "../testing/agent-turns.js";
 
 const SWITCHED_ON = Date.UTC(2026, 11, 10, 12);
@@ -302,7 +307,7 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
         yield* TestClock.setTime(start + 3 * HOUR);
         armed.length = 0;
 
-        yield* answerInboxAsk(
+        const answered = yield* answerInboxAsk(
           owner,
           itemId,
           {
@@ -313,6 +318,9 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
           () => "This ask takes another reply.",
         );
 
+        expect(Option.map(answered, (each) => each.outcome)).toEqual(
+          Option.some(INBOX_ASK_ANSWER.REFUSED),
+        );
         expect(quietChecks(armed)).toEqual([]);
       }),
     ),
