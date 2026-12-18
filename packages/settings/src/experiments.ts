@@ -12,6 +12,7 @@ export const EXPERIMENT = {
   SANDBOX_INSTABOX: "sandbox-instabox",
   INBOX_MAIL_VIEW: "inbox-mail-view",
   TIPS: "tips",
+  SCREEN_SHARE: "screen-share",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -161,6 +162,16 @@ export const EXPERIMENTS = [
     detail: "Show tips about features you haven't tried yet at the bottom of the sidebar.",
     owner: "Dean",
     since: "2026-12-16",
+  },
+  {
+    key: EXPERIMENT.SCREEN_SHARE,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: true,
+    name: "Screen sharing on calls",
+    detail:
+      "Share one window with the agent you're talking to on a call. The voice model sees it; nothing is recorded.",
+    owner: "Charles",
+    since: "2026-12-18",
   },
   {
     key: EXPERIMENT.REWIND_FILES,

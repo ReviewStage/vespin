@@ -126,6 +126,7 @@ const IOS = {
     "Prototype Inbox views are tried on the desktop and the web first; iOS keeps its own Inbox",
   ),
   TIPS: notYet("Sidebar tips are tried on the desktop and the web first"),
+  SCREEN_SHARE: byDesign("iOS can't capture another app's window to share on a call"),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
@@ -731,6 +732,7 @@ const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.INBOX_FOCUS_VIEW]: panel(IOS.INBOX_VIEWS),
   [EXPERIMENT.INBOX_MAIL_VIEW]: panel(IOS.INBOX_VIEWS),
   [EXPERIMENT.TIPS]: panel(IOS.TIPS),
+  [EXPERIMENT.SCREEN_SHARE]: panel(IOS.SCREEN_SHARE),
   [EXPERIMENT.INBOX_PRIORITY_VIEW]: EVERYWHERE,
   [EXPERIMENT.SANDBOX_INSTABOX]: EVERYWHERE,
   ...bySyncSwitch(() => EVERYWHERE),

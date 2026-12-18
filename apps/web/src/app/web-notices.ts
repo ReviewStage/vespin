@@ -5,7 +5,9 @@ import { playCompletionSound } from "@repo/ui/completion-sound";
 
 const INSTALLED_DISPLAY = "(display-mode: standalone)";
 
-const TITLE_COUNT = /^\((?:\d+|•)\) /u;
+const TITLE_MARKS = /^(?:● )?(?:\((?:\d+|•)\) )?/u;
+
+const SHARING_MARK = "● ";
 
 const NO_BADGE: FeedBadge = { kind: FEED_BADGE.NONE };
 
@@ -29,30 +31,46 @@ export interface WebNoticeDoors extends AgentNoticeDoorsSurface {
   close: () => void;
 }
 
+const titleMarks = { sharing: "", count: "" };
+
+let titleWatch: MutationObserver | undefined;
+
+function applyTitleMarks(): void {
+  const next = `${titleMarks.sharing}${titleMarks.count}${document.title.replace(TITLE_MARKS, "")}`;
+
+  if (document.title !== next) document.title = next;
+}
+
+function markTitle(): void {
+  applyTitleMarks();
+  const marked = titleMarks.sharing !== "" || titleMarks.count !== "";
+
+  if (!marked) {
+    titleWatch?.disconnect();
+    titleWatch = undefined;
+
+    return;
+  }
+
+  if (titleWatch !== undefined) return;
+  titleWatch = new MutationObserver(applyTitleMarks);
+  titleWatch.observe(document.head, { childList: true, subtree: true, characterData: true });
+}
+
+export function markTabSharing(sharing: boolean): void {
+  titleMarks.sharing = sharing ? SHARING_MARK : "";
+  markTitle();
+}
+
 function titleBadge(): BadgeDoor {
-  let mark = "";
-  let watch: MutationObserver | undefined;
-
-  const apply = () => {
-    const next = `${mark}${document.title.replace(TITLE_COUNT, "")}`;
-
-    if (document.title !== next) document.title = next;
-  };
-
   return {
     set: (badge) => {
-      mark = titleMark(badge);
-      apply();
-
-      if (watch !== undefined || mark === "") return;
-      watch = new MutationObserver(apply);
-      watch.observe(document.head, { childList: true, subtree: true, characterData: true });
+      titleMarks.count = titleMark(badge);
+      markTitle();
     },
     close: () => {
-      watch?.disconnect();
-      watch = undefined;
-      mark = "";
-      apply();
+      titleMarks.count = "";
+      markTitle();
     },
   };
 }
