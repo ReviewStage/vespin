@@ -335,3 +335,52 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: answer-decide-ax3
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://agents/5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5/inbox"
+- extendedWaitUntil:
+    visible: "Who can withdraw an invite\\?"
+    timeout: 15000
+- waitForAnimationToEnd
+- tapOn: "Both, Recommended.*"
+- assertVisible:
+    text: "Send"
+    enabled: true
+- tapOn:
+    text: "Send"
+    enabled: true
+- extendedWaitUntil:
+    visible: "Answered.*"
+    timeout: 5000
+- assertVisible: "Who can withdraw an invite\\?"
+- tapOn:
+    id: "feed-card-composer-field"
+    index: 0
+- extendedWaitUntil:
+    visible: "space|[Dd]elete"
+    timeout: 15000
+- inputText: "Thanks"
+- assertVisible:
+    text: "Send"
+    enabled: true
+- tapOn:
+    text: "Send"
+    enabled: true
+- extendedWaitUntil:
+    visible: "Thanks"
+    timeout: 5000
+- extendedWaitUntil:
+    notVisible: "space|[Dd]elete"
+    timeout: 3000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: answer-feed-reply-sent

@@ -706,6 +706,21 @@ const CARD_TEST_IDS = {
 
 const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as const;
 
+export function afterSent(
+  send: (typed: string) => boolean | Promise<boolean>,
+  onSent: (() => void) | undefined,
+): (typed: string) => boolean | Promise<boolean> {
+  if (onSent === undefined) return send;
+
+  return async (typed) => {
+    const sent = await send(typed);
+
+    if (sent) onSent();
+
+    return sent;
+  };
+}
+
 export function ThreadComposer({
   item,
   answer,
@@ -719,6 +734,7 @@ export function ThreadComposer({
   replies,
   sendable,
   onSend,
+  onSent,
   allowNewThread = true,
   focusAsk,
   onFocusChange,
@@ -741,6 +757,7 @@ export function ThreadComposer({
   readonly replies?: ReactNode | undefined;
   readonly sendable?: boolean | undefined;
   readonly onSend?: ((typed: string) => boolean | Promise<boolean>) | undefined;
+  readonly onSent?: (() => void) | undefined;
   readonly allowNewThread?: boolean | undefined;
   readonly focusAsk?: number | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
@@ -900,7 +917,7 @@ export function ThreadComposer({
           },
         };
 
-  const sendWith = startsNew || onSend === undefined ? sendTyped : onSend;
+  const sendWith = afterSent(startsNew || onSend === undefined ? sendTyped : onSend, onSent);
 
   const props = {
     placeholder,
