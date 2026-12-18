@@ -193,7 +193,6 @@ export const ROW_HEAD_LOOK = {
   LIST: {
     column: LEAD_COLUMN.ROW,
     mark: MARK_SIZE.GLYPH,
-    unread: "semibold",
     vertical: ROW_INSET.VERTICAL,
     gap: SPACE_OFF_GRID.S2_5,
     rule: true,
@@ -202,7 +201,6 @@ export const ROW_HEAD_LOOK = {
   HOME: {
     column: LEAD_COLUMN.TASK,
     mark: MARK_SIZE.ROW_MARK,
-    unread: "bold",
     vertical: ROW_INSET.MARKED_VERTICAL,
     gap: SPACE_OFF_GRID.S2_5,
     rule: true,
@@ -211,7 +209,6 @@ export const ROW_HEAD_LOOK = {
   AGENTS: {
     column: LEAD_COLUMN.TASK,
     mark: MARK_SIZE.ROW_MARK,
-    unread: "bold",
     vertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
     gap: LAYOUT_SIZE.HOME_ROW.GAP,
     rule: false,
@@ -222,7 +219,6 @@ export const ROW_HEAD_LOOK = {
   {
     readonly column: LeadColumn;
     readonly mark: number;
-    readonly unread: "semibold" | "bold";
     readonly vertical: number;
     readonly gap: number;
     readonly rule: boolean;
@@ -1045,13 +1041,12 @@ export function RowHead({
   );
 
   const pipSize = useScaledSize(MARK_SIZE.DOT);
-  const weight = unread ? look.unread : "regular";
 
   const titled = field ?? (
     <TitleWords
       title={title}
       modifiers={[
-        font({ textStyle: TYPE_ROLE.ROW_TITLE, weight }),
+        font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "regular" }),
         foregroundStyle(ink),
         lineLimit(lines.title),
       ]}
@@ -1455,7 +1450,7 @@ export function ListRow(props: ListRowProps) {
   );
 
   const titleModifiers = [
-    font({ textStyle: TYPE_ROLE.ROW_SUBJECT, weight: unread ? "semibold" : "regular" }),
+    font({ textStyle: TYPE_ROLE.ROW_SUBJECT, weight: "regular" }),
     foregroundStyle(titleInk(colors, unread, done)),
     lineLimit(lines.title),
   ];
