@@ -23,6 +23,8 @@ export const MESSAGE_GONE = "That message is no longer in the agent's transcript
 
 export const CHAT_MESSAGE_GONE = "That message is no longer in the chat.";
 
+export const THREAD_MESSAGE_GONE = "That message is no longer in the thread.";
+
 const MessagePlaceContext = createContext<
   ((messageId: string) => LinkDestination | undefined) | undefined
 >(undefined);

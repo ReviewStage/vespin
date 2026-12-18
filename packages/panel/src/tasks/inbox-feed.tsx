@@ -117,7 +117,7 @@ import {
 import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { setupThreadCard } from "@repo/features/setup-card-model";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
@@ -218,7 +218,7 @@ import { unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { chatSlackAuthor } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
-import { centerWithin, topWithin } from "../scroll-within.js";
+import { centerWithin, scrollerOf, topWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
   useNamedTask,
@@ -302,7 +302,12 @@ import {
   useDueLaterClear,
   useMessageLaters,
 } from "./message-later.js";
-import { useItemMessageAsked, useMessageReveal } from "./message-links.js";
+import {
+  messageElement,
+  THREAD_MESSAGE_GONE,
+  useItemMessageAsked,
+  useMessageReveal,
+} from "./message-links.js";
 import { PlaceMark } from "./place-mark.js";
 import { PlaceSkillFiles } from "./place-skill-files.js";
 import { usePlaceSkills } from "./repository-skills.js";
@@ -1228,7 +1233,39 @@ function TaskThread(props: TaskThreadProps): React.JSX.Element {
   );
 }
 
-const NO_REVEAL_GONE = (): void => {};
+function replyGone(itemId: string): void {
+  showToast({
+    replayUnmasked: true,
+    words: THREAD_MESSAGE_GONE,
+    tone: STATUS_TONE.DANGER,
+    failure: {
+      surface: FAILURE_SURFACE.MESSAGE_REVEAL,
+      cause: FAILURE_CONDITION.GONE,
+      about: { inboxItemId: itemId },
+      refused: true,
+    },
+  });
+}
+
+function landWithin(
+  scope: HTMLElement | null,
+  messageId: string,
+  then: (row: HTMLElement) => void,
+): boolean {
+  const row = scope === null ? undefined : messageElement(scope, messageId);
+
+  if (row === undefined) return false;
+  const scroller = scrollerOf(row);
+
+  if (scroller !== undefined) {
+    centerWithin(scroller, row);
+    scroller.dispatchEvent(new Event("scroll"));
+  }
+
+  then(row);
+
+  return true;
+}
 
 function TaskThreadBody({
   holder,
@@ -1527,7 +1564,8 @@ function TaskThreadBody({
     pages: drawnThread.length,
     settled: true,
     drawn: (messageId) => drawnThread.some((each) => each.id === messageId),
-    gone: NO_REVEAL_GONE,
+    bringIn: (messageId, then) => landWithin(scope.current, messageId, then),
+    gone: () => replyGone(row.id),
   });
 
   const afterwards = (each: InboxMessage) =>
