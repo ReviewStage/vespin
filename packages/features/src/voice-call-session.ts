@@ -11,9 +11,13 @@ const LIVE_EVENT = {
   CLOSE: "session.close",
   STARTED: "session.started",
   CLOSED: "session.closed",
+  RESUMED: "session.resumed",
+  INSTRUCTIONS_APPEND: "session.instructions.append",
 } as const;
 
 type LiveClientEvent = (typeof LIVE_EVENT)["MUTE" | "UNMUTE" | "CLOSE"];
+
+const LIVE_INSTRUCTIONS_MAX_CHARS = 1_500;
 
 export const VOICE_CALL_FAILURE = {
   MICROPHONE_DENIED: "microphone-denied",
@@ -33,6 +37,7 @@ export interface VoiceCallState {
   readonly startedAt: number | undefined;
   readonly microphoneMuted: boolean;
   readonly speakerMuted: boolean;
+  readonly video: boolean;
 }
 
 export interface VoiceCallInto {
@@ -55,6 +60,7 @@ export interface VoiceCallPeer {
   readonly closeChannel: () => void;
   readonly silenceMicrophone: (muted: boolean) => void;
   readonly silenceSpeaker: (muted: boolean) => void;
+  readonly videoAccepted?: () => boolean;
   readonly release: () => void;
 }
 
@@ -67,7 +73,7 @@ export type VoiceCallConnected =
     };
 
 type VoiceCallOpened =
-  | { readonly callId: string; readonly sdp: string }
+  | { readonly callId: string; readonly sdp: string; readonly video?: true }
   | {
       readonly failure:
         | typeof VOICE_CALL_FAILURE.OPENAI_KEY_MISSING
@@ -83,6 +89,7 @@ export interface VoiceCallSessionSeams {
   readonly now: () => number;
   readonly onChange: (call: VoiceCallState | undefined) => void;
   readonly onFailure: (failure: VoiceCallFailure, cause: unknown) => void;
+  readonly onResumed?: () => void;
 }
 
 export interface VoiceCallSession {
@@ -93,6 +100,12 @@ export interface VoiceCallSession {
   readonly hangUp: () => void;
   readonly setMicrophoneMuted: (muted: boolean) => void;
   readonly setSpeakerMuted: (muted: boolean) => void;
+  readonly instruct: (instruction: LiveInstruction) => boolean;
+}
+
+interface LiveInstruction {
+  readonly eventId: string;
+  readonly content: string;
 }
 
 const readServerEvent = readEither(EffectSchema.Struct({ type: EffectSchema.String }), {
@@ -109,6 +122,15 @@ function liveEventType(text: string): string | undefined {
 
 function liveClientEvent(type: LiveClientEvent): string {
   return JSON.stringify({ type });
+}
+
+function liveInstruction(instruction: LiveInstruction): string {
+  return JSON.stringify({
+    type: LIVE_EVENT.INSTRUCTIONS_APPEND,
+    event_id: instruction.eventId,
+    delegation_id: null,
+    content: instruction.content.slice(0, LIVE_INSTRUCTIONS_MAX_CHARS),
+  });
 }
 
 function releasedOnce(peer: VoiceCallPeer): VoiceCallPeer {
@@ -133,6 +155,7 @@ function connectingInto(into: VoiceCallInto): VoiceCallState {
     startedAt: undefined,
     microphoneMuted: false,
     speakerMuted: false,
+    video: false,
   };
 }
 
@@ -140,6 +163,7 @@ interface Attempt {
   readonly asked: number;
   made: VoiceCallPeer | undefined;
   abandoned: boolean;
+  video: boolean;
 }
 
 export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession {
@@ -192,13 +216,19 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
         return drop(held.asked);
       }
 
-      if (type !== LIVE_EVENT.STARTED || generation !== held.asked || call === undefined) return;
+      if (generation !== held.asked || call === undefined) return;
+
+      if (type === LIVE_EVENT.RESUMED && sessionStarted) return seams.onResumed?.();
+
+      if (type !== LIVE_EVENT.STARTED) return;
       sessionStarted = true;
 
       if (held.made !== undefined && call.microphoneMuted) tell(held.made, LIVE_EVENT.MUTE);
 
+      const video = held.video && held.made?.videoAccepted?.() === true;
+
       if (call.stage === VOICE_CALL_STAGE.CONNECTING) {
-        change({ ...call, stage: VOICE_CALL_STAGE.LIVE, startedAt: seams.now() });
+        change({ ...call, stage: VOICE_CALL_STAGE.LIVE, startedAt: seams.now(), video });
       }
     },
     onChannelOpen: () => {
@@ -260,6 +290,8 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
       return fail(held.asked, answer.failure, answer.failure);
     }
 
+    held.video = answer.video === true;
+
     if (generation === held.asked && call !== undefined) change({ ...call, callId: answer.callId });
     await made.answer(answer.sdp);
   };
@@ -278,7 +310,7 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     if (call !== undefined) end();
     else if (attempt !== undefined) drop(generation);
     generation += 1;
-    const held: Attempt = { asked: generation, made: undefined, abandoned: false };
+    const held: Attempt = { asked: generation, made: undefined, abandoned: false, video: false };
     attempt = held;
     sessionStarted = false;
 
@@ -330,6 +362,15 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     change({ ...call, speakerMuted: muted });
   };
 
+  const instruct = (instruction: LiveInstruction): boolean => {
+    const held = peerNow();
+
+    if (held === undefined || !sessionStarted || !held.channelOpen()) return false;
+    held.send(liveInstruction(instruction));
+
+    return true;
+  };
+
   return {
     current: () => call,
     start,
@@ -338,5 +379,6 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     hangUp,
     setMicrophoneMuted,
     setSpeakerMuted,
+    instruct,
   };
 }

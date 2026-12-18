@@ -630,12 +630,16 @@ export function AgentComposer({
         box={box}
         className={closed ? "opacity-60" : answer === undefined ? undefined : "inbox-answer"}
         head={
-          answer?.question ??
-          (approvalsWaiting > 0 && !closed ? (
-            <NoteLine look={NOTE_LINE_LOOK.LIST} data-approval-hint="">
-              {DENIES_WAITING}
-            </NoteLine>
-          ) : undefined)
+          answer?.question ?? (
+            <>
+              {talk?.head}
+              {approvalsWaiting > 0 && !closed ? (
+                <NoteLine look={NOTE_LINE_LOOK.LIST} data-approval-hint="">
+                  {DENIES_WAITING}
+                </NoteLine>
+              ) : null}
+            </>
+          )
         }
         plus={plusRows}
         tools={toolsDrawn}

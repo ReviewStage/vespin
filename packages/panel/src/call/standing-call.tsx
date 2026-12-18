@@ -2,8 +2,13 @@ import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { callAgentLine } from "@repo/features/call-agent-line";
 import { agentName, providerOf } from "@repo/features/model-label";
-import { type StandingCall, VOICE_BOUNDS, VOICE_CALL_PRESS } from "@repo/features/voice-wire";
-import { CallCard, type CallCardSurface } from "@repo/ui";
+import {
+  STANDING_SHARE_SURFACE,
+  type StandingCall,
+  VOICE_BOUNDS,
+  VOICE_CALL_PRESS,
+} from "@repo/features/voice-wire";
+import { CallCard, type CallCardSurface, type CallShare } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -22,6 +27,8 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { useHeldThroughExit } from "../use-held-through-exit.js";
 import { useVoiceCall } from "../voice-call.js";
 import { type CallCardOf, type CallCardPresses, callCardOf } from "./call-card-of.js";
+import { CallPopOutCard, canPopOutCall, useCallPopOut } from "./call-pop-out.js";
+import { callShareOf, standingShareOf } from "./call-share-of.js";
 
 const UNNAMED_AGENT = "Agent";
 
@@ -35,6 +42,8 @@ interface StandingCard {
 const StandingCardContext = createContext<StandingCard | undefined>(undefined);
 
 const CallAgentShownContext = createContext<string | undefined>(undefined);
+
+const CallShareContext = createContext<CallShare | undefined>(undefined);
 
 export const CallAgentShown = CallAgentShownContext.Provider;
 
@@ -81,6 +90,7 @@ export function StandingCallProvider({
   const line = callAgentLine(facts.status, messages ?? NO_MESSAGES);
   const action = line?.action;
   const working = line !== undefined;
+  const standingShare = useMemo(() => standingShareOf(voice.share), [voice.share]);
 
   const standing = useMemo<StandingCall | null>(() => {
     if (call === undefined) return null;
@@ -88,6 +98,7 @@ export function StandingCallProvider({
     const provider = facts.provider === undefined ? {} : { provider: facts.provider };
     const face = facts.face === undefined ? {} : { face: facts.face };
     const taskName = facts.taskName === undefined ? {} : { taskName: bounded(facts.taskName) };
+    const share = standingShare === undefined ? {} : { share: standingShare };
 
     return {
       agentId: call.agentId,
@@ -100,8 +111,18 @@ export function StandingCallProvider({
       microphoneMuted: call.microphoneMuted,
       speakerMuted: call.speakerMuted,
       ...agent,
+      ...share,
     };
-  }, [call, facts.agentName, facts.provider, facts.face, facts.taskName, working, action]);
+  }, [
+    call,
+    facts.agentName,
+    facts.provider,
+    facts.face,
+    facts.taskName,
+    working,
+    action,
+    standingShare,
+  ]);
 
   useEffect(() => appPlatform().voiceCall?.(standing), [standing]);
 
@@ -129,22 +150,46 @@ export function StandingCallProvider({
         if (press.press === VOICE_CALL_PRESS.MICROPHONE) presses.setMicrophoneMuted(press.muted);
         else if (press.press === VOICE_CALL_PRESS.SPEAKER) presses.setSpeakerMuted(press.muted);
         else if (press.press === VOICE_CALL_PRESS.END) presses.end();
+        else if (press.press === VOICE_CALL_PRESS.STOP_SHARING) latest.current.voice.share?.stop();
       }),
     [presses],
   );
 
-  const value = useMemo<StandingCard | undefined>(
+  const apart = standingShare?.surface !== STANDING_SHARE_SURFACE.SCREEN;
+  const popOut = useCallPopOut(call !== undefined && apart);
+  const poppable = canPopOutCall() && apart;
+
+  const share = useMemo(
+    () => callShareOf(voice.share, poppable ? popOut.popOut : undefined),
+    [voice.share, poppable, popOut.popOut],
+  );
+
+  const card = useMemo<CallCardOf | undefined>(
     () =>
       standing === null
         ? undefined
-        : {
-            agentId: standing.agentId,
-            card: { ...callCardOf(standing, presses), levels: voice.levels },
-          },
-    [standing, presses, voice.levels],
+        : { ...callCardOf(standing, presses), levels: voice.levels, share },
+    [standing, presses, voice.levels, share],
   );
 
-  return <StandingCardContext value={value}>{children}</StandingCardContext>;
+  const value = useMemo<StandingCard | undefined>(
+    () =>
+      standing === null || card === undefined ? undefined : { agentId: standing.agentId, card },
+    [standing, card],
+  );
+
+  return (
+    <StandingCardContext value={value}>
+      <CallShareContext value={standing === null ? undefined : share}>
+        {children}
+        <CallPopOutCard popped={popOut.popped} card={card} />
+      </CallShareContext>
+    </StandingCardContext>
+  );
+}
+
+export function useCallShare(): CallShare | undefined {
+  return useContext(CallShareContext);
 }
 
 export function useCallCardStanding(docked: boolean): boolean {

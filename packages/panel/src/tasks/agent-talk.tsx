@@ -1,13 +1,17 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   CallComposerControls,
+  CallShareNote,
+  CallShareStrip,
   CONFIRM_LOSS,
   type ComposerTalk,
   ConfirmDialog,
+  callShareCaptioned,
   useConfirmDialog,
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { type ReactNode, useMemo } from "react";
+import { useCallShare } from "../call/standing-call.js";
 import { confirmFailure } from "../failure-report.js";
 import { type CallWhenStarted, useVoiceCall } from "../voice-call.js";
 import type { DictationControl } from "./use-dictation.js";
@@ -31,10 +35,13 @@ export interface NewAgentTalk {
   readonly starting: boolean;
 }
 
+const SHARE_HEAD = "px-ui-12 pt-ui-12";
+
 export interface AgentTalk {
   readonly onCall: boolean;
   readonly press: ReactNode;
   readonly talk: ComposerTalk | undefined;
+  readonly head: ReactNode;
 }
 
 export function useAgentTalk(
@@ -42,6 +49,7 @@ export function useAgentTalk(
   dictation: DictationControl,
 ): AgentTalk | undefined {
   const voice = useVoiceCall();
+  const share = useCallShare();
   const { call } = voice;
 
   const start = () => {
@@ -88,11 +96,19 @@ export function useAgentTalk(
             muted: call.speakerMuted,
             onPress: () => voice.setSpeakerMuted(!call.speakerMuted),
           }}
+          share={share}
           levels={voice.levels}
           onEnd={voice.end}
         />
       ),
       talk: undefined,
+      head:
+        callShareCaptioned(share) === undefined ? null : (
+          <div className={SHARE_HEAD}>
+            <CallShareNote share={share} />
+            <CallShareStrip share={share} />
+          </div>
+        ),
     };
   }
 
@@ -100,5 +116,6 @@ export function useAgentTalk(
     onCall: false,
     press: switchQuestion,
     talk: { disabled: "start" in into && into.starting, onPress: talk },
+    head: null,
   };
 }
