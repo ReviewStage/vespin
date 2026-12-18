@@ -3,13 +3,13 @@ title: "MCP"
 description: "Use Vespin from Claude Code, Codex, Cursor, and other agents"
 ---
 
-Vespin MCP is an MCP server that lets an agent outside Vespin work in your workspace as you. It can read and create tasks, start and message agents, answer your Inbox, review and merge pull requests, and manage automations, repositories, and your workspace. For every tool, see [MCP tools](/mcp-tools).
+Vespin MCP is an MCP server that lets an agent outside Vespin work in your workspace as you. The agent can read and create tasks, start and message agents, answer your Inbox, review and merge pull requests, and manage automations, repositories, and your workspace. For every tool, see [MCP tools](/mcp-tools).
 
-The server is `https://vespin.dev/api/mcp`, over streamable HTTP. It signs in with OAuth, so you never paste a key.
+The server is `https://vespin.dev/api/mcp`, over streamable HTTP. It signs in with OAuth, so there's no key to paste.
 
 ## Connect an agent
 
-Open **Settings › Vespin MCP & CLI**, choose your agent under **Connect an app** in the **MCP** section, and follow its two steps. The same steps:
+Open **Settings › Vespin MCP & CLI**, choose your agent under **Connect an app** in the **MCP** section, and follow its two steps. Here are the same steps:
 
 <Tabs>
   <Tab title="Claude Code">
@@ -44,42 +44,60 @@ Open **Settings › Vespin MCP & CLI**, choose your agent under **Connect an app
   </Tab>
 </Tabs>
 
-Any other agent that supports remote MCP servers connects the same way: give it the server URL and sign in. With the [CLI](/cli), `vespin mcp install cursor` or `vscode` runs the first step for you.
+Any other agent that supports remote MCP servers connects the same way: give it the server URL and sign in. With the [CLI](/cli), `vespin mcp install cursor` or `vespin mcp install vscode` runs the first step for you.
 
 ## Install the Vespin plugin
 
-In Claude Code, Codex, and GitHub Copilot CLI, the CLI installs the Vespin plugin instead. It's an [Agent Plugin](https://agent-plugins.org/specification) that adds the server along with a `vespin` skill, which teaches the agent the server's tools and how to link the tasks, agents, and pages it names:
+For Claude Code, Codex, and GitHub Copilot CLI, the CLI installs the Vespin plugin instead. It's an [Agent Plugin](https://agent-plugins.org/specification) that adds the server and a `vespin` skill. The skill teaches the agent the server's tools and how to link the tasks, agents, and pages it names.
 
-```sh
-npx vespin mcp install claude-code   # or codex, or copilot
+<CodeGroup>
+
+```sh Claude Code
+npx vespin mcp install claude-code
 ```
 
-Claude Code needs version 2.1.292 or later. The plugin holds no key, so sign in as below once it's installed. In Claude Code, type `/mcp` and choose **plugin:vespin:vespin**. In Codex, run `codex mcp login vespin`. Copilot CLI asks when it first connects. To add only the server, as in the steps above, add `--mcp-only`.
+```sh Codex
+npx vespin mcp install codex
+```
+
+```sh Copilot CLI
+npx vespin mcp install copilot
+```
+
+</CodeGroup>
+
+Claude Code needs version 2.1.292 or later. The plugin holds no key, so sign in once it's installed:
+
+- **Claude Code**: type `/mcp` and choose **plugin:vespin:vespin**.
+- **Codex**: run `codex mcp login vespin`.
+- **Copilot CLI**: it asks when it first connects.
+
+To add only the server, as in the steps above, add `--mcp-only`.
 
 ## Sign in
 
-Signing in opens a Vespin page that names the agent and asks you to **Allow** or **Deny** it. Once allowed, the agent acts as your account, with your permissions in every workspace you belong to.
+Signing in opens a Vespin page that names the agent and asks you to **Allow** or **Deny** it. Once you allow it, the agent acts as your account, with your permissions in every workspace you belong to.
 
 | Scope | What it grants |
 | --- | --- |
 | `vespin:mcp` | Your tasks, agents, and Inbox, as you. Every tool needs it. |
 | `offline_access` | A refresh token, so access outlasts the window |
 
-An access token lasts 15 minutes. A refresh token lapses after 30 days unused. Clients register themselves, by dynamic client registration or a client ID metadata document, so there's nothing to set up first.
+An access token lasts 15 minutes. A refresh token expires after 30 days unused. Clients register themselves, through dynamic client registration or a client ID metadata document, so there's nothing to set up first.
 
-An agent you start through Vespin MCP doesn't report back to the agent that started it. Ask that agent to check on it with `read_agent`.
+An agent you start through Vespin MCP doesn't report back to the agent that started it. Ask the starting agent to check on it with `read_agent`.
 
-An agent reads a Manager's chat and its threads with `read_manager_chat`. To reply in a thread, such as to answer the Manager's question there, it passes the id of any of that thread's messages as `threadRoot` to `message_agent`.
+An agent reads a Manager's chat and its threads with `read_manager_chat`. To reply in a thread, such as to answer the Manager's question, it passes the id of any message in that thread as `threadRoot` to `message_agent`.
 
 ## What teammates see
 
-What an agent writes through Vespin MCP is still yours, and reads "via" the app beside your name, such as "Ada Lovelace via Claude Code". The name is the one the app signed in with, never words the agent writes. The mark shows on agent chats, Manager chats, thread replies, answers to asks, description versions, and Inbox previews.
+What an agent writes through Vespin MCP is still yours, with "via" and the app's name beside yours, such as "Ada Lovelace via Claude Code". The name is the one the app signed in with, never words the agent writes. The mark shows on agent chats, Manager chats, thread replies, answers to asks, description versions, and Inbox previews.
 
 ## Disconnect an agent
 
-Connected agents are listed in the **MCP** section of Settings › Vespin MCP & CLI, with when each was allowed and last active. Open an agent's **⋯** menu and choose **Disconnect**. Access it already holds stops working within 15 minutes, and it asks again the next time it signs in.
+The **MCP** section of **Settings › Vespin MCP & CLI** lists connected agents, with when each was allowed and last active. Open an agent's **⋯** menu and choose **Disconnect**. Access it already holds stops working within 15 minutes, and it asks again the next time it signs in.
 
-`vespin mcp clients` and `vespin mcp revoke <client>` do the same from a terminal, and the `revoke_mcp_client` tool from an agent.
+From a terminal, `vespin mcp clients` and `vespin mcp revoke <client>` do the same. From an agent, use the `revoke_mcp_client` tool.
 
 ## Errors
 
@@ -89,4 +107,4 @@ Connected agents are listed in the **MCP** section of Settings › Vespin MCP & 
 | `403` | The token lacks `vespin:mcp`. |
 | A tool result marked as an error | The tool refused, with `status: "rejected"` and why, or couldn't run for the moment. |
 
-The server keeps no session, so it answers `POST` only. It refuses a request from a browser page.
+The server keeps no session, so it answers `POST` only. It refuses requests from a browser page.

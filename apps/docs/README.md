@@ -77,7 +77,7 @@ can't find it in the code, leave it out.
 - A path through Settings uses `›`: **Settings › Workspace**.
 - Keys go in `<kbd>`, one chord per element, with the Mac's glyphs as
   `apps/docs/shortcuts.mdx` prints them: <kbd>⇧⌘I</kbd>, a range as
-  <kbd>1</kbd>–<kbd>9</kbd>. Give the browser's chord where it differs:
+  <kbd>1</kbd> to <kbd>9</kbd>. Give the browser's chord where it differs:
   <kbd>⌘N</kbd> (<kbd>⌥⌘N</kbd> in a browser).
 - Code, commands, file names, and literal values go in backticks.
 
