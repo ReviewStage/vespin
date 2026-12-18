@@ -25,6 +25,7 @@ import {
   References,
   Tracer,
 } from "effect";
+import { HttpMiddleware, HttpServerRequest } from "effect/http";
 
 export const SENTRY_ENVIRONMENT = {
   DSN: "SENTRY_DSN",
@@ -47,7 +48,17 @@ export interface CronMonitor {
 
 type MonitorConfig = NonNullable<Parameters<typeof Sentry.captureCheckIn>[1]>;
 
-const TRACES_SAMPLE_RATE = 0.1;
+const TRACES_SAMPLE_RATE = 0.01;
+
+const LOW_VOLUME_TRACES_SAMPLE_RATE = 0.001;
+
+const LIVE_SPAN_PREFIX = "live.";
+
+const NAMED_HTTP_SPAN_PATH = {
+  GITHUB_WEBHOOK: "/api/github/webhook",
+} as const;
+
+const NAMED_HTTP_SPAN_PATHS: ReadonlySet<string> = new Set(Object.values(NAMED_HTTP_SPAN_PATH));
 
 const SEND_ROOT_SPAN = {
   AGENTS_START: "agents.start",
@@ -60,6 +71,31 @@ const SEND_ROOT_SPAN = {
 } as const;
 
 const SEND_ROOT_SPAN_NAMES: ReadonlySet<string> = new Set(Object.values(SEND_ROOT_SPAN));
+
+const LOW_VOLUME_ROOT_SPAN = {
+  GITHUB_WEBHOOK_HTTP: "POST /api/github/webhook",
+  GITHUB_WEBHOOK_ENDPOINT: "web/githubWebhookEndpoint",
+  GITHUB_DELIVERY_READS: "web/githubDeliveryReads",
+  CONSUME_DUE_CHECK: "web/consumeDueCheckMessage",
+} as const;
+
+const LOW_VOLUME_ROOT_SPAN_NAMES: ReadonlySet<string> = new Set(
+  Object.values(LOW_VOLUME_ROOT_SPAN),
+);
+
+function isLowVolumeSpan(name: string): boolean {
+  return name.startsWith(LIVE_SPAN_PREFIX) || LOW_VOLUME_ROOT_SPAN_NAMES.has(name);
+}
+
+function httpServerSpanName(request: HttpServerRequest.HttpServerRequest): string {
+  const pathname = Option.getOrUndefined(
+    Option.map(HttpServerRequest.toURL(request), (url) => url.pathname),
+  );
+
+  return pathname !== undefined && NAMED_HTTP_SPAN_PATHS.has(pathname)
+    ? `${request.method} ${pathname}`
+    : request.method;
+}
 
 export interface AgentTraceIds {
   readonly agentId: string;
@@ -256,8 +292,13 @@ export function sentryOptions(): SentryOptions {
   return {
     dsn: process.env[SENTRY_ENVIRONMENT.DSN],
     environment: process.env[SENTRY_ENVIRONMENT.DEPLOYMENT] ?? UNNAMED_DEPLOYMENT,
-    tracesSampler: ({ name, inheritOrSampleWith }) =>
-      SEND_ROOT_SPAN_NAMES.has(name) ? 1 : inheritOrSampleWith(TRACES_SAMPLE_RATE),
+    tracesSampler: ({ name, inheritOrSampleWith }) => {
+      if (SEND_ROOT_SPAN_NAMES.has(name)) return 1;
+
+      if (isLowVolumeSpan(name)) return LOW_VOLUME_TRACES_SAMPLE_RATE;
+
+      return inheritOrSampleWith(TRACES_SAMPLE_RATE);
+    },
     dataCollection: { genAI: { inputs: false, outputs: false }, httpBodies: [] },
     beforeSend: (event, hint) => {
       const kept = dropAnsweredToolRefusals(event, hint);
@@ -277,6 +318,7 @@ export function sentryOptions(): SentryOptions {
 
 const sentryTelemetry = Layer.mergeAll(
   Layer.succeed(Tracer.Tracer, Sentry.SentryEffectTracer),
+  Layer.succeed(HttpMiddleware.SpanNameGenerator, httpServerSpanName),
   SentryEffectExternalSpanLayer,
   Sentry.SentryEffectMetricsLayer,
 );

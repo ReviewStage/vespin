@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import * as Sentry from "@sentry/effect";
 import { Effect, Layer, Logger } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { recordingSentry, sentOfType } from "../testing/sentry-transport.js";
-import { sentryLogger } from "./sentry.js";
+import { sentryLogger, sentryOptions } from "./sentry.js";
 
 it.effect(
   "a presigned Blob URL an error or a log line quotes leaves naming its object, its grant redacted",
@@ -95,5 +95,93 @@ it.effect(
           breadcrumb: "https://app.test/api/auth/callback/github?code=[redacted]",
         },
       );
+    }),
+);
+
+function sampled(name: string, parentSampled?: boolean): number | boolean {
+  const sampler = sentryOptions().tracesSampler;
+
+  if (sampler === undefined) throw new Error("expected tracesSampler");
+
+  return sampler({
+    name,
+    attributes: {},
+    ...(parentSampled === undefined ? undefined : { parentSampled }),
+    inheritOrSampleWith: (fallback) =>
+      parentSampled === undefined ? fallback : parentSampled ? 1 : 0,
+  });
+}
+
+it("tracesSampler keeps send roots at 100%, down-samples polling/webhook/queue roots to 0.1%, and defaults to 1% with parent inheritance", () => {
+  for (const name of [
+    "agents.start",
+    "agents.startFrom",
+    "tasks.create",
+    "messages.send",
+    "messages.queue",
+    "web/startAgent",
+    "web/steerAgent",
+  ]) {
+    expect(sampled(name)).toBe(1);
+    expect(sampled(name, false)).toBe(1);
+  }
+
+  for (const name of [
+    "live.agentTranscript",
+    "live.tasks",
+    "live.inboxItems",
+    "POST /api/github/webhook",
+    "web/githubWebhookEndpoint",
+    "web/githubDeliveryReads",
+    "web/consumeDueCheckMessage",
+  ]) {
+    expect(sampled(name)).toBe(0.001);
+    expect(sampled(name, true)).toBe(0.001);
+    expect(sampled(name, false)).toBe(0.001);
+  }
+
+  for (const name of ["tasks.list", "POST", "web/consumeTurnDelivery"]) {
+    expect(sampled(name)).toBe(0.01);
+    expect(sampled(name, true)).toBe(1);
+    expect(sampled(name, false)).toBe(0);
+  }
+});
+
+it.effect(
+  "POST /api/github/webhook names its HTTP root span for tracesSampler while other routes keep the method name",
+  () =>
+    Effect.gen(function* () {
+      const sentry = recordingSentry();
+      yield* Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+
+        const { handler, dispose } = HttpRouter.toWebHandler(
+          Layer.mergeAll(
+            HttpRouter.add("POST", "/api/github/webhook", HttpServerResponse.text("ok")),
+            HttpRouter.add("POST", "/api/other", HttpServerResponse.text("ok")),
+          ),
+          { disableLogger: true },
+        );
+
+        yield* Effect.promise(() =>
+          handler(new Request("https://app.test/api/github/webhook", { method: "POST" }), context),
+        );
+        yield* Effect.promise(() =>
+          handler(new Request("https://app.test/api/other", { method: "POST" }), context),
+        );
+        yield* Effect.promise(() => dispose());
+      }).pipe(Effect.provide(sentry.layer));
+
+      const names = sentOfType(sentry.sent, "span").flatMap((item) => {
+        const parsed: { readonly items?: readonly { readonly name?: string }[] } = JSON.parse(
+          item.text,
+        );
+
+        return (parsed.items ?? []).flatMap((span) => (span.name === undefined ? [] : [span.name]));
+      });
+
+      expect(names).toContain("POST /api/github/webhook");
+      expect(names).toContain("POST");
+      expect(names).not.toContain("POST /api/other");
     }),
 );
