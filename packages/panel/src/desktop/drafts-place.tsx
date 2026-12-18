@@ -34,7 +34,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -204,8 +204,20 @@ function useDraftEditor(
   const openManagerAsk = useOpenManagerAsk(tasks);
   const { agents } = useTaskListCollections();
   const queryClient = useQueryClient();
+  const opening = useRef(0);
+  useEffect(() => {
+    const held = opening;
+
+    return () => {
+      held.current += 1;
+    };
+  }, []);
 
   return ({ place }) => {
+    opening.current += 1;
+    const round = opening.current;
+    const current = () => round === opening.current;
+
     if (place.kind === DRAFT_PLACE.INBOX) {
       const item = findInboxItem(inboxItems, place);
 
@@ -213,14 +225,18 @@ function useDraftEditor(
       const agent = agents.get(place.agentId);
 
       if (agent !== undefined && isManager(agent)) {
-        tasks.agentView.onOpen(place.agentId);
-        void queryClient
-          .fetchQuery(inboxItemHomeQueryOptions(place.itemId))
-          .then((answer) => {
+        void queryClient.fetchQuery(inboxItemHomeQueryOptions(place.itemId)).then(
+          (answer) => {
+            if (!current()) return;
+            tasks.agentView.onOpen(place.agentId);
+
             if ("failure" in answer || answer.messageId === undefined) return;
             tasks.onRevealMessage(messagePlace(place.agentId, place.taskId, answer.messageId));
-          })
-          .catch(() => undefined);
+          },
+          () => {
+            if (current()) tasks.agentView.onOpen(place.agentId);
+          },
+        );
 
         return;
       }
@@ -238,6 +254,8 @@ function useDraftEditor(
         void queryClient
           .fetchQuery(inboxItemHomeQueryOptions(place.itemId))
           .then((answer) => {
+            if (!current()) return;
+
             if (!("failure" in answer) && answer.messageId !== undefined) {
               tasks.agentView.onOpen(place.agentId);
               tasks.onRevealMessage(messagePlace(place.agentId, place.taskId, answer.messageId));
@@ -248,7 +266,7 @@ function useDraftEditor(
             openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
           })
           .catch(() => {
-            openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+            if (current()) openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
           });
 
         return;
