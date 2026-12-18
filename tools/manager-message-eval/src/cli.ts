@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { WORKING_STYLE } from "@repo/settings";
 import { Predicate } from "effect";
+import { CALIBRATION } from "./calibration.js";
 import { CASES, type EvalCase } from "./cases.js";
 import {
   ACTION,
@@ -22,7 +23,24 @@ const COMMAND = {
   LIST: "list",
   CHECK: "check",
   RUN: "run",
+  CALIBRATE: "calibrate",
 } as const;
+
+const FLOW = ".claude/hillclimb/manager-messages";
+
+const AGREEMENT_BAR = 0.9;
+
+const JUDGE_ESTIMATE_PER_ITEM_USD = 0.01;
+
+const HARNESS_PATHS = [
+  "tools/manager-message-eval/src/cases.ts",
+  "tools/manager-message-eval/src/checks.ts",
+  "tools/manager-message-eval/src/judge.ts",
+  "tools/manager-message-eval/src/manager.ts",
+  "tools/manager-message-eval/src/run.ts",
+  "tools/manager-message-eval/src/cli.ts",
+  "tools/manager-message-eval/src/calibration.ts",
+] as const;
 
 const TEST_SHARE = 0.4;
 
@@ -170,9 +188,90 @@ function costOf(model: string, usage: Billed): number {
   );
 }
 
+async function writeStateOnce(flow: string, reps: number): Promise<void> {
+  const test = testIds(CASES);
+
+  const state = {
+    current_round: 0,
+    reps,
+    goal: { target: "score", direction: "higher", hold: Object.values(CRITERION) },
+    approve_each_round: false,
+    train_ids: CASES.flatMap((each) => (test.has(each.id) ? [] : [each.id])),
+    test_ids: CASES.flatMap((each) => (test.has(each.id) ? [each.id] : [])),
+    harness_paths: HARNESS_PATHS,
+    metrics: [
+      { id: "score", kind: "float", label: "Score", better: "higher" },
+      ...Object.values(CRITERION).map((id) => ({ id, kind: "binary" })),
+    ],
+  };
+
+  await writeFile(join(flow, "_state.json"), `${JSON.stringify(state, null, 2)}\n`, {
+    flag: "wx",
+  }).catch(() => undefined);
+}
+
+async function calibrate(args: readonly string[]): Promise<void> {
+  const labeled = CALIBRATION.filter((item) => item.label !== undefined).length;
+
+  say(
+    `${CALIBRATION.length} synthetic messages, ${labeled} labeled; judged by ${JUDGE_MODEL}, about $${(CALIBRATION.length * JUDGE_ESTIMATE_PER_ITEM_USD).toFixed(2)}.`,
+  );
+
+  if (!args.includes("--yes")) {
+    say("Nothing ran. Pass --yes to spend.");
+
+    return;
+  }
+
+  const client = new Anthropic();
+  const rows = [];
+
+  for (const item of CALIBRATION) {
+    const each = CASES.find((candidate) => candidate.id === item.caseId);
+    const sent = sentOf([item.call]);
+
+    if (each === undefined || sent === undefined) throw new Error(`${item.id} names no case`);
+
+    const items = judgedItems(each.expected);
+    const judged = await judge(client, situationOf(each), sent, items);
+    const passes = items.every((criterion) => judged.verdicts[criterion] === true);
+    const agrees = item.label === undefined ? undefined : passes === item.label;
+
+    rows.push({
+      id: item.id,
+      aimedAt: item.aimedAt,
+      label: item.label,
+      passes,
+      agrees,
+      reasons: judged.reasons,
+    });
+    say(
+      `${item.id} ${item.aimedAt.padEnd(13)} judge ${passes ? "pass" : "fail"}  label ${item.label ?? "-"}${agrees === false ? "  DISAGREES" : ""}`,
+    );
+  }
+
+  const compared = rows.filter((row) => row.agrees !== undefined);
+  const agreed = compared.filter((row) => row.agrees === true).length;
+  await mkdir(FLOW, { recursive: true });
+  await writeFile(join(FLOW, "calibration.json"), `${JSON.stringify(rows, null, 2)}\n`);
+
+  if (compared.length === 0) {
+    say("No labels yet; nothing to agree with.");
+
+    return;
+  }
+
+  const share = agreed / compared.length;
+  say(
+    `Judge agrees on ${agreed} of ${compared.length} (${Math.round(100 * share)}%); the bar is ${100 * AGREEMENT_BAR}%.`,
+  );
+
+  if (share < AGREEMENT_BAR) process.exitCode = 1;
+}
+
 async function runCases(args: readonly string[]): Promise<void> {
   const reps = repsOf(args);
-  const out = resolve(flagOf(args, "out") ?? ".claude/hillclimb/manager-messages/baseline");
+  const out = resolve(flagOf(args, "out") ?? `${FLOW}/baseline`);
   const cases = casesOf(args);
   const runs = cases.length * reps;
 
@@ -190,6 +289,7 @@ async function runCases(args: readonly string[]): Promise<void> {
   const tools = managerTools();
   const test = testIds(CASES);
   await mkdir(dirname(out), { recursive: true });
+  await writeStateOnce(dirname(out), reps);
   const draft = await mkdtemp(`${out}.run-`);
   await mkdir(join(draft, "traces"));
   say(`Writing to ${draft} until the run finishes.`);
@@ -267,4 +367,5 @@ const [command = COMMAND.LIST, ...rest] = process.argv.slice(2);
 
 if (command === COMMAND.CHECK) checkCases();
 else if (command === COMMAND.RUN) await runCases(rest);
+else if (command === COMMAND.CALIBRATE) await calibrate(rest);
 else listCases();

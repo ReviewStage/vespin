@@ -98,7 +98,7 @@ interface AnswerField {
   readonly required?: boolean;
 }
 
-type PostedAsk =
+export type PostedAsk =
   | {
       readonly type: typeof ASK_KIND.DECIDE;
       readonly options: readonly AskOption[];
@@ -113,7 +113,7 @@ interface SendExtra {
   readonly replaces?: string;
 }
 
-function send(text: string, intent: ManagerChatIntent, extra: SendExtra = {}): ToolCall {
+export function send(text: string, intent: ManagerChatIntent, extra: SendExtra = {}): ToolCall {
   return { name: AGENT_TOOL.SEND_TO_USER, input: { text, intent, ...extra } };
 }
 
