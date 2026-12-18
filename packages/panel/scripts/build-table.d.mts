@@ -7,6 +7,13 @@ export const REDIRECTED: RegExp;
 
 export function redirectOf(specifier: string, importer: string | undefined): string | undefined;
 
+export function fixtureLoaderLeftOut(
+  specifier: string,
+  importer: string | undefined,
+): string | undefined;
+
+export function assertDemoFixtureLeftOut(build: string, files: readonly string[]): void;
+
 export const LUCIDE_WHOLE: string;
 
 export function lucideWholeModule(file: string): string;

@@ -8,6 +8,11 @@ import {
   fixtureStageApplies,
   fixtureStageNamed,
 } from "../../packages/host/src/fixture-stage.ts";
+import {
+  LIVED_IN_SCENARIO,
+  type LivedInScenarioName,
+  livedInScenarioNamed,
+} from "../../packages/panel/src/tasks/lived-in-variant.ts";
 
 export const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const WEB_ROOT = path.join(REPOSITORY_ROOT, "apps", "web");
@@ -48,11 +53,16 @@ export function stageNamed(
   return matched;
 }
 
+interface FixtureUrlChoices {
+  readonly stage?: FixtureStage | undefined;
+  readonly variant?: number | undefined;
+  readonly scenario?: LivedInScenarioName | undefined;
+}
+
 export function webFixtureUrl(
   base: string,
   profile: RunProfile,
-  stage: FixtureStage | undefined,
-  variant?: number,
+  { stage, variant, scenario }: FixtureUrlChoices = {},
 ): string {
   const params = new URLSearchParams({ fixture: profile });
 
@@ -60,7 +70,31 @@ export function webFixtureUrl(
 
   if (variant !== undefined) params.set("variant", String(variant));
 
+  if (scenario !== undefined) params.set("scenario", scenario);
+
   return new URL(`app?${params}`, base).toString();
+}
+
+export function scenarioNamed(
+  name: string | undefined,
+  profile: RunProfile,
+): LivedInScenarioName | undefined {
+  if (name === undefined) return undefined;
+  const matched = livedInScenarioNamed(name);
+
+  if (matched === undefined) {
+    throw new Error(
+      `Unknown scenario "${name}" (expected one of ${Object.values(LIVED_IN_SCENARIO).join(", ")})`,
+    );
+  }
+
+  if (profile !== RUN_PROFILE.LIVED_IN) {
+    throw new Error(
+      `Scenarios apply only to the ${RUN_PROFILE.LIVED_IN} profile, not "${profile}"`,
+    );
+  }
+
+  return matched;
 }
 
 export function variantNamed(value: string | undefined): number | undefined {

@@ -3,6 +3,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { RUN_PROFILE } from "../../packages/host/src/app-state.ts";
+import { LIVED_IN_SCENARIO } from "../../packages/panel/src/tasks/lived-in-variant.ts";
 import {
   type Box,
   FIRST_LOAD_TIMEOUT_MS,
@@ -201,7 +203,11 @@ async function record(
     await context.addInitScript(themedPageScript(theme));
     const page = await context.newPage();
 
-    await page.goto(webFixtureUrl(base, profile, stage), { timeout: FIRST_LOAD_TIMEOUT_MS });
+    const scenario = profile === RUN_PROFILE.LIVED_IN ? LIVED_IN_SCENARIO.TIP_CLIPS : undefined;
+
+    await page.goto(webFixtureUrl(base, profile, { stage, scenario }), {
+      timeout: FIRST_LOAD_TIMEOUT_MS,
+    });
     await waitForAppReady(page, problems);
 
     if (recipe.sidebar === true) await showSidebar(page, CLIENT.WEB, problems);
