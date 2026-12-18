@@ -11,7 +11,19 @@ import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { KeepFocus } from "../keep-focus/keep-focus.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { CallBar, type CallLevels, type CallMuteState, type CallStatus } from "./call-controls.js";
+import {
+  CallBar,
+  type CallLevels,
+  type CallMuteState,
+  type CallShare,
+  type CallStatus,
+} from "./call-controls.js";
+import {
+  CallShareNote,
+  CallShareStrip,
+  CallShareWindowLine,
+  callShareCaptioned,
+} from "./call-share.js";
 
 const CALL_CARD_LABEL = "Call";
 
@@ -39,13 +51,17 @@ function CallCardHead({
   agent,
   taskName,
   titled,
+  share,
   onReturn,
 }: {
   agent: CallAgent;
   taskName: string | undefined;
   titled: boolean;
+  share: CallShare | undefined;
   onReturn: () => void;
 }): React.JSX.Element {
+  const captioned = callShareCaptioned(share);
+
   return (
     <div className="ui-call-card-head flex min-w-0 flex-col gap-ui-2">
       <span className="ui-call-card-agent flex min-w-0" title={titled ? agent.name : undefined}>
@@ -58,7 +74,9 @@ function CallCardHead({
           hint={titled ? false : undefined}
         />
       </span>
-      {taskName === undefined ? null : (
+      {captioned !== undefined ? (
+        <CallShareWindowLine share={captioned} />
+      ) : taskName === undefined ? null : (
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} className="min-w-0">
           <OneLine>{taskName}</OneLine>
         </Text>
@@ -74,6 +92,7 @@ export function CallCard({
   microphone,
   speaker,
   levels,
+  share,
   surface,
   onReturn,
   onEnd,
@@ -86,6 +105,7 @@ export function CallCard({
   microphone: CallMuteState;
   speaker: CallMuteState;
   levels?: CallLevels | undefined;
+  share?: CallShare | undefined;
   surface: CallCardSurface;
   onReturn: () => void;
   onEnd: () => void;
@@ -100,13 +120,22 @@ export function CallCard({
 
   const body = (
     <>
-      <CallCardHead agent={agent} taskName={taskName} titled={inWindow} onReturn={onReturn} />
+      <CallCardHead
+        agent={agent}
+        taskName={taskName}
+        titled={inWindow}
+        share={inWindow ? share : undefined}
+        onReturn={onReturn}
+      />
       <div>
+        {inWindow ? null : <CallShareNote share={share} />}
+        {inWindow ? null : <CallShareStrip share={share} />}
         <CallBar
           status={status}
           microphone={microphone}
           speaker={speaker}
           levels={levels}
+          share={share}
           onEnd={onEnd}
           titled={inWindow}
         />

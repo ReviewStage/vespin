@@ -7,24 +7,34 @@ import {
   type ButtonCorners,
   CALL_CARD_SURFACE,
   CALL_DEVICE,
+  CALL_SHARE_STATE,
+  CALL_SHARE_SURFACE,
   CallBar,
   CallCard,
   type CallCardSurface,
   type CallDevice,
   type CallLevels,
   CallMute,
+  type CallShare,
+  CallShareButton,
+  type CallShareState,
+  type CallShareSurface,
   type CallStatus,
   EndCallButton,
   GAP,
   HarnessMark,
   Inline,
+  SHARE_SOURCE_KIND,
+  SharePicker,
+  type ShareSource,
   Stack,
   TalkButton,
   WorkingMark,
 } from "@repo/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { SHARE_SOURCES, SHARED_WINDOW_NAME, useStandInWindow } from "./share-fixtures";
 
 const TASK_NAME = "Voice mode for agents";
 const AGENT_NAME = "Redesign the call card";
@@ -52,22 +62,142 @@ function useMutes(muted = false) {
   };
 }
 
+const STARTS_IN_MS = 1200;
+
+interface Shared {
+  readonly surface: CallShareSurface;
+  readonly name: string | undefined;
+}
+
+const SHARED_WINDOW: Shared = { surface: CALL_SHARE_SURFACE.WINDOW, name: SHARED_WINDOW_NAME };
+
+function sharedOf(source: ShareSource): Shared {
+  return {
+    surface:
+      source.kind === SHARE_SOURCE_KIND.DISPLAY
+        ? CALL_SHARE_SURFACE.SCREEN
+        : CALL_SHARE_SURFACE.WINDOW,
+    name: source.name,
+  };
+}
+
+interface OwnedShare {
+  readonly share: CallShare;
+  readonly start: (next: Shared) => void;
+}
+
+function useShare(
+  initial: CallShareState,
+  {
+    shared,
+    pick,
+    popOut = false,
+  }: { shared?: Shared | undefined; pick?: (() => void) | undefined; popOut?: boolean } = {},
+): OwnedShare {
+  const [state, setState] = useState(initial);
+  const [source, setSource] = useState(shared ?? SHARED_WINDOW);
+  const [starting, setStarting] = useState(false);
+  const preview = useStandInWindow();
+
+  useEffect(() => {
+    if (!starting) return undefined;
+
+    const timer = window.setTimeout(() => {
+      setStarting(false);
+      setState(CALL_SHARE_STATE.SHARING);
+    }, STARTS_IN_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [starting]);
+
+  const start = (next: Shared) => {
+    setSource(next);
+    setState(CALL_SHARE_STATE.STARTING);
+    setStarting(true);
+  };
+
+  const stop = () => {
+    setStarting(false);
+    setState(CALL_SHARE_STATE.IDLE);
+  };
+
+  const onShare = pick ?? (() => start(source));
+
+  switch (state) {
+    case CALL_SHARE_STATE.IDLE:
+      return { share: { state, onShare }, start };
+    case CALL_SHARE_STATE.BLOCKED:
+      return {
+        share: { state, onShare, onOpenSettings: () => setState(CALL_SHARE_STATE.IDLE) },
+        start,
+      };
+    case CALL_SHARE_STATE.STARTING:
+      return {
+        share: { state, source: { ...source, preview: undefined }, onStop: stop },
+        start,
+      };
+    case CALL_SHARE_STATE.SHARING:
+      return {
+        share: {
+          state,
+          source: { ...source, preview },
+          onStop: stop,
+          onChange: pick,
+          onPopOut: popOut ? stay : undefined,
+        },
+        start,
+      };
+  }
+}
+
+function OwnedShareButton({
+  state,
+  corners,
+}: {
+  state: CallShareState;
+  corners: ButtonCorners;
+}): React.JSX.Element {
+  const { share } = useShare(state);
+
+  return <CallShareButton share={share} corners={corners} />;
+}
+
 function OwnedBar({
   status,
   width,
   muted = false,
+  share,
 }: {
   status: CallStatus;
   width: number;
   muted?: boolean;
+  share?: CallShareState;
 }): React.JSX.Element {
   const mutes = useMutes(muted);
 
   return (
     <div style={{ width }}>
-      <CallBar status={status} {...mutes} onEnd={stay} />
+      {share === undefined ? (
+        <CallBar status={status} {...mutes} onEnd={stay} />
+      ) : (
+        <SharedBar status={status} mutes={mutes} share={share} />
+      )}
     </div>
   );
+}
+
+function SharedBar({
+  status,
+  mutes,
+  share,
+}: {
+  status: CallStatus;
+  mutes: ReturnType<typeof useMutes>;
+  share: CallShareState;
+}): React.JSX.Element {
+  const shared = useShare(share);
+
+  return <CallBar status={status} {...mutes} share={shared.share} onEnd={stay} />;
 }
 
 function AgentTile({ working }: { working: boolean }): React.JSX.Element {
@@ -87,11 +217,13 @@ function OwnedCard({
   width,
   surface,
   muted = false,
+  share,
 }: {
   status: CallStatus;
   width: number;
   surface: CallCardSurface;
   muted?: boolean;
+  share?: CallShare | undefined;
 }): React.JSX.Element {
   const mutes = useMutes(muted);
   const working = status.stageWord === undefined && status.agent !== undefined;
@@ -103,11 +235,49 @@ function OwnedCard({
         taskName={TASK_NAME}
         status={status}
         {...mutes}
+        share={share}
         surface={surface}
         onReturn={stay}
         onEnd={stay}
       />
     </div>
+  );
+}
+
+const WINDOW_CARD_WIDTH = 248;
+
+function SharingCard({
+  state,
+  status = WORKING,
+  surface = CALL_CARD_SURFACE.SIDEBAR,
+  width = 280,
+  shared,
+  popOut = false,
+}: {
+  state: CallShareState;
+  status?: CallStatus;
+  surface?: CallCardSurface;
+  width?: number;
+  shared?: Shared | undefined;
+  popOut?: boolean;
+}): React.JSX.Element {
+  const [picking, setPicking] = useState(false);
+  const owned = useShare(state, { shared, popOut, pick: () => setPicking(true) });
+
+  return (
+    <>
+      <OwnedCard status={status} width={width} surface={surface} share={owned.share} />
+      <SharePicker
+        open={picking}
+        agentName={AGENT_NAME}
+        sources={SHARE_SOURCES}
+        onShare={(source) => {
+          setPicking(false);
+          owned.start(sharedOf(source));
+        }}
+        onCancel={() => setPicking(false)}
+      />
+    </>
   );
 }
 
@@ -161,6 +331,18 @@ function CallControls(): React.JSX.Element {
         </Inline>
       </CatalogSection>
       <CatalogSection
+        id="call-share"
+        title="Share a window, starting, and stop sharing, round and square"
+      >
+        <Inline gap={GAP.CONTROL}>
+          <OwnedShareButton state={CALL_SHARE_STATE.IDLE} corners={BUTTON_CORNERS.ROUND} />
+          <OwnedShareButton state={CALL_SHARE_STATE.STARTING} corners={BUTTON_CORNERS.ROUND} />
+          <OwnedShareButton state={CALL_SHARE_STATE.SHARING} corners={BUTTON_CORNERS.ROUND} />
+          <OwnedShareButton state={CALL_SHARE_STATE.IDLE} corners={BUTTON_CORNERS.SQUARE} />
+          <OwnedShareButton state={CALL_SHARE_STATE.SHARING} corners={BUTTON_CORNERS.SQUARE} />
+        </Inline>
+      </CatalogSection>
+      <CatalogSection
         id="call-rings"
         title="Mutes ringed as each voice speaks: the voice loud, the caller at half, square, and a muted microphone, which rings for nobody"
       >
@@ -195,7 +377,7 @@ function CallControls(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="call-bar"
-        title="The call bar connecting, idle, thinking, working, and muted, then at its narrowest"
+        title="The call bar connecting, idle, thinking, working, and muted, then at its narrowest, then with the share control idle, sharing, and sharing in the floating window's width"
       >
         <Stack gap={GAP.SECTION}>
           <OwnedBar status={CONNECTING} width={320} />
@@ -204,6 +386,9 @@ function CallControls(): React.JSX.Element {
           <OwnedBar status={WORKING} width={320} />
           <OwnedBar status={IDLE} width={320} muted />
           <OwnedBar status={WORKING} width={200} />
+          <OwnedBar status={WORKING} width={320} share={CALL_SHARE_STATE.IDLE} />
+          <OwnedBar status={WORKING} width={320} share={CALL_SHARE_STATE.SHARING} />
+          <OwnedBar status={WORKING} width={232} share={CALL_SHARE_STATE.SHARING} />
         </Stack>
       </CatalogSection>
       <CatalogSection
@@ -216,6 +401,62 @@ function CallControls(): React.JSX.Element {
           <OwnedCard status={THINKING} width={220} surface={CALL_CARD_SURFACE.SIDEBAR} />
           <OwnedCard status={THINKING} width={320} surface={CALL_CARD_SURFACE.WINDOW} />
           <OwnedCard status={IDLE} width={320} surface={CALL_CARD_SURFACE.WINDOW} />
+        </Stack>
+      </CatalogSection>
+      <CatalogSection
+        id="call-card-share"
+        title="The call card sharing: as it stands with no share, ready to share, Screen Recording off, starting, sharing a window with Change and Pop out, sharing a display, and narrow"
+      >
+        <Stack gap={GAP.SECTION}>
+          <OwnedCard status={WORKING} width={280} surface={CALL_CARD_SURFACE.SIDEBAR} />
+          <SharingCard state={CALL_SHARE_STATE.IDLE} />
+          <SharingCard state={CALL_SHARE_STATE.BLOCKED} />
+          <SharingCard state={CALL_SHARE_STATE.STARTING} />
+          <SharingCard state={CALL_SHARE_STATE.SHARING} popOut />
+          <SharingCard
+            state={CALL_SHARE_STATE.SHARING}
+            status={THINKING}
+            shared={{ surface: CALL_SHARE_SURFACE.SCREEN, name: undefined }}
+          />
+          <SharingCard state={CALL_SHARE_STATE.SHARING} width={220} />
+        </Stack>
+      </CatalogSection>
+      <CatalogSection
+        id="call-window-share"
+        title="The floating call window at its own width: as it stands with no share, ready to share, Screen Recording off, starting, sharing a window, and sharing while working"
+      >
+        <Stack gap={GAP.SECTION}>
+          <OwnedCard status={IDLE} width={WINDOW_CARD_WIDTH} surface={CALL_CARD_SURFACE.WINDOW} />
+          <SharingCard
+            state={CALL_SHARE_STATE.IDLE}
+            status={IDLE}
+            surface={CALL_CARD_SURFACE.WINDOW}
+            width={WINDOW_CARD_WIDTH}
+          />
+          <SharingCard
+            state={CALL_SHARE_STATE.BLOCKED}
+            status={IDLE}
+            surface={CALL_CARD_SURFACE.WINDOW}
+            width={WINDOW_CARD_WIDTH}
+          />
+          <SharingCard
+            state={CALL_SHARE_STATE.STARTING}
+            status={IDLE}
+            surface={CALL_CARD_SURFACE.WINDOW}
+            width={WINDOW_CARD_WIDTH}
+          />
+          <SharingCard
+            state={CALL_SHARE_STATE.SHARING}
+            status={IDLE}
+            surface={CALL_CARD_SURFACE.WINDOW}
+            width={WINDOW_CARD_WIDTH}
+          />
+          <SharingCard
+            state={CALL_SHARE_STATE.SHARING}
+            status={WORKING}
+            surface={CALL_CARD_SURFACE.WINDOW}
+            width={WINDOW_CARD_WIDTH}
+          />
         </Stack>
       </CatalogSection>
     </>

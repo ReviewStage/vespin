@@ -464,6 +464,8 @@ export * from "./components/setup-card/setup-card.js";
 
 export * from "./components/setup-change-card/setup-change-card.js";
 
+export * from "./components/share-picker/share-picker.js";
+
 export * from "./components/shortcut/shortcut.js";
 
 export * from "./components/show-more-row/show-more-row.js";
