@@ -23,6 +23,8 @@ import { captureSiteEvent, SITE_EVENT } from "./analytics";
 
 const DOCS_URL = "/docs";
 
+const DEMO_URL = "/demo";
+
 export const WEB_APP_URL = PANEL_PATH;
 
 export const WORDMARK =
@@ -71,6 +73,9 @@ export function SiteNavigation({ current }: ChromeProps): React.JSX.Element {
             current={currentOf(SITE_PAGE.ABOUT, current)}
           >
             About
+          </TextLink>
+          <TextLink href={DEMO_URL} variant={TEXT_VARIANT.LABEL} height={TEXT_LINK_HEIGHT.CONTROL}>
+            Demo
           </TextLink>
           <TextLink href={DOCS_URL} variant={TEXT_VARIANT.LABEL} height={TEXT_LINK_HEIGHT.CONTROL}>
             Docs
