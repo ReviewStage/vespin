@@ -5,6 +5,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Duration, Effect } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import * as PlatformError from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 import {
   cleanupVmPauseScratch,
@@ -248,5 +249,46 @@ describe("pruneSmolvmImageSeeds", () => {
         expect(yield* fileSystem.exists(recentSeedDir)).toBe(true);
         expect(yield* fileSystem.exists(keptSeedDir)).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("skips seed eviction when the VM directory cannot be read", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const machines = yield* temporaryDirectoryScoped();
+      const now = 1_800_000_000_000;
+      const old = now - Duration.toMillis(Duration.hours(3));
+      yield* TestClock.setTime(now);
+
+      const cache = path.join(machines, "Library", "Caches", "smolvm");
+      const seedDir = path.join(cache, "image-seeds", "seed-old");
+      const vmsDir = path.join(cache, "vms");
+      yield* fileSystem.makeDirectory(seedDir, { recursive: true });
+      yield* fileSystem.makeDirectory(vmsDir, { recursive: true });
+      const disk = path.join(seedDir, "storage.qcow2");
+      yield* fileSystem.writeFile(disk, new Uint8Array(1024));
+      setMtime(disk, old);
+      setMtime(seedDir, old);
+
+      const failingFs = FileSystem.make({
+        ...fileSystem,
+        readDirectory: (target, options) =>
+          target === vmsDir
+            ? Effect.fail(
+                PlatformError.badArgument({
+                  module: "FileSystem",
+                  method: "readDirectory",
+                  description: target,
+                }),
+              )
+            : fileSystem.readDirectory(target, options),
+      });
+
+      const result = yield* pruneSmolvmImageSeeds(machines, { maxBytes: 100 }).pipe(
+        Effect.provideService(FileSystem.FileSystem, failingFs),
+      );
+
+      expect(result.removed).toBe(0);
+      expect(yield* fileSystem.exists(seedDir)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });

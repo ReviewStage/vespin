@@ -790,7 +790,8 @@ interface SeedFiles {
 }
 
 interface DiskGuard {
-  readonly availableBytes: () => Effect.Effect<number | undefined>;
+  readonly availableForPause: () => Effect.Effect<number | undefined>;
+  readonly availableForSeed: () => Effect.Effect<number | undefined>;
   readonly cleanVmPause: (name: string, includeStaging: boolean) => Effect.Effect<void>;
   readonly sweep: (pausingVms: ReadonlySet<string>) => Effect.Effect<void>;
 }
@@ -1130,7 +1131,7 @@ const vmAnswers = (
     disk === undefined
       ? Effect.succeed(false)
       : Effect.gen(function* () {
-          const available = yield* disk.availableBytes();
+          const available = yield* disk.availableForPause();
           const required = pauseRequiredBytes(memoryMb);
 
           if (available === undefined || available >= required) return false;
@@ -1265,7 +1266,7 @@ const vmAnswers = (
     disk === undefined
       ? Effect.void
       : Effect.gen(function* () {
-          const available = yield* disk.availableBytes();
+          const available = yield* disk.availableForSeed();
 
           if (available === undefined || available >= SMOLVM_DISK.SEED_MIN_FREE_BYTES) return;
           const { report } = yield* Reporter;
@@ -1569,7 +1570,8 @@ export function composeSandboxRequests(
         machines === undefined
           ? undefined
           : {
-              availableBytes: () => (readDiskFree ?? diskFreeBytes)(machines),
+              availableForPause: () => (readDiskFree ?? diskFreeBytes)(machines),
+              availableForSeed: () => (readDiskFree ?? diskFreeBytes)(seeds),
               cleanVmPause: (name, includeStaging) =>
                 Effect.ignore(
                   cleanupVmPauseScratch(machines, name, { includeStaging }).pipe(

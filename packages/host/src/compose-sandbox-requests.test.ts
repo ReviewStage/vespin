@@ -2459,10 +2459,11 @@ describe("composeSandboxRequests", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
-  it.effect("refuses publishing a seed when free disk space is too low", () =>
+  it.effect("refuses publishing a seed when free disk space on the seeds folder is too low", () =>
     Effect.gen(function* () {
       const machines = yield* temporaryDirectoryScoped();
       const heard: string[] = [];
+      const checked: string[] = [];
       const vm = fakeVm();
 
       const { outcomes, calls } = yield* answeringAll(
@@ -2471,7 +2472,11 @@ describe("composeSandboxRequests", () => {
         SMOLVM_MACHINE_STATE.RUNNING,
         {
           machines,
-          diskFreeBytes: () => Effect.succeed(512 * 1024 ** 2),
+          diskFreeBytes: (folder) => {
+            checked.push(folder);
+
+            return Effect.succeed(folder === machines ? 100 * 1024 ** 3 : 512 * 1024 ** 2);
+          },
           heard,
         },
       );
@@ -2483,6 +2488,8 @@ describe("composeSandboxRequests", () => {
           reason: expect.stringContaining("free disk space"),
         },
       ]);
+      expect(checked.length).toBe(1);
+      expect(checked[0]).not.toBe(machines);
       expect(touched(calls)).not.toContain(`POST ${MACHINES}/${SANDBOX}/cache-disk/publish`);
       expect(heard.some((line) => line.includes("free disk space is low"))).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),

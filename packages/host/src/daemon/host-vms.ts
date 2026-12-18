@@ -397,15 +397,20 @@ const connected = Effect.fnUntraced(function* (options: HostVmsOptions, places: 
 });
 
 const startupDiskCleaned = Effect.fnUntraced(function* (places: SmolvmPlaces) {
-  const listed = yield* smolvmMachinesListed(places.socket).pipe(Effect.orElseSucceed(() => []));
-
-  const pausingVms = new Set(
-    listed
-      .filter((machine) => machine.state === SMOLVM_MACHINE_STATE.PAUSING)
-      .map((machine) => machine.name),
+  const listed = yield* smolvmMachinesListed(places.socket).pipe(
+    Effect.orElseSucceed(() => undefined),
   );
 
-  yield* Effect.ignore(sweepSmolvmScratch(places.machines, { pausingVms }));
+  if (listed !== undefined) {
+    const pausingVms = new Set(
+      listed
+        .filter((machine) => machine.state === SMOLVM_MACHINE_STATE.PAUSING)
+        .map((machine) => machine.name),
+    );
+
+    yield* Effect.ignore(sweepSmolvmScratch(places.machines, { pausingVms }));
+  }
+
   yield* Effect.ignore(pruneSmolvmImageSeeds(places.machines));
 });
 

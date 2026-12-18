@@ -322,15 +322,20 @@ const collectBackingReferences = Effect.fnUntraced(function* (
   depth = 0,
 ): Effect.fn.Return<boolean> {
   if (depth > SCRATCH.MAX_SCAN_DEPTH) return true;
+
+  if (!(yield* fileSystem.exists(dir).pipe(Effect.orElseSucceed(() => false)))) return true;
   const entries = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => undefined));
 
-  if (entries === undefined) return true;
+  if (entries === undefined) return false;
 
   for (const name of entries) {
     const full = path.join(dir, name);
     const info = yield* fileSystem.stat(full).pipe(Effect.orElseSucceed(() => undefined));
 
-    if (info === undefined) continue;
+    if (info === undefined) {
+      if (yield* fileSystem.exists(full).pipe(Effect.orElseSucceed(() => true))) return false;
+      continue;
+    }
 
     if (info.type === "Directory") {
       const ok = yield* collectBackingReferences(fileSystem, full, found, depth + 1);
