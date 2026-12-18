@@ -1,5 +1,6 @@
 import type { TaskStatus } from "@repo/features/task-wire";
 import { type MouseEvent, type ReactNode, type Ref, useState } from "react";
+import { ICON_SIZE } from "../../icons/icon-size.js";
 import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
@@ -10,6 +11,7 @@ import {
   useDisclosureFound,
 } from "../disclosure/disclosure.js";
 import type { DropTargetHandlers } from "../drop-target/use-drop-target.js";
+import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { KeptShownWithin } from "../kept-pane/kept-pane.js";
@@ -187,6 +189,18 @@ function FeedCardTitle({
   );
 }
 
+function FeedCardGlyph({ children }: { children?: ReactNode }): React.JSX.Element {
+  return (
+    <span className="ui-feed-card-glyph inline-flex w-channel-avatar flex-none justify-center">
+      {children === undefined || children === null ? null : (
+        <GlyphSlot ink={GLYPH_INK.INHERIT} size={ICON_SIZE.SMALL} line>
+          {children}
+        </GlyphSlot>
+      )}
+    </span>
+  );
+}
+
 function FeedCardPlace({
   unread,
   children,
@@ -256,6 +270,7 @@ export function FeedCard({
       drop={drop}
       head={
         <>
+          <FeedCardGlyph>{glyph}</FeedCardGlyph>
           <FeedCardPlace unread={unread}>
             <span
               className={
@@ -267,7 +282,6 @@ export function FeedCard({
               <InlineRef
                 look={INLINE_REF_LOOK.WASH}
                 fit={INLINE_REF_FIT.LINE}
-                glyph={glyph}
                 label={place}
                 onPress={onOpenPlace}
                 hint={false}
@@ -320,9 +334,12 @@ export function FeedCardSkeleton({
   return (
     <FeedCardFrame
       head={
-        <FeedCardPlace unread={false}>
-          <Skeleton width={place} />
-        </FeedCardPlace>
+        <>
+          <FeedCardGlyph />
+          <FeedCardPlace unread={false}>
+            <Skeleton width={place} />
+          </FeedCardPlace>
+        </>
       }
       inert
     >
