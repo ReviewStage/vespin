@@ -13,7 +13,7 @@ import {
   type DescriptionCommentEntry,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
-import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
+import { commentPlace, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
@@ -450,7 +450,7 @@ function CommentThread({
     task === undefined || overview?.workspace === undefined
       ? undefined
       : linkOf(
-          { kind: LINK_DESTINATION.COMMENT, taskId: taskLinkStep(task), threadId: id },
+          commentPlace(taskLinkStep(task), id, thread?.page?.id),
           overview.workspace.slug ?? overview.workspace.id,
         );
 

@@ -59,7 +59,11 @@ import {
   Tooltip,
   useResizeEdge,
 } from "@repo/ui";
-import { commentsHome, type DescriptionCommentsControl } from "@repo/ui/description-comments";
+import {
+  commentsHome,
+  type DescriptionCommentsControl,
+  openThread,
+} from "@repo/ui/description-comments";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -146,6 +150,7 @@ import {
   usePageReview,
 } from "./page-review.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
+import { settlePageComment, usePageCommentAsk } from "./page-section-ask.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { usePageZoom } from "./page-zoom.js";
 import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
@@ -858,6 +863,7 @@ function PagePaneBody({
     [pins.hidden, threads, reviewing?.held, draftedOn],
   );
 
+  const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const [hinted, setHinted] = useState<readonly string[] | undefined>(undefined);
   const [showing, setShowing] = useState<string | undefined>(undefined);
 
@@ -883,6 +889,18 @@ function PagePaneBody({
     },
   });
 
+  const commentAsk = usePageCommentAsk(page.id);
+  const askedThread = threads?.find((thread) => thread.id === commentAsk?.threadId);
+  const { setOpen } = commenting;
+
+  useEffect(() => {
+    if (commentAsk === undefined || askedThread === undefined) return;
+    settlePageComment(commentAsk);
+    setShowing(undefined);
+    setCommentsFilter(openThread(askedThread) ? COMMENTS_FILTER.OPEN : COMMENTS_FILTER.RESOLVED);
+    setOpen([askedThread.id]);
+  }, [commentAsk, askedThread, setOpen]);
+
   const copyWithToast = useCopyToast();
   const queryClient = useQueryClient();
   const step = (to: number) => setChosen(to === page.version ? undefined : to);
@@ -901,7 +919,6 @@ function PagePaneBody({
   const unreadThreads =
     comments === undefined ? 0 : unreadComments(comments.control.threads, comments.doors.me);
 
-  const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const commentsWidth = usePageCommentsWidth();
   const outline = usePageOutline(frame, page.id, `${page.id}@${version}@${reloads}`);
 

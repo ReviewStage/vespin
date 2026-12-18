@@ -46,7 +46,7 @@ import {
 import { type Holding, pullRequestBeside } from "../places/pull-request-beside.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
-import { askPageSection } from "./page-section-ask.js";
+import { askPageComment, askPageSection } from "./page-section-ask.js";
 import { pullRequestsOnGitHubNow } from "./pull-request-opens.js";
 import { numberedTaskIdNow } from "./use-link-standing.js";
 
@@ -150,27 +150,43 @@ export function PullRequestsOnGitHub({ children }: { children: ReactNode }): Rea
 
 type PagePlaceBeside = (place: LinkDestination, here: PagesHere) => Route;
 
+function pageBeside(at: LinkDestination, here: PagesHere): Route {
+  if (at.kind !== LINK_DESTINATION.PAGE || taskNumberOf(at) !== undefined) return NOTHING;
+
+  if ("agentId" in at) {
+    return here.agentId === undefined && here.kind !== HERE.INBOX_ITEM
+      ? NOTHING
+      : beside({ kind: THING.PAGE, pageId: at.pageId, place: { agentId: at.agentId } });
+  }
+
+  if (at.taskId === here.taskId) return NOTHING;
+  const place: PagePlace = { taskId: at.taskId };
+
+  return beside({ kind: THING.PAGE, pageId: at.pageId, place });
+}
+
 const PAGE_BESIDE: Readonly<Partial<Record<LinkDestinationName, PagePlaceBeside>>> = {
-  PAGE: (at, here) => {
-    if (at.kind !== LINK_DESTINATION.PAGE || taskNumberOf(at) !== undefined) return NOTHING;
-
-    if ("agentId" in at) {
-      return here.agentId === undefined && here.kind !== HERE.INBOX_ITEM
-        ? NOTHING
-        : beside({ kind: THING.PAGE, pageId: at.pageId, place: { agentId: at.agentId } });
-    }
-
-    if (at.taskId === here.taskId) return NOTHING;
-    const place: PagePlace = { taskId: at.taskId };
-
-    return beside({ kind: THING.PAGE, pageId: at.pageId, place });
-  },
+  PAGE: pageBeside,
+  COMMENT: (at, here) =>
+    at.kind !== LINK_DESTINATION.COMMENT || at.pageId === undefined
+      ? NOTHING
+      : pageBeside({ kind: LINK_DESTINATION.PAGE, taskId: at.taskId, pageId: at.pageId }, here),
 };
 
+function routedPlaceOf(address: Address): LinkDestination | undefined {
+  return address.kind === ADDRESS.PLACE ? address.routed?.link.place : undefined;
+}
+
 function pageAnchorOf(address: Address): string | undefined {
-  const place = address.kind === ADDRESS.PLACE ? address.routed?.link.place : undefined;
+  const place = routedPlaceOf(address);
 
   return place?.kind === LINK_DESTINATION.PAGE ? place.anchor : undefined;
+}
+
+function pageThreadOf(address: Address): string | undefined {
+  const place = routedPlaceOf(address);
+
+  return place?.kind === LINK_DESTINATION.COMMENT ? place.threadId : undefined;
 }
 
 function besidePages(address: Address, here: PagesHere): Route {
@@ -215,7 +231,11 @@ export function openPullRequestsHere(
     if (thing.kind === THING.PAGE && thing.place !== undefined) {
       const anchor = pageAnchorOf(address);
 
+      const threadId = pageThreadOf(address);
+
       if (anchor !== undefined) askPageSection(thing.pageId, anchor);
+
+      if (threadId !== undefined) askPageComment(thing.pageId, threadId);
       openPage(thing.pageId, thing.place);
 
       return true;

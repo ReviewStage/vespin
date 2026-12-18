@@ -2,7 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readPageById } from "@repo/database/models/task-pages";
-import { LINK_DESTINATION, readLink } from "@repo/features/link-grammar";
+import { pageOfPlace, readLink } from "@repo/features/link-grammar";
 import { insideCode } from "@repo/features/mention-link";
 import { PAGE_OWNER, type PageOwner } from "@repo/features/page-wire";
 import { taskNumberIn } from "@repo/features/workspace-key";
@@ -31,9 +31,10 @@ const ownerNamed = (userId: string, address: string) =>
     DatabaseServices
   > {
     const read = readLink(address);
+    const place = pageOfPlace(read?.place);
 
-    if (read?.place.kind !== LINK_DESTINATION.PAGE) return Option.none<NamedPage>();
-    const { place, workspace } = read;
+    if (read === undefined || place === undefined) return Option.none<NamedPage>();
+    const { workspace } = read;
 
     if ("agentId" in place) {
       return Option.some({

@@ -1,4 +1,5 @@
 import {
+  commentPlace,
   decodedStep,
   fragmentAnchor,
   isLinkDestination,
@@ -96,13 +97,13 @@ export const LINK_ROUTED_PLACE = {
   COMMENT: {
     kind: LINK_DESTINATION.COMMENT,
     onStandingTask: ON_STANDING_TASK.OVERVIEW,
-    routes: ["/places/$workspace/task/$taskId/"],
+    routes: ["/places/$workspace/task/$taskId/", "/places/$workspace/task/$taskId/page/$pageId"],
     read: ({ params, search }) => {
       const threadId = commentOf(search);
 
       return params.taskId === undefined || threadId === undefined
         ? undefined
-        : { kind: LINK_DESTINATION.COMMENT, taskId: params.taskId, threadId };
+        : placeOf(commentPlace(params.taskId, threadId, params.pageId));
     },
   },
   SECTION: {

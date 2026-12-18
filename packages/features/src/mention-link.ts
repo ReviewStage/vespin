@@ -440,7 +440,6 @@ function placeFields(place: LinkDestination, hash: string) {
 
   switch (place.kind) {
     case LINK_DESTINATION.TASK:
-    case LINK_DESTINATION.COMMENT:
       return { kind: MENTION_KIND.TASK, taskId: place.taskId };
     case LINK_DESTINATION.SECTION:
       return { kind: MENTION_KIND.SECTION, taskId: place.taskId, anchor: place.anchor };

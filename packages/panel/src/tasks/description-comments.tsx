@@ -27,7 +27,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import type { DescriptionSection } from "@repo/features/description-sections";
 import { fileMarkers } from "@repo/features/file-marker";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { commentPlace } from "@repo/features/link-grammar";
 import type { FrameBox, PagePicked } from "@repo/features/page-pick";
 import { readMarkStay } from "@repo/features/read-mark-stay";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
@@ -684,9 +684,7 @@ function CommentEntry({
   const copies =
     linkedTaskId === undefined
       ? []
-      : keyedLinks(
-          linkItems({ kind: LINK_DESTINATION.COMMENT, taskId: linkedTaskId, threadId: thread.id }),
-        );
+      : keyedLinks(linkItems(commentPlace(linkedTaskId, thread.id, thread.page?.id)));
 
   const mine = writtenByReader(entry, doors.me);
   const shown = first ? ownWordsOf(thread, entry.words ?? "") : (entry.words ?? "");

@@ -126,7 +126,7 @@ import {
 import type { SectionReveal } from "./description-body.js";
 import type { RevisionSource } from "./description-history-model.js";
 import type { ItemMessagePlace, MessageReveal } from "./message-links.js";
-import { askPageSection } from "./page-section-ask.js";
+import { askPageComment, askPageSection } from "./page-section-ask.js";
 import {
   stripTabClosesIdle,
   stripTabDrawsAgain,
@@ -239,16 +239,18 @@ type OverviewPlace = Extract<
   }
 >;
 
+type TaskPagePlace = Extract<
+  LinkDestination,
+  { readonly kind: typeof LINK_DESTINATION.PAGE; readonly taskId: string }
+>;
+
 type TaskTabPlace =
   | (AgentPlaceOf<
       | typeof LINK_DESTINATION.WORKER
       | typeof LINK_DESTINATION.CHANGES
       | typeof LINK_DESTINATION.PULL_REQUEST_THREAD
     > & { readonly taskId: string })
-  | Extract<
-      LinkDestination,
-      { readonly kind: typeof LINK_DESTINATION.PAGE; readonly taskId: string }
-    >;
+  | TaskPagePlace;
 
 function stepOf(workspace: Pick<Workspace, "id" | "slug">): string {
   return workspace.slug ?? workspace.id;
@@ -2280,13 +2282,27 @@ export function useTasksTab(input: {
   const arriveOnMention = (mention: DescriptionMention) =>
     arriveAt(mention.taskId, () => showMention(mention));
 
+  const openTaskPage = (place: TaskPagePlace) => {
+    const tab = pageTab(place.pageId);
+    linkOnTask({ taskId: place.taskId, side: { tab, link: place } }, () =>
+      linkPanelTab(place, tab),
+    );
+  };
+
   const openRouted = ({ declared, link }: RoutedLink) => {
     const { workspace, place } = link;
 
     switch (declared) {
       case LINK_ROUTED_PLACE.COMMENT: {
         if (place.kind !== LINK_DESTINATION.COMMENT) return;
-        const { taskId } = place;
+        const { taskId, pageId, threadId } = place;
+
+        if (pageId !== undefined) {
+          askPageComment(pageId, threadId);
+          openTaskPage({ kind: LINK_DESTINATION.PAGE, taskId, pageId });
+
+          return;
+        }
 
         linkOnTask({ taskId: taskId, column: MAIN_TAB.OVERVIEW }, () => {
           showOverview(place);
@@ -2309,7 +2325,6 @@ export function useTasksTab(input: {
 
       case LINK_ROUTED_PLACE.PAGE: {
         if (place.kind !== LINK_DESTINATION.PAGE) return;
-        const tab = pageTab(place.pageId);
 
         if (place.anchor !== undefined) askPageSection(place.pageId, place.anchor);
 
@@ -2319,8 +2334,7 @@ export function useTasksTab(input: {
           return;
         }
 
-        const step = { taskId: place.taskId, side: { tab, link: place } };
-        linkOnTask(step, () => linkPanelTab(place, tab));
+        openTaskPage(place);
 
         return;
       }

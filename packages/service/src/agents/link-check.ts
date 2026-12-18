@@ -10,6 +10,7 @@ import {
   LINK_DESTINATION,
   type LinkDestination,
   linkOf,
+  pageOfPlace,
   readLink,
   taskNumberOf,
   withTaskId,
@@ -123,6 +124,18 @@ const automationStands = ({ userId, workspaceId }: LinkSender, automationId: str
 const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestination): PlaceRead =>
   Effect.gen(function* () {
     if (place.kind === LINK_DESTINATION.PAGE) return yield* pageRead(sender, place);
+    const onPage = pageOfPlace(place);
+
+    if (place.kind === LINK_DESTINATION.COMMENT && onPage !== undefined) {
+      const page = yield* pageRead(sender, onPage);
+
+      return Result.map(page, (read) =>
+        read.kind === LINK_DESTINATION.PAGE && "taskId" in read
+          ? { ...place, taskId: read.taskId }
+          : read,
+      );
+    }
+
     const writtenTaskId = "taskId" in place ? place.taskId : undefined;
 
     const taskId =
