@@ -45,6 +45,7 @@ import { heldTaskQuery } from "../live-reads.js";
 import type { LinkDrawer } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import {
+  useAgentPending,
   useTaskListCollections,
   useTaskListRow,
   useTaskListRowAs,
@@ -411,7 +412,9 @@ export function PagePlaceMentions({
   const shared = useContext(SharedMentionsContext) !== undefined;
   const { tasks, agents } = useTaskListCollections();
   const task = useTaskListRow(tasks, shared && "taskId" in place ? place.taskId : undefined);
-  const agent = useTaskListRow(agents, shared && "agentId" in place ? place.agentId : undefined);
+  const agentId = shared && "agentId" in place ? place.agentId : undefined;
+  const agent = useTaskListRow(agents, agentId);
+  useAgentPending(agentId);
 
   if (task !== undefined) return <TaskPlaceMentions task={task}>{children}</TaskPlaceMentions>;
 
