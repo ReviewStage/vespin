@@ -173,9 +173,11 @@ function fakeSlack(
           user: {
             profile: outside
               ? { display_name: OUTSIDE_SLACK_USER.NAME, image_192: OUTSIDE_SLACK_USER.AVATAR }
-              : email === undefined
-                ? {}
-                : { email },
+              : args.user === "UBOT"
+                ? { display_name: "Vespin" }
+                : email === undefined
+                  ? {}
+                  : { email },
           },
         });
       }
@@ -507,6 +509,19 @@ const openManagerApp = Effect.gen(function* () {
   const { workspaceId } = yield* startTask(owner, { name: "Manager app" });
   const manager = yield* openManagerAgent(owner, workspaceId);
   const app = { organizationId: workspaceId, agentId: manager.id, appId: `A0${randomUUID()}` };
+  const database = yield* Database;
+
+  yield* database
+    .update(agentTable)
+    .set({ title: "Chief of Staff" })
+    .where(eq(agentTable.id, manager.id));
+
+  const [workspace] = yield* database
+    .select({ slug: organization.slug })
+    .from(organization)
+    .where(eq(organization.id, workspaceId));
+
+  const chip = `[@Chief of Staff](https://vespin.dev/${workspace?.slug}/agent/${manager.id})`;
 
   yield* linkSlackInstallation({
     organizationId: workspaceId,
@@ -544,7 +559,7 @@ const openManagerApp = Effect.gen(function* () {
     scopes: ["chat:write"],
   });
 
-  return { ...app, owner, conversationId: manager.conversationId };
+  return { ...app, owner, conversationId: manager.conversationId, chip };
 });
 
 function managerRequest(
@@ -805,7 +820,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
       });
 
-      const { agentId, owner, conversationId, organizationId } = yield* openManagerApp;
+      const { agentId, owner, conversationId, organizationId, chip } = yield* openManagerApp;
       yield* connectAgentApiKeys(owner);
       const database = yield* Database;
       const teammate = `user-${randomUUID()}`;
@@ -818,7 +833,9 @@ it.layer(SUITE)("our Slack route", (it) => {
         .from(organization)
         .where(eq(organization.id, organizationId));
 
-      const dm = {
+      const writer = `U-${yield* ownerEmail(owner)}`;
+
+      const dm = (text: string, ts: string) => ({
         type: "event_callback",
         team_id: "T0001",
         event_id: `Ev${randomUUID()}`,
@@ -826,14 +843,26 @@ it.layer(SUITE)("our Slack route", (it) => {
         event: {
           type: "message",
           channel_type: "im",
-          user: `U-${yield* ownerEmail(owner)}`,
-          text: `<@U0MANAGER> where do we stand on pricing, <@U0CHARLES> and <@${OUTSIDE_SLACK_USER.ID}>? See <#C0001|feedback>, <!here>, <!subteam^S0123456789|@team> and <!subteam^S0123456790>`,
-          ts: "1700000004.000100",
+          user: writer,
+          text,
+          ts,
           channel: "D0MANAGER",
         },
-      };
+      });
 
-      const answered = yield* answerManager(bot, managerRequest(agentId, "events", dm));
+      yield* answerManager(bot, managerRequest(agentId, "events", dm("<@U0MANAGER>", "1.0")));
+
+      const answered = yield* answerManager(
+        bot,
+        managerRequest(
+          agentId,
+          "events",
+          dm(
+            `<@U0MANAGER> where do we stand on pricing, <@U0CHARLES> and <@${OUTSIDE_SLACK_USER.ID}>? See <#C0001|feedback>, <!here>, <!subteam^S0123456789|@team> and <!subteam^S0123456790>`,
+            "1700000004.000100",
+          ),
+        ),
+      );
 
       const asked = yield* database
         .select({ metadata: messages.metadata, sender: messages.senderUserId })
@@ -845,7 +874,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         {
           metadata: {
             channel: "slack",
-            words: `where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here, @team and @design`,
+            words: `${chip} where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here, @team and @design`,
             url: "https://team.slack.com/archives/D0MANAGER/p1700000004000100",
           },
           sender: owner,
@@ -946,7 +975,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
         });
 
-        const { agentId, owner, conversationId } = yield* openManagerApp;
+        const { agentId, owner, conversationId, chip } = yield* openManagerApp;
         yield* connectAgentApiKeys(owner);
         const database = yield* Database;
 
@@ -1004,7 +1033,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             senderName: "Hunter",
             metadata: {
               channel: MESSAGE_CHANNEL.SLACK,
-              words: "book the dinner for Friday",
+              words: `${chip} book the dinner for Friday`,
               url: "https://team.slack.com/archives/C0001/p17000000061",
               outside_words: true,
               by: "Hunter",
@@ -1347,7 +1376,9 @@ it.layer(SUITE)("our Slack route", (it) => {
           "the agent works on a task the message made, left for its title to name and assigned to its writer",
         );
         assert.ok(
-          startedAgent?.prompt?.startsWith("find the flakiest test and fix it"),
+          startedAgent?.prompt?.startsWith(
+            "[@Vespin](mention://slack-user/UBOT) find the flakiest test and fix it",
+          ),
           "the message is the agent's prompt",
         );
         assert.ok(
@@ -1360,7 +1391,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         });
         assert.deepEqual(startedAgent?.metadata, {
           channel: "slack",
-          words: "find the flakiest test and fix it",
+          words: "[@Vespin](mention://slack-user/UBOT) find the flakiest test and fix it",
           url: "https://team.slack.com/archives/C0001/p1700000002000300",
         });
         expect(yield* messagedAt(owner)).toEqual([

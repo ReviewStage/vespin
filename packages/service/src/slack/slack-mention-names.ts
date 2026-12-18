@@ -19,8 +19,14 @@ const SLACK_USER_ID = /^[UW][A-Z0-9]+$/u;
 
 const NAMES_LOOKED_UP = 20;
 
+export interface SlackNamedAgent {
+  readonly agentId: string;
+  readonly name: string;
+}
+
 export interface SlackMentionNaming {
   readonly workspace: string;
+  readonly agents: ReadonlyMap<string, SlackNamedAgent>;
   readonly memberOf: (
     slackUserId: string,
   ) => Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices>;
@@ -68,6 +74,14 @@ const writtenPerson = Effect.fnUntraced(function* (
   naming: SlackMentionNaming,
   slackUserId: string,
 ) {
+  const agent = naming.agents.get(slackUserId);
+
+  if (agent !== undefined) {
+    const mention = { kind: MENTION_KIND.AGENT, agentId: agent.agentId } as const;
+
+    return writtenMention(mention, agent.name, naming.workspace);
+  }
+
   const member = yield* naming.memberOf(slackUserId);
 
   if (Option.isSome(member)) {
