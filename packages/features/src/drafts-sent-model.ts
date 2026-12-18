@@ -141,15 +141,12 @@ export function inboxOpening(
   item: Pick<InboxItem, "agentId" | "key"> | undefined,
   agent: Pick<AgentSummary, "kind" | "taskId"> | undefined,
 ): InboxOpening {
+  if (agent !== undefined && !isManager(agent)) return { kind: INBOX_OPENING.THREAD };
   const message = item === undefined ? undefined : chatAskMessage(item);
 
-  if (item !== undefined && message !== undefined) {
-    return { kind: INBOX_OPENING.CHAT, agentId: item.agentId, message };
-  }
-
-  return agent === undefined || isManager(agent)
-    ? { kind: INBOX_OPENING.HOME }
-    : { kind: INBOX_OPENING.THREAD };
+  return item !== undefined && message !== undefined
+    ? { kind: INBOX_OPENING.CHAT, agentId: item.agentId, message }
+    : { kind: INBOX_OPENING.HOME };
 }
 
 export function sentPlaceTitle(sent: SentRow): string | undefined {

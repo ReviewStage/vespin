@@ -171,6 +171,9 @@ describe("inboxOpening", () => {
     expect(inboxOpening({ agentId: AGENT_2, key: "thread-key" }, coder)).toEqual({
       kind: INBOX_OPENING.THREAD,
     });
+    expect(inboxOpening({ agentId: AGENT_2, key: "a1b2c3d4" }, coder)).toEqual({
+      kind: INBOX_OPENING.THREAD,
+    });
   });
 });
 
