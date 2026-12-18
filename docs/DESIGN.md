@@ -1,10 +1,7 @@
 # Design: how the window moves and reads
 
 This is the contract every animated element in Vespin's window obeys, and the
-bar every word drawn in it has to clear. The "Panel motion" section of
-`packages/panel/AGENTS.md` says how the panel's layout keeps to it, and the
-"The Electron window" section of `apps/desktop/src/renderer/AGENTS.md` says
-what the Electron window under it is; this file says how anything drawn in it is allowed to move, how much it is
+bar every word drawn in it has to clear. This file says how anything drawn in it is allowed to move, how much it is
 allowed to say, and which of the machine's keys Vespin may take. A change that
 adds or alters motion or copy is reviewed against these rules, and the fastest
 way to pass that review is to build from them.
@@ -289,8 +286,7 @@ and pads what it holds with steps of the scale rather than a menu's inset.
 ## Copy: delete what describes, keep what instructs
 
 A line of text earns its place on the surface only by saying something its
-control cannot. This is "Trivial comments are the enemy" (`docs/STYLE.md`)
-pointed at the screen: never narrate. A subtitle restating the toggle above
+control cannot. Never narrate. A subtitle restating the toggle above
 it repeats what the reader can already see, and costs them the reading every
 time the page opens rather than once.
 

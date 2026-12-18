@@ -131,7 +131,7 @@ for (const rule of STYLE_RULE_IDS) {
     ),
   ]);
   process.stderr.write(
-    `error: style-guard/${rule} refuses ${STYLE_RULES[rule].refuses}. How to fix one: packages/ui/README.md's "The style guard".\n${places.join("\n")}\n`,
+    `error: style-guard/${rule} refuses ${STYLE_RULES[rule].refuses}. Each rule lives in tools/oxlint/vespin/shared/style-guard.ts; a literal's token is in packages/ui/src/tokens/.\n${places.join("\n")}\n`,
   );
   process.exitCode = 1;
 }
