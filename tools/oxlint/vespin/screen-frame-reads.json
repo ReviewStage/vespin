@@ -10,5 +10,9 @@
   "apps/catalog/src/examples/video-player.tsx": {
     "names": ["captureStream", "MediaRecorder"],
     "reason": "The catalog's video player example records a canvas it draws itself into a sample WebM; no capture reaches it."
+  },
+  "apps/catalog/src/examples/share-fixtures.ts": {
+    "names": ["captureStream"],
+    "reason": "The catalog's call examples stream a canvas they paint themselves as the shared window's stand-in; no capture reaches it."
   }
 }
