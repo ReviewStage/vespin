@@ -38,7 +38,7 @@ import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   discardAgentDraft,
   heardDrafts,
@@ -58,6 +58,7 @@ import {
   discardInboxDraft,
   heardLocalInboxDrafts,
   localInboxDraftsNow,
+  placeThreadAsks,
   refusedWords,
   useLocalInboxDraftAgents,
   useLocalInboxDrafts,
@@ -79,19 +80,24 @@ function selectInboxRows(state: AppStateSnapshot): AppInboxItems | undefined {
   return state[LIVE_READ.INBOX_ITEMS].rows ?? undefined;
 }
 
+function inboxItemsIn(items: AppInboxItems | undefined): readonly InboxItem[] {
+  if (items === undefined) return [];
+
+  return [
+    ...Object.values(items[INBOX_SCOPE_KIND.TASK]),
+    ...Object.values(items.agents ?? {}),
+  ].flat();
+}
+
 function threadAskIn(
   items: AppInboxItems | undefined,
   agentId: string,
   thread: string,
 ): InboxItem | undefined {
-  if (items === undefined) return undefined;
-
-  return [...Object.values(items[INBOX_SCOPE_KIND.TASK]), ...Object.values(items.agents ?? {})]
-    .flat()
-    .find(
-      (item) =>
-        item.agentId === agentId && item.chatThread === thread && item.status === INBOX_STATUS.OPEN,
-    );
+  return inboxItemsIn(items).find(
+    (item) =>
+      item.agentId === agentId && item.chatThread === thread && item.status === INBOX_STATUS.OPEN,
+  );
 }
 
 export function findWorkspaceInboxItem(
@@ -267,6 +273,8 @@ function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraft
   const localInbox = useLocalInboxDraftAgents();
   const inboxItems = useDraftsSentInboxItems();
   const inboxOn = useInboxShown();
+
+  useEffect(() => placeThreadAsks(inboxItemsIn(inboxItems)), [inboxItems]);
 
   const candidateAgentIds = useMemo(() => {
     const ids = new Set<string>();

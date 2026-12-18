@@ -135,7 +135,6 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import { memo, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
-import { THREAD_BOX, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import {
   useManagerChatThread,
@@ -302,24 +301,6 @@ function ItemCardBox({
       onSent={lowerKeyboard}
     />
   );
-}
-
-function ManagerAskBox({
-  agentId,
-  root,
-  itemId,
-  agentName,
-  press,
-}: {
-  readonly agentId: string;
-  readonly root: string;
-  readonly itemId: string;
-  readonly agentName: string;
-  readonly press: ReactNode;
-}) {
-  useThreadBoxCarry(agentId, root, { box: THREAD_BOX.INBOX, itemId }, undefined);
-
-  return <ItemCardBox itemId={itemId} agentName={agentName} asked press={press} />;
 }
 
 function rowAsk(item: InboxRow, readerId: string | undefined): InboxKnownAsk | undefined {
@@ -1696,12 +1677,11 @@ function ManagerThreadCard({
                   onSent={lowerKeyboard}
                 />
               ) : (
-                <ManagerAskBox
+                <ItemCardBox
                   key={asked.item.id}
-                  agentId={agentId}
-                  root={rootId}
                   itemId={asked.item.id}
                   agentName={name}
+                  asked
                   press={press}
                 />
               )

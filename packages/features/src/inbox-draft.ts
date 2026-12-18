@@ -366,27 +366,3 @@ export function inboxShownTicks(
 
   return shownTicks(ask, draft);
 }
-
-export interface CarriedDraft {
-  readonly words: string;
-  readonly files: readonly AgentAttachment[];
-}
-
-export interface DraftEnd {
-  readonly room: () => boolean;
-  readonly take: () => CarriedDraft | undefined;
-  readonly lay: (draft: CarriedDraft) => void;
-}
-
-export function carryDraft(from: DraftEnd, to: DraftEnd): void {
-  if (!to.room()) return;
-  const carried = from.take();
-
-  if (carried !== undefined) to.lay(carried);
-}
-
-export function inboxDraftCarried(draft: InboxDraft): CarriedDraft | undefined {
-  return draft.note === "" && draft.attachments.length === 0
-    ? undefined
-    : { words: draft.note, files: draft.attachments };
-}

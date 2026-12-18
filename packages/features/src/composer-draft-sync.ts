@@ -149,6 +149,27 @@ export function inboxDraftClearedFromCloud(attachments: readonly AgentAttachment
   };
 }
 
+export type DraftPicks = Pick<InboxDraft, "choices" | "values" | "steps" | "press">;
+
+export interface AgentDraftPicks {
+  readonly picks: DraftPicks;
+  readonly revision?: number | undefined;
+}
+
+function picksToPutParams(picks: DraftPicks, revision: number | undefined) {
+  const steps = picks.steps ?? [];
+
+  return {
+    choices:
+      picks.choices.length === 0 ? null : picks.choices.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_CHOICES),
+    values:
+      picks.values.length === 0 ? null : picks.values.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_VALUES),
+    steps: steps.length === 0 ? null : steps.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_STEPS),
+    press: picks.press ?? null,
+    ...(revision === undefined ? undefined : { revision }),
+  };
+}
+
 function inboxDraftToPutParams(
   workspaceId: string,
   place: Extract<ComposerDraftPlace, { readonly kind: typeof COMPOSER_DRAFT_PLACE.INBOX }>,
@@ -156,20 +177,12 @@ function inboxDraftToPutParams(
   updatedAt: number,
   revision?: number | undefined,
 ): ComposerDraftPutParams {
-  const steps = draft.steps ?? [];
-
   return {
     workspaceId,
     placeKey: composerDraftPlaceKey(place),
     place,
     text: draft.note.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_TEXT_CHARS),
-    choices:
-      draft.choices.length === 0 ? null : draft.choices.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_CHOICES),
-    values:
-      draft.values.length === 0 ? null : draft.values.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_VALUES),
-    steps: steps.length === 0 ? null : steps.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_STEPS),
-    press: draft.press ?? null,
-    ...(revision === undefined ? undefined : { revision }),
+    ...picksToPutParams(draft, revision),
     updatedAt,
   };
 }
@@ -179,14 +192,32 @@ function agentDraftToPutParams(
   place: Extract<ComposerDraftPlace, { readonly kind: typeof COMPOSER_DRAFT_PLACE.AGENT }>,
   text: string,
   updatedAt: number,
+  picked: AgentDraftPicks | undefined,
 ): ComposerDraftPutParams {
   return {
     workspaceId,
     placeKey: composerDraftPlaceKey(place),
     place,
     text: text.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_TEXT_CHARS),
+    ...(picked === undefined ? undefined : picksToPutParams(picked.picks, picked.revision)),
     updatedAt,
   };
+}
+
+function holdsPicks(picks: DraftPicks): boolean {
+  return (
+    picks.choices.length > 0 ||
+    picks.values.length > 0 ||
+    (picks.steps ?? []).length > 0 ||
+    picks.press !== undefined
+  );
+}
+
+export function agentDraftPicksOf(row: ComposerDraftRow): AgentDraftPicks | undefined {
+  const { choices, values, steps, press } = inboxDraftFromCloud(row, []);
+  const picks: DraftPicks = { choices, values, steps, press };
+
+  return holdsPicks(picks) ? { picks, revision: row.revision ?? undefined } : undefined;
 }
 
 function agentPlaceKey(agentId: string, thread: string | undefined): string {
@@ -277,6 +308,7 @@ export interface ComposerDraftSyncCallbacks {
     thread: string | undefined,
     text: string,
     files: readonly AgentAttachment[],
+    row: ComposerDraftRow,
   ) => void;
   readonly onClearAgent: (agentId: string, thread: string | undefined) => void;
   readonly onApplyInbox: (
@@ -300,6 +332,7 @@ export interface ComposerDraftSync {
     place: AgentDraftPlace,
     text: string,
     files?: readonly AgentAttachment[],
+    picked?: AgentDraftPicks | undefined,
   ) => void;
   readonly clearAgentDraftOnSend: (place: AgentDraftPlace) => ComposerDraftClear;
   readonly clearAgentDraft: (workspaceId: string, place: AgentDraftPlace) => void;
@@ -683,10 +716,16 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     place: AgentDraftPlace,
     text: string,
     files: readonly AgentAttachment[] = [],
+    picked?: AgentDraftPicks | undefined,
   ): void => {
     const prev = agentStampOf(place.agentId, place.thread);
     const placeKey = composerDraftPlaceKey(place);
-    const hasContent = text !== "" || files.length > 0 || cloudFilesAt(placeKey).missing.size > 0;
+
+    const hasContent =
+      text !== "" ||
+      files.length > 0 ||
+      (picked !== undefined && holdsPicks(picked.picks)) ||
+      cloudFilesAt(placeKey).missing.size > 0;
 
     if (!hasContent && prev?.hadRemote !== true && prev?.dirty !== true) return;
     const stamp = nextLocalStamp(prev, now());
@@ -699,7 +738,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
 
       if (hasContent) {
         enqueueWrite(placeKey, () =>
-          putDraft(agentDraftToPutParams(workspaceId, place, text, stamp.updatedAt), files),
+          putDraft(agentDraftToPutParams(workspaceId, place, text, stamp.updatedAt, picked), files),
         );
       } else {
         cloudFiles.delete(placeKey);
@@ -817,7 +856,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     row: ComposerDraftRow,
   ): void => {
     const laid = laidFiles(row);
-    callbacks.onApplyAgent(agentId, thread, row.text, laid.files);
+    callbacks.onApplyAgent(agentId, thread, row.text, laid.files, row);
 
     if (!laid.unsynced || row.place.kind !== COMPOSER_DRAFT_PLACE.AGENT) return;
 
@@ -829,6 +868,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
         laid.files.map((file) => file.name),
       ),
       laid.files,
+      agentDraftPicksOf(row),
     );
   };
 
@@ -880,7 +920,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
       const stampOf = () => agentStamps.get(agentId);
 
       const apply = (files: readonly AgentAttachment[]) =>
-        callbacks.onApplyAgent(agentId, undefined, row.text, files);
+        callbacks.onApplyAgent(agentId, undefined, row.text, files, row);
 
       if (decision.kind === CLOUD_DRAFT_DECISION.APPLY) {
         cancelAgentPending(agentId, undefined);
@@ -912,7 +952,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
         const stampOf = () => threadStamps.get(agentId)?.get(thread);
 
         const apply = (files: readonly AgentAttachment[]) =>
-          callbacks.onApplyAgent(agentId, thread, row.text, files);
+          callbacks.onApplyAgent(agentId, thread, row.text, files, row);
 
         if (decision.kind === CLOUD_DRAFT_DECISION.APPLY) {
           cancelAgentPending(agentId, thread);

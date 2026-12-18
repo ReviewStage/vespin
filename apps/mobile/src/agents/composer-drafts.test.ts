@@ -15,13 +15,16 @@ import {
 import type { HeldPicture } from "../use-attached-pictures.js";
 import {
   applyRemoteDraft,
+  applyRemotePicks,
   clearRemoteDraft,
   clearSentAgentDraft,
   discardAgentDraft,
   followDraftsAccount,
   keepDraft,
+  keepPicks,
   keepPictures,
   keptDraft,
+  keptPicks,
   keptPictures,
   localAgentDrafts,
   localDraftAgents,
@@ -120,6 +123,45 @@ it("lists local agent and thread drafts and records discarded keys", () => {
   clearSentAgentDraft("manager-c", "thread-1");
   expect(localAgentDrafts().drafts).toEqual([]);
   expect(localAgentDrafts().cleared.has("agent:manager-c:thread-1")).toBe(true);
+
+  followDraftsAccount(false);
+});
+
+it("holds a thread ask's picks beside the thread's words as one draft, gone with a send or a remote clear", () => {
+  followDraftsAccount(true);
+  keepDraft("manager-f", "thread-1", { words: "Ship it Friday", laidFor: undefined });
+  keepPicks("manager-f", "thread-1", {
+    picks: { choices: ["Friday"], values: [] },
+    revision: 2,
+  });
+
+  expect(
+    localAgentDrafts().drafts.map(({ placeKey, text, choices, revision }) => ({
+      placeKey,
+      text,
+      choices,
+      revision,
+    })),
+  ).toEqual([
+    {
+      placeKey: "agent:manager-f:thread-1",
+      text: "Ship it Friday",
+      choices: ["Friday"],
+      revision: 2,
+    },
+  ]);
+
+  clearSentAgentDraft("manager-f", "thread-1");
+  expect([keptDraft("manager-f", "thread-1"), keptPicks("manager-f", "thread-1")]).toEqual([
+    undefined,
+    undefined,
+  ]);
+
+  applyRemotePicks("manager-f", "thread-1", { picks: { choices: ["Monday"], values: [] } });
+  expect(localAgentDrafts().drafts.map((draft) => draft.choices)).toEqual([["Monday"]]);
+
+  clearRemoteDraft("manager-f", "thread-1");
+  expect(localAgentDrafts().drafts).toEqual([]);
 
   followDraftsAccount(false);
 });

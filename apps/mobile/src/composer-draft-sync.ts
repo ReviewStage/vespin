@@ -27,7 +27,8 @@ export const composerDraftSync = createComposerDraftSync({
     thread: string | undefined,
     text: string,
     files: readonly AgentAttachment[],
-  ) => handlers.onApplyAgent(agentId, thread, text, files),
+    row: ComposerDraftRow,
+  ) => handlers.onApplyAgent(agentId, thread, text, files, row),
   onClearAgent: (agentId: string, thread: string | undefined) =>
     handlers.onClearAgent(agentId, thread),
   onApplyInbox: (itemId: string, row: ComposerDraftRow, files: readonly AgentAttachment[]) =>

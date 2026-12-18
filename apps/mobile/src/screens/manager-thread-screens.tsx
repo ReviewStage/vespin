@@ -66,7 +66,6 @@ import {
   useState,
 } from "react";
 import { useMessageLink } from "../agents/message-link.js";
-import { THREAD_BOX, type ThreadBoxStands, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import {
   useAgentMedia,
@@ -132,8 +131,6 @@ const CARD_TEST_IDS = {
   field: "feed-card-composer-field",
   add: "feed-card-composer-attach",
 } as const;
-
-const CHAT_STANDS: ThreadBoxStands = { box: THREAD_BOX.CHAT };
 
 const READ_WORDS = {
   READING: "Loading the thread",
@@ -210,7 +207,6 @@ export function ChatThreadBox({
   const transcript = useHeldTranscript(agentId)?.rows;
   const status = agent?.status ?? transcript?.word?.status;
   const composer = useAgentComposer(agentId, agent, transcript, status, undefined, root);
-  useThreadBoxCarry(agentId, root, CHAT_STANDS, composer.carry);
   const sending = useCardManagerChat(agentId)?.rows?.sending;
 
   const refused = (sending ?? []).flatMap((sent) =>
@@ -253,7 +249,6 @@ function ManagerThreadComposerArea({
   editMessage,
   undeliveredActs,
   ask,
-  askKnown,
   managerName,
   askInThread,
   onUnarchive,
@@ -267,7 +262,6 @@ function ManagerThreadComposerArea({
   readonly editMessage: RefObject<AgentComposer["editMessage"] | undefined>;
   readonly undeliveredActs: RefObject<UndeliveredActs | undefined>;
   readonly ask: ReturnType<typeof useChatThreadAsk>["ask"];
-  readonly askKnown: boolean;
   readonly managerName: string;
   readonly askInThread: boolean;
   readonly onUnarchive: (() => Promise<boolean>) | undefined;
@@ -278,18 +272,6 @@ function ManagerThreadComposerArea({
     editMessage.current = composer.editMessage;
     undeliveredActs.current = composer.undelivered;
   }, [editMessage, composer.editMessage, undeliveredActs, composer.undelivered]);
-
-  useThreadBoxCarry(
-    id,
-    root,
-    !askKnown
-      ? undefined
-      : ask === undefined
-        ? CHAT_STANDS
-        : { box: THREAD_BOX.INBOX, itemId: ask.listed.item.id },
-    composer.carry,
-    CHAT_STANDS,
-  );
 
   if (ask === undefined || composer.answering !== undefined) {
     return <ChatThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />;
@@ -708,8 +690,7 @@ export function ManagerThread({
     };
   }, [chatPage?.messages, root, askMessage, threadRead?.asks, threadRead?.root]);
 
-  const { ask, reading: askReading } = useChatThreadAsk(id, threadMessages);
-  const askKnown = !askReading && threadMessages.includes(root);
+  const { ask } = useChatThreadAsk(id, threadMessages);
   const askHead = ask === undefined ? undefined : threadAskHead(ask.listed.item);
   const askAsNew = useStartsAsNew(ask?.listed.item.id);
 
@@ -764,7 +745,6 @@ export function ManagerThread({
           editMessage={editMessage}
           undeliveredActs={undeliveredActs}
           ask={ask}
-          askKnown={askKnown}
           managerName={managerName}
           askInThread={transcriptAsking !== undefined}
           onUnarchive={onUnarchive}
