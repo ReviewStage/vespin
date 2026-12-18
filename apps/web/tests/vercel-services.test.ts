@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { readVercelConfig } from "../server/function-rewrites";
 
 const SERVICE = { WEB: "web" } as const;
@@ -213,13 +213,7 @@ test("marketing and changelog pages allow public Vercel Blob images and media in
   for (const path of ["/changelog", "/changelog/0.66.0", "/guides"]) {
     const { headers } = answeredHeaders(path);
     const directives = directivesOf(headers.get("content-security-policy") ?? "");
-    assert.ok(
-      directives.get("img-src")?.includes("https://*.public.blob.vercel-storage.com"),
-      path,
-    );
-    assert.ok(
-      directives.get("media-src")?.includes("https://*.public.blob.vercel-storage.com"),
-      path,
-    );
+    expect(directives.get("img-src"), path).toContain("https://*.public.blob.vercel-storage.com");
+    expect(directives.get("media-src"), path).toContain("https://*.public.blob.vercel-storage.com");
   }
 });

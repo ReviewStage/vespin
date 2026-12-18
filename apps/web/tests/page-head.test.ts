@@ -40,6 +40,8 @@ test("withPageHead keeps absolute Vercel Blob URLs intact and resolves relative 
 
   expect(withBlob).toContain(`<meta property="og:image" content="${BLOB_URL}" />`);
   expect(withBlob).toContain(`<meta name="twitter:image" content="${BLOB_URL}" />`);
+  expect(withBlob).not.toContain("og:image:width");
+  expect(withBlob).not.toContain("og:image:height");
 
   const withRelative = withPageHead(
     TEMPLATE,
@@ -84,6 +86,7 @@ test("changelog markdown parsing, routes, and RSS feed preserve absolute Vercel 
   const releaseRoute = changelogRoutes(releases).find(
     (route) => route.path === "/changelog/0.66.0",
   );
+
   expect(releaseRoute?.head.image).toEqual({ src: BLOB_URL, alt: "Release shot" });
 
   const feed = changelogFeed(releases);
