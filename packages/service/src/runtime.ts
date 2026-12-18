@@ -38,7 +38,7 @@ import { apnsHttp2Transport } from "./push/apns-http2.js";
 import { slackAppFromEnvironment } from "./slack/slack-app.js";
 import { slackBotFromEnvironment } from "./slack/slack-bot.js";
 import { slackInboundFromEnvironment } from "./slack/slack-events-app.js";
-import { blobStoreFromEnvironment } from "./storage/blob-store.js";
+import { blobStoreFromEnvironment, publicBlobStoreFromEnvironment } from "./storage/blob-store.js";
 import { syncFromEnvironment } from "./sync/hub.js";
 import { lookLane } from "./sync/lane.js";
 import { syncTail } from "./sync/tail.js";
@@ -141,6 +141,7 @@ export const webServices = Layer.mergeAll(
   onboardingEventsFromEnvironment.pipe(Layer.provide(FetchHttpClient.layer)),
   apnsSender,
   blobStoreFromEnvironment,
+  publicBlobStoreFromEnvironment,
 ).pipe(Layer.provide(webConfigProvider));
 
 export type WebServices = Layer.Success<typeof webServices>;
