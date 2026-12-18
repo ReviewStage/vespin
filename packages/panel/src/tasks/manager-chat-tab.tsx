@@ -227,6 +227,7 @@ import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
+import { TranscriptAgent } from "./transcript-agent.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import {
@@ -1942,29 +1943,31 @@ function ManagerChatTabBody({
   return (
     <AgentTabFrame label={name} drops>
       <AgentPicturesProvider value={pictures}>
-        <UndeliveredLines value={marks}>
-          {log}
-          <AgentTabFoot>
-            <ThreadsDock threads={threads} />
-            <CallPlaceProvider owner={macOwner} route={callRoute}>
-              <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
-            </CallPlaceProvider>
-            {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
-            <div className="manager-chat-box contents" ref={boxRef}>
-              {chatBox.dock({
-                box,
-                approvalsWaiting: approvals.waiting,
-                transcript,
-                queue: undefined,
-                firstAsk: managerAsk(name),
-                sendable: !chief || chiefBox.sendable,
-                unpaid: chief ? chiefBox.unpaid : undefined,
-                takesFocus: !(chief && phone),
-                takesDrops: true,
-              })}
-            </div>
-          </AgentTabFoot>
-        </UndeliveredLines>
+        <TranscriptAgent value={agent.id}>
+          <UndeliveredLines value={marks}>
+            {log}
+            <AgentTabFoot>
+              <ThreadsDock threads={threads} />
+              <CallPlaceProvider owner={macOwner} route={callRoute}>
+                <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
+              </CallPlaceProvider>
+              {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
+              <div className="manager-chat-box contents" ref={boxRef}>
+                {chatBox.dock({
+                  box,
+                  approvalsWaiting: approvals.waiting,
+                  transcript,
+                  queue: undefined,
+                  firstAsk: managerAsk(name),
+                  sendable: !chief || chiefBox.sendable,
+                  unpaid: chief ? chiefBox.unpaid : undefined,
+                  takesFocus: !(chief && phone),
+                  takesDrops: true,
+                })}
+              </div>
+            </AgentTabFoot>
+          </UndeliveredLines>
+        </TranscriptAgent>
       </AgentPicturesProvider>
     </AgentTabFrame>
   );
