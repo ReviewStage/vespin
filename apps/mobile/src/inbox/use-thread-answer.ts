@@ -1140,6 +1140,7 @@ export function useThreadAnswer(
       files: sent.attachments.length,
       answers: sent.answers,
       revision: sent.revision,
+      clearsDraft: sent.clearsDraft,
       at,
     };
 

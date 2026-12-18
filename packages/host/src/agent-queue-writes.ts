@@ -27,6 +27,7 @@ import {
   messageCommentSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
+import { composerDraftClearSchema } from "@repo/features/composer-draft-clear";
 import {
   type EntityPool,
   ephemeral,
@@ -261,6 +262,7 @@ function sendingOf({
   taskId,
   sentBy,
   comment,
+  clearsDraft,
 }: MessageWrite): SendingMessage {
   return {
     id: sentLineId(clientKey),
@@ -274,6 +276,7 @@ function sendingOf({
     ...(taskId === undefined ? undefined : { taskId }),
     ...(sentBy === undefined ? undefined : { sentBy }),
     ...(comment === undefined ? undefined : { comment }),
+    ...(clearsDraft === undefined ? undefined : { clearsDraft }),
   };
 }
 
@@ -394,6 +397,7 @@ const keptRefusedSchema = Schema.Struct({
   restoresFiles: Schema.optionalKey(Schema.Boolean),
   taskId: Schema.optionalKey(Schema.String),
   comment: Schema.optionalKey(messageCommentSchema),
+  clearsDraft: Schema.optionalKey(composerDraftClearSchema),
   refused: agentAgentAnswerSchema,
 });
 
@@ -421,6 +425,7 @@ function keptOf(
     ...(message.restoresFiles === undefined ? undefined : { restoresFiles: message.restoresFiles }),
     ...(message.taskId === undefined ? undefined : { taskId: message.taskId }),
     ...(message.comment === undefined ? undefined : { comment: message.comment }),
+    ...(message.clearsDraft === undefined ? undefined : { clearsDraft: message.clearsDraft }),
     refused,
   };
 }

@@ -397,7 +397,15 @@ function undeliveredOf(
   taskId: string | null,
   { why, failed }: Undelivered,
 ): UndeliveredReply {
-  const { itemId, clientKey: key, text, attachments, answers, revision } = reply.params;
+  const {
+    itemId,
+    clientKey: key,
+    text,
+    attachments,
+    answers,
+    revision,
+    clearsDraft,
+  } = reply.params;
 
   return {
     key,
@@ -408,6 +416,7 @@ function undeliveredOf(
     files: attachments?.length ?? 0,
     ...(answers === undefined ? undefined : { answers }),
     ...(revision === undefined ? undefined : { revision }),
+    ...(clearsDraft === undefined ? undefined : { clearsDraft }),
     at: reply.at,
     why,
     failed,

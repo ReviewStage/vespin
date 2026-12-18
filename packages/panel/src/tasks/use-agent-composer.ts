@@ -178,6 +178,7 @@ function lineOf(
     ...(message.rewinds === undefined ? undefined : { rewinds: message.rewinds }),
     ...(message.restoresFiles === true ? { restoresFiles: true } : undefined),
     ...(message.comment === undefined ? undefined : { comment: message.comment }),
+    ...(message.clearsDraft === undefined ? undefined : { clearsDraft: message.clearsDraft }),
     ...(message.refused !== undefined && "rewound" in message.refused
       ? { rewound: true }
       : undefined),
@@ -574,6 +575,7 @@ export function useAgentComposer(input: {
       attachments: line.attachments,
       steers: line.rewinds === undefined && input.running === true,
       comment: line.comment,
+      clearsDraft: line.clearsDraft,
       ...(line.rewinds === undefined || line.rewound === true
         ? undefined
         : { rewinds: { messageId: line.rewinds, restoreFiles: line.restoresFiles === true } }),

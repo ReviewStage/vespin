@@ -804,6 +804,7 @@ export function useAgentComposer(
           clientKey,
           ...(line.attachments === undefined ? undefined : { attachments: line.attachments }),
           ...(line.threadRoot === undefined ? undefined : { threadRoot: line.threadRoot }),
+          ...(line.clearsDraft === undefined ? undefined : { clearsDraft: line.clearsDraft }),
           retry: true,
         }),
       {
@@ -861,6 +862,7 @@ export function useAgentComposer(
                 },
               }),
           ...(taskId === undefined ? undefined : { taskId }),
+          ...(line.clearsDraft === undefined ? undefined : { clearsDraft: line.clearsDraft }),
         }),
       {
         went: BUZZ.LIGHT,
