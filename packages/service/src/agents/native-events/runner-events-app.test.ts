@@ -1048,7 +1048,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 
   it.effect(
-    "a relaunch that fails before taking its line fails the queued follow-up as lost, though the launch before it idled warm",
+    "a relaunch that fails before taking its line fails the queued follow-up as lost and never started, though the launch before it idled warm",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
@@ -1098,17 +1098,17 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const db = yield* Database;
 
         const written = yield* db
-          .select({ status: turns.status, failure: turns.failure })
+          .select({ status: turns.status, failure: turns.failure, startedAt: turns.startedAt })
           .from(turns)
           .where(eq(turns.conversationId, agent.target.conversationId));
 
         assert.deepEqual(
           written
-            .map((turn) => [turn.status, turn.failure])
+            .map((turn) => [turn.status, turn.failure, turn.startedAt === null])
             .sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
           [
-            [TURN_STATUS.FAILED, TURN_FAILURE.RUNNER_LOST],
-            [TURN_STATUS.SETTLED, null],
+            [TURN_STATUS.FAILED, TURN_FAILURE.RUNNER_LOST, true],
+            [TURN_STATUS.SETTLED, null, false],
           ],
         );
       }),

@@ -343,7 +343,9 @@ function turnsMovedBy(writes: readonly NativeWrite[]): TurnsMoved {
 
   return {
     started: kinds.has(RUN_EVENT.TURN_STARTED),
-    ended: kinds.has(RUN_EVENT.TURN_ENDED),
+    ended:
+      kinds.has(RUN_EVENT.TURN_ENDED) ||
+      writes.some((write) => write.kind === NATIVE_WRITE.FAILED && write.unopened === true),
   };
 }
 
@@ -516,7 +518,18 @@ function landWrite(
         at: now,
       });
     case NATIVE_WRITE.FAILED:
-      return Effect.void;
+      return write.unopened === true
+        ? Effect.asVoid(
+            settleRunnerLostTurns(
+              writer,
+              target.conversationId,
+              now,
+              write.detail.length > 0 ? write.detail : RUNNER_LOST_DETAIL,
+              new Set([write.turnId]),
+              TURN_FAILURE.RUNNER_LOST,
+            ),
+          )
+        : Effect.void;
     case NATIVE_WRITE.CARRY_ON:
     case NATIVE_WRITE.RETRY:
       return Effect.void;
@@ -805,6 +818,10 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       }
 
       for (const write of projected.writes) {
+        if (write.kind === NATIVE_WRITE.FAILED && write.turnId === queuedTurnId) {
+          queuedTurnId = undefined;
+        }
+
         if (write.kind !== NATIVE_WRITE.ENQUEUE) continue;
 
         if (write.turnId === queuedTurnId) queuedTurnId = undefined;
