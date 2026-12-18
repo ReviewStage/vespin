@@ -5,7 +5,6 @@ import { VOICE_CALL_STAGE, type VoiceCallStage } from "./voice-wire.js";
 
 export const TALK_LABEL = {
   TALK: "Talk",
-  KEY_MISSING: "Add an OpenAI API key",
 } as const;
 
 export const CALL_CONTROL_LABEL = {

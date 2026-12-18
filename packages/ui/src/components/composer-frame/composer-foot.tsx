@@ -55,7 +55,6 @@ export type ComposerStop = {
 } & BusyProps;
 
 export type ComposerTalk = {
-  readonly keyMissing?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly onPress: () => void;
 };
@@ -240,9 +239,7 @@ const SendPlace = memo(function SendPlace({
   if (stop !== undefined) return <StopButton stop={stop} />;
 
   if (talk !== undefined && send.empty && send.busy !== true) {
-    return (
-      <TalkButton keyMissing={talk.keyMissing} disabled={talk.disabled} onPress={talk.onPress} />
-    );
+    return <TalkButton disabled={talk.disabled} onPress={talk.onPress} />;
   }
 
   return <SendButton send={send} refusalId={refusalId} />;

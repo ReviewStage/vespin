@@ -144,10 +144,9 @@ function OwnedMute({
 function CallControls(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="call-talk" title="Talk, and Talk with no OpenAI API key">
+      <CatalogSection id="call-talk" title="Talk">
         <Inline gap={GAP.CONTROL}>
           <TalkButton onPress={stay} />
-          <TalkButton keyMissing onPress={stay} />
         </Inline>
       </CatalogSection>
       <CatalogSection id="call-controls" title="Mutes round and square, both muted, and End call">

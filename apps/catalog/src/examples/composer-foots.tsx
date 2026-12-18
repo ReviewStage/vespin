@@ -236,11 +236,6 @@ function ComposerFoots(): React.JSX.Element {
               stop={{ label: "Stop", onStop: ignore }}
               talk={{ onPress: ignore }}
             />
-            <Box
-              words="Ask for a follow up"
-              send={{ label: "Send", empty: true }}
-              talk={{ keyMissing: true, onPress: ignore }}
-            />
           </Stack>
         </div>
       </CatalogSection>
