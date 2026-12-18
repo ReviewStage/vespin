@@ -11,6 +11,7 @@ import {
   type NativeImage,
   type Session,
   type Streams,
+  type Video,
   type WebContents,
   webContents,
 } from "electron";
@@ -26,7 +27,7 @@ const OWN_PROCESS_SOURCE = ":1";
 
 const UNNAMED_WINDOW = "Window";
 
-export type CapturedSource = DesktopCapturerSource;
+export type CapturedSource = Video;
 
 export type WindowOwners = (windows: readonly number[]) => Promise<ReadonlyMap<number, string>>;
 
@@ -54,6 +55,10 @@ function pickerImageOf(image: NativeImage | null): string | undefined {
   const drawn = image.toDataURL();
 
   return drawn.length > SHARE_PICKER_BOUNDS.MAX_IMAGE_CHARS ? undefined : drawn;
+}
+
+export function pickerThumbnailOf(image: NativeImage): string | undefined {
+  return pickerImageOf(image.resize({ width: THUMBNAIL_SIZE.width, quality: "best" }));
 }
 
 function shownSource(
@@ -116,6 +121,7 @@ function answerWithNoStream(answer: (streams: Streams) => void): void {
 }
 
 export interface DisplayMediaAnswer {
+  readonly systemPicker: boolean;
   readonly ownPanel: (page: WebContents) => boolean;
   readonly live: (page: WebContents) => boolean;
   readonly picking: SharePicking<WebContents, CapturedSource>;
@@ -144,6 +150,6 @@ export function answerDisplayMedia(session: Session, door: DisplayMediaAnswer): 
 
       answer({ video: source });
     },
-    { useSystemPicker: true },
+    { useSystemPicker: door.systemPicker },
   );
 }
