@@ -79,6 +79,10 @@ const SAFEGUARD_REFUSALS: ReadonlySet<string | undefined> = new Set([
 
 const HTTP_UNAUTHORIZED = 401;
 
+const UNAUTHORIZED_SAID = /\b401\b.*\bunauthorized\b|\bunauthorized\b.*\b401\b/i;
+
+const UNTYPED_KINDS: ReadonlySet<string | undefined> = new Set([undefined, CODEX_ERROR_INFO.OTHER]);
+
 const readEnvelope = Schema.decodeUnknownOption(
   Schema.Struct({ method: Schema.String, params: WireValueSchema }),
 );
@@ -637,16 +641,18 @@ function turnCompletedMoments(params: WireValue): readonly NativeMoment[] {
   const words = [...info, ...codes];
   const failure = words.length === 0 ? "turn_failed" : words.join(" ");
 
+  const kind = codexErrorKind(error?.codexErrorInfo);
+  const unauthorized = UNTYPED_KINDS.has(kind) && UNAUTHORIZED_SAID.test(said);
+
   const found = new Set([
     planStatusOfInfo(error?.codexErrorInfo),
+    unauthorized ? PLAN_STATUS.INVALID : undefined,
     said.includes(PLAN_NOT_INCLUDED) ? PLAN_STATUS.INELIGIBLE : undefined,
     ...quoted.map(([, reason]) => PLAN_REASON_STATUS.get(reason ?? "")),
   ]);
 
   const plan = PLAN_REFUSAL_ORDER.find((status) => found.has(status));
   const kept = failure.slice(0, FAILURE_CHARS);
-
-  const kind = codexErrorKind(error?.codexErrorInfo);
 
   const planExcludesModel =
     kind === CODEX_ERROR_INFO.MODEL_NOT_FOUND && said.includes(MODEL_NOT_IN_PLAN);

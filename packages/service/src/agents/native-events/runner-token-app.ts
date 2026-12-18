@@ -1,4 +1,4 @@
-import type { RunnerTokenAnswer } from "@repo/agent-runner/protocol";
+import { RUNNER_TOKEN_QUERY, type RunnerTokenAnswer } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readAgentHeaderOfConversation, readAgentRouting } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
@@ -90,11 +90,13 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
     return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   }
 
+  const renew = new URL(request.url).searchParams.has(RUNNER_TOKEN_QUERY.RENEW);
+
   const access = yield* hostedStoreOrUnavailable(
     refreshChatGptAccess(
       target.userId,
       ring.success,
-      CODEX_TOKEN_MARGIN,
+      renew ? Duration.infinity : CODEX_TOKEN_MARGIN,
       codex.subscriptionId ?? undefined,
     ),
   );

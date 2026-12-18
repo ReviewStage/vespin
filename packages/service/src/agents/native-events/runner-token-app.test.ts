@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { RUNNER_TOKEN_QUERY } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
@@ -100,18 +101,16 @@ const standing = Effect.gen(function* () {
 
   yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
 
-  const ask = (bearer: string | undefined, method = "POST") =>
+  const ask = (bearer: string | undefined, method = "POST", renew = false) =>
     Effect.promise(async () => {
       const headers = new Headers();
 
       if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
+      const url = new URL(launchUrl(`${ORIGIN}${RUNNER_TOKEN_PATH}`, RECORDED_LAUNCH));
 
-      const response = await web.handler(
-        new Request(launchUrl(`${ORIGIN}${RUNNER_TOKEN_PATH}`, RECORDED_LAUNCH), {
-          method,
-          headers,
-        }),
-      );
+      if (renew) url.searchParams.set(RUNNER_TOKEN_QUERY.RENEW, "");
+
+      const response = await web.handler(new Request(url, { method, headers }));
 
       return {
         status: response.status,
@@ -248,6 +247,18 @@ it.layer(getTestDB())("the runner's token route", (it) => {
           assert.equal(log.includes(secret), false, "a secret in the log");
         }
       }),
+  );
+
+  it.effect("renews a token Codex was refused, though it had most of its hour left", () =>
+    Effect.gen(function* () {
+      const { ask, openai } = yield* standing;
+      const agent = yield* codexOnPlan;
+      yield* signIn(agent.userId, 60);
+
+      const renewed = yield* ask(agent.bearer, "POST", true);
+      assert.deepEqual(renewed.body, { accessToken: "access-1", chatgptAccountId: WORKSPACE });
+      assert.equal(openai.state.renewals, 1);
+    }),
   );
 
   it.effect(
