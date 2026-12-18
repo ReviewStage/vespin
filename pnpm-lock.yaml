@@ -76,6 +76,9 @@ catalogs:
     '@orpc/shared':
       specifier: 2.0.0-beta.44
       version: 2.0.0-beta.44
+    '@playwright/test':
+      specifier: 1.64.1
+      version: 1.64.1
     '@sailresearch/sdk':
       specifier: 0.18.3
       version: 0.18.3
@@ -993,6 +996,9 @@ importers:
       '@orpc/server':
         specifier: 'catalog:'
         version: 2.0.0-beta.44(crossws@0.4.12)
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.64.1
       '@sentry/cli':
         specifier: 2.58.6
         version: 2.58.6
@@ -4820,6 +4826,11 @@ packages:
     peerDependencies:
       react: ^18.3.1 || ^19.0.0
       react-dom: ^18.3.1 || ^19.0.0
+
+  '@playwright/test@1.64.1':
+    resolution: {integrity: sha512-IaYGml/nSOiZWROfPtuIL7neuu9qDOZ3TNvNljUIrhDMxiGTgPjzj/g9p9RxpS2tSepPDRY+UwAaEeiKtUvIAg==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
@@ -14655,6 +14666,10 @@ snapshots:
       - '@pierre/theme'
       - '@shikijs/themes'
       - shiki
+
+  '@playwright/test@1.64.1':
+    dependencies:
+      playwright: 1.64.1
 
   '@polka/url@1.0.0-next.29': {}
 
