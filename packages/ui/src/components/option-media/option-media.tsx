@@ -54,7 +54,10 @@ function OptionMediaTile({ piece }: { piece: OptionMediaPiece }): React.JSX.Elem
           aria-label={`${KIND_WORD[piece.kind]}: ${caption}`}
           onClick={() => piece.onOpen()}
         >
-          <span className="relative block transition-opacity duration-(--ui-duration-hover) group-hover/option-media:opacity-90">
+          <span
+            className="relative block rounded-control outline-offset-(--ui-focus-ring-outset) transition-opacity duration-(--ui-duration-hover) group-hover/option-media:opacity-90"
+            data-focus-ring=""
+          >
             {piece.thumb}
             {mark === null ? null : (
               <span className="ui-option-media-mark absolute right-ui-4 bottom-ui-4 inline-flex rounded-control bg-veil p-ui-4 text-on-veil [&_svg]:size-icon-16">
