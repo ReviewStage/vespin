@@ -114,7 +114,7 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
           ),
         );
 
-      return { callId: call.id, sdp: created.sdp };
+      return { callId: call.id, sdp: created.sdp, ...(created.video && { video: true as const }) };
     }),
   };
 }

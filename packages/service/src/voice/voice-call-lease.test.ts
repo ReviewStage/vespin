@@ -3,13 +3,27 @@ import { it } from "@effect/vitest";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { readVoiceCall } from "@repo/database/models/voice-calls";
+import { messages } from "@repo/database/schemas/storage";
 import { hostedUsage } from "@repo/database/schemas/usage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { getTestDB } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Fiber, Layer, Option, Queue } from "effect";
+import {
+  Cause,
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  Queue,
+} from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { HostedEnvironment } from "../environment.js";
 import {
   recordingProductAnalytics,
@@ -24,8 +38,9 @@ import {
   VESPIN_VOICE_KEY,
   VOICE_CALLER_ENVIRONMENT,
 } from "../testing/voice-callers.js";
-import { LIVE_SIDEBAND_EVENT } from "./live-sideband.js";
+import { LIVE_SIDEBAND_EVENT, type LiveEvent } from "./live-sideband.js";
 import { VOICE_CALL_LEASE, VOICE_CALL_LIMIT } from "./voice-call-bounds.js";
+import { voiceCallDelegations } from "./voice-call-delegations.js";
 import type { VoiceCallObserver } from "./voice-call-holder.js";
 import {
   holdVoiceCall,
@@ -42,6 +57,10 @@ const SPOKEN = "session.input_transcript.delta";
 const MUTED = "session.input_audio.muted";
 
 const UNMUTED = "session.input_audio.unmuted";
+
+const VIDEO_DELTA = "session.delegation.video.delta";
+
+const SCREEN_PIXELS = "c2NyZWVuLXBpeGVscy1vZi1hLW1lbWJlcnMtd2luZG93";
 
 interface Heard {
   readonly eventId: string;
@@ -82,6 +101,14 @@ const metered = (callerId: string) =>
       .select({ voiceSeconds: hostedUsage.voiceSeconds })
       .from(hostedUsage)
       .where(eq(hostedUsage.userId, callerId)),
+  );
+
+const storedOf = (userId: string) =>
+  Effect.flatMap(Database, (db) =>
+    db
+      .select({ parts: messages.parts, metadata: messages.metadata })
+      .from(messages)
+      .where(eq(messages.userId, userId)),
   );
 
 const countedCalls = (callerId: string) =>
@@ -362,6 +389,85 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
 
         assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
         assert.deepEqual(yield* metered(callerId), [{ voiceSeconds: 3600 }]);
+      }),
+  );
+
+  it.effect(
+    "a camera frame on the sideband is dropped unread: no event, stored line, sent command, or log carries it, while the words around it are kept",
+    () =>
+      Effect.gen(function* () {
+        const { call, callerId } = yield* openVoiceCall;
+        yield* startedNow(call.id);
+        const session = fakeLiveSession(12);
+        const leases = yield* recordingLeases(true);
+        const heard: LiveEvent[] = [];
+        const logged: string[] = [];
+        const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
+
+        const attached = Deferred.makeUnsafe<void>();
+
+        const listening: typeof voiceCallDelegations = (holder) =>
+          voiceCallDelegations(holder).pipe(
+            Effect.map((observing) => ({
+              ...observing,
+              observe: (event: LiveEvent) =>
+                Effect.andThen(
+                  Effect.sync(() => heard.push(event)),
+                  observing.observe(event),
+                ),
+            })),
+            Effect.tap(() => Deferred.succeed(attached, undefined)),
+          );
+
+        const recorder = Logger.make(({ message, cause }) => {
+          logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
+        });
+
+        yield* Effect.gen(function* () {
+          const holding = yield* Effect.forkChild(
+            holdVoiceCall({ callId: call.id, callerId, epoch: 1, delivery: 1 }, listening),
+          );
+
+          yield* Deferred.await(attached);
+          yield* session.say(SPOKEN, { delta: "The checkout button is gray.", start_ms: 0 });
+          yield* session.sayFrame(
+            JSON.stringify({
+              type: VIDEO_DELTA,
+              event_id: "event_frame",
+              delegation_id: "item_frame",
+              frame_index: 0,
+              chunk_index: 0,
+              chunk_count: 1,
+              mime_type: "image/png",
+              offset_ms: 400,
+              delta: SCREEN_PIXELS,
+            }),
+          );
+          yield* session.say(SPOKEN, { delta: " It never turns blue.", start_ms: 800 });
+          yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
+            until: (rows) => JSON.stringify(rows).includes("It never turns blue"),
+            times: 30,
+          });
+          yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 12 } });
+
+          expect(yield* Fiber.join(holding)).toBe(VOICE_CALL_HELD.ENDED);
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(world(session, leases), titles.layer, Logger.layer([recorder])),
+          ),
+        );
+
+        const stored = yield* storedOf(callerId);
+
+        expect(heard.map((event) => event.type)).toEqual([SPOKEN, SPOKEN]);
+        expect(JSON.stringify(stored)).toContain(
+          "The checkout button is gray. It never turns blue.",
+        );
+
+        for (const seen of [heard, stored, session.sent, logged]) {
+          expect(JSON.stringify(seen)).not.toContain(SCREEN_PIXELS);
+          expect(JSON.stringify(seen)).not.toContain(VIDEO_DELTA);
+        }
       }),
   );
 });
