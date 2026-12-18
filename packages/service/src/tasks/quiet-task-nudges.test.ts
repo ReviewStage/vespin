@@ -288,4 +288,33 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
       }),
     ),
   );
+  it.effect("is not armed by an answer its Manager's ask refuses", () =>
+    withArmed((armed) =>
+      Effect.gen(function* () {
+        const start = SWITCHED_ON + HOUR;
+        yield* TestClock.setTime(start);
+        const { owner, organizationId, agent } = yield* openQuietTaskAgent;
+        yield* endedAt(agent, RUN_STATUS.SUCCEEDED, start);
+        const manager = yield* openManagerAgent(owner, organizationId);
+        const managerTurn = yield* managerTurnFrom(manager, agent.id, start + MINUTE);
+        yield* TestClock.setTime(start + 2 * MINUTE);
+        const { itemId, askId } = yield* managerAskedIn(manager, managerTurn);
+        yield* TestClock.setTime(start + 3 * HOUR);
+        armed.length = 0;
+
+        yield* answerInboxAsk(
+          owner,
+          itemId,
+          {
+            answers: { ask: askId, reply: INBOX_REPLY.DONE },
+            text: "",
+            clientKey: randomUUID(),
+          },
+          () => "This ask takes another reply.",
+        );
+
+        expect(quietChecks(armed)).toEqual([]);
+      }),
+    ),
+  );
 });
