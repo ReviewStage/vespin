@@ -52,15 +52,7 @@ import {
   SMOLVM_SERVE_STATE,
 } from "./daemon/host-vms.js";
 import { blankQcow2, SEED_DISK } from "./daemon/seed-disk.js";
-import {
-  cleanupVmPauseScratch,
-  type DiskFreeBytes,
-  diskFreeBytes,
-  pauseRequiredBytes,
-  pruneSmolvmImageSeeds,
-  SMOLVM_DISK,
-  sweepSmolvmScratch,
-} from "./daemon/smolvm-disk.js";
+import { type DiskFreeBytes, diskFreeBytes, SMOLVM_DISK } from "./daemon/smolvm-disk.js";
 import { Reporter } from "./effect/seams.js";
 import {
   SMOLVM_ACTED,
@@ -93,7 +85,6 @@ import {
   smolvmHostMemoryAvailableMb,
   smolvmMachine,
   smolvmNameTaken,
-  smolvmPause,
   smolvmPublishCacheDisk,
   smolvmRefused,
   smolvmResume,
@@ -184,10 +175,6 @@ const REASON = {
   PAUSE_HELD: {
     code: SANDBOX_FAILURE_CODE.PAUSE_HELD,
     said: "smolvm kept the VM paused through every resume",
-  },
-  PAUSE_UNSETTLED: {
-    code: SANDBOX_FAILURE_CODE.PAUSE_UNSETTLED,
-    said: "the VM neither paused nor kept running after its pause failed",
   },
   EGRESS_UNRULED: {
     code: SANDBOX_FAILURE_CODE.EGRESS_UNRULED,
@@ -790,10 +777,7 @@ interface SeedFiles {
 }
 
 interface DiskGuard {
-  readonly availableForPause: () => Effect.Effect<number | undefined>;
   readonly availableForSeed: () => Effect.Effect<number | undefined>;
-  readonly cleanVmPause: (name: string, includeStaging: boolean) => Effect.Effect<void>;
-  readonly sweep: (pausingVms: ReadonlySet<string>) => Effect.Effect<void>;
 }
 
 const seedFilesIn = (fileSystem: FileSystem.FileSystem, folder: string): SeedFiles => {
@@ -820,7 +804,6 @@ const vmAnswers = (
   disk: DiskGuard | undefined,
 ) => {
   const seedLock = Semaphore.makeUnsafe(1);
-  const activePauses = new Set<string>();
 
   const ran = (name: string, step: string, ask: SmolvmExecAsk) =>
     Effect.flatMap(smolvmExec(socket, name, ask), (exec: SmolvmExec) =>
@@ -1118,64 +1101,9 @@ const vmAnswers = (
       }),
     );
 
-  const putAwayAfterFailedPause = (name: string) =>
-    Effect.flatMap(standing(name), (now): Effect.Effect<void, AnswerFailure | VmMissing> => {
-      if (isRunning(now)) return stoppedNow(name);
-
-      return isPaused(now) || now.state === SMOLVM_MACHINE_STATE.STOPPED
-        ? Effect.void
-        : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_UNSETTLED }));
-    });
-
-  const pauseBlockedByDisk = (name: string, memoryMb: number | undefined) =>
-    disk === undefined
-      ? Effect.succeed(false)
-      : Effect.gen(function* () {
-          const available = yield* disk.availableForPause();
-          const required = pauseRequiredBytes(memoryMb);
-
-          if (available === undefined || available >= required) return false;
-          const { report } = yield* Reporter;
-
-          report(
-            `${PRODUCT_NAME} host: skipped pausing VM ${name} because free disk space is low; stopping it instead.`,
-            { reason: `${available} bytes free, ${required} bytes required` },
-          );
-
-          return true;
-        });
-
-  const pauseExecuted = (name: string, machine: SmolvmMachine) =>
-    Effect.gen(function* () {
-      if (isRunning(machine) && (yield* pauseBlockedByDisk(name, machine.memoryMb))) {
-        yield* stoppedNow(name);
-
-        if (disk !== undefined) yield* disk.sweep(activePauses);
-
-        return;
-      }
-
-      activePauses.add(name);
-
-      yield* smolvmPause(socket, name).pipe(
-        Effect.ensuring(Effect.sync(() => activePauses.delete(name))),
-        Effect.matchEffect({
-          onFailure: () =>
-            putAwayAfterFailedPause(name).pipe(
-              Effect.tap(() =>
-                disk === undefined ? Effect.void : disk.cleanVmPause(name, activePauses.size === 0),
-              ),
-            ),
-          onSuccess: stood,
-        }),
-      );
-    });
-
   const paused = (name: string) =>
     standing(name).pipe(
-      Effect.flatMap((machine) =>
-        isRunning(machine) || isPausing(machine) ? pauseExecuted(name, machine) : Effect.void,
-      ),
+      Effect.flatMap((machine) => (isRunning(machine) ? stoppedNow(name) : Effect.void)),
       Effect.andThen(following.forgotten(name)),
       Effect.as<SandboxOutcome>({
         outcome: SANDBOX_OUTCOME.DONE,
@@ -1570,19 +1498,7 @@ export function composeSandboxRequests(
         machines === undefined
           ? undefined
           : {
-              availableForPause: () => (readDiskFree ?? diskFreeBytes)(machines),
               availableForSeed: () => (readDiskFree ?? diskFreeBytes)(seeds),
-              cleanVmPause: (name, includeStaging) =>
-                Effect.ignore(
-                  cleanupVmPauseScratch(machines, name, { includeStaging }).pipe(
-                    Effect.provideService(FileSystem.FileSystem, fileSystem),
-                  ),
-                ),
-              sweep: (pausingVms) =>
-                Effect.andThen(
-                  Effect.ignore(sweepSmolvmScratch(machines, { pausingVms })),
-                  Effect.ignore(pruneSmolvmImageSeeds(machines)),
-                ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem)),
             };
 
       const outcomeOf = vmAnswers(

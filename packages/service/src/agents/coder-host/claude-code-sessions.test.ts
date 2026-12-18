@@ -2498,7 +2498,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
-  it.effect("a host VM agent's runner gone idle pauses its VM at once, with no sweep run", () =>
+  it.effect("a host VM agent's runner gone idle stops its VM at once, with no sweep run", () =>
     Effect.gen(function* () {
       const host = yield* repositoryAgent(runnerSandboxApi(), relayInstallation(), true);
 
@@ -2517,17 +2517,17 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         ),
       );
 
-      const paused = host.mac.seen
+      const stopped = host.mac.seen
         .map(requestOf)
-        .filter((request) => request.kind === SANDBOX_REQUEST_KIND.PAUSE);
+        .filter((request) => request.kind === SANDBOX_REQUEST_KIND.STOP);
 
       assert.equal(idled, true);
-      assert.equal(paused.length, 1);
+      assert.equal(stopped.length, 1);
     }),
   );
 
   it.effect(
-    "a host VM agent's session is recorded on the host, and opens its standing VM on the Mac with no create and no cloud call, pauses there, and is deleted there",
+    "a host VM agent's session is recorded on the host, and opens its standing VM on the Mac with no create and no cloud call, stops there, and is deleted there",
     () =>
       Effect.gen(function* () {
         const api = runnerSandboxApi();
@@ -2578,7 +2578,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(idled, true);
         assert.deepEqual([reopened.sandbox.name, reopened.created], [recorded.instanceId, false]);
         assert.ok(!kinds.includes(SANDBOX_REQUEST_KIND.CREATE));
-        assert.ok(kinds.includes(SANDBOX_REQUEST_KIND.PAUSE));
+        assert.ok(kinds.includes(SANDBOX_REQUEST_KIND.STOP));
         assert.equal(kinds.at(-1), SANDBOX_REQUEST_KIND.DELETE);
         assert.deepEqual(
           [state.made, state.resumed, state.stopped, state.deleted, state.touched],

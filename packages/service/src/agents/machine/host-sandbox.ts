@@ -691,21 +691,11 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         askedWhen(
           call,
           row,
-          { kind: SANDBOX_REQUEST_KIND.RESUME, args: {} },
+          { kind: SANDBOX_REQUEST_KIND.START, args: {} },
           superseding,
-          askedWhen(
-            call,
-            row,
-            { kind: SANDBOX_REQUEST_KIND.START, args: {} },
-            superseding,
-            notYet(call),
-          ),
+          notYet(call),
         ),
       );
-
-      if ("restarted" in woke && woke.restarted === true) {
-        yield* Effect.logInfo("a paused VM lost its memory and was started afresh");
-      }
 
       return yield* startedAs(call, row, at, woke.session);
     });
@@ -726,15 +716,6 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
   const halted = (call: SandboxCall, row: HostSandboxRow, when: StillWanted) =>
     askedWhen(call, row, { kind: SANDBOX_REQUEST_KIND.STOP, args: {} }, when, notYet(call));
 
-  const paused = (call: SandboxCall, row: HostSandboxRow, when: StillWanted) =>
-    askedWhen(
-      call,
-      row,
-      { kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} },
-      when,
-      halted(call, row, when),
-    );
-
   const stopped = (call: SandboxCall, target: SandboxTarget) =>
     Effect.gen(function* () {
       const row = yield* foundTarget(call, target);
@@ -751,7 +732,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         ),
       );
 
-      const gone = yield* paused(call, read, sameRun).pipe(
+      const gone = yield* halted(call, read, sameRun).pipe(
         Effect.map(Option.as(false)),
         Effect.catchTag("SandboxGone", () => Effect.succeed(Option.some(true))),
       );
