@@ -5,6 +5,7 @@ import { HOME_TILE, type HomeTile, homeTiles } from "@repo/features/home-groups-
 import { IOS_CATCH_UP_ROUTE, iosRouteOnTab } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { LIST_READ } from "@repo/features/list-read-model";
+import { UNSENT_SEND_KIND } from "@repo/features/unsent-sends";
 import { openTaskCount } from "@repo/host/open-task-count";
 import { GLYPH, type HomeTileShown } from "@repo/ui-native";
 import { useRouter } from "expo-router";
@@ -20,6 +21,7 @@ import {
 import { useTaskListCollections } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useCatchUpCount } from "../inbox/use-inbox-feed.js";
+import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 import { SPLIT_TAB } from "../split-route.js";
 import { useOwnTab } from "../tab-route.js";
 import { useListRead } from "./use-list-read.js";
@@ -91,7 +93,12 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
   const catchUp = useCatchUpCount();
   const automations = useWorkspaceAutomations(workspaceId).rows;
   const drafts = useWorkspaceDraftsCount(workspaceId);
-  const inboxItems = useDraftsSentInboxItems();
+
+  const unsentInbox = useUnsentSends().all.some(
+    (send) => send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE,
+  );
+
+  const inboxItems = useDraftsSentInboxItems(unsentInbox);
   const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems);
   const tasksRead = useListRead();
 

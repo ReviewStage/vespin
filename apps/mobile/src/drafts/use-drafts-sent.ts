@@ -26,7 +26,7 @@ import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { UNSENT_SEND_KIND, type UnsentSend } from "@repo/features/unsent-sends";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
+import type { AppInboxItems, AppInboxRead, AppStateSnapshot } from "@repo/host/app-state";
 import {
   selectAccount,
   selectManagerChat,
@@ -34,6 +34,7 @@ import {
 } from "@repo/host/app-state-reads";
 import { actRefusalSentence } from "@repo/host/contract";
 import { heldValue, standingHolds } from "@repo/host/held-read";
+import { INBOX_WHOLE, inboxItemsOfFeed } from "@repo/host/inbox-rows";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -51,6 +52,7 @@ import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useInboxRowsSource } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
+import { useInboxRows } from "../inbox/inbox-rows.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { dropUndelivered, keepUndelivered, undeliveredLine } from "../inbox/undelivered.js";
 import { useChatAskRoute, useHeldRoute } from "../inbox/use-held-route.js";
@@ -75,8 +77,8 @@ function heldComposerDrafts(accountId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.COMPOSER_DRAFTS][accountId];
 }
 
-function selectInboxRows(state: AppStateSnapshot): AppInboxItems | undefined {
-  return state[LIVE_READ.INBOX_ITEMS].rows ?? undefined;
+function selectInboxFeed(state: AppStateSnapshot): AppInboxRead {
+  return state[LIVE_READ.INBOX_ITEMS];
 }
 
 export function findWorkspaceInboxItem(
@@ -248,7 +250,14 @@ function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraft
   const cloud = heldValue(held) ?? NO_CLOUD_DRAFTS;
   const localAgents = useLocalDraftAgents();
   const localInbox = useLocalInboxDraftAgents();
-  const inboxItems = useDraftsSentInboxItems();
+
+  const inboxItems = useDraftsSentInboxItems(
+    localInbox.size > 0 ||
+      cloud.some(
+        (row) => row.workspaceId === workspaceId && row.place.kind === COMPOSER_DRAFT_PLACE.INBOX,
+      ),
+  );
+
   const inboxOn = useInboxShown();
 
   const candidateAgentIds = useMemo(() => {
@@ -391,8 +400,14 @@ export function agentPlaceName(
   return agent === undefined ? (fallbackTitle ?? DRAFTS_SENT_WORDS.AGENT) : agentName(agent);
 }
 
-export function useDraftsSentInboxItems(): AppInboxItems | undefined {
-  return useQuery({ ...appStateQuery, select: selectInboxRows }).data;
+export function useDraftsSentInboxItems(wanted = true): AppInboxItems | undefined {
+  const feed = useQuery({ ...appStateQuery, select: selectInboxFeed }).data;
+  const kept = useInboxRows(wanted && feed?.stored === true ? INBOX_WHOLE : undefined);
+
+  return useMemo(
+    () => (feed === undefined ? undefined : inboxItemsOfFeed(feed, kept)),
+    [feed, kept],
+  );
 }
 
 export function useDraftsSentActions(
