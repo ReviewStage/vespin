@@ -10,7 +10,7 @@ export const SCREEN_SHARE_FILE = "packages/panel/src/call/screen-share.ts";
 
 export const SCREEN_FRAME_SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 
-export const FRAME_READS: ReadonlySet<string> = new Set([
+const FRAME_READ_NAMES = [
   "MediaRecorder",
   "ImageCapture",
   "MediaStreamTrackProcessor",
@@ -18,7 +18,9 @@ export const FRAME_READS: ReadonlySet<string> = new Set([
   "captureStream",
   "RTCRtpScriptTransform",
   "createEncodedStreams",
-]);
+] as const;
+
+export const FRAME_READS: ReadonlySet<string> = new Set(FRAME_READ_NAMES);
 
 export const DISPLAY_MEDIA = "getDisplayMedia";
 
@@ -50,7 +52,7 @@ const NonEmpty = Schema.NonEmptyString;
 
 const ScreenFrameReadsFileSchema = Schema.Record(
   NonEmpty,
-  Schema.Struct({ names: Schema.Array(NonEmpty), reason: NonEmpty }),
+  Schema.Struct({ names: Schema.Array(Schema.Literals(FRAME_READ_NAMES)), reason: NonEmpty }),
 );
 
 const SCREEN_FRAME_READS_FILE = Schema.decodeUnknownSync(
