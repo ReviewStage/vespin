@@ -411,6 +411,8 @@ export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
 export { DEMO_REPLY_AFTER_MS, demoReplyLands } from "./fixture-demo.js";
 
+export { demoPersona, demoPersonaBack } from "./fixture-demo-persona.js";
+
 export { demoRunMoment, demoRunTicking } from "./fixture-demo-run.js";
 
 export {

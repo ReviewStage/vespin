@@ -10,6 +10,7 @@ import {
   demoReacted,
   demoReplyLands,
 } from "./fixture-demo.js";
+import { demoPersona, demoPersonaBack } from "./fixture-demo-persona.js";
 import {
   FIXTURE_PULL_REQUEST,
   fixtureChanges,
@@ -153,5 +154,34 @@ describe("fixtureChanges", () => {
     expect(withdrawn(WITHDRAW_RULE.BOTH)).toContain(
       "return invite.invitedBy === member.id || isAdmin(member);",
     );
+  });
+});
+
+describe("demoPersona", () => {
+  test("shows Daniel Brooks wherever the fixture names its member, and answers acts in the fixture's own names", () => {
+    const shown = demoPersona({
+      person: { userId: "user-ada", name: "Ada Lovelace", email: "ada@example.com" },
+      greeting: "Morning, Ada.",
+      github: { login: "ada" },
+      pullRequest: { author: "ada", url: "https://github.com/ada/relay/pull/128" },
+      repositories: ["ada/relay", "ada/ledger"],
+      issue: "https://linear.app/ada/issue/REL-42",
+    });
+
+    expect(shown).toEqual({
+      person: { userId: "user-ada", name: "Daniel Brooks", email: "daniel@example.com" },
+      greeting: "Morning, Daniel.",
+      github: { login: "daniel" },
+      pullRequest: { author: "daniel", url: "https://github.com/daniel/relay/pull/128" },
+      repositories: ["daniel/relay", "daniel/ledger"],
+      issue: "https://linear.app/daniel/issue/REL-42",
+    });
+    expect(
+      demoPersonaBack({ repository: "daniel/relay", owner: "daniel", text: "Thanks Daniel" }),
+    ).toEqual({
+      repository: "ada/relay",
+      owner: "ada",
+      text: "Thanks Daniel",
+    });
   });
 });

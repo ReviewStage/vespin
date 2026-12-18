@@ -195,7 +195,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     return livedIn.livedInTasksView(run.profile, laidView);
   };
 
-  return {
+  const fixture: TasksFixture = {
     fixtureSidePanel: tasks.fixtureSidePanel,
     fixtureColumnTab: tasks.fixtureColumnTab,
     fixturePlace: tasks.fixturePlace,
@@ -285,6 +285,24 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
         : staged;
     },
     fixtureReader: (run) => inbox.inboxReader(run.profile),
+  };
+
+  return {
+    ...fixture,
+    fixtureTasksView: (run) => {
+      const view = fixture.fixtureTasksView(run);
+
+      return run.profile === RUN_PROFILE.DEMO ? inbox.demoPersona(view) : view;
+    },
+    fixtureActAnswer: (run, kind, payload) =>
+      run.profile === RUN_PROFILE.DEMO
+        ? inbox.demoPersona(fixture.fixtureActAnswer(run, kind, inbox.demoPersonaBack(payload)))
+        : fixture.fixtureActAnswer(run, kind, payload),
+    fixtureAppState: (state) => {
+      const staged = fixture.fixtureAppState(state);
+
+      return staged.run.profile === RUN_PROFILE.DEMO ? inbox.demoPersona(staged) : staged;
+    },
   };
 }
 
