@@ -48,8 +48,8 @@ const BUDGETS = [
   },
   { key: "longest_js_hold_ms", words: "Longest JS hold after screens (ms)", gate: GATE.HIGHEST },
   {
-    key: "longest_js_hold_agent_ms",
-    words: "Longest JS hold after screens, agent over Home (ms)",
+    key: "longest_js_hold_typing_agent_ms",
+    words: "Longest JS hold while typing, agent over Home (ms)",
     gate: GATE.HIGHEST,
     agent: true,
   },
@@ -88,6 +88,7 @@ interface Marks {
   readonly menu_shown?: readonly number[];
   readonly longest_record_us?: number;
   readonly longest_js_hold_ms?: number;
+  readonly longest_js_hold_typing_ms?: number;
   readonly longest_js_holds?: readonly Hold[];
   readonly js_busy_percent?: readonly number[];
 }
@@ -153,7 +154,7 @@ function scaleBudgets(laneDirectory: string, scale: Scale): ScaleBudgets {
     menu_shown_median_ms: percentile(marks?.menu_shown, 0.5),
     longest_main_task_ms: main?.longest_ms ?? null,
     longest_js_hold_ms: marks?.longest_js_hold_ms ?? null,
-    longest_js_hold_agent_ms: agent?.longest_js_hold_ms ?? null,
+    longest_js_hold_typing_agent_ms: agent?.longest_js_hold_typing_ms ?? null,
     js_busy_max_percent: max(busy),
     js_busy_mean_percent: mean(busy),
     longest_record_us: marks?.longest_record_us ?? null,
