@@ -17,8 +17,13 @@ npx mint dev
 The logos and favicon are copies of `packages/brand`'s artwork; its
 `README.md` lists the commands that refresh them.
 
-Screenshots go in `images/` and are taken the way the changelog's are
-(`.agents/skills/changelog-screenshots`).
+Take screenshots the way the changelog's are
+(`.agents/skills/changelog-screenshots`) and upload new ones to the public
+`vespin-public-assets` Vercel Blob store with
+`pnpm assets:upload --prefix docs <files...>` (pull
+`PUBLIC_ASSETS_READ_WRITE_TOKEN` with `vercel env pull --environment=development`)
+instead of committing new PNGs under `images/`. Leave existing historical files
+in `images/` in place.
 
 ## Style
 

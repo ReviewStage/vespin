@@ -208,3 +208,18 @@ test("an asset chunk is cached for good only once its file is found, so a 404 un
   assert.ok(cachedForGood.length > 0);
   assert.ok(cachedForGood.every((at) => at > found));
 });
+
+test("marketing and changelog pages allow public Vercel Blob images and media in their CSP", () => {
+  for (const path of ["/changelog", "/changelog/0.66.0", "/guides"]) {
+    const { headers } = answeredHeaders(path);
+    const directives = directivesOf(headers.get("content-security-policy") ?? "");
+    assert.ok(
+      directives.get("img-src")?.includes("https://*.public.blob.vercel-storage.com"),
+      path,
+    );
+    assert.ok(
+      directives.get("media-src")?.includes("https://*.public.blob.vercel-storage.com"),
+      path,
+    );
+  }
+});

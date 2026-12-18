@@ -68,9 +68,9 @@ export function withPageHead(
   rewritten = withHeadAdditions(rewritten, head);
 
   if (head.image === undefined) return rewritten;
-  const origin = new URL(head.url).origin;
-  rewritten = withMeta(rewritten, "property", "og:image", `${origin}${head.image.src}`);
-  rewritten = withMeta(rewritten, "name", "twitter:image", `${origin}${head.image.src}`);
+  const imageUrl = new URL(head.image.src, head.url).href;
+  rewritten = withMeta(rewritten, "property", "og:image", imageUrl);
+  rewritten = withMeta(rewritten, "name", "twitter:image", imageUrl);
   rewritten = withMeta(rewritten, "property", "og:image:alt", head.image.alt);
   rewritten = withMeta(rewritten, "name", "twitter:image:alt", head.image.alt);
 

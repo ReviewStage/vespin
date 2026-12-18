@@ -48,6 +48,7 @@ catalog:
   "@types/react-dom": 19.2.4
   "@types/tar-stream": 3.1.5
   "@types/ws": 8.18.2
+  "@vercel/blob": 2.9.0
   "@vercel/functions": 3.11.3
   "@vercel/oidc": 4.0.9
   "@vercel/sandbox": 4.1.0
