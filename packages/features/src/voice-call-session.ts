@@ -103,7 +103,7 @@ export interface VoiceCallSession {
   readonly instruct: (instruction: LiveInstruction) => boolean;
 }
 
-export interface LiveInstruction {
+interface LiveInstruction {
   readonly eventId: string;
   readonly content: string;
 }
