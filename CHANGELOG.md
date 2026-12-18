@@ -4,6 +4,162 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.65.0 — 2026-12-18
+
+### Lighter local sandboxes and automatic disk cleanup
+
+Idle local host VMs now stop cleanly instead of writing multi-gigabyte memory
+checkpoints, while keeping your workspace disk intact on wake and automatically
+pruning stale checkpoints and unused starter images.
+
+[#15399](https://github.com/ReviewStage/vespin/pull/15399)
+[#15356](https://github.com/ReviewStage/vespin/pull/15356)
+[#15353](https://github.com/ReviewStage/vespin/pull/15353)
+
+### Cross-workspace inbox, tasks, and agents in MCP
+
+Read your inbox and list tasks and agents across all your workspaces from the
+member MCP and CLI, look up tasks and pull requests by key or repository without
+naming a workspace, and get workspace time zones and your Chief of Staff from
+`list_workspaces`.
+
+[#15299](https://github.com/ReviewStage/vespin/pull/15299)
+[#15300](https://github.com/ReviewStage/vespin/pull/15300)
+[#15294](https://github.com/ReviewStage/vespin/pull/15294)
+[#15282](https://github.com/ReviewStage/vespin/pull/15282)
+[#15281](https://github.com/ReviewStage/vespin/pull/15281)
+[#15307](https://github.com/ReviewStage/vespin/pull/15307)
+[#15287](https://github.com/ReviewStage/vespin/pull/15287)
+[#15322](https://github.com/ReviewStage/vespin/pull/15322)
+[#15283](https://github.com/ReviewStage/vespin/pull/15283)
+[#15285](https://github.com/ReviewStage/vespin/pull/15285)
+[#15271](https://github.com/ReviewStage/vespin/pull/15271)
+[#15278](https://github.com/ReviewStage/vespin/pull/15278)
+[#15304](https://github.com/ReviewStage/vespin/pull/15304)
+[#15319](https://github.com/ReviewStage/vespin/pull/15319)
+[#15266](https://github.com/ReviewStage/vespin/pull/15266)
+[#15293](https://github.com/ReviewStage/vespin/pull/15293)
+[#15272](https://github.com/ReviewStage/vespin/pull/15272)
+[#15284](https://github.com/ReviewStage/vespin/pull/15284)
+
+### Updated Manager chats and proposal cards
+
+Manager chats now open with a header, day dividers, and the Manager's name in
+the composer, while Managers propose new automations and Managers through review
+cards and pause idle Chief of Staff check-ins after a week.
+
+[#15315](https://github.com/ReviewStage/vespin/pull/15315)
+[#15312](https://github.com/ReviewStage/vespin/pull/15312)
+[#15073](https://github.com/ReviewStage/vespin/pull/15073)
+[#15384](https://github.com/ReviewStage/vespin/pull/15384)
+[#15265](https://github.com/ReviewStage/vespin/pull/15265)
+
+### Improvements
+
+- Voice calls with GPT Live now run on `gpt-live-1.2`
+  ([#15405](https://github.com/ReviewStage/vespin/pull/15405))
+- Typing `@` in a composer now lists Managers first, followed by workspace
+  members
+  ([#15375](https://github.com/ReviewStage/vespin/pull/15375))
+- Inbox asks now use a cleaner "Needs you" label and drop redundant "Answered"
+  and "Last reply" text
+  ([#15333](https://github.com/ReviewStage/vespin/pull/15333))
+- Task search now matches singular and plural forms of your search words
+  ([#15323](https://github.com/ReviewStage/vespin/pull/15323))
+- Share into Vespin on iOS with an iMessage-style sheet featuring a To field and
+  the recipient's live chat
+  ([#15119](https://github.com/ReviewStage/vespin/pull/15119))
+- Enjoy Slack-proportioned Home and Manager chats, cleaner Search rows, and
+  quieter iPad sidebar headers on iOS
+  ([#15225](https://github.com/ReviewStage/vespin/pull/15225),
+  [#15217](https://github.com/ReviewStage/vespin/pull/15217),
+  [#15248](https://github.com/ReviewStage/vespin/pull/15248),
+  [#15361](https://github.com/ReviewStage/vespin/pull/15361))
+- Manager pages switch faster without re-rendering kept pages or header actions
+  ([#15364](https://github.com/ReviewStage/vespin/pull/15364),
+  [#15365](https://github.com/ReviewStage/vespin/pull/15365))
+
+### Fixes
+
+- Fixed Done cards lingering on the Inbox deck before their close completes
+  ([#15404](https://github.com/ReviewStage/vespin/pull/15404))
+- Fixed composer drafts remaining after a message is sent
+  ([#15374](https://github.com/ReviewStage/vespin/pull/15374))
+- Fixed clicking a search hit on an Inbox reply not opening that reply directly
+  ([#15381](https://github.com/ReviewStage/vespin/pull/15381))
+- Fixed opening a Manager's draft thread from Drafts & sent taking two steps or
+  opening outside its chat
+  ([#15373](https://github.com/ReviewStage/vespin/pull/15373),
+  [#15360](https://github.com/ReviewStage/vespin/pull/15360))
+- Fixed window data not refreshing when you return to the Vespin window
+  ([#15376](https://github.com/ReviewStage/vespin/pull/15376))
+- Fixed the Manager chat's New divider not resetting when you return to the
+  window
+  ([#15306](https://github.com/ReviewStage/vespin/pull/15306))
+- Fixed inline code chips wrapping their closing edge onto the previous line and
+  word chip comment counts overlapping following text
+  ([#15383](https://github.com/ReviewStage/vespin/pull/15383),
+  [#15239](https://github.com/ReviewStage/vespin/pull/15239),
+  [#15244](https://github.com/ReviewStage/vespin/pull/15244))
+- Fixed withdrawn asks still showing choice buttons in the main Manager chat
+  or missing their reason
+  ([#15254](https://github.com/ReviewStage/vespin/pull/15254),
+  [#15258](https://github.com/ReviewStage/vespin/pull/15258),
+  [#15259](https://github.com/ReviewStage/vespin/pull/15259))
+- Fixed Chief of Staff not explaining why Send is disabled before you connect a
+  provider
+  ([#15249](https://github.com/ReviewStage/vespin/pull/15249))
+- Fixed long turns stalling when reading large transcript rows, or queued turns
+  hanging when stopped or when a runner fails before starting
+  ([#15402](https://github.com/ReviewStage/vespin/pull/15402),
+  [#15395](https://github.com/ReviewStage/vespin/pull/15395),
+  [#15363](https://github.com/ReviewStage/vespin/pull/15363),
+  [#15355](https://github.com/ReviewStage/vespin/pull/15355),
+  [#15396](https://github.com/ReviewStage/vespin/pull/15396))
+- Fixed cloud transcripts missing or misordering entries across checkout paths
+  ([#15387](https://github.com/ReviewStage/vespin/pull/15387),
+  [#15393](https://github.com/ReviewStage/vespin/pull/15393))
+- Fixed Cursor API key refusals and organization-refused Claude plans being
+  misclassified, and let provider keys save without a pre-check
+  ([#15325](https://github.com/ReviewStage/vespin/pull/15325),
+  [#15326](https://github.com/ReviewStage/vespin/pull/15326),
+  [#15334](https://github.com/ReviewStage/vespin/pull/15334),
+  [#15260](https://github.com/ReviewStage/vespin/pull/15260))
+- Fixed credentials appearing in activity lines, push notifications, or agent
+  GitHub mention replies
+  ([#15290](https://github.com/ReviewStage/vespin/pull/15290),
+  [#15301](https://github.com/ReviewStage/vespin/pull/15301),
+  [#15303](https://github.com/ReviewStage/vespin/pull/15303),
+  [#15302](https://github.com/ReviewStage/vespin/pull/15302))
+- Fixed `vespin` CLI hiding the error message on unexpected failures and
+  `wait_for_agent` exceeding MCP's 60-second tool timeout
+  ([#15338](https://github.com/ReviewStage/vespin/pull/15338),
+  [#15276](https://github.com/ReviewStage/vespin/pull/15276))
+- Fixed oversized local runs causing host daemon encoding errors and leaked
+  Claude SDK temp directories filling sandbox disks
+  ([#15354](https://github.com/ReviewStage/vespin/pull/15354),
+  [#15262](https://github.com/ReviewStage/vespin/pull/15262),
+  [#15257](https://github.com/ReviewStage/vespin/pull/15257))
+- Fixed iOS keyboard staying up after an inline feed reply and Inbox cards
+  jumping during scroll
+  ([#15348](https://github.com/ReviewStage/vespin/pull/15348),
+  [#15337](https://github.com/ReviewStage/vespin/pull/15337),
+  [#15351](https://github.com/ReviewStage/vespin/pull/15351),
+  [#15308](https://github.com/ReviewStage/vespin/pull/15308),
+  [#15335](https://github.com/ReviewStage/vespin/pull/15335),
+  [#15166](https://github.com/ReviewStage/vespin/pull/15166))
+
+### Misc
+
+- Added automated retention cleanup for unused Vercel drives and snapshots
+  ([#15377](https://github.com/ReviewStage/vespin/pull/15377))
+- Updated `PRIVACY.md`, `CONTRIBUTING.md`, `SECURITY.md`, and
+  `.github/RELEASE.md`
+  ([#15329](https://github.com/ReviewStage/vespin/pull/15329),
+  [#15332](https://github.com/ReviewStage/vespin/pull/15332))
+- Updated AI SDK, MCP SDK, and dependency versions
+  ([#15352](https://github.com/ReviewStage/vespin/pull/15352))
+
 ## 0.64.0 — 2026-12-17
 
 ### Message search
