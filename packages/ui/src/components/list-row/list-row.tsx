@@ -1001,8 +1001,8 @@ export function ListRow({
           aria-labelledby={titleId}
           className="ui-list-row-actions row-1 flex items-center gap-ui-4"
         >
-          {actions}
           {chord}
+          {actions}
         </div>
       ) : chord === null ? null : (
         <div className="ui-list-row-actions row-1 flex items-center gap-ui-4">{chord}</div>
