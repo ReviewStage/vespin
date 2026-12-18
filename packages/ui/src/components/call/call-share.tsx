@@ -21,6 +21,7 @@ const SHARE_WORDS = {
   BLOCKED: "Allow Screen Recording to share a window.",
   OPEN_SETTINGS: "Open Settings",
   CALL_GOES_ON: "The call continues.",
+  RECORDING_OFF: "Screen Recording is off",
 } as const;
 
 const SEEN_SURFACE = {
@@ -148,24 +149,56 @@ export function CallShareNote({
 
 const WINDOW_LINE = "ui-call-share-window-line flex min-w-0 items-baseline gap-ui-4";
 
-export function CallShareWindowLine({ live }: { live: CallShareLive }): React.JSX.Element {
-  return (
-    <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-      <span className={WINDOW_LINE}>
-        <ReplayPrivate>
-          <Text
-            as={TEXT_ELEMENT.SPAN}
-            variant={TEXT_VARIANT.INHERIT}
-            tone={TEXT_TONE.DEFAULT}
-            truncate
-          >
-            {callShareWords(live)}
-          </Text>
-        </ReplayPrivate>
+type CallShareCaptioned = Exclude<CallShare, { readonly state: typeof CALL_SHARE_STATE.IDLE }>;
+
+export function callShareCaptioned(share: CallShare | undefined): CallShareCaptioned | undefined {
+  return share === undefined || share.state === CALL_SHARE_STATE.IDLE ? undefined : share;
+}
+
+function WindowLineWords({ share }: { share: CallShareCaptioned }): React.JSX.Element {
+  if (share.state === CALL_SHARE_STATE.BLOCKED) {
+    return (
+      <>
+        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} truncate>
+          {SHARE_WORDS.RECORDING_OFF}
+        </Text>
         <span className="flex-none" aria-hidden="true">
           ·
         </span>
-        <span className="flex-none">{SHARE_WORDS.HIDDEN}</span>
+        <span className="flex-none">
+          <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={share.onOpenSettings}>
+            {SHARE_WORDS.OPEN_SETTINGS}
+          </TextButton>
+        </span>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <ReplayPrivate>
+        <Text
+          as={TEXT_ELEMENT.SPAN}
+          variant={TEXT_VARIANT.INHERIT}
+          tone={TEXT_TONE.DEFAULT}
+          truncate
+        >
+          {callShareWords(share)}
+        </Text>
+      </ReplayPrivate>
+      <span className="flex-none" aria-hidden="true">
+        ·
+      </span>
+      <span className="flex-none">{SHARE_WORDS.HIDDEN}</span>
+    </>
+  );
+}
+
+export function CallShareWindowLine({ share }: { share: CallShareCaptioned }): React.JSX.Element {
+  return (
+    <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+      <span className={WINDOW_LINE}>
+        <WindowLineWords share={share} />
       </span>
     </Text>
   );

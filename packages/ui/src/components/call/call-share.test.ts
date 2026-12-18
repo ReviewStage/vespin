@@ -117,6 +117,32 @@ test("Screen Recording off asks for it in the card, and Open Settings opens it",
   expect(heard).toEqual(["settings"]);
 });
 
+test("while a share starts, the window's control stops it, as nothing else there can", () => {
+  const heard: string[] = [];
+  card(
+    { state: CALL_SHARE_STATE.STARTING, source: SAFARI, onStop: () => heard.push("stop") },
+    CALL_CARD_SURFACE.WINDOW,
+  );
+  act(() => labeled(CALL_SHARE_LABEL.STOP)?.click());
+  expect(heard).toEqual(["stop"]);
+});
+
+test("the floating window with Screen Recording off says so in place of the task, and Open Settings opens it", () => {
+  const heard: string[] = [];
+  card(
+    {
+      state: CALL_SHARE_STATE.BLOCKED,
+      onShare: stay,
+      onOpenSettings: () => heard.push("settings"),
+    },
+    CALL_CARD_SURFACE.WINDOW,
+  );
+  expect(document.body.textContent).toContain("Screen Recording is off");
+  expect(document.body.textContent).not.toContain(TASK_NAME);
+  act(() => named("Open Settings").click());
+  expect(heard).toEqual(["settings"]);
+});
+
 test("the floating window names what is shared in place of the task, and says it is hidden from the share", () => {
   card({ state: CALL_SHARE_STATE.SHARING, source: SAFARI, onStop: stay }, CALL_CARD_SURFACE.WINDOW);
   expect(document.body.textContent).toContain("Sharing Safari");

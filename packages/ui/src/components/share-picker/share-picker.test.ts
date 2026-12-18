@@ -35,26 +35,35 @@ interface Heard {
   cancels: number;
 }
 
-function picker(sources: readonly ShareSource[] | undefined): Heard {
+interface OpenPicker {
+  readonly heard: Heard;
+  readonly found: (next: readonly ShareSource[]) => void;
+}
+
+function picker(sources: readonly ShareSource[] | undefined): OpenPicker {
   const heard: Heard = { shared: [], cancels: 0 };
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
-  act(() =>
-    root.render(
-      createElement(SharePicker, {
-        open: true,
-        agentName: "Call card",
-        sources,
-        onShare: (source) => heard.shared.push(source.name),
-        onCancel: () => {
-          heard.cancels += 1;
-        },
-      }),
-    ),
-  );
 
-  return heard;
+  const draw = (shown: readonly ShareSource[] | undefined) =>
+    act(() =>
+      root.render(
+        createElement(SharePicker, {
+          open: true,
+          agentName: "Call card",
+          sources: shown,
+          onShare: (source) => heard.shared.push(source.name),
+          onCancel: () => {
+            heard.cancels += 1;
+          },
+        }),
+      ),
+    );
+
+  draw(sources);
+
+  return { heard, found: draw };
 }
 
 function key(name: string): void {
@@ -84,7 +93,7 @@ function button(name: string): HTMLButtonElement {
 }
 
 test("it opens on the first window, the arrows move the pick across and down the grid, Return shares it, and Escape cancels", () => {
-  const heard = picker(SOURCES);
+  const { heard } = picker(SOURCES);
   expect(tiles().map((each) => each.textContent)).toEqual([
     "Safari",
     "Simulator",
@@ -106,7 +115,7 @@ test("it opens on the first window, the arrows move the pick across and down the
 });
 
 test("a press picks a tile without sharing it, a double-click shares it, and Share shares the pick", () => {
-  const heard = picker(SOURCES);
+  const { heard } = picker(SOURCES);
   act(() => tile("Terminal").click());
   expect(chosen()).toBe("Terminal");
   expect(heard.shared).toEqual([]);
@@ -127,10 +136,19 @@ test("Displays lists the displays alone, and with nothing to pick Share cannot b
   act(() => {
     for (const root of roots.splice(0)) root.unmount();
   });
-  const heard = picker([]);
+  const { heard } = picker([]);
   expect(document.body.textContent).toContain("No windows to share");
   expect(tiles()).toEqual([]);
   expect(button("Share").disabled).toBe(true);
   key("Enter");
   expect(heard.shared).toEqual([]);
+});
+
+test("opened while it is still finding windows, it moves onto the first one once they come", () => {
+  const { heard, found } = picker(undefined);
+  expect(tiles()).toEqual([]);
+  found(SOURCES);
+  expect(document.activeElement).toBe(tile("Safari"));
+  key("Enter");
+  expect(heard.shared).toEqual(["Safari"]);
 });

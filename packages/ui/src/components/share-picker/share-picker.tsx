@@ -1,4 +1,12 @@
-import { type KeyboardEvent, type ReactNode, type Ref, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { joinRefs } from "../../join-refs.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
@@ -201,11 +209,20 @@ function ShareSourceGrid({
   kind: ShareSourceKind;
   sources: readonly ShareSource[];
   chosen: ShareSource | undefined;
-  chosenRef: Ref<HTMLButtonElement>;
+  chosenRef: RefObject<HTMLButtonElement | null>;
   onPick: (source: ShareSource) => void;
   onShare: (source: ShareSource) => void;
 }): React.JSX.Element {
   const grid = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const held = document.activeElement;
+
+    const stranded =
+      held === null || held === document.body || held.getAttribute("aria-modal") === "true";
+
+    if (stranded) chosenRef.current?.focus({ preventScroll: true });
+  }, [chosenRef]);
 
   const roving = useRovingKeys<HTMLDivElement>({
     orientation: ROVING_ORIENTATION.HORIZONTAL,
@@ -285,7 +302,7 @@ function PickerBody({
   kind: ShareSourceKind;
   sources: readonly ShareSource[] | undefined;
   chosen: ShareSource | undefined;
-  chosenRef: Ref<HTMLButtonElement>;
+  chosenRef: RefObject<HTMLButtonElement | null>;
   onPick: (source: ShareSource) => void;
   onShare: (source: ShareSource) => void;
 }): React.JSX.Element {
