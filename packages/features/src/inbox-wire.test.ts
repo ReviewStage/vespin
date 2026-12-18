@@ -299,7 +299,7 @@ test("a thread started with no subject keeps its pictures and mentions as chips 
     }),
   ).toEqual([
     { kind: START_TITLE_PIECE.WORDS, words: "T" },
-    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", mediaType: "image/png" },
+    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", file: "Picture 1", mediaType: "image/png" },
     { kind: START_TITLE_PIECE.WORDS, words: "his page broke, " },
     {
       kind: START_TITLE_PIECE.LINK,
@@ -308,21 +308,23 @@ test("a thread started with no subject keeps its pictures and mentions as chips 
       name: "Dean",
     },
     { kind: START_TITLE_PIECE.WORDS, words: " look? " },
-    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", mediaType: "text/plain" },
+    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", file: "notes.txt", mediaType: "text/plain" },
     { kind: START_TITLE_PIECE.WORDS, words: " more more…" },
   ]);
   expect(inboxStartTitlePieces({ text: "[Picture 1]\n\n**Fix** this" })).toEqual([
-    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", mediaType: undefined },
+    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", file: "Picture 1", mediaType: undefined },
   ]);
   expect(
     inboxStartTitlePieces({
       text: "",
       attachments: [{ name: "Picture 2", mediaType: "image/png" }],
     }),
-  ).toEqual([{ kind: START_TITLE_PIECE.FILE, name: "Picture 2", mediaType: "image/png" }]);
+  ).toEqual([
+    { kind: START_TITLE_PIECE.FILE, name: "Picture 2", file: "Picture 2", mediaType: "image/png" },
+  ]);
 });
 
-test("a thread's start title leaves markers inside a link to the link, and keeps a long first chip", () => {
+test("a thread's start title leaves markers inside a link to the link, and keeps a long first chip, cut, beside its file's whole name", () => {
   const LONG = `${"quarterly board report ".repeat(4)}.pdf`;
 
   expect(
@@ -333,7 +335,7 @@ test("a thread's start title leaves markers inside a link to the link, and keeps
   ).toEqual([
     { kind: START_TITLE_PIECE.LINK, label: "spec", target: "https://example.com", name: "spec" },
     { kind: START_TITLE_PIECE.WORDS, words: " " },
-    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", mediaType: "text/plain" },
+    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", file: "notes.txt", mediaType: "text/plain" },
   ]);
 
   for (const pieces of [
@@ -347,9 +349,10 @@ test("a thread's start title leaves markers inside a link to the link, and keeps
     const [chip] = pieces;
 
     expect(chip?.kind).toBe(START_TITLE_PIECE.FILE);
-    expect(chip?.kind === START_TITLE_PIECE.FILE ? chip.name : "").toBe(
+    expect(chip?.kind === START_TITLE_PIECE.FILE ? [chip.name, chip.file] : []).toEqual([
       `${LONG.slice(0, 59).trimEnd()}…`,
-    );
+      LONG,
+    ]);
   }
 });
 
