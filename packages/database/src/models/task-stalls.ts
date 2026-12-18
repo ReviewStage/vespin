@@ -119,24 +119,28 @@ const OPEN_ASK = queryBuilder
     ),
   );
 
-const MANAGER_ASK_ON_TASK = queryBuilder
-  .select({ id: managerAsk.id })
-  .from(managerAsk)
-  .innerJoin(managerAskLine, eq(managerAskLine.id, managerAsk.openAskMessageId))
-  .innerJoin(managerAskTurnLine, eq(managerAskTurnLine.turnId, managerAskLine.turnId))
-  .leftJoin(managerAskTurnSender, eq(managerAskTurnSender.id, managerAskTurnLine.senderAgentId))
-  .where(
-    and(
-      eq(managerAsk.organizationId, task.organizationId),
-      isNull(managerAsk.taskId),
-      eq(managerAsk.status, INBOX_STATUS.OPEN),
-      lte(managerAskTurnLine.placedAt, managerAskLine.createdAt),
-      or(
-        eq(managerAskTurnSender.taskId, task.id),
-        eq(managerAskTurnLine.clientId, taskStall.nudgeLineId),
+const managerAskOnTask = (ofAsk: SQL | undefined) =>
+  queryBuilder
+    .select({ id: managerAsk.id })
+    .from(managerAsk)
+    .innerJoin(managerAskLine, eq(managerAskLine.id, managerAsk.openAskMessageId))
+    .innerJoin(managerAskTurnLine, eq(managerAskTurnLine.turnId, managerAskLine.turnId))
+    .leftJoin(managerAskTurnSender, eq(managerAskTurnSender.id, managerAskTurnLine.senderAgentId))
+    .where(
+      and(
+        ofAsk,
+        eq(managerAsk.organizationId, task.organizationId),
+        isNull(managerAsk.taskId),
+        eq(managerAsk.status, INBOX_STATUS.OPEN),
+        lte(managerAskTurnLine.placedAt, managerAskLine.createdAt),
+        or(
+          eq(managerAskTurnSender.taskId, task.id),
+          eq(managerAskTurnLine.clientId, taskStall.nudgeLineId),
+        ),
       ),
-    ),
-  );
+    );
+
+const MANAGER_ASK_ON_TASK = managerAskOnTask(undefined);
 
 const managerAnsweredNudge = (settled: boolean) =>
   queryBuilder
@@ -393,6 +397,28 @@ const findQuietCandidates = SqlSchema.findAll({
         .where(and(QUIET_CANDIDATE_OF[subject](id), eq(task.status, TASK_STATUS.IN_PROGRESS))),
     ),
 });
+
+const findHeldByManagerAsk = SqlSchema.findAll({
+  Request: Schema.Struct({ itemId: Schema.String }),
+  Result: Schema.Struct({ taskId: Schema.String }),
+  execute: ({ itemId }) =>
+    Database.use((db) =>
+      db
+        .select({ taskId: task.id })
+        .from(task)
+        .leftJoin(taskStall, eq(taskStall.taskId, task.id))
+        .where(
+          and(
+            eq(task.status, TASK_STATUS.IN_PROGRESS),
+            exists(managerAskOnTask(eq(managerAsk.id, itemId))),
+          ),
+        ),
+    ),
+});
+
+export function tasksHeldByManagerAsk(itemId: string): TaskStallEffect<readonly string[]> {
+  return Effect.map(findHeldByManagerAsk({ itemId }), (rows) => rows.map((row) => row.taskId));
+}
 
 const ClaimedSchema = Schema.Struct({ taskId: Schema.String });
 

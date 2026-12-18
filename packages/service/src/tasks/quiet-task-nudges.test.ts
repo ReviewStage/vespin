@@ -1,23 +1,36 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { randomUUID } from "node:crypto";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import { bookAgentWakeup, deleteAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { createTask } from "@repo/database/models/task-store";
-import { taskStall, workspaceExperiment } from "@repo/database/schemas";
+import { inboxItem, taskStall, workspaceExperiment } from "@repo/database/schemas";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
-import { getTestDB, openAccount, openTaskAgent, openWorkspace } from "@repo/database/testing";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import {
+  getTestDB,
+  openAccount,
+  openManagerAgent,
+  openTaskAgent,
+  openWorkspace,
+} from "@repo/database/testing";
+import { INBOX_ASK, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Layer, Option } from "effect";
+import { Duration, Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckMoved } from "../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
+import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
 import { endedAt } from "../testing/agent-turns.js";
 
 const SWITCHED_ON = Date.UTC(2026, 11, 10, 12);
@@ -55,8 +68,79 @@ const openQuietTaskAgent = Effect.gen(function* () {
 
   if (Option.isNone(agent)) return yield* Effect.die("the agent just written is gone");
 
-  return { taskId, agent: agent.value };
+  return { owner, organizationId, taskId, agent: agent.value };
 });
+
+const managerTurnFrom = (
+  manager: { readonly userId: string; readonly conversationId: string },
+  senderAgentId: string,
+  at: number,
+) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [turn] = yield* db
+      .insert(turns)
+      .values({
+        userId: manager.userId,
+        conversationId: manager.conversationId,
+        origin: TURN_ORIGIN.TYPED,
+        status: TURN_STATUS.SETTLED,
+        queuedAt: new Date(at),
+        startedAt: new Date(at),
+        settledAt: new Date(at + MINUTE),
+      })
+      .returning({ id: turns.id });
+
+    if (turn === undefined) return yield* Effect.die("the Manager's turn was not written");
+    yield* db.insert(messages).values({
+      userId: manager.userId,
+      conversationId: manager.conversationId,
+      seq: 1,
+      turnId: turn.id,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Which base should the fix go on?" }],
+      metadata: { channel: MESSAGE_CHANNEL.TYPED },
+      placedAt: new Date(at),
+      finishedAt: new Date(at),
+      sender: MESSAGE_SENDER.AGENT,
+      senderAgentId,
+    });
+
+    return turn.id;
+  });
+
+const managerAskedIn = (
+  manager: { readonly userId: string; readonly id: string },
+  turnId: string,
+) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const item = Result.getOrThrow(
+      yield* postInboxThread(
+        { userId: manager.userId, taskId: null, agentId: manager.id },
+        {
+          key: "which-base",
+          title: "Which base?",
+          body: "The fix can go on `main` or on the release branch.",
+          ask: { type: INBOX_ASK.DO, steps: [] },
+          needsReply: false,
+        },
+      ),
+    );
+
+    const [asked] = yield* db
+      .select({ askId: inboxItem.openAskMessageId })
+      .from(inboxItem)
+      .where(eq(inboxItem.id, item.id));
+
+    if (asked?.askId == null) return yield* Effect.die("the Manager's ask is not open");
+    yield* db.update(inboxMessage).set({ turnId }).where(eq(inboxMessage.id, asked.askId));
+
+    return { itemId: item.id, askId: asked.askId };
+  });
 
 const quietChecks = (armed: readonly DueCheck[]) =>
   armed.filter((check) => check.kind === DUE_CHECK_KIND.QUIET_TASK);
@@ -141,5 +225,40 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
           assert.deepEqual(yield* nudgedAtOf(taskId), [check.dueAt]);
         }),
       ),
+  );
+
+  it.effect("is armed when its Manager's ask that held it is answered, and nudges after", () =>
+    withArmed((armed) =>
+      Effect.gen(function* () {
+        const start = SWITCHED_ON + HOUR;
+        yield* TestClock.setTime(start);
+        const { owner, organizationId, taskId, agent } = yield* openQuietTaskAgent;
+        yield* endedAt(agent, RUN_STATUS.SUCCEEDED, start);
+        const manager = yield* openManagerAgent(owner, organizationId);
+        const managerTurn = yield* managerTurnFrom(manager, agent.id, start + MINUTE);
+        yield* TestClock.setTime(start + 2 * MINUTE);
+        const { itemId, askId } = yield* managerAskedIn(manager, managerTurn);
+        const answeredAt = start + 3 * HOUR;
+        yield* TestClock.setTime(answeredAt);
+        armed.length = 0;
+
+        yield* answerInboxAsk(owner, itemId, {
+          answers: { ask: askId, reply: INBOX_REPLY.DONE },
+          text: "",
+          clientKey: randomUUID(),
+        });
+
+        expect(quietChecks(armed)).toEqual([
+          { kind: DUE_CHECK_KIND.QUIET_TASK, id: taskId, dueAt: answeredAt },
+        ]);
+
+        yield* deliveredAt(
+          { kind: DUE_CHECK_KIND.QUIET_TASK, id: taskId, dueAt: answeredAt },
+          answeredAt,
+        );
+
+        expect(yield* nudgedAtOf(taskId)).toEqual([answeredAt]);
+      }),
+    ),
   );
 });
