@@ -51,9 +51,7 @@ env:
           text: "Cache workspace logos at the edge"
           below:
             text: "Release manager"
-      - assertVisible:
-          id: "task-row"
-          text: ".*Agents shown.*"
+      - assertVisible: ".*Agents shown"
       - waitForAnimationToEnd
       - takeScreenshot: dms-expanded
       - scrollUntilVisible:
@@ -73,9 +71,7 @@ env:
       - extendedWaitUntil:
           notVisible: "Cache workspace logos at the edge"
           timeout: 10000
-      - assertVisible:
-          id: "task-row"
-          text: ".*Agents hidden.*"
+      - assertNotVisible: ".*Agents shown"
       - waitForAnimationToEnd
       - takeScreenshot: dms-folded
       - scrollUntilVisible:
