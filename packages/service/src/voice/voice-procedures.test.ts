@@ -22,7 +22,7 @@ import {
 } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Cause, type Context, Effect, Layer, Logger, Option } from "effect";
+import { Cause, type Context, Effect, Layer, Logger, Option, Schema } from "effect";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
@@ -113,8 +113,20 @@ const openAgent = (ownerId: string, workspaceId: string, said = CALL_HELD) =>
     return agentId;
   });
 
+const decodeLiveRequest = Schema.decodeUnknownSync(
+  Schema.Struct({ session: Schema.Struct({ model: Schema.String }) }),
+);
+
 const openRouter = (live: LiveAnswer = { created: true }, queue = { takes: true }) => {
-  const model = recordingHttpClient(() => liveResponse(live));
+  const sessionModels: string[] = [];
+
+  const model = recordingHttpClient(async (request) => {
+    const sent = decodeLiveRequest(JSON.parse(await new Response(request.init.body).text()));
+    sessionModels.push(sent.session.model);
+
+    return liveResponse(live);
+  });
+
   const logged: string[] = [];
   const published: VoiceCallLeaseMessage[] = [];
 
@@ -172,7 +184,7 @@ const openRouter = (live: LiveAnswer = { created: true }, queue = { takes: true 
   const open = (userId: string, agentId: string) =>
     ask(userId, "/api/voice/session", { agentId, voice: LIVE_VOICE.CEDAR, sdp: OFFER });
 
-  return { open, calls: model.requests, published, logged };
+  return { open, calls: model.requests, sessionModels, published, logged };
 };
 
 const refusal = (status: number, error: string) => ({ status, body: { error } });
@@ -203,7 +215,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
   );
 
   it.effect(
-    "a session OpenAI refused is answered unavailable, and neither the key nor the offer is logged",
+    "a session asks OpenAI for gpt-live-1.2, one OpenAI refused is answered unavailable, and neither the key nor the offer is logged",
     () =>
       Effect.gen(function* () {
         const ownerId = yield* openVoiceCaller();
@@ -213,6 +225,11 @@ it.layer(getTestDB())("the voice routes", (it) => {
 
         const answered = yield* router.open(ownerId, agentId);
 
+        assert.deepEqual(
+          router.calls.map((call) => call.pathname),
+          ["/v1/live/sessions"],
+        );
+        assert.deepEqual(router.sessionModels, ["gpt-live-1.2"]);
         assert.deepEqual(
           answered,
           refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
