@@ -313,8 +313,7 @@ env:
 - takeScreenshot: managers-face-picker
 - tapOn: "Teal"
 - assertVisible: "Teal cat"
-- tapOn:
-    id: "manager-face-save"
+- tapOn: "Done"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-face
@@ -383,8 +382,7 @@ env:
     timeout: 10000
 - takeScreenshot: managers-face-search
 - tapOn: "🦊"
-- tapOn:
-    id: "manager-face-save"
+- tapOn: "Done"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-emoji
@@ -399,8 +397,7 @@ env:
     timeout: 5000
 - takeScreenshot: managers-face-icons
 - tapOn: "Rocket"
-- tapOn:
-    id: "manager-face-save"
+- tapOn: "Done"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-icon
