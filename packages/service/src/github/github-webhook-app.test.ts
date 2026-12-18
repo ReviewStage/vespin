@@ -242,6 +242,7 @@ function environment(secret: string | undefined): HostedEnvironmentValues {
     githubWebhookSecret: secret === undefined ? undefined : Redacted.make(secret),
     providerKeyEncryptionKeys: undefined,
     titleAnthropicApiKey: undefined,
+    voiceOpenAiApiKey: undefined,
     previewApiKeys: {},
   };
 }

@@ -824,6 +824,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           githubWebhookSecret: undefined,
           providerKeyEncryptionKeys: Redacted.make(`1:${Buffer.alloc(32, 9).toString("base64")}`),
           titleAnthropicApiKey: undefined,
+          voiceOpenAiApiKey: undefined,
           previewApiKeys: {
             [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make("sk-ant-preview-stand-in-1111"),
           },
@@ -891,6 +892,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           githubWebhookSecret: undefined,
           providerKeyEncryptionKeys: AGENT_KEY_RING,
           titleAnthropicApiKey: undefined,
+          voiceOpenAiApiKey: undefined,
           previewApiKeys: {},
         });
 

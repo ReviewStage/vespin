@@ -1,6 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAgentRouting, readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
-import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
 import { spendVoiceMeter } from "@repo/database/models/quota";
 import {
   claimVoiceCallLease,
@@ -8,7 +7,6 @@ import {
   readVoiceCall,
   type VoiceCallRow,
 } from "@repo/database/models/voice-calls";
-import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { send } from "@vercel/queue";
@@ -23,16 +21,14 @@ import {
   Effect,
   Layer,
   Option,
-  type Redacted,
   Result,
   Schema,
   Stream,
 } from "effect";
 import type { HttpClient } from "effect/http";
-import { ownApiKeyOf } from "../accounts/own-api-key.js";
 import { harnessOf } from "../agents/coder-host/native-runtime.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
-import { HostedEnvironment } from "../environment.js";
+import type { HostedEnvironment } from "../environment.js";
 import { recordServerEventIn, SERVER_EVENT, voiceCallDurationOf } from "../events/server-events.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -41,6 +37,7 @@ import { closedSeconds, LIVE_SIDEBAND_EVENT, LiveSidebands, sessionGone } from "
 import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
 import { voiceCallDelegations } from "./voice-call-delegations.js";
 import type { VoiceCallHolder, VoiceCallObserver } from "./voice-call-holder.js";
+import { vespinVoiceKey } from "./voice-key.js";
 
 const MS_PER_SECOND = 1_000;
 
@@ -120,15 +117,6 @@ const endCall = Effect.fnUntraced(function* (
   });
 });
 
-const callerKey = Effect.fnUntraced(function* (callerId: string) {
-  const environment = yield* HostedEnvironment;
-  const key = yield* ownApiKeyOf(callerId, PROVIDER_KEY_PROVIDER.OPENAI, environment);
-
-  return key === undefined || key === PROVIDER_KEY_UNREADABLE
-    ? Option.none<Redacted.Redacted>()
-    : Option.some(key);
-});
-
 const claimLease = Effect.fnUntraced(function* (
   lease: VoiceCallLease,
   standing: VoiceCallRow,
@@ -162,7 +150,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
   const standing = yield* readVoiceCall(lease.callerId, lease.callId);
 
   if (Option.isNone(standing)) return VOICE_CALL_HELD.GONE;
-  const key = yield* callerKey(lease.callerId);
+  const key = yield* vespinVoiceKey;
 
   if (Option.isNone(key)) {
     yield* Effect.logWarning("a voice call's key can no longer be opened; the call is let go");
