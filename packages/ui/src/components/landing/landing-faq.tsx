@@ -31,14 +31,17 @@ export function LandingFaq({
         </div>
         <div className="ui-landing-faq-list">
           {items.map((item) => (
-            <details key={item.id} id={item.id} className="ui-landing-faq-item">
+            <details key={item.id} className="ui-landing-faq-item">
               <summary className="ui-landing-faq-question">
                 <h3 className="ui-landing-faq-name">{item.question}</h3>
                 <span className="ui-landing-faq-turn" aria-hidden="true">
                   <FoldChevronDownIcon />
                 </span>
               </summary>
-              <div className="ui-landing-faq-answer">{item.answer}</div>
+              <div className="ui-landing-faq-answer">
+                <span id={item.id} className="ui-landing-faq-anchor" />
+                {item.answer}
+              </div>
             </details>
           ))}
         </div>

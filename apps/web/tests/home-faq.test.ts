@@ -39,9 +39,11 @@ function homeMarkup(): string {
 }
 
 function itemOf(markup: string, entry: FaqEntry): string {
-  const item = new RegExp(`<details[^>]*id="${entry.id}"[^>]*>([\\s\\S]*?)</details>`).exec(markup);
+  const item = new RegExp(
+    `<details(?:(?!</details>)[\\s\\S])*?id="${entry.id}"[\\s\\S]*?</details>`,
+  ).exec(markup);
 
-  if (item === null) throw new Error(`no <details id="${entry.id}"> in the home page`);
+  if (item === null) throw new Error(`no <details> holds #${entry.id} in the home page`);
 
   return item[0];
 }
