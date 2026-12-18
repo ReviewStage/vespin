@@ -126,6 +126,10 @@ profile_args=()
 if ((hermes_profile)); then
     profile_args=(-hermesProfileSeconds "$seconds")
 fi
+if [[ -n "${REPLAY_ARM:-}" ]]; then
+    profile_args+=(-replayArm "$REPLAY_ARM")
+    echo "replay arm $REPLAY_ARM"
+fi
 launched=$(xcrun simctl launch "$udid" "$BUNDLE_ID" -authServer stub -busyAccount true ${origin[@]+"${origin[@]}"} ${profile_args[@]+"${profile_args[@]}"})
 pid=${launched##*: }
 date +%s >"$output/launched-at"

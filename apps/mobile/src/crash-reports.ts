@@ -26,6 +26,7 @@ import {
   getExtendedAppStartSpan,
   init,
   logger,
+  mobileReplayIntegration,
   nativeCrash,
   type ReactNativeClient,
   reactNativeTracingIntegration,
@@ -45,8 +46,10 @@ import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import {
+  LAUNCH_REPLAY_ARM,
   LAUNCH_SENTRY_TEST,
   launchFixtureProfile,
+  launchReplayArm,
   launchSentryTest,
 } from "./host/launch-arguments.js";
 import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
@@ -115,7 +118,16 @@ function sentryBuild(): SentryBuild {
   );
 }
 
-const reportable = sentryReportingEnabled(launchFixtureProfile() === undefined, sentryBuild().dsn);
+const REPLAY_ARM = launchReplayArm();
+
+const SENTRY_REPLAYS = REPLAY_ARM === LAUNCH_REPLAY_ARM.SENTRY;
+
+const REPLAY_MASKING = { maskAllText: true, maskAllImages: true, maskAllVectors: true } as const;
+
+const reportable = sentryReportingEnabled(
+  launchFixtureProfile() === undefined || REPLAY_ARM !== undefined,
+  sentryBuild().dsn,
+);
 
 let standing = reportable && crashReportsModule.sharesUsageData();
 
@@ -160,15 +172,18 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     tracesSampleRate: 1,
     ...(launch ? { profilesSampleRate: 1 } : undefined),
     enableUserInteractionTracing: true,
+    ...(SENTRY_REPLAYS ? { replaysSessionSampleRate: 1, replaysOnErrorSampleRate: 1 } : undefined),
     integrations: (defaults) => [
       ...defaults.flatMap((integration) => {
         if (integration.name === REPLACED_INTEGRATION.TRACING) return [tracing];
 
         return integration.name === REPLACED_INTEGRATION.SCREENS ||
-          integration.name === UNREGISTERED
+          integration.name === UNREGISTERED ||
+          integration.name === "MobileReplay"
           ? []
           : [integration];
       }),
+      ...(SENTRY_REPLAYS ? [mobileReplayIntegration(REPLAY_MASKING)] : []),
       { name: "TapNames", setup: (client) => client.on("spanStart", nameTap) },
     ],
     tracePropagationTargets: [],
@@ -224,6 +239,8 @@ function startCrashReports(): void {
   const updateId = otaUpdateId();
 
   init(sentryOptions(standing, true));
+
+  if (REPLAY_ARM !== undefined) setTag("replay_arm", REPLAY_ARM);
 
   if (updateId !== undefined) setTag(OTA_UPDATE_TAG, updateId);
   else if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);

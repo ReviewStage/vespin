@@ -10,7 +10,11 @@ import Constants from "expo-constants";
 import PostHog, { type PostHogSessionReplayConfig } from "posthog-react-native";
 import { useEffect } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
-import { launchFixtureProfile } from "./host/launch-arguments.js";
+import {
+  LAUNCH_REPLAY_ARM,
+  launchFixtureProfile,
+  launchReplayArm,
+} from "./host/launch-arguments.js";
 
 const SESSION_REPLAY_SAMPLE_RATE = 0.1;
 
@@ -34,7 +38,32 @@ function projectApiKey(): string {
   });
 }
 
+const ARM_SINK = {
+  HOST: "http://127.0.0.1:9772",
+  KEY: "phc_replay_arm",
+  ACCOUNT: "replay-arm",
+} as const;
+
+const POSTHOG_ARM = launchReplayArm() === LAUNCH_REPLAY_ARM.POSTHOG;
+
+function armClient(): PostHog {
+  const posthog = new PostHog(ARM_SINK.KEY, {
+    host: ARM_SINK.HOST,
+    captureAppLifecycleEvents: false,
+    disableSurveys: true,
+    preloadFeatureFlags: false,
+    personProfiles: "always",
+    enableSessionReplay: true,
+    sessionReplayConfig: { ...SESSION_REPLAY_CONFIG, sampleRate: 1 },
+  });
+
+  posthog.identify(ARM_SINK.ACCOUNT);
+
+  return posthog;
+}
+
 function replayClient(): PostHog | undefined {
+  if (POSTHOG_ARM) return armClient();
   const key = projectApiKey();
 
   if (key === "" || launchFixtureProfile() !== undefined) return undefined;
@@ -83,6 +112,6 @@ export function useSessionReplay(): void {
   const { data: accountId, isSuccess } = useQuery({ ...appStateQuery, select: recordedAccount });
 
   useEffect(() => {
-    if (replay !== undefined && isSuccess) followReplay(replay, accountId);
+    if (replay !== undefined && isSuccess && !POSTHOG_ARM) followReplay(replay, accountId);
   }, [accountId, isSuccess]);
 }

@@ -41,6 +41,7 @@ const LAUNCH_ARGUMENT = {
   DICTATION_POWER: "dictationPower",
   SHARE_PAGE: "sharePage",
   SENTRY_TEST: "sentryTest",
+  REPLAY_ARM: "replayArm",
   MEDIA_ORIGIN: "mediaOrigin",
 } as const;
 
@@ -326,4 +327,14 @@ export function launchSentryTest(): LaunchSentryTest | undefined {
   const named: unknown = LAUNCH[LAUNCH_ARGUMENT.SENTRY_TEST];
 
   return Object.values(LAUNCH_SENTRY_TEST).find((test) => test === named);
+}
+
+export const LAUNCH_REPLAY_ARM = { NONE: "none", SENTRY: "sentry", POSTHOG: "posthog" } as const;
+
+export type LaunchReplayArm = (typeof LAUNCH_REPLAY_ARM)[keyof typeof LAUNCH_REPLAY_ARM];
+
+export function launchReplayArm(): LaunchReplayArm | undefined {
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.REPLAY_ARM];
+
+  return Object.values(LAUNCH_REPLAY_ARM).find((arm) => arm === named);
 }
