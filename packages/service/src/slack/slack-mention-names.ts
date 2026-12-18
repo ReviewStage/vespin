@@ -122,30 +122,29 @@ const writtenPerson = Effect.fnUntraced(function* (
   });
 });
 
-function usergroupsIn(text: string, kept: (at: number) => boolean) {
-  return [...text.matchAll(SLACK_USERGROUP)].filter((match) => kept(match.index));
+function usergroupsIn(text: string) {
+  return [...text.matchAll(SLACK_USERGROUP)].filter((match) => !insideCode(text, match.index));
 }
 
 const usergroupsNamed = Effect.fnUntraced(function* (
   naming: SlackUsergroupNaming,
   texts: readonly string[],
-  kept: (text: string, at: number) => boolean = () => true,
 ) {
   const unlabeled = texts.some((text) =>
-    usergroupsIn(text, (at) => kept(text, at)).some(([, , label]) => label === undefined),
+    usergroupsIn(text).some(([, , label]) => label === undefined),
   );
 
   const handles = unlabeled ? yield* handlesOrNone(naming) : new Map<string, string>();
 
   return texts.map((text) =>
     text.replace(SLACK_USERGROUP, (mention, id: string, label: string | undefined, at: number) =>
-      kept(text, at)
-        ? writtenMention(
+      insideCode(text, at)
+        ? mention
+        : writtenMention(
             slackUsergroupMention(id),
             oneLine(label ?? handles.get(id) ?? id),
             naming.workspace,
-          )
-        : mention,
+          ),
     ),
   );
 });
@@ -154,14 +153,10 @@ export function slackUsergroupsNamed<E, R>(
   naming: Effect.Effect<SlackUsergroupNaming, E, R>,
   markdown: string,
 ): Effect.Effect<string, E, R> {
-  const kept = (text: string, at: number) => !insideCode(text, at);
-
-  if (usergroupsIn(markdown, (at) => kept(markdown, at)).length === 0) {
-    return Effect.succeed(markdown);
-  }
+  if (usergroupsIn(markdown).length === 0) return Effect.succeed(markdown);
 
   return Effect.gen(function* () {
-    const [named] = yield* usergroupsNamed(yield* naming, [markdown], kept);
+    const [named] = yield* usergroupsNamed(yield* naming, [markdown]);
 
     return named ?? markdown;
   });
