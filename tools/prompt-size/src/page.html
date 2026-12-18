@@ -241,7 +241,7 @@ function tiles() {
     const v = get(now), a = get(ago), pct = a ? Math.round((v - a) / a * 100) : 0;
     t.append(h("div", k, "k"), h("div", `${fmt(v)}`, "v"));
     const s1 = h("div", null, "s"); s1.append(document.createTextNode(`${unit()} now${n ? ` · ${n(now)} tools` : ""}`)); t.append(s1);
-    const s2 = h("div", null, "s"); s2.append(document.createTextNode(`30 days ago (${dday(Date.parse(DATA.agoDate))}): `), h("b", fmt(a)), document.createTextNode(` · ${pct >= 0 ? "+" : "−"}${Math.abs(pct)}%`)); t.append(s2);
+    const s2 = h("div", null, "s"); s2.append(document.createTextNode(`${DATA.agoFull ? "30 days ago" : "First point"} (${dday(Date.parse(DATA.agoDate))}): `), h("b", fmt(a)), document.createTextNode(` · ${pct >= 0 ? "+" : "−"}${Math.abs(pct)}%`)); t.append(s2);
     if (c) { const s3 = h("div", null, "s"); s3.append(document.createTextNode(`${cl}: `), h("b", `${c.pr ? `#${c.pr}` : c.sha} ${sgn(c.delta)} ${tokenUnit()}`), document.createTextNode(` · ${c.title}`)); t.append(s3); }
     host.append(t);
   }

@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { Option, Schema } from "effect";
+import { TOKEN_KEY_VARIABLE } from "./tokens.js";
 
 const RenderedToolSchema = Schema.Struct({
   name: Schema.String,
@@ -179,6 +180,10 @@ export function probeVersion(): string {
   return createHash("sha1").update(readFileSync(PROBE)).digest("hex").slice(0, 12);
 }
 
+function withoutTokenKey(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => name !== TOKEN_KEY_VARIABLE));
+}
+
 function run(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv) {
   return new Promise<void>((resolve) => {
     const child = spawn(command, args, { cwd, env, stdio: "ignore" });
@@ -204,7 +209,7 @@ async function renderCommit(worktree: string, sha: string, out: string): Promise
   copyFileSync(PROBE, probe);
 
   await run(path.join(worktree, "node_modules/.bin/tsx"), [probe], worktree, {
-    ...process.env,
+    ...withoutTokenKey(process.env),
     PROMPT_SIZE_OUT: out,
   });
 

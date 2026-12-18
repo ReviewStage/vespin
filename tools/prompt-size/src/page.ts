@@ -62,7 +62,7 @@ function verdict(data: PageData): string {
       ? ""
       : ` The coding agent prompt's largest single change since ${day(data.range.since)} was ${prLink(steepest.point)}, ${escaped(steepest.point.title)} (${steepest.delta >= 0 ? "+" : "−"}${count(Math.abs(steepest.delta))}).`;
 
-  return `<p class="lede"><b>Tools outweigh the prompt about ${ratio} to 1.</b> Today a coding agent gets <b>${count(prompt)} ${unit}</b> of Vespin prompt and <b>${count(tools)} ${unit}</b> of Vespin tool definitions, ${count(now.tl.coder[0])} of them loaded up front. In the last 30 days the coding agent prompt went from ${count(ago.p.coder[0])} to ${count(prompt)} (${change(ago.p.coder[0], prompt)}), the Manager prompt from ${count(ago.p.manager[0])} to ${count(now.p.manager[0])} (${change(ago.p.manager[0], now.p.manager[0])}), and the coding agent's tools from ${count(ago.t.coder[0])} to ${count(tools)} (${change(ago.t.coder[0], tools)}).${swing}</p>
+  return `<p class="lede"><b>Tools outweigh the prompt about ${ratio} to 1.</b> Today a coding agent gets <b>${count(prompt)} ${unit}</b> of Vespin prompt and <b>${count(tools)} ${unit}</b> of Vespin tool definitions, ${count(now.tl.coder[0])} of them loaded up front. ${data.agoFull ? "In the last 30 days" : `Since ${day(data.ago.date)}`} the coding agent prompt went from ${count(ago.p.coder[0])} to ${count(prompt)} (${change(ago.p.coder[0], prompt)}), the Manager prompt from ${count(ago.p.manager[0])} to ${count(now.p.manager[0])} (${change(ago.p.manager[0], now.p.manager[0])}), and the coding agent's tools from ${count(ago.t.coder[0])} to ${count(tools)} (${change(ago.t.coder[0], tools)}).${swing}</p>
 <p class="muted">Every point is a commit on <code>main</code> that changed what agents receive. Hover for the commit, its PR, and the change from the previous point. Click a point to open its PR. Tiles and this summary count ${unit}. The toggle switches the charts to characters. Made ${day(data.generatedAt)}.</p>`;
 }
 
@@ -101,7 +101,7 @@ function method(data: PageData): string {
 }
 
 export function pageHtml(data: PageData): string {
-  const json = JSON.stringify(data).replaceAll("</", "<\\/");
+  const json = JSON.stringify(data).replaceAll("<", "\\u003c");
 
   return readFileSync(TEMPLATE, "utf8")
     .replace("{{VERDICT}}", () => verdict(data))

@@ -60,6 +60,7 @@ export interface PageData {
   readonly top: readonly string[];
   readonly generatedAt: string;
   readonly agoDate: string;
+  readonly agoFull: boolean;
   readonly ago: Point;
   readonly tokens: TokenMethod;
   readonly contrib: {
@@ -305,7 +306,8 @@ export async function pageData(options: {
     points,
     top,
     generatedAt: now.toISOString(),
-    agoDate: new Date(agoTime).toISOString(),
+    agoDate: agoIndex < 0 ? ago.date : new Date(agoTime).toISOString(),
+    agoFull: agoIndex >= 0,
     ago,
     tokens: counted.method,
     contrib: {
