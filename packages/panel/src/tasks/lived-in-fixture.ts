@@ -51,7 +51,6 @@ import {
   playedTasks,
   playedTranscripts,
   playInboxAnswer,
-  storyNow,
 } from "./lived-in-player.js";
 import {
   LIVED_IN_AGENTS,
@@ -502,7 +501,7 @@ export function livedInActAnswer(
 
     return held === undefined
       ? undefined
-      : { answer: { item: settle(closedNow(held, LIVED_IN_ME_REF, storyNow())), taken: true } };
+      : { answer: { item: settle(closedNow(held, LIVED_IN_ME_REF, Date.now())), taken: true } };
   }
 
   if (kind === ACT_KIND.AGENTS_INBOX_ANSWER) {
@@ -511,7 +510,7 @@ export function livedInActAnswer(
     const held = heldItem(itemId);
 
     if (held === undefined) return undefined;
-    const item = settle(acknowledgedNow(held, LIVED_IN_ME_REF, storyNow()));
+    const item = settle(acknowledgedNow(held, LIVED_IN_ME_REF, Date.now()));
 
     if (held.status === INBOX_STATUS.OPEN) playInboxAnswer(item, []);
 
@@ -531,7 +530,7 @@ export function livedInActAnswer(
     if (heard(held, clientKey)) return { answer: { item: held } };
 
     if (answers !== undefined && !asksOpen(held, answers.ask)) return { answer: { item: held } };
-    const now = storyNow();
+    const now = Date.now();
 
     const item = settle(
       answers === undefined
@@ -554,7 +553,7 @@ export function livedInActAnswer(
       ? undefined
       : {
           answer: {
-            item: settle(takenBackNow(held, storyNow())),
+            item: settle(takenBackNow(held, Date.now())),
             outcome: INBOX_TAKE_BACK.TAKEN,
           },
         };

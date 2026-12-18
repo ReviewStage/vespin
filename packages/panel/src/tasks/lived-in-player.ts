@@ -92,8 +92,12 @@ const WORK_STARTS_MS = 1500;
 
 const MINUTE_MS = 60_000;
 
-export function storyNow(): number {
+function storyNow(): number {
   return Date.now() + played.skew;
+}
+
+function shown(at: number): number {
+  return at - played.skew;
 }
 
 function moved(): void {
@@ -124,14 +128,19 @@ function words(text: string): readonly string[] {
 
 const LINKED = /\[[^\]]*\]\([^)]*\)|https?:\/\/\S+/gu;
 
+const JOINED = /(?<=\p{L})[-\u2010\u2011]+(?=\p{L})|(?<=\bre)\s+(?=\p{L})/giu;
+
 function saysGist(text: string, gist: readonly string[]): boolean {
-  const said = words(text.replaceAll(LINKED, " "));
+  const typed = text.replaceAll(LINKED, " ");
+  const readings = [words(typed), words(typed.replaceAll(JOINED, ""))];
 
   return gist.some((phrase) => {
     const wanted = words(phrase);
 
-    return said.some((_, start) =>
-      wanted.every((each, offset) => said[start + offset]?.startsWith(each) === true),
+    return readings.some((said) =>
+      said.some((_, start) =>
+        wanted.every((each, offset) => said[start + offset]?.startsWith(each) === true),
+      ),
     );
   });
 }
@@ -277,7 +286,7 @@ interface Stage {
 
 function say(stage: Stage, step: Extract<BeatStep, { readonly kind: typeof BEAT_STEP.SAY }>): void {
   const clientKey = madeId("d");
-  const root = step.inThread === true ? stage.root : undefined;
+  const { root } = stage;
 
   addLine(stage.agentId, {
     ago: 0,
@@ -296,6 +305,12 @@ function say(stage: Stage, step: Extract<BeatStep, { readonly kind: typeof BEAT_
 
 function start(manager: string, story: StorySpec): void {
   played.started.set(story.n, { manager, story, at: storyNow() });
+  const managerId = livedInChatAgentId(manager);
+  const turn = managerId === undefined ? undefined : played.turns.get(managerId);
+
+  const idle = turn === undefined || turn.settledAt !== undefined;
+
+  if (managerId !== undefined && idle) work(managerId);
   moved();
 }
 
@@ -304,7 +319,33 @@ function finish(n: number): void {
 
   if (held === undefined) return;
   played.started.set(n, { ...held, finishedAt: storyNow() });
+
+  const managerId = livedInChatAgentId(held.manager);
+
+  const stillWorking = [...played.started.values()].some(
+    (each) => each.manager === held.manager && each.finishedAt === undefined,
+  );
+
+  if (managerId !== undefined && !stillWorking) rest(managerId);
   moved();
+}
+
+function managersClosing(stories: readonly number[]): void {
+  const now = Date.now();
+
+  for (const manager of new Set(
+    stories.flatMap((n) => {
+      const held = played.started.get(n);
+
+      return held === undefined ? [] : [held.manager];
+    }),
+  )) {
+    const managerId = livedInChatAgentId(manager);
+
+    if (managerId !== undefined) {
+      played.turns.set(managerId, { id: madeId("c"), queuedAt: now, settledAt: now });
+    }
+  }
 }
 
 function storyAgentIds(stories: readonly number[]): readonly string[] {
@@ -340,6 +381,7 @@ async function playStep(step: BeatStep, stage: Stage): Promise<void> {
 
       return;
     case BEAT_STEP.MERGE:
+      if (step.stories !== undefined) managersClosing(step.stories);
       merge(step.stories === undefined ? [stage.agentId] : storyAgentIds(step.stories));
 
       return;
@@ -421,12 +463,62 @@ export function playedRevision(): number {
   return played.revision;
 }
 
+interface ShownCache<Value> {
+  readonly revision: number;
+  readonly value: Value;
+}
+
+let shownLinesCache: ShownCache<ReadonlyMap<string, readonly LivedInChatLine[]>> = {
+  revision: -1,
+  value: new Map(),
+};
+
+function shownLines(lines: readonly LivedInChatLine[]): readonly LivedInChatLine[] {
+  const made = new Map<LivedInChatLine, LivedInChatLine>();
+
+  return lines.map((line) => {
+    const root = line.replyTo === undefined ? undefined : (made.get(line.replyTo) ?? line.replyTo);
+
+    const next: LivedInChatLine = {
+      ...line,
+      ...(line.at === undefined ? undefined : { at: shown(line.at) }),
+      ...(root === undefined ? undefined : { replyTo: root }),
+    };
+
+    made.set(line, next);
+
+    return next;
+  });
+}
+
 export function playedChatLines(): ReadonlyMap<string, readonly LivedInChatLine[]> {
-  return played.lines;
+  if (played.skew === 0) return played.lines;
+
+  if (shownLinesCache.revision === played.revision) return shownLinesCache.value;
+  const value = new Map([...played.lines].map(([agentId, lines]) => [agentId, shownLines(lines)]));
+
+  shownLinesCache = { revision: played.revision, value };
+
+  return value;
+}
+
+function shownMessage(message: InboxMessage): InboxMessage {
+  return { ...message, createdAt: shown(message.createdAt) };
+}
+
+function shownAsk(item: InboxItem): InboxItem {
+  return {
+    ...item,
+    postedAt: shown(item.postedAt),
+    updatedAt: shown(item.updatedAt),
+    ...(item.thread === undefined ? undefined : { thread: item.thread.map(shownMessage) }),
+  };
 }
 
 export function playedAsk(itemId: string): InboxItem | undefined {
-  return [...played.asks.values()].flat().find((item) => item.id === itemId);
+  const item = [...played.asks.values()].flat().find((each) => each.id === itemId);
+
+  return item === undefined ? undefined : shownAsk(item);
 }
 
 export function playedAgentInboxes(
@@ -438,13 +530,13 @@ export function playedAgentInboxes(
   return Object.fromEntries(
     [...agentIds].map((agentId) => [
       agentId,
-      [...(played.asks.get(agentId) ?? []), ...(inboxes[agentId] ?? [])],
+      [...(played.asks.get(agentId) ?? []).map(shownAsk), ...(inboxes[agentId] ?? [])],
     ]),
   );
 }
 
 export function playedItem(item: InboxItem): InboxItem {
-  const replies = played.replies.get(item.id);
+  const replies = played.replies.get(item.id)?.map(shownMessage);
   const last = replies?.at(-1);
 
   if (replies === undefined || last === undefined) return item;
@@ -511,15 +603,17 @@ function startedRows(): readonly StartedRows[] {
   if (startedCache.revision === played.revision) return startedCache.rows;
 
   const rows = [...played.started.values()].flatMap(({ manager, story, at, finishedAt }) => {
-    const built = livedInStartedStory(manager, storyAt(story, finishedAt !== undefined), at);
+    const startedAt = shown(at);
+    const doneAt = finishedAt === undefined ? undefined : shown(finishedAt);
+    const built = livedInStartedStory(manager, storyAt(story, doneAt !== undefined), startedAt);
 
     return built === undefined
       ? []
       : [
           {
             n: story.n,
-            finishedAt,
-            rows: { ...built, transcript: retimed(built.transcript, at, finishedAt) },
+            finishedAt: doneAt,
+            rows: { ...built, transcript: retimed(built.transcript, startedAt, doneAt) },
           },
         ];
   });
@@ -609,7 +703,7 @@ function mergedTasks(): ReadonlyMap<string, number> {
     [...LIVED_IN_AGENTS, ...startedRows().map(({ rows }) => rows.agent)].flatMap((agent) => {
       const at = played.merged.get(agent.id);
 
-      return at === undefined || agent.taskId === null ? [] : [[agent.taskId, at] as const];
+      return at === undefined || agent.taskId === null ? [] : [[agent.taskId, shown(at)] as const];
     }),
   );
 }

@@ -23,12 +23,14 @@ import {
   SCRIPTED_AGENT,
   SHIP_ASK_TITLE,
 } from "./lived-in-script.js";
-import type { InboxSpec } from "./lived-in-stories.js";
+import { type InboxSpec, LIVED_IN_MANAGER_KEY } from "./lived-in-stories.js";
 import { LIVED_IN_SCENARIO, type LivedInScenarioName } from "./lived-in-variant.js";
 import {
   LIVED_IN_AGENTS,
+  LIVED_IN_TASKS,
   livedInAgentInboxes,
   livedInChatAgentId,
+  livedInManagerChats,
   livedInTaskInboxes,
 } from "./lived-in-world.js";
 
@@ -36,6 +38,12 @@ const CHIEF = livedInChatAgentId(SCRIPTED_AGENT.CHIEF_OF_STAFF) ?? "";
 
 function lastWords(agentId: string): string | undefined {
   return playedChatLines().get(agentId)?.at(-1)?.text;
+}
+
+function productStatus() {
+  const product = livedInChatAgentId(LIVED_IN_MANAGER_KEY.PRODUCT);
+
+  return playedAgents(LIVED_IN_AGENTS).find((agent) => agent.id === product)?.status;
 }
 
 function chiefStatus() {
@@ -73,11 +81,14 @@ describe("the lived-in demo's scripted replies", () => {
     );
   });
 
-  it("gives an off-script message a plausible reply rather than none", async () => {
+  it("gives an off-script message a plausible reply in that message's thread", async () => {
     playChat(CHIEF, "What should we name the new office plant?", "sent-plant");
     await vi.advanceTimersByTimeAsync(30_000);
 
+    const lines = playedChatLines().get(CHIEF) ?? [];
+
     expect(LIVED_IN_OFF_SCRIPT_CHAT_REPLIES).toContain(lastWords(CHIEF));
+    expect(lines.at(-1)?.replyTo).toBe(lines.find((line) => line.clientKey === "sent-plant"));
   });
 
   it("reads a beat's gist from what was written, not from a chip's name", async () => {
@@ -149,10 +160,10 @@ describe("the lived-in demo's scripted replies", () => {
     ).toBe(PULL_REQUEST_STATE.MERGED);
   });
 
-  it("builds workspace reordering: Product starts two agents, merges the saved order on green with no ask, and brings back the rail change for Approve", async () => {
+  it("builds workspace reordering however re-order is spelled: Product starts two agents, nothing merges on its own, and both PRs come back with a recording for Approve", async () => {
     playChat(
       CHIEF,
-      "Implement drag-to-reorder workspaces in the workspace picker on the left",
+      "Implement drag to re-order workspaces in the workspace picker on the left",
       "sent-reorder",
     );
     await vi.advanceTimersByTimeAsync(6000);
@@ -171,50 +182,82 @@ describe("the lived-in demo's scripted replies", () => {
       AGENT_STATUS.RUNNING,
       AGENT_STATUS.RUNNING,
     ]);
-    expect(lastWords(CHIEF)).toMatch(/^On it\. I handed this to Product/u);
+    expect(productStatus()).toBe(AGENT_STATUS.RUNNING);
+    expect(lastWords(CHIEF)).toMatch(
+      /^On it\. I handed this to \[@Product\]\(https:\/\/vespin\.dev\/stage\/agent\//u,
+    );
     expect(playedChatLines().get(CHIEF)?.at(-1)?.replyTo).toBe(root);
-
-    await vi.advanceTimersByTimeAsync(10_000);
 
     const stateOf = (number: number) =>
       playedAgentPullRequests().find((each) => each.pullRequest.number === number)?.pullRequest
         .state;
 
-    expect(stateOf(15241)).toBe(PULL_REQUEST_STATE.MERGED);
-    expect(stateOf(15242)).toBeUndefined();
-    expect(playedChatLines().get(CHIEF)?.at(-1)).toMatchObject({
-      replyTo: root,
-      text: expect.stringMatching(/^Merged #15241 on green/u),
-    });
-    expect(
-      playedAgentInboxes(livedInAgentInboxes())[CHIEF]?.some(
-        (each) => each.title === SHIP_ASK_TITLE,
-      ),
-    ).toBe(false);
+    await vi.advanceTimersByTimeAsync(15_000);
 
-    await vi.advanceTimersByTimeAsync(10_000);
+    expect([stateOf(15241), stateOf(15242)]).toEqual([undefined, undefined]);
 
-    const posted = playedChatLines().get(CHIEF)?.at(-1);
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    const lines = playedChatLines().get(CHIEF) ?? [];
+    const posted = lines.at(-1);
+    const request = lines.find((line) => line.clientKey === "sent-reorder");
 
     const item = playedAgentInboxes(livedInAgentInboxes())[CHIEF]?.find(
       (each) => each.title === SHIP_ASK_TITLE,
     );
 
-    expect(stateOf(15242)).toBe(PULL_REQUEST_STATE.OPEN);
-    expect(posted?.replyTo).toBe(root);
+    expect([stateOf(15241), stateOf(15242)]).toEqual([
+      PULL_REQUEST_STATE.OPEN,
+      PULL_REQUEST_STATE.OPEN,
+    ]);
+    expect(productStatus()).toBe(AGENT_STATUS.COMPLETED);
+    expect(posted?.replyTo?.clientKey).toBe("sent-reorder");
+    expect(posted?.text).toContain(
+      "[@#15241 Keep each account's workspace order](https://github.com/ReviewStage/vespin/pull/15241)",
+    );
     expect(posted?.attachments?.map((file) => file.mediaType)).toEqual(["video/webm"]);
-    expect((posted?.at ?? 0) - (root?.at ?? 0)).toBeGreaterThanOrEqual(23 * 60_000);
+    expect((posted?.at ?? 0) - (request?.at ?? 0)).toBeGreaterThanOrEqual(23 * 60_000);
+    expect(Math.max(...lines.map((line) => line.at ?? 0))).toBeLessThanOrEqual(Date.now());
     expect(item?.key).toMatch(/^[0-9a-f]{8}$/u);
 
     if (item === undefined) return;
     playInboxAnswer(item, ["Approve to merge"]);
+    await vi.advanceTimersByTimeAsync(8000);
+
+    expect(stateOf(15242)).toBe(PULL_REQUEST_STATE.OPEN);
+
     await vi.advanceTimersByTimeAsync(30_000);
 
-    expect(stateOf(15242)).toBe(PULL_REQUEST_STATE.MERGED);
-    expect(playedChatLines().get(CHIEF)?.at(-1)).toMatchObject({
-      replyTo: root,
-      text: expect.stringMatching(/^Merged #15242\. Dragging workspaces in the rail ships/u),
-    });
+    expect([stateOf(15241), stateOf(15242)]).toEqual([
+      PULL_REQUEST_STATE.MERGED,
+      PULL_REQUEST_STATE.MERGED,
+    ]);
+    const merged = playedChatLines().get(CHIEF)?.at(-1);
+
+    expect(merged?.replyTo?.clientKey).toBe("sent-reorder");
+    expect(merged?.text).toMatch(/^Merged \[@#15241 /u);
+    expect(merged?.at ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(Date.now());
+  });
+});
+
+describe("the lived-in demo's seeded times", () => {
+  it("fall within the last two hours and keep the Chief of Staff's threads in order", () => {
+    const chief = livedInManagerChats(new Map())[CHIEF]?.messages ?? [];
+
+    const times = [
+      ...chief.map((message) => message.createdAt),
+      ...LIVED_IN_TASKS.flatMap((task) => [task.createdAt, task.updatedAt]),
+      ...LIVED_IN_AGENTS.map((agent) => agent.createdAt),
+    ];
+
+    const roots = chief
+      .toReversed()
+      .filter((message) => message.threadRoot === null)
+      .map((message) => message.createdAt);
+
+    expect(Math.min(...times)).toBeGreaterThanOrEqual(Date.now() - 2 * 60 * 60_000);
+    expect(Math.max(...times)).toBeLessThanOrEqual(Date.now());
+    expect(roots).toEqual(roots.toSorted((a, b) => a - b));
   });
 });
 
