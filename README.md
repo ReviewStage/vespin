@@ -41,6 +41,10 @@ Every member has a Chief of Staff: one chat that turns requests into tasks,
 starts agents on them, and follows their progress. Managers are long-lived
 agents that each own an area of your codebase and remember it between tasks.
 
+<p align="center">
+  <img src="apps/docs/images/managers-dark.png" alt="A Release manager's Overview in dark mode: two questions waiting on you, its five agents with their pull requests, its open tasks, and four pull requests, with each Manager's emoji face in the sidebar" width="800">
+</p>
+
 ### Tasks
 
 Each task gets its own agent, branch, and pull request. Agents keep the task's
@@ -56,7 +60,7 @@ Agents post a thread to your Inbox when they need a decision, a to-do, or a
 review. Answer in place and the agent continues.
 
 <p align="center">
-  <img src="apps/docs/images/inbox.png" alt="The Vespin Inbox: questions from coding agents waiting under Needs you, one open with an agent asking how long an invite link should last" width="800">
+  <img src="apps/docs/images/inbox-dark.png" alt="The Vespin Inbox in dark mode, in its Feed view: questions from coding agents and the Release manager waiting under Needs your call, the first open with an agent asking who can withdraw an invite" width="800">
 </p>
 
 ## Supported agents
