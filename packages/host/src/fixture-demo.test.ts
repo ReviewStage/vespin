@@ -75,7 +75,7 @@ describe("demoChiefChat", () => {
 
     expect(reply?.threadRoot).toBe("demo-started");
     expect(reply?.text).toBe(
-      "This is just a demo, so I can't respond here. [Continue in web](/app) / [Download for Mac](/download)",
+      "This is just a demo, so I can't respond here. [Continue in web](https://vespin.dev/app) / [Download for Mac](https://vespin.dev/download)",
     );
   });
 
