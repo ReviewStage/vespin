@@ -113,6 +113,44 @@ export function livedInTasksView(profile: string, list: ListedTasksView): Listed
   return laid;
 }
 
+const OWNED_MACHINE = /^[^']+'s /u;
+
+const LIVED_IN_FIRST_NAME = LIVED_IN_ME.name.split(" ")[0] ?? LIVED_IN_ME.name;
+
+function ownMachine<Machine extends { readonly name: string }>(machine: Machine): Machine {
+  return { ...machine, name: machine.name.replace(OWNED_MACHINE, `${LIVED_IN_FIRST_NAME}'s `) };
+}
+
+function ownHosts(
+  held: AppStateSnapshot[typeof LIVE_READ.HOSTS],
+): AppStateSnapshot[typeof LIVE_READ.HOSTS] {
+  const read = held[LIVED_IN_ME.userId];
+
+  if (read?.rows === undefined) return held;
+
+  return {
+    ...held,
+    [LIVED_IN_ME.userId]: {
+      ...read,
+      rows: { ...read.rows, hosts: read.rows.hosts.map(ownMachine) },
+    },
+  };
+}
+
+function ownModels(
+  held: AppStateSnapshot[typeof LIVE_READ.MODELS],
+): AppStateSnapshot[typeof LIVE_READ.MODELS] {
+  const read = held[LIVED_IN_ME.userId];
+  const macs = read?.rows?.macs;
+
+  if (read?.rows === undefined || macs === undefined) return held;
+
+  return {
+    ...held,
+    [LIVED_IN_ME.userId]: { ...read, rows: { ...read.rows, macs: macs.map(ownMachine) } },
+  };
+}
+
 function healthyIntegrations(
   held: AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS],
 ): AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS] {
@@ -308,6 +346,12 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
       ...state[LIVE_READ.MANAGER_CHAT],
       ...Object.fromEntries(chats.map(([agentId, rows]) => [agentId, { rows }])),
     },
+    [LIVE_READ.MANAGER_THREADS]: {
+      ...state[LIVE_READ.MANAGER_THREADS],
+      [LIVED_IN_ME.userId]: { rows: { threads: [] } },
+    },
+    [LIVE_READ.HOSTS]: ownHosts(state[LIVE_READ.HOSTS]),
+    [LIVE_READ.MODELS]: ownModels(state[LIVE_READ.MODELS]),
     [LIVE_READ.MANAGER_CHAT_THREAD]: {
       ...state[LIVE_READ.MANAGER_CHAT_THREAD],
       ...Object.fromEntries(chats.map(([agentId, rows]) => [agentId, threadReads(rows.messages)])),

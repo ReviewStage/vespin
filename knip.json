@@ -81,6 +81,16 @@
       ],
       "project": ["src/**"]
     },
+    "packages/panel": {
+      "entry": [
+        "src/ui-messages/index.ts",
+        "src/testing/index.ts",
+        "src/effect/index.ts",
+        "src/analytics/index.ts",
+        "src/tasks/tasks-fixture-loader-left-out.ts"
+      ],
+      "project": ["src/**"]
+    },
     "packages/service": {
       "ignoreDependencies": ["@orpc/shared"],
       "entry": ["src/member-mcp/coverage.ts", "src/agents/manager-coverage.ts", "scripts/*.ts"],
@@ -131,7 +141,7 @@
       "project": ["src/**"]
     },
     "tools/polish": {
-      "entry": ["polish-shots.ts", "see.ts", "tip-clips.ts", "tip-clips-check.ts"],
+      "entry": ["demo-check.ts", "polish-shots.ts", "see.ts", "tip-clips.ts", "tip-clips-check.ts"],
       "ignoreDependencies": ["playwright", "vite"]
     },
     "packages/brand": {

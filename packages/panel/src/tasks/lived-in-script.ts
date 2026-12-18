@@ -12,6 +12,11 @@ import {
   type StorySpec,
   type TranscriptSpec,
 } from "./lived-in-stories.js";
+import {
+  LIVED_IN_SCENARIO,
+  LIVED_IN_SCENARIO_NAME,
+  type LivedInScenarioName,
+} from "./lived-in-variant.js";
 
 export const BEAT_TRIGGER = {
   CHAT: "chat",
@@ -79,6 +84,13 @@ export type BeatStep =
     }
   | { readonly kind: typeof BEAT_STEP.REST; readonly after: number }
   | { readonly kind: typeof BEAT_STEP.LATER; readonly after: number; readonly minutes: number };
+
+export const STORY_CLOCK = {
+  STEPPED: "stepped",
+  REAL: "real",
+} as const;
+
+type StoryClock = (typeof STORY_CLOCK)[keyof typeof STORY_CLOCK];
 
 export interface Beat {
   readonly name: string;
@@ -231,7 +243,7 @@ const CHECK_FIRST = "Check with their agents first";
 
 const ARM_ALL = "Arm all 18";
 
-export const LIVED_IN_BEATS: readonly Beat[] = [
+const WORKSPACE_REORDER_BEATS: readonly Beat[] = [
   {
     name: "Chief of Staff hands workspace reordering to Product, which builds it in two pieces",
     when: {
@@ -319,6 +331,9 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
       },
     ],
   },
+];
+
+const STANDING_BEATS: readonly Beat[] = [
   {
     name: "Chief of Staff finds 18 PRs that could merge",
     when: {
@@ -475,6 +490,32 @@ export const LIVED_IN_BEATS: readonly Beat[] = [
     ],
   },
 ];
+
+export interface LivedInScenario {
+  readonly purpose: string;
+  readonly variant: number;
+  readonly storyClock: StoryClock;
+  readonly beats: readonly Beat[];
+}
+
+export const LIVED_IN_SCENARIOS: Readonly<Record<LivedInScenarioName, LivedInScenario>> = {
+  [LIVED_IN_SCENARIO.LAUNCH_REORDER]: {
+    purpose:
+      "The launch video: the Chief of Staff builds workspace reordering in #15241 and #15242, and the Inbox approvals answer.",
+    variant: 0,
+    storyClock: STORY_CLOCK.STEPPED,
+    beats: [...WORKSPACE_REORDER_BEATS, ...STANDING_BEATS],
+  },
+  [LIVED_IN_SCENARIO.TIP_CLIPS]: {
+    purpose:
+      "The sidebar tip clips: the standing Inbox approvals and Chief of Staff answers, on a clock that never jumps.",
+    variant: 0,
+    storyClock: STORY_CLOCK.REAL,
+    beats: STANDING_BEATS,
+  },
+};
+
+export const LIVED_IN_PLAYING: LivedInScenario = LIVED_IN_SCENARIOS[LIVED_IN_SCENARIO_NAME];
 
 export function offScriptChat(reply: string): readonly BeatStep[] {
   return [
