@@ -27,6 +27,7 @@ import {
 import type { AppStateStore, OperatorClient } from "@repo/host/client";
 import { PUSH } from "@repo/host/contract";
 import type { DesktopService } from "@repo/host/desktop-service";
+import { sharePicking, systemPickerAnswers } from "@repo/host/share-picking";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { devBuildBadge } from "@repo/settings/dev-build";
 import type { PermissionCoach } from "@repo/settings/mac-permissions";
@@ -56,7 +57,6 @@ import {
   listShareSources,
 } from "../screen-share/display-media";
 import { fixtureShareSources } from "../screen-share/fixture-sources";
-import { sharePicking, systemPickerAnswers } from "../screen-share/share-picking";
 import { CallWindow } from "../window/call-window";
 import { CallWindowPresence } from "../window/call-window-presence";
 import { drawDockIconWithBand } from "../window/dock-icon";
@@ -250,7 +250,10 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   const callLiveIn = (page: WebContents) => page === callHolder && liveCall() !== undefined;
 
   const { fixtureMode } = config.launch;
-  const fixtureSources = fixtureMode ? fixtureShareSources() : undefined;
+
+  const fixtureSources = fixtureMode
+    ? fixtureShareSources(path.join(config.resourceDirectory, "renderer", "styles.css"))
+    : undefined;
 
   const systemPicker =
     !fixtureMode && systemPickerAnswers(config.platform, process.getSystemVersion());
