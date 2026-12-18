@@ -619,7 +619,7 @@ class Fold {
   #warmHere(): boolean {
     const { warm, warmLaunch } = this.state;
 
-    return warm === true && (warmLaunch === undefined || warmLaunch === this.#context.attempt);
+    return warm === true && warmLaunch === this.#context.attempt;
   }
 
   #ended(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.ENDED }>): void {

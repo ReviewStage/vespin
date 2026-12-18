@@ -31,7 +31,7 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
-import { messages, turns } from "@repo/database/schemas/storage";
+import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
@@ -49,7 +49,7 @@ import { TURN_STATUS, valueFromJsonText, type WireRecord, type WireValue } from 
 import { sentLineId } from "@repo/wire/host-ids";
 import { noNetwork } from "@repo/wire/testing";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { Clock, Duration, Effect, ErrorReporter, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -1111,6 +1111,76 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
             [TURN_STATUS.SETTLED, null],
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "a relaunch that fails before taking its line fails the queued follow-up even when a prior warm projection recorded no warmLaunch",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.CODEX, ["Run the probe."]);
+
+        const events = (from: number, messages: readonly WireValue[]) =>
+          messages.map(
+            // SAFETY: each message is one app-server or the runner emits, written in its JSON shape.
+            (message, index) => ({ sequence: from + index, message }) as RunnerEvent,
+          );
+
+        yield* post(
+          agent.bearer,
+          events(0, [
+            { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+            notification("turn/started", { turn: { id: "turn-1" } }),
+            notification("turn/completed", { turn: { id: "turn-1", status: "completed" } }),
+            { type: RUNNER_EVENT.IDLE },
+          ]),
+        );
+
+        const db = yield* Database;
+        yield* db
+          .update(conversations)
+          .set({ nativeProjection: sql`${conversations.nativeProjection} - 'warmLaunch'` })
+          .where(eq(conversations.id, agent.target.conversationId));
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* writer.writeAwaitingLine(
+          agent.target,
+          {
+            text: "And the follow-up.",
+            clientKey: randomUUID(),
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: agent.userId },
+          },
+          Effect.succeed(true),
+        );
+
+        const relaunched = randomBytes(32).toString("base64url");
+        yield* recordAgentRunnerToken(agent.userId, agent.agentId, runnerTokenDigest(relaunched));
+        yield* post(
+          relaunched,
+          events(4, [
+            {
+              type: RUNNER_EVENT.END,
+              reason: RUNNER_END.FAILED,
+              detail: "the CLI could not start",
+            },
+          ]),
+          RECORDED_LAUNCH + 1,
+        );
+
+        const written = yield* db
+          .select({ status: turns.status, failure: turns.failure })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        expect(
+          written
+            .map((turn) => [turn.status, turn.failure])
+            .sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
+        ).toEqual([
+          [TURN_STATUS.FAILED, TURN_FAILURE.RUNNER_LOST],
+          [TURN_STATUS.SETTLED, null],
+        ]);
       }),
   );
 });
