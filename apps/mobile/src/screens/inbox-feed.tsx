@@ -299,6 +299,7 @@ function ItemCardBox({
       agentName={agentName}
       askInThread={!asked}
       inCard
+      onSent={lowerKeyboard}
     />
   );
 }
@@ -1688,7 +1689,12 @@ function ManagerThreadCard({
             onOpenThread={open}
             box={(press, asked) =>
               asked === undefined ? (
-                <ChatThreadBox key={rootId} agentId={agentId} root={rootId} />
+                <ChatThreadBox
+                  key={rootId}
+                  agentId={agentId}
+                  root={rootId}
+                  onSent={lowerKeyboard}
+                />
               ) : (
                 <ManagerAskBox
                   key={asked.item.id}

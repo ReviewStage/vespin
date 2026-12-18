@@ -117,7 +117,7 @@ import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
-import { answerEditHead, threadAskHead } from "./inbox-ask.js";
+import { afterSent, answerEditHead, threadAskHead } from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 
 const NO_CHAT: AppManagerChat = { messages: [] };
@@ -147,9 +147,11 @@ function ChatThreadComposer({
   inCard = false,
   replies,
   onUnarchive,
+  onSent,
 }: {
   readonly composer: ReturnType<typeof useAgentComposer>;
   readonly onUnarchive?: (() => Promise<boolean>) | undefined;
+  readonly onSent?: (() => void) | undefined;
   readonly note: string | undefined;
   readonly replies?: ReactNode | undefined;
   readonly inCard?: boolean | undefined;
@@ -170,10 +172,12 @@ function ChatThreadComposer({
     onWords: composer.onWords,
     sendable: composer.sendable,
     sendHeld: composer.sendHeld,
-    onSend:
+    onSend: afterSent(
       onUnarchive === undefined
         ? composer.send
         : (words: string) => onUnarchive().then((took) => took && composer.send(words)),
+      onSent,
+    ),
     sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     onAdd: composer.attach,
     dictation: dictated.dictation,
@@ -194,9 +198,11 @@ function ChatThreadComposer({
 export function ChatThreadBox({
   agentId,
   root,
+  onSent,
 }: {
   readonly agentId: string;
   readonly root: string;
+  readonly onSent?: (() => void) | undefined;
 }) {
   const agent = useFollowedAgent(agentId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
@@ -232,6 +238,7 @@ export function ChatThreadBox({
       inCard
       replies={refused.length === 0 ? undefined : refused}
       onUnarchive={onUnarchive}
+      onSent={onSent}
     />
   );
 }
