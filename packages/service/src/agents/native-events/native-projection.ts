@@ -241,6 +241,7 @@ export type NativeWrite =
       readonly detail: string;
       readonly expected: boolean;
       readonly refused: boolean;
+      readonly unopened?: true;
     }
   | { readonly kind: typeof NATIVE_WRITE.RETRY; readonly turnId: string; readonly replay?: true }
   | { readonly kind: typeof NATIVE_WRITE.WAIT; readonly turnId: string; readonly until: number }
@@ -600,18 +601,26 @@ class Fold {
 
   #endedTurn(
     moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.ENDED }>,
-  ): { readonly turn: Turn; readonly openedForEnd: boolean } | undefined {
+  ):
+    | { readonly turn: Turn; readonly openedForEnd: boolean }
+    | { readonly unopened: string }
+    | undefined {
     const held = this.state.turn;
 
     if (held !== undefined) return { turn: held, openedForEnd: false };
 
     if (moment.launchFailed !== true || this.#warmHere()) return undefined;
+    const queued = this.#context.queuedTurnId;
 
-    if (this.#context.queuedTurnId === undefined) {
+    if (queued === undefined) {
       this.#context.report(`A launch with no turn under way ended: ${moment.detail ?? "failed"}`);
 
       return undefined;
     }
+
+    const { refused, sessionLost } = this.state;
+
+    if (refused !== true && sessionLost !== true) return { unopened: queued };
 
     return { turn: this.turn(), openedForEnd: true };
   }
@@ -640,6 +649,22 @@ class Fold {
       moment.warm === true ? { ...cold, warm: true, warmLaunch: this.#context.attempt } : cold;
 
     if (ended === undefined) return;
+
+    if ("unopened" in ended) {
+      const detail = [moment.detail, rateLimit].filter((word) => word !== undefined).join("; ");
+      this.writes.push({
+        kind: NATIVE_WRITE.FAILED,
+        turnId: ended.unopened,
+        failure: TURN_FAILURE.RUNNER_LOST,
+        detail,
+        expected: rateLimit !== undefined,
+        refused: false,
+        unopened: true,
+      });
+
+      return;
+    }
+
     let turn = this.#closed(ended.turn);
 
     if (this.#replayed(turn, moment.ending, launchSessionLost === true)) return;
