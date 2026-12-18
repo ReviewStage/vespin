@@ -196,7 +196,7 @@ export interface ElectronApplication {
   process(): ChildProcess;
 }
 
-export interface BrowserLaunchOptions {
+interface BrowserLaunchOptions {
   readonly args?: readonly string[];
 }
 
