@@ -1,6 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { readAutomation } from "@repo/database/models/automation-store";
+import { readCommentThreadHome } from "@repo/database/models/description-comments";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
@@ -26,6 +27,7 @@ import {
   type WireValue,
   wireUuidSchema,
 } from "../core.js";
+import { readInboxItemHome } from "../inbox/inbox-store.js";
 import { missedLinksWords } from "./link-rule.js";
 
 const LINK_MISS = {
@@ -34,6 +36,8 @@ const LINK_MISS = {
   AGENT: "no agent of this workspace has that id",
   PERSON: "no member of this workspace has that id",
   AUTOMATION: "no automation of this workspace you can open has that id",
+  THREAD: "no thread of this workspace you can open has that id",
+  COMMENT: "no comment thread on that task you can open has that id",
 } as const;
 
 type LinkMiss = (typeof LINK_MISS)[keyof typeof LINK_MISS];
@@ -121,6 +125,20 @@ const automationStands = ({ userId, workspaceId }: LinkSender, automationId: str
       )
     : Effect.succeed(false);
 
+const threadStands = ({ userId, workspaceId }: LinkSender, itemId: string) =>
+  isUuid(itemId)
+    ? Effect.map(
+        readInboxItemHome(userId, itemId),
+        Option.exists((home) => home.workspaceId === workspaceId),
+      )
+    : Effect.succeed(false);
+
+const commentStands = ({ userId, workspaceId }: LinkSender, threadId: string, taskId: string) =>
+  Effect.map(
+    readCommentThreadHome(userId, threadId, workspaceId),
+    Option.exists((home) => home.taskId === taskId),
+  );
+
 const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestination): PlaceRead =>
   Effect.gen(function* () {
     if (place.kind === LINK_DESTINATION.PAGE) return yield* pageRead(sender, place);
@@ -129,11 +147,14 @@ const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestina
     if (place.kind === LINK_DESTINATION.COMMENT && onPage !== undefined) {
       const page = yield* pageRead(sender, onPage);
 
-      return Result.map(page, (read) =>
-        read.kind === LINK_DESTINATION.PAGE && "taskId" in read
-          ? { ...place, taskId: read.taskId }
-          : read,
-      );
+      if (Result.isFailure(page)) return page;
+      const read = page.success;
+
+      if (read.kind !== LINK_DESTINATION.PAGE || !("taskId" in read)) return page;
+
+      return (yield* commentStands(sender, place.threadId, read.taskId))
+        ? Result.succeed({ ...place, taskId: read.taskId })
+        : Result.fail(LINK_MISS.COMMENT);
     }
 
     const writtenTaskId = "taskId" in place ? place.taskId : undefined;
@@ -169,6 +190,17 @@ const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestina
       !(yield* automationStands(sender, read.automationId))
     ) {
       return Result.fail(LINK_MISS.AUTOMATION);
+    }
+
+    if (read.kind === LINK_DESTINATION.INBOX_ITEM && !(yield* threadStands(sender, read.itemId))) {
+      return Result.fail(LINK_MISS.THREAD);
+    }
+
+    if (
+      read.kind === LINK_DESTINATION.COMMENT &&
+      !(yield* commentStands(sender, read.threadId, read.taskId))
+    ) {
+      return Result.fail(LINK_MISS.COMMENT);
     }
 
     return Result.succeed(read);
