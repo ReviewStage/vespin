@@ -9,7 +9,7 @@ import {
   type TasksPageAnswer,
   type TasksPageParams,
 } from "@repo/features/tasks-view";
-import { APP_SETTING_DEFAULTS, EXPERIMENT } from "@repo/settings";
+import { APP_SETTING_DEFAULTS, EXPERIMENT, type Experiment } from "@repo/settings";
 import { ACT_KIND } from "./acts.js";
 import { type AppStateSnapshot, RUN_PROFILE, type RunProfile } from "./app-state.js";
 import type { PortActKind } from "./contract/kinds.js";
@@ -115,6 +115,7 @@ export const FIXTURE_STAGE = {
   TIPS: "tips",
   OFFLINE: "offline",
   USAGE_ACTIVITY_UNREAD: "usage-activity-unread",
+  SCREEN_SHARE: "screen-share",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
@@ -182,20 +183,22 @@ function applyThreadDraft(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
-function applyTips(state: AppStateSnapshot): AppStateSnapshot {
-  const settings = state.settings ?? {
-    stored: APP_SETTING_DEFAULTS,
-    experiments: {},
-    accountRead: true,
-  };
-
-  return {
-    ...state,
-    settings: {
-      ...settings,
+function withExperiment(experiment: Experiment): (state: AppStateSnapshot) => AppStateSnapshot {
+  return (state) => {
+    const settings = state.settings ?? {
+      stored: APP_SETTING_DEFAULTS,
+      experiments: {},
       accountRead: true,
-      experiments: { ...settings.experiments, [EXPERIMENT.TIPS]: true },
-    },
+    };
+
+    return {
+      ...state,
+      settings: {
+        ...settings,
+        accountRead: true,
+        experiments: { ...settings.experiments, [experiment]: true },
+      },
+    };
   };
 }
 
@@ -214,7 +217,13 @@ export const FIXTURE_STAGES = {
     name: FIXTURE_STAGE.TIPS,
     profiles: [RUN_PROFILE.TASKS, RUN_PROFILE.PERSON, RUN_PROFILE.INBOX],
     description: "Show the sidebar's tip card at once, from the first tip in the list",
-    apply: applyTips,
+    apply: withExperiment(EXPERIMENT.TIPS),
+  },
+  [FIXTURE_STAGE.SCREEN_SHARE]: {
+    name: FIXTURE_STAGE.SCREEN_SHARE,
+    profiles: [RUN_PROFILE.AGENT_VOICE],
+    description: "Turn on screen sharing on calls, so a call started here offers to share a window",
+    apply: withExperiment(EXPERIMENT.SCREEN_SHARE),
   },
   [FIXTURE_STAGE.OFFLINE]: {
     name: FIXTURE_STAGE.OFFLINE,

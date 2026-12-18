@@ -83,6 +83,7 @@ import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/cont
 import { FIXTURE_IDS, FIXTURE_MANAGER_PAGE, FIXTURE_PAGE } from "@repo/host/fixture-stage";
 import { agentTab, changesTab, fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
+import { loopbackVoiceOpen } from "./agent-call-fixture.js";
 import { longRunHold, longRunPicture, longRunTranscript } from "./agent-long-run-fixture.js";
 import { voiceLiveHold, voiceLiveTranscript, voiceTranscript } from "./agent-voice-fixture.js";
 import { NO_PULL_REQUESTS_KEPT, withPullRequest } from "./by-pull-request.js";
@@ -1202,7 +1203,11 @@ const STAGED_SHARE: StagedShare = {
 type StagedAnswer<Kind extends PortActKind> = (
   payload: PortActPayload<Kind>,
   stage: AgentStage,
-) => PortActResult<Kind>;
+) => PortActResult<Kind> | Promise<PortActResult<Kind>>;
+
+export interface StagedActAnswer {
+  readonly answer: PortActResult<PortActKind> | Promise<PortActResult<PortActKind>>;
+}
 
 type StagedAnswers = { readonly [Kind in PortActKind]?: StagedAnswer<Kind> };
 
@@ -1239,6 +1244,7 @@ const ANSWERS: StagedAnswers = {
     ],
   }),
   [ACT_KIND.AGENTS_PORTS]: () => ({ running: true, ports: [3000, 5173] }),
+  [ACT_KIND.VOICE_OPEN]: ({ sdp }) => loopbackVoiceOpen(sdp),
   [ACT_KIND.AGENTS_PORT_SHARED]: () => ({ shared: STAGED_SHARE.shared }),
   [ACT_KIND.AGENTS_PORT_SHARE]: ({ port }) => {
     const url = `https://sb-relay-${port}.vercel.run`;
@@ -1691,7 +1697,7 @@ export function agentActAnswer(
   profile: string,
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
-): { readonly answer: PortActResult<PortActKind> } | undefined {
+): StagedActAnswer | undefined {
   const stage = AGENT_STAGES.get(profile);
 
   if (stage === undefined) return undefined;

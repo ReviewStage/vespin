@@ -47,6 +47,7 @@ import {
   agentSidePanel,
   agentTasksView,
   FIXTURE_AGENT_ID,
+  type StagedActAnswer,
 } from "./agent-fixture.js";
 import {
   automationsAppState,
@@ -577,7 +578,7 @@ export function fixtureActAnswer(
   run: { readonly profile: string; readonly fixtureStage?: string | undefined },
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
-): { readonly answer: PortActResult<PortActKind> } | undefined {
+): StagedActAnswer | undefined {
   if (fixtureStageUnanswered(run, kind)) return undefined;
 
   return (
