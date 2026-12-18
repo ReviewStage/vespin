@@ -1,4 +1,4 @@
-import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { EXCESS_KEYS, unparsedWire, type WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Result, Schema, Stream } from "effect";
@@ -21,6 +21,11 @@ const LIVE_CLIENT_EVENT = {
 const LIVE_APPEND_MAX_BYTES = 500;
 
 const REPLY_MAX_APPENDS = 4;
+
+const HANDOFF_LABEL = {
+  DEVELOPER: "The developer said:",
+  VOICE: "The call's voice assistant, which sees any screen the developer shares, said:",
+} as const;
 
 export const VOICE_INPUT = {
   LIVE: "live",
@@ -158,6 +163,7 @@ interface VoiceState {
   readonly handedOn: ReadonlySet<string>;
   readonly heard: readonly Line[];
   readonly voiced: Line | undefined;
+  readonly described: readonly Line[];
   readonly open: EachSpeaker;
   readonly sealed: EachSpeaker;
   readonly working: boolean;
@@ -284,7 +290,13 @@ function growingLine(state: VoiceState, speaker: VoiceSpeaker): Line | undefined
 }
 
 function withLine(state: VoiceState, line: Line, opened: boolean): VoiceState {
-  if (line.speaker === VOICE_SPEAKER.VOICE) return { ...state, voiced: line };
+  if (line.speaker === VOICE_SPEAKER.VOICE) {
+    const described = opened
+      ? [...state.described, line]
+      : state.described.map((kept) => (kept.id === line.id ? line : kept));
+
+    return { ...state, voiced: line, described };
+  }
 
   return { ...state, heard: opened ? [...state.heard, line] : [...state.heard.slice(0, -1), line] };
 }
@@ -377,12 +389,41 @@ function heardFragment(state: VoiceState, delta: TranscriptDelta): Step {
   ];
 }
 
+function describedWithin(lines: readonly Line[], maxChars: number): string {
+  const kept: string[] = [];
+  let room = maxChars;
+
+  for (const line of lines.toReversed()) {
+    const text = line.recorded;
+
+    if (text === "") continue;
+
+    if (text.length + 1 > room) {
+      if (kept.length === 0) kept.push(`${ELLIPSIS}${text.slice(text.length - room + 1)}`);
+      break;
+    }
+
+    kept.push(text);
+    room -= text.length + 1;
+  }
+
+  return kept.toReversed().join(" ");
+}
+
+function handoffText(said: string, described: string): string {
+  if (described === "") return said;
+  const voice = `${HANDOFF_LABEL.VOICE} ${described}`;
+
+  return said === "" ? voice : `${HANDOFF_LABEL.DEVELOPER} ${said}\n\n${voice}`;
+}
+
 function delegated(state: VoiceState, delegationId: string): Step {
   if (state.handedOn.has(delegationId)) return stood(state);
   const closed = { ...state, open: { ...state.open, [VOICE_SPEAKER.CALLER]: false } };
 
   const lines = closed.heard.filter((line) => line.recorded !== "");
-  const text = lines.map((line) => line.recorded).join(" ");
+  const said = lines.map((line) => line.recorded).join(" ");
+  const text = handoffText(said, describedWithin(closed.described, AGENT_BOUNDS.MAX_MESSAGE_CHARS));
 
   if (text === "") {
     return [
@@ -396,7 +437,7 @@ function delegated(state: VoiceState, delegationId: string): Step {
   }
 
   const message = { text, delegationId, lines: lines.map((line) => line.id) };
-  const taken = { ...closed, heard: [] };
+  const taken = { ...closed, heard: [], described: [] };
 
   if (state.working) {
     return [
@@ -487,6 +528,7 @@ function startedVoiceLoop(start: VoiceCallStart): VoiceState {
 
   const newest = start.lines.at(-1);
   const voiced = named.findLast((line) => line.speaker === VOICE_SPEAKER.VOICE);
+  const sinceHandoff = start.lines.slice(start.lines.findLastIndex((line) => line.delegated) + 1);
 
   return {
     lineId: start.lineId,
@@ -501,6 +543,11 @@ function startedVoiceLoop(start: VoiceCallStart): VoiceState {
         start.lines.some((stored) => stored.id === line.id && !stored.delegated),
     ),
     voiced,
+    described: sinceHandoff.flatMap((line) =>
+      line.speaker === VOICE_SPEAKER.VOICE && line.eventId !== undefined
+        ? [storedLine(line, line.eventId)]
+        : [],
+    ),
     open:
       newest === undefined || newest.delegated
         ? NO_SPEAKER
