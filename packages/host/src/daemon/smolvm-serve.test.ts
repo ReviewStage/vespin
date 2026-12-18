@@ -117,12 +117,12 @@ describe("smolvmServeInstalled", () => {
   );
 
   it.effect(
-    "keeps VM files in the chosen folder, and refuses rather than making it when it is gone",
+    "keeps VM files in the chosen folder, by its exact name, and refuses rather than making it when it is gone",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const stateRoot = yield* temporaryDirectoryScoped();
-        const drive = path.join(stateRoot, "drive");
+        const drive = path.join(stateRoot, "drive ");
         yield* engineShipped(stateRoot);
         yield* fileSystem.makeDirectory(path.join(stateRoot, "smolvm"), { recursive: true });
         yield* fileSystem.writeFileString(

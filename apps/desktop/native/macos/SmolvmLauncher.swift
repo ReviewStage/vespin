@@ -13,6 +13,7 @@ private let ROOTFS = "agent-rootfs"
 private let DOCKER = "docker"
 private let CACHE_DISKS = "cache-disks"
 private let VM_FOLDER = "vm-folder"
+private let VM_FOLDER_END = "\n"
 private let VM_FOLDER_CHECK = "check-vm-folder"
 private let VM_FOLDER_VOLUMES: Set<String> = ["apfs"]
 private let VM_FOLDER_MISSING = "missing"
@@ -40,8 +41,11 @@ private func refused(_ words: String) -> Never {
 
 private func chosenVmFolder(_ state: String) -> String? {
     let record = (state as NSString).appendingPathComponent(VM_FOLDER)
-    guard let kept = try? String(contentsOfFile: record, encoding: .utf8) else { return nil }
-    let folder = kept.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard FileManager.default.fileExists(atPath: record) else { return nil }
+    guard let kept = try? String(contentsOfFile: record, encoding: .utf8) else {
+        standingRefused("cannot read \(record)")
+    }
+    let folder = kept.hasSuffix(VM_FOLDER_END) ? String(kept.dropLast(VM_FOLDER_END.count)) : kept
     return folder.hasPrefix("/") ? folder : nil
 }
 
@@ -58,7 +62,9 @@ private func vmFolderRefusal(_ folder: String) -> [String]? {
     guard FileManager.default.fileExists(atPath: folder, isDirectory: &directory), directory.boolValue else {
         return [VM_FOLDER_MISSING]
     }
-    guard let type = volumeType(folder) else { return [VM_FOLDER_UNREADABLE] }
+    guard let type = volumeType(folder), access(folder, R_OK | W_OK | X_OK) == 0 else {
+        return [VM_FOLDER_UNREADABLE]
+    }
     return VM_FOLDER_VOLUMES.contains(type) ? nil : [VM_FOLDER_VOLUME, type]
 }
 
@@ -68,12 +74,15 @@ private func vmFolderChecked(_ folder: String) -> Never {
     exit(EX_CONFIG)
 }
 
-private func vmFolderStanding(_ folder: String) {
-    guard let refusal = vmFolderRefusal(folder) else { return }
-    FileHandle.standardError.write(
-        Data("vespin-host-smolvm: will not keep VM files in \(folder): \(refusal.joined(separator: " "))\n".utf8))
+private func standingRefused(_ words: String) -> Never {
+    FileHandle.standardError.write(Data("vespin-host-smolvm: \(words)\n".utf8))
     sleep(REFUSED_PAUSE)
     exit(EX_CONFIG)
+}
+
+private func vmFolderStanding(_ folder: String) {
+    guard let refusal = vmFolderRefusal(folder) else { return }
+    standingRefused("will not keep VM files in \(folder): \(refusal.joined(separator: " "))")
 }
 
 private func servedEngine(_ state: String) -> String {

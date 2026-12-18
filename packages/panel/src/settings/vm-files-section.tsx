@@ -102,21 +102,23 @@ function VmFilesRows({ vmFiles }: { vmFiles: AppThisMacVmFiles }): React.JSX.Ele
 
   const movingAct = useConfirmAct(moving, {
     send: () =>
-      asked === undefined ? Promise.resolve() : sendMove({ folder: asked.folder, deleteOld }),
+      asked === undefined
+        ? Promise.resolve()
+        : sendMove({ folder: asked.folder, deleteOld }).then((answer) => {
+            if ("oldLeft" in answer && answer.oldLeft !== undefined) {
+              showToast({
+                words: WORDS.OLD_LEFT,
+                detail: answer.oldLeft,
+                tone: STATUS_TONE.ATTENTION,
+              });
+            }
+          }),
     answered: (answer) => {
       if ("failure" in answer) {
         return {
           status: ACTION_RESULT_STATUS.REJECTED,
           reason: answer.refused === undefined ? WORDS.MOVE_FAILED : refusedWords(answer.refused),
         };
-      }
-
-      if (answer.oldLeft !== undefined) {
-        showToast({
-          words: WORDS.OLD_LEFT,
-          detail: answer.oldLeft,
-          tone: STATUS_TONE.ATTENTION,
-        });
       }
 
       return ACCEPTED;

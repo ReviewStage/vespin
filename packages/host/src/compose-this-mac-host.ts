@@ -203,7 +203,10 @@ export function composeThisMacHost(
 
     const vmFilesRead = Effect.gen(function* () {
       if (!host.runsHost || !host.registers) return undefined;
-      const kept = yield* host.vmFiles;
+      const read = yield* Effect.option(host.vmFiles);
+
+      if (Option.isNone(read)) return undefined;
+      const kept = read.value;
 
       if (!kept.chosen) return { folder: kept.folder, chosen: false };
       const refused = yield* vmFolderRefused(kept.folder);
@@ -587,27 +590,51 @@ export function composeThisMacHost(
             if (refused !== undefined) return { ...UNDONE, refused };
           }
 
-          const before = yield* host.vmFiles;
+          const before = yield* host.vmFiles.pipe(
+            Effect.mapError(
+              (failure): FailedStep => ({
+                step: "read the folder for VM files",
+                reason: failure.message,
+              }),
+            ),
+          );
 
           if (before.chosen ? before.folder === folder : folder === null) return DONE;
-          const status = yield* host.status;
+          const device = yield* readHostDevice(host.stateRoot);
 
-          if (
-            status === THIS_MAC_AGENT_STATUS.ENABLED ||
-            status === THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL
-          ) {
-            yield* unregistered;
-          }
+          if (Option.isSome(device) && !ownService(device.value)) return UNDONE;
+          const record = Option.filter(device, (kept) => kept.refused !== true);
 
-          const vmsStopped = yield* vmsReleased(HOST_VMS_COMMAND.STOP);
+          if (Option.isSome(record) && !(yield* accountOwns(record.value))) return UNDONE;
 
-          const moved = yield* host.vmFilesMoved({
-            folder: folder ?? undefined,
-            deleteOld,
-            vmsStopped,
-          });
+          const moved = yield* Effect.gen(function* () {
+            const status = yield* host.status;
 
-          MutableRef.update(turns, (count) => count + 1);
+            if (
+              status === THIS_MAC_AGENT_STATUS.ENABLED ||
+              status === THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL
+            ) {
+              yield* unregistered;
+            }
+
+            const vmsStopped = yield* vmsRanReported(HOST_VMS_COMMAND.STOP);
+            const serve = yield* host.serveUnregistered;
+
+            if (Result.isFailure(serve)) {
+              return yield* Effect.fail<FailedStep>({
+                step: "stop this Mac's VM service",
+                reason: serve.failure,
+              });
+            }
+
+            return yield* host.vmFilesMoved({
+              folder: folder ?? undefined,
+              deleteOld,
+              vmsStopped,
+            });
+          }).pipe(
+            Effect.ensuring(Effect.sync(() => MutableRef.update(turns, (count) => count + 1))),
+          );
 
           if (Result.isFailure(moved)) {
             return yield* Effect.fail<FailedStep>({

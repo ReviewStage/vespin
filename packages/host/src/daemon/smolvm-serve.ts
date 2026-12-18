@@ -120,11 +120,17 @@ export function smolvmPlaces(stateRoot: string, chosenVmFolder?: string): Smolvm
   };
 }
 
+export const VM_FOLDER_END = "\n";
+
 export const chosenVmFolderRead = Effect.fnUntraced(function* (stateRoot: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const record = smolvmPlaces(stateRoot).vmFolderRecord;
-  const kept = yield* Effect.orElseSucceed(fileSystem.readFileString(record), () => "");
-  const folder = kept.trim();
+
+  const kept = yield* fileSystem
+    .readFileString(record)
+    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed("")));
+
+  const folder = kept.endsWith(VM_FOLDER_END) ? kept.slice(0, -VM_FOLDER_END.length) : kept;
 
   return path.isAbsolute(folder) ? folder : undefined;
 });

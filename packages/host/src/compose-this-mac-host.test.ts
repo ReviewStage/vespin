@@ -362,7 +362,7 @@ const STANDING = { deviceId: KEPT_ID, deviceSecret: OLD_SECRET, serviceOrigin: S
 const ANOTHER_ACCOUNTS = { failure: "not-found", anotherAccount: true } as const;
 
 it.effect(
-  "moving VM files restarts this Mac's host on the chosen folder and deletes only the old VM files, where a folder macOS can't hold them, or another name for the same folder, changes nothing",
+  "moving VM files restarts this Mac's host on the chosen folder and deletes only the old VM files, where a folder macOS can't hold them, or another name for the same folder, changes nothing, and one inside the old says its files were kept",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -427,6 +427,18 @@ it.effect(
         expect(yield* chosenVmFolderRead(stateRoot)).toBeUndefined();
         expect(yield* fileSystem.exists(driveDisk)).toBe(false);
         expect(yield* fileSystem.readFileString(kept)).toBe("the member's own");
+
+        const inner = join(stateRoot, "smolvm", "inner");
+
+        yield* fileSystem.makeDirectory(inner);
+        yield* fileSystem.makeDirectory(dirname(oldDisk), { recursive: true });
+        yield* fileSystem.writeFileString(oldDisk, "disk");
+
+        expect(yield* mac.moveVmFiles(inner, true)).toEqual({
+          done: true,
+          oldLeft: "the old folder holds the new one, so its files were kept",
+        });
+        expect(yield* fileSystem.exists(oldDisk)).toBe(true);
       }).pipe(Effect.provide(FILES)),
     ),
 );

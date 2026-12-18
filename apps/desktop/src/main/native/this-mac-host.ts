@@ -94,6 +94,7 @@ const completed = (
       const handle = yield* ChildProcess.make(command, [...args], {
         stdin: input === undefined ? "ignore" : Stream.make(new TextEncoder().encode(input)),
         ...(env === undefined ? undefined : { env: { ...env }, extendEnv: true }),
+        ...(within === INSTALL_WITHIN ? undefined : { forceKillAfter: KILL_GRACE }),
       });
 
       const [, said, code] = yield* Effect.all(

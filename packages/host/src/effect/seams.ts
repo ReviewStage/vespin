@@ -26,6 +26,7 @@ import {
 } from "effect";
 import type { FileSystem } from "effect/FileSystem";
 import type { HttpClient } from "effect/http/HttpClient";
+import type { PlatformError } from "effect/PlatformError";
 import type { ChildProcessSpawner } from "effect/process";
 import type { AccountSourceSeam } from "../account-source.js";
 import type { ComputerUseHelperSeam } from "../computer-use-helper.js";
@@ -268,7 +269,10 @@ export interface ThisMacHostSeam {
   ) => Effect.Effect<Result.Result<void, string>, never, ChildProcessSpawner.ChildProcessSpawner>;
   readonly serveUnregistered: Effect.Effect<Result.Result<void, string>>;
   readonly vmFolderAsked: Effect.Effect<string | undefined>;
-  readonly vmFiles: Effect.Effect<{ readonly folder: string; readonly chosen: boolean }>;
+  readonly vmFiles: Effect.Effect<
+    { readonly folder: string; readonly chosen: boolean },
+    PlatformError
+  >;
   readonly vmFilesMoved: (input: {
     readonly folder: string | undefined;
     readonly deleteOld: boolean;

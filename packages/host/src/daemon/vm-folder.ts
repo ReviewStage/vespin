@@ -7,17 +7,23 @@ import {
   type SmolvmPlaces,
   smolvmPlaces,
   smolvmPlacesRead,
+  VM_FOLDER_END,
 } from "./smolvm-serve.js";
 
 const PARTIAL = ".partial";
 
 const VMS_NOT_STOPPED = "its VMs did not stop, so their files were kept";
 
+const OVERLAP = { SAME: "same", NESTED: "nested", APART: "apart" } as const;
+
+const NESTED = "the old folder holds the new one, so its files were kept";
+
 const UNRESOLVED = "its folder could not be read, so its files were kept";
 
 const vmFilesResolved = Effect.fnUntraced(function* (places: SmolvmPlaces) {
   const fileSystem = yield* FileSystem.FileSystem;
 
+  if (yield* fileSystem.exists(places.vmFiles)) return yield* fileSystem.realPath(places.vmFiles);
   const holder = yield* fileSystem.realPath(path.dirname(places.vmFiles));
 
   return path.join(holder, path.basename(places.vmFiles));
@@ -26,10 +32,11 @@ const vmFilesResolved = Effect.fnUntraced(function* (places: SmolvmPlaces) {
 const vmFilesOverlap = Effect.fnUntraced(function* (one: SmolvmPlaces, other: SmolvmPlaces) {
   const [first, second] = yield* Effect.all([vmFilesResolved(one), vmFilesResolved(other)]);
 
-  const within = (inner: string, outer: string) =>
-    inner === outer || inner.startsWith(`${outer}${path.sep}`);
+  const within = (inner: string, outer: string) => inner.startsWith(`${outer}${path.sep}`);
 
-  return within(first, second) || within(second, first);
+  if (first === second) return OVERLAP.SAME;
+
+  return within(first, second) || within(second, first) ? OVERLAP.NESTED : OVERLAP.APART;
 });
 
 const chosenVmFolderWritten = Effect.fnUntraced(function* (
@@ -41,7 +48,7 @@ const chosenVmFolderWritten = Effect.fnUntraced(function* (
   if (folder === undefined) return yield* fileSystem.remove(places.vmFolderRecord, { force: true });
   yield* fileSystem.makeDirectory(places.state, { recursive: true });
   const written = `${places.vmFolderRecord}${PARTIAL}`;
-  yield* fileSystem.writeFileString(written, `${folder}\n`);
+  yield* fileSystem.writeFileString(written, `${folder}${VM_FOLDER_END}`);
   yield* fileSystem.rename(written, places.vmFolderRecord);
 });
 
@@ -75,7 +82,9 @@ export const vmFilesMoved = Effect.fnUntraced(function* (input: {
 
   if (Option.isNone(overlap)) return UNRESOLVED;
 
-  if (overlap.value) return undefined;
+  if (overlap.value === OVERLAP.SAME) return undefined;
+
+  if (overlap.value === OVERLAP.NESTED) return NESTED;
 
   if (!input.vmsStopped) return VMS_NOT_STOPPED;
 
