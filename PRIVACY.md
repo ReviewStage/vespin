@@ -8,10 +8,10 @@ Stage Inc., a Delaware corporation ("we," "us," or "our"), operates the
 vespin.dev website, the Vespin Mac, web, and iOS apps, and the hosted service
 behind them (collectively, the "Service"). Vespin is a shared workspace for
 your team and its coding agents. This Privacy Policy explains how we collect,
-use, disclose, and safeguard your information when you use the Service.
+use, disclose, and safeguard your information.
 
-By using the Service, you agree to the collection and use of information in
-accordance with this policy.
+By using the Service, you agree to the collection and use of information
+under this policy.
 
 ## 2\. Information we collect
 
@@ -37,15 +37,16 @@ support access in section 4.
 ### Agent conversations
 
 For each agent, we store its transcript: your messages and attachments, the
-agent's replies, its tool calls and their results, and the agent's own
+agent's replies, its tool calls and their results, and its own
 session record so it can resume. Tool results can include repository files,
 command output, web pages, screenshots, and answers from your integrations.
 
 ### Voice calls
 
-Voice call audio goes to OpenAI on our API key; OpenAI keeps it up to 30 days
-for abuse monitoring, and we never store it. We keep each call's length and
-text transcript, in the agent's conversation.
+Voice call audio and any screen you share on a call go to OpenAI on our API
+key; OpenAI keeps them up to 30 days for abuse monitoring, and we never store
+them. We keep each call's length and text transcript, including what the agent
+writes down from a shared screen, in the agent's conversation.
 
 ### Repository and GitHub data
 
@@ -53,7 +54,7 @@ Through your workspace's GitHub App installation, agents read and write the
 repositories it grants, working on checkouts in cloud sandboxes or on your own
 machines. If an agent adds screenshots to a pull request, they become
 repository content on GitHub, visible to anyone who can read the repository,
-and stay in its history after they are deleted in Vespin.
+and stay in its history after deletion in Vespin.
 
 ### Credentials and environment variables
 
@@ -127,7 +128,7 @@ you're viewing to your other Apple devices through Handoff.
 
 ## 3\. Legal basis for processing
 
-We process your personal information on the following legal bases, as
+We process your personal information on these legal bases, as
 applicable under the EU General Data Protection Regulation (GDPR) and similar
 laws:
 
@@ -149,7 +150,7 @@ laws:
 - Comply with legal obligations
 
 A maintainer may sign in as your account only while you have granted support
-access in Settings, which lasts seven days and which you can revoke at any time.
+access in Settings, which lasts seven days and which you can revoke anytime.
 
 We do not use your code or conversations to train AI models.
 
@@ -212,8 +213,8 @@ in. Our PostHog project discards IP addresses.
 ## 10\. Third-party services
 
 The Service connects to third-party services you choose, including GitHub,
-your model providers, and your integrations. Their privacy practices are
-governed by their own policies.
+your model providers, and your integrations. Their own policies govern their
+privacy practices.
 
 ## 11\. Children's privacy
 
@@ -253,8 +254,8 @@ https://myaccount.google.com/permissions.
 
 ## 15\. Changes to this policy
 
-We may update this policy from time to time. We will post material changes
-here and update the effective date.
+We may update this policy and will post material changes here and update the
+effective date.
 
 ## 16\. Governing law
 
