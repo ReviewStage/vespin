@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { agentBootsOf, pauseQueueForStop } from "@repo/database/models/agent-boot-store";
 import {
   type Agent,
@@ -20,6 +21,7 @@ import type { StoreWriter } from "@repo/database/models/writer";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
+import { TURN_STATUS } from "@repo/wire";
 import { Clock, DateTime, Effect, Exit, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
@@ -135,13 +137,11 @@ export const statusOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return statusOfStanding(agent, standing, yield* Clock.currentTimeMillis);
 });
 
-function stoppable(turn: AgentLatestTurn | undefined): turn is AgentLatestTurn & {
-  readonly runtimeTurnId: string;
-} {
+function stoppable(turn: AgentLatestTurn | undefined): turn is AgentLatestTurn {
   return (
     turn !== undefined &&
     RUNNING_TURN_STATUSES.has(turn.status) &&
-    turn.runtimeTurnId !== null &&
+    (turn.runtimeTurnId !== null || turn.status === TURN_STATUS.QUEUED) &&
     turn.cancelRequestedAt === null
   );
 }
@@ -208,12 +208,15 @@ export const canceledTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
   const turn = (yield* standingsOf([agent.conversationId]))(agent.conversationId).turn;
 
   if (!stoppable(turn)) return false;
+  const { runtimeTurnId } = turn;
+
+  if (runtimeTurnId === null) return yield* unhandedCanceled(writer, agent, turn.id, { key, by });
   const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
 
   if (sessionId === undefined) return false;
   const agentSessions = yield* agentSessionsOf;
 
-  const canceled = yield* agentSessions.cancel(sessionId, turn.runtimeTurnId).pipe(
+  const canceled = yield* agentSessions.cancel(sessionId, runtimeTurnId).pipe(
     Effect.catchTag("SessionUnreachable", (failure) =>
       Effect.as(
         Effect.logWarning(
@@ -248,6 +251,42 @@ export const canceledTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isFailure(stamped)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   return accepted;
+});
+
+const unhandedCanceled = /* @__PURE__ */ Effect.fnUntraced(function* (
+  writer: Effect.Effect<StoreWriter>,
+  agent: Agent,
+  turnId: string,
+  { key, by }: { readonly key: string | undefined; readonly by: string | undefined },
+): Effect.fn.Return<boolean, HostedRefusal, DatabaseServices> {
+  const target = { userId: agent.userId, conversationId: agent.conversationId };
+  const at = yield* DateTime.nowAsDate;
+
+  const stamped = yield* hostedStoreOrUnavailable(
+    Effect.flatMap(writer, (write) =>
+      write.requestTurnCancel(target, {
+        turnId,
+        at,
+        ...(key === undefined ? undefined : { key }),
+        ...(by === undefined ? undefined : { by }),
+      }),
+    ),
+  );
+
+  if (Result.isFailure(stamped)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  yield* hostedStoreOrUnavailable(
+    Effect.flatMap(writer, (write) =>
+      settleRunnerLostTurns(
+        write,
+        agent.conversationId,
+        at.getTime(),
+        undefined,
+        new Set([turnId]),
+      ),
+    ),
+  );
+
+  return true;
 });
 
 export const stoppedForGood = /* @__PURE__ */ Effect.fnUntraced(function* (
