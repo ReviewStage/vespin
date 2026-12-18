@@ -20,6 +20,11 @@ import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
 export const LIVE_SIDEBAND_EVENT = {
   CLOSED: "session.closed",
   CLOSE: "session.close",
+  PAUSED: "session.paused",
+  RESUMED: "session.resumed",
+  INPUT_TRANSCRIPT_DELTA: "session.input_transcript.delta",
+  OUTPUT_TRANSCRIPT_DELTA: "session.output_transcript.delta",
+  COMMENTARY_APPEND: "session.commentary.append",
 } as const;
 
 const HANDSHAKE_TIMEOUT_MS = 10_000;
