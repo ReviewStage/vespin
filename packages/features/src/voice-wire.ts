@@ -67,4 +67,5 @@ export const voiceSessionRequestSchema = EffectSchema.Struct({
 export const voiceSessionAnswerSchema = EffectSchema.Struct({
   callId: wireUuidSchema,
   sdp: EffectSchema.String,
+  video: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
