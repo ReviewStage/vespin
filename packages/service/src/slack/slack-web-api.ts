@@ -3,7 +3,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 const SLACK_API_ORIGIN = "https://slack.com";
 
-const SLACK_CALL_DEADLINE = Duration.seconds(10);
+export const SLACK_CALL_DEADLINE = Duration.seconds(10);
 
 export const SLACK_METHOD = {
   AUTH_TEST: "auth.test",
@@ -119,6 +119,7 @@ export function slackCall(
   method: SlackMethod,
   args: Readonly<Record<string, string>>,
   auth: SlackCallAuth,
+  deadline?: Duration.Duration,
 ): Effect.Effect<unknown, SlackCallFailure, HttpClient.HttpClient> {
   const request = HttpClientRequest.post(`${SLACK_API_ORIGIN}/api/${method}`).pipe(
     HttpClientRequest.acceptJson,
@@ -129,10 +130,13 @@ export function slackCall(
   return Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
 
-    const answer = yield* client.execute(request).pipe(
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Unknown)),
-      Effect.scoped,
-      Effect.timeout(SLACK_CALL_DEADLINE),
+    const answered = client
+      .execute(request)
+      .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Unknown)), Effect.scoped);
+
+    const answer = yield* (
+      deadline === undefined ? answered : Effect.timeout(answered, deadline)
+    ).pipe(
       Effect.mapError(
         () => new SlackCallFailure({ method, outcome: SLACK_CALL_OUTCOME.UNANSWERED }),
       ),
@@ -158,6 +162,7 @@ export function slackCallReading<A>(
   args: Readonly<Record<string, string>>,
   auth: SlackCallAuth,
   schema: Schema.Codec<A, unknown>,
+  deadline?: Duration.Duration,
 ): Effect.Effect<A, SlackCallFailure, HttpClient.HttpClient> {
-  return Effect.flatMap(slackCall(method, args, auth), readSlackAnswer(method, schema));
+  return Effect.flatMap(slackCall(method, args, auth, deadline), readSlackAnswer(method, schema));
 }

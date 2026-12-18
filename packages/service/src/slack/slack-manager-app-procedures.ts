@@ -49,6 +49,7 @@ import {
 } from "./slack-manager-app-reach.js";
 import {
   SLACK_CALL_AUTH,
+  SLACK_CALL_DEADLINE,
   SLACK_CALL_OUTCOME,
   SLACK_METHOD,
   type SlackCallFailure,
@@ -137,9 +138,13 @@ function manifestCall<A>(
   params: Readonly<Record<string, string>>,
   schema: Schema.Codec<A, unknown>,
 ): Effect.Effect<A, SlackManagerAppRefused, HttpClient.HttpClient> {
-  return slackCallReading(method, params, SLACK_CALL_AUTH.bearer(token), schema).pipe(
-    Effect.catch((failure) => Effect.flatMap(appRefusalOf(failure), Effect.fail)),
-  );
+  return slackCallReading(
+    method,
+    params,
+    SLACK_CALL_AUTH.bearer(token),
+    schema,
+    SLACK_CALL_DEADLINE,
+  ).pipe(Effect.catch((failure) => Effect.flatMap(appRefusalOf(failure), Effect.fail)));
 }
 
 function createFromManifest(

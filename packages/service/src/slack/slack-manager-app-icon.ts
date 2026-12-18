@@ -4,6 +4,7 @@ import type { HttpClient } from "effect/http";
 import { managerFacePictureUrl } from "./manager-face-picture-app.js";
 import {
   SLACK_CALL_AUTH,
+  SLACK_CALL_DEADLINE,
   SLACK_CALL_OUTCOME,
   SLACK_METHOD,
   type SlackCallFailure,
@@ -26,6 +27,7 @@ export function setManagerAppIcon(
     SLACK_METHOD.APPS_ICON_SET,
     { app_id: appId, url: managerFacePictureUrl(origin, face) },
     SLACK_CALL_AUTH.bearer(token),
+    SLACK_CALL_DEADLINE,
   ).pipe(
     Effect.asVoid,
     Effect.catch((failure) =>

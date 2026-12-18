@@ -11,6 +11,7 @@ import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import {
   SLACK_CALL_AUTH,
+  SLACK_CALL_DEADLINE,
   SLACK_CALL_OUTCOME,
   SLACK_METHOD,
   slackCallReading,
@@ -58,6 +59,7 @@ function rotateToken(
     { refresh_token: Redacted.value(refreshToken) },
     SLACK_CALL_AUTH.none(),
     RotatedSchema,
+    SLACK_CALL_DEADLINE,
   ).pipe(
     Effect.mapError(({ outcome, code }) =>
       unusable(
