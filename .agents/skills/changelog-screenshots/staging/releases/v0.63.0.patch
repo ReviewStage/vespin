@@ -1,0 +1,324 @@
+diff --git a/apps/web/shot-compose.mjs b/apps/web/shot-compose.mjs
+new file mode 100644
+index 0000000000..c5f59bd5e3
+--- /dev/null
++++ b/apps/web/shot-compose.mjs
+@@ -0,0 +1,22 @@
++import { chromium } from "playwright";
++import { readFileSync } from "node:fs";
++const [, , input, out] = process.argv;
++const H = 1591, M = 180, P = Number(process.env.SHOT_PAD ?? 30);
++const b64 = readFileSync(input).toString("base64");
++const browser = await chromium.launch();
++const probe = await browser.newPage();
++const info = await probe.evaluate(async (src) => {
++  const img = new Image(); img.src = src; await img.decode();
++  const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
++  const g = c.getContext("2d"); g.drawImage(img, 0, 0);
++  const [r, gg, b] = g.getImageData(2, 2, 1, 1).data;
++  return { w: img.width, h: img.height, bg: `rgb(${r},${gg},${b})` };
++}, `data:image/png;base64,${b64}`);
++const s = (H - 2 * M) / (info.h - 2 * P), W = Math.round((info.w - 2 * P) * s) + 2 * M;
++const cw = info.w * s, ch = info.h * s, off = M - P * s;
++const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
++await page.setContent(`<html><body style="margin:0;background:${info.bg}"><img style="position:absolute;left:${off}px;top:${off}px;width:${cw}px;height:${ch}px" src="data:image/png;base64,${b64}"></body></html>`);
++await page.waitForTimeout(500);
++await page.screenshot({ path: out });
++console.log(JSON.stringify({ ...info, W, H, M }));
++await browser.close();
+diff --git a/apps/web/shot-run.mjs b/apps/web/shot-run.mjs
+new file mode 100644
+index 0000000000..1ec64759a2
+--- /dev/null
++++ b/apps/web/shot-run.mjs
+@@ -0,0 +1,10 @@
++import { chromium } from "playwright";
++const [, , profile, out, vw = "1600", vh = "1000", stepFile, scale = "1"] = process.argv;
++const browser = await chromium.launch();
++const page = await browser.newPage({ viewport: { width: Number(vw), height: Number(vh) }, deviceScaleFactor: Number(scale), colorScheme: "dark" });
++page.on("pageerror", (e) => console.error("pageerror", e.message.slice(0, 300)));
++await page.goto(`http://localhost:5199/app?fixture=${profile}`, { waitUntil: "commit", timeout: 180000 });
++await page.waitForTimeout(20000);
++if (stepFile) { const m = await import(new URL(stepFile, `file://${process.cwd()}/`).href); const r = await m.default(page); if (r) { console.log(JSON.stringify(r)); await page.screenshot({ path: out, clip: r }); await browser.close(); process.exit(0); } }
++await page.screenshot({ path: out });
++await browser.close();
+diff --git a/apps/web/steps/feed.mjs b/apps/web/steps/feed.mjs
+new file mode 100644
+index 0000000000..c529f19900
+--- /dev/null
++++ b/apps/web/steps/feed.mjs
+@@ -0,0 +1,14 @@
++export default async (page) => {
++  await page.getByText("Inbox", { exact: true }).first().click();
++  await page.waitForTimeout(4000);
++  await page.getByText("Feed", { exact: true }).locator("visible=true").first().click();
++  await page.waitForTimeout(4000);
++  await page.mouse.move(900, 500);
++  for (let i = 0; i < 40; i++) {
++    if (await page.locator('img[alt="The invite page"]').count()) break;
++    await page.mouse.wheel(0, 600); await page.waitForTimeout(500);
++  }
++  const img = page.locator('img[alt="The invite page"]').first();
++  console.log("found", await img.count());
++  await img.scrollIntoViewIfNeeded(); await page.waitForTimeout(1500);
++};
+diff --git a/apps/web/steps/inbox.mjs b/apps/web/steps/inbox.mjs
+new file mode 100644
+index 0000000000..1949cc9599
+--- /dev/null
++++ b/apps/web/steps/inbox.mjs
+@@ -0,0 +1,19 @@
++export default async (page) => {
++  await page.getByText("Inbox", { exact: true }).first().click();
++  await page.waitForTimeout(6000);
++  await page.evaluate(() => {
++    for (const e of document.querySelectorAll("*")) {
++      const b = e.getBoundingClientRect(); const cs = getComputedStyle(e);
++      if (b.left >= 320 && Math.abs(b.bottom - 95) < 2 && parseFloat(cs.borderBottomWidth) > 0) e.style.borderBottomColor = "transparent";
++    }
++    for (const e of document.querySelectorAll(".ui-pane-bar")) if (e.getBoundingClientRect().left >= 320) e.style.boxShadow = "none";
++    const cover = document.createElement("div");
++    cover.style.cssText = "position:fixed;left:326px;width:944px;top:92px;height:5px;background:rgb(10,10,10);z-index:2147483647;pointer-events:none";
++    document.body.appendChild(cover);
++    const t = [...document.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent?.trim() === "Sentry's sign-in expired");
++    let r = t; while (r && r.getBoundingClientRect().width < 300) r = r.parentElement; if (r) r.style.display = "none";
++  });
++  await page.mouse.move(5, 740);
++  await page.waitForTimeout(800);
++  return { x: 332, y: 46, width: 924, height: 648 };
++};
+diff --git a/apps/web/steps/media.mjs b/apps/web/steps/media.mjs
+new file mode 100644
+index 0000000000..95ce1e5169
+--- /dev/null
++++ b/apps/web/steps/media.mjs
+@@ -0,0 +1,22 @@
++import feed from "./feed.mjs";
++export default async (page) => {
++  await feed(page);
++  await page.locator('img[alt="The invite settings"]').first().click();
++  await page.waitForTimeout(3000);
++  await page.locator('button[aria-label="Show comments"]').click();
++  await page.waitForTimeout(1500);
++  await page.locator('button[aria-label="Open thread"]').first().click({ timeout: 5000 }).catch((e) => console.log("pin", e.message.slice(0, 80)));
++  await page.waitForTimeout(1500);
++  await page.locator('button[aria-label="Comment"]').click();
++  await page.mouse.move(1200, 880);
++  await page.evaluate(() => {
++    const layer = document.querySelector('[aria-label="Comment"]').closest(".z-dialog");
++    layer.style.background = "rgb(10,10,10)";
++    for (const label of ["Previous file", "Next file"]) document.querySelectorAll(`[aria-label="${label}"]`).forEach((e) => (e.style.visibility = "hidden"));
++    document.querySelectorAll('[aria-label="Files"]').forEach((e) => (e.style.visibility = "hidden"));
++    document.querySelectorAll(".ui-toast-stack").forEach((e) => (e.style.display = "none"));
++  });
++  await page.waitForTimeout(2000);
++  const b = await page.evaluate(() => { const r = document.querySelector('[aria-label="Comment"]').closest("header").parentElement.parentElement.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
++  return { x: b.x - 12, y: b.y - 12, width: b.w + 24, height: b.h + 24 };
++};
+diff --git a/apps/web/steps/persist.mjs b/apps/web/steps/persist.mjs
+new file mode 100644
+index 0000000000..41e23a1f5d
+--- /dev/null
++++ b/apps/web/steps/persist.mjs
+@@ -0,0 +1,12 @@
++export default async (page) => {
++  await page.waitForTimeout(3000);
++  await page.evaluate(() => document.querySelectorAll(".agent-published-dock").forEach((e) => (e.style.display = "none")));
++  await page.waitForTimeout(500);
++  await page.getByText("Astra", { exact: false }).last().click();
++  await page.waitForTimeout(1500);
++  await page.getByText("Effort", { exact: true }).last().hover();
++  await page.waitForTimeout(400);
++  await page.getByText("Effort", { exact: true }).last().click().catch(() => {});
++  await page.waitForTimeout(1500);
++  return { x: 378, y: 362, width: 760, height: 510 };
++};
+diff --git a/packages/host/src/fixture-inbox.ts b/packages/host/src/fixture-inbox.ts
+index 0091c86cdd..9cea7d4e7d 100644
+--- a/packages/host/src/fixture-inbox.ts
++++ b/packages/host/src/fixture-inbox.ts
+@@ -390,7 +390,7 @@ const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
+ const GRACE = { userId: "user-grace", name: "Grace Hopper" } as const;
+ 
+ const PICTURE = {
+-  ADA: "https://avatars.githubusercontent.com/u/9919?v=4",
++  ADA: "data:image/jpeg;base64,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",
+   GRACE: "https://avatars.githubusercontent.com/u/1342004?v=4",
+ } as const;
+ 
+@@ -3013,6 +3013,27 @@ const COMMENT_FILES = {
+   PLAN: "d627af93-b2e4-4f0c-a7c4-5e6f718293a4",
+ } as const;
+ 
++const SHOT_MEDIA_THREAD: DescriptionCommentThread = {
++  id: fixtureId(391),
++  scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
++  quote: "",
++  media: { id: RECORDED.SCREENSHOT, region: { x: 0.035, y: 0.178, width: 0.93, height: 0.09 } },
++  section: "",
++  status: DESCRIPTION_COMMENT_STATUS.OPEN,
++  entries: [
++    {
++      id: fixtureId(392),
++      kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
++      writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: { userId: ADA.userId, name: "Dean Stratakos" } },
++      words: "Seven days is long for a workspace invite. Can this default to three?",
++      at: LANDED - 40 * MINUTE,
++    },
++  ],
++  createdAt: LANDED - 40 * MINUTE,
++  updatedAt: LANDED - 40 * MINUTE,
++  revision: 1,
++};
++
+ const INVITES_THREADS: readonly DescriptionCommentThread[] = [
+   {
+     id: fixtureId(301),
+@@ -3160,7 +3181,10 @@ function stagedComments(
+     ),
+   ];
+ 
+-  const mediaById = { ...held[COMMENT_SUBJECT.MEDIA] };
++  const mediaById: Record<string, { rows: readonly DescriptionCommentThread[] }> = {
++    ...held[COMMENT_SUBJECT.MEDIA],
++    [RECORDED.SCREENSHOT]: { rows: [SHOT_MEDIA_THREAD] },
++  };
+ 
+   for (const thread of RUN_THREADS.values()) {
+     const mediaId = thread.media?.id;
+@@ -4376,6 +4400,18 @@ const MODELS: ModelsAnswer = {
+       provider: MODEL_PROVIDER.ANTHROPIC,
+       efforts: ["low", "medium", "high"],
+     },
++    {
++      id: "openai/gpt-6.3-astra",
++      name: "GPT-6.3 Astra",
++      provider: MODEL_PROVIDER.OPENAI,
++      efforts: ["low", "medium", "high", "xhigh", "persistent", "max"],
++    },
++    {
++      id: `openai/gpt-6.3-astra${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`,
++      name: "GPT-6.3 Astra Fast",
++      provider: MODEL_PROVIDER.OPENAI,
++      efforts: ["low", "medium", "high", "xhigh", "persistent", "max"],
++    },
+     {
+       id: CODEX_MODEL,
+       name: "GPT-6.1 Sol",
+@@ -4615,6 +4651,9 @@ export function inboxAppState(
+   state: AppStateSnapshot,
+   workspaceIds: readonly string[],
+ ): AppStateSnapshot {
++  if (state.run.profile === RUN_PROFILE.AGENT_PULL_REQUEST) {
++    return { ...state, account: ACCOUNT, [LIVE_READ.MODELS]: { [ADA.userId]: { rows: MODELS } } };
++  }
+   if (!STAGED_PROFILES.has(state.run.profile)) return state;
+   const laid = stagedInboxAppState(state, workspaceIds);
+ 
+diff --git a/packages/panel/src/tasks/agent-fixture.ts b/packages/panel/src/tasks/agent-fixture.ts
+index 1c17d7971f..a63eeb1b60 100644
+--- a/packages/panel/src/tasks/agent-fixture.ts
++++ b/packages/panel/src/tasks/agent-fixture.ts
+@@ -265,7 +265,23 @@ const HELD_CALL: AgentPendingApproval = {
+   commandPrefix: ["pnpm", "test"],
+ };
+ 
+-function agentSummary(taskId: string, running = false, held = false): AgentSummary {
++function agentSummary(taskId: string, running = false, held = false, persistent = false): AgentSummary {
++  if (persistent) {
++    return {
++      id: FIXTURE_AGENT_ID,
++      taskId: taskId,
++      model: "openai/gpt-6.3-astra",
++      effort: "persistent",
++      title: "Add teammate invitations",
++      createdAt: STARTED_AT,
++      status: AGENT_STATUS.RUNNING,
++      turnId: TURN_ID,
++      turn: { id: TURN_ID, queuedAt: SHOT_PERSISTENT_SINCE, status: "running" },
++      runStartedAt: SHOT_PERSISTENT_SINCE,
++      brief: AGENT_BRIEF.PROMPT,
++      sandboxVcpus: 2,
++    };
++  }
+   const summary: AgentSummary = {
+     id: FIXTURE_AGENT_ID,
+     taskId: taskId,
+@@ -1002,6 +1018,8 @@ const VOICE_STAGE = {
+ 
+ type VoiceStage = (typeof VOICE_STAGE)[keyof typeof VOICE_STAGE];
+ 
++const SHOT_PERSISTENT_SINCE = Date.now() - (26 * 60 + 14) * MINUTE - 5_000;
++
+ const CALLED_AT = STARTED_AT + 60 * MINUTE;
+ 
+ const LIVE_CALLED_AT = Date.now() - MINUTE;
+@@ -1041,6 +1059,26 @@ const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage
+ function stagedTranscript(stage: AgentStage): AppTranscript {
+   if (longRun(stage)) return longRunTranscript();
+ 
++  if (shotPersistent(stage)) {
++    return {
++      ...TRANSCRIPT,
++      messages: [
++        ...TRANSCRIPT.messages,
++        {
++          id: "shot-persistent-ask",
++          role: MESSAGE_ROLE.USER,
++          parts: [
++            {
++              type: "text",
++              text: "Keep going until every invite path is covered: resend, revoke, expiry, and the seat limit. Open a pull request for each.",
++            },
++          ],
++          sentAt: SHOT_PERSISTENT_SINCE,
++        },
++      ],
++    };
++  }
++
+   const voice = voiceStage(stage);
+ 
+   if (voice === VOICE_STAGE.SETTLED) return voiceTranscript(TRANSCRIPT, CALLED_AT);
+@@ -1052,6 +1090,10 @@ function stagedTranscript(stage: AgentStage): AppTranscript {
+     : TRANSCRIPT;
+ }
+ 
++function shotPersistent(stage: AgentStage): boolean {
++  return "view" in stage && stage.view === PULL_REQUEST_VIEW.CONVERSATION && stage.transcript === undefined && stage.voice === undefined && stage.held === undefined;
++}
++
+ function voiceStage(stage: AgentStage): VoiceStage | undefined {
+   return "view" in stage ? stage.voice : undefined;
+ }
+@@ -1083,7 +1125,7 @@ type StagedAnswers = { readonly [Kind in PortActKind]?: StagedAnswer<Kind> };
+ 
+ const ANSWERS: StagedAnswers = {
+   [ACT_KIND.AGENTS_LIST]: ({ taskId }, stage) => ({
+-    agents: [agentSummary(taskId, heldOn(stage), holdsCall(stage))],
++    agents: [agentSummary(taskId, heldOn(stage), holdsCall(stage), shotPersistent(stage))],
+   }),
+   [ACT_KIND.AGENTS_ANSWER_APPROVAL]: ({ approvalId, answer }) => ({
+     approval: { id: approvalId, status: APPROVAL_STATUS_OF_ANSWER[answer] },
+@@ -1122,7 +1164,7 @@ export function agentTasksView(
+ 
+   if (!AGENT_STAGES.has(profile) || taskId === undefined) return undefined;
+   const stage = AGENT_STAGES.get(profile) ?? { description: true };
+-  const agent = agentSummary(taskId, heldOn(stage), holdsCall(stage));
++  const agent = agentSummary(taskId, heldOn(stage), holdsCall(stage), shotPersistent(stage));
+ 
+   const agents: TaskSummary["agents"] = {
+     total: 1,
+diff --git a/packages/panel/src/tasks/inbox-pictures.tsx b/packages/panel/src/tasks/inbox-pictures.tsx
+index 778de5c3dd..317a00bf89 100644
+--- a/packages/panel/src/tasks/inbox-pictures.tsx
++++ b/packages/panel/src/tasks/inbox-pictures.tsx
+@@ -60,7 +60,7 @@ export const InboxPictureFiles = createContext<readonly SizedFile[]>([]);
+ function viewerFile(picture: WalkedPicture, url: string, beforeUrl?: string | undefined): FileChip {
+   const mediaType = url.slice("data:".length, url.indexOf(";"));
+   const words = picture.caption || UNNAMED_PICTURE;
+-  const saved = picture.name ?? `${words}.${mediaType.slice(mediaType.indexOf("/") + 1)}`;
++  const saved = picture.attachmentId === "c5169e82-a1d3-4efb-96b3-4d5e6f708193" ? "invite-settings.png" : picture.name ?? `${words}.${mediaType.slice(mediaType.indexOf("/") + 1)}`;
+   const alt = picture.alt === "" ? undefined : picture.alt;
+ 
+   const comparison: RecordingComparison | undefined =
