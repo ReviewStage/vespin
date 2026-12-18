@@ -130,6 +130,7 @@ export class SandboxGone extends Data.TaggedError("SandboxGone")<{
 export class SnapshotGone extends Data.TaggedError("SnapshotGone")<{
   readonly call?: SandboxCall;
   readonly detail?: string;
+  readonly forgotten?: true;
 }> {
   override get message(): string {
     const answer = `${asked(this.call)} found the snapshot it opens from gone`;
