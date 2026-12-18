@@ -15,7 +15,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlClient, SqlSchema, type Statement } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import {
   claudeBrokenSessions,
@@ -134,13 +134,11 @@ const matchesProjectKey = (projectKey: string) => {
     : inArray(claudeSessionEntries.projectKey, [...keys]);
 };
 
-const storedMatchesProjectKey = (client: SqlClient.SqlClient, projectKey: string) => {
-  const keys = projectKeysFor(projectKey);
-
-  return keys.length === 1
-    ? client`stored.project_key = ${keys[0] ?? projectKey}`
-    : client`stored.project_key in ${client.in([...keys])}`;
-};
+const eachProjectKey = (
+  client: SqlClient.SqlClient,
+  projectKey: string,
+  branch: (key: string) => Statement.Fragment,
+) => client.join(" union all ", false)(projectKeysFor(projectKey).map(branch));
 
 const sessionRows = (conversationId: string, projectKey: string, sessionId: string) =>
   and(
@@ -229,12 +227,19 @@ const findResumeStart = SqlSchema.findOneOption({
     Effect.flatMap(
       SqlClient.SqlClient,
       (client) => client`
-        select stored.resume_from::text as "resumeFrom" from claude_session_entries stored
-          where stored.conversation_id = ${conversationId}
-            and ${storedMatchesProjectKey(client, projectKey)} and stored.session_id = ${sessionId}
-            and stored.subpath is null
-            and stored.resume_role = ${RESUME_ROLE.COMPACTION}
-          order by stored.subpath desc, stored.id desc limit 1`,
+        select latest."resumeFrom" from (${eachProjectKey(
+          client,
+          projectKey,
+          (key) => client`(
+            select stored.id, stored.resume_from::text as "resumeFrom"
+              from claude_session_entries stored
+              where stored.conversation_id = ${conversationId}
+                and stored.project_key = ${key} and stored.session_id = ${sessionId}
+                and stored.subpath is null
+                and stored.resume_role = ${RESUME_ROLE.COMPACTION}
+              order by stored.subpath desc, stored.id desc limit 1)`,
+        )}) latest
+          order by latest.id desc limit 1`,
     ),
 });
 
@@ -276,34 +281,33 @@ const findPage = SqlSchema.findAll({
       const ofSubpath =
         subpath === null ? client`stored.subpath is null` : client`stored.subpath = ${subpath}`;
 
-      const ofProject = storedMatchesProjectKey(client, projectKey);
-
       const inResume = client`(stored.id >= ${startFrom} or stored.resume_role is null or stored.resume_role = ${RESUME_ROLE.OTHER})`;
+
+      const nextAfter = (from: Statement.Fragment) => client`(
+        select candidate.id, candidate.entry, candidate.blob_bytes from (${eachProjectKey(
+          client,
+          projectKey,
+          (key) => client`(
+            select stored.id, stored.entry, stored.blob_bytes from claude_session_entries stored
+              where stored.conversation_id = ${conversationId}
+                and stored.project_key = ${key} and stored.session_id = ${sessionId}
+                and ${ofSubpath}
+                and stored.id > ${from}
+                and ${inResume}
+              order by stored.subpath, stored.id limit 1)`,
+        )}) candidate
+          order by candidate.id limit 1)`;
 
       return client`
         with recursive walk(id, n, running) as (
-          (select stored.id, 1, octet_length(stored.entry::text)::bigint + coalesce(stored.blob_bytes, 0)
-            from claude_session_entries stored
-            join conversations on conversations.id = stored.conversation_id
-            where conversations.id = ${conversationId} and conversations.user_id = ${userId}
-              and stored.conversation_id = ${conversationId}
-              and ${ofProject} and stored.session_id = ${sessionId}
-              and ${ofSubpath}
-              and stored.id > ${after ?? 0}
-              and ${inResume}
-            order by stored.subpath, stored.id limit 1)
+          (select step.id, 1, octet_length(step.entry::text)::bigint + coalesce(step.blob_bytes, 0)
+            from ${nextAfter(client`${after ?? 0}`)} step
+            join conversations on conversations.id = ${conversationId}
+            where conversations.user_id = ${userId})
           union all
           (select step.id, walk.n + 1,
               walk.running + octet_length(step.entry::text) + coalesce(step.blob_bytes, 0)
-            from walk cross join lateral (
-              select stored.id, stored.entry, stored.blob_bytes from claude_session_entries stored
-                where stored.conversation_id = ${conversationId}
-                  and ${ofProject} and stored.session_id = ${sessionId}
-                  and ${ofSubpath}
-                  and stored.id > walk.id
-                  and ${inResume}
-                order by stored.subpath, stored.id limit 1
-            ) step
+            from walk cross join lateral ${nextAfter(client.literal("walk.id"))} step
             where walk.n <= ${PAGE_ENTRIES} and (walk.n = 1 or walk.running <= ${PAGE_BYTES}))
         )
         select walk.id::text as id,
