@@ -24,6 +24,7 @@ export const LIVE_SIDEBAND_EVENT = {
   RESUMED: "session.resumed",
   INPUT_TRANSCRIPT_DELTA: "session.input_transcript.delta",
   OUTPUT_TRANSCRIPT_DELTA: "session.output_transcript.delta",
+  DELEGATION_CREATED: "session.delegation.created",
   COMMENTARY_APPEND: "session.commentary.append",
 } as const;
 
