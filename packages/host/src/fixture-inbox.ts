@@ -504,7 +504,7 @@ const AGENT = {
   TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
-  CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
+  CHIEF_OF_STAFF: FIXTURE_IDS.CHIEF_OF_STAFF,
   FLAKE_CHECK: "e8e9ab8c-cdaf-4a6e-b819-5e6f708192a3",
 } as const;
 
@@ -4052,8 +4052,9 @@ function pinnedThreadOf(root: ManagerChatLiveMessage): ManagerThreadView {
   };
 }
 
-function pinnedManagerChat(): AppManagerChatPins {
-  const messages = reactedManagerChat().messages;
+function pinnedManagerChat(
+  messages: readonly ManagerChatLiveMessage[] = reactedManagerChat().messages,
+): AppManagerChatPins {
   const newest = new Map<string, number>();
 
   for (const message of messages.filter(isChatPinned)) {
@@ -4869,7 +4870,20 @@ function demoChatsAppState(state: AppStateSnapshot): AppStateSnapshot {
     return [agentId, { ...chats[agentId], rows }] as const;
   });
 
-  return { ...state, [LIVE_READ.MANAGER_CHAT]: { ...chats, ...Object.fromEntries(laid) } };
+  const release = laid.find(([agentId]) => agentId === AGENT.MANAGER)?.[1].rows;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT]: { ...chats, ...Object.fromEntries(laid) },
+    ...(release === undefined
+      ? undefined
+      : {
+          [LIVE_READ.MANAGER_CHAT_PINS]: {
+            ...state[LIVE_READ.MANAGER_CHAT_PINS],
+            [AGENT.MANAGER]: { rows: pinnedManagerChat(release.messages) },
+          },
+        }),
+  };
 }
 
 const WITHDRAW_ITEM = fixtureId(1);
@@ -5095,8 +5109,8 @@ function demoRunItem(item: InboxItem, moment: DemoRunMoment | undefined): InboxI
 
   const sent = {
     kind: INBOX_SENDING.REPLY,
-    key: "demo-run-answer",
-    text: "",
+    key: answer.key,
+    text: answer.text,
     answers: answer.answers,
     at: answer.at,
   };
@@ -7850,11 +7864,14 @@ function demoChatAnswer(
 
   if (kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
     // SAFETY: as above, the kind is an Inbox reply's.
-    const { itemId, answers } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_MESSAGE>;
+    const { itemId, clientKey, text, answers } = payload as PortActPayload<
+      typeof ACT_KIND.AGENTS_INBOX_MESSAGE
+    >;
+
     const rule = WITHDRAW_RULES.get(answers?.choices?.[0] ?? "");
 
     if (itemId === WITHDRAW_ITEM && answers !== undefined && rule !== undefined) {
-      demoRunAnswered(rule, answers, at);
+      demoRunAnswered({ rule, answers, key: clientKey, text, at });
     }
 
     return undefined;

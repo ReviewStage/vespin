@@ -39,6 +39,8 @@ const MERGE_AT = { WRAP: 1.5 * SECOND } as const;
 interface DemoRunAnswer {
   readonly rule: WithdrawRule;
   readonly answers: InboxAnswers;
+  readonly key: string;
+  readonly text: string;
   readonly at: number;
 }
 
@@ -65,9 +67,9 @@ export function demoRunKickoff(): string | undefined {
   return run?.kickoff;
 }
 
-export function demoRunAnswered(rule: WithdrawRule, answers: InboxAnswers, at: number): boolean {
+export function demoRunAnswered(answer: DemoRunAnswer): boolean {
   if (run === undefined || run.answer !== undefined) return false;
-  run = { ...run, answer: { rule, answers, at } };
+  run = { ...run, answer };
 
   return true;
 }
