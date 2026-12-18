@@ -1,6 +1,6 @@
 import { MCP_SERVER } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { RENAMED_TOOL, WORKSPACE_MCP_WATCHED_META } from "@repo/features/agent-tools";
+import { ALIASED_TOOL, RENAMED_TOOL, WORKSPACE_MCP_WATCHED_META } from "@repo/features/agent-tools";
 import { isCustomMcpName } from "@repo/features/custom-mcp-wire";
 import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_BOUNDS } from "@repo/features/machine-command-wire";
@@ -245,11 +245,12 @@ function callWorkspaceTool(
     return Effect.succeed(rpcFailure(JSON_RPC_ERROR.INVALID_PARAMS, "Invalid tools/call params"));
   }
 
-  const { name } = call.success;
-  const renamed = RENAMED_TOOL.get(name);
+  const called = call.success.name;
+  const renamed = RENAMED_TOOL.get(called);
 
   if (renamed !== undefined)
-    return Effect.succeed(Result.succeed(renamedToolResult(name, renamed)));
+    return Effect.succeed(Result.succeed(renamedToolResult(called, renamed)));
+  const name = ALIASED_TOOL.get(called) ?? called;
 
   if (!isServedTool(name)) {
     return Effect.succeed(rpcFailure(JSON_RPC_ERROR.INVALID_PARAMS, `Unknown tool: ${name}`));

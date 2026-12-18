@@ -1,7 +1,7 @@
 import { createMcpHandler, originValidationResponse } from "@modelcontextprotocol/server";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import type { WorkspaceExperiment } from "@repo/settings";
-import { HTTP_METHOD } from "@repo/wire";
+import { HTTP_METHOD, isRecord } from "@repo/wire";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { CREATE_TASK_REFUSAL } from "../agents/task-tools.js";
@@ -21,7 +21,12 @@ import {
   type MemberMcpRequestServices,
   memberMcpServer,
 } from "./server.js";
-import { MEMBER_MCP_TOOL, memberExperimentsOn, RENAMED_MEMBER_MCP_TOOL } from "./tools.js";
+import {
+  ALIASED_MEMBER_MCP_TOOL,
+  MEMBER_MCP_TOOL,
+  memberExperimentsOn,
+  RENAMED_MEMBER_MCP_TOOL,
+} from "./tools.js";
 
 export const MEMBER_MCP_METADATA_ROUTE = "/api/mcp/resource-metadata";
 
@@ -128,6 +133,41 @@ const renamedToolAnswer = /* @__PURE__ */ Effect.fn("web/memberMcpRenamedTool")(
   );
 });
 
+const MCP_NAME_HEADER = "mcp-name";
+
+const aliasedCallSchema = Schema.Struct({
+  method: Schema.Literal("tools/call"),
+  params: Schema.Struct({ name: Schema.String }),
+});
+
+const servedRequest = /* @__PURE__ */ Effect.fn("web/memberMcpAliasedTool")(function* (
+  request: Request,
+) {
+  const body = yield* Effect.promise(() =>
+    request
+      .clone()
+      .json()
+      .catch(() => undefined),
+  );
+
+  const call = Schema.decodeUnknownOption(aliasedCallSchema)(body);
+
+  if (Option.isNone(call) || !isRecord(body) || !isRecord(body.params)) return request;
+  const served = ALIASED_MEMBER_MCP_TOOL.get(call.value.params.name);
+
+  if (served === undefined) return request;
+  const headers = new Headers(request.headers);
+  headers.delete("content-length");
+
+  if (headers.has(MCP_NAME_HEADER)) headers.set(MCP_NAME_HEADER, served);
+
+  return new Request(request.url, {
+    method: request.method,
+    headers,
+    body: JSON.stringify({ ...body, params: { ...body.params, name: served } }),
+  });
+});
+
 const mcpEndpoint = /* @__PURE__ */ Effect.fn("web/memberMcpEndpoint")(function* (
   auth: MemberMcpAuth,
   agentSandbox: MemberMcpAgentSandbox,
@@ -161,7 +201,8 @@ const mcpEndpoint = /* @__PURE__ */ Effect.fn("web/memberMcpEndpoint")(function*
     memberMcpServer(services, agentSandbox, workspaces, member, experimentsOn),
   );
 
-  const answer = yield* Effect.promise(() => handler.fetch(request));
+  const served = yield* servedRequest(request);
+  const answer = yield* Effect.promise(() => handler.fetch(served));
 
   return HttpServerResponse.raw(answer);
 });

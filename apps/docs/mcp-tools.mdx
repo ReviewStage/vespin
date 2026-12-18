@@ -992,44 +992,26 @@ The workspace's automations, or one in full with its runs.
 | `workspace` | string | The workspace's slug: required without automationId; leave it out with automationId, whose automation settles it. (1–48 characters) |
 | `automationId` | string | One automation to read whole, its prompt in full and its newest runs, by the id this tool answered; leave it out to list them all. (1–36 characters) |
 
-### create_automation
+### save_automation
 
-Creates an automation on a schedule, or a GitHub, Sentry, or Slack event. Webhook triggers are made in the app.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `workspace` | string, required | The workspace's slug. (1–48 characters) |
-| `name` | string, required | (1–80 characters) |
-| `prompt` | string, required | Each run's first message; make it stand alone, since no one watches a run. (1–12000 characters) |
-| `trigger` | object, required | cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and time on that zone's clock, to run once, after which it is paused. GitHub: senders names whose events fire it, of people, app-agents (our agents), and other-bots (for pull-request-merged, whose pull request it is), on every event but check-failed; drafts on pull-request-opened, -labeled, and -updated, forks on every pull-request event, and prereleases on release-published say whether a draft, a fork's pull request, or a prerelease fires it. moments (pull-request-updated only) left out is every moment; tags match a release's tag exactly. Sentry: prefer alert-triggered, fired by an alert rule whose action is "Send a notification via Vespin"; issue-created fires on every new issue and ignores environment, which Sentry leaves off it. A filter matches any of its values, and every filter given must. Slack: message-posted fires on each new top-level message, a person's or another app's, in a channel the workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on the automations page. |
-| `repositories` | array of string | owner/name, reached by the workspace's GitHub installation; runs start in the first. [] for none, which a GitHub trigger cannot take. (up to 10 items) |
-| `model` | string | Catalog id from list_models, given with effort. (1–200 characters) |
-| `effort` | string | (1–200 characters) |
-| `disabledServers` | array of string | The member's connections each run's agent is not handed, by what they connect, such as neon, sentry, or notion-2 for a second Notion account; the whole list. (up to 32 items) |
-| `agentId` | string or null | Hand every run to this agent, by its list_agents id, so runs share its memory; null for a new agent each run, the default. |
-| `scope` | `personal` \| `workspace`, required | personal is for the creator's own use and workspace is shared with every member; any member may change, run, or delete either. |
-| `archiveSuccessful` | boolean, required | Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open. |
-| `runsOn` | object | Where each run's agent starts: &#123;"machine":"vercel"&#125; for the cloud, or &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the member's own devices (a Mac or a host) by its name, or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; list_machines lists each place with the runsOn to pass. A run that fires while its device is offline fails. It places each agent a run starts: a run handed to the one agent named runs where that agent already runs. |
-
-### update_automation
-
-Changes an automation. A new trigger replaces the old one whole.
+Creates an automation on a schedule, or a GitHub, Sentry, or Slack event, or changes one when given its `automationId`: what you leave out stays, and a new trigger replaces the old one whole. Webhook triggers are made in the app.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `automationId` | string, required | The automation's id, as list_automations or create_automation answered it. (1–36 characters) |
-| `enabled` | boolean | false pauses it, true resumes it; missed firings are not run late. |
+| `workspace` | string | The workspace to make it in, by its slug: required without automationId; leave it out with automationId, whose automation settles it. (1–48 characters) |
+| `automationId` | string | The automation to change, by its id as list_automations or this tool answered it. Leave it out to make a new automation. (1–36 characters) |
+| `enabled` | boolean | With automationId: false pauses it, true resumes it; missed firings are not run late. |
 | `name` | string | (1–80 characters) |
 | `prompt` | string | Each run's first message; make it stand alone, since no one watches a run. (1–12000 characters) |
-| `trigger` | object | cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and time on that zone's clock, to run once, after which it is paused. GitHub: senders names whose events fire it, of people, app-agents (our agents), and other-bots (for pull-request-merged, whose pull request it is), on every event but check-failed; drafts on pull-request-opened, -labeled, and -updated, forks on every pull-request event, and prereleases on release-published say whether a draft, a fork's pull request, or a prerelease fires it. moments (pull-request-updated only) left out is every moment; tags match a release's tag exactly. Sentry: prefer alert-triggered, fired by an alert rule whose action is "Send a notification via Vespin"; issue-created fires on every new issue and ignores environment, which Sentry leaves off it. A filter matches any of its values, and every filter given must. Slack: message-posted fires on each new top-level message, a person's or another app's, in a channel the workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on the automations page. |
+| `trigger` | object | cron: five fields in an IANA timezone, at most every fifteen minutes; at: once, on that zone's clock, then paused. GitHub: senders (people, app-agents for our agents, other-bots) and drafts, forks, and prereleases are required on the events they apply to, and a refusal names any missing; moments left out is every moment. Sentry: prefer alert-triggered, from an alert rule whose action is "Send a notification via Vespin"; issue-created ignores environment. Each filter matches any of its values, and all filters given must. Slack: message-posted fires on each new top-level message in a channel the workspace's Slack bot is in, channel by name or id. Webhooks are made only on the automations page. |
 | `repositories` | array of string | owner/name, reached by the workspace's GitHub installation; runs start in the first. [] for none, which a GitHub trigger cannot take. (up to 10 items) |
 | `model` | string | Catalog id from list_models, given with effort. (1–200 characters) |
 | `effort` | string | (1–200 characters) |
 | `disabledServers` | array of string | The member's connections each run's agent is not handed, by what they connect, such as neon, sentry, or notion-2 for a second Notion account; the whole list. (up to 32 items) |
-| `agentId` | string or null | Hand every run to this agent, by its list_agents id, so runs share its memory; null for a new agent each run, the default. |
+| `agentId` | string or null | Hand every run to this agent, by its list_agents id, so runs share its memory; null for a new agent each run, the default. (1–36 characters) |
 | `scope` | `personal` \| `workspace` | personal is for the creator's own use and workspace is shared with every member; any member may change, run, or delete either. |
 | `archiveSuccessful` | boolean | Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open. |
-| `runsOn` | object | Where each run's agent starts: &#123;"machine":"vercel"&#125; for the cloud, or &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the automation's creator's own devices (a Mac or a host) by its name, or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; list_machines lists each place with the runsOn to pass. A run that fires while its device is offline fails. It places each agent a run starts: a run handed to the one agent named runs where that agent already runs. |
+| `runsOn` | object | Where each run's agent starts: &#123;"machine":"vercel"&#125; for the cloud, or &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the member's own devices (a Mac or a host) by its name, or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; list_machines lists each place with the runsOn to pass. A run that fires while its device is offline fails. It places each agent a run starts: a run handed to the one agent named runs where that agent already runs. |
 
 ### run_automation
 
@@ -1037,7 +1019,7 @@ Runs an automation now.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `automationId` | string, required | The automation's id, as list_automations or create_automation answered it. (1–36 characters) |
+| `automationId` | string, required | The automation's id, as list_automations or save_automation answered it. (1–36 characters) |
 
 ### delete_automation
 
@@ -1045,7 +1027,7 @@ Deletes an automation.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `automationId` | string, required | The automation's id, as list_automations or create_automation answered it. (1–36 characters) |
+| `automationId` | string, required | The automation's id, as list_automations or save_automation answered it. (1–36 characters) |
 
 ## Memory
 

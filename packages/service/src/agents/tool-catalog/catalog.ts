@@ -72,16 +72,14 @@ import {
   UPDATE_TASK_TOOL,
 } from "../agent-tools.js";
 import {
-  CREATE_AUTOMATION_TOOL,
   DELETE_AUTOMATION_TOOL,
   LIST_AUTOMATIONS_TOOL,
   RUN_AUTOMATION_TOOL,
-  runCreateOrProposeAutomation,
   runDeleteAutomation,
   runListAutomations,
   runRunAutomation,
-  runUpdateAutomation,
-  UPDATE_AUTOMATION_TOOL,
+  runSaveOrProposeAutomation,
+  SAVE_AUTOMATION_TOOL,
 } from "../automation-tools.js";
 import { type AgentBrowser, hostsNoBrowser } from "../browser/agent-browser.js";
 import {
@@ -598,8 +596,7 @@ const CATALOG = [
   agentTool(DELETE_SECTION_TOOL, runDeleteSection),
   agentTool(LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers),
   agentTool(LIST_AUTOMATIONS_TOOL, runListAutomations),
-  agentTool(CREATE_AUTOMATION_TOOL, runCreateOrProposeAutomation),
-  agentTool(UPDATE_AUTOMATION_TOOL, runUpdateAutomation),
+  agentTool(SAVE_AUTOMATION_TOOL, runSaveOrProposeAutomation),
   agentTool(DELETE_AUTOMATION_TOOL, runDeleteAutomation),
   agentTool(RUN_AUTOMATION_TOOL, runRunAutomation),
   agentTool(SAVE_MEMORY_TOOL, runAgentRemember, {

@@ -28,8 +28,7 @@ export const AGENT_TOOL = {
   UPDATE_TASK: "update_task",
   LIST_WORKSPACE_MEMBERS: "list_workspace_members",
   LIST_AUTOMATIONS: "list_automations",
-  CREATE_AUTOMATION: "create_automation",
-  UPDATE_AUTOMATION: "update_automation",
+  SAVE_AUTOMATION: "save_automation",
   DELETE_AUTOMATION: "delete_automation",
   RUN_AUTOMATION: "run_automation",
   LIST_MODELS: "list_models",
@@ -152,6 +151,8 @@ export const RETIRED_TOOL = {
   READ_CHAT_THREAD: "read_chat_thread",
   SEARCH_CHAT: "search_chat",
   ADD_SUGGESTION: "add_suggestion",
+  CREATE_AUTOMATION: "create_automation",
+  UPDATE_AUTOMATION: "update_automation",
 } as const;
 
 export const RENAMED_TOOL: ReadonlyMap<string, AgentTool> = new Map([
@@ -165,6 +166,11 @@ export const RENAMED_TOOL: ReadonlyMap<string, AgentTool> = new Map([
   [RETIRED_TOOL.READ_CHAT_MESSAGES, AGENT_TOOL.READ_CHAT_MESSAGES],
   [RETIRED_TOOL.READ_CHAT_THREAD, AGENT_TOOL.READ_CHAT_THREAD],
   [RETIRED_TOOL.SEARCH_CHAT, AGENT_TOOL.SEARCH_CHAT],
+]);
+
+export const ALIASED_TOOL: ReadonlyMap<string, AgentTool> = new Map([
+  [RETIRED_TOOL.CREATE_AUTOMATION, AGENT_TOOL.SAVE_AUTOMATION],
+  [RETIRED_TOOL.UPDATE_AUTOMATION, AGENT_TOOL.SAVE_AUTOMATION],
 ]);
 
 export function isChatSendTool(tool: string): boolean {

@@ -252,16 +252,14 @@ import {
 } from "../agents/agent-transcript-tool.js";
 import {
   AUTOMATION_TOOL_REFUSAL,
-  CREATE_AUTOMATION_TOOL,
   DELETE_AUTOMATION_TOOL,
   RUN_AUTOMATION_TOOL,
-  runCreateAutomation,
   runDeleteAutomation,
   runListAutomations,
   runRunAutomation,
-  runUpdateAutomation,
+  runSaveAutomation,
   SAME_AGENT_CREATE_WORDS,
-  UPDATE_AUTOMATION_TOOL,
+  SAVE_AUTOMATION_TOOL,
 } from "../agents/automation-tools.js";
 import type { AgentBrowser } from "../agents/browser/agent-browser.js";
 import { MESSAGE_AGENT_REFUSAL, messageRefusalWords } from "../agents/coder-host/agent-message.js";
@@ -507,6 +505,11 @@ export { MEMBER_MCP_TOOL, type MemberMcpToolName };
 export const RENAMED_MEMBER_MCP_TOOL: ReadonlyMap<string, MemberMcpToolName> = new Map([
   [RETIRED_TOOL.EDIT_PLAN, MEMBER_MCP_TOOL.EDIT_DESCRIPTION],
   ["comment_on_plan", MEMBER_MCP_TOOL.COMMENT_ON_DESCRIPTION],
+]);
+
+export const ALIASED_MEMBER_MCP_TOOL: ReadonlyMap<string, MemberMcpToolName> = new Map([
+  [RETIRED_TOOL.CREATE_AUTOMATION, MEMBER_MCP_TOOL.SAVE_AUTOMATION],
+  [RETIRED_TOOL.UPDATE_AUTOMATION, MEMBER_MCP_TOOL.SAVE_AUTOMATION],
 ]);
 
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true };
@@ -4761,12 +4764,18 @@ const MEMBER_LIST_AUTOMATIONS_TOOL = memberMcpTool({
   },
 });
 
-const { propose: _proposeAutomation, ...MEMBER_CREATE_AUTOMATION_FIELDS } =
-  CREATE_AUTOMATION_TOOL.inputSchema.fields;
+const { propose: _proposeAutomation, ...MEMBER_SAVE_AUTOMATION_FIELDS } =
+  SAVE_AUTOMATION_TOOL.inputSchema.fields;
 
-const CreateAutomationInputSchema = Schema.Struct({
-  workspace: WORKSPACE_INPUT,
-  ...MEMBER_CREATE_AUTOMATION_FIELDS,
+const SaveAutomationInputSchema = Schema.Struct({
+  workspace: Schema.optionalKey(
+    describeWire(
+      WORKSPACE_SLUG,
+      "The workspace to make it in, by its slug: required without automationId; leave it out " +
+        "with automationId, whose automation settles it.",
+    ),
+  ),
+  ...MEMBER_SAVE_AUTOMATION_FIELDS,
   ...MEMBER_AUTOMATION_FIELDS,
   runsOn: Schema.optionalKey(
     describeWire(
@@ -4782,51 +4791,46 @@ const CreateAutomationInputSchema = Schema.Struct({
   ),
 });
 
-const MEMBER_CREATE_AUTOMATION_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.CREATE_AUTOMATION,
+const MEMBER_SAVE_AUTOMATION_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.SAVE_AUTOMATION,
   description:
-    "Make an automation in a workspace the member belongs to, as their own automations page " +
-    `would: each time its trigger fires, ${PRODUCT_NAME} starts an agent on its prompt, in its ` +
-    "repositories or in none, on the member's keys and connections, on a task of its own with no " +
-    "one watching, or hands the run to the one agent named. It is on as it is made, runs as the " +
-    "member, and the desktop shows it as one they made. It works in the repositories named, " +
-    "or in none where you name []. Name its scope and archiveSuccessful, and its repositories, " +
-    "model, effort, and the machine its runs start on (runsOn): none is " +
-    `taken from the member's defaults; ${MEMBER_MCP_TOOL.LIST_MODELS} answers the models and ` +
-    `efforts, and ${MEMBER_MCP_TOOL.LIST_MACHINES} the machines. ${SAME_AGENT_CREATE_WORDS} One fired by Sentry needs ${PRODUCT_NAME}'s Sentry ` +
-    `integration installed on the workspace first. ${WEBHOOK_WORDS} Make ` +
-    `one when the member asks for it, and read ${MEMBER_MCP_TOOL.LIST_AUTOMATIONS} first so ` +
-    "you make none they already have.",
-  input: CreateAutomationInputSchema,
+    "Make or change an automation, as the member's own automations page would. Leave " +
+    "automationId out to make one in a workspace the member belongs to: each time its trigger " +
+    `fires, ${PRODUCT_NAME} starts an agent on its prompt, in its repositories or in none, on ` +
+    "the member's keys and connections, on a task of its own with no one watching, or hands the " +
+    "run to the one agent named. It is on as it is made, runs as the member, and the desktop " +
+    "shows it as one they made. Making one takes its workspace, name, prompt, trigger, scope, " +
+    "and archiveSuccessful, and its repositories, model, effort, and the machine its runs start " +
+    `on (runsOn): none is taken from the member's defaults; ${MEMBER_MCP_TOOL.LIST_MODELS} ` +
+    `answers the models and efforts, and ${MEMBER_MCP_TOOL.LIST_MACHINES} the machines. ` +
+    `${SAME_AGENT_CREATE_WORDS} Give automationId, as ${MEMBER_MCP_TOOL.LIST_AUTOMATIONS} ` +
+    "answered it, to change that automation in whichever of the member's workspaces it stands: " +
+    "what you leave out stands, null clears agentId, and a trigger or list given replaces the " +
+    "one standing whole. A personal automation is its creator's alone to change, and a " +
+    "workspace's its creator's, owners', and admins'; enabled alone, which pauses or resumes " +
+    `it, is open to more of the workspace. One fired by Sentry needs ${PRODUCT_NAME}'s Sentry ` +
+    `integration installed on the workspace first. ${WEBHOOK_WORDS} Make or change one when ` +
+    `the member asks for it, and read ${MEMBER_MCP_TOOL.LIST_AUTOMATIONS} first so you make ` +
+    "none they already have. The answer's created says whether it made one.",
+  input: SaveAutomationInputSchema,
   annotations: ADDITIVE,
-  run: ({ workspace, ...asked }) =>
-    listWriteAsMember(workspace, (call) => runCreateAutomation(call, asked)),
-});
+  run: ({ workspace, ...asked }) => {
+    const { automationId } = asked;
 
-const UpdateAutomationInputSchema = Schema.Struct({
-  ...UPDATE_AUTOMATION_TOOL.inputSchema.fields,
-  ...MEMBER_AUTOMATION_FIELDS,
-});
+    if (automationId !== undefined) {
+      return writeAsMember(
+        (userId) => automationWorkspace(userId, automationId),
+        AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION,
+        (call) => runSaveAutomation(call, asked),
+      );
+    }
 
-const MEMBER_UPDATE_AUTOMATION_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.UPDATE_AUTOMATION,
-  description:
-    "Change an automation the member may change, by its id as " +
-    `${MEMBER_MCP_TOOL.LIST_AUTOMATIONS} answered it, in whichever of the member's workspaces ` +
-    "it stands, as its editor on the automations page would: what you leave out stands, and a " +
-    "trigger given replaces the one standing whole, a switch to Sentry needing " +
-    `${PRODUCT_NAME}'s Sentry integration installed on the workspace. A personal automation ` +
-    "is its creator's alone to change, and a workspace's its creator's, owners', and admins'; " +
-    "enabled alone, which pauses or resumes it, is open to more of the workspace. " +
-    `${WEBHOOK_WORDS} Change one only where the member asked for it.`,
-  input: UpdateAutomationInputSchema,
-  annotations: IDEMPOTENT_CHANGE,
-  run: (asked) =>
-    writeAsMember(
-      (userId) => automationWorkspace(userId, asked.automationId),
-      AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION,
-      (call) => runUpdateAutomation(call, asked),
-    ),
+    return workspace === undefined
+      ? Effect.succeed(
+          agentToolRejected(MEMBER_WORKSPACE_REFUSAL.MISSING("an automation with no automationId")),
+        )
+      : listWriteAsMember(workspace, (call) => runSaveAutomation(call, asked));
+  },
 });
 
 const MEMBER_RUN_AUTOMATION_TOOL = memberMcpTool({
@@ -4857,7 +4861,7 @@ const MEMBER_DELETE_AUTOMATION_TOOL = memberMcpTool({
     "it stands, as its Delete on the automations page would; the agents its runs started " +
     "stay. A personal automation is its creator's alone, and a workspace's its creator's, " +
     "owners', and admins'. Delete one only when the member asks for it, and pause one with " +
-    `${MEMBER_MCP_TOOL.UPDATE_AUTOMATION}'s enabled false where they only want it to stop.`,
+    `${MEMBER_MCP_TOOL.SAVE_AUTOMATION}'s enabled false where they only want it to stop.`,
   input: DELETE_AUTOMATION_TOOL.inputSchema,
   annotations: DESTRUCTIVE,
   run: (asked) =>
@@ -6087,8 +6091,7 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   MEMBER_LIST_MEMORIES_TOOL,
   MEMBER_FORGET_MEMORY_TOOL,
   MEMBER_LIST_AUTOMATIONS_TOOL,
-  MEMBER_CREATE_AUTOMATION_TOOL,
-  MEMBER_UPDATE_AUTOMATION_TOOL,
+  MEMBER_SAVE_AUTOMATION_TOOL,
   MEMBER_RUN_AUTOMATION_TOOL,
   MEMBER_DELETE_AUTOMATION_TOOL,
   LIST_INTEGRATIONS_TOOL,

@@ -44,7 +44,7 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { QUEUE_DELIVERY, QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { AGENT_MACHINE, QUEUE_CHANGE } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -345,6 +345,76 @@ it.effect(
       assert.deepEqual(
         [yield* listsShare(undefined), yield* listsShare(PAGE_SANDBOX)],
         [false, true],
+      );
+    }),
+);
+
+it.effect(
+  "save_automation is listed in place of create_automation and update_automation, which an outside app still calls to make and change an automation",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+
+        return { workspace, agentId: yield* openTaskAgent(member.userId, workspace, task.id) };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+      const { tools } = yield* Effect.promise(() => client.listTools());
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return JSON.parse(answer.content[0].text);
+        });
+
+      const made = yield* call(RETIRED_TOOL.CREATE_AUTOMATION, {
+        workspace: `workspace-${rows.workspace}`,
+        name: "Weekly check",
+        prompt: "Check the week.",
+        trigger: WEEKLY,
+        agentId: rows.agentId,
+        repositories: [],
+        scope: "personal",
+        archiveSuccessful: false,
+      });
+
+      const changed = yield* call(RETIRED_TOOL.UPDATE_AUTOMATION, {
+        automationId: made.automation?.id,
+        prompt: "Check the month.",
+      });
+
+      yield* Effect.promise(() => client.close());
+
+      assert.deepEqual(
+        [
+          MEMBER_MCP_TOOL.SAVE_AUTOMATION,
+          RETIRED_TOOL.CREATE_AUTOMATION,
+          RETIRED_TOOL.UPDATE_AUTOMATION,
+        ].filter((name) => tools.some((tool) => tool.name === name)),
+        [MEMBER_MCP_TOOL.SAVE_AUTOMATION],
+      );
+      assert.deepEqual(
+        [made.created, changed.created, changed.automation.id],
+        [true, false, made.automation.id],
+        JSON.stringify([made, changed]),
+      );
+      assert.deepEqual(
+        [changed.automation.name, changed.automation.prompt, changed.automation.trigger],
+        ["Weekly check", "Check the month.", WEEKLY],
       );
     }),
 );
@@ -1639,7 +1709,7 @@ it.effect(
           [MEMBER_MCP_TOOL.LIST_AUTOMATIONS, { workspace }],
           [MEMBER_MCP_TOOL.LIST_AUTOMATIONS, { automationId }],
           [
-            MEMBER_MCP_TOOL.CREATE_AUTOMATION,
+            MEMBER_MCP_TOOL.SAVE_AUTOMATION,
             {
               workspace,
               name: "Planted",
@@ -1653,7 +1723,7 @@ it.effect(
               runsOn: { machine: "vercel" },
             },
           ],
-          [MEMBER_MCP_TOOL.UPDATE_AUTOMATION, { automationId, name: "Renamed" }],
+          [MEMBER_MCP_TOOL.SAVE_AUTOMATION, { automationId, name: "Renamed" }],
           [MEMBER_MCP_TOOL.RUN_AUTOMATION, { automationId }],
           [MEMBER_MCP_TOOL.DELETE_AUTOMATION, { automationId }],
           [MEMBER_MCP_TOOL.READ_SANDBOX_SETUP, { workspace }],

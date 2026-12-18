@@ -1281,6 +1281,11 @@ function recalledSubject(count: number, query: string): string {
   return query === "" ? memories : `${memories} about “${query}”`;
 }
 
+const SAVED_AUTOMATION_CALL: ToolReader = ({ input, output }) =>
+  stringAt(input, "automationId") === undefined
+    ? namedCall(CALL_KIND.CREATE_AUTOMATION, input, output, "name")
+    : answeredCall(CALL_KIND.UPDATE_AUTOMATION, input, output, "automation", "name");
+
 const SAVE_MEMORY_CALL: ToolReader = ({ input, output }) => {
   const text = stringAt(input, "text") ?? "";
   const refused = memoryRefusal(output);
@@ -1356,10 +1361,7 @@ const AGENT_TOOL_VIEWS = {
     answeredCall(CALL_KIND.UPDATE_TASK, input, output, "task", "name"),
   [AGENT_TOOL.LIST_AUTOMATIONS]: ({ input, output }) =>
     namedCall(CALL_KIND.LIST_AUTOMATIONS, input, output, undefined),
-  [AGENT_TOOL.CREATE_AUTOMATION]: ({ input, output }) =>
-    namedCall(CALL_KIND.CREATE_AUTOMATION, input, output, "name"),
-  [AGENT_TOOL.UPDATE_AUTOMATION]: ({ input, output }) =>
-    answeredCall(CALL_KIND.UPDATE_AUTOMATION, input, output, "automation", "name"),
+  [AGENT_TOOL.SAVE_AUTOMATION]: SAVED_AUTOMATION_CALL,
   [AGENT_TOOL.DELETE_AUTOMATION]: ({ input, output }) =>
     answeredCall(CALL_KIND.DELETE_AUTOMATION, input, output, "automation", "name"),
   [AGENT_TOOL.RUN_AUTOMATION]: ({ input, output }) =>
@@ -1682,6 +1684,8 @@ const RETIRED_TOOL_VIEWS = {
   [RETIRED_TOOL.SEARCH_CHAT]: AGENT_TOOL_VIEWS[AGENT_TOOL.SEARCH_CHAT],
   [RETIRED_TOOL.ADD_SUGGESTION]: ({ input, output }) =>
     namedCall(CALL_KIND.ADD_SUGGESTION, input, output, "label"),
+  [RETIRED_TOOL.CREATE_AUTOMATION]: SAVED_AUTOMATION_CALL,
+  [RETIRED_TOOL.UPDATE_AUTOMATION]: SAVED_AUTOMATION_CALL,
 } as const satisfies Record<RetiredTool, ToolReader>;
 
 const OTHER_TOOL_VIEWS = {
