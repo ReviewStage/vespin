@@ -4,6 +4,7 @@ import {
   type SharePickSource,
   VOICE_BOUNDS,
 } from "@repo/features/voice-wire";
+import type { ListedSource, SharePicking } from "@repo/host/share-picking";
 import {
   BrowserWindow,
   type DesktopCapturerSource,
@@ -15,7 +16,6 @@ import {
   type WebContents,
   webContents,
 } from "electron";
-import type { ListedSource, SharePicking } from "./share-picking";
 
 const THUMBNAIL_SIZE = { width: 480, height: 300 } as const;
 

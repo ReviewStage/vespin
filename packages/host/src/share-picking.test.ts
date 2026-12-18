@@ -1,6 +1,6 @@
 import { SHARE_PICK_SOURCE_KIND, type SharePickerOffer } from "@repo/features/voice-wire";
 import { expect, test } from "vitest";
-import { type ListedSource, sharePicking, systemPickerAnswers } from "./share-picking";
+import { type ListedSource, sharePicking, systemPickerAnswers } from "./share-picking.js";
 
 const PANEL = "panel";
 
