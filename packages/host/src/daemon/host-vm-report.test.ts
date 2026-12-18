@@ -399,40 +399,41 @@ describe("hostVmsReported", () => {
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 
-  it.effect(
-    "sweeps stale checkpoint scratch during periodic reporting while skipping pausing VMs",
-    () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const machinesDir = yield* temporaryDirectoryScoped();
-        const now = 1_800_000_000_000;
-        const old = now - Duration.toMillis(Duration.minutes(20));
-        yield* TestClock.setTime(now);
+  it.effect("prunes unreferenced older image seeds during periodic reporting", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const machinesDir = yield* temporaryDirectoryScoped();
+      const now = 1_800_000_000_000;
+      const oldest = now - Duration.toMillis(Duration.hours(3));
+      const newer = now - Duration.toMillis(Duration.hours(2));
+      yield* TestClock.setTime(now);
 
-        const cache = path.join(machinesDir, "Library", "Caches", "smolvm");
-        const idleCapture = path.join(cache, "vms", "agent-idle", "checkpoint-capture-old");
-        const pausingCapture = path.join(cache, "vms", "agent-pausing", "checkpoint-capture-old");
-        yield* fileSystem.makeDirectory(idleCapture, { recursive: true });
-        yield* fileSystem.makeDirectory(pausingCapture, { recursive: true });
-        utimesSync(idleCapture, old / 1000, old / 1000);
-        utimesSync(pausingCapture, old / 1000, old / 1000);
+      const cache = path.join(machinesDir, "Library", "Caches", "smolvm");
+      const oldSeed = path.join(cache, "image-seeds", "seed-old");
+      const newSeed = path.join(cache, "image-seeds", "seed-new");
+      yield* fileSystem.makeDirectory(oldSeed, { recursive: true });
+      yield* fileSystem.makeDirectory(newSeed, { recursive: true });
+      const oldDisk = path.join(oldSeed, "storage.qcow2");
+      const newDisk = path.join(newSeed, "storage.qcow2");
+      yield* fileSystem.writeFileString(oldDisk, "old");
+      yield* fileSystem.writeFileString(newDisk, "new");
+      utimesSync(oldDisk, oldest / 1000, oldest / 1000);
+      utimesSync(oldSeed, oldest / 1000, oldest / 1000);
+      utimesSync(newDisk, newer / 1000, newer / 1000);
+      utimesSync(newSeed, newer / 1000, newer / 1000);
 
-        const machines = new Map<string, MachineState>([
-          ["agent-idle", SMOLVM_MACHINE_STATE.RUNNING],
-          ["agent-pausing", SMOLVM_MACHINE_STATE.PAUSING],
-        ]);
+      const machines = new Map<string, MachineState>([
+        ["agent-idle", SMOLVM_MACHINE_STATE.STOPPED],
+      ]);
 
-        const host = yield* hostWith(machines);
-        yield* host.report({
-          machines: machinesDir,
-          answer: allWanted({
-            "agent-idle": SANDBOX_VM_WANTED.RUNNING,
-            "agent-pausing": SANDBOX_VM_WANTED.STOPPED,
-          }),
-        });
+      const host = yield* hostWith(machines);
+      yield* host.report({
+        machines: machinesDir,
+        answer: allWanted({ "agent-idle": SANDBOX_VM_WANTED.STOPPED }),
+      });
 
-        expect(yield* fileSystem.exists(idleCapture)).toBe(false);
-        expect(yield* fileSystem.exists(pausingCapture)).toBe(true);
-      }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+      expect(yield* fileSystem.exists(oldSeed)).toBe(false);
+      expect(yield* fileSystem.exists(newSeed)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 });

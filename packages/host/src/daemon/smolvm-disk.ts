@@ -34,7 +34,6 @@ const SCRATCH = {
 
 export const SMOLVM_DISK = {
   SEED_MIN_FREE_BYTES: 4 * GIB,
-  IMAGE_SEED_MAX_BYTES: 8 * GIB,
   SEED_RECENT_AGE: Duration.minutes(10),
 } as const;
 
