@@ -26,7 +26,6 @@ import {
   useState,
 } from "react";
 import { sendAct } from "./act.js";
-import { useOpenAiKeyMissing, useOpenApiKeys } from "./openai-key.js";
 import { useSteadyDoor } from "./steady-door.js";
 import { frameLevel } from "./tasks/frame-level.js";
 import {
@@ -228,8 +227,6 @@ function levelsOf(standing: { readonly current: Meters | undefined }): CallLevel
 
 export function VoiceCallProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const queryClient = useQueryClient();
-  const keyMissing = useOpenAiKeyMissing();
-  const openApiKeys = useOpenApiKeys();
   const openMicrophone = useOpenMicrophone();
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
   const meters = useRef<Meters | undefined>(undefined);
@@ -281,7 +278,6 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
   );
 
   const start = (into: VoiceCallInto) => {
-    if (keyMissing) return openApiKeys();
     pressed.current = pressedContext();
     session.start(into);
   };
