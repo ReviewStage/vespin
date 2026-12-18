@@ -62,7 +62,7 @@ const redIn = (organizationId: string) =>
   );
 
 const openIn = (organizationId: string) =>
-  Effect.map(openManagedPullRequestCandidates(1_000), (rows) =>
+  Effect.map(openManagedPullRequestCandidates(new Date("2026-12-15T14:00:00Z"), 1_000), (rows) =>
     rows
       .filter((row) => row.organizationId === organizationId)
       .map((row) => row.number)

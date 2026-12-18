@@ -7,7 +7,7 @@ import { readTaskHeaders } from "@repo/database/models/task-store";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { failureKind } from "@repo/runtime/effect";
-import { Array as Arr, Effect, Option } from "effect";
+import { Array as Arr, Clock, Effect, Option } from "effect";
 import { agentPullRequestReach } from "../agents/coder-host/published.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { STEER_OUTCOME, steerAgent } from "../agents/coder-host/steer.js";
@@ -173,7 +173,10 @@ export const sweptConflictingPullRequests = /* @__PURE__ */ Effect.fn(
   "web/sweptConflictingPullRequests",
 )(function* () {
   const repositories = groupedPerRepository(
-    yield* openManagedPullRequestCandidates(CONFLICTING_PULL_REQUEST_SWEEP.CANDIDATES_PER_RUN),
+    yield* openManagedPullRequestCandidates(
+      new Date(yield* Clock.currentTimeMillis),
+      CONFLICTING_PULL_REQUEST_SWEEP.CANDIDATES_PER_RUN,
+    ),
   );
 
   const conflicting = yield* Effect.forEach(repositories, readRepository, {

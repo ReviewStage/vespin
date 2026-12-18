@@ -148,20 +148,21 @@ const findCandidates = SqlSchema.findAll({
 });
 
 const findOpenCandidates = SqlSchema.findAll({
-  Request: Schema.Struct({ limit: Schema.Number }),
+  Request: Schema.Struct({ day: Schema.String, limit: Schema.Number }),
   Result: CandidateSchema,
-  execute: ({ limit }) =>
+  execute: ({ day, limit }) =>
     managedPullRequests(
       undefined,
-      sql`${prAgent.organizationId}, lower(${agentPullRequest.repository}), ${agentPullRequest.number}`,
+      sql`md5(row(${prAgent.organizationId}, lower(${agentPullRequest.repository}), ${day}::text)::text), ${agentPullRequest.number}`,
       limit,
     ),
 });
 
 export function openManagedPullRequestCandidates(
+  at: Date,
   limit: number,
 ): RedPullRequestEffect<readonly RedPullRequestCandidate[]> {
-  return findOpenCandidates({ limit });
+  return findOpenCandidates({ day: redPullRequestNoticeDay(at), limit });
 }
 
 export function redPullRequestCandidates(
