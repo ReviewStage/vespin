@@ -40,6 +40,7 @@ const ENTITY_GLYPH: Readonly<Record<EntityKind, () => React.JSX.Element>> = {
   [ENTITY_KIND.COMPUTER]: GLYPH.COMPUTER_USE,
   [ENTITY_KIND.MACHINE]: GLYPH.DESKTOP,
   [ENTITY_KIND.SLACK_USER]: GLYPH.PERSON,
+  [ENTITY_KIND.SLACK_USERGROUP]: GLYPH.PEOPLE,
 };
 
 export function EntityGlyph({ kind }: { kind: EntityKind }): React.JSX.Element {

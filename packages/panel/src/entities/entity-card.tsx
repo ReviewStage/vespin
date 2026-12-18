@@ -188,6 +188,7 @@ const ENTITY_CARD: EntityCards = {
     <MachineChipCard machineId={machine.machineId} workspace={at.workspace} name={at.name} />
   ),
   [ENTITY_KIND.SLACK_USER]: OWN_CARD,
+  [ENTITY_KIND.SLACK_USERGROUP]: OWN_CARD,
 };
 
 function cardOf<K extends EntityKind>(kind: K, entity: EntityOf<K>, at: EntityCardAt): ReactNode {
@@ -218,6 +219,7 @@ export function entityHasCard(entity: Entity, hasOwn: boolean): boolean {
     case ENTITY_KIND.DATE:
     case ENTITY_KIND.COMPUTER:
     case ENTITY_KIND.SLACK_USER:
+    case ENTITY_KIND.SLACK_USERGROUP:
       return hasOwn;
     case ENTITY_KIND.SERVER:
     case ENTITY_KIND.TOOL:

@@ -874,7 +874,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         {
           metadata: {
             channel: "slack",
-            words: `${chip} where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here, @team and @design`,
+            words: `${chip} where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here, [@team](mention://slack-usergroup/S0123456789) and [@design](mention://slack-usergroup/S0123456790)`,
             url: "https://team.slack.com/archives/D0MANAGER/p1700000004000100",
           },
           sender: owner,
@@ -1498,7 +1498,7 @@ it.layer(SUITE)("our Slack route", (it) => {
               clientKey: "call-2",
             },
             unparsedWire({
-              text: "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc <!subteam^S0123456789|@team> <#C0123456789>.",
+              text: "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), <!subteam^S0123456790> <#C0123456789>.",
               thread_ts: root,
             }),
             () => Promise.reject(new Error("no sandbox")),
@@ -1521,7 +1521,7 @@ it.layer(SUITE)("our Slack route", (it) => {
               "C0001",
               "1700000003.000100",
               "Pricing",
-              "Friday, as planned, <@U0OUTSIDE>, cc <!subteam^S0123456789|@team> <#C0123456789>.",
+              "Friday, as planned, <@U0OUTSIDE>, cc <!subteam^S0123456789>, <!subteam^S0123456790> <#C0123456789>.",
             ],
             ["C0001", "1700000003.000100", "Ada Lovelace", "Thanks !channel!"],
           ],
@@ -1532,12 +1532,22 @@ it.layer(SUITE)("our Slack route", (it) => {
         );
 
         const answered = yield* database
-          .select({ id: chatColumns.id, author: chatColumns.authorUserId })
+          .select({
+            id: chatColumns.id,
+            text: chatColumns.text,
+            author: chatColumns.authorUserId,
+          })
           .from(inboxMessage)
           .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.threadRoot, root)))
           .orderBy(inboxMessage.seq);
 
-        const answerId = answered.find(({ author }) => author === null)?.id ?? "";
+        const managerAnswer = answered.find(({ author }) => author === null);
+        const answerId = managerAnswer?.id ?? "";
+
+        assert.equal(
+          managerAnswer?.text,
+          "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), [@design](mention://slack-usergroup/S0123456790) <#C0123456789>.",
+        );
 
         assert.match(
           JSON.stringify(mirroredPosts[0]?.args.blocks),

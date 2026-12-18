@@ -27,7 +27,11 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { type ChatAnswer, readChatAnswers } from "../../inbox/inbox-store.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
-import { editChatReplyInSlack, mirrorChatReactionToSlack } from "../../slack/slack-chat-mirror.js";
+import {
+  editChatReplyInSlack,
+  managerWordsNamed,
+  mirrorChatReactionToSlack,
+} from "../../slack/slack-chat-mirror.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { reactionNamed } from "../reaction-emoji.js";
 import { chatAnswerWords } from "./manager-chat-line.js";
@@ -613,7 +617,7 @@ export function runEditChat(
         userId: owner.userId,
         managerId: owner.agentId,
         messageId: edit.message_id,
-        text: edit.text,
+        text: yield* managerWordsNamed(owner.manager, edit.text),
         now: yield* DateTime.nowAsDate,
       });
 

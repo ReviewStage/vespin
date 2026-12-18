@@ -6,7 +6,7 @@ import {
 } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
-import type { IntegrationProvider } from "@repo/features/integration-wire";
+import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import type { LinkSite } from "@repo/features/link-site";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { providerOf } from "@repo/features/model-label";
@@ -148,6 +148,8 @@ export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | unde
       return "server" in entity
         ? undefined
         : { kind: CHIP_MARK.PROVIDER, provider: entity.provider };
+    case ENTITY_KIND.SLACK_USERGROUP:
+      return { kind: CHIP_MARK.PROVIDER, provider: INTEGRATION_PROVIDER.SLACK };
     case ENTITY_KIND.APP:
       return { kind: CHIP_MARK.BRAND };
     case ENTITY_KIND.MAC_APP:

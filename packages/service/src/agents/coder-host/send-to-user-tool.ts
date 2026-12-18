@@ -52,7 +52,7 @@ import {
 } from "../../inbox/inbox-store.js";
 import { burnedKeptRecording, readReachedKeptMedia } from "../../slack/kept-recording-burn.js";
 import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
-import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
+import { managerWordsNamed, postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import { keepStoredPictures, pictureToKeep } from "../../storage/attachment-keeps.js";
 import {
@@ -549,7 +549,7 @@ export function sentToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, ask, to, title, replaces, fromMessage } = send;
+  const { thread_ts: threadTs, ask, to, title, replaces, fromMessage } = send;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -567,6 +567,7 @@ export function sentToUser(
   const poster = posterOf(manager);
 
   return Effect.gen(function* () {
+    const text = yield* managerWordsNamed(manager, send.text);
     const handed = yield* readNativeTurnHanded(target);
 
     if (handed.spoken === true && ask === undefined) {

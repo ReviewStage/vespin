@@ -16,7 +16,9 @@ import {
   linkChipOf,
   MENTION_KIND,
   mentionChipLabel,
+  mentionMarkdown,
   mentionWrittenTitle,
+  slackUsergroupMention,
   slackUserMention,
 } from "./mention-link.js";
 import { PLACE_WITHIN, placeChipLook } from "./place-chip-model.js";
@@ -33,6 +35,20 @@ test("a Slack user whose photo address runs past a link's bound is written witho
     kind: MENTION_KIND.SLACK_USER,
     slackUserId: "U0HUNTER",
   });
+});
+
+test("a Slack user group is written as a chip that reads back as the same group", () => {
+  const written = mentionMarkdown(slackUsergroupMention("S0123456789"), "design", {
+    workspace: "acme",
+    repository: null,
+  });
+
+  expect(written).toBe("[@design](mention://slack-usergroup/S0123456789)");
+  expect(decodeMention("mention://slack-usergroup/S0123456789", null)).toEqual({
+    kind: MENTION_KIND.SLACK_USERGROUP,
+    slackUsergroupId: "S0123456789",
+  });
+  expect(decodeMention("mention://slack-usergroup/U0123456789", null)).toBeUndefined();
 });
 
 test("a link to a section of a page is a page chip that keeps its section", () => {
