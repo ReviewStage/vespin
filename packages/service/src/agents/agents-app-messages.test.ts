@@ -10,6 +10,7 @@ import {
   queueAgentMessage,
 } from "@repo/database/models/agent-queue-store";
 import { readAgent } from "@repo/database/models/agent-store";
+import { listComposerDrafts, upsertComposerDraft } from "@repo/database/models/composer-drafts";
 import { listLaterItems } from "@repo/database/models/later-items";
 import {
   readManagerChatPage,
@@ -58,6 +59,7 @@ import {
   attachmentUploadAnswerSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
+import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_CURSOR_START, inboxAnswerSchema } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
@@ -82,7 +84,7 @@ import { eq } from "drizzle-orm";
 import { Array as Arr, Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
@@ -1127,6 +1129,79 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           ),
         );
         assert.equal(agentSessions.sent.length, 1);
+      }),
+  );
+
+  it.effect(
+    "a Manager chat send clears the draft it was typed in, a retry of it lands nothing twice, and a save stamped before the send that lands after it does not bring the draft back",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, task, agent, ask } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const [clock] = yield* (yield* SqlClient.SqlClient)<{
+          readonly now: string;
+        }>`select (extract(epoch from now()) * 1000)::bigint::text as now`;
+
+        const now = Number(clock?.now);
+
+        const place = {
+          kind: COMPOSER_DRAFT_PLACE.AGENT,
+          taskId: null,
+          agentId: agent.id,
+        } as const;
+
+        const placeKey = composerDraftPlaceKey(place);
+
+        const savedAt = (text: string, at: number) =>
+          Effect.result(
+            upsertComposerDraft(owner, {
+              organizationId: task.workspaceId,
+              placeKey,
+              place,
+              text,
+              updatedAt: new Date(at),
+            }),
+          );
+
+        yield* savedAt("Ship the inv", now - 2_000);
+
+        const clientKey = randomUUID();
+
+        const send = () =>
+          ask(
+            request(AGENT_CHAT_MESSAGES, owner, {
+              method: "POST",
+              id: agent.id,
+              body: {
+                text: "Ship the invites.",
+                clientKey,
+                clearsDraft: { placeKey, updatedAt: now },
+              },
+            }),
+          );
+
+        const handed = agentSessions.sent.length;
+
+        expect(
+          readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, yield* send()),
+        ).toBeDefined();
+        expect(
+          readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, yield* send()),
+        ).toBeDefined();
+        expect(agentSessions.sent.length).toBe(handed + 1);
+
+        yield* savedAt("Ship the invi", now - 1_000);
+
+        expect(yield* listComposerDrafts(owner, task.workspaceId)).toEqual([]);
       }),
   );
 

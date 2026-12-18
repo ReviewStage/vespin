@@ -6,6 +6,7 @@ import {
   isUploadedAttachment,
   type MessageAttachment,
 } from "@repo/features/agent-wire";
+import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
 import type {
   ComposerDraftFileParams,
@@ -395,7 +396,11 @@ function keptAt(draft: Draft, place: DraftPlace): KeptDraft {
 }
 
 type DraftChange =
-  | { readonly place: DraftPlace; readonly next: (was: Draft) => Draft }
+  | {
+      readonly place: DraftPlace;
+      readonly next: (was: Draft) => Draft;
+      readonly sentAt?: number | undefined;
+    }
   | { readonly drop: (place: DraftPlace) => boolean }
   | { readonly store: true }
   | { readonly reread: true }
@@ -1129,7 +1134,7 @@ function edited(owner: Owner, held: readonly KeptDraft[], edit: DraftEdit): read
     return withDraft(held, edit.place, preserved);
   }
 
-  const stamp = stampNow();
+  const stamp = edit.sentAt ?? stampNow();
 
   if (hasCloudContent(after)) {
     queueCloudPut(owner, cloudPlace);
@@ -1143,7 +1148,7 @@ function edited(owner: Owner, held: readonly KeptDraft[], edit: DraftEdit): read
     (was !== undefined && (hasCloudContent(was) || was.synced === true)) ||
     cloudSeenByOwner.get(owner)?.has(placeKey) === true;
 
-  if (known) sendCloudRemove(owner, cloudPlace, stamp);
+  if (known && edit.sentAt === undefined) sendCloudRemove(owner, cloudPlace, stamp);
   else pendingCloudByOwner.get(owner)?.delete(placeKey);
 
   return withDraft(held, edit.place, {
@@ -1753,6 +1758,26 @@ function draftIn(drafts: readonly KeptDraft[], place: DraftPlace): Draft {
   return drafts.find((kept) => Equal.equals(kept.place, place)) ?? EMPTY_DRAFT;
 }
 
+export function sentDraft(
+  place: DraftPlace,
+  next: (was: Draft) => Draft = () => EMPTY_DRAFT,
+): ComposerDraftClear | undefined {
+  const owner = ownerStore.state;
+  const sentAt = stampNow();
+  changeDrafts(owner, { place, next, sentAt });
+  const cloudPlace = cloudPlaceOf(place);
+
+  if (cloudPlace === undefined || hasCloudContent(draftIn(draftsOf(owner).state, place))) {
+    return undefined;
+  }
+
+  const placeKey = composerDraftPlaceKey(cloudPlace);
+  pendingCloudByOwner.get(owner)?.delete(placeKey);
+  tombstonesOf(owner).set(placeKey, sentAt);
+
+  return { placeKey, updatedAt: sentAt };
+}
+
 export function useDraft(place: DraftPlace): DraftControl {
   const draft = useSelector(draftsStore, (drafts) => draftIn(drafts, place));
 
@@ -2001,12 +2026,17 @@ export function useInboxDraftsBeside(taskId: string | null): readonly KeptDraft<
 
 export interface DraftWriter {
   readonly update: (place: DraftPlace, next: (was: Draft) => Draft) => void;
+  readonly sent: (
+    place: DraftPlace,
+    next?: (was: Draft) => Draft,
+  ) => ComposerDraftClear | undefined;
   readonly drop: (drop: (place: DraftPlace) => boolean) => void;
   readonly heldAt: (find: (place: DraftPlace) => boolean) => KeptDraft | undefined;
 }
 
 const DRAFT_WRITER: DraftWriter = {
   update: (place, next) => changeOwned({ place, next }),
+  sent: sentDraft,
   drop: (drop) => changeOwned({ drop }),
   heldAt: (find) => draftsStore.state.find((kept) => find(kept.place)),
 };
