@@ -95,8 +95,7 @@ export const MANAGER_COVERAGE = {
   },
   [AGENT_TOOL.FORGET_MEMORY]: { procedures: { account: ["forgetMemory"] } },
   [AGENT_TOOL.LIST_AUTOMATIONS]: { procedures: { automations: ["list", "read", "runs"] } },
-  [AGENT_TOOL.CREATE_AUTOMATION]: { procedures: { automations: ["create"] } },
-  [AGENT_TOOL.UPDATE_AUTOMATION]: { procedures: { automations: ["read", "change"] } },
+  [AGENT_TOOL.SAVE_AUTOMATION]: { procedures: { automations: ["create", "read", "change"] } },
   [AGENT_TOOL.RUN_AUTOMATION]: { procedures: { automations: ["run"] } },
   [AGENT_TOOL.DELETE_AUTOMATION]: { procedures: { automations: ["remove"] } },
   [AGENT_TOOL.SKILLS]: {

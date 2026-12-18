@@ -1,6 +1,16 @@
 {
   "type": "object",
   "properties": {
+    "automationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 36,
+      "description": "The automation to change, by its id as list_automations or this tool answered it. Leave it out to make a new automation."
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "With automationId: false pauses it, true resumes it; missed firings are not run late."
+    },
     "name": {
       "type": "string",
       "minLength": 1,
@@ -273,7 +283,7 @@
           "additionalProperties": false
         }
       ],
-      "description": "cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and time on that zone's clock, to run once, after which it is paused. GitHub: senders names whose events fire it, of people, app-agents (our agents), and other-bots (for pull-request-merged, whose pull request it is), on every event but check-failed; drafts on pull-request-opened, -labeled, and -updated, forks on every pull-request event, and prereleases on release-published say whether a draft, a fork's pull request, or a prerelease fires it. moments (pull-request-updated only) left out is every moment; tags match a release's tag exactly. Sentry: prefer alert-triggered, fired by an alert rule whose action is \"Send a notification via Vespin\"; issue-created fires on every new issue and ignores environment, which Sentry leaves off it. A filter matches any of its values, and every filter given must. Slack: message-posted fires on each new top-level message, a person's or another app's, in a channel the workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on the automations page."
+      "description": "cron: five fields in an IANA timezone, at most every fifteen minutes; at: once, on that zone's clock, then paused. GitHub: senders (people, app-agents for our agents, other-bots) and drafts, forks, and prereleases are required on the events they apply to, and a refusal names any missing; moments left out is every moment. Sentry: prefer alert-triggered, from an alert rule whose action is \"Send a notification via Vespin\"; issue-created ignores environment. Each filter matches any of its values, and all filters given must. Slack: message-posted fires on each new top-level message in a channel the workspace's Slack bot is in, channel by name or id. Webhooks are made only on the automations page."
     },
     "repositories": {
       "type": "array",
@@ -397,12 +407,6 @@
       "description": "true to propose it rather than make it: the member who started you gets a card to approve it as it stands or edit it first, and nothing is made until they do. Propose one the member didn't ask for outright; leave it out to make one they asked for."
     }
   },
-  "required": [
-    "name",
-    "prompt",
-    "trigger",
-    "scope",
-    "archiveSuccessful"
-  ],
+  "required": [],
   "additionalProperties": false
 }

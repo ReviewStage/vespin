@@ -10,7 +10,7 @@ import { member, user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { COMPUTER_ACTION } from "@repo/features/machine-command-wire";
@@ -465,6 +465,61 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             firstJson(read).runActions.map((list: RunActions) => list.actions.length),
           ],
           [["pnpm install"], [1]],
+        );
+      }),
+  );
+
+  it.effect(
+    "save_automation is listed in place of create_automation and update_automation, and both old names still make and change an automation through it",
+    () =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const agent = yield* agentWithBearer;
+        const client = yield* connected(fetch, agent.bearer);
+        const { tools } = yield* Effect.promise(() => client.listTools());
+
+        const call = (name: string, input: Parameters<Client["callTool"]>[0]["arguments"]) =>
+          Effect.map(
+            Effect.promise(() => client.callTool({ name, arguments: input })),
+            (called) => firstJson(called),
+          );
+
+        const made = yield* call(RETIRED_TOOL.CREATE_AUTOMATION, {
+          name: "Weekly check",
+          prompt: "Check the week.",
+          trigger: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/London" },
+          agentId: agent.agentId,
+          repositories: [],
+          scope: "personal",
+          archiveSuccessful: false,
+        });
+
+        const changed = yield* call(RETIRED_TOOL.UPDATE_AUTOMATION, {
+          automationId: made.automation.id,
+          prompt: "Check the month.",
+        });
+
+        yield* Effect.promise(() => client.close());
+
+        assert.deepEqual(
+          [
+            AGENT_TOOL.SAVE_AUTOMATION,
+            RETIRED_TOOL.CREATE_AUTOMATION,
+            RETIRED_TOOL.UPDATE_AUTOMATION,
+          ].filter((name) => tools.some((tool) => tool.name === name)),
+          [AGENT_TOOL.SAVE_AUTOMATION],
+        );
+        assert.deepEqual(
+          [made.created, changed.created, changed.automation.id],
+          [true, false, made.automation.id],
+        );
+        assert.deepEqual(
+          [changed.automation.name, changed.automation.prompt, changed.automation.trigger],
+          [
+            "Weekly check",
+            "Check the month.",
+            { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/London" },
+          ],
         );
       }),
   );

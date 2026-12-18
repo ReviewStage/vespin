@@ -145,7 +145,7 @@ import {
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
-import { runCreateOrProposeAutomation } from "./automation-tools.js";
+import { runSaveOrProposeAutomation } from "./automation-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { runCreateOrProposeManager } from "./coder-host/manager-create.js";
@@ -1960,7 +1960,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const propose = (input: WireBoundaryInput) =>
           run(
-            runCreateOrProposeAutomation(
+            runSaveOrProposeAutomation(
               { ...managerCall(manager), clientKey: randomUUID() },
               unparsedWire(input),
               () => assert.fail("the sandbox was opened"),

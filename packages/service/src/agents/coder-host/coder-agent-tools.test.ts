@@ -1544,7 +1544,7 @@ test("a Manager running an automation on a member's message hands the run's agen
   );
 
   const created = await call(
-    AGENT_TOOL.CREATE_AUTOMATION,
+    AGENT_TOOL.SAVE_AUTOMATION,
     {
       name: "Agent audit",
       prompt: "Audit our agents' tool sets.",
@@ -3769,7 +3769,7 @@ test("list_workspace_members answers the members of the agent's own workspace al
   );
 });
 
-test("list_automations, create_automation, update_automation, and delete_automation keep the automations of the caller's workspace as its starter may, under the automations page's own checks and access, once under the call's key, never as a webhook, and reach none of another workspace", async () => {
+test("list_automations, save_automation, and delete_automation keep the automations of the caller's workspace as its starter may, under the automations page's own checks and access, once under the call's key, never as a webhook, and reach none of another workspace", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -3799,7 +3799,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
     status: ACTION_RESULT_STATUS.ACCEPTED,
     automations: [],
   });
-  const created = await call(AGENT_TOOL.CREATE_AUTOMATION, made, "call-make");
+  const created = await call(AGENT_TOOL.SAVE_AUTOMATION, made, "call-make");
   assert.equal(created.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(created));
   const automation = automationOf(created);
   assert.deepEqual(
@@ -3832,7 +3832,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
   assert.ok(isWireString(automation.id));
   const id = automation.id;
-  assert.equal(automationOf(await call(AGENT_TOOL.CREATE_AUTOMATION, made, "call-make")).id, id);
+  assert.equal(automationOf(await call(AGENT_TOOL.SAVE_AUTOMATION, made, "call-make")).id, id);
   assert.deepEqual(countedWith(agents.caller.userId, SERVER_EVENT.AUTOMATION_CREATE), [
     { trigger_kind: "schedule", source: SERVER_AUTOMATION_SOURCE.AGENT },
   ]);
@@ -3850,7 +3850,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   assert.deepEqual([automationOf(read).prompt, read.runs], [prompt.trim(), []]);
 
   const make = (asked: WireRecord, key: string) =>
-    call(AGENT_TOOL.CREATE_AUTOMATION, { ...made, ...asked }, key);
+    call(AGENT_TOOL.SAVE_AUTOMATION, { ...made, ...asked }, key);
 
   assert.deepEqual(
     await make({ trigger: { kind: "webhook" } }, "webhook"),
@@ -3886,7 +3886,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
   assert.deepEqual(
     await call(
-      AGENT_TOOL.CREATE_AUTOMATION,
+      AGENT_TOOL.SAVE_AUTOMATION,
       { name: made.name, prompt, trigger: weekly, model: OPUS },
       "unnamed",
     ),
@@ -3949,6 +3949,10 @@ test("list_automations, create_automation, update_automation, and delete_automat
     await make({ disabledServers: ["neon", "not-a-server"] }, "unknown-server"),
     rejected(`${AUTOMATION_TOOL_REFUSAL.UNKNOWN_SERVERS} not-a-server.`),
   );
+  assert.deepEqual(
+    await make({ enabled: false }, "made-paused"),
+    rejected(AUTOMATION_TOOL_REFUSAL.ENABLED_CREATE),
+  );
 
   const ran = await call(AGENT_TOOL.RUN_AUTOMATION, { automationId: id }, "call-run");
   assert.equal(ran.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(ran));
@@ -3968,7 +3972,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
 
   const update = (asked: WireRecord, by = call, key = "call-change") =>
-    by(AGENT_TOOL.UPDATE_AUTOMATION, { automationId: id, ...asked }, key);
+    by(AGENT_TOOL.SAVE_AUTOMATION, { automationId: id, ...asked }, key);
 
   const paused = automationOf(await update({ enabled: false }));
   assert.deepEqual([paused.enabled, paused.nextRunAt], [false, null]);
@@ -3983,13 +3987,27 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
 
   assert.deepEqual(
-    [changed.prompt, changed.model, changed.effort, changed.runsLandOn, changed.name],
+    [
+      changed.prompt,
+      changed.model,
+      changed.effort,
+      changed.runsLandOn,
+      changed.name,
+      changed.trigger,
+      changed.repositories,
+      changed.scope,
+      changed.enabled,
+    ],
     [
       "Audit the prompts.",
       OPUS,
       "max",
       { kind: "same-agent", agentId: agents.teammates.id },
       "Agent audit",
+      weekly,
+      [RELAY_FULL_NAME],
+      "personal",
+      false,
     ],
   );
 
@@ -4085,7 +4103,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
 });
 
-test("create_automation that hands every run to one agent takes no repositories, model, effort, or runsOn, and works in that agent's repository", async () => {
+test("save_automation making an automation that hands every run to one agent takes no repositories, model, effort, or runsOn, and works in that agent's repository", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -4099,7 +4117,7 @@ test("create_automation that hands every run to one agent takes no repositories,
   };
 
   const made = await call(
-    AGENT_TOOL.CREATE_AUTOMATION,
+    AGENT_TOOL.SAVE_AUTOMATION,
     { ...asked, agentId: agents.teammates.id },
     "same-agent",
   );
@@ -4116,7 +4134,7 @@ test("create_automation that hands every run to one agent takes no repositories,
   });
   expect(
     await call(
-      AGENT_TOOL.CREATE_AUTOMATION,
+      AGENT_TOOL.SAVE_AUTOMATION,
       { ...asked, agentId: agents.teammates.id, model: OPUS },
       "half-choice",
     ),
@@ -4124,7 +4142,7 @@ test("create_automation that hands every run to one agent takes no repositories,
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: `${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} effort.`,
   });
-  expect(await call(AGENT_TOOL.CREATE_AUTOMATION, asked, "new-agent")).toEqual({
+  expect(await call(AGENT_TOOL.SAVE_AUTOMATION, asked, "new-agent")).toEqual({
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: `${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} repositories, model, effort, runsOn.`,
   });
