@@ -261,15 +261,25 @@ export function keptRun<Row extends LogRow, Cursor>(
   ];
 
   let cut = { at: floor, before: newest.before };
-  let size = 0;
-  let measured = run.length;
 
-  for (const each of room > 0 ? cuts : []) {
-    for (const row of run.slice(each.at, measured)) size += sizeOf(row);
-    measured = each.at;
+  if (room > 0 && cuts.length > 1) {
+    let size = 0;
+    let measured = run.length;
 
-    if (each.at < floor && size > room) break;
-    cut = each;
+    for (const each of cuts) {
+      for (let index = measured - 1; index >= each.at; index -= 1) {
+        const row = run[index];
+
+        if (row !== undefined) size += sizeOf(row);
+
+        if (size > room) break;
+      }
+
+      measured = each.at;
+
+      if (size > room) break;
+      cut = each;
+    }
   }
 
   const rows = run.slice(cut.at);
