@@ -76,6 +76,7 @@ import {
   type EmbedTerms,
   openAskStanding,
   pictureWords,
+  placeChatAsk,
   postChatAsk,
   readyChatAsk,
   type ThreadPoster,
@@ -604,6 +605,22 @@ export function sentToUser(
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(askCause.failure));
     }
 
+    const post =
+      ask === undefined
+        ? undefined
+        : {
+            title: title ?? titleOf(text),
+            body: text,
+            ask,
+            ...(to === undefined ? undefined : { to }),
+          };
+
+    const place = post === undefined ? undefined : yield* placeChatAsk(poster, input, post);
+
+    if (place !== undefined && Result.isFailure(place)) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(place.failure));
+    }
+
     const named =
       Option.isSome(sentBefore) && ask === undefined
         ? Result.succeed({ body: text, files: [] })
@@ -612,20 +629,9 @@ export function sentToUser(
     if (Result.isFailure(named)) return agentToolRejected(named.failure);
 
     const asked =
-      ask === undefined
+      post === undefined || place === undefined
         ? undefined
-        : yield* readyChatAsk(
-            poster,
-            input,
-            {
-              title: title ?? titleOf(text),
-              body: text,
-              ask,
-              ...(to === undefined ? undefined : { to }),
-            },
-            sandbox,
-            named.success,
-          );
+        : yield* readyChatAsk(poster, post, place.success, named.success, sandbox);
 
     if (asked !== undefined && Result.isFailure(asked)) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(asked.failure));

@@ -915,6 +915,31 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
       }),
   );
 
+  it.effect(
+    "an ask its inbox would refuse is refused before its sandbox pictures are uploaded",
+    () =>
+      Effect.gen(function* () {
+        const store = memoryBlobStore();
+        const manager = yield* openManager;
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({
+            text: WITH_SCREENSHOT,
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [{ label: "Ship" }, { label: "Ship" }],
+            },
+          }),
+          selfUploadingSandbox(store),
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(store.layer));
+
+        expect(posted.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(store.presigned).toEqual([]);
+        expect(store.objects.size).toBe(0);
+      }),
+  );
+
   it.effect("an option's media named by a cut-short id is refused and writes no chat line", () =>
     Effect.gen(function* () {
       const manager = yield* openManager;

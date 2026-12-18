@@ -1111,7 +1111,7 @@ function optionMedia(
   });
 }
 
-interface ThreadPlace {
+export interface ThreadPlace {
   readonly addresseeId?: string;
 }
 
@@ -1229,44 +1229,57 @@ export interface ReadyPost {
   readonly options: KeptOptionMedia;
 }
 
+function placedPost(
+  agent: ThreadPoster,
+  input: UnparsedWireValue,
+  post: UnkeyedPost,
+  key: string | undefined,
+): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
+  const refused = postRefusal(input, post);
+
+  if (refused !== undefined) return Effect.succeed(Result.fail(refused));
+
+  return placeOf(agent, post, key);
+}
+
+function readiedPost(
+  agent: ThreadPoster,
+  post: UnkeyedPost,
+  place: ThreadPlace,
+  named: BodyFiles,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<
+  Result.Result<ReadyPost, string>,
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices | AttachmentUploads
+> {
+  const { body, files } = named;
+
+  return Effect.map(optionMedia(agent, post.ask, body, files.length, sandbox), (options) =>
+    Result.map(options, (kept) => ({ post: { ...post, body }, place, files, options: kept })),
+  );
+}
+
 function readyPost(
   agent: ThreadPoster,
   input: UnparsedWireValue,
   post: UnkeyedPost,
   key: string | undefined,
   sandbox: InboxSandboxDoor,
-  given?: BodyFiles,
 ): Effect.Effect<
   Result.Result<ReadyPost, string>,
   StoreFailure | BlobStoreFailure,
   DatabaseServices | AttachmentUploads
 > {
-  const refused = postRefusal(input, post);
-
-  if (refused !== undefined) return Effect.succeed(Result.fail(refused));
-
   return Effect.gen(function* () {
-    const place = yield* placeOf(agent, post, key);
+    const place = yield* placedPost(agent, input, post, key);
 
     if (Result.isFailure(place)) return Result.fail(place.failure);
-
-    const named =
-      given === undefined
-        ? yield* bodyFiles(agent, post.body, sandbox, POST_EMBEDS)
-        : Result.succeed(given);
+    const named = yield* bodyFiles(agent, post.body, sandbox, POST_EMBEDS);
 
     if (Result.isFailure(named)) return Result.fail(named.failure);
-    const { body, files } = named.success;
-    const options = yield* optionMedia(agent, post.ask, body, files.length, sandbox);
 
-    if (Result.isFailure(options)) return Result.fail(options.failure);
-
-    return Result.succeed({
-      post: { ...post, body },
-      place: place.success,
-      files,
-      options: options.success,
-    });
+    return yield* readiedPost(agent, post, place.success, named.success, sandbox);
   });
 }
 
@@ -1361,14 +1374,18 @@ export function postToInbox(
   );
 }
 
+export function placeChatAsk(agent: ThreadPoster, input: UnparsedWireValue, post: UnkeyedPost) {
+  return placedPost(agent, input, post, undefined);
+}
+
 export function readyChatAsk(
   agent: ThreadPoster,
-  input: UnparsedWireValue,
   post: UnkeyedPost,
-  sandbox: InboxSandboxDoor,
+  place: ThreadPlace,
   named: BodyFiles,
+  sandbox: InboxSandboxDoor,
 ) {
-  return readyPost(agent, input, post, undefined, sandbox, named);
+  return readiedPost(agent, post, place, named, sandbox);
 }
 
 export function postChatAsk(
