@@ -34,6 +34,13 @@ contain the fixture.
 To capture it: `pnpm see lived-in --scenario tip-clips --video` writes PNGs, an
 a11y snapshot, and `run.webm` under `artifacts/see/lived-in-tip-clips/`.
 
+## Checks
+
+- Every PR: `lived-in-player.test.ts` loads every scenario's data and plays its
+  script inside the unit tests.
+- Nightly on `main`: `pnpm demo:check` boots every scenario in a browser and
+  sends the Chief of Staff a message until it answers.
+
 ## Scenarios
 
 | Name | What it plays |
