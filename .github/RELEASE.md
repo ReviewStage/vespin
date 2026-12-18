@@ -130,9 +130,12 @@ through an integration branch links the pull requests behind it beside the one t
 landed it. Entries before
 0.25.0 were written at ReviewStage/luke and stay as written.
 
-**Screenshots.** Saved in `apps/web/public/changelog/<version>/`, named for what they
-show, and linked repository-relative so GitHub renders them too. Each is taken from the
-release's own build in fixture mode, staged for the one feature it shows, and framed by
+**Screenshots.** Upload finished PNGs to the public `vespin-public-assets` Vercel Blob
+store with `pnpm assets:upload --prefix changelog/<version> <files...>` (pull
+`PUBLIC_ASSETS_READ_WRITE_TOKEN` with `vercel env pull --environment=development`) and
+link their printed public CDN URLs in `CHANGELOG.md` instead of committing new PNGs to
+`apps/web/public/changelog/` (existing historical PNGs stay in place). Each is taken from
+the release's own build in fixture mode, staged for the one feature it shows, and framed by
 `scripts/changelog-screenshot.sh`; the `changelog-screenshots` skill
 (`.agents/skills/changelog-screenshots`) is the method and names the signed-in account
 every picture uses. A section gets a picture only where one helps, and no two share a
