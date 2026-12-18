@@ -1,3 +1,4 @@
+import { CHIP_REACH, type ChipReach, reachedChipName } from "@repo/features/chip-reach";
 import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
 import { readerZone } from "@repo/features/date-mention";
 import { entityWordHeard } from "@repo/features/entity-kind";
@@ -38,6 +39,7 @@ import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
 import { chipStanding, type StandingLook } from "./chip-standing-model.js";
+import { closedChipMenu } from "./closed-chip-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
 import { type ExcerptRow, excerptGutter, excerptRowHeard } from "./diff-excerpt-model.js";
@@ -291,21 +293,36 @@ function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
   }
 }
 
-type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> & { readonly mark?: ChipMark };
+type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> & {
+  readonly mark?: ChipMark;
+  readonly reach: ChipReach;
+};
 
 function useNamedChip(chip: MarkdownChip): NamedChip {
   const workspace = chip.target.kind === LINK_TARGET.PLACE ? chip.target.workspace : undefined;
-  const { names: known, foundTaskId, mark } = useChipNames(chip.of, workspace);
+  const named = useChipNames(chip.of, workspace);
+  const { names: known, foundTaskId, mark } = named;
+  const reach = named.reach ?? CHIP_REACH.OPEN;
   const of = chip.of === undefined ? undefined : entityFound(chip.of, foundTaskId);
-  const held = mark === undefined ? { of } : { of, mark };
 
-  if (known === undefined || chip.of === undefined) return { ...chip, ...held };
-  const name = heldChipName(chip.of, chip.name, chip.bare === true, known);
+  const held =
+    mark === undefined || reach !== CHIP_REACH.OPEN ? { of, reach } : { of, mark, reach };
+
+  const live =
+    known === undefined || chip.of === undefined
+      ? chip.name
+      : heldChipName(chip.of, chip.name, chip.bare === true, known);
+
+  const name = reachedChipName(reach, live, chip.name, chip.entity);
 
   if (name === chip.name) return { ...chip, ...held };
   const word = entityWordHeard(chip.entity, name);
 
   return { name, heard: word === undefined ? name : `${word} ${name}`, ...held };
+}
+
+function closedOr<Open>(named: NamedChip, open: Open): Open | undefined {
+  return named.reach === CHIP_REACH.CLOSED ? undefined : open;
 }
 
 function MentionChip({
@@ -316,10 +333,11 @@ function MentionChip({
   readonly drawing: Drawing;
 }) {
   const { colors, fontScale } = drawing;
-  const onPress = open(chip.target, drawing);
+  const named = useNamedChip(chip);
+  const onPress = closedOr(named, open(chip.target, drawing));
+  const closed = named.reach === CHIP_REACH.CLOSED;
   const size = ROLE_SIZE.ROW_LINE;
   const standing = standingLook(chip, drawing);
-  const named = useNamedChip(chip);
   const { onNamed } = drawing;
 
   const heardNow = named.heard;
@@ -331,7 +349,7 @@ function MentionChip({
   const preview = useChipPreview(chip, drawing, onPress);
 
   const mark =
-    standing === undefined && named.of !== undefined
+    standing === undefined && named.of !== undefined && !closed
       ? (named.mark ?? drawing.markOf(named.of))
       : undefined;
 
@@ -341,9 +359,9 @@ function MentionChip({
     <View style={chipDrop(drawing, markSize)}>
       <ContextMenu
         key={chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href}
-        groups={menu}
-        title={preview === undefined ? name : undefined}
-        preview={preview}
+        groups={closed ? closedChipMenu(chip.entity) : menu}
+        title={preview === undefined || closed ? name : undefined}
+        preview={closed ? undefined : preview}
         corner={RADIUS.S}
       >
         <Press
@@ -361,7 +379,7 @@ function MentionChip({
         >
           {mark === undefined ? (
             <ChipSymbol
-              glyph={standing?.glyph ?? ENTITY_GLYPH[chip.entity]}
+              glyph={closed ? GLYPH.CLOSED_CHIP : (standing?.glyph ?? ENTITY_GLYPH[chip.entity])}
               size={markSize}
               color={standing === undefined ? colors.TEXT_MUTED : toneColor(colors, standing.tone)}
             />
@@ -370,7 +388,12 @@ function MentionChip({
           )}
           <Text
             numberOfLines={1}
-            style={{ flexShrink: 1, fontSize: size, color: colors.TEXT, fontWeight: "500" }}
+            style={{
+              flexShrink: 1,
+              fontSize: size,
+              color: closed ? colors.TEXT_MUTED : colors.TEXT,
+              fontWeight: "500",
+            }}
           >
             {name}
           </Text>
@@ -388,32 +411,33 @@ function MentionCard({
   readonly drawing: Drawing;
 }) {
   const { colors } = drawing;
-  const onPress = open(chip.target, drawing);
   const standing = standingLook(chip, drawing);
   const named = useNamedChip(chip);
+  const onPress = closedOr(named, open(chip.target, drawing));
+  const closed = named.reach === CHIP_REACH.CLOSED;
   const menu = useChipMenu(chip.target, onPress);
   const preview = useChipPreview(chip, drawing, onPress);
   const glyph = useScaledSize(LINK_CARD_SIZE.GLYPH);
   const name = standing?.name ?? named.name;
 
   const mark =
-    standing === undefined && named.of !== undefined
+    standing === undefined && named.of !== undefined && !closed
       ? (named.mark ?? drawing.markOf(named.of))
       : undefined;
 
   return (
     <ContextMenu
       key={chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href}
-      groups={menu}
-      title={preview === undefined ? name : undefined}
-      preview={preview}
+      groups={closed ? closedChipMenu(chip.entity) : menu}
+      title={preview === undefined || closed ? name : undefined}
+      preview={closed ? undefined : preview}
       corner={CARD_SIZE.RADIUS}
     >
       <LinkCard
         tile={
           mark === undefined ? (
             <ChipSymbol
-              glyph={standing?.glyph ?? ENTITY_GLYPH[chip.entity]}
+              glyph={closed ? GLYPH.CLOSED_CHIP : (standing?.glyph ?? ENTITY_GLYPH[chip.entity])}
               size={glyph}
               color={standing === undefined ? colors.TEXT_MUTED : toneColor(colors, standing.tone)}
             />

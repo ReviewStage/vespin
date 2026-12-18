@@ -8,6 +8,7 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import { TASKS_READ } from "@repo/features/tasks-view";
 import {
   WORKSPACE_ROLE,
   type Workspace,
@@ -18,7 +19,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
-import { handState } from "../testing/app-state.js";
+import { handState, stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { formatHoursTick, formatSandboxHours, formatUsdTick } from "./usage-format.js";
 import { UsagePage } from "./usage-page.js";
@@ -50,6 +51,11 @@ const MEMBERS: readonly WorkspaceMember[] = [
     role: WORKSPACE_ROLE.MEMBER,
   },
 ];
+
+const LISTED_ACME = {
+  tasks: { ...stateWith({}, {}).tasks, workspaces: [ACME], workspacesStatus: TASKS_READ.READY },
+  [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } },
+};
 
 const roots: Root[] = [];
 
@@ -298,7 +304,7 @@ function mountUsage(workspace: Workspace) {
     },
   });
 
-  handState({}, { [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } } });
+  handState({}, LISTED_ACME);
 
   const container = document.createElement("div");
   document.body.append(container);
@@ -638,7 +644,7 @@ test("formats zero-baseline Est. API value trends in dollars, not microdollars",
     },
   });
 
-  handState({}, { [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } } });
+  handState({}, LISTED_ACME);
 
   const container = document.createElement("div");
   document.body.append(container);
@@ -687,7 +693,7 @@ test("switching between members does not flash a false empty state while loading
     },
   });
 
-  handState({}, { [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } } });
+  handState({}, LISTED_ACME);
 
   const container = document.createElement("div");
   document.body.append(container);

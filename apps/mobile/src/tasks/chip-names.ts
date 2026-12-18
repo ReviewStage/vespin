@@ -1,9 +1,24 @@
+import {
+  agentChipReach,
+  CHIP_REACH,
+  type ChipReach,
+  entityChipReach,
+  heldInWorkspace,
+  MESSAGE_QUOTE,
+  reachAgentOf,
+  workspaceMember,
+} from "@repo/features/chip-reach";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { agentName } from "@repo/features/model-label";
+import { isAgentGone } from "@repo/features/shown-agent-read";
+import { TASKS_READ } from "@repo/features/tasks-view";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   automationChipMark,
   type ChipMark,
@@ -14,7 +29,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs } from "../host/host-provider.js";
+import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { useHeld } from "../host/use-held.js";
 import { useMemberMachines } from "../member-machines.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentRow, useTaskRow } from "./task-windows.js";
@@ -82,6 +98,69 @@ function useAutomationMark(
   );
 }
 
+const selectWorkspacesRead = (state: AppStateSnapshot) => state.tasks.workspacesStatus;
+
+function useWorkspaceMember(workspace: string | undefined): boolean | undefined {
+  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const { data: read } = useQuery({ ...appStateQuery, select: selectWorkspacesRead });
+
+  if (workspace === undefined) return true;
+
+  return workspaceMember(workspaces ?? [], read, workspace);
+}
+
+const notFollowed = (): undefined => undefined;
+
+const selectTasksListStatus = (state: AppStateSnapshot) => state.tasks.listStatus;
+
+function useAgentReach(agentId: string | undefined): ChipReach {
+  const acts = useHostActs();
+  const follow = useHostFollow();
+  const row = useAgentRow(agentId);
+  const { data: list } = useQuery({ ...appStateQuery, select: selectTasksListStatus });
+  const listed = list === TASKS_READ.READY || list === TASKS_READ.FAILED;
+  const asked = agentId !== undefined && row === undefined && listed ? agentId : undefined;
+
+  useEffect(
+    () =>
+      asked === undefined
+        ? undefined
+        : follow(
+            () => acts[ACT_KIND.AGENTS_SHOWN_FOLLOW]({ agentId: asked }),
+            () => undefined,
+          ),
+    [acts, follow, asked],
+  );
+
+  const select = useMemo(
+    () =>
+      asked === undefined
+        ? notFollowed
+        : (state: AppStateSnapshot) => state[LIVE_READ.SHOWN_AGENTS][asked],
+    [asked],
+  );
+
+  const read = useHeld(select);
+
+  if (agentId === undefined) return CHIP_REACH.OPEN;
+
+  return agentChipReach({
+    listed: row !== undefined,
+    found: heldValue(read) !== undefined,
+    gone: read.standing === HELD_STANDING.NEVER_FAILED && isAgentGone(read.cause),
+  });
+}
+
+function useEntityReach(entity: Entity | undefined, workspace: string | undefined): ChipReach {
+  const held = entity !== undefined && heldInWorkspace(entity);
+  const member = useWorkspaceMember(held ? workspace : undefined);
+  const agent = useAgentReach(held ? reachAgentOf(entity) : undefined);
+
+  if (entity === undefined) return CHIP_REACH.OPEN;
+
+  return entityChipReach(entity, { member, agent, quote: MESSAGE_QUOTE.REFUSED });
+}
+
 function oneName(id: string | undefined, name: string | undefined): ReadonlyMap<string, string> {
   return id === undefined || name === undefined ? NONE : new Map([[id, name]]);
 }
@@ -106,6 +185,7 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
   const automationMark = useAutomationMark(namedAutomationOf(entity), workspace);
   const machineMark = useMachineMark(namedMachineOf(entity), workspace);
   const mark = automationMark ?? machineMark;
+  const reach = useEntityReach(entity, workspace);
 
   useEffect(() => {
     if (outside !== undefined)
@@ -114,7 +194,7 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
 
   return useMemo(() => {
     if (taskName === undefined && agentNamed === undefined && person === undefined) {
-      return { names: undefined, foundTaskId, mark };
+      return { names: undefined, foundTaskId, mark, reach };
     }
 
     return {
@@ -129,6 +209,7 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
       },
       foundTaskId,
       mark,
+      reach,
     };
-  }, [ids.taskId, ids.agentId, ids.userId, taskName, agentNamed, person, foundTaskId, mark]);
+  }, [ids.taskId, ids.agentId, ids.userId, taskName, agentNamed, person, foundTaskId, mark, reach]);
 }
