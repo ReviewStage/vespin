@@ -116,6 +116,7 @@ const NativeProjectionSchema = Schema.Struct({
   rateLimitResetsAt: Schema.optionalKey(Schema.Number),
   quotaResetsAt: Schema.optionalKey(Schema.Number),
   refused: Schema.optionalKey(Schema.Boolean),
+  sessionLost: Schema.optionalKey(Schema.Boolean),
   metered: Schema.optionalKey(UsageSchema),
   keptAliveAt: Schema.optionalKey(Schema.Number),
   warm: Schema.optionalKey(Schema.Boolean),
@@ -631,6 +632,7 @@ class Fold {
       rateLimitResetsAt,
       quotaResetsAt,
       refused: launchRefused,
+      sessionLost: launchSessionLost,
       ...cold
     } = this.state;
 
@@ -640,7 +642,7 @@ class Fold {
     if (ended === undefined) return;
     let turn = this.#closed(ended.turn);
 
-    if (this.#replayed(turn, ended.openedForEnd, moment.ending)) return;
+    if (this.#replayed(turn, moment.ending, launchSessionLost === true)) return;
 
     if (
       this.#retried(turn, ended.openedForEnd, moment.ending, rateLimitResetsAt ?? quotaResetsAt)
@@ -769,10 +771,10 @@ class Fold {
     return true;
   }
 
-  #replayed(turn: Turn, openedForEnd: boolean, ending: NativeEnding): boolean {
-    if (turn.sessionLost !== true || turn.replayed === true) return false;
+  #replayed(turn: Turn, ending: NativeEnding, launchSessionLost: boolean): boolean {
+    if ((turn.sessionLost !== true && !launchSessionLost) || turn.replayed === true) return false;
 
-    if (openedForEnd || ending === NATIVE_ENDING.STOPPED) return false;
+    if (ending === NATIVE_ENDING.STOPPED) return false;
 
     const {
       failure: _failure,
@@ -840,6 +842,7 @@ class Fold {
         const turn = this.state.turn;
 
         if (turn !== undefined) this.#setTurn({ ...turn, sessionLost: true });
+        else this.state = { ...this.state, sessionLost: true };
 
         return;
       }

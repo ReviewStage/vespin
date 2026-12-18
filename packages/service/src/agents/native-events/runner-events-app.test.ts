@@ -5,6 +5,7 @@ import { it } from "@effect/vitest";
 import {
   CURSOR_KEY_REFUSED,
   GEMINI_EVENT,
+  GEMINI_SESSION_LOST_DETAIL,
   RUNNER_END,
   RUNNER_EVENT,
   type RunnerEvent,
@@ -22,6 +23,7 @@ import {
   saveProviderKey,
   setPlanUsage,
 } from "@repo/database/models/provider-key-store";
+import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { readTask, updateTask } from "@repo/database/models/task-store";
 import {
   type SettledTurnListener,
@@ -65,7 +67,20 @@ import type { AfterResponse } from "../../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
+import { NATIVE_SESSION_PREFIX } from "../coder-host/native-runtime.js";
+import {
+  NativeAgentSessions,
+  RUNNER_ANSWER,
+  RUNNER_CHOICE,
+  TURN_HANDOVER,
+} from "../coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
+import {
+  MACHINE_UP,
+  SESSION_CANCEL_OUTCOME,
+  SESSION_RESET_OUTCOME,
+  SESSION_SEND_OUTCOME,
+} from "../sessions/agent-sessions.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
   RUNNER_EVENTS_PATH,
@@ -86,6 +101,7 @@ const standingWith = (
   options: RunnerEventsOptions,
   after:
     | Layer.Layer<AfterResponse>
+    | Layer.Layer<NativeAgentSessions>
     | Layer.Layer<SettledTurnListener | StartedTurnListener>
     | Layer.Layer<never> = Layer.empty,
 ) =>
@@ -1156,3 +1172,124 @@ it.layer(SUITE)("the runner events route, on a persistent Codex turn", (it) => {
       }),
   );
 });
+
+it.layer(SUITE)(
+  "the runner events route, when a resume loses its session before a turn opens",
+  (it) => {
+    const recordingRetries = () => {
+      const retries: { readonly replayed: boolean; readonly lineId: string | undefined }[] = [];
+
+      const layer = Layer.succeed(NativeAgentSessions, {
+        sessions: () =>
+          Option.some(
+            Effect.succeed({
+              boot: () =>
+                Effect.succeed({
+                  outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+                  sessionId: `${NATIVE_SESSION_PREFIX.claude_code}${randomUUID()}`,
+                  up: Effect.succeed(MACHINE_UP.READY),
+                }),
+              open: () =>
+                Effect.succeed({
+                  outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+                  sessionId: `${NATIVE_SESSION_PREFIX.claude_code}${randomUUID()}`,
+                }),
+              send: (sessionId) =>
+                Effect.succeed({
+                  outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+                  sessionId,
+                  deliveryId: randomUUID(),
+                }),
+              retry: (sessionId, message, replayed = false) =>
+                Effect.sync(() => {
+                  retries.push({ replayed, lineId: message.lineId });
+
+                  return {
+                    outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+                    sessionId,
+                    deliveryId: randomUUID(),
+                  };
+                }),
+              answer: () => Effect.succeed(RUNNER_ANSWER.NOT_LIVE),
+              retune: () => Effect.succeed(RUNNER_CHOICE.NOT_LIVE),
+              halt: () => Effect.succeed(true),
+              deliverTurn: () => Effect.succeed(TURN_HANDOVER.HANDED),
+              warm: () => Effect.void,
+              cancel: () => Effect.succeed({ outcome: SESSION_CANCEL_OUTCOME.ACCEPTED }),
+              reset: () => Effect.succeed({ outcome: SESSION_RESET_OUTCOME.RESET }),
+            }),
+          ),
+      });
+
+      return { retries, layer };
+    };
+
+    for (const scenario of [
+      {
+        name: "Claude Code",
+        harness: HARNESS.CLAUDE_CODE,
+        prefix: NATIVE_SESSION_PREFIX.claude_code,
+        detail: `Claude Code returned an error result: No conversation found with session ID: ${SESSION}`,
+      },
+      {
+        name: "Gemini",
+        harness: HARNESS.GEMINI,
+        prefix: NATIVE_SESSION_PREFIX.gemini,
+        detail: GEMINI_SESSION_LOST_DETAIL,
+      },
+    ]) {
+      it.effect(
+        `replays a ${scenario.name} turn once from its awaiting line instead of failing runner_lost, and fails without looping if the replay also loses its session`,
+        () =>
+          Effect.gen(function* () {
+            const { retries, layer } = recordingRetries();
+            const post = yield* standingWith({}, layer);
+            const agent = yield* agentOn(scenario.harness, ["Pick up where we left off."]);
+
+            yield* claimRuntimeSession(
+              agent.target,
+              `${scenario.prefix}${randomUUID()}`,
+              new Date(0),
+            );
+
+            const failedEnd = (sequence: number): RunnerEvent =>
+              // SAFETY: RUNNER_EVENT.END with RUNNER_END.FAILED matches the runner's wire shape.
+              ({
+                sequence,
+                message: {
+                  type: RUNNER_EVENT.END,
+                  reason: RUNNER_END.FAILED,
+                  detail: scenario.detail,
+                },
+              }) as RunnerEvent;
+
+            yield* post(agent.bearer, [failedEnd(0)], RECORDED_LAUNCH);
+
+            const afterFirst = yield* transcriptOf(agent.target.conversationId);
+            expect(afterFirst.turns.map((turn) => turn.status)).toEqual([TURN_STATUS.RUNNING]);
+            expect(retries).toEqual([{ replayed: true, lineId: agent.lineId }]);
+
+            const relaunched = randomBytes(32).toString("base64url");
+            yield* recordAgentRunnerToken(
+              agent.userId,
+              agent.agentId,
+              runnerTokenDigest(relaunched),
+            );
+            yield* post(relaunched, [failedEnd(1)], RECORDED_LAUNCH + 1);
+
+            const db = yield* Database;
+
+            const afterSecond = yield* db
+              .select({ status: turns.status, failure: turns.failure })
+              .from(turns)
+              .where(eq(turns.conversationId, agent.target.conversationId));
+
+            expect(retries).toHaveLength(1);
+            expect(afterSecond.map((turn) => [turn.status, turn.failure])).toEqual([
+              [TURN_STATUS.FAILED, TURN_FAILURE.MODEL],
+            ]);
+          }),
+      );
+    }
+  },
+);
