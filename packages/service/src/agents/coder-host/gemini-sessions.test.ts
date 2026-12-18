@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import {
   INPUT_LINE,
   PERMISSION_MODE,
+  RUNNER_END,
   RUNNER_ENV,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
@@ -416,6 +417,52 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         expect(handed).toBe(TURN_HANDOVER.AWAITED);
         expect(api.commands.length).toBe(2);
+      }),
+  );
+
+  it.effect(
+    "runnerEnded returns LINES_WAITING when a failed end still has an unaccepted line awaiting an open turn, and LEFT once no open turn awaits it",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi({ pauses: true });
+        const { userId, agent } = yield* openAgent();
+        const sequence = { next: 0 };
+
+        const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
+        const opened = yield* sessions.open(yield* writtenLine(agent, "First turn."));
+        expect(opened.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return;
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        yield* runnerTook(agent.id);
+        yield* turnsSettled(agent.conversationId);
+        yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Follow-up turn."));
+
+        const launch = yield* runnerLaunchOf(agent.id);
+
+        const withWaitingLine = yield* runnerEnded({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: opened.sessionId,
+          sequence: 11,
+          reason: RUNNER_END.FAILED,
+          launch,
+        }).pipe(Effect.provide(services(api)));
+
+        expect(withWaitingLine).toBe(RUNNER_ENDED.LINES_WAITING);
+
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        yield* turnsSettled(agent.conversationId);
+
+        const afterSettled = yield* runnerEnded({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: opened.sessionId,
+          sequence: 21,
+          reason: RUNNER_END.FAILED,
+          launch: yield* runnerLaunchOf(agent.id),
+        }).pipe(Effect.provide(services(api)));
+
+        expect(afterSettled).toBe(RUNNER_ENDED.LEFT);
       }),
   );
 
