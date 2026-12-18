@@ -249,7 +249,7 @@ export function CallShareButton({
           starting ? (
             <SpinnerRing size={SPINNER_SIZE.INLINE} />
           ) : sharing ? (
-            <GLYPH.STOP />
+            <GLYPH.SCREEN_SHARE_OFF />
           ) : (
             <GLYPH.SCREEN_SHARE />
           )

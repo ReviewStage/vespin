@@ -16,7 +16,6 @@ import {
 const SHARE_WORDS = {
   CHANGE: "Change",
   POP_OUT: "Pop out",
-  STOP: "Stop",
   HIDDEN: "Hidden from the share",
   BLOCKED: "Allow Screen Recording to share a window.",
   OPEN_SETTINGS: "Open Settings",
@@ -25,9 +24,9 @@ const SHARE_WORDS = {
 } as const;
 
 const SEEN_SURFACE = {
-  [CALL_SHARE_SURFACE.WINDOW]: "this window",
-  [CALL_SHARE_SURFACE.SCREEN]: "this display",
-  [CALL_SHARE_SURFACE.TAB]: "this tab",
+  [CALL_SHARE_SURFACE.WINDOW]: "The agent sees this window",
+  [CALL_SHARE_SURFACE.SCREEN]: "The agent sees this screen",
+  [CALL_SHARE_SURFACE.TAB]: "The agent sees this tab",
 } as const satisfies Record<CallShareSurface, string>;
 
 const UNNAMED_SURFACE = {
@@ -43,10 +42,10 @@ function callShareWords(live: CallShareLive): string {
   return `Sharing ${shown ?? UNNAMED_SURFACE[surface]}`;
 }
 
-function seenWords(agentName: string, live: CallShareLive): string {
+function seenWords(live: CallShareLive): string {
   if (live.state === CALL_SHARE_STATE.STARTING) return CALL_SHARE_LABEL.STARTING;
 
-  return `${agentName} sees ${SEEN_SURFACE[live.source.surface]}`;
+  return SEEN_SURFACE[live.source.surface];
 }
 
 const STRIP = "ui-call-share-strip flex min-w-0 items-start gap-ui-8 pb-ui-8 animate-arrive";
@@ -55,33 +54,32 @@ const STRIP_WORDS = "flex min-w-0 flex-1 flex-col";
 
 const STRIP_ACTS = "flex min-w-0 flex-wrap items-center gap-x-ui-12";
 
-function StripActs({ live }: { live: CallShareLive }): React.JSX.Element {
-  const sharing = live.state === CALL_SHARE_STATE.SHARING ? live : undefined;
+function StripActs({ live }: { live: CallShareLive }): React.JSX.Element | null {
+  if (live.state !== CALL_SHARE_STATE.SHARING) return null;
+
+  if (live.onChange === undefined && live.onPopOut === undefined) return null;
 
   return (
-    <span className={STRIP_ACTS}>
-      {sharing?.onChange === undefined ? null : (
-        <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={sharing.onChange}>
-          {SHARE_WORDS.CHANGE}
-        </TextButton>
-      )}
-      {sharing?.onPopOut === undefined ? null : (
-        <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={sharing.onPopOut}>
-          {SHARE_WORDS.POP_OUT}
-        </TextButton>
-      )}
-      <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={live.onStop}>
-        {SHARE_WORDS.STOP}
-      </TextButton>
-    </span>
+    <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+      <span className={STRIP_ACTS}>
+        {live.onChange === undefined ? null : (
+          <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={live.onChange}>
+            {SHARE_WORDS.CHANGE}
+          </TextButton>
+        )}
+        {live.onPopOut === undefined ? null : (
+          <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={live.onPopOut}>
+            {SHARE_WORDS.POP_OUT}
+          </TextButton>
+        )}
+      </span>
+    </Text>
   );
 }
 
 export function CallShareStrip({
-  agentName,
   share,
 }: {
-  agentName: string;
   share: CallShare | undefined;
 }): React.JSX.Element | null {
   const live = callShareLive(share);
@@ -100,17 +98,10 @@ export function CallShareStrip({
           <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL} truncate>
             {callShareWords(live)}
           </Text>
-          <Text
-            as={TEXT_ELEMENT.SPAN}
-            variant={TEXT_VARIANT.CAPTION}
-            tone={TEXT_TONE.MUTED}
-            truncate
-          >
-            {seenWords(agentName, live)}
-          </Text>
           <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            <StripActs live={live} />
+            {seenWords(live)}
           </Text>
+          <StripActs live={live} />
         </span>
       </div>
     </ReplayPrivate>
