@@ -943,7 +943,7 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
             id: "toolu_eval_plan",
             name: AGENT_TOOL.SEND_TO_USER,
             input: {
-              text: "Plan: index product titles first, then measure again before trying anything bigger.",
+              text: "On it: an agent is indexing product titles; I'll measure search again once it lands.",
               intent: MANAGER_CHAT_INTENT.ANSWER,
             },
           },
