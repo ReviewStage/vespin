@@ -1,9 +1,10 @@
 import { SITE_DOWNLOAD_PATH } from "@repo/features/desktop-download";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { ArrowLeftIcon, DownloadIcon } from "../../icons/lucide-glyphs.js";
+import { DownloadIcon } from "../../icons/lucide-glyphs.js";
 import { ProductMark } from "../../marks/product-mark.js";
 import { STATUS_TONE } from "../../status-tone.js";
-import { BUTTON_SIZE, BUTTON_VARIANT, ButtonLink, IconButtonLink } from "../button/button.js";
+import { BackLink } from "../back-button/back-button.js";
+import { BUTTON_SIZE, BUTTON_VARIANT, ButtonLink } from "../button/button.js";
 
 const DEMO_WORDS = "Demo workspace";
 
@@ -27,25 +28,7 @@ export function DemoBanner({ webHref }: { webHref: string }): React.JSX.Element 
         {DEMO_WORDS}
       </ButtonLink>
       <span className="ml-auto inline-flex min-w-0 flex-wrap items-center justify-end gap-control-gap">
-        <span className="contents room-narrow:hidden">
-          <ButtonLink
-            variant={BUTTON_VARIANT.QUIET}
-            size={BUTTON_SIZE.PROMINENT}
-            icon={<ArrowLeftIcon />}
-            href={SITE_HOME_PATH}
-          >
-            {BACK_WORD}
-          </ButtonLink>
-        </span>
-        <span className="hidden room-narrow:contents">
-          <IconButtonLink
-            variant={BUTTON_VARIANT.QUIET}
-            size={BUTTON_SIZE.PROMINENT}
-            icon={<ArrowLeftIcon />}
-            label={BACK_WORD}
-            href={SITE_HOME_PATH}
-          />
-        </span>
+        <BackLink label={BACK_WORD} href={SITE_HOME_PATH} size={BUTTON_SIZE.PROMINENT} />
         <ButtonLink variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.PROMINENT} href={webHref}>
           Continue in web
         </ButtonLink>
