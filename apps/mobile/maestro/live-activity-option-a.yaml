@@ -20,8 +20,9 @@ appId: dev.vespin.ios
     text: "Always Allow"
     optional: true
 - extendedWaitUntil:
-    visible: "Merge the billing migration\\?"
+    visible: "Release manager"
     timeout: 10000
+- assertNotVisible: "Merge the billing migration\\?"
 - waitForAnimationToEnd
 - takeScreenshot: live-activity-option-a-lock-screen
 - pressKey: Home

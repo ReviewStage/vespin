@@ -140,22 +140,29 @@ struct WorkingCountLine: View {
 
 struct AskBlock: View {
   let ask: AgentsActivityAttributes.Ask
+  var showsTitle = true
 
   var body: some View {
-    HStack(alignment: .top, spacing: ManagerRow.gap) {
+    HStack(alignment: showsTitle ? .top : .center, spacing: ManagerRow.gap) {
       AskerMark(face: ask.face, harness: ask.harness, size: ManagerRow.faceSide)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(ask.title)
-          .font(.subheadline.weight(.semibold))
-          .lineLimit(2)
-          .privacySensitive()
-        HStack(spacing: 4) {
-          Text(ask.agent).lineLimit(1)
-          Spacer(minLength: 4)
-          Text(ask.askedDate, style: .time)
+      if showsTitle {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(ask.title)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(2)
+            .privacySensitive()
+          HStack(spacing: 4) {
+            Text(ask.agent).lineLimit(1)
+            Spacer(minLength: 4)
+            Text(ask.askedDate, style: .time)
+          }
+          .font(.caption)
+          .foregroundStyle(.secondary)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+      } else {
+        Text(ask.agent).font(.subheadline.weight(.semibold)).lineLimit(1)
+        Spacer(minLength: 4)
+        Text(ask.askedDate, style: .time).font(.caption).foregroundStyle(.secondary)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -187,7 +194,7 @@ struct OptionALock: View {
           Spacer()
           WorkingCountLine(state: state)
         }
-        AskBlock(ask: ask)
+        AskBlock(ask: ask, showsTitle: false)
         MoreAsksLine(state: state)
       }
       .padding(16)
@@ -465,6 +472,9 @@ struct HeadlineWord: View {
 struct HeadlineBody: View {
   let headline: AgentsActivityAttributes.Headline
   let state: OptionState
+  var showsAskText = true
+
+  private var hidesTitle: Bool { !showsAskText && headline.kind == HeadlineKind.ask }
 
   private var footer: String {
     var parts: [String] = []
@@ -476,11 +486,11 @@ struct HeadlineBody: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text(headline.title)
+      Text(hidesTitle ? (headline.detail ?? "") : headline.title)
         .font(.subheadline.weight(.semibold))
         .lineLimit(2)
         .privacySensitive()
-      if let detail = headline.detail {
+      if !hidesTitle, let detail = headline.detail {
         Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
       }
       if !footer.isEmpty {
@@ -498,7 +508,7 @@ struct OptionCLock: View {
     if let headline = state.headline {
       HStack(alignment: .top, spacing: 12) {
         AskerMark(face: headline.face, harness: headline.harness, size: 36)
-        HeadlineBody(headline: headline, state: state)
+        HeadlineBody(headline: headline, state: state, showsAskText: false)
         HeadlineWord(headline: headline)
       }
       .padding(16)
