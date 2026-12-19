@@ -9,6 +9,7 @@ export const slackMemberTokenRequestSchema = EffectSchema.Struct({
 
 export const slackMemberTokenAnswerSchema = EffectSchema.Struct({
   connected: EffectSchema.Boolean,
+  throughAgents: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type SlackMemberTokenAnswer = typeof slackMemberTokenAnswerSchema.Type;

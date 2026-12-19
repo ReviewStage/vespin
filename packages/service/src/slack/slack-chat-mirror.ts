@@ -466,7 +466,7 @@ const MEMBER_VOICE_UNUSED = Option.none<boolean>();
 function memberVoiceRefused(
   organizationId: string,
   userId: string,
-  grant: string,
+  grant: string | undefined,
   refusal: SlackMemberRefusal,
 ): Effect.Effect<Option.Option<boolean>, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
@@ -474,7 +474,7 @@ function memberVoiceRefused(
 
     if (refusal.reason === SLACK_MEMBER_REFUSAL.UNANSWERED) return Option.some(false);
 
-    if (refusal.reason === SLACK_MEMBER_REFUSAL.REVOKED) {
+    if (refusal.reason === SLACK_MEMBER_REFUSAL.REVOKED && grant !== undefined) {
       yield* removeSlackMemberToken(organizationId, userId, grant);
     }
 

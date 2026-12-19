@@ -52,6 +52,7 @@ import {
 } from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_FIELD, INBOX_REPLY } from "@repo/features/inbox-wire";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -88,6 +89,10 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.
 import { type AfterResponse, keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { editInboxMessage, postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
+import {
+  beginIntegrationSignIn,
+  completeIntegrationSignIn,
+} from "../integrations/integration-store.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { fakeAgentSessions } from "../testing/agents-app-support.js";
@@ -98,7 +103,11 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
-import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
+import {
+  CONNECTOR_ASKED_NOTHING,
+  firstIntegrationAccount,
+  integrationConnectOf,
+} from "../testing/integration-connect.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
@@ -2946,7 +2955,26 @@ it.layer(SUITE)("our Slack route", (it) => {
           : Effect.as(hearReply(ts, args.text ?? ""), posted);
       };
 
-      const slack = slackBotOver(fakeSlack(calls, thread), undefined, {
+      const borrowedPosts: (string | undefined)[][] = [];
+      const botApi = fakeSlack(calls, thread);
+
+      const sharedApi: SlackWebApi = (method, args, memberSubject) => {
+        if (memberSubject === undefined) return botApi(method, args);
+
+        if (method === "auth.test") {
+          return Effect.succeed({ ok: true, team_id: "T0001", user_id: `U-${memberSubject}` });
+        }
+
+        borrowedPosts.push([method, memberSubject, args.text]);
+
+        return Effect.succeed({
+          ok: true,
+          channel: args.channel ?? "C0001",
+          ts: "1700000004.000300",
+        });
+      };
+
+      const slack = slackBotOver(sharedApi, undefined, {
         ring: RING,
         api: () => memberApi,
       });
@@ -3125,6 +3153,18 @@ it.layer(SUITE)("our Slack route", (it) => {
           ],
           "an error that leaves the post in doubt is never posted again, while a channel the member is not in, or a revoked token, falls back to the bot, which forgets only the revoked token",
         );
+
+        const account = firstIntegrationAccount(owner, INTEGRATION_PROVIDER.SLACK);
+        yield* beginIntegrationSignIn(owner, account, `s-${owner}`);
+        yield* completeIntegrationSignIn(owner, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
+
+        assert.equal(yield* memberReply("m-borrowed", "Through my agents' Slack"), true);
+        assert.deepEqual(
+          borrowedPosts,
+          [["chat.postMessage", account.connectSubject, "Through my agents' Slack"]],
+          "with no Slack account of their own, the member's reply goes out through the Slack sign-in their agents use",
+        );
+        assert.equal(botPosts().length, 2, "the bot does not post it as well");
       });
     },
   );
