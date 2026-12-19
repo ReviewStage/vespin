@@ -47,7 +47,6 @@ import { type ManagerViews, managerViewsItem } from "../agents/manager-views.js"
 import { useShownAgentRead } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
@@ -125,18 +124,15 @@ function useManagerWaiting(managerId: string) {
   );
 
   const groups = useInboxGroupsIn(undefined, reach);
-  const shown = useInboxShown();
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const now = useMinute();
 
   const waiting = useMemo(
     () =>
-      shown
-        ? openItems(groups).filter(
-            ({ item }) => item.agentId === managerId && waitsOnReaderNow(item, readerId, now),
-          )
-        : [],
-    [shown, groups, managerId, readerId, now],
+      openItems(groups).filter(
+        ({ item }) => item.agentId === managerId && waitsOnReaderNow(item, readerId, now),
+      ),
+    [groups, managerId, readerId, now],
   );
 
   return { waiting, readerId };

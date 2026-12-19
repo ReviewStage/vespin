@@ -1,8 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readAccountPreferences } from "@repo/database/models/account-store";
-import { readTaskHeader } from "@repo/database/models/task-store";
 import { graduatedOnSince } from "@repo/database/models/workspace-experiment-store";
-import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { DESCRIPTIONS_GRADUATED_AT, GRADUATED_WORKSPACE_EXPERIMENT } from "@repo/settings";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -27,7 +24,7 @@ export interface ExperimentsOn {
 }
 
 export const NO_EXPERIMENT_ON: ExperimentsOn = {
-  inboxOn: false,
+  inboxOn: true,
 };
 
 export interface ExperimentsOf {
@@ -37,40 +34,10 @@ export interface ExperimentsOf {
   readonly conversationId: string;
 }
 
-function inboxKeeperOf(agent: ExperimentsOf) {
-  return Effect.gen(function* () {
-    if (agent.taskId === null) return agent.userId;
-    const header = yield* readTaskHeader(agent.userId, agent.taskId);
-    const assignee = Option.getOrUndefined(header)?.assigneeId ?? null;
-
-    if (assignee === null || assignee === agent.userId) return agent.userId;
-
-    return (yield* isWorkspaceMember(assignee, agent.organizationId)) ? assignee : agent.userId;
-  });
-}
-
 export function experimentsReadIn(
-  agent: ExperimentsOf,
+  _agent: ExperimentsOf,
 ): Effect.Effect<Option.Option<ExperimentsOn>, never, DatabaseServices> {
-  return Effect.all(
-    [
-      readAccountPreferences(agent.userId),
-      Effect.flatMap(inboxKeeperOf(agent), (keeper) =>
-        keeper === agent.userId
-          ? Effect.succeed(Option.none())
-          : Effect.map(readAccountPreferences(keeper), Option.some),
-      ),
-    ],
-    { concurrency: "unbounded" },
-  ).pipe(
-    Effect.map(([starter, assignee]) =>
-      Option.some({
-        inboxOn: Option.getOrElse(assignee, () => starter)?.preferences.inbox ?? true,
-      }),
-    ),
-    Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => Option.none<ExperimentsOn>()),
-  );
+  return Effect.succeed(Option.some(NO_EXPERIMENT_ON));
 }
 
 export function experimentsOnIn(

@@ -106,7 +106,6 @@ import { FaceAsking } from "../agents/face-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-routes.js";
 import { useLaunchSettled } from "../host/host-provider.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useHeldRoute, useOnTabHeld } from "../inbox/use-held-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
@@ -190,8 +189,6 @@ const SEARCH_STAGE = {
 type SearchStage = (typeof SEARCH_STAGE)[keyof typeof SEARCH_STAGE];
 
 const SCOPES: readonly SearchScope[] = Object.values(SEARCH_SCOPE);
-
-const SCOPES_WITHOUT_INBOX = SCOPES.filter((each) => each !== SEARCH_SCOPE.INBOX);
 
 const GO_TO_PLACES: readonly GoTo[] = Object.values(GO_TO);
 
@@ -931,7 +928,6 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
   const scope = typing ? SEARCH_SCOPE.ALL : words.scope;
   const searched = !typing && MESSAGES_SEARCHED.has(scope);
   const found = useFoundHere(useSearchFound(query, sort, searched), scope);
-  const inboxShown = useInboxShown();
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(found.listing, doors);
   const later = useLater();
@@ -949,7 +945,7 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
     set: scope !== SEARCH_SCOPE.ALL,
     menu: {
       label: SEARCH_TYPE_WORDS.TYPE,
-      choices: (inboxShown ? SCOPES : SCOPES_WITHOUT_INBOX).map((each) => ({
+      choices: SCOPES.map((each) => ({
         label: SEARCH_SCOPE_TITLE[each],
         on: each === scope,
         onPress: () => show(each),
@@ -1170,13 +1166,11 @@ const SearchWordsContext = createContext<SearchHeld | undefined>(undefined);
 
 function useSearchWords(): SearchWords {
   const [query, setTyped] = useState("");
-  const [chosen, setScope] = useState<SearchScope>(SEARCH_SCOPE.ALL);
+  const [scope, setScope] = useState<SearchScope>(SEARCH_SCOPE.ALL);
   const [stage, setStage] = useState<SearchStage>(SEARCH_STAGE.TYPING);
   const [sort, setSort] = useState<MessageSearchSort>(MESSAGE_SEARCH_SORT.BEST);
   const [refilled, refill] = useState(0);
   const retyped = useRef<string | undefined>(undefined);
-  const inboxShown = useInboxShown();
-  const scope = inboxShown || chosen !== SEARCH_SCOPE.INBOX ? chosen : SEARCH_SCOPE.ALL;
 
   const setQuery = (typed: string) => {
     setTyped(typed);

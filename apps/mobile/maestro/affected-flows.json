@@ -830,7 +830,7 @@
     },
     {
       "paths": ["apps/mobile/src/app/+native-intent.tsx", "apps/mobile/src/open-link.ts"],
-      "flows": ["link-same-route", "inbox-off", "navigation"]
+      "flows": ["link-same-route", "navigation"]
     },
     {
       "paths": [
@@ -863,15 +863,7 @@
         "apps/mobile/src/tab-",
         "packages/ui-native/src/split-view.tsx"
       ],
-      "flows": [
-        "navigation",
-        "portrait-detail",
-        "related",
-        "sidebar",
-        "ipad-sidebar",
-        "inbox-off",
-        "start-work"
-      ]
+      "flows": ["navigation", "portrait-detail", "related", "sidebar", "ipad-sidebar", "start-work"]
     },
     {
       "paths": [

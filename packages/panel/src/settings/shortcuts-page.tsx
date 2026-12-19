@@ -36,15 +36,13 @@ const RUN_DASH = "–";
 export function WindowShortcutSections({
   experiments,
   capabilities,
-  inbox,
 }: {
   experiments: ExperimentChoices;
   capabilities: readonly HostCapability[];
-  inbox: boolean;
 }): React.JSX.Element {
   return (
     <>
-      {shownShortcutGroups(experiments, capabilities, inbox).map((group) => (
+      {shownShortcutGroups(experiments, capabilities).map((group) => (
         <SettingsSection
           key={group.title}
           {...settingsSectionHead(SECTION.SHORTCUTS_GROUP, { group: group.title })}

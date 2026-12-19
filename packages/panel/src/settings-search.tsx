@@ -328,11 +328,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           haystack: ["Workspace URL", "Change URL slug link address workspace"],
         }
       : undefined,
-    ...shownShortcutGroups(
-      input.settings.experiments,
-      input.capabilities,
-      input.settings.inbox !== false,
-    ).flatMap((group) => [
+    ...shownShortcutGroups(input.settings.experiments, input.capabilities).flatMap((group) => [
       ...group.commands.map((command) => ({
         id: command,
         label: shortcutLabel(command),

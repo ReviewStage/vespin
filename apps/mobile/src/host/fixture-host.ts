@@ -209,8 +209,6 @@ const MACHINE_ASKED = new WeakSet<object>();
 
 const SETUP_OWED = new WeakSet<object>();
 
-const INBOX_OFF = new WeakSet<object>();
-
 const LONG_LISTS = new WeakSet<object>();
 
 const PULL_REQUEST_CHIPS = new WeakSet<object>();
@@ -381,14 +379,6 @@ function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
   if (agents === undefined || !agents.some(servesAsChief)) return lists;
 
   return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
-}
-
-function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapshot {
-  const { settings } = held;
-
-  if (!inboxOff || settings === undefined || settings.stored.inbox !== undefined) return held;
-
-  return { ...held, settings: { ...settings, stored: { ...settings.stored, inbox: false } } };
 }
 
 function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
@@ -914,7 +904,6 @@ export function stageFixture(
   updateNeeded = false,
   machineAsk = false,
   setupOwed = false,
-  inboxOff = false,
   resetCredits = false,
   dueReminder = false,
   longLists = false,
@@ -949,8 +938,6 @@ export function stageFixture(
   if (machineAsk) MACHINE_ASKED.add(state);
 
   if (setupOwed) SETUP_OWED.add(state);
-
-  if (inboxOff) INBOX_OFF.add(state);
 
   if (resetCredits) RESET_CREDITS.add(state);
 
@@ -1050,10 +1037,7 @@ export function stageFixture(
   const laid = {
     ...withQueuedAnswers(
       withDescriptionDiagram(
-        withLongLists(
-          withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
-          LONG_LISTS.has(state),
-        ),
+        withLongLists(withSetupOwed(chosen, SETUP_OWED.has(state)), LONG_LISTS.has(state)),
         DESCRIPTION_DIAGRAM.has(state),
       ),
       QUEUED_ANSWERS.has(state),

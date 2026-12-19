@@ -12,7 +12,6 @@ const LAUNCH_ARGUMENT = {
   LIVE_ACTIVITY: "liveActivity",
   MACHINE_ASK: "machineAsk",
   SETUP_OWED: "setupOwed",
-  INBOX_OFF: "inboxOff",
   INBOX_VIEW: "inboxView",
   UNSENT_SENDS: "unsentSends",
   DUE_REMINDER: "dueReminder",
@@ -177,10 +176,6 @@ export function launchMachineAsk(): boolean {
 
 export function launchSetupOwed(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.SETUP_OWED);
-}
-
-export function launchInboxOff(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_OFF);
 }
 
 const PRIORITY_INBOX_VIEW = "priority";

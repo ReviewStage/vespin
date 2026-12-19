@@ -289,8 +289,6 @@ export const selectAppSettingsView = (state: AppStateSnapshot): AppSettingsView 
 export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefined =>
   sharesUsageData(state);
 
-export const selectInboxOn = (state: AppState): boolean => state.settings?.stored.inbox !== false;
-
 export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
   state.settings?.stored.developerMode === true;
 
