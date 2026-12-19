@@ -962,7 +962,6 @@
   --spacing-picture-chat-tall: 300px;
   --spacing-picture-chat-wide: 480px;
   --spacing-picture-pair: min(720px, 100%);
-  --spacing-picture-pair-least: 160px;
   --spacing-picture-stand-in: 480px;
   --spacing-picture-failed-w: 240px;
   --spacing-picture-failed-h: 136px;
@@ -974,6 +973,7 @@
   --spacing-page-embed-stand-in: 240px;
   --spacing-page-embed: min(var(--page-embed-height), 20000px);
   --spacing-page-embed-fill: 640px;
+  --grid-template-columns-picture-row: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
   --grid-template-columns-option-media: repeat(auto-fill, minmax(max(min(112px, 100%), 22%), 1fr));
   --spacing-comment-margin: calc(100% + var(--comment-margin-gap));
   --spacing-comment-card: var(--comment-card-width);
