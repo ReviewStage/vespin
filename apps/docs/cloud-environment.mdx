@@ -1,6 +1,6 @@
 ---
 title: "Cloud environment"
-description: "Variables, software, setup scripts, and run actions for your cloud agents"
+description: "Set the size, variables, and scripts every cloud sandbox starts with"
 ---
 
 Each cloud agent works in its own sandbox: a Linux machine with a checkout of the task's repository. **Settings › Cloud environment** sets what every sandbox in the workspace starts with. Owners and admins edit it. Members can read the scripts, the variable names, and the values of config variables.
@@ -21,7 +21,7 @@ New agents get the new size right away. Existing agents get it the next time the
 
 ## Variables
 
-Variables are set in every cloud agent's sandbox, in every repository. Add the keys your tests and dev server need. A **Secret** is hidden once you save it. A **Config** stays visible to everyone in the workspace. To change a value, choose **Edit** from the variable's **⋯** menu.
+Variables are set in every cloud sandbox, in every repository. A **Secret** is hidden once you save it. A **Config** stays visible to everyone in the workspace. To change a value, choose **Edit** from the variable's **⋯** menu.
 
 The agent can read every value, so anything it prints can reach its model and transcript. Agents on a Mac don't get these variables. They use the Mac's own environment.
 
@@ -60,7 +60,6 @@ An action's output shows in a read-only Terminal tab beside the agent. Each acti
 
 | | |
 | --- | --- |
-| Size | The workspace's [sandbox size](#sandbox-size): 2 vCPUs and 4 GB of memory by default, up to 8 vCPUs and 16 GB |
 | Base | Ubuntu with Node 24, pnpm, Python, Docker, Playwright with Chromium, `gh`, and the agent CLIs. The agent has passwordless `sudo`. |
 | Network | Open internet |
 | Stops | After 5 minutes idle, or 24 hours after it starts. The next message starts it again, with the checkout and any unpushed work as they were. |

@@ -1,17 +1,15 @@
 ---
 title: "Machines"
-description: "Run agents on your own Mac or Linux server instead of in the cloud"
+description: "Add a Mac or Linux server and pick it when you start an agent"
 ---
 
-A machine is a Mac or Linux server of yours that runs agents in place of a cloud sandbox. Each agent gets its own VM on the machine, set up like a cloud sandbox. A machine that can't run VMs runs its agents in a folder instead, with the machine's tools, logins, and files.
-
-Manage your machines in **Settings › Your machines**.
+A machine is a Mac or Linux server of yours that runs agents in place of a cloud sandbox. Each agent gets its own VM on the machine, or a folder where the machine can't run VMs. Manage yours in **Settings › Your machines**.
 
 ## Choose where an agent runs
 
 When you start an agent, the **Machine** chip in the message box picks where it runs: **Cloud**, one of your online machines, or a teammate's Mac. An agent stays on the machine it started on.
 
-Only your own agents run on your machines. A teammate can still start an agent on your Mac, and that agent is yours: it runs on your Mac's sign-ins and lists you as its starter. Your Mac takes these agents as it takes your own, while it's online and **Run agents here when picked** is on. A teammate's agent can also send terminal commands to your Mac. See [Terminal commands](#terminal-commands).
+A teammate can start an agent on your Mac. That agent is yours: it runs on your Mac's sign-ins and lists you as its starter.
 
 ## This Mac
 
@@ -37,9 +35,7 @@ Add a Linux server, or a Mac without the app, from a shell on that machine:
   </Step>
 </Steps>
 
-A machine doesn't need the Vespin app. Install the [Mac app](/install) only to use Vespin from that Mac.
-
-Requirements:
+A machine doesn't need the Vespin app. Requirements:
 
 - Linux on x64 or arm64 with systemd, or WSL2 on Windows
 - An Apple silicon Mac on macOS 13.5 or later
@@ -72,7 +68,7 @@ If the script stops with `✗`, its message says what's missing and how to fix i
 
 ## How agents work on a machine
 
-An Apple silicon Mac, or a Linux server with KVM, runs each agent in its own VM, as a cloud agent runs in a sandbox. The agent gets your workspace's [cloud environment](/cloud-environment) variables and setup scripts, and the same model and GitHub access as a cloud agent. It reaches the internet and any model gateway you set. It can't reach the machine's files, its local network, or a service the machine serves only on a private or loopback address. The VM stops when the agent is idle and is deleted when the agent is archived. An agent in a VM doesn't have [Ports](/ports-and-terminal) or a terminal yet, and can't be continued or forked elsewhere.
+An Apple silicon Mac, or a Linux server with KVM, runs each agent in its own VM. The agent gets your workspace's [cloud environment](/cloud-environment) variables and setup scripts, and the same model and GitHub access as a cloud agent. It reaches the internet and any model gateway you set. It can't reach the machine's files, its local network, or a service the machine serves only on a private or loopback address. The VM stops when the agent is idle and is deleted when the agent is archived. An agent in a VM doesn't have [Ports](/ports-and-terminal) or a terminal yet, and can't be continued or forked elsewhere.
 
 A machine that can't run VMs runs its agents in folders. That covers a Linux server without KVM, a Mac where the VM fails to start, and a machine whose Vespin hasn't updated yet. Each agent gets a folder in `~/.vespin/agents` with a worktree of the repository. It runs as the machine's user and reaches anything that user can:
 
@@ -85,7 +81,7 @@ Either way, agents follow their [permission mode](/permissions). If a machine go
 
 ## Workspace machines
 
-**Settings › Workspace machines** lists every workspace member's machines, yours first. Each card shows whether the machine is online, its platform, and the agents working on it now. An online machine also shows its **CPU** and **Memory** use, and a meter changes color at 90%. A card lists only agents you can open, up to 25. Click one to open it. The page refreshes every 30 seconds.
+**Settings › Workspace machines** lists every member's machines, with each one's status, **CPU** and **Memory** use, and the agents on it that you can open.
 
 ## Terminal commands
 

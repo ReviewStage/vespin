@@ -1,6 +1,6 @@
 ---
 title: "Handoff"
-description: "Pick up a teammate's agent, and whose plan and Mac it uses"
+description: "Message, fork, or continue a teammate's agent"
 ---
 
 Anyone in the workspace can open a teammate's agent, and most agents take messages from anyone. A handoff changes two things: whose plan pays, and whose Mac gets its terminal commands.
@@ -20,10 +20,8 @@ To keep going on your own plan, start your own agent from theirs:
 
 Either way, the new agent is yours. It runs and bills on your plan, uses your integrations, and lists you as its starter. To take over a teammate's agent, fork it from its newest message.
 
+If their agent ran on their machine, pick **Cloud** or one of your own machines under **Machine** in the new agent's box. The new agent starts from the branch the old one pushed.
+
 ## Where terminal commands go
 
 An agent's terminal commands go to the machine picked for that agent, if there is one. Otherwise they go to the default Mac of the task's assignee, or of the agent's starter when no one is assigned. Assign the task to yourself to move commands to your Mac. Your Mac's **Terminal commands** setting still decides whether they run. See [Machines](/machines#terminal-commands).
-
-## Limits
-
-- To continue or fork an agent that runs on a teammate's machine, pick **Cloud** or one of your own machines under **Machine** in the new agent's box. The new agent starts from the branch the old one pushed.
