@@ -58,6 +58,7 @@ import {
   slackMarkdownBlock,
   slackOpenInBlock,
 } from "./slack-markdown.js";
+import { slackUsergroupsNamed } from "./slack-mention-names.js";
 import { withSlackMentions } from "./slack-message-tool.js";
 import { slackPageFilesOf } from "./slack-page-files.js";
 import type { SlackSender } from "./slack-sender.js";
@@ -332,6 +333,21 @@ function withSharedUnmarked(
   );
 
   return [...lead, withoutMarkers(text, shared)].filter((part) => part !== "").join(" ");
+}
+
+export function managerWordsNamed(
+  manager: Agent,
+  text: string,
+): Effect.Effect<string, StoreFailure, SlackBot | DatabaseServices> {
+  return slackUsergroupsNamed(
+    Effect.gen(function* () {
+      const bot = yield* (yield* SlackBot).forAgent(manager);
+      const workspace = yield* workspaceStepOf(manager.userId, manager.organizationId);
+
+      return { workspace, usergroupHandles: bot.usergroupHandles };
+    }),
+    text,
+  );
 }
 
 function chatMessagePlace(manager: Agent, messageId: string) {

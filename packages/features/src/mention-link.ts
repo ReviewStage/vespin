@@ -65,6 +65,7 @@ export const MENTION_KIND = {
   COMPUTER: "computer",
   MACHINE: "machine",
   SLACK_USER: "slack-user",
+  SLACK_USERGROUP: "slack-usergroup",
 } as const;
 
 const MENTION_BOUNDS = {
@@ -125,6 +126,11 @@ const taskIdSchema = EffectSchema.String.check(
 const slackUserIdSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(32),
   EffectSchema.isPattern(/^[UW][A-Z0-9]+$/u),
+);
+
+const slackUsergroupIdSchema = EffectSchema.String.check(
+  EffectSchema.isMaxLength(32),
+  EffectSchema.isPattern(/^S[A-Z0-9]+$/u),
 );
 
 const slackAvatarSchema = EffectSchema.String.check(
@@ -272,6 +278,10 @@ const mentionSchema = EffectSchema.Union([
     avatar: EffectSchema.optionalKey(slackAvatarSchema),
   }),
   EffectSchema.Struct({
+    kind: EffectSchema.Literal(MENTION_KIND.SLACK_USERGROUP),
+    slackUsergroupId: slackUsergroupIdSchema,
+  }),
+  EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.DATE),
     start: dateMomentSchema,
     end: EffectSchema.optionalKey(dateMomentSchema),
@@ -411,6 +421,17 @@ function schemeFields({ host, steps, hash, search }: SchemeLink) {
       const person = { kind: MENTION_KIND.SLACK_USER, slackUserId: decodedStep(slackUserId ?? "") };
 
       return avatar === undefined ? person : { ...person, avatar: decodedStep(avatar) };
+    }
+
+    case SCHEME_LINK_HOST.SLACK_USERGROUP: {
+      const [slackUsergroupId, ...rest] = steps;
+
+      if (rest.length > 0 || hash !== "" || search !== "") return undefined;
+
+      return {
+        kind: MENTION_KIND.SLACK_USERGROUP,
+        slackUsergroupId: decodedStep(slackUsergroupId ?? ""),
+      };
     }
 
     case SCHEME_LINK_HOST.PLAN: {
@@ -720,6 +741,8 @@ export function encodeMention(mention: Mention, place: MentionPlace): string {
           ? encodedStep(mention.slackUserId)
           : `${encodedStep(mention.slackUserId)}/${encodedStep(mention.avatar)}`,
       );
+    case MENTION_KIND.SLACK_USERGROUP:
+      return schemeLinkOf(SCHEME_LINK_HOST.SLACK_USERGROUP, encodedStep(mention.slackUsergroupId));
     case MENTION_KIND.DATE:
       return schemeLinkOf(
         SCHEME_LINK_HOST.DATE,
@@ -735,6 +758,10 @@ export function slackUserMention(slackUserId: string, avatar: string | undefined
   return picture !== undefined && EffectSchema.is(slackAvatarSchema)(picture)
     ? { ...mention, avatar: picture }
     : mention;
+}
+
+export function slackUsergroupMention(slackUsergroupId: string): Mention {
+  return { kind: MENTION_KIND.SLACK_USERGROUP, slackUsergroupId };
 }
 
 export function decodeMention(target: string, repository: string | null): Mention | undefined {
@@ -802,6 +829,7 @@ const BARE_NAME = {
   COMPUTER: "Computer",
   MACHINE: "Machine",
   SLACK_USER: "Slack user",
+  SLACK_USERGROUP: "Slack user group",
 } as const;
 
 function linesName(path: string, lines: MentionLines | undefined): string {
@@ -853,6 +881,8 @@ function bareName(mention: Mention): string {
       return BARE_NAME.MACHINE;
     case MENTION_KIND.SLACK_USER:
       return BARE_NAME.SLACK_USER;
+    case MENTION_KIND.SLACK_USERGROUP:
+      return BARE_NAME.SLACK_USERGROUP;
   }
 }
 

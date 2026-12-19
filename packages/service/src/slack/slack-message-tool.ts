@@ -210,6 +210,9 @@ const writtenInSlack = Effect.fnUntraced(function* (
 ) {
   if (mention?.kind === MENTION_KIND.SLACK_USER) return `<@${mention.slackUserId}>`;
 
+  if (mention?.kind === MENTION_KIND.SLACK_USERGROUP)
+    return `<!subteam^${mention.slackUsergroupId}>`;
+
   if (mention?.kind !== MENTION_KIND.PERSON) return undefined;
   let slackId = found.get(mention.userId);
 
