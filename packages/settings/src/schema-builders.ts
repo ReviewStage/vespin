@@ -200,6 +200,7 @@ export function choiceSetting<
     guard: (value: UnparsedWireValue) => SettingGuardResult<Value | undefined>;
     control?: SettingControl<Value | undefined>;
     search?: string;
+    switch?: { readonly on: Value; readonly off: Value };
   },
 ): AppSettingSchemaEntry<Field, Value | undefined, Id, Default> {
   const optionLabel = spec.optionLabel ?? spec.token;
@@ -228,6 +229,9 @@ export function choiceSetting<
   const control: SettingControl<Value | undefined> = spec.control ?? {
     value: (stored) => tokenOf(stored),
     search: spec.search,
+    ...(spec.switch === undefined
+      ? undefined
+      : { switch: { on: spec.token(spec.switch.on), off: spec.token(spec.switch.off) } }),
     options: (): readonly SettingOption[] =>
       spec.values.map((value) => {
         const group = spec.optionGroup?.(value);
