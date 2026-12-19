@@ -557,10 +557,11 @@ export function ManagerFaceScreen() {
   const draft = useManagerFaceDraft({
     face: agent?.face,
     recent,
-    presented: true,
+    presented: agent !== undefined,
     onDismiss: () => router.back(),
     onPick: (picked) => {
       keep(picked);
+      actions.leaving();
       actions.changeFace(picked);
     },
   });
@@ -569,7 +570,11 @@ export function ManagerFaceScreen() {
     <>
       <PushedBar
         title={draft.title}
-        act={{ words: WORDS.DONE, disabled: !draft.canSave, onPress: draft.save }}
+        act={{
+          words: WORDS.DONE,
+          disabled: agent === undefined || !draft.canSave,
+          onPress: draft.save,
+        }}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>{draft.body}</Screen>
     </>
