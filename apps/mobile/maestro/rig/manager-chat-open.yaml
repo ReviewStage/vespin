@@ -32,3 +32,11 @@ appId: dev.vespin.ios
       ELEMENT: ".*turn 75 of the rollout.*"
       DIRECTION: UP
 - takeScreenshot: rig-manager-chat-older
+- runFlow:
+    file: ../subflows/scroll-in.yaml
+    env:
+      ELEMENT: ".*turn 30 of the rollout.*"
+      DIRECTION: UP
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: rig-manager-chat-revealed
