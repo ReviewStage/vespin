@@ -1,0 +1,1 @@
+CREATE INDEX "agent_viewer_user" ON "agent_viewer" ("user_id","seen_at");

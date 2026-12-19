@@ -1,5 +1,5 @@
 import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
-import { and, asc, eq, exists, gt, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, lt, ne, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
@@ -46,12 +46,17 @@ const upsertViewer = SqlSchema.void({
 });
 
 const deleteGone = SqlSchema.void({
-  Request: Schema.Struct({ agentId: Schema.String, before: Schema.Date }),
-  execute: ({ agentId, before }) =>
+  Request: Schema.Struct({ ...KeySchema.fields, before: Schema.Date }),
+  execute: ({ agentId, userId, before }) =>
     Database.use((db) =>
       db
         .delete(agentViewer)
-        .where(and(eq(agentViewer.agentId, agentId), lt(agentViewer.seenAt, before))),
+        .where(
+          and(
+            or(eq(agentViewer.agentId, agentId), eq(agentViewer.userId, userId)),
+            lt(agentViewer.seenAt, before),
+          ),
+        ),
     ),
 });
 
@@ -97,7 +102,7 @@ export function viewAgent(
     const now = yield* DateTime.nowAsDate;
     const since = new Date(now.getTime() - AGENT_VIEWING.WINDOW_MS);
     yield* upsertViewer({ agentId, userId, now });
-    yield* deleteGone({ agentId, before: since });
+    yield* deleteGone({ agentId, userId, before: since });
     const rows = yield* findViewers({ agentId, userId, since });
 
     const reached = yield* Effect.filter(rows, (row) =>
