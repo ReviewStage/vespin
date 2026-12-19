@@ -20,6 +20,7 @@ import {
   RUNNER_GATEWAY,
   RUNNER_HARNESS,
   RUNNER_PLACE,
+  RUNNER_TOKEN_QUERY,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
 import {
@@ -391,16 +392,18 @@ function override(process: Spawned | undefined, key: string): string | undefined
 
 function fakeTokenRoute(chatgptAccountId?: string) {
   const bearers: (string | null)[] = [];
+  const renewals: boolean[] = [];
   let issued = 0;
 
-  const respond = async (_url: string, init: RequestInit) => {
+  const respond = async (url: string, init: RequestInit) => {
     bearers.push(new Headers(init.headers).get("authorization"));
+    renewals.push(new URL(url).searchParams.has(RUNNER_TOKEN_QUERY.RENEW));
     issued += 1;
 
     return Response.json({ accessToken: `plan-token-${issued}`, chatgptAccountId });
   };
 
-  return { bearers, respond };
+  return { bearers, renewals, respond };
 }
 
 const WORKSPACE = "chatgpt-workspace-fixture";
@@ -419,7 +422,7 @@ it.effect(
       const route = fakeTokenRoute(WORKSPACE);
 
       const http = fakeHttpClientLayer((url, init) =>
-        url === TOKEN_URL ? route.respond(url, init) : service.respond(url, init),
+        url.startsWith(TOKEN_URL) ? route.respond(url, init) : service.respond(url, init),
       );
 
       const login: Exchange = {
@@ -475,6 +478,7 @@ it.effect(
         },
       ]);
       assert.deepEqual(route.bearers, [`Bearer ${BEARER}`, `Bearer ${BEARER}`]);
+      assert.deepEqual(route.renewals, [false, true]);
       assert.equal(override(process, "model_provider"), undefined);
 
       const posted = service.bodies.join("\n");

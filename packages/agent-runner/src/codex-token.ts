@@ -1,7 +1,7 @@
 import { Data, Duration, Effect, Option, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import { type RunnerTokenAnswer, RunnerTokenAnswerSchema } from "./protocol.js";
+import { RUNNER_TOKEN_QUERY, type RunnerTokenAnswer, RunnerTokenAnswerSchema } from "./protocol.js";
 
 const ASK_TIMEOUT = Duration.seconds(20);
 
@@ -16,12 +16,18 @@ export class CodexTokenFailed extends Data.TaggedError("CodexTokenFailed")<{
 export const askPlanTokens = Effect.fn("agent-runner/askPlanTokens")(function* (
   url: string,
   bearer: Redacted.Redacted,
+  renew: boolean,
 ) {
   const client = yield* HttpClient.HttpClient;
+  const asked = new URL(url);
+
+  if (renew) asked.searchParams.set(RUNNER_TOKEN_QUERY.RENEW, "");
 
   const response = yield* client
     .execute(
-      HttpClientRequest.post(url).pipe(HttpClientRequest.bearerToken(Redacted.value(bearer))),
+      HttpClientRequest.post(asked.toString()).pipe(
+        HttpClientRequest.bearerToken(Redacted.value(bearer)),
+      ),
     )
     .pipe(
       Effect.timeout(ASK_TIMEOUT),

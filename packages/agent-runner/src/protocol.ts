@@ -274,6 +274,8 @@ export const RunnerTokenAnswerSchema = Schema.Struct({
 
 export type RunnerTokenAnswer = typeof RunnerTokenAnswerSchema.Type;
 
+export const RUNNER_TOKEN_QUERY = { RENEW: "renew" } as const;
+
 export const RUNNER_LINES = {
   QUERY: { LAUNCH: "launch", AFTER: "after" },
   HOLD_MS: 20 * 1_000,
