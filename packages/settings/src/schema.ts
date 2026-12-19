@@ -25,7 +25,6 @@ import {
 import { HOST_CAPABILITY } from "./capabilities.js";
 import {
   COMMIT_AUTHOR_DEFAULT,
-  COMMIT_AUTHOR_DETAIL,
   COMMIT_AUTHOR_LABEL,
   COMMIT_AUTHOR_LIST,
   isCommitAuthor,
@@ -405,11 +404,6 @@ export const APP_SETTING_SCHEMA = {
     field: "commitAuthor",
     id: APP_SETTING_ID.COMMIT_AUTHOR,
     label: "Commit author",
-    detail: (settings) => {
-      const chosen = settings("commitAuthor");
-
-      return COMMIT_AUTHOR_DETAIL[isCommitAuthor(chosen) ? chosen : COMMIT_AUTHOR_DEFAULT];
-    },
     values: COMMIT_AUTHOR_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => COMMIT_AUTHOR_LABEL[choice],
