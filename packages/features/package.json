@@ -345,6 +345,7 @@
     "./chat-picture-places": "./src/chat-picture-places.js",
     "./manager-chat-ask": "./src/manager-chat-ask.js",
     "./manager-chat-view": "./src/manager-chat-view.js",
+    "./manager-chat-window": "./src/manager-chat-window.js",
     "./manager-chat-thread-read": "./src/manager-chat-thread-read.js",
     "./manager-chat-thread-summary": "./src/manager-chat-thread-summary.js",
     "./manager-threads-live": "./src/manager-threads-live.js",

@@ -240,6 +240,7 @@ import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
+import { useChatWindow } from "../agents/use-chat-window.js";
 import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
@@ -999,7 +1000,10 @@ const AgentConversation = memo(function AgentConversation({
   const chatMark = useManagerChatLooks(shown);
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
-  const chatPage = heldValue(chatHeld);
+  const heldPage = heldValue(chatHeld);
+  const chatOlder = useOlderChatPages(id, chat ? heldPage?.before : undefined);
+  const chatWindow = useChatWindow(id, heldPage, chatOlder, [message]);
+  const chatPage = chatWindow.chat;
 
   const readyShown = chat
     ? standingHolds(chatHeld.standing)
@@ -1260,7 +1264,7 @@ const AgentConversation = memo(function AgentConversation({
   const editMessage = useRef<AgentComposer["editMessage"] | undefined>(undefined);
   const undeliveredActs = useRef<UndeliveredActs | undefined>(undefined);
 
-  const chatSending = chatPage?.sending;
+  const chatSending = heldPage?.sending;
 
   const ownSending = useMemo(
     () =>
@@ -1318,8 +1322,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const transcriptOlder = useOlderPages(id, chat ? undefined : transcript?.before);
-  const chatOlder = useOlderChatPages(id, chat ? chatPage?.before : undefined);
-  const older = chat ? chatOlder : transcriptOlder;
+  const older = chat ? chatWindow.older : transcriptOlder;
   const transcriptGaps = useTranscriptGaps(id);
   const chatGaps = useChatGaps(id);
   const transcriptRetry = useTranscriptRetry(id);
@@ -1460,8 +1463,8 @@ const AgentConversation = memo(function AgentConversation({
 
   const chatMessages = useKept(
     useMemo(
-      () => (chat ? new Set((chatPage?.messages ?? []).map((message) => message.id)) : undefined),
-      [chat, chatPage?.messages],
+      () => (chat ? new Set((heldPage?.messages ?? []).map((message) => message.id)) : undefined),
+      [chat, heldPage?.messages],
     ),
     keptMembersHeld,
   );
@@ -1543,7 +1546,7 @@ const AgentConversation = memo(function AgentConversation({
   const soughtGapAt =
     soughtSeq === undefined
       ? undefined
-      : chatPage?.gaps?.find((gap) => gap.below < soughtSeq && soughtSeq < gap.above)?.above;
+      : heldPage?.gaps?.find((gap) => gap.below < soughtSeq && soughtSeq < gap.above)?.above;
 
   const readChatGap = chatGaps.onRead;
 
