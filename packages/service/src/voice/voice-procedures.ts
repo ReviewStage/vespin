@@ -3,7 +3,6 @@ import { listRecentMessages } from "@repo/database/models/message-reads";
 import { readTaskHeader, type TaskHeader } from "@repo/database/models/task-store";
 import { deleteVoiceCall, insertVoiceCall } from "@repo/database/models/voice-calls";
 import { Clock, Effect, Option } from "effect";
-import { openAiKeyMiddleware } from "../accounts/openai-key-middleware.js";
 import { harnessOf } from "../agents/coder-host/native-runtime.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import {
@@ -16,6 +15,7 @@ import { createLiveSession, LIVE_INPUT } from "./live-session.js";
 import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
 import { VoiceCallLeases } from "./voice-call-lease.js";
 import { voiceHistory, voiceInstructions } from "./voice-instructions.js";
+import { vespinVoiceKey } from "./voice-key.js";
 
 const MS_PER_SECOND = 1_000;
 
@@ -38,7 +38,15 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
   const signedIn = hosted.voice.use(accountMiddleware(seams.resolveUserId));
 
   return {
-    open: signedIn.open.use(openAiKeyMiddleware).effect(function* ({ input, context }) {
+    open: signedIn.open.effect(function* ({ input, context }) {
+      const key = yield* vespinVoiceKey;
+
+      if (Option.isNone(key)) {
+        yield* Effect.logWarning("a voice call was refused: VOICE_OPENAI_API_KEY is not set");
+
+        return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+      }
+
       const { agent, harness } = yield* reachedAgent(context.userId, input.agentId);
 
       if (harness === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
@@ -65,7 +73,7 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
       const history = voiceHistory(recent.ok ? recent.value.map((record) => record.message) : []);
 
       const created = yield* createLiveSession({
-        key: context.openAiKey,
+        key: key.value,
         offer: input.sdp,
         voice: input.voice,
         instructions,

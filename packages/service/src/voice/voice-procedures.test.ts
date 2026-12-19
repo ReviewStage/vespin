@@ -29,6 +29,7 @@ import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import {
   openVoiceCaller,
+  VESPIN_VOICE_KEY,
   VOICE_CALLER_ENVIRONMENT,
   VOICE_CALLER_KEY,
 } from "../testing/voice-callers.js";
@@ -117,7 +118,11 @@ const decodeLiveRequest = Schema.decodeUnknownSync(
   Schema.Struct({ session: Schema.Struct({ model: Schema.String }) }),
 );
 
-const openRouter = (live: LiveAnswer = { created: true }, queue = { takes: true }) => {
+const openRouter = (
+  live: LiveAnswer = { created: true },
+  queue = { takes: true },
+  environment = VOICE_CALLER_ENVIRONMENT,
+) => {
   const sessionModels: string[] = [];
 
   const model = recordingHttpClient(async (request) => {
@@ -146,7 +151,7 @@ const openRouter = (live: LiveAnswer = { created: true }, queue = { takes: true 
       const services = yield* Effect.context<never>().pipe(
         Effect.provide(
           Layer.mergeAll(
-            Layer.succeed(HostedEnvironment, VOICE_CALLER_ENVIRONMENT),
+            Layer.succeed(HostedEnvironment, environment),
             Layer.succeed(VoiceCallLeases, {
               publish: (lease) =>
                 queue.takes
@@ -191,7 +196,7 @@ const refusal = (status: number, error: string) => ({ status, body: { error } })
 
 it.layer(getTestDB())("the voice routes", (it) => {
   it.effect(
-    "a caller with no OpenAI key of their own is refused as missing one, and one outside the agent's workspace as not found, and OpenAI is never called",
+    "a call opens on Vespin's own OpenAI key, never the key a member saved, a member with no key can call too, and one outside the agent's workspace is refused as not found",
     () =>
       Effect.gen(function* () {
         const ownerId = yield* openVoiceCaller();
@@ -202,13 +207,46 @@ it.layer(getTestDB())("the voice routes", (it) => {
         const stranger = yield* openVoiceCaller();
         const router = openRouter();
 
-        expect(yield* router.open(keyless, agentId)).toEqual(
-          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.OPENAI_KEY_MISSING),
-        );
+        const opened = {
+          status: HOSTED_HTTP_STATUS.OK,
+          body: { callId: expect.any(String), sdp: ANSWER },
+        };
+
+        expect(yield* router.open(ownerId, agentId)).toEqual(opened);
+        expect(yield* router.open(keyless, agentId)).toEqual(opened);
         expect(yield* router.open(stranger, agentId)).toEqual(
           refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
         );
+        expect(router.calls.map((call) => call.authorization)).toEqual([
+          `Bearer ${VESPIN_VOICE_KEY}`,
+          `Bearer ${VESPIN_VOICE_KEY}`,
+        ]);
+        expect(router.published.map((lease) => lease.callerId)).toEqual([ownerId, keyless]);
+      }),
+  );
+
+  it.effect(
+    "with no Vespin voice key set, a call is refused as unavailable and OpenAI is never called, even for a member who saved a key",
+    () =>
+      Effect.gen(function* () {
+        const ownerId = yield* openVoiceCaller();
+        const workspaceId = yield* openWorkspace(ownerId);
+        const agentId = yield* openAgent(ownerId, workspaceId);
+
+        const router = openRouter(
+          { created: true },
+          { takes: true },
+          {
+            ...VOICE_CALLER_ENVIRONMENT,
+            voiceOpenAiApiKey: undefined,
+          },
+        );
+
+        expect(yield* router.open(ownerId, agentId)).toEqual(
+          refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
+        );
         expect(router.calls).toHaveLength(0);
+        expect(router.published).toHaveLength(0);
       }),
   );
 
@@ -230,7 +268,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
         );
         expect(router.logged).not.toHaveLength(0);
 
-        for (const secret of [VOICE_CALLER_KEY, OFFER]) {
+        for (const secret of [VESPIN_VOICE_KEY, VOICE_CALLER_KEY, OFFER]) {
           expect(router.logged.filter((line) => line.includes(secret))).toEqual([]);
         }
       }),
