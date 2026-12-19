@@ -5,6 +5,7 @@ import { runWebMigrations } from "@repo/database/core/migrator";
 import { waitingOutNeonComputeLimit } from "@repo/database/core/neon-compute-limit";
 import {
   PREVIEW_FORK_ENVIRONMENT,
+  recordProductionDatabase,
   scrubForkedPreviewDatabase,
 } from "@repo/database/core/preview-fork-scrub";
 import { Config, Effect, Redacted } from "effect";
@@ -22,6 +23,12 @@ const migrateConfiguredDatabase = Effect.gen(function* () {
   );
 
   yield* Effect.logInfo(`Applied ${applied.length} migrations`, applied);
+
+  const production = yield* waitingOutNeonComputeLimit(
+    recordProductionDatabase(process.env, Redacted.value(url)).pipe(Effect.provide(client)),
+  );
+
+  if (production !== undefined) yield* Effect.logInfo("Recorded the production database host");
 
   if (process.env[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT] !== PREVIEW_DEPLOYMENT) return;
 

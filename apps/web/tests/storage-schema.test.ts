@@ -139,6 +139,7 @@ const DECLARED_TABLES = [
   "task_page_version",
   "description_revision",
   "preview_fork_scrub",
+  "production_database",
   "pull_request_chapters",
   "push_device",
   "red_pull_request_notice",

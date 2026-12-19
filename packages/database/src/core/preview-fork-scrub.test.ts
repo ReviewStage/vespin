@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -13,7 +14,7 @@ import { Effect, Option, Result } from "effect";
 import { expect } from "vitest";
 import { createAutomation, recordAutomationRun } from "../models/automation-store.js";
 import { agentTable } from "../schemas/agent.js";
-import { queuedMessage } from "../schemas/agent-queue.js";
+import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
 import { agentRunnerLeaseTable } from "../schemas/agent-runner-lease.js";
 import { agentWakeupTable } from "../schemas/agent-wakeup.js";
 import { automation, automationRun } from "../schemas/automation.js";
@@ -30,11 +31,18 @@ import {
   PREVIEW_FORK_SCRUB_OUTCOME,
   PREVIEW_FORK_SCRUB_REFUSAL,
   previewForkScrubHost,
+  recordProductionDatabase,
   scrubForkedPreviewDatabase,
 } from "./preview-fork-scrub.js";
 import { Database } from "./query.js";
 
 const FORK_URL = "postgresql://fixture@ep-fork-123.example.test/neondb";
+
+const PRODUCTION_URL = "postgresql://fixture@ep-production-789.example.test/neondb";
+
+const PRODUCTION_POOLED_URL = "postgresql://fixture@ep-production-789-pooler.example.test/neondb";
+
+const recordedProduction = recordProductionDatabase({ VERCEL_ENV: "production" }, PRODUCTION_URL);
 
 const PREVIEW = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "fix/flaky-tests" };
 
@@ -66,6 +74,9 @@ const openClonedState = Effect.gen(function* () {
   yield* db
     .insert(queuedMessage)
     .values({ id: queuedMessageId, agentId, userId, position: 0, text: "Next step" });
+  yield* db
+    .insert(agentQueue)
+    .values({ agentId, revision: 1, pausedBecause: QUEUE_PAUSE.TURN_FAILED });
   yield* db.insert(agentWakeupTable).values({ agentId, prompt: "Check CI", dueAt: HELD_UNTIL });
 
   const made = Option.getOrThrow(
@@ -131,6 +142,11 @@ const standingOf = (state: ClonedState) =>
       .from(agentWakeupTable)
       .where(eq(agentWakeupTable.agentId, state.agentId));
 
+    const [queue] = yield* db
+      .select({ pausedBecause: agentQueue.pausedBecause })
+      .from(agentQueue)
+      .where(eq(agentQueue.agentId, state.agentId));
+
     const [made] = yield* db
       .select({ enabled: automation.enabled })
       .from(automation)
@@ -147,6 +163,7 @@ const standingOf = (state: ClonedState) =>
       claims: claims.length,
       queued: queued.length,
       wakeups: wakeups.length,
+      paused: queue?.pausedBecause ?? null,
       enabled: made?.enabled,
       run: run?.status,
     };
@@ -158,6 +175,7 @@ const UNTOUCHED = {
   claims: 1,
   queued: 1,
   wakeups: 1,
+  paused: QUEUE_PAUSE.TURN_FAILED,
   enabled: true,
   run: AUTOMATION_RUN_STATUS.QUEUED,
 };
@@ -168,6 +186,7 @@ const SCRUBBED = {
   claims: 0,
   queued: 0,
   wakeups: 0,
+  paused: null,
   enabled: false,
   run: AUTOMATION_RUN_STATUS.SKIPPED,
 };
@@ -221,10 +240,47 @@ it.layer(getTestDB())("the scrub outside a Preview", (it) => {
   );
 });
 
+it.layer(getTestDB())("the scrub of a database production never recorded", (it) => {
+  it.effect("refuses and leaves every row as it stood", () =>
+    Effect.gen(function* () {
+      const state = yield* openClonedState;
+
+      expect(yield* recordProductionDatabase({ VERCEL_ENV: "preview" }, PRODUCTION_URL)).toBe(
+        undefined,
+      );
+
+      const refused = yield* Effect.flip(scrubForkedPreviewDatabase(PREVIEW, FORK_URL));
+
+      expect(refused.reason).toBe(PREVIEW_FORK_SCRUB_REFUSAL.NO_PRODUCTION_RECORD);
+      expect(yield* standingOf(state)).toEqual(UNTOUCHED);
+    }),
+  );
+});
+
+it.layer(getTestDB())("the scrub pointed at the production database", (it) => {
+  it.effect("refuses on production's host, pooled or not, and leaves every row", () =>
+    Effect.gen(function* () {
+      const state = yield* openClonedState;
+
+      yield* recordedProduction;
+
+      for (const url of [PRODUCTION_URL, PRODUCTION_POOLED_URL]) {
+        const refused = yield* Effect.flip(scrubForkedPreviewDatabase(PREVIEW, url));
+
+        expect(refused.reason).toBe(PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_DATABASE);
+      }
+
+      expect(yield* standingOf(state)).toEqual(UNTOUCHED);
+    }),
+  );
+});
+
 it.layer(getTestDB())("the scrub of a forked Preview database", (it) => {
   it.effect("settles cloned work once, and leaves what the Preview made after it", () =>
     Effect.gen(function* () {
       const cloned = yield* openClonedState;
+
+      yield* recordedProduction;
 
       const first = yield* scrubForkedPreviewDatabase(PREVIEW, FORK_URL);
 

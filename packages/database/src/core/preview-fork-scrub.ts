@@ -11,12 +11,18 @@ export const PREVIEW_FORK_ENVIRONMENT = {
 
 const PREVIEW_DEPLOYMENT = "preview";
 
+const PRODUCTION_DEPLOYMENT = "production";
+
+const NEON_POOLER_SUFFIX = "-pooler";
+
 const PRODUCTION_GIT_REF = "main";
 
 export const PREVIEW_FORK_SCRUB_REFUSAL = {
   NOT_PREVIEW: "not-preview",
   PRODUCTION_BRANCH: "production-branch",
   NO_DATABASE_HOST: "no-database-host",
+  NO_PRODUCTION_RECORD: "no-production-record",
+  PRODUCTION_DATABASE: "production-database",
 } as const;
 
 export type PreviewForkScrubRefusal =
@@ -39,6 +45,7 @@ interface PreviewForkScrubbed {
   readonly runnerLeases: number;
   readonly sessionClaims: number;
   readonly queuedMessages: number;
+  readonly pausedQueues: number;
   readonly wakeups: number;
   readonly automations: number;
   readonly automationRuns: number;
@@ -57,11 +64,44 @@ function hostOf(url: string | undefined): string | undefined {
   if (url === undefined || url.trim() === "") return undefined;
 
   try {
-    return new URL(url.trim()).host || undefined;
+    const host = new URL(url.trim()).host.toLowerCase();
+
+    if (host === "") return undefined;
+
+    const [endpoint = "", ...rest] = host.split(".");
+
+    const unpooled = endpoint.endsWith(NEON_POOLER_SUFFIX)
+      ? endpoint.slice(0, -NEON_POOLER_SUFFIX.length)
+      : endpoint;
+
+    return [unpooled, ...rest].join(".");
   } catch {
     return undefined;
   }
 }
+
+export const recordProductionDatabase = /* @__PURE__ */ Effect.fn("web/recordProductionDatabase")(
+  function* (
+    environment: Environment,
+    databaseUrl: string | undefined,
+  ): Effect.fn.Return<string | undefined, SqlError, SqlClient.SqlClient> {
+    if (environment[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT] !== PRODUCTION_DEPLOYMENT)
+      return undefined;
+
+    const host = hostOf(databaseUrl);
+
+    if (host === undefined) return undefined;
+
+    const sql = yield* SqlClient.SqlClient;
+
+    yield* sql`
+      insert into production_database (database_host) values (${host})
+      on conflict (database_host) do nothing
+    `;
+
+    return host;
+  },
+);
 
 function refused(reason: PreviewForkScrubRefusal, message: string) {
   return Result.fail(new PreviewForkScrubRefused({ reason, message }));
@@ -110,6 +150,25 @@ const counted = (rows: ReadonlyArray<CountRow>) => Number(rows[0]?.count ?? 0);
 const scrub = (databaseHost: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+
+    const production = yield* sql<{ readonly database_host: string }>`
+      select database_host from production_database
+    `;
+
+    if (production.length === 0) {
+      return yield* new PreviewForkScrubRefused({
+        reason: PREVIEW_FORK_SCRUB_REFUSAL.NO_PRODUCTION_RECORD,
+        message:
+          "the Preview fork scrub found no production database record, so it cannot tell this database is a fork",
+      });
+    }
+
+    if (production.some((row) => row.database_host === databaseHost)) {
+      return yield* new PreviewForkScrubRefused({
+        reason: PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_DATABASE,
+        message: "the Preview fork scrub never runs on the production database",
+      });
+    }
 
     const marked = yield* sql<{ readonly database_host: string }>`
       insert into preview_fork_scrub (database_host) values (${databaseHost})
@@ -163,6 +222,17 @@ const scrub = (databaseHost: string) =>
       `,
     );
 
+    const pausedQueues = counted(
+      yield* sql<CountRow>`
+        with resumed as (
+          update agent_queue set paused_because = null, paused_refusal = null
+          where paused_because is not null or paused_refusal is not null
+          returning 1
+        )
+        select count(*) as count from resumed
+      `,
+    );
+
     const wakeups = counted(
       yield* sql<CountRow>`
         with gone as (delete from agent_wakeup returning 1)
@@ -202,6 +272,7 @@ const scrub = (databaseHost: string) =>
       runnerLeases,
       sessionClaims,
       queuedMessages,
+      pausedQueues,
       wakeups,
       automations,
       automationRuns,

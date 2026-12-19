@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "5804344f-cee9-4e11-9378-132866fffaa2",
+  "id": "eaf7917c-8fff-4252-8131-3284e9e084c3",
   "prevIds": ["aea0455f-8f6b-4922-90ee-763d3133b288"],
   "ddl": [
     {
@@ -697,6 +697,12 @@
     {
       "isRlsEnabled": false,
       "name": "member_presence",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "production_database",
       "entityType": "tables",
       "schema": "public"
     },
@@ -15378,6 +15384,32 @@
       "entityType": "columns",
       "schema": "public",
       "table": "member_presence"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "database_host",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "production_database"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "recorded_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "production_database"
     },
     {
       "type": "text",
@@ -33114,6 +33146,14 @@
       "name": "member_presence_pkey",
       "schema": "public",
       "table": "member_presence",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["database_host"],
+      "nameExplicit": false,
+      "name": "production_database_pkey",
+      "schema": "public",
+      "table": "production_database",
       "entityType": "pks"
     },
     {
