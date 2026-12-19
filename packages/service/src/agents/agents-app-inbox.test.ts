@@ -1832,7 +1832,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       assert.deepEqual(readSetup(set).setup, {
         kind: SETUP_RESULT.DONE,
         key: "soundWhen",
-        title: "Play a sound",
+        title: "Sounds",
         change: { from: SOUND_WHEN.OFF, to: SOUND_WHEN.ALWAYS },
       });
       assert.equal(yield* settingNow("soundWhen"), SOUND_WHEN.ALWAYS);

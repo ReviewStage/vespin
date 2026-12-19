@@ -460,7 +460,7 @@ export const APP_SETTING_SCHEMA = {
   soundWhen: choiceSetting({
     field: "soundWhen",
     id: APP_SETTING_ID.SOUND_WHEN,
-    label: "Play a sound",
+    label: "Sounds",
     values: SOUND_WHEN_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => SOUND_WHEN_LABEL[choice],
