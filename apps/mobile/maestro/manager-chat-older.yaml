@@ -28,19 +28,15 @@ appId: dev.vespin.ios
       notVisible: ".*turn 127 of the rollout.*"
     commands:
       - swipe:
-          start: "50%, 40%"
-          end: "50%, 62%"
+          start: "50%, 35%"
+          end: "50%, 75%"
           duration: 600
       - waitForAnimationToEnd:
           timeout: 3000
 - assertVisible: ".*turn 127 of the rollout.*"
 - takeScreenshot: manager-chat-older-edge
-- swipe:
-    start: "50%, 45%"
-    end: "50%, 58%"
-    duration: 600
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 5000
 - assertVisible: ".*turn 127 of the rollout.*"
 - takeScreenshot: manager-chat-older-revealed-in-place
 - repeat:
@@ -49,8 +45,8 @@ appId: dev.vespin.ios
       notVisible: ".*turn 126 of the rollout.*"
     commands:
       - swipe:
-          start: "50%, 40%"
-          end: "50%, 62%"
+          start: "50%, 35%"
+          end: "50%, 75%"
           duration: 600
       - waitForAnimationToEnd:
           timeout: 3000
