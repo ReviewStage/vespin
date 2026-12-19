@@ -1,7 +1,6 @@
 import type { BillingBreakdownAnswer } from "@repo/features/billing-wire";
 import { formatCount } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { formatMonth } from "@repo/features/time-format";
 import { countWords, loadingWords } from "@repo/features/words";
 import {
   RepositoryRowMark,
@@ -22,9 +21,6 @@ import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const WORDS = {
-  repositoriesCaption: (month: string) =>
-    `What each repository's cloud agents cost in ${month}, by the repository each agent was started on.`,
-  agentsCaption: (month: string) => `The cloud agents that cost the most in ${month}.`,
   NO_REPOSITORY: "No repository",
   UNTITLED: "Untitled agent",
   NONE: "No usage",
@@ -80,10 +76,7 @@ function RepositoriesSection({ answer }: { answer: BillingBreakdownAnswer }): Re
   );
 
   return (
-    <SettingsSection
-      {...settingsSectionHead(SECTION.BILLING_REPOSITORIES)}
-      caption={WORDS.repositoriesCaption(formatMonth(answer.month))}
-    >
+    <SettingsSection {...settingsSectionHead(SECTION.BILLING_REPOSITORIES)}>
       {rows.length === 0 ? (
         <SettingsRow label={WORDS.NONE}>
           {() => <SettingsRowValue>{dollarsOf(0)}</SettingsRowValue>}
@@ -112,10 +105,7 @@ function AgentsSection({
   starterOf: ((userId: string) => string) | undefined;
 }): React.JSX.Element {
   return (
-    <SettingsSection
-      {...settingsSectionHead(SECTION.BILLING_AGENTS)}
-      caption={WORDS.agentsCaption(formatMonth(answer.month))}
-    >
+    <SettingsSection {...settingsSectionHead(SECTION.BILLING_AGENTS)}>
       {answer.agents.length === 0 ? (
         <SettingsRow label={WORDS.NONE}>
           {() => <SettingsRowValue>{dollarsOf(0)}</SettingsRowValue>}
