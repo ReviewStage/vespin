@@ -621,6 +621,7 @@ export function useTaskAgents(control: AgentsSource): AgentsControl {
 
 const MODELS_READ_BOUND_MS = 15_000;
 
+/** @public */
 export interface ArchivePress {
   readonly asked?: true;
 }
@@ -786,6 +787,7 @@ function taskDraft(
   };
 }
 
+/** @public */
 export interface HandedDraft {
   readonly id: string;
   readonly prompt: string;
@@ -820,6 +822,7 @@ function runsOnOf(runsOn: AgentRunsOnRequest | undefined): {
 
 const NOTHING_CARRIED: Pick<Draft, "text" | "attachments"> = { text: "", attachments: [] };
 
+/** @public */
 export interface StartingAgent {
   readonly key: string;
   readonly model: string | undefined;

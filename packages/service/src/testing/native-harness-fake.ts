@@ -123,6 +123,7 @@ export function scriptedHarnessLayer(
   return Layer.succeed(NativeAgentSessions, scriptedHarness(script));
 }
 
+/** @public */
 export interface HeardCall {
   readonly call: "open" | "send";
   readonly account: string;

@@ -205,6 +205,7 @@ export interface GitHubUser {
   readonly name: string | undefined;
 }
 
+/** @public */
 export class GitHubAppNotConfigured extends Data.TaggedError("GitHubAppNotConfigured")<{
   readonly missing: readonly string[];
 }> {

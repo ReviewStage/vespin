@@ -81,6 +81,7 @@ function writeSearch(search: Readonly<Record<string, WireBoundaryInput>>): strin
   return written === "" ? "" : `?${written}`;
 }
 
+/** @public */
 export interface PanelRouterContext {
   readonly queryClient: QueryClient;
   readonly access: RouteAccess;

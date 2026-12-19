@@ -190,7 +190,7 @@ export type InboxChoice = (
   readonly opened?: true;
 };
 
-export interface InboxViewControl {
+interface InboxViewControl {
   readonly onClear: () => void;
   readonly single?: boolean;
   readonly onSingle?: (single: boolean) => void;
