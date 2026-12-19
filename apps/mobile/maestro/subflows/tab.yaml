@@ -2,6 +2,7 @@ appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
   SCOPE: ${SCOPE || 'All'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - runFlow:
     when:
@@ -35,6 +36,15 @@ env:
           when:
             true: ${TAB == 'Tasks' || TAB == 'Automations'}
           commands:
+            - runFlow:
+                when:
+                  true: ${SIDE_RAIL == 'true'}
+                commands:
+                  - swipe:
+                      start: "70%, 18%"
+                      end: "10%, 18%"
+                      duration: 400
+                  - waitForAnimationToEnd
             - repeat:
                 times: 3
                 while:

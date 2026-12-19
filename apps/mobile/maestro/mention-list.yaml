@@ -15,7 +15,7 @@ env:
     id: "composer-field"
 - inputText: "@"
 - extendedWaitUntil:
-    visible: "(Suggested|Browse)"
+    visible: "(People|Suggested|Browse)"
     timeout: 5000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -56,7 +56,7 @@ env:
     id: "composer-field"
 - inputText: "@"
 - extendedWaitUntil:
-    visible: "(Suggested|Browse)"
+    visible: "(People|Suggested|Browse)"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 5000

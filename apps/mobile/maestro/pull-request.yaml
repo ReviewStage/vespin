@@ -105,11 +105,18 @@ env:
 - runFlow:
     when:
       true: ${SIDE_RAIL == 'true'}
-    file: subflows/scroll-to.yaml
-    env:
-      ELEMENT: "Invite a teammate by email"
-      DIRECTION: UP
-      BELOW: "ada/relay › #128"
+    commands:
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: "Invite a teammate by email"
+            DIRECTION: UP
+            BELOW: "ada/relay › #128"
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 54%"
+          duration: 1500
+      - waitForAnimationToEnd
 - tapOn: "Invite a teammate by email"
 - assertVisible: "Edit title"
 - waitForAnimationToEnd
@@ -331,10 +338,11 @@ env:
 - scrollUntilVisible:
     element: "Expire an invite after seven days.*"
     direction: UP
-- scrollUntilVisible:
-    element: "src/invites/expiry.ts.*"
-    direction: DOWN
-    centerElement: true
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "src/invites/expiry.ts.*"
+      ABOVE: "composer-field"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-conversation
 - tapOn: "Conversation.*"
@@ -344,9 +352,11 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-conversation-folded
 - tapOn: "Conversation.*"
-- extendedWaitUntil:
-    visible: "src/invites/expiry.ts.*"
-    timeout: 10000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "src/invites/expiry.ts.*"
+      ABOVE: "composer-field"
 - tapOn:
     text: "grace"
     below: "Conversation.*"
@@ -372,10 +382,11 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-reactions
 - tapOn: "Heart"
-- scrollUntilVisible:
-    element: "src/invites/expiry.ts.*"
-    direction: DOWN
-    centerElement: true
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "src/invites/expiry.ts.*"
+      ABOVE: "composer-field"
 - tapOn: "src/invites/expiry.ts.*"
 - extendedWaitUntil:
     visible: ".*Good catch, it takes the request's time now.*"
@@ -396,10 +407,11 @@ env:
     timeout: 10000
 - tapOn:
     id: "BackButton"
-- scrollUntilVisible:
-    element: "src/invites/expiry.ts.*"
-    direction: DOWN
-    centerElement: true
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "src/invites/expiry.ts.*"
+      ABOVE: "composer-field"
 - longPressOn: "src/invites/expiry.ts.*"
 - tapOn: "Resolve"
 - waitForAnimationToEnd
@@ -410,10 +422,11 @@ env:
 - extendedWaitUntil:
     notVisible: ".*unresolved conversation.*"
     timeout: 10000
-- scrollUntilVisible:
-    element: "src/invites/expiry.ts.*"
-    direction: DOWN
-    centerElement: true
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "src/invites/expiry.ts.*"
+      ABOVE: "composer-field"
 - longPressOn: "src/invites/expiry.ts.*"
 - tapOn: "Reopen"
 - scrollUntilVisible:
@@ -422,10 +435,11 @@ env:
 - extendedWaitUntil:
     visible: ".*1 unresolved conversation"
     timeout: 10000
-- scrollUntilVisible:
-    element: "src/invites/expiry.ts.*"
-    direction: DOWN
-    centerElement: true
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "src/invites/expiry.ts.*"
+      ABOVE: "composer-field"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-comment-composer
 - tapOn:

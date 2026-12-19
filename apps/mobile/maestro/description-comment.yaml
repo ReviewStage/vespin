@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -119,6 +120,12 @@ env:
       text: "Should an owner be able to resend an expired invite from this page?"
       id: "inbox-row"
     above: "Reply"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    file: subflows/menu-flick.yaml
+    env:
+      MENU: top
 - tapOn: "Delete thread"
 - assertVisible: "Delete this thread?"
 - waitForAnimationToEnd

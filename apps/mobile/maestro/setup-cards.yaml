@@ -1,4 +1,6 @@
 appId: dev.vespin.ios
+env:
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -115,6 +117,15 @@ appId: dev.vespin.ios
     env:
       ELEMENT: "I can post a digest each weekday morning.*"
       DIRECTION: UP
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 35%"
+          duration: 800
+      - waitForAnimationToEnd
 - tapOn:
     text: "Edit…"
     below: "I can post a digest each weekday morning.*"
