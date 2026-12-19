@@ -1,7 +1,4 @@
-import { Result, Schema } from "effect";
-import { readEither } from "./effect/json-schema.js";
-import type { UnparsedWireValue } from "./json.js";
-import { EXCESS_KEYS } from "./schema-vocabulary.js";
+import { Schema } from "effect";
 
 export const ACTION_RESULT_STATUS = {
   ACCEPTED: "accepted",
@@ -39,12 +36,6 @@ const ActionResultSchema = Schema.Union([
 ]);
 
 export type ActionResult = Schema.Schema.Type<typeof ActionResultSchema>;
-
-const readsActionResult = readEither(ActionResultSchema, { excess: EXCESS_KEYS.REFUSE });
-
-export function isActionResult(value: UnparsedWireValue): value is ActionResult {
-  return Result.isSuccess(readsActionResult(value));
-}
 
 export function actionRefused(answer: ActionResult): string | undefined {
   return answer.status === ACTION_RESULT_STATUS.ACCEPTED ? undefined : answer.reason;
