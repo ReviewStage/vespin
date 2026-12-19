@@ -40,7 +40,7 @@ describe("foundDeviceSettingsGroups", () => {
     expect(found([])).toEqual([
       { heading: "Relay", pages: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.MEMORY] },
       { heading: "Account", pages: [SETTINGS_VIEW.ACCOUNT, SETTINGS_VIEW.AGENTS] },
-      { heading: "App", pages: [SETTINGS_VIEW.THIS_MAC, SETTINGS_VIEW.ABOUT] },
+      { heading: "App", pages: [SETTINGS_VIEW.ABOUT, SETTINGS_VIEW.THIS_MAC] },
       { heading: undefined, pages: [SETTINGS_VIEW.EXPERIMENTAL] },
     ]);
   });
