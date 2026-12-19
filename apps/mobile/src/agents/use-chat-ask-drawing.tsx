@@ -20,7 +20,7 @@ import { INBOX_FEED, selectInboxFeed } from "@repo/host/app-state-reads";
 import type { ChatAskMedia, ChatInboxReply, MessageParts, OptionMediaDoors } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useThreadsMessagesRead } from "../inbox/inbox-rows.js";
 import { messagesMedia, useOpenOptionPage, useOpenThreadOnWeb } from "../inbox/message-files.js";
@@ -99,6 +99,8 @@ function InPlaceThreadAsk({
 
 const AS_IT_STANDS = (card: ReactNode) => card;
 
+const ASKS_READ_WAIT_MS = 1_000;
+
 export interface ChatAskDrawing {
   readonly asks: readonly ChatThreadAsk<Parameters<typeof rowMessageParts>[0]>[];
   readonly inboxReply: (reply: ChatInboxReply) => MessageParts | undefined;
@@ -168,7 +170,16 @@ export function useChatAskDrawing({
   const { data: feed } = useQuery({ ...appStateQuery, select: selectInboxFeed });
   const keptHeld = (thread === undefined ? chatKeptRead : keptRead).read;
 
-  if (!stood && ((rowsRead && keptHeld) || feed === INBOX_FEED.FAILED)) stand(true);
+  const [lapsed, lapse] = useState(false);
+
+  useEffect(() => {
+    if (stood) return;
+    const timer = setTimeout(() => lapse(true), ASKS_READ_WAIT_MS);
+
+    return () => clearTimeout(timer);
+  }, [stood]);
+
+  if (!stood && ((rowsRead && keptHeld) || feed === INBOX_FEED.FAILED || lapsed)) stand(true);
 
   const keptOf = useCallback(
     (itemId: string) => (thread === undefined ? chatKept : kept).get(itemId),
