@@ -25,7 +25,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_QUEUE_BOUNDS, QUEUE_DELIVERY } from "@repo/features/agent-queue-wire";
-import { RETIRED_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BOUNDS,
   AGENT_KIND,
@@ -502,14 +502,31 @@ export interface MemberMcpTool<Input extends MemberMcpToolInput = MemberMcpToolI
 
 export { MEMBER_MCP_TOOL, type MemberMcpToolName };
 
+const MERGED_MEMBER_MCP_TOOL = {
+  READ_TASK_FILE: "read_task_file",
+  LIST_TASK_FOLDER: "list_task_folder",
+} as const;
+
 export const RENAMED_MEMBER_MCP_TOOL: ReadonlyMap<string, MemberMcpToolName> = new Map([
   [RETIRED_TOOL.EDIT_PLAN, MEMBER_MCP_TOOL.EDIT_DESCRIPTION],
   ["comment_on_plan", MEMBER_MCP_TOOL.COMMENT_ON_DESCRIPTION],
 ]);
 
-export const ALIASED_MEMBER_MCP_TOOL: ReadonlyMap<string, MemberMcpToolName> = new Map([
-  [RETIRED_TOOL.CREATE_AUTOMATION, MEMBER_MCP_TOOL.SAVE_AUTOMATION],
-  [RETIRED_TOOL.UPDATE_AUTOMATION, MEMBER_MCP_TOOL.SAVE_AUTOMATION],
+export interface AliasedMemberMcpTool {
+  readonly tool: MemberMcpToolName;
+  readonly arguments?: { readonly archived: boolean };
+}
+
+export const ALIASED_MEMBER_MCP_TOOL: ReadonlyMap<string, AliasedMemberMcpTool> = new Map([
+  [RETIRED_TOOL.CREATE_AUTOMATION, { tool: MEMBER_MCP_TOOL.SAVE_AUTOMATION }],
+  [RETIRED_TOOL.UPDATE_AUTOMATION, { tool: MEMBER_MCP_TOOL.SAVE_AUTOMATION }],
+  [MERGED_MEMBER_MCP_TOOL.READ_TASK_FILE, { tool: MEMBER_MCP_TOOL.READ_REPOSITORY_FILE }],
+  [MERGED_MEMBER_MCP_TOOL.LIST_TASK_FOLDER, { tool: MEMBER_MCP_TOOL.LIST_REPOSITORY_FOLDER }],
+  [AGENT_TOOL.ARCHIVE_AGENT, { tool: MEMBER_MCP_TOOL.UPDATE_AGENT, arguments: { archived: true } }],
+  [
+    AGENT_TOOL.UNARCHIVE_AGENT,
+    { tool: MEMBER_MCP_TOOL.UPDATE_AGENT, arguments: { archived: false } },
+  ],
 ]);
 
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true };
@@ -1240,7 +1257,7 @@ const MEMBER_READ_PAGE_TOOL = memberMcpTool({
 const TASK_FILE_REFUSAL_WORDS = {
   [TASK_FILE_REFUSAL.SECRET]:
     "Not read: the file may hold a secret, so its contents are never read.",
-  [TASK_FILE_REFUSAL.MISSING]: `Not read: nothing of that kind stands at that path; ${MEMBER_MCP_TOOL.LIST_TASK_FOLDER} lists what does.`,
+  [TASK_FILE_REFUSAL.MISSING]: `Not read: nothing of that kind stands at that path; ${MEMBER_MCP_TOOL.LIST_REPOSITORY_FOLDER} lists what does.`,
   [TASK_FILE_REFUSAL.NOT_TEXT]: "Not read: the file is too large, or not text.",
   [TASK_FILE_REFUSAL.NO_REPOSITORY]: "Not read: the task has no repository yet.",
   [TASK_FILE_REFUSAL.NOT_REACHABLE]:
@@ -1260,8 +1277,6 @@ function taskFileAnswerOf(read: Option.Option<TaskFileAnswer | TaskTreeAnswer>) 
   );
 }
 
-const TASK_FILE_TASK_INPUT = memberTaskInput("The task whose repository to read");
-
 const REPOSITORY_REF_INPUT = describeWire(
   START_BRANCH,
   "The branch or commit to read at: a branch by its name, such as the defaultBranch " +
@@ -1270,81 +1285,6 @@ const REPOSITORY_REF_INPUT = describeWire(
 );
 
 const TASK_FILE_TASK_WORDS = { opening: "Not read", noTask: READ_TASK_REFUSAL.NO_TASK } as const;
-
-const ReadTaskFileInputSchema = Schema.Struct({
-  workspace: TASK_WORKSPACE_INPUT,
-  taskId: TASK_FILE_TASK_INPUT,
-  path: describeWire(
-    Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(CODE_PATH_MAX_CHARS)),
-    "The file's path from the repository's root, such as src/index.ts.",
-  ),
-  firstLine: Schema.optionalKey(
-    describeWire(codeLineSchema, "The first line to read, from 1; 1 where left out."),
-  ),
-  ref: REPOSITORY_REF_INPUT,
-});
-
-const READ_TASK_FILE_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.READ_TASK_FILE,
-  description:
-    "Read a file of the task's repository on GitHub, for a task the member can open, by the " +
-    "task's id, the file's path, and the branch or commit to read at, as the task's File tab " +
-    "shows it: read through the workspace's installation, never from an agent's sandbox, " +
-    "which may hold work not pushed yet. It reads up to " +
-    `${TASK_FILE_BOUNDS.WINDOW_LINES} lines a call, each cut at ` +
-    `${TASK_FILE_BOUNDS.MAX_LINE_CHARS} characters; pass firstLine to read further. A file ` +
-    "that may hold a secret, is too large, or is not text is refused. " +
-    `${MEMBER_MCP_TOOL.LIST_TASK_FOLDER} lists a folder.`,
-  input: ReadTaskFileInputSchema,
-  annotations: READ_ONLY,
-  run: ({ workspace, taskId: named, path, firstLine = 1, ref }) =>
-    onMemberTask({ workspace, taskId: named }, TASK_FILE_TASK_WORDS, ({ caller }, taskId) => {
-      const window = {
-        path,
-        firstLine,
-        lastLine: firstLine + TASK_FILE_BOUNDS.WINDOW_LINES - 1,
-        ref,
-      };
-
-      return Effect.map(readTaskFile(callerUserId(caller), taskId, window), taskFileAnswerOf);
-    }),
-});
-
-const ListTaskFolderInputSchema = Schema.Struct({
-  workspace: TASK_WORKSPACE_INPUT,
-  taskId: TASK_FILE_TASK_INPUT,
-  path: Schema.optionalKey(
-    describeWire(
-      Schema.String.check(Schema.isMaxLength(CODE_PATH_MAX_CHARS)),
-      "The folder's path from the repository's root, such as src; the root where left out.",
-    ),
-  ),
-  recursive: Schema.optionalKey(
-    describeWire(
-      Schema.Boolean,
-      "true to list everything under the folder, each entry by its path from the folder; " +
-        "false or left out for the folder's own entries.",
-    ),
-  ),
-  ref: REPOSITORY_REF_INPUT,
-});
-
-const LIST_TASK_FOLDER_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.LIST_TASK_FOLDER,
-  description:
-    "List a folder of the task's repository on GitHub, for a task the member can open, by the " +
-    "task's id and the branch or commit to list at, as the tree beside its File tab lists it: " +
-    "read through the workspace's installation, never from an agent's sandbox. " +
-    `${MEMBER_MCP_TOOL.READ_TASK_FILE} reads a file it lists.`,
-  input: ListTaskFolderInputSchema,
-  annotations: READ_ONLY,
-  run: ({ workspace, taskId: named, path = "", recursive, ref }) =>
-    onMemberTask({ workspace, taskId: named }, TASK_FILE_TASK_WORDS, ({ caller }, taskId) => {
-      const folder = { path, ref, ...(recursive === true ? { recursive } : undefined) };
-
-      return Effect.map(readTaskTree(callerUserId(caller), taskId, folder), taskFileAnswerOf);
-    }),
-});
 
 const ADDITIVE: ToolAnnotations = { readOnlyHint: false, destructiveHint: false };
 
@@ -1578,7 +1518,7 @@ const MEMBER_UPDATE_TASK_WORDS =
   "or add and take away the tasks it is blocked by and the tasks it blocks; name at least " +
   "one change, and several go in one call. Mark a task whose work is done Done, with status " +
   "done, as the menu's Mark done does; that withdraws every ask still open on its threads, and " +
-  `archives every agent on the task, as ${MEMBER_MCP_TOOL.ARCHIVE_AGENT} would but stopping ` +
+  `archives every agent on the task, as ${MEMBER_MCP_TOOL.UPDATE_AGENT}'s archived would but stopping ` +
   "none: an idle one at once, and one at work as its turn ends; Canceled does the same. A change of its status off Done brings those " +
   "agents back, their asks left withdrawn. " +
   "A block is Linear's: the blocker's work comes first and the task it blocks waits on it. " +
@@ -2355,7 +2295,31 @@ const UpdateAgentInputSchema = Schema.Struct({
       "Whether the member keeps it pinned in their sidebar, the pin theirs alone.",
     ),
   ),
+  archived: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "true to archive it, with reason; false to bring it back; named with no other change.",
+    ),
+  ),
+  reason: Schema.optionalKey(
+    describeWire(
+      Schema.Trim.check(
+        Schema.isNonEmpty(),
+        Schema.isMaxLength(AGENT_BOUNDS.MAX_ARCHIVE_REASON_CHARS),
+      ),
+      "Why it is archived, in a short sentence its archived banner shows beside the member's " +
+        "name, such as its pull request having merged; required with archived: true, and " +
+        "refused otherwise.",
+    ),
+  ),
 });
+
+const UPDATE_AGENT_ARCHIVE_REFUSAL = {
+  NOT_ALONE:
+    "Not changed: archived is a change of its own, so name it with agentId alone, and reason " +
+    "where it is true; make the other changes in another call.",
+  REASON_ALONE: "Not changed: reason goes with archived: true alone.",
+} as const;
 
 const MEMBER_UPDATE_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_AGENT,
@@ -2370,66 +2334,39 @@ const MEMBER_UPDATE_AGENT_TOOL = memberMcpTool({
     "Name at least one change, a model only with its effort and a " +
     "contextWindow only with them, required where the model's " +
     `${MEMBER_MCP_TOOL.LIST_MODELS} contextWindows are not empty; the changes land together ` +
-    `or not at all. Archive it with ${MEMBER_MCP_TOOL.ARCHIVE_AGENT}.`,
+    "or not at all. archived: true, with a reason and no other change, archives it as the " +
+    `member's Archive agent would: it is stopped first, as ${MEMBER_MCP_TOOL.STOP_AGENT} would, ` +
+    "its open asks are withdrawn, and it leaves every list but the archived ones and takes no " +
+    "message, its transcript, branch, and pull request kept; one on a member's device has its " +
+    "folder removed there, so what it never pushed is lost. One still starting is refused, and " +
+    "a Chief of Staff is never archived. archived: false, alone, brings it back: it starts no " +
+    "turn, its withdrawn asks stay withdrawn, and its paused queue stays paused until " +
+    `${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it.`,
   input: UpdateAgentInputSchema,
   annotations: DESTRUCTIVE,
-  run: (asked) =>
-    writeAsMember(
-      (userId) => agentWorkspace(userId, { id: asked.agentId }),
-      AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) => runUpdateAgent(call, asked),
-    ),
-});
+  run: ({ archived, reason, ...asked }) => {
+    const { agentId, ...changes } = asked;
 
-const ArchiveAgentInputSchema = Schema.Struct({
-  agentId: AgentIdInputSchema.fields.agentId,
-  reason: describeWire(
-    Schema.Trim.check(
-      Schema.isNonEmpty(),
-      Schema.isMaxLength(AGENT_BOUNDS.MAX_ARCHIVE_REASON_CHARS),
-    ),
-    "Why it is archived, in a short sentence its archived banner shows beside the member's " +
-      "name, such as its pull request having merged.",
-  ),
-});
+    if (archived !== undefined && Object.keys(changes).length > 0) {
+      return Effect.succeed(agentToolRejected(UPDATE_AGENT_ARCHIVE_REFUSAL.NOT_ALONE));
+    }
 
-const MEMBER_ARCHIVE_AGENT_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.ARCHIVE_AGENT,
-  description:
-    "Archive a coding agent or Manager the member can see, by its id, as the member's own Archive agent " +
-    "would, the archive recorded as the member's own: it is stopped first, as " +
-    `${MEMBER_MCP_TOOL.STOP_AGENT} would, an idle one too, and its open asks are withdrawn; then ` +
-    "it leaves the sidebar, its " +
-    "task's tabs, and every list but the archived ones, takes no message, and is not woken, its " +
-    "transcript, branch, and pull request kept, but one on a member's device has its folder " +
-    "removed there, so what it never pushed is lost. One still starting is refused until it can be " +
-    "stopped, and a member's Chief of Staff is never archived. " +
-    `${MEMBER_MCP_TOOL.UNARCHIVE_AGENT} brings it back.`,
-  input: ArchiveAgentInputSchema,
-  annotations: DESTRUCTIVE,
-  run: (asked) =>
-    writeAsMember(
-      (userId) => agentWorkspace(userId, { id: asked.agentId }),
-      AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) => runArchiveAgent(call, asked),
-    ),
-});
+    if (reason !== undefined && archived !== true) {
+      return Effect.succeed(agentToolRejected(UPDATE_AGENT_ARCHIVE_REFUSAL.REASON_ALONE));
+    }
 
-const MEMBER_UNARCHIVE_AGENT_TOOL = memberMcpTool({
-  name: MEMBER_MCP_TOOL.UNARCHIVE_AGENT,
-  description:
-    "Bring an archived coding agent or Manager the member can see back, by its id, as the member's own " +
-    "Unarchive would: it stands in its task's lists again and takes messages, its archive's " +
-    "record cleared; it starts no turn, the asks its archive withdrew stay withdrawn, and a " +
-    `coding agent's queue its archive paused stays paused until ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it.`,
-  input: AgentIdInputSchema,
-  annotations: IDEMPOTENT_CHANGE,
-  run: (asked) =>
-    writeAsMember(
-      (userId) => agentWorkspace(userId, { id: asked.agentId }),
+    return writeAsMember(
+      (userId) => agentWorkspace(userId, { id: agentId }),
       AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) => runUnarchiveAgent(call, asked),
-    ),
+      (call) => {
+        if (archived === undefined) return runUpdateAgent(call, asked);
+
+        return archived
+          ? runArchiveAgent(call, reason === undefined ? { agentId } : { agentId, reason })
+          : runUnarchiveAgent(call, { agentId });
+      },
+    );
+  },
 });
 
 type WorkspaceRefusalWords = { readonly [Error in HostedApiError]?: string };
@@ -2857,7 +2794,7 @@ const DELETE_AGENT_TOOL = memberMcpTool({
     "GitHub stay. A member's Chief of Staff is never deleted. Any member who can see an agent " +
     "may delete it, as in the app. Delete only an " +
     "agent the member asked you to; to put one away and keep it, archive it with " +
-    `${MEMBER_MCP_TOOL.ARCHIVE_AGENT} instead.`,
+    `${MEMBER_MCP_TOOL.UPDATE_AGENT}'s archived instead.`,
   input: AgentIdInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ agentId }) =>
@@ -3221,9 +3158,69 @@ const SET_TOKEN_REPOSITORY_TOOL = memberMcpTool({
     ),
 });
 
+const REPOSITORY_PLACE_INPUT = {
+  workspace: Schema.optionalKey(
+    describeWire(
+      WORKSPACE_SLUG,
+      "The workspace's slug: required with repository; with taskId, optional, the workspace " +
+        "that must hold the task.",
+    ),
+  ),
+  repository: Schema.optionalKey(
+    describeWire(
+      githubRepositoryFullNameSchema,
+      `The repository, by its full name (owner/name), as ${MEMBER_MCP_TOOL.LIST_REPOSITORIES} ` +
+        "lists it; or name taskId instead.",
+    ),
+  ),
+  taskId: Schema.optionalKey(
+    memberTaskInput("A task the member can open, whose repository to read, in place of repository"),
+  ),
+};
+
+const REPOSITORY_PLACE_REFUSAL = {
+  ONE_OF:
+    "Not read: name the repository by repository, with workspace, or by a task's taskId, " +
+    "one of the two.",
+  NO_WORKSPACE:
+    "Not read: a read by repository names its workspace; pass workspace by the slug " +
+    `${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered.`,
+} as const;
+
+interface RepositoryPlaceAsked {
+  readonly workspace?: string;
+  readonly repository?: string;
+  readonly taskId?: string;
+}
+
+const onRepositoryPlace = <A extends object, R, E, RTask>(
+  { workspace, repository, taskId }: RepositoryPlaceAsked,
+  onTask: (userId: string, taskId: string) => Effect.Effect<WireRecord, E, RTask>,
+  onRepository: (
+    userId: string,
+    place: { readonly workspaceId: string; readonly repository: string },
+  ) => Effect.Effect<A, HostedRefusal | string, R>,
+) =>
+  Effect.gen(function* () {
+    if (taskId !== undefined) {
+      if (repository !== undefined) return agentToolRejected(REPOSITORY_PLACE_REFUSAL.ONE_OF);
+
+      return yield* onMemberTask({ workspace, taskId }, TASK_FILE_TASK_WORDS, ({ caller }, id) =>
+        onTask(callerUserId(caller), id),
+      );
+    }
+
+    if (repository === undefined) return agentToolRejected(REPOSITORY_PLACE_REFUSAL.ONE_OF);
+
+    if (workspace === undefined) return agentToolRejected(REPOSITORY_PLACE_REFUSAL.NO_WORKSPACE);
+
+    return yield* repositoryAsMember(workspace, (userId, workspaceId) =>
+      onRepository(userId, { workspaceId, repository }),
+    );
+  });
+
 const ReadRepositoryFileInputSchema = Schema.Struct({
-  workspace: WORKSPACE_INPUT,
-  repository: REPOSITORY_INPUT,
+  ...REPOSITORY_PLACE_INPUT,
   path: describeWire(
     Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(CODE_PATH_MAX_CHARS)),
     "The file's path from the repository's root, such as src/index.ts.",
@@ -3237,36 +3234,34 @@ const ReadRepositoryFileInputSchema = Schema.Struct({
 const READ_REPOSITORY_FILE_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_REPOSITORY_FILE,
   description:
-    "Read a file of a GitHub repository the workspace reaches, by its full name and the " +
-    "file's path, with no task naming it: read through the workspace's installation, or the " +
-    "member's own token for a repository added on it, at the branch or commit you name. " +
-    `It reads up to ${TASK_FILE_BOUNDS.WINDOW_LINES} lines a call, each ` +
-    `cut at ${TASK_FILE_BOUNDS.MAX_LINE_CHARS} characters; pass firstLine to read further. A ` +
-    "file that may hold a secret, is too large, or is not text is refused. " +
+    "Read a file of a GitHub repository by the file's path, the repository named by its full " +
+    "name in a workspace that reaches it, or by a task the member can open, as its File tab " +
+    "shows it: read through the workspace's installation, or the member's own token for a " +
+    "repository added on it, at the branch or commit you name, never from an agent's sandbox, " +
+    `which may hold work not pushed yet. It reads up to ${TASK_FILE_BOUNDS.WINDOW_LINES} lines ` +
+    `a call, each cut at ${TASK_FILE_BOUNDS.MAX_LINE_CHARS} characters; pass firstLine to read ` +
+    "further. A file that may hold a secret, is too large, or is not text is refused. " +
     `${MEMBER_MCP_TOOL.LIST_REPOSITORY_FOLDER} lists a folder.`,
   input: ReadRepositoryFileInputSchema,
   annotations: READ_ONLY,
-  run: ({ workspace, repository, path, firstLine = 1, ref }) =>
-    repositoryAsMember(workspace, (userId, workspaceId) =>
-      Effect.flatMap(
-        readPlaceFile(
-          userId,
-          { workspaceId, repository },
-          {
-            path,
-            firstLine,
-            lastLine: firstLine + TASK_FILE_BOUNDS.WINDOW_LINES - 1,
-            ref,
-          },
-        ),
-        readOrRefused,
-      ),
-    ),
+  run: ({ path, firstLine = 1, ref, ...place }) => {
+    const window = {
+      path,
+      firstLine,
+      lastLine: firstLine + TASK_FILE_BOUNDS.WINDOW_LINES - 1,
+      ref,
+    };
+
+    return onRepositoryPlace(
+      place,
+      (userId, taskId) => Effect.map(readTaskFile(userId, taskId, window), taskFileAnswerOf),
+      (userId, reached) => Effect.flatMap(readPlaceFile(userId, reached, window), readOrRefused),
+    );
+  },
 });
 
 const ListRepositoryFolderInputSchema = Schema.Struct({
-  workspace: WORKSPACE_INPUT,
-  repository: REPOSITORY_INPUT,
+  ...REPOSITORY_PLACE_INPUT,
   path: Schema.optionalKey(
     describeWire(
       Schema.String.check(Schema.isMaxLength(CODE_PATH_MAX_CHARS)),
@@ -3286,23 +3281,20 @@ const ListRepositoryFolderInputSchema = Schema.Struct({
 const LIST_REPOSITORY_FOLDER_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_REPOSITORY_FOLDER,
   description:
-    "List a folder of a GitHub repository the workspace reaches, by its full name, with no " +
-    "task naming it, at the branch or commit you name. " +
-    `${MEMBER_MCP_TOOL.READ_REPOSITORY_FILE} reads a ` +
-    `file it lists.`,
+    "List a folder of a GitHub repository, named by its full name in a workspace that reaches " +
+    "it, or by a task the member can open, as the tree beside its File tab lists it, at the " +
+    `branch or commit you name. ${MEMBER_MCP_TOOL.READ_REPOSITORY_FILE} reads a file it lists.`,
   input: ListRepositoryFolderInputSchema,
   annotations: READ_ONLY,
-  run: ({ workspace, repository, path = "", recursive, ref }) =>
-    repositoryAsMember(workspace, (userId, workspaceId) =>
-      Effect.flatMap(
-        readPlaceTree(
-          userId,
-          { workspaceId, repository },
-          { path, ref, ...(recursive === true ? { recursive } : undefined) },
-        ),
-        readOrRefused,
-      ),
-    ),
+  run: ({ path = "", recursive, ref, ...place }) => {
+    const folder = { path, ref, ...(recursive === true ? { recursive } : undefined) };
+
+    return onRepositoryPlace(
+      place,
+      (userId, taskId) => Effect.map(readTaskTree(userId, taskId, folder), taskFileAnswerOf),
+      (userId, reached) => Effect.flatMap(readPlaceTree(userId, reached, folder), readOrRefused),
+    );
+  },
 });
 
 const ListRepositorySkillsInputSchema = Schema.Struct({
@@ -6027,8 +6019,6 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   WAIT_FOR_AGENT_TOOL,
   READ_MANAGER_CHAT_TOOL,
   MEMBER_READ_PAGE_TOOL,
-  READ_TASK_FILE_TOOL,
-  LIST_TASK_FOLDER_TOOL,
   MEMBER_LIST_MODELS_TOOL,
   MEMBER_LIST_MACHINES_TOOL,
   UPDATE_PREFERENCES_TOOL,
@@ -6048,8 +6038,6 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   CHANGE_AGENT_QUEUE_TOOL,
   MEMBER_STOP_AGENT_TOOL,
   MEMBER_UPDATE_AGENT_TOOL,
-  MEMBER_ARCHIVE_AGENT_TOOL,
-  MEMBER_UNARCHIVE_AGENT_TOOL,
   REWIND_AGENT_TOOL,
   DELETE_AGENT_TOOL,
   WAKE_AGENT_TOOL,

@@ -68,7 +68,7 @@ const MEMBER_INBOX_REFUSAL = {
     "Not done: it could not be handed to the thread's agent just now, so nothing was kept; try again in a moment.",
   ARCHIVED: (agentId: string) =>
     `Not done: the thread's agent ${agentId} is archived, and a tool never brings an agent back. ` +
-    `Bring it back first with ${MEMBER_MCP_TOOL.UNARCHIVE_AGENT} (agentId ${agentId}), then call again.`,
+    `Bring it back first with ${MEMBER_MCP_TOOL.UPDATE_AGENT} (agentId ${agentId}, archived: false), then call again.`,
   NO_AGENT: `Not started: the member reaches no such agent, or it no longer stands to hear them; ${MEMBER_MCP_TOOL.LIST_AGENTS} names their agents.`,
   UNMARKED: "Not done: it could not be written just now; try again in a moment.",
   PAST: "Not set: that time is not after now; name a time to come, or null to end the reminder.",

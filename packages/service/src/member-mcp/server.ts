@@ -46,7 +46,7 @@ const SERVER_INSTRUCTIONS =
   `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}. A message or an inbox thread write is the ` +
   "member's own and reaches its agent at once, which takes it up in its next turn. A tool " +
   "never reopens a task or brings an agent back, so one to an agent that is archived, or " +
-  `whose task is done or canceled, is refused until ${MEMBER_MCP_TOOL.UNARCHIVE_AGENT} or ` +
+  `whose task is done or canceled, is refused until ${MEMBER_MCP_TOOL.UPDATE_AGENT}'s archived or ` +
   `${MEMBER_MCP_TOOL.UPDATE_TASK} moves it. Settling the last thing an automation run with ` +
   "Mark finished runs Done waits on archives its agents and moves its task to Done. " +
   `Name a thing of ${PRODUCT_NAME}'s as a Markdown link whose words are \`@\` and its name, ` +
