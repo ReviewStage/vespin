@@ -41,7 +41,7 @@ const WEB = {
     "A tab cannot float a window over other apps; its call card docks inside the tab",
   ),
   CLI: byDesign(
-    "A tab cannot run the install script; the MCP & CLI page shows the command to paste",
+    "A tab cannot run the install script; the MCP and CLI page shows the command to paste",
   ),
   HANDOFF: byDesign(
     "A browser tab cannot advertise a Handoff activity; Safari hands off its own page",
