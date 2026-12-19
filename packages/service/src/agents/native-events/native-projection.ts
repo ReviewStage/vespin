@@ -38,6 +38,7 @@ import {
   PLAN_STATUS,
   type PlanStatus,
 } from "./native-moments.js";
+import { trimToolInput, trimToolSettlement } from "./trim-tool-payload.js";
 
 const UNRECORDED_TOOLS: ReadonlySet<string> = new Set(Object.values(CLAUDE_CODE_UNRECORDED_TOOL));
 
@@ -526,7 +527,7 @@ class Fold {
       kind: RUN_EVENT.TOOL_CALL_STARTED,
       callId: moment.callId,
       name,
-      input,
+      input: trimToolInput(input),
     });
 
     const held = { ...told, calls: { ...told.calls, [moment.callId]: name } };
@@ -553,6 +554,7 @@ class Fold {
 
     if (turn === undefined || name === undefined) return;
     const memoryGb = turn.outOfMemory?.[moment.callId];
+    const settlement = trimToolSettlement(name, moment.settlement);
 
     this.#setTurn(
       this.#tell(withSettledCall(turn, moment.callId), {
@@ -560,11 +562,9 @@ class Fold {
         callId: moment.callId,
         name,
         settlement:
-          memoryGb === undefined
-            ? moment.settlement
-            : { ...moment.settlement, outOfMemory: { memoryGb } },
+          memoryGb === undefined ? settlement : { ...settlement, outOfMemory: { memoryGb } },
         ...(moment.input !== undefined && name !== UNKNOWN_TOOL
-          ? { input: moment.input }
+          ? { input: trimToolInput(moment.input) }
           : undefined),
       }),
     );
@@ -579,7 +579,8 @@ class Fold {
 
     if (turn.subagents?.[moment.key]?.settled === true) return;
     const { callId, input } = moment;
-    const subagent = input === undefined ? { callId } : { callId, input };
+    const trimmed = input === undefined ? undefined : trimToolInput(input);
+    const subagent = trimmed === undefined ? { callId } : { callId, input: trimmed };
     this.#setTurn({ ...turn, subagents: { ...turn.subagents, [moment.key]: subagent } });
   }
 
