@@ -62,6 +62,7 @@ export const APP_COMMAND = {
   HOME: "home",
   INBOX: "inbox",
   DRAFTS: "drafts",
+  SEARCH: "search",
   TASKS: "tasks",
   PREVIOUS_INBOX_ITEM: "previous-inbox-item",
   NEXT_INBOX_ITEM: "next-inbox-item",
@@ -479,6 +480,7 @@ export const APP_SHORTCUTS = {
       browser: { key: SHORTCUT_KEY.D, option: true, shift: true },
     },
   },
+  [APP_COMMAND.SEARCH]: { label: "Search", chord: { key: SHORTCUT_KEY.F, shift: true } },
   [APP_COMMAND.TASKS]: { label: "Tasks", chord: { key: SHORTCUT_KEY.B, shift: true } },
   [APP_COMMAND.EXIT_AGENT_THREADS]: {
     label: "Back to transcript",
@@ -764,6 +766,7 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.HOME,
       APP_COMMAND.INBOX,
       APP_COMMAND.DRAFTS,
+      APP_COMMAND.SEARCH,
       APP_COMMAND.TASKS,
       APP_COMMAND.EXIT_AGENT_THREADS,
       APP_COMMAND.CLOSE_THREAD,

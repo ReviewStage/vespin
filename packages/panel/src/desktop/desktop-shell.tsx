@@ -79,6 +79,7 @@ import {
   useBoardDoor,
   useDraftsDoor,
   useInboxDoor,
+  useSearchDoor,
   useVersionHistoryDoor,
 } from "../places/routed-doors.js";
 import { ROUTED_PLACE, type RoutedPlace, useRoutesLeft } from "../places/routed-places.js";
@@ -472,6 +473,7 @@ function usePlaceCommands(
   const automations = useAutomationsDoor(tasks);
   const drafts = useDraftsDoor(tasks);
   const inbox = useInboxDoor(tasks);
+  const search = useSearchDoor(tasks);
 
   const overTasks = (door: () => void) =>
     tasks.placeLeave.arrive(door, () => onTabChange(APP_PANEL_TAB.TASKS));
@@ -519,6 +521,12 @@ function usePlaceCommands(
     APP_COMMAND.DRAFTS,
     pastGate && tasks.signedIn && tasks.workspace !== undefined
       ? () => overTasks(drafts.open)
+      : undefined,
+  );
+  useAppCommand(
+    APP_COMMAND.SEARCH,
+    pastGate && tasks.signedIn && tasks.workspace !== undefined
+      ? () => overTasks(search.reopen)
       : undefined,
   );
   useAppCommand(
