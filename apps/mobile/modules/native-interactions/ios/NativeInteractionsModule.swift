@@ -136,10 +136,14 @@ public final class NativeInteractionsModule: Module {
     }
 
     View(ContextMenuView.self) {
-      Events("onPressPlace", "onPressPreview")
+      Events("onPressPlace", "onPressPreview", "onTap")
 
       Prop("menu") { (view: ContextMenuView, menu: String) in
         view.menu = menu
+      }
+
+      Prop("taps") { (view: ContextMenuView, taps: Bool) in
+        view.taps = taps
       }
 
       Prop("corner") { (view: ContextMenuView, corner: Double) in

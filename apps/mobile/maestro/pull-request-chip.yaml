@@ -20,14 +20,24 @@ env:
 - assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
+- assertNotVisible: "ada/relay › #128"
 - takeScreenshot: pull-request-chip-synced
 - runFlow:
     file: subflows/dismiss.yaml
     env:
       POINT: "97%, 50%"
 - assertNotVisible: "Copy link"
+- assertNotVisible: "ada/relay › #128"
 - assertVisible: ".*is up for your review.*"
 - takeScreenshot: pull-request-chip-held-dismissed
+- tapOn:
+    text: ".*is up for your review.*"
+    point: "3%, 50%"
+- extendedWaitUntil:
+    visible: "ada/relay › #128"
+    timeout: 10000
+- assertNotVisible: "Copy link"
+- takeScreenshot: pull-request-chip-tapped
 - launchApp:
     clearState: true
     arguments:
@@ -75,15 +85,24 @@ env:
 - assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
+- assertNotVisible: "ada/relay › #128"
 - takeScreenshot: pull-request-chip-catch-up-held
 - runFlow:
     file: subflows/dismiss.yaml
     env:
       POINT: "97%, 50%"
 - assertNotVisible: "Copy link"
+- assertNotVisible: "ada/relay › #128"
 - assertVisible: "10 left"
 - assertVisible: ".*sends the invite; withdrawing one is next.*"
 - takeScreenshot: pull-request-chip-catch-up-dismissed
+- tapOn:
+    text: ".*sends the invite; withdrawing one is next.*"
+    point: "3%, 50%"
+- extendedWaitUntil:
+    visible: "ada/relay › #128"
+    timeout: 10000
+- takeScreenshot: pull-request-chip-catch-up-tapped
 - launchApp:
     clearState: true
     arguments:
@@ -113,10 +132,17 @@ env:
 - assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
+- assertNotVisible: "ada/relay › #318"
 - takeScreenshot: pull-request-chip-made-held
 - runFlow:
     file: subflows/dismiss.yaml
     env:
       POINT: "97%, 50%"
 - assertNotVisible: "Copy link"
+- assertNotVisible: "ada/relay › #318"
 - assertVisible: "Pull request #318.*"
+- tapOn: "Pull request #318.*"
+- extendedWaitUntil:
+    visible: "ada/relay › #318"
+    timeout: 10000
+- takeScreenshot: pull-request-chip-made-tapped
