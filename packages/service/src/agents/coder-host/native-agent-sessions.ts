@@ -8,7 +8,6 @@ import { readAccountPreferences } from "@repo/database/models/account-store";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { listPinnedWorkspaceRules } from "@repo/database/models/workspace-rule-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -74,12 +73,7 @@ const agentDeveloperName = (agent: Agent) =>
     Effect.orElseSucceed(() => undefined),
   );
 
-const pinnedRules = (agent: Agent) =>
-  listPinnedWorkspaceRules(agent.organizationId).pipe(
-    Effect.map((rules): readonly HandedRule[] => rules.map(({ id, text }) => ({ id, text }))),
-    Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed((): readonly HandedRule[] => []),
-  );
+const pinnedRules = (_agent: Agent) => Effect.succeed<readonly HandedRule[]>([]);
 
 const managerRepositories = (userId: string, agent: Agent) =>
   agent.kind !== AGENT_KIND.MANAGER

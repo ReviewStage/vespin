@@ -164,10 +164,6 @@ import {
   workspaceEnvironmentProcedures,
 } from "../workspace-environment/workspace-environment-procedures.js";
 import {
-  type WorkspaceRulesProcedureSeams,
-  workspaceRulesProcedures,
-} from "../workspace-rules/workspace-rules-procedures.js";
-import {
   type WorkspaceSandboxSetupProcedureSeams,
   workspaceSandboxSetupProcedures,
 } from "../workspace-sandbox-setup/workspace-sandbox-setup-procedures.js";
@@ -221,7 +217,6 @@ export type HostedRouterSeams = AccountProcedureSeams &
   TasksProcedureSeams &
   WorkspaceEnvironmentProcedureSeams &
   CustomMcpProcedureSeams &
-  WorkspaceRulesProcedureSeams &
   WorkspaceSandboxSetupProcedureSeams &
   WorkspaceSandboxSizeProcedureSeams &
   WorkspaceGithubProcedureSeams &
@@ -290,7 +285,6 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     workspaceGithub: workspaceGithubProcedures(seams),
     workspaceInvitations: workspaceInvitationsProcedures(seams),
     workspaceLinear: linearInstallProcedures(seams),
-    workspaceRules: workspaceRulesProcedures(seams),
     workspaceSentry: sentryInstallProcedures(seams),
     workspaceSlackBot: slackBotProcedures(seams),
     workspaces: workspacesProcedures(seams),
