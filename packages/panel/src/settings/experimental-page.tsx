@@ -218,10 +218,7 @@ export function ExperimentalPage({
     <>
       {workspace === undefined || workspaceEntries.length === 0 ? null : (
         <MemberDirectory workspace={workspace} readerId={readerId}>
-          <SettingsSection
-            {...settingsSectionHead(SECTION.EXPERIMENTS_WORKSPACE, { workspace })}
-            caption={EXPERIMENTAL_WORDS.WORKSPACE_CAPTION}
-          >
+          <SettingsSection {...settingsSectionHead(SECTION.EXPERIMENTS_WORKSPACE, { workspace })}>
             {workspaceEntries.map((entry) => (
               <WorkspaceExperimentRow key={entry.key} entry={entry} workspace={workspace} />
             ))}

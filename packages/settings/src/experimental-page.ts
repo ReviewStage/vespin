@@ -16,7 +16,7 @@ export const EXPERIMENTAL_WORDS = {
   NO_EXPERIMENTS: "No experiments.",
   ACCOUNT_TITLE: "Just for you",
   WORKSPACE_TITLE: "For everyone in ",
-  WORKSPACE_CAPTION: "Only admins can change these.",
+  LOCKED_ALL: "Only admins can change these.",
   LOCKED: "Only an admin can change this",
   SEND_FEEDBACK: "Send feedback",
   NOTHING_DELETED: "Nothing is deleted; turning it back on brings it all back.",
