@@ -38,6 +38,10 @@ import {
   agentPullRequestProcedures,
 } from "../agents/agent-pull-request-procedures.js";
 import { type AgentsProcedureSeams, agentsProcedures } from "../agents/agents-procedures.js";
+import {
+  type ChiefOfStaffRoundsProcedureSeams,
+  chiefOfStaffRoundsProcedures,
+} from "../agents/chief-of-staff-rounds-procedures.js";
 import { instancePublishedCache } from "../agents/coder-host/published.js";
 import {
   type DeviceAgentsProcedureSeams,
@@ -219,6 +223,7 @@ export type HostedRouterSeams = AccountProcedureSeams &
   CustomMcpProcedureSeams &
   WorkspaceSandboxSetupProcedureSeams &
   WorkspaceSandboxSizeProcedureSeams &
+  ChiefOfStaffRoundsProcedureSeams &
   WorkspaceGithubProcedureSeams &
   WorkspaceInvitationsProcedureSeams &
   LinearInstallProcedureSeams &
@@ -282,6 +287,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     workspaceEnvironment: workspaceEnvironmentProcedures(seams),
     workspaceSandboxSetup: workspaceSandboxSetupProcedures(seams),
     workspaceSandboxSize: workspaceSandboxSizeProcedures(seams),
+    chiefOfStaffRounds: chiefOfStaffRoundsProcedures(seams),
     workspaceGithub: workspaceGithubProcedures(seams),
     workspaceInvitations: workspaceInvitationsProcedures(seams),
     workspaceLinear: linearInstallProcedures(seams),

@@ -5,6 +5,7 @@ import {
   type ListedAgent,
   listedAgentOfPage,
 } from "@repo/features/agent-wire";
+import { roundsHeadLine } from "@repo/features/chief-of-staff-rounds-words";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { agentHolder, type InboxHolderAgent } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
@@ -72,6 +73,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
+import { useRounds, useRoundsOn } from "../chief-of-staff-rounds.js";
 import { readFailedShown } from "../failure-report.js";
 import { FIND_PAGE, FindScope } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
@@ -326,6 +328,12 @@ function OwnAgentHead({
   const titleMenu = useMenu(shown);
   const ownChief = isOwnChiefOfStaff(agent, tasks.me);
 
+  const roundsShown = useRoundsOn() && ownChief;
+  const rounds = useRounds(agent.id, roundsShown).standing;
+
+  const roundsLine =
+    roundsShown && rounds !== undefined ? roundsHeadLine(rounds, Date.now()) : undefined;
+
   const actions = useAgentActions(agent, agents, {
     label,
     shown,
@@ -423,6 +431,7 @@ function OwnAgentHead({
           title={editing ? (rename.asked ?? label) : label}
           titleMenu={{ contextMenu: titleMenu.contextMenu(), keyMenu: titleMenu.keyMenu }}
           titleEdit={titleEdit}
+          detail={roundsLine}
           actions={
             <>
               {settings}

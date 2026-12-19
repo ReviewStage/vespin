@@ -216,6 +216,7 @@ type MemberMcpExclusions = {
 };
 
 export const MEMBER_MCP_EXCLUSIONS = {
+  chiefOfStaffRounds: { read: NOT_YET_BUILT, put: NOT_YET_BUILT },
   account: {
     access: INTERNAL,
     active: INTERNAL,

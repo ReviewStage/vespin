@@ -1079,6 +1079,8 @@ function fakeService() {
     readSlackConfigToken: () => Effect.succeed({ saved: false }),
     saveSlackConfigToken: () => Effect.succeed({ saved: true }),
     removeSlackConfigToken: () => Effect.succeed({ saved: false }),
+    readChiefOfStaffRounds: () => Effect.succeed({ mode: "dynamic" }),
+    putChiefOfStaffRounds: () => Effect.succeed({ mode: "dynamic" }),
     listSlackManagerApps: () => Effect.succeed({ managers: [] }),
     listSent: () => Effect.succeed({ messages: [] }),
     createSlackManagerApp: () => Effect.succeed({ app: null, failure: "token_missing" }),

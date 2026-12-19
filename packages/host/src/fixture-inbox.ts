@@ -63,6 +63,8 @@ import {
   type AutomationSummary,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
+import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
+import type { ChiefOfStaffRoundsAnswer } from "@repo/features/chief-of-staff-rounds-wire";
 import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
 import { COMPOSER_DRAFT_PLACE, isKeptDraftFile } from "@repo/features/composer-draft-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
@@ -7073,7 +7075,51 @@ function fixtureMessageSearch({
   };
 }
 
+const ROUNDS_HOUR = 14;
+
+const ROUNDS_MINUTE = 30;
+
+function fixtureRoundAt(): number {
+  return new Date().setHours(ROUNDS_HOUR, ROUNDS_MINUTE, 0, 0);
+}
+
+const WEEKEND_DAYS: ReadonlySet<number> = new Set([0, 6]);
+
+function fixturePauseEnds(): number {
+  const morning = new Date();
+
+  do {
+    morning.setDate(morning.getDate() + 1);
+  } while (WEEKEND_DAYS.has(morning.getDay()));
+
+  return morning.setHours(8, 0, 0, 0);
+}
+
+let fixtureRounds: ChiefOfStaffRoundsAnswer = { mode: ROUNDS_MODE.DYNAMIC };
+
+function fixtureRoundsRead(): ChiefOfStaffRoundsAnswer {
+  if (fixtureRounds.mode === ROUNDS_MODE.OFF) return fixtureRounds;
+
+  if (fixtureRounds.pausedUntil !== undefined && fixtureRounds.pausedUntil !== null) {
+    return { ...fixtureRounds, nextRoundAt: fixtureRounds.pausedUntil };
+  }
+
+  return { ...fixtureRounds, nextRoundAt: fixtureRoundAt() };
+}
+
 const ANSWERS: StagedAnswers = {
+  [ACT_KIND.CHIEF_OF_STAFF_ROUNDS_READ]: () => fixtureRoundsRead(),
+  [ACT_KIND.CHIEF_OF_STAFF_ROUNDS_PUT]: ({ mode, paused }) => {
+    const nextMode = mode ?? fixtureRounds.mode;
+
+    const pausedUntil =
+      paused === undefined ? fixtureRounds.pausedUntil : paused ? fixturePauseEnds() : undefined;
+
+    fixtureRounds =
+      pausedUntil === undefined ? { mode: nextMode } : { mode: nextMode, pausedUntil };
+
+    return fixtureRoundsRead();
+  },
   [ACT_KIND.TASKS_LINK_PREVIEW]: ({ url }) =>
     LINK_PREVIEWS.get(url) ?? { refused: LINK_PREVIEW_REFUSAL.UNREAD },
   [ACT_KIND.AUTOMATIONS_CHANGE]: ({ automationId, change }) => {

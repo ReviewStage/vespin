@@ -158,6 +158,8 @@ export type AccountAsksClient = Pick<
   | "saveSlackConfigToken"
   | "removeSlackConfigToken"
   | "listSlackManagerApps"
+  | "readChiefOfStaffRounds"
+  | "putChiefOfStaffRounds"
   | "listSent"
   | "createSlackManagerApp"
   | "slackManagerAppInstallUrl"
@@ -811,6 +813,8 @@ function actsOf(
     SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
     SENT_LIST: (read) => asked(client.listSent(read)),
     SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
+    CHIEF_OF_STAFF_ROUNDS_READ: (read) => asked(client.readChiefOfStaffRounds(read)),
+    CHIEF_OF_STAFF_ROUNDS_PUT: (put) => asked(client.putChiefOfStaffRounds(put)),
     SLACK_MANAGER_APP_CREATE: (creation) => asked(client.createSlackManagerApp(creation)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
     SLACK_MANAGER_APP_RENAME: (rename) => asked(client.renameSlackManagerApp(rename)),

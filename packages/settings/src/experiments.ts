@@ -166,7 +166,7 @@ export const EXPERIMENTS = [
   {
     key: EXPERIMENT.CHIEF_OF_STAFF_ROUNDS,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: false,
+    listed: true,
     name: "Chief of Staff rounds",
     detail:
       "Your Chief of Staff looks over your work on its own through the day, from an 8 AM morning round, and speaks only when something is worth your time.",

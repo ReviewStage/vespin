@@ -40,6 +40,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
 import { PromptEditor } from "../prompt-editor.js";
 import { renameWrite } from "../rename-write.js";
+import { ChiefOfStaffRoundsRow } from "../settings/chief-of-staff-rounds-row.js";
 import { ManagerSlackAppRow } from "../settings/manager-slack-app-row.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { MemorySection } from "../settings/memory-page.js";
@@ -48,6 +49,7 @@ import { type AgentBox, useAgentBox } from "../tasks/agent-box.js";
 import { RENAME_FAILED } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
+import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { AutomationRows } from "./automations-page.js";
@@ -377,6 +379,7 @@ function GeneralSection({
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
         <InstructionsRow agent={agent} agents={agents} onSaved={onInstructionsSaved} />
+        <ChiefOfStaffRoundsRow agentId={agent.id} ownChief={isOwnChiefOfStaff(agent, agents.me)} />
         {agent.workspaceId === undefined ? null : (
           <ManagerSlackAppRow workspaceId={agent.workspaceId} agentId={agent.id} />
         )}

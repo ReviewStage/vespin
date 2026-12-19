@@ -106,3 +106,10 @@ export function nextRoundAt(clock: RoundsClock): Option.Option<number> {
 
   return Option.some(inWorkingHours(due, zone) ? Math.min(due, morning) : morning);
 }
+
+export function roundsPausedUntilTomorrow(now: number, timeZone: string): number {
+  const zone = zoneOf(timeZone);
+  const today = DateTime.startOf(DateTime.makeZonedUnsafe(now, { timeZone: zone }), "day");
+
+  return morningFrom(DateTime.toEpochMillis(DateTime.add(today, { days: 1 })), zone);
+}
