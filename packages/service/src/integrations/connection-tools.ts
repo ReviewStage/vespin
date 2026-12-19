@@ -11,7 +11,7 @@ import {
 import { isRecord, isWireString, WireValueSchema } from "@repo/wire";
 import { verbatimJsonSchema } from "@repo/wire/effect";
 import type { Tool } from "ai";
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import { type UnparsedWireValue, wireValidatedTool } from "../core.js";
 
 const isRemoteToolWord = Schema.is(integrationRemoteCallSchema.fields.remoteTool);
