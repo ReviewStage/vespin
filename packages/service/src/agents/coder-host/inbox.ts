@@ -11,6 +11,7 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
+  inboxAttachmentOf,
   inboxSandboxPicturePaths,
   withoutSandboxPictures,
 } from "@repo/features/inbox-attachment-link";
@@ -152,7 +153,7 @@ export function askWords(words: string): string {
 
 export function pictureWords(kept: { readonly pdf: boolean }): string {
   return (
-    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id (the whole 36-character id, never a prefix), the attachment id of a picture in your own conversation (such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images), or a ${AGENT_TOOL.READ_TASK} picture address (copied in): ` +
+    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id (the whole 36-character id, never a prefix), the attachment id of a picture in your own conversation (such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images), or a ${AGENT_TOOL.READ_TASK} picture address (copied in; never an Inbox thread's file address): ` +
     `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4 video or WAV/MP3/M4A/AAC/Ogg audio ≤${MAX_VIDEO_MB} MB` +
     (kept.pdf ? `, or PDF ≤${MAX_PDF_MB} MB` : "") +
     `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} per message (adjacent items show side by side). ` +
@@ -912,6 +913,12 @@ function keptOptionUrl(
 > {
   const words = label === undefined ? {} : { label };
   const link = Result.succeed({ media: { type: INBOX_OPTION_MEDIA.LINK, url, ...words } });
+
+  if (inboxAttachmentOf(url) !== undefined) {
+    return Effect.succeed(
+      Result.fail(`${OPTION_MEDIA_REFUSED} ${KEPT_PICTURE_REFUSAL.NOT_A_PICTURE} ${url}`),
+    );
+  }
 
   if (descriptionAttachmentOf(url) === undefined) return Effect.succeed(link);
 
