@@ -11,15 +11,26 @@ import {
   launchdJobOf,
   machineUsageSampler,
   smolvmEngineServed,
+  vmFilesKept,
+  vmFilesMoved,
 } from "@repo/host/daemon";
 import { THIS_MAC_AGENT_STATUS, ThisMacHost, type ThisMacHostSeam } from "@repo/host/effect";
 import { Duration, Effect, Layer, Option, Result, Schedule, Stream } from "effect";
 import { ChildProcess } from "effect/process";
-import { app } from "electron";
+import { app, BrowserWindow, dialog } from "electron";
 
 const LAUNCH_AGENTS = ["Library", "LaunchAgents"] as const;
 
 const LAUNCHER = ["MacOS", "vespin-host"] as const;
+
+const SMOLVM_LAUNCHER = ["MacOS", "vespin-host-smolvm"] as const;
+
+const VM_FOLDER_CHECK = "check-vm-folder";
+
+const VM_FOLDER_DIALOG = {
+  title: "Choose where VM files live",
+  buttonLabel: "Use Folder",
+} as const;
 
 const SMOLVM = ["host", "smolvm"] as const;
 
@@ -38,6 +49,8 @@ const EXIT_READ_EVERY = Duration.millis(250);
 const KILL_GRACE = Duration.seconds(1);
 
 const INSTALL_WITHIN = Duration.minutes(10);
+
+const VM_FOLDER_CHECK_WITHIN = Duration.seconds(10);
 
 const machine = Effect.sync(() => ({
   name: DARWIN_HOST.deviceName(),
@@ -74,12 +87,14 @@ const completed = (
   args: readonly string[],
   input?: string,
   env?: Readonly<Record<string, string>>,
+  within: Duration.Duration = INSTALL_WITHIN,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* ChildProcess.make(command, [...args], {
         stdin: input === undefined ? "ignore" : Stream.make(new TextEncoder().encode(input)),
         ...(env === undefined ? undefined : { env: { ...env }, extendEnv: true }),
+        ...(within === INSTALL_WITHIN ? undefined : { forceKillAfter: KILL_GRACE }),
       });
 
       const [, said, code] = yield* Effect.all(
@@ -96,10 +111,10 @@ const completed = (
         : Result.fail(said.trim() || `${command} ${args.join(" ")} exited ${Number(code)}`);
     }),
   ).pipe(
-    Effect.timeoutOption(INSTALL_WITHIN),
+    Effect.timeoutOption(within),
     Effect.map(
       Option.getOrElse(() =>
-        Result.fail<string>(`${command} did not answer in ${Duration.format(INSTALL_WITHIN)}`),
+        Result.fail<string>(`${command} did not answer in ${Duration.format(within)}`),
       ),
     ),
     Effect.catch((failure) => Effect.succeed(Result.fail(`${command}: ${String(failure)}`))),
@@ -126,6 +141,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
   const registeredFile = path.join(facts.stateRoot, REGISTERED_FILE);
   const smolvmRegisteredFile = path.join(facts.stateRoot, SMOLVM_REGISTERED_FILE);
   const launcher = path.join(path.dirname(process.resourcesPath), ...LAUNCHER);
+  const smolvmLauncher = path.join(path.dirname(process.resourcesPath), ...SMOLVM_LAUNCHER);
   const daemonRun = `${path.join(process.resourcesPath, DAEMON_RUN.script)} ${DAEMON_RUN.args}`;
 
   const status = Effect.sync(() => app.getLoginItemSettings(service).status);
@@ -308,6 +324,37 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
     }),
     vmsRan: (command) => completed(launcher, [command], undefined, facts.host.environment),
     serveUnregistered: smolvmUnregistered,
+    vmFolderAsked: Effect.promise(async () => {
+      const options = {
+        ...VM_FOLDER_DIALOG,
+        properties: ["openDirectory", "createDirectory"] as const,
+      };
+
+      const parent = BrowserWindow.getFocusedWindow();
+
+      const chosen = await (parent === null
+        ? dialog.showOpenDialog({ ...options, properties: [...options.properties] })
+        : dialog.showOpenDialog(parent, { ...options, properties: [...options.properties] }));
+
+      return chosen.canceled ? undefined : chosen.filePaths[0];
+    }),
+    vmFolderChecked: (folder) =>
+      completed(
+        smolvmLauncher,
+        [VM_FOLDER_CHECK, folder],
+        undefined,
+        undefined,
+        VM_FOLDER_CHECK_WITHIN,
+      ),
+    vmFiles: vmFilesKept(path.join(os.homedir(), facts.host.stateFolder)).pipe(
+      Effect.provide(NodeFileSystem.layer),
+    ),
+    vmFilesMoved: (input) =>
+      vmFilesMoved({ ...input, stateRoot: path.join(os.homedir(), facts.host.stateFolder) }).pipe(
+        Effect.provide(NodeFileSystem.layer),
+        Effect.map((oldLeft) => Result.succeed(oldLeft)),
+        Effect.catch((failure) => Effect.succeed(Result.fail(failure.message))),
+      ),
     loaded: Effect.map(standaloneLoaded, (loaded) => Option.getOrElse(loaded, () => false)),
     install: (script) =>
       Effect.flatMap(output("launchctl", ["enable", standalone]), (enabled) =>

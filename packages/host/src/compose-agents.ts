@@ -230,6 +230,7 @@ import {
 } from "./app-state.js";
 import { heldRepositoryChapters } from "./chapters-follow.js";
 import type { AccountAsksAgentAct, AccountAsksAgentFollow } from "./compose-account-asks.js";
+import type { ThisMacHostAct } from "./compose-this-mac-host.js";
 import type { Composer } from "./composer.js";
 import {
   type AGENT_ACTS,
@@ -539,7 +540,7 @@ function inboxTaskIds(answer: AccountInboxAnswer): readonly string[] {
 
 type AgentsActs = HostActTable<typeof AGENT_INBOX_ACTS> &
   HostActTable<typeof AGENT_INBOX_FOLLOWS> &
-  HostActTable<Omit<typeof AGENT_ACTS, "HOSTS_THIS_MAC_SET" | AccountAsksAgentAct>> &
+  HostActTable<Omit<typeof AGENT_ACTS, ThisMacHostAct | AccountAsksAgentAct>> &
   HostActTable<Omit<typeof AGENT_FOLLOWS, AccountAsksAgentFollow>> &
   HostActTable<typeof CHAPTERS_ACTS> &
   HostActTable<typeof CHAPTERS_FOLLOWS> &

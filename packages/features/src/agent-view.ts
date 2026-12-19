@@ -421,6 +421,48 @@ export const thisMacHostSetParamsSchema = EffectSchema.Struct({
   deleteFolders: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
+export const VM_FOLDER_REFUSAL = {
+  MISSING: "missing",
+  VOLUME: "volume",
+  UNREADABLE: "unreadable",
+} as const;
+
+const vmFolderRefusedSchema = EffectSchema.Struct({
+  reason: EffectSchema.String,
+  volume: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type VmFolderRefused = typeof vmFolderRefusedSchema.Type;
+
+export const thisMacVmFolderChooseAnswerViewSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    folder: EffectSchema.String,
+    refused: EffectSchema.optionalKey(vmFolderRefusedSchema),
+  }),
+  EffectSchema.Struct({ canceled: EffectSchema.Literal(true) }),
+  hostDoneAnswerViewSchema.members[1],
+]);
+
+export type ThisMacVmFolderChooseAnswerView = typeof thisMacVmFolderChooseAnswerViewSchema.Type;
+
+export const thisMacVmFolderSetParamsSchema = EffectSchema.Struct({
+  folder: EffectSchema.NullOr(EffectSchema.String),
+  deleteOld: EffectSchema.Boolean,
+});
+
+export const thisMacVmFolderSetAnswerViewSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    done: EffectSchema.Literal(true),
+    oldLeft: EffectSchema.optionalKey(EffectSchema.String),
+  }),
+  EffectSchema.Struct({
+    ...hostDoneAnswerViewSchema.members[1].fields,
+    refused: EffectSchema.optionalKey(vmFolderRefusedSchema),
+  }),
+]);
+
+export type ThisMacVmFolderSetAnswerView = typeof thisMacVmFolderSetAnswerViewSchema.Type;
+
 export const providerKeysAnswerViewSchema = answerView(accountContract.providerKeys);
 
 export type ProviderKeysAnswerView = typeof providerKeysAnswerViewSchema.Type;

@@ -10,6 +10,7 @@ import {
   SMOLVM_SERVE_ROUTE,
   SMOLVM_SERVE_SERVICE,
   type SmolvmServeUnitRoute,
+  SmolvmVmFolderMissing,
   smolvmEngineServed,
   smolvmPlaces,
   smolvmServeInstalled,
@@ -112,6 +113,47 @@ describe("smolvmServeInstalled", () => {
       );
       expect(yield* fileSystem.readFileString(older.path)).not.toBe(older.contents);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect(
+    "keeps VM files in the chosen folder, by its exact name, and refuses rather than making it when it is gone",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const stateRoot = yield* temporaryDirectoryScoped();
+        const drive = path.join(stateRoot, "drive ");
+        yield* engineShipped(stateRoot);
+        yield* fileSystem.makeDirectory(path.join(stateRoot, "smolvm"), { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(stateRoot, "smolvm", "vm-folder"),
+          `${drive}\n`,
+        );
+
+        const refused = yield* Effect.flip(
+          installedWith(stateRoot, SMOLVM_SERVE_ROUTE.LAUNCHD, false),
+        );
+
+        expect(refused).toBeInstanceOf(SmolvmVmFolderMissing);
+        expect(yield* fileSystem.exists(drive)).toBe(false);
+
+        yield* fileSystem.makeDirectory(drive);
+        yield* installedWith(stateRoot, SMOLVM_SERVE_ROUTE.LAUNCHD, false);
+        const vmFiles = path.join(drive, path.basename(stateRoot));
+
+        const unit = yield* fileSystem.readFileString(
+          path.join(
+            installOf(stateRoot, SMOLVM_SERVE_ROUTE.LAUNCHD).home,
+            "Library",
+            "LaunchAgents",
+            `${SMOLVM_SERVE_SERVICE.LAUNCH_AGENT}.plist`,
+          ),
+        );
+
+        expect(unit).toContain(`<string>${path.join(vmFiles, "machines")}</string>`);
+        expect(unit).toContain(`<string>${path.join(vmFiles, "cache-disks")}</string>`);
+        expect(yield* fileSystem.exists(path.join(vmFiles, "cache-disks"))).toBe(true);
+        expect(yield* fileSystem.exists(path.join(stateRoot, "smolvm", "cache-disks"))).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
   it.effect("runs serve from its own copy of smolVM, disk templates beside the binary", () =>

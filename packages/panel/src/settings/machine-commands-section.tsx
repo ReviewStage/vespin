@@ -8,6 +8,7 @@ import type { MicrophoneControl } from "@repo/settings/settings-controls";
 import { SettingsSection } from "@repo/ui";
 import { PermissionsSection } from "./permissions-section.js";
 import { SchemaSettingRows } from "./schema-rows.js";
+import { VmFilesSection } from "./vm-files-section.js";
 
 export function MachineCommandsSection({
   view,
@@ -26,6 +27,7 @@ export function MachineCommandsSection({
           <SchemaSettingRows page={SCHEMA_SETTINGS_PAGE.THIS_MAC} view={view} />
         </SettingsSection>
       ) : null}
+      <VmFilesSection />
       <PermissionsSection microphone={microphone} />
     </>
   );

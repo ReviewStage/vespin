@@ -56,6 +56,7 @@ import {
   type SmolvmPlaces,
   type SmolvmServeRoute,
   smolvmPlaces,
+  smolvmPlacesRead,
   smolvmServeArgs,
   smolvmServeEnvironment,
   smolvmServeFolders,
@@ -415,9 +416,11 @@ const startupDiskCleaned = Effect.fnUntraced(function* (places: SmolvmPlaces) {
 });
 
 const served = Effect.fnUntraced(function* (options: HostVmsOptions) {
-  const places = smolvmPlaces(options.stateRoot);
+  const places = yield* smolvmPlacesRead(options.stateRoot);
   yield* smolvmServeFolders(places);
   yield* backupExcluded(options, places.state);
+
+  if (places.vmFiles !== places.state) yield* backupExcluded(options, places.vmFiles);
   yield* rootfsReady(options.smolvm, places.state);
   const first = yield* connected(options, places);
   yield* startupDiskCleaned(places);
@@ -671,7 +674,7 @@ export const hostVms = Effect.fnUntraced(function* (
 
 const servedSocket = Effect.fnUntraced(function* (stateRoot: string) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const places = smolvmPlaces(stateRoot);
+  const places = yield* smolvmPlacesRead(stateRoot);
   const standing = yield* fileSystem.exists(places.socket);
 
   return { places, standing };
@@ -680,6 +683,12 @@ const servedSocket = Effect.fnUntraced(function* (stateRoot: string) {
 const seenForgotten = Effect.fnUntraced(function* (places: SmolvmPlaces) {
   const fileSystem = yield* FileSystem.FileSystem;
   yield* fileSystem.remove(places.serveSeen, { force: true });
+});
+
+export const hostVmsBootProofForgotten = Effect.fnUntraced(function* (stateRoot: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const record = path.join(smolvmPlaces(stateRoot).state, SMOLVM_STATE.BOOT_PROVEN);
+  yield* fileSystem.remove(record, { force: true });
 });
 
 export const hostVmsWorking = (socket: string): Stream.Stream<boolean> =>

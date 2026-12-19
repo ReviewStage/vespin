@@ -1,5 +1,10 @@
 import { HostedDeviceAgentClient, OWN_ENROLL_FAILURE } from "@repo/features";
-import type { ThisMacHostSetAnswerView } from "@repo/features/agent-view";
+import type {
+  ThisMacHostSetAnswerView,
+  ThisMacVmFolderChooseAnswerView,
+  ThisMacVmFolderSetAnswerView,
+  VmFolderRefused,
+} from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { HOST_RELEASE } from "@repo/features/host-release";
 import { HOST_WIRE } from "@repo/features/host-wire";
@@ -25,7 +30,12 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type { ChildProcessSpawner } from "effect/process";
-import { type AppThisMacHost, type AppThisMacHosts, NO_KEYS_HELD } from "./app-state.js";
+import {
+  type AppThisMacHost,
+  type AppThisMacHosts,
+  type AppThisMacVmFiles,
+  NO_KEYS_HELD,
+} from "./app-state.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import type { AGENT_ACTS } from "./contract/index.js";
@@ -54,10 +64,13 @@ import type { HostKernel } from "./host-kernel.js";
 import { handKeepAwake } from "./keep-awake-record.js";
 import { ownedAgents, ownedAgentsMoves } from "./local-agent-state.js";
 import type { RunMode } from "./run-mode.js";
+import { vmFolderRefusedOf } from "./this-mac-vm-folder.js";
 
 const SETTLE = Duration.millis(200);
 
 const APPROVAL_READ_EVERY = Duration.seconds(3);
+
+const VM_FOLDER_READ_EVERY = Duration.seconds(30);
 
 const QUIT_READ_EVERY = Duration.minutes(5);
 
@@ -87,6 +100,11 @@ const SIGNED_OUT = { userId: undefined, turns: 0 } as const;
 const sameKept = (one: Kept, other: Kept) =>
   one?.userId === other?.userId && one?.turns === other?.turns;
 
+const sameVmFiles = (one: AppThisMacVmFiles | undefined, other: AppThisMacVmFiles | undefined) =>
+  one?.folder === other?.folder &&
+  one?.chosen === other?.chosen &&
+  JSON.stringify(one?.refused) === JSON.stringify(other?.refused);
+
 const sameThisMac = (one: AppThisMacHost, other: AppThisMacHost) =>
   one.deviceId === other.deviceId &&
   one.machineId === other.machineId &&
@@ -94,7 +112,8 @@ const sameThisMac = (one: AppThisMacHost, other: AppThisMacHost) =>
   one.agentFolders === other.agentFolders &&
   one.needsApproval === other.needsApproval &&
   one.setupFailed === other.setupFailed &&
-  one.wontStart === other.wontStart;
+  one.wontStart === other.wontStart &&
+  sameVmFiles(one.vmFiles, other.vmFiles);
 
 const DONE = { done: true } as const satisfies ThisMacHostSetAnswerView;
 
@@ -130,7 +149,12 @@ type ThisMacHostServices =
   | Path.Path
   | HttpClient.HttpClient;
 
-type ThisMacHostActs = Pick<typeof AGENT_ACTS, "HOSTS_THIS_MAC_SET">;
+export type ThisMacHostAct =
+  | "HOSTS_THIS_MAC_SET"
+  | "HOSTS_THIS_MAC_VM_FOLDER_CHOOSE"
+  | "HOSTS_THIS_MAC_VM_FOLDER_SET";
+
+type ThisMacHostActs = Pick<typeof AGENT_ACTS, ThisMacHostAct>;
 
 export interface ThisMacHostComposer extends Composer {
   readonly acts: HostActTable<ThisMacHostActs>;
@@ -172,9 +196,33 @@ export function composeThisMacHost(
 
     const starting = MutableRef.make(false);
 
+    const vmFolderRefused = (folder: string) =>
+      Effect.map(host.vmFolderChecked(folder), (done) =>
+        Result.isFailure(done) ? vmFolderRefusedOf(done.failure) : undefined,
+      );
+
+    const vmFilesRead = Effect.gen(function* () {
+      if (!host.runsHost || !host.registers) return undefined;
+      const read = yield* Effect.option(host.vmFiles);
+
+      if (Option.isNone(read)) return undefined;
+      const kept = read.value;
+
+      if (!kept.chosen) return { folder: kept.folder, chosen: false };
+      const refused = yield* vmFolderRefused(kept.folder);
+
+      return { ...kept, ...(refused === undefined ? undefined : { refused }) };
+    });
+
     const read = Effect.map(
-      Effect.all([ownServiceRecord, machineId, ownedAgents(host.stateRoot), host.status]),
-      ([record, id, folders, status]): AppThisMacHost => ({
+      Effect.all([
+        ownServiceRecord,
+        machineId,
+        ownedAgents(host.stateRoot),
+        host.status,
+        vmFilesRead,
+      ]),
+      ([record, id, folders, status, vmFiles]): AppThisMacHost => ({
         ...(Option.isSome(record) ? { deviceId: record.value.deviceId } : undefined),
         ...(id === undefined ? undefined : { machineId: id }),
         enrolled: Option.isSome(record) && record.value.refused !== true,
@@ -182,6 +230,7 @@ export function composeThisMacHost(
         needsApproval: status === THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL,
         setupFailed: MutableRef.get(keepFailed),
         wontStart: MutableRef.get(quitting),
+        ...(vmFiles === undefined ? undefined : { vmFiles }),
       }),
     );
 
@@ -520,6 +569,95 @@ export function composeThisMacHost(
         ),
       );
 
+    const vmFolderChosen = Effect.gen(function* () {
+      if (!host.runsHost || !host.registers) return UNDONE;
+      const folder = yield* host.vmFolderAsked;
+
+      if (folder === undefined) return { canceled: true } as const;
+      const refused = yield* vmFolderRefused(folder);
+
+      return refused === undefined ? { folder } : { folder, refused };
+    });
+
+    const vmFolderSet = (folder: string | null, deleteOld: boolean) =>
+      oneAtATime(
+        Effect.gen(function* () {
+          if (!host.runsHost || !host.registers) return UNDONE;
+
+          if (folder !== null) {
+            const refused: VmFolderRefused | undefined = yield* vmFolderRefused(folder);
+
+            if (refused !== undefined) return { ...UNDONE, refused };
+          }
+
+          const before = yield* host.vmFiles.pipe(
+            Effect.mapError(
+              (failure): FailedStep => ({
+                step: "read the folder for VM files",
+                reason: failure.message,
+              }),
+            ),
+          );
+
+          if (before.chosen ? before.folder === folder : folder === null) return DONE;
+          const device = yield* readHostDevice(host.stateRoot);
+
+          if (Option.isSome(device) && !ownService(device.value)) return UNDONE;
+          const record = Option.filter(device, (kept) => kept.refused !== true);
+
+          if (Option.isSome(record) && !(yield* accountOwns(record.value))) return UNDONE;
+
+          const moved = yield* Effect.gen(function* () {
+            const status = yield* host.status;
+
+            if (
+              status === THIS_MAC_AGENT_STATUS.ENABLED ||
+              status === THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL
+            ) {
+              yield* unregistered;
+            }
+
+            const vmsStopped = yield* vmsRanReported(HOST_VMS_COMMAND.STOP);
+            const serve = yield* host.serveUnregistered;
+
+            if (Result.isFailure(serve)) {
+              return yield* Effect.fail<FailedStep>({
+                step: "stop this Mac's VM service",
+                reason: serve.failure,
+              });
+            }
+
+            return yield* host.vmFilesMoved({
+              folder: folder ?? undefined,
+              deleteOld,
+              vmsStopped,
+            });
+          }).pipe(
+            Effect.ensuring(Effect.sync(() => MutableRef.update(turns, (count) => count + 1))),
+          );
+
+          if (Result.isFailure(moved)) {
+            return yield* Effect.fail<FailedStep>({
+              step: "save the folder for VM files",
+              reason: moved.failure,
+            });
+          }
+
+          const oldLeft = moved.success;
+          report("this Mac's VM files moved");
+
+          return oldLeft === undefined ? DONE : { ...DONE, oldLeft };
+        }),
+      ).pipe(
+        Effect.catch((failed) =>
+          Effect.sync(() => {
+            reportFailed(failed);
+
+            return UNDONE;
+          }),
+        ),
+      );
+
     const stoppedSignedOut = oneAtATime(
       Effect.gen(function* () {
         const owned = MutableRef.get(ownedHere);
@@ -635,11 +773,16 @@ export function composeThisMacHost(
         Stream.filter(() => told?.thisMac.needsApproval === true),
       );
 
+      const vmFolderRechecked = Stream.tick(VM_FOLDER_READ_EVERY).pipe(
+        Stream.filter(() => told?.thisMac.vmFiles?.chosen === true),
+      );
+
       if (host.registers) yield* Effect.forkScoped(Effect.provideContext(quitsWatched, services));
 
-      const changed = Stream.mergeAll([settingsTold, turnedOnOrOff, stateMoved, awaitingApproval], {
-        concurrency: "unbounded",
-      });
+      const changed = Stream.mergeAll(
+        [settingsTold, turnedOnOrOff, stateMoved, awaitingApproval, vmFolderRechecked],
+        { concurrency: "unbounded" },
+      );
 
       yield* Effect.forkScoped(
         Stream.concat(Stream.succeed(undefined), changed).pipe(
@@ -660,6 +803,18 @@ export function composeThisMacHost(
       HOSTS_THIS_MAC_SET: ({ on, deleteFolders }) =>
         Effect.gen(function* () {
           const answer = on ? yield* turnedOn : yield* turnedOff(deleteFolders ?? true);
+          yield* tellThisMac;
+          yield* PubSub.publish(turned, undefined);
+
+          return answer;
+        }).pipe(Effect.provideContext(services)),
+      HOSTS_THIS_MAC_VM_FOLDER_CHOOSE: () =>
+        Effect.map(vmFolderChosen, (answer): ThisMacVmFolderChooseAnswerView => answer).pipe(
+          Effect.provideContext(services),
+        ),
+      HOSTS_THIS_MAC_VM_FOLDER_SET: ({ folder, deleteOld }) =>
+        Effect.gen(function* () {
+          const answer: ThisMacVmFolderSetAnswerView = yield* vmFolderSet(folder, deleteOld);
           yield* tellThisMac;
           yield* PubSub.publish(turned, undefined);
 

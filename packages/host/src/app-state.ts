@@ -18,6 +18,7 @@ import {
   PULL_REQUEST_PART,
   type PullRequestPart,
   type SendingMessage,
+  type VmFolderRefused,
 } from "@repo/features/agent-view";
 import type {
   AgentAttachment,
@@ -498,6 +499,13 @@ export interface AppThisMacHost {
   needsApproval?: boolean;
   setupFailed?: boolean;
   wontStart?: boolean;
+  vmFiles?: AppThisMacVmFiles;
+}
+
+export interface AppThisMacVmFiles {
+  folder: string;
+  chosen: boolean;
+  refused?: VmFolderRefused;
 }
 
 export type AppThisMacHosts = Readonly<Record<string, AppHostRead<AppThisMacHost>>>;

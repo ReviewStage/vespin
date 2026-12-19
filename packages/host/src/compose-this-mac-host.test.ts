@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { HOSTED_SERVICE_PATH, type OwnEnrollOutcome } from "@repo/features";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { HOST_WIRE } from "@repo/features/host-wire";
@@ -17,6 +17,8 @@ import { TestClock } from "effect/testing";
 import type { AppThisMacHost, AppThisMacHosts } from "./app-state.js";
 import { composeThisMacHost } from "./compose-this-mac-host.js";
 import type { LaunchdJob } from "./daemon/launchd-job.js";
+import { chosenVmFolderRead } from "./daemon/smolvm-serve.js";
+import { vmFilesKept, vmFilesMoved } from "./daemon/vm-folder.js";
 import {
   type ReportAttributes,
   reporterLayer,
@@ -57,6 +59,7 @@ interface MacOptions {
   readonly presence?: () => Response;
   readonly vmsStillListed?: boolean;
   readonly outsideApplications?: boolean;
+  readonly vmFolderSays?: Readonly<Record<string, string>>;
 }
 
 const until = (holds: () => boolean) =>
@@ -251,6 +254,20 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
 
               return Result.succeed(undefined);
             }),
+            vmFolderAsked: Effect.succeed(undefined),
+            vmFiles: vmFilesKept(stateRoot).pipe(Effect.provide(files)),
+            vmFilesMoved: (input) =>
+              vmFilesMoved({ ...input, stateRoot }).pipe(
+                Effect.provide(files),
+                Effect.map((oldLeft) => Result.succeed(oldLeft)),
+                Effect.orElseSucceed(() => Result.fail("could not move")),
+              ),
+            vmFolderChecked: (folder) =>
+              Effect.sync(() => {
+                const said = options.vmFolderSays?.[folder];
+
+                return said === undefined ? Result.succeed(undefined) : Result.fail(said);
+              }),
             loaded: Effect.sync(() => loaded),
             install: (script) =>
               Effect.sync(() => {
@@ -284,6 +301,9 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
       status = THIS_MAC_AGENT_STATUS.ENABLED;
     };
 
+    const moveVmFiles = (folder: string | null, deleteOld: boolean) =>
+      composer.acts.HOSTS_THIS_MAC_VM_FOLDER_SET({ folder, deleteOld });
+
     const launchd = (now: LaunchdJob) => {
       job = Option.some(now);
     };
@@ -310,6 +330,7 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
       held,
       turn,
       allow,
+      moveVmFiles,
       launchd,
       keepAwakeChosen,
       signOut,
@@ -339,6 +360,88 @@ const recorded = (record: HostDevice) =>
 const STANDING = { deviceId: KEPT_ID, deviceSecret: OLD_SECRET, serviceOrigin: SERVICE } as const;
 
 const ANOTHER_ACCOUNTS = { failure: "not-found", anotherAccount: true } as const;
+
+it.effect(
+  "moving VM files restarts this Mac's host on the chosen folder and deletes only the old VM files, where a folder macOS can't hold them, or another name for the same folder, changes nothing, and one inside the old says its files were kept",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const stateRoot = yield* recorded(STANDING);
+        const drive = join(dirname(stateRoot), "drive");
+        const stick = join(dirname(stateRoot), "stick");
+        const oldDisk = join(stateRoot, "smolvm", "machines", "vms", "agent-a", "storage.raw");
+        yield* fileSystem.makeDirectory(drive);
+        yield* fileSystem.makeDirectory(stick);
+        yield* fileSystem.makeDirectory(dirname(oldDisk), { recursive: true });
+        yield* fileSystem.writeFileString(oldDisk, "disk");
+
+        const mac = yield* thisMac(stateRoot, {
+          listed: [KEPT_ID],
+          status: THIS_MAC_AGENT_STATUS.ENABLED,
+          vmFolderSays: { [stick]: "volume exfat" },
+        });
+
+        yield* until(() => mac.held() !== undefined);
+        yield* nudged(Duration.seconds(1));
+
+        expect(yield* mac.moveVmFiles(stick, true)).toEqual({
+          failure: "unanswered",
+          refused: { reason: "volume", volume: "exfat" },
+        });
+        expect(mac.asked).toEqual([]);
+        expect(yield* chosenVmFolderRead(stateRoot)).toBeUndefined();
+
+        expect(yield* mac.moveVmFiles(drive, true)).toEqual({ done: true });
+        yield* until(() => mac.asked.includes("register"));
+
+        expect(mac.asked).toEqual(["unregister", "stop-vms", "unregister smolvm", "register"]);
+        expect(yield* chosenVmFolderRead(stateRoot)).toBe(drive);
+        expect(yield* fileSystem.exists(oldDisk)).toBe(false);
+        expect(yield* fileSystem.exists(drive)).toBe(true);
+        expect(mac.held()?.vmFiles).toEqual({ folder: drive, chosen: true });
+
+        const kept = join(drive, basename(stateRoot), "notes.txt");
+
+        const driveDisk = join(
+          drive,
+          basename(stateRoot),
+          "machines",
+          "vms",
+          "agent-a",
+          "storage.raw",
+        );
+
+        const alias = join(dirname(stateRoot), "alias");
+
+        yield* fileSystem.makeDirectory(dirname(driveDisk), { recursive: true });
+        yield* fileSystem.writeFileString(driveDisk, "disk");
+        yield* fileSystem.writeFileString(kept, "the member's own");
+        yield* fileSystem.symlink(drive, alias);
+
+        expect(yield* mac.moveVmFiles(alias, true)).toEqual({ done: true });
+        expect(yield* chosenVmFolderRead(stateRoot)).toBe(alias);
+        expect(yield* fileSystem.exists(driveDisk)).toBe(true);
+
+        expect(yield* mac.moveVmFiles(null, true)).toEqual({ done: true });
+        expect(yield* chosenVmFolderRead(stateRoot)).toBeUndefined();
+        expect(yield* fileSystem.exists(driveDisk)).toBe(false);
+        expect(yield* fileSystem.readFileString(kept)).toBe("the member's own");
+
+        const inner = join(stateRoot, "smolvm", "inner");
+
+        yield* fileSystem.makeDirectory(inner);
+        yield* fileSystem.makeDirectory(dirname(oldDisk), { recursive: true });
+        yield* fileSystem.writeFileString(oldDisk, "disk");
+
+        expect(yield* mac.moveVmFiles(inner, true)).toEqual({
+          done: true,
+          oldLeft: "the old folder holds the new one, so its files were kept",
+        });
+        expect(yield* fileSystem.exists(oldDisk)).toBe(true);
+      }).pipe(Effect.provide(FILES)),
+    ),
+);
 
 it.effect(
   "signing out unregisters the account's agent, which stops it and keeps it from starting, removing nothing",

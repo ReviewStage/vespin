@@ -143,6 +143,7 @@ export const SECTION = {
   NEW_AGENTS: "new-agents",
   ALWAYS_ALLOWED: SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
   PERMISSIONS: "permissions",
+  VM_FILES: "vm-files",
   NOTIFICATIONS: "notifications",
   YOUR_SOUNDS: "your-sounds",
   APPEARANCE_GROUP: "appearance-group",
@@ -356,6 +357,10 @@ const SETTINGS_SECTIONS = {
   [SECTION.PERMISSIONS]: {
     found: SECTION_FOUND.PAGE,
     head: "Permissions",
+  },
+  [SECTION.VM_FILES]: {
+    found: SECTION_FOUND.PAGE,
+    head: "VM files",
   },
   [SECTION.ADD_HOSTS]: {
     found: SECTION_FOUND.HEAD,
