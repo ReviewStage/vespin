@@ -16,7 +16,6 @@
   "drawers": {
     "packages/panel/src/tasks/feed-message.tsx": "The rows of every thread's card and tab: an Inbox item's message and a member's answer to a Manager's ask, each drawn with the Inbox thread's own pieces.",
     "packages/panel/src/tasks/manager-chat-tab.tsx": "The Manager chat's rows for a message on its way, drawn as it will stand once sent; every message the chat holds draws through ChatMessageBody.",
-    "packages/panel/src/tasks/inbox-pane.tsx": "The Inbox's own thread, the reference every surface that draws a message matches.",
     "packages/panel/src/tasks/inbox-message.tsx": "MessageWords itself: an Inbox message's files over its words, a picture its words name standing where its marker does.",
     "packages/panel/src/tasks/skill-chip.tsx": "SentMessage itself: a sent line's files over its words, a picture its words name standing where its marker does.",
     "packages/panel/src/tasks/inbox-ask-controls.tsx": "AnsweredCard itself, beside the ask's controls, whose option words are drawn as a member's words are.",
