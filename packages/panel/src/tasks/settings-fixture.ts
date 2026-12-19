@@ -2100,6 +2100,9 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
     [LIVE_READ.MCP_CLIENTS]: STAGED_MCP_CLIENTS,
     [LIVE_READ.REPOSITORY_LISTS]: STAGED_REPOSITORIES,
     [LIVE_READ.WORKSPACE_BILLING]: { [WORKSPACE.ACME]: { rows: STAGED_BILLING_STATUS } },
+    [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: { [WORKSPACE.ACME]: { rows: acmeSandboxSize } },
+    [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { [WORKSPACE.ACME]: { rows: acmeSandboxSetup } },
+    [LIVE_READ.WORKSPACE_ENVIRONMENT]: { [WORKSPACE.ACME]: { rows: acmeVariables } },
     [LIVE_READ.WORKSPACE_BILLING_USAGE]: {
       [WORKSPACE.ACME]: { rows: stagedBillingDaily("2026-10") },
     },

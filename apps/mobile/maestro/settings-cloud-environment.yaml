@@ -21,7 +21,7 @@ appId: dev.vespin.ios
 - takeScreenshot: settings-cloud-environment
 - scrollUntilVisible:
     element: "Setup scripts"
-- assertVisible: "Install software"
+- assertVisible: "Install script"
 - assertVisible: "ada/relay"
 - takeScreenshot: settings-cloud-environment-scripts
 - scrollUntilVisible:

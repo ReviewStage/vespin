@@ -356,11 +356,7 @@ function CloudEnvironmentPage({
             }
             rows={({ install }) =>
               install == null ? null : (
-                <ScriptRow
-                  name={CLOUD_SCRIPT_WORDS.INSTALL_NAME}
-                  script={install.script}
-                  line={scriptLine(install, now)}
-                />
+                <ScriptRow script={install.script} line={scriptLine(install, now)} />
               )
             }
           />
