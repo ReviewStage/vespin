@@ -267,7 +267,6 @@ import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeeping } from "../keeping.js";
 import {
@@ -3016,7 +3015,6 @@ function OverviewAgents({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const newAgent = useNewAgent();
-  const inboxShown = useInboxShown();
   const { task } = overview;
   const [opened, setOpened] = useState<ReadonlySet<string>>(NONE_OPEN);
 
@@ -3075,7 +3073,7 @@ function OverviewAgents({
           />
         )}
       </RowForEach>
-      {overview.waitingElsewhere === 0 || !inboxShown ? null : (
+      {overview.waitingElsewhere === 0 ? null : (
         <LinkRow
           symbol={GLYPH.INBOX}
           label={threadsWaitingWords(overview.waitingElsewhere)}

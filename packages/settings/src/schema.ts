@@ -586,11 +586,9 @@ export const APP_SETTING_SCHEMA = {
     label: "Use the Inbox",
     default: true,
     page: SETTINGS_PAGE.PREFERENCES,
-    section: SETTING_SECTION.GENERAL,
     order: 306,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
-    visible: accountDrawn,
+    visible: () => false,
   }),
   lineNumbers: accountToggleSetting({
     field: "lineNumbers",

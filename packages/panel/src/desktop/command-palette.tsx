@@ -13,7 +13,6 @@ import { fileName } from "@repo/features/code-ref-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { holderName, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import {
-  MESSAGE_HIT_OPENING,
   MESSAGE_HIT_WORDS,
   type MessageHitOpening,
   messageHitMarks,
@@ -166,7 +165,6 @@ import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { MessageHitAuthorIcon, MessageHitIcon } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
-import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { type CopyLink, inSidePanel } from "../links-at-hand.js";
 import type { LinkAtHand } from "../links-at-hand-model.js";
@@ -942,7 +940,6 @@ function agentRows(
   rows: TaskListRows,
   inboxWaiting: readonly AppInboxTask[],
   inboxStanding: InboxStanding,
-  inboxOn: boolean,
   doors: PanelOfferDoors,
   show: (pick: () => void) => void,
   changes: {
@@ -957,9 +954,7 @@ function agentRows(
   const taskName = rows.task(taskId)?.name;
   const waiting = inboxWaiting.find((each) => each.taskId === taskId)?.items.length ?? 0;
 
-  const inbox = inboxOn
-    ? inboxEntries(taskAgents, waiting, () => tasks.onShowInbox({ taskId }))
-    : [];
+  const inbox = inboxEntries(taskAgents, waiting, () => tasks.onShowInbox({ taskId }));
 
   const agents = agentEntries(tasks.mainTabs, taskAgents, directory).map((entry) => ({
     ...entry,
@@ -1911,16 +1906,11 @@ const PaletteBody = memo(function PaletteBody({
   );
 
   const offered = tasks.activeTaskId === undefined ? TASKLESS_FILTERS : PALETTE_FILTERS;
-  const inboxOn = useInboxOn();
   const demo = useAppStateSlice(selectDemoRun) === true;
 
   const filters = useMemo(
-    () =>
-      offered.filter(
-        (each) =>
-          (inboxOn || each !== PALETTE_FILTER.INBOX) && !(demo && each === PALETTE_FILTER.SETTINGS),
-      ),
-    [offered, inboxOn, demo],
+    () => offered.filter((each) => !(demo && each === PALETTE_FILTER.SETTINGS)),
+    [offered, demo],
   );
 
   if (!filters.includes(filter)) setFilter(PALETTE_FILTER.ALL);
@@ -2121,7 +2111,6 @@ const PaletteBody = memo(function PaletteBody({
   const inboxAsked =
     open &&
     tasks.signedIn &&
-    inboxOn &&
     (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.INBOX || tokens.length > 0);
 
   const inboxSearch = useInboxSearch(tasks, inboxAsked, sought);
@@ -2143,13 +2132,7 @@ const PaletteBody = memo(function PaletteBody({
 
   const messageSearch = useMessageSearch(sought, tasks.workspace?.id, messagesAsked);
 
-  const messageHits = useMemo(
-    () =>
-      openedMessageHits(messageSearch.hits).filter(
-        ({ opening }) => inboxOn || opening.kind !== MESSAGE_HIT_OPENING.INBOX,
-      ),
-    [messageSearch.hits, inboxOn],
-  );
+  const messageHits = useMemo(() => openedMessageHits(messageSearch.hits), [messageSearch.hits]);
 
   const automationsAsked =
     open && tasks.signedIn && (filter === PALETTE_FILTER.AUTOMATIONS || tokens.length > 0);
@@ -2238,7 +2221,6 @@ const PaletteBody = memo(function PaletteBody({
           rows,
           inboxWaiting,
           inboxStanding,
-          inboxOn,
           offerDoors,
           onTasks,
           changes,
@@ -2395,7 +2377,7 @@ const PaletteBody = memo(function PaletteBody({
       tasks.workspace?.id,
       {
         task: (id) => tasksById.get(id),
-        thread: (id) => (inboxOn ? inboxById.get(id) : undefined),
+        thread: (id) => inboxById.get(id),
         agent: (id) => {
           const listed = collections.agents.get(id);
 

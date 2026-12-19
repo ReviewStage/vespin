@@ -89,7 +89,7 @@ function writingRow(action: (typeof WRITING_ACTIONS_LISTED)[number]): Row {
 }
 
 function pageSource(): string {
-  const groups = shownShortcutGroups(NO_EXPERIMENTS, DESKTOP, true).map((group) =>
+  const groups = shownShortcutGroups(NO_EXPERIMENTS, DESKTOP).map((group) =>
     section(group.title, [
       ...group.commands.map(
         (command): Row => [shortcutLabel(command), commandKeys(APP_SHORTCUTS[command].chord)],

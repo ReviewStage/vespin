@@ -29,7 +29,6 @@ import { type ComponentProps, useMemo } from "react";
 import { useChosenWorkspace } from "./chosen-workspace.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useInboxWaitingIn } from "./inbox/inbox-groups.js";
-import { useInboxShown } from "./inbox/inbox-shown.js";
 import { type MenuPictures, menuAddress, useMenuPictures } from "./menu-photos.js";
 import { openInSafari } from "./open-link.js";
 import { SETTINGS_ROUTE, useOpenSettings, useSettingsAccount } from "./settings-button.js";
@@ -107,7 +106,6 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
   const { chosen, choose } = useChosenWorkspace(workspaces);
   const ids = useMemo(() => listed.map((workspace) => workspace.id), [listed]);
   const totals = useInboxWaitingIn(ids);
-  const shown = useInboxShown();
   const signedIn = account !== undefined;
   const accountName = account?.name;
   const accountPicture = account?.picture;
@@ -133,7 +131,7 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
     if (chosen === undefined) return undefined;
     const first = workspaces[0]?.id;
 
-    const totalOf = new Map(ids.map((id, at) => [id, shown ? (totals[at] ?? 0) : 0]));
+    const totalOf = new Map(ids.map((id, at) => [id, totals[at] ?? 0]));
     const waiting = waitingInOthers(ids, chosen.id, (id) => totalOf.get(id) ?? 0);
 
     return {
@@ -175,7 +173,6 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
     listed,
     ids,
     totals,
-    shown,
     photos,
     chosen,
     choose,

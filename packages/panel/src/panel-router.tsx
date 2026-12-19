@@ -321,10 +321,6 @@ const inboxRoute = createRoute({
   beforeLoad: ({ context, params, location }) => {
     const { listed } = context.access;
 
-    if (!context.access.inbox) {
-      throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
-    }
-
     if (workspaceRouteStands(params.workspace, context.access) || listed === undefined) return;
     throw redirect({
       href: `${pathUnder(location.pathname, listed)}${location.searchStr}`,

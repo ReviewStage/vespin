@@ -62,7 +62,6 @@ import { StepGlyph } from "../entities/step-glyph.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
-import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import {
   endWindowSpan,
@@ -658,7 +657,6 @@ function SidebarColumn({
     inInbox || inAutomations || inBoard || inPerson || inDrafts || inSearch || inAdmin;
 
   const inboxCount = useInboxViewCount(tasks);
-  const inboxOn = useInboxOn();
 
   const arriveFor = (door: () => void, landed?: () => void) =>
     tasks.placeLeave.arrive(door, () => {
@@ -864,16 +862,14 @@ function SidebarColumn({
   const places = phone ? null : (
     <>
       <SidebarPlaces>
-        {inboxOn ? (
-          <HeldInboxRow
-            count={inboxCount.count}
-            unread={inboxCount.unread}
-            current={inInbox}
-            disabled={!tasks.signedIn}
-            onOpen={placeDoors.onInbox}
-            onOpenInTab={placeDoors.onInboxInTab}
-          />
-        ) : null}
+        <HeldInboxRow
+          count={inboxCount.count}
+          unread={inboxCount.unread}
+          current={inInbox}
+          disabled={!tasks.signedIn}
+          onOpen={placeDoors.onInbox}
+          onOpenInTab={placeDoors.onInboxInTab}
+        />
         <HeldMoreRow
           inSight={overlay.inSight}
           workspaceId={tasks.workspace?.id}

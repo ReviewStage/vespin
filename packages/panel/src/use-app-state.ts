@@ -42,7 +42,6 @@ export {
   selectDeveloperMode,
   selectExperiment,
   selectInbox,
-  selectInboxOn,
   selectInboxTasks,
   selectInboxWaiting,
   selectMachineCommandDevice,

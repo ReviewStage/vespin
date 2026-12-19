@@ -35,7 +35,6 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useAgentRow, useAgentWindow } from "../tasks/task-windows.js";
 import { useChosenInbox } from "./inbox-groups.js";
-import { useInboxShown } from "./inbox-shown.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useManagerThreads, useManagerThreadsPaged } from "./use-manager-threads.js";
 
@@ -237,12 +236,11 @@ export function useCatchUpCount(): number | undefined {
   const { entries, groupsRead, threads, readerId } = useSharedFeed();
   const inbox = useInboxStanding(groupsRead);
   const landed = groupsRead && standingHolds(inbox) && standingHolds(threads);
-  const shown = useInboxShown();
   const now = useMinute();
 
   return useMemo(
-    () => (shown && landed ? catchUpAsks(entries, readerId, now).length : undefined),
-    [shown, landed, entries, readerId, now],
+    () => (landed ? catchUpAsks(entries, readerId, now).length : undefined),
+    [landed, entries, readerId, now],
   );
 }
 

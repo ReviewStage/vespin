@@ -71,7 +71,6 @@ import {
   MessageSearchAgentGlyph,
 } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
-import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useRoutedMemory } from "../places/routed-exits.js";
 import { focusSearchField, Highlighted } from "../search-field.js";
@@ -323,7 +322,6 @@ function InChip({
   places: readonly MessageHitPlace[];
   onTyped: (typed: string) => void;
 }): React.JSX.Element {
-  const inboxOn = useInboxOn();
   const managers = useManagerChoices(tasks.signedIn ? tasks.workspace?.id : undefined);
 
   const picks = picksOf<MessageSearchIn>(
@@ -332,15 +330,13 @@ function InChip({
       {
         heading: undefined,
         named: false,
-        choices: inboxOn
-          ? [
-              {
-                filter: { kind: MESSAGE_SEARCH_IN.INBOX },
-                label: WORDS.INBOX,
-                icon: <EntityGlyph kind={ENTITY_KIND.INBOX} />,
-              },
-            ]
-          : [],
+        choices: [
+          {
+            filter: { kind: MESSAGE_SEARCH_IN.INBOX },
+            label: WORDS.INBOX,
+            icon: <EntityGlyph kind={ENTITY_KIND.INBOX} />,
+          },
+        ],
       },
       {
         heading: WORDS.MANAGERS,

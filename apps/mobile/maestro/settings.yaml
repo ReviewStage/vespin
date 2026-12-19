@@ -247,9 +247,6 @@ env:
 - tapOn:
     id: "settings-preferences"
 - waitForAnimationToEnd
-- assertVisible:
-    text: "Use the Inbox"
-    checked: true
 - assertVisible: "Follow-up behavior"
 - scrollUntilVisible:
     element: "Commit author"

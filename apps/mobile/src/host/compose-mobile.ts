@@ -150,7 +150,6 @@ export interface MobileHostOptions {
   readonly fixtureUpdateNeeded?: boolean | undefined;
   readonly fixtureMachineAsk?: boolean | undefined;
   readonly fixtureSetupOwed?: boolean | undefined;
-  readonly fixtureInboxOff?: boolean | undefined;
   readonly fixtureEmptyTasks?: boolean | undefined;
   readonly fixtureNoChiefOfStaff?: boolean | undefined;
   readonly fixtureTurnChanges?: boolean | undefined;
@@ -358,7 +357,6 @@ const stagedFixture = (
   updateNeeded: boolean,
   machineAsk: boolean,
   setupOwed: boolean,
-  inboxOff: boolean,
   resetCredits: boolean,
   landThreads: boolean,
   landManagerChat: boolean,
@@ -387,7 +385,6 @@ const stagedFixture = (
         updateNeeded,
         machineAsk,
         setupOwed,
-        inboxOff,
         resetCredits,
         dueReminder,
         longLists,
@@ -607,7 +604,6 @@ export function composeMobile(
               options.fixtureUpdateNeeded === true,
               options.fixtureMachineAsk === true,
               options.fixtureSetupOwed === true,
-              options.fixtureInboxOff === true,
               options.fixtureResetCredits === true,
               options.fixtureLandThreads === true,
               options.fixtureLandManagerChat === true,
