@@ -188,6 +188,7 @@
     "./manager-face": "./src/manager-face.js",
     "./manager-face-ink": "./src/manager-face-ink.js",
     "./manager-greeting": "./src/manager-greeting.js",
+    "./chief-of-staff-rounds": "./src/chief-of-staff-rounds.js",
     "./chief-welcome": "./src/chief-welcome.js",
     "./manager-templates": "./src/manager-templates.js",
     "./manager-wire": "./src/manager-wire.js",

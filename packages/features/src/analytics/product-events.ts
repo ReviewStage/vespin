@@ -412,6 +412,7 @@ export const PRODUCT_EXPERIMENT = {
   SANDBOX_INSTABOX: "sandbox-instabox",
   INBOX_MAIL_VIEW: "inbox-mail-view",
   TIPS: "tips",
+  CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",

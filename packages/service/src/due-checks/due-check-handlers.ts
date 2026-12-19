@@ -1,4 +1,5 @@
 import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
+import { chiefOfStaffRoundDueCheck } from "../agents/chief-of-staff-rounds.js";
 import { bootFailureReported } from "../agents/coder-host/boot.js";
 import { agentBootChecks, turnDeadlineChecks } from "../agents/coder-host/reconcile.js";
 import { WAITED_TURN_DUE_CHECK } from "../agents/coder-host/waited-turn-due-check.js";
@@ -26,4 +27,5 @@ export const DUE_CHECK_HANDLERS: DueCheckHandlers = {
   [DUE_CHECK_KIND.HOST_VM_IDLE]: HOST_VM_IDLE_CHECK,
   [DUE_CHECK_KIND.INBOX_RANK]: inboxRankDueCheck,
   [DUE_CHECK_KIND.UNQUEUED_PULL_REQUEST]: unqueuedPullRequestDueCheck,
+  [DUE_CHECK_KIND.CHIEF_OF_STAFF_ROUND]: chiefOfStaffRoundDueCheck,
 };

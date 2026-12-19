@@ -59,6 +59,7 @@ const DECLARED_TABLES = [
   "automation",
   "automation_run",
   "base_snapshot",
+  "chief_of_staff_round",
   "claude_broken_sessions",
   "claude_session_blob",
   "claude_session_entries",

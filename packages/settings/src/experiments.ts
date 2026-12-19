@@ -12,6 +12,7 @@ export const EXPERIMENT = {
   SANDBOX_INSTABOX: "sandbox-instabox",
   INBOX_MAIL_VIEW: "inbox-mail-view",
   TIPS: "tips",
+  CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -161,6 +162,16 @@ export const EXPERIMENTS = [
     detail: "Show tips about features you haven't tried yet at the bottom of the sidebar.",
     owner: "Dean",
     since: "2026-12-16",
+  },
+  {
+    key: EXPERIMENT.CHIEF_OF_STAFF_ROUNDS,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: false,
+    name: "Chief of Staff rounds",
+    detail:
+      "Your Chief of Staff looks over your work on its own through the day, from an 8 AM morning round, and speaks only when something is worth your time.",
+    owner: "Dean",
+    since: "2026-12-18",
   },
   {
     key: EXPERIMENT.REWIND_FILES,
