@@ -123,6 +123,7 @@ export function useDraftsDoor(tasks: Pick<TasksControl, "placeLeave" | "workspac
 
 export interface SearchDoor {
   readonly open: (typed: string) => void;
+  readonly reopen: () => void;
 }
 
 export function useSearchDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace">): SearchDoor {
@@ -136,6 +137,10 @@ export function useSearchDoor(tasks: Pick<TasksControl, "placeLeave" | "workspac
         if (workspace === undefined) return;
         messageSearch.setState((kept) => keptForOpening(kept, typed));
         route.onOpen(stepOf(workspace));
+      }, NOTHING),
+    reopen: () =>
+      placeLeave.arrive(() => {
+        if (workspace !== undefined) route.onOpen(stepOf(workspace));
       }, NOTHING),
   };
 }

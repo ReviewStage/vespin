@@ -62,7 +62,7 @@ import type { VirtualRowMeasurements, VirtualRowPlace } from "@repo/ui/virtual-r
 import { useSelector } from "@tanstack/react-store";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
-import { useAppCommand } from "../app-commands.js";
+import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import {
   MessageHitAuthorIcon,
@@ -437,6 +437,7 @@ function SearchFilters({
   }, [fieldId]);
 
   useAppCommand(APP_COMMAND.FIND, () => focusSearchField(fieldId));
+  useAppCommand(APP_COMMAND.SEARCH, () => focusSearchField(fieldId), FOCUSED_OFFER);
 
   return (
     <>
