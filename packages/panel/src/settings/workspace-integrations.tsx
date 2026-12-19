@@ -1,5 +1,4 @@
 import { activeGitHubAccounts } from "@repo/features/github-held-elsewhere";
-import { githubHoldsWords } from "@repo/features/github-holds-words";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type {
   WorkspaceLinear,
@@ -12,13 +11,11 @@ import type {
 } from "@repo/features/sentry-install-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
-import { andList, countWords, noneYetWords, TERM } from "@repo/features/words";
+import { noneYetWords, TERM } from "@repo/features/words";
 import { linearReachable, type WorkspaceSlack } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
-  LINEAR_STARTS,
   slackChannelsFailedWords,
-  unconnectedServiceWords,
   WORKSPACE_READ_FAILED,
 } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
@@ -46,7 +43,6 @@ import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import {
-  repositoryListsQuery,
   slackChannelsQuery,
   slackChannelsRetryMutation,
   useHeld,
@@ -58,16 +54,11 @@ import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
 import { SlackConfigTokensSection } from "./slack-config-token.js";
-import {
-  GitHubAccountRows,
-  listedAccounts,
-  type ShownConnection,
-} from "./workspace-github-accounts.js";
+import { GitHubAccountRows } from "./workspace-github-accounts.js";
 import {
   AddTokenRepository,
   TOKEN_REPOSITORIES_READ,
   TokenOwnerRows,
-  type TokenRepositories,
   useTokenRepositories,
 } from "./workspace-token-repositories.js";
 
@@ -155,42 +146,6 @@ function useGitHubConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-function useGitHubLine(
-  workspace: Workspace,
-  connections: readonly ShownConnection[],
-  repositories: TokenRepositories,
-): string {
-  const listing = useQuery(
-    repositoryListsQuery(connections.length > 0 ? workspace.id : undefined),
-  ).data;
-
-  const accounts = listing === undefined ? undefined : listedAccounts(listing, connections);
-  const tokenListed = repositories.read === TOKEN_REPOSITORIES_READ.READY;
-  const logins = new Map<string, string>();
-
-  for (const login of accounts?.map((each) => each.login) ?? connections.map((each) => each.login))
-    logins.set(login.toLowerCase(), login);
-
-  const owners = (tokenListed ? repositories.listed : [])
-    .map((repository) => repository.fullName.slice(0, repository.fullName.indexOf("/")))
-    .sort((one, other) => one.localeCompare(other, undefined, { sensitivity: "base" }));
-
-  for (const login of owners) {
-    if (!logins.has(login.toLowerCase())) logins.set(login.toLowerCase(), login);
-  }
-
-  const counted = !((connections.length > 0 && accounts === undefined) || !tokenListed);
-
-  const count =
-    (accounts ?? []).reduce((sum, each) => sum + each.repositories.length, 0) +
-    repositories.listed.length;
-
-  return (
-    githubHoldsWords([...logins.values()], counted ? count : undefined) ??
-    unconnectedServiceWords(INTEGRATION_PROVIDER.GITHUB, managesWorkspace(workspace))
-  );
-}
-
 function GitHubLinkRow({
   workspace,
   onOpen,
@@ -199,8 +154,6 @@ function GitHubLinkRow({
   onOpen: () => void;
 }): React.JSX.Element {
   const connections = activeGitHubAccounts(workspace);
-  const repositories = useTokenRepositories(workspace.id);
-  const line = useGitHubLine(workspace, connections, repositories);
   const opening = useGitHubConnect(workspace.id);
   const offered = managesWorkspace(workspace) && connections.length === 0;
 
@@ -208,7 +161,6 @@ function GitHubLinkRow({
     <SettingsLinkRow
       leading={MARK[INTEGRATION_PROVIDER.GITHUB]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.GITHUB]}
-      description={<ReplayMask>{line}</ReplayMask>}
       error={replayMaskedError(refusedShown(opening.refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))}
       onOpen={onOpen}
       control={
@@ -335,20 +287,6 @@ function SlackChannelsFailed({ workspace }: { workspace: Workspace }): React.JSX
   );
 }
 
-function slackLine(
-  team: NonNullable<WorkspaceSlack["team"]>,
-  channels: readonly SlackListedChannel[] | undefined,
-): ReactNode {
-  const joined = channels?.filter((channel) => channel.member).length;
-
-  return (
-    <>
-      The <ReplayMask>{team.name}</ReplayMask> workspace
-      {joined === undefined ? null : `, ${countWords(joined, TERM.CHANNEL)}`}
-    </>
-  );
-}
-
 function SlackConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const installing = useSlackConnect(workspace.id);
   const manages = managesWorkspace(workspace);
@@ -357,7 +295,6 @@ function SlackConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Ele
     <SettingsRow
       leading={MARK[INTEGRATION_PROVIDER.SLACK]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-      description={unconnectedServiceWords(INTEGRATION_PROVIDER.SLACK, manages)}
       error={replayMaskedError(
         refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
       )}
@@ -384,15 +321,12 @@ function SlackLinkRow({
   slack: WorkspaceSlack;
   onOpen: () => void;
 }): React.JSX.Element {
-  const channels = useSlackChannels(workspace, slack);
-
   if (slack.team === undefined) return <SlackConnectRow workspace={workspace} />;
 
   return (
     <SettingsLinkRow
       leading={MARK[INTEGRATION_PROVIDER.SLACK]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-      description={slackLine(slack.team, channels)}
       onOpen={onOpen}
     />
   );
@@ -516,20 +450,6 @@ function useSentryConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-function sentryLine(sentry: WorkspaceSentry): ReactNode {
-  const accounts = sentry.installations.flatMap((one) =>
-    one.account === undefined ? [] : [one.account],
-  );
-
-  if (accounts.length === 0) return "Its alerts and new issues start automations";
-
-  return (
-    <>
-      <ReplayMask>{andList(accounts)}</ReplayMask>'s alerts and new issues start automations
-    </>
-  );
-}
-
 function SentryConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const installing = useSentryConnect(workspace.id);
   const manages = managesWorkspace(workspace);
@@ -538,7 +458,6 @@ function SentryConnectRow({ workspace }: { workspace: Workspace }): React.JSX.El
     <SettingsRow
       leading={MARK[INTEGRATION_PROVIDER.SENTRY]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]}
-      description={unconnectedServiceWords(INTEGRATION_PROVIDER.SENTRY, manages)}
       error={replayMaskedError(refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SENTRY))}
     >
       {() =>
@@ -569,7 +488,6 @@ function SentryLinkRow({
     <SettingsLinkRow
       leading={MARK[INTEGRATION_PROVIDER.SENTRY]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]}
-      description={sentryLine(sentry)}
       onOpen={onOpen}
     />
   );
@@ -680,18 +598,6 @@ function useLinearConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-function linearLine(linear: WorkspaceLinear): ReactNode {
-  const names = linear.organizations.flatMap((one) => (one.name === undefined ? [] : [one.name]));
-
-  if (names.length === 0) return `Its ${LINEAR_STARTS}`;
-
-  return (
-    <>
-      <ReplayMask>{andList(names)}</ReplayMask>'s {LINEAR_STARTS}
-    </>
-  );
-}
-
 function LinearConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const installing = useLinearConnect(workspace.id);
   const manages = managesWorkspace(workspace);
@@ -700,7 +606,6 @@ function LinearConnectRow({ workspace }: { workspace: Workspace }): React.JSX.El
     <SettingsRow
       leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]}
-      description={unconnectedServiceWords(INTEGRATION_PROVIDER.LINEAR, manages)}
       error={replayMaskedError(refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_LINEAR))}
     >
       {() =>
@@ -731,7 +636,6 @@ function LinearLinkRow({
     <SettingsLinkRow
       leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]}
-      description={linearLine(linear)}
       onOpen={onOpen}
     />
   );

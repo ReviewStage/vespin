@@ -10,7 +10,6 @@ import {
 import { INVITATION_ROLE } from "@repo/features/workspace-invitation-wire";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import {
-  connectedServiceWords,
   INVITATION_ROLES,
   INVITATION_WORDS,
   LEAVE_WORDS,
@@ -174,7 +173,7 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
               key={service}
               name={INTEGRATION_NAME[service]}
               mark={INTEGRATION_MARK_ASSET[service]}
-              lines={[{ text: connectedServiceWords(service, integrations, manages) }]}
+              lines={[]}
               goes={PUSH_ROW_GOES.OUT}
               onOpen={() => open(service)}
             />

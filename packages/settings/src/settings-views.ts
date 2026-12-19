@@ -196,7 +196,7 @@ export const SETTINGS_PAGE_GROUP_HEADING = {
 
 export const SETTINGS_DEVICE_GROUP_HEADING = "This device";
 
-export const WORKSPACE_CONNECTIONS_HEADING = "Workspace connections";
+export const WORKSPACE_CONNECTIONS_HEADING = "Connections";
 
 export const SETTINGS_PAGE_GROUPS: readonly {
   readonly group: SettingsPageGroup;

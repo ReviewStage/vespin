@@ -1,7 +1,4 @@
-import { INTEGRATION_PROVIDER } from "./integration-wire.js";
-import { andList } from "./words.js";
 import { WORKSPACE_CALL_FAILURE } from "./workspace-call.js";
-import type { WorkspaceIntegrations } from "./workspace-integrations-live.js";
 import { INVITATION_ROLE } from "./workspace-invitation-wire.js";
 
 export const NEW_WORKSPACE_WORDS = {
@@ -129,63 +126,4 @@ export function slackChannelsFailedWords(refusal: string | undefined): string {
     (refusal === undefined ? undefined : SLACK_CHANNELS_REFUSED.get(refusal)) ??
     "Couldn't load the Slack team's channels. If the bot was removed from Slack, disconnect Slack below and connect it again."
   );
-}
-
-const WORKSPACE_CONNECTION_DOES = {
-  [INTEGRATION_PROVIDER.GITHUB]: "The repositories agents work in",
-  [INTEGRATION_PROVIDER.SLACK]: "Start agents from Slack and hear back there",
-  [INTEGRATION_PROVIDER.SENTRY]: "Alerts and new issues start automations",
-  [INTEGRATION_PROVIDER.LINEAR]: "Issues and comments start automations",
-} as const;
-
-const ASK_TO_CONNECT = "Ask an owner or admin to connect it.";
-
-export function unconnectedServiceWords(
-  service: keyof typeof WORKSPACE_CONNECTION_DOES,
-  manages: boolean,
-): string {
-  const does = WORKSPACE_CONNECTION_DOES[service];
-
-  return manages ? does : `${does}. ${ASK_TO_CONNECT}`;
-}
-
-const SENTRY_UNNAMED_LINE = "Its alerts and new issues start automations";
-
-export const LINEAR_STARTS = "issues and comments start automations";
-
-export function connectedServiceWords(
-  service:
-    | typeof INTEGRATION_PROVIDER.SLACK
-    | typeof INTEGRATION_PROVIDER.SENTRY
-    | typeof INTEGRATION_PROVIDER.LINEAR,
-  integrations: WorkspaceIntegrations,
-  manages: boolean,
-): string {
-  if (service === INTEGRATION_PROVIDER.SLACK) {
-    const { team } = integrations.slack;
-
-    return team === undefined
-      ? unconnectedServiceWords(service, manages)
-      : `The ${team.name} workspace`;
-  }
-
-  if (service === INTEGRATION_PROVIDER.LINEAR) {
-    const { organizations } = integrations.linear;
-
-    if (organizations.length === 0) return unconnectedServiceWords(service, manages);
-
-    const names = organizations.flatMap((one) => (one.name === undefined ? [] : [one.name]));
-
-    return names.length === 0 ? `Its ${LINEAR_STARTS}` : `${andList(names)}'s ${LINEAR_STARTS}`;
-  }
-
-  const { installations } = integrations.sentry;
-
-  if (installations.length === 0) return unconnectedServiceWords(service, manages);
-
-  const accounts = installations.flatMap((one) => (one.account === undefined ? [] : [one.account]));
-
-  return accounts.length === 0
-    ? SENTRY_UNNAMED_LINE
-    : `${andList(accounts)}'s alerts and new issues start automations`;
 }

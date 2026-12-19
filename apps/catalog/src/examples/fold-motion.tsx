@@ -37,7 +37,7 @@ function Connected({
 function FoldingPage(): React.JSX.Element {
   return (
     <SettingsPage title="Workspace">
-      <SettingsSection title="Workspace connections">
+      <SettingsSection title="Connections">
         <SettingsRowsFold
           label="GitHub accounts"
           opened={1}
