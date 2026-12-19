@@ -24,13 +24,7 @@ const RATE_LIMIT = {
 /** @type {Map<string, { windowStart: number; count: number }>} */
 const recentSenders = new Map();
 
-/**
- * The same brake for an agent's note the service sends for a member
- * (`packages/service/src/accounts/agent-feedback.ts`), keyed by the member
- * rather than by the service's own address, which every such note shares.
- *
- * @type {Map<string, { windowStart: number; count: number }>}
- */
+/** @type {Map<string, { windowStart: number; count: number }>} */
 const recentMembers = new Map();
 
 const MEMBER_HEADER = {
@@ -41,10 +35,6 @@ const MEMBER_HEADER = {
 const MEMBER_SIGNATURE_PURPOSE = "agent-feedback-member-v1";
 
 /**
- * The member a note names, where the service signed that with the mail key
- * this endpoint also holds; nothing otherwise, and the note is braked by
- * its address as any other.
- *
  * @param {Request} request
  * @param {string} apiKey
  */
@@ -220,10 +210,7 @@ function isReplyableEmail(value) {
   return email !== undefined && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-/*
- * A single line of credit: bounded, and never carrying a line break that could
- * reach a mail header. `null` means refused, `undefined` means not given.
- *
+/**
  * @param {unknown} value
  * @param {number} maxLength
  */
@@ -241,12 +228,7 @@ function optionalLine(value, maxLength) {
   return trimmed;
 }
 
-/**
- * The workspace a note was sent from: `null` means refused, `undefined` means
- * not given.
- *
- * @param {unknown} value
- */
+/** @param {unknown} value */
 function optionalWorkspace(value) {
   if (value === undefined) return undefined;
 
@@ -259,11 +241,7 @@ function optionalWorkspace(value) {
   return { id, name };
 }
 
-/**
- * Reads an untrusted request body into a submission, or nothing if malformed.
- *
- * @param {unknown} value
- */
+/** @param {unknown} value */
 function feedbackSubmission(value) {
   if (!isRecord(value)) return undefined;
   const kind = readString(value.kind);
@@ -338,10 +316,6 @@ function emailBody(submission) {
 }
 
 /**
- * The survey response a note is recorded as, in the shape PostHog's own
- * survey SDKs send one. Every note has a distinct id of its own and makes no
- * person, since the note names its sender only by the credit they chose.
- *
  * @param {ReturnType<typeof feedbackSubmission> & object} submission
  * @param {string} apiKey
  */
@@ -378,14 +352,7 @@ function surveyResponse(submission, apiKey) {
   };
 }
 
-/**
- * Records a delivered note as a feedback survey response, where the
- * deployment holds the project key. Best effort: the mail service already
- * took the note, so a PostHog that fails or is slow costs the response and
- * never the answer.
- *
- * @param {ReturnType<typeof feedbackSubmission> & object} submission
- */
+/** @param {ReturnType<typeof feedbackSubmission> & object} submission */
 async function recordSurveyResponse(submission) {
   const apiKey = process.env.POSTHOG_PROJECT_API_KEY?.trim();
 
