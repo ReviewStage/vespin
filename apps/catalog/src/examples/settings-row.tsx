@@ -26,6 +26,7 @@ import {
   SettingsAttentionMark,
   SettingsFacts,
   SettingsFoldRow,
+  SettingsInfoMark,
   SettingsLinkRow,
   SettingsRow,
   SettingsRowActSlot,
@@ -97,6 +98,12 @@ function Rows(): React.JSX.Element {
         error={{ words: "The setting could not be saved. Try again.", failure: CATALOG_FAILURE }}
       >
         {(control) => <HeldSwitch label="Show captions" control={control} />}
+      </SettingsRow>
+      <SettingsRow
+        label="Live transcripts"
+        adornment={<SettingsInfoMark note="Shown while an agent speaks" />}
+      >
+        {(control) => <HeldSwitch label="Live transcripts" control={control} />}
       </SettingsRow>
       <SettingsRow
         label="Archive an agent's run once its pull request merges into the default branch"

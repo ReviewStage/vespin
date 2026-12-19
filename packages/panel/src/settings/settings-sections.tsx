@@ -206,7 +206,7 @@ const SETTINGS_SECTIONS = {
   },
   [SECTION.SLACK_CONFIG_TOKENS]: {
     found: SECTION_FOUND.PAGE,
-    head: "Slack apps for Managers",
+    head: "Configuration",
   },
   [SECTION.YOUR_SLACK]: {
     found: SECTION_FOUND.PAGE,
