@@ -42,9 +42,7 @@ export function useSignOut(): (saying?: SignOutSaying) => Promise<boolean> {
                     cause,
                   ),
                 ),
-              clearAccountNotifications().catch((cause: unknown) =>
-                console.error("The account's notifications were not cleared.", cause),
-              ),
+              clearAccountNotifications(),
               forgetPictureFiles().catch((cause: unknown) =>
                 console.error("The account's pictures were not let go.", cause),
               ),
@@ -55,7 +53,7 @@ export function useSignOut(): (saying?: SignOutSaying) => Promise<boolean> {
                 ),
             ]).then(() => undefined),
           (cause: unknown) => {
-            reregisterPushDevice(acts, fixture).catch(() => undefined);
+            void reregisterPushDevice(acts, fixture);
             throw cause;
           },
         )
