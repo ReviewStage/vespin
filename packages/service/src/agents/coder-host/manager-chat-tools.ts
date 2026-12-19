@@ -18,6 +18,7 @@ import {
 } from "@repo/database/models/manager-chat-reactions";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { closedPictureDestinations } from "@repo/features/inbox-attachment-link";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { WireRecord } from "@repo/wire";
@@ -77,6 +78,9 @@ const CHAT_REFUSAL = {
   NOT_YOURS: "Not edited: that message is not yours; you edit only your own messages.",
   GROWING: "Not edited: that message is still being written; try again once it is done.",
   SPOKEN: `Not edited: that message is a line spoken on a voice call, which stays as it was said; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
+  NEW_EMBEDS: (destinations: readonly string[]) =>
+    `Not edited: an edit changes only a message's words, and its pictures stay as sent, so text takes no picture embed the message's words do not already hold. ` +
+    `Take out the embed of ${destinations.join(", ")} and call again; to show another picture, send it in a new ${AGENT_TOOL.SEND_TO_USER} message.`,
 } as const;
 
 const LIMIT = Schema.optionalKey(
@@ -175,7 +179,7 @@ const EDIT_CHAT_INPUT = Schema.Struct({
   ),
   text: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(EDIT_CHAT_CHARS)),
-    "The message's new words in Markdown, replacing its old words whole.",
+    "The message's new words in Markdown, replacing its old words whole. Its pictures stay as sent: leave out their embeds, which an edit refuses.",
   ),
 });
 
@@ -607,12 +611,23 @@ export function runReactChat(
   );
 }
 
+function addedEmbeds(was: string, text: string): readonly string[] {
+  const held = new Set(closedPictureDestinations(was));
+
+  return closedPictureDestinations(text).filter((destination) => !held.has(destination));
+}
+
 export function runEditChat(
   call: AgentCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices | SlackBot> {
   return readChatWith(call, input, Schema.decodeUnknownResult(EDIT_CHAT_INPUT), (owner, edit) =>
     Effect.gen(function* () {
+      const standing = yield* readManagerChatMessage(owner.userId, owner.agentId, edit.message_id);
+      const added = Option.isSome(standing) ? addedEmbeds(standing.value.text, edit.text) : [];
+
+      if (added.length > 0) return agentToolRejected(CHAT_REFUSAL.NEW_EMBEDS(added));
+
       const outcome = yield* editManagerSaid({
         userId: owner.userId,
         managerId: owner.agentId,
