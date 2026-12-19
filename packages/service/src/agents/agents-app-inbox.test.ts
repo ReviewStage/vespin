@@ -9,6 +9,7 @@ import {
 } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
+  type AutomationRunOutcome,
   automationRunsOn,
   createAutomation,
   listAutomations,
@@ -643,10 +644,10 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a run of the account's own automation that failed to start rides the account's inbox read and moves its cursor, as no item, and another account's read carries none",
+    "a run of the account's own automation that failed to start rides the account's inbox read and moves its cursor, as no item, and another account's read carries none, until a later run starts",
     () =>
       Effect.gen(function* () {
-        const { owner, other, task, waiting } = yield* openInbox();
+        const { owner, other, task, agent, waiting } = yield* openInbox();
 
         const automation = Option.getOrThrow(
           yield* createAutomation(owner, {
@@ -699,6 +700,36 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           ],
         );
         assert.deepEqual((yield* waiting(undefined, other)).failedRuns, []);
+
+        const runSettled = (outcome: AutomationRunOutcome) =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust("1 minute");
+
+            const next = Option.getOrThrow(
+              yield* recordAutomationRun(automation, {
+                dedupeKey: randomUUID(),
+                firing: { kind: AUTOMATION_FIRING.MANUAL },
+                firedAt: yield* DateTime.nowAsDate,
+              }),
+            );
+
+            yield* settleAutomationRun(next.id, outcome);
+
+            return next;
+          });
+
+        yield* runSettled({ status: AUTOMATION_RUN_STATUS.STARTED, agentId: agent.id });
+        assert.deepEqual((yield* waiting()).failedRuns, []);
+
+        const again = yield* runSettled({
+          status: AUTOMATION_RUN_STATUS.FAILED,
+          reason: AUTOMATION_RUN_REASON.REPOSITORY_UNREACHABLE,
+        });
+
+        assert.deepEqual(
+          (yield* waiting()).failedRuns?.map((each) => each.id),
+          [again.id],
+        );
       }),
   );
 

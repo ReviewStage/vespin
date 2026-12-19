@@ -1,7 +1,7 @@
 import type { AccountSnapshot } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { GLYPH_STATE } from "@repo/features/glyph-state";
+import { GLYPH_STATE, glyphStateWords } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -99,7 +99,6 @@ import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
-import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { useFailedRuns } from "../tasks/use-inbox-slices.js";
 import { type Pins, usePins } from "../tasks/use-pin-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -368,6 +367,7 @@ function SidebarMoreRow({
   const preload = usePlacePreload(disabled ? undefined : onPreload);
   const menu = useMenu(inSight && !disabled);
   const drafts = useWorkspaceDrafts(workspaceId).length;
+  const failedMark = failed ? stateEndMark(GLYPH_STATE.FAILED, false) : undefined;
 
   const groups: (readonly MenuAction[])[] = [
     [
@@ -394,6 +394,8 @@ function SidebarMoreRow({
         icon: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
         count: running,
         countWords: `${running} ${RUNNING_NOUN}`,
+        tag: failedMark,
+        tagWords: failed ? glyphStateWords(GLYPH_STATE.FAILED, false) : undefined,
         current: inAutomations,
         command: APP_COMMAND.AUTOMATIONS,
         hintShown: MENU_HINT_SHOWN.ON_HOVER,
@@ -408,7 +410,7 @@ function SidebarMoreRow({
         icon={<EllipsisIcon />}
         current={inDrafts || inTasks || inAutomations ? NAV_CURRENT.PAGE : undefined}
         count={{ value: drafts, noun: DRAFTS_NOUN }}
-        mark={failed ? stateEndMark(GLYPH_STATE.FAILED, false) : undefined}
+        mark={failedMark}
         disabled={disabled}
         onPointerEnter={preload}
         menu={menu.trigger(dropBelowStart)}
@@ -648,10 +650,6 @@ function SidebarColumn({
 
   const automationsOpen = useAutomationsPlaceOf((standing) => standing.open);
 
-  const automationOpen = useAutomationsPlaceOf(({ open, place: page }) =>
-    open && page.kind === AUTOMATIONS_PAGE.EDIT ? page.automationId : undefined,
-  );
-
   const inAdmin = place === ROUTED_PLACE.ADMIN;
   const inInbox = onTasks && !inAdmin && place === ROUTED_PLACE.INBOX;
   const inAutomations = onTasks && automationsOpen;
@@ -669,7 +667,7 @@ function SidebarColumn({
   const automationFailed = useFailedRunsMark(
     failedRuns,
     tasks.workspace?.id,
-    onTasks ? automationOpen : undefined,
+    inAutomations,
     sidebar.staged,
   );
 
