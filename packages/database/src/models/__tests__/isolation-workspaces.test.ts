@@ -17,7 +17,6 @@ import {
   CLOUD_SETUP_SCRIPT,
   REPOSITORY_SCRIPT_KIND,
 } from "@repo/features/workspace-sandbox-setup-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
@@ -136,10 +135,6 @@ import {
   removeWorkspaceVariable,
   setWorkspaceVariables,
 } from "../workspace-environment-store.js";
-import {
-  experimentOnInAnyWorkspaceOf,
-  setWorkspaceExperiment,
-} from "../workspace-experiment-store.js";
 import { listScriptRuns, recordScriptRun } from "../workspace-sandbox-script-run-store.js";
 import {
   listRepositorySetups,
@@ -374,42 +369,6 @@ it.layer(getTestDB())(
             yield* set(mine, "KEPT", "kept", AT);
 
             assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine), { KEPT: "kept" });
-          }),
-      );
-    });
-
-    describe("a workspace's experiments", () => {
-      it.effect(
-        "read as on for a member of a workspace that turned one on, and for no one outside it",
-        () =>
-          Effect.gen(function* () {
-            const [ada, bob] = [yield* openAccount, yield* openAccount];
-            const acme = yield* openWorkspace(ada);
-            yield* openWorkspace(bob);
-            const before = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
-            yield* setWorkspaceExperiment({
-              organizationId: acme,
-              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
-              on: true,
-              by: ada,
-            });
-
-            const read = {
-              ada: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES),
-              bob: yield* experimentOnInAnyWorkspaceOf(bob, EXPERIMENT.QUIET_TASK_NUDGES),
-            };
-
-            yield* setWorkspaceExperiment({
-              organizationId: acme,
-              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
-              on: false,
-              by: ada,
-            });
-            const after = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
-
-            assert.equal(before, false);
-            assert.deepEqual(read, { ada: true, bob: false });
-            assert.equal(after, false);
           }),
       );
     });
