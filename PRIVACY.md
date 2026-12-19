@@ -25,9 +25,9 @@ GitHub authorizes the Vespin GitHub App, whose tokens we store encrypted.
 
 We store the content you and your agents create in a workspace: tasks,
 descriptions and their history, comments, messages, inbox items, pages,
-attachments, and saved memories. Members of a workspace can see its content,
-except tasks on repositories their GitHub access doesn't reach and other
-members' private agents. Your drafts sync to your other devices and are
+attachments, and saved memories. Members of a workspace can see its content
+and who has its agents open, except tasks on repositories their GitHub access
+doesn't reach and other members' private agents. Your drafts sync to your other devices and are
 visible only to you. A message that links to another Vespin message keeps a
 copy of it for anyone who can read yours. Content is not end-to-end
 encrypted. No one at Vespin reads it except to run and secure the Service, at
@@ -118,8 +118,8 @@ and, if you allow Live Activities, your running agents' titles.
 
 ### Information stored on your devices
 
-To open quickly and work offline, the apps keep a local copy of your recent
-workspace data on your device, deleted when you sign out. On iPhone it is
+To work offline, the apps keep a local copy of your recent workspace data,
+deleted when you sign out. On iPhone it is
 protected by Data Protection; on a Mac, by your account's file permissions
 and, where you turn it on, FileVault. The iOS app adds tasks and threads to
 your device's Spotlight index, which stays on the device, and offers the item

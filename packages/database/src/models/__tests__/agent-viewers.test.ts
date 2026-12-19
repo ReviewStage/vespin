@@ -1,0 +1,90 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "@effect/vitest";
+import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { eq } from "drizzle-orm";
+import { Duration, Effect, Option } from "effect";
+import { TestClock } from "effect/testing";
+import { Database } from "../../core/query.js";
+import { task } from "../../schemas/task.js";
+import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
+import { getTestDB, joinWorkspace, openAccount, openWorkspace } from "../../testing/index.js";
+import { createAgent } from "../agent-store.js";
+import { viewAgent } from "../agent-viewers.js";
+import { createTask } from "../task-store.js";
+
+const openTask = Effect.gen(function* () {
+  const [starter, teammate, outsider] = [
+    yield* openAccount,
+    yield* openAccount,
+    yield* openAccount,
+  ];
+
+  const workspace = yield* openWorkspace(starter);
+  yield* joinWorkspace(workspace, teammate);
+  yield* openWorkspace(outsider);
+
+  const { id: taskId } = yield* createTask(starter, {
+    organizationId: workspace,
+    name: "Checkout",
+  });
+
+  const started = yield* createAgent(starter, {
+    taskId,
+    descriptionSnapshot: "# Checkout",
+    prompt: null,
+    idempotencyKey: randomUUID(),
+    model: "anthropic/claude-opus-5.5",
+    effort: "high",
+    repository: "acme/shop",
+    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+  });
+
+  return { starter, teammate, outsider, taskId, agentId: Option.getOrThrow(started).agent.id };
+});
+
+const viewersOf = (userId: string, agentId: string) =>
+  Effect.map(
+    viewAgent(userId, agentId),
+    Option.map((viewers) => viewers.map((v) => v.userId)),
+  );
+
+it.layer(getTestDB())("the members viewing an agent", (it) => {
+  describe("viewAgent", () => {
+    it.effect("answers the others who viewed it within the window, never the reader", () =>
+      Effect.gen(function* () {
+        const { starter, teammate, agentId } = yield* openTask;
+
+        expect(yield* viewersOf(starter, agentId)).toEqual(Option.some([]));
+        expect(yield* viewersOf(teammate, agentId)).toEqual(Option.some([starter]));
+        expect(yield* viewersOf(starter, agentId)).toEqual(Option.some([teammate]));
+
+        yield* TestClock.adjust(Duration.millis(AGENT_VIEWING.WINDOW_MS + 1));
+
+        expect(yield* viewersOf(starter, agentId)).toEqual(Option.some([]));
+        expect(yield* viewersOf(teammate, agentId)).toEqual(Option.some([starter]));
+      }),
+    );
+
+    it.effect("is refused to an account outside the agent's workspace, which no one sees", () =>
+      Effect.gen(function* () {
+        const { starter, outsider, agentId } = yield* openTask;
+
+        expect(yield* viewersOf(outsider, agentId)).toEqual(Option.none());
+        expect(yield* viewersOf(starter, agentId)).toEqual(Option.some([]));
+      }),
+    );
+
+    it.effect("is refused to a teammate who cannot open the agent's task, who is not seen", () =>
+      Effect.gen(function* () {
+        const { starter, teammate, taskId, agentId } = yield* openTask;
+        yield* Database.use((db) =>
+          db.update(task).set({ githubAccess: GITHUB_ACCESS.TOKEN }).where(eq(task.id, taskId)),
+        );
+
+        expect(yield* viewersOf(teammate, agentId)).toEqual(Option.none());
+        expect(yield* viewersOf(starter, agentId)).toEqual(Option.some([]));
+      }),
+    );
+  });
+});
