@@ -342,8 +342,6 @@ export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
-export { type LaterAgentLook, type LaterKnownSubject, LaterRow } from "./later-row.js";
-
 export {
   NO_WRITES,
   newestValue,
@@ -520,7 +518,6 @@ export {
 } from "./pull-request-look.js";
 
 export {
-  BotTag,
   githubFace,
   type HeadPicker,
   type HeadReviewer,
@@ -721,9 +718,6 @@ export {
   ConversationStartPage,
   MENU_CHIP_LOOK,
   MenuChip,
-  START_LAYOUT,
-  StartPage,
-  ToolChip,
 } from "./start-page.js";
 
 export {
@@ -764,7 +758,6 @@ export {
   type ChoiceAsk,
   type FailureAlert,
   type NameAsk,
-  shareWords,
   WORDS_KIND,
   type WordsAct,
   type WordsAsk,
