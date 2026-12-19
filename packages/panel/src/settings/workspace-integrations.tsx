@@ -424,22 +424,15 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
   );
 
   return (
-    <SettingsSection>
-      <SettingsRow
-        label="Disconnect Slack"
-        description={`${PRODUCT_NAME} stops messaging this workspace's members in Slack. The bot stays installed until a Slack admin removes it.`}
+    <>
+      <Button
+        variant={BUTTON_VARIANT.DANGER_OUTLINE}
+        busy={disconnect.busy}
+        busyLabel={DISCONNECT.RUNNING}
+        onClick={disconnect.ask}
       >
-        {() => (
-          <Button
-            variant={BUTTON_VARIANT.DANGER_OUTLINE}
-            busy={disconnect.busy}
-            busyLabel={DISCONNECT.RUNNING}
-            onClick={disconnect.ask}
-          >
-            {DISCONNECT.PRESS}
-          </Button>
-        )}
-      </SettingsRow>
+        {DISCONNECT.PRESS}
+      </Button>
       <ConfirmDialog
         open
         confirm={disconnect}
@@ -453,7 +446,7 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
       />
-    </SettingsSection>
+    </>
   );
 }
 
@@ -484,11 +477,12 @@ function SlackPage({
         <SettingsRow
           leading={MARK[INTEGRATION_PROVIDER.SLACK]}
           label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-          description={slackLine(team, channels)}
           error={replayMaskedError(
             refusedShown(addRefusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT_CHANNEL),
           )}
-        />
+        >
+          {() => (manages ? <SlackDisconnect workspace={workspace} /> : null)}
+        </SettingsRow>
       </SettingsSection>
       {manages ? (
         <>
@@ -508,7 +502,6 @@ function SlackPage({
             <SlackBotChannelRows workspace={workspace} slack={slack} channels={channels} />
           </SettingsSection>
           <SlackConfigTokensSection workspace={workspace} />
-          <SlackDisconnect workspace={workspace} />
         </>
       ) : (
         <SlackConfigTokensSection workspace={workspace} />
