@@ -173,6 +173,8 @@ const EXTRA_TURN_FAILURE_COPY = new Map<
 
 const TURN_FINISHED_BODY = "Your agent finished.";
 
+const BARE_DONE = /^done\.?$/i;
+
 const HELD_PUSH_SWEEP = { BATCH: 100, CONCURRENCY: 8 } as const;
 
 const TASKLESS_THREAD_PUSH_API_VERSION = 9;
@@ -647,7 +649,8 @@ function replyWords(agent: Agent, turnId: string) {
           ? undefined
           : lastSent(newest.message);
 
-      const said = sent ?? (newest === undefined ? undefined : lastSaid(newest.message));
+      const closing = newest === undefined ? undefined : lastSaid(newest.message);
+      const said = sent ?? (closing !== undefined && BARE_DONE.test(closing) ? undefined : closing);
       const words = said === undefined ? "" : bodyWords(said);
 
       return words === "" ? TURN_FINISHED_BODY : words;

@@ -353,6 +353,49 @@ it.layer(getTestDB())("a Manager's finished turn's phone alert", (it) => {
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
     );
   });
+
+  it.effect("says its agent finished when it sent nothing and closed on a bare Done", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      yield* writeAccountPreferences(userId, { inbox: false });
+      const manager = yield* openManagerAgent(userId);
+      const closings = ["Done.", "done", "Nothing to send: they only said thanks."];
+
+      const bodies = yield* Effect.forEach(closings, (said) =>
+        Effect.gen(function* () {
+          const turnId = yield* endedAt(
+            manager,
+            RUN_STATUS.SUCCEEDED,
+            yield* Clock.currentTimeMillis,
+            said,
+          );
+
+          yield* pushedFor({
+            userId,
+            conversationId: manager.conversationId,
+            turnId,
+            status: TURN_STATUS.SETTLED,
+            failure: null,
+            failureDetail: null,
+            ranMs: 0,
+          });
+
+          return sender.sent.at(-1)?.payload.aps.alert?.body;
+        }),
+      );
+
+      expect(bodies).toEqual([
+        "Your agent finished.",
+        "Your agent finished.",
+        "Nothing to send: they only said thanks.",
+      ]);
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
 });
 
 it.layer(getTestDB())("a held phone alert", (it) => {
