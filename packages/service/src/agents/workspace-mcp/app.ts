@@ -1,6 +1,11 @@
 import { MCP_SERVER } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { ALIASED_TOOL, RENAMED_TOOL, WORKSPACE_MCP_WATCHED_META } from "@repo/features/agent-tools";
+import {
+  ALIASED_TOOL,
+  RENAMED_TOOL,
+  TOOL_GATEWAY,
+  WORKSPACE_MCP_WATCHED_META,
+} from "@repo/features/agent-tools";
 import { isCustomMcpName } from "@repo/features/custom-mcp-wire";
 import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_BOUNDS } from "@repo/features/machine-command-wire";
@@ -41,7 +46,6 @@ import {
   connectionGatewayDoor,
   GATEWAY_TOOL_LIST,
   gatewayInstructions,
-  TOOL_GATEWAY,
 } from "../../integrations/tool-gateway.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import type { AgentBrowser } from "../browser/agent-browser.js";
