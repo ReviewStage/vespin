@@ -216,8 +216,6 @@ export * from "./workspace-former-slug.js";
 
 export * from "./workspace-preference.js";
 
-export * from "./workspace-rule.js";
-
 export * from "./workspace-sandbox-provider.js";
 
 export * from "./workspace-sandbox-script.js";

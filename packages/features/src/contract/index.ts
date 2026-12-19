@@ -37,6 +37,7 @@ import { repositoryPinsContract } from "./repository-pins.js";
 import { sentContract } from "./sent.js";
 import { slackConfigTokenContract } from "./slack-config-token.js";
 import { slackManagerAppContract } from "./slack-manager-app.js";
+import { slackMemberTokenContract } from "./slack-member-token.js";
 import { supportAccessContract } from "./support-access.js";
 import { taskFilesContract } from "./task-files.js";
 import { taskFollowersContract } from "./task-followers.js";
@@ -47,7 +48,6 @@ import { workspaceEnvironmentContract } from "./workspace-environment.js";
 import { workspaceGithubContract } from "./workspace-github.js";
 import { workspaceInvitationsContract } from "./workspace-invitations.js";
 import { workspaceLinearContract } from "./workspace-linear.js";
-import { workspaceRulesContract } from "./workspace-rules.js";
 import { workspaceSandboxSetupContract } from "./workspace-sandbox-setup.js";
 import { workspaceSandboxSizeContract } from "./workspace-sandbox-size.js";
 import { workspaceSentryContract } from "./workspace-sentry.js";
@@ -109,6 +109,7 @@ export type HostedContract = {
   repositoryPins: typeof repositoryPinsContract;
   slackConfigToken: typeof slackConfigTokenContract;
   slackManagerApp: typeof slackManagerAppContract;
+  slackMemberToken: typeof slackMemberTokenContract;
   supportAccess: typeof supportAccessContract;
   taskFiles: typeof taskFilesContract;
   taskFollowers: typeof taskFollowersContract;
@@ -122,7 +123,6 @@ export type HostedContract = {
   workspaceGithub: typeof workspaceGithubContract;
   workspaceInvitations: typeof workspaceInvitationsContract;
   workspaceLinear: typeof workspaceLinearContract;
-  workspaceRules: typeof workspaceRulesContract;
   workspaceSentry: typeof workspaceSentryContract;
   workspaceSlackBot: typeof workspaceSlackBotContract;
   workspaces: typeof workspacesContract;
@@ -167,6 +167,7 @@ export const hostedContract: HostedContract = {
   repositoryPins: repositoryPinsContract,
   slackConfigToken: slackConfigTokenContract,
   slackManagerApp: slackManagerAppContract,
+  slackMemberToken: slackMemberTokenContract,
   supportAccess: supportAccessContract,
   taskFiles: taskFilesContract,
   taskFollowers: taskFollowersContract,
@@ -180,7 +181,6 @@ export const hostedContract: HostedContract = {
   workspaceGithub: workspaceGithubContract,
   workspaceInvitations: workspaceInvitationsContract,
   workspaceLinear: workspaceLinearContract,
-  workspaceRules: workspaceRulesContract,
   workspaceSentry: workspaceSentryContract,
   workspaceSlackBot: workspaceSlackBotContract,
   workspaces: workspacesContract,

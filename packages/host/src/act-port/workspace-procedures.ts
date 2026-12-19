@@ -49,6 +49,7 @@ type ConnectActs = Pick<
   | "WORKSPACE_SENTRY_INSTALL"
   | "WORKSPACE_SLACK_BOT_INSTALL"
   | "SLACK_MANAGER_APP_INSTALL_URL"
+  | "SLACK_MEMBER_TOKEN_CONNECT"
   | "WORKSPACE_BILLING_SETUP"
   | "WORKSPACE_BILLING_PORTAL"
 >;
@@ -153,6 +154,24 @@ export function workspaceProcedures(
       yield* Effect.tryPromise({ try: () => openExternal(url), catch: () => errors.REFUSED() });
 
       return {};
+    }),
+    [ACCOUNT_ASK_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: actPort[
+      ACCOUNT_ASK_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT
+    ].effect(function* ({ input, errors }) {
+      const answer = yield* declaredAnswer(
+        ACCOUNT_ASK_ACTS.SLACK_MEMBER_TOKEN_CONNECT,
+        acts.SLACK_MEMBER_TOKEN_CONNECT,
+        input,
+      );
+
+      if (!("url" in answer) || !isSlackAddress(answer.url)) {
+        return yield* Effect.fail(errors.REFUSED());
+      }
+
+      yield* Effect.tryPromise({
+        try: () => openExternal(answer.url),
+        catch: () => errors.REFUSED(),
+      });
     }),
   };
 }

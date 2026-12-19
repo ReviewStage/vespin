@@ -6,18 +6,27 @@ import {
   actPortForwarder,
   BRIDGE,
   bridgeEntries,
+  PRELOAD_OWN_METHODS,
   type PreloadBridge,
 } from "@repo/host/bridge";
+import {
+  DROPPED_FILES_GLOBAL,
+  DROPPED_FILES_MOST,
+  type DroppedFiles,
+  isDroppedFileBytes,
+} from "@repo/host/dropped-files";
 import type { UnparsedWireValue } from "@repo/wire";
 import * as Sentry from "@sentry/electron/renderer";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 Sentry.init({ beforeBreadcrumb: withoutAccessTokens, beforeSend: eventWithoutAccessTokens });
 
 const bridge: Record<string, CallableFunction> = {};
 
+const preloadOwn: ReadonlySet<string> = new Set(PRELOAD_OWN_METHODS);
+
 for (const [method, definition] of bridgeEntries()) {
-  if (method === "reportOnline") continue;
+  if (preloadOwn.has(method)) continue;
 
   if (definition.kind === "invoke") {
     bridge[method] = async (...args: UnparsedWireValue[]) => {
@@ -55,6 +64,39 @@ reportOnline();
 window.addEventListener("online", reportOnline);
 
 window.addEventListener("offline", reportOnline);
+
+function pathOf(file: File): string {
+  try {
+    return webUtils.getPathForFile(file);
+  } catch {
+    return "";
+  }
+}
+
+function grantDropped(event: DragEvent): void {
+  if (!event.isTrusted || event.dataTransfer === null) return;
+
+  const files = Array.from(event.dataTransfer.files, pathOf)
+    .filter((file) => file !== "")
+    .slice(0, DROPPED_FILES_MOST);
+
+  if (files.length > 0) ipcRenderer.send(BRIDGE.grantDroppedFiles.channel, files);
+}
+
+window.addEventListener("drop", grantDropped, true);
+
+const droppedFiles: DroppedFiles = {
+  read: async (file) => {
+    const path = pathOf(file);
+
+    if (path === "") return undefined;
+    const bytes: unknown = await ipcRenderer.invoke(BRIDGE.readDroppedFile.channel, path);
+
+    return isDroppedFileBytes(bytes) ? bytes : undefined;
+  },
+};
+
+contextBridge.exposeInMainWorld(DROPPED_FILES_GLOBAL, droppedFiles);
 
 for (const channel of [TERMINAL_PORT_CHANNEL, BROWSER_LIVE_PORT_CHANNEL]) {
   ipcRenderer.on(channel, (event, ticket: UnparsedWireValue) => {

@@ -7,6 +7,7 @@ export const SLACK_CALL_DEADLINE = Duration.seconds(10);
 
 export const SLACK_METHOD = {
   AUTH_TEST: "auth.test",
+  AUTH_REVOKE: "auth.revoke",
   OAUTH_V2_ACCESS: "oauth.v2.access",
   TOOLING_TOKENS_ROTATE: "tooling.tokens.rotate",
   APPS_MANIFEST_CREATE: "apps.manifest.create",

@@ -18,6 +18,7 @@ export const INSTALL_INTENT_PROVIDER = {
   ...TRIGGER_PROVIDER,
   SLACK: INTEGRATION_PROVIDER.SLACK,
   SLACK_MANAGER: "slack_manager",
+  SLACK_MEMBER: "slack_member",
 } as const;
 
 export type InstallIntentProvider =
