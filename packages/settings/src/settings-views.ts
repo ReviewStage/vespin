@@ -190,11 +190,9 @@ export function settingsPageInWorkspace(page: SettingsView): boolean {
 export const SETTINGS_PAGE_GROUP_HEADING = {
   [SETTINGS_PAGE_GROUP.WORKSPACE]: "Workspace",
   [SETTINGS_PAGE_GROUP.ACCOUNT]: "Account",
-  [SETTINGS_PAGE_GROUP.THIS_MAC]: "This Mac",
+  [SETTINGS_PAGE_GROUP.THIS_MAC]: "App",
   [SETTINGS_PAGE_GROUP.UNHEADED]: undefined,
 } as const satisfies Record<SettingsPageGroup, string | undefined>;
-
-export const SETTINGS_DEVICE_GROUP_HEADING = "This device";
 
 export const WORKSPACE_CONNECTIONS_HEADING = "Connections";
 
@@ -217,8 +215,6 @@ function deviceGroupHeading(
   workspaceName: string | undefined,
 ): string | undefined {
   if (group === SETTINGS_PAGE_GROUP.WORKSPACE) return workspaceName;
-
-  if (group === SETTINGS_PAGE_GROUP.THIS_MAC) return SETTINGS_DEVICE_GROUP_HEADING;
 
   return SETTINGS_PAGE_GROUP_HEADING[group];
 }

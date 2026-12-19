@@ -5,9 +5,10 @@ import { INTEGRATION_NAME, INTEGRATION_PROVIDER_LIST } from "@repo/features/inte
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { type HostCapability, NO_EXPERIMENTS, SETTINGS_VIEW_COUNTED_AS } from "@repo/settings";
+import { NO_EXPERIMENTS, SETTINGS_VIEW_COUNTED_AS } from "@repo/settings";
 import {
   SETTINGS_PAGE_GROUP,
+  SETTINGS_PAGE_GROUP_HEADING,
   SETTINGS_VIEW,
   type SettingsPageGroup,
   type SettingsView,
@@ -49,11 +50,7 @@ import { LinkWorkspaceProvider, useLinkItems, useOpenInTab } from "../copy-link-
 import { SettingsPageLink } from "../open-settings.js";
 import type { NavigationHistory, WindowHistory } from "../places/window-history.js";
 import { revealWithin, scrollerOf } from "../scroll-within.js";
-import {
-  settingsGroupHeadingOf,
-  settingsPageOf,
-  shownSettingsPageGroups,
-} from "../settings/pages.js";
+import { settingsPageOf, shownSettingsPageGroups } from "../settings/pages.js";
 import { pageResetControl } from "../settings/reset.js";
 import { SettingsPanel, type SettingsPanelProps } from "../settings/settings-panel.js";
 import { experimentsShown, settingsRowsInput, shownWorkspace } from "../settings/settings-rows.js";
@@ -219,16 +216,14 @@ function ListHead({
 function PageGroup({
   group,
   listed,
-  capabilities,
   children,
 }: {
   group: SettingsPageGroup;
   listed: Workspace | undefined;
-  capabilities: readonly HostCapability[];
   children: ReactNode;
 }): React.JSX.Element {
   const workspace = group === SETTINGS_PAGE_GROUP.WORKSPACE ? listed : undefined;
-  const heading = settingsGroupHeadingOf(group, capabilities);
+  const heading = SETTINGS_PAGE_GROUP_HEADING[group];
 
   if (workspace === undefined && heading === undefined) {
     return (
@@ -442,12 +437,7 @@ export function DesktopSettings({
                   ) : (
                     shownSettingsPageGroups(settings.capabilities, experiments, billing).map(
                       ({ group, pages }) => (
-                        <PageGroup
-                          key={group}
-                          group={group}
-                          listed={listed}
-                          capabilities={settings.capabilities}
-                        >
+                        <PageGroup key={group} group={group} listed={listed}>
                           <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.ROW}>
                             {pages.map((view) => (
                               <SettingsPageRow

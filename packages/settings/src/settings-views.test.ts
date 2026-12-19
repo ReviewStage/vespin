@@ -31,17 +31,17 @@ function found(query: readonly string[]) {
 }
 
 describe("foundDeviceSettingsGroups", () => {
-  it("heads the workspace's pages with its name and the device's as This device, in the panel's order", () => {
+  it("heads the workspace's pages with its name and the device's as App, in the panel's order", () => {
     expect(found([])).toEqual([
       { heading: "Relay", pages: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.MEMORY] },
       { heading: "Account", pages: [SETTINGS_VIEW.ACCOUNT, SETTINGS_VIEW.AGENTS] },
-      { heading: "This device", pages: [SETTINGS_VIEW.THIS_MAC, SETTINGS_VIEW.ABOUT] },
+      { heading: "App", pages: [SETTINGS_VIEW.THIS_MAC, SETTINGS_VIEW.ABOUT] },
       { heading: undefined, pages: [SETTINGS_VIEW.EXPERIMENTAL] },
     ]);
   });
 
   it("keeps only the pages a search's words find, by their words or their group's heading", () => {
-    expect(found(["feedback"])).toEqual([{ heading: "This device", pages: [SETTINGS_VIEW.ABOUT] }]);
+    expect(found(["feedback"])).toEqual([{ heading: "App", pages: [SETTINGS_VIEW.ABOUT] }]);
     expect(found(["relay"])).toEqual([
       { heading: "Relay", pages: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.MEMORY] },
     ]);
