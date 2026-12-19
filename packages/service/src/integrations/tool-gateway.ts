@@ -1,3 +1,4 @@
+import { TOOL_GATEWAY } from "@repo/features/agent-tools";
 import {
   EXCESS_KEYS,
   isRecord,
@@ -21,12 +22,6 @@ import {
   nativeAgentConnections,
 } from "./connection-door.js";
 import type { McpToolSchema } from "./mcp-tools.js";
-
-export const TOOL_GATEWAY = {
-  SERVER: "connections",
-  SEARCH: "search_tools",
-  CALL: "call_tool",
-} as const;
 
 const TOOL_SEARCH_BOUNDS = {
   DEFAULT_LIMIT: 5,

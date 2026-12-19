@@ -1,4 +1,5 @@
 import { it } from "@effect/vitest";
+import { TOOL_GATEWAY } from "@repo/features/agent-tools";
 import { isRecord, isWireArray, isWireString, type WireRecord } from "@repo/wire";
 import { Effect, Result } from "effect";
 import { describe, expect } from "vitest";
@@ -9,7 +10,6 @@ import {
   GATEWAY_TOOL_LIST,
   type GatewayServer,
   searchGatewayTools,
-  TOOL_GATEWAY,
   type ToolGatewayDoor,
 } from "./tool-gateway.js";
 

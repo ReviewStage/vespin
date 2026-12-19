@@ -1,4 +1,5 @@
-import { CONNECTION_TOOL } from "@repo/features/agent-tools";
+import { mcpToolName } from "@repo/agent-runner/protocol";
+import { CONNECTION_TOOL, TOOL_GATEWAY } from "@repo/features/agent-tools";
 import {
   INTEGRATION_NAME,
   INTEGRATION_PROVIDER_LIST,
@@ -7,7 +8,7 @@ import {
   integrationConnectionOf,
   integrationRemoteCallSchema,
 } from "@repo/features/integration-wire";
-import { WireValueSchema } from "@repo/wire";
+import { isRecord, isWireString, WireValueSchema } from "@repo/wire";
 import { verbatimJsonSchema } from "@repo/wire/effect";
 import type { Tool } from "ai";
 import { Schema } from "effect";
@@ -73,12 +74,50 @@ function storedAs(
   };
 }
 
+function fieldOf(value: UnparsedWireValue, field: string): UnparsedWireValue {
+  return isRecord(value) ? value[field] : undefined;
+}
+
+function storedGatewayCall(
+  tool: string,
+  input: UnparsedWireValue,
+  callId: string,
+): StoredAsResult | undefined {
+  if (tool === TOOL_GATEWAY.SEARCH) {
+    const server = fieldOf(input, "server");
+    const query = fieldOf(input, "query");
+    const limit = fieldOf(input, "limit");
+
+    return {
+      name: CONNECTION_TOOL.SEARCH,
+      input: {
+        ...(isWireString(query) ? { query } : undefined),
+        ...(isWireString(server) ? { connection: server } : undefined),
+        ...(Predicate.isNumber(limit) ? { limit } : undefined),
+      },
+    };
+  }
+
+  if (tool !== TOOL_GATEWAY.CALL) return undefined;
+  const server = fieldOf(input, "server");
+  const called = fieldOf(input, "tool");
+
+  if (!isWireString(server) || !isWireString(called)) return undefined;
+  const given = fieldOf(input, "arguments") ?? {};
+  const remote = remoteToolIn(server, called);
+
+  return remote === undefined
+    ? { name: mcpToolName(server, called), input: given }
+    : storedAs(remote, given, callId);
+}
+
 export function storedServerCall(
   connection: string,
   remoteTool: string,
   input: UnparsedWireValue,
   callId: string,
-): { readonly name: string; readonly input: UnparsedWireValue } | undefined {
+): StoredAsResult | undefined {
+  if (connection === TOOL_GATEWAY.SERVER) return storedGatewayCall(remoteTool, input, callId);
   const remote = remoteToolIn(connection, remoteTool);
 
   return remote === undefined ? undefined : storedAs(remote, input, callId);
