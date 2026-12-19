@@ -191,9 +191,10 @@ export const confirmedSettingWrite = /* @__PURE__ */ Effect.fnUntraced(function*
   reach: SettingReach,
   ask: InboxSetupAsk,
 ) {
+  if (ask.change === undefined) return Effect.void;
   const setting = tieredSettingOf(ask.key);
 
-  if (setting === undefined || ask.change === undefined) return Effect.void;
+  if (setting === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const to = ask.change.to;
 
   if (!(yield* settingAccepts(reach, setting, to))) {
