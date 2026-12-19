@@ -478,6 +478,9 @@
   --color-banner-strip-edge: color-mix(in srgb, var(--ui-tone-ink) 30%, var(--ui-color-border));
   --color-tone-tint: var(--ui-tone-tint);
   --spacing-banner-strip-block: var(--ui-space-2);
+  --spacing-button-prominent: calc(var(--ui-space-32) + var(--ui-space-4));
+  --spacing-button-prominent-inset: var(--ui-space-16);
+  --spacing-demo-bar-inset: var(--ui-space-8);
   --spacing-banner-strip-end: var(--ui-space-12);
   --spacing-banner-strip-start: var(--ui-space-20);
   --spacing-banner-card: var(--ui-space-12);

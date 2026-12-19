@@ -168,7 +168,7 @@ function Banners(): React.JSX.Element {
         </Stack>
       </CatalogSection>
       <CatalogSection id="banner-demo" title="Demo workspace">
-        <DemoBanner signInHref="/sign-in" webHref="/app" onReset={() => undefined} />
+        <DemoBanner webHref="/app" />
         <DemoInviteExample />
       </CatalogSection>
     </>
