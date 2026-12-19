@@ -290,6 +290,7 @@ export function saveWorkspaceMemory(
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY_SAVE.NOT_MEMBER } as const;
 
     if (looksLikeCredential(text)) return { kind: WORKSPACE_MEMORY_SAVE.CREDENTIAL } as const;
+
     const outcome = yield* rememberMemory(
       workspaceId,
       userId,

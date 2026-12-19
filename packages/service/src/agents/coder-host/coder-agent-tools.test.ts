@@ -1148,6 +1148,7 @@ test("save_memory pins only on a turn a member's own words opened, and refuses a
   const manager = await managerOn(owner, workspaceId);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), manager, agentSessions.services);
+
   const pinned = async () =>
     (await database.run(listPinnedMemories(workspaceId))).map((memory) => memory.text);
 

@@ -457,6 +457,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         const keep = (text: string, pinned?: boolean, replaces?: string) =>
           Effect.gen(function* () {
             yield* TestClock.adjust("1 second");
+
             const kept = yield* rememberMemory(
               workspaceId,
               userId,
