@@ -330,7 +330,10 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
       }),
     ACCOUNT_SUPPORT_ACCESS: ({ grant }) =>
       Effect.gen(function* () {
-        if (signedInAccountId(session.snapshot()) === undefined) {
+        const pressedFor = signedInAccountId(session.snapshot());
+        yield* session.confirmAccount?.() ?? Effect.void;
+
+        if (pressedFor === undefined || signedInAccountId(session.snapshot()) !== pressedFor) {
           return yield* new RefusedRefusal({ message: SUPPORT_ACCESS_REFUSED });
         }
 

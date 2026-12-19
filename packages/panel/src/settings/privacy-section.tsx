@@ -33,7 +33,7 @@ function SupportAccessRow(): React.JSX.Element {
       labelReplayUnmasked
       detail={standing?.words}
       checked={granted}
-      disabled={!granted && standing?.grantable !== true}
+      disabled={mutation.isPending || (!granted && standing?.grantable !== true)}
       write={rowWrite(mutation, {
         ask: (grant: boolean) => ({ grant }),
         refused: () => undefined,
