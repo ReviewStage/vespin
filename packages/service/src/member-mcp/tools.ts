@@ -283,10 +283,10 @@ import {
 import {
   type MemoryCall,
   NEW_MEMORY,
+  REMEMBER_INPUT,
   runListMemories,
   runRecall,
   runRemember,
-  SAVE_MEMORY_TOOL,
   SEARCH_MEMORY_TOOL,
 } from "../agents/memory-tools.js";
 import { runListPortsShared, runMemberSharePort, SHARE_PORT_TOOL } from "../agents/port-tools.js";
@@ -4597,7 +4597,7 @@ const MEMBER_SEARCH_MEMORY_TOOL = memberMcpTool({
 
 const SaveMemoryInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
-  ...SAVE_MEMORY_TOOL.inputSchema.fields,
+  ...REMEMBER_INPUT.fields,
 });
 
 const MEMBER_SAVE_MEMORY_TOOL = memberMcpTool({

@@ -185,6 +185,7 @@ function summaryOf(
     ...sourcesOf(readings.sources.get(kept.id)),
     recalls30d: tally?.recalls30d ?? 0,
     lastRecalledAt: tally?.lastRecalledAt ?? null,
+    pinned: kept.pinnedAt !== null,
   };
 }
 
@@ -242,6 +243,7 @@ export const WORKSPACE_MEMORY_SAVE = {
   CREDENTIAL: "credential",
   NOT_FOUND: "not_found",
   ID_TAKEN: "id_taken",
+  PINS_FULL: "pins_full",
 } as const;
 
 export type WorkspaceMemorySaveAnswer =
@@ -280,6 +282,7 @@ export function saveWorkspaceMemory(
   source?: MemorySource,
   scope: MemoryKeepScope = WORKSPACE_MEMORIES,
   id?: string,
+  pinned?: boolean,
 ): WorkspaceStoreEffect<WorkspaceMemorySaveAnswer> {
   return Effect.gen(function* () {
     const role = yield* roleIn(userId, workspaceId, scope);
@@ -287,13 +290,24 @@ export function saveWorkspaceMemory(
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY_SAVE.NOT_MEMBER } as const;
 
     if (looksLikeCredential(text)) return { kind: WORKSPACE_MEMORY_SAVE.CREDENTIAL } as const;
-    const outcome = yield* rememberMemory(workspaceId, userId, text, replaces, source, scope, id);
+    const outcome = yield* rememberMemory(
+      workspaceId,
+      userId,
+      text,
+      replaces,
+      source,
+      scope,
+      id,
+      pinned,
+    );
 
     switch (outcome.kind) {
       case MEMORY_OUTCOME.NOT_FOUND:
         return { kind: WORKSPACE_MEMORY_SAVE.NOT_FOUND } as const;
       case MEMORY_OUTCOME.ID_TAKEN:
         return { kind: WORKSPACE_MEMORY_SAVE.ID_TAKEN } as const;
+      case MEMORY_OUTCOME.PINS_FULL:
+        return { kind: WORKSPACE_MEMORY_SAVE.PINS_FULL } as const;
       default: {
         const kept = outcome.memory;
         const readings = yield* readingsOf(userId, workspaceId, [kept]);

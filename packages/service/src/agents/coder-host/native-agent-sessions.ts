@@ -43,6 +43,7 @@ import { workspaceStepOf } from "../written-mentions.js";
 import { agentAuthorship } from "./checkout.js";
 import { HARNESS_ADAPTERS } from "./harness-adapter.js";
 import { agentCoderInstructions } from "./instructions.js";
+import { type HandedRule, pinnedMemoriesOf } from "./pinned-memory-lines.js";
 import {
   type LaunchInstructions,
   type RunnerServices,
@@ -50,7 +51,6 @@ import {
   runnerSessions,
 } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
-import type { HandedRule } from "./workspace-rules-lines.js";
 
 export interface NativeAgentSessionsOptions {
   readonly run: SandboxRunner;
@@ -73,7 +73,11 @@ const agentDeveloperName = (agent: Agent) =>
     Effect.orElseSucceed(() => undefined),
   );
 
-const pinnedRules = (_agent: Agent) => Effect.succeed<readonly HandedRule[]>([]);
+const pinnedRules = (agent: Agent) =>
+  pinnedMemoriesOf(agent).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed((): readonly HandedRule[] => []),
+  );
 
 const managerRepositories = (userId: string, agent: Agent) =>
   agent.kind !== AGENT_KIND.MANAGER
