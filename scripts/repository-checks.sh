@@ -585,4 +585,171 @@ if ((privacy_words > privacy_word_budget)); then
     exit 1
 fi
 
+concurrent_migrations=$(git -C "$APP_REPO_ROOT" ls-files 'packages/database/migrations/*.sql' | while IFS= read -r file; do
+    perl -0777 -pe 's{(\x27(?:[^\x27]|\x27\x27)*\x27)|/\*.*?\*/|--[^\n]*}{defined $1 ? $1 : "\n" x ($& =~ tr/\n//)}gse' "$APP_REPO_ROOT/$file" | grep -niE '\bCONCURRENTLY\b' | sed "s|^|$file:|" || true
+done)
+if [[ -n "$concurrent_migrations" ]]; then
+    printf 'error: migrations run inside one transaction, so CONCURRENTLY is invalid in migration SQL:\n%s\n' \
+        "$concurrent_migrations" >&2
+    exit 1
+fi
+
+forbidden_tracked=$(git -C "$APP_REPO_ROOT" ls-files apps/web/api apps/mobile/ios)
+if [[ -n "$forbidden_tracked" ]]; then
+    printf 'error: generated or unowned paths must not be committed under apps/web/api or apps/mobile/ios:\n%s\n' \
+        "$forbidden_tracked" >&2
+    exit 1
+fi
+
+member_access() {
+    local pattern=$1
+    shift
+    git -C "$APP_REPO_ROOT" grep -lzE "${pattern%%\\s*}" -- "$@" | while IFS= read -r -d '' file; do
+        perl -0777 -ne 'while (/'"$pattern"'/g) { printf "%s:%d: %s\n", $ARGV, 1 + (substr($_, 0, $-[0]) =~ tr/\n//), $& =~ s/\s+//gr }' \
+            "$APP_REPO_ROOT/$file" | sed "s|^$APP_REPO_ROOT/||"
+    done || true
+}
+
+json_schema_make=$(member_access '\bJSONSchema\s*\.\s*make\b' 'packages/**/*.ts' 'packages/**/*.tsx' 'apps/**/*.ts' 'apps/**/*.tsx')
+if [[ -n "$json_schema_make" ]]; then
+    printf 'error: use @repo/wire JSON Schema helpers instead of Effect JSONSchema.make:\n%s\n' \
+        "$json_schema_make" >&2
+    exit 1
+fi
+
+mobile_use_dom=$(git -C "$APP_REPO_ROOT" grep -n "['\"]use dom['\"]" -- 'apps/mobile/src' || true)
+if [[ -n "$mobile_use_dom" ]]; then
+    printf 'error: apps/mobile/src must not use the "use dom" directive:\n%s\n' \
+        "$mobile_use_dom" >&2
+    exit 1
+fi
+
+host_layer_merge=$(member_access '\bLayer\s*\.\s*merge(All)?\b' 'packages/host/src/compose-host.ts')
+if [[ -n "$host_layer_merge" ]]; then
+    printf 'error: packages/host/src/compose-host.ts builds layers sequentially for reverse teardown, never via Layer.merge:\n%s\n' \
+        "$host_layer_merge" >&2
+    exit 1
+fi
+
+sync_transactions=$(git -C "$APP_REPO_ROOT" grep -nE '\b(createOptimisticAction|createTransaction)\b' -- 'packages/sync/src' || true)
+if [[ -n "$sync_transactions" ]]; then
+    printf 'error: packages/sync/src must not use TanStack optimistic actions or transactions:\n%s\n' \
+        "$sync_transactions" >&2
+    exit 1
+fi
+
+forbidden_css_features=$(git -C "$APP_REPO_ROOT" grep -nE '@starting-style|scroll-snap-type' -- '*.css' || true)
+if [[ -n "$forbidden_css_features" ]]; then
+    printf 'error: @starting-style and scroll-snap-type are disallowed in stylesheets:\n%s\n' \
+        "$forbidden_css_features" >&2
+    exit 1
+fi
+
+anti_slop_suppression_baseline='3 apps/mobile/src/host/expo-file-system.ts anti-slop-effect/no-manual-tagged-construction
+2 apps/web/src/app/local-storage-file-system.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/agent-runner/src/testing/fake-agy.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/agent-runner/src/testing/fake-app-server.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/compose-local-agents.test.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/compose-this-mac-host.test.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/node/armed-watch.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/settings-store.test.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/testing/memory-file-system.ts anti-slop-effect/no-manual-tagged-construction
+1 packages/host/src/testing/scripted-spawner.ts anti-slop-effect/no-manual-tagged-construction
+5 packages/ui-native/src/button.tsx anti-slop/no-shape-in-symbol-names
+1 packages/ui-native/src/card.tsx anti-slop/no-shape-in-symbol-names
+1 packages/ui-native/src/glass-bar.tsx anti-slop/no-shape-in-symbol-names
+1 packages/ui-native/src/home-tiles.tsx anti-slop/no-shape-in-symbol-names
+2 packages/ui-native/src/icon-picker.tsx anti-slop/no-shape-in-symbol-names
+4 packages/ui-native/src/manager-face-picker.tsx anti-slop/no-shape-in-symbol-names
+1 packages/ui-native/src/marks.tsx anti-slop/no-shape-in-symbol-names
+1 packages/ui-native/src/thread-page.tsx anti-slop/no-shape-in-symbol-names
+2 tools/oxlint/vespin/shared/press-guard.test.ts anti-slop/no-runtime-typeof'
+node --input-type=module -e '
+  import { execFileSync } from "node:child_process";
+  import { readFileSync } from "node:fs";
+  const repository = process.argv[1];
+  const allowed = new Map(
+    process.argv[2].trim().split("\n").map((line) => {
+      const [count, file, rule] = line.trim().split(/\s+/);
+      return [`${file} ${rule}`, Number(count)];
+    }),
+  );
+  const directives = [
+    /\/\/\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?![\w-])([^\n]*)/g,
+    /\/\*\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?![\w-])([\s\S]*?)\*\//g,
+  ];
+  let listed = "";
+  try {
+    listed = execFileSync(
+      "git",
+      ["-C", repository, "grep", "-l", "--all-match", "-e", "-disable", "-e", "anti-slop"],
+      { encoding: "utf8" },
+    );
+  } catch (error) {
+    if (error.status !== 1) throw error;
+  }
+  const found = new Map();
+  for (const file of listed.split("\n").filter((line) => line.length > 0)) {
+    const text = readFileSync(`${repository}/${file}`, "utf8");
+    for (const directive of directives) {
+      for (const match of text.matchAll(directive)) {
+        const rules = (match[1].split("--")[0] ?? "").split(/[\s,]+/);
+        for (const rule of rules.filter((name) => /^anti-slop(?:-effect)?\//.test(name))) {
+          const key = `${file} ${rule}`;
+          found.set(key, (found.get(key) ?? 0) + 1);
+        }
+      }
+    }
+  }
+  const problems = [];
+  for (const [key, count] of found) {
+    const limit = allowed.get(key) ?? 0;
+    if (count > limit) problems.push(`  ${key}: ${count} found, ${limit} allowed`);
+  }
+  for (const [key, limit] of allowed) {
+    const count = found.get(key) ?? 0;
+    if (count < limit) problems.push(`  ${key}: ${count} found, ${limit} allowed; lower the allowlist entry to ${count}`);
+  }
+  if (problems.length > 0) {
+    console.error(
+      `error: a disable comment must not silence an anti-slop rule; fix the code the rule flags instead.\nCounts differ from the allowlist in scripts/repository-checks.sh, keyed by file and rule:\n${problems.sort().join("\n")}`,
+    );
+    process.exit(1);
+  }
+' "$APP_REPO_ROOT" "$anti_slop_suppression_baseline"
+
+node --input-type=module -e '
+  import { readdirSync, readFileSync, existsSync } from "node:fs";
+  const repository = process.argv[1];
+  const syncPkg = JSON.parse(readFileSync(`${repository}/packages/sync/package.json`, "utf8"));
+  for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
+    for (const dep of Object.keys(syncPkg[field] ?? {})) {
+      if (dep.startsWith("@repo/")) {
+        console.error(`error: packages/sync/package.json must not depend on workspace package ${dep}`);
+        process.exit(1);
+      }
+    }
+  }
+  const tsExports = [];
+  for (const dir of readdirSync(`${repository}/packages`)) {
+    if (dir === "brand") continue;
+    const pkgPath = `${repository}/packages/${dir}/package.json`;
+    if (!existsSync(pkgPath)) continue;
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    const walk = (value, key = "") => {
+      if (key === "types") return;
+      if (typeof value === "string" && value.endsWith(".ts")) {
+        tsExports.push(`packages/${dir}/package.json (${key}): ${value}`);
+      } else if (value && typeof value === "object") {
+        for (const [childKey, childValue] of Object.entries(value)) walk(childValue, childKey);
+      }
+    };
+    walk(pkg.exports);
+  }
+  if (tsExports.length > 0) {
+    console.error(`error: package exports must point to .js entries, never .ts:\n${tsExports.join("\n")}`);
+    process.exit(1);
+  }
+' "$APP_REPO_ROOT"
+
 printf 'Repository contract checks passed.\n'
