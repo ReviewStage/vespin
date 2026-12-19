@@ -25,9 +25,9 @@ import { FileCard } from "../tasks/file-ref.js";
 import type { InboxBoardView } from "../tasks/inbox-model.js";
 import { PageCard, PageNameCard, PageNameSkeleton } from "../tasks/page-card.js";
 import { PullRequestCard } from "../tasks/pull-request-card.js";
+import { SIDE_PANEL_TAB_KIND } from "../tasks/side-panel-tab-kinds.js";
 import { type PlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { type FixedSidePanelTab, SIDE_PANEL_TAB } from "../tasks/task-tab-model.js";
-import { SIDE_PANEL_TAB_KIND } from "../tasks/use-side-panel.js";
 
 const TERMINAL_CARD_FOOT = "Terminal in this agent’s sandbox";
 

@@ -128,6 +128,7 @@ import type { SectionReveal } from "./description-body.js";
 import type { RevisionSource } from "./description-history-model.js";
 import type { ItemMessagePlace, MessageReveal } from "./message-links.js";
 import { askPageComment, askPageSection, askPictureComment } from "./page-section-ask.js";
+import { DRAWN_KINDS } from "./side-panel-tab-kinds.js";
 import {
   stripTabClosesIdle,
   stripTabDrawsAgain,
@@ -150,7 +151,7 @@ import {
   type RepositoryMenuAsk,
   useTaskMenus,
 } from "./task-repository-menus.js";
-import { MAIN_TAB, SIDE_PANEL_TAB } from "./task-tab-model.js";
+import { isOverviewTab, MAIN_TAB, SIDE_PANEL_TAB } from "./task-tab-model.js";
 import { loadedTasksFixture } from "./tasks-fixture-loader.js";
 import type { ThreadAsked, ThreadReveal } from "./thread-reveal.js";
 import { useAgentPullRequestAddress } from "./use-agent-pull-request.js";
@@ -165,13 +166,12 @@ import { useHistoryOpenSpan, useHistoryRows } from "./use-history-rows.js";
 import { useIdleTabs } from "./use-idle-tabs.js";
 import { useInboxWaitingTasks } from "./use-inbox-slices.js";
 import { useInboxTaskAgents } from "./use-inbox-task-agents.js";
-import { isOverviewTab, type MainTab, type MainTabsControl, useMainTabs } from "./use-main-tabs.js";
+import { type MainTab, type MainTabsControl, useMainTabs } from "./use-main-tabs.js";
 import { type NewTask, type NewTaskShown, useNewTask } from "./use-new-task.js";
 import { usePageLines } from "./use-page-lines.js";
 import { usePinWrites } from "./use-pin-writes.js";
 import { usePinnedTabTasks } from "./use-pinned-tab-tasks.js";
 import {
-  DRAWN_KINDS,
   type SidePanelControl,
   type SidePanelTab,
   type TaskHolds,
