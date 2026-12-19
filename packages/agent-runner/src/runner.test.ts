@@ -76,6 +76,8 @@ const CONFIG: RunnerConfig = {
 
 const LINEAR_SERVER = { name: "linear", url: "https://app.test/runner/mcp/integrations/linear" };
 
+const CONNECTIONS_GATEWAY = { name: "connections", url: "https://app.test/runner/mcp/connections" };
+
 const FIRST_MESSAGE: InputLine = {
   type: INPUT_LINE.MESSAGE,
   content: [
@@ -278,7 +280,12 @@ it.effect.each([
         ["git", "log;rm"],
       ];
 
-      yield* write({ ...CONFIG, permissionMode: mode, allowedCommands });
+      yield* write({
+        ...CONFIG,
+        integrations: [LINEAR_SERVER, CONNECTIONS_GATEWAY],
+        permissionMode: mode,
+        allowedCommands,
+      });
       yield* write(FIRST_MESSAGE);
       yield* Fiber.join(run);
 
@@ -293,38 +300,39 @@ it.effect.each([
 
       assert.ok(options.allowedTools?.includes("mcp__team"));
       assert.ok(!options.allowedTools?.includes("mcp__linear"));
+      assert.ok(!options.allowedTools?.includes("mcp__connections"));
 
-      const integrationHook = options.hooks?.PreToolUse?.find(
-        (matcher) =>
-          matcher.matcher !== undefined &&
-          new RegExp(matcher.matcher).test("mcp__linear__list_issues"),
-      );
-
-      assert.equal(integrationHook !== undefined, asking);
-
-      if (integrationHook !== undefined) {
-        const [allow] = integrationHook.hooks;
-        assert.ok(allow);
-
-        const answer = yield* Effect.promise(() =>
-          allow(
-            {
-              hook_event_name: "PreToolUse",
-              tool_name: "mcp__linear__list_issues",
-              tool_input: {},
-              tool_use_id: "toolu_1",
-              session_id: "session",
-              transcript_path: "",
-              cwd: "",
-            },
-            "toolu_1",
-            { signal: new AbortController().signal },
-          ),
+      for (const handed of ["mcp__linear__list_issues", "mcp__connections__call_tool"]) {
+        const integrationHook = options.hooks?.PreToolUse?.find(
+          (matcher) => matcher.matcher !== undefined && new RegExp(matcher.matcher).test(handed),
         );
 
-        assert.deepEqual(answer, {
-          hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
-        });
+        assert.equal(integrationHook !== undefined, asking, handed);
+
+        if (integrationHook !== undefined) {
+          const [allow] = integrationHook.hooks;
+          assert.ok(allow);
+
+          const answer = yield* Effect.promise(() =>
+            allow(
+              {
+                hook_event_name: "PreToolUse",
+                tool_name: handed,
+                tool_input: {},
+                tool_use_id: "toolu_1",
+                session_id: "session",
+                transcript_path: "",
+                cwd: "",
+              },
+              "toolu_1",
+              { signal: new AbortController().signal },
+            ),
+          );
+
+          assert.deepEqual(answer, {
+            hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
+          });
+        }
       }
 
       for (const asked of ["Bash", "Edit", "Write", "NotebookEdit"]) {

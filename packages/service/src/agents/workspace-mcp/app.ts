@@ -73,9 +73,8 @@ export const WORKSPACE_INTEGRATION_MCP_PATH = `${WORKSPACE_MCP_PATH}/integration
 
 export const WORKSPACE_GATEWAY_MCP_PATH = `${WORKSPACE_MCP_PATH}/${TOOL_GATEWAY.SERVER}` as const;
 
-export function workspaceIntegrationMcpUrl(origin: string, connection: string): string {
-  return new URL(`${WORKSPACE_INTEGRATION_MCP_PATH}/${encodeURIComponent(connection)}`, origin)
-    .href;
+export function workspaceGatewayMcpUrl(origin: string): string {
+  return new URL(WORKSPACE_GATEWAY_MCP_PATH, origin).href;
 }
 
 export const WORKSPACE_MCP_FUNCTION = {

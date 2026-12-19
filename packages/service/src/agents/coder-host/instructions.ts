@@ -1,7 +1,7 @@
 import { SHARED_FILES_DIRECTORY } from "@repo/agent-runner/pins";
 import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { type Agent, agentBriefOf } from "@repo/database/models/agent-store";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, TOOL_GATEWAY } from "@repo/features/agent-tools";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -66,6 +66,14 @@ function replyLine(standing: AgentStanding): string {
   }
 
   return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there; a member who writes to you here reads your last message before you stop as your reply.`;
+}
+
+function connectedLines(connections: readonly string[]): readonly string[] {
+  if (connections.length === 0) return [];
+
+  return [
+    `The developer's connected apps (${andList(connections)}) are behind the \`${TOOL_GATEWAY.SERVER}\` MCP server, with their tools not listed up front: find one with \`${TOOL_GATEWAY.SEARCH}\`, then run it with \`${TOOL_GATEWAY.CALL}\`, and search before you say an app cannot do something.`,
+  ];
 }
 
 function unconnectedLines(
@@ -506,6 +514,7 @@ export interface AgentInstructionsContext {
   readonly harness: Harness;
   readonly repositories?: readonly string[] | undefined;
   readonly unconnected?: readonly IntegrationProvider[] | undefined;
+  readonly connections?: readonly string[] | undefined;
   readonly rules?: readonly string[] | undefined;
   readonly place?:
     | {
@@ -567,7 +576,11 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
     workingStyle,
   );
 
-  const told = [coder, ...unconnectedLines(context.standing, context.unconnected ?? [])].join("\n");
+  const told = [
+    coder,
+    ...connectedLines(context.connections ?? []),
+    ...unconnectedLines(context.standing, context.unconnected ?? []),
+  ].join("\n");
 
   if (agent.kind !== AGENT_KIND.MANAGER) return told;
 
