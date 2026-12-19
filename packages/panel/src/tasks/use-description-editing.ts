@@ -75,7 +75,7 @@ function mark<Key>(marks: Store<readonly Key[]>, key: Key, unsaved: boolean): vo
 }
 
 const LEFT_UNSAVED = {
-  WORDS: "Your description edits could not be saved.",
+  WORDS: "Couldn't save your description edits.",
   KEEP_MINE,
 } as const;
 

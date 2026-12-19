@@ -40,7 +40,7 @@ export interface ViewChoiceControl<Key extends ViewChoiceKey> {
   readonly choose: (value: ViewChoiceValue<Key> | null, quietly?: boolean) => Promise<boolean>;
 }
 
-const CHOICE_REFUSED = "Couldn't keep that choice. Try again.";
+const CHOICE_REFUSED = "Couldn't keep that choice.";
 
 const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
 

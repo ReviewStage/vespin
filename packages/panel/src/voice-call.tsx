@@ -52,9 +52,9 @@ export type CallWhenStarted = (into: VoiceCallInto | undefined) => void;
 const VOICE_CALL_NOTE: Record<VoiceCallFailure, string> = {
   [VOICE_CALL_FAILURE.MICROPHONE_DENIED]:
     "The microphone is not allowed. Allow it in System Settings › Privacy & Security › Microphone.",
-  [VOICE_CALL_FAILURE.MICROPHONE_FAILED]: "The microphone could not be opened.",
+  [VOICE_CALL_FAILURE.MICROPHONE_FAILED]: "Couldn't open the microphone.",
   [VOICE_CALL_FAILURE.OPENAI_KEY_MISSING]: OPENAI_KEY_MISSING_NOTE,
-  [VOICE_CALL_FAILURE.NOT_STARTED]: "The call could not be started.",
+  [VOICE_CALL_FAILURE.NOT_STARTED]: "Couldn't start the call.",
   [VOICE_CALL_FAILURE.DROPPED]: "The call dropped.",
 };
 

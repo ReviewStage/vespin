@@ -45,7 +45,7 @@ const TOKEN_LABEL = "GitHub personal access token";
 
 const TOKEN_READ_FAILED = "Couldn't load the token.";
 
-const SIGN_OUT_FAILED = "The account could not be signed out. Try again.";
+const SIGN_OUT_FAILED = "Couldn't sign out.";
 
 export async function signOutSayingFailure(onSignOut: () => Promise<void>): Promise<void> {
   try {

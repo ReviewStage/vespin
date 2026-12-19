@@ -47,7 +47,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
 import { ActionMenu } from "./action-menu.js";
 
-const UNCHANGED_LINE = "The task could not be changed. Try again.";
+const UNCHANGED_LINE = "Couldn't change the task.";
 
 export function taskSubject(
   task: Pick<TaskSummary, "name" | "status">,
