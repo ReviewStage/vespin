@@ -88,11 +88,25 @@ const VerdictsSchema = Schema.Struct({
 
 const readVerdicts = Schema.decodeUnknownSync(Schema.fromJsonString(VerdictsSchema));
 
+const ATTEMPTS = 3;
+
+function added(a: Anthropic.Usage, b: Anthropic.Usage): Anthropic.Usage {
+  return {
+    ...b,
+    input_tokens: a.input_tokens + b.input_tokens,
+    output_tokens: a.output_tokens + b.output_tokens,
+    cache_creation_input_tokens:
+      (a.cache_creation_input_tokens ?? 0) + (b.cache_creation_input_tokens ?? 0),
+    cache_read_input_tokens: (a.cache_read_input_tokens ?? 0) + (b.cache_read_input_tokens ?? 0),
+  };
+}
+
 export async function judge(
   client: Anthropic,
   situation: string,
   sent: Sent,
   items: readonly Judged[],
+  attempt = 1,
 ): Promise<JudgeOutcome> {
   const response = await client.messages.create({
     model: JUDGE_MODEL,
@@ -109,7 +123,15 @@ export async function judge(
 
   const missing = items.filter((item) => !found.some((each) => each.criterion === item));
 
-  if (missing.length > 0) throw new Error(`the judge gave no verdict on ${missing.join(", ")}`);
+  if (missing.length > 0) {
+    if (attempt >= ATTEMPTS) {
+      throw new Error(`the judge gave no verdict on ${missing.join(", ")}`);
+    }
+
+    const retried = await judge(client, situation, sent, items, attempt + 1);
+
+    return { ...retried, usage: added(response.usage, retried.usage) };
+  }
 
   return {
     verdicts: Object.fromEntries(found.map((each) => [each.criterion, each.meets])),
