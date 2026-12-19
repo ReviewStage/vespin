@@ -251,7 +251,7 @@ it.layer(services)("a weekday check-in beside a Chief of Staff's rounds", (it) =
   );
 
   it.effect(
-    "is not made for a new Chief of Staff whose member has rounds on, which books a round instead",
+    "is still made beside the round for a new Chief of Staff whose member has rounds on, and runs once they turn rounds off",
     () =>
       onMondayMorning(() =>
         Effect.gen(function* () {
@@ -265,11 +265,23 @@ it.layer(services)("a weekday check-in beside a Chief of Staff's rounds", (it) =
 
           yield* chiefOfStaffEnsured({ userId, workspaceId });
 
+          yield* stampPresence(userId);
           const chiefId = Option.getOrThrow(yield* chiefOfStaffOf({ userId, workspaceId }));
           const round = Option.getOrThrow(yield* readRoundState(userId, chiefId));
+          const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
 
-          expect(yield* listAutomations(userId, { organizationId: workspaceId })).toEqual([]);
+          if (checkIn === undefined) return yield* Effect.die("no check-in was made");
+          expect(checkIn.targetAgentId).toBe(chiefId);
           expect(round.nextRoundAt?.getTime()).toBe(MONDAY.EIGHT_AM);
+
+          yield* TestClock.setTime(MONDAY.NINE_AM);
+          expect(yield* checkInFiringSkipped(checkIn.id)).toBe(true);
+
+          yield* TestClock.setTime(MONDAY.NOON);
+          yield* roundsTurned(userId, false);
+
+          yield* TestClock.setTime(TUESDAY_NINE_AM);
+          expect(yield* checkInFiringSkipped(checkIn.id)).toBe(false);
         }),
       ),
   );
