@@ -175,7 +175,7 @@ import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
-import type { SandboxRunner } from "../machine/sandbox-checkout.js";
+import { HOST_NAMED_WORKSPACE_TO_AGENT, type SandboxRunner } from "../machine/sandbox-checkout.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
@@ -1771,6 +1771,37 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId)?.failure,
           TURN_FAILURE.SANDBOX,
         );
+      }),
+  );
+
+  it.effect(
+    "a workspace handover that fails on a turn's delivery settles the turn as a sandbox failure, not a model failure",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const handover = HOST_NAMED_WORKSPACE_TO_AGENT.args.join(" ");
+        api.hooks.runExit = (args) => (args.join(" ") === handover ? 1 : 0);
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const latest = yield* latestTurnsOfReached([agent.conversationId]);
+
+        expect({
+          handed,
+          detail: yield* newestFailureDetail(agent),
+          failure: latest.get(agent.conversationId)?.failure,
+        }).toEqual({
+          handed: TURN_HANDOVER.FAILED,
+          detail: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE,
+          failure: TURN_FAILURE.SANDBOX,
+        });
       }),
   );
 
