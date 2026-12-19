@@ -29,7 +29,7 @@ test("a landed router goes on following the tab's history once its landing is re
   stopRendered();
 });
 
-test("a link to the personal Integrations page lands on Connected accounts", async () => {
+test("an old settings/integrations link lands on the Integrations page", async () => {
   const history = createMemoryHistory({ initialEntries: ["/acme/settings/integrations/linear"] });
   const router = createPanelRouter(history, new QueryClient());
   const landing = landRoute(router);
