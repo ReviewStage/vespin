@@ -33,11 +33,10 @@ env:
     visible: "Show .* more"
     timeout: 5000
 - runFlow:
-    file: subflows/scroll-in.yaml
+    file: subflows/scroll-to.yaml
     env:
       ELEMENT: "Next, someone should write the weekly digest email.*"
       DIRECTION: UP
-      PARTIAL: "true"
 - tapOn:
     text: "Started 1 task"
     below: "Next, someone should write the weekly digest email.*"

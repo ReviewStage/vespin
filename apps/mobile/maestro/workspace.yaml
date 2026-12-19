@@ -11,8 +11,14 @@ env:
     env:
       TAB: Tasks
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Weekly digest email"
     timeout: 30000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
 - runFlow:
     file: subflows/switcher-shown.yaml
 - waitForAnimationToEnd
@@ -62,6 +68,12 @@ env:
     timeout: 30000
 - assertNotVisible: "Release manager"
 - runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- runFlow:
     file: subflows/switcher.yaml
 - tapOn: "New workspace"
 - assertVisible:
@@ -82,4 +94,4 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- assertVisible: "Needs you.*[1-9][0-9]*"
+- assertVisible: "Weekly digest email"
