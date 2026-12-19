@@ -197,6 +197,7 @@ const COMMENT_LINE_METADATA = EffectSchema.Struct({
   page_title: EffectSchema.optional(
     EffectSchema.String.check(EffectSchema.isMaxLength(COMMENT_LINE_BOUNDS.TITLE_CHARS)),
   ),
+  media_id: EffectSchema.optional(identifier),
   words: EffectSchema.optional(
     EffectSchema.String.check(EffectSchema.isMaxLength(COMMENT_LINE_BOUNDS.WORDS_CHARS)),
   ),

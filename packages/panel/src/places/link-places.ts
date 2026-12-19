@@ -1,4 +1,6 @@
 import {
+  type CommentHolder,
+  type CommentSubject,
   commentPlace,
   decodedStep,
   fragmentAnchor,
@@ -44,6 +46,18 @@ function commentOf(search: LinkAddress["search"]): string | undefined {
   const { comment } = search;
 
   return Predicate.isString(comment) ? comment : undefined;
+}
+
+function commentHolderOf({ taskId, agentId }: PlaceParams): CommentHolder | undefined {
+  if (taskId !== undefined) return { taskId: taskId };
+
+  return agentId === undefined ? undefined : { agentId };
+}
+
+function commentSubjectOf({ pageId, mediaId }: PlaceParams): CommentSubject | undefined {
+  if (pageId !== undefined) return { pageId };
+
+  return mediaId === undefined ? undefined : { mediaId };
 }
 
 function agentPlaceOf(params: PlaceParams, fields: Readonly<Record<string, WireBoundaryInput>>) {
@@ -103,13 +117,20 @@ export const LINK_ROUTED_PLACE = {
   COMMENT: {
     kind: LINK_DESTINATION.COMMENT,
     onStandingTask: ON_STANDING_TASK.OVERVIEW,
-    routes: ["/places/$workspace/task/$taskId/", "/places/$workspace/task/$taskId/page/$pageId"],
+    routes: [
+      "/places/$workspace/task/$taskId/",
+      "/places/$workspace/task/$taskId/page/$pageId",
+      "/places/$workspace/task/$taskId/files/$mediaId",
+      "/places/$workspace/agent/$agentId/page/$pageId",
+      "/places/$workspace/agent/$agentId/files/$mediaId",
+    ],
     read: ({ params, search }) => {
       const threadId = commentOf(search);
+      const holder = commentHolderOf(params);
 
-      return params.taskId === undefined || threadId === undefined
+      return threadId === undefined || holder === undefined
         ? undefined
-        : placeOf(commentPlace(params.taskId, threadId, params.pageId));
+        : commentPlace(holder, threadId, commentSubjectOf(params));
     },
   },
   SECTION: {

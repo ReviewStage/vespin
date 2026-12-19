@@ -8,6 +8,7 @@ import { readTaskWorkspace } from "@repo/database/models/task-store";
 import { workspaceIdOfSlug } from "@repo/database/models/workspace-slug-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import {
+  commentPlace,
   LINK_DESTINATION,
   type LinkDestination,
   linkOf,
@@ -133,7 +134,11 @@ const threadStands = ({ userId, workspaceId }: LinkSender, itemId: string) =>
       )
     : Effect.succeed(false);
 
-const commentStands = ({ userId, workspaceId }: LinkSender, threadId: string, taskId: string) =>
+const commentStands = (
+  { userId, workspaceId }: LinkSender,
+  threadId: string,
+  taskId: string | null,
+) =>
   Effect.map(
     readCommentThreadHome(userId, threadId, workspaceId),
     Option.exists((home) => home.taskId === taskId),
@@ -150,10 +155,13 @@ const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestina
       if (Result.isFailure(page)) return page;
       const read = page.success;
 
-      if (read.kind !== LINK_DESTINATION.PAGE || !("taskId" in read)) return page;
+      if (read.kind !== LINK_DESTINATION.PAGE) return page;
+      const holder = "taskId" in read ? { taskId: read.taskId } : { agentId: read.agentId };
+      const linked = commentPlace(holder, place.threadId, { pageId: read.pageId });
+      const homeTask = "taskId" in read ? read.taskId : null;
 
-      return (yield* commentStands(sender, place.threadId, read.taskId))
-        ? Result.succeed({ ...place, taskId: read.taskId })
+      return linked !== undefined && (yield* commentStands(sender, place.threadId, homeTask))
+        ? Result.succeed(linked)
         : Result.fail(LINK_MISS.COMMENT);
     }
 
@@ -198,7 +206,7 @@ const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestina
 
     if (
       read.kind === LINK_DESTINATION.COMMENT &&
-      !(yield* commentStands(sender, read.threadId, read.taskId))
+      !(yield* commentStands(sender, read.threadId, "taskId" in read ? read.taskId : null))
     ) {
       return Result.fail(LINK_MISS.COMMENT);
     }

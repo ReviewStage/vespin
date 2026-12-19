@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
 interface PageAsk {
   readonly pageId: string;
@@ -6,7 +6,7 @@ interface PageAsk {
 
 const ASK_LASTS_MS = 15_000;
 
-function pageAsks<A extends PageAsk>() {
+function heldAsks<A>(subjectOf: (ask: A) => string) {
   const readers = new Set<() => void>();
   let asked: A | undefined;
 
@@ -32,8 +32,9 @@ function pageAsks<A extends PageAsk>() {
       setTimeout(() => settle(ask), ASK_LASTS_MS);
     },
     settle,
-    use: (pageId: string): A | undefined => {
-      const now = () => (asked?.pageId === pageId ? asked : undefined);
+    use: (subjects: readonly string[]): A | undefined => {
+      const now = () =>
+        asked !== undefined && subjects.includes(subjectOf(asked)) ? asked : undefined;
 
       return useSyncExternalStore(listen, now, now);
     },
@@ -44,7 +45,7 @@ export interface PageSectionAsk extends PageAsk {
   readonly anchor: string;
 }
 
-const sections = pageAsks<PageSectionAsk>();
+const sections = heldAsks<PageSectionAsk>((ask) => ask.pageId);
 
 export function askPageSection(pageId: string, anchor: string): void {
   sections.ask({ pageId, anchor });
@@ -55,14 +56,14 @@ export function settlePageSection(ask: PageSectionAsk): void {
 }
 
 export function usePageSectionAsk(pageId: string): PageSectionAsk | undefined {
-  return sections.use(pageId);
+  return sections.use([pageId]);
 }
 
 export interface PageCommentAsk extends PageAsk {
   readonly threadId: string;
 }
 
-const comments = pageAsks<PageCommentAsk>();
+const comments = heldAsks<PageCommentAsk>((ask) => ask.pageId);
 
 export function askPageComment(pageId: string, threadId: string): void {
   comments.ask({ pageId, threadId });
@@ -73,14 +74,45 @@ export function settlePageComment(ask: PageCommentAsk): void {
 }
 
 export function usePageCommentAsk(pageId: string): PageCommentAsk | undefined {
-  return comments.use(pageId);
+  return comments.use([pageId]);
+}
+
+export interface PictureCommentAsk {
+  readonly mediaId: string;
+  readonly threadId: string;
+}
+
+const pictures = heldAsks<PictureCommentAsk>((ask) => ask.mediaId);
+
+export function askPictureComment(mediaId: string, threadId: string): void {
+  pictures.ask({ mediaId, threadId });
+}
+
+export function settlePictureComment(ask: PictureCommentAsk): void {
+  pictures.settle(ask);
+}
+
+export function usePictureCommentAsk(mediaId: string | undefined): PictureCommentAsk | undefined {
+  return pictures.use(mediaId === undefined ? [] : [mediaId]);
+}
+
+export function useOpenOnPictureAsk(
+  mediaIds: readonly string[],
+  open: (mediaId: string) => void,
+): void {
+  const asked = pictures.use(mediaIds);
+  const opens = useEffectEvent(open);
+
+  useEffect(() => {
+    if (asked !== undefined) opens(asked.mediaId);
+  }, [asked]);
 }
 
 export interface PageVersionAsk extends PageAsk {
   readonly version: number;
 }
 
-const versions = pageAsks<PageVersionAsk>();
+const versions = heldAsks<PageVersionAsk>((ask) => ask.pageId);
 
 export function askPageVersion(pageId: string, version: number): void {
   versions.ask({ pageId, version });
@@ -91,5 +123,5 @@ export function settlePageVersion(ask: PageVersionAsk): void {
 }
 
 export function usePageVersionAsk(pageId: string): PageVersionAsk | undefined {
-  return versions.use(pageId);
+  return versions.use([pageId]);
 }

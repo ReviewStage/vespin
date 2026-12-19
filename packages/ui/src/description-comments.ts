@@ -7,6 +7,7 @@ import {
   type DescriptionCommentStartRequest,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import type { CommentHolder } from "@repo/features/link-grammar";
 import type { ReadMark } from "@repo/features/read-mark";
 import { createContext, useContext } from "react";
 
@@ -16,6 +17,7 @@ export interface DescriptionCommentsControl {
   readonly taskId: string | undefined;
   readonly mediaId?: string;
   readonly pageId?: string;
+  readonly holder?: CommentHolder;
   readonly threads: readonly DescriptionCommentThread[];
   readonly read: boolean;
   readonly failed: boolean;
