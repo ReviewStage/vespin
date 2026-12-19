@@ -1204,7 +1204,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
         id: randomUUID(),
         sendKey: randomUUID(),
         text: handed,
-        attachments: [...(attachments ?? []), ...kept],
+        attachments: [...attachments, ...kept],
         line: {
           ...openingOf(agent, ask, brief, rules.startLine),
           ...(serverWords === undefined ? undefined : { serverWords }),

@@ -520,21 +520,21 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_VIDEO_PAIR} ${pair.after}`);
     }
 
-    const beforeMarks =
-      beforePicture === undefined
-        ? []
-        : yield* readConversationPictureMarks(agent.conversationId, beforePicture.sha256).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.orElseSucceed((): readonly RecordingMark[] => []),
-          );
+    const beforeMarks = yield* readConversationPictureMarks(
+      agent.conversationId,
+      beforePicture.sha256,
+    ).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed((): readonly RecordingMark[] => []),
+    );
 
-    const afterMarks =
-      afterPicture === undefined
-        ? []
-        : yield* readConversationPictureMarks(agent.conversationId, afterPicture.sha256).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.orElseSucceed((): readonly RecordingMark[] => []),
-          );
+    const afterMarks = yield* readConversationPictureMarks(
+      agent.conversationId,
+      afterPicture.sha256,
+    ).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed((): readonly RecordingMark[] => []),
+    );
 
     const burned = yield* storeBurnedComparisonSlackVideo(sandbox, {
       beforePath: pair.before,
@@ -556,7 +556,7 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
     }
 
     if (
-      afterPicture?.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
+      afterPicture.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
       afterSaved.phone !== undefined
     ) {
       files.push({
