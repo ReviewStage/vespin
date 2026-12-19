@@ -60,6 +60,7 @@ export const QUERY_ROOT = {
 } as const;
 
 const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
+  QUERY_ROOT.AGENT_VIEWERS,
   QUERY_ROOT.WORKSPACE_AGENTS,
   QUERY_ROOT.PAGE_SOURCE,
   QUERY_ROOT.AGENT_PART,

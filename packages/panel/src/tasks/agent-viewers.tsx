@@ -20,6 +20,7 @@ function agentViewersQuery(agentId: string) {
     queryKey: [QUERY_ROOT.AGENT_VIEWERS, agentId],
     queryFn: () => askAct(ACT_KIND.AGENTS_VIEWERS, { agentId }),
     refetchInterval: AGENT_VIEWING.BEAT_EVERY_MS,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 }
