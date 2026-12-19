@@ -107,7 +107,7 @@ What it says now, which tells the reader what happens and what they do:
 > sandboxes and open pull requests. When an agent needs a decision, a to-do,
 > or your review, it posts a thread to your Inbox, and you answer it there.
 
-From the first draft of `quickstart.mdx`, a step that described the screen:
+From an early draft of the docs, a step that described the screen:
 
 > **Watch the agent work.** The task opens on its agent's tab, which shows
 > each step the agent takes.
