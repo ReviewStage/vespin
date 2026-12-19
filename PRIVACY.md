@@ -43,8 +43,8 @@ command output, web pages, screenshots, and answers from your integrations.
 
 ### Voice and dictation
 
-Call audio goes to OpenAI on your API key, and dictation audio on ours. We
-store no audio, only lengths and call transcripts, in the agent's conversation.
+Call and dictation audio go to OpenAI on our key. We store no audio, only
+lengths and call transcripts, in the agent's conversation.
 
 ### Repository and GitHub data
 
@@ -159,7 +159,7 @@ data with:
 
 - **AI providers:** Anthropic, OpenAI, Google, and Cursor run your agents on
   the keys or plans you saved. Our own keys run titles (Anthropic) and
-  dictation (OpenAI).
+  calls and dictation (OpenAI).
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail
