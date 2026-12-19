@@ -61,6 +61,7 @@ export const WORKSPACE_INTEGRATIONS_READ = liveRead({
       row: Schema.Struct({ channelId: Schema.String, repository: Schema.String }),
       key: "channelId",
       order: [["channelId", ORDER.ASC]],
+      optional: true,
     }),
   },
   beside: {
@@ -85,17 +86,12 @@ export type SlackInstallationLiveRow = LiveRowOf<
   typeof WORKSPACE_INTEGRATIONS_READ.parts.slackInstallation
 >;
 
-type SlackChannelRepositoryLiveRow = LiveRowOf<
-  typeof WORKSPACE_INTEGRATIONS_READ.parts.slackChannelRepositories
->;
-
 export type WorkspaceIntegrationsLiveRows = typeof WORKSPACE_INTEGRATIONS_READ.rows.Type;
 
 export interface WorkspaceSlack {
   readonly configured: boolean;
   readonly team?: NonNullable<WorkspaceSlackBot["team"]>;
   readonly defaultRepository?: string;
-  readonly channelRepositories: Readonly<Record<string, string>>;
 }
 
 export interface WorkspaceIntegrations {
@@ -147,9 +143,8 @@ function sentryOfLiveRows(
 function slackOfLiveRows(
   configured: boolean,
   installation: SlackInstallationLiveRow | undefined,
-  channels: readonly SlackChannelRepositoryLiveRow[],
 ): WorkspaceSlack {
-  if (installation === undefined) return { configured, channelRepositories: {} };
+  if (installation === undefined) return { configured };
 
   return {
     configured,
@@ -157,9 +152,6 @@ function slackOfLiveRows(
     ...(installation.defaultRepository === null
       ? undefined
       : { defaultRepository: installation.defaultRepository }),
-    channelRepositories: Object.fromEntries(
-      channels.map((channel) => [channel.channelId, channel.repository]),
-    ),
   };
 }
 
@@ -170,10 +162,6 @@ export function workspaceIntegrationsOfLive(
   return {
     linear: linearOfLiveRows(configured.linearConfigured, rows.linearOrganizations),
     sentry: sentryOfLiveRows(configured.sentryConfigured, rows.sentryInstallations),
-    slack: slackOfLiveRows(
-      configured.slackConfigured,
-      rows.slackInstallation[0],
-      rows.slackChannelRepositories,
-    ),
+    slack: slackOfLiveRows(configured.slackConfigured, rows.slackInstallation[0]),
   };
 }

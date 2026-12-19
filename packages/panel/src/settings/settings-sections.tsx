@@ -109,7 +109,7 @@ export const SECTION = {
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
   WORKSPACE_PULL_REQUESTS: SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
-  SLACK_CHANNELS: "workspace-slack-channels",
+  SLACK_STARTS: "workspace-slack-starts",
   SLACK_CONFIG_TOKENS: "slack-config-tokens",
   YOUR_SLACK: "your-slack",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
@@ -209,9 +209,9 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.PAGE,
     head: "Accounts and repositories",
   },
-  [SECTION.SLACK_CHANNELS]: {
+  [SECTION.SLACK_STARTS]: {
     found: SECTION_FOUND.PAGE,
-    head: "Channels",
+    head: "Agents started from Slack",
   },
   [SECTION.SLACK_CONFIG_TOKENS]: {
     found: SECTION_FOUND.PAGE,

@@ -24,7 +24,6 @@ import {
   type AppRepositoryLists,
   type AppRepositoryPullRequestHeld,
   type AppRepositoryPullRequestParts,
-  type AppSlackChannels,
   type AppState,
   type AppStateDelivery,
   type AppStateSnapshot,
@@ -253,7 +252,6 @@ export interface HostReadsHanded {
   readonly deliverRepositoryLists: (next: AppRepositoryLists) => void;
   readonly deliverMembers: (next: AppWorkspaceMembers) => void;
   readonly deliverIntegrations: (next: AppWorkspaceIntegrations) => void;
-  readonly deliverSlackChannels: (next: AppSlackChannels) => void;
   readonly deliverInvitations: (next: AppWorkspaceInvitations) => void;
   readonly deliverTokenRepositories: (next: AppTokenRepositories) => void;
   readonly deliverTranscripts: (next: AppTranscripts) => void;
@@ -378,7 +376,6 @@ export function handHostReads(first: {
     deliverRepositoryLists: (next) => deliver({ [LIVE_READ.REPOSITORY_LISTS]: next }),
     deliverMembers: (next) => deliver({ [LIVE_READ.WORKSPACE_MEMBERS]: next }),
     deliverIntegrations: (next) => deliver({ [LIVE_READ.WORKSPACE_INTEGRATIONS]: next }),
-    deliverSlackChannels: (next) => deliver({ [LIVE_READ.SLACK_CHANNELS]: next }),
     deliverInvitations: (next) => deliver({ [LIVE_READ.WORKSPACE_INVITATIONS]: next }),
     deliverTokenRepositories: (next) => deliver({ [LIVE_READ.TOKEN_REPOSITORIES]: next }),
     deliverTranscripts: (next) => deliver({ [LIVE_READ.TRANSCRIPT]: next }),

@@ -26,12 +26,7 @@ import {
   workspaceTokenRepositorySchema,
 } from "@repo/features/github-repositories-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import {
-  type SlackBotChannel,
-  type SlackListedChannel,
-  slackListedChannelSchema,
-  type WorkspaceSlackBot,
-} from "@repo/features/slack-bot-wire";
+import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   GITHUB_DISCONNECT_FAILURE,
   TASK_CALL_FAILURE,
@@ -146,7 +141,6 @@ import {
   heldWorkspaceIntegrations,
   linearDisconnect,
   sentryDisconnect,
-  slackBotChannel,
   slackBotDisconnect,
   slackBotRepository,
 } from "./workspace-integrations-follow.js";
@@ -214,7 +208,6 @@ export interface WorkspacesClient {
     | "slackBotDisconnect"
     | "slackBotNotifications"
     | "slackBotRepository"
-    | "slackBotChannel"
     | "photo"
     | "removeMember"
     | "tokenRepositories"
@@ -333,31 +326,6 @@ function workspaceAnswered<const Field extends string>(field: Field) {
     answer: { readonly [Key in Field]: Value } | { readonly failure: WorkspaceCallFailure },
   ): Effect.Effect<Value, ActRefused> =>
     "failure" in answer ? workspaceRefused(answer.failure) : Effect.succeed(answer[field]);
-}
-
-function listedChannel({
-  repository: _repository,
-  ...channel
-}: SlackBotChannel): SlackListedChannel {
-  return channel;
-}
-
-const SLACK_DENIED: ReadonlySet<string> = new Set([
-  WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
-  WORKSPACE_CALL_FAILURE.NOT_FOUND,
-]);
-
-function slackRefused(
-  failure: WorkspaceCallFailure,
-  cause: FailureFacts | undefined,
-): FailureFacts {
-  return { ...(cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }), refusal: failure };
-}
-
-function notManaged(dependencies: WorkspacesDependencies, workspaceId: string): boolean {
-  const workspace = dependencies.tasks.view().workspaces.find((each) => each.id === workspaceId);
-
-  return workspace !== undefined && !managesWorkspace(workspace);
 }
 
 const KEPT_WORKSPACES = 16;
@@ -820,40 +788,6 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
   return Effect.gen(function* () {
     const { kernel, client } = dependencies;
 
-    const slackChannels = yield* heldFetch<typeof LIVE_READ.SLACK_CHANNELS, string>({
-      kept: keptWorkspaceRead(
-        dependencies,
-        "slack-channels",
-        Schema.Array(slackListedChannelSchema),
-        (channels: readonly SlackListedChannel[]) => channels,
-        (kept): readonly SlackListedChannel[] => kept,
-      ),
-      empty: NO_KEYS_HELD,
-      path: (workspaceId) => [workspaceId],
-      gate,
-      focus: dependencies.focus,
-      fetch: (workspaceId) =>
-        gate()
-          ? Effect.flatMap(served(client.workspaces.slackBot(workspaceId)), (read) => {
-              if (!read.ok) return Effect.fail(slackRefused(read.failure, read.cause));
-
-              if (read.answer.team === undefined) return Effect.succeed(Option.some([]));
-
-              if (read.answer.channels === undefined && notManaged(dependencies, workspaceId)) {
-                return Effect.fail(slackRefused(WORKSPACE_CALL_FAILURE.NOT_PERMITTED, undefined));
-              }
-
-              return Effect.succeed(
-                Option.fromNullishOr(read.answer.channels).pipe(
-                  Option.map((channels) => channels.map(listedChannel)),
-                ),
-              );
-            })
-          : Effect.succeed(Option.none()),
-      refuses: (cause) => cause.refusal !== undefined && SLACK_DENIED.has(cause.refusal),
-      tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_SLACK_CHANNELS_FOLLOW),
-    });
-
     const integrations = yield* heldWorkspaceIntegrations({
       reachesWorkspace: (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
       seal: (workspaceId, userId, poll, after) =>
@@ -882,12 +816,11 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
       accountId: dependencies.accountId,
       gate,
       pool: dependencies.pool,
-      slackMoved: (workspaceId) => slackChannels.wake((held) => held === workspaceId),
       tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_INTEGRATIONS_FOLLOW),
       held: dependencies.held,
     });
 
-    return { slackChannels, integrations };
+    return { integrations };
   });
 }
 
@@ -1397,17 +1330,15 @@ function workspaceConnectionActs({
 
 function workspaceSettingActs(
   { dependencies, served, gate }: WorkspacesReach,
-  { integrated, tokens }: WorkspaceParts,
+  { tokens }: WorkspaceParts,
 ): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
   | "WORKSPACE_SLACK_BOT_NOTIFICATIONS"
   | "WORKSPACE_SLACK_BOT_REPOSITORY"
-  | "WORKSPACE_SLACK_BOT_CHANNEL"
   | "WORKSPACE_TOKEN_REPOSITORY_SET"
   | "WORKSPACE_APP_REPOSITORY_SET"
 > {
   const { client } = dependencies;
-  const { slackChannels } = integrated;
 
   return {
     WORKSPACE_SLACK_BOT_NOTIFICATIONS: declaredWrite(
@@ -1432,24 +1363,6 @@ function workspaceSettingActs(
         gate()
           ? Effect.map(served(client.workspaces.slackBotRepository(repository)), slackBotOf)
           : Effect.succeed(WORKSPACE_UNANSWERED),
-      ),
-      { answered: workspaceAnswered("slackBot") },
-    ),
-    WORKSPACE_SLACK_BOT_CHANNEL: declaredWrite(
-      dependencies.pool,
-      slackBotChannel(
-        (channel) =>
-          gate()
-            ? Effect.map(served(client.workspaces.slackBotChannel(channel)), slackBotOf)
-            : Effect.succeed(WORKSPACE_UNANSWERED),
-        ({ workspaceId }, answer) => {
-          if (!("slackBot" in answer)) return Effect.void;
-          const { channels } = answer.slackBot;
-
-          return channels === undefined
-            ? slackChannels.wake((held) => held === workspaceId)
-            : slackChannels.answered(workspaceId, channels.map(listedChannel));
-        },
       ),
       { answered: workspaceAnswered("slackBot") },
     ),
@@ -1882,7 +1795,7 @@ function workspaceFollowActs({
   billingUsage,
 }: WorkspaceParts): HostActTable<typeof WORKSPACE_FOLLOWS> {
   const { membersReads, invitationsReads } = people;
-  const { integrations, slackChannels } = integrated;
+  const { integrations } = integrated;
   const { tokenRepositories } = tokens;
 
   return {
@@ -1901,10 +1814,6 @@ function workspaceFollowActs({
     WORKSPACE_ENVIRONMENT_FOLLOW: {
       hold: ({ workspaceId }) => environment.held.hold(workspaceId),
       retry: ({ workspaceId }) => environment.held.retry(workspaceId),
-    },
-    WORKSPACE_SLACK_CHANNELS_FOLLOW: {
-      hold: ({ workspaceId }) => slackChannels.hold(workspaceId),
-      retry: ({ workspaceId }) => slackChannels.retry(workspaceId),
     },
     WORKSPACE_SANDBOX_SETUP_FOLLOW: {
       hold: ({ workspaceId }) => sandbox.setup.hold(workspaceId),
@@ -2006,7 +1915,6 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     open: Effect.gen(function* () {
       yield* tokens.tokenRepositories.open;
       yield* integrated.integrations.open;
-      yield* integrated.slackChannels.open;
       yield* sandbox.open;
       yield* environment.held.open;
       yield* personMachines.open;
@@ -2027,7 +1935,6 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* list.photosReset;
       yield* tokens.tokenRepositories.end;
       yield* integrated.integrations.end;
-      yield* integrated.slackChannels.end;
       yield* sandbox.end;
       yield* environment.held.end;
       yield* personMachines.end;
