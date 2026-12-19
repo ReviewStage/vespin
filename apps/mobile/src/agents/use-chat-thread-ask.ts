@@ -1,8 +1,13 @@
 import type { InboxRow } from "@repo/features/inbox-digest";
-import { knownAsk, readersItem } from "@repo/features/inbox-list-model";
+import {
+  agentHolder,
+  type InboxAnyHolder,
+  knownAsk,
+  readersItem,
+} from "@repo/features/inbox-list-model";
 import { INBOX_ASK, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskMessage, chatAskOf } from "@repo/features/manager-chat-ask";
-import { selectInboxReader } from "@repo/host/app-state-reads";
+import { holderAgentOf, selectInboxReader } from "@repo/host/app-state-reads";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
@@ -10,6 +15,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { useSendsDrawnOnRows } from "../inbox/use-thread-answer.js";
+import { useAgentRowsOf } from "../tasks/task-windows.js";
 
 function asksReader(row: InboxRow, readerId: string | undefined): boolean {
   const asking = openAskOf(row.digest.openAsks);
@@ -24,15 +30,20 @@ function asksReader(row: InboxRow, readerId: string | undefined): boolean {
 }
 
 export function useManagerAskRows(agentId: string | undefined): ReadonlyMap<string, InboxRow> {
-  return useManagerAskRowsRead(agentId).rows;
+  return useManagerAsksRead(agentId, undefined).rows;
 }
 
-interface ManagerAskRowsRead {
+interface ManagerAsksRead {
   readonly rows: ReadonlyMap<string, InboxRow>;
+  readonly asking: ReadonlyMap<string, InboxRow>;
+  readonly holderOf: (itemId: string) => InboxAnyHolder | undefined;
   readonly read: boolean;
 }
 
-function useManagerAskRowsRead(agentId: string | undefined): ManagerAskRowsRead {
+export function useManagerAsksRead(
+  agentId: string | undefined,
+  readerId: string | undefined,
+): ManagerAsksRead {
   const reach = useMemo(
     (): InboxReach | undefined =>
       agentId === undefined ? undefined : { kind: INBOX_REACH.AGENT, agentId },
@@ -41,50 +52,33 @@ function useManagerAskRowsRead(agentId: string | undefined): ManagerAskRowsRead 
 
   const { groups: rawGroups, read } = useInboxGroupsRead(undefined, reach);
   const groups = useSendsDrawnOnRows(rawGroups);
+  const agentIds = useMemo(() => (agentId === undefined ? [] : [agentId]), [agentId]);
+  const [listed] = useAgentRowsOf(agentIds);
 
-  const rows = useMemo(() => {
-    const byMessage = new Map<string, InboxRow>();
+  return useMemo(() => {
+    const rows = new Map<string, InboxRow>();
+    const asking = new Map<string, InboxRow>();
+    const holders = new Map<string, InboxAnyHolder>();
+
+    let own: InboxAnyHolder | undefined =
+      listed === undefined ? undefined : agentHolder(holderAgentOf(listed));
 
     for (const group of reach === undefined ? [] : groups) {
-      for (const item of group.items) {
-        const message = item.agentId === agentId ? chatAskMessage(item) : undefined;
+      if ("agent" in group.holder && group.holder.agent.id === agentId) own = group.holder;
 
-        if (message !== undefined) byMessage.set(message, item);
+      for (const item of group.items) {
+        if (item.agentId !== agentId) continue;
+        holders.set(item.id, group.holder);
+        const message = chatAskMessage(item);
+
+        if (message !== undefined) rows.set(message, item);
+
+        if (asksReader(item, readerId)) asking.set(item.id, item);
       }
     }
 
-    return byMessage;
-  }, [groups, agentId, reach]);
-
-  return { rows, read };
-}
-
-export function useAskingRows(
-  agentId: string | undefined,
-  readerId: string | undefined,
-): ReadonlyMap<string, InboxRow> {
-  const reach = useMemo(
-    (): InboxReach | undefined =>
-      agentId === undefined ? undefined : { kind: INBOX_REACH.AGENT, agentId },
-    [agentId],
-  );
-
-  const { groups: rawGroups } = useInboxGroupsRead(undefined, reach);
-  const groups = useSendsDrawnOnRows(rawGroups);
-
-  return useMemo(
-    () =>
-      new Map(
-        (reach === undefined ? [] : groups).flatMap((group) =>
-          group.items.flatMap((item) =>
-            item.agentId === agentId && asksReader(item, readerId)
-              ? [[item.id, item] as const]
-              : [],
-          ),
-        ),
-      ),
-    [groups, agentId, reach, readerId],
-  );
+    return { rows, asking, holderOf: (itemId) => holders.get(itemId) ?? own, read };
+  }, [groups, agentId, reach, readerId, read, listed]);
 }
 
 export interface ChatThreadAskRead {
@@ -99,8 +93,8 @@ export interface ChatThreadAskRead {
 }
 
 export function useChatThreadAsk(agentId: string, messages: readonly string[]): ChatThreadAskRead {
-  const { rows, read } = useManagerAskRowsRead(agentId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const { rows, read } = useManagerAsksRead(agentId, readerId);
 
   const messageId = useMemo(
     () =>

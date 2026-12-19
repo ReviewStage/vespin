@@ -837,7 +837,7 @@ export function inboxHoldingsWithOlder<Item extends InboxFields & OrderedItem = 
 
 const namedAgents = new WeakMap<ListedAgent, InboxHolderAgent>();
 
-function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
+export function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
   const kept = namedAgents.get(agent);
 
   if (kept !== undefined) return kept;

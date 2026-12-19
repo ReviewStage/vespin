@@ -171,15 +171,29 @@ export function useThreadMessages(
 
 const NO_THREADS_MESSAGES: ReadonlyMap<string, readonly InboxMessage[]> = new Map();
 
+interface ThreadsMessagesRead {
+  readonly byThread: ReadonlyMap<string, readonly InboxMessage[]>;
+  readonly read: boolean;
+}
+
+const NO_THREADS_READ: ThreadsMessagesRead = { byThread: NO_THREADS_MESSAGES, read: true };
+
+const THREADS_READING: ThreadsMessagesRead = { byThread: NO_THREADS_MESSAGES, read: false };
+
 export function useThreadsMessages(
   threadIds: readonly string[],
 ): ReadonlyMap<string, readonly InboxMessage[]> {
+  return useThreadsMessagesRead(threadIds).byThread;
+}
+
+export function useThreadsMessagesRead(threadIds: readonly string[]): ThreadsMessagesRead {
   const source = useInboxRowsSource();
   const standing = useStanding(source);
   const messages = standing === undefined ? undefined : source.messages();
+  const asked = threadIds.length > 0;
 
   const kept = useWindow((q) =>
-    threadIds.length === 0 || messages === undefined
+    !asked || messages === undefined
       ? undefined
       : q
           .from({ message: messages })
@@ -189,16 +203,21 @@ export function useThreadsMessages(
   const rows = kept.status === WINDOW_READ.ROWS && kept.settled ? kept.rows : undefined;
 
   return useMemo(() => {
-    if (rows === undefined) return NO_THREADS_MESSAGES;
+    if (!asked) return NO_THREADS_READ;
+
+    if (rows === undefined) return THREADS_READING;
     const byThread = new Map<string, ThreadMessage[]>();
 
     for (const row of rows)
       byThread.set(row.threadId, [...(byThread.get(row.threadId) ?? []), row]);
 
-    return new Map(
-      [...byThread].map(([threadId, held]) => [threadId, threadOfRows(held)] as const),
-    );
-  }, [rows]);
+    return {
+      byThread: new Map(
+        [...byThread].map(([threadId, held]) => [threadId, threadOfRows(held)] as const),
+      ),
+      read: true,
+    };
+  }, [asked, rows]);
 }
 
 const NONE_SEARCHED: ReadonlyMap<string, readonly string[]> = new Map();
