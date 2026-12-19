@@ -61,6 +61,8 @@ export const WORKSPACE_READ_FAILED = {
 
 export const LEAVE_WORDS = {
   PRESS: "Leave",
+  LABEL: "Leave workspace",
+  OWNER_HINT: "Transfer ownership before leaving.",
   RUNNING: "Leaving",
   QUESTION: (name: string) => `Leave ${name}?`,
   VERB: (name: string) => `Leave ${name}`,
@@ -77,8 +79,6 @@ export const LEAVE_WORDS = {
   OWNER: "You're its owner. Make an admin the owner first, then you can leave.",
   OWNER_NO_ADMIN:
     "You're its owner. Make a member an admin, then make them the owner, and you can leave.",
-  OWNER_ALONE:
-    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it.",
   OWNER_ALONE_ELSEWHERE:
     "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it on the desktop or the web.",
   OWN: (name: string | undefined) =>

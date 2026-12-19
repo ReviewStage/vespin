@@ -415,12 +415,9 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
             </ListSection>
           ) : null}
           {personal || owner ? null : (
-            <ListSection
-              footer={leave.refusal ?? LEAVE_WORDS.LINE}
-              footerTone={footerToneOf(leave.refusal)}
-            >
+            <ListSection footer={leave.refusal} footerTone={footerToneOf(leave.refusal)}>
               <ActionRow
-                label={LEAVE_WORDS.VERB(workspace.name)}
+                label={LEAVE_WORDS.LABEL}
                 destructive
                 centered
                 onPress={() => setAsking({ kind: ASKING.LEAVE })}

@@ -62,6 +62,7 @@ import {
   Stack,
   TEXT_FIELD_AUTO_COMPLETE,
   TextField,
+  Tooltip,
   useConfirmDialog,
   useFilePicker,
   useMenu,
@@ -409,14 +410,7 @@ function MemberLeave({
 
   return (
     <>
-      <SettingsRow
-        label={
-          <>
-            Leave <ReplayMask>{workspace.name}</ReplayMask>
-          </>
-        }
-        description={LEAVE_WORDS.LINE}
-      >
+      <SettingsRow label={LEAVE_WORDS.LABEL}>
         {() => (
           <Button
             variant={BUTTON_VARIANT.DANGER_OUTLINE}
@@ -424,7 +418,7 @@ function MemberLeave({
             busyLabel={LEAVE_WORDS.RUNNING}
             onClick={leave.ask}
           >
-            Leave
+            {LEAVE_WORDS.PRESS}
           </Button>
         )}
       </SettingsRow>
@@ -529,8 +523,6 @@ function OwnerLeave({
 
   const [chosenId, setChosenId] = useState<string>();
   const heir = admins.find((each) => each.userId === chosenId) ?? admins[0];
-  const alone = members !== undefined && "items" in members && members.items.length === 1;
-  const stuck = alone ? LEAVE_WORDS.OWNER_ALONE : LEAVE_WORDS.OWNER_NO_ADMIN;
 
   const transferAct = useConfirmAct(transferring, {
     send: () =>
@@ -549,26 +541,26 @@ function OwnerLeave({
 
   return (
     <>
-      <SettingsRow
-        label={
+      <SettingsRow label={LEAVE_WORDS.LABEL}>
+        {() => (
           <>
-            Leave <ReplayMask>{workspace.name}</ReplayMask>
+            {heir === undefined ? null : (
+              <Button
+                variant={BUTTON_VARIANT.OUTLINE}
+                busy={transfer.busy}
+                busyLabel={TRANSFER_WORDS.RUNNING}
+                onClick={() => transfer.ask()}
+              >
+                {TRANSFER_WORDS.VERB}
+              </Button>
+            )}
+            <Tooltip label={LEAVE_WORDS.OWNER_HINT}>
+              <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} disabled focusableWhenDisabled>
+                {LEAVE_WORDS.PRESS}
+              </Button>
+            </Tooltip>
           </>
-        }
-        description={heir === undefined ? stuck : LEAVE_WORDS.OWNER}
-      >
-        {() =>
-          heir === undefined ? null : (
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              busy={transfer.busy}
-              busyLabel={TRANSFER_WORDS.RUNNING}
-              onClick={() => transfer.ask()}
-            >
-              {TRANSFER_WORDS.VERB}
-            </Button>
-          )
-        }
+        )}
       </SettingsRow>
       {heir === undefined ? null : (
         <ConfirmDialog open confirm={transfer} {...transferAsk(workspace, undefined)}>
@@ -624,14 +616,7 @@ function WorkspaceDelete({
 
   return (
     <>
-      <SettingsRow
-        label={
-          <>
-            Delete <ReplayMask>{workspace.name}</ReplayMask>
-          </>
-        }
-        description={DELETE_WORDS.LINE}
-      >
+      <SettingsRow label={DELETE_WORDS.VERB}>
         {() => (
           <Button
             variant={BUTTON_VARIANT.DANGER_OUTLINE}
