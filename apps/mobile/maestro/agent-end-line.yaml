@@ -20,7 +20,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-end-continue
-- assertVisible: "Failed: the conversation was too long for the model"
+- assertVisible: "Run stopped: the conversation was too long for the model."
 - assertVisible: "Continue in new agent"
 - launchApp:
     clearState: true
@@ -55,7 +55,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-end-try-again
-- assertVisible: "Failed: the sandbox or checkout failed"
+- assertVisible: "Run stopped: the sandbox or checkout failed."
 - assertVisible: "Try again"
 - launchApp:
     clearState: true
@@ -68,7 +68,7 @@ env:
     commands:
       - setOrientation: LANDSCAPE_LEFT
 - extendedWaitUntil:
-    visible: "Failed: the agent never started"
+    visible: "Run stopped: the agent never started."
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000

@@ -9,13 +9,14 @@ import {
   type AgentFailure,
   type HostAsleep,
 } from "@repo/features/agent-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { installShownFailureReporter } from "../failure-report.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
-import { AgentEndRow, TryAgainPress } from "./agent-end-row.js";
+import { AgentEndRemedy, AgentEndRow, TryAgainPress } from "./agent-end-row.js";
 
 const mounted: Root[] = [];
 
@@ -60,7 +61,6 @@ function mountFailedTurn(failure: AgentFailure): HTMLElement {
         ended: { words: "Failed", failed: true, failure },
         endReason: undefined,
         keyProvider: undefined,
-        onOpenApiKeys: undefined,
         about: { agentId: "agent-fixture", turnId: `turn-${failure}` },
         press: null,
       }),
@@ -152,7 +152,6 @@ function mountSandboxFailure(hostAsleep: HostAsleep | undefined): HTMLElement {
         ended,
         endReason: endLineReason(failure),
         keyProvider: undefined,
-        onOpenApiKeys: undefined,
         about: { agentId: "agent-fixture", turnId: "turn-fixture" },
         press:
           press === END_LINE_PRESS.TRY_AGAIN
@@ -169,13 +168,67 @@ test.each([
   [
     "a host VM agent whose Mac is offline",
     { host: "Studio Mac" },
-    "Failed: Studio Mac is asleep or offline",
+    "Run stopped: Studio Mac is asleep or offline.",
   ],
-  ["a cloud agent whose sandbox failed", undefined, "Failed: the sandbox or checkout failed"],
+  ["a cloud agent whose sandbox failed", undefined, "Run stopped: the sandbox or checkout failed."],
 ] as const)("%s ends on its failure line with Try again", (_, hostAsleep, words) => {
   const container = mountSandboxFailure(hostAsleep);
   const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
 
   assert.ok(container.textContent?.includes(words), container.textContent ?? "");
   assert.ok(buttons.includes("Try again"), buttons.join(", "));
+});
+
+test("a refused key docks its Connect press above the box, and the transcript row offers none", () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  mounted.push(root);
+
+  const failure = AGENT_FAILURE.PROVIDER_KEY;
+  const ended = endLineParts(AGENT_STATUS.FAILED, failure);
+
+  assert.ok(ended);
+
+  const shared = {
+    ended,
+    endReason: endLineReason(failure),
+    keyProvider: MODEL_PROVIDER.ANTHROPIC,
+  };
+
+  act(() =>
+    root.render(
+      createElement(
+        "div",
+        null,
+        createElement(
+          "section",
+          { "data-row": "" },
+          createElement(AgentEndRow, {
+            ...shared,
+            about: { agentId: "agent-fixture", turnId: "turn-fixture" },
+            press: null,
+          }),
+        ),
+        createElement(
+          "section",
+          { "data-strip": "" },
+          createElement(AgentEndRemedy, { ...shared, onOpenApiKeys: () => {} }),
+        ),
+      ),
+    ),
+  );
+
+  const presses = (selector: string) =>
+    [...(container.querySelector(selector)?.querySelectorAll("button") ?? [])].map(
+      (button) => button.textContent,
+    );
+
+  expect(container.querySelector("[data-row]")?.textContent).toContain(
+    "Run stopped: your API key was refused or cannot be read.",
+  );
+  expect(presses("[data-row]")).not.toContain("Connect Claude");
+  expect(container.querySelector("[data-strip]")?.textContent).toContain(
+    "Your API key was refused or cannot be read.",
+  );
+  expect(presses("[data-strip]")).toContain("Connect Claude");
 });

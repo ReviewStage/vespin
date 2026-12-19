@@ -312,7 +312,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           said: [SNAPSHOT, text],
           status: AGENT_STATUS.FAILED,
           ended:
-            "Failed: the plan paying for this agent can't be read; its starter connects it again in Settings",
+            "Run stopped: the plan paying for this agent can't be read; its starter connects it again in Settings.",
         });
         assert.deepEqual(
           [resent.status, retried.status],

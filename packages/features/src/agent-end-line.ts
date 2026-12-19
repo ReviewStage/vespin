@@ -2,6 +2,7 @@ import {
   endLineContinues,
   endLineOffersContinue,
   failedLineWords,
+  failedReasonWords,
 } from "./agent-continue-model.js";
 import {
   hostAsleepWords,
@@ -24,8 +25,11 @@ import { FAILURE_REASON, type FailureReason } from "./failure-remedy.js";
 
 export const RETRY_LINE = "Try again";
 
+export const WORK_KEPT_WORDS = "Your messages and branch are kept.";
+
 export interface EndLineParts {
   readonly words: string;
+  readonly reason?: string | undefined;
   readonly failed: boolean;
   readonly failure?: AgentFailure | undefined;
   readonly unstarted?: DeviceLaunchUnstarted | undefined;
@@ -71,6 +75,7 @@ export function endLineParts(
 
       return {
         words: failedLineWords(failure, starter, continuable, runtime),
+        reason: failedReasonWords(failure, starter, continuable, runtime),
         failed: true,
         failure,
       };

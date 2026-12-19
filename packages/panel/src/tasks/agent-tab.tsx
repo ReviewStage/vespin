@@ -289,7 +289,7 @@ import {
 import { type AgentBox, useAgentBox } from "./agent-box.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { AgentComposerDock, boxTakesWords } from "./agent-composer-dock.js";
-import { AgentEndRow, useTurnEndSaid } from "./agent-end-row.js";
+import { AgentEndRemedy, AgentEndRow, useTurnEndSaid } from "./agent-end-row.js";
 import { useForwardToast } from "./agent-forward.js";
 import { GoalConditions, GoalDock, GoalNoticeView } from "./agent-goal.js";
 import { useCallRoute } from "./agent-machines.js";
@@ -2409,7 +2409,6 @@ function AgentTranscriptView({
   endReason = FAILURE_REASON.OTHER,
   keyProvider,
   noticeHarness,
-  onOpenApiKeys,
   onRetry,
   onOlder,
   loadingOlder = false,
@@ -2429,6 +2428,7 @@ function AgentTranscriptView({
   failureAbout,
   replay,
   endPress,
+  endNote,
   endTrail,
   signIn,
   bringIn,
@@ -2459,7 +2459,6 @@ function AgentTranscriptView({
   endReason?: FailureReason;
   keyProvider?: ModelProvider | undefined;
   noticeHarness?: Harness | undefined;
-  onOpenApiKeys?: (() => void) | undefined;
   onRetry: () => void;
   onOlder?: (() => void) | undefined;
   loadingOlder?: boolean;
@@ -2479,6 +2478,7 @@ function AgentTranscriptView({
   failureAbout?: FailureAbout | undefined;
   replay?: ReplayPlace | undefined;
   endPress?: ReactNode;
+  endNote?: string | undefined;
   endTrail?: ReactNode;
   signIn?: GitHubSignInDoors | undefined;
 }): React.JSX.Element | null {
@@ -2702,9 +2702,9 @@ function AgentTranscriptView({
                       ended={ended}
                       endReason={endReason}
                       keyProvider={keyProvider}
-                      onOpenApiKeys={onOpenApiKeys}
                       about={failureAbout ?? { agentId, taskId }}
                       press={endPress}
+                      note={endNote}
                     />
                   ))}
               {endTrail}
@@ -2878,9 +2878,9 @@ function AgentTranscriptView({
               ended={ended}
               endReason={endReason}
               keyProvider={keyProvider}
-              onOpenApiKeys={onOpenApiKeys}
               about={failureAbout ?? { agentId, taskId }}
               press={endPress}
+              note={endNote}
               centered
             />
           )}
@@ -2918,6 +2918,7 @@ function AgentTabView({
   run,
   replay,
   endPress,
+  endNote,
   endTrail,
   closedRemedy,
   continuedNote,
@@ -2952,6 +2953,7 @@ function AgentTabView({
   starter?: string | undefined;
   readerId?: string | undefined;
   endPress?: ReactNode;
+  endNote?: string | undefined;
   endTrail?: ReactNode;
   closedRemedy?: ReactNode;
   continuedNote?: ReactNode;
@@ -3136,6 +3138,28 @@ function AgentTabView({
 
   const name = agentName(agent, models);
   const keyProvider = providerOf(agent.model);
+
+  const ended =
+    transcript.pages === 0 || standing.working || booting
+      ? undefined
+      : endLineParts(
+          standing.status,
+          standing.failure,
+          starter,
+          continuable,
+          transcript.hostLost,
+          transcript.launchStopped === undefined
+            ? undefined
+            : {
+                step: transcript.launchStopped,
+                runtime: agent.runtime,
+                unstarted: transcript.launchUnstarted,
+              },
+          transcript.hostAsleep,
+          agent.runtime,
+        );
+
+  const openApiKeys = onOpenApiKeys === undefined ? undefined : () => onOpenApiKeys(keyProvider);
   const noticeHarness = noticeHarnessOf(agent.runtime, agent.model);
   const tab = useRef<HTMLElement>(null);
   useReplySaid({
@@ -3327,35 +3351,12 @@ function AgentTabView({
                                         ? composer.rewoundAt
                                         : (agentWorkingSince(lines) ?? startedAt)
                                   }
-                                  ended={
-                                    transcript.pages === 0 || standing.working || booting
-                                      ? undefined
-                                      : endLineParts(
-                                          standing.status,
-                                          standing.failure,
-                                          starter,
-                                          continuable,
-                                          transcript.hostLost,
-                                          transcript.launchStopped === undefined
-                                            ? undefined
-                                            : {
-                                                step: transcript.launchStopped,
-                                                runtime: agent.runtime,
-                                                unstarted: transcript.launchUnstarted,
-                                              },
-                                          transcript.hostAsleep,
-                                          agent.runtime,
-                                        )
-                                  }
+                                  ended={ended}
                                   endReason={endLineReason(standing.failure, starter)}
                                   keyProvider={keyProvider}
                                   noticeHarness={noticeHarness}
-                                  onOpenApiKeys={
-                                    onOpenApiKeys === undefined
-                                      ? undefined
-                                      : () => onOpenApiKeys(keyProvider)
-                                  }
                                   endPress={endPress}
+                                  endNote={endNote}
                                   endTrail={endTrail}
                                   signIn={signIn}
                                   onRetry={transcript.onRetry}
@@ -3423,6 +3424,14 @@ function AgentTabView({
             />
           )}
         </AgentPicturesProvider>
+        {readOnly ? null : (
+          <AgentEndRemedy
+            ended={ended}
+            endReason={endLineReason(standing.failure, starter)}
+            keyProvider={keyProvider}
+            onOpenApiKeys={openApiKeys}
+          />
+        )}
         {readOnly ? null : (
           <AgentComposerDock
             agent={agent}
@@ -3597,7 +3606,7 @@ function AgentTabBody({
       }),
   });
 
-  const { unarchive, endPress, endTrail, continuedNote, closedRemedy, continuable } =
+  const { unarchive, endPress, endNote, endTrail, continuedNote, closedRemedy, continuable } =
     useAgentEndDoors({
       agent,
       control,
@@ -3664,6 +3673,7 @@ function AgentTabBody({
           message: (message) => <SourceMessage message={message} readerId={control.me} />,
         })}
         endPress={endPress}
+        endNote={endNote}
         continuable={continuable}
         endTrail={endTrail}
         continuedNote={continuedNote}

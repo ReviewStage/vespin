@@ -82,14 +82,34 @@ export function settledFailure(agent: {
 
 const FAILED_UNSAID = "the run ended without saying why";
 
+function failedReason(
+  failure: AgentFailure | undefined,
+  starter: string | undefined,
+  continuable: boolean,
+  runtime: AgentRuntime | undefined,
+): string {
+  const words =
+    failure === undefined ? undefined : agentFailureWords(failure, starter, continuable, runtime);
+
+  return words ?? FAILED_UNSAID;
+}
+
 export function failedLineWords(
   failure: AgentFailure | undefined,
   starter: string | undefined,
   continuable: boolean,
   runtime?: AgentRuntime,
 ): string {
-  const words =
-    failure === undefined ? undefined : agentFailureWords(failure, starter, continuable, runtime);
+  return `Run stopped: ${failedReason(failure, starter, continuable, runtime)}.`;
+}
 
-  return `Failed: ${words ?? FAILED_UNSAID}`;
+export function failedReasonWords(
+  failure: AgentFailure | undefined,
+  starter: string | undefined,
+  continuable: boolean,
+  runtime?: AgentRuntime,
+): string {
+  const reason = failedReason(failure, starter, continuable, runtime);
+
+  return `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`;
 }
