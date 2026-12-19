@@ -112,7 +112,7 @@ export interface PageVersionAsk extends PageAsk {
   readonly version: number;
 }
 
-const versions = pageAsks<PageVersionAsk>();
+const versions = heldAsks<PageVersionAsk>((ask) => ask.pageId);
 
 export function askPageVersion(pageId: string, version: number): void {
   versions.ask({ pageId, version });
@@ -123,5 +123,5 @@ export function settlePageVersion(ask: PageVersionAsk): void {
 }
 
 export function usePageVersionAsk(pageId: string): PageVersionAsk | undefined {
-  return versions.use(pageId);
+  return versions.use([pageId]);
 }

@@ -92,10 +92,29 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("a link an agent sen
         ),
       );
 
-      const link = `${home}/agent/${manager.id}/page/${page.id}?comment=${randomUUID()}`;
+      const started = yield* startPageCommentThread(
+        { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: sender.userId },
+        {
+          clientKey: randomUUID(),
+          page: { id: page.id, version: 1 },
+          words: "Ship Friday?",
+          attachments: [],
+        },
+      );
+
+      const threadId =
+        "answer" in started && "thread" in started.answer ? started.answer.thread.id : "";
+
+      const link = `${home}/agent/${manager.id}/page/${page.id}?comment=${threadId}`;
       const sent = `See [@Comment](${link}).`;
 
       expect(yield* checkedLinks(sender, sent)).toEqual(Result.succeed(sent));
+
+      const missing = `${home}/agent/${manager.id}/page/${page.id}?comment=${randomUUID()}`;
+
+      expect(missedLinks(yield* checkedLinks(sender, `See [@Comment](${missing}).`))).toContain(
+        `\`${missing}\``,
+      );
     }),
   );
 

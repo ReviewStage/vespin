@@ -206,7 +206,7 @@ const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestina
 
     if (
       read.kind === LINK_DESTINATION.COMMENT &&
-      !(yield* commentStands(sender, read.threadId, read.taskId))
+      !(yield* commentStands(sender, read.threadId, "taskId" in read ? read.taskId : null))
     ) {
       return Result.fail(LINK_MISS.COMMENT);
     }

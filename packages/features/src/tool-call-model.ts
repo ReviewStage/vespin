@@ -1772,8 +1772,12 @@ export function placeOfCommentTarget(
   target: Extract<ToolTarget, { readonly kind: typeof TOOL_TARGET.COMMENT }>,
 ): LinkDestination {
   const taskId = target.task;
+  const on = target.page === undefined ? undefined : { pageId: target.page };
 
-  if (target.thread !== undefined) return commentPlace(taskId, target.thread, target.page);
+  const thread =
+    target.thread === undefined ? undefined : commentPlace({ taskId }, target.thread, on);
+
+  if (thread !== undefined) return thread;
 
   return target.page === undefined
     ? { kind: LINK_DESTINATION.TASK, taskId }
