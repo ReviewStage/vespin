@@ -58,6 +58,7 @@ import * as Sentry from "@sentry/node";
 import { ConfigProvider, Duration, Effect, Exit, Layer, Option } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import type { PlatformError } from "effect/PlatformError";
 import { ChildProcess } from "effect/process";
 
 const VERSION = process.env.APP_HOST_VERSION ?? "0.0.0";
@@ -601,7 +602,9 @@ const vmsReleased = <E, R>(released: Effect.Effect<void, E, R>) =>
 
 type HostServices = Layer.Success<typeof nodeServices>;
 
-function main(argv: readonly string[]): Effect.Effect<number, unknown, HostServices> {
+function main(
+  argv: readonly string[],
+): Effect.Effect<number, string | PlatformError, HostServices> {
   const [command, ...rest] = argv;
 
   if (appRefusesCommand(realInstallFolder(), command)) {
