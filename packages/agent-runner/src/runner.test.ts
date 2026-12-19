@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { HookCallbackMatcher } from "@anthropic-ai/claude-agent-sdk";
 import { expect, it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Cause, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
@@ -302,8 +303,10 @@ it.effect.each([
       assert.ok(!options.allowedTools?.includes("mcp__linear"));
       assert.ok(!options.allowedTools?.includes("mcp__connections"));
 
+      const preToolUse: readonly HookCallbackMatcher[] = options.hooks?.PreToolUse ?? [];
+
       for (const handed of ["mcp__linear__list_issues", "mcp__connections__call_tool"]) {
-        const integrationHook = options.hooks?.PreToolUse?.find(
+        const integrationHook: HookCallbackMatcher | undefined = preToolUse.find(
           (matcher) => matcher.matcher !== undefined && new RegExp(matcher.matcher).test(handed),
         );
 
