@@ -307,7 +307,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           id: SETTINGS_SECTION.LEAVE,
           label: LEAVE_WORDS.LABEL,
           page: SETTINGS_VIEW.WORKSPACE,
-          haystack: [LEAVE_WORDS.LABEL, "leave quit exit workspace"],
+          haystack: [LEAVE_WORDS.LABEL, input.workspace.name, "leave quit exit workspace"],
         }
       : undefined,
     input.workspace !== undefined &&
