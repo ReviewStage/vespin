@@ -889,6 +889,18 @@ function failureWords(failure: { readonly _tag: string }): string {
   return isSandboxError(failure) ? failure.message : failureKind(failure);
 }
 
+const SANDBOX_CHECKOUT_REFUSALS: readonly string[] = [
+  REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE,
+  REPOSITORY_REFUSAL.SANDBOX_REFUSED,
+  REPOSITORY_REFUSAL.CHECKOUT_FAILED,
+];
+
+function sandboxFailed(failure: { readonly _tag: string }): boolean {
+  if (!(failure instanceof CheckoutRefused)) return isSandboxError(failure);
+
+  return SANDBOX_CHECKOUT_REFUSALS.some((refusal) => failure.reason.startsWith(refusal));
+}
+
 function namedOutcome(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) return failure.reason === CODER_REFUSAL.NOT_REACHABLE;
 
@@ -2589,7 +2601,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           const turnFailure =
             refused?.failure === TURN_FAILURE.PLAN_LIMIT
               ? TURN_FAILURE.PLAN_LIMIT
-              : isSandboxError(failure)
+              : sandboxFailed(failure)
                 ? TURN_FAILURE.SANDBOX
                 : TURN_FAILURE.MODEL;
 
