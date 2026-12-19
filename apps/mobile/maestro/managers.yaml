@@ -321,6 +321,7 @@ env:
     element:
       id: "manager-repositories"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - tapOn:
     id: "manager-repositories"
