@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { agentViewer } from "../../schemas/agent-viewer.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import { getTestDB, joinWorkspace, openAccount, openWorkspace } from "../../testing/index.js";
@@ -29,19 +30,35 @@ const openTask = Effect.gen(function* () {
     name: "Checkout",
   });
 
-  const started = yield* createAgent(starter, {
-    taskId,
-    descriptionSnapshot: "# Checkout",
-    prompt: null,
-    idempotencyKey: randomUUID(),
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    repository: "acme/shop",
-    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-  });
+  const startAgent = Effect.suspend(() =>
+    Effect.map(
+      createAgent(starter, {
+        taskId,
+        descriptionSnapshot: "# Checkout",
+        prompt: null,
+        idempotencyKey: randomUUID(),
+        model: "anthropic/claude-opus-5.5",
+        effort: "high",
+        repository: "acme/shop",
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      }),
+      (started) => Option.getOrThrow(started).agent.id,
+    ),
+  );
 
-  return { starter, teammate, outsider, taskId, agentId: Option.getOrThrow(started).agent.id };
+  const agentId = yield* startAgent;
+  const otherId = yield* startAgent;
+
+  return { starter, teammate, outsider, taskId, agentId, otherId };
 });
+
+const keptAgentsOf = (userId: string) =>
+  Database.use((db) =>
+    db
+      .select({ agentId: agentViewer.agentId })
+      .from(agentViewer)
+      .where(eq(agentViewer.userId, userId)),
+  ).pipe(Effect.map((rows) => rows.map((row) => row.agentId)));
 
 const viewersOf = (userId: string, agentId: string) =>
   Effect.map(
@@ -97,6 +114,17 @@ it.layer(getTestDB())("the members viewing an agent", (it) => {
         );
 
         expect(yield* viewersOf(starter, agentId)).toEqual(Option.some([]));
+      }),
+    );
+
+    it.effect("lets go of the reader's lapsed viewing of another agent when it views one", () =>
+      Effect.gen(function* () {
+        const { starter, agentId, otherId } = yield* openTask;
+        yield* viewAgent(starter, agentId);
+        yield* TestClock.adjust(Duration.millis(AGENT_VIEWING.WINDOW_MS + 1));
+        yield* viewAgent(starter, otherId);
+
+        expect(yield* keptAgentsOf(starter)).toEqual([otherId]);
       }),
     );
   });
