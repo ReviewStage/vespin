@@ -84,8 +84,6 @@ export function memoriesByUse(memories: readonly MemorySummary[]): readonly Memo
   );
 }
 
-export const MEMORY_LIST_CAPTION = `Most recalled first. Recalls count the last ${MEMORY_RECALL_WINDOW_DAYS} days.`;
-
 export function forgetQuestion(
   count: number,
   left: number,
