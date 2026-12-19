@@ -92,7 +92,7 @@ export function App(): React.JSX.Element {
       barCall={<SiteBarDownload />}
       badge={<LandingBackedBy href={Y_COMBINATOR_PAGE} />}
       title="The unified workspace for you and your agents."
-      lead="Stay on the same page across every task, from kickoff to merge."
+      lead="Delegate work, review pull requests, and stay on the same page across every task."
       actions={
         <>
           <SiteDownload />
@@ -126,12 +126,12 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Hire your own engineering team."
-        lead="Create a persistent Manager agent with one click and assign it to an area of your codebase. They learn your conventions, orchestrate agents, and keep work moving."
+        lead="Create a persistent Manager agent with one click. They learn your conventions, orchestrate agents, and keep work moving."
         scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
         title="Monitor your agents with one inbox."
-        lead="Agents post here only when they need you, with just the context to decide and a clean way to respond."
+        lead="Agents post here only when they need you, with the context you need to make a decision."
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
@@ -141,7 +141,7 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Check in from anywhere."
-        lead={`Use ${PRODUCT_NAME} on the web, on your Mac, or on our iPhone app (coming soon).`}
+        lead={`Use ${PRODUCT_NAME} on the web, on your Mac, or on your iPhone (app coming soon).`}
         scene={LANDING_SCENE.DEVICES}
       />
       <LandingMore title="And much more." items={MORE_FEATURES} />
