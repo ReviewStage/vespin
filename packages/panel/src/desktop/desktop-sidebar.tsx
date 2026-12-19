@@ -116,6 +116,7 @@ import { PhoneHead } from "./phone-head.js";
 import { usePlacePreload } from "./place-preload.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
+import { useSectionDialogs } from "./section-dialogs.js";
 import { SidebarAgentContexts, standsUnderFold, withNested } from "./sidebar-agent-rows.js";
 import { type SidebarAgentLists, useShownAgent, useSidebarAgents } from "./sidebar-agents.js";
 import {
@@ -147,7 +148,6 @@ import {
   LIST_SKELETON,
   PINNED_DROP_ZONE,
   SidebarSections,
-  useSectionDialogs,
   useSectionEdits,
 } from "./sidebar-sections.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";

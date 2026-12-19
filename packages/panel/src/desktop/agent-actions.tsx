@@ -54,7 +54,7 @@ import {
   type ManagerSettingsSubject,
   useManagerSettingsDialog,
 } from "./manager-settings-dialog.js";
-import { MOVE_TO } from "./sidebar-sections.js";
+import { MOVE_TO } from "./section-dialogs.js";
 import { type TranscriptRead, useTranscriptCopier } from "./transcript-copier.js";
 
 const CHANGE_FACE = "Change face";
