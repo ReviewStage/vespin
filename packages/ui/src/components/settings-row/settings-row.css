@@ -247,4 +247,9 @@
     width: 16px;
     height: 16px;
   }
+
+  .ui-settings-pinned-mark > svg {
+    width: 14px;
+    height: 14px;
+  }
 }
