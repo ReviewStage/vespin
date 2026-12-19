@@ -71,10 +71,12 @@ import {
   Time,
   TrashIcon,
   useConfirmDialog,
+  usePageScroll,
 } from "@repo/ui";
 import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { VIRTUAL_ROWS_ANCHOR, VirtualRows } from "@repo/ui/virtual-rows";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
@@ -160,6 +162,36 @@ function plainWords(text: string): string {
     .children.map((block) => wordsIn({ children: [block] }))
     .join(" ");
 }
+
+interface MemoryWordsPrep {
+  readonly lowered: string;
+  words: string | undefined;
+}
+
+const PREPPED = new WeakMap<MemorySummary, MemoryWordsPrep>();
+
+function prepOf(memory: MemorySummary): MemoryWordsPrep {
+  const was = PREPPED.get(memory);
+
+  if (was !== undefined) return was;
+  const prep = { lowered: memory.text.toLowerCase(), words: undefined };
+  PREPPED.set(memory, prep);
+
+  return prep;
+}
+
+function memoryPlainWords(memory: MemorySummary): string {
+  const prep = prepOf(memory);
+  prep.words ??= plainWords(memory.text);
+
+  return prep.words;
+}
+
+function memorySearchText(memory: MemorySummary): string {
+  return prepOf(memory).lowered;
+}
+
+const MEMORY_ESTIMATE_PX = 76;
 
 function keeperKey(memory: MemorySummary, actor: Actor): string {
   if (memory.keptBy === null || actor.kind !== ACTOR_KIND.PERSON) return FORMER_PEOPLE_KEY;
@@ -316,7 +348,7 @@ function MemoryRow({
   workspaceStep: string;
 }): React.JSX.Element {
   const { memory } = shown;
-  const words = plainWords(memory.text);
+  const words = memoryPlainWords(memory);
 
   return (
     <MenuRow
@@ -640,6 +672,35 @@ function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>)
   };
 }
 
+function MemoryRows({
+  listed,
+  children,
+}: {
+  listed: readonly ShownMemory[];
+  children: (shown: ShownMemory) => React.JSX.Element;
+}): React.JSX.Element {
+  const { scroller, shiftedBy } = usePageScroll();
+  const keys = useMemo(() => listed.map((each) => each.memory.id), [listed]);
+
+  return (
+    <VirtualRows
+      scroller={scroller}
+      shiftedBy={shiftedBy}
+      keys={keys}
+      estimate={MEMORY_ESTIMATE_PX}
+      anchor={VIRTUAL_ROWS_ANCHOR.START}
+      holdsFocus
+      aria-label="Memories"
+    >
+      {(index) => {
+        const each = listed[index];
+
+        return each === undefined ? null : children(each);
+      }}
+    </VirtualRows>
+  );
+}
+
 function MemoryList({
   readerId,
   memories,
@@ -667,18 +728,25 @@ function MemoryList({
   const found = searchTokens(query);
   const editor = useMemoryEditor(place, new Set(memories.map((memory) => memory.id)));
 
-  const all = memories.map((memory): ShownMemory => {
-    const actor =
-      memory.keptBy === null
-        ? DELETED_ACCOUNT_ACTOR
-        : personActor(memory.keptBy, members, readerId, former);
+  const all = useMemo(
+    () =>
+      memories.map((memory): ShownMemory => {
+        const actor =
+          memory.keptBy === null
+            ? DELETED_ACCOUNT_ACTOR
+            : personActor(memory.keptBy, members, readerId, former);
 
-    const keeper = memory.keptBy?.name ?? "";
+        const keeper = memory.keptBy?.name ?? "";
 
-    return { memory, actor, keeper, source: shownSourceOf(memory, agents) };
-  });
+        return { memory, actor, keeper, source: shownSourceOf(memory, agents) };
+      }),
+    [memories, members, readerId, former, agents],
+  );
 
-  const searched = all.filter((each) => matchesTokens([each.memory.text, each.keeper], found));
+  const searched =
+    found.length === 0
+      ? all
+      : all.filter((each) => matchesTokens([memorySearchText(each.memory), each.keeper], found));
 
   const narrowed = searched.filter(
     (each) => kept.size === 0 || kept.has(keeperKey(each.memory, each.actor)),
@@ -811,17 +879,18 @@ function MemoryList({
         ) : (
           <div id={regionId}>
             <SettingsSection>
-              {listed.map((each) => (
-                <MemoryRow
-                  key={each.memory.id}
-                  shown={each}
-                  found={found}
-                  chosen={standing.has(each.memory.id)}
-                  onChoose={() => setSelected(toggled(standing, each.memory.id))}
-                  menu={rowMenu(each)}
-                  workspaceStep={workspaceStep}
-                />
-              ))}
+              <MemoryRows listed={listed}>
+                {(each) => (
+                  <MemoryRow
+                    shown={each}
+                    found={found}
+                    chosen={standing.has(each.memory.id)}
+                    onChoose={() => setSelected(toggled(standing, each.memory.id))}
+                    menu={rowMenu(each)}
+                    workspaceStep={workspaceStep}
+                  />
+                )}
+              </MemoryRows>
             </SettingsSection>
           </div>
         )}
