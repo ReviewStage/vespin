@@ -25,6 +25,7 @@ env:
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
       PARTIAL: "true"
+      TIMES: "120"
 - assertVisible: ".*walked the invite flow.*"
 - waitForAnimationToEnd:
     timeout: 5000
