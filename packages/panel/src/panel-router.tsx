@@ -217,6 +217,12 @@ const taskPageRoute = createRoute({
   validateSearch: taskSearchSchema,
 });
 
+const taskFileRoute = createRoute({
+  getParentRoute: () => taskRoute,
+  path: "files/$mediaId",
+  validateSearch: taskSearchSchema,
+});
+
 const taskInboxItemRoute = createRoute({ getParentRoute: () => taskRoute, path: "inbox/$itemId" });
 
 const taskInboxMessageRoute = createRoute({
@@ -286,7 +292,17 @@ const agentMessageRoute = createRoute({
   path: "message/$messageId",
 });
 
-const agentPageRoute = createRoute({ getParentRoute: () => agentRoute, path: "page/$pageId" });
+const agentPageRoute = createRoute({
+  getParentRoute: () => agentRoute,
+  path: "page/$pageId",
+  validateSearch: taskSearchSchema,
+});
+
+const agentFileRoute = createRoute({
+  getParentRoute: () => agentRoute,
+  path: "files/$mediaId",
+  validateSearch: taskSearchSchema,
+});
 
 const agentInboxItemRoute = createRoute({
   getParentRoute: () => agentRoute,
@@ -616,6 +632,7 @@ const routeTree = rootRoute.addChildren([
       taskRoute.addChildren([
         taskIndexRoute,
         taskPageRoute,
+        taskFileRoute,
         taskInboxItemRoute,
         taskInboxMessageRoute,
         taskAgentRoute.addChildren([
@@ -631,6 +648,7 @@ const routeTree = rootRoute.addChildren([
         agentChangesRoute.addChildren([agentChangesIndexRoute, agentThreadRoute]),
         agentMessageRoute,
         agentPageRoute,
+        agentFileRoute,
         agentInboxItemRoute,
         agentInboxMessageRoute,
       ]),

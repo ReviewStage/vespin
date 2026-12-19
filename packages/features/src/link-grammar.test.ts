@@ -3,10 +3,12 @@ import { isGithubRepositoryName } from "@repo/wire";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
+  commentPlace,
   githubRepositoryFullNameSchema,
   LINK_DESTINATION,
   linkOf,
   mentionMarkdownLink,
+  pageOfPlace,
   pageOnAgentTask,
   readLink,
   readMarkdownLink,
@@ -73,6 +75,24 @@ describe("a page linked under the agent that showed it", () => {
       agentId: "manager",
     });
     expect(pageOnAgentTask(page, () => undefined)).toEqual(page);
+
+    const comment = {
+      kind: LINK_DESTINATION.COMMENT,
+      agentId: "a1",
+      pageId: "p1",
+      threadId: "f3b0c7a1-1d2e-4c5b-9a8f-7e6d5c4b3a21",
+    } as const;
+
+    expect(pageOnAgentTask(comment, taskOf)).toEqual({
+      kind: LINK_DESTINATION.COMMENT,
+      taskId: "t1",
+      pageId: "p1",
+      threadId: comment.threadId,
+    });
+    expect(pageOnAgentTask({ ...comment, agentId: "manager" }, taskOf)).toEqual({
+      ...comment,
+      agentId: "manager",
+    });
     expect(pageOnAgentTask({ ...page, anchor: "seats" }, taskOf)).toEqual({
       kind: LINK_DESTINATION.PAGE,
       taskId: "t1",
@@ -167,5 +187,42 @@ describe("a link to one message in an Inbox thread", () => {
     expect(
       readLink("https://vespin.dev/stage/task/task-1/agent/agent-1/inbox/item-1/message/said-1"),
     ).toBeUndefined();
+  });
+});
+
+describe("a link to a comment on a picture or on a page with no task", () => {
+  const taskId = "38722a0f-2c74-50d3-8848-f596fe278703";
+  const agentId = "5ed554f9-500f-43cf-b3e3-b61c0dbfe5eb";
+  const pageId = "0c212492-542a-438f-a68b-05e2728aee56";
+  const mediaId = "9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e";
+  const threadId = "f3b0c7a1-1d2e-4c5b-9a8f-7e6d5c4b3a21";
+
+  it("adds the thread to the address of the page or picture it is on, and reads it back", () => {
+    const written = [
+      [{ agentId }, { pageId }, `agent/${agentId}/page/${pageId}`],
+      [{ taskId }, { mediaId }, `task/${taskId}/files/${mediaId}`],
+      [{ agentId }, { mediaId }, `agent/${agentId}/files/${mediaId}`],
+    ] as const;
+
+    for (const [holder, on, path] of written) {
+      const place = commentPlace(holder, threadId, on);
+
+      if (place === undefined) throw new Error(path);
+      const link = linkOf(place, "stage");
+
+      expect(link).toBe(`https://vespin.dev/stage/${path}?comment=${threadId}`);
+      expect(readLink(link)).toEqual({ workspace: "stage", place });
+    }
+  });
+
+  it("opens a taskless page's comment on its page, and a picture's address alone stays its task", () => {
+    const onPage = commentPlace({ agentId }, threadId, { pageId });
+
+    expect(pageOfPlace(onPage)).toEqual({ kind: LINK_DESTINATION.PAGE, agentId, pageId });
+    expect(readLink(`https://vespin.dev/stage/task/${taskId}/files/${mediaId}`)?.place).toEqual({
+      kind: LINK_DESTINATION.TASK,
+      taskId,
+    });
+    expect(commentPlace({ agentId }, threadId, undefined)).toBeUndefined();
   });
 });

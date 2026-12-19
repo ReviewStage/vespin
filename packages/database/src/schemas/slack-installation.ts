@@ -60,8 +60,16 @@ export const slackMember = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     slackUserId: text("slack_user_id"),
     lookedUpAt: timestamptz("looked_up_at").notNull(),
+    sealedUserToken: text("sealed_user_token"),
+    userScopes: text("user_scopes").array(),
   },
-  (t) => [primaryKey({ columns: [t.organizationId, t.userId] })],
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.userId] }),
+    check(
+      "slack_member_user_token_whole",
+      sql`num_nonnulls(${t.sealedUserToken}, ${t.userScopes}) in (0, 2) and (${t.sealedUserToken} is null or ${t.slackUserId} is not null)`,
+    ),
+  ],
 );
 
 export const slackAgentThread = pgTable(
@@ -120,10 +128,12 @@ export const slackChatMessage = pgTable(
     ts: text("ts").notNull(),
     managerApp: boolean("manager_app").notNull(),
     direct: boolean("direct").notNull().default(false),
+    asMember: boolean("as_member").notNull().default(false),
     createdAt: timestamptz("created_at").notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.agentId, t.chatId] }),
+    index("slack_chat_message_place").on(t.organizationId, t.channelId, t.ts),
     foreignKey({
       name: "slack_chat_message_chat",
       columns: [t.agentId, t.chatId],

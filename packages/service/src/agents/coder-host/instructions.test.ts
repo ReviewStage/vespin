@@ -6,11 +6,6 @@ import { Database } from "@repo/database/core/query";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { registerDevice } from "@repo/database/models/device-store";
-import {
-  addWorkspaceRule,
-  editWorkspaceRule,
-  listPinnedWorkspaceRules,
-} from "@repo/database/models/workspace-rule-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -414,59 +409,6 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
             workingStyle: WORKING_STYLE.BALANCED,
           }),
         ).toContain("Your working style is Balanced.");
-      }),
-  );
-
-  it.effect(
-    "a workspace with no pinned rules gets no rules section, and its pinned rules close the instructions under one heading in the order they were pinned, an edit moving none, in the same bytes on every build",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openAccount;
-        const task = yield* startTask(userId, { name: "Pinned rules" });
-
-        const started = yield* createAgent(userId, {
-          taskId: task.id,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          descriptionSnapshot: "# Pinned rules\n",
-          prompt: null,
-          repository: "acme/app",
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-          machine: AGENT_MACHINE.VERCEL,
-        });
-
-        const agent = Option.getOrThrow(started).agent;
-        const workspaceId = agent.organizationId;
-
-        const base = {
-          authorship: undefined,
-          workspace: "acme",
-          developerName: undefined,
-          standing: yield* standingOfAgent(Option.some(agent)),
-          harness: RUNNER_HARNESS.CLAUDE_CODE,
-        };
-
-        const built = Effect.map(listPinnedWorkspaceRules(workspaceId), (rules) =>
-          agentCoderInstructions(agent, { ...base, rules: rules.map((rule) => rule.text) }),
-        );
-
-        const bare = yield* built;
-        expect(bare).toBe(agentCoderInstructions(agent, base));
-        expect(bare).not.toContain("Workspace rules");
-
-        const first = yield* addWorkspaceRule(workspaceId, userId, "Use pnpm, never npm.");
-        yield* addWorkspaceRule(workspaceId, userId, "Write dates in Eastern time.");
-        yield* addWorkspaceRule(workspaceId, userId, "Open every pull request ready for review.");
-        assert.ok("rule" in first);
-        yield* editWorkspaceRule(workspaceId, userId, first.rule.id, "Use pnpm, never yarn.");
-
-        const ruled = yield* built;
-
-        expect(ruled).toBe(
-          `${bare}\n\n## Workspace rules\n\nThese are this workspace's standing rules; follow them.\n- Use pnpm, never yarn.\n- Write dates in Eastern time.\n- Open every pull request ready for review.`,
-        );
-        expect(yield* built).toBe(ruled);
       }),
   );
 });

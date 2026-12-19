@@ -52,6 +52,7 @@ describe("nextRoundAt", () => {
   it("keeps rounds between 8 AM and 7 PM on weekdays, with the morning round first", () => {
     expect(next(clock("2026-12-14T22:15:00Z"))).toEqual(Option.some("2026-12-15T00:00:00.000Z"));
     expect(next(clock("2026-12-14T22:30:00Z"))).toEqual(Option.some("2026-12-15T13:00:00.000Z"));
+    expect(next(clock("2026-12-14T22:15:30Z"))).toEqual(Option.some("2026-12-15T13:00:00.000Z"));
     expect(next(clock("2026-12-14T12:00:00Z"))).toEqual(Option.some("2026-12-14T13:00:00.000Z"));
     expect(next(clock("2026-12-14T13:00:00Z", { roundsToday: 0 }))).toEqual(
       Option.some("2026-12-14T13:00:00.000Z"),

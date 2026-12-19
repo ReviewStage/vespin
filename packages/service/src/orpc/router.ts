@@ -126,6 +126,10 @@ import {
   slackManagerAppProcedures,
 } from "../slack/slack-manager-app-procedures.js";
 import {
+  type SlackMemberTokenProcedureSeams,
+  slackMemberTokenProcedures,
+} from "../slack/slack-member-token-procedures.js";
+import {
   type DescriptionCommentsProcedureSeams,
   descriptionCommentsProcedures,
 } from "../tasks/description-comments-procedures.js";
@@ -163,10 +167,6 @@ import {
   type WorkspaceEnvironmentProcedureSeams,
   workspaceEnvironmentProcedures,
 } from "../workspace-environment/workspace-environment-procedures.js";
-import {
-  type WorkspaceRulesProcedureSeams,
-  workspaceRulesProcedures,
-} from "../workspace-rules/workspace-rules-procedures.js";
 import {
   type WorkspaceSandboxSetupProcedureSeams,
   workspaceSandboxSetupProcedures,
@@ -221,7 +221,6 @@ export type HostedRouterSeams = AccountProcedureSeams &
   TasksProcedureSeams &
   WorkspaceEnvironmentProcedureSeams &
   CustomMcpProcedureSeams &
-  WorkspaceRulesProcedureSeams &
   WorkspaceSandboxSetupProcedureSeams &
   WorkspaceSandboxSizeProcedureSeams &
   ChiefOfStaffRoundsProcedureSeams &
@@ -232,6 +231,7 @@ export type HostedRouterSeams = AccountProcedureSeams &
   SlackBotProcedureSeams &
   SlackConfigTokenProcedureSeams &
   SlackManagerAppProcedureSeams &
+  SlackMemberTokenProcedureSeams &
   WorkspacesProcedureSeams;
 
 export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
@@ -275,6 +275,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     repositoryPins: repositoryPinsProcedures(seams),
     slackConfigToken: slackConfigTokenProcedures(seams),
     slackManagerApp: slackManagerAppProcedures(seams),
+    slackMemberToken: slackMemberTokenProcedures(seams),
     supportAccess: supportAccessProcedures(seams),
     taskFiles: taskFilesProcedures(seams),
     taskFollowers: taskFollowersProcedures(seams),
@@ -290,7 +291,6 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     workspaceGithub: workspaceGithubProcedures(seams),
     workspaceInvitations: workspaceInvitationsProcedures(seams),
     workspaceLinear: linearInstallProcedures(seams),
-    workspaceRules: workspaceRulesProcedures(seams),
     workspaceSentry: sentryInstallProcedures(seams),
     workspaceSlackBot: slackBotProcedures(seams),
     workspaces: workspacesProcedures(seams),

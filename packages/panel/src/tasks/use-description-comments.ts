@@ -6,6 +6,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
+import type { CommentHolder } from "@repo/features/link-grammar";
 import type { ReadMark } from "@repo/features/read-mark";
 import {
   FAILURE_CONDITION,
@@ -214,6 +215,7 @@ function surfaceOf(action: DescriptionCommentActionRequest["action"]): FailureSu
 export function useDescriptionComments(
   subject: CommentSubject | undefined,
   onScreen: boolean,
+  holder?: CommentHolder,
 ): DescriptionCommentsControl | undefined {
   const drawn = useDrawnComments(subject);
   useCommentsOpenSpan(
@@ -358,6 +360,7 @@ export function useDescriptionComments(
             taskId,
             ...(pageId === undefined ? undefined : { pageId }),
             ...(mediaId === undefined ? undefined : { mediaId }),
+            ...(holder === undefined ? undefined : { holder }),
             threads: rows ?? NO_THREADS,
             read: isSuccess,
             failed: isError,
@@ -372,6 +375,7 @@ export function useDescriptionComments(
       taskId,
       pageId,
       mediaId,
+      holder,
       refused,
       rows,
       isSuccess,

@@ -12,7 +12,6 @@ import { WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { pendingRunnerHanded } from "@repo/database/models/runner-line-store";
 import { readTask } from "@repo/database/models/task-store";
-import { listPinnedWorkspaceRules } from "@repo/database/models/workspace-rule-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { workingStyleFrom } from "@repo/settings";
@@ -199,11 +198,12 @@ const workingStyleOf = (agent: Agent, handed: TurnHanded) =>
     Effect.orElseSucceed(() => ({ style: handed.workingStyle, text: undefined })),
   );
 
+const pinnedRules = (_agent: Agent) => Effect.succeed<readonly HandedRule[]>([]);
+
 const rulesOf = (agent: Agent, handed: TurnHanded) =>
   Effect.gen(function* () {
     if (handed.toldPrompt === true) return { rules: [], text: undefined };
-    const pinned = yield* listPinnedWorkspaceRules(agent.organizationId);
-    const rules: readonly HandedRule[] = pinned.map(({ id, text }) => ({ id, text }));
+    const rules = yield* pinnedRules(agent);
 
     return { rules, text: rulesChangedWords(handed.rules ?? [], rules) };
   }).pipe(

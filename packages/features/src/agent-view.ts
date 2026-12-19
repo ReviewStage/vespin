@@ -50,6 +50,7 @@ import { pushDevicesContract } from "./contract/push-devices.js";
 import { sentContract } from "./contract/sent.js";
 import { slackConfigTokenContract } from "./contract/slack-config-token.js";
 import { slackManagerAppContract } from "./contract/slack-manager-app.js";
+import { slackMemberTokenContract } from "./contract/slack-member-token.js";
 import { voiceContract } from "./contract/voice.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
@@ -124,6 +125,7 @@ import {
   slackManagerAppListRequestSchema,
   slackManagerAppRenameRequestSchema,
 } from "./slack-manager-app-wire.js";
+import { slackMemberTokenRequestSchema } from "./slack-member-token-wire.js";
 import {
   soundAddRequestSchema,
   soundChoiceRequestSchema,
@@ -147,6 +149,7 @@ const AGENT_ACCOUNT_CALLS = {
   githubToken: githubTokenContract,
   slackConfigToken: slackConfigTokenContract,
   slackManagerApp: slackManagerAppContract,
+  slackMemberToken: slackMemberTokenContract,
   sent: sentContract,
   account: {
     writePreferences: accountContract.writePreferences,
@@ -543,6 +546,18 @@ export type SlackConfigTokenParams = typeof slackConfigTokenParamsSchema.Type;
 export const slackConfigTokenSaveParamsSchema = slackConfigTokenSaveRequestSchema;
 
 export type SlackConfigTokenSaveParams = typeof slackConfigTokenSaveParamsSchema.Type;
+
+export const slackMemberTokenAnswerViewSchema = answerView(slackMemberTokenContract.read);
+
+export type SlackMemberTokenAnswerView = typeof slackMemberTokenAnswerViewSchema.Type;
+
+export const slackMemberTokenConnectAnswerViewSchema = answerView(slackMemberTokenContract.connect);
+
+export type SlackMemberTokenConnectAnswerView = typeof slackMemberTokenConnectAnswerViewSchema.Type;
+
+export const slackMemberTokenParamsSchema = slackMemberTokenRequestSchema;
+
+export type SlackMemberTokenParams = typeof slackMemberTokenParamsSchema.Type;
 
 export const sentListAnswerViewSchema = answerView(sentContract.list);
 
