@@ -239,7 +239,7 @@ type Door = (
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
   context: DoorContext,
-) => Effect.Effect<WorkspaceMcpToolResult, unknown, WorkspaceMcpToolServices>;
+) => Effect.Effect<WorkspaceMcpToolResult, StoreFailure, WorkspaceMcpToolServices>;
 
 export interface CatalogTool<Name extends string = string> {
   readonly name: Name;
@@ -772,7 +772,7 @@ export function callTool(
   name: ServedTool,
   input: UnparsedWireValue,
   context: WorkspaceMcpCallContext,
-): Effect.Effect<ToolCallAnswer, unknown, WorkspaceMcpToolServices> {
+): Effect.Effect<ToolCallAnswer, StoreFailure, WorkspaceMcpToolServices> {
   const tool = TOOL_CATALOG.get(name);
 
   if (tool === undefined) return Effect.die(new Error(`${name} has no catalog entry`));
