@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { cutText, type SandboxVcpus, valueKind } from "@repo/wire";
+import { type SandboxVcpus, valueKind } from "@repo/wire";
 import {
   type CreateInstanceOptions,
   INSTANCE_SIZE_PROFILES,
@@ -49,7 +49,7 @@ import {
   type SandboxService,
   type TouchBound,
 } from "./sandbox.js";
-import { scrubbedOutput } from "./scrubbed-output.js";
+import { redactedDetail, redactedTail, scrubbedOutput } from "./scrubbed-output.js";
 import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import {
   COMMAND_GONE,
@@ -161,13 +161,7 @@ const REACHED_CACHE = {
   CAPACITY: 256,
 } as const;
 
-const DETAIL_CHARS = 300;
-
 const STDERR_TAIL_CHARS = 600;
-
-const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
-
-const REDACTED_DETAIL = "[redacted]";
 
 const CAUSE_DEPTH = 3;
 
@@ -203,10 +197,7 @@ class LeftBehind extends Data.TaggedError("LeftBehind")<{
 }> {}
 
 function said(text: string): string {
-  return cutText(
-    scrubbedOutput(text).replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim(),
-    DETAIL_CHARS,
-  );
+  return redactedDetail(scrubbedOutput(text));
 }
 
 function causeDetail(cause: unknown): string {
@@ -297,19 +288,6 @@ function putAwayOf(
 
 function isSizeUnsupported(cause: unknown): boolean {
   return cause instanceof InstanceSizeError && SIZE_UNSUPPORTED.has(cause.code);
-}
-
-function stderrTail(stderr: string, secrets: readonly string[]): string {
-  const named = secrets
-    .filter((secret) => secret.length > 0)
-    .reduce((written, secret) => written.split(secret).join(REDACTED_DETAIL), stderr);
-
-  const tail = scrubbedOutput(named)
-    .replace(TOKEN_LIKE, REDACTED_DETAIL)
-    .replace(/\s+/gu, " ")
-    .trim();
-
-  return tail.length > STDERR_TAIL_CHARS ? `…${tail.slice(-STDERR_TAIL_CHARS)}` : tail;
 }
 
 function failedOf(failure: Refused | LeftBehind, provider: string): SandboxError {
@@ -1198,7 +1176,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             Option.isNone(output)
               ? Effect.fail(unavailable(SANDBOX_CALL.LOGS, "no answer in time"))
               : Effect.succeed(
-                  output.value.stderr === "" ? undefined : stderrTail(output.value.stderr, secrets),
+                  output.value.stderr === ""
+                    ? undefined
+                    : redactedTail(output.value.stderr, secrets, STDERR_TAIL_CHARS),
                 ),
           ),
         ),

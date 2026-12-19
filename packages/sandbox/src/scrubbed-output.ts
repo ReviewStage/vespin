@@ -1,6 +1,12 @@
+import { cutText } from "@repo/wire";
+
 const REDACTED = "[redacted]";
 
 const SECRET_LEAST = 8;
+
+const DETAIL_CHARS = 300;
+
+const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
 
 const KNOWN_CREDENTIALS: readonly RegExp[] = [
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/gu,
@@ -41,4 +47,22 @@ export function scrubbedOutput(text: string, secrets: readonly string[] = []): s
     .replace(SCHEMED_CREDENTIAL, `$1 ${REDACTED}`)
     .replace(NAMED_CREDENTIAL, `$1${REDACTED}`)
     .replace(LONG_RUN, (run) => (looksRandom(run) ? REDACTED : run));
+}
+
+function withoutTokens(text: string): string {
+  return text.replace(TOKEN_LIKE, REDACTED).replace(/\s+/gu, " ").trim();
+}
+
+export function redactedDetail(text: string): string {
+  return cutText(withoutTokens(text), DETAIL_CHARS);
+}
+
+export function redactedTail(text: string, secrets: readonly string[], chars: number): string {
+  const named = secrets
+    .filter((secret) => secret.length > 0)
+    .reduce((written, secret) => written.split(secret).join(REDACTED), text);
+
+  const tail = withoutTokens(scrubbedOutput(named));
+
+  return tail.length > chars ? `…${tail.slice(-chars)}` : tail;
 }
