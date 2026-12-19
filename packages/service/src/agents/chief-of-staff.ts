@@ -41,6 +41,7 @@ import { providerModelOf } from "../providers/model-catalog.js";
 import {
   CHECK_IN_LEARNING_LINES,
   CHECK_IN_NAME,
+  CHECK_IN_PRESET,
   CHECK_IN_RANK_LINE,
   isChiefOfStaffCheckIn,
 } from "./chief-of-staff-check-in.js";
@@ -74,7 +75,7 @@ const PREVIOUS_CHECK_IN_PROMPTS: ReadonlySet<string> = new Set([
 ]);
 
 export function resolvedChiefOfStaffCheckInPrompt(
-  automation: Pick<Automation, "name" | "action">,
+  automation: Pick<Automation, "preset" | "action">,
   target: Pick<Agent, "managerRole">,
 ): string {
   if (
@@ -168,6 +169,7 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
     scope: AUTOMATION_SCOPE.PERSONAL,
     targetKind: AUTOMATION_TARGET.SAME_AGENT,
     targetAgentId: agentId,
+    preset: CHECK_IN_PRESET,
   });
 
   if (Option.isNone(made)) return;

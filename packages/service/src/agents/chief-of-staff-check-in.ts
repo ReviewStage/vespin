@@ -2,6 +2,7 @@ import type { Agent } from "@repo/database/models/agent-store";
 import type { Automation } from "@repo/database/models/automation-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
+import { BUILT_IN_AUTOMATION } from "@repo/features/automation-presets";
 import { APP_SETTING_SCHEMA, WORKING_STYLE, WORKING_STYLE_LABEL } from "@repo/settings";
 import { Duration } from "effect";
 
@@ -19,9 +20,13 @@ export const CHECK_IN_LEARNING_LINES = [
   `- Loosen by confirm card: at ${WORKING_STYLE_LABEL[WORKING_STYLE.CHECK_WITH_ME]} after the last 6 invisible pull requests were approved without changes, offer one confirm card to move to ${WORKING_STYLE_LABEL[WORKING_STYLE.BALANCED]} (\`value: "${WORKING_STYLE.BALANCED}"\`, "merge those on green from now on?"); at ${WORKING_STYLE_LABEL[WORKING_STYLE.BALANCED]} after 6 small visible fixes were approved without changes, offer one confirm card to move to ${WORKING_STYLE_LABEL[WORKING_STYLE.AUTONOMOUS]} (\`value: "${WORKING_STYLE.AUTONOMOUS}"\`). Offer each step once; if dismissed, wait 30 days before offering again (track with \`${AGENT_TOOL.SEARCH_MEMORY}\` and \`${AGENT_TOOL.SAVE_MEMORY}\`).`,
 ] as const;
 
+export const CHECK_IN_PRESET = BUILT_IN_AUTOMATION.CHIEF_OF_STAFF_CHECK_IN;
+
 export function isChiefOfStaffCheckIn(
-  automation: Pick<Automation, "name">,
+  automation: Pick<Automation, "preset">,
   target: Pick<Agent, "managerRole">,
 ): boolean {
-  return target.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF && automation.name === CHECK_IN_NAME;
+  return (
+    target.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF && automation.preset === CHECK_IN_PRESET
+  );
 }
