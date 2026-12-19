@@ -19,7 +19,7 @@ import {
   reserveAttachmentUpload,
   SANDBOX_UPLOAD_SECONDS,
 } from "../storage/attachment-uploads.js";
-import { BlobStore } from "../storage/blob-store.js";
+import { BlobStore, type PresignedUpload } from "../storage/blob-store.js";
 
 export interface BurnedVideo {
   readonly blobKey: string;
@@ -37,17 +37,21 @@ export interface KeptMedia {
   readonly comparison?: RecordingComparisonWire | undefined;
 }
 
-export const storeBurnedSlackVideo = (
+interface BurnRoute {
+  readonly upload?: ((presigned: PresignedUpload) => PromiseLike<boolean>) | undefined;
+  readonly render?: (() => PromiseLike<Uint8Array | null>) | undefined;
+}
+
+const storeBurnedVideo = (
   door: InboxSandboxDoor,
-  path: string,
-  marks: readonly RecordingMark[],
+  warning: string,
+  route: (sandbox: Awaited<ReturnType<InboxSandboxDoor>>) => BurnRoute,
 ): Effect.Effect<BurnedVideo | undefined, never, AttachmentUploads> =>
   Effect.gen(function* () {
     const sandbox = yield* Effect.tryPromise(() => door());
-    const resolved = posix.resolve(sandbox.checkout, path);
-    const uploadBurned = sandbox.selfUpload?.uploadBurnedVideo;
+    const { upload, render } = route(sandbox);
 
-    if (uploadBurned !== undefined) {
+    if (upload !== undefined) {
       const reserved = yield* reserveAttachmentUpload;
       const store = yield* BlobStore;
 
@@ -57,7 +61,7 @@ export const storeBurnedSlackVideo = (
         validForSeconds: SANDBOX_UPLOAD_SECONDS,
       });
 
-      const uploaded = yield* Effect.tryPromise(() => uploadBurned(resolved, marks, presigned));
+      const uploaded = yield* Effect.tryPromise(() => upload(presigned));
 
       if (!uploaded) return undefined;
       const head = yield* store.head(reserved.blobKey);
@@ -69,10 +73,8 @@ export const storeBurnedSlackVideo = (
       return undefined;
     }
 
-    const renderBurned = sandbox.burnedVideo;
-
-    if (renderBurned === undefined) return undefined;
-    const burned = yield* Effect.tryPromise(() => renderBurned({ path: resolved, marks }));
+    if (render === undefined) return undefined;
+    const burned = yield* Effect.tryPromise(() => render());
 
     if (burned === null || burned.byteLength === 0 || burned.byteLength > MAX_MEDIA_FILE_BYTES) {
       return undefined;
@@ -84,10 +86,32 @@ export const storeBurnedSlackVideo = (
 
     return { blobKey: reserved.blobKey, byteCount: burned.byteLength };
   }).pipe(
-    Effect.tapError(() =>
-      Effect.logWarning("A Slack recording's burned-in MP4 was not rendered; using fallback."),
-    ),
+    Effect.tapError(() => Effect.logWarning(warning)),
     Effect.catch(() => Effect.succeed(undefined)),
+  );
+
+export const storeBurnedSlackVideo = (
+  door: InboxSandboxDoor,
+  path: string,
+  marks: readonly RecordingMark[],
+): Effect.Effect<BurnedVideo | undefined, never, AttachmentUploads> =>
+  storeBurnedVideo(
+    door,
+    "A Slack recording's burned-in MP4 was not rendered; using fallback.",
+    (sandbox) => {
+      const resolved = posix.resolve(sandbox.checkout, path);
+      const uploadBurned = sandbox.selfUpload?.uploadBurnedVideo;
+      const renderBurned = sandbox.burnedVideo;
+
+      return {
+        upload:
+          uploadBurned === undefined
+            ? undefined
+            : (presigned) => uploadBurned(resolved, marks, presigned),
+        render:
+          renderBurned === undefined ? undefined : () => renderBurned({ path: resolved, marks }),
+      };
+    },
   );
 
 export const storeBurnedComparisonSlackVideo = (
@@ -99,63 +123,30 @@ export const storeBurnedComparisonSlackVideo = (
     readonly afterMarks: readonly RecordingMark[];
   } & ComparisonLabels,
 ): Effect.Effect<BurnedVideo | undefined, never, AttachmentUploads> =>
-  Effect.gen(function* () {
-    const sandbox = yield* Effect.tryPromise(() => door());
+  storeBurnedVideo(
+    door,
+    "A Slack comparison recording's side-by-side MP4 was not rendered; using fallback.",
+    (sandbox) => {
+      const burnOptions = {
+        beforePath: posix.resolve(sandbox.checkout, options.beforePath),
+        afterPath: posix.resolve(sandbox.checkout, options.afterPath),
+        beforeMarks: options.beforeMarks,
+        afterMarks: options.afterMarks,
+        beforeLabel: options.beforeLabel,
+        afterLabel: options.afterLabel,
+      };
 
-    const burnOptions = {
-      beforePath: posix.resolve(sandbox.checkout, options.beforePath),
-      afterPath: posix.resolve(sandbox.checkout, options.afterPath),
-      beforeMarks: options.beforeMarks,
-      afterMarks: options.afterMarks,
-      beforeLabel: options.beforeLabel,
-      afterLabel: options.afterLabel,
-    };
+      const uploadBurned = sandbox.selfUpload?.uploadBurnedComparisonVideo;
+      const renderBurned = sandbox.burnedComparisonVideo;
 
-    const uploadBurned = sandbox.selfUpload?.uploadBurnedComparisonVideo;
-
-    if (uploadBurned !== undefined) {
-      const reserved = yield* reserveAttachmentUpload;
-      const store = yield* BlobStore;
-
-      const presigned = yield* store.presignPut(reserved.blobKey, {
-        contentType: MP4_TYPE,
-        maxBytes: MAX_MEDIA_FILE_BYTES,
-        validForSeconds: SANDBOX_UPLOAD_SECONDS,
-      });
-
-      const uploaded = yield* Effect.tryPromise(() => uploadBurned(burnOptions, presigned));
-
-      if (!uploaded) return undefined;
-      const head = yield* store.head(reserved.blobKey);
-
-      if (Option.isSome(head) && head.value.size > 0 && head.value.size <= MAX_MEDIA_FILE_BYTES) {
-        return { blobKey: reserved.blobKey, byteCount: head.value.size };
-      }
-
-      return undefined;
-    }
-
-    const renderBurned = sandbox.burnedComparisonVideo;
-
-    if (renderBurned === undefined) return undefined;
-    const burned = yield* Effect.tryPromise(() => renderBurned(burnOptions));
-
-    if (burned === null || burned.byteLength === 0 || burned.byteLength > MAX_MEDIA_FILE_BYTES) {
-      return undefined;
-    }
-
-    const reserved = yield* reserveAttachmentUpload;
-    const store = yield* BlobStore;
-    yield* store.put(reserved.blobKey, burned, MP4_TYPE);
-
-    return { blobKey: reserved.blobKey, byteCount: burned.byteLength };
-  }).pipe(
-    Effect.tapError(() =>
-      Effect.logWarning(
-        "A Slack comparison recording's side-by-side MP4 was not rendered; using fallback.",
-      ),
-    ),
-    Effect.catch(() => Effect.succeed(undefined)),
+      return {
+        upload:
+          uploadBurned === undefined
+            ? undefined
+            : (presigned) => uploadBurned(burnOptions, presigned),
+        render: renderBurned === undefined ? undefined : () => renderBurned(burnOptions),
+      };
+    },
   );
 
 export function readReachedKeptMedia(
