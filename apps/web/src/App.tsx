@@ -92,7 +92,7 @@ export function App(): React.JSX.Element {
       barCall={<SiteBarDownload />}
       badge={<LandingBackedBy href={Y_COMBINATOR_PAGE} />}
       title="The unified workspace for you and your agents."
-      lead="Delegate work, review pull requests, and stay on the same page across every task."
+      lead="Designed to keep your team of agents moving, day and night."
       actions={
         <>
           <SiteDownload />
@@ -126,7 +126,7 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Hire your own engineering team."
-        lead="Create a persistent Manager agent with one click. They learn your conventions, orchestrate agents, and keep work moving."
+        lead="A Manager is a persistent agent teammate that you can create with one click. They learn your conventions, orchestrate agents, and keep work moving."
         scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
@@ -136,7 +136,7 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Bring your own subscriptions and keys."
-        lead="Run agents on your Claude, Codex, or Gemini plan, or bring your own API keys, Cursor included."
+        lead="Run agents on your existing Claude, Codex, Gemini, or Cursor plans."
         scene={LANDING_SCENE.KEYS}
       />
       <LandingSection
