@@ -6,8 +6,10 @@ import type { McpToolSchema } from "./mcp-tools.js";
 import {
   answerCallTool,
   answerSearchTools,
+  GATEWAY_TOOL_LIST,
   type GatewayServer,
   searchGatewayTools,
+  TOOL_GATEWAY,
   type ToolGatewayDoor,
 } from "./tool-gateway.js";
 
@@ -216,6 +218,30 @@ describe("the gateway's tools", () => {
       const answer = yield* answerCallTool(
         doorOver(SERVERS, heard),
         { server: "neon", tool: "run_sql", arguments: {} },
+        undefined,
+      );
+
+      expect(answer.isError).toBe(true);
+      expect(heard).toEqual([]);
+    }),
+  );
+
+  it("lists search_tools as read-only and call_tool beside it", () => {
+    expect(
+      GATEWAY_TOOL_LIST.map((tool) => [tool.name, tool.annotations?.readOnlyHint ?? false]),
+    ).toEqual([
+      [TOOL_GATEWAY.SEARCH, true],
+      [TOOL_GATEWAY.CALL, false],
+    ]);
+  });
+
+  it.effect("call_tool refuses arguments that are not an object, running nothing", () =>
+    Effect.gen(function* () {
+      const heard: Called[] = [];
+
+      const answer = yield* answerCallTool(
+        doorOver(SERVERS, heard),
+        { server: "vercel", tool: "create_deployment", arguments: ["web"] },
         undefined,
       );
 

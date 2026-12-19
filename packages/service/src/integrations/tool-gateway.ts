@@ -19,7 +19,7 @@ export const TOOL_GATEWAY = {
   CALL: "call_tool",
 } as const;
 
-export const TOOL_SEARCH_BOUNDS = {
+const TOOL_SEARCH_BOUNDS = {
   DEFAULT_LIMIT: 5,
   MAX_LIMIT: 20,
   QUERY_MAX_CHARS: 500,
@@ -117,11 +117,9 @@ const DROPPING_EXCESS = { excess: EXCESS_KEYS.DROP } as const;
 
 export type SearchToolsInput = typeof SearchInputSchema.Type;
 
-export type CallToolInput = typeof CallInputSchema.Type;
+const readSearchToolsInput = readEither(SearchInputSchema, DROPPING_EXCESS);
 
-export const readSearchToolsInput = readEither(SearchInputSchema, DROPPING_EXCESS);
-
-export const readCallToolInput = readEither(CallInputSchema, DROPPING_EXCESS);
+const readCallToolInput = readEither(CallInputSchema, DROPPING_EXCESS);
 
 function words(text: string): string[] {
   return text
@@ -328,9 +326,13 @@ export function answerCallTool<R>(
     const names = yield* door.servers;
 
     if (!names.includes(server)) return unknownServer(server, names);
-    const given = input.success.arguments;
+    const given = input.success.arguments ?? {};
 
-    const answered = yield* door.call(server, tool, isRecord(given) ? given : {}, toolUseId);
+    if (!isRecord(given)) {
+      return refusedResult("call_tool's arguments are an object matching the tool's input schema.");
+    }
+
+    const answered = yield* door.call(server, tool, given, toolUseId);
 
     return Result.isSuccess(answered)
       ? answered.success
