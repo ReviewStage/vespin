@@ -23,6 +23,7 @@ import {
   SETTINGS_ROW_STATE,
   SettingsRowStateLine,
   useConfirmDialog,
+  useMinute,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -94,6 +95,8 @@ export function TokenFacts({
 }: {
   token: GitHubTokenSummary & { readonly sending?: true };
 }): React.JSX.Element {
+  const now = useMinute();
+
   if (token.sending === true) {
     return <ReplayMask>{`${PASTE_WORDS.RUNNING} ending ${token.hint}`}</ReplayMask>;
   }
@@ -102,7 +105,7 @@ export function TokenFacts({
 
   return (
     <>
-      <ReplayMask>{expiryLine(token.expiresAt, Date.now())}</ReplayMask>
+      <ReplayMask>{expiryLine(token.expiresAt, now)}</ReplayMask>
       {status === undefined ? null : <Problem>{status}</Problem>}
     </>
   );
