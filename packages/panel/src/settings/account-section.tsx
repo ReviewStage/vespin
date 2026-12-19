@@ -5,7 +5,7 @@ import {
   signedInAccountId,
 } from "@repo/credentials/snapshot";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { IRREVERSIBLE_WORDS, VERB } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND, accountDeleteRefusalWords, accountDeleteWorkspacesWords } from "@repo/host/acts";
@@ -35,7 +35,7 @@ import { useEffect, useState } from "react";
 import { sendAct } from "../act.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { sameAnswer, useConfirmAct } from "../confirm-act.js";
-import { confirmFailure, unreadShown } from "../failure-report.js";
+import { confirmFailure, failureShown } from "../failure-report.js";
 import { githubTokenQuery, githubTokenRetryMutation } from "../live-reads.js";
 import { showToast } from "../toast.js";
 import { GitHubTokenDialog, TokenFacts, useGitHubTokenDisconnect } from "./github-dialog.js";
@@ -91,7 +91,10 @@ function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React
             ) : undefined,
           below: read.isError ? (
             <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.ACCOUNT_TOKEN_READ)}
+              failure={failureShown({
+                surface: FAILURE_SURFACE.ACCOUNT_TOKEN_READ,
+                cause: read.error ?? FAILURE_CONDITION.UNREAD,
+              })}
               onRetry={() => retry.mutate()}
             >
               {TOKEN_READ_FAILED}
