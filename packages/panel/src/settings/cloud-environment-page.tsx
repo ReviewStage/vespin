@@ -54,7 +54,11 @@ export function CloudEnvironmentPage({
   }
 
   if (sub !== undefined && isRepositorySubPage(sub)) {
-    return <CloudRepositoryPage key={workspace.id} workspace={workspace} repository={sub} />;
+    return (
+      <Fragment key={workspace.id}>
+        <CloudRepositoryPage key={sub.toLowerCase()} workspace={workspace} repository={sub} />
+      </Fragment>
+    );
   }
 
   const openRepository =
