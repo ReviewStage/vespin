@@ -324,6 +324,13 @@ const WORK: AgentTranscriptMessage = {
       type: "text",
       text: "I'll model an invite as a pending membership, as the description settled, so removal covers both.",
     },
+    {
+      type: "tool-read_file",
+      toolCallId: "fixture-read-invite",
+      state: "output-error",
+      input: { filePath: "src/members/invite.ts" },
+      errorText: "ENOENT: no such file or directory, open 'src/members/invite.ts'",
+    },
     toolPart(
       "read_file",
       "fixture-read",
