@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
 import { NodeServices } from "@effect/platform-node";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import {
   DRIZZLE_MIGRATIONS,
   MIGRATIONS_FOLDER,
@@ -74,13 +74,10 @@ const syntheticMigrationsFolder = Effect.gen(function* () {
   const path = yield* Path;
   const folder = yield* fileSystem.makeTempDirectoryScoped({ prefix: "migrations-" });
 
-  const write = (name: string) =>
+  const write = (name: string, statements = `create table "${name}" (id integer primary key)`) =>
     Effect.gen(function* () {
       yield* fileSystem.makeDirectory(path.join(folder, name));
-      yield* fileSystem.writeFileString(
-        path.join(folder, name, "migration.sql"),
-        `create table "${name}" (id integer primary key)`,
-      );
+      yield* fileSystem.writeFileString(path.join(folder, name, "migration.sql"), statements);
     });
 
   return { folder, write };
@@ -106,6 +103,31 @@ it.effect(
           assert.ok(yield* tableNamed("public", SECOND));
           assert.deepEqual(yield* recordedNames, [FIRST, THIRD, SECOND]);
           assert.deepEqual(yield* runWebMigrations(folder), []);
+        }),
+      ),
+    ),
+);
+
+it.effect(
+  "a migration that fails commits the ones before it and records neither itself nor any after it",
+  () =>
+    onFreshDatabase(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { folder, write } = yield* syntheticMigrationsFolder;
+          yield* write(FIRST);
+          yield* write(
+            SECOND,
+            `create table "${SECOND}" (id integer primary key);\n--> statement-breakpoint\nselect 1 / 0`,
+          );
+          yield* write(THIRD);
+
+          yield* Effect.flip(runWebMigrations(folder));
+
+          expect(yield* recordedNames).toEqual([FIRST]);
+          expect(yield* tableNamed("public", FIRST)).toBe(true);
+          expect(yield* tableNamed("public", SECOND)).toBe(false);
+          expect(yield* tableNamed("public", THIRD)).toBe(false);
         }),
       ),
     ),

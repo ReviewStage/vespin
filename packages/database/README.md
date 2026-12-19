@@ -24,10 +24,13 @@ cut from one parent touch the same object; the fix is to delete this branch's
 conflicting folder and every later one it added, and regenerate.
 
 `src/core/migrator.ts`'s `runWebMigrations` is the one runner, for
-`db:migrate` and for every test database: Drizzle's `migrate` from
-`drizzle-orm/effect-postgres/migrator` over the `Database` service. It applies
-every folder `public.__drizzle_migrations` does not name, in folder-name
-order, inside one transaction, and answers the names it applied. Nothing
+`db:migrate` and for every test database. It applies every folder
+`public.__drizzle_migrations` does not name, in folder-name order, each in a
+transaction of its own that runs the folder's statements under a 5 s
+`lock_timeout` and records its row, and answers the names it applied. A
+migration's commit lets go of its locks before the next one starts, and its
+`SET LOCAL` settings end with it. A failing migration rolls back alone: the
+ones before it stay applied and recorded, and none after it runs. Nothing
 serializes two runs: a second process started while the first is under way
 reads the history before the first commits, so a database is migrated by
 one process at a time, which is the deploy's to keep. The history
