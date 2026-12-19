@@ -462,10 +462,13 @@ const MAX_UNCLOSED_NAMED = 3;
 
 const UNCLOSED_EMBED = String.raw`embed does not close, so readers would see its raw text; inside a caption, write a double quote as \" or use single quotes, such as "Typing \"merge\"" or "Typing 'merge'"`;
 
-function unclosedRefusal(lead: string, embeds: readonly string[]): string {
+export function unclosedEmbedRefusal(lead: string, body: string): string | undefined {
+  const embeds = unclosedPictureEmbeds(body, MAX_UNCLOSED_NAMED);
   const [only] = embeds;
 
-  if (embeds.length === 1 && only !== undefined) {
+  if (only === undefined) return undefined;
+
+  if (embeds.length === 1) {
     return `${lead} a picture ${UNCLOSED_EMBED}: ${only}`;
   }
 
@@ -875,11 +878,9 @@ export function bodyFiles(
     );
   }
 
-  const unclosed = unclosedPictureEmbeds(body, MAX_UNCLOSED_NAMED);
+  const unclosed = unclosedEmbedRefusal(terms.lead, body);
 
-  if (unclosed.length > 0) {
-    return Effect.succeed(Result.fail(unclosedRefusal(terms.lead, unclosed)));
-  }
+  if (unclosed !== undefined) return Effect.succeed(Result.fail(unclosed));
 
   return Effect.gen(function* () {
     const read: InboxBodyPicture[] = [];
