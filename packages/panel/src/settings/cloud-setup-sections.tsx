@@ -302,60 +302,80 @@ function InstallScriptSection({
   saved: SavedScript | undefined;
   manages: boolean;
 }): React.JSX.Element {
-  const script = saved?.script ?? "";
-  const edit = useScriptEdit(workspaceId, {}, script, undefined);
   const uninstalled = read === undefined && saved === undefined && !manages;
-  const open = read === undefined && !uninstalled;
+
+  if (read === undefined && !uninstalled) {
+    return <InstallScriptEditor workspaceId={workspaceId} saved={saved} manages={manages} />;
+  }
 
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.ENVIRONMENT_INSTALL)}
       caption={CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}
       empty={uninstalled ? CLOUD_SCRIPT_WORDS.INSTALL_NONE : undefined}
-      frame={open ? SETTINGS_SECTION_FRAME.NONE : SETTINGS_SECTION_FRAME.CARD}
+    >
+      {read}
+    </SettingsSection>
+  );
+}
+
+function InstallScriptEditor({
+  workspaceId,
+  saved,
+  manages,
+}: {
+  workspaceId: string;
+  saved: SavedScript | undefined;
+  manages: boolean;
+}): React.JSX.Element {
+  const script = saved?.script ?? "";
+  const edit = useScriptEdit(workspaceId, {}, script, undefined);
+
+  return (
+    <SettingsSection
+      {...settingsSectionHead(SECTION.ENVIRONMENT_INSTALL)}
+      caption={CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}
+      frame={SETTINGS_SECTION_FRAME.NONE}
       action={
-        open && manages && script !== "" && !edit.editing ? (
+        manages && script !== "" && !edit.editing ? (
           <Button variant={BUTTON_VARIANT.QUIET} icon={<TrashIcon />} onClick={edit.removal.ask}>
             Delete
           </Button>
         ) : undefined
       }
     >
-      {read ??
-        (uninstalled ? null : (
-          <Stack gap={GAP.CONTROL}>
-            <ScriptEditor
-              label={CLOUD_ENVIRONMENT_HEAD.INSTALL}
-              value={edit.shown}
-              onChange={edit.setEdited}
-              placeholder={script !== "" ? undefined : PLACEHOLDER.INSTALL}
-              editable={manages}
-              changed={edit.changed}
-              onSave={edit.saveKey}
-              onLeave={edit.editing ? edit.leave : undefined}
-            />
-            <ErrorLine error={saveRefusal(edit.saving.error)} />
-            {saved?.lastRun === undefined && !edit.editing ? null : (
-              <Inline justify={saved?.lastRun === undefined ? JUSTIFY.END : JUSTIFY.BETWEEN}>
-                {saved?.lastRun === undefined ? null : (
-                  <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                    <LastRun run={saved.lastRun} savedAt={saved.updatedAt} />
-                  </Text>
-                )}
-                {edit.editing ? (
-                  <EditActions
-                    leave="Discard"
-                    saving={false}
-                    canSave={savable(edit.shown)}
-                    onLeave={edit.leave}
-                    onSave={edit.save}
-                    deletes={edit.emptied ? "Delete script" : undefined}
-                  />
-                ) : null}
-              </Inline>
+      <Stack gap={GAP.CONTROL}>
+        <ScriptEditor
+          label={CLOUD_ENVIRONMENT_HEAD.INSTALL}
+          value={edit.shown}
+          onChange={edit.setEdited}
+          placeholder={script !== "" ? undefined : PLACEHOLDER.INSTALL}
+          editable={manages}
+          changed={edit.changed}
+          onSave={edit.saveKey}
+          onLeave={edit.editing ? edit.leave : undefined}
+        />
+        <ErrorLine error={saveRefusal(edit.saving.error)} />
+        {saved?.lastRun === undefined && !edit.editing ? null : (
+          <Inline justify={saved?.lastRun === undefined ? JUSTIFY.END : JUSTIFY.BETWEEN}>
+            {saved?.lastRun === undefined ? null : (
+              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                <LastRun run={saved.lastRun} savedAt={saved.updatedAt} />
+              </Text>
             )}
-          </Stack>
-        ))}
+            {edit.editing ? (
+              <EditActions
+                leave="Discard"
+                saving={false}
+                canSave={savable(edit.shown)}
+                onLeave={edit.leave}
+                onSave={edit.save}
+                deletes={edit.emptied ? "Delete script" : undefined}
+              />
+            ) : null}
+          </Inline>
+        )}
+      </Stack>
       {manages ? (
         <ConfirmDialog
           open
