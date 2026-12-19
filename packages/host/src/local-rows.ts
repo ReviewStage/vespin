@@ -13,7 +13,7 @@ const LOAD_SLICE_CHARACTERS = 512_000;
 
 const PARSE_SLICE_CHARACTERS = 64_000;
 
-const heldRowSchema = Schema.Struct({ key: Schema.String, position: Schema.Number });
+const leftKeySchema = Schema.Struct({ key: Schema.String });
 
 const lastPositionSchema = Schema.Struct({ last: Schema.NullOr(Schema.Number) });
 
@@ -27,7 +27,7 @@ const storedReadRowSchema = Schema.Struct({
   key: Schema.NullOr(Schema.String),
 });
 
-const decodeHeldRows = Schema.decodeUnknownSync(Schema.Array(heldRowSchema));
+const decodeLeftKeys = Schema.decodeUnknownSync(Schema.Array(leftKeySchema));
 const decodeLastPosition = Schema.decodeUnknownSync(Schema.Array(lastPositionSchema));
 const decodeFirstPosition = Schema.decodeUnknownSync(Schema.Array(firstPositionSchema));
 const decodeStoredReadRows = Schema.decodeUnknownEffect(Schema.Array(storedReadRowSchema));
@@ -76,31 +76,34 @@ function statementsOf(connection: LocalDatabaseConnection) {
   };
 }
 
+const HELD_LEFT =
+  "SELECT key FROM held WHERE read = ? AND workspace = ? AND key NOT IN (SELECT value FROM json_each(?))";
+
+const HELD_LEFT_GONE =
+  "DELETE FROM held WHERE read = ? AND workspace = ? AND key NOT IN (SELECT value FROM json_each(?))";
+
+const HELD_MOVED =
+  "INSERT OR REPLACE INTO held (read, workspace, kind, key, position) SELECT ?, ?, ?, j.value, j.key FROM json_each(?) AS j WHERE NOT EXISTS (SELECT 1 FROM held AS h WHERE h.read = ? AND h.workspace = ? AND h.key = j.value AND h.position = j.key)";
+
 function everyHeldWritten(
   connection: LocalDatabaseConnection,
-  { heldGone, heldKept }: Statements,
   answer: KeptAnswer,
   held: readonly string[],
 ): readonly string[] {
   const workspace = answer.workspace ?? NO_WORKSPACE;
+  const every = JSON.stringify(held);
 
-  const stored = new Map(
-    decodeHeldRows(
-      connection
-        .prepare("SELECT key, position FROM held WHERE read = ? AND workspace = ?")
-        .all(answer.read, workspace),
-    ).map(({ key, position }) => [key, position]),
+  const left = decodeLeftKeys(connection.prepare(HELD_LEFT).all(answer.read, workspace, every)).map(
+    ({ key }) => key,
   );
 
-  const now = new Map(held.map((key, position) => [key, position]));
+  if (left.length > 0) connection.prepare(HELD_LEFT_GONE).run(answer.read, workspace, every);
 
-  for (const key of stored.keys()) if (!now.has(key)) heldGone.run(answer.read, workspace, key);
+  connection
+    .prepare(HELD_MOVED)
+    .run(answer.read, workspace, answer.kind, every, answer.read, workspace);
 
-  for (const [key, position] of now)
-    if (stored.get(key) !== position)
-      heldKept.run(answer.read, workspace, answer.kind, key, position);
-
-  return [...stored.keys()].filter((key) => !now.has(key));
+  return left;
 }
 
 function aheadWritten(
@@ -195,7 +198,7 @@ function written(connection: LocalDatabaseConnection, answer: KeptAnswer): void 
 
     const left =
       "every" in held
-        ? everyHeldWritten(connection, statements, answer, held.every)
+        ? everyHeldWritten(connection, answer, held.every)
         : appendedWritten(connection, statements, answer, held.appended, held.ahead ?? []);
 
     for (const { key, row } of answer.upserted) rowKept.run(answer.kind, key, JSON.stringify(row));
