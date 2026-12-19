@@ -204,7 +204,6 @@ export const selectTasks = (state: AppStateSnapshot) => state.tasks;
 export const selectInbox = (state: AppStateSnapshot) => state.inbox;
 export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiting;
 export const selectInboxTasks = (state: AppStateSnapshot) => state.inbox.tasks;
-export const selectFailedRuns = (state: AppStateSnapshot) => state.inbox.failedRuns;
 
 export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
   state.inboxStarts ?? NO_INBOX_STARTS;

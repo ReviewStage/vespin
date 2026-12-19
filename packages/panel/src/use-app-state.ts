@@ -41,7 +41,6 @@ export {
   selectCapability,
   selectDeveloperMode,
   selectExperiment,
-  selectFailedRuns,
   selectInbox,
   selectInboxOn,
   selectInboxTasks,
