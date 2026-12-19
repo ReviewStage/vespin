@@ -1,6 +1,6 @@
 import { GlassEffectContainer, Host, HStack, Namespace } from "@expo/ui/swift-ui";
 import { Animation, animation, glassEffectId, tint } from "@expo/ui/swift-ui/modifiers";
-import { memo, type ReactNode, useEffect, useId, useState } from "react";
+import { memo, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Animated, type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "./accessibility.js";
@@ -144,6 +144,7 @@ export const CatchUpEnd = memo(function CatchUpEnd({
 });
 
 const FOOT_MORPH_MOTION = Animation.snappy({ duration: 0.28 });
+const COMMIT_BUMP_SCALE = 1.04;
 
 const CatchUpFoot = memo(function CatchUpFoot({
   acts,
@@ -156,6 +157,46 @@ const CatchUpFoot = memo(function CatchUpFoot({
   const reduceMotion = useReduceMotion();
   const namespaceId = useId();
   const previewing = sendPreview?.active === true;
+  const commitReady = previewing && sendPreview?.blocked !== true && sendPreview?.ready === true;
+  const [commitBump] = useState(() => new Animated.Value(1));
+  const wasReady = useRef(false);
+
+  useEffect(() => {
+    if (commitReady && !wasReady.current) {
+      if (!reduceMotion) {
+        commitBump.stopAnimation();
+        Animated.sequence([
+          Animated.spring(commitBump, {
+            toValue: COMMIT_BUMP_SCALE,
+            speed: 36,
+            bounciness: 0,
+            useNativeDriver: true,
+          }),
+          Animated.spring(commitBump, {
+            toValue: 1,
+            speed: 24,
+            bounciness: 6,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      }
+    } else if (!commitReady && wasReady.current) {
+      commitBump.stopAnimation();
+
+      if (reduceMotion) {
+        commitBump.setValue(1);
+      } else {
+        Animated.spring(commitBump, {
+          toValue: 1,
+          speed: 30,
+          bounciness: 0,
+          useNativeDriver: true,
+        }).start();
+      }
+    }
+
+    wasReady.current = commitReady;
+  }, [commitReady, reduceMotion, commitBump]);
 
   const morphLevel = !previewing
     ? 0
@@ -177,38 +218,40 @@ const CatchUpFoot = memo(function CatchUpFoot({
   const shownActs = previewing ? acts.filter((act) => act.primary === true) : acts;
 
   return (
-    <Host matchContents={{ vertical: true }} style={styles.foot}>
-      <Namespace id={namespaceId}>
-        <GlassEffectContainer spacing={SPACE.S3}>
-          <HStack
-            spacing={SPACE.S3}
-            modifiers={reduceMotion ? [] : [animation(FOOT_MORPH_MOTION, morphLevel)]}
-          >
-            {shownActs.map((act) => {
-              const morphing = previewing && act.primary === true && sendPreview !== undefined;
-              const blocked = morphing && sendPreview.blocked;
-              const filled = act.primary === true && !blocked;
+    <Animated.View style={{ transform: [{ scale: commitBump }] }}>
+      <Host matchContents={{ vertical: true }} style={styles.foot}>
+        <Namespace id={namespaceId}>
+          <GlassEffectContainer spacing={SPACE.S3}>
+            <HStack
+              spacing={SPACE.S3}
+              modifiers={reduceMotion ? [] : [animation(FOOT_MORPH_MOTION, morphLevel)]}
+            >
+              {shownActs.map((act) => {
+                const morphing = previewing && act.primary === true && sendPreview !== undefined;
+                const blocked = morphing && sendPreview.blocked;
+                const filled = act.primary === true && !blocked;
 
-              return (
-                <Button
-                  key={act.label}
-                  label={morphing ? previewLabel : act.label}
-                  symbol={morphing && !blocked && sendPreview.ready ? GLYPH.CHECK : undefined}
-                  look={filled ? BUTTON_LOOK.GLASS_PROMINENT : BUTTON_LOOK.GLASS}
-                  accent={
-                    filled ? { fill: colors.DECK_ACCENT, ink: colors.DECK_ON_ACCENT } : undefined
-                  }
-                  size={BUTTON_SIZE.LARGE}
-                  wide
-                  modifiers={[glassEffectId(act.primary === true ? "send" : "skip", namespaceId)]}
-                  onPress={morphing ? undefined : act.onPress}
-                />
-              );
-            })}
-          </HStack>
-        </GlassEffectContainer>
-      </Namespace>
-    </Host>
+                return (
+                  <Button
+                    key={act.label}
+                    label={morphing ? previewLabel : act.label}
+                    symbol={morphing && !blocked && sendPreview.ready ? GLYPH.CHECK : undefined}
+                    look={filled ? BUTTON_LOOK.GLASS_PROMINENT : BUTTON_LOOK.GLASS}
+                    accent={
+                      filled ? { fill: colors.DECK_ACCENT, ink: colors.DECK_ON_ACCENT } : undefined
+                    }
+                    size={BUTTON_SIZE.LARGE}
+                    wide
+                    modifiers={[glassEffectId(act.primary === true ? "send" : "skip", namespaceId)]}
+                    onPress={morphing ? undefined : act.onPress}
+                  />
+                );
+              })}
+            </HStack>
+          </GlassEffectContainer>
+        </Namespace>
+      </Host>
+    </Animated.View>
   );
 });
 

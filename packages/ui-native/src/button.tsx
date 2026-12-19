@@ -22,6 +22,7 @@ import {
   accessibilityValue,
   background,
   buttonStyle,
+  contentTransition,
   controlSize,
   disabled as disabledModifier,
   fixedSize,
@@ -200,7 +201,15 @@ export function Button(props: ButtonProps) {
                     modifiers={[accessibilityHidden(true)]}
                   />
                 )}
-                <Text modifiers={large ? [] : [lineLimit(1)]}>{label}</Text>
+                <Text
+                  modifiers={
+                    large
+                      ? [contentTransition("identity")]
+                      : [lineLimit(1), contentTransition("identity")]
+                  }
+                >
+                  {label}
+                </Text>
               </HStack>
             ),
           }
