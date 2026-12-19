@@ -488,6 +488,7 @@
         "transcript-switch",
         "manager-chat-gap",
         "manager-chat-stored",
+        "manager-chat-asked",
         "manager-thread-apart",
         "link-same-route"
       ]
@@ -595,6 +596,7 @@
       "flows": [
         "managers",
         "manager-chat",
+        "manager-chat-asked",
         "manager-thread",
         "manager-chat-dock",
         "manager-thread-apart",
