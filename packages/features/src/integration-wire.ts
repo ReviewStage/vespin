@@ -458,6 +458,11 @@ export const INTEGRATION_LANDING_STATUS = {
 export type IntegrationLandingStatus =
   (typeof INTEGRATION_LANDING_STATUS)[keyof typeof INTEGRATION_LANDING_STATUS];
 
+export interface IntegrationLanding {
+  readonly provider: IntegrationProvider | undefined;
+  readonly status: IntegrationLandingStatus;
+}
+
 const isIntegrationLandingStatus = EffectSchema.is(
   EffectSchema.Literals(Object.values(INTEGRATION_LANDING_STATUS)),
 );
