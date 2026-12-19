@@ -1143,7 +1143,7 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   expect(slackGuestFollowers).toEqual([]);
 });
 
-test("save_memory pins only on a turn opened by the words of a member still in the workspace, and refuses a pin past the cap", async () => {
+test("save_memory pins, or rewrites a pinned memory's words, only on a turn opened by the words of a member still in the workspace, and refuses a pin past the cap", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
@@ -1182,6 +1182,19 @@ test("save_memory pins only on a turn opened by the words of a member still in t
     memory: { text: "Never force-push to main.", pinned: true },
   });
   expect(await pinned()).toEqual(["Never force-push to main."]);
+
+  await database.run(openRunningTurn(manager, []));
+
+  const rewritten = await call(
+    AGENT_TOOL.SAVE_MEMORY,
+    { text: "never force-push to main", replaces: NEW_MEMORY.NEW },
+    "rewrite",
+  );
+
+  expect(rewritten.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+  expect(await pinned()).toEqual(["Never force-push to main."]);
+
+  await database.run(openRunningTurn(manager, [{ member: owner }]));
 
   for (let at = 1; at < MEMORY_BOUNDS.MAX_PINNED; at += 1) {
     await database.run(
