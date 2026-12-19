@@ -28,7 +28,6 @@ export const SETTINGS_SEARCH_ROW = {
   AGENT_MODEL: "agent-model",
   AGENT_EFFORT: "agent-effort",
   AGENT_FAST: "agent-fast",
-  ALWAYS_ALLOWED: "always-allowed",
   API_KEY_ANTHROPIC: "api-key-anthropic",
   API_KEY_OPENAI: "api-key-openai",
   API_KEY_CURSOR: "api-key-cursor",
@@ -124,12 +123,6 @@ export const ANCHORED_SETTING = {
     label: "Fast mode",
     page: SETTINGS_PAGE.AGENTS,
     tier: SETTING_TIER.ASK,
-  },
-  [SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED]: {
-    label: "Always-allowed commands",
-    page: SETTINGS_PAGE.AGENTS,
-    tier: SETTING_TIER.CLICK_ELSEWHERE,
-    handOff: "Choose always-allowed commands",
   },
   [SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES]: {
     label: "Cloud environment variables",

@@ -803,9 +803,6 @@ export const providerKeysQuery = (accountId: string | undefined) =>
 export const githubTokenQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.GITHUB_TOKEN, accountIds(accountId));
 
-export const allowedCommandsQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.ALLOWED_COMMANDS, accountIds(accountId));
-
 export const hostsQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.HOSTS, accountIds(accountId));
 
@@ -1138,8 +1135,6 @@ export const modelsRetryMutation = () => actMutation(ACT_KIND.AGENTS_MODELS_RETR
 export const providerKeysRetryMutation = () => actMutation(ACT_KIND.PROVIDER_KEYS_RETRY);
 
 export const githubTokenRetryMutation = () => actMutation(ACT_KIND.GITHUB_TOKEN_RETRY);
-
-export const allowedCommandsRetryMutation = () => actMutation(ACT_KIND.ALLOWED_COMMANDS_RETRY);
 
 export const hostsRetryMutation = () => actMutation(ACT_KIND.HOSTS_RETRY);
 
