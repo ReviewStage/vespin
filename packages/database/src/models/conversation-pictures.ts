@@ -326,6 +326,36 @@ export function readConversationPictureMarks(
   );
 }
 
+const findHashesOf = SqlSchema.findAll({
+  Request: Schema.Struct({ conversationId: Schema.String, ids: Schema.Array(Schema.String) }),
+  Result: Schema.Struct({ sha256: Schema.String }),
+  execute: ({ conversationId, ids }) =>
+    Database.use((db) =>
+      db
+        .select({ sha256: attachment.sha256 })
+        .from(attachment)
+        .where(
+          and(
+            eq(attachment.conversationId, conversationId),
+            inArray(attachment.id, ids),
+            isNotNull(attachment.sha256),
+          ),
+        ),
+    ),
+});
+
+export function readConversationPictureHashes(
+  conversationId: string,
+  ids: readonly string[],
+): TaskStoreEffect<ReadonlySet<string>> {
+  if (ids.length === 0) return Effect.succeed(new Set());
+
+  return Effect.map(
+    findHashesOf({ conversationId, ids }),
+    (rows) => new Set(rows.map((row) => row.sha256)),
+  );
+}
+
 export function readConversationPicture(
   conversationId: string,
   id: string,
