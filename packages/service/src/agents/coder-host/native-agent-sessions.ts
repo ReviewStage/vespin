@@ -189,7 +189,7 @@ export function handedIntegrations(
 ): readonly IntegrationServer[] {
   return connections.length === 0
     ? []
-    : [{ name: TOOL_GATEWAY.SERVER, url: workspaceGatewayMcpUrl(origin) }];
+    : [{ name: TOOL_GATEWAY.SERVER, url: workspaceGatewayMcpUrl(origin, connections) }];
 }
 
 const nativeIntegrations = (userId: string, agent: Agent, origin: string) =>

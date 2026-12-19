@@ -1164,7 +1164,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
         assert.equal(routing.runnerTokenHash, runnerTokenDigest(bearer));
         const record = Option.getOrThrow(yield* readAgentRunnerRecord(userId, opened.sessionId));
-        assert.equal(record.fingerprint, "565ebd8a60dabac3ccb0d19bbc700e07");
+        assert.equal(record.fingerprint, "eb836d5b1565d162cfb987b96598dff8");
 
         const {
           config,
@@ -1296,7 +1296,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const { env } = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(claimed.secrets);
         assert.equal(env[RUNNER_ENV.API_KEY], undefined);
         assert.equal(env[RUNNER_ENV.CLAUDE_TOKEN], undefined);
-        assert.equal(launch.payload.fingerprint, "bd55028e0351bd98a7a597177af52640");
+        assert.equal(launch.payload.fingerprint, "5848af67a1abf5b30a6027d72819f54c");
 
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
 
