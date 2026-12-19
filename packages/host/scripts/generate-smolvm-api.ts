@@ -89,6 +89,14 @@ const rewrite = (source: string) =>
     return current.replace(pattern, replacement);
   }, source);
 
+const castFree = (source: string) => {
+  if (/\bas any\b/.test(source)) {
+    throw new Error("the generated client still casts to any after its rewrites");
+  }
+
+  return source;
+};
+
 const scratch = mkdtempSync(path.join(tmpdir(), "smolvm-api-"));
 
 try {
@@ -132,7 +140,7 @@ try {
     { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"] },
   );
 
-  writeFileSync(target, `${header}${rewrite(source)}${footer}`);
+  writeFileSync(target, `${header}${castFree(rewrite(source))}${footer}`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
