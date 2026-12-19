@@ -132,6 +132,24 @@ export function closedPictureDestinations(text: string): readonly string[] {
   return [...destinations];
 }
 
+const MAX_UNCLOSED_SHOWN_CHARS = 200;
+
+export function unclosedPictureEmbeds(text: string): readonly string[] {
+  const unclosed: string[] = [];
+
+  for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
+    const closed = pictureClosedAt(text, match.index + match[0].length);
+
+    if (closed === undefined && !insideCode(text, match.index)) {
+      const line = text.slice(match.index).split("\n", 1)[0] ?? "";
+
+      unclosed.push(line.slice(0, MAX_UNCLOSED_SHOWN_CHARS).trimEnd());
+    }
+  }
+
+  return unclosed;
+}
+
 export function inboxSandboxPicturePaths(text: string): readonly string[] {
   return closedPictureDestinations(text).filter((path) => !SCHEMED.test(path));
 }

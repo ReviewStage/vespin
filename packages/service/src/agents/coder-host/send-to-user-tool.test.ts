@@ -819,6 +819,27 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
       expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
     }),
   );
+
+  it.effect(
+    "an embed whose caption holds an unescaped double quote is refused, naming it, and none is posted",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const id = yield* shownPicture(manager);
+        const broken = `![](${id} "Before (main): typing "merge", the list stays")`;
+
+        const sent = yield* sentWith(
+          manager,
+          [`![](${id} "After: typing \\"merge\\" filters")`, broken].join("\n\n"),
+        );
+
+        expect(sent.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(sent.reason)).toMatch(/^Not sent: a picture embed does not close, /u);
+        expect(String(sent.reason)).toContain(String.raw`as \" or use single quotes`);
+        expect(String(sent.reason).endsWith(`: ${broken}`)).toBe(true);
+        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      }),
+  );
 });
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
