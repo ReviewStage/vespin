@@ -104,7 +104,7 @@ function unconnectedLines(
 }
 
 function asksInChat(standing: AgentStanding): boolean {
-  return standing.open.has(TOOL_GATE.MANAGER) && standing.open.has(TOOL_GATE.INBOX);
+  return standing.open.has(TOOL_GATE.MANAGER);
 }
 
 export interface CoderMachine {

@@ -34,7 +34,7 @@ export function workingStyleChangedWords(
 ): string | undefined {
   const chats = standing.open.has(TOOL_GATE.MANAGER);
   const publishes = !chats && agent.repository !== null && standing.open.has(TOOL_GATE.REPOSITORY);
-  const asks = agent.kind === AGENT_KIND.MANAGER && chats && standing.open.has(TOOL_GATE.INBOX);
+  const asks = agent.kind === AGENT_KIND.MANAGER && chats;
 
   const lines = [
     ...(publishes ? [CODER_WORKING_STYLE_LINE[workingStyle]] : []),

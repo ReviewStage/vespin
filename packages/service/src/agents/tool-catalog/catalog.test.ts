@@ -6,15 +6,12 @@ import { isRecord, isWireArray, type UnparsedWireValue, WireValueSchema } from "
 import { emitJsonSchema } from "@repo/wire/effect";
 import { Option, Predicate, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { ExperimentsOn } from "../workspace-experiment-on.js";
 import { loadsFirst, offeredTools, offers, TOOL_CATALOG } from "./catalog.js";
 import { type AgentStanding, TOOL_GATE, type ToolGate } from "./gates.js";
 
 const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
 
 const GATES: readonly ToolGate[] = Object.values(TOOL_GATE);
-
-const EXPERIMENTS: readonly ExperimentsOn[] = [false, true].map((inboxOn) => ({ inboxOn }));
 
 const OPEN: readonly ReadonlySet<ToolGate>[] = [
   new Set(GATES),
@@ -40,12 +37,9 @@ const GATEWAY_NAME_CHARS = [TOOL_GATEWAY.SEARCH, TOOL_GATEWAY.CALL].reduce(
 
 const readWire = Schema.decodeUnknownSync(WireValueSchema);
 
-function listedToolsOf(
-  experiments: ExperimentsOn,
-  open: ReadonlySet<ToolGate>,
-): readonly ListedTool[] {
+function listedToolsOf(open: ReadonlySet<ToolGate>): readonly ListedTool[] {
   return [...TOOL_CATALOG.values()].map((tool) => {
-    const spec = tool.variant?.(experiments, open);
+    const spec = tool.variant?.(open);
     const description = spec?.description ?? tool.description;
     const emitted = spec === undefined ? tool.inputSchema : emitJsonSchema(spec.inputSchema);
 
@@ -53,9 +47,7 @@ function listedToolsOf(
   });
 }
 
-const STANDINGS: readonly (readonly ListedTool[])[] = EXPERIMENTS.flatMap((experiments) =>
-  OPEN.map((open) => listedToolsOf(experiments, open)),
-);
+const STANDINGS: readonly (readonly ListedTool[])[] = OPEN.map(listedToolsOf);
 
 function patternsOf(node: UnparsedWireValue): readonly string[] {
   if (isWireArray(node)) return node.flatMap(patternsOf);
@@ -111,9 +103,6 @@ function standingWith(open: readonly ToolGate[]): AgentStanding {
   return {
     agent: Option.none(),
     open: new Set(open),
-    experiments: {
-      inboxOn: open.includes(TOOL_GATE.INBOX),
-    },
   };
 }
 
@@ -130,7 +119,6 @@ describe("loadsFirst", () => {
       TOOL_GATE.MANAGER,
       TOOL_GATE.REPOSITORY,
       TOOL_GATE.SANDBOX,
-      TOOL_GATE.INBOX,
       TOOL_GATE.UNMANAGED,
       TOOL_GATE.SLACK,
     ]);
@@ -181,7 +169,6 @@ describe("loadsFirst", () => {
       TOOL_GATE.TASK,
       TOOL_GATE.REPOSITORY,
       TOOL_GATE.SANDBOX,
-      TOOL_GATE.INBOX,
       TOOL_GATE.UNMANAGED,
       TOOL_GATE.SLACK,
     ]);
@@ -214,9 +201,9 @@ describe("loadsFirst", () => {
 
 describe("offeredTools", () => {
   it("drops inbox_post for Managers while keeping it for unmanaged coding agents", () => {
-    const manager = standingWith([TOOL_GATE.MANAGER, TOOL_GATE.INBOX, TOOL_GATE.UNMANAGED]);
-    const unmanagedCoder = standingWith([TOOL_GATE.INBOX, TOOL_GATE.UNMANAGED]);
-    const managedCoder = standingWith([TOOL_GATE.INBOX]);
+    const manager = standingWith([TOOL_GATE.MANAGER, TOOL_GATE.UNMANAGED]);
+    const unmanagedCoder = standingWith([TOOL_GATE.UNMANAGED]);
+    const managedCoder = standingWith([]);
 
     expect(offers(manager, INBOX_TOOL.POST)).toBe(false);
     expect(offeredTools(manager).map((tool) => tool.name)).not.toContain(INBOX_TOOL.POST);
