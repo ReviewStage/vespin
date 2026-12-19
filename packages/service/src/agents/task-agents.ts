@@ -9,17 +9,16 @@ import {
 } from "@repo/database/models/agent-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { agentAtWork } from "@repo/features/agent-status";
+import type { AgentFailure } from "@repo/features/agent-wire";
 import {
-  type AgentFailure,
-  PULL_REQUEST_STATE,
-  pullRequestAuthorOf,
-} from "@repo/features/agent-wire";
-import { newestStarted, standingFailures } from "@repo/features/task-agents-model";
+  newestStarted,
+  standingFailures,
+  taskPullRequestLines,
+} from "@repo/features/task-agents-model";
 import {
   type HeldTaskSummary,
   RELEASED_CLIENT_TASK_LINES,
   type TaskAgentLine,
-  type TaskPullRequestLine,
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { Clock, Effect } from "effect";
@@ -77,38 +76,14 @@ function agentLine(
   };
 }
 
-const PULL_REQUEST_RANK = {
-  [PULL_REQUEST_STATE.OPEN]: 0,
-  [PULL_REQUEST_STATE.DRAFT]: 0,
-  [PULL_REQUEST_STATE.MERGED]: 1,
-  [PULL_REQUEST_STATE.CLOSED]: 2,
-} as const satisfies Record<TaskPullRequestLine["state"], number>;
-
 function summaryOf(read: readonly ReadAgent[]): NonNullable<HeldTaskSummary["agents"]> {
   const agents = read.filter((agent) => !agent.archived);
   const newest = agents.toSorted(newestStarted);
   const working = newest.filter((agent) => agentAtWork(agent.line.status));
   const resting = newest.filter((agent) => !agentAtWork(agent.line.status));
-  const pullRequests = new Map<string, TaskPullRequestLine>();
-
-  for (const { pullRequests: opened, line } of newest) {
-    for (const published of opened) {
-      if (pullRequests.has(published.url)) continue;
-      const { number, title, state, checks, additions, deletions, url } = published;
-      pullRequests.set(url, {
-        number,
-        title,
-        state,
-        checks,
-        additions,
-        deletions,
-        url,
-        agentId: line.id,
-        ...(published.queued === true ? { queued: true } : undefined),
-        ...pullRequestAuthorOf(published),
-      });
-    }
-  }
+  const pullRequests = taskPullRequestLines(
+    newest.map((agent) => ({ agentId: agent.line.id, pullRequests: agent.pullRequests })),
+  );
 
   return {
     total: agents.length,
@@ -128,10 +103,8 @@ function summaryOf(read: readonly ReadAgent[]): NonNullable<HeldTaskSummary["age
     agents: [...working, ...resting]
       .slice(0, RELEASED_CLIENT_TASK_LINES)
       .map((agent) => agent.line),
-    pullRequestTotal: pullRequests.size,
-    pullRequests: [...pullRequests.values()]
-      .sort((a, b) => PULL_REQUEST_RANK[a.state] - PULL_REQUEST_RANK[b.state])
-      .slice(0, RELEASED_CLIENT_TASK_LINES),
+    pullRequestTotal: pullRequests.length,
+    pullRequests: pullRequests.slice(0, RELEASED_CLIENT_TASK_LINES),
   };
 }
 
