@@ -210,33 +210,39 @@ function isReplyableEmail(value) {
   return email !== undefined && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+const REFUSED = null;
+
 /**
  * @param {unknown} value
  * @param {number} maxLength
+ * @returns {string | typeof REFUSED | undefined}
  */
 function optionalLine(value, maxLength) {
   if (value === undefined) return undefined;
   const text = readString(value);
 
-  if (text === undefined) return null;
+  if (text === undefined) return REFUSED;
   const trimmed = text.trim();
 
   if (trimmed.length === 0) return undefined;
 
-  if (trimmed.length > maxLength || /[\r\n]/.test(trimmed)) return null;
+  if (trimmed.length > maxLength || /[\r\n]/.test(trimmed)) return REFUSED;
 
   return trimmed;
 }
 
-/** @param {unknown} value */
+/**
+ * @param {unknown} value
+ * @returns {{ id: string; name: string } | typeof REFUSED | undefined}
+ */
 function optionalWorkspace(value) {
   if (value === undefined) return undefined;
 
-  if (!isRecord(value)) return null;
+  if (!isRecord(value)) return REFUSED;
   const id = optionalLine(value.id, FEEDBACK_LIMITS.WORKSPACE_ID_MAX_LENGTH);
   const name = optionalLine(value.name, FEEDBACK_LIMITS.NAME_MAX_LENGTH);
 
-  if (!id || !name) return null;
+  if (!id || !name) return REFUSED;
 
   return { id, name };
 }
@@ -258,10 +264,10 @@ function feedbackSubmission(value) {
 
   const nameLine = optionalLine(value.name, FEEDBACK_LIMITS.NAME_MAX_LENGTH);
 
-  if (nameLine === null) return undefined;
+  if (nameLine === REFUSED) return undefined;
   const emailLine = optionalLine(value.email, FEEDBACK_LIMITS.EMAIL_MAX_LENGTH);
 
-  if (emailLine === null) return undefined;
+  if (emailLine === REFUSED) return undefined;
   const images = value.images;
 
   if (!Array.isArray(images) || images.length > FEEDBACK_LIMITS.MAX_IMAGES) return undefined;
@@ -273,7 +279,7 @@ function feedbackSubmission(value) {
 
   const workspace = optionalWorkspace(value.workspace);
 
-  if (workspace === null) return undefined;
+  if (workspace === REFUSED) return undefined;
 
   const parsedImages = [];
 
