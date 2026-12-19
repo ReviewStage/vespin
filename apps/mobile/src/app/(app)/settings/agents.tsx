@@ -63,7 +63,8 @@ const NO_MODELS: readonly CatalogModel[] = [];
 
 const DEFAULT_WORDS = {
   MANAGERS: "Managers",
-  SECTION: "New agents",
+  PREFERENCES: "Preferences",
+  VOICE: "Voice",
   MODEL: "Model",
   EFFORT: "Effort",
 } as const;
@@ -74,12 +75,10 @@ const SAMPLE_WORDS = {
   ON_CALL: "Not while you're on a call.",
 } as const;
 
-const ABOUT_SEPARATOR = " · ";
-
 const SCHEMA_GROUP = {
   VOICE: { page: SETTINGS_PAGE.AGENTS, section: SETTING_SECTION.VOICE },
   MANAGERS: { page: SETTINGS_PAGE.AGENTS, section: SETTING_SECTION.MANAGERS },
-  NEW_AGENTS: { page: SETTINGS_PAGE.AGENTS, section: SETTING_SECTION.NEW_AGENTS },
+  PREFERENCES: { page: SETTINGS_PAGE.AGENTS, section: SETTING_SECTION.AGENT_PREFERENCES },
 } as const satisfies Record<string, { page: SettingsPage; section: SettingSection }>;
 
 type SchemaRow = ReturnType<typeof settingRowsForPage>[number];
@@ -185,21 +184,11 @@ export default function AgentsScreen() {
   const voiceRows = rowsOf(SCHEMA_GROUP.VOICE);
   const voice = settings?.voice ?? DEFAULT_LIVE_VOICE;
   const managerRows = rowsOf(SCHEMA_GROUP.MANAGERS);
-  const newAgentRows = rowsOf(SCHEMA_GROUP.NEW_AGENTS);
+  const preferenceRows = rowsOf(SCHEMA_GROUP.PREFERENCES);
 
   const refusalOf = (rows: readonly SchemaRow[], also: readonly string[] = []) =>
     [...also, ...rows.flatMap((row) => setting.refusals.get(row.field) ?? [])].join(" ") ||
     undefined;
-
-  const voiceFooterOf = ({ entry, control }: SchemaRow) => {
-    const picked = control?.options.find((option) => option.value === control.value);
-    const about = [picked?.group, picked?.tag].filter((part) => part !== undefined);
-
-    if (about.length === 0) return entry.detail;
-    const lead = about.join(ABOUT_SEPARATOR);
-
-    return entry.detail === undefined ? lead : `${lead}. ${entry.detail}`;
-  };
 
   const pickRow = ({ field, entry, control }: SchemaRow) =>
     control === undefined ? null : (
@@ -224,37 +213,11 @@ export default function AgentsScreen() {
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
-          <AgentKeySections onRemove={removal.remove} />
-          {voiceRows.map((row) => (
+          {current === undefined && preferenceRows.length === 0 ? null : (
             <ListSection
-              key={row.entry.id}
-              footer={refusalOf([row]) ?? voiceFooterOf(row)}
-              footerTone={footerToneOf(refusalOf([row]))}
-            >
-              {pickRow(row)}
-              <ActionRow
-                label={sample.playing ? SAMPLE_WORDS.STOP : SAMPLE_WORDS.PLAY}
-                symbol={sample.playing ? GLYPH.STOP : GLYPH.PLAY}
-                disabled={calling && !sample.playing}
-                detail={calling && !sample.playing ? SAMPLE_WORDS.ON_CALL : undefined}
-                onPress={() => (sample.playing ? sample.stop() : sample.play(voice))}
-              />
-            </ListSection>
-          ))}
-          {managerRows.length === 0 ? null : (
-            <ListSection
-              title={DEFAULT_WORDS.MANAGERS}
-              footer={refusalOf(managerRows) ?? managerRows[0]?.entry.detail}
-              footerTone={footerToneOf(refusalOf(managerRows))}
-            >
-              {managerRows.map(pickRow)}
-            </ListSection>
-          )}
-          {current === undefined && newAgentRows.length === 0 ? null : (
-            <ListSection
-              title={DEFAULT_WORDS.SECTION}
-              footer={refusalOf(newAgentRows, write.said) ?? newAgentRows[0]?.entry.detail}
-              footerTone={footerToneOf(refusalOf(newAgentRows, write.said))}
+              title={DEFAULT_WORDS.PREFERENCES}
+              footer={refusalOf(preferenceRows, write.said) ?? preferenceRows[0]?.entry.detail}
+              footerTone={footerToneOf(refusalOf(preferenceRows, write.said))}
             >
               {current === undefined || standard === undefined ? null : (
                 <Fragment key={defaultRound}>
@@ -295,7 +258,34 @@ export default function AgentsScreen() {
                   {speedRow === undefined ? null : <SpeedRow speed={speedRow} />}
                 </Fragment>
               )}
-              {newAgentRows.map(pickRow)}
+              {preferenceRows.map(pickRow)}
+            </ListSection>
+          )}
+          <AgentKeySections onRemove={removal.remove} />
+          {voiceRows.map((row) => (
+            <ListSection
+              key={row.entry.id}
+              title={DEFAULT_WORDS.VOICE}
+              footer={refusalOf([row])}
+              footerTone={footerToneOf(refusalOf([row]))}
+            >
+              {pickRow(row)}
+              <ActionRow
+                label={sample.playing ? SAMPLE_WORDS.STOP : SAMPLE_WORDS.PLAY}
+                symbol={sample.playing ? GLYPH.STOP : GLYPH.PLAY}
+                disabled={calling && !sample.playing}
+                detail={calling && !sample.playing ? SAMPLE_WORDS.ON_CALL : undefined}
+                onPress={() => (sample.playing ? sample.stop() : sample.play(voice))}
+              />
+            </ListSection>
+          ))}
+          {managerRows.length === 0 ? null : (
+            <ListSection
+              title={DEFAULT_WORDS.MANAGERS}
+              footer={refusalOf(managerRows) ?? managerRows[0]?.entry.detail}
+              footerTone={footerToneOf(refusalOf(managerRows))}
+            >
+              {managerRows.map(pickRow)}
             </ListSection>
           )}
         </SettingsForm>

@@ -38,7 +38,7 @@ export const SETTING_SECTION = {
   VOICE: "voice",
   AGENTS: "agents",
   MANAGERS: "managers",
-  NEW_AGENTS: "new-agents",
+  AGENT_PREFERENCES: "agent-preferences",
   NOTIFICATIONS: "notifications",
   DEVELOPER: "developer",
 } as const;
