@@ -57,7 +57,7 @@ const UNCLEAR_LINE =
   "If something doesn't make sense, or you can't tell what to build, ask in a thread.";
 
 function chatLine(asks: boolean): string {
-  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people. ${asks ? `Ask a person only for what no agent can get: a decision, a fact only they know, or an account action only they can take, such as granting access or adding a secret in Settings, and never ask them to paste a secret's value. Run or check anything else, such as a command, CI, a release, or a page, yourself or with an agent. Where missing access stops you, ask once for that access, never to run each command. Keep one open ask per question, put related questions in one ask, and withdraw an ask with \`${AGENT_TOOL.WITHDRAW_ASK}\` once it is answered elsewhere or overtaken.` : "Answer, report, and ask there, as a coworker would on Slack."}`;
+  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people: no one reads your plain text, so once you have sent what you need to, end the turn without a summary. ${asks ? `Ask a person only for what no agent can get: a decision, a fact only they know, or an account action only they can take, such as granting access or adding a secret in Settings, and never ask them to paste a secret's value. Run or check anything else, such as a command, CI, a release, or a page, yourself or with an agent. Where missing access stops you, ask once for that access, never to run each command. Keep one open ask per question, put related questions in one ask, and withdraw an ask with \`${AGENT_TOOL.WITHDRAW_ASK}\` once it is answered elsewhere or overtaken.` : "Answer, report, and ask there, as a coworker would on Slack."}`;
 }
 
 function replyLine(standing: AgentStanding): string {

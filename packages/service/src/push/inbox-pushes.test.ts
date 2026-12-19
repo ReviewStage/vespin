@@ -37,6 +37,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { DEVICE_LAUNCH_STEP } from "@repo/features/device-agent-wire";
 import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
@@ -51,9 +52,15 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
 import { PRESENCE } from "@repo/features/presence-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
-import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
+import {
+  type AssistantMessageBuilder,
+  RUN_STATUS,
+  TOOL_CALL_SETTLEMENT,
+  TURN_FAILURE,
+} from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
+  ACTION_RESULT_STATUS,
   CARRY_ON_REASON,
   type CarryOnLineMetadata,
   MESSAGE_CHANNEL,
@@ -76,7 +83,7 @@ import {
   dueCheckMoved,
 } from "../due-checks/due-check-handler.js";
 import { dueCheckListener } from "../due-checks/due-checks.js";
-import { endedAt } from "../testing/agent-turns.js";
+import { endedAt, endedSaying } from "../testing/agent-turns.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
 import {
   heldPushDueCheck,
@@ -292,6 +299,55 @@ it.layer(getTestDB())("a finished turn's phone alert", (it) => {
       expect(sender.sent.at(-1)?.payload.aps.alert?.body).toBe(
         "Pushed with [redacted] and [redacted] and it passed.",
       );
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+});
+
+it.layer(getTestDB())("a Manager's finished turn's phone alert", (it) => {
+  it.effect("says the last message it sent to its chat, not its plain text", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      yield* writeAccountPreferences(userId, { inbox: false });
+      const manager = yield* openManagerAgent(userId);
+
+      const sent = (text: string, status: string) => (answer: AssistantMessageBuilder) => {
+        const callId = randomUUID();
+        answer.toolCall(
+          { callId, name: AGENT_TOOL.SEND_TO_USER, argumentsJson: JSON.stringify({ text }) },
+          { text },
+        );
+        answer.toolResult(callId, {
+          state: TOOL_CALL_SETTLEMENT.OUTPUT_AVAILABLE,
+          output: { status },
+        });
+      };
+
+      const turnId = yield* endedSaying(
+        manager,
+        RUN_STATUS.SUCCEEDED,
+        yield* Clock.currentTimeMillis,
+        (answer) => {
+          sent("The **release** is cut.", ACTION_RESULT_STATUS.ACCEPTED)(answer);
+          sent("Never kept.", ACTION_RESULT_STATUS.REJECTED)(answer);
+        },
+      );
+
+      yield* pushedFor({
+        userId,
+        conversationId: manager.conversationId,
+        turnId,
+        status: TURN_STATUS.SETTLED,
+        failure: null,
+        failureDetail: null,
+        ranMs: 0,
+      });
+
+      expect(sender.sent.at(-1)?.payload.aps.alert?.body).toBe("The release is cut.");
     }).pipe(
       Effect.provide(dueCheckListener),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),

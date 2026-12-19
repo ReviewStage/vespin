@@ -327,6 +327,8 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
 
         expect(coderText).toContain("where the developer works through a task with coding agents");
         expect(coderText).toContain("Work on a branch named");
+        expect(managerText).toContain("no one reads your plain text");
+        expect(coderText).not.toContain("no one reads your plain text");
         expect(coderText).toContain("Save screenshots under");
       }),
   );

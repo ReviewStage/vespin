@@ -42,6 +42,7 @@ import {
   LIMIT_REACHED_WORDS,
   launchStoppedWords,
 } from "@repo/features/agent-failure-words";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_FAILURE, AGENT_KIND, type AgentFailure } from "@repo/features/agent-wire";
 import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import { inboxAgentsTurn, inboxRowOf } from "@repo/features/inbox-digest";
@@ -63,7 +64,13 @@ import { PRESENCE } from "@repo/features/presence-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { TURN_STATUS } from "@repo/wire";
-import { Clock, Duration, Effect, Option } from "effect";
+import {
+  isStoredToolPart,
+  type StoredUIMessage,
+  storedToolName,
+  TOOL_PART_STATE,
+} from "@repo/wire/ui-messages";
+import { Clock, Duration, Effect, Option, Predicate, Schema } from "effect";
 import { CARRY_ON_OUTCOME, decidedCarryOn } from "../agents/coder-host/carry-on.js";
 import { lastSaid } from "../agents/coder-host/starter-report.js";
 import {
@@ -74,7 +81,7 @@ import {
   launchUnstartedOf,
 } from "../agents/coder-host/status.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import { TURN_FAILURE } from "../core.js";
+import { ACTION_RESULT_STATUS, TURN_FAILURE } from "../core.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -612,12 +619,35 @@ function inboxOff(userId: string) {
   return Effect.map(readAccountPreferences(userId), (row) => row?.preferences.inbox === false);
 }
 
+const isSentInput = Schema.is(Schema.Struct({ text: Schema.String }));
+
+function lastSent(journal: StoredUIMessage): string | undefined {
+  return journal.parts
+    .flatMap((part) =>
+      isStoredToolPart(part) &&
+      storedToolName(part) === AGENT_TOOL.SEND_TO_USER &&
+      part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE &&
+      Predicate.hasProperty(part.output, "status") &&
+      part.output.status === ACTION_RESULT_STATUS.ACCEPTED &&
+      isSentInput(part.input)
+        ? [part.input.text]
+        : [],
+    )
+    .at(-1);
+}
+
 function replyWords(agent: Agent, turnId: string) {
   return Effect.map(
     readMessageByClientId(agent.userId, agent.conversationId, CODER_TOOL_SET, turnId),
     (journal) => {
       const [newest] = journal.ok ? journal.value : [];
-      const said = newest === undefined ? undefined : lastSaid(newest.message);
+
+      const sent =
+        newest === undefined || agent.kind !== AGENT_KIND.MANAGER
+          ? undefined
+          : lastSent(newest.message);
+
+      const said = sent ?? (newest === undefined ? undefined : lastSaid(newest.message));
       const words = said === undefined ? "" : bodyWords(said);
 
       return words === "" ? TURN_FINISHED_BODY : words;
