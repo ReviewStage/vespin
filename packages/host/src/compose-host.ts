@@ -76,6 +76,7 @@ import {
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
+import type { PlatformError } from "effect/PlatformError";
 import type { ChildProcessSpawner } from "effect/process";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
@@ -246,7 +247,7 @@ function machineCommandsDevice(
 ): MachineCommandsDevice {
   const stored = Effect.map(Effect.orDie(settings.store.snapshot()), (snapshot) => snapshot.stored);
 
-  const written = (write: Effect.Effect<SettingsUpdateResult, unknown>) =>
+  const written = (write: Effect.Effect<SettingsUpdateResult, PlatformError>) =>
     Effect.map(
       settings.settingsWrite(
         () => write,

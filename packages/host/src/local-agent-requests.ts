@@ -16,6 +16,7 @@ import { Duration, Effect, Option, Path, Ref, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type { PlatformError } from "effect/PlatformError";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import type { FreshFileWrite } from "./effect/seams.js";
 import { agentOnBox } from "./local-agent-box.js";
@@ -117,7 +118,7 @@ const walkedFolder = (
   anchors: HostAnchors,
   folder: string,
   make: boolean,
-): Effect.Effect<string, unknown, FileSystem.FileSystem> =>
+): Effect.Effect<string, string | PlatformError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const anchor = anchorOf(anchors, folder);
