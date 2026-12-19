@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { CALL_FAULT } from "@repo/features";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
+import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
+import { dayText } from "@repo/features/time-format";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -157,4 +159,31 @@ test("a GitHub token read the connection dropped is logged as unanswered, not ra
   expect(issues).toEqual([]);
   act(() => root.unmount());
   uninstall();
+});
+
+test("a GitHub token past its expiry says it expired", async () => {
+  const expiresAt = Date.now() - 86_400_000;
+  writeAppState({
+    ...signedInAs(ADA_FACE),
+    [LIVE_READ.GITHUB_TOKEN]: {
+      [ADA_FACE.id]: {
+        rows: {
+          token: {
+            login: "ada",
+            hint: "…7f2c",
+            status: GITHUB_TOKEN_STATUS.VERIFIED,
+            statusAt: expiresAt,
+            addedAt: expiresAt,
+            expiresAt,
+          },
+        },
+      },
+    },
+  });
+
+  const { container, root } = mountSection(() => Promise.resolve());
+  await settleQueries();
+
+  expect(container.textContent).toContain(`Expired ${dayText(expiresAt)}`);
+  act(() => root.unmount());
 });
