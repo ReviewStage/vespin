@@ -17,6 +17,7 @@ export const accountDeletionTestServices = Layer.mergeAll(
     githubWebhookSecret: undefined,
     providerKeyEncryptionKeys: undefined,
     titleAnthropicApiKey: undefined,
+    voiceOpenAiApiKey: undefined,
     previewApiKeys: {},
   }),
   integrationConnectOf(() => ({ ...CONNECTOR_ASKED_NOTHING, revoke: () => Effect.void })),

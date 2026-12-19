@@ -1,6 +1,6 @@
 # Privacy
 
-Effective date: December 16, 2026
+Effective date: December 19, 2026
 
 ## 1\. Introduction
 
@@ -41,11 +41,10 @@ agent's replies, its tool calls and their results, and the agent's own
 session record so it can resume. Tool results can include repository files,
 command output, web pages, screenshots, and answers from your integrations.
 
-### Voice calls
+### Voice and dictation
 
-When you talk to an agent by voice, your audio goes to OpenAI on your own API
-key and is never stored. We keep a text transcript of the call in the agent's
-conversation and the call's length.
+Call audio goes to OpenAI on your API key, and dictation audio on ours. We
+store no audio, only lengths and call transcripts, in the agent's conversation.
 
 ### Repository and GitHub data
 
@@ -159,7 +158,8 @@ We do not sell your personal information or use it for advertising. We share
 data with:
 
 - **AI providers:** Anthropic, OpenAI, Google, and Cursor run your agents on
-  the keys or plans you saved. We use our own Anthropic key to generate titles.
+  the keys or plans you saved. Our own keys run titles (Anthropic) and
+  dictation (OpenAI).
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail

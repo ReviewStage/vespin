@@ -275,7 +275,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           page: SETTINGS_VIEW.AGENTS,
           haystack: [
             "Codex",
-            "openai api key byok own key gpt chatgpt plan subscription billing provider credential dictation dictate",
+            "openai api key byok own key gpt chatgpt plan subscription billing provider credential",
           ],
         }
       : undefined,
