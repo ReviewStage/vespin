@@ -30,6 +30,7 @@ import { CliSection } from "./cli-section.js";
 import { CloudEnvironmentPage } from "./cloud-environment-page.js";
 import { DeveloperSection } from "./developer-section.js";
 import { ExperimentalPage } from "./experimental-page.js";
+import { GitPage } from "./git-page.js";
 import { HostsSection } from "./hosts-section.js";
 import { type IntegrationsFilter, IntegrationsSection } from "./integrations-page.js";
 import { MachineCommandsSection } from "./machine-commands-section.js";
@@ -108,7 +109,17 @@ export function SettingsPanel({
 
       {view !== SETTINGS_VIEW.PREFERENCES ? null : signedIn ? (
         panelView ? (
-          <PreferencesPage view={panelView} account={account} notifications={notifications} />
+          <PreferencesPage view={panelView} notifications={notifications} />
+        ) : null
+      ) : (
+        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          {SIGNED_OUT_WORDS}
+        </Text>
+      )}
+
+      {view !== SETTINGS_VIEW.GIT ? null : signedIn ? (
+        panelView ? (
+          <GitPage view={panelView} account={account} />
         ) : null
       ) : (
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>

@@ -24,6 +24,7 @@ interface ListedWorkspaces {
 const PAGE_CAPABILITY = {
   [SETTINGS_VIEW.ACCOUNT]: null,
   [SETTINGS_VIEW.PREFERENCES]: null,
+  [SETTINGS_VIEW.GIT]: null,
   [SETTINGS_VIEW.WORKSPACE]: null,
   [SETTINGS_VIEW.USAGE]: null,
   [SETTINGS_VIEW.BILLING]: null,

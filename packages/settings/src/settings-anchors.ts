@@ -21,6 +21,7 @@ export const SETTINGS_SEARCH_ROW = {
   CHANGELOG: "changelog",
   SIGN_OUT: "sign-out",
   GITHUB_ACCESS: "github-access",
+  GITHUB_WAKES: "github-wakes",
   DELETE_ACCOUNT: "delete-account",
   MICROPHONE: "microphone",
   MEMORY: "memory",

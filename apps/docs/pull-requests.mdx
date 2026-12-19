@@ -3,7 +3,7 @@ title: "Pull requests"
 description: "Read the diff, review, and merge an agent's pull request in the side panel"
 ---
 
-An agent opens its pull request on GitHub as the member who asked for the work. It opens as Vespin's app instead when that member picks the app in **Settings › Preferences › Commit author**, or when GitHub refuses their access. Click the PR's row above the agent's message box to open the **Pull request** tab in the side panel.
+An agent opens its pull request on GitHub as the member who asked for the work. It opens as Vespin's app instead when that member picks the app in **Settings › Git › Commit author**, or when GitHub refuses their access. Click the PR's row above the agent's message box to open the **Pull request** tab in the side panel.
 
 To open pull requests on GitHub instead, set **Settings › Preferences › Open pull requests in** to **GitHub**.
 
@@ -36,6 +36,6 @@ Press <kbd>⇧⌘O</kbd> to open the PR on GitHub.
 
 ## What reaches the agent
 
-With Vespin's GitHub App installed, GitHub activity on the PR wakes the agent: reviews, comments, a failed check, checks finishing, removal from a merge queue, and a merge or close. Each arrives as a card in the agent's transcript, and the agent fixes what it asks for and pushes. To turn off any of these for agents you start, use **Settings › Preferences › Wake agents on GitHub activity**.
+With Vespin's GitHub App installed, GitHub activity on the PR wakes the agent: reviews, comments, a failed check, checks finishing, removal from a merge queue, and a merge or close. Each arrives as a card in the agent's transcript, and the agent fixes what it asks for and pushes. To turn off any of these for agents you start, use **Settings › Git › Wake agents on GitHub activity**.
 
 With a [personal access token](/install#connect-github) instead of the App, nothing wakes the agent. It reads the PR's reviews itself through GitHub's API.

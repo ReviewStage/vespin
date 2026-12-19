@@ -10,6 +10,7 @@ import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
   describedSettings,
+  GITHUB_WAKES_LABEL,
   HOST_CAPABILITY,
   LISTED_EXPERIMENTS,
   type SettingsRowsInput,
@@ -156,6 +157,17 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           label: "GitHub personal access token",
           page: SETTINGS_VIEW.ACCOUNT,
           haystack: ["GitHub personal access token", "classic token PAT add manage"],
+        }
+      : undefined,
+    input.accountDrawn
+      ? {
+          id: SETTINGS_SEARCH_ROW.GITHUB_WAKES,
+          label: GITHUB_WAKES_LABEL,
+          page: SETTINGS_VIEW.GIT,
+          haystack: [
+            GITHUB_WAKES_LABEL,
+            "reviews comments failed checks finished checks merge queue merges closes pull request",
+          ],
         }
       : undefined,
     ...LISTED_EXPERIMENTS.map((entry) =>

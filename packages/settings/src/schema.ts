@@ -411,8 +411,7 @@ export const APP_SETTING_SCHEMA = {
     optionLabel: (choice) => COMMIT_AUTHOR_LABEL[choice],
     guard: (value: UnparsedWireValue) => optional(value, isCommitAuthor),
     default: COMMIT_AUTHOR_DEFAULT,
-    page: SETTINGS_PAGE.PREFERENCES,
-    section: SETTING_SECTION.AGENTS,
+    page: SETTINGS_PAGE.GIT,
     order: 450,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
@@ -562,7 +561,7 @@ export const APP_SETTING_SCHEMA = {
   githubWakesOff: hiddenSetting({
     field: "githubWakesOff",
     id: APP_SETTING_ID.GITHUB_WAKES_OFF,
-    page: SETTINGS_PAGE.PREFERENCES,
+    page: SETTINGS_PAGE.GIT,
     order: 940,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     guard: isGitHubWakesOffJson,

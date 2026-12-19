@@ -248,11 +248,20 @@ env:
     id: "settings-preferences"
 - waitForAnimationToEnd
 - assertVisible: "Follow-up behavior"
-- scrollUntilVisible:
-    element: "Commit author"
-- waitForAnimationToEnd
+- assertNotVisible: "Commit author"
 - takeScreenshot: settings-preferences
 - assertNotVisible: "Open a task once it starts"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-git"
+- tapOn:
+    id: "settings-git"
+- waitForAnimationToEnd
+- assertVisible: "Commit author"
+- takeScreenshot: settings-git
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
@@ -287,7 +296,9 @@ env:
 - inputText: "commit"
 - waitForAnimationToEnd
 - assertVisible:
+    id: "settings-git"
+- assertNotVisible:
     id: "settings-preferences"
 - assertNotVisible:
     id: "settings-agents"
-- takeScreenshot: settings-search-preferences
+- takeScreenshot: settings-search-git
