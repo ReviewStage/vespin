@@ -29,7 +29,13 @@ export const MEMORY_ACT = {
   EDIT: "Edit",
   FORGET: "Delete",
   COPY: "Copy text",
+  PIN: "Pin",
+  UNPIN: "Unpin",
 } as const;
+
+export const MEMORY_PINNED = "Pinned";
+
+export const MEMORY_PINS_FULL = `This workspace already has ${MEMORY_BOUNDS.MAX_PINNED} pinned memories. Unpin one first.`;
 
 export const ADD_MEMORY = "Add memory";
 
@@ -56,8 +62,15 @@ const MEMORY_SAVE_REFUSAL = {
   [MEMORY_SAVE_FAILURE.ID_TAKEN]: MEMORY_SAVE_FAILED,
 } as const satisfies Record<(typeof MEMORY_SAVE_FAILURE)[keyof typeof MEMORY_SAVE_FAILURE], string>;
 
-export function memorySaveRefusal(answer: MemorySaveAnswerView): string | undefined {
-  return "failure" in answer ? MEMORY_SAVE_REFUSAL[answer.failure] : undefined;
+export function memorySaveRefusal(
+  answer: MemorySaveAnswerView,
+  pinning = false,
+): string | undefined {
+  if (!("failure" in answer)) return undefined;
+
+  return pinning && answer.failure === MEMORY_SAVE_FAILURE.MEMORY_FULL
+    ? MEMORY_PINS_FULL
+    : MEMORY_SAVE_REFUSAL[answer.failure];
 }
 
 export const MEMORY_UNRECALLED_WORDS = {
@@ -121,7 +134,7 @@ function lastUsed(memory: MemorySummary): number {
   return memory.lastRecalledAt ?? memory.createdAt;
 }
 
-export function memoriesInView(
+function viewOrdered(
   memories: readonly MemorySummary[],
   view: MemoryView,
   now: number,
@@ -132,6 +145,19 @@ export function memoriesInView(
   return view === MEMORY_VIEW.NEW
     ? listed.sort((one, other) => other.createdAt - one.createdAt)
     : listed.sort((one, other) => lastUsed(one) - lastUsed(other));
+}
+
+export function memoriesInView(
+  memories: readonly MemorySummary[],
+  view: MemoryView,
+  now: number,
+): readonly MemorySummary[] {
+  const ordered = viewOrdered(memories, view, now);
+
+  return [
+    ...ordered.filter((memory) => memory.pinned === true),
+    ...ordered.filter((memory) => memory.pinned !== true),
+  ];
 }
 
 export function selectAllWords(count: number): string {

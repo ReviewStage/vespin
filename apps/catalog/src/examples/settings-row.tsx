@@ -27,6 +27,7 @@ import {
   SettingsFacts,
   SettingsFoldRow,
   SettingsLinkRow,
+  SettingsPinnedMark,
   SettingsRow,
   SettingsRowActSlot,
   type SettingsRowControl,
@@ -243,6 +244,12 @@ function StateRows(): React.JSX.Element {
         {() => <Button variant={BUTTON_VARIANT.OUTLINE}>Reconnect</Button>}
       </SettingsRow>
       <SettingsRow label="Voice" adornment={<SettingsAttentionMark note="Needs an API key" />}>
+        {() => null}
+      </SettingsRow>
+      <SettingsRow
+        label="Release dates are written in Eastern time."
+        adornment={<SettingsPinnedMark note="Pinned" />}
+      >
         {() => null}
       </SettingsRow>
       <SettingsRow

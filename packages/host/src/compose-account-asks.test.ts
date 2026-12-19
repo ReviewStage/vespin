@@ -289,6 +289,93 @@ it.effect(
 );
 
 it.effect(
+  "a pin draws on the memory at once and stands once the service keeps it, and an unpin the service refuses goes back to pinned",
+  () =>
+    Effect.gen(function* () {
+      const id = "6a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+      const workspaceId = "3f8a2c1d-6e4b-4a7c-9d0e-1b2c3d4e5f60";
+      const text = "Release dates are written in Eastern time.";
+      const { acts, live, memories, answerSaves } = yield* subject();
+
+      const pinned = () => {
+        const told = memories().at(-1);
+        const rows = isRecord(told) ? told[workspaceId] : undefined;
+        const own = isRecord(rows) ? rows[WORKSPACE_OWN_MEMORIES] : undefined;
+
+        return isRecord(own) && isWireArray(own.rows)
+          ? own.rows.map((memory) => (isRecord(memory) ? memory.pinned : undefined))
+          : undefined;
+      };
+
+      live.memories.set({
+        memories: [
+          {
+            id,
+            text,
+            keeperId: "user-dana",
+            keeperName: "Dana",
+            forgettable: true,
+            createdAt: NOW,
+            updatedAt: NOW,
+            sourceAgentId: null,
+            sourceMessageId: null,
+            sourceTaskId: null,
+            sourceTaskName: null,
+            recalls30d: 0,
+            lastRecalledAt: null,
+          },
+        ],
+      });
+      yield* acts.MEMORIES_FOLLOW.hold({ workspaceId });
+      yield* settled;
+      const before = pinned();
+
+      const answered = yield* Deferred.make<void>();
+
+      answerSaves(
+        {
+          outcome: MEMORY_SAVED.ALREADY_KEPT,
+          memory: {
+            id,
+            text,
+            keptBy: { userId: "user-dana", name: "Dana" },
+            forgettable: true,
+            createdAt: NOW,
+            updatedAt: NOW,
+            source: null,
+            recalls30d: 0,
+            lastRecalledAt: null,
+            pinned: true,
+          },
+        },
+        Deferred.await(answered),
+      );
+
+      const pinning = yield* Effect.forkChild(
+        acts.MEMORIES_SAVE({ workspaceId, text, replaces: id, pinned: true }),
+      );
+
+      yield* settled;
+      const drawn = pinned();
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(pinning);
+      yield* settled;
+      const kept = pinned();
+
+      answerSaves({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* acts.MEMORIES_SAVE({ workspaceId, text, replaces: id, pinned: false });
+      yield* settled;
+
+      expect({ before, drawn, kept, refused: pinned() }).toEqual({
+        before: [false],
+        drawn: [true],
+        kept: [true],
+        refused: [true],
+      });
+    }),
+);
+
+it.effect(
   "a GitHub token save is drawn by its hint the moment it is asked, and taken back where GitHub rejects it, the token itself never drawn",
   () =>
     Effect.gen(function* () {
