@@ -81,6 +81,7 @@ function summaryOf(read: readonly ReadAgent[]): NonNullable<HeldTaskSummary["age
   const newest = agents.toSorted(newestStarted);
   const working = newest.filter((agent) => agentAtWork(agent.line.status));
   const resting = newest.filter((agent) => !agentAtWork(agent.line.status));
+
   const pullRequests = taskPullRequestLines(
     newest.map((agent) => ({ agentId: agent.line.id, pullRequests: agent.pullRequests })),
   );
