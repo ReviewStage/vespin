@@ -1,6 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { type SettledAgentTurn, SettledTurnListener } from "@repo/database/models/writer";
+import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Layer, Option } from "effect";
 import type { HttpClient } from "effect/http";
@@ -16,6 +17,7 @@ import { pushSettledTurn } from "../../push/inbox-pushes.js";
 import { refreshLiveActivitiesOfTurn } from "../../push/live-activities.js";
 import { postTurnToSlack } from "../../slack/slack-agent-starts.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
+import { chiefOfStaffRoundsMoved } from "../chief-of-staff-round-clock.js";
 import { queueAfterSettle } from "./agent-queue.js";
 import { outsideTransaction } from "./outside-transaction.js";
 import { routedSessions } from "./runtime-sessions.js";
@@ -102,6 +104,14 @@ export const settledTurnListenerReading = (
           outsideTransaction(recordRunOutcomeAfterTurn(turn, agent)),
         );
 
+      const roundsPulledIn = (agent: Option.Option<Agent>) =>
+        Option.isNone(agent) || agent.value.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF
+          ? Effect.void
+          : afterResponse(
+              "a Chief of Staff's rounds after a turn",
+              outsideTransaction(chiefOfStaffRoundsMoved(agent.value.userId)),
+            );
+
       const handedOnReadingAfterArchive = (turn: SettledAgentTurn) =>
         afterResponse(
           "a coding agent's queue",
@@ -129,6 +139,7 @@ export const settledTurnListenerReading = (
                         pushed(turn, agent),
                         archived(agent),
                         outcomeRecorded(turn, agent),
+                        roundsPulledIn(agent),
                       ],
                       { discard: true },
                     ),

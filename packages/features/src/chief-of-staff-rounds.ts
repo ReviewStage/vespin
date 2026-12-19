@@ -44,10 +44,11 @@ const zoneOf = (timeZone: string): DateTime.TimeZone.Named =>
 const localParts = (at: number, zone: DateTime.TimeZone.Named) =>
   DateTime.toParts(DateTime.makeZonedUnsafe(at, { timeZone: zone }));
 
-function morningFrom(at: number, zone: DateTime.TimeZone.Named): number {
-  const cron = Result.getOrThrow(Cron.parse(ROUNDS_CADENCE.MORNING_CRON, zone));
+const morningCron = (zone: DateTime.TimeZone.Named) =>
+  Result.getOrThrow(Cron.parse(ROUNDS_CADENCE.MORNING_CRON, zone));
 
-  return Cron.next(cron, at - 1).getTime();
+function morningFrom(at: number, zone: DateTime.TimeZone.Named): number {
+  return Cron.next(morningCron(zone), at - 1).getTime();
 }
 
 function inWorkingHours(at: number, zone: DateTime.TimeZone.Named): boolean {
@@ -82,11 +83,16 @@ export function roundsDayOf(at: number, timeZone: string): string {
   ].join("-");
 }
 
+export function isMorningRoundAt(at: number, timeZone: string): boolean {
+  return Cron.match(morningCron(zoneOf(timeZone)), at);
+}
+
 export function nextRoundAt(clock: RoundsClock): Option.Option<number> {
   if (clock.mode === ROUNDS_MODE.OFF) return Option.none();
   const zone = zoneOf(clock.timeZone);
   const paused = clock.pausedUntil !== undefined && clock.pausedUntil > clock.now;
-  const morning = morningFrom(paused ? (clock.pausedUntil ?? clock.now) : clock.now, zone);
+  const morningAfter = clock.roundsToday > 0 ? clock.now + 1 : clock.now;
+  const morning = morningFrom(paused ? (clock.pausedUntil ?? clock.now) : morningAfter, zone);
 
   if (paused || clock.mode === ROUNDS_MODE.MORNINGS) return Option.some(morning);
   const gap = roundGap(clock);

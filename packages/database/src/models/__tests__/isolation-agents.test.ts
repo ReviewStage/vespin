@@ -105,8 +105,15 @@ import {
   updateManagerInstructionsCommitted,
 } from "../agent-store.js";
 import { createAutomation, recordAutomationRun } from "../automation-store.js";
-import { readRoundState, roundsDueBy, writeRoundState } from "../chief-of-staff-rounds.js";
+import {
+  readRoundState,
+  roundChangedSince,
+  roundsDueBy,
+  roundsOfMember,
+  writeRoundState,
+} from "../chief-of-staff-rounds.js";
 import { registerDevice } from "../device-store.js";
+import { stampMessaged } from "../presence-store.js";
 import { readRunAgents } from "../run-agents.js";
 import { createTask } from "../task-store.js";
 import {
@@ -1734,6 +1741,7 @@ it.layer(getTestDB())(
             const deansChief = yield* openChiefOfStaff(dean, workspace);
             const manager = yield* openManagerAgent(ada, workspace);
             const due = new Date("2026-12-14T13:00:00Z");
+            yield* stampMessaged(ada);
 
             const kept = (userId: string, agentId: string) =>
               Effect.map(
@@ -1762,12 +1770,22 @@ it.layer(getTestDB())(
                 ],
                 mode: Option.map(yield* readRoundState(ada, chief.id), (state) => state.mode),
                 due: (yield* roundsDueBy(due, 10)).map((round) => [round.agentId, round.userId]),
+                members: [
+                  (yield* roundsOfMember(ada)).map((round) => round.agentId),
+                  (yield* roundsOfMember(dean)).map((round) => round.agentId),
+                ],
+                changed: [
+                  yield* roundChangedSince(ada, chief.id, new Date(0)),
+                  yield* roundChangedSince(dean, chief.id, new Date(0)),
+                ],
               },
               {
                 wrote: [true, false, false, false],
                 read: [Option.some(1), Option.none(), Option.none()],
                 mode: Option.some(ROUNDS_MODE.DYNAMIC),
                 due: [[chief.id, ada]],
+                members: [[chief.id], []],
+                changed: [true, false],
               },
             );
           }),
