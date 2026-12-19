@@ -75,7 +75,7 @@ env:
     id: "BackButton"
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "This device"
+    element: "App"
 - scrollUntilVisible:
     element:
       id: "settings-notifications"
