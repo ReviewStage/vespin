@@ -1,4 +1,4 @@
-import { EDIT_HISTORY_READ, type EditHistoryRead } from "@repo/features/manager-chat-view";
+import { editHistoryRead } from "@repo/features/manager-chat-view";
 import { ACT_KIND } from "@repo/host/acts";
 import type { EditHistory } from "@repo/ui";
 import { queryOptions, useQuery } from "@tanstack/react-query";
@@ -42,20 +42,22 @@ export function useChatEditHistory(
 
   if (editedAt === null) return undefined;
 
-  const failed =
-    versions.isError || (versions.data !== undefined && !("versions" in versions.data));
+  const answered =
+    versions.data !== undefined && "versions" in versions.data ? versions.data.versions : undefined;
 
-  const read: EditHistoryRead =
-    versions.isFetching || (!failed && versions.data === undefined)
-      ? { state: EDIT_HISTORY_READ.READING }
-      : versions.data !== undefined && "versions" in versions.data
-        ? { state: EDIT_HISTORY_READ.READ, versions: versions.data.versions }
-        : { state: EDIT_HISTORY_READ.FAILED };
+  const refused = versions.data !== undefined && answered === undefined;
+
+  const read = editHistoryRead({
+    isFetching: versions.isFetching,
+    isError: versions.isError,
+    versions: answered,
+    refused,
+  });
 
   const onOpen = () => {
     setOpened(true);
 
-    if (failed) void versions.refetch();
+    if (versions.isError || refused) void versions.refetch();
   };
 
   return {

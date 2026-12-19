@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
-import { chatRunOpens, inboxRunMark, threadButtonWords } from "./manager-chat-view.js";
+import {
+  chatRunOpens,
+  EDIT_HISTORY_READ,
+  type EditVersion,
+  editHistoryRead,
+  inboxRunMark,
+  threadButtonWords,
+} from "./manager-chat-view.js";
 
 const CHARLES = { userId: "user-charles", name: "Charles" } as const;
 
@@ -117,4 +124,52 @@ describe("threadButtonWords", () => {
       expect(threadButtonWords(count, drafted, open)).toBe(words);
     },
   );
+});
+
+describe("editHistoryRead", () => {
+  const EARLIER: readonly EditVersion[] = [{ text: "Earlier", writtenAt: 1_000 }];
+
+  it("stays reading during the initial fetch and while paused with no data", () => {
+    expect(
+      editHistoryRead({ isFetching: true, isError: false, versions: undefined, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READING });
+
+    expect(
+      editHistoryRead({ isFetching: false, isError: false, versions: undefined, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READING });
+  });
+
+  it("reads while any refetch runs, even over earlier versions, an error, or a refusal", () => {
+    expect(
+      editHistoryRead({ isFetching: true, isError: false, versions: EARLIER, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READING });
+
+    expect(
+      editHistoryRead({ isFetching: true, isError: true, versions: undefined, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READING });
+
+    expect(
+      editHistoryRead({ isFetching: true, isError: false, versions: undefined, refused: true }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READING });
+  });
+
+  it("reports failed when idle after an error or refusal with no versions", () => {
+    expect(
+      editHistoryRead({ isFetching: false, isError: true, versions: undefined, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.FAILED });
+
+    expect(
+      editHistoryRead({ isFetching: false, isError: false, versions: undefined, refused: true }),
+    ).toEqual({ state: EDIT_HISTORY_READ.FAILED });
+  });
+
+  it("returns the loaded versions once idle, including an empty history", () => {
+    expect(
+      editHistoryRead({ isFetching: false, isError: false, versions: EARLIER, refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READ, versions: EARLIER });
+
+    expect(
+      editHistoryRead({ isFetching: false, isError: false, versions: [], refused: false }),
+    ).toEqual({ state: EDIT_HISTORY_READ.READ, versions: [] });
+  });
 });

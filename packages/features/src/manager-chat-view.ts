@@ -311,6 +311,25 @@ export type EditHistoryRead =
   | { readonly state: typeof EDIT_HISTORY_READ.FAILED }
   | { readonly state: typeof EDIT_HISTORY_READ.READ; readonly versions: readonly EditVersion[] };
 
+export interface EditHistoryQuery {
+  readonly isFetching: boolean;
+  readonly isError: boolean;
+  readonly versions: readonly EditVersion[] | undefined;
+  readonly refused?: boolean | undefined;
+}
+
+export function editHistoryRead(query: EditHistoryQuery): EditHistoryRead {
+  const failed = query.isError || query.refused === true;
+
+  if (query.isFetching || (!failed && query.versions === undefined)) {
+    return { state: EDIT_HISTORY_READ.READING };
+  }
+
+  return query.versions === undefined
+    ? { state: EDIT_HISTORY_READ.FAILED }
+    : { state: EDIT_HISTORY_READ.READ, versions: query.versions };
+}
+
 export function editHistoryVersions(
   current: EditVersion,
   earlier: readonly EditVersion[],
