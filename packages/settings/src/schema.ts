@@ -76,6 +76,7 @@ import {
 } from "./pull-request-open.js";
 import {
   accountToggleSetting,
+  booleanChoiceSetting,
   buildToggleSetting,
   choiceSetting,
   hiddenSetting,
@@ -367,11 +368,12 @@ export const APP_SETTING_SCHEMA = {
     sideEffect: SETTING_SIDE_EFFECT.USAGE_DATA,
     tier: SETTING_TIER.ASK,
   }),
-  preferBuiltInMicrophone: toggleSetting({
+  preferBuiltInMicrophone: booleanChoiceSetting({
     field: "preferBuiltInMicrophone",
     id: APP_SETTING_ID.PREFER_BUILT_IN_MICROPHONE,
-    label: "Prefer the Mac's microphone",
-    detail: "Dictation listens on it even when headphones are connected.",
+    label: "Microphone",
+    on: { label: "Built-in microphone", hint: "Recommended" },
+    off: { label: "System default" },
     default: true,
     page: SETTINGS_PAGE.THIS_MAC,
     order: 4,
