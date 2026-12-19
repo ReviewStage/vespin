@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import type { WireRecord } from "@repo/wire";
+import { isRecord, isWireArray, isWireString, type WireRecord } from "@repo/wire";
 import { Effect, Result } from "effect";
 import { describe, expect } from "vitest";
 import type { McpToolSchema } from "./mcp-tools.js";
@@ -131,12 +131,12 @@ function doorOver(servers: readonly GatewayServer[], heard: Called[]): ToolGatew
 }
 
 function answeredJson(answer: WireRecord) {
-  const content = answer.content;
+  const [first] = isWireArray(answer.content) ? answer.content : [];
+  const text = isRecord(first) ? first.text : undefined;
 
-  if (!Array.isArray(content)) throw new Error("no content");
-  const [first] = content;
+  if (!isWireString(text)) throw new Error("no text content");
 
-  return JSON.parse(String((first as { text?: unknown }).text));
+  return JSON.parse(text);
 }
 
 describe("the gateway's tools", () => {

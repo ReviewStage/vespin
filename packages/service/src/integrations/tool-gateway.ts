@@ -7,7 +7,7 @@ import {
   WireValueSchema,
 } from "@repo/wire";
 import { describeWire, emitJsonSchema, readEither, verbatimJsonSchema } from "@repo/wire/effect";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Predicate, Result, Schema } from "effect";
 import MiniSearch from "minisearch";
 import type { UnparsedWireValue } from "../core.js";
 import type { ConnectionRefusal } from "./connection-door.js";
@@ -209,7 +209,7 @@ export function searchGatewayTools(
   const ranked = indexOf(entries)
     .search(input.query)
     .flatMap((hit) => {
-      const entry = typeof hit.id === "number" ? entries[hit.id] : undefined;
+      const entry = Predicate.isNumber(hit.id) ? entries[hit.id] : undefined;
 
       return entry === undefined || exact.includes(entry) ? [] : [entry];
     });
