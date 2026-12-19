@@ -254,8 +254,6 @@ export const PRODUCT_ACCOUNT_ACTION = {
 export type ProductAccountAction =
   (typeof PRODUCT_ACCOUNT_ACTION)[keyof typeof PRODUCT_ACCOUNT_ACTION];
 
-export const ProductAccountActionSchema = Schema.Literals(Object.values(PRODUCT_ACCOUNT_ACTION));
-
 export const PRODUCT_UPDATE_ACTION = {
   CHECK: "check",
   INSTALL: "install",
@@ -374,8 +372,6 @@ export const PRODUCT_SETTING_VALUE = {
 
 export type ProductSettingValue =
   (typeof PRODUCT_SETTING_VALUE)[keyof typeof PRODUCT_SETTING_VALUE];
-
-export const ProductSettingValueSchema = Schema.Literals(Object.values(PRODUCT_SETTING_VALUE));
 
 export const PRODUCT_EXPERIMENT = {
   BROWSER: "browser",
