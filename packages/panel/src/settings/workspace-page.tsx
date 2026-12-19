@@ -70,7 +70,14 @@ import {
 } from "@repo/ui";
 import { ACTOR_KIND, memberActor, ROLE_WORDS, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { CONFIRM_STAGE, neverBusyAct } from "@repo/ui/confirm-state";
-import { CrownIcon, GLYPH, ShieldIcon, UserIcon, UserRoundIcon } from "@repo/ui/icons";
+import {
+  CrownIcon,
+  GLYPH,
+  ShieldIcon,
+  UserIcon,
+  UserRoundIcon,
+  UserRoundMinusIcon,
+} from "@repo/ui/icons";
 import { inputProblem } from "@repo/ui/reported-failure";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
@@ -299,6 +306,7 @@ function MemberRow({
     ? [
         {
           label: MEMBER_WORDS.REMOVE,
+          icon: <UserRoundMinusIcon />,
           danger: true,
           onSelect: remove.ask,
         },
