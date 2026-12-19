@@ -2,6 +2,7 @@ import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import { inboxWaitsOn } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf, pullRequestAddressOf } from "@repo/features/link-grammar";
@@ -667,6 +668,7 @@ interface PersonMachines {
   readonly machines: readonly WorkspaceMachine[];
   readonly reading: boolean;
   readonly failed: boolean;
+  readonly cause?: FailureFacts | undefined;
   readonly onRetry: () => void;
 }
 
@@ -682,7 +684,7 @@ function usePersonMachines(workspaceId: string | undefined, userId: string): Per
   if (machines !== undefined) return { ...none, machines, onRetry };
 
   return held.standing === HELD_STANDING.NEVER_FAILED
-    ? { ...none, failed: true, onRetry }
+    ? { ...none, failed: true, cause: held.cause, onRetry }
     : { ...none, reading: true, onRetry };
 }
 
@@ -1161,7 +1163,7 @@ function PersonColumn({
           {theirMachines.failed ? (
             <div className="home-note my-tight-gap">
               <ErrorState
-                failure={unreadShown(FAILURE_SURFACE.PERSON_MACHINES_READ)}
+                failure={readFailedShown(FAILURE_SURFACE.PERSON_MACHINES_READ, theirMachines.cause)}
                 onRetry={theirMachines.onRetry}
               >
                 {personWords(PERSON_SECTION_WORDS.MACHINES_UNREAD, you)}
