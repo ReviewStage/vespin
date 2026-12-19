@@ -28,12 +28,12 @@ export const COMPOSER_DRAFT_PUT_REFUSAL = {
 type ComposerDraftPutRefusal =
   (typeof COMPOSER_DRAFT_PUT_REFUSAL)[keyof typeof COMPOSER_DRAFT_PUT_REFUSAL];
 
-interface ComposerDraftPutAnswer {
+export interface ComposerDraftPutAnswer {
   readonly files: readonly ComposerDraftFile[];
   readonly updatedAt: number;
 }
 
-type ComposerDraftPutOutcome = ComposerDraftPutAnswer | ComposerDraftPutRefusal | undefined;
+export type ComposerDraftPutOutcome = ComposerDraftPutAnswer | ComposerDraftPutRefusal | undefined;
 
 function isPutAnswer(outcome: ComposerDraftPutOutcome): outcome is ComposerDraftPutAnswer {
   return outcome !== undefined && outcome !== COMPOSER_DRAFT_PUT_REFUSAL.FILES_GONE;
