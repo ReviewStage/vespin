@@ -316,7 +316,7 @@ export const selectAdminAccessPending = (state: AppStateSnapshot): boolean =>
 export interface SupportAccessStanding {
   readonly granted: boolean;
   readonly grantable: boolean;
-  readonly words: string;
+  readonly words: string | undefined;
 }
 
 export function supportAccessStanding(
@@ -334,7 +334,7 @@ export function supportAccessStanding(
     grantable: !granted && !impersonated && state.access.pending !== true,
     words: granted
       ? `The ${PRODUCT_NAME} team can sign in as you until ${formatInstant(until)}.`
-      : `Let the ${PRODUCT_NAME} team sign in as you to help.`,
+      : undefined,
   };
 }
 

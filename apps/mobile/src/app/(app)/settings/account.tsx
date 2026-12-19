@@ -85,8 +85,6 @@ export default function AccountScreen() {
 
   const goneWith = accountDeleteWorkspacesWords(workspaces, listStatus === TASKS_READ.READY);
 
-  const supportShown = support?.granted === true || support?.grantable === true;
-
   return (
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
@@ -101,12 +99,7 @@ export default function AccountScreen() {
           </ListSection>
           <ListSection
             title="Privacy"
-            footer={
-              usage.refusal ??
-              supportPress.refusal ??
-              (supportShown ? support?.words : undefined) ??
-              PRIVACY_NOTE
-            }
+            footer={usage.refusal ?? supportPress.refusal ?? support?.words ?? PRIVACY_NOTE}
             footerTone={footerToneOf(usage.refusal ?? supportPress.refusal)}
             footerLink={{ label: "Privacy policy", address: LINK_PAGE.PRIVACY }}
           >
