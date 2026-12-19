@@ -61,7 +61,11 @@ import { mcpClientsRead } from "../member-mcp/mcp-client-operations.js";
 import { memberMcpResourceUrl } from "../member-mcp/resource.js";
 import type { SlackApp } from "../slack/slack-app.js";
 import type { SlackBot } from "../slack/slack-bot.js";
-import { readSlackBot, updateSlackBot } from "../slack/slack-bot-operations.js";
+import {
+  readSlackBot,
+  SlackBotUpdateUnconfirmed,
+  updateSlackBot,
+} from "../slack/slack-bot-operations.js";
 import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import { readWorkspaceSentry } from "../triggers/sentry/sentry-installations.js";
 import { listWorkspaceEnvironment } from "../workspace-environment/workspace-environment.js";
@@ -79,7 +83,7 @@ type SetupServices =
   | SlackApp
   | SentryApp;
 
-type SetupFailure = HostedRefusal;
+type SetupFailure = HostedRefusal | SlackBotUpdateUnconfirmed;
 
 type SetupWork<A> = Effect.Effect<A, SetupFailure, SetupServices>;
 
@@ -182,6 +186,7 @@ const SETUP_REFUSAL = {
   ALREADY: "Not run: that address is already a member's or already invited.",
   INVALID: "Not run: the value is not one it takes.",
   UNAVAILABLE: "Not run: it could not be reached just now. The call may be made again.",
+  UNCONFIRMED: "The change was sent, but could not be read back; list it before trying again.",
 } as const;
 
 const isInvitedEmail = Schema.is(workspaceInviteRequestSchema.fields.email);
@@ -765,9 +770,11 @@ export function runWorkspaceSetup(
   return answered(call, reach, read.success, sandbox).pipe(
     Effect.catch((refusal) =>
       Effect.succeed(
-        refusal.error === HOSTED_API_ERROR.METHOD_NOT_ALLOWED
-          ? agentToolRejected(SETUP_REFUSAL.NOT_TAKEN)
-          : agentToolRejected(refusalWords(refusal)),
+        refusal instanceof SlackBotUpdateUnconfirmed
+          ? agentToolRejected(SETUP_REFUSAL.UNCONFIRMED)
+          : refusal.error === HOSTED_API_ERROR.METHOD_NOT_ALLOWED
+            ? agentToolRejected(SETUP_REFUSAL.NOT_TAKEN)
+            : agentToolRejected(refusalWords(refusal)),
       ),
     ),
   );

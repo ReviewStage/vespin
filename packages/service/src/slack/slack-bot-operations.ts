@@ -12,7 +12,7 @@ import {
 import type { Workspace } from "@repo/database/models/workspace-store";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { Effect, Option } from "effect";
+import { Data, Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
@@ -26,6 +26,8 @@ import {
 import { SLACK_BOT_SCOPES, SlackApp } from "./slack-app.js";
 import { SlackBot, slackBotConfigured } from "./slack-bot.js";
 import { slackAuthorizeUrl, slackInstallCallback } from "./slack-install-app.js";
+
+export class SlackBotUpdateUnconfirmed extends Data.TaggedError("SlackBotUpdateUnconfirmed") {}
 
 export interface SlackBotUpdate {
   readonly notifications?: boolean;
@@ -178,7 +180,11 @@ export const updateSlackBot = Effect.fn("web/updateSlackBot")(function* (
   userId: string,
   workspaceId: string,
   update: SlackBotUpdate,
-): Effect.fn.Return<WorkspaceSlackBot, HostedRefusal, SlackBotWriteServices> {
+): Effect.fn.Return<
+  WorkspaceSlackBot,
+  HostedRefusal | SlackBotUpdateUnconfirmed,
+  SlackBotWriteServices
+> {
   const { notifications, defaultRepository } = update;
 
   const workspace =
@@ -211,5 +217,9 @@ export const updateSlackBot = Effect.fn("web/updateSlackBot")(function* (
   const client = yield* SqlClient.SqlClient;
   const txid = yield* hostedStoreOrUnavailable(client.withTransaction(written));
 
-  return withTxid(yield* workspaceSlackBot(workspace, userId), txid);
+  const answered = yield* workspaceSlackBot(workspace, userId).pipe(
+    Effect.mapError(() => new SlackBotUpdateUnconfirmed()),
+  );
+
+  return withTxid(answered, txid);
 });

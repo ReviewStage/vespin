@@ -362,7 +362,12 @@ import type { PageLinks } from "../pages/page-links.js";
 import type { ModelCatalog, OfferedModel } from "../providers/model-catalog.js";
 import type { SlackApp } from "../slack/slack-app.js";
 import type { SlackBot } from "../slack/slack-bot.js";
-import { disconnectSlackBot, readSlackBot, updateSlackBot } from "../slack/slack-bot-operations.js";
+import {
+  disconnectSlackBot,
+  readSlackBot,
+  SlackBotUpdateUnconfirmed,
+  updateSlackBot,
+} from "../slack/slack-bot-operations.js";
 import { postMemberChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import {
   COMMENT_TOOL_REFUSAL,
@@ -5558,6 +5563,9 @@ const SETTINGS_REFUSAL = {
   NO_BOT:
     "Not made: the workspace's Slack bot is not connected; an owner or admin connects it in " +
     `${PRODUCT_NAME}'s Settings.`,
+  UNCONFIRMED:
+    "Not confirmed: the change may have been made, and the bot could not be read back; read " +
+    `it with ${MEMBER_MCP_TOOL.READ_SLACK_BOT} before trying again.`,
   NOT_PERMITTED:
     "Not made: only an owner or admin of the workspace may set its Slack bot's repository, " +
     "or disconnect it.",
@@ -5642,7 +5650,8 @@ const UPDATE_SLACK_BOT_TOOL = memberMcpTool({
     "together or none: the member's own notifications from it (any member) and the workspace's " +
     "default repository for Slack starts (an owner or admin alone, and only once the bot is " +
     "connected). Connecting and disconnecting the bot is not done here, and the bot is added " +
-    "to a channel from Slack with /invite. A refusal changes nothing.",
+    "to a channel from Slack with /invite. A refusal changes nothing unless it says the change " +
+    "is not confirmed.",
   input: UpdateSlackBotInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ workspace, ...update }) =>
@@ -5652,7 +5661,15 @@ const UPDATE_SLACK_BOT_TOOL = memberMcpTool({
           status: ACTION_RESULT_STATUS.ACCEPTED,
           slackBot: slackBotRecord(slackBot),
         })),
-        Effect.catch((failure) => Effect.succeed(agentToolRejected(settingsRefusalWords(failure)))),
+        Effect.catch((failure) =>
+          Effect.succeed(
+            agentToolRejected(
+              failure instanceof SlackBotUpdateUnconfirmed
+                ? SETTINGS_REFUSAL.UNCONFIRMED
+                : settingsRefusalWords(failure),
+            ),
+          ),
+        ),
       ),
     ),
 });

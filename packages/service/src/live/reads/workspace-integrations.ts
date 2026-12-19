@@ -97,8 +97,8 @@ export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_REA
         {
           ordered: false,
           columns: {
-            channelId: slackInstallation.teamId,
-            repository: slackInstallation.teamName,
+            channelId: sql<string>`''`,
+            repository: sql<string>`''`,
           },
         },
         (selection) => queryBuilder.select(selection).from(slackInstallation).where(sql`false`),
