@@ -1455,18 +1455,27 @@ it.layer(SUITE)("our Slack route", (it) => {
         );
 
         const [asked] = yield* database
-          .select({ metadata: messages.metadata, sender: messages.senderUserId })
+          .select({
+            metadata: messages.metadata,
+            sender: messages.senderUserId,
+            parts: messages.parts,
+          })
           .from(messages)
           .where(eq(messages.conversationId, manager.conversationId));
 
-        assert.deepEqual(asked, {
-          metadata: {
-            channel: "slack",
-            words: "where do we stand on pricing?",
-            url: "https://team.slack.com/archives/C0001/p1700000003000200?thread_ts=1700000003.000100",
+        assert.ok(JSON.stringify(asked?.parts).includes("It does not mention you"));
+
+        assert.deepEqual(
+          { metadata: asked?.metadata, sender: asked?.sender },
+          {
+            metadata: {
+              channel: "slack",
+              words: "where do we stand on pricing?",
+              url: "https://team.slack.com/archives/C0001/p1700000003000200?thread_ts=1700000003.000100",
+            },
+            sender: owner,
           },
-          sender: owner,
-        });
+        );
         assert.deepEqual(
           calls.slice(postedCalls).filter((call) => call.method === "chat.postMessage"),
           [],
