@@ -424,9 +424,8 @@ export function DraftsPage({
                 failure={unreadShown(FAILURE_SURFACE.SENT_READ)}
                 onRetry={() => void sent.refetch()}
                 placement={ERROR_STATE_PLACEMENT.CENTERED}
-              >
-                {WORDS.SENT_UNREAD}
-              </ErrorState>
+                title={WORDS.SENT_UNREAD}
+              />
             }
           >
             {tab === DRAFTS_TAB.DRAFTS ? (

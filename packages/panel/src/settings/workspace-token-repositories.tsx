@@ -308,7 +308,7 @@ export function TokenOwnerRows({
   if (repositories.read === TOKEN_REPOSITORIES_READ.FAILED) {
     return (
       <ReadFailed
-        line={WORDS.ROWS_NOT_READ}
+        title={WORDS.ROWS_NOT_READ}
         surface={FAILURE_SURFACE.WORKSPACE_REPOSITORIES_READ}
         error={repositories.error}
         onRetry={repositories.retry}

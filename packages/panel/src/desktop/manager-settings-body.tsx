@@ -466,9 +466,11 @@ function AutomationsSection({
       {read === undefined ? (
         <Spinner delay label={READING_AUTOMATIONS} />
       ) : "failure" in read ? (
-        <ErrorState failure={unreadShown(FAILURE_SURFACE.AUTOMATIONS_READ)} onRetry={reload}>
-          {WORDS.AUTOMATIONS_UNREAD}
-        </ErrorState>
+        <ErrorState
+          failure={unreadShown(FAILURE_SURFACE.AUTOMATIONS_READ)}
+          onRetry={reload}
+          title={WORDS.AUTOMATIONS_UNREAD}
+        />
       ) : (
         <>
           {aimed.length === 0 ? (
@@ -543,9 +545,8 @@ export function ManagerSettingsBody({
         <ErrorState
           failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, page.cause)}
           onRetry={page.retry}
-        >
-          {WORDS.MANAGER_UNREAD}
-        </ErrorState>
+          title={WORDS.MANAGER_UNREAD}
+        />
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.GENERAL ? (
         <GeneralSection

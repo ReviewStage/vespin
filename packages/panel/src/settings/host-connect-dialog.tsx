@@ -198,9 +198,11 @@ function ReadingDialog({
       actions={unread ? <DialogActions onDone={onClose} /> : undefined}
     >
       {unread ? (
-        <ErrorState failure={unreadShown(FAILURE_SURFACE.HOST_PAIRING_READ)} onRetry={onRetry}>
-          {WORDS.UNREAD}
-        </ErrorState>
+        <ErrorState
+          failure={unreadShown(FAILURE_SURFACE.HOST_PAIRING_READ)}
+          onRetry={onRetry}
+          title={WORDS.UNREAD}
+        />
       ) : (
         <SpinnerRegion label={WORDS.READING} />
       )}

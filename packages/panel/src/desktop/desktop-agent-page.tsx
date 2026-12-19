@@ -1175,9 +1175,8 @@ export const AgentRoutePage = memo(function AgentRoutePage({
           failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, found.beneath)}
           onRetry={found.onRetry}
           placement={ERROR_STATE_PLACEMENT.CENTERED}
-        >
-          {NOT_READ}
-        </ErrorState>
+          title={NOT_READ}
+        />
       </Fill>
     </div>
   );

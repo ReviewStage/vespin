@@ -24,11 +24,11 @@ export type SideBundles = {
   >;
 };
 
-export const TREE_LOAD_FAILED = "The files could not be shown.";
+export const TREE_LOAD_FAILED = "Couldn't load the files.";
 
-export const TERMINAL_LOAD_FAILED = "The terminal could not be shown.";
+export const TERMINAL_LOAD_FAILED = "Couldn't load the terminal.";
 
-export const DIFF_LOAD_FAILED = "The diff could not be shown.";
+export const DIFF_LOAD_FAILED = "Couldn't load the diff.";
 
 export const DIAGRAM_REFUSED_LINE = "This diagram could not be drawn.";
 

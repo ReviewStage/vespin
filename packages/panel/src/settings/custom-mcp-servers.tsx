@@ -580,7 +580,7 @@ export function CustomMcpServersSection(): React.JSX.Element {
     >
       {servers === undefined ? (
         <ReadFailed
-          line={CUSTOM_MCP_WORDS.READ_FAILED}
+          title={CUSTOM_MCP_WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.CUSTOM_MCP_SERVERS_READ}
           error={read.error ?? answer ?? { failure: CUSTOM_MCP_CALL_FAILURE.UNANSWERED }}
           onRetry={() => void read.refetch()}

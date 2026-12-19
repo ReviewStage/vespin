@@ -24,13 +24,14 @@ export function TranscriptReadFailed({
   });
 
   return centered ? (
-    <ErrorState failure={failure} onRetry={onRetry} placement={ERROR_STATE_PLACEMENT.CENTERED}>
-      {TRANSCRIPT_FAILED_LINE}
-    </ErrorState>
+    <ErrorState
+      failure={failure}
+      onRetry={onRetry}
+      placement={ERROR_STATE_PLACEMENT.CENTERED}
+      title={TRANSCRIPT_FAILED_LINE}
+    />
   ) : (
-    <ErrorState failure={failure} onRetry={onRetry}>
-      {TRANSCRIPT_FAILED_LINE}
-    </ErrorState>
+    <ErrorState failure={failure} onRetry={onRetry} title={TRANSCRIPT_FAILED_LINE} />
   );
 }
 
@@ -42,9 +43,8 @@ export function OlderReadFailed({ onRetry }: { onRetry: () => void }): React.JSX
       <ErrorState
         failure={unreadShown(FAILURE_SURFACE.AGENT_TRANSCRIPT_OLDER_READ)}
         onRetry={onRetry}
-      >
-        {OLDER_FAILED_LINE}
-      </ErrorState>
+        title={OLDER_FAILED_LINE}
+      />
     </div>
   );
 }
@@ -54,8 +54,7 @@ export function GapReadFailed({ onRetry }: { onRetry: () => void }): React.JSX.E
     <ErrorState
       failure={unreadShown(FAILURE_SURFACE.AGENT_TRANSCRIPT_OLDER_READ)}
       onRetry={onRetry}
-    >
-      {OLDER_FAILED_LINE}
-    </ErrorState>
+      title={OLDER_FAILED_LINE}
+    />
   );
 }

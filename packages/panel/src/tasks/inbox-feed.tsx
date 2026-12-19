@@ -617,9 +617,11 @@ function ThreadOlderLine({ older }: { older: ThreadOlder }): ReactNode {
   if (older.failed) {
     return (
       <div className="ps-channel-text">
-        <ErrorState failure={unreadShown(FAILURE_SURFACE.INBOX_READ)} onRetry={older.retry}>
-          {FEED_WORDS.EARLIER_NOT_READ}
-        </ErrorState>
+        <ErrorState
+          failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+          onRetry={older.retry}
+          title={FEED_WORDS.EARLIER_NOT_READ}
+        />
       </div>
     );
   }
@@ -2805,9 +2807,8 @@ export function HandledOlderReach({
             failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
             onRetry={older.onRetry}
             placement={ERROR_STATE_PLACEMENT.ROWS}
-          >
-            {FEED_WORDS.HANDLED_NOT_READ}
-          </ErrorState>
+            title={FEED_WORDS.HANDLED_NOT_READ}
+          />
         </ReplayUnmask>
       )}
     </>
@@ -4026,9 +4027,8 @@ function OpenedFeed({
                   failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
                   onRetry={onRetry}
                   placement={ERROR_STATE_PLACEMENT.ROWS}
-                >
-                  {INBOX_NOT_READ}
-                </ErrorState>
+                  title={INBOX_NOT_READ}
+                />
               </ReplayUnmask>
             ) : null}
             {waiting && !readFailed ? (
@@ -4072,9 +4072,8 @@ function OpenedFeed({
                   failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
                   onRetry={inboxOlder.onRetry}
                   placement={ERROR_STATE_PLACEMENT.ROWS}
-                >
-                  {FEED_WORDS.HANDLED_NOT_READ}
-                </ErrorState>
+                  title={FEED_WORDS.HANDLED_NOT_READ}
+                />
               </ReplayUnmask>
             )}
             {olderFailed && olderThreads !== undefined ? (
@@ -4083,9 +4082,8 @@ function OpenedFeed({
                   failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
                   onRetry={olderThreads}
                   placement={ERROR_STATE_PLACEMENT.ROWS}
-                >
-                  {FEED_WORDS.OLDER_NOT_READ}
-                </ErrorState>
+                  title={FEED_WORDS.OLDER_NOT_READ}
+                />
               </ReplayUnmask>
             ) : null}
           </div>

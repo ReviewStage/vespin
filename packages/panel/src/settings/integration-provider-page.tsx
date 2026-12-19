@@ -98,7 +98,7 @@ export function IntegrationProviderPage({
     return (
       <SettingsSection>
         <ReadFailed
-          line={INTEGRATIONS_PAGE_WORDS.READ_FAILED}
+          title={INTEGRATIONS_PAGE_WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.INTEGRATIONS_READ}
           error={statuses.readError}
           onRetry={() => void statuses.read()}

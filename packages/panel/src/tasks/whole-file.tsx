@@ -45,7 +45,7 @@ export interface WholeFileHandle {
 
 const NOTE_KEY_ATTRIBUTE = "data-whole-file-note";
 
-const FILE_LOAD_FAILED = "The file could not be shown.";
+const FILE_LOAD_FAILED = "Couldn't load the file.";
 
 export const CODE_LINE_WIDTHS = [
   "38%",
@@ -396,9 +396,8 @@ export function WholeFile({
         })}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
         onRetry={retry}
-      >
-        {FILE_LOAD_FAILED}
-      </ErrorState>
+        title={FILE_LOAD_FAILED}
+      />
     );
   }
 

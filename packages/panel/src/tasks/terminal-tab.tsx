@@ -224,9 +224,8 @@ export function TerminalTab({
               failure={unreadShown(FAILURE_SURFACE.BUNDLE_LOAD)}
               placement={ERROR_STATE_PLACEMENT.CENTERED}
               onRetry={session.retryBundle}
-            >
-              {TERMINAL_LOAD_FAILED}
-            </ErrorState>
+              title={TERMINAL_LOAD_FAILED}
+            />
           ) : (
             <div
               ref={session.screen}

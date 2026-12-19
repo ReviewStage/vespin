@@ -756,7 +756,7 @@ export function MemberUsage({
   if (tokens.isError) {
     return (
       <ReadFailed
-        line={WORDS.TOKENS_READ_FAILED}
+        title={WORDS.TOKENS_READ_FAILED}
         surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
         error={tokens.error}
         onRetry={() => void tokens.refetch()}

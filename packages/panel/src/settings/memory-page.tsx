@@ -918,7 +918,7 @@ export function MemorySection({
   if (workspace === undefined) {
     return workspacesFailed ? (
       <ReadFailed
-        line={PAGE_LINE.WORKSPACES_FAILED}
+        title={PAGE_LINE.WORKSPACES_FAILED}
         surface={FAILURE_SURFACE.WORKSPACES_READ}
         error={undefined}
         onRetry={onRetryWorkspaces}
@@ -943,7 +943,7 @@ export function MemorySection({
     </MemberDirectory>
   ) : memories.isError ? (
     <ReadFailed
-      line={PAGE_LINE.FAILED}
+      title={PAGE_LINE.FAILED}
       surface={FAILURE_SURFACE.MEMORIES_READ}
       error={memories.error}
       about={{ workspaceId: workspace.id }}

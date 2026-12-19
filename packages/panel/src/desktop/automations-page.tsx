@@ -628,17 +628,15 @@ function ListPage({
               failure={unreadShown(FAILURE_SURFACE.WORKSPACES_READ)}
               onRetry={workspacesRead.onRetry}
               placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {WORKSPACES_UNREAD_LINE}
-            </ErrorState>
+              title={WORKSPACES_UNREAD_LINE}
+            />
           ) : (
             <ErrorState
               failure={unreadShown(FAILURE_SURFACE.AUTOMATIONS_READ)}
               onRetry={reload}
               placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {UNREAD_LINE}
-            </ErrorState>
+              title={UNREAD_LINE}
+            />
           )
         }
       >
@@ -780,17 +778,15 @@ function RunsPage({
               failure={unreadShown(FAILURE_SURFACE.WORKSPACES_READ)}
               onRetry={workspacesRead.onRetry}
               placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {WORKSPACES_UNREAD_LINE}
-            </ErrorState>
+              title={WORKSPACES_UNREAD_LINE}
+            />
           ) : (
             <ErrorState
               failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ)}
               onRetry={reload}
               placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {RUNS_UNREAD_LINE}
-            </ErrorState>
+              title={RUNS_UNREAD_LINE}
+            />
           )
         }
       >
@@ -864,9 +860,8 @@ function UnreadPage({
         failure={unreadShown(FAILURE_SURFACE.AUTOMATION_READ)}
         onRetry={onRetry}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
-      >
-        {line}
-      </ErrorState>
+        title={line}
+      />
     </AutomationAbsentPage>
   );
 }

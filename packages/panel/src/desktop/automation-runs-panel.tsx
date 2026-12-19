@@ -305,9 +305,8 @@ function RunsBody({
             failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ, { automationId })}
             onRetry={onRetry}
             placement={ERROR_STATE_PLACEMENT.CENTERED}
-          >
-            Couldn't load its runs.
-          </ErrorState>
+            title="Couldn't load its runs."
+          />
         ) : runs.runs.length === 0 ? (
           <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
             {NO_RUNS_WORDS}
@@ -337,9 +336,8 @@ function RunsBody({
                 failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ, { automationId })}
                 onRetry={onRetryOlder}
                 placement={ERROR_STATE_PLACEMENT.ROWS}
-              >
-                Couldn't load older runs.
-              </ErrorState>
+                title="Couldn't load older runs."
+              />
             ) : null}
           </>
         )}

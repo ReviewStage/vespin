@@ -919,9 +919,8 @@ function SidebarColumn({
       failure={readFailedShown(FAILURE_SURFACE.TASKS_READ, tasks.listFailure)}
       onRetry={tasks.onRetryList}
       placement={ERROR_STATE_PLACEMENT.ROWS}
-    >
-      Couldn't load your agents.
-    </ErrorState>
+      title="Couldn't load your agents."
+    />
   ) : null;
 
   return (

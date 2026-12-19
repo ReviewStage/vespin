@@ -158,7 +158,7 @@ export function UsageBreakdownSections({
     return (
       <SettingsSection {...settingsSectionHead(SECTION.BILLING_REPOSITORIES)}>
         <ReadFailed
-          line={WORDS.READ_FAILED}
+          title={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
           error={breakdown.error}
           onRetry={() => void breakdown.refetch()}

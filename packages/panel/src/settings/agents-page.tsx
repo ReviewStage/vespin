@@ -374,7 +374,7 @@ function AgentsSection({
         />
       ) : drawn.failed ? (
         <ReadFailed
-          line={PAGE_LINE.FAILED}
+          title={PAGE_LINE.FAILED}
           surface={FAILURE_SURFACE.AGENT_DEFAULTS_READ}
           error={drawn.error}
           onRetry={() => void drawn.retry()}

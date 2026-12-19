@@ -93,9 +93,8 @@ function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React
             <ErrorState
               failure={unreadShown(FAILURE_SURFACE.ACCOUNT_TOKEN_READ)}
               onRetry={() => retry.mutate()}
-            >
-              {TOKEN_READ_FAILED}
-            </ErrorState>
+              title={TOKEN_READ_FAILED}
+            />
           ) : undefined,
         }}
       />

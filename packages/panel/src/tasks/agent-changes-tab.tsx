@@ -1872,9 +1872,8 @@ export function AgentChangesTab({
         })}
         onRetry={refresh}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
-      >
-        {CHANGES_WORDS.FAILED}
-      </ErrorState>
+        title={CHANGES_WORDS.FAILED}
+      />
     );
   }
 
@@ -2071,10 +2070,11 @@ export function TurnChangesTab({
         failure={failureShown({ surface: FAILURE_SURFACE.AGENT_TURN_CHANGES_READ, cause: answer })}
         onRetry={retry}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
+        title={TURN_CHANGES_WORDS.FAILED}
       >
         {answer.failure === AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED
           ? localAgentRefusalWords(answer.localAgentRefusal, answer.refusedDevice)
-          : TURN_CHANGES_WORDS.FAILED}
+          : undefined}
       </ErrorState>
     );
   }

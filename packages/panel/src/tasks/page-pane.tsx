@@ -573,9 +573,8 @@ function PageSource({
         failure={unreadShown(FAILURE_SURFACE.PAGE_READ)}
         onRetry={onRetry}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
-      >
-        Couldn't load the page's source.
-      </ErrorState>
+        title="Couldn't load the page's source."
+      />
     );
   }
 

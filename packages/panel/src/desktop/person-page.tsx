@@ -1021,9 +1021,11 @@ function PersonColumn({
   const note =
     refused && unnamed ? (
       <div className="home-note my-tight-gap">
-        <ErrorState failure={unreadShown(FAILURE_SURFACE.PERSON_READ)} onRetry={retry}>
-          {personWords(PERSON_SECTION_WORDS.UNREAD, you)}
-        </ErrorState>
+        <ErrorState
+          failure={unreadShown(FAILURE_SURFACE.PERSON_READ)}
+          onRetry={retry}
+          title={personWords(PERSON_SECTION_WORDS.UNREAD, you)}
+        />
       </div>
     ) : unnamed ? (
       <PersonReadingSkeleton />
@@ -1063,9 +1065,8 @@ function PersonColumn({
               <ErrorState
                 failure={readFailedShown(FAILURE_SURFACE.PERSON_TASKS_READ, tasks.listFailure)}
                 onRetry={tasks.onRetryList}
-              >
-                {`Couldn't load ${you ? "your" : "their"} tasks.`}
-              </ErrorState>
+                title={`Couldn't load ${you ? "your" : "their"} tasks.`}
+              />
             </div>
           ) : !tasksShown ? (
             <RecentTasksSkeleton
@@ -1090,9 +1091,8 @@ function PersonColumn({
               <ErrorState
                 failure={unreadShown(FAILURE_SURFACE.PERSON_INBOX_READ)}
                 onRetry={read.onRetry}
-              >
-                {ITEMS_NOT_READ}
-              </ErrorState>
+                title={ITEMS_NOT_READ}
+              />
             </div>
           ) : waiting.length === 0 && read.reading ? (
             <SectionSkeleton fold={PERSON_SECTION_FOLD}>
@@ -1137,9 +1137,8 @@ function PersonColumn({
               <ErrorState
                 failure={unreadShown(FAILURE_SURFACE.PERSON_AUTOMATIONS_READ)}
                 onRetry={theirAutomations.onRetry}
-              >
-                {personWords(PERSON_SECTION_WORDS.AUTOMATIONS_UNREAD, you)}
-              </ErrorState>
+                title={personWords(PERSON_SECTION_WORDS.AUTOMATIONS_UNREAD, you)}
+              />
             </div>
           ) : theirAutomations.reading ? (
             <RowsSkeleton label={loadingWords(`${theirs} automations`)} />
@@ -1163,9 +1162,8 @@ function PersonColumn({
               <ErrorState
                 failure={unreadShown(FAILURE_SURFACE.PERSON_MACHINES_READ)}
                 onRetry={theirMachines.onRetry}
-              >
-                {personWords(PERSON_SECTION_WORDS.MACHINES_UNREAD, you)}
-              </ErrorState>
+                title={personWords(PERSON_SECTION_WORDS.MACHINES_UNREAD, you)}
+              />
             </div>
           ) : theirMachines.reading ? (
             <RowsSkeleton label={loadingWords(`${theirs} machines`)} />

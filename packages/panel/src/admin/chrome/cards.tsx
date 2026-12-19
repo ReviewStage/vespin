@@ -18,8 +18,7 @@ export function AdminErrorState({
       onRetry={() => {
         if (!refreshing) onRetry();
       }}
-    >
-      {detail}
-    </ErrorState>
+      title={detail}
+    />
   );
 }

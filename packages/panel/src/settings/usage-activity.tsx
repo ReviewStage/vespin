@@ -86,7 +86,7 @@ export function MemberActivity({
   if (activity.data === undefined && activity.isError) {
     return (
       <ReadFailed
-        line={WORDS.READ_FAILED}
+        title={WORDS.READ_FAILED}
         surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
         error={activity.error}
         onRetry={() => void activity.refetch()}
@@ -138,7 +138,7 @@ export function UsageActivitySection({
     return (
       <SettingsSection {...settingsSectionHead(SECTION.USAGE_ACTIVITY)}>
         <ReadFailed
-          line={WORDS.READ_FAILED}
+          title={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
           error={activity.error}
           onRetry={() => void activity.refetch()}

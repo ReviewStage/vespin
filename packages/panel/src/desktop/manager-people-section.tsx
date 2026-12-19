@@ -300,7 +300,7 @@ export function ManagerPeopleSection({
       ))
     ) : writes.held.standing === HELD_STANDING.NEVER_FAILED ? (
       <ReadFailed
-        line={MANAGER_PEOPLE_WORDS.UNREAD}
+        title={MANAGER_PEOPLE_WORDS.UNREAD}
         surface={FAILURE_SURFACE.MANAGER_SETTINGS}
         about={{ agentId }}
         error={writes.held}

@@ -866,7 +866,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
           })}
           {machineSettings.failed ? (
             <ReadFailed
-              line={readFailedWords("each machine's settings")}
+              title={readFailedWords("each machine's settings")}
               surface={FAILURE_SURFACE.MACHINES_READ}
               error={machineSettings.error}
               onRetry={machineSettings.retry}
@@ -875,7 +875,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         </>
       ) : read.isError ? (
         <ReadFailed
-          line={readFailedWords("your machines")}
+          title={readFailedWords("your machines")}
           surface={FAILURE_SURFACE.HOSTS_READ}
           error={read.error}
           onRetry={() => retry.mutate()}

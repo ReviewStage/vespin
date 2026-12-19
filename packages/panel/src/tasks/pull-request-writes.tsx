@@ -482,6 +482,8 @@ function useOpenRepositoryAccess(): () => void {
       : openWorkspaceGitHub(place.taskId);
 }
 
+const UNREACHABLE_TITLE = "Couldn't load the pull request.";
+
 const UNREACHABLE_WORDS = `${PRODUCT_NAME} cannot reach this pull request's repository on GitHub.`;
 
 export function PullRequestUnreachable({
@@ -499,6 +501,7 @@ export function PullRequestUnreachable({
       onRetry={onRetry}
       failure={failure}
       placement={ERROR_STATE_PLACEMENT.CENTERED}
+      title={UNREACHABLE_TITLE}
     >
       {UNREACHABLE_WORDS}
     </ErrorState>
