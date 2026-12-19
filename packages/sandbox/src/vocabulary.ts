@@ -1,5 +1,5 @@
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
-import { Data, type Duration, type Redacted } from "effect";
+import { Data, type Duration, Predicate, type Redacted } from "effect";
 
 export const SANDBOX_STATUS = {
   STARTING: "starting",
@@ -254,8 +254,7 @@ export type SandboxError =
   | ImageNotReady
   | SandboxNameTaken
   | SandboxPlanLimit
-  | SandboxCredentialRefused
-  | SandboxUnsupported;
+  | SandboxCredentialRefused;
 
 const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxUnavailable",
@@ -323,6 +322,10 @@ export interface SandboxRunning {
 }
 
 export type SandboxTarget = string | SandboxRunning;
+
+export function sandboxNameOf(target: SandboxTarget): string {
+  return Predicate.isString(target) ? target : target.name;
+}
 
 export const SANDBOX_IDS = {
   LABELED: "labeled",

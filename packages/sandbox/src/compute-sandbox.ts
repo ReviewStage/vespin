@@ -90,6 +90,7 @@ import {
   SnapshotGone,
   type SnapshotProgress,
   type SnapshotTaking,
+  sandboxNameOf,
   UP_STATUSES,
 } from "./vocabulary.js";
 
@@ -344,10 +345,6 @@ function statusOf(info: InstanceInfo): SandboxStatus {
   return STATUS_OF_INSTANCE[info.status];
 }
 
-function nameOf(target: SandboxTarget): string {
-  return Predicate.isString(target) ? target : target.name;
-}
-
 export type SandboxSessionReader = (
   instance: ProviderInstance,
   info: InstanceInfo,
@@ -600,7 +597,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const reached = (call: SandboxCall, target: SandboxTarget) =>
     Effect.gen(function* () {
-      const name = nameOf(target);
+      const name = sandboxNameOf(target);
       const now = yield* Clock.currentTimeMillis;
       const cached = reachedCache.get(name);
 
@@ -633,7 +630,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     use: (instance: ProviderInstance) => Effect.Effect<A, Refused, R>,
   ): Effect.Effect<A, Refused, R> =>
     Effect.flatMap(reached(call, target), (instance) =>
-      use(instance).pipe(Effect.tapError(() => Effect.sync(() => forgetReached(nameOf(target))))),
+      use(instance).pipe(
+        Effect.tapError(() => Effect.sync(() => forgetReached(sandboxNameOf(target)))),
+      ),
     );
 
   const processOf = (call: SandboxCall, target: SandboxTarget, commandId: string) =>
@@ -649,7 +648,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   ) =>
     Effect.acquireUseRelease(processOf(call, target, commandId), use, (process) =>
       Effect.sync(() => process.released()),
-    ).pipe(Effect.tapError(() => Effect.sync(() => forgetReached(nameOf(target)))));
+    ).pipe(Effect.tapError(() => Effect.sync(() => forgetReached(sandboxNameOf(target)))));
 
   const neutral = <A>(
     effect: Effect.Effect<A, Refused | LeftBehind>,
@@ -803,7 +802,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       instance.pause === undefined
         ? Effect.fail(unsupported(SANDBOX_CALL.PAUSE, SANDBOX_CAPABILITY.PAUSE))
         : called(SANDBOX_CALL.PAUSE, () => instance.pause?.() ?? Promise.reject()),
-    ).pipe(Effect.ensuring(Effect.sync(() => forgetReached(nameOf(target)))));
+    ).pipe(Effect.ensuring(Effect.sync(() => forgetReached(sandboxNameOf(target)))));
 
   const found = (call: SandboxCall, name: string) =>
     standing(call, name).pipe(
@@ -1081,7 +1080,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           }
 
           const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
-            snapshots.create(nameOf(target), options),
+            snapshots.create(sandboxNameOf(target), options),
           );
 
           const snapshot = Option.getOrUndefined(takenOf(taken));
@@ -1092,7 +1091,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
           return { ...snapshot, expiresAt: undefined } satisfies ExpiringSnapshot;
         }),
-      ).pipe(Effect.ensuring(Effect.sync(() => forgetReached(nameOf(target)))));
+      ).pipe(Effect.ensuring(Effect.sync(() => forgetReached(sandboxNameOf(target)))));
     });
 
   return {
