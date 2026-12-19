@@ -114,7 +114,7 @@ import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { DETAIL_ROOT } from "../menu-commands/window-back.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
-import { useAfterPushTransition, usePushStood } from "../push-stood.js";
+import { usePushStood } from "../push-stood.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
   type SearchFound,
@@ -122,7 +122,7 @@ import {
   useSearchFound,
   useSearchRecent,
 } from "../search/use-search.js";
-import { focusRetryTimer, SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
+import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
 import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
@@ -1041,17 +1041,17 @@ function SearchStackScreen(words: SearchWords) {
   const router = useRouter();
   const pushed = useOwnTab() !== IOS_TAB.SEARCH;
   const focused = useIsFocused();
-  const ready = useAfterPushTransition();
   const stood = usePushStood();
+  const opened = useRef(false);
   const begun = useSearchTabBegun(pushed);
   const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
   useEffect(() => {
-    if (APP_SIDEBAR || !focused || !(ready || stood)) return undefined;
-
-    return field.focusOnArrival(focusRetryTimer);
-  }, [field, focused, ready, stood]);
+    if (APP_SIDEBAR || !focused || !stood || opened.current) return;
+    opened.current = true;
+    field.focusOnce();
+  }, [field, focused, stood]);
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
     [SEARCH_FOCUS_PARAM]?: string;
@@ -1073,7 +1073,6 @@ function SearchStackScreen(words: SearchWords) {
             ? { placement: "stacked" }
             : { hideNavigationBar: false, ...(rail && { placement: "stacked" }) })}
           placeholder={placeholder}
-          onFocus={field.focusLanded}
           onChangeText={(event) => setQuery(event.nativeEvent.text)}
           onSearchButtonPress={() => {
             field.current?.blur();

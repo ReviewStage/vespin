@@ -1,5 +1,4 @@
 import {
-  type FocusRetryTimer,
   type HeldSearchField,
   heldSearchField,
   SEARCH_FIELD_STANDS,
@@ -15,12 +14,6 @@ export const TAB_ROOT_SEARCH = {
 } as const;
 
 export const SEARCH_FOCUS_PARAM = "focus";
-
-export const focusRetryTimer: FocusRetryTimer = (run, ms) => {
-  const timer = setTimeout(run, ms);
-
-  return () => clearTimeout(timer);
-};
 
 export type SearchFieldRef = HeldSearchField<SearchBarCommands>;
 
