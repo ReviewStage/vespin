@@ -68,6 +68,7 @@ import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { keptHandedImages } from "../attached-files.js";
 import { CODER } from "./bounds.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
+import { runEditChat } from "./manager-chat-tools.js";
 import { runSendToUser } from "./send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -842,6 +843,69 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
       ]);
       expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
     }),
+  );
+});
+
+const editedWith = (
+  manager: Agent,
+  messageId: string,
+  text: string,
+  sandbox: InboxSandboxDoor = sandboxWithScreenshot,
+) =>
+  runEditChat(
+    callOf(manager, randomUUID()),
+    unparsedWire({ message_id: messageId, text }),
+    sandbox,
+  ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_edit's embeds", (it) => {
+  it.effect(
+    "an edit that embeds a picture its message already shows keeps that picture and leaves the embed out of its words",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const id = yield* shownPicture(manager);
+        const sent = yield* sentWith(manager, `Home.\n\n![Home, dark](${id} "Home, dark")`);
+
+        const edited = yield* editedWith(
+          manager,
+          String(sent.message_id),
+          `Home, fixed.\n\n![Home, dark](${id} "Home, dark")`,
+        );
+
+        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+        expect({
+          status: edited.status,
+          text: line?.text,
+          pictures: line?.attachments.length,
+        }).toEqual({ status: ACTION_RESULT_STATUS.ACCEPTED, text: "Home, fixed.", pictures: 1 });
+      }),
+  );
+
+  it.effect(
+    "an edit that embeds a picture its message does not show is refused, naming the embed",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const id = yield* shownPicture(manager);
+        const sent = yield* sentWith(manager, `Home.\n\n![Home, dark](${id} "Home, dark")`);
+
+        const edited = yield* editedWith(
+          manager,
+          String(sent.message_id),
+          "Home, fixed.\n\n![Settings](shots/settings.png)",
+          sandboxHolding(pngBytes(5, 3)),
+        );
+
+        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+        expect({
+          status: edited.status,
+          namesEmbed: String(edited.reason).includes("shots/settings.png"),
+          text: line?.text,
+        }).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, namesEmbed: true, text: "Home." });
+      }),
   );
 });
 

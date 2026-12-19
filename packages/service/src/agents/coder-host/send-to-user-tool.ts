@@ -507,7 +507,7 @@ function slackPicturesOf(
   });
 }
 
-function posterOf(manager: Agent): ThreadPoster {
+export function posterOf(manager: Agent): ThreadPoster {
   const { userId, taskId, id: agentId, organizationId, conversationId, managerRole } = manager;
 
   return {

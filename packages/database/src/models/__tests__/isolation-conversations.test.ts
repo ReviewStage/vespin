@@ -62,6 +62,7 @@ import {
   keepConversationPicture,
   type PictureToKeep,
   readConversationPicture,
+  readConversationPictureHashes,
 } from "../conversation-pictures.js";
 import { REWIND_REFUSAL, rewindConversation } from "../conversation-rewind.js";
 import {
@@ -653,6 +654,11 @@ it.layer(getTestDB())(
               yield* readConversationPicture(other.conversationId, first.value.id),
               Option.none(),
               "a picture is not read through another account's conversation",
+            );
+            assert.deepEqual(
+              yield* readConversationPictureHashes(other.conversationId, [first.value.id]),
+              new Set(),
+              "a picture's hash is not read through another account's conversation",
             );
           }),
       );

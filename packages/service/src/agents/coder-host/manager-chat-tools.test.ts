@@ -136,9 +136,9 @@ const edited = (
   slack = slackBotOver(undefined),
   text = "On it now",
 ) =>
-  runEditChat(callOf(manager), unparsedWire({ message_id: messageId, text })).pipe(
-    Effect.provide(Layer.succeed(SlackBot, slack)),
-  );
+  runEditChat(callOf(manager), unparsedWire({ message_id: messageId, text }), () =>
+    Promise.reject(new Error("the sandbox was read")),
+  ).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
 
 it.layer(getTestDB())("chat_edit", (it) => {
   it.effect("a Manager edits its own message without marking its chat unread", () =>
@@ -193,35 +193,6 @@ it.layer(getTestDB())("chat_edit", (it) => {
         Option.some("On it"),
       );
     }),
-  );
-
-  it.effect(
-    "an edit that embeds a picture its message's words do not hold is refused, naming the embed",
-    () =>
-      Effect.gen(function* () {
-        const { owner, manager } = yield* openChat;
-        yield* written(manager, "5e5e5e5e", undefined);
-        const shown = "24bbcefb-9098-4727-b35a-5d62f6557742";
-
-        const answer = yield* edited(
-          manager,
-          "5e5e5e5e",
-          slackBotOver(undefined),
-          `On it now\n\n![Before: the withdrawn card](${shown} "Before")`,
-        );
-
-        const message = yield* readManagerChatMessage(owner, manager.id, "5e5e5e5e");
-
-        expect({
-          status: answer.status,
-          namesEmbed: String(answer.reason).includes(shown),
-          text: Option.map(message, (each) => each.text),
-        }).toEqual({
-          status: ACTION_RESULT_STATUS.REJECTED,
-          namesEmbed: true,
-          text: Option.some("On it"),
-        });
-      }),
   );
 
   it.effect(

@@ -10,7 +10,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 8000,
-      "description": "The message's new words in Markdown, replacing its old words whole. Its pictures stay as sent: leave out their embeds, which an edit refuses."
+      "description": "The message's new words in Markdown, replacing its old words whole. Its pictures stay as sent: an embed of one it already shows is left out of its words, and an embed of any other picture is refused."
     }
   },
   "required": [
