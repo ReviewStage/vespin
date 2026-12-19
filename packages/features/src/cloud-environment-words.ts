@@ -15,7 +15,7 @@ export const CLOUD_ENVIRONMENT_HEAD = {
   SETUP: "Setup scripts",
   REPOSITORIES: "Repositories",
   REPOSITORY_SETUP: "Setup script",
-  RUN_ACTIONS: "Run actions",
+  ACTIONS: "Actions",
 } as const;
 
 export const SANDBOX_SIZE_WORDS = {
@@ -51,7 +51,6 @@ export const CLOUD_SCRIPT_WORDS = {
   INSTALL_NONE: "No install script yet",
   SETUP_CAPTION: "Run in each new cloud sandbox after its repository is checked out.",
   SETUP_NONE: "No setup scripts yet",
-  REPOSITORY_SETUP_CAPTION: "Runs in each new cloud sandbox after this repository is checked out.",
   REPOSITORY_SETUP_NONE: "No setup script yet",
   READ_FAILED: "Couldn't load the scripts.",
   NOT_RUN_SINCE: "Hasn't run since it was saved.",

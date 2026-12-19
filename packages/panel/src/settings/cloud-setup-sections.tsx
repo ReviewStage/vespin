@@ -297,7 +297,7 @@ function useScriptEdit(workspaceId: string, target: ScriptTarget, script: string
 }
 
 interface ScriptSectionWords {
-  readonly caption: string;
+  readonly caption?: string;
   readonly none: string;
   readonly label: string;
   readonly placeholder: string;
@@ -440,7 +440,6 @@ const INSTALL_WORDS: ScriptSectionWords = {
 
 function setupWords(repository: string): ScriptSectionWords {
   return {
-    caption: CLOUD_SCRIPT_WORDS.REPOSITORY_SETUP_CAPTION,
     none: CLOUD_SCRIPT_WORDS.REPOSITORY_SETUP_NONE,
     label: CLOUD_ENVIRONMENT_HEAD.REPOSITORY_SETUP,
     placeholder: PLACEHOLDER.SETUP,
@@ -517,10 +516,6 @@ interface RunActionDraft {
   readonly command: string;
   readonly icon: TaskSectionIcon | undefined;
 }
-
-const RUN_ACTIONS_LIST = "Run actions";
-
-const RUN_ACTIONS_CAPTION = "Commands in each agent's Run menu, run where the agent runs.";
 
 interface RunActionWritten {
   readonly id: string | undefined;
@@ -1068,7 +1063,6 @@ function RepositoryRunActionsSection({
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.ENVIRONMENT_RUN_ACTIONS)}
-      caption={RUN_ACTIONS_CAPTION}
       action={
         manages && read === undefined ? (
           <Button
@@ -1092,7 +1086,7 @@ function RepositoryRunActionsSection({
             <>
               {order.ordered.length === 0 ? null : (
                 <SettingsOrderedRows
-                  label={RUN_ACTIONS_LIST}
+                  label={CLOUD_ENVIRONMENT_HEAD.ACTIONS}
                   onPointerDown={drag}
                   gutter={manages}
                   rows={order.ordered.map((action, index) => ({
@@ -1112,7 +1106,7 @@ function RepositoryRunActionsSection({
               )}
               {shownAdded.length === 0 ? null : (
                 <SettingsOrderedRows
-                  label={RUN_ACTIONS_LIST}
+                  label={CLOUD_ENVIRONMENT_HEAD.ACTIONS}
                   gutter
                   rows={shownAdded.map((key) => ({
                     key: String(key),

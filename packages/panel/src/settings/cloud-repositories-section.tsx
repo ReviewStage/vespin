@@ -29,8 +29,6 @@ import { useRepositoryPictures } from "../repository-pictures.js";
 import {
   type CloudRepository,
   type CloudRepositoryOwner,
-  cloudOwnerLine,
-  cloudRepositoryLine,
   cloudRepositoryOwners,
 } from "./cloud-repositories-model.js";
 import { ReadFailed } from "./marks.js";
@@ -46,7 +44,7 @@ const NOT_LISTED = readFailedWords(TERM.REPOSITORY.many);
 
 const NO_REPOSITORIES: readonly string[] = [];
 
-const OWNER_ROW_SKELETON: SettingsRowSkeletonLayout = { described: true, controls: [], end: [] };
+const OWNER_ROW_SKELETON: SettingsRowSkeletonLayout = { described: false, controls: [], end: [] };
 
 type OpenRepository = (repository: RepositorySubPage) => void;
 
@@ -78,7 +76,6 @@ function RepositoryRow({
         <OneLine>{repository.name}</OneLine>
       </ReplayMask>
     ),
-    description: cloudRepositoryLine(repository),
     indent: SETTINGS_ROW_INDENT.MARK,
   };
 
@@ -131,7 +128,6 @@ function OwnerRows({
           row={{
             leading: <AccountMark login={owner.login} />,
             label: <ReplayMask>{owner.login}</ReplayMask>,
-            description: cloudOwnerLine(owner),
             end: chevron,
           }}
         />

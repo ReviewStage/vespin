@@ -319,8 +319,8 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.ENVIRONMENT,
     head: CLOUD_ENVIRONMENT_HEAD.REPOSITORIES,
-    label: `${CLOUD_ENVIRONMENT_HEAD.SETUP} and ${CLOUD_ENVIRONMENT_HEAD.RUN_ACTIONS.toLowerCase()}`,
-    words: `repositories repository repo setup script checkout run action command run menu run button terminal ${CLOUD_WORDS}`,
+    label: `${CLOUD_ENVIRONMENT_HEAD.SETUP} and ${CLOUD_ENVIRONMENT_HEAD.ACTIONS.toLowerCase()}`,
+    words: `repositories repository repo setup script checkout actions action command run menu run button terminal ${CLOUD_WORDS}`,
     drawn: workspaceShown,
   },
   [SECTION.ENVIRONMENT_SETUP]: {
@@ -329,7 +329,7 @@ const SETTINGS_SECTIONS = {
   },
   [SECTION.ENVIRONMENT_RUN_ACTIONS]: {
     found: SECTION_FOUND.PAGE,
-    head: CLOUD_ENVIRONMENT_HEAD.RUN_ACTIONS,
+    head: CLOUD_ENVIRONMENT_HEAD.ACTIONS,
   },
   [SECTION.MANAGERS]: {
     found: SECTION_FOUND.ROWS,

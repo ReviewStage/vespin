@@ -1,4 +1,3 @@
-import { countWords, TERM } from "@repo/features/words";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import { repositoryParts } from "@repo/wire";
 
@@ -16,8 +15,6 @@ export interface CloudRepositoryOwner {
 }
 
 type CloudSetup = Pick<WorkspaceSandboxSetupAnswer, "setups" | "runActions">;
-
-const RUN_ACTION = { one: "run action", many: "run actions" } as const;
 
 function keyOf(repository: string): string {
   return repository.toLowerCase();
@@ -86,19 +83,4 @@ export function cloudRepositoryOwners(
       configured: repositories.filter(configured).length,
     }))
     .toSorted((one, other) => byName(one.login, other.login));
-}
-
-export function cloudRepositoryLine(repository: CloudRepository): string | undefined {
-  const parts = [
-    ...(repository.setupScript ? ["Setup script"] : []),
-    ...(repository.runActions > 0 ? [countWords(repository.runActions, RUN_ACTION)] : []),
-  ];
-
-  return parts.length === 0 ? undefined : parts.join(", ");
-}
-
-export function cloudOwnerLine(owner: CloudRepositoryOwner): string {
-  const count = countWords(owner.repositories.length, TERM.REPOSITORY);
-
-  return owner.configured === 0 ? count : `${count}, ${owner.configured} set up`;
 }

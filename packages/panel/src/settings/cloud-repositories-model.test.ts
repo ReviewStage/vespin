@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  cloudOwnerLine,
-  cloudRepositoryLine,
-  cloudRepositoryOwners,
-} from "./cloud-repositories-model.js";
+import { cloudRepositoryOwners } from "./cloud-repositories-model.js";
 
 const SETUP = {
   setups: [
@@ -28,27 +24,14 @@ describe("cloudRepositoryOwners", () => {
     const owners = cloudRepositoryOwners(["acme/relay", "acme/web", "ACME/API"], SETUP);
 
     expect(
-      owners.map(({ login, repositories }) => ({
+      owners.map(({ login, configured, repositories }) => ({
         login,
-        rows: repositories.map((each) => [each.name, cloudRepositoryLine(each)]),
+        configured,
+        rows: repositories.map((each) => each.name),
       })),
     ).toEqual([
-      {
-        login: "acme",
-        rows: [
-          ["API", "Setup script"],
-          ["web", "2 run actions"],
-          ["blank", undefined],
-          ["relay", undefined],
-        ],
-      },
-      { login: "Globex", rows: [["legacy", "Setup script"]] },
+      { login: "acme", configured: 2, rows: ["API", "web", "blank", "relay"] },
+      { login: "Globex", configured: 1, rows: ["legacy"] },
     ]);
-  });
-
-  it("counts an owner's set-up repositories on its line", () => {
-    const [acme] = cloudRepositoryOwners(["acme/relay", "acme/web"], SETUP);
-
-    expect(acme === undefined ? undefined : cloudOwnerLine(acme)).toBe("4 repositories, 2 set up");
   });
 });
