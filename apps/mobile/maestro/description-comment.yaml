@@ -168,13 +168,28 @@ env:
     visible: "Done editing description"
     timeout: 10000
 - waitForAnimationToEnd
-- tapOn:
-    id: "description-words"
-    point: "8%,2%"
-- waitForAnimationToEnd
-- tapOn:
-    id: "description-words"
-    point: "8%,2%"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - tapOn:
+          id: "description-words"
+          point: "8%,2%"
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "description-words"
+          point: "8%,2%"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - tapOn:
+          id: "description-words"
+          point: "8%,11%"
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "description-words"
+          point: "8%,11%"
 - tapOn: "Select"
 - waitForAnimationToEnd
 - takeScreenshot: description-words-menu
