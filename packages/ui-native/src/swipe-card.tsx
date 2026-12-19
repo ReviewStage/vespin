@@ -13,6 +13,19 @@ export const SWIPE_SIDE = {
 
 export type SwipeSide = (typeof SWIPE_SIDE)[keyof typeof SWIPE_SIDE];
 
+export const SWIPE_PROGRESS_SIDE = {
+  ...SWIPE_SIDE,
+  NONE: "none",
+} as const;
+
+export type SwipeProgressSide = (typeof SWIPE_PROGRESS_SIDE)[keyof typeof SWIPE_PROGRESS_SIDE];
+
+export interface SwipeProgress {
+  readonly side: SwipeProgressSide;
+  readonly ready: boolean;
+  readonly blocked: boolean;
+}
+
 export const SWIPE_WAY = {
   DRAG: "drag",
   PRESS: "press",
@@ -52,6 +65,7 @@ interface NativeSwipeCardProps {
   readonly horizontalActivation: number;
   readonly verticalFail: number;
   readonly horizontalSlope: number;
+  readonly rightOverlay: boolean;
   readonly onCommit: (
     event: NativeSyntheticEvent<{ readonly side: SwipeSide; readonly by: SwipeWay }>,
   ) => void;
@@ -59,6 +73,7 @@ interface NativeSwipeCardProps {
     event: NativeSyntheticEvent<{ readonly side: SwipeSide; readonly blocked: boolean }>,
   ) => void;
   readonly onGone: (event: NativeSyntheticEvent<{ readonly side: SwipeSide }>) => void;
+  readonly onSwipe: (event: NativeSyntheticEvent<SwipeProgress>) => void;
   readonly style?: StyleProp<ViewStyle>;
   readonly testID?: string | undefined;
   readonly children: ReactNode;
@@ -76,9 +91,11 @@ export function SwipeCard({
   left,
   rightBlocked,
   swipeEnabled = true,
+  rightOverlay = true,
   onCommit,
   onCancel,
   onGone,
+  onSwipe,
   style,
   testID,
   children,
@@ -89,9 +106,11 @@ export function SwipeCard({
   readonly left: SwipeCardFace;
   readonly rightBlocked?: SwipeCardFace | undefined;
   readonly swipeEnabled?: boolean | undefined;
+  readonly rightOverlay?: boolean | undefined;
   readonly onCommit: (side: SwipeSide, by: SwipeWay) => void;
   readonly onCancel?: ((side: SwipeSide, blocked: boolean) => void) | undefined;
   readonly onGone?: ((side: SwipeSide) => void) | undefined;
+  readonly onSwipe?: ((progress: SwipeProgress) => void) | undefined;
   readonly style?: StyleProp<ViewStyle>;
   readonly testID?: string | undefined;
   readonly children: ReactNode;
@@ -124,9 +143,11 @@ export function SwipeCard({
       horizontalActivation={SWIPE_AXIS_LOCK.horizontalActivation}
       verticalFail={SWIPE_AXIS_LOCK.verticalFail}
       horizontalSlope={SWIPE_AXIS_LOCK.horizontalSlope}
+      rightOverlay={rightOverlay}
       onCommit={(event) => onCommit(event.nativeEvent.side, event.nativeEvent.by)}
       onCancel={(event) => onCancel?.(event.nativeEvent.side, event.nativeEvent.blocked)}
       onGone={(event) => onGone?.(event.nativeEvent.side)}
+      onSwipe={(event) => onSwipe?.(event.nativeEvent)}
       style={style}
       testID={testID}
     >

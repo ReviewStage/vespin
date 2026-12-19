@@ -53,6 +53,7 @@ enum CommitWay: String {
 
 private enum Feel {
   static let threshold: CGFloat = 0.3
+  static let previewFrom: CGFloat = 0.04
   static let flickSpeed: CGFloat = 650
   static let fullTint: CGFloat = 0.94
   static let fullTintAt: CGFloat = 0.2
@@ -396,12 +397,23 @@ private enum Phase: Equatable {
   }
 }
 
+private struct SwipeState: Equatable {
+  let side: Direction?
+  let ready: Bool
+  let blocked: Bool
+}
+
 private let reactTouchHandler: AnyClass? = NSClassFromString("RCTSurfaceTouchHandler")
 
 final class SwipeCardView: ExpoView {
   let onCommit = EventDispatcher()
   let onCancel = EventDispatcher()
   let onGone = EventDispatcher()
+  let onSwipe = EventDispatcher()
+
+  var rightOverlay: Bool = true {
+    didSet { render() }
+  }
 
   var blocked: Side? {
     didSet { showSides() }
@@ -456,6 +468,7 @@ final class SwipeCardView: ExpoView {
   private var leaned: Direction?
   private var frozenSize: CGSize = .zero
   private var returned: ((Bool) -> Void)?
+  private var reported = SwipeState(side: nil, ready: false, blocked: false)
   private let cardElement: UIAccessibilityElement
 
   var label = "" {
@@ -746,6 +759,7 @@ final class SwipeCardView: ExpoView {
     card.alpha = 0
     accessibilityElements = []
     phase = .gone(direction)
+    reportSwipe(reach: 0)
     onGone(["side": direction.rawValue])
   }
 
@@ -819,15 +833,45 @@ final class SwipeCardView: ExpoView {
       let other = heldFull != nil && !held
       let fills = canCommit(direction) && (held || toward >= Feel.threshold)
       if fills && phase == .dragging { nowFilled = direction }
-      let wash: CGFloat = quiet || other ? 0 : held ? 1 : easeOut(min(toward / Feel.fullTintAt, 1))
+      let hideOverlay = direction == .right && !rightOverlay
+      let wash: CGFloat =
+        hideOverlay || quiet || other ? 0 : held ? 1 : easeOut(min(toward / Feel.fullTintAt, 1))
       tints[direction]?.alpha = wash * Feel.fullTint
       marks[direction]?.alpha = max(wash - Feel.labelFromWash, 0) / (1 - Feel.labelFromWash)
       marks[direction]?.draw(progress: held ? 1 : toward / Feel.threshold, filled: fills && !quiet)
     }
 
+    reportSwipe(reach: reach)
+
     guard phase == .dragging else { return }
     if nowFilled != filled, nowFilled != nil { haptic.impactOccurred() }
     filled = nowFilled
+  }
+
+  private func reportSwipe(reach: CGFloat) {
+    let next: SwipeState
+    switch phase {
+    case .dragging:
+      if reach >= Feel.previewFrom {
+        let allowed = canCommit(.right)
+        next = SwipeState(side: .right, ready: allowed && reach >= Feel.threshold, blocked: !allowed)
+      } else if reach <= -Feel.previewFrom {
+        next = SwipeState(side: .left, ready: -reach >= Feel.threshold, blocked: false)
+      } else {
+        next = SwipeState(side: nil, ready: false, blocked: false)
+      }
+    case .flying(let direction):
+      next = SwipeState(side: direction, ready: true, blocked: false)
+    default:
+      next = SwipeState(side: nil, ready: false, blocked: false)
+    }
+    guard next != reported else { return }
+    reported = next
+    onSwipe([
+      "side": next.side?.rawValue ?? "none",
+      "ready": next.ready,
+      "blocked": next.blocked,
+    ])
   }
 }
 
@@ -836,7 +880,11 @@ public final class SwipeCardModule: Module {
     Name("SwipeCard")
 
     View(SwipeCardView.self) {
-      Events("onCommit", "onCancel", "onGone")
+      Events("onCommit", "onCancel", "onGone", "onSwipe")
+
+      Prop("rightOverlay") { (view: SwipeCardView, shown: Bool?) in
+        view.rightOverlay = shown ?? true
+      }
 
       Prop("right") { (view: SwipeCardView, side: SideRecord) in
         view.take(Side(side), on: .right)

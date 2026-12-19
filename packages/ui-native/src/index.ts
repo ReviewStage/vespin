@@ -92,8 +92,12 @@ export {
   CatchUpDeck,
   CatchUpEnd,
   CatchUpFace,
+  type CatchUpFootAct,
+  type CatchUpSendPreview,
   CatchUpSlot,
 } from "./catch-up-deck.js";
+
+export { CATCH_UP_HIGHLIGHT, type CatchUpHighlight } from "./catch-up-highlight.js";
 
 export { ChangedFileRow } from "./changed-file-row.js";
 
@@ -735,11 +739,14 @@ export {
 export { SteppedBack } from "./stepped-back.js";
 
 export {
+  SWIPE_PROGRESS_SIDE,
   SWIPE_SIDE,
   SWIPE_WAY,
   SwipeCard,
   type SwipeCardFace,
   type SwipeCardHandle,
+  type SwipeProgress,
+  type SwipeProgressSide,
   type SwipeSide,
   type SwipeWay,
 } from "./swipe-card.js";

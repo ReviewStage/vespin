@@ -15,12 +15,14 @@ import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
   accessibilityElement,
+  accessibilityHidden,
   accessibilityHint,
   accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
   background,
   buttonStyle,
+  contentTransition,
   controlSize,
   disabled as disabledModifier,
   fixedSize,
@@ -30,6 +32,7 @@ import {
   labelStyle,
   labelsHidden,
   lineLimit,
+  type ModifierConfig,
   menuIndicator,
   menuStyle,
   monospacedDigit,
@@ -134,6 +137,8 @@ type ButtonProps = {
   readonly disabled?: boolean | undefined;
   readonly selected?: boolean | undefined;
   readonly accent?: ButtonAccent | undefined;
+  readonly instantLabel?: boolean | undefined;
+  readonly modifiers?: readonly ModifierConfig[] | undefined;
   readonly onPress?: (() => void) | undefined;
 };
 
@@ -177,6 +182,7 @@ function lookModifiers(
 export function Button(props: ButtonProps) {
   const { label, symbol, look = BUTTON_LOOK.PROMINENT, size = BUTTON_SIZE.REGULAR } = props;
   const colors = useColors();
+  const large = useAccessibilitySize();
   const accent = props.destructive !== true;
   const filled = accent && FILLED_LOOKS.has(look);
 
@@ -185,7 +191,26 @@ export function Button(props: ButtonProps) {
       {...(props.wide === true
         ? {
             children: (
-              <Text modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY })]}>{label}</Text>
+              <HStack
+                spacing={GLYPH_GAP.REGULAR}
+                modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY })]}
+              >
+                {symbol === undefined ? null : (
+                  <Image
+                    {...glyphImage(symbol)}
+                    size={MARK_SIZE.INLINE_GLYPH}
+                    modifiers={[accessibilityHidden(true)]}
+                  />
+                )}
+                <Text
+                  modifiers={[
+                    ...(large ? [] : [lineLimit(1)]),
+                    ...(props.instantLabel === true ? [contentTransition("identity")] : []),
+                  ]}
+                >
+                  {label}
+                </Text>
+              </HStack>
             ),
           }
         : actContent(label, symbol))}
@@ -198,6 +223,7 @@ export function Button(props: ButtonProps) {
         ...(size === BUTTON_SIZE.SMALL ? [SwiftModifiers.buttonBorderShape("capsule")] : []),
         disabledModifier(props.disabled === true),
         ...(props.selected === true ? [accessibilityAddTraits(["isSelected"])] : []),
+        ...(props.modifiers ?? []),
       ]}
     />
   );

@@ -25,7 +25,9 @@ export type BrandColors = {
     | "DECK_PILL"
     | "DECK_PILL_EDGE"
     | "DECK_ACCENT"
-    | "DECK_ON_ACCENT"]: string;
+    | "DECK_ON_ACCENT"
+    | "DECK_ACCENT_WASH"
+    | "DECK_ACCENT_WASH_STRONG"]: string;
 };
 
 const DECK_PALETTE = {
@@ -60,6 +62,8 @@ const ATTENTION_TINT_ALPHA = "24";
 const ACCENT_WASH_ALPHA = "1a";
 
 const ACCENT_EDGE_ALPHA = "40";
+
+const ACCENT_WASH_STRONG_ALPHA = "33";
 
 const TONE_WASH_ALPHA = "1a";
 
@@ -104,6 +108,8 @@ function theme(
     ATTENTION_TINT: `${colors.ATTENTION}${ATTENTION_TINT_ALPHA}`,
     ACCENT_WASH: `${colors.ACCENT}${ACCENT_WASH_ALPHA}`,
     ACCENT_EDGE: `${colors.ACCENT}${ACCENT_EDGE_ALPHA}`,
+    DECK_ACCENT_WASH: `${deck.DECK_ACCENT}${ACCENT_WASH_ALPHA}`,
+    DECK_ACCENT_WASH_STRONG: `${deck.DECK_ACCENT}${ACCENT_WASH_STRONG_ALPHA}`,
   };
 }
 

@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import { DRAFTS_AND_SENT_WORDS } from "./drafts-sent-model.js";
 import { fillInWords, INBOX_MISSING, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
 import { type InboxRow, threadNeedsReader } from "./inbox-digest.js";
@@ -18,6 +19,7 @@ import {
 } from "./inbox-list-model.js";
 import {
   answeredAsk,
+  answerOfBoolean,
   answerWords,
   INBOX_ASK,
   INBOX_FIELD,
@@ -28,12 +30,14 @@ import {
   openAskOf,
   recommendedLabels,
 } from "./inbox-wire.js";
+import { linkLabels } from "./mention-link.js";
 import { UNSENT_SEND_KIND, type UnsentSendsSummary } from "./unsent-sends.js";
 import { countWords } from "./words.js";
 
 export const CATCH_UP_WORDS = {
   TITLE: "Catch up",
   SEND: "Send",
+  NEXT: "Next",
   SKIP: "Skip",
   SKIP_DETAIL: "for now",
   UNDO: "Undo",
@@ -92,6 +96,7 @@ export interface CatchUpDeck {
 
 export const CATCH_UP_SEND = {
   SENDS: "sends",
+  ADVANCES: "advances",
   BLOCKED: "blocked",
 } as const;
 
@@ -101,6 +106,7 @@ export type CatchUpSend =
       readonly draft: InboxDraft;
       readonly detail: string | undefined;
     }
+  | { readonly kind: typeof CATCH_UP_SEND.ADVANCES }
   | { readonly kind: typeof CATCH_UP_SEND.BLOCKED; readonly words: string };
 
 type AnswerAsk = Extract<InboxKnownAsk, { type: typeof INBOX_ASK.ANSWER }>;
@@ -184,7 +190,31 @@ function entryAsks<Holder, Item extends InboxRow, Agent extends FeedAgent>(
 function picksDetail(choices: readonly string[]): string {
   const [only] = choices;
 
-  return choices.length === 1 && only !== undefined ? only : `${choices.length} picked`;
+  return choices.length === 1 && only !== undefined ? linkLabels(only) : `${choices.length} picked`;
+}
+
+function noteDetail(note: string): string | undefined {
+  const plain = linkLabels(note).replace(/\s+/gu, " ").trim();
+
+  return plain === "" ? undefined : plain;
+}
+
+function fieldValueWords(value: string | number | boolean): string {
+  if (Predicate.isBoolean(value)) return answerOfBoolean(value);
+
+  return String(value).replace(/\s+/gu, " ").trim();
+}
+
+function valuesDetail(values: InboxDraft["values"]): string | undefined {
+  const parts = values
+    .map(({ label, value }) => {
+      const words = fieldValueWords(value);
+
+      return words === "" ? undefined : `${label}: ${words}`;
+    })
+    .filter((part): part is string => part !== undefined);
+
+  return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
 function blockedWords(thread: readonly InboxMessage[], draft: InboxDraft): string {
@@ -474,25 +504,68 @@ export function catchUpTally(
   return status === undefined ? summary : `${summary}\n${status}`;
 }
 
-export function catchUpSend(thread: readonly InboxMessage[], draft: InboxDraft): CatchUpSend {
+function isEmptyDraft(draft: InboxDraft): boolean {
+  return (
+    draft.note.trim() === "" &&
+    draft.choices.length === 0 &&
+    draft.values.length === 0 &&
+    draft.attachments.length === 0 &&
+    draft.steps === undefined &&
+    draft.press === undefined
+  );
+}
+
+export interface CatchUpSendOptions {
+  readonly revisited?: boolean | undefined;
+  readonly edited?: boolean | undefined;
+}
+
+export function catchUpSend(
+  thread: readonly InboxMessage[],
+  draft: InboxDraft,
+  options?: CatchUpSendOptions,
+): CatchUpSend {
+  const revisited = options?.revisited === true;
+
+  if (revisited && options?.edited !== true) {
+    return { kind: CATCH_UP_SEND.ADVANCES };
+  }
+
   const ask = openAskOf(thread)?.ask;
   const known = ask !== undefined && knownAsk(ask) ? ask : undefined;
   const doing = known?.type === INBOX_ASK.DO;
   const sent = inboxThreadSend(thread, draft, doing, doing);
 
   if (sent === undefined) {
+    const emptyForThread =
+      ask === undefined
+        ? draft.note.trim() === "" && draft.attachments.length === 0
+        : revisited && isEmptyDraft(draft);
+
+    if (emptyForThread) {
+      return { kind: CATCH_UP_SEND.ADVANCES };
+    }
+
     return { kind: CATCH_UP_SEND.BLOCKED, words: blockedWords(thread, draft) };
   }
 
-  const detail = doing
+  const primary = doing
     ? sent.answers === undefined
       ? undefined
       : answerWords(answeredAsk(known, sent.answers))
-    : draft.choices.length > 0
-      ? picksDetail(draft.choices)
-      : known?.type === INBOX_ASK.DECIDE && draft.note.trim() !== ""
-        ? CATCH_UP_WORDS.ANSWER_IN_WORDS
-        : undefined;
+    : (sent.answers?.choices?.length ?? 0) > 0
+      ? picksDetail(sent.answers?.choices ?? [])
+      : valuesDetail(sent.answers?.values ?? []);
+
+  const note = noteDetail(sent.text);
+
+  const attached =
+    sent.attachments.length > 0
+      ? countWords(sent.attachments.length, { one: "attachment", many: "attachments" })
+      : undefined;
+
+  const parts = [primary, note, attached].filter((part): part is string => part !== undefined);
+  const detail = parts.length > 0 ? parts.join(" · ") : undefined;
 
   return { kind: CATCH_UP_SEND.SENDS, draft, detail };
 }

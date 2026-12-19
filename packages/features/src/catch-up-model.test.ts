@@ -488,7 +488,7 @@ describe("catchUpSend", () => {
     expect(catchUpSend(thread, EMPTY_INBOX_DRAFT).kind).toBe(CATCH_UP_SEND.BLOCKED);
   });
 
-  it("sends a decide with typed words and no pick as an answer in words", () => {
+  it("sends a decide with typed words and no pick showing the note text", () => {
     const thread = asked({
       type: INBOX_ASK.DECIDE,
       options: [{ label: "Cut it now" }, { label: "Wait" }],
@@ -497,8 +497,66 @@ describe("catchUpSend", () => {
 
     expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Wait until Monday" })).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
-      detail: "Answer in words",
+      detail: "Wait until Monday",
       draft: { note: "Wait until Monday" },
+    });
+  });
+
+  it("combines a picked choice with a typed note", () => {
+    const thread = asked({
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Cut it now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.OPEN,
+    });
+
+    expect(
+      catchUpSend(thread, {
+        ...EMPTY_INBOX_DRAFT,
+        choices: ["Wait"],
+        note: "Hold until CI is green",
+      }),
+    ).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: "Wait · Hold until CI is green",
+    });
+  });
+
+  it("summarizes filled form fields for an answer ask", () => {
+    const thread = asked({
+      type: INBOX_ASK.ANSWER,
+      fields: [
+        { type: INBOX_FIELD.SELECT, label: "Region", options: ["us-east-1", "eu-west-1"] },
+        { type: INBOX_FIELD.BOOLEAN, label: "Notify" },
+      ],
+      status: INBOX_ASK_STATUS.OPEN,
+    });
+
+    expect(
+      catchUpSend(thread, {
+        ...EMPTY_INBOX_DRAFT,
+        values: [
+          { label: "Region", value: "us-east-1" },
+          { label: "Notify", value: true },
+        ],
+      }),
+    ).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: "Region: us-east-1 · Notify: Yes",
+    });
+  });
+
+  it("shows the typed reply text for an open message thread and ignores stale draft choices", () => {
+    const thread = [said("asked", 10)];
+
+    expect(
+      catchUpSend(thread, {
+        ...EMPTY_INBOX_DRAFT,
+        choices: ["Stale option"],
+        note: "Ship it\nafter tests pass",
+      }),
+    ).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: "Ship it after tests pass",
     });
   });
 
@@ -532,7 +590,7 @@ describe("catchUpSend", () => {
     });
   });
 
-  it("blocks an already-answered thread until a reply is written, then sends it", () => {
+  it("advances an already-answered thread without requiring a reply, and sends when a reply is written", () => {
     const thread = [
       {
         id: "asked",
@@ -549,13 +607,61 @@ describe("catchUpSend", () => {
     ];
 
     expect(catchUpSend(thread, EMPTY_INBOX_DRAFT)).toEqual({
-      kind: CATCH_UP_SEND.BLOCKED,
-      words: CATCH_UP_WORDS.WRITE_REPLY,
+      kind: CATCH_UP_SEND.ADVANCES,
     });
     expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Actually wait" })).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
-      detail: undefined,
+      detail: "Actually wait",
       draft: { note: "Actually wait" },
+    });
+    expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "x".repeat(8001) })).toMatchObject({
+      kind: CATCH_UP_SEND.BLOCKED,
+    });
+  });
+
+  it("advances a revisited card until edited on that visit, even with pre-selected recommendation or ticked steps", () => {
+    const decideAsk: InboxKnownAsk = {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Cut it now" }, { label: "Wait" }],
+      recommended: "Cut it now",
+      status: INBOX_ASK_STATUS.OPEN,
+    };
+
+    const decide = asked(decideAsk);
+    const recommendedDraft = catchUpDraft(decideAsk, EMPTY_INBOX_DRAFT);
+
+    expect(catchUpSend(decide, recommendedDraft, { revisited: true, edited: false })).toEqual({
+      kind: CATCH_UP_SEND.ADVANCES,
+    });
+    expect(
+      catchUpSend(
+        decide,
+        { ...EMPTY_INBOX_DRAFT, choices: ["Wait"] },
+        { revisited: true, edited: true },
+      ),
+    ).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: "Wait",
+    });
+    expect(catchUpSend(decide, EMPTY_INBOX_DRAFT, { revisited: true, edited: true })).toEqual({
+      kind: CATCH_UP_SEND.ADVANCES,
+    });
+
+    const doingAsk: InboxKnownAsk = {
+      type: INBOX_ASK.DO,
+      steps: ["Pull", "Test"],
+      status: INBOX_ASK_STATUS.OPEN,
+    };
+
+    const doing = asked(doingAsk);
+    const tickedDraft = catchUpDraft(doingAsk, EMPTY_INBOX_DRAFT);
+
+    expect(catchUpSend(doing, tickedDraft, { revisited: true, edited: false })).toEqual({
+      kind: CATCH_UP_SEND.ADVANCES,
+    });
+    expect(catchUpSend(doing, tickedDraft, { revisited: true, edited: true })).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: "Done",
     });
   });
 });

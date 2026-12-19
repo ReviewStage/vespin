@@ -46,10 +46,12 @@ import {
   BUTTON_LOOK,
   BUZZ,
   buzz,
+  CATCH_UP_HIGHLIGHT,
   CatchUpCard,
   CatchUpDeck,
   CatchUpEnd,
   CatchUpFace,
+  type CatchUpSendPreview,
   CatchUpSlot,
   EmptyState,
   FacesAtRest,
@@ -60,9 +62,11 @@ import {
   type LongPressGroup,
   ROW_ACTION_TONE,
   Screen,
+  SWIPE_PROGRESS_SIDE,
   SWIPE_SIDE,
   SwipeCard,
   type SwipeCardHandle,
+  type SwipeProgress,
   type SwipeSide,
   swipeCardDragEnabled,
   useMinute,
@@ -112,6 +116,7 @@ interface DeckDoors {
   readonly left: (id: string, left: CatchUpLeft, later?: LaterSubject) => void;
   readonly gone: (id: string) => void;
   readonly returning: (id: string, back: Promise<boolean | undefined> | undefined) => void;
+  readonly preview: (id: string, preview: CatchUpSendPreview | undefined) => void;
 }
 
 type PlannedLeave =
@@ -187,11 +192,13 @@ function DeckThreadCard({
   listed,
   readerId,
   keyboardUp,
+  revisited,
   doors,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly keyboardUp: boolean;
+  readonly revisited: boolean;
   readonly doors: DeckDoors;
 }) {
   const router = useRouter();
@@ -205,6 +212,9 @@ function DeckThreadCard({
   const [composerFocused, setComposerFocused] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [sentDraft, setSentDraft] = useState<InboxDraft | undefined>(undefined);
+  const [advanced, setAdvanced] = useState(false);
+  const [swipeProgress, setSwipeProgress] = useState<SwipeProgress | undefined>(undefined);
+  const [revisitEdited, setRevisitEdited] = useState(false);
   const seen = own ? undefined : catchUpDraft;
   const card = useRef<SwipeCardHandle>(null);
   const refused = useRef(false);
@@ -241,6 +251,8 @@ function DeckThreadCard({
     ...stored,
     onDraft: (next) => {
       setOwn(true);
+
+      if (revisited) setRevisitEdited(true);
       setTold(false);
       stored.onDraft(Predicate.isFunction(next) ? (now) => next(shownOf(seen, item, now)) : next);
     },
@@ -265,7 +277,11 @@ function DeckThreadCard({
     return () => keep(id, undefined);
   }, [id, keep]);
 
-  const sending = catchUpSend(messages, sentDraft ?? draft);
+  const sending = catchUpSend(messages, sentDraft ?? draft, {
+    revisited: revisited || advanced,
+    edited: (revisitEdited && !advanced) || sentDraft !== undefined,
+  });
+
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
   const [rootMessage, ...replyMessages] = messages;
@@ -327,6 +343,45 @@ function DeckThreadCard({
   const newFrom =
     freshNewFrom !== undefined && !hiddenIds.has(freshNewFrom) ? freshNewFrom : undefined;
 
+  const { preview } = doors;
+
+  const sendPreview = useMemo((): CatchUpSendPreview | undefined => {
+    if (swipeProgress?.side !== SWIPE_PROGRESS_SIDE.RIGHT) return undefined;
+
+    if (sending.kind === CATCH_UP_SEND.ADVANCES) {
+      return {
+        active: true,
+        ready: swipeProgress.ready,
+        blocked: false,
+        label: CATCH_UP_WORDS.NEXT,
+        detail: undefined,
+      };
+    }
+
+    return {
+      active: true,
+      ready: swipeProgress.ready,
+      blocked: swipeProgress.blocked || sending.kind === CATCH_UP_SEND.BLOCKED,
+      label: CATCH_UP_WORDS.SEND,
+      detail: sending.kind === CATCH_UP_SEND.SENDS ? sending.detail : sending.words,
+    };
+  }, [swipeProgress, sending]);
+
+  useEffect(() => {
+    preview(id, sendPreview);
+
+    return () => preview(id, undefined);
+  }, [preview, id, sendPreview]);
+
+  const highlight =
+    swipeProgress?.side === SWIPE_PROGRESS_SIDE.RIGHT &&
+    !swipeProgress.blocked &&
+    sending.kind === CATCH_UP_SEND.SENDS
+      ? swipeProgress.ready
+        ? CATCH_UP_HIGHLIGHT.READY
+        : CATCH_UP_HIGHLIGHT.PREPARING
+      : CATCH_UP_HIGHLIGHT.NONE;
+
   const writer = (thread.messages.find((message) => message.writer.agent) ?? thread.messages[0])
     ?.writer;
 
@@ -364,7 +419,16 @@ function DeckThreadCard({
       return;
     }
 
+    if (sending.kind === CATCH_UP_SEND.ADVANCES) {
+      setAdvanced(true);
+      buzz(BUZZ.MEDIUM);
+      doors.left(id, CATCH_UP_LEFT.SKIPPED);
+
+      return;
+    }
+
     if (sending.kind === CATCH_UP_SEND.SENDS && answer.send(sending.draft)) {
+      setSentDraft(sending.draft);
       doors.left(id, CATCH_UP_LEFT.SENT);
 
       return;
@@ -375,8 +439,11 @@ function DeckThreadCard({
 
   const gone = () => {
     setSentDraft(undefined);
+    setAdvanced(false);
+    setSwipeProgress(undefined);
 
     if (!refused.current) {
+      setRevisitEdited(false);
       doors.gone(id);
 
       return;
@@ -390,8 +457,8 @@ function DeckThreadCard({
   const sendFromComposer = async (typed: string): Promise<boolean> => {
     const next = catchUpSend(messages, { ...draft, note: typed });
 
-    if (next.kind === CATCH_UP_SEND.BLOCKED) {
-      setTold(true);
+    if (next.kind !== CATCH_UP_SEND.SENDS) {
+      if (next.kind === CATCH_UP_SEND.BLOCKED) setTold(true);
       buzz(BUZZ.WARNING);
 
       return false;
@@ -458,22 +525,25 @@ function DeckThreadCard({
         ref={card}
         label={thread.title}
         right={{
-          title: CATCH_UP_WORDS.SEND,
+          title:
+            sending.kind === CATCH_UP_SEND.ADVANCES ? CATCH_UP_WORDS.NEXT : CATCH_UP_WORDS.SEND,
           detail: sending.kind === CATCH_UP_SEND.SENDS ? sending.detail : undefined,
           glyph: RIGHT_FACE_GLYPH,
         }}
         left={LEFT_FACE}
         rightBlocked={sending.kind === CATCH_UP_SEND.BLOCKED ? { title: sending.words } : undefined}
         swipeEnabled={swipeCardDragEnabled({ dictating, composerFocused, keyboardUp })}
+        rightOverlay={false}
         onCommit={committed}
         onCancel={(side, blocked) => {
           if (side === SWIPE_SIDE.RIGHT && blocked) setTold(true);
         }}
         onGone={gone}
+        onSwipe={setSwipeProgress}
         style={CARD_STYLE}
         testID="catch-up-card"
       >
-        <CatchUpFace>
+        <CatchUpFace highlight={highlight}>
           <CatchUpCard
             pill={{ writer, names, menu: pillMenu }}
             title={thread.title}
@@ -530,10 +600,12 @@ function DeckThreadCard({
 const DeckCard = memo(function DeckCard({
   id,
   keyboardUp,
+  revisited,
   doors,
 }: {
   readonly id: string;
   readonly keyboardUp: boolean;
+  readonly revisited: boolean;
   readonly doors: DeckDoors;
 }) {
   const { listed, readerId } = useInboxThread(id);
@@ -541,7 +613,13 @@ const DeckCard = memo(function DeckCard({
   if (listed === undefined) return null;
 
   return (
-    <DeckThreadCard listed={listed} readerId={readerId} keyboardUp={keyboardUp} doors={doors} />
+    <DeckThreadCard
+      listed={listed}
+      readerId={readerId}
+      keyboardUp={keyboardUp}
+      revisited={revisited}
+      doors={doors}
+    />
   );
 });
 
@@ -632,9 +710,15 @@ export function CatchUpScreen() {
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [flying, setFlying] = useState<string | undefined>(undefined);
   const [restoring, setRestoring] = useState<ReadonlySet<string>>(() => new Set());
+  const [revisited, setRevisited] = useState<ReadonlySet<string>>(() => new Set());
   const [undoLater, setUndoLater] = useState<ReadonlyMap<string, LaterSubject>>(() => new Map());
 
   const [keyboardUp, setKeyboardUp] = useState(false);
+
+  const [sendPreview, setSendPreview] = useState<
+    { readonly id: string; readonly preview: CatchUpSendPreview } | undefined
+  >(undefined);
+
   const cards = useRef(new Map<string, CardDoor>());
   const redirected = useRef(false);
   const heldRoute = useHeldRoute();
@@ -687,6 +771,13 @@ export function CatchUpScreen() {
 
           return next;
         });
+        setRevisited((was) => {
+          if (!was.has(id)) return was;
+          const next = new Set(was);
+          next.delete(id);
+
+          return next;
+        });
         setUndoLater((was) => {
           if (left === CATCH_UP_LEFT.LATER && subject !== undefined) {
             return new Map(was).set(id, subject);
@@ -705,6 +796,13 @@ export function CatchUpScreen() {
       },
       returning: (id, back) => {
         pressGate.current.returning(id, back);
+      },
+      preview: (id, next) => {
+        setSendPreview((was) => {
+          if (next === undefined) return was?.id === id ? undefined : was;
+
+          return { id, preview: next };
+        });
       },
     }),
     [setRun],
@@ -836,6 +934,7 @@ export function CatchUpScreen() {
         : was,
     );
     setLeaving(undefined);
+    setRevisited((was) => (was.has(nextBack.id) ? was : new Set(was).add(nextBack.id)));
     pressGate.current.returning(
       nextBack.id,
       cards.current.get(nextBack.id)?.card.current?.bringBack(),
@@ -876,13 +975,23 @@ export function CatchUpScreen() {
           />
         }
         acts={acts}
+        sendPreview={
+          sendPreview !== undefined && (sendPreview.id === deck.front || sendPreview.id === flying)
+            ? sendPreview.preview
+            : undefined
+        }
         testID="catch-up-deck"
       >
         <DeckFront value={deck.front}>
           <DeckFlying value={flying !== undefined}>
             {slots.map((id) => (
               <CatchUpSlot key={id} front={id === deck.front}>
-                <DeckCard id={id} keyboardUp={keyboardUp} doors={doors} />
+                <DeckCard
+                  id={id}
+                  keyboardUp={keyboardUp}
+                  revisited={revisited.has(id) || run.recalled.has(id)}
+                  doors={doors}
+                />
               </CatchUpSlot>
             ))}
           </DeckFlying>
