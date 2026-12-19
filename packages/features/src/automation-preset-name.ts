@@ -10,6 +10,6 @@ export const BUILT_IN_AUTOMATION = {
   CHIEF_OF_STAFF_CHECK_IN: "chief-of-staff-check-in",
 } as const;
 
-export type BuiltInAutomation = (typeof BUILT_IN_AUTOMATION)[keyof typeof BUILT_IN_AUTOMATION];
-
-export type StoredAutomationPreset = AutomationPresetName | BuiltInAutomation;
+export type StoredAutomationPreset =
+  | AutomationPresetName
+  | (typeof BUILT_IN_AUTOMATION)[keyof typeof BUILT_IN_AUTOMATION];

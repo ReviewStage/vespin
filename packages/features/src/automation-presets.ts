@@ -16,7 +16,6 @@ export {
   AUTOMATION_PRESET,
   type AutomationPresetName,
   BUILT_IN_AUTOMATION,
-  type BuiltInAutomation,
   type StoredAutomationPreset,
 } from "./automation-preset-name.js";
 
