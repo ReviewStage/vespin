@@ -89,9 +89,15 @@ function emptyReadAnswer(read: AnyLiveRead, unchanged: boolean): Response {
   });
 }
 
+const ARM_SINK_HOST = "127.0.0.1:9772";
+
+const realFetch = globalThis.fetch;
+
 export const stubAuthFetch: typeof globalThis.fetch = (input, init) => {
   const request = new Request(input, init);
   const url = new URL(request.url);
+
+  if (url.host === ARM_SINK_HOST) return realFetch(input, init);
 
   switch (url.pathname) {
     case STUB_PATH.TOKEN:
