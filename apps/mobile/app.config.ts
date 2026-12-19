@@ -755,6 +755,18 @@ const EXTENSION_POST_INSTALL = `
     end
 `;
 
+const SHARED_PRODUCTS_MODULE_MAPS = `
+    installer.pod_targets.each do |pod|
+      native = installer.pods_project.targets.find { |target| target.name == pod.label }
+      next unless pod.defines_module? && native
+      next unless native.build_configurations.any? { |configuration| configuration.build_settings['CONFIGURATION_BUILD_DIR'] == '\${PODS_CONFIGURATION_BUILD_DIR}' }
+      map = pod.module_map_path.to_s
+      next unless File.exist?(map)
+      kept = File.read(map).lines.reject { |line| line.strip == 'module * { export * }' }.join
+      File.write(map, kept.sub('umbrella header', 'header'))
+    end
+`;
+
 const withExtensionPods = (config: ExpoConfig, extension: AppExtension): ExpoConfig =>
   withDangerousMod(config, [
     "ios",
@@ -773,7 +785,10 @@ const withExtensionPods = (config: ExpoConfig, extension: AppExtension): ExpoCon
 
       const written = contents
         .replace(appModules, `$1use_expo_modules!(exclude: ['${SHARE_EXTENSION_MODULE}'])`)
-        .replace(postInstall, (call) => `${call}${EXTENSION_POST_INSTALL}`);
+        .replace(
+          postInstall,
+          (call) => `${call}${EXTENSION_POST_INSTALL}${SHARED_PRODUCTS_MODULE_MAPS}`,
+        );
 
       writeFileSync(podfile, `${written.trimEnd()}\n${extensionPodfileTarget(extension)}`);
 
