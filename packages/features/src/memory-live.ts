@@ -42,6 +42,7 @@ export const WORKSPACE_MEMORIES_READ = liveRead({
         sourceManagerName: Schema.optionalKey(Schema.NullOr(Schema.String)),
         recalls30d: countedNumber,
         lastRecalledAt: Schema.NullOr(countedNumber),
+        pinned: Schema.optionalKey(Schema.Boolean),
       }),
       key: "id",
       order: [
@@ -93,5 +94,6 @@ export function memoriesOfLiveRows(rows: readonly MemoryLiveRow[]): readonly Mem
     ...sourcesOf(row),
     recalls30d: row.recalls30d,
     lastRecalledAt: row.lastRecalledAt,
+    pinned: row.pinned === true,
   }));
 }

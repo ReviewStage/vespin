@@ -9,7 +9,11 @@ import {
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { tallyMemoryRecalls } from "@repo/database/models/memory-recall-store";
-import { type MemoryOutcome, rememberMemory } from "@repo/database/models/memory-store";
+import {
+  type MemoryOutcome,
+  rememberMemory,
+  WORKSPACE_MEMORIES,
+} from "@repo/database/models/memory-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -47,6 +51,7 @@ import {
   runReadChatThread,
   runSearchChat,
 } from "./manager-chat-tools.js";
+import { pinnedMemoriesOf } from "./pinned-memory-lines.js";
 import { runSendToUser } from "./send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import {
@@ -415,12 +420,30 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
       }).pipe(Effect.provide(ANALYTICS.layer)),
   );
 
+  const pinMemory = (workspaceId: string, userId: string, text: string, replaces?: string) =>
+    Effect.map(
+      rememberMemory(
+        workspaceId,
+        userId,
+        text,
+        replaces,
+        undefined,
+        WORKSPACE_MEMORIES,
+        undefined,
+        true,
+      ),
+      (outcome) => ("memory" in outcome ? outcome.memory : assert.fail(outcome.kind)),
+    );
+
+  const unpinMemory = (workspaceId: string, userId: string, id: string, text: string) =>
+    rememberMemory(workspaceId, userId, text, id, undefined, WORKSPACE_MEMORIES, undefined, false);
+
   const heldNow = (agent: Agent) =>
     Effect.gen(function* () {
       const preferences = yield* readAccountPreferences(agent.userId);
 
       const held: PromptHeld = {
-        rules: [],
+        rules: yield* pinnedMemoriesOf(agent),
         workingStyle: workingStyleFrom(preferences?.preferences.workingStyle),
       };
 
@@ -447,7 +470,9 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
   const changedLines = (text: string | undefined) =>
     (text ?? "")
       .split("\n")
-      .filter((line) => line.startsWith("Rules changed:") || line.includes(STYLE_CHANGED));
+      .filter(
+        (line) => line.startsWith("Pinned memories changed:") || line.includes(STYLE_CHANGED),
+      );
 
   it.effect(
     "a working style changed after a session's instructions were written is handed once on the next turn, and a fresh session's instructions already carry it",
@@ -487,7 +512,65 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
       }),
   );
 
+  it.effect(
+    "a memory pinned, corrected, or unpinned mid-session is handed once as one Pinned memories changed line, and a fresh session, whose instructions hold them, or a compaction is handed none",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent, admitted } = yield* openAgent;
+        const workspaceId = agent.organizationId;
+        const pnpm = yield* pinMemory(workspaceId, userId, "Use pnpm, never npm.");
+        const typed = typedWith(admitted, agent);
+
+        const opening = yield* typed({}, true, yield* heldNow(agent));
+        expect(changedLines(opening.text)).toEqual([]);
+        expect(changedLines((yield* typed(opening.handed)).text)).toEqual([]);
+
+        const dates = yield* pinMemory(workspaceId, userId, "Write dates in Eastern time.");
+        const added = yield* typed(opening.handed);
+
+        expect(changedLines(added.text)).toEqual([
+          "Pinned memories changed: + Write dates in Eastern time.",
+        ]);
+
+        const settled = yield* typed(added.handed);
+        expect(changedLines(settled.text)).toEqual([]);
+
+        yield* rememberMemory(workspaceId, userId, "Use pnpm, never yarn.", pnpm.id);
+        const edited = yield* typed(settled.handed);
+
+        expect(changedLines(edited.text)).toEqual([
+          "Pinned memories changed: − Use pnpm, never npm. + Use pnpm, never yarn.",
+        ]);
+
+        yield* unpinMemory(workspaceId, userId, dates.id, dates.text);
+        const deleted = yield* typed(edited.handed);
+        expect(changedLines(deleted.text)).toEqual([
+          "Pinned memories changed: − Write dates in Eastern time.",
+        ]);
+
+        const compacted = yield* typed(handedAfterCompaction(deleted.handed));
+        expect(changedLines(compacted.text)).toEqual([
+          "Pinned memories changed: − Use pnpm, never npm. + Use pnpm, never yarn.",
+        ]);
+
+        const fresh = yield* typed(
+          handedToFreshSession(compacted.handed),
+          true,
+          yield* heldNow(agent),
+        );
+
+        expect(changedLines(fresh.text)).toEqual([]);
+        expect(changedLines((yield* typed(handedAfterCompaction(fresh.handed))).text)).toEqual([]);
+      }),
+  );
+
   const PROMPT_CHANGES = [
+    {
+      name: "a pinned memory",
+      change: (agent: Agent) =>
+        Effect.asVoid(pinMemory(agent.organizationId, agent.userId, "Use pnpm, never npm.")),
+      told: ["Pinned memories changed: + Use pnpm, never npm."],
+    },
     {
       name: "a working style",
       change: (agent: Agent) =>
@@ -557,8 +640,10 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
     ({ change }) =>
       Effect.gen(function* () {
         const { agent, admitted } = yield* openAgent;
+        const { userId } = admitted.target;
         const { target } = admitted;
         const typed = typedWith(admitted, agent);
+        yield* pinMemory(agent.organizationId, userId, "Open pull requests ready.");
 
         const queued = yield* typed({}, true);
         expect(changedLines(queued.text)).toEqual([]);

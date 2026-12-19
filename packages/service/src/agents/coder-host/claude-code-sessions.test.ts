@@ -37,6 +37,7 @@ import { recordDeviceLoginLimit } from "@repo/database/models/device-login-limit
 import { registerDevice } from "@repo/database/models/device-store";
 import { hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { recordHostVersion } from "@repo/database/models/host-store";
+import { rememberMemory, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
@@ -92,6 +93,7 @@ import {
   memorySandboxEntry,
   sandboxRegistryOver,
 } from "@repo/sandbox/testing";
+import { WORKING_STYLE_DEFAULT } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
   SANDBOX_PROVIDER,
@@ -160,6 +162,7 @@ import {
   launchConfig,
   launchLines,
   launchRead,
+  pulledInputLines,
   readClaudeCodeConfig,
   runnerSandboxApi,
   runnerTook,
@@ -3880,6 +3883,77 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         expect((yield* sandboxLaunch(agent.userId, resumed)).texts[0]).toContain(
           "Read the report.",
         );
+      }),
+  );
+
+  const handedWords = (agent: Agent) =>
+    Effect.gen(function* () {
+      const rows = yield* Database.use((db) =>
+        db
+          .select({ text: runnerLine.text })
+          .from(runnerLine)
+          .where(eq(runnerLine.agentId, agent.id))
+          .orderBy(asc(runnerLine.seq)),
+      );
+
+      return pulledInputLines(rows.map((row) => row.text)).flatMap((line) =>
+        line.type === INPUT_LINE.MESSAGE
+          ? [
+              line.content
+                .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                .join("\n"),
+            ]
+          : [],
+      );
+    });
+
+  it.effect(
+    "a pinned memory a cloud session's prompt left out, as when its read failed, is handed on the second turn alone, since the first line is queued before the prompt is built",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        yield* rememberMemory(
+          agent.organizationId,
+          userId,
+          "Use pnpm, never npm.",
+          undefined,
+          undefined,
+          WORKSPACE_MEMORIES,
+          undefined,
+          true,
+        );
+        const told = "Pinned memories changed: + Use pnpm, never npm.";
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }, () =>
+          Effect.succeed({
+            text: INSTRUCTIONS,
+            held: { rules: [], workingStyle: WORKING_STYLE_DEFAULT },
+          }),
+        ).pipe(Effect.provide(services(api)));
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const sentNext = (words: string) =>
+          Effect.gen(function* () {
+            yield* runnerTook(agent.id);
+            yield* openTurnsEnded(agent);
+            const line = yield* writtenLine(agent, words);
+
+            return (yield* sessions.send(opened.sessionId, line)).outcome;
+          });
+
+        expect(yield* sentNext("Now the emails.")).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+        expect(yield* sentNext("And the reminders.")).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const handed = yield* handedWords(agent);
+
+        expect(handed.map((words) => words.split(told).length - 1)).toEqual([0, 1, 0]);
       }),
   );
 

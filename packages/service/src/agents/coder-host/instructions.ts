@@ -38,12 +38,12 @@ import { CODER } from "./bounds.js";
 import { COMMIT_BY, type CommitAuthorship } from "./checkout.js";
 import { EDIT_DESCRIPTION_TOOL } from "./description-edit.js";
 import { INBOX_TOOLS } from "./inbox.js";
+import { pinnedMemoriesSection } from "./pinned-memory-lines.js";
 import {
   CODER_WORKING_STYLE_LINE,
   MANAGER_WORKING_STYLE_LINE,
   WORKING_STYLE_SAFETY_LINE,
 } from "./working-style-lines.js";
-import { workspaceRulesSection } from "./workspace-rules-lines.js";
 
 const BRIEF_JOB = {
   [AGENT_BRIEF.DESCRIPTION]:
@@ -516,7 +516,7 @@ export interface AgentInstructionsContext {
 }
 
 export function agentCoderInstructions(agent: Agent, context: AgentInstructionsContext): string {
-  const rules = workspaceRulesSection(context.rules ?? []);
+  const rules = pinnedMemoriesSection(context.rules ?? []);
   const told = agentRoleInstructions(agent, context);
 
   return rules === undefined ? told : `${told}\n\n${rules}`;

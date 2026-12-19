@@ -27,6 +27,7 @@ import type { AdmittedConversation } from "../sessions/admitted-conversation.js"
 import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
 import { descriptionsDatedFrom } from "../workspace-experiment-on.js";
+import { pinnedMemoriesChangedWords, pinnedMemoriesOf } from "./pinned-memory-lines.js";
 import {
   handedAfterCompaction,
   handedToldPrompt,
@@ -49,7 +50,6 @@ import {
   turnKindWords,
 } from "./turn-context.js";
 import { workingStyleChangedWords } from "./working-style-lines.js";
-import { type HandedRule, rulesChangedWords } from "./workspace-rules-lines.js";
 
 export interface CoderTurn {
   readonly kind: SessionTurn | undefined;
@@ -198,14 +198,12 @@ const workingStyleOf = (agent: Agent, handed: TurnHanded) =>
     Effect.orElseSucceed(() => ({ style: handed.workingStyle, text: undefined })),
   );
 
-const pinnedRules = (_agent: Agent) => Effect.succeed<readonly HandedRule[]>([]);
-
 const rulesOf = (agent: Agent, handed: TurnHanded) =>
   Effect.gen(function* () {
     if (handed.toldPrompt === true) return { rules: [], text: undefined };
-    const rules = yield* pinnedRules(agent);
+    const rules = yield* pinnedMemoriesOf(agent);
 
-    return { rules, text: rulesChangedWords(handed.rules ?? [], rules) };
+    return { rules, text: pinnedMemoriesChangedWords(handed.rules ?? [], rules) };
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => ({ rules: handed.rules ?? [], text: undefined })),

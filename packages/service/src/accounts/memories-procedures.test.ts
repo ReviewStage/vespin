@@ -299,4 +299,27 @@ it.layer(getTestDB())("the memories procedures", (it) => {
         assert.deepEqual(wordsOf(yield* ask(readMemories(owner, workspaceId))), []);
       }),
   );
+
+  it.effect(
+    "a member pins and unpins a teammate's memory by saving its words with pinned, which leaves it the teammate's, and the list carries pinned",
+    () =>
+      Effect.gen(function* () {
+        const { owner, teammate, workspaceId, ask, keep } = yield* openTeam;
+        yield* keep(teammate, DEPLOYS);
+        const [kept] = memoriesOf(yield* ask(readMemories(owner, workspaceId))).memories;
+        assert.ok(kept !== undefined);
+
+        const shown = Effect.map(ask(readMemories(owner, workspaceId)), (answered) =>
+          memoriesOf(answered).memories.map((memory) => [memory.keptBy?.userId, memory.pinned]),
+        );
+
+        const pinned = (to: boolean) =>
+          ask(save(owner, { workspaceId, text: DEPLOYS, replaces: kept.id, pinned: to }));
+
+        assert.equal((yield* pinned(true)).status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(yield* shown, [[teammate, true]]);
+        assert.equal((yield* pinned(false)).status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(yield* shown, [[teammate, false]]);
+      }),
+  );
 });
