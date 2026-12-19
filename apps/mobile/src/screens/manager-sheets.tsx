@@ -16,7 +16,6 @@ import {
   FailedReadRow,
   FOOTER_TONE,
   GLYPH,
-  glyphSymbol,
   ListSection,
   LoadingRow,
   ManagerFaceRow,
@@ -53,6 +52,7 @@ import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
+import { SheetBar } from "../sheet-bar.js";
 import {
   CLOUD,
   runsOnOptions,
@@ -78,7 +78,6 @@ const WORDS = {
   CREATE: "Create",
   CREATING: "Creating",
   DONE: "Done",
-  CANCEL: "Cancel",
   FIXED_AFTER_CREATE: "Fixed once the Manager is made.",
   NO_REPOSITORIES: "This workspace reaches no repositories yet.",
   ASK_FOR_GITHUB:
@@ -101,56 +100,6 @@ const REPOSITORIES_ROW_ID = "manager-repositories";
 const NAME_FIELD_ID = "manager-name";
 
 const INSTRUCTIONS_FIELD_ID = "manager-instructions";
-
-function SheetBar({
-  title,
-  act,
-  onCancel,
-}: {
-  readonly title: string;
-  readonly act: {
-    readonly words: string;
-    readonly disabled: boolean;
-    readonly onPress: () => void;
-  };
-  readonly onCancel: () => void;
-}) {
-  const colors = useColors();
-
-  return (
-    <>
-      <Stack.Screen
-        options={{
-          headerShown: true,
-          title,
-          headerTintColor: colors.TEXT,
-          headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-          headerShadowVisible: false,
-          contentStyle: { backgroundColor: colors.GROUPED },
-        }}
-      />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.CLOSE)}
-          accessibilityLabel={WORDS.CANCEL}
-          onPress={onCancel}
-        >
-          {WORDS.CANCEL}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          variant="prominent"
-          tintColor={colors.ACCENT}
-          disabled={act.disabled}
-          onPress={act.onPress}
-        >
-          {act.words}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-    </>
-  );
-}
 
 function PushedBar({ title }: { readonly title: string }) {
   const colors = useColors();

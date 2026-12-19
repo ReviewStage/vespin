@@ -791,6 +791,10 @@
       "flows": ["automations", "automation-editor"]
     },
     {
+      "paths": ["apps/mobile/src/sheet-bar.tsx"],
+      "flows": ["managers", "settings-agent-keys", "workspace", "automation-editor"]
+    },
+    {
       "paths": [
         "apps/mobile/src/search/",
         "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/search/",

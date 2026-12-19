@@ -109,7 +109,6 @@ import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { SETTINGS_PAGE } from "@repo/settings";
 import {
   ActionRow,
-  BAR_TITLE,
   BUZZ,
   buzz,
   CHOICE_MARK,
@@ -123,7 +122,6 @@ import {
   firingLook,
   footerToneOf,
   GLYPH,
-  glyphSymbol,
   ListSection,
   LoadingRow,
   MenuPickRow,
@@ -138,7 +136,6 @@ import {
   type SpeedRowChoice,
   ToggleRow,
   useAsyncAction,
-  useColors,
   ValueRow,
   WORDS_LOOK,
   WordsField,
@@ -168,6 +165,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { type Proposed, useProposedAutomation } from "../inbox/proposal-edit-route.js";
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
+import { SheetBar } from "../sheet-bar.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
 import {
   effortOptions,
@@ -181,7 +179,6 @@ import { DISCARD_CHANGES_WORDS, DISCARD_WORDS, useKeptWords } from "../use-kept-
 import { useWrite } from "../use-write.js";
 
 const WORDS = {
-  CANCEL: "Cancel",
   PROMPT_LINE: "Type @ to mention a task, an agent, a person, or a file",
   SEARCH_AGENTS: "Search agents",
   NO_AGENTS: "No agents match",
@@ -244,59 +241,6 @@ function nextRunsText(draft: AutomationDraft): string | undefined {
   const runs = draftNextRuns(draft, new Date(), NEXT_RUNS_SHOWN);
 
   return runs.length === 0 ? undefined : nextRunWords(runs.map(dayAndTimeText).join(", "));
-}
-
-function EditorBar({
-  title,
-  act,
-  busy,
-  onAct,
-  onCancel,
-}: {
-  readonly title: string;
-  readonly act: string;
-  readonly busy: boolean;
-  readonly onAct: () => void;
-  readonly onCancel: () => void;
-}) {
-  const colors = useColors();
-
-  const options = useMemo(
-    () => ({
-      headerShown: true,
-      title,
-      headerTintColor: colors.TEXT,
-      headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-      headerShadowVisible: false,
-      contentStyle: { backgroundColor: colors.GROUPED },
-    }),
-    [title, colors],
-  );
-
-  return (
-    <>
-      <Stack.Screen options={options} />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.CLOSE)}
-          accessibilityLabel={WORDS.CANCEL}
-          onPress={onCancel}
-        >
-          {WORDS.CANCEL}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          variant="prominent"
-          tintColor={colors.ACCENT}
-          disabled={busy}
-          onPress={onAct}
-        >
-          {act}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-    </>
-  );
 }
 
 function ScheduleRows({
@@ -861,11 +805,9 @@ function SecretScreen({
 }) {
   return (
     <>
-      <EditorBar
+      <SheetBar
         title={WEBHOOK_WORDS.SECRET}
-        act={WEBHOOK_WORDS.DONE}
-        busy={false}
-        onAct={onDone}
+        act={{ words: WEBHOOK_WORDS.DONE, disabled: false, onPress: onDone }}
         onCancel={onDone}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>
@@ -1091,21 +1033,22 @@ function EditorForm({
 
   return (
     <>
-      <EditorBar
+      <SheetBar
         title={
           automation === undefined ? AUTOMATION_EDITOR_WORDS.NEW : AUTOMATION_EDITOR_WORDS.EDIT
         }
-        act={
-          automation === undefined
-            ? saving.running
-              ? AUTOMATION_EDITOR_WORDS.CREATING
-              : AUTOMATION_EDITOR_WORDS.CREATE
-            : saving.running
-              ? AUTOMATION_EDITOR_WORDS.SAVING
-              : AUTOMATION_EDITOR_WORDS.SAVE
-        }
-        busy={saving.running}
-        onAct={save}
+        act={{
+          words:
+            automation === undefined
+              ? saving.running
+                ? AUTOMATION_EDITOR_WORDS.CREATING
+                : AUTOMATION_EDITOR_WORDS.CREATE
+              : saving.running
+                ? AUTOMATION_EDITOR_WORDS.SAVING
+                : AUTOMATION_EDITOR_WORDS.SAVE,
+          disabled: saving.running,
+          onPress: save,
+        }}
         onCancel={close}
       />
       <ConfirmAsk
@@ -1371,11 +1314,9 @@ export function AutomationEditorScreen() {
   if (workspace === undefined || (automationId !== undefined && automation === undefined)) {
     return (
       <>
-        <EditorBar
+        <SheetBar
           title={AUTOMATION_EDITOR_WORDS.EDIT}
-          act={AUTOMATION_EDITOR_WORDS.SAVE}
-          busy
-          onAct={leave}
+          act={{ words: AUTOMATION_EDITOR_WORDS.SAVE, disabled: true, onPress: leave }}
           onCancel={leave}
         />
         <Screen ground={SCREEN_GROUND.GROUPED}>
@@ -1426,11 +1367,9 @@ function ProposedEditorForm({
   if (proposed === undefined || workspace === undefined) {
     return (
       <>
-        <EditorBar
+        <SheetBar
           title={AUTOMATION_EDITOR_WORDS.NEW}
-          act={AUTOMATION_EDITOR_WORDS.SAVE}
-          busy
-          onAct={onLeave}
+          act={{ words: AUTOMATION_EDITOR_WORDS.SAVE, disabled: true, onPress: onLeave }}
           onCancel={onLeave}
         />
         <Screen ground={SCREEN_GROUND.GROUPED}>
