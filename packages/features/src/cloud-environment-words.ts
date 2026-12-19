@@ -10,7 +10,7 @@ import type { CloudSetupScriptRun } from "./workspace-sandbox-setup-wire.js";
 
 export const CLOUD_ENVIRONMENT_HEAD = {
   SANDBOX: "Sandbox",
-  VARIABLES: "Variables",
+  VARIABLES: "Environment variables",
   INSTALL: "Install script",
   SETUP: "Setup scripts",
 } as const;
@@ -25,7 +25,6 @@ export const SANDBOX_SIZE_WORDS = {
 const VARIABLE: Noun = { one: "variable", many: "variables" };
 
 export const VARIABLE_WORDS = {
-  CAPTION: "Cloud agents, setup scripts, and run actions start with these.",
   NONE: noneYetWords(VARIABLE),
   READ_FAILED: "Couldn't load the variables.",
   ADDED: "Added",

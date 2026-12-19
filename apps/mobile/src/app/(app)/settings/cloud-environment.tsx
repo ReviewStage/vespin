@@ -120,7 +120,7 @@ function ReadSection<Answer>({
   rows,
 }: {
   readonly title: string;
-  readonly footer: (answer: Answer) => string;
+  readonly footer: (answer: Answer) => string | undefined;
   readonly read: SectionRead<Answer>;
   readonly reading: string;
   readonly failed: string;
@@ -305,15 +305,14 @@ function CloudEnvironmentPage({
             read={environment}
             reading={loadingWords("the variables")}
             failed={VARIABLE_WORDS.READ_FAILED}
-            footer={({ variables }) =>
-              [
+            footer={({ variables }) => {
+              const lines = [
                 addRefusal,
                 variables.length === 0 ? VARIABLE_WORDS.NONE : undefined,
-                VARIABLE_WORDS.CAPTION,
-              ]
-                .filter((words) => words !== undefined)
-                .join("\n")
-            }
+              ].filter((words) => words !== undefined);
+
+              return lines.length === 0 ? undefined : lines.join("\n");
+            }}
             add={
               adds && saved !== undefined
                 ? {
