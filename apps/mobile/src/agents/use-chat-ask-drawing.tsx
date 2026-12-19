@@ -16,15 +16,18 @@ import {
 } from "@repo/features/manager-chat-ask";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { setupItemAsked } from "@repo/features/setup-card-model";
+import { INBOX_FEED, selectInboxFeed } from "@repo/host/app-state-reads";
 import type { ChatAskMedia, ChatInboxReply, MessageParts, OptionMediaDoors } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { type ReactNode, useCallback, useMemo } from "react";
-import { useThreadsMessages } from "../inbox/inbox-rows.js";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
+import { useThreadsMessagesRead } from "../inbox/inbox-rows.js";
 import { messagesMedia, useOpenOptionPage, useOpenThreadOnWeb } from "../inbox/message-files.js";
 import { SetupItemCard } from "../inbox/setup-cards.js";
 import { useChatAskRoute } from "../inbox/use-held-route.js";
-import { useInboxThread, useThreadsMedia } from "../inbox/use-inbox.js";
-import { pendingThreadFile } from "../inbox/use-thread-answer.js";
+import { type InboxThreadHeld, useThreadsMedia } from "../inbox/use-inbox.js";
+import { pendingThreadFile, useSendsDrawn } from "../inbox/use-thread-answer.js";
 import {
   askCardMedia,
   heldChatAsk,
@@ -38,30 +41,33 @@ import {
 } from "../screens/inbox-ask.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { PicturesProvider } from "../use-pictures.js";
-import { useAskingRows, useManagerAskRows } from "./use-chat-thread-ask.js";
+import { useManagerAsksRead } from "./use-chat-thread-ask.js";
 
 function InPlaceThreadAsk({
-  itemId,
+  listed,
+  readerId,
   files,
   doors,
   fallback,
   frame,
   composed = false,
 }: {
-  readonly itemId: string;
+  readonly listed: InboxThreadHeld | undefined;
+  readonly readerId: string | undefined;
   readonly files: RowFiles;
   readonly doors: Omit<OptionMediaDoors, "source" | "retry" | "openVideoElsewhere">;
   readonly fallback: ReactNode;
   readonly frame: (card: ReactNode) => ReactNode;
   readonly composed?: boolean | undefined;
 }) {
-  const { listed, readerId } = useInboxThread(itemId);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const chatAskRoute = useChatAskRoute();
 
   if (listed === undefined || chatAskOf(listed.item, readerId)?.kind !== CHAT_ASK.READER)
     return fallback;
+
+  const itemId = listed.item.id;
 
   const askDoors: OptionMediaDoors = {
     ...doors,
@@ -93,6 +99,8 @@ function InPlaceThreadAsk({
 
 const AS_IT_STANDS = (card: ReactNode) => card;
 
+const ASKS_READ_WAIT_MS = 1_000;
+
 export interface ChatAskDrawing {
   readonly asks: readonly ChatThreadAsk<Parameters<typeof rowMessageParts>[0]>[];
   readonly inboxReply: (reply: ChatInboxReply) => MessageParts | undefined;
@@ -105,6 +113,7 @@ export interface ChatAskDrawing {
     frame: (card: ReactNode) => ReactNode,
   ) => ReactNode;
   readonly askingThreads: ReadonlySet<string>;
+  readonly read: boolean;
 }
 
 export function useChatAskDrawing({
@@ -124,8 +133,7 @@ export function useChatAskDrawing({
   readonly links: RowMessageLinks;
   readonly workspaceId: string | undefined;
 }): ChatAskDrawing {
-  const rows = useManagerAskRows(agentId);
-  const asking = useAskingRows(agentId, readerId);
+  const { rows, asking, holderOf, read: rowsRead } = useManagerAsksRead(agentId, readerId);
 
   const threadRows = useMemo(
     () =>
@@ -135,19 +143,43 @@ export function useChatAskDrawing({
     [rows, thread],
   );
 
-  const kept = useThreadsMessages(
+  const keptRead = useThreadsMessagesRead(
     useMemo(
-      () => (threadRows === undefined ? [] : [...threadRows.values()].map(({ id }) => id)),
-      [threadRows],
+      () =>
+        threadRows === undefined
+          ? []
+          : [...new Set([...threadRows.values(), ...asking.values()].map(({ id }) => id))],
+      [threadRows, asking],
     ),
   );
 
-  const chatKept = useThreadsMessages(
+  const chatKeptRead = useThreadsMessagesRead(
     useMemo(
-      () => (thread === undefined ? [...rows.values()].map(({ id }) => id) : []),
-      [rows, thread],
+      () =>
+        thread === undefined
+          ? [...new Set([...rows.values(), ...asking.values()].map(({ id }) => id))]
+          : [],
+      [rows, asking, thread],
     ),
   );
+
+  const kept = keptRead.byThread;
+  const chatKept = chatKeptRead.byThread;
+  const [stood, stand] = useState(false);
+
+  const { data: feed } = useQuery({ ...appStateQuery, select: selectInboxFeed });
+  const keptHeld = (thread === undefined ? chatKeptRead : keptRead).read;
+
+  const [lapsed, lapse] = useState(false);
+
+  useEffect(() => {
+    if (stood) return;
+    const timer = setTimeout(() => lapse(true), ASKS_READ_WAIT_MS);
+
+    return () => clearTimeout(timer);
+  }, [stood]);
+
+  if (!stood && ((rowsRead && keptHeld) || feed === INBOX_FEED.FAILED || lapsed)) stand(true);
 
   const keptOf = useCallback(
     (itemId: string) => (thread === undefined ? chatKept : kept).get(itemId),
@@ -183,6 +215,38 @@ export function useChatAskDrawing({
     [mergedMessagesById, keptOf],
   );
 
+  const carded = useMemo(
+    () => new Map([...mergedByMessage.values(), ...asking.values()].map((item) => [item.id, item])),
+    [mergedByMessage, asking],
+  );
+
+  const cardGroups = useMemo(
+    () =>
+      [...carded.values()].flatMap((row) => {
+        const holder = holderOf(row.id);
+
+        return holder === undefined ? [] : [{ holder, items: [rowItem(row, messagesOf(row.id))] }];
+      }),
+    [carded, holderOf, messagesOf],
+  );
+
+  const cardThreads = useSendsDrawn(cardGroups);
+
+  const listedOf = useMemo(() => {
+    const byItem = new Map<string, InboxThreadHeld>();
+
+    for (const { holder, items } of cardThreads) {
+      for (const item of items) {
+        byItem.set(
+          item.id,
+          messagesOf(item.id) === undefined ? { holder, item, reading: true } : { holder, item },
+        );
+      }
+    }
+
+    return (itemId: string) => byItem.get(itemId);
+  }, [cardThreads, messagesOf]);
+
   const asked = useMemo(() => {
     const laid = mergedThreadAsks.map(({ row: item, messages }) => {
       const read = inboxThreadMessages({ ...item, thread: messages }, managerName, readerId);
@@ -191,10 +255,6 @@ export function useChatAskDrawing({
     });
 
     const laidIds = new Set(laid.map(({ itemId }) => itemId));
-
-    const carded = new Map(
-      [...mergedByMessage.values(), ...asking.values()].map((item) => [item.id, item]),
-    );
 
     const drawn = new Set(
       (thread === undefined ? [...rows.values()] : mergedThreadAsks.map(({ row }) => row)).map(
@@ -220,7 +280,7 @@ export function useChatAskDrawing({
         ...held.filter(({ itemId }) => !laidIds.has(itemId)),
       ],
     };
-  }, [thread, mergedThreadAsks, mergedByMessage, messagesOf, rows, asking, managerName, readerId]);
+  }, [thread, mergedThreadAsks, carded, messagesOf, rows, managerName, readerId]);
 
   const pending = useCallback(
     (itemId: string, attachmentId: string) =>
@@ -309,7 +369,8 @@ export function useChatAskDrawing({
       composed?: boolean,
     ) => (
       <InPlaceThreadAsk
-        itemId={itemId}
+        listed={listedOf(itemId)}
+        readerId={readerId}
         files={rowFiles(itemId)}
         doors={{ openPage, openLink: links.openLink, repository: links.repository }}
         fallback={fallback}
@@ -317,7 +378,7 @@ export function useChatAskDrawing({
         composed={composed}
       />
     ),
-    [rowFiles, openPage, links],
+    [listedOf, readerId, rowFiles, openPage, links],
   );
 
   const chatAsk = useCallback(
@@ -369,5 +430,14 @@ export function useChatAskDrawing({
 
   const askingThreads = useMemo(() => new Set(asking.keys()), [asking]);
 
-  return { asks, inboxReply, chatAsk, chatAskMedia, chatAskWaiting, threadAsk, askingThreads };
+  return {
+    asks,
+    inboxReply,
+    chatAsk,
+    chatAskMedia,
+    chatAskWaiting,
+    threadAsk,
+    askingThreads,
+    read: stood,
+  };
 }
