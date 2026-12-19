@@ -8,18 +8,30 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: ".*turn 160 of the rollout.*"
     timeout: 30000
-- assertNotVisible: ".*turn 110 of the rollout.*"
+- assertNotVisible: ".*turn (9[0-9]|1[01][0-9]) of the rollout.*"
 - takeScreenshot: manager-chat-older-open
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: ".*turn 110 of the rollout.*"
-      DIRECTION: UP
-- assertVisible: ".*turn 110 of the rollout.*"
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: ".*turn 75 of the rollout.*"
-      DIRECTION: UP
-- assertVisible: ".*turn 75 of the rollout.*"
+- repeat:
+    times: 40
+    while:
+      notVisible: ".*turn (9[0-9]|1[01][0-9]) of the rollout.*"
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 85%"
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: ".*turn (9[0-9]|1[01][0-9]) of the rollout.*"
+- repeat:
+    times: 40
+    while:
+      notVisible: ".*turn ([5-7][0-9]) of the rollout.*"
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 85%"
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: ".*turn ([5-7][0-9]) of the rollout.*"
 - takeScreenshot: manager-chat-older-pages
