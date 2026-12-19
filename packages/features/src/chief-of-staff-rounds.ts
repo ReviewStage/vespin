@@ -10,7 +10,7 @@ export type RoundsMode = (typeof ROUNDS_MODE)[keyof typeof ROUNDS_MODE];
 
 export const isRoundsMode = Schema.is(Schema.Literals(Object.values(ROUNDS_MODE)));
 
-export const ROUNDS_CADENCE = {
+const ROUNDS_CADENCE = {
   MORNING_CRON: "0 8 * * 1-5",
   DAY_ENDS_MINUTE: 19 * 60,
   ACTIVE_EVERY: Duration.minutes(105),
