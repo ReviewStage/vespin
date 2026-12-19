@@ -41,10 +41,11 @@ import { providerModelOf } from "../providers/model-catalog.js";
 import {
   CHECK_IN_LEARNING_LINES,
   CHECK_IN_NAME,
+  CHECK_IN_PRESET,
   CHECK_IN_RANK_LINE,
   isChiefOfStaffCheckIn,
 } from "./chief-of-staff-check-in.js";
-import { chiefOfStaffRoundArmed } from "./chief-of-staff-round-clock.js";
+import { chiefOfStaffRoundArmed, roundsOn } from "./chief-of-staff-round-clock.js";
 import { unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
 import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
@@ -74,7 +75,7 @@ const PREVIOUS_CHECK_IN_PROMPTS: ReadonlySet<string> = new Set([
 ]);
 
 export function resolvedChiefOfStaffCheckInPrompt(
-  automation: Pick<Automation, "name" | "action">,
+  automation: Pick<Automation, "preset" | "action">,
   target: Pick<Agent, "managerRole">,
 ): string {
   if (
@@ -168,6 +169,7 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
     scope: AUTOMATION_SCOPE.PERSONAL,
     targetKind: AUTOMATION_TARGET.SAME_AGENT,
     targetAgentId: agentId,
+    preset: CHECK_IN_PRESET,
   });
 
   if (Option.isNone(made)) return;
@@ -187,6 +189,16 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
+const checkInOrRoundMade = (membership: WorkspaceMembership, agentId: string) =>
+  catchAllButInterrupt(
+    Effect.flatMap(
+      Effect.orElseSucceed(roundsOn(membership.userId), () => false),
+      (on) =>
+        on ? chiefOfStaffRoundArmed(membership.userId, agentId) : checkInMade(membership, agentId),
+    ),
+    (cause) => Effect.logWarning(`Chief of Staff's check-in not made: ${causeKind(cause)}`),
+  );
+
 export type ChiefOfStaffServices = DatabaseServices | HttpClient.HttpClient | SandboxRegistry;
 
 export function chiefOfStaffEnsured(
@@ -199,9 +211,7 @@ export function chiefOfStaffEnsured(
       Option.isNone(made)
         ? Effect.void
         : Effect.andThen(
-            catchAllButInterrupt(checkInMade(membership, made.value), (cause) =>
-              Effect.logWarning(`Chief of Staff's check-in not made: ${causeKind(cause)}`),
-            ).pipe(Effect.andThen(chiefOfStaffRoundArmed(userId, made.value))),
+            checkInOrRoundMade(membership, made.value),
             introduceMadeManager(routedSessions<TypedTurn>(userId), made.value, userId),
           ),
     ),
