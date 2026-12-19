@@ -39,7 +39,7 @@ export interface RecipientFieldProps {
   readonly picked: RecipientFieldPick | undefined;
   readonly typed: string;
   readonly onTyped: (typed: string) => void;
-  readonly onUnpick: () => void;
+  readonly onUnpick: () => boolean;
   readonly autoFocus: boolean;
   readonly barRoom?: number | undefined;
   readonly onRoom?: ((room: number) => void) | undefined;
@@ -82,10 +82,8 @@ export function RecipientField(props: RecipientFieldProps) {
 
   const onText = (next: string) => {
     if (!holds.current) onTyped(next);
-    else if (next === "") {
-      holds.current = false;
-      onUnpick();
-    } else text.set(HOLD);
+    else if (next !== "" || !onUnpick()) text.set(HOLD);
+    else holds.current = false;
   };
 
   return (
