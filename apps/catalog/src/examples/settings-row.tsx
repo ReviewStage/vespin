@@ -461,7 +461,7 @@ function FoldRows(): React.JSX.Element {
 
 function RowsFoldRows(): React.JSX.Element {
   return (
-    <SettingsSection title="Workspace connections">
+    <SettingsSection title="Connections">
       <SettingsRowsFold
         label="GitHub accounts"
         head={(chevron) => (

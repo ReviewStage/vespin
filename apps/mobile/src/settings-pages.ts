@@ -50,7 +50,7 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
   [SETTINGS_VIEW.WORKSPACE]: {
     route: SETTINGS_ROUTE.WORKSPACE,
     symbol: GLYPH.PEOPLE,
-    words: ["Members", "Invitations", "Workspace connections", "GitHub", "Slack", "Sentry"],
+    words: ["Members", "Invitations", "Connections", "GitHub", "Slack", "Sentry"],
     testId: "settings-workspace",
   },
   [SETTINGS_VIEW.BILLING]: {
