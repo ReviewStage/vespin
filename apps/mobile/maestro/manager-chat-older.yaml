@@ -8,8 +8,47 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: ".*turn 160 of the rollout.*"
     timeout: 30000
-- assertNotVisible: ".*turn (9[0-9]|1[01][0-9]) of the rollout.*"
+- assertNotVisible: ".*turn 127 of the rollout.*"
 - takeScreenshot: manager-chat-older-open
+- repeat:
+    times: 40
+    while:
+      notVisible: ".*turn 1(3[5-9]|4[0-9]) of the rollout.*"
+    commands:
+      - swipe:
+          start: "50%, 35%"
+          end: "50%, 75%"
+          duration: 600
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: ".*turn 1(3[5-9]|4[0-9]) of the rollout.*"
+- repeat:
+    times: 40
+    while:
+      notVisible: ".*turn 127 of the rollout.*"
+    commands:
+      - swipe:
+          start: "50%, 35%"
+          end: "50%, 70%"
+          duration: 1500
+- assertVisible: ".*turn 127 of the rollout.*"
+- takeScreenshot: manager-chat-older-edge
+- swipe:
+    start: "50%, 45%"
+    end: "50%, 60%"
+    duration: 1500
+- assertVisible: ".*turn 127 of the rollout.*"
+- takeScreenshot: manager-chat-older-revealed-in-place
+- repeat:
+    times: 10
+    while:
+      notVisible: ".*turn 126 of the rollout.*"
+    commands:
+      - swipe:
+          start: "50%, 35%"
+          end: "50%, 70%"
+          duration: 1500
+- assertVisible: ".*turn 126 of the rollout.*"
 - repeat:
     times: 40
     while:
