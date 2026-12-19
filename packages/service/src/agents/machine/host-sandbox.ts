@@ -78,6 +78,7 @@ import {
   type SandboxTarget,
   SandboxUnavailable,
   SandboxUnsupported,
+  sandboxNameOf,
   type TouchBound,
 } from "@repo/sandbox";
 import { DEVICE_ARCH, SANDBOX_PROVIDER } from "@repo/wire";
@@ -275,10 +276,6 @@ function offline(call: SandboxCall): SandboxUnavailable {
 
 function unsupported(call: SandboxCall, capability: SandboxCapability): SandboxUnsupported {
   return new SandboxUnsupported({ call, capability, provider: SANDBOX_PROVIDER.HOST });
-}
-
-function nameOf(target: SandboxTarget): string {
-  return Predicate.isString(target) ? target : target.name;
 }
 
 function answered<K extends SandboxRequestKind>(
@@ -623,7 +620,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
     Predicate.isString(target) || target.running === runningOf(row);
 
   const foundTarget = (call: SandboxCall, target: SandboxTarget) =>
-    Effect.map(found(call, nameOf(target)), Option.filter(held(target)));
+    Effect.map(found(call, sandboxNameOf(target)), Option.filter(held(target)));
 
   const targetRow = (call: SandboxCall, target: SandboxTarget) =>
     Effect.flatMap(foundTarget(call, target), (row) =>
