@@ -73,7 +73,7 @@ export const HARNESS_INFO = {
     keyNoun: "a Cursor key",
     keyUrl: "https://cursor.com/dashboard/api",
     keySite: "Cursor's dashboard",
-    keyExample: "crsr_…",
+    keyExample: "grok_…",
     keyLoss: "Cursor agents won't start without a Cursor API key.",
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
