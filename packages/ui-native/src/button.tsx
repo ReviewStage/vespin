@@ -137,6 +137,7 @@ type ButtonProps = {
   readonly disabled?: boolean | undefined;
   readonly selected?: boolean | undefined;
   readonly accent?: ButtonAccent | undefined;
+  readonly instantLabel?: boolean | undefined;
   readonly modifiers?: readonly ModifierConfig[] | undefined;
   readonly onPress?: (() => void) | undefined;
 };
@@ -202,11 +203,10 @@ export function Button(props: ButtonProps) {
                   />
                 )}
                 <Text
-                  modifiers={
-                    large
-                      ? [contentTransition("identity")]
-                      : [lineLimit(1), contentTransition("identity")]
-                  }
+                  modifiers={[
+                    ...(large ? [] : [lineLimit(1)]),
+                    ...(props.instantLabel === true ? [contentTransition("identity")] : []),
+                  ]}
                 >
                   {label}
                 </Text>
