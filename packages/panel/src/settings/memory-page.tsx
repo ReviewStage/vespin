@@ -14,13 +14,13 @@ import {
   MEMORY_SCOPE,
   MEMORY_UNRECALLED_WORDS,
   MEMORY_VIEW,
-  MEMORY_VIEW_CAPTION,
   MEMORY_VIEW_EMPTY,
   MEMORY_VIEW_WORDS,
   MEMORY_VIEWS,
   type MemoryView,
   memoriesInView,
   memorySaveRefusal,
+  memoryViewCaption,
   recallsText,
   selectAllWords,
 } from "@repo/features/memory-settings-words";
@@ -889,7 +889,10 @@ function MemoryList({
           )}
           {listed.length === 0 ? null : (
             <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {MEMORY_VIEW_CAPTION[view]}
+              {memoryViewCaption(
+                view,
+                listed.map((each) => each.memory),
+              )}
             </Text>
           )}
         </Stack>

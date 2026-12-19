@@ -164,11 +164,23 @@ export function selectAllWords(count: number): string {
   return `Select all ${count.toLocaleString("en-US")}`;
 }
 
-export const MEMORY_VIEW_CAPTION = {
+const MEMORY_VIEW_CAPTION = {
   [MEMORY_VIEW.ALL]: `Most recalled first. Recalls count the last ${MEMORY_RECALL_WINDOW_DAYS} days.`,
   [MEMORY_VIEW.NEW]: `Saved in the last ${MEMORY_NEW_DAYS} days, newest first.`,
   [MEMORY_VIEW.UNUSED]: `No agent recalled these in the last ${MEMORY_RECALL_WINDOW_DAYS} days, the longest unused first.`,
 } as const satisfies Record<MemoryView, string>;
+
+const MEMORY_VIEW_PINNED_CAPTION = {
+  [MEMORY_VIEW.ALL]: `Pinned first, then most recalled. Recalls count the last ${MEMORY_RECALL_WINDOW_DAYS} days.`,
+  [MEMORY_VIEW.NEW]: `Saved in the last ${MEMORY_NEW_DAYS} days, pinned first, then newest.`,
+  [MEMORY_VIEW.UNUSED]: `No agent recalled these in the last ${MEMORY_RECALL_WINDOW_DAYS} days, pinned first, then the longest unused.`,
+} as const satisfies Record<MemoryView, string>;
+
+export function memoryViewCaption(view: MemoryView, listed: readonly MemorySummary[]): string {
+  return listed.some((memory) => memory.pinned === true)
+    ? MEMORY_VIEW_PINNED_CAPTION[view]
+    : MEMORY_VIEW_CAPTION[view];
+}
 
 export const MEMORY_VIEW_EMPTY = {
   [MEMORY_VIEW.ALL]: MEMORY_PAGE_WORDS.EMPTY,
