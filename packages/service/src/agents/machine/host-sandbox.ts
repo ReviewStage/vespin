@@ -56,6 +56,7 @@ import {
   type NetworkPolicy,
   type OpenedSandbox,
   PUT_AWAY,
+  redactedTail,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
   SANDBOX_GIT_CREDENTIAL,
@@ -189,10 +190,6 @@ const PLACEHOLDER_DIGEST = `sha256:${"0".repeat(64)}`;
 const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 const DEFAULT_USER = { name: AGENT_USER, homeFolders: [CODEX_PIN.HOME] } as const;
-
-const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
-
-const REDACTED_DETAIL = "[redacted]";
 
 type AnswerOf<K extends SandboxRequestKind> = Extract<SandboxAnswer, { readonly kind: K }>;
 
@@ -391,18 +388,6 @@ function writeBatchesOf(sent: readonly SentFile[]): readonly (readonly SandboxRe
   return [...batches, open].flatMap((batch) => (batch.files.length > 0 ? [batch.files] : []));
 }
 
-function stderrTail(stderr: string, secrets: readonly string[]): string {
-  const named = secrets
-    .filter((secret) => secret.length > 0)
-    .reduce((said, secret) => said.split(secret).join(REDACTED_DETAIL), stderr);
-
-  const said = named.replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim();
-
-  return said.length > HOST_SANDBOX.STDERR_TAIL_CHARS
-    ? `…${said.slice(-HOST_SANDBOX.STDERR_TAIL_CHARS)}`
-    : said;
-}
-
 function requestSecrets(request: SandboxRequest): readonly string[] {
   if ("env" in request.args && request.args.env !== undefined) {
     return Object.values(request.args.env);
@@ -584,7 +569,11 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
             Effect.annotateLogs({
               call,
               kind,
-              reason: stderrTail(read.reason, requestSecrets(request)),
+              reason: redactedTail(
+                read.reason,
+                requestSecrets(request),
+                HOST_SANDBOX.STDERR_TAIL_CHARS,
+              ),
             }),
           );
 
@@ -1161,7 +1150,9 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
           args: { commandId, maxBytes: HOST_SANDBOX.STDERR_BYTES },
         });
 
-        return read.stderr === "" ? undefined : stderrTail(read.stderr, secrets);
+        return read.stderr === ""
+          ? undefined
+          : redactedTail(read.stderr, secrets, HOST_SANDBOX.STDERR_TAIL_CHARS);
       }),
     kill: (target, commandId) =>
       Effect.gen(function* () {
