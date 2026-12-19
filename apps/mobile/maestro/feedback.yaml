@@ -54,6 +54,8 @@ env:
 - tapOn:
     text: "Send"
     enabled: true
+    childOf:
+      id: "Send feedback|Toolbar"
 - waitForAnimationToEnd
 - assertVisible: "Feedback sent. Thank you."
 - takeScreenshot: feedback-sent

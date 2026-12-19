@@ -1,5 +1,5 @@
 import { HStack, Image, Label } from "@expo/ui/swift-ui";
-import { accessibilityHidden, foregroundStyle, tag } from "@expo/ui/swift-ui/modifiers";
+import { foregroundStyle, tag } from "@expo/ui/swift-ui/modifiers";
 import type { ReactElement, ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { font } from "./font.js";
@@ -19,14 +19,12 @@ export function GlyphImage({
   color,
   menuColor,
   under,
-  decorative = false,
 }: {
   readonly glyph: Glyph;
   readonly textStyle?: GlyphTextStyle | undefined;
   readonly color?: string | undefined;
   readonly menuColor?: string | undefined;
   readonly under?: MarkLayer | undefined;
-  readonly decorative?: boolean | undefined;
 }) {
   return (
     <Image
@@ -34,7 +32,7 @@ export function GlyphImage({
       {...(menuColor === undefined ? {} : { originalColor: menuColor })}
       {...(under === undefined ? {} : { underAssetName: under.glyph, underOpacity: under.opacity })}
       {...(color === undefined ? {} : { color })}
-      modifiers={[font({ textStyle }), ...(decorative ? [accessibilityHidden(true)] : [])]}
+      modifiers={[font({ textStyle })]}
     />
   );
 }

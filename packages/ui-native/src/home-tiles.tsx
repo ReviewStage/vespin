@@ -103,7 +103,7 @@ const HomeTile = memo(function HomeTile({
         ]}
       >
         <HStack>
-          <GlyphImage glyph={glyph} color={mutedInk} decorative />
+          <GlyphImage glyph={glyph} color={mutedInk} />
           <Spacer />
           <Text
             modifiers={[
