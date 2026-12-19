@@ -2,13 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Cause, Clock, Data, Effect, type Redacted } from "effect";
-import {
-  bearerMatchesSecret,
-  errorResponse,
-  HOSTED_API_ERROR,
-  HOSTED_HTTP_STATUS,
-  jsonResponse,
-} from "../http/http.js";
+import { cronCallRefusal, HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
 import { type LateCatches, lateCatches } from "./late-catch.js";
 
 type SweepRead<A> = Effect.Effect<A, unknown, DatabaseServices | SandboxRegistry>;
@@ -116,22 +110,9 @@ export const handleMaintenanceSweep = /* @__PURE__ */ Effect.fn("web/handleMaint
   ): Effect.fn.Return<Response, unknown, DatabaseServices | SandboxRegistry> {
     const { request } = options;
 
-    if (request.method !== "GET") {
-      return errorResponse(
-        HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED,
-        HOSTED_API_ERROR.METHOD_NOT_ALLOWED,
-      );
-    }
+    const refused = cronCallRefusal(request, "GET", options.cronSecret);
 
-    const secret = options.cronSecret;
-
-    if (secret === undefined) {
-      return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
-    }
-
-    if (!bearerMatchesSecret(request, secret)) {
-      return errorResponse(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN);
-    }
+    if (refused !== undefined) return refused;
 
     const ran: MaintenanceSweepAnswer | SweepsFailed = yield* options.monitor
       .run(
