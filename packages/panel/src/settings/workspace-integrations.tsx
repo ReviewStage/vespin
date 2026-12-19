@@ -229,7 +229,6 @@ function GitHubLinkRow({
 function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const connections = activeGitHubAccounts(workspace);
   const repositories = useTokenRepositories(workspace.id);
-  const line = useGitHubLine(workspace, connections, repositories);
   const opening = useGitHubConnect(workspace.id);
   const [addRefusal, setAddRefusal] = useState<string>();
   const connected = connections.length > 0;
@@ -245,7 +244,6 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
         <SettingsRow
           leading={MARK[INTEGRATION_PROVIDER.GITHUB]}
           label={INTEGRATION_NAME[INTEGRATION_PROVIDER.GITHUB]}
-          description={<ReplayMask>{line}</ReplayMask>}
           error={replayMaskedError(
             refusedShown(opening.refusal ?? addRefusal, FAILURE_SURFACE.WORKSPACE_GITHUB),
           )}
