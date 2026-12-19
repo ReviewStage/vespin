@@ -6,14 +6,13 @@ import {
 } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { threadLineMessage } from "@repo/features/manager-chat-thread-read";
 import type { ManagerChatLine, ManagerChatView } from "@repo/features/manager-chat-view";
 import { type ManagerFace, sameManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
 import {
   type NewLine,
-  type NewLineMessage,
   newLineAt,
   newLineHolds,
   paneNewLineOf,
@@ -225,17 +224,6 @@ export function useManagerChatLooks(
     newAfter: current ? stay.newAfter : undefined,
     newOverOwn: current && stay.newOverOwn,
     markUnread: agentId === undefined ? undefined : markUnread,
-  };
-}
-
-function threadLineMessage(
-  message: ManagerChatLiveMessage,
-  readerId: string | undefined,
-): NewLineMessage {
-  return {
-    id: message.id,
-    at: message.createdAt,
-    own: readerId !== undefined && message.authorUserId === readerId,
   };
 }
 
