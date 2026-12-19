@@ -5,6 +5,12 @@ export const SEARCH_FIELD_STANDS = {
 
 export type SearchFieldStands = (typeof SEARCH_FIELD_STANDS)[keyof typeof SEARCH_FIELD_STANDS];
 
+const ARRIVAL_FOCUS_RETRY_MS = 250;
+
+const ARRIVAL_FOCUS_TRIES = 12;
+
+export type FocusRetryTimer = (run: () => void, ms: number) => () => void;
+
 export type SearchFieldCommands = {
   readonly setText: (text: string) => void;
   readonly focus: () => void;
@@ -13,6 +19,8 @@ export type SearchFieldCommands = {
 export type HeldSearchField<Field extends SearchFieldCommands> = {
   current: Field | null;
   readonly focusOnce: () => void;
+  readonly focusOnArrival: (after: FocusRetryTimer) => () => void;
+  readonly focusLanded: () => void;
   readonly stand: (words: string, stands: SearchFieldStands) => string;
 };
 
@@ -23,6 +31,17 @@ export function heldSearchField<Field extends SearchFieldCommands>(
   let field: Field | null = null;
   let focusWaiting = false;
   let stood = false;
+  let arrived = false;
+
+  const focus = () => {
+    if (field === null) {
+      focusWaiting = true;
+
+      return;
+    }
+
+    field.focus();
+  };
 
   return {
     get current() {
@@ -43,14 +62,31 @@ export function heldSearchField<Field extends SearchFieldCommands>(
         next.focus();
       }
     },
-    focusOnce() {
-      if (field === null) {
-        focusWaiting = true;
+    focusOnce: focus,
+    focusOnArrival(after) {
+      let tries = 0;
+      let retry: (() => void) | undefined;
 
-        return;
-      }
+      const attempt = () => {
+        retry = undefined;
 
-      field.focus();
+        if (arrived) return;
+        tries += 1;
+        focus();
+
+        if (!arrived && tries < ARRIVAL_FOCUS_TRIES) retry = after(attempt, ARRIVAL_FOCUS_RETRY_MS);
+      };
+
+      attempt();
+
+      return () => {
+        retry?.();
+        retry = undefined;
+      };
+    },
+    focusLanded() {
+      arrived = true;
+      focusWaiting = false;
     },
     stand(standing, stands) {
       const again = stood;

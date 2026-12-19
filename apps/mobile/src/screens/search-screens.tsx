@@ -77,6 +77,7 @@ import {
   type RowSubmenu,
   Screen,
   SECTION_LOOK,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -113,7 +114,7 @@ import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { DETAIL_ROOT } from "../menu-commands/window-back.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
-import { useAfterPushTransition } from "../push-stood.js";
+import { useAfterPushTransition, usePushStood } from "../push-stood.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
   type SearchFound,
@@ -121,7 +122,7 @@ import {
   useSearchFound,
   useSearchRecent,
 } from "../search/use-search.js";
-import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
+import { focusRetryTimer, SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
 import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
@@ -1036,20 +1037,21 @@ function SearchStackScreen(words: SearchWords) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
+  const rail = useSideRail();
   const router = useRouter();
   const pushed = useOwnTab() !== IOS_TAB.SEARCH;
   const focused = useIsFocused();
   const ready = useAfterPushTransition();
-  const opened = useRef(false);
+  const stood = usePushStood();
   const begun = useSearchTabBegun(pushed);
   const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
   useEffect(() => {
-    if (APP_SIDEBAR || !focused || !ready || opened.current) return;
-    opened.current = true;
-    field.focusOnce();
-  }, [field, focused, ready]);
+    if (APP_SIDEBAR || !focused || !(ready || stood)) return undefined;
+
+    return field.focusOnArrival(focusRetryTimer);
+  }, [field, focused, ready, stood]);
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
     [SEARCH_FOCUS_PARAM]?: string;
@@ -1067,8 +1069,11 @@ function SearchStackScreen(words: SearchWords) {
       <Stack.Screen options={{ title: SEARCH_TITLE }}>
         <Stack.SearchBar
           ref={field}
-          {...(regular ? { placement: "stacked" } : { hideNavigationBar: false })}
+          {...(regular
+            ? { placement: "stacked" }
+            : { hideNavigationBar: false, ...(rail && { placement: "stacked" }) })}
           placeholder={placeholder}
+          onFocus={field.focusLanded}
           onChangeText={(event) => setQuery(event.nativeEvent.text)}
           onSearchButtonPress={() => {
             field.current?.blur();

@@ -616,6 +616,7 @@ export { ScreenFailure } from "./screen-failure.js";
 export { SealedPage } from "./sealed-page.js";
 
 export {
+  type FocusRetryTimer,
   type HeldSearchField,
   heldSearchField,
   SEARCH_FIELD_STANDS,
