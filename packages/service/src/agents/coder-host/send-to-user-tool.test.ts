@@ -39,6 +39,7 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
@@ -790,6 +791,29 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
       }),
   );
 
+  it.effect(
+    "a picture at an address of Vespin's own that names no stored file is refused, and one on another site is left as written",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const ours = `https://vespin.dev/acme/agent/${manager.id}`;
+
+        const sent = yield* sentWith(manager, `Home.\n\n![Home](${ours})`);
+
+        expect(sent.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(sent.reason)).toMatch(
+          /^Not sent: a picture names a Vespin address that is no picture you may embed; /u,
+        );
+        expect(String(sent.reason)).toContain(ours);
+
+        const theirs = yield* sentWith(manager, "Home.\n\n![Home](https://example.com/home.png)");
+
+        expect(theirs.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        expect(line?.text).toBe("Home.\n\n![Home](https://example.com/home.png)");
+      }),
+  );
+
   it.effect("each embed that does not resolve is named with why, and none is posted", () =>
     Effect.gen(function* () {
       const manager = yield* openManager;
@@ -912,6 +936,57 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
           `${(AGENT_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1)} MB`,
         );
         expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "an ask naming an earlier ask's picture by its Inbox address, in its words or as an option's media, is refused and writes no chat line",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const first = yield* asked(manager, { text: WITH_SCREENSHOT, ask: QUEUE_ASK });
+        expect(first.status, JSON.stringify(first)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+        const earlier = Option.getOrThrow(
+          yield* agentInboxItemOfKey(
+            { userId: manager.userId, agentId: manager.id },
+            String(first.message_id),
+          ),
+        );
+
+        const [, address = ""] =
+          /!\[[^\]]*\]\(<?([^\s)>]+)/u.exec(earlier.thread?.[0]?.text ?? "") ?? [];
+
+        expect(inboxAttachmentOf(address)?.itemId).toBe(earlier.id);
+
+        const inWords = yield* asked(manager, {
+          text: `Ship the new form?\n\n![The form](${address} "Before")`,
+          ask: REGION_ASK,
+        });
+
+        expect(inWords.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(inWords.reason).toBe(
+          `Not sent: a picture names a Vespin address that is no picture you may embed; embed the picture by its sandbox path or its ${AGENT_TOOL.SHOW_MEDIA} id instead: ${address}`,
+        );
+
+        const asMedia = yield* asked(manager, {
+          text: "Ship the new form?",
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [
+              { label: "Approve", media: [{ url: address, label: "After" }] },
+              { label: "Request changes" },
+            ],
+          },
+        });
+
+        expect(asMedia.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(asMedia.reason)).toContain(
+          `Not posted: an option's media names a Vespin address that is no picture you may embed; embed the picture by its sandbox path or its ${AGENT_TOOL.SHOW_MEDIA} id instead: ${address}`,
+        );
+
+        const lines = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        expect(lines.map((line) => line.id)).toEqual([first.message_id]);
       }),
   );
 
