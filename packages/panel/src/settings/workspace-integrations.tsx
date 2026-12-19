@@ -582,23 +582,18 @@ function SentryLinkRow({
   );
 }
 
-function SentryDisconnects({
+function SentryDisconnect({
   workspace,
-  sentry,
+  installation,
 }: {
   workspace: Workspace;
-  sentry: WorkspaceSentry;
+  installation: WorkspaceSentryInstallation;
 }): React.JSX.Element {
   const { mutateAsync: sendWorkspaceSentryDisconnect, ...sentryLeaving } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_SENTRY_DISCONNECT),
   );
 
   const workspaceId = workspace.id;
-  const [leaving, setLeaving] = useState<WorkspaceSentryInstallation>();
-
-  const stillListed =
-    leaving !== undefined &&
-    sentry.installations.some((one) => one.installationId === leaving.installationId);
 
   const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT);
 
@@ -606,9 +601,7 @@ function SentryDisconnects({
     sentryLeaving,
     {
       send: () =>
-        leaving === undefined
-          ? Promise.resolve()
-          : sendWorkspaceSentryDisconnect({ workspaceId, installationId: leaving.installationId }),
+        sendWorkspaceSentryDisconnect({ workspaceId, installationId: installation.installationId }),
       answered: () => ANSWER_ACCEPTED,
       failed: refusedWith,
     },
@@ -616,44 +609,21 @@ function SentryDisconnects({
   );
 
   const disconnect = useConfirmDialog(
-    { subject: stillListed, surfaceOpen: true },
+    { subject: true, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT),
   );
 
-  const lone = sentry.installations.length === 1;
-
   return (
-    <SettingsSection>
-      {sentry.installations.map((installation) => (
-        <SettingsRow
-          key={installation.installationId}
-          label={
-            lone || installation.account === undefined ? (
-              "Disconnect Sentry"
-            ) : (
-              <>
-                Disconnect <ReplayMask>{installation.account}</ReplayMask>
-              </>
-            )
-          }
-          description="Its alerts and new issues stop triggering this workspace's automations."
-        >
-          {() => (
-            <Button
-              variant={BUTTON_VARIANT.DANGER_OUTLINE}
-              busy={disconnect.busy && leaving?.installationId === installation.installationId}
-              busyLabel={DISCONNECT.RUNNING}
-              onClick={() => {
-                setLeaving(installation);
-                disconnect.ask();
-              }}
-            >
-              {DISCONNECT.PRESS}
-            </Button>
-          )}
-        </SettingsRow>
-      ))}
+    <>
+      <Button
+        variant={BUTTON_VARIANT.DANGER_OUTLINE}
+        busy={disconnect.busy}
+        busyLabel={DISCONNECT.RUNNING}
+        onClick={disconnect.ask}
+      >
+        {DISCONNECT.PRESS}
+      </Button>
       <ConfirmDialog
         open
         confirm={disconnect}
@@ -667,7 +637,7 @@ function SentryDisconnects({
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
       />
-    </SettingsSection>
+    </>
   );
 }
 
@@ -686,28 +656,28 @@ function SentryPage({
     );
   }
 
+  const manages = managesWorkspace(workspace);
+
   return (
-    <>
-      <SettingsSection>
-        {sentry.installations.map((installation) => (
-          <SettingsRow
-            key={installation.installationId}
-            leading={MARK[INTEGRATION_PROVIDER.SENTRY]}
-            label={
-              installation.account === undefined ? (
-                INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]
-              ) : (
-                <ReplayMask>{installation.account}</ReplayMask>
-              )
-            }
-            description="Its alerts and new issues start this workspace's automations"
-          />
-        ))}
-      </SettingsSection>
-      {managesWorkspace(workspace) ? (
-        <SentryDisconnects workspace={workspace} sentry={sentry} />
-      ) : null}
-    </>
+    <SettingsSection>
+      {sentry.installations.map((installation) => (
+        <SettingsRow
+          key={installation.installationId}
+          leading={MARK[INTEGRATION_PROVIDER.SENTRY]}
+          label={
+            installation.account === undefined ? (
+              INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]
+            ) : (
+              <ReplayMask>{installation.account}</ReplayMask>
+            )
+          }
+        >
+          {() =>
+            manages ? <SentryDisconnect workspace={workspace} installation={installation} /> : null
+          }
+        </SettingsRow>
+      ))}
+    </SettingsSection>
   );
 }
 
