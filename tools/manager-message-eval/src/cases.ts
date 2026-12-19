@@ -940,6 +940,27 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
         content: [
           {
             type: "tool_use",
+            id: "toolu_eval_start",
+            name: AGENT_TOOL.START_AGENT,
+            input: { taskId: "ACME-88", title: "Search speed" },
+          },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_eval_start",
+            content: JSON.stringify({ status: "accepted", agent: { id: AGENT.SEARCH.id } }),
+          },
+        ],
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
             id: "toolu_eval_plan",
             name: AGENT_TOOL.SEND_TO_USER,
             input: {
