@@ -1301,7 +1301,7 @@ const machineOnline = (row: HostSandboxRow, now: number) =>
 
 export const stopIdleHostSandboxes = (
   now: number,
-): Effect.Effect<number, unknown, DatabaseServices | SandboxRegistry> =>
+): Effect.Effect<number, SandboxUnavailable | StoreFailure, DatabaseServices | SandboxRegistry> =>
   Effect.gen(function* () {
     const sandbox = yield* hostVmSandbox;
     const before = new Date(now - IDLE_MS);

@@ -1,6 +1,6 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { causeKind } from "@repo/runtime/effect";
-import type { SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Cause, Clock, Data, Effect, type Redacted } from "effect";
 import {
   bearerMatchesSecret,
@@ -11,7 +11,9 @@ import {
 } from "../http/http.js";
 import { type LateCatches, lateCatches } from "./late-catch.js";
 
-type SweepRead<A> = Effect.Effect<A, unknown, DatabaseServices | SandboxRegistry>;
+type SweepFailure = StoreFailure | SandboxUnavailable;
+
+type SweepRead<A> = Effect.Effect<A, SweepFailure, DatabaseServices | SandboxRegistry>;
 
 interface MaintenanceSweeps {
   keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
@@ -90,7 +92,7 @@ const counted = (
 
 const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
   sweeps: MaintenanceSweeps,
-): Effect.fn.Return<MaintenanceSweepAnswer, unknown, DatabaseServices | SandboxRegistry> {
+): Effect.fn.Return<MaintenanceSweepAnswer, SweepFailure, DatabaseServices | SandboxRegistry> {
   const now = yield* Clock.currentTimeMillis;
 
   return {
@@ -113,7 +115,7 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
 export const handleMaintenanceSweep = /* @__PURE__ */ Effect.fn("web/handleMaintenanceSweep")(
   function* (
     options: MaintenanceSweepOptions,
-  ): Effect.fn.Return<Response, unknown, DatabaseServices | SandboxRegistry> {
+  ): Effect.fn.Return<Response, SweepFailure, DatabaseServices | SandboxRegistry> {
     const { request } = options;
 
     if (request.method !== "GET") {

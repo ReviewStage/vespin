@@ -1,4 +1,4 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   agentReferencedSnapshotIds,
   referencedDriveSandboxNames,
@@ -15,9 +15,14 @@ import {
   workspaceSeedsForHome,
 } from "@repo/database/models/workspace-seeds";
 import { failureKind } from "@repo/runtime/effect";
-import { type SandboxRegistry, type VercelListedDrive, VercelSnapshots } from "@repo/sandbox";
+import {
+  type SandboxError,
+  type SandboxRegistry,
+  type VercelListedDrive,
+  VercelSnapshots,
+} from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Duration, Effect } from "effect";
+import { type Config, Duration, Effect } from "effect";
 import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
 import { isPreviewNamespaceName, stripPreviewNamespace } from "../agents/deployment-sandboxes.js";
 import { isDriveEraName, ownDriveOf } from "../agents/drive-era.js";
@@ -27,6 +32,8 @@ import { VERCEL_RETENTION } from "./maintenance-bounds.js";
 import { ownDeploymentNamespace } from "./own-deployment-namespace.js";
 
 export type VercelRetentionServices = DatabaseServices | SandboxRegistry | VercelSnapshots;
+
+type VercelRetentionFailure = Config.ConfigError | SandboxError | StoreFailure;
 
 function driveLastTouchedMs(drive: VercelListedDrive): number {
   return Math.max(drive.updatedAt, drive.createdAt);
@@ -62,7 +69,7 @@ function isEligibleVercelDrive(
 
 export const reapOrphanedVercelDrives = Effect.fn("web/reapOrphanedVercelDrives")(function* (
   now: number,
-): Effect.fn.Return<number, unknown, VercelRetentionServices> {
+): Effect.fn.Return<number, VercelRetentionFailure, VercelRetentionServices> {
   const namespace = yield* ownDeploymentNamespace;
 
   if (namespace !== "") return 0;
@@ -140,7 +147,9 @@ const workspaceSeedEligible = (
   });
 
 export const pruneUnusedVercelWorkspaceSeeds = Effect.fn("web/pruneUnusedVercelWorkspaceSeeds")(
-  function* (now: number): Effect.fn.Return<number, unknown, VercelRetentionServices> {
+  function* (
+    now: number,
+  ): Effect.fn.Return<number, VercelRetentionFailure, VercelRetentionServices> {
     const namespace = yield* ownDeploymentNamespace;
 
     if (namespace === undefined) return 0;
@@ -205,7 +214,9 @@ function settledAtMs(row: ReadyBaseSnapshotRow): number {
 
 export const pruneSupersededVercelBaseSnapshots = Effect.fn(
   "web/pruneSupersededVercelBaseSnapshots",
-)(function* (now: number): Effect.fn.Return<number, unknown, VercelRetentionServices> {
+)(function* (
+  now: number,
+): Effect.fn.Return<number, VercelRetentionFailure, VercelRetentionServices> {
   const namespace = yield* ownDeploymentNamespace;
 
   if (namespace === undefined) return 0;
@@ -292,7 +303,7 @@ export const pruneSupersededVercelBaseSnapshots = Effect.fn(
 
 const subStepCaught = (
   name: string,
-  run: Effect.Effect<number, unknown, VercelRetentionServices>,
+  run: Effect.Effect<number, VercelRetentionFailure, VercelRetentionServices>,
 ) =>
   run.pipe(
     Effect.tap((count) =>
@@ -305,7 +316,7 @@ const subStepCaught = (
 
 export const reapVercelRetention = Effect.fn("web/reapVercelRetention")(function* (
   now: number,
-): Effect.fn.Return<number, unknown, VercelRetentionServices> {
+): Effect.fn.Return<number, never, VercelRetentionServices> {
   const drives = yield* subStepCaught("drives", reapOrphanedVercelDrives(now));
   const seeds = yield* subStepCaught("workspaceSeeds", pruneUnusedVercelWorkspaceSeeds(now));
   const bases = yield* subStepCaught("baseSnapshots", pruneSupersededVercelBaseSnapshots(now));
