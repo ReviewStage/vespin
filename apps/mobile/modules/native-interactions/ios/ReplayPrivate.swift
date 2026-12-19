@@ -1,0 +1,73 @@
+import ExpoModulesCore
+import ExpoUI
+import SwiftUI
+import UIKit
+
+internal struct ReplayPrivateModifier: ViewModifier, Record {
+  static let name = "vespinReplayPrivate"
+  static let noCapture = "ph-no-capture"
+
+  func body(content: Content) -> some View {
+    content.background(ReplayPrivateMark())
+  }
+}
+
+private struct ReplayPrivateMark: UIViewRepresentable {
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.accessibilityIdentifier = ReplayPrivateModifier.noCapture
+    view.isAccessibilityElement = false
+    view.isUserInteractionEnabled = false
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) {}
+}
+
+internal enum ReplayChrome {
+  static let noMask = "ph-no-mask"
+  nonisolated(unsafe) private static var started = false
+
+  static func start() {
+    guard !started else { return }
+    started = true
+    let originalSelector = #selector(UIView.didMoveToWindow)
+    let markedSelector = #selector(UILabel.vespinReplayChromeDidMoveToWindow)
+    guard
+      let original = class_getInstanceMethod(UILabel.self, originalSelector),
+      let marked = class_getInstanceMethod(UILabel.self, markedSelector)
+    else { return }
+    if class_addMethod(UILabel.self, originalSelector, method_getImplementation(marked), method_getTypeEncoding(marked)) {
+      class_replaceMethod(UILabel.self, markedSelector, method_getImplementation(original), method_getTypeEncoding(original))
+    } else {
+      method_exchangeImplementations(original, marked)
+    }
+  }
+
+  @MainActor static func mark(_ label: UILabel) {
+    var chain: [UIView] = [label]
+    var ancestor = label.superview
+    while let view = ancestor {
+      if view is UISearchBar || view is UITextField || view is UITextView { return }
+      if view is UINavigationBar || view is UIToolbar { return }
+      if view is UITabBar { break }
+      chain.append(view)
+      ancestor = view.superview
+    }
+    guard ancestor != nil else { return }
+    let control = chain.firstIndex { $0 is UIControl }
+    let leaves = control.map { chain[...$0] } ?? chain[...0]
+    for view in leaves where view.accessibilityIdentifier?.isEmpty ?? true {
+      view.accessibilityIdentifier = noMask
+    }
+  }
+}
+
+extension UILabel {
+  @objc func vespinReplayChromeDidMoveToWindow() {
+    vespinReplayChromeDidMoveToWindow()
+    if window != nil {
+      ReplayChrome.mark(self)
+    }
+  }
+}

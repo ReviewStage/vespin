@@ -27,6 +27,7 @@
     "expo-symbols": "catalog:",
     "expo-video": "catalog:",
     "mermaid": "catalog:",
+    "posthog-react-native": "5.4.5",
     "react": "catalog:mobile",
     "react-native": "catalog:",
     "react-native-safe-area-context": "catalog:",

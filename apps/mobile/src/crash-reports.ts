@@ -26,7 +26,6 @@ import {
   getExtendedAppStartSpan,
   init,
   logger,
-  mobileReplayIntegration,
   nativeCrash,
   type ReactNativeClient,
   reactNativeTracingIntegration,
@@ -83,10 +82,6 @@ const UNREGISTERED = "AppRegistry";
 const TAP_OP = "ui.action.touch";
 
 const TAP_FRAME = { op: "ui.action.touch.frame", name: "First frame after the tap" } as const;
-
-const REPLAY_MASKING = { maskAllText: true, maskAllImages: true, maskAllVectors: true } as const;
-
-const MOBILE_REPLAY = "MobileReplay";
 
 const LAUNCH_PHASE_OP = "app.start.phase";
 
@@ -165,19 +160,15 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     tracesSampleRate: 1,
     ...(launch ? { profilesSampleRate: 1 } : undefined),
     enableUserInteractionTracing: true,
-    replaysSessionSampleRate: 1,
-    replaysOnErrorSampleRate: 1,
     integrations: (defaults) => [
       ...defaults.flatMap((integration) => {
         if (integration.name === REPLACED_INTEGRATION.TRACING) return [tracing];
 
         return integration.name === REPLACED_INTEGRATION.SCREENS ||
-          integration.name === UNREGISTERED ||
-          integration.name === MOBILE_REPLAY
+          integration.name === UNREGISTERED
           ? []
           : [integration];
       }),
-      mobileReplayIntegration(REPLAY_MASKING),
       { name: "TapNames", setup: (client) => client.on("spanStart", nameTap) },
     ],
     tracePropagationTargets: [],
