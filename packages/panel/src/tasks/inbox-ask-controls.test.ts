@@ -218,8 +218,9 @@ test("a to-do's Select all ticks every step, reads mixed when some are ticked, c
   page.remove();
 });
 
-test("an answered to-do says what was sent under its steps, such as Not done for one with no steps", async () => {
+test("an answered to-do puts the member's words first and folds its steps behind a ticked tally", async () => {
   const page = document.createElement("div");
+  document.body.append(page);
   const root = createRoot(page);
 
   const thread: readonly InboxMessage[] = [
@@ -227,7 +228,11 @@ test("an answered to-do says what was sent under its steps, such as Not done for
       id: ASK_ID,
       author: INBOX_MESSAGE_AUTHOR.AGENT,
       text: "Rotate the webhook secret.",
-      ask: { type: INBOX_ASK.DO, steps: [], status: INBOX_ASK_STATUS.ANSWERED },
+      ask: {
+        type: INBOX_ASK.DO,
+        steps: ["Open the dashboard", "Rotate the secret", "Reply here"],
+        status: INBOX_ASK_STATUS.ANSWERED,
+      },
       createdAt: 1,
     },
   ];
@@ -242,18 +247,30 @@ test("an answered to-do says what was sent under its steps, such as Not done for
           children: createElement(
             OpenLinkProvider,
             { value: () => {} },
-            createElement(ThreadAnswer, {
-              thread,
-              answers: { ask: ASK_ID, reply: INBOX_REPLY.NOT_DONE, steps: [] },
-              title: "Rotate the webhook secret",
-            }),
+            createElement(
+              ThreadAnswer,
+              {
+                thread,
+                answers: { ask: ASK_ID, reply: INBOX_REPLY.NOT_DONE, steps: [0, 2] },
+                title: "Rotate the webhook secret",
+              },
+              createElement("p", null, "Which account did I install it with?"),
+            ),
           ),
         }),
       ),
     ),
   );
 
-  expect(page.textContent).toContain("Rotate the webhook secret");
-  expect(page.textContent).toContain("Not done");
+  const fold = page.querySelector("summary");
+  expect(fold?.textContent).toBe("2/3 done");
+  expect(page.textContent?.startsWith("Which account did I install it with?")).toBe(true);
+  expect(page.textContent).not.toContain("Ticked");
+  expect(page.textContent).not.toContain("Rotate the secret");
+
+  await act(async () => fold?.click());
+
+  expect(page.textContent).toContain("Rotate the secret");
   act(() => root.unmount());
+  page.remove();
 });

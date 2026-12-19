@@ -140,8 +140,9 @@ export function HeldReplyMessage({
       continues={continues}
       faded={!sending}
     >
-      <ThreadAnswer thread={item.thread ?? []} answers={reply.answers} title={item.title} />
-      {words}
+      <ThreadAnswer thread={item.thread ?? []} answers={reply.answers} title={item.title}>
+        {words}
+      </ThreadAnswer>
     </ChannelMessage>
   );
 }
