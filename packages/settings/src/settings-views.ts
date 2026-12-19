@@ -82,13 +82,7 @@ export function settingsPageFormerTitles(view: SettingsView): readonly string[] 
 
 export const PREFERENCES_SECTION_HEAD = {
   [SETTING_SECTION.GENERAL]: "General",
-  [SETTING_SECTION.AGENTS]: "Agents",
 } as const satisfies Partial<Record<SettingSection, string>>;
-
-export const TOUCH_PREFERENCE_FIELDS = {
-  [SETTING_SECTION.GENERAL]: [],
-  [SETTING_SECTION.AGENTS]: [APP_SETTING_SCHEMA.agentEnter.field],
-} as const satisfies Record<keyof typeof PREFERENCES_SECTION_HEAD, readonly AppSettingField[]>;
 
 export const TOUCH_GIT_FIELDS = [
   APP_SETTING_SCHEMA.commitAuthor.field,

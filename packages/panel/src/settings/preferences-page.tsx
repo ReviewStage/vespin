@@ -25,13 +25,6 @@ export function PreferencesPage({
           view={view}
         />
       </SettingsSection>
-      <SettingsSection {...settingsSectionHead(SECTION.PREFERENCES_AGENTS)}>
-        <SchemaSettingRows
-          page={SCHEMA_SETTINGS_PAGE.PREFERENCES}
-          section={SETTING_SECTION.AGENTS}
-          view={view}
-        />
-      </SettingsSection>
       <SoundsSection view={view} notifications={notifications} />
     </>
   );

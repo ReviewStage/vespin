@@ -17,8 +17,11 @@ import {
   selectAppSettingsView,
 } from "@repo/host/app-state-reads";
 import {
+  AGENT_ENTER,
+  AGENT_ENTER_TOUCH_DETAIL,
   APP_SETTING_SCHEMA,
   type AppSettingField,
+  isAgentEnter,
   isPermissionMode,
   isWorkingStyle,
   SETTING_SECTION,
@@ -93,6 +96,16 @@ function modeSymbol(field: AppSettingField, token: string) {
   }
 
   return undefined;
+}
+
+function followsUp({ field }: SchemaRow): boolean {
+  return field === APP_SETTING_SCHEMA.agentEnter.field;
+}
+
+function touchDetailOf({ entry, control }: SchemaRow): string | undefined {
+  return control === undefined
+    ? entry.detail
+    : AGENT_ENTER_TOUCH_DETAIL[isAgentEnter(control.value) ? control.value : AGENT_ENTER.STEER];
 }
 
 const selectCapabilities = (state: AppStateSnapshot) => state.run.capabilities;
@@ -184,7 +197,9 @@ export default function AgentsScreen() {
   const voiceRows = rowsOf(SCHEMA_GROUP.VOICE);
   const voice = settings?.voice ?? DEFAULT_LIVE_VOICE;
   const managerRows = rowsOf(SCHEMA_GROUP.MANAGERS);
-  const preferenceRows = rowsOf(SCHEMA_GROUP.PREFERENCES);
+  const preferenceGroup = rowsOf(SCHEMA_GROUP.PREFERENCES);
+  const followUpRows = preferenceGroup.filter(followsUp);
+  const preferenceRows = preferenceGroup.filter((row) => !followsUp(row));
 
   const refusalOf = (rows: readonly SchemaRow[], also: readonly string[] = []) =>
     [...also, ...rows.flatMap((row) => setting.refusals.get(row.field) ?? [])].join(" ") ||
@@ -261,6 +276,15 @@ export default function AgentsScreen() {
               {preferenceRows.map(pickRow)}
             </ListSection>
           )}
+          {followUpRows.map((row) => (
+            <ListSection
+              key={row.entry.id}
+              footer={refusalOf([row]) ?? touchDetailOf(row)}
+              footerTone={footerToneOf(refusalOf([row]))}
+            >
+              {pickRow(row)}
+            </ListSection>
+          ))}
           <AgentKeySections onRemove={removal.remove} />
           {voiceRows.map((row) => (
             <ListSection
