@@ -27,6 +27,6 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: "Invite email copy"
-      ITEM: "Status"
+      ITEM: "Assignee"
 - assertNotVisible: "Hide sub-tasks"
 - takeScreenshot: parent-row-menu-sub-task
