@@ -21,6 +21,7 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
+  ToggleRow,
   useAsyncAction,
   WORDS_KIND,
 } from "@repo/ui-native";
@@ -59,6 +60,7 @@ export default function AccountScreen() {
   const supportPress = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const usage = useUsageDataSwitch();
   const [asking, setAsking] = useState(false);
+  const [supportRound, setSupportRound] = useState(0);
 
   if (account?.status !== ACCOUNT_STATUS.SIGNED_IN) return null;
 
@@ -73,10 +75,12 @@ export default function AccountScreen() {
       }).then(() => said.words);
     });
 
-  const pressSupport = (grant: boolean) =>
-    void supportPress.run(() =>
-      refusalOf(write, () => acts[ACT_KIND.ACCOUNT_SUPPORT_ACCESS]({ grant })),
-    );
+  const turnSupport = (grant: boolean) =>
+    void supportPress
+      .run(() => refusalOf(write, () => acts[ACT_KIND.ACCOUNT_SUPPORT_ACCESS]({ grant })))
+      .then((landed) => {
+        if (!landed) setSupportRound((last) => last + 1);
+      });
 
   const deleteNow = () =>
     void deletion.run(() =>
@@ -104,14 +108,15 @@ export default function AccountScreen() {
             footerLink={{ label: "Privacy policy", address: LINK_PAGE.PRIVACY }}
           >
             {usage.row}
-            {support?.granted === true ? (
-              <ActionRow label="Revoke support access" onPress={() => pressSupport(false)} />
-            ) : support?.grantable === true ? (
-              <ActionRow
-                label="Grant support access for 7 days"
-                onPress={() => pressSupport(true)}
+            {support === undefined ? null : (
+              <ToggleRow
+                key={supportRound}
+                label="Support access"
+                on={support.granted}
+                disabled={!support.granted && !support.grantable}
+                onChange={turnSupport}
               />
-            ) : null}
+            )}
           </ListSection>
           <ListSection footer={signOut.refusal} footerTone={FOOTER_TONE.FAILURE}>
             <ActionRow label={VERB.SIGN_OUT} destructive centered onPress={signOutNow} />
