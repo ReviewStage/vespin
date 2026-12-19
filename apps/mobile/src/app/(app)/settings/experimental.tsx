@@ -174,7 +174,9 @@ export default function ExperimentalScreen() {
           {chosen === undefined || GROUPS.workspace.length === 0 ? null : (
             <ListSection
               title={`${EXPERIMENTAL_WORDS.WORKSPACE_TITLE}${chosen.name}`}
-              footer={EXPERIMENTAL_WORDS.WORKSPACE_CAPTION}
+              footer={
+                chosen.role === WORKSPACE_ROLE.MEMBER ? EXPERIMENTAL_WORDS.LOCKED_ALL : undefined
+              }
             >
               {GROUPS.workspace.map((entry) => (
                 <WorkspaceExperimentRow
