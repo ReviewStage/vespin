@@ -783,6 +783,18 @@ function messageAt(addressed: SlackAddressed): string {
   return `channel \`${addressed.channel}\`, message \`${addressed.ts}\``;
 }
 
+const MANAGER_MENTIONED =
+  "It mentions you. Your first act is `react_slack` with `eyes` on it, or `+1` for an acknowledgment with nothing new to add, never a message.";
+
+const MANAGER_OVERHEARD =
+  "It does not mention you: you hear every reply in that thread, not only those for you. " +
+  "Where it tags someone else, such as another bot or a person, or people are talking to each other, it is theirs: stay out, with no reply and no reaction, unless you can do something about it yourself, and never answer only to say it is someone else's to handle. " +
+  "Where it is for you, react `eyes` on it first, or `+1` for an acknowledgment with nothing new to add, and answer only where you add something.";
+
+const MANAGER_OTHER_BOTS =
+  "Where you want another Slack bot in the thread to act, never ask it yourself: it often ignores messages from bots, and its replies never reach you. " +
+  "Tell the person plainly, once, to ask it directly, rather than waiting on it or asking again; where they already asked it, that exchange is theirs.";
+
 function managerReplyPlace(chatRoot: string): string {
   return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there. For longer work, post one short \`${AGENT_TOOL.SEND_TO_USER}\` line there as you take it on and leave it as sent, then post the result as a new \`${AGENT_TOOL.SEND_TO_USER}\` reply once done.`;
 }
@@ -953,7 +965,7 @@ function managerFollowUpPrompt(
     [
       addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
       "---",
-      `${slackWriterOf(addressed, teammate)} wrote this in ${where}, ${messageAt(addressed)}. Your first act is \`react_slack\` with \`eyes\` on it, or \`+1\` for an acknowledgment with nothing new to add, never a message. ${managerReplyPlace(chatRoot)} You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.`,
+      `${slackWriterOf(addressed, teammate)} wrote this in ${where}, ${messageAt(addressed)}. ${addressed.overheard ? MANAGER_OVERHEARD : MANAGER_MENTIONED} ${managerReplyPlace(chatRoot)} ${MANAGER_OTHER_BOTS}`,
     ],
     earlier,
   );
