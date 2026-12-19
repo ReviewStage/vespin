@@ -4,7 +4,6 @@ import { openIntegrationInstallIntent } from "@repo/database/models/integration-
 import {
   deleteSlackInstallation,
   type SlackChannelRepository,
-  slackNotificationsOn,
   slackStartRepositories,
   workspaceSlackInstallation,
   writeSlackChannelRepository,
@@ -84,7 +83,6 @@ const listedChannels = Effect.fn("web/slackBotChannels")(function* (
 
 const workspaceSlackBot = Effect.fn("web/workspaceSlackBot")(function* (
   workspace: Workspace,
-  userId: string,
 ): Effect.fn.Return<WorkspaceSlackBot, HostedRefusal, DatabaseServices | SlackBot | SlackApp> {
   const { forWorkspace } = yield* SlackBot;
   const configured = yield* slackBotConfigured;
@@ -92,7 +90,6 @@ const workspaceSlackBot = Effect.fn("web/workspaceSlackBot")(function* (
 
   if (Option.isNone(installation)) return { configured };
   const { teamId, teamName } = installation.value;
-  const notifications = yield* hostedStoreOrUnavailable(slackNotificationsOn(userId));
 
   const { defaultRepository, channels } = yield* hostedStoreOrUnavailable(
     slackStartRepositories(workspace.id),
@@ -105,7 +102,7 @@ const workspaceSlackBot = Effect.fn("web/workspaceSlackBot")(function* (
   return {
     configured,
     team: { id: teamId, name: teamName },
-    notifications,
+    notifications: true,
     ...(defaultRepository === null ? undefined : { defaultRepository }),
     ...(listed === undefined ? undefined : { channels: listed }),
   };
@@ -154,7 +151,7 @@ export const readSlackBot = Effect.fn("web/readSlackBot")(function* (
 ) {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
 
-  return yield* workspaceSlackBot(workspace, userId);
+  return yield* workspaceSlackBot(workspace);
 });
 
 export const installSlackBot = Effect.fn("web/installSlackBot")(function* (
@@ -189,7 +186,7 @@ export const disconnectSlackBot = Effect.fn("web/disconnectSlackBot")(function* 
   const workspace = yield* managedWorkspace(userId, workspaceId);
   const txid = yield* hostedStoreOrUnavailable(deleteSlackInstallation(workspace.id));
 
-  return withTxid(yield* workspaceSlackBot(workspace, userId), txid);
+  return withTxid(yield* workspaceSlackBot(workspace), txid);
 });
 
 export const setSlackNotifications = Effect.fn("web/setSlackNotifications")(function* (
@@ -200,7 +197,7 @@ export const setSlackNotifications = Effect.fn("web/setSlackNotifications")(func
   const workspace = yield* answeredWorkspace(userId, workspaceId);
   const txid = yield* hostedStoreOrUnavailable(writeSlackNotifications(userId, notifications));
 
-  return { ...(yield* workspaceSlackBot(workspace, userId)), txid };
+  return { ...(yield* workspaceSlackBot(workspace)), txid };
 });
 
 export const setSlackDefaultRepository = Effect.fn("web/setSlackDefaultRepository")(function* (
@@ -212,7 +209,7 @@ export const setSlackDefaultRepository = Effect.fn("web/setSlackDefaultRepositor
   const reached = yield* reachedRepository(workspace.id, userId, repository);
   const txid = yield* hostedStoreOrUnavailable(writeSlackDefaultRepository(workspace.id, reached));
 
-  return withTxid(yield* workspaceSlackBot(workspace, userId), txid);
+  return withTxid(yield* workspaceSlackBot(workspace), txid);
 });
 
 export const changeSlackChannel = Effect.fn("web/changeSlackChannel")(function* (
@@ -230,7 +227,7 @@ export const changeSlackChannel = Effect.fn("web/changeSlackChannel")(function* 
       writeSlackChannelRepository(workspace.id, channelId, null),
     );
 
-    return withTxid(yield* workspaceSlackBot(workspace, userId), txid);
+    return withTxid(yield* workspaceSlackBot(workspace), txid);
   }
 
   if (change.member === true && !(yield* bot.join(channelId))) {
@@ -246,7 +243,7 @@ export const changeSlackChannel = Effect.fn("web/changeSlackChannel")(function* 
     );
   }
 
-  return withTxid(yield* workspaceSlackBot(workspace, userId), txid);
+  return withTxid(yield* workspaceSlackBot(workspace), txid);
 });
 
 export const updateSlackBot = Effect.fn("web/updateSlackBot")(function* (
@@ -332,7 +329,7 @@ export const updateSlackBot = Effect.fn("web/updateSlackBot")(function* (
     }),
   );
 
-  const answered = yield* workspaceSlackBot(workspace, userId).pipe(
+  const answered = yield* workspaceSlackBot(workspace).pipe(
     Effect.mapError(() => new SlackBotUpdateUnconfirmed()),
   );
 

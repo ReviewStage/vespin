@@ -1,5 +1,4 @@
 import type { ACCOUNT_STATUS, AccountSnapshot } from "@repo/credentials/snapshot";
-import type { Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
@@ -59,12 +58,10 @@ export function PreferencesPage({
   view,
   account,
   notifications,
-  workspaces,
 }: {
   view: SettingsRowsInput;
   account: Extract<AccountSnapshot, { status: typeof ACCOUNT_STATUS.SIGNED_IN }>;
   notifications: NotificationsControl;
-  workspaces: readonly Workspace[];
 }): React.JSX.Element {
   return (
     <>
@@ -76,7 +73,7 @@ export function PreferencesPage({
         />
       </SettingsSection>
       <AgentsSection view={view} account={account} />
-      <SoundsSection view={view} notifications={notifications} workspaces={workspaces} />
+      <SoundsSection view={view} notifications={notifications} />
     </>
   );
 }
