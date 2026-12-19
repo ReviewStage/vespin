@@ -36,6 +36,34 @@ env:
 - assertVisible: "ada/relay › #128"
 - assertNotVisible: "Copy link"
 - takeScreenshot: pull-request-chip-tapped
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true' && DYNAMIC_ISLAND != 'false'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+            pullRequestChips: "true"
+      - runFlow:
+          file: subflows/open-invite-recording.yaml
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: ".*is up for your review.*"
+      - swipe:
+          start: "78,613"
+          end: "78,614"
+          duration: 500
+      - assertVisible: "Copy link"
+      - takeScreenshot: pull-request-chip-short-hold
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "97%, 50%"
+      - assertNotVisible: "Copy link"
+      - assertNotVisible: "ada/relay › #128"
+      - assertVisible: ".*is up for your review.*"
 - launchApp:
     clearState: true
     arguments:
