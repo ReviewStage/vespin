@@ -673,7 +673,6 @@
     {
       "paths": [
         "apps/mobile/src/use-mention-offer.ts",
-        "apps/mobile/src/use-offer-pills.ts",
         "apps/mobile/src/use-skill-offer.ts",
         "apps/mobile/src/use-settled-focus.ts",
         "apps/mobile/src/mention-source.tsx",
@@ -782,7 +781,6 @@
     {
       "paths": [
         "apps/mobile/src/automations/",
-        "apps/mobile/src/app/(app)/(tabs)/(automations)/",
         "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/automations/",
         "apps/mobile/src/app/(app)/automation-editor/",
         "apps/mobile/src/screens/automation-",
@@ -900,10 +898,7 @@
       "flows": ["lists-new-above", "home-first-read", "manager-chat-new-below"]
     },
     {
-      "paths": [
-        "patches/@tanstack__db-sqlite-persistence-core",
-        "patches/@tanstack__expo-db-sqlite-persistence"
-      ],
+      "paths": ["patches/@tanstack__db-sqlite-persistence-core"],
       "flows": ["inbox"]
     },
     {
