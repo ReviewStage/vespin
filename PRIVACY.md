@@ -43,9 +43,8 @@ command output, web pages, screenshots, and answers from your integrations.
 
 ### Voice and dictation
 
-Call audio goes to OpenAI on your API key, and dictation audio on ours, which
-OpenAI keeps up to 30 days for abuse monitoring. We store no audio, only
-lengths and call transcripts, in the agent's conversation.
+Call audio goes to OpenAI on your API key, and dictation audio on ours. We
+store no audio, only lengths and call transcripts, in the agent's conversation.
 
 ### Repository and GitHub data
 
