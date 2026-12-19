@@ -11,21 +11,6 @@
   "packages/database/src/schemas/inbox.ts": ["packages/database/src/schemas/inbox-message.ts"],
   "packages/database/src/schemas/task.ts": ["packages/database/src/schemas/agent.ts"],
   "packages/panel/src/actor-ref.tsx": ["packages/panel/src/tasks/agent-ref.tsx"],
-  "packages/panel/src/desktop/agent-actions.tsx": [
-    "packages/panel/src/desktop/sidebar-sections.tsx"
-  ],
-  "packages/panel/src/desktop/agent-list-row.tsx": [
-    "packages/panel/src/desktop/agent-actions.tsx",
-    "packages/panel/src/desktop/sidebar-sections.tsx"
-  ],
-  "packages/panel/src/desktop/manager-row.tsx": ["packages/panel/src/desktop/agent-list-row.tsx"],
-  "packages/panel/src/desktop/sidebar-agent-rows.tsx": [
-    "packages/panel/src/desktop/agent-list-row.tsx",
-    "packages/panel/src/desktop/manager-row.tsx"
-  ],
-  "packages/panel/src/desktop/sidebar-sections.tsx": [
-    "packages/panel/src/desktop/sidebar-agent-rows.tsx"
-  ],
   "packages/panel/src/desktop/tab-card.tsx": [
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/tasks/agent-ref.tsx",
