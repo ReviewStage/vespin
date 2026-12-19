@@ -77,6 +77,7 @@ import {
   type RowSubmenu,
   Screen,
   SECTION_LOOK,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -113,7 +114,7 @@ import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { DETAIL_ROOT } from "../menu-commands/window-back.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
-import { useAfterPushTransition } from "../push-stood.js";
+import { usePushStood } from "../push-stood.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
   type SearchFound,
@@ -1036,20 +1037,21 @@ function SearchStackScreen(words: SearchWords) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
+  const rail = useSideRail();
   const router = useRouter();
   const pushed = useOwnTab() !== IOS_TAB.SEARCH;
   const focused = useIsFocused();
-  const ready = useAfterPushTransition();
+  const stood = usePushStood();
   const opened = useRef(false);
   const begun = useSearchTabBegun(pushed);
   const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
   useEffect(() => {
-    if (APP_SIDEBAR || !focused || !ready || opened.current) return;
+    if (APP_SIDEBAR || !focused || !stood || opened.current) return;
     opened.current = true;
     field.focusOnce();
-  }, [field, focused, ready]);
+  }, [field, focused, stood]);
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
     [SEARCH_FOCUS_PARAM]?: string;
@@ -1067,7 +1069,9 @@ function SearchStackScreen(words: SearchWords) {
       <Stack.Screen options={{ title: SEARCH_TITLE }}>
         <Stack.SearchBar
           ref={field}
-          {...(regular ? { placement: "stacked" } : { hideNavigationBar: false })}
+          {...(regular
+            ? { placement: "stacked" }
+            : { hideNavigationBar: false, ...(rail && { placement: "stacked" }) })}
           placeholder={placeholder}
           onChangeText={(event) => setQuery(event.nativeEvent.text)}
           onSearchButtonPress={() => {
