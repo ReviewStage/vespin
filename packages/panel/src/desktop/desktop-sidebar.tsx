@@ -1,7 +1,6 @@
 import type { AccountSnapshot } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -96,18 +95,14 @@ import {
   useStepRouting,
 } from "../places/window-steps.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
-import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
-import { useFailedRuns } from "../tasks/use-inbox-slices.js";
 import { type Pins, usePins } from "../tasks/use-pin-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { runningRuns } from "./automation-runs-tab.js";
-import { useFailedRunsMark } from "./failed-runs.js";
 import { type FoldedGroups, useFoldedGroups } from "./folded-groups.js";
 import { type HoverPane, useHoverPane } from "./hover-pane.js";
 import { MacResourcesButton } from "./mac-resources.js";
@@ -344,7 +339,6 @@ function SidebarMoreRow({
   inDrafts,
   inTasks,
   inAutomations,
-  failed,
   running,
   disabled,
   onDrafts,
@@ -357,7 +351,6 @@ function SidebarMoreRow({
   inDrafts: boolean;
   inTasks: boolean;
   inAutomations: boolean;
-  failed: boolean;
   running: number;
   disabled: boolean;
   onDrafts: () => void;
@@ -408,7 +401,6 @@ function SidebarMoreRow({
         icon={<EllipsisIcon />}
         current={inDrafts || inTasks || inAutomations ? NAV_CURRENT.PAGE : undefined}
         count={{ value: drafts, noun: DRAFTS_NOUN }}
-        mark={failed ? stateEndMark(GLYPH_STATE.FAILED, false) : undefined}
         disabled={disabled}
         onPointerEnter={preload}
         menu={menu.trigger(dropBelowStart)}
@@ -648,10 +640,6 @@ function SidebarColumn({
 
   const automationsOpen = useAutomationsPlaceOf((standing) => standing.open);
 
-  const automationOpen = useAutomationsPlaceOf(({ open, place: page }) =>
-    open && page.kind === AUTOMATIONS_PAGE.EDIT ? page.automationId : undefined,
-  );
-
   const inAdmin = place === ROUTED_PLACE.ADMIN;
   const inInbox = onTasks && !inAdmin && place === ROUTED_PLACE.INBOX;
   const inAutomations = onTasks && automationsOpen;
@@ -664,15 +652,6 @@ function SidebarColumn({
   );
 
   const automationsRunning = runningRuns(workspaceRuns);
-  const failedRuns = useFailedRuns();
-
-  const automationFailed = useFailedRunsMark(
-    failedRuns,
-    tasks.workspace?.id,
-    onTasks ? automationOpen : undefined,
-    sidebar.staged,
-  );
-
   const inSearch = onTasks && !inAdmin && place === ROUTED_PLACE.SEARCH;
 
   const standingIn =
@@ -902,7 +881,6 @@ function SidebarColumn({
           onDrafts={placeDoors.onDrafts}
           inTasks={inBoard}
           inAutomations={inAutomations}
-          failed={automationFailed}
           running={automationsRunning}
           disabled={!tasks.signedIn}
           onTasks={placeDoors.onBoard}
