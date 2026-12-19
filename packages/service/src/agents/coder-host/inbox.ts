@@ -13,6 +13,7 @@ import { descriptionAttachmentOf } from "@repo/features/description-attachment-l
 import {
   inboxAttachmentOf,
   inboxSandboxPicturePaths,
+  unclosedPictureEmbeds,
   withoutSandboxPictures,
 } from "@repo/features/inbox-attachment-link";
 import {
@@ -457,6 +458,20 @@ const PICTURE_REFUSALS: SandboxImageRefusals = {
 
 const KEPT_TOO_LARGE = `names a picture by id larger than ${MAX_PDF_MB} MB, or a video or a sound clip larger than ${MAX_VIDEO_MB} MB, the most a post holds; render it smaller, or record a shorter flow or clip:`;
 
+const MAX_UNCLOSED_NAMED = 3;
+
+const UNCLOSED_EMBED = String.raw`embed does not close, so readers would see its raw text; inside a caption, write a double quote as \" or use single quotes, such as "Typing \"merge\"" or "Typing 'merge'"`;
+
+function unclosedRefusal(lead: string, embeds: readonly string[]): string {
+  const [only] = embeds;
+
+  if (embeds.length === 1 && only !== undefined) {
+    return `${lead} a picture ${UNCLOSED_EMBED}: ${only}`;
+  }
+
+  return `${lead} a picture ${UNCLOSED_EMBED}; fix each such embed and call again:${embeds.map((embed) => `\n- ${embed}`).join("")}`;
+}
+
 const UNDRAWN_PDF =
   "names a PDF, which a chat message does not draw; draw a picture of it instead:";
 
@@ -858,6 +873,12 @@ export function bodyFiles(
         `${terms.lead} a message draws at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} pictures.`,
       ),
     );
+  }
+
+  const unclosed = unclosedPictureEmbeds(body, MAX_UNCLOSED_NAMED);
+
+  if (unclosed.length > 0) {
+    return Effect.succeed(Result.fail(unclosedRefusal(terms.lead, unclosed)));
   }
 
   return Effect.gen(function* () {
