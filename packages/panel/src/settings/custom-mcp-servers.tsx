@@ -187,7 +187,7 @@ function AddMcpServerDialog({
 
       if (!answer.added) {
         const refused = addRefusal(answer.reason, request.auth);
-        const error = refusedShown(refused.words, FAILURE_SURFACE.CUSTOM_MCP_SERVER_ADD);
+        const error = inputProblem(refused.words);
 
         if (error !== undefined) setRefusal({ field: refused.field, words: refused.words, error });
 

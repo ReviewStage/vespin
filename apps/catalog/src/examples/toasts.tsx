@@ -208,13 +208,13 @@ const FAILED: readonly CatalogNotice[] = [
   {
     id: "unstopped",
     tone: STATUS_TONE.DANGER,
-    words: "The agent could not be stopped.",
+    words: "Couldn't stop the agent.",
     copy: FAILURE_COPY,
   },
   {
     id: "unsaved",
     tone: STATUS_TONE.DANGER,
-    words: "Your description edits could not be saved.",
+    words: "Couldn't save your description edits.",
     action: { label: "Try again" },
     copy: FAILURE_COPY,
   },
@@ -233,7 +233,7 @@ function Failures(): React.JSX.Element {
 const SAYING = {
   [STATUS_TONE.WORKING]: "Adding to the description…",
   [STATUS_TONE.COMPLETE]: "Added to the description",
-  [STATUS_TONE.DANGER]: "The description could not be saved.",
+  [STATUS_TONE.DANGER]: "Couldn't save the description.",
 } as const;
 
 type Outcome = keyof typeof SAYING;

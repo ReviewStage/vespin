@@ -21,10 +21,10 @@ type DictationPhase = (typeof DICTATION_PHASE)[keyof typeof DICTATION_PHASE];
 
 const DICTATION_NOTE = {
   MICROPHONE_DENIED: `${PRODUCT_NAME} cannot use the microphone. Allow it in System Settings › Privacy & Security › Microphone.`,
-  MICROPHONE_FAILED: "The microphone could not be opened.",
+  MICROPHONE_FAILED: "Couldn't open the microphone.",
   BOX_FULL: "There is no room for the dictated words.",
   NO_WORDS: "No words were heard.",
-  FAILED: "The recording could not be transcribed. Try again.",
+  FAILED: "Couldn't transcribe the recording.",
 } as const;
 
 const RECORDING_TYPE = `${DICTATION_AUDIO_TYPE};codecs=opus`;

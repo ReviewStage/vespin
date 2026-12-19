@@ -22,7 +22,7 @@ const ADMIN_WRITE = {
   SIGN_OUT: "sign-out",
 } as const;
 
-const FAVORITE_FAILED = "The favorite could not be saved. Try again.";
+const FAVORITE_FAILED = "Couldn't save the favorite.";
 
 const ADMIN_READ_OPTIONS = { retry: false } as const;
 

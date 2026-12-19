@@ -131,7 +131,7 @@ export const CREDENTIAL_WORDS = {
   REFRESH_USAGE: "Refresh usage",
   REFRESHING_USAGE: "Refreshing usage…",
   USAGE_REFRESHED: "Usage refreshed",
-  REFRESH_USAGE_FAILED: "Couldn't refresh usage. Try again.",
+  REFRESH_USAGE_FAILED: "Couldn't refresh usage.",
   AT_LIMIT: "At its limit",
   BACK_AT: "back at",
   RENAME: "Rename",

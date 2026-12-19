@@ -94,8 +94,8 @@ const CHANGED_WORDS = {
 } as const satisfies Record<UndoWay, string>;
 
 const REFUSED_WORDS = {
-  [UNDO_WAY.UNDO]: "The change could not be undone. Try again.",
-  [UNDO_WAY.REDO]: "The change could not be redone. Try again.",
+  [UNDO_WAY.UNDO]: "Couldn't undo the change.",
+  [UNDO_WAY.REDO]: "Couldn't redo the change.",
 } as const satisfies Record<UndoWay, string>;
 
 const EMPTY_LINE: UndoLine = { undo: [], redo: [] };

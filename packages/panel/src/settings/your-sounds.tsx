@@ -89,8 +89,8 @@ const SOUND_WORDS = {
   LIST: "Your sounds",
   NOT_ADDED: "Your sound could not be added.",
   NOT_REMOVED: "Your sound could not be removed.",
-  NOT_RENAMED: "Your sound could not be renamed.",
-  NOT_CHOSEN: "Your sound could not be chosen.",
+  NOT_RENAMED: "Couldn't rename your sound.",
+  NOT_CHOSEN: "Couldn't choose your sound.",
 } as const;
 
 const SOUND_ACT = {
