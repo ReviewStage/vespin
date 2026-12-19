@@ -75,3 +75,21 @@ export function settlePageComment(ask: PageCommentAsk): void {
 export function usePageCommentAsk(pageId: string): PageCommentAsk | undefined {
   return comments.use(pageId);
 }
+
+export interface PageVersionAsk extends PageAsk {
+  readonly version: number;
+}
+
+const versions = pageAsks<PageVersionAsk>();
+
+export function askPageVersion(pageId: string, version: number): void {
+  versions.ask({ pageId, version });
+}
+
+export function settlePageVersion(ask: PageVersionAsk): void {
+  versions.settle(ask);
+}
+
+export function usePageVersionAsk(pageId: string): PageVersionAsk | undefined {
+  return versions.use(pageId);
+}

@@ -23,6 +23,7 @@ import { appPlatform } from "../app-platform.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useInboxPictureThumb } from "./inbox-pictures.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
+import { askPageVersion } from "./page-section-ask.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { useOpenLink, useOpenPlace } from "./use-open-link.js";
 
@@ -149,8 +150,10 @@ export function OptionCardMedia({ option }: { option: InboxOption }): React.JSX.
   const doors: PieceDoors = {
     openers,
     openLink,
-    openPage: (page) =>
-      openPlace?.({ kind: LINK_DESTINATION.PAGE, ...page.place, pageId: page.pageId }),
+    openPage: (page) => {
+      askPageVersion(page.pageId, page.version);
+      openPlace?.({ kind: LINK_DESTINATION.PAGE, ...page.place, pageId: page.pageId });
+    },
   };
 
   const pieces = knownOptionMedia(option).map((piece, at) => pieceOf(option, piece, at, doors));
