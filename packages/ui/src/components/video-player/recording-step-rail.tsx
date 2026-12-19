@@ -1,3 +1,9 @@
+import {
+  activeStepIndex,
+  groupRecordingMarks,
+  type IndexedRecordingStep,
+  recordingSteps,
+} from "@repo/features/recording-marks";
 import { playheadText } from "@repo/features/time-format";
 import { useMemo } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
@@ -20,19 +26,21 @@ import {
 import { MARK_STRIP_LOOK, MarkStrip } from "../mark-strip/mark-strip.js";
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import {
-  activeStepIndex,
   chapterCommentCounts,
-  groupRecordingMarks,
-  type IndexedRecordingStep,
   RECORDING_COMMENT_NOUN,
+  type RecordingChapterMark,
   type RecordingMark,
+  type RecordingStepMark,
   recordingChapters,
-  recordingSteps,
 } from "./recording-marks.js";
 
 const NO_COMMENTS: readonly number[] = [];
 
 const RAIL_LABEL = "Recording steps";
+
+function chapterTitle(chapter: RecordingChapterMark): string {
+  return chapter.title;
+}
 
 export const RECORDING_STEP_RAIL_VIEW = {
   EXPANDED: "expanded",
@@ -49,7 +57,7 @@ function StepRows({
   onSeek,
 }: {
   label: string;
-  steps: readonly IndexedRecordingStep[];
+  steps: readonly IndexedRecordingStep<RecordingStepMark>[];
   active: number;
   onSeek: (timeMs: number) => void;
 }): React.JSX.Element {
@@ -94,7 +102,7 @@ export function RecordingStepRail({
   commentTimesMs?: readonly number[] | undefined;
 }): React.JSX.Element {
   const steps = useMemo(() => recordingSteps(marks), [marks]);
-  const groups = useMemo(() => groupRecordingMarks(marks), [marks]);
+  const groups = useMemo(() => groupRecordingMarks(marks, chapterTitle), [marks]);
 
   const comments = useMemo(
     () => chapterCommentCounts(recordingChapters(marks), commentTimesMs),
