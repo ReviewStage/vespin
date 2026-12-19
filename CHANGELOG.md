@@ -175,6 +175,8 @@ Search messages across chats, threads, and tasks from the new Search page or the
 [#15169](https://github.com/ReviewStage/vespin/pull/15169)
 [#15173](https://github.com/ReviewStage/vespin/pull/15173)
 
+![The Search page with invite link typed and Best match chosen: under Manager chat · Release manager, Dean Stratakos's own message comes first, then the Release manager's reply; under Inbox · Who may withdraw a pending invite?, Dean's answer comes before the Add teammate invitations agent's; then the task ACME-46 Expire invite links after 7 days, each match highlighted in its snippet](apps/web/public/changelog/0.64.0/message-search.png)
+
 ### Comment reviews, unread tracking, and edit history
 
 Comment on any picture or standalone Page, batch picture comments into a single
