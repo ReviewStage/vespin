@@ -611,7 +611,9 @@ function launchFingerprint(
     ...credentialEnv(credential.credentials ?? []),
   }).sort(([one], [other]) => one.localeCompare(other));
 
-  const names = integrations.map((each) => each.name).sort();
+  const names = integrations
+    .map(({ name, url }) => [name, url] as const)
+    .sort(([one], [other]) => one.localeCompare(other));
 
   const asks = mode === AGENT_PERMISSION_MODE.FULL_ACCESS ? undefined : mode;
 
