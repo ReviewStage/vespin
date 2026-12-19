@@ -7,24 +7,17 @@ import {
   MANAGER_MEMORY_WORDS,
   MEMORY_ACT,
   MEMORY_EDITOR_WORDS,
+  MEMORY_LIST_CAPTION,
   MEMORY_PAGE_WORDS,
   MEMORY_SAVED_WORDS,
   MEMORY_SCOPE,
   MEMORY_UNRECALLED_WORDS,
-  MEMORY_VIEW,
-  MEMORY_VIEW_CAPTION,
-  MEMORY_VIEW_EMPTY,
-  MEMORY_VIEW_WORDS,
-  MEMORY_VIEWS,
-  type MemoryView,
-  memoriesInView,
+  memoriesByUse,
   memorySaveRefusal,
   recallsText,
-  selectAllWords,
 } from "@repo/features/memory-settings-words";
 import { MEMORY_BOUNDS, type MemorySummary } from "@repo/features/memory-wire";
 import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mention-link";
-import { formatCount } from "@repo/features/number-format";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -41,9 +34,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
   Button,
-  CHOICE_BAR_LOOK,
   Checkbox,
-  ChoiceBar,
   CONFIRM_LOSS,
   ConfirmDialog,
   DIALOG_SIZE,
@@ -135,8 +126,6 @@ const PAGE_LINE = {
 } as const;
 
 const KEPT_BY = "Saved by";
-
-const VIEWS_LABEL = "Views";
 
 const MEMORY_ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
@@ -670,15 +659,7 @@ function MemoryList({
   const agents = useKnownNames().agents;
   const copy = useCopyToast();
   const regionId = useId();
-  const panelId = useId();
 
-  const tabIds = {
-    [MEMORY_VIEW.ALL]: useId(),
-    [MEMORY_VIEW.NEW]: useId(),
-    [MEMORY_VIEW.UNUSED]: useId(),
-  };
-
-  const [view, setView] = useState<MemoryView>(MEMORY_VIEW.ALL);
   const [query, setQuery] = useState("");
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -704,16 +685,10 @@ function MemoryList({
   );
 
   const byId = new Map(narrowed.map((each) => [each.memory.id, each]));
-  const now = Date.now();
 
-  const inView = (each: MemoryView) =>
-    memoriesInView(
-      narrowed.map(({ memory }) => memory),
-      each,
-      now,
-    ).flatMap((memory) => byId.get(memory.id) ?? []);
-
-  const listed = inView(view);
+  const listed = memoriesByUse(narrowed.map(({ memory }) => memory)).flatMap(
+    (memory) => byId.get(memory.id) ?? [],
+  );
 
   const drawn = new Set(listed.map((each) => each.memory.id));
   const standing: ReadonlySet<string> = new Set([...selected].filter((id) => drawn.has(id)));
@@ -774,12 +749,6 @@ function MemoryList({
     setKept(new Set());
   };
 
-  const viewItems = MEMORY_VIEWS.map((each) => ({
-    value: each,
-    label: MEMORY_VIEW_WORDS[each],
-    count: formatCount(inView(each).length),
-  }));
-
   const keepers = keepersOf(searched);
 
   const rowMenu = (row: ShownMemory): MemoryMenu => {
@@ -822,63 +791,39 @@ function MemoryList({
             <PeopleFilter field={KEPT_BY} people={keepers} kept={kept} onKept={setKept} />
           </SearchLine>
           <PeopleFilterChips field={KEPT_BY} people={keepersOf(all)} kept={kept} onKept={setKept} />
-          {memories.length === 0 ? null : (
-            <Inline justify={JUSTIFY.BETWEEN}>
-              <ChoiceBar
-                label={VIEWS_LABEL}
-                items={viewItems}
-                value={view}
-                look={CHOICE_BAR_LOOK.SEGMENTED}
-                panels={(each) => ({ tab: tabIds[each], panel: panelId })}
-                onChange={setView}
-              />
-              {view === MEMORY_VIEW.UNUSED && listed.length > 1 ? (
-                <Button
-                  variant={BUTTON_VARIANT.OUTLINE}
-                  onClick={() => setSelected(new Set(listed.map((each) => each.memory.id)))}
-                >
-                  {selectAllWords(listed.length)}
-                </Button>
-              ) : null}
-            </Inline>
-          )}
           {listed.length === 0 ? null : (
             <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {MEMORY_VIEW_CAPTION[view]}
+              {MEMORY_LIST_CAPTION}
             </Text>
           )}
         </Stack>
-        <div id={panelId} role="tabpanel" aria-labelledby={tabIds[view]}>
-          {listed.length === 0 ? (
-            <NothingShown
-              narrowed={narrowed.length === 0 && (found.length > 0 || kept.size > 0)}
-              empty={
-                memories.length > 0
-                  ? MEMORY_VIEW_EMPTY[view]
-                  : scope.kind === MEMORY_SCOPE.MANAGER
-                    ? MANAGER_MEMORY_WORDS.EMPTY
-                    : MEMORY_VIEW_EMPTY[MEMORY_VIEW.ALL]
-              }
-              onClear={clear}
-            />
-          ) : (
-            <div id={regionId}>
-              <SettingsSection>
-                {listed.map((each) => (
-                  <MemoryRow
-                    key={each.memory.id}
-                    shown={each}
-                    found={found}
-                    chosen={standing.has(each.memory.id)}
-                    onChoose={() => setSelected(toggled(standing, each.memory.id))}
-                    menu={rowMenu(each)}
-                    workspaceStep={workspaceStep}
-                  />
-                ))}
-              </SettingsSection>
-            </div>
-          )}
-        </div>
+        {listed.length === 0 ? (
+          <NothingShown
+            narrowed={narrowed.length === 0 && (found.length > 0 || kept.size > 0)}
+            empty={
+              scope.kind === MEMORY_SCOPE.MANAGER
+                ? MANAGER_MEMORY_WORDS.EMPTY
+                : MEMORY_PAGE_WORDS.EMPTY
+            }
+            onClear={clear}
+          />
+        ) : (
+          <div id={regionId}>
+            <SettingsSection>
+              {listed.map((each) => (
+                <MemoryRow
+                  key={each.memory.id}
+                  shown={each}
+                  found={found}
+                  chosen={standing.has(each.memory.id)}
+                  onChoose={() => setSelected(toggled(standing, each.memory.id))}
+                  menu={rowMenu(each)}
+                  workspaceStep={workspaceStep}
+                />
+              ))}
+            </SettingsSection>
+          </div>
+        )}
       </Stack>
       <div className={SELECTION_FOOT}>
         <SelectionBar count={chosen.length} acts={acts} onClear={unchoose} controls={regionId} />
