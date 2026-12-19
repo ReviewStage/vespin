@@ -145,6 +145,7 @@ import {
   type VoiceSessionAnswerView,
   type VoiceSessionParams,
 } from "./agent-view.js";
+import type { AgentViewersAnswerView } from "./agent-viewers-view.js";
 import {
   AGENT_LIST_ARCHIVED,
   AGENT_LIST_QUERY,
@@ -1640,6 +1641,10 @@ export class HostedAgentClient {
     agentId: string,
   ): Effect.Effect<AgentFollowersAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agentFollowers.list, { id: agentId });
+  }
+
+  viewers(agentId: string): Effect.Effect<AgentViewersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.agentViewers.view, { id: agentId });
   }
 
   follow(
