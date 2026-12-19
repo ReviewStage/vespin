@@ -1,4 +1,4 @@
-import { pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
@@ -14,5 +14,8 @@ export const agentViewer = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     seenAt: timestamptz("seen_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.agentId, table.userId] })],
+  (table) => [
+    primaryKey({ columns: [table.agentId, table.userId] }),
+    index("agent_viewer_user").on(table.userId, table.seenAt),
+  ],
 );
