@@ -893,7 +893,7 @@ export const agentDelegationSync = defineSyncTable(agentDelegationTable, {
   ],
 });
 
-export const workspacePreferenceSync = defineSyncTable(workspacePreference, {
+const workspacePreferenceSync = defineSyncTable(workspacePreference, {
   topics: [{ kind: TOPIC.WORKSPACE, column: workspacePreference.organizationId }],
   log: LOG.EVERY,
 });

@@ -1,5 +1,4 @@
 import { renameWorkspace, setWorkspaceLogo } from "@repo/database/models/organization-store";
-import { setWorkspacePullRequestFooter } from "@repo/database/models/workspace-preference-store";
 import { setWorkspaceSlug } from "@repo/database/models/workspace-slug-store";
 import {
   WORKSPACE_SLUG_PROBLEM,
@@ -7,7 +6,7 @@ import {
   workspaceSlugProblemOf,
 } from "@repo/features/workspace-wire";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import { SERVER_WORKSPACE_MEMBER_ACTION, workspaceRenamed } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -76,17 +75,8 @@ export const workspaceRename = Effect.fn("web/workspaceRename")(function* (
 });
 
 export const workspacePullRequestFooterSet = Effect.fn("web/workspacePullRequestFooterSet")(
-  function* (userId: string, workspaceId: string, on: boolean) {
+  function* (userId: string, workspaceId: string) {
     const workspace = yield* managedWorkspace(userId, workspaceId);
-    const now = new Date(yield* Clock.currentTimeMillis);
-    yield* hostedStoreOrUnavailable(
-      setWorkspacePullRequestFooter({ organizationId: workspace.id, on, changedBy: userId, now }),
-    );
-    yield* settleWorkspaceSetupAsks(
-      userId,
-      workspace.id,
-      SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
-    );
 
     return { workspace: yield* answeredWorkspace(userId, workspace.id) };
   },

@@ -120,7 +120,7 @@ export const MANAGER_COVERAGE = {
   [AGENT_TOOL.SETTINGS]: {
     procedures: {
       account: ["preferences", "writePreferences"],
-      workspaces: ["rename", "setSlug", "setPullRequestFooter", "setExperiment"],
+      workspaces: ["rename", "setSlug", "setExperiment"],
       workspaceSandboxSize: ["read", "put"],
       integrations: ["statuses", "connect"],
       github: ["connection"],
@@ -128,7 +128,6 @@ export const MANAGER_COVERAGE = {
     rows: [
       SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
       SETTINGS_SEARCH_ROW.WORKSPACE_SLUG,
-      SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
       SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX,
       SETTINGS_SEARCH_ROW.API_KEY_ANTHROPIC,
       SETTINGS_SEARCH_ROW.API_KEY_OPENAI,
@@ -552,6 +551,7 @@ export const MANAGER_EXCLUSIONS = {
     transfer: DESTRUCTIVE,
     leave: DESTRUCTIVE,
     delete: DESTRUCTIVE,
+    setPullRequestFooter: RETIRED,
   },
 } as const satisfies ManagerExclusions;
 

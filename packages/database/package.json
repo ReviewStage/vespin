@@ -156,7 +156,6 @@
     "./models/custom-mcp-server-store": "./src/models/custom-mcp-server-store.js",
     "./models/workspace-sandbox-script-store": "./src/models/workspace-sandbox-script-store.js",
     "./models/workspace-sandbox-script-run-store": "./src/models/workspace-sandbox-script-run-store.js",
-    "./models/workspace-preference-store": "./src/models/workspace-preference-store.js",
     "./models/workspace-sandbox-provider-store": "./src/models/workspace-sandbox-provider-store.js",
     "./models/workspace-sandbox-size-store": "./src/models/workspace-sandbox-size-store.js",
     "./models/workspace-store": "./src/models/workspace-store.js",

@@ -2,7 +2,6 @@ import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { PULL_REQUEST_FOOTER_WORDS } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { SETTING_SECTION } from "@repo/settings";
 import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
@@ -107,7 +106,6 @@ function accountDrawn(input: SettingsSearchInput): boolean {
 export const SECTION = {
   MEMBERS: SETTINGS_SECTION.MEMBERS,
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
-  WORKSPACE_PULL_REQUESTS: SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CHANNELS: "workspace-slack-channels",
   SLACK_CONFIG_TOKENS: "slack-config-tokens",
@@ -196,13 +194,6 @@ const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.WORKSPACE,
     head: WORKSPACE_CONNECTIONS_HEADING,
     words: "integrations GitHub repositories connect choose manage disconnect organization",
-    drawn: workspaceShown,
-  },
-  [SECTION.WORKSPACE_PULL_REQUESTS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.WORKSPACE,
-    head: PULL_REQUEST_FOOTER_WORDS.HEADING,
-    words: "footer started from agent requested by description GitHub",
     drawn: workspaceShown,
   },
   [SECTION.GITHUB_ACCOUNTS]: {
