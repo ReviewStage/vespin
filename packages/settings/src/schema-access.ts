@@ -11,6 +11,7 @@ import type {
   SettingGuardResult,
   SettingOption,
   SettingSection,
+  SettingSwitch,
   SettingsPage,
   SettingsResetScope,
   SettingsVisibility,
@@ -325,7 +326,12 @@ export interface SettingsRowsInput extends SettingsVisibility {
 interface SchemaSettingRow {
   field: AppSettingField;
   entry: DescribedSetting;
-  control?: { value: string; options: readonly SettingOption[]; search?: string | undefined };
+  control?: {
+    value: string;
+    options: readonly SettingOption[];
+    search?: string | undefined;
+    switch?: SettingSwitch | undefined;
+  };
 }
 
 function settingControl(field: AppSettingField): SettingControl<StoredSettingValue> | undefined {
@@ -377,6 +383,7 @@ export function settingRowsDrawnForPage(
               value: control.value(stored),
               options: control.options(view),
               search: control.search,
+              switch: control.switch,
             },
           }
         : undefined),

@@ -140,6 +140,7 @@ export {
   SETTINGS_RESET_SCOPE,
   type SettingSection,
   type SettingSideEffectId,
+  type SettingSwitch,
   type SettingsPage,
   type SettingTier,
 } from "./schema.js";
