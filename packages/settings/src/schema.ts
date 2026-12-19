@@ -294,8 +294,7 @@ export const APP_SETTING_SCHEMA = {
   voice: choiceSetting({
     field: "voice",
     id: APP_SETTING_ID.VOICE,
-    label: "Voice",
-    detail: "A new voice applies on the next call.",
+    label: "Default voice",
     values: OFFERED_VOICE_LIST,
     token: (voice) => voice,
     optionLabel: voiceOptionLabel,
@@ -444,7 +443,7 @@ export const APP_SETTING_SCHEMA = {
     guard: (value: UnparsedWireValue) => optional(value, isPermissionMode),
     default: PERMISSION_MODE_DEFAULT,
     page: SETTINGS_PAGE.AGENTS,
-    section: SETTING_SECTION.NEW_AGENTS,
+    section: SETTING_SECTION.AGENT_PREFERENCES,
     order: 100,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.ASK,

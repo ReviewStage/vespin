@@ -138,7 +138,9 @@ export const SECTION = {
   PREFERENCES_AGENTS: "preferences-agents",
   PRIVACY: "privacy",
   MANAGERS: "managers",
-  NEW_AGENTS: "new-agents",
+  AGENT_PREFERENCES: "agent-preferences",
+  PROVIDERS: "providers",
+  VOICE: "voice",
   ALWAYS_ALLOWED: SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
   PERMISSIONS: "permissions",
   NOTIFICATIONS: "notifications",
@@ -331,10 +333,23 @@ const SETTINGS_SECTIONS = {
     rows: SECTION_ROWS.SCHEMA,
     head: "Managers",
   },
-  [SECTION.NEW_AGENTS]: {
+  [SECTION.AGENT_PREFERENCES]: {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.SCHEMA,
-    head: "New agents",
+    head: "Preferences",
+  },
+  [SECTION.PROVIDERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.AGENTS,
+    head: "Providers",
+    words:
+      "providers harness harnesses claude codex gemini cursor api key keys plan subscription sign in",
+    drawn: () => true,
+  },
+  [SECTION.VOICE]: {
+    found: SECTION_FOUND.ROWS,
+    rows: SECTION_ROWS.SCHEMA,
+    head: "Voice",
   },
   [SECTION.ALWAYS_ALLOWED]: {
     found: SECTION_FOUND.HEAD,

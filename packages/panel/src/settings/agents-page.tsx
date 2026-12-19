@@ -53,6 +53,7 @@ import {
   ChoiceBar,
   HarnessMark,
   SavedTick,
+  SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
   SettingsLine,
   SettingsRow,
@@ -106,6 +107,8 @@ const DEFAULT_SKELETON: readonly SettingsRowSkeletonLayout[] = [
 ];
 
 const FAST_ACCESS_WORD = "Request access";
+
+const PROVIDERS_CAPTION = "Plans and API keys are used in the order listed.";
 
 function choiceRefused<Answer extends object>(answer: Answer): string | undefined {
   return "failure" in answer ? PAGE_LINE.WRITE_FAILED : undefined;
@@ -360,7 +363,7 @@ function AgentsSection({
   const onRetryModels = useCallback(() => retryModels(), [retryModels]);
 
   return (
-    <SettingsSection {...settingsSectionHead(SECTION.NEW_AGENTS)}>
+    <SettingsSection {...settingsSectionHead(SECTION.AGENT_PREFERENCES)}>
       {!signedIn ? (
         <SettingsLine>{PAGE_LINE.SIGNED_OUT}</SettingsLine>
       ) : drawn.choice !== undefined && (models !== undefined || modelsFailed) ? (
@@ -384,7 +387,7 @@ function AgentsSection({
       {signedIn && view !== undefined ? (
         <SchemaSettingRows
           page={SCHEMA_SETTINGS_PAGE.AGENTS}
-          section={SETTING_SECTION.NEW_AGENTS}
+          section={SETTING_SECTION.AGENT_PREFERENCES}
           view={view}
           icons={modeGlyph}
         />
@@ -421,10 +424,16 @@ export function AgentsPage({
 
   return (
     <>
-      <AgentAuthSection signedIn={signedIn} onKeys={onKeys} />
+      <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
+      <SettingsSection
+        {...settingsSectionHead(SECTION.PROVIDERS)}
+        caption={PROVIDERS_CAPTION}
+        frame={SETTINGS_SECTION_FRAME.NONE}
+      >
+        <AgentAuthSection signedIn={signedIn} onKeys={onKeys} />
+      </SettingsSection>
       {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
       {signedIn && view !== undefined ? <ManagersSection view={view} /> : null}
-      <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
       {signedIn ? <AlwaysAllowedSection /> : null}
     </>
   );

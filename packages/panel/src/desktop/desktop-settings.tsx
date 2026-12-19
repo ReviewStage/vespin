@@ -95,8 +95,6 @@ export interface SettingsStep {
 
 function pageDescription(view: SettingsView): ReactNode {
   switch (view) {
-    case SETTINGS_VIEW.AGENTS:
-      return <ReplayUnmask>Plans and API keys are used in the order listed.</ReplayUnmask>;
     case SETTINGS_VIEW.CONNECTED_ACCOUNTS:
       return <ReplayUnmask>Apps your agents can use.</ReplayUnmask>;
     case SETTINGS_VIEW.THIS_MAC:
