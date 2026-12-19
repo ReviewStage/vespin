@@ -99,8 +99,6 @@ function pageDescription(view: SettingsView): ReactNode {
       return <ReplayUnmask>Plans and API keys are used in the order listed.</ReplayUnmask>;
     case SETTINGS_VIEW.CONNECTED_ACCOUNTS:
       return <ReplayUnmask>Apps your agents can use.</ReplayUnmask>;
-    case SETTINGS_VIEW.HOSTS:
-      return <ReplayUnmask>Macs and servers that run your agents and their commands.</ReplayUnmask>;
     case SETTINGS_VIEW.THIS_MAC:
       return (
         <ReplayUnmask>
