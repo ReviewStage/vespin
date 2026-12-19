@@ -1,3 +1,4 @@
+import AVKit
 import ExpoModulesCore
 import ExpoUI
 import SwiftUI
@@ -32,14 +33,21 @@ internal enum ReplayChrome {
   static func start() {
     guard !started else { return }
     started = true
-    let originalSelector = #selector(UIView.didMoveToWindow)
-    let markedSelector = #selector(UILabel.vespinReplayChromeDidMoveToWindow)
+    exchange(UILabel.self, #selector(UIView.didMoveToWindow), #selector(UILabel.vespinReplayChromeDidMoveToWindow))
+    exchange(
+      AVPlayerViewController.self,
+      #selector(UIViewController.viewDidLoad),
+      #selector(AVPlayerViewController.vespinReplayPrivateViewDidLoad)
+    )
+  }
+
+  private static func exchange(_ type: AnyClass, _ originalSelector: Selector, _ markedSelector: Selector) {
     guard
-      let original = class_getInstanceMethod(UILabel.self, originalSelector),
-      let marked = class_getInstanceMethod(UILabel.self, markedSelector)
+      let original = class_getInstanceMethod(type, originalSelector),
+      let marked = class_getInstanceMethod(type, markedSelector)
     else { return }
-    if class_addMethod(UILabel.self, originalSelector, method_getImplementation(marked), method_getTypeEncoding(marked)) {
-      class_replaceMethod(UILabel.self, markedSelector, method_getImplementation(original), method_getTypeEncoding(original))
+    if class_addMethod(type, originalSelector, method_getImplementation(marked), method_getTypeEncoding(marked)) {
+      class_replaceMethod(type, markedSelector, method_getImplementation(original), method_getTypeEncoding(original))
     } else {
       method_exchangeImplementations(original, marked)
     }
@@ -86,5 +94,12 @@ extension UILabel {
     if window != nil {
       ReplayChrome.mark(self)
     }
+  }
+}
+
+extension AVPlayerViewController {
+  @objc func vespinReplayPrivateViewDidLoad() {
+    vespinReplayPrivateViewDidLoad()
+    view.accessibilityIdentifier = ReplayPrivateModifier.noCapture
   }
 }

@@ -70,11 +70,11 @@ function followReplay(posthog: PostHog, accountId: string | undefined): void {
     return;
   }
 
+  if (identified !== undefined && identified !== accountId) posthog.reset();
   void posthog.optIn();
 
   if (identified === accountId) return;
 
-  if (identified !== undefined) posthog.reset();
   identified = accountId;
   posthog.identify(accountId);
 }
