@@ -74,6 +74,7 @@ export function useSetupSettings(
       if (link.workspaceId !== undefined && destined === undefined) return undefined;
 
       const workspace = destined ?? chosen;
+
       const provider =
         link.sub !== undefined && !isRepositorySubPage(link.sub)
           ? link.sub
