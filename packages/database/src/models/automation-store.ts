@@ -36,6 +36,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   gte,
   inArray,
   isNotNull,
@@ -253,13 +254,32 @@ function memberOfAutomationWorkspace(
   );
 }
 
+const laterRun = alias(automationRun, "later_run");
+
 export function failedRunToldTo(userId: string): SQL | undefined {
-  return or(
-    and(eq(automation.userId, userId), memberOfAutomationWorkspace(userId)),
-    and(
-      memberOfAutomationWorkspace(userId, true),
-      not(memberOfAutomationWorkspace(automation.userId)),
-      eq(automationRun.reason, AUTOMATION_RUN_REASON.CREATOR_LEFT),
+  return and(
+    eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED),
+    not(
+      exists(
+        queryBuilder
+          .select({ id: laterRun.id })
+          .from(laterRun)
+          .where(
+            and(
+              eq(laterRun.automationId, automationRun.automationId),
+              eq(laterRun.status, AUTOMATION_RUN_STATUS.STARTED),
+              gt(laterRun.firedAt, automationRun.firedAt),
+            ),
+          ),
+      ),
+    ),
+    or(
+      and(eq(automation.userId, userId), memberOfAutomationWorkspace(userId)),
+      and(
+        memberOfAutomationWorkspace(userId, true),
+        not(memberOfAutomationWorkspace(automation.userId)),
+        eq(automationRun.reason, AUTOMATION_RUN_REASON.CREATOR_LEFT),
+      ),
     ),
   );
 }
@@ -1060,13 +1080,7 @@ const findOwnFailedRuns = SqlSchema.findAll({
         })
         .from(automationRun)
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
-        .where(
-          and(
-            failedRunToldTo(userId),
-            eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED),
-            gte(automationRun.settledAt, since),
-          ),
-        )
+        .where(and(failedRunToldTo(userId), gte(automationRun.settledAt, since)))
         .orderBy(
           asc(automationRun.automationId),
           desc(automationRun.settledAt),
