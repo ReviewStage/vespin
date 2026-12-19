@@ -33,14 +33,12 @@ function PermissionGuideExample(): React.JSX.Element {
               purpose="To tell you when an agent finishes or a command waits on you."
               standing={PERMISSION_STANDING.ASK}
               onGrant={() => undefined}
-              onOpenSettings={() => undefined}
             />
             <PermissionRow
               mark={<PermissionMark glyph={<FullDiskAccessIcon />} />}
               label="Full Disk Access"
               purpose="To let agents on this Mac open files in protected folders without asking each time."
               standing={PERMISSION_STANDING.ALLOWED}
-              onOpenSettings={() => undefined}
             />
             <PermissionRow
               mark={<PermissionMark glyph={<ScreenRecordingIcon />} />}
@@ -55,7 +53,6 @@ function PermissionGuideExample(): React.JSX.Element {
               purpose="To let agents click and type in the apps you allow."
               standing={PERMISSION_STANDING.ASK}
               onGrant={() => undefined}
-              onOpenSettings={() => undefined}
             />
           </SettingsSection>
         </PermissionGuide>

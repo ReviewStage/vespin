@@ -15,7 +15,6 @@ import {
 } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { actFailureWords, askAct } from "../act.js";
-import { pressMutation } from "../act-mutations.js";
 import { refusalShown } from "../failure-report.js";
 import { computerUseStatusQuery, computerUseStatusRetryMutation, useHeld } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -111,8 +110,6 @@ export function ComputerUsePermissionRows(): React.JSX.Element | null {
     onSettled: readAgain,
   });
 
-  const { mutate: openPane } = useMutation(pressMutation(ACT_KIND.PERMISSION_PANE_OPEN));
-
   const guideRefused: SettingRefusal | undefined =
     guiding.error === null
       ? undefined
@@ -150,7 +147,6 @@ export function ComputerUsePermissionRows(): React.JSX.Element | null {
               ),
             missing,
           )}
-          onOpenSettings={() => openPane({ permission: grant.permission })}
         />
       ))}
     </>

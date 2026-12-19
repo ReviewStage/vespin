@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
-import { CheckIcon, ExternalIcon } from "../../icons/lucide-glyphs.js";
+import { CheckIcon } from "../../icons/lucide-glyphs.js";
 import type { ShownError } from "../../reported-failure.js";
 import { rejectionWords, useAsyncAction } from "../../use-async-action.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { SettingsRow } from "../settings-row/settings-row.js";
-import { TextButton } from "../text-button/text-button.js";
 
 export const PERMISSION_STANDING = {
   ALLOWED: "allowed",
@@ -88,7 +87,6 @@ export function PermissionRow({
   standing,
   error,
   onGrant,
-  onOpenSettings,
 }: {
   mark: ReactNode;
   label: string;
@@ -96,20 +94,9 @@ export function PermissionRow({
   standing: PermissionStanding;
   error?: ShownError | undefined;
   onGrant?: (() => Promise<void> | void) | undefined;
-  onOpenSettings?: (() => void) | undefined;
 }): React.JSX.Element {
-  const title =
-    onOpenSettings === undefined ? (
-      label
-    ) : (
-      <TextButton onClick={() => onOpenSettings()} aria-label={`Open ${label} in System Settings`}>
-        {label}
-        <ExternalIcon />
-      </TextButton>
-    );
-
   return (
-    <SettingsRow leading={mark} label={title} description={purpose} error={error}>
+    <SettingsRow leading={mark} label={label} description={purpose} error={error}>
       {() => <PermissionPress label={label} standing={standing} onGrant={onGrant} />}
     </SettingsRow>
   );
