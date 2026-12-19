@@ -184,7 +184,12 @@ import {
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
-import { type InboxFeedRead, type PhoneFeedEntry, useInboxFeed } from "../inbox/use-inbox-feed.js";
+import {
+  type InboxFeedRead,
+  type InboxFeedShown,
+  type PhoneFeedEntry,
+  useInboxFeed,
+} from "../inbox/use-inbox-feed.js";
 import { useItemReactions } from "../inbox/use-item-marks.js";
 import { useInboxItemSeen } from "../inbox/use-item-seen.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
@@ -1250,14 +1255,18 @@ function useInboxFeedScreen(held: InboxHeld) {
   const acts = useInboxActs();
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
 
-  const foldOf = (section: FeedSection) => ({
-    folded: !sectionsOpen[section],
-    onFold: (folded: boolean) => setSectionsOpen((held) => ({ ...held, [section]: !folded })),
-  });
+  const sections = useMemo(
+    () =>
+      feedSections(shown, (section: FeedSection) => ({
+        folded: !sectionsOpen[section],
+        onFold: (folded: boolean) => setSectionsOpen((held) => ({ ...held, [section]: !folded })),
+      })),
+    [shown, sectionsOpen],
+  );
 
   return {
     shown,
-    foldOf,
+    sections,
     refresh: acts.refresh,
   };
 }
@@ -1322,9 +1331,9 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
 }
 
 function feedSections(
-  screen: ReturnType<typeof useInboxFeedScreen>,
+  shown: InboxFeedShown,
+  foldOf: (section: FeedSection) => NonNullable<FeedListSection<PhoneFeedEntry>["fold"]>,
 ): readonly FeedListSection<PhoneFeedEntry>[] {
-  const { shown, foldOf } = screen;
   const needsFold = foldOf(FEED_SECTION.NEEDS_YOU);
   const earlierFold = foldOf(FEED_SECTION.EARLIER);
 
@@ -1385,7 +1394,7 @@ function feedView(
     />
   );
 
-  const sections = feedSections(screen);
+  const { sections } = screen;
   const listing = sections.some((section) => section.entries.length > 0);
 
   const failure =
@@ -1427,7 +1436,7 @@ function useFeedPush(
 
   return useCallback((id: string) => {
     const current = latest.current;
-    const sections = feedSections(current.screen);
+    const { sections } = current.screen;
 
     const item = sections
       .flatMap((section) => section.entries)

@@ -978,6 +978,94 @@ export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends Fe
   return [...items, ...managers, ...failed];
 }
 
+function sameRow<Item extends InboxRow>(a: Item, b: Item): boolean {
+  if (a === b) return true;
+  const theirs = new Map(Object.entries(b));
+  const ours = Object.entries(a);
+
+  return (
+    ours.length === theirs.size &&
+    ours.every(([field, value]) => theirs.has(field) && Object.is(value, theirs.get(field)))
+  );
+}
+
+function sameStanding(a: FeedStanding, b: FeedStanding): boolean {
+  return (
+    a.key === b.key &&
+    a.activityAt === b.activityAt &&
+    a.unread === b.unread &&
+    a.remindAt === b.remindAt &&
+    a.due === b.due &&
+    a.dueAt === b.dueAt &&
+    a.need === b.need
+  );
+}
+
+function sameAsks<Holder, Item extends InboxRow>(
+  a: readonly FeedItem<Holder, Item>[],
+  b: readonly FeedItem<Holder, Item>[],
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every((ask, at) => {
+      const other = b[at];
+
+      return other !== undefined && ask.holder === other.holder && sameRow(ask.item, other.item);
+    })
+  );
+}
+
+type FeedDueAsks = FeedManagerThread<InboxAnyHolder, InboxRow>["dueAsks"];
+
+function sameDueAsks(a: FeedDueAsks, b: FeedDueAsks): boolean {
+  return (
+    a.length === b.length &&
+    a.every((due, at) => due.itemId === b[at]?.itemId && due.dueAt === b[at]?.dueAt)
+  );
+}
+
+function sameEntry<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  a: FeedEntry<Holder, Item, Agent>,
+  b: FeedEntry<Holder, Item, Agent>,
+): boolean {
+  if (!sameStanding(a, b)) return false;
+
+  switch (a.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      return b.kind === a.kind && a.holder === b.holder && sameRow(a.item, b.item);
+    case FEED_ENTRY.MANAGER_THREAD:
+      return (
+        b.kind === a.kind &&
+        a.thread === b.thread &&
+        sameAsks(a.asks, b.asks) &&
+        sameDueAsks(a.dueAsks, b.dueAsks)
+      );
+    case FEED_ENTRY.AGENT_FAILED:
+      return (
+        b.kind === a.kind &&
+        a.agent === b.agent &&
+        a.failedAt === b.failedAt &&
+        a.limitReached === b.limitReached
+      );
+  }
+}
+
+export function feedEntriesKept<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  was: readonly FeedEntry<Holder, Item, Agent>[],
+  entries: readonly FeedEntry<Holder, Item, Agent>[],
+): readonly FeedEntry<Holder, Item, Agent>[] {
+  if (was === entries) return entries;
+  const held = new Map(was.map((entry) => [entry.key, entry]));
+
+  const kept = entries.map((entry) => {
+    const before = held.get(entry.key);
+
+    return before !== undefined && sameEntry(before, entry) ? before : entry;
+  });
+
+  return kept.length === was.length && kept.every((entry, at) => entry === was[at]) ? was : kept;
+}
+
 type LimitedAgent = FeedAgent & Pick<ListedAgent, "model" | "runtime" | "turn">;
 
 function limitOf(agent: LimitedAgent): UsageLimitAgent | undefined {

@@ -13,6 +13,7 @@ import {
   type FeedManagerThread,
   type FeedNeed,
   type FeedTaskThread,
+  feedEntriesKept,
   feedEntryHandling,
   feedEntryMark,
   feedEntryTitle,
@@ -189,6 +190,34 @@ test("the replies counted new on a card are those someone else sent since the fe
     feedFresh(taskThread([message("1", 10, false), message("5", 50, true)]), laid, READER),
     undefined,
   );
+});
+
+test("a feed derived again keeps each card that reads the same, so only the changed card draws again", () => {
+  const { item: quiet } = taskThread([message("1", 10, false)]);
+  const { item: busy } = taskThread([message("2", 20, false)]);
+  const other = { ...busy, id: "9b4e6c1a-3f2d-4e8b-a7c5-1d0f9e8b6a33" };
+
+  const derive = (rows: readonly InboxRow[]) =>
+    inboxFeedEntries({
+      groups: [{ holder: undefined, items: rows }],
+      threads: [],
+      agents: [],
+      readerId: READER,
+      now: 100,
+    });
+
+  const first = derive([quiet, other]);
+  const again = feedEntriesKept(first, derive([{ ...quiet }, { ...other }]));
+
+  expect(again).toBe(first);
+
+  const replied = taskThread([message("2", 20, false), message("3", 30, false)]).item;
+  const next = feedEntriesKept(first, derive([{ ...quiet }, { ...replied, id: other.id }]));
+
+  expect(next).not.toBe(first);
+  expect(next[0]).toBe(first[0]);
+  expect(next[1]).not.toBe(first[1]);
+  expect(next[1]?.activityAt).toBe(30);
 });
 
 const ASK_MESSAGE: InboxMessage = {

@@ -7,6 +7,7 @@ import {
   type FeedLaid,
   type FeedLaidOut,
   type FeedOrdered,
+  feedEntriesKept,
   feedEntryHandled,
   feedLay,
   feedNeedsYouCount,
@@ -27,7 +28,7 @@ import { INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@repo/host/inbox-rows
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { useMinute } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { useAwayFromFront } from "../away-from-front.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -136,16 +137,46 @@ function useFeedEntries(scope: FeedScope): FeedEntriesRead {
     [failures, groups, workspaceThreads, agents, readerId, now, agent],
   );
 
-  return {
-    entries,
-    groupsRead: read,
-    threads,
-    retryThreads: managerThreads.retry,
-    readerId,
-    workspaceId,
-    onAtEnd,
-    retryOlder,
-  };
+  const kept = useEntriesKept(entries);
+  const retryThreads = managerThreads.retry;
+
+  return useMemo(
+    () => ({
+      entries: kept,
+      groupsRead: read,
+      threads,
+      retryThreads,
+      readerId,
+      workspaceId,
+      onAtEnd,
+      retryOlder,
+    }),
+    [kept, read, threads, retryThreads, readerId, workspaceId, onAtEnd, retryOlder],
+  );
+}
+
+function useEntriesKept(entries: readonly PhoneFeedEntry[]): readonly PhoneFeedEntry[] {
+  const [held, setHeld] = useState({ from: entries, kept: entries });
+
+  if (held.from === entries) return held.kept;
+  const kept = feedEntriesKept(held.kept, entries);
+  setHeld({ from: entries, kept });
+
+  return kept;
+}
+
+const SharedFeed = createContext<FeedEntriesRead | undefined>(undefined);
+
+export function InboxFeedProvider({ children }: { readonly children: ReactNode }) {
+  return <SharedFeed value={useFeedEntries(TAB_BADGE_SCOPE)}>{children}</SharedFeed>;
+}
+
+function useSharedFeed(): FeedEntriesRead {
+  const shared = useContext(SharedFeed);
+
+  if (shared === undefined) throw new Error("The Inbox feed is read outside InboxFeedProvider.");
+
+  return shared;
 }
 
 export interface InboxFeedRead {
@@ -178,7 +209,7 @@ function useInboxRetry(
 }
 
 export function useInboxNeedsYou(): InboxNeedsYouRead {
-  const { entries, groupsRead, threads, retryThreads } = useFeedEntries(TAB_BADGE_SCOPE);
+  const { entries, groupsRead, threads, retryThreads } = useSharedFeed();
   const inbox = useInboxStanding(groupsRead);
   const landed = standingHolds(inbox) && threads !== HELD_STANDING.NEVER;
   const { list, threadsFailed } = inboxFeedStanding(inbox, threads);
@@ -203,7 +234,7 @@ export function useAgentInboxStanding(agent: string): {
 }
 
 export function useCatchUpCount(): number | undefined {
-  const { entries, groupsRead, threads, readerId } = useFeedEntries(TAB_BADGE_SCOPE);
+  const { entries, groupsRead, threads, readerId } = useSharedFeed();
   const inbox = useInboxStanding(groupsRead);
   const landed = groupsRead && standingHolds(inbox) && standingHolds(threads);
   const shown = useInboxShown();
