@@ -98,6 +98,14 @@ export {
 export { ChangedFileRow } from "./changed-file-row.js";
 
 export {
+  type ChatMessageMenu,
+  type ChatMessageMenuDoors,
+  type ChatMessageOwnDoors,
+  chatMessageActs,
+  chatMessageMenu,
+} from "./chat-message-menu-model.js";
+
+export {
   type ChatReact,
   type ChatReactionPicking,
   ChatReactionPickSheet,

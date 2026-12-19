@@ -36,7 +36,6 @@ import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import { type ChatAskPlace, inboxThreadHref } from "@repo/features/ios-chat-ask-route";
 import type { LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import { cardNewLineOf, splittingReadThrough } from "@repo/features/new-line-model";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -57,8 +56,6 @@ import {
   feedCardSlice,
   GLYPH,
   glyphSymbol,
-  type LongPressGroup,
-  ROW_ACTION_TONE,
   Screen,
   SWIPE_SIDE,
   SwipeCard,
@@ -226,17 +223,6 @@ function DeckThreadCard({
     void card.current?.commit(SWIPE_SIDE.LEFT);
   }, []);
 
-  const messageMenu: readonly LongPressGroup[] = [
-    [
-      {
-        label: CHAT_THREAD_WORDS.REPLY,
-        symbol: GLYPH.REPLY_IN_THREAD,
-        tone: ROW_ACTION_TONE.NEUTRAL,
-        onPress: openThread,
-      },
-    ],
-  ];
-
   const answer: ThreadAnswer = {
     ...stored,
     onDraft: (next) => {
@@ -247,7 +233,9 @@ function DeckThreadCard({
   };
 
   const thread = useThreadDrawn(listed, readerId, answer, seen, {
-    messageMenu,
+    reply: openThread,
+    markUnread: (messageId, sentAt) =>
+      inboxActs.mark(inboxRowOf(listed.item), true, { messageId, sentAt }),
     onLater: leaveForLater,
   });
 
