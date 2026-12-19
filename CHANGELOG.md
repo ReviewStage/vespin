@@ -335,6 +335,8 @@ through handled cards with ⌘[ and ⌘].
 [#14613](https://github.com/ReviewStage/vespin/pull/14613)
 [#14846](https://github.com/ReviewStage/vespin/pull/14846)
 
+![The Inbox in Focus view showing one thread, an ask about who can withdraw an invite, with the Focus and Feed switcher in the header and Skip and Done beneath](apps/web/public/changelog/0.63.0/inbox-focus-view.png)
+
 ### Persistent reasoning for GPT-6.3 Astra
 
 Choose Persistent effort on GPT-6.3 Astra and Astra Fast to let an agent keep
@@ -344,6 +346,8 @@ when it is running or sleeping.
 [#15010](https://github.com/ReviewStage/vespin/pull/15010)
 [#15004](https://github.com/ReviewStage/vespin/pull/15004)
 [#15006](https://github.com/ReviewStage/vespin/pull/15006)
+
+![GPT-6.3 Astra's effort menu open with Persistent above Max, under the agent's ∞ Persistent status line counting past 26 hours](apps/web/public/changelog/0.63.0/persistent-reasoning-for-gpt-6-3-astra.png)
 
 ### Linear integration and automation triggers
 
@@ -367,6 +371,8 @@ synced before-and-after player.
 [#14497](https://github.com/ReviewStage/vespin/pull/14497)
 [#14625](https://github.com/ReviewStage/vespin/pull/14625)
 [#14819](https://github.com/ReviewStage/vespin/pull/14819)
+
+![The media viewer in Comment mode over an Invite settings screenshot, a comment pinned to the Link expires row, and its thread open in the comments column](apps/web/public/changelog/0.63.0/comment-on-images-and-recordings.png)
 
 ### Docked ask tray under Pages
 
