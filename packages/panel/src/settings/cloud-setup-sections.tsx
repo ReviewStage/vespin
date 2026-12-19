@@ -1322,7 +1322,7 @@ export function CloudSetupSections({
 
   const read = setup.failed ? (
     <ReadFailed
-      line={CLOUD_SCRIPT_WORDS.READ_FAILED}
+      title={CLOUD_SCRIPT_WORDS.READ_FAILED}
       surface={FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_READ}
       error={setup.error}
       onRetry={setup.retry}

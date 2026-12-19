@@ -984,7 +984,7 @@ export function EnvironmentVariablesSection({
         {failure !== undefined ? (
           <SettingsSection>
             <ReadFailed
-              line={VARIABLE_WORDS.READ_FAILED}
+              title={VARIABLE_WORDS.READ_FAILED}
               surface={FAILURE_SURFACE.WORKSPACE_ENVIRONMENT_READ}
               error={failure.error}
               onRetry={failure.retry}

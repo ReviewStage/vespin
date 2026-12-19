@@ -29,7 +29,7 @@ export function CloudEnvironmentPage({
     return control.listFailed ? (
       <SettingsSection>
         <ReadFailed
-          line={readFailedWords("your workspaces")}
+          title={readFailedWords("your workspaces")}
           surface={FAILURE_SURFACE.WORKSPACES_READ}
           error={undefined}
           onRetry={control.onRetryList}

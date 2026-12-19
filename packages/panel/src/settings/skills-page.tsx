@@ -342,7 +342,7 @@ function ShownSkills({
           action={addTo(first)}
         >
           <ReadFailed
-            line={SKILLS_LINE.READ_FAILED}
+            title={SKILLS_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.SKILLS_READ}
             error={held.error}
             onRetry={() => retry.mutate({ workspaceId: workspace.id })}
@@ -401,7 +401,7 @@ export function SkillsPage({
     return control.listFailed ? (
       <SettingsSection>
         <ReadFailed
-          line={readFailedWords("your workspaces")}
+          title={readFailedWords("your workspaces")}
           surface={FAILURE_SURFACE.WORKSPACES_READ}
           error={undefined}
           onRetry={control.onRetryList}

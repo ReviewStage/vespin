@@ -713,7 +713,7 @@ function TeamMembers({
   if ("failed" in members)
     return (
       <ReadFailed
-        line={members.failed}
+        title={members.failed}
         surface={FAILURE_SURFACE.WORKSPACE_MEMBERS_READ}
         error={members.error}
         onRetry={onRetry}
@@ -808,7 +808,7 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
     <>
       {invitations.isError ? (
         <ReadFailed
-          line={WORKSPACE_READ_FAILED.INVITATIONS}
+          title={WORKSPACE_READ_FAILED.INVITATIONS}
           surface={FAILURE_SURFACE.WORKSPACE_INVITATIONS_READ}
           error={invitations.error}
           onRetry={() => retry.mutate({ workspaceId })}
@@ -1129,7 +1129,7 @@ export function WorkspacePage({
     return control.listFailed ? (
       <SettingsSection>
         <ReadFailed
-          line={readFailedWords("your workspaces")}
+          title={readFailedWords("your workspaces")}
           surface={FAILURE_SURFACE.WORKSPACES_READ}
           error={undefined}
           onRetry={control.onRetryList}

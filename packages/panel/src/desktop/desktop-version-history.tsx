@@ -420,9 +420,8 @@ function EarlierRow({
         <ErrorState
           failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_HISTORY_OLDER_READ)}
           onRetry={read}
-        >
-          {VERSION_HISTORY_WORDS.OLDER_UNREAD}
-        </ErrorState>
+          title={VERSION_HISTORY_WORDS.OLDER_UNREAD}
+        />
       ) : (
         <ShowMoreRow
           more={before - 1}
@@ -597,9 +596,8 @@ function VersionPage({
             failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_HISTORY_READ)}
             onRetry={versions.onRetry}
             placement={ERROR_STATE_PLACEMENT.CENTERED}
-          >
-            {VERSION_HISTORY_WORDS.UNREAD}
-          </ErrorState>
+            title={VERSION_HISTORY_WORDS.UNREAD}
+          />
         ) : (
           <EmptyState>{VERSION_HISTORY_WORDS.NONE}</EmptyState>
         )}

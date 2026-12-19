@@ -2975,9 +2975,8 @@ function ThreadList({
               failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_COMMENTS_READ)}
               placement={ERROR_STATE_PLACEMENT.CENTERED}
               onRetry={control.onRetry}
-            >
-              Couldn't load the comments.
-            </ErrorState>
+              title="Couldn't load the comments."
+            />
           </ReplayUnmask>
         ) : none ? (
           <ReplayUnmask>

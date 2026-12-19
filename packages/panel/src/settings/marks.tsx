@@ -4,19 +4,22 @@ import { ErrorState, SettingsLine } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { Predicate, Schema } from "effect";
+import type { ReactNode } from "react";
 import { actFailureFacts } from "../act.js";
 import { readFailedShown } from "../failure-report.js";
 
 const isFailureFacts = Schema.is(failureFactsSchema);
 
 export function ReadFailed({
-  line,
+  title,
+  children,
   surface,
   about,
   error,
   onRetry,
 }: {
-  line: string;
+  title: string;
+  children?: ReactNode;
   surface: FailureSurface;
   about?: FailureAbout;
   error: unknown;
@@ -27,8 +30,12 @@ export function ReadFailed({
 
   return (
     <SettingsLine>
-      <ErrorState failure={readFailedShown(surface, beneath, about)} onRetry={onRetry}>
-        {line}
+      <ErrorState
+        failure={readFailedShown(surface, beneath, about)}
+        onRetry={onRetry}
+        title={title}
+      >
+        {children}
       </ErrorState>
     </SettingsLine>
   );

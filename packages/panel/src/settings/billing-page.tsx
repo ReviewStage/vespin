@@ -239,7 +239,7 @@ function UsageMonthSections({
     return (
       <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)}>
         <ReadFailed
-          line={WORDS.DAILY_READ_FAILED}
+          title={WORDS.DAILY_READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
           error={daily.error}
           onRetry={daily.retry}
@@ -446,7 +446,7 @@ function ManagedBillingPage({
     return (
       <SettingsSection>
         <ReadFailed
-          line={WORDS.READ_FAILED}
+          title={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
           error={held}
           onRetry={() => readHeldAgain({ workspaceId: workspace.id })}

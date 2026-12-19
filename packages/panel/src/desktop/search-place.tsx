@@ -735,9 +735,8 @@ function SearchPage({
           failure={unreadShown(FAILURE_SURFACE.MESSAGE_SEARCH_READ)}
           onRetry={read.onRetry}
           placement={ERROR_STATE_PLACEMENT.CENTERED}
-        >
-          {MESSAGE_HIT_WORDS.FAILED}
-        </ErrorState>
+          title={MESSAGE_HIT_WORDS.FAILED}
+        />
       }
     >
       <SearchRows

@@ -17,6 +17,7 @@ import { linearReachable, type WorkspaceSlack } from "@repo/features/workspace-i
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   LINEAR_STARTS,
+  SLACK_CHANNELS_FAILED,
   slackChannelsFailedWords,
   unconnectedServiceWords,
   WORKSPACE_READ_FAILED,
@@ -328,12 +329,14 @@ function SlackChannelsFailed({ workspace }: { workspace: Workspace }): React.JSX
 
   return (
     <ReadFailed
-      line={slackChannelsFailedWords(held.cause?.refusal)}
+      title={SLACK_CHANNELS_FAILED}
       surface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
       about={{ workspaceId: workspace.id }}
       error={{ cause: held.cause }}
       onRetry={() => retry({ workspaceId: workspace.id })}
-    />
+    >
+      {slackChannelsFailedWords(held.cause?.refusal)}
+    </ReadFailed>
   );
 }
 
@@ -937,7 +940,7 @@ function IntegrationsRead({
   if (read.data === undefined) {
     return read.failed ? (
       <ReadFailed
-        line={failedLine}
+        title={failedLine}
         surface={failedSurface}
         error={read.error}
         onRetry={read.retry}

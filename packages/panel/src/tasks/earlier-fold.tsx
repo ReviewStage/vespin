@@ -21,9 +21,11 @@ export function EarlierFold({
   if (failed) {
     return (
       <div className="ps-channel-text">
-        <ErrorState failure={unreadShown(FAILURE_SURFACE.INBOX_READ)} onRetry={onOpen}>
-          {INBOX_EARLIER_WORDS.EARLIER_NOT_READ}
-        </ErrorState>
+        <ErrorState
+          failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+          onRetry={onOpen}
+          title={INBOX_EARLIER_WORDS.EARLIER_NOT_READ}
+        />
       </div>
     );
   }

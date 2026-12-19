@@ -1018,9 +1018,8 @@ export function InboxPriority({
                   failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
                   onRetry={onRetry}
                   placement={ERROR_STATE_PLACEMENT.ROWS}
-                >
-                  {INBOX_NOT_READ}
-                </ErrorState>
+                  title={INBOX_NOT_READ}
+                />
               </ReplayUnmask>
             ) : null}
             <FeedViewReadsProvider value={viewReads}>

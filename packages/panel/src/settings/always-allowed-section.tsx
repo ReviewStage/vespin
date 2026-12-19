@@ -467,7 +467,7 @@ export function AlwaysAllowedSection(): React.JSX.Element {
         />
       ) : read.isError ? (
         <ReadFailed
-          line={SECTION.READ_FAILED}
+          title={SECTION.READ_FAILED}
           surface={FAILURE_SURFACE.ALLOWED_COMMANDS_READ}
           error={read.error}
           onRetry={() => retry.mutate()}

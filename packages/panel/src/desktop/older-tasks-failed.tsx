@@ -12,9 +12,8 @@ export function OlderTasksFailed({ onRetry }: { onRetry: () => void }): React.JS
         failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
         onRetry={onRetry}
         placement={ERROR_STATE_PLACEMENT.ROWS}
-      >
-        {OLDER_TASKS_NOT_READ}
-      </ErrorState>
+        title={OLDER_TASKS_NOT_READ}
+      />
     </ReplayUnmask>
   );
 }

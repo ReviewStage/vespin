@@ -812,9 +812,8 @@ export function SkillFileView({
             failure={unreadShown(FAILURE_SURFACE.SKILL_READ)}
             onRetry={retry}
             placement={ERROR_STATE_PLACEMENT.CENTERED}
-          >
-            {read.line}
-          </ErrorState>
+            title={read.line}
+          />
         )}
       </Fill>
     </Fill>

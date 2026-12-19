@@ -20,9 +20,11 @@ export function memberReadNote(
 ): React.ReactNode {
   if (reader.refused) {
     return (
-      <ErrorState failure={unreadShown(FAILURE_SURFACE.MEMBERS_READ)} onRetry={reader.retry}>
-        {readFailedWords(TERM.MEMBER.many)}
-      </ErrorState>
+      <ErrorState
+        failure={unreadShown(FAILURE_SURFACE.MEMBERS_READ)}
+        onRetry={reader.retry}
+        title={readFailedWords(TERM.MEMBER.many)}
+      />
     );
   }
 

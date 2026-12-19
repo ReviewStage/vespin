@@ -990,9 +990,8 @@ function chaptersState(
           failure={unreadShown(FAILURE_SURFACE.AGENT_CHAPTERS_READ)}
           onRetry={read.retry}
           placement={ERROR_STATE_PLACEMENT.CENTERED}
-        >
-          {CHAPTERS_WORDS.FAILED}
-        </ErrorState>
+          title={CHAPTERS_WORDS.FAILED}
+        />
       );
     case CHAPTERS_SHOWN.NO_PULL_REQUEST:
       return (
@@ -1023,9 +1022,8 @@ function chaptersState(
           })}
           onRetry={state.generatable ? read.generate : undefined}
           placement={ERROR_STATE_PLACEMENT.CENTERED}
-        >
-          {CHAPTERS_FAILURE_WORDS[state.failureKind]}
-        </ErrorState>
+          title={CHAPTERS_FAILURE_WORDS[state.failureKind]}
+        />
       );
   }
 }
@@ -1067,9 +1065,8 @@ export function AgentChaptersTab({
         failure={failureShown({ surface: FAILURE_SURFACE.AGENT_CHANGES_READ, cause: answer })}
         onRetry={changes.ask}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
-      >
-        {CHANGES_WORDS.FAILED}
-      </ErrorState>
+        title={CHANGES_WORDS.FAILED}
+      />
     );
   }
 

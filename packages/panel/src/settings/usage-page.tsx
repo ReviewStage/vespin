@@ -54,7 +54,8 @@ const WORDS = {
   ALL_PROVIDERS: "All providers",
   SEARCH_PROVIDERS: "Search providers",
   NO_PROVIDERS_MATCH: "No providers match",
-  MEMBERS_READ_FAILED: "Couldn't load members, so usage by member is left out.",
+  MEMBERS_READ_FAILED: "Couldn't load members.",
+  MEMBERS_LEFT_OUT: "Usage by member is left out.",
   TOKENS_READ_FAILED: "Couldn't load tokens.",
 } as const;
 
@@ -201,7 +202,7 @@ function TokenSections({
           }
         >
           <ReadFailed
-            line={WORDS.TOKENS_READ_FAILED}
+            title={WORDS.TOKENS_READ_FAILED}
             surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
             error={tokens.error}
             onRetry={() => void tokens.refetch()}
@@ -277,11 +278,13 @@ function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Eleme
       {failed ? (
         <SettingsSection>
           <ReadFailed
-            line={WORDS.MEMBERS_READ_FAILED}
+            title={WORDS.MEMBERS_READ_FAILED}
             surface={FAILURE_SURFACE.WORKSPACE_MEMBERS_READ}
             error={members}
             onRetry={() => readMembersAgain({ workspaceId: workspace.id })}
-          />
+          >
+            {WORDS.MEMBERS_LEFT_OUT}
+          </ReadFailed>
         </SettingsSection>
       ) : null}
       <TokenSections

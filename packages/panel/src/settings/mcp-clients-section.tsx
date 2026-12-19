@@ -425,7 +425,7 @@ export function McpSection(): React.JSX.Element {
     <SettingsSection {...settingsSectionHead(SECTION_HEAD.MCP_CLIENTS)} caption={SECTION.CAPTION}>
       {rows === undefined ? (
         <ReadFailed
-          line={PAGE_LINE.READ_FAILED}
+          title={PAGE_LINE.READ_FAILED}
           surface={FAILURE_SURFACE.MCP_CLIENTS_READ}
           error={read.error}
           onRetry={() => retry.mutate()}

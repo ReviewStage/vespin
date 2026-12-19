@@ -161,9 +161,8 @@ export function PierreDiff({
         })}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
         onRetry={retry}
-      >
-        {DIFF_LOAD_FAILED}
-      </ErrorState>
+        title={DIFF_LOAD_FAILED}
+      />
     );
   }
 

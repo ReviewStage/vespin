@@ -62,9 +62,11 @@ function OlderRuns({
 }): React.JSX.Element | null {
   if (older.failed) {
     return (
-      <ErrorState failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ)} onRetry={older.retry}>
-        {OLDER_RUNS_UNREAD_LINE}
-      </ErrorState>
+      <ErrorState
+        failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ)}
+        onRetry={older.retry}
+        title={OLDER_RUNS_UNREAD_LINE}
+      />
     );
   }
 

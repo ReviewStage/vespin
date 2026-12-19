@@ -337,7 +337,7 @@ export function CliSection(): React.JSX.Element {
       {rows === undefined ? (
         <>
           <ReadFailed
-            line={PAGE_LINE.READ_FAILED}
+            title={PAGE_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.MCP_CLIENTS_READ}
             error={read.error}
             onRetry={() => retry.mutate()}

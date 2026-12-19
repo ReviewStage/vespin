@@ -988,9 +988,8 @@ export function TasksList({
           failure={readFailedShown(FAILURE_SURFACE.TASKS_READ, tasks.listFailure)}
           onRetry={tasks.onRetryList}
           placement={ERROR_STATE_PLACEMENT.CENTERED}
-        >
-          {UNREAD_LINE}
-        </ErrorState>
+          title={UNREAD_LINE}
+        />
       }
     >
       {tasks.listFailed && listed.length > 0 ? (

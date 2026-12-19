@@ -380,9 +380,8 @@ export function WorkspaceMachinesPage({
         failure={unreadShown(FAILURE_SURFACE.WORKSPACE_MACHINES_READ)}
         onRetry={read.retry}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
-      >
-        {MACHINES_PAGE_WORDS.UNREAD}
-      </ErrorState>
+        title={MACHINES_PAGE_WORDS.UNREAD}
+      />
     );
   }
 

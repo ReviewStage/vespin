@@ -66,7 +66,7 @@ export function SandboxSizeSection({
     <SettingsSection {...settingsSectionHead(SECTION.ENVIRONMENT_SANDBOX)} caption={WORDS.CAPTION}>
       {size.failed ? (
         <ReadFailed
-          line={WORDS.READ_FAILED}
+          title={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_SANDBOX_SIZE_READ}
           error={size.error}
           onRetry={size.retry}

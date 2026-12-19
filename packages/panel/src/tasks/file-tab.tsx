@@ -90,18 +90,16 @@ function ReadNotice({
   onRetry: () => void;
 }): React.JSX.Element {
   if (read.kind === FILE_READ.FAILED || refusalPasses(read.refusal)) {
-    const line =
-      read.kind === FILE_READ.FAILED
-        ? "Couldn't load the file."
-        : refusalLine(read.refusal, read.branch, commit);
-
     return (
       <ErrorState
         failure={unreadShown(FAILURE_SURFACE.FILE_READ)}
         onRetry={onRetry}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
+        title="Couldn't load the file."
       >
-        {line}
+        {read.kind === FILE_READ.FAILED
+          ? undefined
+          : refusalLine(read.refusal, read.branch, commit)}
       </ErrorState>
     );
   }

@@ -1593,7 +1593,7 @@ function CredentialLists({
     return readFailed ? (
       <SettingsSection>
         <ReadFailed
-          line={WORDS.READ_FAILED}
+          title={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.AGENT_KEYS_READ}
           error={readError}
           onRetry={retry}
