@@ -969,7 +969,13 @@ export const planStandsAhead = <E, R>(
   Effect.gen(function* () {
     if (!runsInSandbox(agent)) return;
 
-    if ((yield* previewPayerOf(userId, provider, agent)) !== PREVIEW_PAYER.OFF) return;
+    const onPreview = yield* previewPayerOf(userId, provider, agent);
+
+    if (onPreview === PREVIEW_PAYER.NOT_CONFIGURED || onPreview === PREVIEW_PAYER.ADMIN_ONLY) {
+      return yield* previewRefusal(provider, onPreview);
+    }
+
+    if (onPreview === PREVIEW_PAYER.STAND_IN) return;
     const recorded = yield* recordedPayer(userId, agent.id);
 
     if (recorded.payer === AGENT_PAYER.API_KEY) return;
