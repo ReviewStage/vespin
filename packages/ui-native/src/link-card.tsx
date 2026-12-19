@@ -3,7 +3,6 @@ import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { useCardStyle } from "./card.js";
 import { NativeText as Text } from "./native-text.js";
-import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, LINK_CARD_SIZE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -25,13 +24,13 @@ export function LinkCard({
   title,
   line,
   heard,
-  onPress,
+  onOpen,
 }: {
   readonly tile: ReactNode;
   readonly title: string;
   readonly line: string;
   readonly heard: string;
-  readonly onPress: (() => void) | undefined;
+  readonly onOpen: (() => void) | undefined;
 }) {
   const colors = useColors();
   const card = useCardStyle(true);
@@ -39,11 +38,11 @@ export function LinkCard({
   const side = useScaledSize(LINK_CARD_SIZE.TILE);
 
   return (
-    <Press
-      onPress={onPress}
-      disabled={onPress === undefined}
-      accessibilityRole={onPress === undefined ? "text" : "link"}
+    <View
+      accessible
+      accessibilityRole={onOpen === undefined ? "text" : "link"}
       accessibilityLabel={`${heard}, ${line}`}
+      onAccessibilityTap={onOpen}
       style={[...card, styles.card]}
     >
       <View
@@ -62,6 +61,6 @@ export function LinkCard({
           {line}
         </Text>
       </View>
-    </Press>
+    </View>
   );
 }

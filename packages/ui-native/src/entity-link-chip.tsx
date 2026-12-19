@@ -150,11 +150,13 @@ export function PullRequestLinkChip({
       preview={preview}
       corner={RADIUS.S}
       style={styles.held}
+      onPress={onOpen}
     >
-      <Press
+      <View
+        accessible
         accessibilityRole="link"
         accessibilityLabel={heard}
-        onPress={onOpen}
+        onAccessibilityTap={onOpen}
         style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
       >
         <ChipSymbol glyph={glyph} size={MARK_SIZE.INLINE_GLYPH} color={iconColor} />
@@ -164,7 +166,7 @@ export function PullRequestLinkChip({
         >
           {label}
         </Text>
-      </Press>
+      </View>
     </ContextMenu>
   );
 }
