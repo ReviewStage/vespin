@@ -18,7 +18,7 @@ import { HttpRouter } from "effect/http";
 import { deploymentNamespaceHolds } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment } from "../environment.js";
 import {
-  bearerMatchesSecret,
+  cronCallRefusal,
   errorResponse,
   HOSTED_API_ERROR,
   HOSTED_HTTP_STATUS,
@@ -284,22 +284,11 @@ const orphanedSnapshotSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedSnaps
     unknown,
     DatabaseServices | HostedEnvironment | SandboxRegistry | VercelSnapshots
   > {
-    if (request.method !== "POST") {
-      return errorResponse(
-        HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED,
-        HOSTED_API_ERROR.METHOD_NOT_ALLOWED,
-      );
-    }
-
     const { cronSecret } = yield* HostedEnvironment;
 
-    if (cronSecret === undefined) {
-      return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
-    }
+    const refused = cronCallRefusal(request, "POST", cronSecret);
 
-    if (!bearerMatchesSecret(request, cronSecret)) {
-      return errorResponse(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN);
-    }
+    if (refused !== undefined) return refused;
 
     const namespace = yield* ownDeploymentNamespace;
 
