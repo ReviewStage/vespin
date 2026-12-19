@@ -96,6 +96,29 @@ describe("openPullRequestsHere on Inbox", () => {
     expect(inbox.pages).toEqual([{ pageId: "page-2", place: { agentId: "agent-1" } }]);
   });
 
+  test("opens a comment on a taskless page beside Inbox, on its page under its agent", () => {
+    const inbox = makeOpener(INBOX_HERE);
+
+    const place = {
+      kind: LINK_DESTINATION.COMMENT,
+      agentId: "agent-1",
+      pageId: "page-2",
+      threadId: "thread-1",
+    } as const;
+
+    const link = { workspace: "stage", place };
+
+    const comment: PlaceAddress = {
+      kind: ADDRESS.PLACE,
+      href: "https://vespin.dev/stage/agent/agent-1/page/page-2?comment=thread-1",
+      link,
+      routed: { name: "COMMENT", declared: LINK_ROUTED_PLACE.COMMENT, link },
+    };
+
+    expect(inbox.open(comment)).toBe(true);
+    expect(inbox.pages).toEqual([{ pageId: "page-2", place: { agentId: "agent-1" } }]);
+  });
+
   test("opens pull requests beside Inbox unless pullRequestsOnGitHub is set", () => {
     const inbox = makeOpener(INBOX_HERE);
     const pr = addressOf("https://github.com/ReviewStage/vespin/pull/14348", undefined);

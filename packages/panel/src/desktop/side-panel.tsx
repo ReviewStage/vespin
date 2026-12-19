@@ -1900,11 +1900,15 @@ function TaskPagePane({
   agents: AgentsControl;
 }): React.JSX.Element {
   const taskId = "taskId" in pane.place ? pane.place.taskId : undefined;
+  const agentId = "agentId" in pane.place ? pane.place.agentId : undefined;
   const pageId = pane.page.id;
+
+  const holder = useMemo(() => (agentId === undefined ? undefined : { agentId }), [agentId]);
 
   const control = useDescriptionComments(
     useMemo(() => (taskId === undefined ? { pageId } : { taskId, pageId }), [taskId, pageId]),
     true,
+    holder,
   );
 
   return (

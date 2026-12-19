@@ -4,6 +4,7 @@ import {
   type LinkDestination,
   type LinkDestinationKind,
   type NumberedAddress,
+  pageOfPlace,
   pullRequestAddressOf,
 } from "./link-grammar.js";
 import { MENTION_KIND, type Mention } from "./mention-link.js";
@@ -171,7 +172,8 @@ const ENTITY_NAME: EntityNames = {
   [ENTITY_KIND.COMMENT]: {
     live: true,
     held: (comment, known) => {
-      const page = comment.pageId === undefined ? undefined : known.pages.get(comment.pageId);
+      const pageId = pageOfPlace(comment)?.pageId;
+      const page = pageId === undefined ? undefined : known.pages.get(pageId);
 
       return page === undefined ? undefined : `Comment on ${page}`;
     },
