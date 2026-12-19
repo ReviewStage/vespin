@@ -1,18 +1,20 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { integrationNamed } from "@repo/features/integration-search";
-import { INTEGRATION_NAME, INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
+import { INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { NO_EXPERIMENTS, SETTINGS_VIEW_COUNTED_AS } from "@repo/settings";
 import {
+  isRepositorySubPage,
   SETTINGS_PAGE_GROUP,
   SETTINGS_PAGE_GROUP_HEADING,
   SETTINGS_VIEW,
   type SettingsPageGroup,
   type SettingsView,
   settingsSubNamed,
+  settingsSubTitle,
 } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -292,7 +294,8 @@ export function DesktopSettings({
   const named =
     sub === undefined && settings.view === SETTINGS_VIEW.WORKSPACE && listed !== undefined;
 
-  const title = sub !== undefined ? INTEGRATION_NAME[sub] : named ? listed.name : shown.title;
+  const masked = named || (sub !== undefined && isRepositorySubPage(sub));
+  const title = sub !== undefined ? settingsSubTitle(sub) : named ? listed.name : shown.title;
   const writes = useSettingsWrites();
   const billing = useBillingShown(listed);
   const preloadUsage = useUsagePreload(listed);
@@ -472,12 +475,12 @@ export function DesktopSettings({
           subject={sub ?? settings.view}
           title={
             onList === undefined ? (
-              <ReplayUnmask>{named ? <ReplayMask>{title}</ReplayMask> : title}</ReplayUnmask>
+              <ReplayUnmask>{masked ? <ReplayMask>{title}</ReplayMask> : title}</ReplayUnmask>
             ) : (
               title
             )
           }
-          titleReplayUnmasked={!named}
+          titleReplayUnmasked={!masked}
           description={sub === undefined ? pageDescription(settings.view) : undefined}
           actions={reset}
           lead={

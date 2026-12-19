@@ -144,7 +144,12 @@ export function SettingsPanel({
       ) : null}
 
       {view !== SETTINGS_VIEW.ENVIRONMENT ? null : signedIn ? (
-        <CloudEnvironmentPage control={workspace} view={panelView} readerId={account.id} />
+        <CloudEnvironmentPage
+          control={workspace}
+          readerId={account.id}
+          sub={sub}
+          onSubChange={onSubChange}
+        />
       ) : (
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           {SIGNED_OUT_WORDS}

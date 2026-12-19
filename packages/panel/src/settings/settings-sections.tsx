@@ -124,6 +124,7 @@ export const SECTION = {
   ENVIRONMENT_SANDBOX: SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX,
   ENVIRONMENT_VARIABLES: SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES,
   ENVIRONMENT_INSTALL: SETTINGS_SEARCH_ROW.ENVIRONMENT_INSTALL,
+  ENVIRONMENT_REPOSITORIES: SETTINGS_SECTION.ENVIRONMENT_REPOSITORIES,
   ENVIRONMENT_SETUP: SETTINGS_SEARCH_ROW.ENVIRONMENT_SETUP,
   ENVIRONMENT_RUN_ACTIONS: SETTINGS_SEARCH_ROW.ENVIRONMENT_RUN_ACTIONS,
   ADD_HOSTS: SETTINGS_SEARCH_ROW.ADD_HOSTS,
@@ -314,19 +315,21 @@ const SETTINGS_SECTIONS = {
     words: `install script sudo apt packages tools ${CLOUD_WORDS}`,
     drawn: workspaceShown,
   },
-  [SECTION.ENVIRONMENT_SETUP]: {
+  [SECTION.ENVIRONMENT_REPOSITORIES]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.ENVIRONMENT,
-    head: CLOUD_ENVIRONMENT_HEAD.SETUP,
-    words: `setup script repository checkout ${CLOUD_WORDS}`,
+    head: CLOUD_ENVIRONMENT_HEAD.REPOSITORIES,
+    label: `${CLOUD_ENVIRONMENT_HEAD.SETUP} and ${CLOUD_ENVIRONMENT_HEAD.ACTIONS.toLowerCase()}`,
+    words: `repositories repository repo setup script checkout actions action command run menu run button terminal ${CLOUD_WORDS}`,
     drawn: workspaceShown,
   },
+  [SECTION.ENVIRONMENT_SETUP]: {
+    found: SECTION_FOUND.PAGE,
+    head: CLOUD_ENVIRONMENT_HEAD.REPOSITORY_SETUP,
+  },
   [SECTION.ENVIRONMENT_RUN_ACTIONS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.ENVIRONMENT,
-    head: "Run actions",
-    words: `run action command run menu run button terminal ${CLOUD_WORDS}`,
-    drawn: workspaceShown,
+    found: SECTION_FOUND.PAGE,
+    head: CLOUD_ENVIRONMENT_HEAD.ACTIONS,
   },
   [SECTION.MANAGERS]: {
     found: SECTION_FOUND.ROWS,
@@ -533,12 +536,6 @@ export function settingsSectionHead(
   if (section.found !== SECTION_FOUND.HEAD) return { title: section.head ?? naming.group };
 
   return { title: drawnWords(headWords(section, naming.workspace)), anchor: key };
-}
-
-export function settingsSectionDrawn(key: SettingsSectionKey, input: SettingsSearchInput): boolean {
-  const section: SectionDeclaration = SETTINGS_SECTIONS[key];
-
-  return section.found !== SECTION_FOUND.HEAD || section.drawn(input);
 }
 
 export function settingsSectionEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[] {

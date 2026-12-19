@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { foundDeviceSettingsGroups, SETTINGS_VIEW, type SettingsView } from "./settings-views.js";
+import {
+  foundDeviceSettingsGroups,
+  SETTINGS_VIEW,
+  type SettingsView,
+  settingsSubNamed,
+} from "./settings-views.js";
 
 const DRAWN: ReadonlySet<SettingsView> = new Set([
   SETTINGS_VIEW.WORKSPACE,
@@ -45,5 +50,14 @@ describe("foundDeviceSettingsGroups", () => {
     expect(found(["relay"])).toEqual([
       { heading: "Relay", pages: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.MEMORY] },
     ]);
+  });
+});
+
+describe("settingsSubNamed", () => {
+  it("opens a repository's page under Cloud environment and nowhere else", () => {
+    expect(settingsSubNamed(SETTINGS_VIEW.ENVIRONMENT, "acme/relay")).toBe("acme/relay");
+    expect(settingsSubNamed(SETTINGS_VIEW.ENVIRONMENT, "github")).toBeUndefined();
+    expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "acme/relay")).toBeUndefined();
+    expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "github")).toBe("github");
   });
 });
