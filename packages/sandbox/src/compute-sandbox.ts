@@ -11,18 +11,7 @@ import {
   type ProviderInstance,
   type SnapshotCapabilities,
 } from "computesdk";
-import {
-  Cause,
-  Clock,
-  Data,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Predicate,
-  Redacted,
-  Schema,
-} from "effect";
+import { Cause, Clock, Data, Duration, Effect, Option, Predicate, Redacted, Schema } from "effect";
 import {
   BOUND_PASSED_EXIT,
   COMMAND_SIGNAL,
@@ -45,7 +34,6 @@ import {
   SANDBOX_LEASE_TTL,
   SANDBOX_PUT_AWAY_GRACE,
   SANDBOX_STOP_AFTER,
-  Sandbox,
   type SandboxService,
   type TouchBound,
 } from "./sandbox.js";
@@ -1277,11 +1265,4 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     ),
   };
-}
-
-export function computeSandboxLayer(
-  provider: Provider,
-  config: ComputeSandboxConfig,
-): Layer.Layer<Sandbox> {
-  return Layer.sync(Sandbox, () => computeSandbox(provider, config));
 }
