@@ -569,9 +569,9 @@ const listedWorkspace = (userId: string, slug: string) =>
       : Result.succeed(named.id);
   });
 
-const listAsMember = <R>(
+const inListedWorkspace = <A, E, R>(
   slug: string,
-  read: (call: AgentReadCall) => Effect.Effect<WireRecord, never, R>,
+  run: (member: AdmittedMemberValues, workspaceId: string) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
@@ -579,21 +579,18 @@ const listAsMember = <R>(
 
     if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
 
-    return yield* read(memberCaller(member, workspace.success));
+    return yield* run(member, workspace.success);
   });
+
+const listAsMember = <R>(
+  slug: string,
+  read: (call: AgentReadCall) => Effect.Effect<WireRecord, never, R>,
+) => inListedWorkspace(slug, (member, workspaceId) => read(memberCaller(member, workspaceId)));
 
 const asMemberInWorkspace = (
   slug: string,
   run: (userId: string, workspaceId: string) => Effect.Effect<object, never, MemberMcpServices>,
-) =>
-  Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-    const workspace = yield* listedWorkspace(member.userId, slug);
-
-    if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
-
-    return yield* run(member.userId, workspace.success);
-  });
+) => inListedWorkspace(slug, (member, workspaceId) => run(member.userId, workspaceId));
 
 const readAsMember = <R, RRead, A extends object = WireRecord>(
   workspaceOf: (userId: string) => Effect.Effect<Option.Option<string>, StoreFailure, R>,
@@ -2436,21 +2433,16 @@ const workspaceAsMember = <A extends WireRecord, R>(
     workspaceId: string,
   ) => Effect.Effect<A, HostedRefusal, R>,
 ) =>
-  Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-    const workspace = yield* listedWorkspace(member.userId, slug);
-
-    if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
-
-    return yield* operation(member, workspace.success).pipe(
+  inListedWorkspace(slug, (member, workspaceId) =>
+    operation(member, workspaceId).pipe(
       Effect.map(
         (answered): WireRecord => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...answered }),
       ),
       Effect.catch((refusal) =>
         Effect.succeed(agentToolRejected(refusalWords[refusal.error] ?? WORKSPACE_UNANSWERED)),
       ),
-    );
-  });
+    ),
+  );
 
 function membersAnswered(
   members: readonly {
@@ -3468,45 +3460,42 @@ const READ_INBOX_TOOL = memberMcpTool({
   input: ReadInboxInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace, threadId, before, ...asked }) =>
-    Effect.gen(function* () {
-      const member = yield* AdmittedMember;
+    workspace === undefined
+      ? Effect.gen(function* () {
+          const member = yield* AdmittedMember;
+          const workspaces = yield* listWorkspaces(member.userId);
 
-      if (workspace === undefined) {
-        const workspaces = yield* listWorkspaces(member.userId);
+          if (threadId !== undefined) {
+            return yield* readMemberThread(
+              member.userId,
+              workspaces.map(({ id }) => id),
+              { threadId, before },
+            );
+          }
 
-        if (threadId !== undefined) {
-          return yield* readMemberThread(
-            member.userId,
-            workspaces.map(({ id }) => id),
-            { threadId, before },
+          if (before !== undefined) {
+            return agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD);
+          }
+
+          if (asked.offset !== undefined) {
+            return agentToolRejected(ACROSS_WORKSPACES_REFUSAL.OFFSET);
+          }
+
+          return yield* readAcrossWorkspaces(workspaces, "threads", (workspaceId) =>
+            readMemberInbox(member.userId, workspaceId, asked),
           );
-        }
+        })
+      : inListedWorkspace(workspace, (member, workspaceId) => {
+          if (threadId !== undefined) {
+            return readMemberThread(member.userId, [workspaceId], { threadId, before });
+          }
 
-        if (before !== undefined) {
-          return agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD);
-        }
+          if (before !== undefined) {
+            return Effect.succeed(agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD));
+          }
 
-        if (asked.offset !== undefined) {
-          return agentToolRejected(ACROSS_WORKSPACES_REFUSAL.OFFSET);
-        }
-
-        return yield* readAcrossWorkspaces(workspaces, "threads", (workspaceId) =>
-          readMemberInbox(member.userId, workspaceId, asked),
-        );
-      }
-
-      const listed = yield* listedWorkspace(member.userId, workspace);
-
-      if (Result.isFailure(listed)) return agentToolRejected(listed.failure);
-
-      if (threadId !== undefined) {
-        return yield* readMemberThread(member.userId, [listed.success], { threadId, before });
-      }
-
-      if (before !== undefined) return agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD);
-
-      return yield* readMemberInbox(member.userId, listed.success, asked);
-    }),
+          return readMemberInbox(member.userId, workspaceId, asked);
+        }),
 });
 
 const ANSWER_FIELD_MISSING =
@@ -3697,15 +3686,7 @@ const MARK_INBOX_READ_TOOL = memberMcpTool({
     "hears of it.",
   input: MarkInboxReadInputSchema,
   annotations: IDEMPOTENT_CHANGE,
-  run: ({ workspace }) =>
-    Effect.gen(function* () {
-      const member = yield* AdmittedMember;
-      const listed = yield* listedWorkspace(member.userId, workspace);
-
-      if (Result.isFailure(listed)) return agentToolRejected(listed.failure);
-
-      return yield* markInboxReadAsMember(member.userId, listed.success);
-    }),
+  run: ({ workspace }) => asMemberInWorkspace(workspace, markInboxReadAsMember),
 });
 
 const RemindThreadInputSchema = Schema.Struct({
@@ -4299,17 +4280,16 @@ const commentAnywhereAsMember = <R>(
     );
   }
 
-  return Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-    const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: member.userId } as const;
+  const writerOf = (member: AdmittedMemberValues) =>
+    ({ actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: member.userId }) as const;
 
-    if (workspace === undefined) return yield* act(writer, {});
-    const listed = yield* listedWorkspace(member.userId, workspace);
+  if (workspace === undefined) {
+    return Effect.flatMap(AdmittedMember, (member) => act(writerOf(member), {}));
+  }
 
-    if (Result.isFailure(listed)) return agentToolRejected(listed.failure);
-
-    return yield* act(writer, { workspaceId: listed.success });
-  });
+  return inListedWorkspace(workspace, (member, workspaceId) =>
+    act(writerOf(member), { workspaceId }),
+  );
 };
 
 const commentInputOn = <Asked extends MemberCommentNamed>(
@@ -4566,15 +4546,7 @@ const MEMBER_UPDATE_COMMENT_TOOL = memberMcpTool({
 const memoryAsMember = <R>(
   slug: string,
   run: (memory: MemoryCall) => Effect.Effect<WireRecord, StoreFailure, R>,
-) =>
-  Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-    const workspace = yield* listedWorkspace(member.userId, slug);
-
-    if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
-
-    return yield* run({ workspaceId: workspace.success, userId: member.userId });
-  });
+) => inListedWorkspace(slug, (member, workspaceId) => run({ workspaceId, userId: member.userId }));
 
 const SearchMemoryInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
