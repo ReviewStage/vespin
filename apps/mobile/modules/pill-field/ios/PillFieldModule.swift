@@ -813,7 +813,12 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private var changes = 0
 
-  private var toldHeight: CGFloat?
+  private lazy var heightMotion = HeightMotion(
+    step: { [weak self] height in self?.setViewSize(CGSize(width: CGFloat.nan, height: height)) },
+    settle: { [weak self] height in self?.onHeight(["height": height]) }
+  )
+
+  private var toldWidth: CGFloat?
 
   private var measured: (minLength: Int, width: CGFloat)?
 
@@ -1664,13 +1669,17 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       needsReveal = false
     }
 
-    if let toldHeight, abs(toldHeight - height) < heightStep {
+    let widthMoved = toldWidth.map { abs($0 - width) >= heightStep } ?? true
+    toldWidth = width
+    if let target = heightMotion.target, abs(target - height) < heightStep, !widthMoved || !heightMotion.moving {
       updateBareOfferBar()
       return
     }
-    toldHeight = height
-    setViewSize(CGSize(width: CGFloat.nan, height: height))
-    onHeight(["height": height])
+    if widthMoved || window == nil {
+      heightMotion.jump(to: height)
+    } else {
+      heightMotion.move(to: height)
+    }
     updateBareOfferBar()
   }
 }

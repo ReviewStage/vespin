@@ -9,6 +9,8 @@ public final class KeyboardDockModule: Module {
       Events("onOverlap")
     }
 
+    View(KeyboardDockScrollView.self) {}
+
     View(KeyboardDeckView.self) {
       Events("onOverlap")
 
@@ -46,6 +48,8 @@ private let edgeLookPause: TimeInterval = 0.5
 
 private let scrollViewDepth = 8
 
+private let endReach: CGFloat = 48
+
 final class KeyboardDockView: ExpoView {
   let onOverlap = EventDispatcher()
 
@@ -71,6 +75,14 @@ final class KeyboardDockView: ExpoView {
   private weak var typing: UIResponder?
 
   private var mounted: [UIView] = []
+
+  private weak var roomed: UIScrollView?
+
+  private var barMoves: NSKeyValueObservation?
+
+  private weak var watchedBar: UIView?
+
+  private var lastLift: CGFloat = 0
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -139,12 +151,55 @@ final class KeyboardDockView: ExpoView {
   override func mountChildComponentView(_ childComponentView: UIView, index: Int) {
     super.mountChildComponentView(childComponentView, index: index)
     mounted.insert(childComponentView, at: min(max(index, 0), mounted.count))
+    watchBar()
     setNeedsLayout()
   }
 
   override func unmountChildComponentView(_ childComponentView: UIView, index: Int) {
     mounted.removeAll { $0 === childComponentView }
     super.unmountChildComponentView(childComponentView, index: index)
+    watchBar()
+  }
+
+  func room(_ scroller: UIScrollView?) {
+    roomed = scroller
+    roomScroll()
+  }
+
+  func isRooming(_ scroller: UIScrollView?) -> Bool {
+    roomed === scroller
+  }
+
+  private func watchBar() {
+    let bar = mounted.count > 1 ? mounted.last : nil
+    guard bar !== watchedBar else { return }
+    barMoves?.invalidate()
+    barMoves = nil
+    watchedBar = bar
+    barMoves = bar?.observe(\.bounds, options: [.new]) { [weak self] _, _ in
+      MainActor.assumeIsolated { self?.roomScroll() }
+    }
+  }
+
+  private func roomScroll() {
+    guard let scroller = roomed, scroller.window != nil, let bar = mounted.last, mounted.count > 1 else { return }
+    let barTop = bar.center.y - bar.bounds.height / 2 - lastLift
+    let scrollerBottom = scroller.convert(CGPoint(x: 0, y: scroller.bounds.maxY), to: self).y
+    let room = max(0, scrollerBottom - barTop)
+    var inset = scroller.contentInset
+    guard abs(inset.bottom - room) >= overlapStep else { return }
+    let reading = scroller.isTracking || scroller.isDecelerating
+    let atEnd = !reading && scroller.contentOffset.y >= endOffset(of: scroller) - endReach
+    inset.bottom = room
+    scroller.contentInset = inset
+    var indicator = scroller.verticalScrollIndicatorInsets
+    indicator.bottom = room
+    scroller.verticalScrollIndicatorInsets = indicator
+    guard atEnd else { return }
+    let end = endOffset(of: scroller)
+    if abs(scroller.contentOffset.y - end) >= overlapStep {
+      scroller.contentOffset = CGPoint(x: scroller.contentOffset.x, y: end)
+    }
   }
 
   override func willRemoveSubview(_ subview: UIView) {
@@ -242,6 +297,8 @@ final class KeyboardDockView: ExpoView {
       bar.transform = lift > 0 ? CGAffineTransform(translationX: 0, y: -lift) : .identity
       lifted = bar
     }
+    lastLift = lift
+    roomScroll()
 
     if tracking { keepEdge() } else { standAsEdge() }
 
@@ -344,6 +401,54 @@ private final class FirstResponder: NSObject {
 extension UIResponder {
   @objc fileprivate func vespinDockClaimFirstResponder() {
     FirstResponder.found = self
+  }
+}
+
+@MainActor
+private func endOffset(of scroller: UIScrollView) -> CGFloat {
+  max(
+    -scroller.adjustedContentInset.top,
+    scroller.contentSize.height - scroller.bounds.height + scroller.contentInset.bottom
+  )
+}
+
+final class KeyboardDockScrollView: ExpoView {
+  private weak var dock: KeyboardDockView?
+
+  private weak var found: UIScrollView?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard window != nil else {
+      if let dock, dock.isRooming(found) { dock.room(nil) }
+      dock = nil
+      found = nil
+      return
+    }
+    tell()
+  }
+
+  override func mountChildComponentView(_ childComponentView: UIView, index: Int) {
+    super.mountChildComponentView(childComponentView, index: index)
+    tell()
+    DispatchQueue.main.async { [weak self] in self?.tell() }
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    tell()
+  }
+
+  private func tell() {
+    guard window != nil else { return }
+    var above = superview
+    while let view = above, !(view is KeyboardDockView) { above = view.superview }
+    let holder = above as? KeyboardDockView
+    let scroller = firstScrollView(in: self)
+    if holder === dock, scroller === found, holder?.isRooming(scroller) != false { return }
+    dock = holder
+    found = scroller
+    holder?.room(scroller)
   }
 }
 
