@@ -100,6 +100,12 @@ export function viewAgent(
     yield* deleteGone({ agentId, before: since });
     const rows = yield* findViewers({ agentId, userId, since });
 
-    return Option.some(rows.map((row) => ({ userId: row.userId, seenAt: row.seenAt.getTime() })));
+    const reached = yield* Effect.filter(rows, (row) =>
+      Effect.map(findVisible({ agentId, userId: row.userId }), Option.isSome),
+    );
+
+    return Option.some(
+      reached.map((row) => ({ userId: row.userId, seenAt: row.seenAt.getTime() })),
+    );
   });
 }

@@ -86,5 +86,18 @@ it.layer(getTestDB())("the members viewing an agent", (it) => {
         expect(yield* viewersOf(starter, agentId)).toEqual(Option.some([]));
       }),
     );
+
+    it.effect("stops answering a viewer who lost the agent's task within the window", () =>
+      Effect.gen(function* () {
+        const { starter, teammate, taskId, agentId } = yield* openTask;
+        expect(yield* viewersOf(teammate, agentId)).toEqual(Option.some([]));
+
+        yield* Database.use((db) =>
+          db.update(task).set({ githubAccess: GITHUB_ACCESS.TOKEN }).where(eq(task.id, taskId)),
+        );
+
+        expect(yield* viewersOf(starter, agentId)).toEqual(Option.some([]));
+      }),
+    );
   });
 });
