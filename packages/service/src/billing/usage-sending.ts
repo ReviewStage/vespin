@@ -16,7 +16,7 @@ import {
 } from "./metronome.js";
 import { workspaceContract } from "./workspace-contract.js";
 
-const METRONOME_BACKDATING = Duration.days(34);
+export const METRONOME_BACKDATING = Duration.days(34);
 
 interface UsageSendRun {
   readonly configured: boolean;
