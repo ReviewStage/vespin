@@ -1,8 +1,9 @@
+import { TASKS_READ } from "@repo/features/tasks-view";
 import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
-import type { TaskListCollections } from "@repo/host/task-list-following";
+import { indexWhenSettled, type TaskListCollections } from "@repo/host/task-list-following";
 import {
   listenToGroups,
   listenToRow,
@@ -38,7 +39,11 @@ import {
 } from "../launch-phases.js";
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
-import { type FollowedAppStateInto, followAppStateInto } from "./app-state-query.js";
+import {
+  type FollowedAppStateInto,
+  followAppStateInto,
+  latestAppState,
+} from "./app-state-query.js";
 import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
 import {
   deviceSeams,
@@ -423,34 +428,38 @@ function launchOptions(): MobileHostStartOptions {
 
 const INDEX_IDLE_TIMEOUT_MS = 2_000;
 
-function indexWhenListed(following: FollowedAppStateInto): () => void {
-  const { tasks } = following.taskList;
-  let idle: number | undefined;
-  let stopHearing = (): void => {};
+function taskListAnswered(): boolean {
+  const tasks = latestAppState()?.tasks;
 
-  const schedule = (): void => {
-    if (idle !== undefined || launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) === undefined) return;
+  return tasks?.listAnswered === true || tasks?.listStatus === TASKS_READ.FAILED;
+}
 
-    if (tasks.size === 0) return;
-    stopHearing();
-    idle = requestIdleCallback(following.indexTaskList, { timeout: INDEX_IDLE_TIMEOUT_MS });
-  };
+function indexWhenAnswered(following: FollowedAppStateInto, client: QueryClient): () => void {
+  const { tasks, agents } = following.taskList;
 
-  const stopPhases = hearLaunchPhases(schedule);
-  const rows = tasks.subscribeChanges(schedule, { includeInitialState: false });
+  return indexWhenSettled(following.indexTaskList, {
+    answered: taskListAnswered,
+    hearAnswer: (heard) => client.getQueryCache().subscribe(heard),
+    hearMoves: (heard) => {
+      const taskMoves = tasks.subscribeChanges(heard, { includeInitialState: false });
+      const agentMoves = agents.subscribeChanges(heard, { includeInitialState: false });
 
-  stopHearing = () => {
-    stopPhases();
-    rows.unsubscribe();
-  };
+      return () => {
+        taskMoves.unsubscribe();
+        agentMoves.unsubscribe();
+      };
+    },
+    after: (ms, then) => {
+      const timer = setTimeout(then, ms);
 
-  schedule();
+      return () => clearTimeout(timer);
+    },
+    whenIdle: (then) => {
+      const idle = requestIdleCallback(then, { timeout: INDEX_IDLE_TIMEOUT_MS });
 
-  return () => {
-    stopHearing();
-
-    if (idle !== undefined) cancelIdleCallback(idle);
-  };
+      return () => cancelIdleCallback(idle);
+    },
+  });
 }
 
 export function HostProvider({ children }: { readonly children: ReactNode }) {
@@ -493,7 +502,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
         const client = new QueryClient();
         const following = followAppStateInto(host.bridge, client);
-        const stopIndexing = indexWhenListed(following);
+        const stopIndexing = indexWhenAnswered(following, client);
 
         stopFollowing = () => {
           stopIndexing();
