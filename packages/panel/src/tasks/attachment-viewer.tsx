@@ -70,7 +70,16 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { DIAGRAM_REFUSED_LINE, PDF_REFUSED_LINE, useSideBundles } from "../bundle-loader.js";
 import {
   copyImageThroughShell,
@@ -869,8 +878,12 @@ export function AttachmentViewer({
     setOpenThreadId(askedThread.id);
   }
 
+  const showsColumn = useEffectEvent(() => changeCommentsOpen(() => true));
+
   useEffect(() => {
-    if (heardAsk !== undefined) settlePictureComment(heardAsk);
+    if (heardAsk === undefined) return;
+    showsColumn();
+    settlePictureComment(heardAsk);
   }, [heardAsk]);
 
   if (selecting && commentsControl?.read === true && askedThread === undefined) {

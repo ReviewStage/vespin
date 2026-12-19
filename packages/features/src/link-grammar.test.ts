@@ -75,6 +75,24 @@ describe("a page linked under the agent that showed it", () => {
       agentId: "manager",
     });
     expect(pageOnAgentTask(page, () => undefined)).toEqual(page);
+
+    const comment = {
+      kind: LINK_DESTINATION.COMMENT,
+      agentId: "a1",
+      pageId: "p1",
+      threadId: "f3b0c7a1-1d2e-4c5b-9a8f-7e6d5c4b3a21",
+    } as const;
+
+    expect(pageOnAgentTask(comment, taskOf)).toEqual({
+      kind: LINK_DESTINATION.COMMENT,
+      taskId: "t1",
+      pageId: "p1",
+      threadId: comment.threadId,
+    });
+    expect(pageOnAgentTask({ ...comment, agentId: "manager" }, taskOf)).toEqual({
+      ...comment,
+      agentId: "manager",
+    });
     expect(pageOnAgentTask({ ...page, anchor: "seats" }, taskOf)).toEqual({
       kind: LINK_DESTINATION.PAGE,
       taskId: "t1",
@@ -189,7 +207,7 @@ describe("a link to a comment on a picture or on a page with no task", () => {
     for (const [holder, on, path] of written) {
       const place = commentPlace(holder, threadId, on);
 
-      assert(place !== undefined);
+      if (place === undefined) throw new Error(path);
       const link = linkOf(place, "stage");
 
       expect(link).toBe(`https://vespin.dev/stage/${path}?comment=${threadId}`);

@@ -871,7 +871,17 @@ export function pageOnAgentTask(
   place: LinkDestination,
   taskOfAgent: (agentId: string) => string | null | undefined,
 ): LinkDestination {
-  if (place.kind !== LINK_DESTINATION.PAGE || !("agentId" in place)) return place;
+  if (!("agentId" in place)) return place;
+
+  if (place.kind === LINK_DESTINATION.COMMENT && "pageId" in place) {
+    const taskId = taskOfAgent(place.agentId);
+
+    if (taskId === null || taskId === undefined) return place;
+
+    return commentPlace({ taskId }, place.threadId, { pageId: place.pageId }) ?? place;
+  }
+
+  if (place.kind !== LINK_DESTINATION.PAGE) return place;
   const taskId = taskOfAgent(place.agentId);
 
   if (taskId === null || taskId === undefined) return place;
