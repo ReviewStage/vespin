@@ -620,7 +620,7 @@ test("words whose save is refused as the developer leaves the description are ke
   await settle();
 
   assert.equal(sent.length, 1, "the save went as the description was left");
-  assert.equal(newestToastSays(), "Your description edits could not be saved.Try again");
+  assert.equal(newestToastSays(), "Couldn't save your description edits.Try again");
 
   render(DOCUMENT_TASK);
   await settle();

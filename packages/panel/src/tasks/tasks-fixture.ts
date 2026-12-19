@@ -38,7 +38,7 @@ import {
   RUN_PROFILE,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
-import { FIXTURE_IDS, FIXTURE_TASK_NAME } from "@repo/host/fixture-stage";
+import { FIXTURE_IDS, FIXTURE_TASK_NAME, fixtureStageUnanswered } from "@repo/host/fixture-stage";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import {
   agentActAnswer,
@@ -574,10 +574,12 @@ function emptyTaskAnswer(
 }
 
 export function fixtureActAnswer(
-  run: { readonly profile: string },
+  run: { readonly profile: string; readonly fixtureStage?: string | undefined },
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
 ): { readonly answer: PortActResult<PortActKind> } | undefined {
+  if (fixtureStageUnanswered(run, kind)) return undefined;
+
   return (
     openTasksActAnswer(run.profile, kind, payload) ??
     historyActAnswer(kind, payload) ??

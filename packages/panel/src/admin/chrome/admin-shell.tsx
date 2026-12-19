@@ -41,7 +41,7 @@ const SIDEBAR_OVERLAY = {
 
 type SidebarOverlay = (typeof SIDEBAR_OVERLAY)[keyof typeof SIDEBAR_OVERLAY];
 
-const SIGN_OUT_REFUSED = "The account could not be signed out. Try again.";
+const SIGN_OUT_REFUSED = "Couldn't sign out.";
 
 function AccountFoot({
   account,
