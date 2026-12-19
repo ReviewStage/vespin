@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sharedFollows } from "./shared-follow.js";
+import { sharedFollows } from "./shared-follows.js";
 
 const LINGER = 1_000;
 

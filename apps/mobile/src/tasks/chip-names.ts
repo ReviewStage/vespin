@@ -19,6 +19,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { type SharedFollows, sharedFollows } from "@repo/host/shared-follows";
 import {
   automationChipMark,
   type ChipMark,
@@ -31,7 +32,6 @@ import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import type { HostFollow } from "../host/mobile-runtime.js";
-import { type SharedFollows, sharedFollows } from "../host/shared-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { useMemberMachines } from "../member-machines.js";
 import { useMemberFaces } from "../member-pictures.js";
