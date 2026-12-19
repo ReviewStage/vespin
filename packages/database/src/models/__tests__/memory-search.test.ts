@@ -11,6 +11,7 @@ import {
   MEMORY_SCOPE,
   MEMORY_UNSEARCHABLE,
   type MemoryScope,
+  type MemorySource,
   matchMemories,
   rememberMemory,
   WORKSPACE_MEMORIES,
@@ -23,20 +24,22 @@ const PULL_REQUESTS = "A PR opens ready for review.";
 
 it.layer(getTestDB())("a memory's search column", (it) => {
   it.effect(
-    "a pinned memory corrected into another memory's words keeps its pin, and at the cap a correction into a pinned memory's words still pins",
+    "a pinned memory corrected into another memory's words keeps its pin, at the cap an agent's correction into a pinned memory's words still pins, and a member's pin with replaces only pins",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
         const workspaceId = yield* openWorkspace(owner);
 
-        const keep = (text: string, pinned?: boolean, replaces?: string) =>
+        const agent = yield* openManagerAgent(owner, workspaceId);
+
+        const keep = (text: string, pinned?: boolean, replaces?: string, source?: MemorySource) =>
           Effect.map(
             rememberMemory(
               workspaceId,
               owner,
               text,
               replaces,
-              undefined,
+              source,
               WORKSPACE_MEMORIES,
               undefined,
               pinned,
@@ -61,7 +64,11 @@ it.layer(getTestDB())("a memory's search column", (it) => {
         const prompts = yield* keep(PROMPTS);
 
         expect((yield* keep(PULL_REQUESTS, true)).text).toBe(MEMORY_OUTCOME.PINS_FULL);
-        expect(yield* keep(MERGING, true, prompts.id)).toMatchObject({ text: MERGING });
+        expect((yield* keep(MERGING, true, prompts.id)).text).toBe(MEMORY_OUTCOME.PINS_FULL);
+
+        const fromAgent = { agentId: agent.id, messageId: null };
+
+        expect(yield* keep(MERGING, true, prompts.id, fromAgent)).toMatchObject({ text: MERGING });
         expect(yield* pinnedWords).toHaveLength(MEMORY_BOUNDS.MAX_PINNED);
       }),
   );
