@@ -82,6 +82,7 @@ export function useChatRowActions({
     onEdit: own ? () => edit.onOpen(message.id) : undefined,
     raw: {
       text: message.text,
+      pictures: message.attachments,
       askItem,
       versions: message.editedAt === null ? undefined : { agentId, message },
     },
