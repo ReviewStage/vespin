@@ -9,6 +9,7 @@ import {
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { FEED_ENTRY } from "@repo/features/inbox-feed-model";
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
+import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import type { InboxResolver } from "./inbox-close.js";
 import type { FeedActs } from "./inbox-feed.js";
@@ -66,7 +67,9 @@ export function deckCardLater(
   { itemLaters, messageLaters }: DeckLaterDoors,
 ): MessageLater | undefined {
   if (card.kind === FEED_ENTRY.TASK_THREAD) return itemLaters(card.item);
-  const ask = card.asks.at(-1);
+
+  const ask =
+    card.asks.findLast(({ item }) => item.status === INBOX_STATUS.OPEN) ?? card.asks.at(-1);
 
   return ask === undefined
     ? messageLaters(chatLaterSubject(card.thread.agentId, card.thread.root.id))
