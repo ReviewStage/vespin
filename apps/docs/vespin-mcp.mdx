@@ -1,15 +1,17 @@
 ---
 title: "MCP"
-description: "Use Vespin from Claude Code, Codex, Cursor, and other agents"
+description: "Drive your workspace from Claude Code, Codex, Cursor, or ChatGPT"
 ---
 
 Vespin MCP is an MCP server that lets an agent outside Vespin work in your workspace as you. The agent can read and create tasks, start and message agents, answer your Inbox, review and merge pull requests, and manage automations, repositories, and your workspace. For every tool, see [MCP tools](/mcp-tools).
+
+An agent you start through Vespin MCP doesn't report back to the agent that started it. Ask the starting agent to check on it with `read_agent`.
 
 The server is `https://vespin.dev/api/mcp`, over streamable HTTP. It signs in with OAuth, so there's no key to paste.
 
 ## Connect an agent
 
-Open **Settings › Vespin MCP & CLI**, choose your agent under **Connect an app** in the **MCP** section, and follow its two steps. Here are the same steps:
+Open **Settings › Vespin MCP & CLI**, choose your agent under **Connect an app** in the **MCP** section, and follow its two steps:
 
 <Tabs>
   <Tab title="Claude Code">
@@ -66,7 +68,7 @@ npx vespin mcp install copilot
 
 </CodeGroup>
 
-Claude Code needs version 2.1.292 or later. The plugin holds no key, so sign in once it's installed:
+The plugin holds no key, so sign in once it's installed:
 
 - **Claude Code**: type `/mcp` and choose **plugin:vespin:vespin**.
 - **Codex**: run `codex mcp login vespin`.
@@ -84,10 +86,6 @@ Signing in opens a Vespin page that names the agent and asks you to **Allow** or
 | `offline_access` | A refresh token, so access outlasts the window |
 
 An access token lasts 15 minutes. A refresh token expires after 30 days unused. Clients register themselves, through dynamic client registration or a client ID metadata document, so there's nothing to set up first.
-
-An agent you start through Vespin MCP doesn't report back to the agent that started it. Ask the starting agent to check on it with `read_agent`.
-
-An agent reads a Manager's chat and its threads with `read_manager_chat`. To reply in a thread, such as to answer the Manager's question, it passes the id of any message in that thread as `threadRoot` to `message_agent`.
 
 ## What teammates see
 

@@ -1,6 +1,6 @@
 ---
 title: "Automations"
-description: "Start agents on a schedule, on GitHub, Sentry, Slack, and Linear events, or from a webhook"
+description: "Run agents on a schedule, on an event, or from a webhook"
 ---
 
 An automation starts an agent with a prompt you write whenever its trigger fires. With **New agent**, each run gets its own task, assigned to you, and runs in the cloud as you: on your model, plan, and integrations. Its agent reaches GitHub through the workspace's GitHub App.
@@ -37,7 +37,7 @@ The request body, up to 64 KB of text, is added to the agent's prompt. Keep secr
 
 ### Sentry
 
-New issues or triggered alerts, filtered by project and level. Triggered alerts also filter by environment, since Sentry's new-issue event doesn't name one. An owner or admin first installs the Sentry integration from the trigger's settings. For alerts, set the Sentry alert rule's action to notify the Vespin integration. The rule's action interval sets how often one issue can start a run. See [Sentry](/sentry).
+**Alert triggered** or **New issue**, filtered by project and level. An owner or admin first installs the Sentry integration. See [Sentry](/sentry).
 
 ### Slack
 
