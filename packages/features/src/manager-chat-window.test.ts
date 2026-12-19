@@ -7,7 +7,12 @@ import {
   MANAGER_CHAT_WINDOW,
 } from "./manager-chat-window.js";
 
-function heldChat(count: number) {
+interface HeldChat {
+  readonly messages: readonly { readonly id: string; readonly seq: number }[];
+  readonly before?: number;
+}
+
+function heldChat(count: number): HeldChat {
   return {
     messages: Array.from({ length: count }, (_, at) => ({
       id: `message-${count - at}`,
