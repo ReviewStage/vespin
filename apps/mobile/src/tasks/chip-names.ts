@@ -30,6 +30,8 @@ import { useEffect, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import type { HostFollow } from "../host/mobile-runtime.js";
+import { type SharedFollows, sharedFollows } from "../host/shared-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { useMemberMachines } from "../member-machines.js";
 import { useMemberFaces } from "../member-pictures.js";
@@ -37,6 +39,8 @@ import { useAgentRow, useTaskRow } from "./task-windows.js";
 import { useFoundTask } from "./use-found-task.js";
 
 const NONE: ReadonlyMap<string, string> = new Map();
+
+const unasked = (): undefined => undefined;
 
 function namedIdsOf(entity: Entity | undefined) {
   return {
@@ -55,12 +59,13 @@ function heldPageTitle(state: AppStateSnapshot, pageId: string): string | undefi
 }
 
 function usePageTitle(pageId: string | undefined): string | undefined {
-  const { data } = useQuery({
-    ...appStateQuery,
-    select: (state) => (pageId === undefined ? undefined : heldPageTitle(state, pageId)),
-  });
+  const select = useMemo(
+    () =>
+      pageId === undefined ? unasked : (state: AppStateSnapshot) => heldPageTitle(state, pageId),
+    [pageId],
+  );
 
-  return data;
+  return useQuery({ ...appStateQuery, select }).data;
 }
 
 function namedAutomationOf(entity: Entity | undefined): string | undefined {
@@ -115,18 +120,32 @@ function useAutomationMark(
   );
 }
 
-const selectWorkspacesRead = (state: AppStateSnapshot) => state.tasks.workspacesStatus;
-
 function useWorkspaceMember(workspace: string | undefined): boolean | undefined {
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { data: read } = useQuery({ ...appStateQuery, select: selectWorkspacesRead });
+  const select = useMemo(
+    () =>
+      workspace === undefined
+        ? unasked
+        : (state: AppStateSnapshot) =>
+            workspaceMember(state.tasks.workspaces, state.tasks.workspacesStatus, workspace),
+    [workspace],
+  );
 
-  if (workspace === undefined) return true;
+  const { data } = useQuery({ ...appStateQuery, select });
 
-  return workspaceMember(workspaces ?? [], read, workspace);
+  return workspace === undefined ? true : data;
 }
 
-const notFollowed = (): undefined => undefined;
+const SHOWN_AGENT_LINGER_MS = 30_000;
+
+const shownAgentFollows = new WeakMap<HostFollow, SharedFollows>();
+
+function shownAgentFollowsOf(follow: HostFollow): SharedFollows {
+  const held = shownAgentFollows.get(follow) ?? sharedFollows(SHOWN_AGENT_LINGER_MS);
+
+  shownAgentFollows.set(follow, held);
+
+  return held;
+}
 
 const selectTasksListStatus = (state: AppStateSnapshot) => state.tasks.listStatus;
 
@@ -142,9 +161,11 @@ function useAgentReach(agentId: string | undefined): ChipReach {
     () =>
       asked === undefined
         ? undefined
-        : follow(
-            () => acts[ACT_KIND.AGENTS_SHOWN_FOLLOW]({ agentId: asked }),
-            () => undefined,
+        : shownAgentFollowsOf(follow)(asked, () =>
+            follow(
+              () => acts[ACT_KIND.AGENTS_SHOWN_FOLLOW]({ agentId: asked }),
+              () => undefined,
+            ),
           ),
     [acts, follow, asked],
   );
@@ -152,7 +173,7 @@ function useAgentReach(agentId: string | undefined): ChipReach {
   const select = useMemo(
     () =>
       asked === undefined
-        ? notFollowed
+        ? unasked
         : (state: AppStateSnapshot) => state[LIVE_READ.SHOWN_AGENTS][asked],
     [asked],
   );
