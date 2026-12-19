@@ -18,7 +18,7 @@ export const PAGE_OUTLINE_EVENT = {
 
 export const PAGE_OUTLINE_MAX_HEADINGS = 120;
 
-export const PAGE_OUTLINE_MAX_LABEL_CHARS = 200;
+const PAGE_OUTLINE_MAX_LABEL_CHARS = 200;
 
 const PAGE_OUTLINE_HEADING_LEVEL = [1, 2, 3] as const;
 
