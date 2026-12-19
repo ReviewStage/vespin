@@ -53,7 +53,6 @@ import { levelOfPower, WAVE_SAMPLE_MS } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
 import { useSaySent } from "./dock-latest.js";
 import { FadingScroll } from "./fading-scroll.js";
-import { font } from "./font.js";
 import {
   BAR_EDGE,
   BAR_FOOT_GAP,
@@ -73,15 +72,7 @@ import { PillField, type PillFieldHandle } from "./pill-field.js";
 import type { NativeBareHighlight } from "./pill-field-native.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { useColors } from "./tokens/colors.js";
-import {
-  COMPOSER_SIZE,
-  GLASS_SHADOW_ROOM,
-  MARK_SIZE,
-  PRESS_SIZE,
-  ROUND_EDGE,
-  SPACE,
-} from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { COMPOSER_SIZE, MARK_SIZE, PRESS_SIZE, ROUND_EDGE, SPACE } from "./tokens/space.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 const SEND_SIZE = MARK_SIZE.ROUND_BUTTON;
@@ -195,14 +186,6 @@ function useComposerMotion(apart: boolean): ModifierConfig[] {
 
 const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
 
-const PAGE_FIELD_LINES = { REGULAR: 10, LARGE: 4, SHORT: 3 } as const;
-
-function pageFieldLines(large: boolean, short: boolean): number {
-  if (short) return PAGE_FIELD_LINES.SHORT;
-
-  return large ? PAGE_FIELD_LINES.LARGE : PAGE_FIELD_LINES.REGULAR;
-}
-
 const ADD_LABEL = "Add";
 
 export type ComposerMenu = {
@@ -236,7 +219,6 @@ export interface ComposerPills {
 export const COMPOSER_LOOK = {
   PILL: "pill",
   BOX: "box",
-  PAGE: "page",
 } as const;
 
 type ComposerLook = (typeof COMPOSER_LOOK)[keyof typeof COMPOSER_LOOK];
@@ -853,16 +835,8 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   const empty = words.trim() === "" && !sendable;
   const [focused, setFocused] = useState(props.autoFocus === true);
   const large = useAccessibilitySize();
-  const short = heightClass(useWindowDimensions().height) === WINDOW_SIZE_CLASS.COMPACT;
-  const page = props.look === COMPOSER_LOOK.PAGE;
 
-  const lines = oneLine
-    ? FIELD_LINES.ONE_LINE
-    : page
-      ? pageFieldLines(large, short)
-      : large
-        ? FIELD_LINES.LARGE
-        : FIELD_LINES.REGULAR;
+  const lines = oneLine ? FIELD_LINES.ONE_LINE : large ? FIELD_LINES.LARGE : FIELD_LINES.REGULAR;
 
   const takeFor = (act: ComposerSendLater) => {
     const field = door.current;
@@ -921,10 +895,10 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
 
   const inline = pill && !apart;
 
-  const room = padding(composerFieldInsets({ page, pill, apart, leads }));
+  const room = padding(composerFieldInsets({ pill, apart, leads }));
 
   const span = frame(
-    inline || page
+    inline
       ? {
           minWidth: pill ? FIELD_LEAST_WIDTH : 0,
           minHeight: PRESS_SIZE,
@@ -1352,149 +1326,6 @@ function GlassComposer({
           </VStack>
         )}
       </VStack>
-    </VStack>
-  );
-}
-
-type PageFieldProps = Pick<
-  ComposerProps,
-  "placeholder" | "onLongPaste" | "autoFocus" | "onSend" | "sendAsk" | "onDropPictures"
-> & {
-  readonly words: string;
-  readonly onWords: (words: string) => void;
-  readonly pills: ComposerPills;
-  readonly testId: string;
-};
-
-export function ComposerPageField(props: PageFieldProps) {
-  const { testId, ...rest } = props;
-
-  return useComposerParts({
-    ...rest,
-    look: COMPOSER_LOOK.PAGE,
-    testIds: { field: testId, add: ADD_TEST_ID },
-  }).field;
-}
-
-function glassRound(colors: ReturnType<typeof useColors>): readonly ModifierConfig[] {
-  return [buttonStyle("glass"), SwiftModifiers.buttonBorderShape("circle"), tint(colors.TEXT)];
-}
-
-function DockedGlyph({ glyph }: { readonly glyph: Glyph }) {
-  return <Image {...glyphImage(glyph)} modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE })]} />;
-}
-
-function DockedPress({
-  glyph,
-  label,
-  onPress,
-  testId,
-}: {
-  readonly glyph: Glyph;
-  readonly label: string;
-  readonly onPress: () => void;
-  readonly testId?: string | undefined;
-}) {
-  const colors = useColors();
-
-  return (
-    <Button
-      onPress={onPress}
-      modifiers={[
-        ...glassRound(colors),
-        accessibilityLabel(label),
-        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
-      ]}
-    >
-      <DockedGlyph glyph={glyph} />
-    </Button>
-  );
-}
-
-function DockedAdd({
-  menu,
-  onAdd,
-  testId,
-}: {
-  readonly menu: ComposerMenu | undefined;
-  readonly onAdd: (() => void) | undefined;
-  readonly testId: string;
-}) {
-  const colors = useColors();
-
-  if (menu === undefined) {
-    return onAdd === undefined ? null : (
-      <DockedPress glyph={GLYPH.ADD} label={ADD_LABEL} onPress={onAdd} testId={testId} />
-    );
-  }
-
-  return (
-    <Menu
-      label={<DockedGlyph glyph={GLYPH.ADD} />}
-      modifiers={[
-        ...glassRound(colors),
-        accessibilityLabel(ADD_LABEL),
-        accessibilityIdentifier(testId),
-      ]}
-    >
-      <AddMenuItems menu={menu} />
-    </Menu>
-  );
-}
-
-function unmeasured(): void {}
-
-export function DockedTools({
-  addMenu,
-  onAdd,
-  tools,
-  dictation,
-  onSend,
-  onTalk,
-  addTestId,
-}: Pick<ComposerProps, "addMenu" | "onAdd" | "tools" | "dictation" | "onSend"> & {
-  readonly onTalk?: (() => void) | undefined;
-  readonly addTestId: string;
-}) {
-  const sendDictation = useDictationSend(dictation, onSend, undefined, undefined);
-  const dictating = dictation !== undefined && dictation.phase !== DICTATION_PHASE.IDLE;
-  const swap = useDictationSwap(dictating);
-
-  return (
-    <VStack alignment="leading" modifiers={swap}>
-      {dictating ? (
-        <VStack
-          alignment="leading"
-          modifiers={[
-            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            padding({ all: BAR_EDGE }),
-            ...BAR_GLASS,
-            padding({ horizontal: BAR_MARGIN }),
-          ]}
-        >
-          <DictationStrip dictation={dictation} onSend={sendDictation} />
-        </VStack>
-      ) : (
-        <HStack
-          spacing={TOOL_SPACING}
-          modifiers={[padding({ horizontal: BAR_MARGIN, vertical: GLASS_SHADOW_ROOM })]}
-        >
-          <DockedAdd menu={addMenu} onAdd={onAdd} testId={addTestId} />
-          <CapsuleScroll onWhole={unmeasured} shadowRoom={GLASS_SHADOW_ROOM}>
-            {tools}
-          </CapsuleScroll>
-          {dictation === undefined ? null : (
-            <DockedPress
-              glyph={GLYPH.DICTATE}
-              label={DICTATION_WORDS.DICTATE}
-              onPress={dictation.onStart}
-            />
-          )}
-          {onTalk === undefined ? null : (
-            <DockedPress glyph={GLYPH.TALK} label={TALK_LABEL.TALK} onPress={onTalk} />
-          )}
-        </HStack>
-      )}
     </VStack>
   );
 }

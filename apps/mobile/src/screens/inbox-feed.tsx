@@ -42,6 +42,7 @@ import {
 import { threadResolvedAsk } from "@repo/features/inbox-settled-asks";
 import { INBOX_ASK, inboxThreadWithOlder, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
+import type { LaterKnownSubject } from "@repo/features/later-wire";
 import {
   CHAT_THREAD_LINE,
   type ChatAnswerShown,
@@ -115,7 +116,6 @@ import {
   type FeedSwipes,
   feedCardSlice,
   GLYPH,
-  type LaterKnownSubject,
   type ListScopes,
   type MarkdownVideo,
   type MarkdownWordPicture,

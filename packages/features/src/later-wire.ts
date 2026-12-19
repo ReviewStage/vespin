@@ -83,6 +83,8 @@ const laterRowSchema = EffectSchema.Struct(laterRowFields);
 
 export type LaterRow = typeof laterRowSchema.Type;
 
+export type LaterKnownSubject = Extract<LaterRow["subject"], { kind: LaterSubjectKind }>;
+
 export const laterListedSchema = EffectSchema.Struct({
   items: EffectSchema.Array(laterRowSchema),
 });
