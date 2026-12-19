@@ -214,7 +214,7 @@ export const FIXTURE_STAGES = {
   },
   [FIXTURE_STAGE.OFFLINE]: {
     name: FIXTURE_STAGE.OFFLINE,
-    profiles: [RUN_PROFILE.SETTINGS_INTEGRATIONS, RUN_PROFILE.AGENT_TRANSCRIPT],
+    profiles: [RUN_PROFILE.SETTINGS_INTEGRATIONS, RUN_PROFILE.TASKS],
     description: "Draw the window as if the service can't be reached",
     apply: applyOffline,
   },
