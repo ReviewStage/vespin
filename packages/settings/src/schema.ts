@@ -358,8 +358,6 @@ export const APP_SETTING_SCHEMA = {
     field: "usageData",
     id: APP_SETTING_ID.USAGE_DATA,
     label: "Share usage data",
-    detail:
-      "Counts of the features you use, recordings of this window with your words masked, and error and crash reports, from this device.",
     default: true,
     unpackagedDefault: false,
     page: SETTINGS_PAGE.ACCOUNT,
