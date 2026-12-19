@@ -9,6 +9,11 @@ export const NATIVE_HELPERS = [
     frameworks: ["CoreAudio", "IOKit"],
   },
   {
+    source: "DownloadFile.swift",
+    binary: "mac-download-file",
+    frameworks: [],
+  },
+  {
     source: "OpenLoginItems.swift",
     binary: "open-login-items",
     frameworks: ["ServiceManagement"],
