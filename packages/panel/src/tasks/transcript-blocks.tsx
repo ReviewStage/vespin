@@ -73,8 +73,6 @@ import {
   DisclosureBody,
   DisclosureChevron,
   DisclosureSummary,
-  ERROR_STATE_TIME,
-  ErrorState,
   GAP,
   GLYPH_ARRIVAL,
   GLYPH_INK,
@@ -166,7 +164,6 @@ import {
   type MarkdownTaskTick,
 } from "@repo/ui/markdown";
 import { QUOTE_CLASS } from "@repo/ui/quote-face";
-import { UNREPORTED } from "@repo/ui/reported-failure";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { Predicate } from "effect";
@@ -1916,11 +1913,7 @@ export function TranscriptTodos({
       />
       <FoldBody className="mt-list-gap mr-0 mb-tight-gap ml-transcript-gutter select-text">
         <TodoItems todos={todos} live={live} />
-        {errorText === undefined ? null : (
-          <ErrorState failure={UNREPORTED.TOOL} time={ERROR_STATE_TIME.PAST}>
-            {errorText}
-          </ErrorState>
-        )}
+        <ToolOutput block={undefined} errorText={errorText} markdown={toolMarkdown} />
       </FoldBody>
     </Tool>
   );
@@ -2048,9 +2041,7 @@ export function TranscriptSubagent({
       {row}
       {failure === undefined ? null : (
         <div className="subagent-failure ml-transcript-gutter">
-          <ErrorState failure={UNREPORTED.TOOL} time={ERROR_STATE_TIME.PAST}>
-            {failure}
-          </ErrorState>
+          <ToolOutput block={undefined} errorText={failure} markdown={toolMarkdown} />
         </div>
       )}
     </div>

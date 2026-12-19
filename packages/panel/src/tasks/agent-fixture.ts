@@ -331,6 +331,25 @@ const WORK: AgentTranscriptMessage = {
       input: { filePath: "src/members/invite.ts" },
       errorText: "ENOENT: no such file or directory, open 'src/members/invite.ts'",
     },
+    {
+      type: "tool-write_todos",
+      toolCallId: "fixture-todos",
+      state: "output-error",
+      input: {
+        todos: [
+          { content: "Model an invite as a pending membership", status: "in_progress" },
+          { content: "Expire a link after seven days", status: "pending" },
+        ],
+      },
+      errorText: "A to-do list holds at most 40 items.",
+    },
+    {
+      type: "tool-delegate",
+      toolCallId: "fixture-delegate",
+      state: "output-error",
+      input: { task: "List every caller of removeMember in the repository." },
+      errorText: "The worker could not start: its sandbox ran out of disk space.",
+    },
     toolPart(
       "read_file",
       "fixture-read",
