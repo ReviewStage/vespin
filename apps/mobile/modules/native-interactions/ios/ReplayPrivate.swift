@@ -26,6 +26,7 @@ private struct ReplayPrivateMark: UIViewRepresentable {
 
 internal enum ReplayChrome {
   static let noMask = "ph-no-mask"
+  static let menuClass = "ContextMenu"
   nonisolated(unsafe) private static var started = false
 
   static func start() {
@@ -45,6 +46,12 @@ internal enum ReplayChrome {
   }
 
   @MainActor static func mark(_ label: UILabel) {
+    if let menu = outermostMenu(above: label) {
+      if menu.accessibilityIdentifier != ReplayPrivateModifier.noCapture {
+        menu.accessibilityIdentifier = ReplayPrivateModifier.noCapture
+      }
+      return
+    }
     var chain: [UIView] = [label]
     var ancestor = label.superview
     while let view = ancestor {
@@ -60,6 +67,16 @@ internal enum ReplayChrome {
     for view in leaves where view.accessibilityIdentifier?.isEmpty ?? true {
       view.accessibilityIdentifier = noMask
     }
+  }
+
+  @MainActor private static func outermostMenu(above label: UILabel) -> UIView? {
+    var found: UIView?
+    var ancestor = label.superview
+    while let view = ancestor {
+      if NSStringFromClass(type(of: view)).contains(menuClass) { found = view }
+      ancestor = view.superview
+    }
+    return found
   }
 }
 
