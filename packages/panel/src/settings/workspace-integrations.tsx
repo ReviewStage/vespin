@@ -1,5 +1,4 @@
 import { activeGitHubAccounts } from "@repo/features/github-held-elsewhere";
-import { githubHoldsWords } from "@repo/features/github-holds-words";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type {
   WorkspaceLinear,
@@ -12,12 +11,11 @@ import type {
 } from "@repo/features/sentry-install-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
-import { countWords, noneYetWords, TERM } from "@repo/features/words";
+import { noneYetWords, TERM } from "@repo/features/words";
 import { linearReachable, type WorkspaceSlack } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   slackChannelsFailedWords,
-  unconnectedServiceWords,
   WORKSPACE_READ_FAILED,
 } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
@@ -45,7 +43,6 @@ import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import {
-  repositoryListsQuery,
   slackChannelsQuery,
   slackChannelsRetryMutation,
   useHeld,
@@ -57,16 +54,11 @@ import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
 import { SlackConfigTokensSection } from "./slack-config-token.js";
-import {
-  GitHubAccountRows,
-  listedAccounts,
-  type ShownConnection,
-} from "./workspace-github-accounts.js";
+import { GitHubAccountRows } from "./workspace-github-accounts.js";
 import {
   AddTokenRepository,
   TOKEN_REPOSITORIES_READ,
   TokenOwnerRows,
-  type TokenRepositories,
   useTokenRepositories,
 } from "./workspace-token-repositories.js";
 
@@ -152,42 +144,6 @@ function useGitHubConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
 
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
-}
-
-function useGitHubLine(
-  workspace: Workspace,
-  connections: readonly ShownConnection[],
-  repositories: TokenRepositories,
-): string {
-  const listing = useQuery(
-    repositoryListsQuery(connections.length > 0 ? workspace.id : undefined),
-  ).data;
-
-  const accounts = listing === undefined ? undefined : listedAccounts(listing, connections);
-  const tokenListed = repositories.read === TOKEN_REPOSITORIES_READ.READY;
-  const logins = new Map<string, string>();
-
-  for (const login of accounts?.map((each) => each.login) ?? connections.map((each) => each.login))
-    logins.set(login.toLowerCase(), login);
-
-  const owners = (tokenListed ? repositories.listed : [])
-    .map((repository) => repository.fullName.slice(0, repository.fullName.indexOf("/")))
-    .sort((one, other) => one.localeCompare(other, undefined, { sensitivity: "base" }));
-
-  for (const login of owners) {
-    if (!logins.has(login.toLowerCase())) logins.set(login.toLowerCase(), login);
-  }
-
-  const counted = !((connections.length > 0 && accounts === undefined) || !tokenListed);
-
-  const count =
-    (accounts ?? []).reduce((sum, each) => sum + each.repositories.length, 0) +
-    repositories.listed.length;
-
-  return (
-    githubHoldsWords([...logins.values()], counted ? count : undefined) ??
-    unconnectedServiceWords(INTEGRATION_PROVIDER.GITHUB, managesWorkspace(workspace))
-  );
 }
 
 function GitHubLinkRow({
@@ -328,20 +284,6 @@ function SlackChannelsFailed({ workspace }: { workspace: Workspace }): React.JSX
       error={{ cause: held.cause }}
       onRetry={() => retry({ workspaceId: workspace.id })}
     />
-  );
-}
-
-function slackLine(
-  team: NonNullable<WorkspaceSlack["team"]>,
-  channels: readonly SlackListedChannel[] | undefined,
-): ReactNode {
-  const joined = channels?.filter((channel) => channel.member).length;
-
-  return (
-    <>
-      The <ReplayMask>{team.name}</ReplayMask> workspace
-      {joined === undefined ? null : `, ${countWords(joined, TERM.CHANNEL)}`}
-    </>
   );
 }
 

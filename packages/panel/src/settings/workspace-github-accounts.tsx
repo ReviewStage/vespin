@@ -59,13 +59,13 @@ function listedOf(answer: GitHubRepositoriesAnswer, connection: ShownConnection)
   return answer.installations?.find((one) => one.installationId === connection.installationId);
 }
 
-export interface ListedAccount {
+interface ListedAccount {
   readonly key: string | number;
   readonly login: string;
   readonly repositories: readonly GitHubRepository[];
 }
 
-export function listedAccounts(
+function listedAccounts(
   answer: GitHubRepositoriesAnswer,
   connections: readonly ShownConnection[],
 ): readonly ListedAccount[] {
