@@ -52,7 +52,7 @@ export const MAC_PERMISSION_SYMBOL = {
   [MAC_PERMISSION.MICROPHONE]: "mic",
 } as const satisfies Record<MacPermission, string>;
 
-interface CoachRect {
+export interface CoachRect {
   readonly x: number;
   readonly y: number;
   readonly width: number;
