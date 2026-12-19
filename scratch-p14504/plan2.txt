@@ -1,0 +1,24 @@
+tap main thread 0.50 1 rec
+mswipe main thread
+tap main catch 0.50 3
+mswipe-if fix thread
+tap fix thread 0.50 10 rec
+tap fix catch 0.50 10
+pilot fix thread A
+pilot fix thread B
+tap fix thread 0.45 3
+tap fix catch 0.45 3
+tap fix thread 0.60 3
+tap fix catch 0.60 3
+tap fix thread 0.40 3
+tap fix catch 0.40 3
+tap fix thread 0.70 3
+tap fix catch 0.70 3
+tap fix thread 1.0 3
+tap fix catch 1.0 3
+tap fix thread 0.35 3
+tap fix catch 0.35 3
+tap fix thread 0.30 3
+tap fix catch 0.30 3
+tap fix thread 0.25 3
+tap fix catch 0.25 3

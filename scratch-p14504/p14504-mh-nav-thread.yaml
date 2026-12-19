@@ -1,0 +1,17 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: "inbox"
+      pullRequestChips: "true"
+- runFlow:
+    file: subflows/open-invite-recording.yaml
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*is up for your review.*"
+- waitForAnimationToEnd:
+    timeout: 5000

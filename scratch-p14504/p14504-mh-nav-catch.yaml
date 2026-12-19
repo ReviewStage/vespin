@@ -1,0 +1,16 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: "inbox"
+      catchUp: "true"
+      pullRequestChips: "true"
+- extendedWaitUntil:
+    visible: "10 left"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ".*sends the invite; withdrawing one is next.*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
