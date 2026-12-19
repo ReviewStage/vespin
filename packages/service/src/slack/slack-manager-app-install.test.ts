@@ -46,6 +46,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING)));

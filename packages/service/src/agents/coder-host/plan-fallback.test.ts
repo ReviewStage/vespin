@@ -79,7 +79,7 @@ import {
 } from "../../testing/runner-sandbox-fake.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
-import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import { KEY_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
 import {
   AgentCredentialMissing,
@@ -1094,6 +1094,7 @@ it.layer(SUITE)("an admin's agent on a Preview", (it) => {
           ...RIG_ENVIRONMENT,
           providerKeyEncryptionKeys: Redacted.make(`1:${Buffer.alloc(32, 9).toString("base64")}`),
           previewApiKeys: { [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make(standIn) },
+          onPreview: true,
         };
 
         const cloudAgent = { id: randomUUID(), deviceId: null, machine: AGENT_MACHINE.VERCEL };
@@ -1137,6 +1138,196 @@ it.layer(SUITE)("an admin's agent on a Preview", (it) => {
           turn: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
           key: undefined,
         });
+      }),
+  );
+});
+
+const PREVIEW_HARNESS = {
+  [CONVERSATION_RUNTIME.CLAUDE_CODE]: {
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    standIn: "sk-ant-preview-stand-in-2222",
+    variable: "PREVIEW_ANTHROPIC_API_KEY",
+  },
+  [CONVERSATION_RUNTIME.CODEX]: {
+    provider: MODEL_PROVIDER.OPENAI,
+    standIn: "sk-proj-preview-stand-in-2222",
+    variable: "PREVIEW_OPENAI_API_KEY",
+  },
+  [CONVERSATION_RUNTIME.GEMINI]: {
+    provider: MODEL_PROVIDER.GOOGLE,
+    standIn: "AIza-preview-stand-in-2222",
+    variable: "PREVIEW_GOOGLE_API_KEY",
+  },
+} as const;
+
+const PREVIEW_HARNESSES = [
+  CONVERSATION_RUNTIME.CLAUDE_CODE,
+  CONVERSATION_RUNTIME.CODEX,
+  CONVERSATION_RUNTIME.GEMINI,
+] as const;
+
+const SAVED_PAYER = { PLAN: "plan", API_KEY: "api-key" } as const;
+
+type SavedPayer = (typeof SAVED_PAYER)[keyof typeof SAVED_PAYER];
+
+const SAVED_PAYERS = [SAVED_PAYER.PLAN, SAVED_PAYER.API_KEY] as const;
+
+const ALL_STAND_INS = {
+  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make(
+    PREVIEW_HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].standIn,
+  ),
+  [PROVIDER_KEY_PROVIDER.OPENAI]: Redacted.make(
+    PREVIEW_HARNESS[CONVERSATION_RUNTIME.CODEX].standIn,
+  ),
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: Redacted.make(
+    PREVIEW_HARNESS[CONVERSATION_RUNTIME.GEMINI].standIn,
+  ),
+};
+
+const PREVIEW_DEPLOYMENT = {
+  WITH_KEYS: { ...RIG_ENVIRONMENT, previewApiKeys: ALL_STAND_INS, onPreview: true },
+  WITHOUT_KEYS: { ...RIG_ENVIRONMENT, previewApiKeys: {}, onPreview: true },
+} as const;
+
+const accountPaying = (harness: Harness, saved: SavedPayer, admin: boolean) =>
+  Effect.gen(function* () {
+    const spec = HARNESS[harness];
+    const userId = `user-${randomUUID()}`;
+    yield* Effect.flatMap(Database, (db) =>
+      db.insert(user).values({
+        id: userId,
+        name: "Test User",
+        email: `${userId}@app.test`,
+        ...(admin ? { role: USER_ROLE.ADMIN } : undefined),
+      }),
+    );
+
+    if (saved === SAVED_PAYER.PLAN) {
+      yield* spec.savePlan(userId, false);
+
+      return { userId, savedKey: undefined };
+    }
+
+    const savedKey = `sk-saved-${randomUUID()}`;
+    const owner = { userId, provider: spec.keyProvider, kind: PROVIDER_KEY_KIND.API_KEY };
+    yield* saveProviderKey(
+      userId,
+      owner.provider,
+      owner.kind,
+      sealProviderKey(rigKeyRing(), owner, Redacted.make(savedKey)),
+      "sk-…",
+      null,
+      new Date(0),
+    );
+
+    return { userId, savedKey };
+  });
+
+const paidOnDeployment = (
+  userId: string,
+  harness: (typeof PREVIEW_HARNESSES)[number],
+  environment: typeof RIG_ENVIRONMENT,
+) =>
+  Effect.gen(function* () {
+    const { provider } = PREVIEW_HARNESS[harness];
+    const cloudAgent = { id: randomUUID(), deviceId: null, machine: AGENT_MACHINE.VERCEL };
+    const choice = yield* Effect.result(agentRuntimeChoice(userId, HARNESS[harness].model));
+    const turn = yield* Effect.result(launchPayerOf(userId, cloudAgent, provider));
+
+    const key = yield* agentApiKeyOf(
+      userId,
+      HARNESS[harness].keyProvider,
+      environment,
+      KEY_REACH.CLOUD,
+      undefined,
+    );
+
+    return {
+      choice: Result.isSuccess(choice) ? choice.success.payer : choice.failure._tag,
+      turn: Result.isSuccess(turn)
+        ? turn.success.payer
+        : Predicate.isTagged(turn.failure, "LaunchRefused")
+          ? { keyRefusal: turn.failure.keyRefusal, reason: turn.failure.reason }
+          : turn.failure._tag,
+      key: Predicate.hasProperty(key, "key") ? Redacted.value(key.key) : key,
+    };
+  }).pipe(
+    Effect.provideService(HostedEnvironment, environment),
+    Effect.provide(recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.SERVER_ERROR)).layer),
+  );
+
+const previewRefusal = (harness: (typeof PREVIEW_HARNESSES)[number], standing: string) => ({
+  keyRefusal: KEY_REFUSAL.MISSING,
+  reason: `Preview API key ${PREVIEW_HARNESS[harness].variable} ${standing}; a Preview never falls back to an account's plan or saved key`,
+});
+
+it.layer(SUITE)("a cloud agent's payer on Anthropic, OpenAI, and Gemini", (it) => {
+  it.effect(
+    "on a Preview holding the provider's key is always that key, ahead of a personal plan and of a saved API key that opens, while production keeps the plan or the saved key",
+    () =>
+      Effect.gen(function* () {
+        for (const harness of PREVIEW_HARNESSES) {
+          for (const saved of SAVED_PAYERS) {
+            const { userId, savedKey } = yield* accountPaying(harness, saved, true);
+            const label = `${harness} ${saved}`;
+
+            expect(
+              yield* paidOnDeployment(userId, harness, PREVIEW_DEPLOYMENT.WITH_KEYS),
+              label,
+            ).toEqual({
+              choice: AGENT_PAYER.API_KEY,
+              turn: AGENT_PAYER.API_KEY,
+              key: PREVIEW_HARNESS[harness].standIn,
+            });
+
+            const production = yield* paidOnDeployment(userId, harness, RIG_ENVIRONMENT);
+
+            expect(production, label).toEqual(
+              saved === SAVED_PAYER.PLAN
+                ? {
+                    choice: HARNESS[harness].planPayer,
+                    turn: HARNESS[harness].planPayer,
+                    key: undefined,
+                  }
+                : { choice: AGENT_PAYER.API_KEY, turn: AGENT_PAYER.API_KEY, key: savedKey },
+            );
+          }
+        }
+      }),
+  );
+
+  it.effect(
+    "on a Preview without the provider's key, or for an account that is no admin, is refused rather than falling back to a personal plan or a saved API key",
+    () =>
+      Effect.gen(function* () {
+        for (const harness of PREVIEW_HARNESSES) {
+          for (const saved of SAVED_PAYERS) {
+            const label = `${harness} ${saved}`;
+            const admin = yield* accountPaying(harness, saved, true);
+            const member = yield* accountPaying(harness, saved, false);
+
+            const notConfigured = yield* paidOnDeployment(
+              admin.userId,
+              harness,
+              PREVIEW_DEPLOYMENT.WITHOUT_KEYS,
+            );
+
+            const adminOnly = yield* paidOnDeployment(
+              member.userId,
+              harness,
+              PREVIEW_DEPLOYMENT.WITH_KEYS,
+            );
+
+            expect({ choice: notConfigured.choice, turn: notConfigured.turn }, label).toEqual({
+              choice: "AgentCredentialMissing",
+              turn: previewRefusal(harness, "is not configured for this agent's machine"),
+            });
+            expect({ choice: adminOnly.choice, turn: adminOnly.turn }, label).toEqual({
+              choice: "AgentCredentialMissing",
+              turn: previewRefusal(harness, "is spent only by an admin's account"),
+            });
+          }
+        }
       }),
   );
 });

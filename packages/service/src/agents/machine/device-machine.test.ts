@@ -45,6 +45,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>

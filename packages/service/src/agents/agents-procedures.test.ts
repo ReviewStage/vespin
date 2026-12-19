@@ -145,6 +145,7 @@ const NO_KEYS: HostedEnvironmentValues = {
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<AgentSandbox>) =>

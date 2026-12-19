@@ -105,4 +105,5 @@ export const LOCAL_AGENT_ENVIRONMENT = Layer.succeed(HostedEnvironment, {
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 });

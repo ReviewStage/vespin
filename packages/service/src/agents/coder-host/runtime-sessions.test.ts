@@ -278,6 +278,7 @@ function environment(): Layer.Layer<HostedEnvironment> {
     titleAnthropicApiKey: undefined,
     voiceOpenAiApiKey: undefined,
     previewApiKeys: {},
+    onPreview: false,
   };
 
   return Layer.succeed(HostedEnvironment, values);

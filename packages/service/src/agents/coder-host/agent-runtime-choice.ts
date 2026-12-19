@@ -45,6 +45,7 @@ import { hostVersionMeets } from "@repo/features/host-wire";
 import {
   type MacOffer,
   MODEL_PROVIDER,
+  MODEL_PROVIDERS,
   type ModelProvider,
   type TeammateMac,
 } from "@repo/features/models-wire";
@@ -74,11 +75,15 @@ import {
   previewKeysOf,
 } from "../../accounts/own-api-key.js";
 import { refreshStalePlanUsage, usageStale } from "../../accounts/plan-usage-refresh.js";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import {
+  HostedEnvironment,
+  type HostedEnvironmentValues,
+  PREVIEW_API_KEY_ENVIRONMENT,
+} from "../../environment.js";
 import { type AccountFastOffer, providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused } from "../machine/agent-machine.js";
 import { runsInSandbox, runsOnHostVm, type SandboxedAgent } from "../machine/in-sandbox.js";
-import { PLAN_REFUSAL, type PlanRefusal } from "../sessions/agent-sessions.js";
+import { KEY_REFUSAL, PLAN_REFUSAL, type PlanRefusal } from "../sessions/agent-sessions.js";
 import type { NativeRuntime } from "./native-runtime.js";
 
 export class AgentCredentialMissing extends Data.TaggedError("AgentCredentialMissing")<{
@@ -262,6 +267,58 @@ const paysOnStandIn = (
         (standIns) => standIns[provider] !== undefined,
       );
 
+const PREVIEW_PAYER = {
+  OFF: "off",
+  STAND_IN: "stand-in",
+  NOT_CONFIGURED: "not-configured",
+  ADMIN_ONLY: "admin-only",
+} as const;
+
+type PreviewPayer = (typeof PREVIEW_PAYER)[keyof typeof PREVIEW_PAYER];
+
+const PAID_ON_PREVIEW_KEY_ALONE: ReadonlySet<ModelProvider> = new Set(
+  MODEL_PROVIDERS.filter((provider) => provider !== MODEL_PROVIDER.CURSOR),
+);
+
+const previewPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  provider: ModelProvider,
+  place: SandboxedAgent,
+): Effect.fn.Return<PreviewPayer, StoreFailure, DatabaseServices> {
+  const deployment = yield* deploymentEnvironment;
+
+  if (
+    deployment?.onPreview !== true ||
+    !runsInSandbox(place) ||
+    !PAID_ON_PREVIEW_KEY_ALONE.has(provider)
+  ) {
+    return PREVIEW_PAYER.OFF;
+  }
+
+  const environment = keyEnvironmentOn(place, deployment);
+
+  if (environment.previewApiKeys[provider] === undefined) return PREVIEW_PAYER.NOT_CONFIGURED;
+
+  return (yield* previewKeysOf(userId, environment))[provider] === undefined
+    ? PREVIEW_PAYER.ADMIN_ONLY
+    : PREVIEW_PAYER.STAND_IN;
+});
+
+const PREVIEW_REFUSAL_REASON = {
+  [PREVIEW_PAYER.NOT_CONFIGURED]: "is not configured for this agent's machine",
+  [PREVIEW_PAYER.ADMIN_ONLY]: "is spent only by an admin's account",
+} as const;
+
+function previewRefusal(
+  provider: ModelProvider,
+  standing: keyof typeof PREVIEW_REFUSAL_REASON,
+): LaunchRefused {
+  return new LaunchRefused({
+    reason: `Preview API key ${PREVIEW_API_KEY_ENVIRONMENT[provider]} ${PREVIEW_REFUSAL_REASON[standing]}; a Preview never falls back to an account's plan or saved key`,
+    keyRefusal: KEY_REFUSAL.MISSING,
+  });
+}
+
 type RuntimeChoiceFailure = StoreFailure | AgentCredentialMissing | AgentApiKeyUnreadable;
 
 type PlacedAgent = SandboxedAgent & { readonly deviceId?: string | null | undefined };
@@ -274,6 +331,13 @@ const providerRuntimeChoice = Effect.fnUntraced(function* (
 ): Effect.fn.Return<AgentRuntimeChoice, RuntimeChoiceFailure, DatabaseServices> {
   const deployment = yield* deploymentEnvironment;
   const environment = deployment === undefined ? undefined : keyEnvironmentOn(place, deployment);
+  const onPreview = yield* previewPayerOf(userId, provider, place);
+
+  if (onPreview === PREVIEW_PAYER.STAND_IN) return onApiKey(provider);
+
+  if (onPreview !== PREVIEW_PAYER.OFF) {
+    return yield* Effect.fail(new AgentCredentialMissing({ provider }));
+  }
 
   if (yield* paysOnStandIn(userId, provider, environment)) return onApiKey(provider);
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
@@ -673,12 +737,24 @@ export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Pick<Agent, "id" | "deviceId"> & SandboxedAgent,
   provider: ModelProvider,
-): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
+): Effect.fn.Return<
+  TurnPayer,
+  StoreFailure | LaunchRefused,
+  DatabaseServices | HttpClient.HttpClient
+> {
   if (runsInSandbox(agent)) {
     const deployment = yield* deploymentEnvironment;
     const environment = deployment === undefined ? undefined : keyEnvironmentOn(agent, deployment);
+    const onPreview = yield* previewPayerOf(userId, provider, agent);
 
-    if (yield* paysOnStandIn(userId, provider, environment)) {
+    if (onPreview === PREVIEW_PAYER.NOT_CONFIGURED || onPreview === PREVIEW_PAYER.ADMIN_ONLY) {
+      return yield* previewRefusal(provider, onPreview);
+    }
+
+    if (
+      onPreview === PREVIEW_PAYER.STAND_IN ||
+      (yield* paysOnStandIn(userId, provider, environment))
+    ) {
       const onStandIn: TurnPayer = { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined };
       yield* recordAgentPayer(userId, agent.id, onStandIn.payer, null);
 
@@ -892,6 +968,8 @@ export const planStandsAhead = <E, R>(
 ): Effect.Effect<void, E | StoreFailure | LaunchRefused, R | DatabaseServices> =>
   Effect.gen(function* () {
     if (!runsInSandbox(agent)) return;
+
+    if ((yield* previewPayerOf(userId, provider, agent)) !== PREVIEW_PAYER.OFF) return;
     const recorded = yield* recordedPayer(userId, agent.id);
 
     if (recorded.payer === AGENT_PAYER.API_KEY) return;

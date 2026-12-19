@@ -28,6 +28,7 @@ const NO_KEYS: HostedEnvironmentValues = {
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 const PAGE_LINKS = Layer.succeed(PageLinks, {

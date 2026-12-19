@@ -19,6 +19,7 @@ export const accountDeletionTestServices = Layer.mergeAll(
     titleAnthropicApiKey: undefined,
     voiceOpenAiApiKey: undefined,
     previewApiKeys: {},
+    onPreview: false,
   }),
   integrationConnectOf(() => ({ ...CONNECTOR_ASKED_NOTHING, revoke: () => Effect.void })),
   SignInRevocation.layer(undefined).pipe(Layer.provide(overNoGitHub(fixtureGitHubApp(undefined)))),

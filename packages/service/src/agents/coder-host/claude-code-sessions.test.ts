@@ -256,6 +256,7 @@ const NO_KEYS: HostedEnvironmentValues = {
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 const rootRunner: SandboxRunner = (effect) => Effect.runPromise(effect);
