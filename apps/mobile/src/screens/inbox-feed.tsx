@@ -56,13 +56,11 @@ import {
   inboxNoteSaid,
   mergedChatThreadAsks,
 } from "@repo/features/manager-chat-ask";
-import {
-  MANAGER_CHAT_AUTHOR,
-  type ManagerChatLiveMessage,
-  sendingChatAttachments,
-} from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import {
   cardThreadOf,
+  openedEarlierOf,
+  threadLineMessage,
   threadMessagesOf,
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
@@ -79,7 +77,6 @@ import {
   cardNewFrom,
   cardNewLineOf,
   type NewLineHolds,
-  type NewLineMessage,
   type NewLineThread,
   newLineAt,
   newLineHolds,
@@ -373,13 +370,6 @@ interface FeedAgentWriter {
   readonly name: string;
   readonly harness?: ModelProvider | undefined;
   readonly face?: ManagerFace | null | undefined;
-}
-
-function threadLineMessage(
-  message: ManagerThreadMessage,
-  readerId: string | undefined,
-): NewLineMessage {
-  return { id: message.id, at: message.createdAt, own: message.authorUserId === readerId };
 }
 
 type FeedCardAnswer = Pick<FeedCardMessage, "stamp" | "answered" | "values">;
@@ -1065,26 +1055,6 @@ function chatCardAnswer(
     },
     settles,
   };
-}
-
-function openedEarlierOf(
-  held: readonly ManagerChatLiveMessage[],
-  thread: ManagerThreadView,
-  recent: readonly ManagerThreadMessage[],
-  latest: readonly ManagerThreadMessage[],
-): readonly ManagerThreadMessage[] {
-  const drawn = new Set(latest.map((reply) => reply.id));
-
-  const oldest =
-    recent.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...recent.map((reply) => reply.seq));
-
-  return held
-    .filter(
-      (message) =>
-        message.threadRoot === thread.rootId && message.seq < oldest && !drawn.has(message.id),
-    )
-    .toSorted((one, other) => one.seq - other.seq)
-    .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));
 }
 
 function ManagerThreadCard({

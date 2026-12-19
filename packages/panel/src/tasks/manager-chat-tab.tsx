@@ -37,6 +37,7 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import {
   rootOfThreadRead,
   threadGapsOf,
+  threadLineMessage,
   threadMessagesOf,
   threadRootOf,
   withThreadReplies,
@@ -64,7 +65,6 @@ import type { MadeThing } from "@repo/features/message-made-model";
 import { messageLinksIn, QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import {
   type NewLineMark,
-  type NewLineMessage,
   newLineAt,
   newLineHolds,
   paneNewLineOf,
@@ -2028,15 +2028,6 @@ function ManagerChatTabBody({
 }
 
 const NOT_IN_THREADS = { mark: { unread: false, readThrough: null }, replies: [] } as const;
-
-function threadLineMessage(
-  message: ManagerChatLiveMessage,
-  readerId: string | undefined,
-): NewLineMessage {
-  const { id, createdAt, authorUserId } = message;
-
-  return { id, at: createdAt, own: readerId !== undefined && authorUserId === readerId };
-}
 
 export interface ThreadOpening {
   readonly mark: NewLineMark;
