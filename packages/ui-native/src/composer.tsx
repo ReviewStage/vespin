@@ -186,14 +186,6 @@ function useComposerMotion(apart: boolean): ModifierConfig[] {
 
 const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
 
-const PAGE_FIELD_LINES = { REGULAR: 10, LARGE: 4, SHORT: 3 } as const;
-
-function pageFieldLines(large: boolean, short: boolean): number {
-  if (short) return PAGE_FIELD_LINES.SHORT;
-
-  return large ? PAGE_FIELD_LINES.LARGE : PAGE_FIELD_LINES.REGULAR;
-}
-
 const ADD_LABEL = "Add";
 
 export type ComposerMenu = {
@@ -227,7 +219,6 @@ export interface ComposerPills {
 export const COMPOSER_LOOK = {
   PILL: "pill",
   BOX: "box",
-  PAGE: "page",
 } as const;
 
 type ComposerLook = (typeof COMPOSER_LOOK)[keyof typeof COMPOSER_LOOK];
@@ -844,16 +835,8 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   const empty = words.trim() === "" && !sendable;
   const [focused, setFocused] = useState(props.autoFocus === true);
   const large = useAccessibilitySize();
-  const short = heightClass(useWindowDimensions().height) === WINDOW_SIZE_CLASS.COMPACT;
-  const page = props.look === COMPOSER_LOOK.PAGE;
 
-  const lines = oneLine
-    ? FIELD_LINES.ONE_LINE
-    : page
-      ? pageFieldLines(large, short)
-      : large
-        ? FIELD_LINES.LARGE
-        : FIELD_LINES.REGULAR;
+  const lines = oneLine ? FIELD_LINES.ONE_LINE : large ? FIELD_LINES.LARGE : FIELD_LINES.REGULAR;
 
   const takeFor = (act: ComposerSendLater) => {
     const field = door.current;
@@ -912,10 +895,10 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
 
   const inline = pill && !apart;
 
-  const room = padding(composerFieldInsets({ page, pill, apart, leads }));
+  const room = padding(composerFieldInsets({ pill, apart, leads }));
 
   const span = frame(
-    inline || page
+    inline
       ? {
           minWidth: pill ? FIELD_LEAST_WIDTH : 0,
           minHeight: PRESS_SIZE,
