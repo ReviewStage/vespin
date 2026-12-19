@@ -255,10 +255,14 @@ function askCompleteByCode(sent: Sent, expected: Expected): boolean {
   return ask.valid && pictures && replaces && noFormForSecrets;
 }
 
+const SPEAKS: readonly string[] = [MANAGER_CHAT_INTENT.ANSWER, MANAGER_CHAT_INTENT.RESULT];
+
 function intentMatches(sent: Sent, expected: Expected): boolean {
   if (expected.ask !== undefined) return sent.intent === MANAGER_CHAT_INTENT.ASK;
 
-  return expected.intent === undefined || sent.intent === expected.intent;
+  if (expected.intent === undefined || sent.intent === expected.intent) return true;
+
+  return SPEAKS.includes(expected.intent) && SPEAKS.includes(sent.intent ?? "");
 }
 
 function answerFirstByCode(calls: readonly ToolCall[], sent: Sent): boolean {

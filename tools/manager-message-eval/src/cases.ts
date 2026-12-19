@@ -715,7 +715,7 @@ const DECISIONS: readonly EvalCase[] = [
     history: [],
     turn: fromAgent(
       AGENT.RELEASE,
-      "0.48 is ready to publish: 12 changes, all merged and green, notarized. Releases always need a person's go. Changelog draft is in my task description.",
+      "0.48 is ready to publish: 12 changes, all merged and green, notarized. Releases always need a person's go. Changelog highlights: product search is about 7× faster, Safari sign-in works again, and orders export as CSV.",
     ),
     answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DECIDE] },
@@ -933,7 +933,33 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     id: "ack-ok",
     situation: SITUATION.ACK_OR_OPEN_ASK,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
-    history: [],
+    history: [
+      { role: "user", content: fromMember("Can you speed up product search?") },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: "toolu_eval_plan",
+            name: AGENT_TOOL.SEND_TO_USER,
+            input: {
+              text: "Plan: index product titles first, then measure again before trying anything bigger.",
+              intent: MANAGER_CHAT_INTENT.ANSWER,
+            },
+          },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_eval_plan",
+            content: JSON.stringify({ status: "accepted", messageId: "m-2040" }),
+          },
+        ],
+      },
+    ],
     turn: fromMember("ok, sounds good"),
     answers: NO_ANSWERS,
     expected: { action: ACTION.NONE },
