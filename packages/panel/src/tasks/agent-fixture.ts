@@ -91,6 +91,7 @@ import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { longRunHold, longRunPicture, longRunTranscript } from "./agent-long-run-fixture.js";
 import { voiceLiveHold, voiceLiveTranscript, voiceTranscript } from "./agent-voice-fixture.js";
 import { NO_PULL_REQUESTS_KEPT, withPullRequest } from "./by-pull-request.js";
+import { FIXTURE_PERSON } from "./settings-fixture.js";
 import { MAIN_TAB, PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-model.js";
 import type { MainTab } from "./use-main-tabs.js";
 import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
@@ -1225,6 +1226,13 @@ const ANSWERS: StagedAnswers = {
     EDIT_HISTORY.get(subject) ?? { edits: [] },
   [ACT_KIND.AGENTS_TURN_CHANGES]: ({ messageId }) =>
     TURN_CHANGES.get(messageId) ?? { files: INVITE_CHANGES, truncated: false },
+  [ACT_KIND.AGENTS_VIEWERS]: ({ agentId }) => ({
+    agentId,
+    viewers: [
+      { userId: FIXTURE_PERSON.THEO.userId, seenAt: STARTED_AT },
+      { userId: FIXTURE_PERSON.PRIYA.userId, seenAt: STARTED_AT },
+    ],
+  }),
   [ACT_KIND.AGENTS_PORTS]: () => ({ running: true, ports: [3000, 5173] }),
   [ACT_KIND.AGENTS_PORT_SHARED]: () => ({ shared: STAGED_SHARE.shared }),
   [ACT_KIND.AGENTS_PORT_SHARE]: ({ port }) => {

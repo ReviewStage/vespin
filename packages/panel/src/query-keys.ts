@@ -13,6 +13,7 @@ export const QUERY_ROOT = {
   WORKSPACE_BILLING_TOKENS: "workspace-billing-tokens",
   WORKSPACE_BILLING_ACTIVITY: "workspace-billing-activity",
   WORKSPACE_MACHINES: "workspace-machines",
+  AGENT_VIEWERS: "agent-viewers",
   COMPUTER_USE_STATUS_ASKED: "computer-use-status-asked",
   WORKSPACE_BILLING_SETUP_AWAITED: "workspace-billing-setup-awaited",
   MENTION_AGENTS: "mention-agents",

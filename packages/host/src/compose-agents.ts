@@ -411,6 +411,7 @@ export type AgentClient = Pick<
   | "changeFace"
   | "changeInstructions"
   | "followers"
+  | "viewers"
   | "follow"
   | "setFollowerMachines"
   | "changeFollower"
@@ -2546,6 +2547,7 @@ function composed(
     AGENTS_FACE: declaredWrite(dependencies.pool, faced),
     AGENTS_INSTRUCTIONS: declaredWrite(dependencies.pool, instructed),
     AGENTS_FOLLOWERS: ({ agentId }) => asked(client.followers(agentId)),
+    AGENTS_VIEWERS: ({ agentId }) => asked(client.viewers(agentId)),
     AGENTS_FOLLOW: followersAtOnce(
       ({ agentId }, userId) => ({ agentId, userId, to: { follows: true } }),
       ({ agentId }) => asked(client.follow(agentId, true)),

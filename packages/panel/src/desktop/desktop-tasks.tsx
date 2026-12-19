@@ -73,6 +73,7 @@ import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useNamedTask, useParentTask, useTaskListCollections } from "../task-list-collections.js";
 import { AgentCard, agentSubject } from "../tasks/agent-ref.js";
+import { AgentViewers } from "../tasks/agent-viewers.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
 import { startCloudDraft, useCloudBrowserTabs } from "../tasks/cloud-browser-tabs.js";
@@ -529,6 +530,11 @@ function DescriptionDocument({
   const openMention = tasks.onShowMention;
   const revealed = tasks.sectionReveal;
   const { mainTabs, sidePanel, agents, agentThreads } = tasks;
+
+  const viewedAgent = phone
+    ? undefined
+    : followedAgent(mainTabs.tab, { shown: tasks.shown, covered: sidePanel.fullScreen });
+
   const backToOr = useBackToOr();
 
   const onPressTab = (pressed: TabPressed) =>
@@ -1388,6 +1394,9 @@ function DescriptionDocument({
                         shown={tasks.shown}
                         actions={
                           <>
+                            {viewedAgent === undefined ? null : (
+                              <AgentViewers agentId={viewedAgent} />
+                            )}
                             {rename.refused || barRename.refused ? (
                               <ErrorState
                                 placement={ERROR_STATE_PLACEMENT.TOOLBAR}
