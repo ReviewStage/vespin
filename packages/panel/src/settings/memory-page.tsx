@@ -164,19 +164,18 @@ function plainWords(text: string): string {
 }
 
 interface MemoryWordsPrep {
-  readonly text: string;
   readonly lowered: string;
   words: string | undefined;
 }
 
-const PREPPED = new Map<string, MemoryWordsPrep>();
+const PREPPED = new WeakMap<MemorySummary, MemoryWordsPrep>();
 
 function prepOf(memory: MemorySummary): MemoryWordsPrep {
-  const was = PREPPED.get(memory.id);
+  const was = PREPPED.get(memory);
 
-  if (was?.text === memory.text) return was;
-  const prep = { text: memory.text, lowered: memory.text.toLowerCase(), words: undefined };
-  PREPPED.set(memory.id, prep);
+  if (was !== undefined) return was;
+  const prep = { lowered: memory.text.toLowerCase(), words: undefined };
+  PREPPED.set(memory, prep);
 
   return prep;
 }
