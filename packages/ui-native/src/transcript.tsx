@@ -2899,6 +2899,19 @@ function TranscriptCell({
   const landed = useContext(Landed);
   const key = itemKey(item);
 
+  useEffect(() => {
+    // SAFETY: the probe's global, set only on a measured run.
+    const rig = (globalThis as unknown as { rigCells?: { count: number; max: number } }).rigCells;
+
+    if (rig === undefined) return;
+    rig.count += 1;
+    rig.max = Math.max(rig.max, rig.count);
+
+    return () => {
+      rig.count -= 1;
+    };
+  }, []);
+
   return (
     <RecycledRow value={key}>
       <PictureSetProvider>
