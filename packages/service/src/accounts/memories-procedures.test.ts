@@ -329,6 +329,7 @@ it.layer(getTestDB())("the memories procedures", (it) => {
       Effect.gen(function* () {
         const { owner, teammate, workspaceId, ask, keep } = yield* openTeam;
         yield* keep(teammate, DEPLOYS);
+
         const kept = yield* Effect.fromNullishOr(
           memoriesOf(yield* ask(readMemories(owner, workspaceId))).memories[0],
         );
