@@ -35,10 +35,21 @@ const keyIs = (key: BaseSnapshotKey) =>
     eq(baseSnapshotTable.vcpus, key.vcpus),
   );
 
+const seenStill = (seen: Date | null | undefined) => {
+  if (seen === undefined) return sql`true`;
+
+  return seen === null ? sql`false` : eq(baseSnapshotTable.updatedAt, seen);
+};
+
 const claimOne = SqlSchema.findAll({
-  Request: Schema.Struct({ key: keySchema, now: Schema.Date, staleBefore: Schema.Date }),
+  Request: Schema.Struct({
+    key: keySchema,
+    now: Schema.Date,
+    staleBefore: Schema.Date,
+    seen: Schema.optionalKey(Schema.NullOr(Schema.Date)),
+  }),
   Result: Schema.Struct({ buildStartedAt: Schema.Date }),
-  execute: ({ key, now, staleBefore }) =>
+  execute: ({ key, now, staleBefore, seen }) =>
     Database.use((db) =>
       db
         .insert(baseSnapshotTable)
@@ -64,10 +75,13 @@ const claimOne = SqlSchema.findAll({
             readyAt: null,
             updatedAt: now,
           },
-          setWhere: sql`${eq(baseSnapshotTable.state, BASE_SNAPSHOT_STATE.EXPIRED)} or (${inArray(
-            baseSnapshotTable.state,
-            [BASE_SNAPSHOT_STATE.BUILDING, BASE_SNAPSHOT_STATE.FAILED],
-          )} and ${lte(baseSnapshotTable.updatedAt, staleBefore)})`,
+          setWhere: sql`(${inArray(baseSnapshotTable.state, [
+            BASE_SNAPSHOT_STATE.EXPIRED,
+            BASE_SNAPSHOT_STATE.FAILED,
+          ])} or (${eq(baseSnapshotTable.state, BASE_SNAPSHOT_STATE.BUILDING)} and ${lte(
+            baseSnapshotTable.updatedAt,
+            staleBefore,
+          )})) and ${seenStill(seen)}`,
         })
         .returning({ buildStartedAt: baseSnapshotTable.buildStartedAt }),
     ),
@@ -202,8 +216,12 @@ export function claimBaseSnapshotBuild(
   key: BaseSnapshotKey,
   now: Date,
   staleBefore: Date,
+  seen?: Date | null,
 ): BaseSnapshotEffect<boolean> {
-  return Effect.map(claimOne({ key, now, staleBefore }), (rows) => rows.length > 0);
+  return Effect.map(
+    claimOne(seen === undefined ? { key, now, staleBefore } : { key, now, staleBefore, seen }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function baseSnapshotBuilt(
