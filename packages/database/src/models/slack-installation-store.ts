@@ -1252,12 +1252,14 @@ export function lockSlackMemberAs(
   userId: string,
   slackUserId: string,
 ): TaskStoreEffect<boolean> {
-  return Effect.gen(function* () {
+  const claim = Effect.gen(function* () {
     if (yield* slackIdHeldByAnother(organizationId, userId, slackUserId)) return false;
     yield* recordSlackMemberLookup(organizationId, userId, slackUserId);
 
     return (yield* lockMemberAs({ organizationId, userId, slackUserId })).length > 0;
   });
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(claim));
 }
 
 export function slackMemberTokenSaved(
@@ -1282,6 +1284,8 @@ export function slackMessagePostedAs(
   ts: string,
 ): TaskStoreEffect<boolean> {
   return Effect.gen(function* () {
+    const client = yield* SqlClient.SqlClient;
+    yield* client`select pg_advisory_xact_lock_shared(hashtextextended(${slackUserId}, ${SLACK_ID_LOCK_SEED}))`;
     yield* waitOnMemberPosts({ organizationId, slackUserId });
     const posted = yield* findChatMessagesAt({ organizationId, channelId, ts });
 
