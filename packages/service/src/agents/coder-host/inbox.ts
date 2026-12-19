@@ -133,7 +133,7 @@ function threadReachWords(slackOn: boolean): string {
 export function askWords(words: string): string {
   return (
     "ask types: " +
-    `decide (2–${INBOX_BOUNDS.MAX_OPTIONS} options with short label, optional detail, and recommended label; multiple allows multi-pick with recommended as a list; ` +
+    `decide (2–${INBOX_BOUNDS.MAX_OPTIONS} options with short label and optional detail; always set recommended to the label you would pick, so the reader can accept it in one tap; multiple allows multi-pick with recommended as a list; ` +
     `for designs/variants give each option its own media, max ${INBOX_BOUNDS.MAX_POSTED_OPTION_MEDIA}/option and ${INBOX_BOUNDS.MAX_ASK_MEDIA} total with ${words}'s pictures, ` +
     `as {path, caption} (sandbox path, or a picture id as in embeds), {page, version} (show_page; a page on no task also needs its link in ${words}), or {url, label} (https preview); ` +
     `never duplicate option media in ${words} — link a comparison page by mention instead; ` +
