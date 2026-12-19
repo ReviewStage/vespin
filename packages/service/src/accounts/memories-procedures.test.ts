@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, joinWorkspace, openChiefOfStaff, openWorkspace } from "@repo/database/testing";
@@ -320,6 +320,28 @@ it.layer(getTestDB())("the memories procedures", (it) => {
         assert.deepEqual(yield* shown, [[teammate, true]]);
         assert.equal((yield* pinned(false)).status, HOSTED_HTTP_STATUS.OK);
         assert.deepEqual(yield* shown, [[teammate, false]]);
+      }),
+  );
+
+  it.effect(
+    "a member's pin sent with words a teammate has since corrected pins the memory and keeps the teammate's newer words",
+    () =>
+      Effect.gen(function* () {
+        const { owner, teammate, workspaceId, ask, keep } = yield* openTeam;
+        yield* keep(teammate, DEPLOYS);
+
+        const kept = yield* Effect.fromNullishOr(
+          memoriesOf(yield* ask(readMemories(owner, workspaceId))).memories[0],
+        );
+
+        yield* ask(save(teammate, { workspaceId, text: TESTS_RUN, replaces: kept.id }));
+        yield* ask(save(owner, { workspaceId, text: DEPLOYS, replaces: kept.id, pinned: true }));
+
+        const shown = memoriesOf(yield* ask(readMemories(owner, workspaceId))).memories.map(
+          (memory) => [memory.text, memory.keptBy?.userId, memory.pinned],
+        );
+
+        expect(shown).toEqual([[TESTS_RUN, teammate, true]]);
       }),
   );
 });

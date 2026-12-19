@@ -661,14 +661,19 @@ export function rememberMemory(
             ? undefined
             : every.find((kept) => kept.id === replaces.toLowerCase());
 
-        if (yield* pinsFull(organizationId, pinned, [target, same])) {
+        const pinOnly =
+          pinned !== undefined &&
+          target !== undefined &&
+          (source === undefined || target.text === text);
+
+        if (yield* pinsFull(organizationId, pinned, pinOnly ? [target] : [target, same])) {
           return { kind: MEMORY_OUTCOME.PINS_FULL } as const;
         }
 
         if (replaces !== undefined) {
           if (target === undefined) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
 
-          if (pinned !== undefined && target.text === text) {
+          if (pinOnly) {
             const kept = yield* updateMemory({
               organizationId,
               id: target.id,
@@ -676,7 +681,7 @@ export function rememberMemory(
               userId: target.userId,
               agentId: target.agentId,
               messageId: target.messageId,
-              text,
+              text: target.text,
               now,
               updatedAt: new Date(target.updatedAt),
               pinned,
