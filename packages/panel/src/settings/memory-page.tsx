@@ -7,7 +7,6 @@ import {
   MANAGER_MEMORY_WORDS,
   MEMORY_ACT,
   MEMORY_EDITOR_WORDS,
-  MEMORY_LIST_CAPTION,
   MEMORY_PAGE_WORDS,
   MEMORY_SAVED_WORDS,
   MEMORY_SCOPE,
@@ -57,6 +56,7 @@ import {
   SelectionBar,
   SettingsEmpty,
   SettingsLine,
+  SettingsPageAction,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsRowsSkeleton,
@@ -768,16 +768,22 @@ function MemoryList({
     <SettingsSection anchor={SETTINGS_SEARCH_ROW.MEMORY} frame={SETTINGS_SECTION_FRAME.NONE}>
       <Stack gap={GAP.SECTION}>
         <Stack gap={GAP.CONTROL}>
-          <Inline justify={scope.kind === MEMORY_SCOPE.MANAGER ? JUSTIFY.BETWEEN : JUSTIFY.END}>
-            {scope.kind === MEMORY_SCOPE.MANAGER ? (
+          {scope.kind === MEMORY_SCOPE.MANAGER ? (
+            <Inline justify={JUSTIFY.BETWEEN}>
               <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
                 {MANAGER_MEMORY_WORDS.CAPTION}
               </Text>
-            ) : null}
-            <Button variant={BUTTON_VARIANT.OUTLINE} icon={<PlusIcon />} onClick={editor.add}>
-              {ADD_MEMORY}
-            </Button>
-          </Inline>
+              <Button variant={BUTTON_VARIANT.OUTLINE} icon={<PlusIcon />} onClick={editor.add}>
+                {ADD_MEMORY}
+              </Button>
+            </Inline>
+          ) : (
+            <SettingsPageAction>
+              <Button variant={BUTTON_VARIANT.PRIMARY} icon={<PlusIcon />} onClick={editor.add}>
+                {ADD_MEMORY}
+              </Button>
+            </SettingsPageAction>
+          )}
           <SearchLine>
             <SearchField
               label={MEMORY_PAGE_WORDS.SEARCH}
@@ -791,11 +797,6 @@ function MemoryList({
             <PeopleFilter field={KEPT_BY} people={keepers} kept={kept} onKept={setKept} />
           </SearchLine>
           <PeopleFilterChips field={KEPT_BY} people={keepersOf(all)} kept={kept} onKept={setKept} />
-          {listed.length === 0 ? null : (
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {MEMORY_LIST_CAPTION}
-            </Text>
-          )}
         </Stack>
         {listed.length === 0 ? (
           <NothingShown
