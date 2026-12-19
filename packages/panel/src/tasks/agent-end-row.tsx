@@ -15,6 +15,7 @@ import { ANNOUNCE, BUTTON_VARIANT, Button, TurnEnd, useAnnounce } from "@repo/ui
 import { GLYPH } from "@repo/ui/icons";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { type ReactNode, useRef, useState } from "react";
+import { TaskBanner } from "../desktop/task-banner.js";
 import { failureShown } from "../failure-report.js";
 
 const TURN_FAILURE_CAUSE: ReadonlyMap<AgentFailure, { readonly code: AgentFailure }> = new Map(
@@ -54,27 +55,56 @@ export function useTurnEndSaid(ended: EndLineParts | undefined, working: boolean
   useAnnounce(ANNOUNCE.POLITE, sawRunning ? (ended?.words ?? "") : "");
 }
 
-export function AgentEndRow({
+function keyRemedy(
+  ended: EndLineParts,
+  endReason: FailureReason | undefined,
+  keyProvider: ModelProvider | undefined,
+): string | undefined {
+  return endReason === FAILURE_REASON.API_KEY
+    ? remedyLabel({ reason: FAILURE_REASON.API_KEY, text: ended.words, provider: keyProvider })
+    : undefined;
+}
+
+export function AgentEndRemedy({
   ended,
   endReason,
   keyProvider,
   onOpenApiKeys,
+}: {
+  ended: EndLineParts | undefined;
+  endReason: FailureReason | undefined;
+  keyProvider: ModelProvider | undefined;
+  onOpenApiKeys: (() => void) | undefined;
+}): React.JSX.Element | null {
+  const remedy = ended === undefined ? undefined : keyRemedy(ended, endReason, keyProvider);
+
+  if (ended === undefined || remedy === undefined || onOpenApiKeys === undefined) return null;
+
+  return (
+    <TaskBanner action={{ label: remedy, onPress: onOpenApiKeys }}>
+      {ended.reason ?? ended.words}
+    </TaskBanner>
+  );
+}
+
+export function AgentEndRow({
+  ended,
+  endReason,
+  keyProvider,
   about,
   press,
+  note,
   centered = false,
 }: {
   ended: EndLineParts;
   endReason: FailureReason | undefined;
   keyProvider: ModelProvider | undefined;
-  onOpenApiKeys: (() => void) | undefined;
   about: FailureAbout;
   press: ReactNode;
+  note?: string | undefined;
   centered?: boolean;
 }): React.JSX.Element {
-  const remedy =
-    endReason === FAILURE_REASON.API_KEY
-      ? remedyLabel({ reason: FAILURE_REASON.API_KEY, text: ended.words, provider: keyProvider })
-      : undefined;
+  const remedy = keyRemedy(ended, endReason, keyProvider);
 
   const failure = ended.failed
     ? failureShown({
@@ -93,15 +123,8 @@ export function AgentEndRow({
   return (
     <TurnEnd
       failure={failure}
-      press={
-        remedy === undefined ? (
-          press
-        ) : (
-          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOpenApiKeys}>
-            {remedy}
-          </Button>
-        )
-      }
+      press={remedy === undefined ? press : undefined}
+      note={remedy === undefined ? note : undefined}
       centered={centered}
     >
       {ended.words}

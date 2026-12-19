@@ -74,7 +74,7 @@ export function hostLostWords(host: string): string {
 const UNNAMED_HOST = "the agent's machine";
 
 export function hostAsleepWords(host: string | undefined): string {
-  return `Failed: ${host ?? UNNAMED_HOST} is asleep or offline`;
+  return `Run stopped: ${host ?? UNNAMED_HOST} is asleep or offline.`;
 }
 
 export function notOnHostYetWords(host: string | undefined): string {

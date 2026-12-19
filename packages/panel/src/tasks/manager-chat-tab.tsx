@@ -146,7 +146,7 @@ import { AgentBootLine, bootLineOf } from "./agent-boot-line.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { BUTTON, type ComposerWords } from "./agent-composer.js";
 import { AgentComposerDock, boxTakesWords } from "./agent-composer-dock.js";
-import { AgentEndRow } from "./agent-end-row.js";
+import { AgentEndRemedy, AgentEndRow } from "./agent-end-row.js";
 import { useCallRoute } from "./agent-machines.js";
 import {
   agentLines,
@@ -1557,7 +1557,7 @@ function ManagerChatTabBody({
   const rowsHandle = useRef<VirtualRowsHandle>(null);
   const { newAfter, newOverOwn, unread, markUnread } = useManagerChatLooks(agent.id, agent);
 
-  const { endPress, endTrail, continuable } = ends;
+  const { endPress, endNote, endTrail, continuable } = ends;
 
   const opener = useThreadDoors();
 
@@ -1883,13 +1883,9 @@ function ManagerChatTabBody({
                 ended={ended}
                 endReason={endLineReason(standing.failure, starter)}
                 keyProvider={providerOf(agent.model)}
-                onOpenApiKeys={
-                  control.onOpenApiKeys === undefined
-                    ? undefined
-                    : () => control.onOpenApiKeys?.(providerOf(agent.model))
-                }
                 about={{ agentId: agent.id, taskId: agent.taskId ?? undefined }}
                 press={endPress}
+                note={endNote}
               />
             )}
             {endTrail}
@@ -2006,6 +2002,16 @@ function ManagerChatTabBody({
                 <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
               </CallPlaceProvider>
               {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
+              <AgentEndRemedy
+                ended={ended}
+                endReason={endLineReason(standing.failure, starter)}
+                keyProvider={providerOf(agent.model)}
+                onOpenApiKeys={
+                  control.onOpenApiKeys === undefined
+                    ? undefined
+                    : () => control.onOpenApiKeys?.(providerOf(agent.model))
+                }
+              />
               <div className="manager-chat-box contents" ref={boxRef}>
                 {chatBox.dock({
                   box,

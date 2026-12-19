@@ -12,12 +12,14 @@ export function TurnEnd({
   failure,
   press,
   centered = false,
+  note,
   children,
 }: {
   failure?: ReportedFailure | Unreported | undefined;
   press?: ReactNode;
   centered?: boolean;
-  children: ReactNode;
+  note?: string | undefined;
+  children: string;
 }): React.JSX.Element {
   return (
     <div className={ROW} data-centered={centered ? "" : undefined}>
@@ -27,8 +29,8 @@ export function TurnEnd({
         </NoteLine>
       ) : (
         <div className={FAILED_LINE} data-ended="" data-failed="">
-          <ErrorState failure={failure} time={ERROR_STATE_TIME.PAST}>
-            {children}
+          <ErrorState failure={failure} time={ERROR_STATE_TIME.PAST} title={children}>
+            {note}
           </ErrorState>
         </div>
       )}

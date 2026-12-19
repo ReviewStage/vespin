@@ -32,14 +32,14 @@ function TurnEnds(): React.JSX.Element {
       <CatalogSection id="turn-end-try-again" title="Failed, with Try again">
         <div className="catalog-frame">
           <TurnEnd failure={CATALOG_FAILURE} press={<TryAgain />}>
-            Failed: the sandbox or checkout failed
+            Run stopped: the sandbox or checkout failed.
           </TurnEnd>
         </div>
       </CatalogSection>
       <CatalogSection id="turn-end-continue" title="Failed, with Continue in new agent">
         <div className="catalog-frame">
           <TurnEnd failure={CATALOG_FAILURE} press={<ContinueInNewAgent />}>
-            Failed: the agent's session ended and cannot be reached again
+            Run stopped: the agent's session ended and cannot be reached again.
           </TurnEnd>
         </div>
       </CatalogSection>
@@ -53,7 +53,7 @@ function TurnEnds(): React.JSX.Element {
               </Button>
             }
           >
-            Failed: your API key was refused or cannot be read
+            Run stopped: your API key was refused or cannot be read.
           </TurnEnd>
         </div>
       </CatalogSection>
@@ -65,14 +65,14 @@ function TurnEnds(): React.JSX.Element {
       <CatalogSection id="turn-end-narrow" title="A long failure in a narrow column">
         <div className="catalog-narrow">
           <TurnEnd failure={CATALOG_FAILURE} press={<TryAgain />}>
-            Failed: GitHub refused or could not be reached
+            Run stopped: GitHub refused or could not be reached.
           </TurnEnd>
         </div>
       </CatalogSection>
       <CatalogSection id="turn-end-centered" title="Centered, as an empty tab's column">
         <div className="catalog-frame">
           <TurnEnd failure={CATALOG_FAILURE} press={<ContinueInNewAgent />} centered>
-            Failed: the agent never started
+            Run stopped: the agent never started.
           </TurnEnd>
         </div>
       </CatalogSection>

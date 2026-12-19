@@ -5,7 +5,12 @@ import {
   continuedByTitles,
   endLineReason,
 } from "@repo/features/agent-continue-model";
-import { END_LINE_PRESS, endLinePress, RETRY_LINE } from "@repo/features/agent-end-line";
+import {
+  END_LINE_PRESS,
+  endLinePress,
+  RETRY_LINE,
+  WORK_KEPT_WORDS,
+} from "@repo/features/agent-end-line";
 import { offersStop } from "@repo/features/agent-status";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -28,6 +33,7 @@ import type { AgentsControl } from "./use-agents.js";
 export interface AgentEndDoors {
   readonly unarchive: (() => Promise<boolean>) | undefined;
   readonly endPress: ReactNode;
+  readonly endNote: string | undefined;
   readonly endTrail: ReactNode;
   readonly continuedNote: ReactNode;
   readonly closedRemedy: ReactNode;
@@ -124,6 +130,7 @@ export function useAgentEndDoors({
   return {
     unarchive,
     endPress,
+    endNote: press === END_LINE_PRESS.TRY_AGAIN ? WORK_KEPT_WORDS : undefined,
     endTrail:
       continued.length === 0 || unarchive === undefined ? undefined : (
         <ContinuedTrail {...continuedDoors} />
