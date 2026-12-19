@@ -33,7 +33,7 @@ export interface RoundsStanding {
   readonly pausedUntil?: number | null | undefined;
 }
 
-export function roundsPausedLine(pausedUntil: number, now: number): string {
+function roundsPausedLine(pausedUntil: number, now: number): string {
   return sameDay(pausedUntil, now + DAY_MS)
     ? ROUNDS_WORDS.PAUSED_TOMORROW
     : `Paused until ${dueText(pausedUntil, now)}`;
