@@ -55,6 +55,7 @@ import {
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
   SettingsOrderedRows,
+  SettingsPageAction,
   SettingsRowControlHold,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
@@ -1408,7 +1409,7 @@ export function SetUpWithAgentButton({
   if (!managesWorkspace(workspace)) return null;
 
   return (
-    <SettingsSection frame={SETTINGS_SECTION_FRAME.NONE}>
+    <SettingsPageAction>
       <AddRepositoryButton
         workspaceId={workspace.id}
         label={CLOUD_SETUP_ASK_WORDS[CLOUD_SETUP_ASK.SET_UP]}
@@ -1416,12 +1417,11 @@ export function SetUpWithAgentButton({
         icon={null}
         taken={[]}
         disabled={answer === undefined || agent.starting}
-        align={POPOVER_ALIGN.START}
         onPick={(repository) =>
           agent.start({ repository, ...setupAskFor(answer?.setups ?? [], repository) })
         }
       />
-    </SettingsSection>
+    </SettingsPageAction>
   );
 }
 
