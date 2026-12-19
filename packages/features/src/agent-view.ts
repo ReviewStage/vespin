@@ -30,10 +30,15 @@ import {
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
+import {
+  chiefOfStaffRoundsPutRequestSchema,
+  chiefOfStaffRoundsQuerySchema,
+} from "./chief-of-staff-rounds-wire.js";
 import type { ComposerDraftClear } from "./composer-draft-clear.js";
 import { accountContract } from "./contract/account.js";
 import { agentPullRequestsContract } from "./contract/agent-pull-requests.js";
 import { agentsContract } from "./contract/agents.js";
+import { chiefOfStaffRoundsContract } from "./contract/chief-of-staff-rounds.js";
 import { dictationContract } from "./contract/dictation.js";
 import { githubTokenContract } from "./contract/github-token.js";
 import { hostsContract } from "./contract/hosts.js";
@@ -546,6 +551,22 @@ export type SentListAnswerView = typeof sentListAnswerViewSchema.Type;
 export const sentListParamsSchema = sentRequestSchema;
 
 export type SentListParams = typeof sentListParamsSchema.Type;
+
+export const chiefOfStaffRoundsAnswerViewSchema = answerView(chiefOfStaffRoundsContract.read);
+
+export type ChiefOfStaffRoundsAnswerView = typeof chiefOfStaffRoundsAnswerViewSchema.Type;
+
+export const chiefOfStaffRoundsPutAnswerViewSchema = answerView(chiefOfStaffRoundsContract.put);
+
+export type ChiefOfStaffRoundsPutAnswerView = typeof chiefOfStaffRoundsPutAnswerViewSchema.Type;
+
+export const chiefOfStaffRoundsParamsSchema = chiefOfStaffRoundsQuerySchema;
+
+export type ChiefOfStaffRoundsParams = typeof chiefOfStaffRoundsParamsSchema.Type;
+
+export const chiefOfStaffRoundsPutParamsSchema = chiefOfStaffRoundsPutRequestSchema;
+
+export type ChiefOfStaffRoundsPutParams = typeof chiefOfStaffRoundsPutParamsSchema.Type;
 
 export const slackManagerAppListAnswerViewSchema = answerView(slackManagerAppContract.list);
 

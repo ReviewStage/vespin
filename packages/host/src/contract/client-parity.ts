@@ -126,6 +126,9 @@ const IOS = {
     "Prototype Inbox views are tried on the desktop and the web first; iOS keeps its own Inbox",
   ),
   TIPS: notYet("Sidebar tips are tried on the desktop and the web first"),
+  CHIEF_OF_STAFF_ROUNDS: notYet(
+    "A Chief of Staff's rounds are tried on the desktop and the web first; iOS follows as its own task",
+  ),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
@@ -263,6 +266,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_REMOVE]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SENT_LIST]: EVERYWHERE,
   [PORT_ACT_KIND.SLACK_MANAGER_APP_LIST]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.CHIEF_OF_STAFF_ROUNDS_READ]: panel(IOS.CHIEF_OF_STAFF_ROUNDS),
+  [PORT_ACT_KIND.CHIEF_OF_STAFF_ROUNDS_PUT]: panel(IOS.CHIEF_OF_STAFF_ROUNDS),
   [PORT_ACT_KIND.SLACK_MANAGER_APP_CREATE]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_MANAGER_APP_RENAME]: panel(IOS.SETTINGS),

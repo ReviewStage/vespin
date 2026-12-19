@@ -73,6 +73,10 @@ import {
   type ChatGptDevicePollAnswerView,
   type ChatGptDeviceStartAnswerView,
   type ChatGptDeviceStartParams,
+  type ChiefOfStaffRoundsAnswerView,
+  type ChiefOfStaffRoundsParams,
+  type ChiefOfStaffRoundsPutAnswerView,
+  type ChiefOfStaffRoundsPutParams,
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
@@ -185,6 +189,11 @@ import {
   chaptersModelOn,
   chaptersProviderOf,
 } from "./chapters-model-choice.js";
+import {
+  CHIEF_OF_STAFF_ROUNDS_QUERY,
+  chiefOfStaffRoundsPutRequestSchema,
+  chiefOfStaffRoundsQuerySchema,
+} from "./chief-of-staff-rounds-wire.js";
 import type {
   ComposerDraftFileParams,
   ComposerDraftFileView,
@@ -1034,6 +1043,28 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.slackManagerApp.list, {
       [SLACK_MANAGER_APP_QUERY.WORKSPACE_ID]: admitted.workspaceId,
     });
+  }
+
+  readChiefOfStaffRounds(
+    params: ChiefOfStaffRoundsParams,
+  ): Effect.Effect<ChiefOfStaffRoundsAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(chiefOfStaffRoundsQuerySchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.chiefOfStaffRounds.read, {
+      [CHIEF_OF_STAFF_ROUNDS_QUERY.AGENT_ID]: admitted.agentId,
+    });
+  }
+
+  putChiefOfStaffRounds(
+    params: ChiefOfStaffRoundsPutParams,
+  ): Effect.Effect<ChiefOfStaffRoundsPutAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(chiefOfStaffRoundsPutRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.chiefOfStaffRounds.put, admitted);
   }
 
   listSent(

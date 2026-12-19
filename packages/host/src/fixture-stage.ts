@@ -111,6 +111,7 @@ export function fixtureNewestPage(pageId: string): TasksPageAnswer {
 export const FIXTURE_STAGE = {
   THREAD_DRAFT: "thread-draft",
   TIPS: "tips",
+  ROUNDS: "rounds",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
@@ -194,6 +195,23 @@ function applyTips(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
+function applyRounds(state: AppStateSnapshot): AppStateSnapshot {
+  const settings = state.settings ?? {
+    stored: APP_SETTING_DEFAULTS,
+    experiments: {},
+    accountRead: true,
+  };
+
+  return {
+    ...state,
+    settings: {
+      ...settings,
+      accountRead: true,
+      experiments: { ...settings.experiments, [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: true },
+    },
+  };
+}
+
 export const FIXTURE_STAGES = {
   [FIXTURE_STAGE.THREAD_DRAFT]: {
     name: FIXTURE_STAGE.THREAD_DRAFT,
@@ -206,6 +224,12 @@ export const FIXTURE_STAGES = {
     profiles: [RUN_PROFILE.TASKS, RUN_PROFILE.PERSON, RUN_PROFILE.INBOX],
     description: "Show the sidebar's tip card at once, from the first tip in the list",
     apply: applyTips,
+  },
+  [FIXTURE_STAGE.ROUNDS]: {
+    name: FIXTURE_STAGE.ROUNDS,
+    profiles: [RUN_PROFILE.INBOX],
+    description: "Turn Chief of Staff rounds on, with the next round booked for 2:30 PM today",
+    apply: applyRounds,
   },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 
