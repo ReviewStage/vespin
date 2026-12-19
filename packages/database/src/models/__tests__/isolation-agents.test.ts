@@ -17,6 +17,7 @@ import {
   AUTOMATION_FIRING,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
@@ -104,6 +105,7 @@ import {
   updateManagerInstructionsCommitted,
 } from "../agent-store.js";
 import { createAutomation, recordAutomationRun } from "../automation-store.js";
+import { readRoundState, roundsDueBy, writeRoundState } from "../chief-of-staff-rounds.js";
 import { registerDevice } from "../device-store.js";
 import { readRunAgents } from "../run-agents.js";
 import { createTask } from "../task-store.js";
@@ -1715,6 +1717,59 @@ it.layer(getTestDB())(
               ],
             );
             assert.deepEqual(yield* readRunAgents(outsider, run), []);
+          }),
+      );
+    });
+
+    describe("a Chief of Staff's round clock", () => {
+      it.effect(
+        "only the member a Chief of Staff serves reads or writes its rounds, and no other agent keeps any",
+        () =>
+          Effect.gen(function* () {
+            const ada = yield* openAccount;
+            const dean = yield* openAccount;
+            const workspace = yield* openWorkspace(ada);
+            yield* joinWorkspace(workspace, dean);
+            const chief = yield* openChiefOfStaff(ada, workspace);
+            const deansChief = yield* openChiefOfStaff(dean, workspace);
+            const manager = yield* openManagerAgent(ada, workspace);
+            const due = new Date("2026-12-14T13:00:00Z");
+
+            const kept = (userId: string, agentId: string) =>
+              Effect.map(
+                readRoundState(userId, agentId),
+                Option.map((state) => state.quietStreak),
+              );
+
+            const wrote = (userId: string, agentId: string, quietStreak: number) =>
+              Effect.map(
+                writeRoundState(userId, agentId, { quietStreak, nextRoundAt: due }),
+                Option.isSome,
+              );
+
+            assert.deepEqual(
+              {
+                wrote: [
+                  yield* wrote(ada, chief.id, 1),
+                  yield* wrote(dean, chief.id, 2),
+                  yield* wrote(ada, deansChief.id, 2),
+                  yield* wrote(ada, manager.id, 2),
+                ],
+                read: [
+                  yield* kept(ada, chief.id),
+                  yield* kept(dean, chief.id),
+                  yield* kept(ada, manager.id),
+                ],
+                mode: Option.map(yield* readRoundState(ada, chief.id), (state) => state.mode),
+                due: (yield* roundsDueBy(due, 10)).map((round) => [round.agentId, round.userId]),
+              },
+              {
+                wrote: [true, false, false, false],
+                read: [Option.some(1), Option.none(), Option.none()],
+                mode: Option.some(ROUNDS_MODE.DYNAMIC),
+                due: [[chief.id, ada]],
+              },
+            );
           }),
       );
     });

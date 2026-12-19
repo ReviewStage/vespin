@@ -17,6 +17,7 @@ export const DUE_CHECK_KIND = {
   HOST_VM_IDLE: "host-vm-idle",
   INBOX_RANK: "inbox-rank",
   UNQUEUED_PULL_REQUEST: "unqueued-pull-request",
+  CHIEF_OF_STAFF_ROUND: "chief-of-staff-round",
 } as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];
