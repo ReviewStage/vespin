@@ -14,7 +14,7 @@ const ITEM_WORDS: Readonly<Record<Judged, string>> = {
   [CRITERION.ONE_POINT]:
     "It makes one point. A message that reports two or more unrelated things, or recaps earlier messages, fails.",
   [CRITERION.PLAIN_WORDS]:
-    "It uses plain words a teammate outside engineering could follow: short plain names for things, and no internal ids, branch names, tool names, or engineering jargon the member did not use first. An exact value the member has to type or find, such as a setting's name or a menu path, is fine.",
+    "It uses short plain names a busy product lead would follow at a glance. A link chip [@Name](url) to a pull request, task, or agent is a plain name, and everyday team words such as merge, deploy, release, or review are fine. It fails on raw ids, branch or tool names, error codes, metric shorthand such as p95 or ms, or code-level detail the member did not use first. An exact value the member has to type or find, such as a setting's name or a menu path, is fine.",
 };
 
 const SYSTEM = [
