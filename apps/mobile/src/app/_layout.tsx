@@ -12,7 +12,7 @@ import {
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
-import { useColorScheme } from "react-native";
+import { StyleSheet, useColorScheme, View } from "react-native";
 import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
@@ -38,6 +38,7 @@ import {
   showPickedPage,
   useColumnWidths,
   usePlacesStanding,
+  useSheetCovers,
   useShowPushedPage,
   useSplitSidebar,
 } from "../split-columns.js";
@@ -68,6 +69,20 @@ function navigationTheme(colors: BrandColors, dark: boolean) {
       notification: colors.ACCENT,
     },
   };
+}
+
+const styles = StyleSheet.create({
+  column: { flex: 1 },
+});
+
+function CoveredBySheets({ children }: { readonly children: ReactNode }) {
+  const covered = useSheetCovers();
+
+  return (
+    <View style={styles.column} collapsable={false} accessibilityElementsHidden={covered}>
+      {children}
+    </View>
+  );
 }
 
 function AppFrame() {
@@ -126,13 +141,27 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
       >
         <SplitView.Column>
           {placesStand ? (
-            <FaceAsking>
-              <AppSidebarPane />
-            </FaceAsking>
+            <CoveredBySheets>
+              <FaceAsking>
+                <AppSidebarPane />
+              </FaceAsking>
+            </CoveredBySheets>
           ) : null}
         </SplitView.Column>
-        <SplitView.Column>{placesStand ? <PlaceListColumn /> : null}</SplitView.Column>
-        <SplitView.Inspector>{placesStand ? <ThreadPanel /> : null}</SplitView.Inspector>
+        <SplitView.Column>
+          {placesStand ? (
+            <CoveredBySheets>
+              <PlaceListColumn />
+            </CoveredBySheets>
+          ) : null}
+        </SplitView.Column>
+        <SplitView.Inspector>
+          {placesStand ? (
+            <CoveredBySheets>
+              <ThreadPanel />
+            </CoveredBySheets>
+          ) : null}
+        </SplitView.Inspector>
       </SplitView>
     </SplitSidebarProvider>
   );

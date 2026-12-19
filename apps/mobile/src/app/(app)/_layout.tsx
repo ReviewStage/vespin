@@ -39,7 +39,7 @@ import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
-import { useHoldPlacesStanding } from "../../split-columns.js";
+import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
@@ -84,6 +84,7 @@ function BehindSheets({
 }): ReactElement {
   const inFront = useIsFocused();
   const covered = asking || !inFront;
+  useHoldSheetCovers(covered);
 
   return (
     <View style={styles.behindSheets} collapsable={false} accessibilityElementsHidden={covered}>
