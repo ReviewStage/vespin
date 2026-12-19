@@ -487,20 +487,18 @@ function PlayingVideo({
     </HeldMenu>
   );
 
-  if (!hasMarks) {
-    return <MediaBox frame={frame}>{playerBlock}</MediaBox>;
-  }
-
   return (
     <MediaBox frame={frame}>
       <ReplayPrivate style={styles.stack}>
         {playerBlock}
-        <VideoStepList
-          marks={marks}
-          currentTimeMs={currentTime * MS_PER_SECOND}
-          ready={ready}
-          onSeek={seekTo}
-        />
+        {hasMarks ? (
+          <VideoStepList
+            marks={marks}
+            currentTimeMs={currentTime * MS_PER_SECOND}
+            ready={ready}
+            onSeek={seekTo}
+          />
+        ) : null}
       </ReplayPrivate>
     </MediaBox>
   );
