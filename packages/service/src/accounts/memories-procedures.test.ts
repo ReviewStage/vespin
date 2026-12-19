@@ -329,8 +329,9 @@ it.layer(getTestDB())("the memories procedures", (it) => {
       Effect.gen(function* () {
         const { owner, teammate, workspaceId, ask, keep } = yield* openTeam;
         yield* keep(teammate, DEPLOYS);
-        const [kept] = memoriesOf(yield* ask(readMemories(owner, workspaceId))).memories;
-        assert.ok(kept !== undefined);
+        const kept = yield* Effect.fromNullishOr(
+          memoriesOf(yield* ask(readMemories(owner, workspaceId))).memories[0],
+        );
 
         yield* ask(save(teammate, { workspaceId, text: TESTS_RUN, replaces: kept.id }));
         yield* ask(save(owner, { workspaceId, text: DEPLOYS, replaces: kept.id, pinned: true }));
