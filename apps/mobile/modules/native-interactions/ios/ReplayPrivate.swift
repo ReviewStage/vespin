@@ -49,7 +49,8 @@ internal enum ReplayChrome {
     var ancestor = label.superview
     while let view = ancestor {
       if view is UISearchBar || view is UITextField || view is UITextView { return }
-      if view is UINavigationBar || view is UITabBar || view is UIToolbar { break }
+      if view is UINavigationBar || view is UIToolbar { return }
+      if view is UITabBar { break }
       chain.append(view)
       ancestor = view.superview
     }

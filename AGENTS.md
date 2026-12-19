@@ -83,7 +83,7 @@ never hand-build one. A missing control or variant is added there.
   across shadow roots). Wrap any new surface showing user content or secrets
   in `ReplayPrivate`.
 - The iOS app's replay (`apps/mobile/src/session-replay.ts`) masks all text
-  and media by default and unmasks only native bar and tab chrome; inputs and
+  and media by default and unmasks only native tab-bar labels; inputs and
   secrets also wear `@repo/ui-native`'s `ReplayPrivate` or `replayPrivate()`.
 - PR media goes to the public Vercel Blob store for a public repository and to
   the `pr-assets` branch for a private one, and shows only fixture or test data:
