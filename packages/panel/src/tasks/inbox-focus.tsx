@@ -32,8 +32,9 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
+import { type DeckSent, DeckSentContext } from "./deck-sent.js";
 import { useInboxResolver } from "./inbox-close.js";
-import { finishDeckCard } from "./inbox-deck-done.js";
+import { finishDeckCard, sendDeckCard } from "./inbox-deck-done.js";
 import {
   type CardDoors,
   InboxFocusCard,
@@ -184,6 +185,18 @@ function FocusDeck({
 
   const holds = () => stackHolds(frame.current);
   const acting = earlier ?? current;
+
+  const sent: DeckSent | undefined =
+    acting === undefined
+      ? undefined
+      : (answered) => {
+          const settled = sendDeckCard(acting, { resolve, marks, acts, onDeck: setDeck }, answered);
+
+          if (settled !== undefined) setLetGo(acting.key);
+
+          return settled;
+        };
+
   const unhandled = acting !== undefined && remaining.some((card) => card.key === acting.key);
   const [openEarlier, setOpenEarlier] = useState<string | undefined>(undefined);
   const earlierKey = earlier?.key;
@@ -301,7 +314,9 @@ function FocusDeck({
           holdsKeys={() => shown && holds()}
         >
           <ReplayMask>
-            <InboxFocusCard card={acting} whole={whole} doors={doors} />
+            <DeckSentContext value={sent}>
+              <InboxFocusCard card={acting} whole={whole} doors={doors} />
+            </DeckSentContext>
           </ReplayMask>
         </CardStack>
       </ReplayUnmask>

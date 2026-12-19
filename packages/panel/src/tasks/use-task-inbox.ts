@@ -305,11 +305,13 @@ export interface TaskInboxControl {
   readonly onMessage: (
     item: InboxItem,
     draft: InboxDraft,
-    settled?: (taken: boolean) => void,
+    settled?: ReplySettled,
     showLinked?: true,
   ) => void;
   readonly images: InboxImageReads;
 }
+
+type ReplySettled = (taken: boolean, sent?: InboxItem) => void;
 
 const INBOX_NOT_TAKEN_NOTE = {
   CHANGED: "The agent changed this item before your answer landed. Answer it as it stands now.",
@@ -848,7 +850,7 @@ export function useHeldTaskInbox(input: {
   );
 
   const sendThrough = useCallback(
-    (item: InboxItem, reply: QueuedReply, settled?: (taken: boolean) => void) => {
+    (item: InboxItem, reply: QueuedReply, settled?: ReplySettled) => {
       const ours = (each: QueuedReply) => each.params.clientKey === reply.params.clientKey;
       const askedOn = taskId;
       const keptOn = draftsOn;
@@ -903,14 +905,14 @@ export function useHeldTaskInbox(input: {
               : standing,
           );
           latest.current.onRetryList();
-          settled?.(true);
+          settled?.(true, answer.item);
         });
     },
     [refused, taskId, draftsOn, writer, requeue],
   );
 
   const sendHeld = useCallback(
-    (item: InboxItem, reply: QueuedReply, settled?: (taken: boolean) => void) => {
+    (item: InboxItem, reply: QueuedReply, settled?: ReplySettled) => {
       requeue(item.id, (was) => [...was, reply]);
       setReplies(
         layOverlay(OVERLAY_OWNER.INBOX_REPLY, REPLY_OVERLAY, item.id, { reply: reply.shown }),
@@ -976,7 +978,7 @@ export function useHeldTaskInbox(input: {
             : standing,
         );
         latest.current.onRetryList();
-        settled?.(true);
+        settled?.(true, answer.item);
       });
     },
     [refused, taskId, draftsOn, queue, requeue],
@@ -985,7 +987,7 @@ export function useHeldTaskInbox(input: {
   const sendReply = fromDevice ? sendThrough : sendHeld;
 
   const onMessage = useCallback(
-    (item: InboxItem, draft: InboxDraft, settled?: (taken: boolean) => void, showLinked?: true) => {
+    (item: InboxItem, draft: InboxDraft, settled?: ReplySettled, showLinked?: true) => {
       const message = inboxThreadSend(
         inboxAskingThread(item),
         draft,

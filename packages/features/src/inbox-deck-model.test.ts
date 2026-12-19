@@ -8,6 +8,7 @@ import {
   deckHandled,
   deckPassAgain,
   deckPlaceOf,
+  deckSendFinishes,
   deckSkipped,
   deckStep,
   deckTrailBack,
@@ -162,6 +163,37 @@ describe("Done", () => {
       items: [answered],
       thread: undefined,
     });
+  });
+});
+
+describe("a reply sent on a card", () => {
+  function chatAsk(key: string): InboxRow {
+    return { ...item(key, [asked(`${key}-m`, 10)]), key, agentId: "manager" };
+  }
+
+  function asking(keys: readonly string[]): ManagerThreadView {
+    const thread = managerThread(false);
+
+    return {
+      ...thread,
+      replies: keys.map((id, at) => ({ ...thread.root, id, seq: at + 2, threadRoot: "root" })),
+    };
+  }
+
+  test("finishes a card whose only open ask it answered", () => {
+    const card = shown(EMPTY_INBOX_DECK, cardsOf([chatAsk("0000000a")], [asking(["0000000a"])]))
+      .view.current;
+
+    expect(card === undefined ? undefined : deckSendFinishes(card, "0000000a")).toBe(true);
+  });
+
+  test("leaves a card up while another of its asks is still open", () => {
+    const keys = ["0000000a", "0000000b"];
+    const card = shown(EMPTY_INBOX_DECK, cardsOf(keys.map(chatAsk), [asking(keys)])).view.current;
+
+    expect(card?.kind).toBe(FEED_ENTRY.MANAGER_THREAD);
+    expect(card === undefined ? undefined : deckSendFinishes(card, "0000000a")).toBe(false);
+    expect(card === undefined ? undefined : deckSendFinishes(card, undefined)).toBe(false);
   });
 });
 

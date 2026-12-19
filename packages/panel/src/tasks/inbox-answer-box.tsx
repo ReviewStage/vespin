@@ -27,6 +27,7 @@ import { AgentComposer } from "./agent-composer.js";
 import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
 import { ARCHIVED_DOCK_PLACE, ArchivedDock, useSharedUnarchive } from "./archived-dock.js";
 import { useWordsOf } from "./box-words.js";
+import { useDeckSent } from "./deck-sent.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
 import { focusMissing } from "./inbox-ask-controls.js";
 import { inboxNoteWords } from "./inbox-model.js";
@@ -109,6 +110,7 @@ function AnswerCard({
   const connected = useConnected();
   const toast = useToast();
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const deckSent = useDeckSent();
   const typed = useDraftWords(control.placeOf(item));
   const beside = control.draftOf(item);
   const asks = controls !== undefined;
@@ -200,7 +202,7 @@ function AnswerCard({
 
   const sendMessage = (draft: InboxDraft, showLinked?: true) => {
     setRefusal(undefined);
-    control.onMessage(item, draft, undefined, showLinked);
+    control.onMessage(item, draft, deckSent?.(item.id), showLinked);
   };
 
   const message = () => {
