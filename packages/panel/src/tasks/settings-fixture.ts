@@ -753,6 +753,8 @@ const ACME_REPOSITORIES = ["relay", "web", "api"].map((name, index) => ({
   updatedAt: Date.parse("2026-10-06T11:00:00Z") - index * 86_400_000,
 }));
 
+let slackMemberConnected = true;
+
 let acmeSlackBot: WorkspaceSlackBot = {
   configured: true,
   team: { id: "T0ACME", name: "Acme" },
@@ -1500,6 +1502,15 @@ const ANSWERS: StagedAnswers = {
     expiresAt: NOW + 15 * MINUTE,
   }),
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
+  [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: () => ({ connected: slackMemberConnected }),
+  [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => {
+    slackMemberConnected = true;
+  },
+  [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: () => {
+    slackMemberConnected = false;
+
+    return { connected: false };
+  },
   [ACT_KIND.SENT_LIST]: () => ({ messages: STAGED_SENT }),
   [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
     managers: stagedSlackManagers,
@@ -2012,7 +2023,11 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
     rows: {
       linear: { configured: true, organizations: [] },
       sentry: { configured: true, installations: [] },
-      slack: { configured: true, channelRepositories: {} },
+      slack: {
+        configured: true,
+        team: { id: "T0LABS", name: "Lovelace Labs" },
+        channelRepositories: {},
+      },
     },
   },
 };

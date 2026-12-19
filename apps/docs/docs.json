@@ -63,7 +63,7 @@
     "groups": [
       {
         "group": "Get started",
-        "pages": ["index", "install", "quickstart"]
+        "pages": ["index", "install"]
       },
       {
         "group": "Core concepts",
@@ -116,5 +116,11 @@
       "github": "https://github.com/ReviewStage/vespin",
       "website": "https://vespin.dev"
     }
-  }
+  },
+  "redirects": [
+    {
+      "source": "/quickstart",
+      "destination": "/install"
+    }
+  ]
 }

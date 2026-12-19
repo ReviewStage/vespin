@@ -127,6 +127,9 @@ import {
   type SlackManagerAppListParams,
   type SlackManagerAppRenameAnswerView,
   type SlackManagerAppRenameParams,
+  type SlackMemberTokenAnswerView,
+  type SlackMemberTokenConnectAnswerView,
+  type SlackMemberTokenParams,
   type SoundAddAnswerView,
   type SoundAddParams,
   type SoundChoiceAnswerView,
@@ -310,6 +313,10 @@ import {
   slackManagerAppListRequestSchema,
   slackManagerAppRenameRequestSchema,
 } from "./slack-manager-app-wire.js";
+import {
+  SLACK_MEMBER_TOKEN_QUERY,
+  slackMemberTokenRequestSchema,
+} from "./slack-member-token-wire.js";
 import {
   SOUND_CLIP_QUERY,
   soundAddRequestSchema,
@@ -1022,6 +1029,42 @@ export class HostedAgentClient {
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
     return hostedCall(this.#hosted.slackConfigToken.remove, admitted);
+  }
+
+  readSlackMemberToken(
+    params: SlackMemberTokenParams,
+  ): Effect.Effect<SlackMemberTokenAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackMemberTokenRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackMemberToken.read, {
+      [SLACK_MEMBER_TOKEN_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+    });
+  }
+
+  connectSlackMemberToken(
+    params: SlackMemberTokenParams,
+  ): Effect.Effect<SlackMemberTokenConnectAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackMemberTokenRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackMemberToken.connect, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
+  }
+
+  disconnectSlackMemberToken(
+    params: SlackMemberTokenParams,
+  ): Effect.Effect<SlackMemberTokenAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackMemberTokenRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackMemberToken.disconnect, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
   }
 
   listSlackManagerApps(

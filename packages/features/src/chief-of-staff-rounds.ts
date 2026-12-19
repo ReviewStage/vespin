@@ -12,7 +12,8 @@ export const isRoundsMode = Schema.is(Schema.Literals(Object.values(ROUNDS_MODE)
 
 const ROUNDS_CADENCE = {
   MORNING_CRON: "0 8 * * 1-5",
-  DAY_ENDS_MINUTE: 19 * 60,
+  DAY_STARTS: Duration.hours(8),
+  DAY_ENDS: Duration.hours(19),
   ACTIVE_EVERY: Duration.minutes(105),
   QUIET_EVERY: Duration.minutes(210),
   QUIET_ROUNDS_TO_MORNING: 2,
@@ -32,10 +33,6 @@ export interface RoundsClock {
 
 const WEEKDAY = { MONDAY: 1, FRIDAY: 5 } as const;
 
-const DAY_STARTS_MINUTE = 8 * 60;
-
-const MINUTES_IN_HOUR = 60;
-
 const zoneOf = (timeZone: string): DateTime.TimeZone.Named =>
   Option.getOrElse(DateTime.zoneMakeNamed(timeZone), () =>
     DateTime.zoneMakeNamedUnsafe(ROUNDS_CADENCE.FALLBACK_ZONE),
@@ -53,13 +50,20 @@ function morningFrom(at: number, zone: DateTime.TimeZone.Named): number {
 
 function inWorkingHours(at: number, zone: DateTime.TimeZone.Named): boolean {
   const parts = localParts(at, zone);
-  const minute = parts.hour * MINUTES_IN_HOUR + parts.minute;
+
+  const sinceMidnight = Duration.toMillis(
+    [
+      Duration.minutes(parts.minute),
+      Duration.seconds(parts.second),
+      Duration.millis(parts.millisecond),
+    ].reduce(Duration.sum, Duration.hours(parts.hour)),
+  );
 
   return (
     parts.weekDay >= WEEKDAY.MONDAY &&
     parts.weekDay <= WEEKDAY.FRIDAY &&
-    minute >= DAY_STARTS_MINUTE &&
-    minute <= ROUNDS_CADENCE.DAY_ENDS_MINUTE
+    sinceMidnight >= Duration.toMillis(ROUNDS_CADENCE.DAY_STARTS) &&
+    sinceMidnight <= Duration.toMillis(ROUNDS_CADENCE.DAY_ENDS)
   );
 }
 

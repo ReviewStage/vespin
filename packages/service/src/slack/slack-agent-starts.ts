@@ -15,6 +15,7 @@ import {
   type SlackThread,
   slackAgentThreadAt,
   slackMemberByEmail,
+  slackMessagePostedAs,
   slackStartRepositories,
   slackStartRepository,
   slackTeamWorkspaces,
@@ -1371,6 +1372,17 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
   );
 });
 
+function postedFromVespin(organizationId: string, addressed: SlackAddressed) {
+  if (addressed.threadTs === undefined) return Effect.succeed(false);
+
+  return slackMessagePostedAs(
+    organizationId,
+    addressed.slackUserId,
+    addressed.channel,
+    addressed.ts,
+  );
+}
+
 const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
   const slack = yield* SlackBot;
 
@@ -1401,7 +1413,7 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
 
       if (Option.isNone(kept)) continue;
 
-      if (!bot.connected) return;
+      if (!bot.connected || (yield* postedFromVespin(organizationId, addressed))) return;
       const member = yield* memberIn(bot, email, organizationId, addressed);
 
       if (Option.isNone(member)) {
@@ -1451,6 +1463,8 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
   if (Option.isNone(manager)) return;
   const { organizationId } = manager.value;
   const thread = threadOf(addressed);
+
+  if (yield* postedFromVespin(organizationId, addressed)) return;
 
   if (addressed.overheard) {
     const kept = yield* slackAgentThreadAt(organizationId, addressed.channel, thread);

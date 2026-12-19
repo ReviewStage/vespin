@@ -1769,11 +1769,6 @@ svg.lucide {
   margin: 0;
 }
 
-.transcript-pictures > .picture-block:not(:only-child) {
-  flex: 1 1 var(--spacing-picture-pair-least);
-  max-width: max-content;
-}
-
 .transcript-pictures > .picture-block:not(:only-child) > .picture-caption {
   contain: inline-size;
 }

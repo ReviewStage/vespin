@@ -1,9 +1,9 @@
 ---
 title: "Permissions"
-description: "Choose what an agent may do without asking, and answer its approvals"
+description: "Pick a permission mode, and allow or deny an agent's pending actions"
 ---
 
-Every agent runs in one of three permission modes. In the two modes that ask, the agent pauses before an action and waits in its transcript for your approval.
+Every agent runs in one of three permission modes. In the two that ask, the agent pauses before an action until you approve it in its transcript.
 
 ## Modes
 
@@ -31,7 +31,7 @@ A pending action appears in the agent's transcript with the command or edit it w
 - **Always allow** runs every similar action without asking for the rest of the agent's session. When Claude Code suggests a command prefix, such as `pnpm test *`, the button shows it, and the prefix is saved for all your Claude Code agents.
 - **Deny** blocks it, with an optional note telling the agent why.
 
-Sending the agent a message denies the pending action, and **Stop** withdraws it. Requests don't time out. A request only expires when its turn ends.
+Sending the agent a message denies the pending action, and **Stop** withdraws it. A request never times out, and expires only when its turn ends.
 
 ## Always allowed commands
 

@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "644a2cbd-5091-4de4-b6e0-53cbd90c5d52",
-  "prevIds": ["84b168ef-1198-435d-b5cb-e90b7ede1ef6"],
+  "id": "954508e3-7be2-40ba-95d6-63f0030cf04f",
+  "prevIds": ["54de4638-6b36-40c0-b3f1-a8484a77075e", "78cdc962-7d16-4fe9-b9cb-185c0b709804"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -967,12 +967,6 @@
     {
       "isRlsEnabled": false,
       "name": "workspace_preference",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "workspace_rule",
       "entityType": "tables",
       "schema": "public"
     },
@@ -16800,6 +16794,19 @@
       "table": "slack_chat_message"
     },
     {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "as_member",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
       "type": "timestamp with time zone",
       "typeSchema": null,
       "notNull": true,
@@ -17172,6 +17179,32 @@
       "generated": null,
       "identity": null,
       "name": "looked_up_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_member"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sealed_user_token",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_member"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 1,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_scopes",
       "entityType": "columns",
       "schema": "public",
       "table": "slack_member"
@@ -20434,162 +20467,6 @@
       "entityType": "columns",
       "schema": "public",
       "table": "workspace_preference"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "gen_random_uuid()",
-      "generated": null,
-      "identity": null,
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "organization_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "text",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "state",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "added_by_user_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "pinned_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "edited_by_user_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "edited_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "agent_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "task_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
     },
     {
       "type": "text",
@@ -26498,6 +26375,41 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "channel_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "ts",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "slack_chat_message_place",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "agent_id",
           "isExpression": false,
           "asc": true,
@@ -27571,83 +27483,6 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "workspace_former_slug"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "organization_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "state",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "pinned_at",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "workspace_rule_organization_state",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "agent_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": "\"agent_id\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "workspace_rule_agent",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "task_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": "\"task_id\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "workspace_rule_task",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "workspace_rule"
     },
     {
       "nameExplicit": true,
@@ -31880,71 +31715,6 @@
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "workspace_rule_organization_id_organization_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["added_by_user_id"],
-      "schemaTo": "public",
-      "tableTo": "user",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "workspace_rule_added_by_user_id_user_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["edited_by_user_id"],
-      "schemaTo": "public",
-      "tableTo": "user",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "workspace_rule_edited_by_user_id_user_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["agent_id"],
-      "schemaTo": "public",
-      "tableTo": "agent",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "workspace_rule_agent_id_agent_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["task_id"],
-      "schemaTo": "public",
-      "tableTo": "task",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "workspace_rule_task_id_task_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["organization_id"],
-      "schemaTo": "public",
-      "tableTo": "organization",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
       "name": "workspace_sandbox_provider_organization_id_organization_id_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -33395,14 +33165,6 @@
       "entityType": "pks"
     },
     {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "workspace_rule_pkey",
-      "schema": "public",
-      "table": "workspace_rule",
-      "entityType": "pks"
-    },
-    {
       "columns": ["organization_id"],
       "nameExplicit": false,
       "name": "workspace_sandbox_provider_pkey",
@@ -34025,6 +33787,13 @@
       "table": "slack_installation"
     },
     {
+      "value": "num_nonnulls(\"sealed_user_token\", \"user_scopes\") in (0, 2) and (\"sealed_user_token\" is null or \"slack_user_id\" is not null)",
+      "name": "slack_member_user_token_whole",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "slack_member"
+    },
+    {
       "value": "\"state\" in ('created', 'installed')",
       "name": "slack_manager_app_state",
       "entityType": "checks",
@@ -34086,20 +33855,6 @@
       "entityType": "checks",
       "schema": "public",
       "table": "usage_charge"
-    },
-    {
-      "value": "\"state\" in ('pinned', 'proposed')",
-      "name": "workspace_rule_state",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "value": "(\"state\" = 'pinned') = (\"pinned_at\" is not null)",
-      "name": "workspace_rule_pinned_at",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "workspace_rule"
     },
     {
       "value": "\"provider\" <> 'host'",

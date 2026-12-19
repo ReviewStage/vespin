@@ -1,9 +1,9 @@
 ---
 title: "Pull requests"
-description: "Review, discuss, and merge an agent's pull request without leaving Vespin"
+description: "Read the diff, review, and merge an agent's pull request in the side panel"
 ---
 
-An agent opens its pull request on GitHub as the member who asked for the work. If that member chose Vespin's app in **Settings › Preferences › Commit author**, or GitHub refuses their sign-in or access, it opens as the app instead. The PR's row sits above the agent's message box. Click it to open the **Pull request** tab in the side panel.
+An agent opens its pull request on GitHub as the member who asked for the work. It opens as Vespin's app instead when that member picks the app in **Settings › Preferences › Commit author**, or when GitHub refuses their access. Click the PR's row above the agent's message box to open the **Pull request** tab in the side panel.
 
 To open pull requests on GitHub instead, set **Settings › Preferences › Open pull requests in** to **GitHub**.
 
@@ -17,7 +17,7 @@ To open pull requests on GitHub instead, set **Settings › Preferences › Open
 | --- | --- |
 | **Conversation** | Comments and reviews. **View options** hides resolved threads and bots. |
 | **Checks** | The newest deployment per environment, then every check, failures first. Click a check to open it on GitHub. |
-| **Chapters** | The diff split into chapters to review in order, each with a risk level, a summary, and what to look for |
+| **Chapters** | The diff split into chapters to review in order, each with a risk level, a summary, and what to look for. |
 | **Files changed** | The full diff. Mark each file **Viewed** as you go. |
 
 Chapters are generated on demand, using the requesting member's own Anthropic or OpenAI API key from **Settings › Agents**. After new commits, click **Regenerate** to rebuild them for the new head.
