@@ -55,7 +55,7 @@ export const SETTINGS_PAGE_TITLE = {
   [SETTINGS_VIEW.AGENTS]: "Agents",
   [SETTINGS_VIEW.HOSTS]: "Your machines",
   [SETTINGS_VIEW.MACHINES]: "Workspace machines",
-  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Connected accounts",
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Integrations",
   [SETTINGS_VIEW.MCP]: `${PRODUCT_NAME} MCP & CLI`,
   [SETTINGS_VIEW.SKILLS]: "Skills",
   [SETTINGS_VIEW.MEMORY]: "Memory",
@@ -67,7 +67,7 @@ export const SETTINGS_PAGE_TITLE = {
 } as const satisfies Record<SettingsView, string>;
 
 const FORMER_TITLE: Partial<Record<SettingsView, string>> = {
-  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Integrations",
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Connected accounts",
 };
 
 export function settingsPageFormerTitles(view: SettingsView): readonly string[] {
