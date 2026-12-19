@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { AGY_EAGER_TOOL, AGY_INTEGRATION_NAME_CHARS } from "@repo/agent-runner/protocol";
+import { AGY_EAGER_TOOL } from "@repo/agent-runner/protocol";
+import { TOOL_GATEWAY } from "@repo/features/agent-tools";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { isRecord, isWireArray, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { emitJsonSchema } from "@repo/wire/effect";
@@ -31,6 +32,11 @@ interface ListedTool {
 const AGY_EAGER: readonly string[] = Object.values(AGY_EAGER_TOOL);
 
 const AGY_TOOL_BUDGET_CHARS = 56_000;
+
+const GATEWAY_NAME_CHARS = [TOOL_GATEWAY.SEARCH, TOOL_GATEWAY.CALL].reduce(
+  (sum, name) => sum + `${TOOL_GATEWAY.SERVER}_${name}`.length + 1,
+  0,
+);
 
 const readWire = Schema.decodeUnknownSync(WireValueSchema);
 
@@ -84,7 +90,7 @@ describe("every workspace tool as Gemini's harness takes it", () => {
             .filter((listed) => AGY_EAGER.includes(listed.name))
             .reduce((sum, listed) => sum + sizeOf(listed), 0) +
           tools.reduce((sum, listed) => sum + listed.name.length + 1, 0) +
-          AGY_INTEGRATION_NAME_CHARS,
+          GATEWAY_NAME_CHARS,
       ),
     );
 

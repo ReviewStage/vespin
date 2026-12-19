@@ -25,12 +25,7 @@ import {
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { Duration, Effect, Option, Redacted, Schema } from "effect";
 import type { McpServer } from "./mcp-servers.js";
-import {
-  AGY_EAGER_TOOL,
-  AGY_INTEGRATION_NAME_CHARS,
-  type AgyToolListing,
-  MCP_SERVER,
-} from "./protocol.js";
+import { AGY_EAGER_TOOL, type AgyToolListing, MCP_SERVER } from "./protocol.js";
 
 export const AGY_MCP_RELAY_ARG = "mcp-relay";
 
@@ -135,167 +130,36 @@ function namedForAgy(
 interface AgyServerPlan {
   readonly server: McpServer;
   readonly eager: readonly string[];
-  readonly enabled: readonly string[] | undefined;
 }
 
 export interface AgyToolPlan {
   readonly servers: readonly AgyServerPlan[];
-  readonly omitted: readonly string[];
-  readonly trimmed: readonly {
-    readonly server: string;
-    readonly kept: number;
-    readonly of: number;
-  }[];
-  readonly unlisted: readonly string[];
 }
 
-function nameCharsOf(name: string): number {
-  return name.length + 1;
-}
-
-function agyNamesInKeepOrder(server: string, listing: AgyToolListing): readonly string[] {
-  const { names } = listing;
-
-  const { shown } = namedForAgy(
-    server,
-    names.map((name) => ({ name })),
-    new Map(),
-  );
-
-  const reads = new Set(listing.readOnly);
-
-  const ordered = [
-    ...names.filter((name) => reads.has(name)),
-    ...names.filter((name) => !reads.has(name)),
-  ];
-
-  return ordered.flatMap((name) => (shown.has(name) ? [agyToolNameOf(server, name)] : []));
-}
-
-function keptWithin(names: readonly string[], share: number): readonly string[] {
-  const kept: string[] = [];
-  let spent = 0;
-
-  for (const name of names) {
-    spent += nameCharsOf(name);
-
-    if (spent > share) break;
-    kept.push(name);
-  }
-
-  return kept;
-}
-
-export function agyToolPlanOf(
-  listed: readonly (readonly [McpServer, AgyToolListing | undefined])[],
+export function agyToolPlanFor(
+  servers: readonly McpServer[],
+  lists: Readonly<Record<string, AgyToolListing>>,
 ): AgyToolPlan | undefined {
-  const ours = listed.find(([server]) => server.name === MCP_SERVER);
+  const ours = servers.find((server) => server.name === MCP_SERVER);
   const answering: readonly string[] = Object.values(AGY_EAGER_TOOL);
+  const listed = Object.hasOwn(lists, MCP_SERVER) ? lists[MCP_SERVER] : undefined;
 
-  const eager = (ours?.[1]?.names ?? []).flatMap((name) =>
+  const eager = (listed?.names ?? []).flatMap((name) =>
     answering.includes(name) ? [agyToolNameOf(MCP_SERVER, name)] : [],
   );
 
   if (ours === undefined || eager.length === 0) return undefined;
 
-  const integrations = listed
-    .filter(([server]) => server.name !== MCP_SERVER)
-    .flatMap(([server, listing]) =>
-      listing === undefined
-        ? []
-        : [
-            {
-              server,
-              of: listing.names.length,
-              names: agyNamesInKeepOrder(server.name, listing),
-            },
-          ],
-    )
-    .sort((one, other) => sumChars(one.names) - sumChars(other.names));
-
-  let left = AGY_INTEGRATION_NAME_CHARS;
-
-  const cut = integrations.map(({ server, of, names }, index) => {
-    const kept = keptWithin(names, left / (integrations.length - index));
-    left -= sumChars(kept);
-
-    return { server, of, kept, whole: kept.length === of };
-  });
-
-  const handed = cut.filter(({ kept }) => kept.length > 0);
-  const unlisted = listed.flatMap(([server, tools]) => (tools === undefined ? [server.name] : []));
-
   return {
     servers: [
-      { server: ours[0], eager, enabled: undefined },
-      ...handed.map(({ server, kept, whole }) => ({
-        server,
-        eager: [],
-        enabled: whole ? undefined : kept,
-      })),
+      { server: ours, eager },
+      ...servers.flatMap((server) => (server === ours ? [] : [{ server, eager: [] }])),
     ],
-    omitted: [
-      ...unlisted,
-      ...cut.flatMap(({ server, kept }) => (kept.length === 0 ? [server.name] : [])),
-    ],
-    trimmed: cut.flatMap(({ server, of, kept, whole }) =>
-      whole ? [] : [{ server: server.name, kept: kept.length, of }],
-    ),
-    unlisted,
   };
 }
 
-function sumChars(names: readonly string[]): number {
-  return names.reduce((sum, name) => sum + nameCharsOf(name), 0);
-}
-
-export const agyToolPlanFor = Effect.fn("agent-runner/agyMcp/agyToolPlanFor")(function* (
-  servers: readonly McpServer[],
-  lists: Readonly<Record<string, AgyToolListing>>,
-) {
-  const listed = servers.map(
-    (server) =>
-      [server, Object.hasOwn(lists, server.name) ? lists[server.name] : undefined] as const,
-  );
-
-  const plan = agyToolPlanOf(listed);
-
-  for (const { server, kept, of } of plan?.trimmed ?? []) {
-    yield* Effect.logWarning(`agent-runner: agy is handed ${kept} of ${server}'s ${of} tools`);
-  }
-
-  for (const server of plan?.unlisted ?? []) {
-    yield* Effect.logWarning(
-      `agent-runner: ${server}'s tools could not be listed, so agy is not handed them`,
-    );
-  }
-
-  return plan;
-});
-
-export function agyTrimNoteOf(plan: AgyToolPlan): string | undefined {
-  const lines = [
-    ...plan.trimmed.map(({ server, kept, of }) => `- ${server}: ${kept} of its ${of} tools`),
-    ...plan.unlisted.map(
-      (server) => `- ${server}: none of its tools, since it could not be reached as you started`,
-    ),
-  ];
-
-  if (lines.length === 0) return undefined;
-
-  return [
-    "On Gemini, your harness holds only part of these integrations' tools, to keep within its tool budget:",
-    ...lines,
-    "Their other tools are not available to you here. Where the work needs one, say so: the member can switch you to a Claude or GPT model, which holds them all.",
-  ].join("\n");
-}
-
-function entryOf(
-  { server, eager, enabled }: AgyServerPlan,
-  relay: RelayCommand,
-  access: RelayAccess,
-) {
-  const entry = {
+function entryOf({ server, eager }: AgyServerPlan, relay: RelayCommand, access: RelayAccess) {
+  return {
     command: relay.command,
     args: [
       relay.script,
@@ -311,10 +175,6 @@ function entryOf(
     timeoutSeconds: server.toolTimeoutSeconds,
     tools: Object.fromEntries(eager.map((name) => [name, { eager: true }])),
   };
-
-  if (enabled === undefined) return entry;
-
-  return { ...entry, enabledTools: enabled };
 }
 
 function standingServers(path: string): Readonly<Record<string, Schema.Json>> | undefined {
@@ -366,9 +226,10 @@ export function writeAgyMcpConfig(
     plan.servers.map((each) => [each.server.name, entryOf(each, relay, access)]),
   );
 
-  const kept = Object.entries(standingServers(path) ?? {})
-    .filter(([name]) => !plan.omitted.includes(name))
-    .map(([name, entry]) => [name, withoutRelayAccess(entry)]);
+  const kept = Object.entries(standingServers(path) ?? {}).map(([name, entry]) => [
+    name,
+    withoutRelayAccess(entry),
+  ]);
 
   replaceConfig(path, { ...Object.fromEntries(kept), ...ours });
 }
