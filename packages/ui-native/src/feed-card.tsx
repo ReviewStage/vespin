@@ -51,7 +51,7 @@ import {
   useState,
 } from "react";
 import { useWindowDimensions } from "react-native";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
 import { agentTitleMark } from "./bar-title-model.js";
 import {
@@ -85,6 +85,7 @@ import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
 import { AGENT_TILE_LOOK } from "./mark-look.js";
 import { AgentTile, FailedMark, TaskStatusMark, UnreadDot } from "./marks.js";
+import { useAgeWhile } from "./minute.js";
 import {
   ALWAYS_RESTING,
   type ListNarrowing,
@@ -1192,6 +1193,7 @@ export function FeedCard({
   const newest = replies.at(-1) ?? root;
   const shownAt = at ?? newest?.at;
   const time = shownAt === undefined ? null : <RowTime at={shownAt} />;
+  const heardAt = useAgeWhile(shownAt, useVoiceOver());
 
   const drawing: ThreadDrawing = useMemo(
     () => ({
@@ -1222,7 +1224,7 @@ export function FeedCard({
     need ?? settled,
     place,
     newest === undefined ? undefined : `${newest.writer.name}: ${plainWords(newest.words)}`,
-    shownAt === undefined ? undefined : sinceHeard(shownAt, Date.now()),
+    shownAt === undefined ? undefined : sinceHeard(shownAt, heardAt),
   ]);
 
   const reminded =
@@ -1575,6 +1577,7 @@ export function FeedNotice({
 }) {
   const viewed = useInViewModifiers(onInView);
   const failed = tone === FEED_NOTICE_TONE.FAILED;
+  const heardAt = useAgeWhile(at, useVoiceOver());
 
   return (
     <FeedSummary
@@ -1591,7 +1594,7 @@ export function FeedNotice({
       unread={false}
       context={failed ? <FeedContext failed={words} /> : <FeedContext need={words} />}
       preview={undefined}
-      heard={summaryHeard([words, at === undefined ? undefined : sinceHeard(at, Date.now())])}
+      heard={summaryHeard([words, at === undefined ? undefined : sinceHeard(at, heardAt)])}
       onOpen={onOpen}
       foot={foot}
       viewed={viewed}
