@@ -48,6 +48,7 @@ import {
 import type { SandboxRecordingRead } from "../sandbox-recording-read.js";
 import { AgentSandbox } from "../terminal/agent-sandbox.js";
 import {
+  WORKSPACE_GATEWAY_MCP_PATH,
   WORKSPACE_INTEGRATION_MCP_PATH,
   WORKSPACE_MCP_PATH,
   type WorkspaceMcpAgentSandbox,
@@ -551,6 +552,42 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         assert.equal(unknown.status, 404);
       }),
   );
+  it.effect(
+    "the connections gateway lists search_tools and call_tool, always loaded, and refuses a connection the agent was not handed",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* agentWithBearer;
+        const fetch = yield* standing;
+        const client = yield* connected(fetch, agent.bearer, WORKSPACE_GATEWAY_MCP_PATH);
+
+        const listed = yield* Effect.promise(() => client.listTools());
+
+        const searched = yield* Effect.promise(() =>
+          client.callTool({ name: "search_tools", arguments: { query: "create a deployment" } }),
+        );
+
+        const called = yield* Effect.promise(() =>
+          client.callTool({
+            name: "call_tool",
+            arguments: { server: "vercel", tool: "create_deployment", arguments: {} },
+          }),
+        );
+
+        yield* Effect.promise(() => client.close());
+
+        assert.deepEqual(
+          listed.tools.map((tool) => [tool.name, tool._meta?.["anthropic/alwaysLoad"]]),
+          [
+            ["search_tools", true],
+            ["call_tool", true],
+          ],
+        );
+        assert.deepEqual(firstJson(searched).tools, []);
+        assert.equal(called.isError, true);
+        assert.match(firstJson(called).error, /No connection named "vercel"/);
+      }),
+  );
+
   it.effect(
     "a cloud agent's computer clicks on its own sandbox's desktop by default, at the window's origin plus the screenshot's point",
     () =>
