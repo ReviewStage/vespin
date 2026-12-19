@@ -268,7 +268,7 @@ export function failedRunToldTo(userId: string): SQL | undefined {
             and(
               eq(laterRun.automationId, automationRun.automationId),
               eq(laterRun.status, AUTOMATION_RUN_STATUS.STARTED),
-              gt(laterRun.settledAt, automationRun.settledAt),
+              gt(laterRun.firedAt, automationRun.firedAt),
             ),
           ),
       ),
