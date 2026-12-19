@@ -11,7 +11,6 @@ import { loadingWords, noneYetWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   type CloudSetupScriptRun,
-  type RepositoryRunActions,
   RUN_ACTION_AVAILABILITY,
   type RunAction,
   type RunActionAvailability,
@@ -22,10 +21,10 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import type { RepositorySubPage } from "@repo/settings/settings-views";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
-  AVATAR_SIZE,
   Badge,
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -38,7 +37,6 @@ import {
   EditActions,
   ErrorLine,
   GAP,
-  GlyphSlot,
   INLINE_REF_LOOK,
   Inline,
   InlineRef,
@@ -49,14 +47,12 @@ import {
   POPOVER_ALIGN,
   type PopoverAlign,
   RenamableName,
-  RepositoryPicture,
   SETTINGS_ORDER_HANDLE,
   SETTINGS_ROW_CONTROLS,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
   SettingsOrderedRows,
   SettingsPageAction,
-  SettingsRowControlHold,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
@@ -86,15 +82,14 @@ import { useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
 import { sandboxSetupHeldQuery, sandboxSetupRetryMutation, useHeld } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
-import { useRepositoryPictures } from "../repository-pictures.js";
-import type { SettingsSearchInput } from "../settings-search.js";
 import { useRepositoryMenu } from "../tasks/repository-chip.js";
 import { useRepositoriesIn } from "../tasks/task-repository-menus.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
+import { CloudRepositoriesSection } from "./cloud-repositories-section.js";
 import { CLOUD_SETUP_ASK, CLOUD_SETUP_ASK_WORDS, cloudSetupAskOf } from "./cloud-setup-brief.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
-import { SECTION, settingsSectionDrawn, settingsSectionHead } from "./settings-sections.js";
+import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { useSetupAgentStart } from "./setup-agent-start.js";
 
 const SCRIPT_ROW_SKELETON: SettingsRowSkeletonLayout = {
@@ -140,6 +135,10 @@ function saveRefusal(error: Error | null): ShownError | undefined {
 interface ScriptTarget {
   readonly repository?: string;
 }
+
+const NO_REPOSITORY: ScriptTarget = {};
+
+const NO_RUN_ACTIONS: readonly RunAction[] = [];
 
 function useSaveScript(workspaceId: string) {
   return useMutation({
@@ -245,12 +244,7 @@ function LastRun({
   );
 }
 
-function useScriptEdit(
-  workspaceId: string,
-  target: ScriptTarget,
-  script: string,
-  added: { readonly onCancel: () => void } | undefined,
-) {
+function useScriptEdit(workspaceId: string, target: ScriptTarget, script: string) {
   const [edited, setEdited] = useState<string | undefined>(undefined);
   const saving = useSaveScript(workspaceId);
 
@@ -285,57 +279,98 @@ function useScriptEdit(
 
   const emptied = script !== "" && changed && blank(shown);
   const save = emptied ? removal.ask : () => saving.mutate({ target, script: shown });
-  const editing = changed || added !== undefined;
-  const leave = added === undefined ? discard : added.onCancel;
+  const editing = changed;
   const saveKey = editing && (savable(shown) || emptied) ? save : undefined;
 
-  return { saving, shown, setEdited, changed, emptied, save, editing, leave, saveKey, removal };
+  return {
+    saving,
+    shown,
+    setEdited,
+    changed,
+    emptied,
+    save,
+    editing,
+    leave: discard,
+    saveKey,
+    removal,
+  };
 }
 
-function InstallScriptSection({
+interface ScriptSectionWords {
+  readonly caption: string;
+  readonly none: string;
+  readonly label: string;
+  readonly placeholder: string;
+  readonly deleteTitle: string;
+}
+
+type ScriptSectionKey = typeof SECTION.ENVIRONMENT_INSTALL | typeof SECTION.ENVIRONMENT_SETUP;
+
+function ScriptSection({
   workspaceId,
+  target,
+  section,
+  words,
   read,
   saved,
   manages,
 }: {
   workspaceId: string;
+  target: ScriptTarget;
+  section: ScriptSectionKey;
+  words: ScriptSectionWords;
   read: React.JSX.Element | undefined;
   saved: SavedScript | undefined;
   manages: boolean;
 }): React.JSX.Element {
-  const uninstalled = read === undefined && saved === undefined && !manages;
+  const unset = read === undefined && saved === undefined && !manages;
 
-  if (read === undefined && !uninstalled) {
-    return <InstallScriptEditor workspaceId={workspaceId} saved={saved} manages={manages} />;
+  if (read === undefined && !unset) {
+    return (
+      <ScriptSectionEditor
+        workspaceId={workspaceId}
+        target={target}
+        section={section}
+        words={words}
+        saved={saved}
+        manages={manages}
+      />
+    );
   }
 
   return (
     <SettingsSection
-      {...settingsSectionHead(SECTION.ENVIRONMENT_INSTALL)}
-      caption={CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}
-      empty={uninstalled ? CLOUD_SCRIPT_WORDS.INSTALL_NONE : undefined}
+      {...settingsSectionHead(section)}
+      caption={words.caption}
+      empty={unset ? words.none : undefined}
     >
       {read}
     </SettingsSection>
   );
 }
 
-function InstallScriptEditor({
+function ScriptSectionEditor({
   workspaceId,
+  target,
+  section,
+  words,
   saved,
   manages,
 }: {
   workspaceId: string;
+  target: ScriptTarget;
+  section: ScriptSectionKey;
+  words: ScriptSectionWords;
   saved: SavedScript | undefined;
   manages: boolean;
 }): React.JSX.Element {
   const script = saved?.script ?? "";
-  const edit = useScriptEdit(workspaceId, {}, script, undefined);
+  const edit = useScriptEdit(workspaceId, target, script);
 
   return (
     <SettingsSection
-      {...settingsSectionHead(SECTION.ENVIRONMENT_INSTALL)}
-      caption={CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}
+      {...settingsSectionHead(section)}
+      caption={words.caption}
       frame={SETTINGS_SECTION_FRAME.NONE}
       action={
         manages && script !== "" && !edit.editing ? (
@@ -347,10 +382,10 @@ function InstallScriptEditor({
     >
       <Stack gap={GAP.CONTROL}>
         <ScriptEditor
-          label={CLOUD_ENVIRONMENT_HEAD.INSTALL}
+          label={words.label}
           value={edit.shown}
           onChange={edit.setEdited}
-          placeholder={script !== "" ? undefined : PLACEHOLDER.INSTALL}
+          placeholder={script !== "" ? undefined : words.placeholder}
           editable={manages}
           changed={edit.changed}
           onSave={edit.saveKey}
@@ -382,11 +417,12 @@ function InstallScriptEditor({
           open
           confirm={edit.removal}
           question={{
-            title: "Delete the install script?",
+            title: words.deleteTitle,
             verb: "Delete script",
             running: "Deleting",
             loss: CONFIRM_LOSS.IRREVERSIBLE,
             replayUnmasked: true,
+            titleReplayMasked: target.repository !== undefined,
           }}
         />
       ) : null}
@@ -394,116 +430,22 @@ function InstallScriptEditor({
   );
 }
 
-function ScriptRow({
-  workspaceId,
-  name,
-  target,
-  script,
-  manages,
-  pictures,
-  added,
-  saved,
-}: {
-  workspaceId: string;
-  name: string;
-  target: ScriptTarget;
-  script: string;
-  saved: SavedScript | undefined;
-  manages: boolean;
-  pictures: boolean;
-  added?: { readonly onCancel: () => void } | undefined;
-}): React.JSX.Element {
-  const { saving, shown, setEdited, changed, emptied, save, editing, leave, saveKey, removal } =
-    useScriptEdit(workspaceId, target, script, added);
+const INSTALL_WORDS: ScriptSectionWords = {
+  caption: CLOUD_SCRIPT_WORDS.INSTALL_CAPTION,
+  none: CLOUD_SCRIPT_WORDS.INSTALL_NONE,
+  label: CLOUD_ENVIRONMENT_HEAD.INSTALL,
+  placeholder: PLACEHOLDER.INSTALL,
+  deleteTitle: "Delete the install script?",
+};
 
-  const { repository } = target;
-
-  const actions =
-    manages && script !== ""
-      ? [{ label: "Delete", icon: <TrashIcon />, danger: true, onSelect: removal.ask }]
-      : [];
-
-  return (
-    <>
-      <MenuRow
-        thing={name}
-        actions={actions}
-        row={{
-          label:
-            repository === undefined ? (
-              name
-            ) : (
-              <Inline gap={GAP.ICON} wrap={false}>
-                <GlyphSlot line>
-                  <RepositoryPicture
-                    repository={repository}
-                    pictures={pictures}
-                    size={AVATAR_SIZE.GLYPH}
-                  />
-                </GlyphSlot>
-                <ReplayMask>
-                  <OneLine>{name}</OneLine>
-                </ReplayMask>
-              </Inline>
-            ),
-          description:
-            saved?.lastRun === undefined ? undefined : (
-              <LastRun run={saved.lastRun} savedAt={saved.updatedAt} />
-            ),
-          error: saveRefusal(saving.error),
-          controls: SETTINGS_ROW_CONTROLS.BESIDE,
-          control: editing ? (
-            <EditActions
-              leave={added === undefined ? "Discard" : "Cancel"}
-              saving={false}
-              canSave={savable(shown)}
-              onLeave={leave}
-              onSave={save}
-              deletes={emptied ? "Delete script" : undefined}
-            />
-          ) : manages ? (
-            <SettingsRowControlHold />
-          ) : undefined,
-          below: (
-            <ScriptEditor
-              label={name}
-              value={shown}
-              onChange={setEdited}
-              placeholder={
-                script !== ""
-                  ? undefined
-                  : target.repository === undefined
-                    ? PLACEHOLDER.INSTALL
-                    : PLACEHOLDER.SETUP
-              }
-              editable={manages}
-              autoFocus={added !== undefined}
-              changed={changed}
-              onSave={saveKey}
-              onLeave={editing ? leave : undefined}
-            />
-          ),
-        }}
-      />
-      {manages ? (
-        <ConfirmDialog
-          open
-          confirm={removal}
-          question={{
-            title:
-              target.repository === undefined
-                ? `Delete ${name}?`
-                : `Delete ${name}'s setup script?`,
-            verb: "Delete script",
-            running: "Deleting",
-            loss: CONFIRM_LOSS.IRREVERSIBLE,
-            replayUnmasked: true,
-            titleReplayMasked: repository !== undefined,
-          }}
-        />
-      ) : null}
-    </>
-  );
+function setupWords(repository: string): ScriptSectionWords {
+  return {
+    caption: CLOUD_SCRIPT_WORDS.REPOSITORY_SETUP_CAPTION,
+    none: CLOUD_SCRIPT_WORDS.REPOSITORY_SETUP_NONE,
+    label: CLOUD_ENVIRONMENT_HEAD.REPOSITORY_SETUP,
+    placeholder: PLACEHOLDER.SETUP,
+    deleteTitle: `Delete ${repository}'s setup script?`,
+  };
 }
 
 function AddRepositoryButton({
@@ -555,76 +497,6 @@ function AddRepositoryButton({
   );
 }
 
-function RepositoryScriptsSection({
-  workspaceId,
-  saved,
-  read,
-  manages,
-  pictures,
-}: {
-  workspaceId: string;
-  saved: WorkspaceSandboxSetupAnswer["setups"];
-  read: React.JSX.Element | undefined;
-  manages: boolean;
-  pictures: boolean;
-}): React.JSX.Element {
-  const [added, setAdded] = useState<readonly string[]>([]);
-
-  const unsaved = added.filter(
-    (repository) => !saved.some((each) => sameRepository(each.repository, repository)),
-  );
-
-  if (unsaved.length !== added.length) setAdded(unsaved);
-
-  const rows = [
-    ...saved,
-    ...(manages ? unsaved.map((repository) => ({ repository, script: "", added: true })) : []),
-  ];
-
-  const taken = rows.map((each) => each.repository);
-
-  const add = (repository: string) =>
-    setAdded((now) =>
-      now.some((each) => sameRepository(each, repository)) ? now : [...now, repository],
-    );
-
-  const letGo = (repository: string) =>
-    setAdded((now) => now.filter((each) => !sameRepository(each, repository)));
-
-  return (
-    <SettingsSection
-      {...settingsSectionHead(SECTION.ENVIRONMENT_SETUP)}
-      caption={CLOUD_SCRIPT_WORDS.SETUP_CAPTION}
-      empty={read === undefined && rows.length === 0 ? CLOUD_SCRIPT_WORDS.SETUP_NONE : undefined}
-      action={
-        manages ? (
-          <AddRepositoryButton
-            workspaceId={workspaceId}
-            label="Add script"
-            taken={taken}
-            onPick={add}
-          />
-        ) : undefined
-      }
-    >
-      {read ??
-        rows.map((each) => (
-          <ScriptRow
-            key={each.repository.toLowerCase()}
-            workspaceId={workspaceId}
-            name={each.repository}
-            target={{ repository: each.repository }}
-            script={each.script}
-            manages={manages}
-            pictures={pictures}
-            added={"added" in each ? { onCancel: () => letGo(each.repository) } : undefined}
-            saved={"added" in each ? undefined : each}
-          />
-        ))}
-    </SettingsSection>
-  );
-}
-
 const AVAILABILITY_WORDS = {
   [RUN_ACTION_AVAILABILITY.BOTH]: { item: "Cloud and local agents", badge: undefined },
   [RUN_ACTION_AVAILABILITY.CLOUD]: { item: "Cloud agents only", badge: "Cloud only" },
@@ -648,7 +520,7 @@ interface RunActionDraft {
 
 const RUN_ACTIONS_LIST = "Run actions";
 
-type RunActionLists = readonly RepositoryRunActions[];
+const RUN_ACTIONS_CAPTION = "Commands in each agent's Run menu, run where the agent runs.";
 
 interface RunActionWritten {
   readonly id: string | undefined;
@@ -1159,207 +1031,109 @@ function RunActionRow({
   );
 }
 
-interface AddedRunAction {
-  readonly repository: string;
-  readonly key: number;
-}
-
-function RunActionsSection({
+function RepositoryRunActionsSection({
   workspaceId,
-  lists,
-  read,
-  manages,
-  pictures,
-}: {
-  workspaceId: string;
-  lists: RunActionLists;
-  read: React.JSX.Element | undefined;
-  manages: boolean;
-  pictures: boolean;
-}): React.JSX.Element {
-  const saving = useSaveRunActions(workspaceId);
-  const [added, setAdded] = useState<readonly AddedRunAction[]>([]);
-  const nextKey = useRef(0);
-
-  const addedTo = (repository: string) =>
-    added.filter((each) => sameRepository(each.repository, repository));
-
-  const countOf = (repository: string) =>
-    runActionsOf(lists, repository).length + addedTo(repository).length;
-
-  const add = (repository: string) => {
-    if (countOf(repository) >= WORKSPACE_SANDBOX_SETUP_BOUNDS.MAX_RUN_ACTIONS) return;
-    nextKey.current += 1;
-    const key = nextKey.current;
-    setAdded((now) => [...now, { repository, key }]);
-  };
-
-  const letGo = (key: number) => setAdded((now) => now.filter((each) => each.key !== key));
-
-  const repositories = [
-    ...lists.map((list) => list.repository),
-    ...added
-      .map((each) => each.repository)
-      .filter(
-        (repository, at, all) =>
-          !lists.some((list) => sameRepository(list.repository, repository)) &&
-          all.findIndex((other) => sameRepository(other, repository)) === at,
-      ),
-  ];
-
-  return (
-    <SettingsSection
-      {...settingsSectionHead(SECTION.ENVIRONMENT_RUN_ACTIONS)}
-      caption="Commands in each agent's Run menu, run where the agent runs."
-      action={
-        manages ? (
-          <AddRepositoryButton
-            workspaceId={workspaceId}
-            label="Add repository"
-            taken={repositories}
-            onPick={add}
-          />
-        ) : undefined
-      }
-      frame={SETTINGS_SECTION_FRAME.NONE}
-    >
-      {read !== undefined || repositories.length === 0 ? (
-        <SettingsSection
-          empty={
-            read === undefined
-              ? noneYetWords({ one: "run action", many: "run actions" })
-              : undefined
-          }
-        >
-          {read}
-        </SettingsSection>
-      ) : (
-        <Stack gap={GAP.SECTION}>
-          {repositories.map((repository) => (
-            <RunActionsOfRepository
-              key={repository.toLowerCase()}
-              saving={saving}
-              repository={repository}
-              actions={runActionsOf(lists, repository)}
-              added={manages ? addedTo(repository) : []}
-              manages={manages}
-              pictures={pictures}
-              full={countOf(repository) >= WORKSPACE_SANDBOX_SETUP_BOUNDS.MAX_RUN_ACTIONS}
-              onAdd={() => add(repository)}
-              onLetGo={letGo}
-            />
-          ))}
-        </Stack>
-      )}
-    </SettingsSection>
-  );
-}
-
-function runActionsOf(lists: RunActionLists, repository: string): readonly RunAction[] {
-  return lists.find((each) => sameRepository(each.repository, repository))?.actions ?? [];
-}
-
-function RunActionsOfRepository({
-  saving,
   repository,
   actions,
-  added,
+  read,
   manages,
-  pictures,
-  full,
-  onAdd,
-  onLetGo,
 }: {
-  saving: RunActionSave;
+  workspaceId: string;
   repository: string;
   actions: readonly RunAction[];
-  added: readonly AddedRunAction[];
+  read: React.JSX.Element | undefined;
   manages: boolean;
-  pictures: boolean;
-  full: boolean;
-  onAdd: () => void;
-  onLetGo: (key: number) => void;
 }): React.JSX.Element {
+  const saving = useSaveRunActions(workspaceId);
+  const [added, setAdded] = useState<readonly number[]>([]);
+  const nextKey = useRef(0);
   const order = useRunActionOrder(saving, repository, actions);
+  const full = actions.length + added.length >= WORKSPACE_SANDBOX_SETUP_BOUNDS.MAX_RUN_ACTIONS;
 
   const drag = useRowDrag(manages && !runActionsHeld(saving, repository) ? order.move : undefined, {
     handle: SETTINGS_ORDER_HANDLE,
   });
 
-  const refused = saving.variables?.repository === repository ? saving.error : null;
+  const add = () => {
+    if (full) return;
+    nextKey.current += 1;
+    const key = nextKey.current;
+    setAdded((now) => [...now, key]);
+  };
+
+  const letGo = (key: number) => setAdded((now) => now.filter((each) => each !== key));
+  const shownAdded = manages ? added : [];
+  const none = read === undefined && order.ordered.length === 0 && shownAdded.length === 0;
 
   return (
-    <SettingsSection>
-      <MenuRow
-        thing={repository}
-        actions={[]}
-        row={{
-          leading: (
-            <SettingsRowMark>
-              <GlyphSlot>
-                <RepositoryPicture
-                  repository={repository}
-                  pictures={pictures}
-                  size={AVATAR_SIZE.GLYPH}
+    <SettingsSection
+      {...settingsSectionHead(SECTION.ENVIRONMENT_RUN_ACTIONS)}
+      caption={RUN_ACTIONS_CAPTION}
+      action={
+        manages && read === undefined ? (
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            icon={<PlusIcon />}
+            label={`Add action to ${repository}`}
+            disabled={full}
+            onClick={add}
+          >
+            Add action
+          </Button>
+        ) : undefined
+      }
+      frame={SETTINGS_SECTION_FRAME.NONE}
+    >
+      <Stack gap={GAP.CONTROL}>
+        <SettingsSection
+          empty={none ? noneYetWords({ one: "run action", many: "run actions" }) : undefined}
+        >
+          {read ?? (
+            <>
+              {order.ordered.length === 0 ? null : (
+                <SettingsOrderedRows
+                  label={RUN_ACTIONS_LIST}
+                  onPointerDown={drag}
+                  gutter={manages}
+                  rows={order.ordered.map((action, index) => ({
+                    key: action.id,
+                    row: (
+                      <RunActionRow
+                        saving={saving}
+                        repository={repository}
+                        actions={order.ordered}
+                        action={action}
+                        manages={manages}
+                        onMove={(by) => order.move(index, index + by)}
+                      />
+                    ),
+                  }))}
                 />
-              </GlyphSlot>
-            </SettingsRowMark>
-          ),
-          label: <ReplayMask>{repository}</ReplayMask>,
-          error: saveRefusal(refused),
-          controls: SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
-          control: manages ? (
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={<PlusIcon />}
-              label={`Add action to ${repository}`}
-              disabled={full}
-              onClick={onAdd}
-            >
-              Add action
-            </Button>
-          ) : undefined,
-        }}
-      />
-      {order.ordered.length === 0 ? null : (
-        <SettingsOrderedRows
-          label={RUN_ACTIONS_LIST}
-          onPointerDown={drag}
-          gutter={manages}
-          rows={order.ordered.map((action, index) => ({
-            key: action.id,
-            row: (
-              <RunActionRow
-                saving={saving}
-                repository={repository}
-                actions={order.ordered}
-                action={action}
-                manages={manages}
-                onMove={(by) => order.move(index, index + by)}
-              />
-            ),
-          }))}
-        />
-      )}
-      {added.length === 0 ? null : (
-        <SettingsOrderedRows
-          label={RUN_ACTIONS_LIST}
-          gutter
-          rows={added.map((each) => ({
-            key: String(each.key),
-            row: (
-              <RunActionRow
-                saving={saving}
-                repository={repository}
-                actions={order.ordered}
-                action={undefined}
-                manages={manages}
-                added={{ onCancel: () => onLetGo(each.key) }}
-              />
-            ),
-          }))}
-        />
-      )}
+              )}
+              {shownAdded.length === 0 ? null : (
+                <SettingsOrderedRows
+                  label={RUN_ACTIONS_LIST}
+                  gutter
+                  rows={shownAdded.map((key) => ({
+                    key: String(key),
+                    row: (
+                      <RunActionRow
+                        saving={saving}
+                        repository={repository}
+                        actions={order.ordered}
+                        action={undefined}
+                        manages={manages}
+                        added={{ onCancel: () => letGo(key) }}
+                      />
+                    ),
+                  }))}
+                />
+              )}
+            </>
+          )}
+        </SettingsSection>
+        <ErrorLine error={saveRefusal(saving.error)} />
+      </Stack>
     </SettingsSection>
   );
 }
@@ -1425,20 +1199,8 @@ export function SetUpWithAgentButton({
   );
 }
 
-export function CloudSetupSections({
-  workspace,
-  view,
-}: {
-  workspace: Workspace;
-  view: SettingsSearchInput | undefined;
-}): React.JSX.Element {
-  const manages = managesWorkspace(workspace);
-
-  const runActionsOn =
-    view !== undefined && settingsSectionDrawn(SECTION.ENVIRONMENT_RUN_ACTIONS, view);
-
-  const pictures = useRepositoryPictures();
-  const setup = useSandboxSetup(workspace.id);
+function useSetupRead(workspaceId: string) {
+  const setup = useSandboxSetup(workspaceId);
   const { answer } = setup;
 
   const read = setup.failed ? (
@@ -1452,30 +1214,71 @@ export function CloudSetupSections({
     <SettingsRowsSkeleton label={loadingWords("the scripts")} rows={[SCRIPT_ROW_SKELETON]} />
   ) : undefined;
 
+  return { answer, read };
+}
+
+export function CloudSetupSections({
+  workspace,
+  onOpenRepository,
+}: {
+  workspace: Workspace;
+  onOpenRepository: ((repository: RepositorySubPage) => void) | undefined;
+}): React.JSX.Element {
+  const manages = managesWorkspace(workspace);
+  const { answer, read } = useSetupRead(workspace.id);
+
   return (
     <>
-      <InstallScriptSection
+      <ScriptSection
         workspaceId={workspace.id}
+        target={NO_REPOSITORY}
+        section={SECTION.ENVIRONMENT_INSTALL}
+        words={INSTALL_WORDS}
         read={read}
         saved={answer?.install ?? undefined}
         manages={manages}
       />
-      <RepositoryScriptsSection
+      <CloudRepositoriesSection
         workspaceId={workspace.id}
-        saved={answer?.setups ?? []}
+        setup={answer}
+        read={read}
+        onOpen={onOpenRepository}
+      />
+    </>
+  );
+}
+
+export function CloudRepositoryPage({
+  workspace,
+  repository,
+}: {
+  workspace: Workspace;
+  repository: string;
+}): React.JSX.Element {
+  const manages = managesWorkspace(workspace);
+  const { answer, read } = useSetupRead(workspace.id);
+
+  const saved = answer?.setups.find((each) => sameRepository(each.repository, repository));
+  const listed = answer?.runActions?.find((each) => sameRepository(each.repository, repository));
+
+  return (
+    <>
+      <ScriptSection
+        workspaceId={workspace.id}
+        target={{ repository: saved?.repository ?? repository }}
+        section={SECTION.ENVIRONMENT_SETUP}
+        words={setupWords(repository)}
+        read={read}
+        saved={saved}
+        manages={manages}
+      />
+      <RepositoryRunActionsSection
+        workspaceId={workspace.id}
+        repository={listed?.repository ?? repository}
+        actions={listed?.actions ?? NO_RUN_ACTIONS}
         read={read}
         manages={manages}
-        pictures={pictures}
       />
-      {runActionsOn ? (
-        <RunActionsSection
-          workspaceId={workspace.id}
-          lists={answer?.runActions ?? []}
-          read={read}
-          manages={manages}
-          pictures={pictures}
-        />
-      ) : null}
     </>
   );
 }

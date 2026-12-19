@@ -1,4 +1,5 @@
 import {
+  INTEGRATION_NAME,
   INTEGRATION_PROVIDER,
   INTEGRATION_PROVIDER_LIST,
   type IntegrationProvider,
@@ -19,6 +20,7 @@ import {
   type SettingsPage as SettingsView,
 } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { isGithubRepositoryName } from "@repo/wire";
 
 export type { SettingsView };
 
@@ -132,7 +134,19 @@ export function settingsViewNamed(page: string | undefined): SettingsView | unde
   return SETTINGS_PAGE_LIST.find((view) => view === page) ?? FOLDED_INTO.get(page);
 }
 
-export type SettingsSubPage = IntegrationProvider;
+declare const REPOSITORY_SUB_PAGE: unique symbol;
+
+export type RepositorySubPage = string & { readonly [REPOSITORY_SUB_PAGE]: true };
+
+export type SettingsSubPage = IntegrationProvider | RepositorySubPage;
+
+export function isRepositorySubPage(sub: string): sub is RepositorySubPage {
+  return isGithubRepositoryName(sub);
+}
+
+export function settingsSubTitle(sub: SettingsSubPage): string {
+  return isRepositorySubPage(sub) ? sub : INTEGRATION_NAME[sub];
+}
 
 const SETTINGS_SUB_PAGES: Partial<Record<SettingsView, readonly SettingsSubPage[]>> = {
   [SETTINGS_VIEW.WORKSPACE]: [
@@ -149,6 +163,8 @@ export function settingsSubNamed(
   sub: string | undefined,
 ): SettingsSubPage | undefined {
   if (sub === undefined) return undefined;
+
+  if (page === SETTINGS_VIEW.ENVIRONMENT) return isRepositorySubPage(sub) ? sub : undefined;
 
   return SETTINGS_SUB_PAGES[page]?.find((each) => each === sub);
 }
@@ -258,8 +274,7 @@ export const SETTINGS_SECTION = {
   GEMINI: SETTINGS_SEARCH_ROW.API_KEY_GOOGLE,
   GITHUB_TOKEN: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
   ENVIRONMENT_INSTALL: SETTINGS_SEARCH_ROW.ENVIRONMENT_INSTALL,
-  ENVIRONMENT_SETUP: SETTINGS_SEARCH_ROW.ENVIRONMENT_SETUP,
-  ENVIRONMENT_RUN_ACTIONS: SETTINGS_SEARCH_ROW.ENVIRONMENT_RUN_ACTIONS,
+  ENVIRONMENT_REPOSITORIES: "environment-repositories",
 } as const;
 
 type SettingsSection = (typeof SETTINGS_SECTION)[keyof typeof SETTINGS_SECTION];

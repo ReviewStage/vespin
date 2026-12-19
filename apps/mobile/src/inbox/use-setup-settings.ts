@@ -9,6 +9,7 @@ import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { setupPlaceOf } from "@repo/settings/setting-tiers";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
+  isRepositorySubPage,
   SETTINGS_VIEW,
   type SettingsView,
   TOUCH_PREFERENCE_FIELDS,
@@ -73,7 +74,10 @@ export function useSetupSettings(
       if (link.workspaceId !== undefined && destined === undefined) return undefined;
 
       const workspace = destined ?? chosen;
-      const provider = link.sub ?? integrationProviderFromWire(key);
+      const provider =
+        link.sub !== undefined && !isRepositorySubPage(link.sub)
+          ? link.sub
+          : integrationProviderFromWire(key);
 
       if (link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider !== undefined) {
         const connection = connectionOf(provider);

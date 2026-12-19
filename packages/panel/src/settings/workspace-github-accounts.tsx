@@ -83,7 +83,7 @@ function listedAccounts(
   });
 }
 
-function AccountMark({ login }: { login: string }): React.JSX.Element {
+export function AccountMark({ login }: { login: string }): React.JSX.Element {
   return (
     <SettingsRowMark>
       <WorkspaceTile
