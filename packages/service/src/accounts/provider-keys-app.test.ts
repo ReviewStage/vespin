@@ -26,6 +26,7 @@ function environment(cronSecret: string | undefined): HostedEnvironmentValues {
     titleAnthropicApiKey: undefined,
     voiceOpenAiApiKey: undefined,
     previewApiKeys: {},
+    onPreview: false,
   };
 }
 

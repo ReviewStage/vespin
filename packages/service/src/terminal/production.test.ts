@@ -43,6 +43,7 @@ const SUITE = Layer.mergeAll(
     titleAnthropicApiKey: undefined,
     voiceOpenAiApiKey: undefined,
     previewApiKeys: {},
+    onPreview: false,
   }),
 );
 

@@ -201,28 +201,37 @@ vercel env add PROVIDER_KEY_ENCRYPTION_KEYS preview      # value: 1:<another key
 
 A Preview's database is copied from production's, so every key in it is
 sealed under production's ring and reads `unreadable` there. A Preview may
-hold a stand-in API key per provider, `PREVIEW_ANTHROPIC_API_KEY` and
-`PREVIEW_OPENAI_API_KEY`, read through `HostedEnvironment`'s
-`previewApiKeys` only where `VERCEL_ENV` is `preview`, so production and a
-local run never spend one, set or not. Only a Vespin admin's account (the
-`admin` role, `src/admin/admin-access.ts`) spends it, read only where the
-Preview holds one; every other account is left on its own keys, as in
-production. Wherever an admin's own API key for that provider is missing
-or does not open, the stand-in pays instead (`src/accounts/own-api-key.ts`):
-Start counts it as an API key, a Claude Code or Codex cloud agent on an
-API key launches on it, in its runner's environment as an account's key is,
-and the calls beside an agent (chapters, a replay's summary, dictation)
-spend it. It never reaches a member's Mac, in a host VM or a folder: Start
-and launch read one key environment for the agent's place
-(`keyEnvironmentOn`), so a host VM Start whose only API key is the stand-in
-is refused as missing a credential, and one whose saved key does not open
-here as unreadable, before anything starts. The account's own key still wins
-wherever it opens, and a plan is untouched. Give it a key of its own with a
-low spending limit, never a member's:
+hold a stand-in API key per provider, `PREVIEW_ANTHROPIC_API_KEY`,
+`PREVIEW_OPENAI_API_KEY`, `PREVIEW_GOOGLE_API_KEY`, and
+`PREVIEW_CURSOR_API_KEY`, read through `HostedEnvironment`'s
+`previewApiKeys` only where `VERCEL_ENV` is `preview` (its `onPreview`), so
+production and a local run never spend one, set or not, and pay exactly as
+described above. Only a Vespin admin's account (the `admin` role,
+`src/admin/admin-access.ts`) spends a stand-in, read only where the Preview
+holds one.
+
+On a Preview, a cloud agent or Manager on Anthropic, OpenAI, or Gemini pays
+with that provider's stand-in alone (`agent-runtime-choice.ts`): Start,
+a model switch, and every launch count it as the agent's API key ahead of
+any plan (`claude setup-token`, ChatGPT, Gemini) or saved API key, and it
+reaches the runner's environment as an account's key does. Where the Preview
+holds no stand-in for that provider, or the account is no admin, it fails
+closed: Start and a switch refuse as missing a credential, and a launch is
+refused naming the missing variable, never falling back to the account's
+plan or saved key. A stand-in never reaches a member's Mac, in a host VM or
+a folder: Start and launch read one key environment for the agent's place
+(`keyEnvironmentOn`), so on a Preview a host VM agent on those providers is
+refused as missing a credential, while a folder agent on a Mac keeps the
+Mac's own sign-in. Cursor agents and the calls beside an agent (chapters, a
+replay's summary, dictation) may still pay with an account's own key there,
+and spend an admin's stand-in as `src/accounts/own-api-key.ts` and
+`account-keys.ts` read it. Give
+each stand-in a key of its own with a low spending limit, never a member's:
 
 ```
 vercel env add PREVIEW_ANTHROPIC_API_KEY preview
 vercel env add PREVIEW_OPENAI_API_KEY preview
+vercel env add PREVIEW_GOOGLE_API_KEY preview
 ```
 
 A rotation is two steps. First put a new version at the head of the list,

@@ -62,6 +62,7 @@ export const RIG_ENVIRONMENT: HostedEnvironmentValues = {
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 export const rigKeyRing = () => {

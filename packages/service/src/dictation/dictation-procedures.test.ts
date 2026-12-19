@@ -44,6 +44,7 @@ const NO_ENVIRONMENT: HostedEnvironmentValues = {
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 interface Answer {
