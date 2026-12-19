@@ -86,7 +86,6 @@ import { useOpenLink } from "../tasks/use-open-link.js";
 import { AgentAuthSection } from "./agent-auth-section.js";
 import { AlwaysAllowedSection } from "./always-allowed-section.js";
 import { ReadFailed } from "./marks.js";
-import { NewAgentServersRow } from "./new-agent-servers-row.js";
 import { PickerRow } from "./picker-row.js";
 import { type RowWrite, rowWrite } from "./row-write.js";
 import { SchemaSettingRows } from "./schema-rows.js";
@@ -390,7 +389,6 @@ function AgentsSection({
           icons={modeGlyph}
         />
       ) : null}
-      {signedIn && view !== undefined ? <NewAgentServersRow view={view} /> : null}
     </SettingsSection>
   );
 }

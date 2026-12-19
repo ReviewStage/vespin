@@ -52,7 +52,6 @@ export {
   selectManagerChatThread,
   selectMirrors,
   selectNetwork,
-  selectNewAgentServersOff,
   selectNotifications,
   selectPermissionCoach,
   selectPoolThread,

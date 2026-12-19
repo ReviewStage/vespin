@@ -39,7 +39,6 @@ import {
   type HostCapability,
   NO_EXPERIMENTS,
   NO_WORKSPACE_EXPERIMENTS,
-  newAgentServersOffFrom,
   type WorkspaceExperiment,
   type WorkspaceExperimentChoices,
   workspaceExperimentChoicesFrom,
@@ -293,9 +292,6 @@ export const selectInboxOn = (state: AppState): boolean => state.settings?.store
 
 export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
   state.settings?.stored.developerMode === true;
-
-export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>
-  newAgentServersOffFrom(state.settings?.stored.newAgentServersOff);
 
 export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
   state.settings?.stored.workspaceOrder;
