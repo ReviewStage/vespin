@@ -5,6 +5,7 @@ import { searchHit } from "@repo/features/search-score";
 import { type MatchRange, searchTokens } from "@repo/features/search-tokens";
 import { noMatchWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { LEAVE_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
@@ -78,8 +79,6 @@ import { focusSearchField, Highlighted } from "./search-field.js";
 import { settingsPageOf } from "./settings/pages.js";
 import { settingsPageShown } from "./settings/settings-rows.js";
 import { settingsSectionEntries } from "./settings/settings-sections.js";
-
-const LEAVE_WORD = "Leave";
 
 const SETTINGS_SEARCH_INPUT_ID = "settings-search-input";
 
@@ -306,10 +305,9 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
     input.workspace !== undefined && input.workspace.role !== WORKSPACE_ROLE.OWNER
       ? {
           id: SETTINGS_SECTION.LEAVE,
-          label: `${LEAVE_WORD} ${input.workspace.name}`,
-          replayMaskedFrom: LEAVE_WORD.length + 1,
+          label: LEAVE_WORDS.LABEL,
           page: SETTINGS_VIEW.WORKSPACE,
-          haystack: [`Leave ${input.workspace.name}`, "leave quit exit workspace"],
+          haystack: [LEAVE_WORDS.LABEL, "leave quit exit workspace"],
         }
       : undefined,
     input.workspace !== undefined &&
