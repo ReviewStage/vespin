@@ -1,12 +1,23 @@
 import { Predicate } from "effect";
-import { type ReactNode, type Ref, type RefObject, useLayoutEffect, useRef } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useContext,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import { GLYPH } from "../../icons/glyph-registry.js";
 import { NotFoundIcon } from "../../icons/lucide-glyphs.js";
 import { said } from "../../said.js";
 import { ReplayMask, ReplayWords } from "../../session-replay-marks.js";
 import { type TitleSeat, useWrapWhenCut } from "../../use-wrap-when-cut.js";
+import { Badge } from "../badge/badge.js";
 import { BREADCRUMBS_VARIANT, Breadcrumbs } from "../breadcrumbs/breadcrumbs.js";
 import type { Crumb } from "../breadcrumbs/crumb.js";
+import { useDialogFoot } from "../dialog/dialog-foot.js";
 import { EmptyState, type EmptyStateAction } from "../empty-state/empty-state.js";
+import { ServiceReached } from "../error-state/error-state.js";
 import {
   INLINE_EDIT_LOOK,
   InlineEdit,
@@ -49,6 +60,8 @@ export const NOT_FOUND_THING = {
 export type NotFoundThing = (typeof NOT_FOUND_THING)[keyof typeof NOT_FOUND_THING];
 
 const NOT_FOUND_TITLE = "Not found";
+
+const OFFLINE = "Offline";
 
 const TRAIL_LABEL = "Path";
 
@@ -339,6 +352,19 @@ export function Toolbar({
 
   const crumbs = trail !== undefined && trail.length > 0 && titleEdit === undefined;
 
+  const reached = useContext(ServiceReached);
+  const dialog = useDialogFoot();
+  const offline = !reached && dialog === undefined && look !== TOOLBAR_LOOK.TABS;
+
+  const shownTag = offline ? (
+    <>
+      {tag}
+      <Badge icon={<GLYPH.OFFLINE />}>{OFFLINE}</Badge>
+    </>
+  ) : (
+    tag
+  );
+
   return (
     <ToolbarFrame
       frameRef={frame}
@@ -399,7 +425,7 @@ export function Toolbar({
           ) : null}
         </TitleMenu>
         {said(detail) ? <OneLine className={DETAIL}>{detail}</OneLine> : null}
-        {said(tag) ? <span className={TAG}>{tag}</span> : null}
+        {offline || said(tag) ? <span className={TAG}>{shownTag}</span> : null}
       </div>
       {said(actions) ? <div className={ACTIONS}>{actions}</div> : null}
     </ToolbarFrame>
