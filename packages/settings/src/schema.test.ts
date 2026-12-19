@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { HOST_CAPABILITY } from "./capabilities.js";
+import { COMMIT_AUTHOR, type CommitAuthor } from "./commit-author.js";
 import { KEEP_AWAKE, type KeepAwake } from "./keep-awake.js";
-import { SETTING_SECTION, SETTINGS_PAGE } from "./schema.js";
+import { APP_SETTING_SCHEMA, SETTING_SECTION, SETTINGS_PAGE } from "./schema.js";
 import {
   describedSettings,
   type SettingsRowsInput,
@@ -109,4 +110,28 @@ test("the keep-awake switch reads every value but never as on, and writes workin
   expect(turns && settingFromOption("keepAwake", turns.off, rowsInput(KEEP_AWAKE.PLUGGED_IN))).toBe(
     KEEP_AWAKE.NEVER,
   );
+});
+
+test("Commit author offers two choices, and a member holding a dropped one still sees and keeps it", () => {
+  const { page, section } = APP_SETTING_SCHEMA.commitAuthor;
+
+  const pickerOf = (commitAuthor: CommitAuthor | undefined) =>
+    settingRowsForPage(page, section, {
+      settings: settingsView({ commitAuthor }),
+      accountDrawn: true,
+      capabilities: [],
+    }).find((candidate) => candidate.field === "commitAuthor")?.control;
+
+  const offered = (commitAuthor: CommitAuthor | undefined) =>
+    pickerOf(commitAuthor)?.options.map((option) => option.label);
+
+  expect(offered(undefined)).toEqual(["You, Vespin co-author", "You"]);
+  expect(offered(COMMIT_AUTHOR.DEVELOPER)).toEqual(["You, Vespin co-author", "You"]);
+  expect(offered(COMMIT_AUTHOR.APP_WITH_DEVELOPER)).toEqual([
+    "You, Vespin co-author",
+    "You",
+    "Vespin, you co-author",
+  ]);
+  expect(pickerOf(COMMIT_AUTHOR.APP)?.value).toBe(COMMIT_AUTHOR.APP);
+  expect(offered(COMMIT_AUTHOR.APP)).toEqual(["You, Vespin co-author", "You", "Vespin"]);
 });

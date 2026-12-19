@@ -13,6 +13,11 @@ export type CommitAuthor = (typeof COMMIT_AUTHOR)[keyof typeof COMMIT_AUTHOR];
 
 export const COMMIT_AUTHOR_LIST: readonly CommitAuthor[] = Object.values(COMMIT_AUTHOR);
 
+export const COMMIT_AUTHOR_RETIRED: readonly CommitAuthor[] = [
+  COMMIT_AUTHOR.APP_WITH_DEVELOPER,
+  COMMIT_AUTHOR.APP,
+];
+
 export const COMMIT_AUTHOR_DEFAULT = COMMIT_AUTHOR.DEVELOPER_WITH_APP;
 
 export const COMMIT_AUTHOR_LABEL = {

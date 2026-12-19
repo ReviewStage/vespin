@@ -381,7 +381,7 @@ export function settingRowsDrawnForPage(
         ? {
             control: {
               value: control.value(stored),
-              options: control.options(view),
+              options: control.options(view, control.value(stored)),
               search: control.search,
               switch: control.switch,
             },

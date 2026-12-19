@@ -27,6 +27,7 @@ import {
   COMMIT_AUTHOR_DEFAULT,
   COMMIT_AUTHOR_LABEL,
   COMMIT_AUTHOR_LIST,
+  COMMIT_AUTHOR_RETIRED,
   isCommitAuthor,
 } from "./commit-author.js";
 import { COMPUTER_USE_DETAIL, COMPUTER_USE_LABEL, isComputerUseAppsJson } from "./computer-use.js";
@@ -407,6 +408,7 @@ export const APP_SETTING_SCHEMA = {
     id: APP_SETTING_ID.COMMIT_AUTHOR,
     label: "Commit author",
     values: COMMIT_AUTHOR_LIST,
+    retired: COMMIT_AUTHOR_RETIRED,
     token: (choice) => choice,
     optionLabel: (choice) => COMMIT_AUTHOR_LABEL[choice],
     guard: (value: UnparsedWireValue) => optional(value, isCommitAuthor),
