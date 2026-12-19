@@ -3,7 +3,7 @@ import { Effect, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { type AccountCallEffects, accountCall, type HostedServiceOptions } from "./account-call.js";
 import { AGENT_CALL_FAILURE, type AgentGitHubImageView } from "./agent-view.js";
-import type { ConversationPage } from "./agent-wire.js";
+import type { ConversationPaging } from "./agent-wire.js";
 import { hostedCall } from "./hosted-call.js";
 import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.js";
 import {
@@ -31,11 +31,6 @@ import { servedGitHubImage } from "./served-bytes.js";
 import { pullRequestGitHubImagePath } from "./service-paths.js";
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
-
-export interface ConversationPaging {
-  readonly page: ConversationPage;
-  readonly cursor?: string | undefined;
-}
 
 function numberedQuery(key: RepositoryPullRequestParams) {
   return { workspaceId: key.workspaceId, repository: key.repository, number: String(key.number) };

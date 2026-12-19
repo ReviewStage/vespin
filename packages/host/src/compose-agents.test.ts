@@ -3,9 +3,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import type { ConversationPaging } from "@repo/features";
 import type { AgentBoot } from "@repo/features/agent-boot";
 import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND, PULL_REQUEST_PART } from "@repo/features/agent-view";
+import type { ConversationPaging } from "@repo/features/agent-wire";
 import {
   AGENT_BOUNDS,
   AGENT_STATUS,
