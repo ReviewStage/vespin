@@ -442,8 +442,9 @@ export function deckCardSent<Holder, Item extends InboxRow>(
 export function deckHandled<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   card: DeckCard<Holder, Item>,
+  through: number = card.activityAt,
 ): InboxDeck {
-  const handled = { ask: deckCardAsk(card), through: card.activityAt };
+  const handled = { ask: deckCardAsk(card), through: Math.max(card.activityAt, through) };
 
   return { ...deck, handled: new Map(deck.handled).set(card.key, handled) };
 }

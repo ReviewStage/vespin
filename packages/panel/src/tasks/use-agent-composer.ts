@@ -229,6 +229,7 @@ export interface HeldComposer extends AgentComposerControl {
     unheard?: (went: UnheardWords) => void,
     showLinked?: true,
     clearsDraft?: ComposerDraftClear,
+    settled?: (taken: boolean) => void,
   ) => void;
   readonly editing: string | undefined;
   readonly edit: (messageId: string) => void;
@@ -375,6 +376,7 @@ export function useAgentComposer(input: {
     readonly unheard?: ((went: UnheardWords) => void) | undefined;
     readonly showLinked?: true | undefined;
     readonly clearsDraft?: ComposerDraftClear | undefined;
+    readonly settled?: ((taken: boolean) => void) | undefined;
   }) => {
     const pictures = line.attachments.map((file) => {
       const id = crypto.randomUUID();
@@ -425,6 +427,8 @@ export function useAgentComposer(input: {
       );
 
     const answered = (answer: AgentActAnswer) => {
+      line.settled?.(!("failure" in answer));
+
       const letGo = (was: Held) => {
         const asking = new Set(was.asking);
         asking.delete(line.clientKey);
@@ -662,8 +666,14 @@ export function useAgentComposer(input: {
         unheard = undefined,
         showLinked = undefined,
         clearsDraft = undefined,
+        settled = undefined,
       ) => {
-        if ((text.trim() === "" && attachments.length === 0) || closed !== undefined) return;
+        if ((text.trim() === "" && attachments.length === 0) || closed !== undefined) {
+          settled?.(false);
+
+          return;
+        }
+
         deliver({
           clientKey: crypto.randomUUID(),
           text: text.trim(),
@@ -671,6 +681,7 @@ export function useAgentComposer(input: {
           steers: input.running === true,
           unheard,
           clearsDraft,
+          settled,
           ...(showLinked === undefined ? undefined : { showLinked }),
         });
       },

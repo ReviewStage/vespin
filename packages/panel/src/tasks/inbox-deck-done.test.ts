@@ -100,7 +100,8 @@ function dealt() {
     },
   };
 
-  const remaining = () => deckView(deck, cards, DECK_START, NOW).remaining.map(({ key }) => key);
+  const remaining = (shown = cards) =>
+    deckView(deck, shown, DECK_START, NOW).remaining.map(({ key }) => key);
 
   return { card, doors, resolving, remaining };
 }
@@ -161,6 +162,31 @@ test("an answered ask stays off the deck while the list still shows it open", ()
 
   expect(resolving).toEqual([]);
   expect(remaining()).toEqual([]);
+});
+
+test("a reply that leaves the ask open keeps the card off while its close is on the way", () => {
+  const { card, doors, resolving, remaining } = dealt();
+
+  const replied: InboxItem = {
+    ...OPEN_ASK_ITEM,
+    revision: 2,
+    updatedAt: 20,
+    thread: [
+      ...(OPEN_ASK_ITEM.thread ?? []),
+      {
+        id: "m1",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: "user-reader", name: "Reader" },
+        text: "Which keys?",
+        createdAt: 20,
+      },
+    ],
+  };
+
+  sendDeckCard(card, doors, OPEN_ASK.id)?.(true, replied);
+
+  expect(resolving.map(({ items }) => items.map(({ id }) => id))).toEqual([["ask"]]);
+  expect(remaining(cardsOf([inboxRowOf(replied)]))).toEqual([]);
 });
 
 test("a reply that fails to send puts the card back on the deck", () => {

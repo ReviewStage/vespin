@@ -74,6 +74,13 @@ export function sendDeckCard(
       return;
     }
 
-    settleDeckCard(sent === undefined ? card : deckCardSent(card, inboxRowOf(sent)), doors);
+    if (sent === undefined) {
+      settleDeckCard(card, doors);
+
+      return;
+    }
+
+    doors.onDeck((held) => deckHandled(held, card, sent.updatedAt));
+    settleDeckCard(deckCardSent(card, inboxRowOf(sent)), doors);
   };
 }

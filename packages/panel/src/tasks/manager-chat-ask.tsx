@@ -485,6 +485,7 @@ export type ThreadSender = (
   unheard: (went: UnheardWords) => void,
   showLinked?: true,
   clearsDraft?: ComposerDraftClear,
+  settled?: (taken: boolean) => void,
 ) => void;
 
 function AskBox({
@@ -537,8 +538,8 @@ function AskBox({
             })),
           showLinked,
           clearsDraft,
+          settled,
         );
-        settled?.(true);
       },
     }),
     [asked, writer, inThread, readerId],
