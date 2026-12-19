@@ -83,6 +83,12 @@ function Problem({ children }: { children: string }): React.JSX.Element {
   );
 }
 
+function expiryLine(expiresAt: number | null, now: number): string {
+  if (expiresAt === null) return "No expiry";
+
+  return `${expiresAt <= now ? "Expired" : "Expires"} ${dayText(expiresAt)}`;
+}
+
 export function TokenFacts({
   token,
 }: {
@@ -93,11 +99,10 @@ export function TokenFacts({
   }
 
   const status = statusLabel(token.status);
-  const expiry = token.expiresAt === null ? "" : `, expires ${dayText(token.expiresAt)}`;
 
   return (
     <>
-      <ReplayMask>{`${token.login}'s token ending ${token.hint}${expiry}`}</ReplayMask>
+      <ReplayMask>{expiryLine(token.expiresAt, Date.now())}</ReplayMask>
       {status === undefined ? null : <Problem>{status}</Problem>}
     </>
   );
