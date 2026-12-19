@@ -52,6 +52,7 @@ public final class NativeInteractionsModule: Module {
       InputWatch.start()
       SettledKeyboard.start()
       EditingField.start()
+      ReplayChrome.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
         return try CellFocusRingOffModifier(from: params, appContext: appContext)
       }

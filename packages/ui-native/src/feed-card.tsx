@@ -98,7 +98,6 @@ import { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 import { ProblemLine } from "./problem-line.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
-import { replayPrivate } from "./replay-private.js";
 import { RunEnd, ScopeRow, type SectionFold, SectionHeadRow } from "./row-list.js";
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
@@ -933,7 +932,6 @@ function FeedSummary({
                       foregroundStyle(colors.TEXT),
                       lineLimit(large ? PREVIEW_LINES.ACCESSIBILITY : PREVIEW_LINES.STANDARD),
                       frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-                      replayPrivate(),
                     ]}
                   >
                     {preview}
@@ -1097,7 +1095,6 @@ function FeedMessageRow({
             foregroundStyle(colors.TEXT),
             frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
             fixedSize({ horizontal: false, vertical: true }),
-            replayPrivate(),
           ]}
         >
           {body}

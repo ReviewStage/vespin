@@ -15,7 +15,7 @@ import { launchFixtureProfile } from "./host/launch-arguments.js";
 const SESSION_REPLAY_SAMPLE_RATE = 0.1;
 
 const SESSION_REPLAY_CONFIG = {
-  maskAllTextInputs: false,
+  maskAllTextInputs: true,
   maskAllImages: true,
   maskAllSandboxedViews: true,
   captureLog: false,

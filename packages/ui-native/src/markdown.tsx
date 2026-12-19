@@ -91,7 +91,6 @@ import {
 } from "./picture-source.js";
 import { Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
-import { ReplayPrivate } from "./replay-private.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -1847,7 +1846,7 @@ export function Markdown({
 
   return (
     <PictureSetProvider>
-      <ReplayPrivate
+      <View
         onLayout={(event) => {
           const laid = event.nativeEvent.layout.width;
 
@@ -1876,7 +1875,7 @@ export function Markdown({
             {after.words}
           </Text>
         )}
-      </ReplayPrivate>
+      </View>
     </PictureSetProvider>
   );
 }

@@ -18,7 +18,6 @@ import {
   GLYPH,
   glyphSymbol,
   ListSection,
-  NOTE_PRIVATE,
   NoteRow,
   SCREEN_GROUND,
   Screen,
@@ -119,7 +118,6 @@ function MemoryPage({ workspace }: { readonly workspace: Workspace }) {
             <NoteRow
               key={memory.id}
               words={memory.text}
-              private={NOTE_PRIVATE.WORDS}
               line={memoryLine(memory, now)}
               edit={
                 memory.forgettable

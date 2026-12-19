@@ -196,7 +196,6 @@ function AskSubject({ subject }: { readonly subject: MachineAskSheetSubject }) {
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE, design: "monospaced" }),
         foregroundStyle(colors.TEXT),
-        replayPrivate(),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         padding({ all: SPACE.S3 }),
         background(

@@ -427,7 +427,6 @@ function StepCode({ code }: { readonly code: string }) {
         textSelection(true),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         padding({ leading: wordsInset.MARKED, bottom: rowPadding.vertical }),
-        replayPrivate(),
       ]}
     >
       {code}

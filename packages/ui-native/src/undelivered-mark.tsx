@@ -10,7 +10,6 @@ import { VERB } from "@repo/features/words";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
-import { replayPrivate } from "./replay-private.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -94,7 +93,6 @@ export function UndeliveredReply({
     <HStack spacing={SPACE_OFF_GRID.S2_5}>
       <Text
         modifiers={[
-          replayPrivate(),
           font({ textStyle: TYPE_ROLE.ROW_LINE }),
           foregroundStyle(colors.TEXT_MUTED),
           lineLimit(1),

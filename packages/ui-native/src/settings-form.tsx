@@ -79,7 +79,6 @@ import {
 import { useServiceReached } from "./offline-read-model.js";
 import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
-import { replayPrivate } from "./replay-private.js";
 import { FOOTER_TONE, ListSection } from "./row-list.js";
 import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
@@ -633,7 +632,6 @@ export function CodeRow({ code, testId }: { readonly code: string; readonly test
         listRowBackground(colors.RAISED),
         accessibilityLabel(spelled),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
-        replayPrivate(),
       ]}
     >
       {code}
@@ -663,7 +661,6 @@ export function ScriptRow({
         modifiers={[
           font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
           foregroundStyle(colors.TEXT_BODY),
-          replayPrivate(),
         ]}
       >
         {script}
@@ -1189,13 +1186,6 @@ const NOTE_EDIT_SYMBOL = GLYPH.RENAME;
 
 type NoteAct = { readonly label: string; readonly onPress: () => void };
 
-export const NOTE_PRIVATE = {
-  WORDS: "words",
-  DETAIL: "detail",
-} as const;
-
-export type NotePrivate = (typeof NOTE_PRIVATE)[keyof typeof NOTE_PRIVATE];
-
 type NoteRowProps = {
   readonly symbol?: Glyph | undefined;
   readonly harness?: ModelProvider | undefined;
@@ -1203,7 +1193,6 @@ type NoteRowProps = {
   readonly words: string;
   readonly detail?: string | undefined;
   readonly line?: string | undefined;
-  readonly private?: NotePrivate | undefined;
   readonly onPress?: (() => void) | undefined;
   readonly edit?: NoteAct | undefined;
   readonly remove?: NoteAct | undefined;
@@ -1216,26 +1205,19 @@ export function NoteRow({
   words,
   detail,
   line,
-  private: hidden,
   onPress,
   edit,
   remove,
 }: NoteRowProps) {
   const colors = useColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
-  const wordsMask = hidden === NOTE_PRIVATE.WORDS ? [replayPrivate()] : [];
-  const detailMask = hidden === NOTE_PRIVATE.DETAIL ? [replayPrivate()] : [];
 
   const lines = (
     <VStack alignment="leading" spacing={SPACE.S1}>
-      <Text modifiers={[...wordsMask, foregroundStyle(colors.TEXT)]}>{words}</Text>
+      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{words}</Text>
       {detail === undefined ? null : (
         <Text
-          modifiers={[
-            ...detailMask,
-            font({ textStyle: TYPE_ROLE.ROW_LINE }),
-            foregroundStyle(colors.TEXT_BODY),
-          ]}
+          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_BODY)]}
         >
           {detail}
         </Text>
