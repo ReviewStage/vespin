@@ -1,4 +1,4 @@
-import { type ComputerApps, computerAppNamed } from "@repo/features/agent-parts";
+import { type ComputerApp, type ComputerApps, computerAppNamed } from "@repo/features/agent-parts";
 import { type FiringMark, firingMark } from "@repo/features/automation-firing-mark";
 import {
   AUTOMATION_RUN_STANDING,
@@ -14,6 +14,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { TASK_STATUS_TONE } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import type { WorkspaceMachine } from "@repo/features/workspace-wire";
+import { Equal } from "effect";
 import { fileTypeAsset } from "./file-type-look.js";
 import { type Glyph, runsOnGlyph } from "./glyph.js";
 import type { PictureRef } from "./picture-source.js";
@@ -168,6 +169,31 @@ export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | unde
     default:
       return undefined;
   }
+}
+
+function sameApp(held: ComputerApp | undefined, built: ComputerApp): boolean {
+  return held !== undefined && Equal.equals(held, built);
+}
+
+function sameApps(
+  held: ReadonlyMap<string, ComputerApp>,
+  built: ReadonlyMap<string, ComputerApp>,
+): boolean {
+  return held.size === built.size && [...built].every(([key, app]) => sameApp(held.get(key), app));
+}
+
+export function keptComputerApps(held: ComputerApps, built: ComputerApps): ComputerApps {
+  const same =
+    sameApps(held.byCall, built.byCall) &&
+    sameApps(held.bySpelling, built.bySpelling) &&
+    held.byMachine.size === built.byMachine.size &&
+    [...built.byMachine].every(([machine, apps]) => {
+      const was = held.byMachine.get(machine);
+
+      return was !== undefined && sameApps(was, apps);
+    });
+
+  return same ? held : built;
 }
 
 export function withKeptAppIcons(

@@ -33,11 +33,11 @@ import {
 } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
-import { selectAccountId } from "@repo/host/app-state-reads";
+import { selectAccountId, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import { BUZZ, type MessageFaces } from "@repo/ui-native";
+import { BUZZ, type MessageFaces, useKept } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
@@ -452,7 +452,7 @@ export function useChatFaces(
   readerId: string | undefined,
 ): ChatFaces | undefined {
   const memberOf = useMemberFaces(manager?.workspaceId);
-  const face = manager?.face;
+  const face = useKept(manager?.face, shareAppState);
   const managerName = manager === undefined ? undefined : agentName(manager);
   const readerName = readerId === undefined ? undefined : memberOf(readerId)?.name;
 
