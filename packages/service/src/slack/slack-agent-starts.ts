@@ -50,6 +50,7 @@ import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { measuredMedia, sniffMediaType, startsLikePdf } from "@repo/features/media-signature";
+import { agentName } from "@repo/features/model-label";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { escapeHtmlText } from "@repo/features/text-escape";
@@ -107,7 +108,11 @@ import {
 import { openChatAskInSlackThread, type SlackPresser, slackAnswerer } from "./slack-chat-asks.js";
 import { actOnSlackEdit, type SlackEdited, type SlackEditScope } from "./slack-heard-edits.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
-import { type SlackMentionNaming, slackTextsNamed } from "./slack-mention-names.js";
+import {
+  type SlackMentionNaming,
+  type SlackNamedAgent,
+  slackTextsNamed,
+} from "./slack-mention-names.js";
 import { slackSenderOf } from "./slack-sender.js";
 import { slackPostFiring } from "./slack-trigger.js";
 
@@ -244,6 +249,7 @@ interface SlackAddressed {
   readonly teamId: string;
   readonly eventId: string;
   readonly slackUserId: string;
+  readonly botUserId: string | undefined;
   readonly channel: string;
   readonly ts: string;
   readonly threadTs: string | undefined;
@@ -392,15 +398,16 @@ function addressedOf(callback: EventCallback): SlackAddressed | SlackDrop {
     return SLACK_DROP.FROM_BOT;
   }
 
-  const text = withoutBotMention(event.text ?? "", botUserId);
+  const text = (event.text ?? "").trim();
   const files = (event.files ?? []).filter(readableFile);
 
-  if (text === "" && files.length === 0) return SLACK_DROP.EMPTY;
+  if (withoutBotMention(text, botUserId) === "" && files.length === 0) return SLACK_DROP.EMPTY;
 
   return {
     teamId: callback.team_id,
     eventId: callback.event_id,
     slackUserId: event.user,
+    botUserId,
     channel: event.channel,
     ts: event.ts,
     threadTs: event.thread_ts,
@@ -720,9 +727,11 @@ const mentionNaming = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
   organizationId: string,
   userId: string,
+  agents: ReadonlyMap<string, SlackNamedAgent> = new Map(),
 ) {
   const naming: SlackMentionNaming = {
     workspace: yield* workspaceStepOf(userId, organizationId),
+    agents,
     memberOf: (slackUserId) =>
       memberIn(bot, bot.userEmail(slackUserId), organizationId, {
         teamId: addressed.teamId,
@@ -1043,21 +1052,26 @@ const sendToAgent = Effect.fnUntraced(function* (
   earlier: readonly SlackThreadMessage[] = [],
   teammate?: SlackTeammate,
 ) {
-  const naming = yield* mentionNaming(bot, heard, organizationId, userId);
-  const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
-
   const agent = Option.filter(
     yield* agentTakingMessage(userId, agentId, readVisibleAgent),
     (read) => read.archivedAt === null,
   );
 
   if (Option.isNone(agent)) {
-    if (!addressed.overheard) {
-      yield* told(bot, addressed.channel, threadOf(addressed), plainReply("That agent is gone."));
+    if (!heard.overheard) {
+      yield* told(bot, heard.channel, threadOf(heard), plainReply("That agent is gone."));
     }
 
     return;
   }
+
+  const ownBot =
+    bot.managerApp && heard.botUserId !== undefined
+      ? new Map([[heard.botUserId, { agentId: agent.value.id, name: agentName(agent.value) }]])
+      : undefined;
+
+  const naming = yield* mentionNaming(bot, heard, organizationId, userId, ownBot);
+  const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
 
   if (teammate === undefined) yield* memberMessaged(userId);
   const permalink = yield* linkOrNone(bot.permalink(addressed.channel, addressed.ts));
