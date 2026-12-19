@@ -1,4 +1,9 @@
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
+import {
+  activeStepIndex,
+  groupRecordingMarks,
+  recordingSteps,
+} from "@repo/features/recording-marks";
 import type { RecordingMark } from "@repo/features/recording-wire";
 import { playheadText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
@@ -36,13 +41,12 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
-import {
-  activeNativeStepIndex,
-  groupNativeRecordingMarks,
-  nativeRecordingSteps,
-} from "./video-marks-model.js";
 
 const CANNOT_PLAY = "This video can't play here.";
+
+function chapterText(chapter: { readonly text: string }): string {
+  return chapter.text;
+}
 
 const VIDEO_PLAYER_ID = "video-player";
 
@@ -154,9 +158,9 @@ function VideoStepList({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const steps = useMemo(() => nativeRecordingSteps(marks), [marks]);
-  const groups = useMemo(() => groupNativeRecordingMarks(marks), [marks]);
-  const active = activeNativeStepIndex(steps, currentTimeMs);
+  const steps = useMemo(() => recordingSteps(marks), [marks]);
+  const groups = useMemo(() => groupRecordingMarks(marks, chapterText), [marks]);
+  const active = activeStepIndex(steps, currentTimeMs);
   const [closedChapters, setClosedChapters] = useState<ReadonlySet<string>>(() => new Set());
 
   const toggleChapter = (key: string) => {

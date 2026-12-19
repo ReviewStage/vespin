@@ -1,10 +1,6 @@
-import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { describe, expect, it } from "vitest";
-import {
-  activeNativeStepIndex,
-  groupNativeRecordingMarks,
-  nativeRecordingSteps,
-} from "./video-marks-model.js";
+import { activeStepIndex, groupRecordingMarks, recordingSteps } from "./recording-marks.js";
+import { RECORDING_MARK_KIND, type RecordingMark } from "./recording-wire.js";
 
 const MARKS: readonly RecordingMark[] = [
   { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Send invite" },
@@ -19,9 +15,9 @@ const MARKS: readonly RecordingMark[] = [
   { kind: RECORDING_MARK_KIND.STEP, timeMs: 1_200, text: "Click accept link" },
 ];
 
-describe("video-marks-model", () => {
+describe("recording-marks", () => {
   it("groups steps under their chapters with continuous step indices", () => {
-    const groups = groupNativeRecordingMarks(MARKS);
+    const groups = groupRecordingMarks(MARKS, (chapter) => chapter.text);
 
     expect(groups).toHaveLength(2);
     expect(groups[0]?.chapter?.text).toBe("Send invite");
@@ -31,11 +27,11 @@ describe("video-marks-model", () => {
   });
 
   it("tracks the active step index from playback time", () => {
-    const steps = nativeRecordingSteps(MARKS);
+    const steps = recordingSteps(MARKS);
 
-    expect(activeNativeStepIndex(steps, 0)).toBe(0);
-    expect(activeNativeStepIndex(steps, 599)).toBe(0);
-    expect(activeNativeStepIndex(steps, 600)).toBe(1);
-    expect(activeNativeStepIndex(steps, 1_500)).toBe(2);
+    expect(activeStepIndex(steps, 0)).toBe(0);
+    expect(activeStepIndex(steps, 599)).toBe(0);
+    expect(activeStepIndex(steps, 600)).toBe(1);
+    expect(activeStepIndex(steps, 1_500)).toBe(2);
   });
 });
