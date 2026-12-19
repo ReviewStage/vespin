@@ -1,0 +1,41 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible: "Clear the release backlog.*"
+    timeout: 60000
+- tapOn:
+    id: "composer-field"
+- extendedWaitUntil:
+    visible: "space"
+    timeout: 30000
+- inputText: "Please "
+- inputText: "hold "
+- inputText: "the "
+- inputText: "release "
+- inputText: "until "
+- inputText: "the "
+- inputText: "migration "
+- inputText: "lands, "
+- inputText: "then "
+- inputText: "raise "
+- inputText: "the "
+- inputText: "floor "
+- inputText: "once "
+- inputText: "every "
+- inputText: "client "
+- inputText: "build "
+- inputText: "has "
+- inputText: "reached "
+- inputText: "testers "
+- inputText: "and "
+- inputText: "the "
+- inputText: "queue "
+- inputText: "drains"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: composer-wrap
