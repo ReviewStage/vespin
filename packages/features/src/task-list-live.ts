@@ -549,7 +549,7 @@ export function summaryOfTally(
   };
 }
 
-export function agentsSummaryOf(
+function agentsSummaryOf(
   agents: readonly GracedAgent[],
   pullRequestTotal: number,
 ): TaskAgentsSummary | undefined {

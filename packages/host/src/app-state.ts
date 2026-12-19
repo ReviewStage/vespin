@@ -124,12 +124,7 @@ import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
 import type { PoolRow } from "./pool-rows.js";
 
-export {
-  isMachineShellAsk,
-  type MacAppAsk,
-  type MachineCommandAsk,
-  type MachineShellAsk,
-} from "./machine-command-ask.js";
+export { isMachineShellAsk, type MachineCommandAsk } from "./machine-command-ask.js";
 
 export const RUN_PROFILE = {
   IDLE: "idle",
@@ -181,6 +176,7 @@ export const RUN_PROFILE = {
 
 export type RunProfile = (typeof RUN_PROFILE)[keyof typeof RUN_PROFILE];
 
+/** @public */
 export interface AppRunFacts {
   profile: string;
   fixtureStage?: string;
@@ -207,6 +203,7 @@ export interface SessionReplayState {
   email?: string;
 }
 
+/** @public */
 export interface AppSessionReplaySlice extends SessionReplayState {
   halted: boolean;
 }
@@ -804,11 +801,13 @@ export interface AppHostReads {
   [LIVE_READ.HELD_TASK]: HeldTask;
 }
 
+/** @public */
 export interface AppMachineCommandsSlice {
   asks: readonly MachineCommandAsk[];
   deviceId?: string;
 }
 
+/** @public */
 export interface AppNotificationsSlice {
   status: NotificationsStatus;
 }
