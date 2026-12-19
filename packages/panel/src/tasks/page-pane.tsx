@@ -150,7 +150,14 @@ import {
   usePageReview,
 } from "./page-review.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
-import { type PageCommentAsk, settlePageComment, usePageCommentAsk } from "./page-section-ask.js";
+import {
+  type PageCommentAsk,
+  type PageVersionAsk,
+  settlePageComment,
+  settlePageVersion,
+  usePageCommentAsk,
+  usePageVersionAsk,
+} from "./page-section-ask.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { usePageZoom } from "./page-zoom.js";
 import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
@@ -848,6 +855,18 @@ function PagePaneBody({
   const pageZoom = usePageZoom(frame);
   const threads = comments?.control.threads;
   const [chosen, setChosen] = useState<number | undefined>(undefined);
+  const versionAsk = usePageVersionAsk(page.id);
+  const [heardVersion, setHeardVersion] = useState<PageVersionAsk | undefined>(undefined);
+
+  if (versionAsk !== undefined && heardVersion !== versionAsk) {
+    setHeardVersion(versionAsk);
+    setChosen(versionAsk.version >= page.version ? undefined : versionAsk.version);
+  }
+
+  useEffect(() => {
+    if (heardVersion !== undefined) settlePageVersion(heardVersion);
+  }, [heardVersion]);
+
   const version = chosen === undefined ? page.version : Math.min(chosen, page.version);
   const phone = usePhoneRoom();
   const review = usePageReview(comments?.control, page.id, version);

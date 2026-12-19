@@ -27,14 +27,14 @@ const TASK_HERE: PagesHere = {
 };
 
 function pageAddress(
-  href: string,
+  href: string | undefined,
   place: Extract<PlaceAddress["link"]["place"], { readonly kind: typeof LINK_DESTINATION.PAGE }>,
 ): PlaceAddress {
   const link = { workspace: "stage", place };
 
   return {
     kind: ADDRESS.PLACE,
-    href,
+    ...(href !== undefined && { href }),
     link,
     routed: { name: "PAGE", declared: LINK_ROUTED_PLACE.PAGE, link },
   };
@@ -81,6 +81,19 @@ describe("openPullRequestsHere on Inbox", () => {
     const task = makeOpener(TASK_HERE);
     expect(task.open(agentPage)).toBe(false);
     expect(task.pages).toEqual([]);
+  });
+
+  test("opens a page pressed as a place, with no link, beside Inbox like its link", () => {
+    const inbox = makeOpener(INBOX_HERE);
+
+    const optionPage = pageAddress(undefined, {
+      kind: LINK_DESTINATION.PAGE,
+      agentId: "agent-1",
+      pageId: "page-2",
+    });
+
+    expect(inbox.open(optionPage)).toBe(true);
+    expect(inbox.pages).toEqual([{ pageId: "page-2", place: { agentId: "agent-1" } }]);
   });
 
   test("opens pull requests beside Inbox unless pullRequestsOnGitHub is set", () => {

@@ -222,7 +222,6 @@ export function openPullRequestsHere(
   openFile?: (path: string, lines: MentionLines | undefined, repository: string) => void,
 ): OpenAddressHere {
   return (address) => {
-    if (address.href === undefined) return false;
     const routed = besidePages(address, here);
 
     if (routed.kind !== ROUTE.BESIDE) return false;
