@@ -8,6 +8,7 @@
     "./core/live-statement": "./src/core/live-statement.js",
     "./core/migrator": "./src/core/migrator.js",
     "./core/neon-compute-limit": "./src/core/neon-compute-limit.js",
+    "./core/preview-fork-scrub": "./src/core/preview-fork-scrub.js",
     "./core/query": "./src/core/query.js",
     "./core/sql-client": "./src/core/sql-client.js",
     "./core/txid": "./src/core/txid.js",

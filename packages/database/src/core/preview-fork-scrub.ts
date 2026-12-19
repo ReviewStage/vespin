@@ -1,0 +1,221 @@
+import { AUTOMATION_RUN_REASON, AUTOMATION_RUN_STATUS } from "@repo/features/automation-wire";
+import { TURN_OPEN, TURN_STATUS } from "@repo/wire";
+import { Data, Effect, Result } from "effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+
+export const PREVIEW_FORK_ENVIRONMENT = {
+  DEPLOYMENT: "VERCEL_ENV",
+  GIT_REF: "VERCEL_GIT_COMMIT_REF",
+} as const;
+
+const PREVIEW_DEPLOYMENT = "preview";
+
+const PRODUCTION_GIT_REF = "main";
+
+export const PREVIEW_FORK_SCRUB_REFUSAL = {
+  NOT_PREVIEW: "not-preview",
+  PRODUCTION_BRANCH: "production-branch",
+  NO_DATABASE_HOST: "no-database-host",
+} as const;
+
+export type PreviewForkScrubRefusal =
+  (typeof PREVIEW_FORK_SCRUB_REFUSAL)[keyof typeof PREVIEW_FORK_SCRUB_REFUSAL];
+
+export const PREVIEW_FORK_SCRUB_OUTCOME = {
+  SCRUBBED: "scrubbed",
+  ALREADY_SCRUBBED: "already-scrubbed",
+} as const;
+
+export class PreviewForkScrubRefused extends Data.TaggedError("PreviewForkScrubRefused")<{
+  readonly reason: PreviewForkScrubRefusal;
+  readonly message: string;
+}> {}
+
+interface PreviewForkScrubbed {
+  readonly outcome: typeof PREVIEW_FORK_SCRUB_OUTCOME.SCRUBBED;
+  readonly databaseHost: string;
+  readonly turns: number;
+  readonly runnerLeases: number;
+  readonly sessionClaims: number;
+  readonly queuedMessages: number;
+  readonly wakeups: number;
+  readonly automations: number;
+  readonly automationRuns: number;
+}
+
+interface PreviewForkAlreadyScrubbed {
+  readonly outcome: typeof PREVIEW_FORK_SCRUB_OUTCOME.ALREADY_SCRUBBED;
+  readonly databaseHost: string;
+}
+
+export type PreviewForkScrub = PreviewForkScrubbed | PreviewForkAlreadyScrubbed;
+
+type Environment = Readonly<Record<string, string | undefined>>;
+
+function hostOf(url: string | undefined): string | undefined {
+  if (url === undefined || url.trim() === "") return undefined;
+
+  try {
+    return new URL(url.trim()).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function refused(reason: PreviewForkScrubRefusal, message: string) {
+  return Result.fail(new PreviewForkScrubRefused({ reason, message }));
+}
+
+export function previewForkScrubHost(
+  environment: Environment,
+  databaseUrl: string | undefined,
+): Result.Result<string, PreviewForkScrubRefused> {
+  const deployment = environment[PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT];
+
+  if (deployment !== PREVIEW_DEPLOYMENT) {
+    return refused(
+      PREVIEW_FORK_SCRUB_REFUSAL.NOT_PREVIEW,
+      `the Preview fork scrub runs only where ${PREVIEW_FORK_ENVIRONMENT.DEPLOYMENT} is "${PREVIEW_DEPLOYMENT}", not ${deployment === undefined ? "unset" : `"${deployment}"`}`,
+    );
+  }
+
+  if (environment[PREVIEW_FORK_ENVIRONMENT.GIT_REF]?.trim() === PRODUCTION_GIT_REF) {
+    return refused(
+      PREVIEW_FORK_SCRUB_REFUSAL.PRODUCTION_BRANCH,
+      `the Preview fork scrub never runs on a deployment of ${PRODUCTION_GIT_REF}`,
+    );
+  }
+
+  const host = hostOf(databaseUrl);
+
+  if (host === undefined) {
+    return refused(
+      PREVIEW_FORK_SCRUB_REFUSAL.NO_DATABASE_HOST,
+      "the Preview fork scrub needs the database's host to mark the fork it scrubbed",
+    );
+  }
+
+  return Result.succeed(host);
+}
+
+const OPEN_TURNS = [...TURN_OPEN];
+
+interface CountRow {
+  readonly count: number | string;
+}
+
+const counted = (rows: ReadonlyArray<CountRow>) => Number(rows[0]?.count ?? 0);
+
+const scrub = (databaseHost: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+
+    const marked = yield* sql<{ readonly database_host: string }>`
+      insert into preview_fork_scrub (database_host) values (${databaseHost})
+      on conflict (database_host) do nothing
+      returning database_host
+    `;
+
+    if (marked.length === 0) {
+      return { outcome: PREVIEW_FORK_SCRUB_OUTCOME.ALREADY_SCRUBBED, databaseHost } as const;
+    }
+
+    const turns = counted(
+      yield* sql<CountRow>`
+        with settled as (
+          update turns
+          set status = ${TURN_STATUS.CANCELED},
+            settled_at = now(),
+            cancel_requested_at = coalesce(cancel_requested_at, now())
+          where status in ${sql.in(OPEN_TURNS)}
+          returning id, conversation_id
+        ),
+        projected as (
+          update conversations
+          set native_projection = native_projection - 'turn'
+          from settled
+          where conversations.id = settled.conversation_id
+            and conversations.native_projection->'turn'->>'id' = settled.id::text
+        )
+        select count(*) as count from settled
+      `,
+    );
+
+    const runnerLeases = counted(
+      yield* sql<CountRow>`
+        with gone as (delete from agent_runner_lease returning 1)
+        select count(*) as count from gone
+      `,
+    );
+
+    const sessionClaims = counted(
+      yield* sql<CountRow>`
+        with gone as (delete from session_claim returning 1)
+        select count(*) as count from gone
+      `,
+    );
+
+    const queuedMessages = counted(
+      yield* sql<CountRow>`
+        with gone as (delete from queued_message returning 1)
+        select count(*) as count from gone
+      `,
+    );
+
+    const wakeups = counted(
+      yield* sql<CountRow>`
+        with gone as (delete from agent_wakeup returning 1)
+        select count(*) as count from gone
+      `,
+    );
+
+    const automations = counted(
+      yield* sql<CountRow>`
+        with disabled as (
+          update automation set enabled = false, updated_at = now()
+          where enabled
+          returning 1
+        )
+        select count(*) as count from disabled
+      `,
+    );
+
+    const automationRuns = counted(
+      yield* sql<CountRow>`
+        with skipped as (
+          update automation_run
+          set status = ${AUTOMATION_RUN_STATUS.SKIPPED},
+            reason = ${AUTOMATION_RUN_REASON.PAUSED},
+            settled_at = now()
+          where status = ${AUTOMATION_RUN_STATUS.QUEUED}
+          returning 1
+        )
+        select count(*) as count from skipped
+      `,
+    );
+
+    return {
+      outcome: PREVIEW_FORK_SCRUB_OUTCOME.SCRUBBED,
+      databaseHost,
+      turns,
+      runnerLeases,
+      sessionClaims,
+      queuedMessages,
+      wakeups,
+      automations,
+      automationRuns,
+    } as const;
+  });
+
+export const scrubForkedPreviewDatabase = /* @__PURE__ */ Effect.fn(
+  "web/scrubForkedPreviewDatabase",
+)(function* (
+  environment: Environment,
+  databaseUrl: string | undefined,
+): Effect.fn.Return<PreviewForkScrub, PreviewForkScrubRefused | SqlError, SqlClient.SqlClient> {
+  const databaseHost = yield* Effect.fromResult(previewForkScrubHost(environment, databaseUrl));
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql.withTransaction(scrub(databaseHost));
+});
