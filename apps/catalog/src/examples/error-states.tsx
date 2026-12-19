@@ -26,7 +26,7 @@ function ErrorStates(): React.JSX.Element {
     <>
       <CatalogSection id="error-state-inline" title="Among rows">
         <div className="catalog-frame">
-          <ErrorState failure={CATALOG_FAILURE} onRetry={stay} title="Couldn't load your tasks">
+          <ErrorState failure={CATALOG_FAILURE} onRetry={stay} title="Couldn't load your tasks.">
             The service didn't answer.
           </ErrorState>
         </div>
@@ -37,7 +37,7 @@ function ErrorStates(): React.JSX.Element {
             failure={CATALOG_FAILURE}
             onRetry={stay}
             placement={ERROR_STATE_PLACEMENT.ROWS}
-            title="Couldn't load older tasks"
+            title="Couldn't load older tasks."
           >
             The ones above are kept.
           </ErrorState>
@@ -49,7 +49,7 @@ function ErrorStates(): React.JSX.Element {
             failure={CATALOG_FAILURE}
             placement={ERROR_STATE_PLACEMENT.CENTERED}
             onRetry={stay}
-            title="Couldn't load the changes"
+            title="Couldn't load the changes."
           >
             The service didn't answer.
           </ErrorState>
@@ -75,7 +75,7 @@ function ErrorStates(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="error-state-title-alone" title="A title alone">
         <div className="catalog-frame">
-          <ErrorState failure={CATALOG_FAILURE} onRetry={stay} title="Couldn't load your tasks" />
+          <ErrorState failure={CATALOG_FAILURE} onRetry={stay} title="Couldn't load your tasks." />
         </div>
       </CatalogSection>
       <CatalogSection id="error-state-alone" title="No Try again">

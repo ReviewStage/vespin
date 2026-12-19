@@ -339,9 +339,9 @@ What follows from this everywhere else:
   says "off this list" as the trash says "gone". It is red exactly when it asks
   first, and asks first unless it can be undone and reaches no one else, when
   it acts at once with Undo. It never ends in "…", which promises more to type.
-- An error is titled "Couldn't [verb] [thing]" in the foreground color, under
-  it a muted line gives the reason or says what was kept, and it offers one
-  action. Red is only on the glyph.
+- An error is titled as a sentence, "Couldn't [verb] [thing].", in the
+  foreground color; under it a muted line gives the reason or says what was
+  kept, and it offers one action. Red is only on the glyph.
 - A bound the developer hit is stated plainly: "That message is empty or too
   long." A poetic restatement of the same bound tells them nothing they can
   act on.
