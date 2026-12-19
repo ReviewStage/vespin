@@ -69,14 +69,8 @@ export const pageOutlineAnswerSchema = EffectSchema.Union([
   }),
 ]);
 
-const SPACING = /\s+/gu;
-
 export function hasPageOutline(headings: readonly PageOutlineHeading[]): boolean {
   return headings.length > 0;
-}
-
-export function normalizeHeadingWords(text: string): string {
-  return text.replace(SPACING, " ").trim().slice(0, PAGE_OUTLINE_MAX_LABEL_CHARS);
 }
 
 export const PAGE_OUTLINE_SCRIPT = `(() => {
