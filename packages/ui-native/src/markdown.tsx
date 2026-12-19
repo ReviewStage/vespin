@@ -388,6 +388,7 @@ function MentionChip({
           accessible
           accessibilityRole={onPress === undefined ? "text" : "link"}
           accessibilityLabel={heard}
+          onAccessibilityTap={onPress}
           style={[
             styles.chip,
             {
@@ -468,7 +469,7 @@ function MentionCard({
         title={name}
         line={linkCardLine(chip)}
         heard={standing?.heard ?? named.heard}
-        opens={onPress !== undefined}
+        onOpen={onPress}
       />
     </ContextMenu>
   );

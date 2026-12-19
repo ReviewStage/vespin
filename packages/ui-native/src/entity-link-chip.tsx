@@ -156,6 +156,7 @@ export function PullRequestLinkChip({
         accessible
         accessibilityRole="link"
         accessibilityLabel={heard}
+        onAccessibilityTap={onOpen}
         style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
       >
         <ChipSymbol glyph={glyph} size={MARK_SIZE.INLINE_GLYPH} color={iconColor} />

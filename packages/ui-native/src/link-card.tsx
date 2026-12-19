@@ -24,13 +24,13 @@ export function LinkCard({
   title,
   line,
   heard,
-  opens,
+  onOpen,
 }: {
   readonly tile: ReactNode;
   readonly title: string;
   readonly line: string;
   readonly heard: string;
-  readonly opens: boolean;
+  readonly onOpen: (() => void) | undefined;
 }) {
   const colors = useColors();
   const card = useCardStyle(true);
@@ -40,8 +40,9 @@ export function LinkCard({
   return (
     <View
       accessible
-      accessibilityRole={opens ? "link" : "text"}
+      accessibilityRole={onOpen === undefined ? "text" : "link"}
       accessibilityLabel={`${heard}, ${line}`}
+      onAccessibilityTap={onOpen}
       style={[...card, styles.card]}
     >
       <View
