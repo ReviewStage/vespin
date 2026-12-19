@@ -2,6 +2,7 @@ import type { Agent } from "@repo/database/models/agent-store";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
+  type ChapterMark,
   PAIRED_STEP_CELL_KIND,
   type PairedStepCell,
   pairedStepCell,
@@ -10,6 +11,7 @@ import {
   RECORDING_COMPARISON_SIDE,
   RECORDING_MARK_KIND,
   type RecordingMark,
+  type StepMark,
 } from "@repo/features/recording-wire";
 import { escapeHtml } from "@repo/features/text-escape";
 import { playheadText } from "@repo/features/time-format";
@@ -52,10 +54,6 @@ export const RAIL_ROW_KIND = {
   COLLAPSED_CHAPTER: "collapsed-chapter",
   STEP: "step",
 } as const;
-
-type ChapterMark = Extract<RecordingMark, { readonly kind: typeof RECORDING_MARK_KIND.CHAPTER }>;
-
-type StepMark = Extract<RecordingMark, { readonly kind: typeof RECORDING_MARK_KIND.STEP }>;
 
 interface IndexedStep {
   readonly index: number;
