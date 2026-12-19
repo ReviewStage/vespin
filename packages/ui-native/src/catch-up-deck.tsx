@@ -242,6 +242,7 @@ const CatchUpFoot = memo(function CatchUpFoot({
                     }
                     size={BUTTON_SIZE.LARGE}
                     wide
+                    instantLabel
                     modifiers={[glassEffectId(act.primary === true ? "send" : "skip", namespaceId)]}
                     onPress={morphing ? undefined : act.onPress}
                   />
