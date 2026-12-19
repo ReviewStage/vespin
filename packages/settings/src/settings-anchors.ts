@@ -1,9 +1,6 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { bySyncSwitch } from "@repo/features/sync-families";
-import {
-  NEW_WORKSPACE_WORDS,
-  PULL_REQUEST_FOOTER_WORDS,
-} from "@repo/features/workspace-settings-words";
+import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { EXPERIMENT, type Experiment } from "./experiments.js";
 import {
@@ -46,7 +43,6 @@ export const SETTINGS_SEARCH_ROW = {
   SKILLS_PERSONAL: "skills-personal",
   WORKSPACE_RENAME: "workspace-rename",
   WORKSPACE_SLUG: "workspace-slug",
-  WORKSPACE_PULL_REQUESTS: "workspace-pull-requests",
   EXPERIMENTS_WORKSPACE: "experiments-workspace",
   EXPERIMENTS_ACCOUNT: "experiments-account",
   BILLING_USAGE: "billing-usage",
@@ -106,12 +102,6 @@ export const ANCHORED_SETTING = {
     page: SETTINGS_PAGE.WORKSPACE,
     tier: SETTING_TIER.ASK,
     role: WORKSPACE_ROLE.OWNER,
-  },
-  [SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS]: {
-    label: PULL_REQUEST_FOOTER_WORDS.LABEL,
-    page: SETTINGS_PAGE.WORKSPACE,
-    tier: SETTING_TIER.ASK,
-    role: WORKSPACE_ROLE.ADMIN,
   },
   [SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX]: {
     label: `${CLOUD_ENVIRONMENT_HEAD.SANDBOX} size`,

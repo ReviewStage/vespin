@@ -16,7 +16,6 @@ import {
   LEAVE_WORDS,
   MEMBER_WORDS,
   PHOTO_WORDS,
-  PULL_REQUEST_FOOTER_WORDS,
   TRANSFER_WORDS,
   transferQuestionTitle,
   WORKSPACE_READ_FAILED,
@@ -51,7 +50,6 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
-  ToggleRow,
   useAsyncAction,
   ValueRow,
   WORDS_KIND,
@@ -181,42 +179,6 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
               onOpen={() => open(service)}
             />
           ))}
-    </ListSection>
-  );
-}
-
-function PullRequestFooter({ workspace }: { readonly workspace: Workspace }) {
-  const acts = useHostActs();
-  const write = useWrite();
-  const footer = useAsyncAction(() => ACT_UNREACHED_WORDS);
-  const [round, setRound] = useState(0);
-  const manages = managesWorkspace(workspace);
-
-  const turn = (on: boolean) =>
-    void footer
-      .run(() =>
-        refusalOf(write, () =>
-          acts[ACT_KIND.WORKSPACE_PULL_REQUEST_FOOTER_SET]({ workspaceId: workspace.id, on }),
-        ),
-      )
-      .then((landed) => {
-        if (!landed) setRound((last) => last + 1);
-      });
-
-  return (
-    <ListSection
-      title={PULL_REQUEST_FOOTER_WORDS.HEADING}
-      footer={footer.refusal ?? (manages ? undefined : PULL_REQUEST_FOOTER_WORDS.LOCKED)}
-      footerTone={footerToneOf(footer.refusal)}
-    >
-      <ToggleRow
-        key={round}
-        label={PULL_REQUEST_FOOTER_WORDS.LABEL}
-        detail={PULL_REQUEST_FOOTER_WORDS.DETAIL}
-        on={workspace.pullRequestFooter !== false}
-        disabled={!manages}
-        onChange={turn}
-      />
     </ListSection>
   );
 }
@@ -441,7 +403,6 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
             </ListSection>
           ) : null}
           <WorkspaceConnections workspace={workspace} />
-          <PullRequestFooter workspace={workspace} />
           {owner && !personal && heir !== undefined ? (
             <ListSection
               footer={transfer.refusal ?? LEAVE_WORDS.OWNER}
