@@ -169,7 +169,7 @@ function HeldTodo(): React.JSX.Element {
   });
 }
 
-test("a to-do's Select all ticks every step, reads mixed when some are ticked, clears them all, and counts what is done", async () => {
+test("a to-do's Select all ticks every step, reads mixed when some are ticked, clears them all, and counts what is done, which ticks them too", async () => {
   const page = document.createElement("div");
   document.body.append(page);
   const root = createRoot(page);
@@ -204,6 +204,15 @@ test("a to-do's Select all ticks every step, reads mixed when some are ticked, c
   expect(page.textContent).toContain("3 of 3 done");
 
   await act(async () => boxes()[0]?.click());
+  expect(states()).toEqual(["false", "false", "false", "false"]);
+
+  const tally = (words: string) =>
+    [...page.querySelectorAll<HTMLElement>("span")].find((span) => span.textContent === words);
+
+  await act(async () => tally("0 of 3 done")?.click());
+  expect(states()).toEqual(["true", "true", "true", "true"]);
+
+  await act(async () => tally("3 of 3 done")?.click());
   expect(states()).toEqual(["false", "false", "false", "false"]);
   act(() => root.unmount());
   page.remove();

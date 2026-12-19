@@ -689,10 +689,15 @@ function StepList({
     <Stack gap={GAP.CONTROL} {...(readOnly === true ? {} : { [OPTIONS_ATTRIBUTE]: "" })}>
       {steps.length > 1 ? (
         <Stack gap={GAP.CONTROL} data-inbox-select-all="">
-          <Inline gap={GAP.ICON} wrap={false}>
+          <Inline wrap={false}>
             <Checkbox
               label={
                 all === ALL_STEPS.ALL ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL
+              }
+              aside={
+                <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                  {stepsDoneWords(ticked, steps.length)}
+                </Text>
               }
               checked={all === ALL_STEPS.ALL}
               mixed={all === ALL_STEPS.SOME}
@@ -700,9 +705,6 @@ function StepList({
               readOnly={readOnly}
               onChange={() => onAll?.()}
             />
-            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {stepsDoneWords(ticked, steps.length)}
-            </Text>
           </Inline>
           <DocumentRule />
         </Stack>
