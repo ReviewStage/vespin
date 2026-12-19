@@ -33,7 +33,7 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { useInboxResolver } from "./inbox-close.js";
-import { finishDeckCard } from "./inbox-deck-done.js";
+import { deckCardLater, finishDeckCard, laterDeckCard } from "./inbox-deck-done.js";
 import {
   type CardDoors,
   focusReplyIn,
@@ -48,6 +48,7 @@ import { FocusCaughtUp } from "./inbox-focus-caught-up.js";
 import { useFocusSteps } from "./inbox-focus-steps.js";
 import { cardsHeld, INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
+import { useItemLaters, useMessageLaters } from "./message-later.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
@@ -82,6 +83,10 @@ const FOCUS_KEYS: readonly SheetGroup[] = [
       {
         label: APP_SHORTCUTS[APP_COMMAND.TOGGLE_READ].label,
         chord: APP_SHORTCUTS[APP_COMMAND.TOGGLE_READ].chord,
+      },
+      {
+        label: APP_SHORTCUTS[APP_COMMAND.REMIND_ME].label,
+        chord: APP_SHORTCUTS[APP_COMMAND.REMIND_ME].chord,
       },
       { label: FOCUS_WORDS.KEY_REPLY, chord: APP_SHORTCUTS[APP_COMMAND.REPLY_TO_SELECTION].chord },
       { label: FOCUS_WORDS.KEY_SHOW, chord: APP_SHORTCUTS[APP_COMMAND.INBOX_SHORTCUTS].chord },
@@ -254,9 +259,21 @@ function FocusDeck({
 
   const finish = acting === undefined || !unhandled ? undefined : () => done(acting);
 
+  const laterDoors = { itemLaters: useItemLaters(), messageLaters: useMessageLaters() };
+  const actingLater = acting === undefined ? undefined : deckCardLater(acting, laterDoors);
+
+  const putLater =
+    acting === undefined || actingLater === undefined || !unhandled
+      ? undefined
+      : () => {
+          setLetGo(acting.key);
+          laterDeckCard(acting, actingLater, setDeck);
+        };
+
   useReadWhileShown(acting, shown, acts);
   useFocusSteps({ back: shown ? back : undefined, forward: shown ? forward : undefined }, holds);
   useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
+  useAppCommand(APP_COMMAND.REMIND_ME, keyed(putLater), holds);
   useAppCommand(
     APP_COMMAND.TOGGLE_READ,
     keyed(acting === undefined ? undefined : () => toggleEntryRead(acting, acts)),
