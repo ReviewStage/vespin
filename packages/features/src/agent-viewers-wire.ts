@@ -11,11 +11,7 @@ const agentViewerSchema = EffectSchema.Struct({
   seenAt: EffectSchema.Number,
 });
 
-export type AgentViewerWire = typeof agentViewerSchema.Type;
-
 export const agentViewersAnswerSchema = EffectSchema.Struct({
   agentId: wireUuidSchema,
   viewers: EffectSchema.Array(agentViewerSchema),
 });
-
-export type AgentViewersAnswer = typeof agentViewersAnswerSchema.Type;
