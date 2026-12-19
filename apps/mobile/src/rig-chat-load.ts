@@ -1,0 +1,118 @@
+import { File, Paths } from "expo-file-system";
+import { hostStateRootIn } from "./host/expo-file-system.js";
+import { launchFixtureProfile } from "./host/launch-arguments.js";
+import { lastTapAt } from "./taps.js";
+
+const RIG_FILE = `file://${hostStateRootIn(Paths.document.uri)}/rig/chat-load.json`;
+
+const WINDOW_MS = 50_000;
+
+const OPEN_SETTLE_MS = 3_000;
+
+const MEASURED = launchFixtureProfile() === "inbox-manager-held";
+
+type Cells = { count: number; max: number };
+
+const cells: Cells = { count: 0, max: 0 };
+
+if (MEASURED) {
+  // SAFETY: a probe-only global the transcript's cells count themselves on.
+  (globalThis as unknown as { rigCells?: Cells }).rigCells = cells;
+}
+
+const held = {
+  heldAtOpen: 0,
+  readAtOpen: 0,
+  itemsAtOpen: 0,
+  mountedAtOpen: 0,
+  heldMax: 0,
+  readMax: 0,
+  itemsMax: 0,
+  mountedMax: 0,
+  tapToMountMs: -1,
+  tapToDrawnMs: -1,
+  mountToDrawnMs: -1,
+  openLongTasks: 0,
+  openLongestMs: 0,
+  openLongTaskMs: 0,
+  scrollLongTasks: 0,
+  scrollLongestMs: 0,
+  jsHeapAtOpen: -1,
+  jsHeapAtEnd: -1,
+};
+
+let mountAt: number | undefined;
+let drawnAt: number | undefined;
+let tapAt: number | undefined;
+
+function heap(): number {
+  // SAFETY: Hermes's own instrumented stats, read only in the probe.
+  const internal = (globalThis as unknown as {
+    HermesInternal?: { getInstrumentedStats?: () => { js_heapSize?: number } };
+  }).HermesInternal;
+
+  return internal?.getInstrumentedStats?.().js_heapSize ?? -1;
+}
+
+function settled(): boolean {
+  return drawnAt !== undefined && performance.now() - drawnAt > OPEN_SETTLE_MS;
+}
+
+export function rigChatCounts(heldCount: number, read: number, items: number): void {
+  if (!MEASURED || mountAt === undefined) return;
+  held.heldMax = Math.max(held.heldMax, heldCount);
+  held.readMax = Math.max(held.readMax, read);
+  held.itemsMax = Math.max(held.itemsMax, items);
+
+  if (!settled()) {
+    held.heldAtOpen = heldCount;
+    held.readAtOpen = read;
+    held.itemsAtOpen = items;
+  }
+}
+
+export function rigChatMounted(): void {
+  if (!MEASURED || mountAt !== undefined) return;
+  mountAt = performance.now();
+  tapAt = lastTapAt();
+
+  const watch = new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      if (settled()) {
+        held.scrollLongTasks += 1;
+        held.scrollLongestMs = Math.max(held.scrollLongestMs, entry.duration);
+      } else {
+        held.openLongTasks += 1;
+        held.openLongTaskMs += entry.duration;
+        held.openLongestMs = Math.max(held.openLongestMs, entry.duration);
+      }
+    }
+  });
+
+  watch.observe({ type: "longtask" });
+
+  const tick = setInterval(() => {
+    held.mountedMax = Math.max(held.mountedMax, cells.max);
+
+    if (!settled()) held.mountedAtOpen = cells.count;
+    else if (held.jsHeapAtOpen < 0) held.jsHeapAtOpen = heap();
+  }, 100);
+
+  setTimeout(() => {
+    watch.disconnect();
+    clearInterval(tick);
+    held.jsHeapAtEnd = heap();
+    held.mountedMax = Math.max(held.mountedMax, cells.max);
+    const file = new File(RIG_FILE);
+    file.parentDirectory.create({ intermediates: true, idempotent: true });
+    file.writeSync(JSON.stringify({ windowMs: WINDOW_MS, ...held }));
+  }, WINDOW_MS);
+}
+
+export function rigChatDrawn(): void {
+  if (!MEASURED || mountAt === undefined || drawnAt !== undefined) return;
+  drawnAt = performance.now();
+  held.mountToDrawnMs = drawnAt - mountAt;
+  held.tapToMountMs = tapAt === undefined ? -1 : mountAt - tapAt;
+  held.tapToDrawnMs = tapAt === undefined ? -1 : drawnAt - tapAt;
+}

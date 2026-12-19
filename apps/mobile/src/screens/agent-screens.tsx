@@ -246,6 +246,7 @@ import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made
 import { usePlaceAddress } from "../agents/use-place-address.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
+import { rigChatCounts, rigChatDrawn, rigChatMounted } from "../rig-chat-load.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
@@ -929,6 +930,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const transcriptDrawn = useCallback(() => {
+    rigChatDrawn();
     splashGo();
     surfaceOpenDrawn();
   }, [splashGo, surfaceOpenDrawn]);
@@ -1679,6 +1681,19 @@ const AgentConversation = memo(function AgentConversation({
   });
 
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
+
+  useEffect(() => {
+    if (chat) rigChatMounted();
+  }, [chat]);
+
+  useEffect(() => {
+    if (chat)
+      rigChatCounts(
+        heldValue(chatHeld)?.messages.length ?? 0,
+        chatView?.messages.length ?? 0,
+        endRows.length,
+      );
+  }, [chat, chatHeld, chatView, endRows]);
 
   const linkStanding = useTranscriptLinkStandings(
     settled ? endRows : NONE_SHOWN,
