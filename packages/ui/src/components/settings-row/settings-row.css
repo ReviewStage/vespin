@@ -249,7 +249,7 @@
   }
 
   .ui-settings-info-mark > svg {
-    width: 14px;
-    height: 14px;
+    width: var(--ui-icon-16);
+    height: var(--ui-icon-16);
   }
 }
