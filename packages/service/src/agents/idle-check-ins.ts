@@ -122,7 +122,7 @@ const resumed = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string) {
 
   if (paused.length === 0) return;
   const now = yield* Clock.currentTimeMillis;
-  const quietly = yield* roundsOn(userId);
+  const quietly = yield* Effect.orElseSucceed(roundsOn(userId), () => false);
 
   yield* Effect.forEach(
     paused,

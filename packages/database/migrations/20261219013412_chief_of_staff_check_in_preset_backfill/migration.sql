@@ -1,4 +1,3 @@
--- backfill: a Chief of Staff's weekday check-in made before it carried its preset is given it: an automation still named as it was made, on the same agent, aimed at its own member's Chief of Staff. A check-in its member renamed is left as it stands, and one already tagged is not read, so a second run writes nothing.
 UPDATE "automation"
 SET "preset" = 'chief-of-staff-check-in'
 FROM "agent"
