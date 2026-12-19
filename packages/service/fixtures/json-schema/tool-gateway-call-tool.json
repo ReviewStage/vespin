@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "properties": {
+    "server": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The connection, as search_tools named it."
+    },
+    "tool": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The tool's name, as search_tools named it."
+    },
+    "arguments": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "The tool's input, matching the input schema search_tools answered."
+    }
+  },
+  "required": [
+    "server",
+    "tool"
+  ],
+  "additionalProperties": false
+}
