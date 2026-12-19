@@ -3424,14 +3424,12 @@ function AgentTabView({
             />
           )}
         </AgentPicturesProvider>
-        {readOnly ? null : (
-          <AgentEndRemedy
-            ended={ended}
-            endReason={endLineReason(standing.failure, starter)}
-            keyProvider={keyProvider}
-            onOpenApiKeys={openApiKeys}
-          />
-        )}
+        <AgentEndRemedy
+          ended={ended}
+          endReason={endLineReason(standing.failure, starter)}
+          keyProvider={keyProvider}
+          onOpenApiKeys={openApiKeys}
+        />
         {readOnly ? null : (
           <AgentComposerDock
             agent={agent}
