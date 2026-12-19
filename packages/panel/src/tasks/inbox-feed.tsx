@@ -2723,6 +2723,23 @@ function inReach(element: HTMLElement | null): boolean {
 
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';
 
+export function focusReplyIn(card: HTMLElement | null): boolean {
+  const field = card?.querySelector<HTMLElement>(REPLY_EDITOR);
+
+  if (field === null || field === undefined || field.closest("[hidden]") !== null) return false;
+  field.focus();
+
+  return true;
+}
+
+export function toggleEntryRead(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  acts: FeedActs,
+): void {
+  if (entry.unread) readEntry(entry, acts);
+  else unreadEntry(entry, acts);
+}
+
 type ViewedEntries = ReadonlyMap<string, FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>>;
 
 export function useEntryViewReads(
@@ -3174,7 +3191,7 @@ function feedHoldsKeys(frame: HTMLElement | null): boolean {
   return focused === null || focused === document.body || (frame?.contains(focused) ?? false);
 }
 
-function wordsSelected(): boolean {
+export function wordsSelected(): boolean {
   const selection = window.getSelection();
 
   return selection !== null && !selection.isCollapsed;
