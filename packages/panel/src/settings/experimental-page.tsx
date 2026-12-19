@@ -69,10 +69,12 @@ function ExperimentDetail({ entry }: { entry: ExperimentEntry }): React.JSX.Elem
 
   return (
     <>
-      {`${entry.detail} `}
-      <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => openFeedback(entry.key)}>
-        {EXPERIMENTAL_WORDS.SEND_FEEDBACK}
-      </TextButton>
+      {entry.detail}
+      <SettingsRowStateLine block>
+        <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => openFeedback(entry.key)}>
+          {EXPERIMENTAL_WORDS.SEND_FEEDBACK}
+        </TextButton>
+      </SettingsRowStateLine>
     </>
   );
 }
