@@ -425,7 +425,7 @@ function FoldRows(): React.JSX.Element {
       <SettingsFoldRow
         indent={SETTINGS_ROW_INDENT.MARK}
         label="analytical-engine"
-        description="All 24 repositories"
+        description="24 repositories"
         leading={<Mark provider={MARK_PROVIDER.GITHUB} />}
         foldLabel="analytical-engine's repositories"
       >
@@ -490,7 +490,7 @@ function RowsFoldRows(): React.JSX.Element {
           <SettingsFoldRow
             indent={SETTINGS_ROW_INDENT.MARK}
             label="analytical-engine"
-            description="All 3 repositories"
+            description="3 repositories"
             leading={<Mark provider={MARK_PROVIDER.GITHUB} />}
             foldLabel="analytical-engine's repositories"
           >

@@ -207,7 +207,7 @@ const SETTINGS_SECTIONS = {
   },
   [SECTION.GITHUB_ACCOUNTS]: {
     found: SECTION_FOUND.PAGE,
-    head: "Accounts and repositories",
+    head: "Repositories",
   },
   [SECTION.SLACK_CHANNELS]: {
     found: SECTION_FOUND.PAGE,

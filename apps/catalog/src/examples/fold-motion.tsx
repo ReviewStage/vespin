@@ -53,7 +53,7 @@ function FoldingPage(): React.JSX.Element {
             <SettingsFoldRow
               indent={SETTINGS_ROW_INDENT.MARK}
               label="analytical-engine"
-              description="All 6 repositories"
+              description="6 repositories"
               leading={<Mark provider={MARK_PROVIDER.GITHUB} />}
               foldLabel="analytical-engine's repositories"
             >
