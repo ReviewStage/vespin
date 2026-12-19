@@ -198,12 +198,6 @@ export const AGENT_MACHINE = {
 
 export type AgentMachineKind = (typeof AGENT_MACHINE)[keyof typeof AGENT_MACHINE];
 
-export function agentMachineOf(agent: {
-  readonly machine?: AgentMachineKind | undefined;
-}): AgentMachineKind {
-  return agent.machine ?? AGENT_MACHINE.VERCEL;
-}
-
 export const LOCAL_AGENT_REFUSAL = {
   MAC_AWAY: "mac-away",
   CODEX: "codex",
@@ -242,8 +236,6 @@ export const MAC_PRESENCE = {
   READ_TIMEOUT_MS: 12_000,
 } as const;
 
-const PRESENCE_READ_STANDS_MS = MAC_PRESENCE.POLL_MS + MAC_PRESENCE.READ_TIMEOUT_MS;
-
 export const DEVICE_LEASE = {
   MS: 5 * 60 * 1_000,
 } as const;
@@ -259,22 +251,6 @@ export const DEVICE_STANDING = {
 } as const;
 
 export type DeviceStanding = (typeof DEVICE_STANDING)[keyof typeof DEVICE_STANDING];
-
-export interface BeatReading {
-  readonly sinceBeatMs: number;
-  readonly sinceReadMs: number;
-}
-
-export function deviceStanding(beat: BeatReading, readFailed: boolean): DeviceStanding {
-  if (beat.sinceBeatMs <= MAC_PRESENCE.FRESH_MS) return DEVICE_STANDING.ONLINE;
-
-  if (readFailed) return DEVICE_STANDING.UNKNOWN;
-  const ageAtRead = beat.sinceBeatMs - beat.sinceReadMs;
-
-  return beat.sinceReadMs <= PRESENCE_READ_STANDS_MS && ageAtRead > MAC_PRESENCE.FRESH_MS
-    ? DEVICE_STANDING.OFFLINE
-    : DEVICE_STANDING.UNKNOWN;
-}
 
 export const AGENT_BRIEF = {
   DESCRIPTION: "plan",
