@@ -261,6 +261,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     workspaces: INTERNAL,
   },
   agentPages: { frame: SCREEN_ONLY },
+  agentViewers: { view: SCREEN_ONLY },
   agents: {
     answerApproval: SECURITY,
     boot: SCREEN_ONLY,

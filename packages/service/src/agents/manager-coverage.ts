@@ -249,6 +249,7 @@ export const MANAGER_EXCLUSIONS = {
     remove: MEMBER_ONLY,
   },
   agentPages: { frame: SCREEN_ONLY },
+  agentViewers: { view: SCREEN_ONLY },
   agentPullRequests: {
     action: CODING_AGENT,
     viewed: CODING_AGENT,

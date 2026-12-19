@@ -37,6 +37,10 @@ import {
   type AgentPullRequestProcedureSeams,
   agentPullRequestProcedures,
 } from "../agents/agent-pull-request-procedures.js";
+import {
+  type AgentViewersProcedureSeams,
+  agentViewersProcedures,
+} from "../agents/agent-viewers-procedures.js";
 import { type AgentsProcedureSeams, agentsProcedures } from "../agents/agents-procedures.js";
 import { instancePublishedCache } from "../agents/coder-host/published.js";
 import {
@@ -210,6 +214,7 @@ export type HostedRouterSeams = AccountProcedureSeams &
   TaskFilesProcedureSeams &
   TaskFollowersProcedureSeams &
   AgentFollowersProcedureSeams &
+  AgentViewersProcedureSeams &
   TaskSectionsProcedureSeams &
   ComposerDraftsProcedureSeams &
   LaterProcedureSeams &
@@ -240,6 +245,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     agentPages: agentPagesProcedures(seams),
     agentPorts: agentPortsProcedures(seams),
     agentPullRequests: agentPullRequestProcedures(published),
+    agentViewers: agentViewersProcedures(seams),
     agents: agentsProcedures(published),
     automations: automationsProcedures(seams),
     billing: billingProcedures(seams),

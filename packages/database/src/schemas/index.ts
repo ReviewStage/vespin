@@ -40,6 +40,8 @@ export * from "./agent-sandbox.js";
 
 export * from "./agent-session-sandbox.js";
 
+export * from "./agent-viewer.js";
+
 export * from "./agent-wakeup.js";
 
 export * from "./attachment.js";
