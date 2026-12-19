@@ -1,9 +1,11 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { INSTALL_INTENT_PROVIDER } from "@repo/database/integration-vocabulary";
 import { spendIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
 import {
   linkSlackInstallation,
   saveSlackBotToken,
+  saveSlackMemberToken,
+  workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
 import { workspaceOf } from "@repo/database/models/workspace-store";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
@@ -50,6 +52,8 @@ const AUTHORIZE_PATH = "/oauth/v2/authorize";
 const AUTHORIZE_QUERY = {
   CLIENT_ID: "client_id",
   SCOPE: "scope",
+  USER_SCOPE: "user_scope",
+  TEAM: "team",
   REDIRECT_URI: "redirect_uri",
   STATE: "state",
 } as const;
@@ -82,6 +86,15 @@ type SlackAccess = typeof AccessSchema.Type;
 
 const AuthTestSchema = Schema.Struct({ bot_id: Schema.String });
 
+const MemberAccessSchema = Schema.Struct({
+  authed_user: Schema.Struct({
+    id: Schema.String,
+    scope: Schema.String,
+    access_token: Schema.String,
+  }),
+  team: Schema.NullOr(Schema.Struct({ id: Schema.String })),
+});
+
 export class SlackInstallFailure extends Data.TaggedError("SlackInstallFailure")<{
   readonly method: SlackMethod;
   readonly answered: boolean;
@@ -111,6 +124,24 @@ function slackInstallCall<A>(
   return slackCallReading(method, args, auth, schema).pipe(Effect.mapError(installFailureOf));
 }
 
+const RevokedSchema = Schema.Struct({ revoked: Schema.Boolean });
+
+export function revokeSlackToken(
+  token: Redacted.Redacted<string>,
+): Effect.Effect<void, never, HttpClient.HttpClient> {
+  return slackInstallCall(
+    SLACK_METHOD.AUTH_REVOKE,
+    {},
+    RevokedSchema,
+    SLACK_CALL_AUTH.bearer(token),
+  ).pipe(
+    Effect.asVoid,
+    Effect.catch((failure) =>
+      Effect.logWarning("Slack did not revoke a member's token", failure.message),
+    ),
+  );
+}
+
 export function slackInstallCallback(origin: string): string {
   return new URL(HOSTED_SERVICE_PATH.SLACK_OAUTH_CALLBACK, origin).toString();
 }
@@ -124,6 +155,23 @@ export function slackAuthorizeUrl(
   const url = new URL(AUTHORIZE_PATH, SLACK_ORIGIN);
   url.searchParams.set(AUTHORIZE_QUERY.CLIENT_ID, clientId);
   url.searchParams.set(AUTHORIZE_QUERY.SCOPE, scopes.join(","));
+  url.searchParams.set(AUTHORIZE_QUERY.REDIRECT_URI, redirectUri);
+  url.searchParams.set(AUTHORIZE_QUERY.STATE, state);
+
+  return url.toString();
+}
+
+export function slackMemberAuthorizeUrl(
+  clientId: string,
+  scopes: readonly string[],
+  teamId: string,
+  state: string,
+  redirectUri: string,
+): string {
+  const url = new URL(AUTHORIZE_PATH, SLACK_ORIGIN);
+  url.searchParams.set(AUTHORIZE_QUERY.CLIENT_ID, clientId);
+  url.searchParams.set(AUTHORIZE_QUERY.USER_SCOPE, scopes.join(","));
+  url.searchParams.set(AUTHORIZE_QUERY.TEAM, teamId);
   url.searchParams.set(AUTHORIZE_QUERY.REDIRECT_URI, redirectUri);
   url.searchParams.set(AUTHORIZE_QUERY.STATE, state);
 
@@ -247,6 +295,80 @@ const grantedLanding = Effect.fn("web/slackGrantedLanding")(function* (
   return saved ? INTEGRATION_LANDING_STATUS.CONNECTED : INTEGRATION_LANDING_STATUS.UNAVAILABLE;
 });
 
+const memberGrantedLanding = Effect.fn("web/slackMemberGrantedLanding")(function* (
+  settings: SlackAppSettings,
+  userId: string,
+  organizationId: string,
+  code: string,
+  redirectUri: string,
+): Effect.fn.Return<
+  IntegrationLandingStatus,
+  SlackInstallFailure | HostedRefusal,
+  DatabaseServices | HttpClient.HttpClient | HostedEnvironment
+> {
+  const access = yield* slackInstallCall(
+    SLACK_METHOD.OAUTH_V2_ACCESS,
+    { code, redirect_uri: redirectUri },
+    MemberAccessSchema,
+    SLACK_CALL_AUTH.client(settings.clientId, settings.clientSecret),
+  );
+
+  const installation = yield* hostedStoreOrUnavailable(workspaceSlackInstallation(organizationId));
+
+  if (
+    Option.isNone(installation) ||
+    access.team === null ||
+    access.team.id !== installation.value.teamId
+  ) {
+    yield* Effect.logWarning("Slack granted a member for a team this workspace does not hold");
+
+    return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
+  }
+
+  const ring = yield* hostedKeyRing;
+
+  const saved = yield* hostedStoreOrUnavailable(
+    saveSlackMemberToken(ring, {
+      organizationId,
+      userId,
+      teamId: access.team.id,
+      slackUserId: access.authed_user.id,
+      token: Redacted.make(access.authed_user.access_token),
+      scopes: access.authed_user.scope.split(",").filter((scope) => scope.length > 0),
+    }),
+  );
+
+  return saved ? INTEGRATION_LANDING_STATUS.CONNECTED : INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
+});
+
+const SLACK_GRANT = { WORKSPACE: "workspace", MEMBER: "member" } as const;
+
+interface SpentSlackIntent {
+  readonly grant: (typeof SLACK_GRANT)[keyof typeof SLACK_GRANT];
+  readonly userId: string;
+  readonly organizationId: string;
+}
+
+const spentSlackIntent = Effect.fn("web/spentSlackIntent")(function* (
+  state: string,
+): Effect.fn.Return<Option.Option<SpentSlackIntent>, StoreFailure, DatabaseServices> {
+  const workspace = yield* spendIntegrationInstallIntent(INSTALL_INTENT_PROVIDER.SLACK, state);
+
+  if (Option.isSome(workspace)) {
+    const { userId, organizationId } = workspace.value;
+
+    return Option.some({ grant: SLACK_GRANT.WORKSPACE, userId, organizationId });
+  }
+
+  const member = yield* spendIntegrationInstallIntent(INSTALL_INTENT_PROVIDER.SLACK_MEMBER, state);
+
+  return Option.map(member, ({ userId, organizationId }) => ({
+    grant: SLACK_GRANT.MEMBER,
+    userId,
+    organizationId,
+  }));
+});
+
 const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
   seams: InstallCallbackSeams,
   request: Request,
@@ -261,17 +383,15 @@ const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
 
   if (state === null) return INTEGRATION_LANDING_STATUS.EXPIRED;
 
-  const intent = yield* hostedStoreOrUnavailable(
-    spendIntegrationInstallIntent(INSTALL_INTENT_PROVIDER.SLACK, state),
-  );
+  const intent = yield* hostedStoreOrUnavailable(spentSlackIntent(state));
 
   if (Option.isNone(intent)) return INTEGRATION_LANDING_STATUS.EXPIRED;
-  const { userId, organizationId } = intent.value;
+  const { grant, userId, organizationId } = intent.value;
   const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
 
   if (
     Option.isNone(workspace) ||
-    !managesWorkspace(workspace.value) ||
+    (grant === SLACK_GRANT.WORKSPACE && !managesWorkspace(workspace.value)) ||
     Option.isNone(yield* signedInAs(seams, request, userId))
   ) {
     return yield* refusedInitiatorLanding(seams, request, userId, INTEGRATION_REFUSED_LANDING);
@@ -288,8 +408,10 @@ const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
 
   if (Result.isFailure(settings)) return INTEGRATION_LANDING_STATUS.UNAVAILABLE;
 
+  const landing = grant === SLACK_GRANT.WORKSPACE ? grantedLanding : memberGrantedLanding;
+
   const granted = yield* Effect.result(
-    grantedLanding(settings.success, userId, organizationId, code, redirectUri),
+    landing(settings.success, userId, organizationId, code, redirectUri),
   );
 
   if (Result.isSuccess(granted)) return granted.success;

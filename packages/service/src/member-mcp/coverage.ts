@@ -424,6 +424,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   pushDevices: { register: INTERNAL, unregister: INTERNAL, status: INTERNAL, notify: INTERNAL },
   linkPreviews: { read: SCREEN_ONLY },
   slackConfigToken: { read: SECRET, save: SECRET, remove: SECRET },
+  slackMemberToken: { read: SECRET, connect: NEEDS_BROWSER, disconnect: SECRET },
   slackManagerApp: {
     list: SCREEN_ONLY,
     create: SECRET,

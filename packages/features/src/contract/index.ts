@@ -37,6 +37,7 @@ import { repositoryPinsContract } from "./repository-pins.js";
 import { sentContract } from "./sent.js";
 import { slackConfigTokenContract } from "./slack-config-token.js";
 import { slackManagerAppContract } from "./slack-manager-app.js";
+import { slackMemberTokenContract } from "./slack-member-token.js";
 import { supportAccessContract } from "./support-access.js";
 import { taskFilesContract } from "./task-files.js";
 import { taskFollowersContract } from "./task-followers.js";
@@ -109,6 +110,7 @@ export type HostedContract = {
   repositoryPins: typeof repositoryPinsContract;
   slackConfigToken: typeof slackConfigTokenContract;
   slackManagerApp: typeof slackManagerAppContract;
+  slackMemberToken: typeof slackMemberTokenContract;
   supportAccess: typeof supportAccessContract;
   taskFiles: typeof taskFilesContract;
   taskFollowers: typeof taskFollowersContract;
@@ -167,6 +169,7 @@ export const hostedContract: HostedContract = {
   repositoryPins: repositoryPinsContract,
   slackConfigToken: slackConfigTokenContract,
   slackManagerApp: slackManagerAppContract,
+  slackMemberToken: slackMemberTokenContract,
   supportAccess: supportAccessContract,
   taskFiles: taskFilesContract,
   taskFollowers: taskFollowersContract,

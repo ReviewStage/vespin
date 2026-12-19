@@ -7,6 +7,7 @@ import {
   parseKeyRing,
 } from "@repo/database/models/provider-key-seal";
 import {
+  heldSlackMemberToken,
   openSlackBot,
   recordSlackMemberLookup,
   slackMemberLookup,
@@ -60,6 +61,41 @@ const SLACK_REACTION_ERROR = {
   NO_REACTION: "no_reaction",
   MISSING_SCOPE: "missing_scope",
 } as const;
+
+const SLACK_REVOKED_CODES: ReadonlySet<string> = new Set([
+  "token_revoked",
+  "token_expired",
+  "invalid_auth",
+  "not_authed",
+  "account_inactive",
+]);
+
+const SLACK_REFUSED_CODES: ReadonlySet<string> = new Set([
+  "not_in_channel",
+  "channel_not_found",
+  "is_archived",
+  "missing_scope",
+  "restricted_action",
+  "cant_update_message",
+  "message_not_found",
+]);
+
+export const SLACK_MEMBER_REFUSAL = {
+  REVOKED: "revoked",
+  REFUSED: "refused",
+  UNANSWERED: "unanswered",
+} as const;
+
+type SlackMemberRefusalReason = (typeof SLACK_MEMBER_REFUSAL)[keyof typeof SLACK_MEMBER_REFUSAL];
+
+export class SlackMemberRefusal extends Data.TaggedError("SlackMemberRefusal")<{
+  readonly reason: SlackMemberRefusalReason;
+  readonly code?: string;
+}> {
+  override get message(): string {
+    return `Slack did not take a member's own words: ${this.reason}${this.code === undefined ? "" : ` (${this.code})`}`;
+  }
+}
 
 export type SlackBlock = WireRecord;
 
@@ -264,8 +300,38 @@ export interface SlackAgentBot extends SlackWorkspaceBot {
   readonly managerApp: boolean;
 }
 
+interface SlackMemberVoice {
+  readonly grant: string;
+  readonly slackUserId: string;
+  readonly reply: (
+    channel: string,
+    threadTs: string,
+    content: SlackMessageContent,
+  ) => Effect.Effect<SlackMessage, SlackMemberRefusal>;
+  readonly update: (
+    channel: string,
+    ts: string,
+    content: SlackMessageContent,
+  ) => Effect.Effect<void, SlackMemberRefusal>;
+  readonly react: (
+    channel: string,
+    ts: string,
+    emoji: string,
+    reacted: boolean,
+  ) => Effect.Effect<void, SlackMemberRefusal>;
+}
+
+export interface SlackMemberCalls {
+  readonly ring: KeyRing;
+  readonly api: (token: Redacted.Redacted<string>) => SlackWebApi;
+}
+
 export interface SlackBotService {
   readonly configured: boolean;
+  readonly memberVoice: (
+    organizationId: string,
+    userId: string,
+  ) => Effect.Effect<Option.Option<SlackMemberVoice>, StoreFailure, DatabaseServices>;
   readonly forWorkspace: (
     organizationId: string,
   ) => Effect.Effect<SlackWorkspaceBot, never, DatabaseServices>;
@@ -1146,6 +1212,72 @@ function slackWorkspaceBotOver(
   };
 }
 
+function memberRefusalOf(cause: { readonly code?: string | undefined }): SlackMemberRefusal {
+  const { code } = cause;
+
+  if (code === undefined)
+    return new SlackMemberRefusal({ reason: SLACK_MEMBER_REFUSAL.UNANSWERED });
+
+  if (SLACK_REVOKED_CODES.has(code)) {
+    return new SlackMemberRefusal({ reason: SLACK_MEMBER_REFUSAL.REVOKED, code });
+  }
+
+  return new SlackMemberRefusal({
+    reason: SLACK_REFUSED_CODES.has(code)
+      ? SLACK_MEMBER_REFUSAL.REFUSED
+      : SLACK_MEMBER_REFUSAL.UNANSWERED,
+    code,
+  });
+}
+
+const MEMBER_VOICE: SlackVoice = { customizes: false, ownFace: undefined };
+
+function slackMemberVoiceOver(
+  grant: string,
+  slackUserId: string,
+  api: SlackWebApi,
+): SlackMemberVoice {
+  return {
+    grant,
+    slackUserId,
+    reply: (channel, threadTs, content) =>
+      postedMessage(api, { channel, threadTs }, content, MEMBER_VOICE).pipe(
+        Effect.mapError(memberRefusalOf),
+      ),
+    update: (channel, ts, content) =>
+      api(SLACK_METHOD.CHAT_UPDATE, { channel, ts, ...contentArgs(content) }).pipe(
+        Effect.asVoid,
+        Effect.mapError(memberRefusalOf),
+      ),
+    react: (channel, ts, emoji, reacted) =>
+      api(reacted ? SLACK_METHOD.REACTIONS_ADD : SLACK_METHOD.REACTIONS_REMOVE, {
+        channel,
+        timestamp: ts,
+        name: emoji,
+      }).pipe(
+        Effect.asVoid,
+        Effect.catchIf(
+          (cause) =>
+            cause.code ===
+            (reacted ? SLACK_REACTION_ERROR.ALREADY_REACTED : SLACK_REACTION_ERROR.NO_REACTION),
+          () => Effect.void,
+        ),
+        Effect.mapError(memberRefusalOf),
+      ),
+  };
+}
+
+function memberVoiceOf(calls: SlackMemberCalls | undefined): SlackBotService["memberVoice"] {
+  if (calls === undefined) return () => Effect.succeedNone;
+
+  return (organizationId, userId) =>
+    Effect.map(heldSlackMemberToken(calls.ring, organizationId, userId), (held) =>
+      Option.map(held, ({ grant, slackUserId, token }) =>
+        slackMemberVoiceOver(grant, slackUserId, calls.api(token)),
+      ),
+    );
+}
+
 function voicedBy(bot: SlackWorkspaceBot, sender: SlackSender | undefined): SlackAgentBot {
   if (sender === undefined) return { ...bot, managerApp: false };
 
@@ -1185,12 +1317,14 @@ export const slackBotConfigured: Effect.Effect<boolean, never, SlackBot | SlackA
 export function slackBotOver(
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
+  members?: SlackMemberCalls,
 ): SlackBotService {
   const forWorkspace: SlackBotService["forWorkspace"] = (organizationId) =>
     Effect.succeed(slackWorkspaceBotOver(organizationId, api, transfer));
 
   return {
     configured: api !== undefined,
+    memberVoice: memberVoiceOf(api === undefined ? undefined : members),
     forWorkspace,
     forAgent: (agent) => sharedBotFor(forWorkspace, agent),
   };
@@ -1398,6 +1532,11 @@ export const slackBotFromEnvironment: Layer.Layer<
         };
       });
 
-    return { configured: true, forWorkspace, forAgent };
+    const memberVoice = memberVoiceOf({
+      ring: ring.value,
+      api: (token) => slackWebApi(token, members, client),
+    });
+
+    return { configured: true, memberVoice, forWorkspace, forAgent };
   }),
 );

@@ -492,6 +492,7 @@ export const MANAGER_EXCLUSIONS = {
   },
   pushDevices: { register: INTERNAL, unregister: INTERNAL, status: INTERNAL, notify: INTERNAL },
   slackConfigToken: { read: SECRET, save: SECRET, remove: SECRET },
+  slackMemberToken: { read: SECRET, connect: NEEDS_BROWSER, disconnect: SECRET },
   slackManagerApp: {
     list: SCREEN_ONLY,
     create: SECRET,
