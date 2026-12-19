@@ -342,6 +342,7 @@ function ContextLine({
     words: message.text,
     raw: {
       text: message.text,
+      pictures: message.attachments,
       versions: message.editedAt === null ? undefined : { agentId, message },
     },
   });

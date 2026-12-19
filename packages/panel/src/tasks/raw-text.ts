@@ -1,5 +1,7 @@
+import { type MarkedPicture, wordsWithPictures } from "@repo/features/chat-picture-places";
 import { inboxAskingThread } from "@repo/features/inbox-digest";
 import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
+import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import type { EditVersion } from "@repo/features/manager-chat-view";
 
 export const RAW_TEXT_WORDS = {
@@ -19,6 +21,7 @@ export type RawAsk = Pick<InboxMessage, "ask" | "addressedTo">;
 
 export interface RawSource {
   readonly text: string;
+  readonly pictures?: readonly ManagerChatAttachment[] | undefined;
   readonly ask?: RawAsk | undefined;
 }
 
@@ -36,8 +39,23 @@ export function rawVersionBlocks(earlier: readonly EditVersion[]): readonly RawB
   );
 }
 
+function markedPictures(pictures: readonly ManagerChatAttachment[]): readonly MarkedPicture[] {
+  return pictures.flatMap((picture) => {
+    if (!("id" in picture)) return [];
+    const caption = picture.caption ?? "";
+
+    return [{ key: picture.id, name: picture.name ?? caption, caption, at: picture.at }];
+  });
+}
+
+function sentText({ text, pictures = [] }: RawSource): string {
+  const marked = markedPictures(pictures);
+
+  return marked.length === 0 ? text : wordsWithPictures(text, marked).markdown;
+}
+
 export function rawTextBlocks(source: RawSource): readonly RawBlock[] {
-  const text: RawBlock = { title: RAW_TEXT_WORDS.TEXT, text: source.text };
+  const text: RawBlock = { title: RAW_TEXT_WORDS.TEXT, text: sentText(source) };
   const ask = source.ask?.ask;
 
   if (ask === undefined) return [text];
