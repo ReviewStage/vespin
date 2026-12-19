@@ -18,35 +18,3 @@ export function descriptionsDatedFrom(
     Effect.orElseSucceed(() => DESCRIPTIONS_GRADUATED_AT),
   );
 }
-
-export interface ExperimentsOn {
-  readonly inboxOn: boolean;
-}
-
-export const NO_EXPERIMENT_ON: ExperimentsOn = {
-  inboxOn: true,
-};
-
-export interface ExperimentsOf {
-  readonly organizationId: string;
-  readonly userId: string;
-  readonly taskId: string | null;
-  readonly conversationId: string;
-}
-
-export function experimentsReadIn(
-  _agent: ExperimentsOf,
-): Effect.Effect<Option.Option<ExperimentsOn>, never, DatabaseServices> {
-  return Effect.succeed(Option.some(NO_EXPERIMENT_ON));
-}
-
-export function experimentsOnIn(
-  agent: ExperimentsOf,
-): Effect.Effect<ExperimentsOn, never, DatabaseServices> {
-  return Effect.map(
-    experimentsReadIn(agent),
-    Option.getOrElse(() => NO_EXPERIMENT_ON),
-  );
-}
-
-export const EXPERIMENT_OFF_REFUSAL = "This tool is not available here.";

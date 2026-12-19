@@ -209,7 +209,6 @@ import {
 } from "../sessions/agent-sessions.js";
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
-import { experimentsOnIn, experimentsReadIn } from "../workspace-experiment-on.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { type AgentImage, AgentImageMissing } from "./agent-image.js";
 import { agentFailureSaid, agentLogIds, keptFailureWords, runningLogId } from "./agent-log.js";
@@ -1531,10 +1530,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           fresh: fresh && Option.isNone(pending),
         };
 
-        const [opened, experiments] = yield* Effect.all(
-          [coderTurnMessage(admitted, agent, turn, handed, now, prompt), experimentsOnIn(agent)],
-          { concurrency: "unbounded" },
-        );
+        const opened = yield* coderTurnMessage(admitted, agent, turn, handed, now, prompt);
 
         const switched = fresh ? handed.switched : undefined;
         const beside = besideBytes(opened.text, content);
@@ -1561,7 +1557,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           route !== COMMAND_ROUTE.COMPACT &&
           route !== COMMAND_ROUTE.GOAL;
 
-        const standing = { ...experiments, memoryOn: true, descriptionsOn: true };
+        const standing = { memoryOn: true, descriptionsOn: true };
         const kept = fresh && Option.isNone(pending) ? standing : (handed.experiments ?? standing);
 
         const next: TurnHanded = {
@@ -1620,16 +1616,12 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const opened = handed.experiments;
 
         if (opened === undefined) return false;
-        const read = yield* experimentsReadIn(agent);
-
-        if (Option.isNone(read)) return false;
-        const standing = read.value;
 
         return (
           opened.descriptionsOn === false ||
           opened.turnEndOn === true ||
           opened.replyButtonsOn === true ||
-          (opened.inboxOn ?? true) !== standing.inboxOn
+          opened.inboxOn === false
         );
       });
 
