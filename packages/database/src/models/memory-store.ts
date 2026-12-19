@@ -579,12 +579,16 @@ export function listPinnedMemories(
   );
 }
 
+export function sameMemoryWords(one: string, other: string): boolean {
+  return sameWords(one) === sameWords(other);
+}
+
 function pinsFull(
   organizationId: string,
   pinned: boolean | undefined,
-  kept: StoredMemory | undefined,
+  touched: readonly (StoredMemory | undefined)[],
 ): MemoryStoreEffect<boolean> {
-  if (pinned !== true || (kept !== undefined && kept.pinnedAt !== null)) {
+  if (pinned !== true || touched.some((kept) => kept !== undefined && kept.pinnedAt !== null)) {
     return Effect.succeed(false);
   }
 
@@ -657,7 +661,7 @@ export function rememberMemory(
             ? undefined
             : every.find((kept) => kept.id === replaces.toLowerCase());
 
-        if (yield* pinsFull(organizationId, pinned, target ?? same)) {
+        if (yield* pinsFull(organizationId, pinned, [target, same])) {
           return { kind: MEMORY_OUTCOME.PINS_FULL } as const;
         }
 
@@ -686,6 +690,7 @@ export function rememberMemory(
           }
 
           const id = same?.id ?? target.id;
+          const keepPin = pinned ?? (target.pinnedAt === null ? undefined : true);
 
           const kept = yield* updateMemory({
             organizationId,
@@ -695,7 +700,7 @@ export function rememberMemory(
             text,
             now,
             updatedAt: now,
-            ...(pinned === undefined ? undefined : { pinned }),
+            ...(keepPin === undefined ? undefined : { pinned: keepPin }),
           });
 
           return outcomeOf(MEMORY_OUTCOME.CORRECTED, kept);

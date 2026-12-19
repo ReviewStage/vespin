@@ -8,6 +8,7 @@ import {
   type MemoryScope,
   type MemorySource,
   type StoredMemory,
+  sameMemoryWords,
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -527,16 +528,15 @@ const recallProvenance = (agent: Agent): Effect.Effect<MemoryProvenance, never, 
 const unguarded = (agent: Agent): Effect.Effect<MemoryProvenance, never, never> =>
   Effect.succeed({ refusal: undefined, source: { agentId: agent.id, messageId: null } });
 
-const correctsPinned = (agent: Agent, replaces: string) =>
-  replaces === NEW_MEMORY.NEW
-    ? Effect.succeed(false)
-    : Effect.map(
-        listPinnedMemories(
-          agent.organizationId,
-          agent.kind === AGENT_KIND.MANAGER ? managerMemories(agent.id) : WORKSPACE_MEMORIES,
-        ),
-        (pinned) => pinned.some((kept) => kept.id === replaces.toLowerCase()),
-      );
+const touchesPinned = (agent: Agent, replaces: string, text: string) =>
+  Effect.map(
+    listPinnedMemories(
+      agent.organizationId,
+      agent.kind === AGENT_KIND.MANAGER ? managerMemories(agent.id) : WORKSPACE_MEMORIES,
+    ),
+    (pinned) =>
+      pinned.some((kept) => kept.id === replaces.toLowerCase() || sameMemoryWords(kept.text, text)),
+  );
 
 const saveProvenance =
   (input: UnparsedWireValue) =>
@@ -546,8 +546,8 @@ const saveProvenance =
 
       if (Result.isFailure(asked)) return yield* rememberProvenance(agent);
 
-      const { pinned, replaces } = asked.success;
-      const pinChange = pinned !== undefined || (yield* correctsPinned(agent, replaces));
+      const { pinned, replaces, text } = asked.success;
+      const pinChange = pinned !== undefined || (yield* touchesPinned(agent, replaces, text));
 
       return yield* pinChange ? pinProvenance(agent) : rememberProvenance(agent);
     });
