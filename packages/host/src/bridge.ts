@@ -14,12 +14,7 @@ import {
   taskListRowsWantedSchema,
 } from "./app-state.js";
 import type { PUSH_METHOD, PushMethod, PushPayload } from "./contract/pushes.js";
-import {
-  type DroppedFileLook,
-  isDroppedFileBytes,
-  isDroppedFileLook,
-  isDroppedPaths,
-} from "./dropped-files.js";
+import { isDroppedFileBytes, isDroppedPaths } from "./dropped-files.js";
 
 export { ACT_PORT, actPortForwarder } from "./contract/kinds.js";
 
@@ -118,12 +113,6 @@ export const BRIDGE = {
     channel: "app:dropped-files-grant",
     args: args<[files: readonly string[]]>((v) => v.length === 1 && isDroppedPaths(v[0])),
   }),
-  lookDroppedFile: entry({
-    kind: "invoke",
-    channel: "app:dropped-file-look",
-    args: droppedFileArgs,
-    result: result<DroppedFileLook>(isDroppedFileLook),
-  }),
   readDroppedFile: entry({
     kind: "invoke",
     channel: "app:dropped-file-read",
@@ -139,7 +128,6 @@ export type BridgeMethod = keyof Bridge;
 export const PRELOAD_OWN_METHODS = [
   "reportOnline",
   "grantDroppedFiles",
-  "lookDroppedFile",
   "readDroppedFile",
 ] as const satisfies readonly BridgeMethod[];
 

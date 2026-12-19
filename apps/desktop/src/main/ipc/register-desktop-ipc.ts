@@ -251,7 +251,6 @@ export function registerDesktopIpc(services: DesktopServices): void {
   });
 
   const answers: AnswerHandlers = {
-    lookDroppedFile: (context, file) => dropped.look(context.sender, file),
     readDroppedFile: (context, file) => dropped.read(context.sender, file),
   };
 

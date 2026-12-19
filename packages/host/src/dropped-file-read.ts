@@ -2,9 +2,17 @@ import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import path from "node:path";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
-import { DROPPED_FILE, type DroppedFileLook } from "./dropped-files.js";
 
 const HELD_FOR_MS = 120_000;
+
+const DROPPED_FILE = {
+  FILE: "file",
+  ELSEWHERE: "elsewhere",
+} as const;
+
+type DroppedFileLook =
+  | { readonly kind: typeof DROPPED_FILE.FILE; readonly inCloud: boolean }
+  | { readonly kind: typeof DROPPED_FILE.ELSEWHERE };
 
 const ELSEWHERE: DroppedFileLook = { kind: DROPPED_FILE.ELSEWHERE };
 
@@ -44,7 +52,6 @@ async function readAt(
 
 export interface DroppedFileGrants<Owner extends object> {
   readonly grant: (owner: Owner, files: readonly string[]) => void;
-  readonly look: (owner: Owner, file: string) => Promise<DroppedFileLook>;
   readonly read: (owner: Owner, file: string) => Promise<Uint8Array | undefined>;
 }
 
@@ -74,7 +81,6 @@ export function droppedFileGrants<Owner extends object>({
       for (const file of files) if (path.isAbsolute(file)) held.set(file, now());
       granted.set(owner, held);
     },
-    look: (owner, file) => (holds(owner, file) ? lookAt(file) : Promise.resolve(ELSEWHERE)),
     read: async (owner, file) => {
       if (!holds(owner, file)) return undefined;
       const bytes = await readAt(file, download);

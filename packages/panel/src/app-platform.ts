@@ -51,7 +51,7 @@ export interface AppPlatform {
   voiceCall?(call: StandingCall | null): void;
   stopImpersonating?(memberId: string): Promise<string | undefined>;
   askForNotifications?(): void;
-  readDroppedFile?(file: File, downloading: () => void): Promise<File | undefined>;
+  readDroppedFile?(file: File): Promise<File | undefined>;
 }
 
 let installed: AppPlatform | undefined;

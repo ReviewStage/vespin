@@ -10,12 +10,10 @@ import {
   type PreloadBridge,
 } from "@repo/host/bridge";
 import {
-  DROPPED_FILE,
   DROPPED_FILES_GLOBAL,
   DROPPED_FILES_MOST,
   type DroppedFiles,
   isDroppedFileBytes,
-  isDroppedFileLook,
 } from "@repo/host/dropped-files";
 import type { UnparsedWireValue } from "@repo/wire";
 import * as Sentry from "@sentry/electron/renderer";
@@ -87,17 +85,7 @@ function grantDropped(event: DragEvent): void {
 
 window.addEventListener("drop", grantDropped, true);
 
-const ELSEWHERE = { kind: DROPPED_FILE.ELSEWHERE } as const;
-
 const droppedFiles: DroppedFiles = {
-  look: async (file) => {
-    const path = pathOf(file);
-
-    if (path === "") return ELSEWHERE;
-    const look: unknown = await ipcRenderer.invoke(BRIDGE.lookDroppedFile.channel, path);
-
-    return isDroppedFileLook(look) ? look : ELSEWHERE;
-  },
   read: async (file) => {
     const path = pathOf(file);
 

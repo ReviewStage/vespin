@@ -56,7 +56,6 @@ export function WordFileChip({
   openComments = 0,
   unreadComments = false,
   onOpenComments,
-  state,
 }: {
   name: string;
   file: FileChip | undefined;
@@ -65,7 +64,6 @@ export function WordFileChip({
   openComments?: number | undefined;
   unreadComments?: boolean | undefined;
   onOpenComments?: ((name: string) => void) | undefined;
-  state?: string | undefined;
 }): React.JSX.Element {
   const here = file !== undefined && (chipBase64(file) !== "" || file.url !== "");
   const open = here && onOpen !== undefined ? () => onOpen(name) : undefined;
@@ -79,7 +77,6 @@ export function WordFileChip({
       onOpen={open}
       hint={onOpen !== undefined}
       uploading={uploading}
-      state={state}
     />
   );
 

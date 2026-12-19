@@ -1,6 +1,6 @@
 import { pageFrameUrl } from "@repo/features/page-frame";
 import { ACT_KIND } from "@repo/host/acts";
-import { DROPPED_FILE, DROPPED_FILES_GLOBAL, type DroppedFiles } from "@repo/host/dropped-files";
+import { DROPPED_FILES_GLOBAL, type DroppedFiles } from "@repo/host/dropped-files";
 import { askAct, pressAct, tellAct } from "@repo/panel/act";
 import { appBridge } from "@repo/panel/app-bridge";
 import type { AppPlatform } from "@repo/panel/app-platform";
@@ -18,16 +18,8 @@ function droppedFiles(): DroppedFiles | undefined {
   return preloadWindow[DROPPED_FILES_GLOBAL];
 }
 
-async function readDroppedFile(file: File, downloading: () => void): Promise<File | undefined> {
-  const dropped = droppedFiles();
-
-  if (dropped === undefined) return undefined;
-  const look = await dropped.look(file);
-
-  if (look.kind !== DROPPED_FILE.FILE) return undefined;
-
-  if (look.inCloud) downloading();
-  const bytes = await dropped.read(file);
+async function readDroppedFile(file: File): Promise<File | undefined> {
+  const bytes = await droppedFiles()?.read(file);
 
   if (bytes === undefined) return undefined;
 

@@ -3,7 +3,6 @@ import path from "node:path";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { describe, expect, it } from "vitest";
 import { droppedFileGrants } from "./dropped-file-read.js";
-import { DROPPED_FILE } from "./dropped-files.js";
 
 const WINDOW = {};
 
@@ -22,7 +21,6 @@ describe("droppedFileGrants", () => {
 
     grants.grant(WINDOW, [file]);
 
-    expect(await grants.look(WINDOW, file)).toEqual({ kind: DROPPED_FILE.FILE, inCloud: false });
     expect(await grants.read(WINDOW, file)).toEqual(Buffer.from(WORDS));
   });
 
@@ -34,7 +32,6 @@ describe("droppedFileGrants", () => {
 
     grants.grant(OTHER_WINDOW, [file]);
 
-    expect(await grants.look(WINDOW, file)).toEqual({ kind: DROPPED_FILE.ELSEWHERE });
     expect(await grants.read(WINDOW, file)).toBeUndefined();
   });
 
@@ -80,9 +77,7 @@ describe("droppedFileGrants", () => {
 
     grants.grant(WINDOW, [inner, link]);
 
-    expect(await grants.look(WINDOW, inner)).toEqual({ kind: DROPPED_FILE.ELSEWHERE });
     expect(await grants.read(WINDOW, inner)).toBeUndefined();
-    expect(await grants.look(WINDOW, link)).toEqual({ kind: DROPPED_FILE.ELSEWHERE });
     expect(await grants.read(WINDOW, link)).toBeUndefined();
   });
 });
