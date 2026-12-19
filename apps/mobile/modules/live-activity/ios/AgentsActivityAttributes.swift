@@ -8,6 +8,46 @@ struct AgentsActivityAttributes: ActivityAttributes {
     var agents: [Agent]
     var managers: [Manager]?
     var unmanaged: [Agent]?
+    var option: String?
+    var ask: Ask?
+    var done: Int?
+    var failed: Int?
+    var since: Double?
+    var outcomes: [Outcome]?
+    var headline: Headline?
+  }
+
+  struct Ask: Codable, Hashable {
+    var id: String
+    var title: String
+    var agent: String
+    var face: Face?
+    var harness: String?
+    var askedAt: Double
+
+    var askedDate: Date { Date(timeIntervalSince1970: askedAt / 1000) }
+  }
+
+  struct Outcome: Codable, Hashable, Identifiable {
+    var id: String
+    var title: String
+    var harness: String?
+    var endedAt: Double
+    var failed: Bool
+
+    var endedDate: Date { Date(timeIntervalSince1970: endedAt / 1000) }
+  }
+
+  struct Headline: Codable, Hashable {
+    var kind: String
+    var id: String
+    var title: String
+    var detail: String?
+    var face: Face?
+    var harness: String?
+    var at: Double
+
+    var date: Date { Date(timeIntervalSince1970: at / 1000) }
   }
 
   struct Agent: Codable, Hashable, Identifiable {

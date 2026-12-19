@@ -1,0 +1,52 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      liveActivity: "working-pair"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: live-activity-minimal-working
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      liveActivity: "option-a-pair"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: live-activity-minimal-option-a
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      liveActivity: "option-b-pair"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: live-activity-minimal-option-b
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      liveActivity: "option-c-pair"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: live-activity-minimal-option-c
+- launchApp:
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000

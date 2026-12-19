@@ -275,6 +275,7 @@ const LIVE_ACTIVITY: AppExtension = {
   BUNDLE_IDENTIFIER: `${BUNDLE_IDENTIFIER}.AgentsLiveActivity`,
   SOURCES: [
     { FROM: "live-activity", NAME: "AgentsLiveActivity.swift" },
+    { FROM: "live-activity", NAME: "LiveActivityOptions.swift" },
     { FROM: "live-activity", NAME: "CallLiveActivity.swift" },
     ...LIVE_ACTIVITY_INTENTS,
     { FROM: "modules/live-activity/ios", NAME: "AgentsActivityAttributes.swift" },

@@ -91,11 +91,136 @@ function fixtureOneState(now: number): LiveActivityContentState {
   return { running: 1, waiting: 0, agents: fixtureAgents(now).slice(0, 1) };
 }
 
-const FIXTURE_STATES: Record<LaunchLiveActivity, (now: number) => LiveActivityContentState> = {
-  [LAUNCH_LIVE_ACTIVITY.WORKING]: fixtureContentState,
-  [LAUNCH_LIVE_ACTIVITY.ONE]: fixtureOneState,
-  [LAUNCH_LIVE_ACTIVITY.DONE]: () => FIXTURE_DONE_STATE,
+function encoded(state: LiveActivityContentState): string {
+  return JSON.stringify(Schema.encodeSync(liveActivityContentStateSchema)(state));
+}
+
+const RELEASE_MANAGER_FACE = {
+  character: MANAGER_FACE_CHARACTER.PLANET,
+  color: MANAGER_FACE_COLOR.BLUE,
+} as const;
+
+const MINUTE = 60_000;
+
+function fixtureAsk(now: number) {
+  return {
+    id: "fixture-ask-billing",
+    title: "Merge the billing migration?",
+    agent: "Release manager",
+    face: RELEASE_MANAGER_FACE,
+    askedAt: now - 3 * MINUTE,
+  };
+}
+
+function optionAState(now: number): string {
+  return JSON.stringify({
+    running: 3,
+    waiting: 2,
+    agents: fixtureAgents(now),
+    option: "a",
+    ask: fixtureAsk(now),
+  });
+}
+
+function optionBState(now: number): string {
+  return JSON.stringify({
+    running: 3,
+    waiting: 1,
+    agents: fixtureAgents(now),
+    option: "b",
+    done: 2,
+    failed: 1,
+    since: now - 133 * MINUTE,
+    outcomes: [
+      {
+        id: "fixture-outcome-backfill",
+        title: "Backfill the usage table",
+        harness: MODEL_PROVIDER.OPENAI,
+        endedAt: now - 6 * MINUTE,
+        failed: true,
+      },
+      {
+        id: "fixture-outcome-checkout",
+        title: "Fix the flaky checkout test",
+        harness: MODEL_PROVIDER.ANTHROPIC,
+        endedAt: now - 14 * MINUTE,
+        failed: false,
+      },
+      {
+        id: "fixture-outcome-changelog",
+        title: "Update the changelog",
+        harness: MODEL_PROVIDER.CURSOR,
+        endedAt: now - 41 * MINUTE,
+        failed: false,
+      },
+    ],
+  });
+}
+
+function optionCState(now: number): string {
+  const ask = fixtureAsk(now);
+
+  return JSON.stringify({
+    running: 3,
+    waiting: 2,
+    agents: fixtureAgents(now),
+    option: "c",
+    headline: {
+      kind: "ask",
+      id: ask.id,
+      title: ask.title,
+      detail: ask.agent,
+      face: ask.face,
+      at: ask.askedAt,
+    },
+  });
+}
+
+function optionCFailedState(now: number): string {
+  return JSON.stringify({
+    running: 3,
+    waiting: 0,
+    agents: fixtureAgents(now),
+    option: "c",
+    headline: {
+      kind: "failed",
+      id: "fixture-outcome-backfill",
+      title: "Backfill the usage table",
+      detail: "The turn ended before the agent finished.",
+      harness: MODEL_PROVIDER.OPENAI,
+      at: now - 6 * MINUTE,
+    },
+  });
+}
+
+const FIXTURE_STATES: Record<
+  LaunchLiveActivity,
+  { readonly state: (now: number) => string; readonly copies: number }
+> = {
+  [LAUNCH_LIVE_ACTIVITY.WORKING]: { state: (now) => encoded(fixtureContentState(now)), copies: 1 },
+  [LAUNCH_LIVE_ACTIVITY.ONE]: { state: (now) => encoded(fixtureOneState(now)), copies: 1 },
+  [LAUNCH_LIVE_ACTIVITY.DONE]: { state: () => encoded(FIXTURE_DONE_STATE), copies: 1 },
+  [LAUNCH_LIVE_ACTIVITY.OPTION_A]: { state: optionAState, copies: 1 },
+  [LAUNCH_LIVE_ACTIVITY.OPTION_B]: { state: optionBState, copies: 1 },
+  [LAUNCH_LIVE_ACTIVITY.OPTION_C]: { state: optionCState, copies: 1 },
+  [LAUNCH_LIVE_ACTIVITY.OPTION_C_FAILED]: { state: optionCFailedState, copies: 1 },
+  [LAUNCH_LIVE_ACTIVITY.OPTION_A_PAIR]: { state: optionAState, copies: 2 },
+  [LAUNCH_LIVE_ACTIVITY.OPTION_B_PAIR]: { state: optionBState, copies: 2 },
+  [LAUNCH_LIVE_ACTIVITY.OPTION_C_PAIR]: { state: optionCState, copies: 2 },
+  [LAUNCH_LIVE_ACTIVITY.WORKING_PAIR]: {
+    state: (now) => encoded(fixtureContentState(now)),
+    copies: 2,
+  },
 };
+
+async function startFixtureCopies(asked: LaunchLiveActivity): Promise<void> {
+  const { state, copies } = FIXTURE_STATES[asked];
+  await liveActivityModule.endAll();
+
+  for (let copy = 0; copy < copies; copy += 1) {
+    await liveActivityModule.startFixture(state(Date.now()));
+  }
+}
 
 function logRefusal(answer: { readonly failure: string } | { readonly done: true }): void {
   if ("failure" in answer)
@@ -258,14 +383,7 @@ export function useLiveActivity(signedIn: boolean): void {
 
     const asked = launchLiveActivity();
 
-    const started =
-      asked === undefined
-        ? liveActivityModule.endAll()
-        : liveActivityModule.startFixture(
-            JSON.stringify(
-              Schema.encodeSync(liveActivityContentStateSchema)(FIXTURE_STATES[asked](Date.now())),
-            ),
-          );
+    const started = asked === undefined ? liveActivityModule.endAll() : startFixtureCopies(asked);
 
     started.catch((cause: unknown) =>
       console.error("The fixture's Live Activity was not started or ended.", cause),

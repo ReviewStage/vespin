@@ -17,9 +17,10 @@ struct AgentsWidgets: WidgetBundle {
 struct AgentsLiveActivity: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: AgentsActivityAttributes.self) { context in
-      ActivityContentView(state: context.state)
+      OptionLockScreen(state: context.state)
     } dynamicIsland: { context in
       let state = context.state
+      if let island = LiveActivityOption.island(state) { return island }
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           if state.running > 0 {
