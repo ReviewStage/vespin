@@ -108,12 +108,7 @@ export function SettingsPanel({
 
       {view !== SETTINGS_VIEW.PREFERENCES ? null : signedIn ? (
         panelView ? (
-          <PreferencesPage
-            view={panelView}
-            account={account}
-            notifications={notifications}
-            workspaces={workspace?.workspaces ?? []}
-          />
+          <PreferencesPage view={panelView} account={account} notifications={notifications} />
         ) : null
       ) : (
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>

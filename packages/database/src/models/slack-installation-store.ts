@@ -82,18 +82,6 @@ const SlackMemberRowSchema = Schema.Struct({
 
 export type SlackMemberLookup = typeof SlackMemberRowSchema.Type;
 
-const findNotifications = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ on: Schema.NullOr(Schema.Boolean) }),
-  execute: (userId) =>
-    Database.use((db) =>
-      db
-        .select({ on: accountPreference.slackNotifications })
-        .from(accountPreference)
-        .where(eq(accountPreference.userId, userId)),
-    ),
-});
-
 const upsertNotifications = SqlSchema.findOne({
   Request: Schema.Struct({ userId: Schema.String, on: Schema.Boolean }),
   Result: TxidRowSchema,
@@ -1411,13 +1399,6 @@ export function recordSlackMemberLookup(
 ): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     upsertMember({ organizationId, userId, slackUserId, now }),
-  );
-}
-
-export function slackNotificationsOn(userId: string): TaskStoreEffect<boolean> {
-  return Effect.map(
-    findNotifications(userId),
-    Option.match({ onNone: () => true, onSome: ({ on }) => on !== false }),
   );
 }
 
