@@ -59,6 +59,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: KEYS,
   titleAnthropicApiKey: undefined,
+  voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
 };
 
