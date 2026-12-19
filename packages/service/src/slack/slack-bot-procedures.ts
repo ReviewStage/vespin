@@ -34,8 +34,8 @@ export function slackBotProcedures(seams: SlackBotProcedureSeams) {
     repository: resource.repository.effect(function* ({ input, context }) {
       return yield* setSlackDefaultRepository(context.userId, input.workspaceId, input.repository);
     }),
-    channel: resource.channel.effect(function* ({ input: { workspaceId, ...change }, context }) {
-      return yield* changeSlackChannel(context.userId, workspaceId, change);
+    channel: resource.channel.effect(function* ({ input, context }) {
+      return yield* changeSlackChannel(context.userId, input.workspaceId);
     }),
   };
 }

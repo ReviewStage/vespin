@@ -11,19 +11,16 @@ import type {
   WorkspaceSentryInstallation,
 } from "@repo/features/sentry-install-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
-import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
-import { andList, countWords, noneYetWords, TERM } from "@repo/features/words";
+import { andList, noneYetWords, TERM } from "@repo/features/words";
 import { linearReachable, type WorkspaceSlack } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   LINEAR_STARTS,
-  slackChannelsFailedWords,
   unconnectedServiceWords,
   WORKSPACE_READ_FAILED,
 } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { HELD_STANDING } from "@repo/host/held-read";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
@@ -47,17 +44,14 @@ import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import {
   repositoryListsQuery,
-  slackChannelsQuery,
-  slackChannelsRetryMutation,
-  useHeld,
   workspaceIntegrationsQuery,
   workspaceIntegrationsRetryMutation,
 } from "../live-reads.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
-import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
 import { SlackConfigTokensSection } from "./slack-config-token.js";
+import { SlackDefaultRepositoryRow } from "./slack-default-repository.js";
 import {
   GitHubAccountRows,
   listedAccounts,
@@ -311,42 +305,10 @@ export function useSlackConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-function useSlackChannels(
-  workspace: Workspace,
-  slack: WorkspaceSlack,
-): readonly SlackListedChannel[] | undefined {
-  const listed = managesWorkspace(workspace) && slack.team !== undefined;
-
-  return useQuery(slackChannelsQuery(listed ? workspace.id : undefined)).data;
-}
-
-function SlackChannelsFailed({ workspace }: { workspace: Workspace }): React.JSX.Element | null {
-  const held = useHeld(slackChannelsQuery(workspace.id));
-  const { mutate: retry } = useMutation(slackChannelsRetryMutation());
-
-  if (held.standing !== HELD_STANDING.NEVER_FAILED) return null;
-
-  return (
-    <ReadFailed
-      line={slackChannelsFailedWords(held.cause?.refusal)}
-      surface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
-      about={{ workspaceId: workspace.id }}
-      error={{ cause: held.cause }}
-      onRetry={() => retry({ workspaceId: workspace.id })}
-    />
-  );
-}
-
-function slackLine(
-  team: NonNullable<WorkspaceSlack["team"]>,
-  channels: readonly SlackListedChannel[] | undefined,
-): ReactNode {
-  const joined = channels?.filter((channel) => channel.member).length;
-
+function slackLine(team: NonNullable<WorkspaceSlack["team"]>): ReactNode {
   return (
     <>
       The <ReplayMask>{team.name}</ReplayMask> workspace
-      {joined === undefined ? null : `, ${countWords(joined, TERM.CHANNEL)}`}
     </>
   );
 }
@@ -386,15 +348,13 @@ function SlackLinkRow({
   slack: WorkspaceSlack;
   onOpen: () => void;
 }): React.JSX.Element {
-  const channels = useSlackChannels(workspace, slack);
-
   if (slack.team === undefined) return <SlackConnectRow workspace={workspace} />;
 
   return (
     <SettingsLinkRow
       leading={MARK[INTEGRATION_PROVIDER.SLACK]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-      description={slackLine(slack.team, channels)}
+      description={slackLine(slack.team)}
       onOpen={onOpen}
     />
   );
@@ -466,8 +426,6 @@ function SlackPage({
   workspace: Workspace;
   slack: WorkspaceSlack;
 }): React.JSX.Element {
-  const channels = useSlackChannels(workspace, slack);
-  const [addRefusal, setAddRefusal] = useState<string>();
   const { team } = slack;
 
   if (team === undefined) {
@@ -486,28 +444,16 @@ function SlackPage({
         <SettingsRow
           leading={MARK[INTEGRATION_PROVIDER.SLACK]}
           label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-          description={slackLine(team, channels)}
-          error={replayMaskedError(
-            refusedShown(addRefusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT_CHANNEL),
-          )}
+          description={slackLine(team)}
         />
       </SettingsSection>
       {manages ? (
         <>
-          <SettingsSection
-            {...settingsSectionHead(SECTION_HEAD.SLACK_CHANNELS)}
-            action={
-              channels === undefined ? undefined : (
-                <AddSlackChannel
-                  workspaceId={workspace.id}
-                  channels={channels}
-                  onRefused={setAddRefusal}
-                />
-              )
-            }
-          >
-            <SlackChannelsFailed workspace={workspace} />
-            <SlackBotChannelRows workspace={workspace} slack={slack} channels={channels} />
+          <SettingsSection {...settingsSectionHead(SECTION_HEAD.SLACK_STARTS)}>
+            <SlackDefaultRepositoryRow
+              workspaceId={workspace.id}
+              chosen={slack.defaultRepository}
+            />
           </SettingsSection>
           <SlackConfigTokensSection workspace={workspace} />
           <SlackDisconnect workspace={workspace} />

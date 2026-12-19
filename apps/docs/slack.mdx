@@ -13,12 +13,11 @@ An owner or admin connects the bot once per workspace. A Vespin workspace connec
   <Step title="Connect Slack">
     In **Settings › Workspace**, click **Connect** on the **Slack** row under **Workspace connections**.
   </Step>
-  <Step title="Pick channels and repositories">
-    Click the **Slack** row to open the bot's page. Under **Channels**:
-
-    - **Default repository**: where agents started from Slack work when nothing else names one.
-    - **Add channel**: adds the bot to a public channel. For a private channel, run `/invite @Vespin` in it.
-    - Each channel can have its own repository, which overrides the default.
+  <Step title="Pick a default repository">
+    Click the **Slack** row to open the bot's page, and pick the **Default repository**: where agents started from Slack work when your message names none.
+  </Step>
+  <Step title="Invite the bot to channels">
+    In Slack, run `/invite @Vespin` in each channel you want to start agents from.
   </Step>
 </Steps>
 
@@ -29,9 +28,8 @@ Mention @Vespin in a channel the bot is in, or DM the bot. The bot starts an age
 The agent picks a repository in this order:
 
 1. An `owner/name` written in your message.
-2. The channel's repository.
-3. The workspace's default repository.
-4. The repository of your most recent agent.
+2. The workspace's default repository.
+3. The repository of your most recent agent.
 
 The agent reacts and replies in the thread itself. The bot posts there only when a turn fails, is stopped, or hits a usage limit. To send the agent another message, reply in that thread, with or without @Vespin. A thumbs-up or thumbs-down reaction on one of the bot's messages there reaches the agent as feedback.
 

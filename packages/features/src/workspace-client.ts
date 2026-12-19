@@ -45,7 +45,6 @@ import { type HostedApiError, hostedErrorSchema, readServiceAnswer } from "./ser
 import {
   WORKSPACE_SLACK_BOT_QUERY,
   type WorkspaceSlackBot,
-  workspaceSlackBotChannelRequestSchema,
   workspaceSlackBotNotificationsRequestSchema,
   workspaceSlackBotRepositoryRequestSchema,
   workspaceSlackBotRequestSchema,
@@ -435,21 +434,6 @@ export class HostedWorkspaceClient {
 
     return resultOf(
       hostedCall(this.#hosted.workspaceSlackBot.repository, admitted, { as: WORKSPACE_RENAMES }),
-      (answer) => answer,
-    );
-  }
-
-  slackBotChannel(
-    params: typeof workspaceSlackBotChannelRequestSchema.Type,
-  ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBot>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlackBotChannelRequestSchema)(params),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return resultOf(
-      hostedCall(this.#hosted.workspaceSlackBot.channel, admitted, { as: WORKSPACE_RENAMES }),
       (answer) => answer,
     );
   }

@@ -106,10 +106,7 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import { workspaceSentryDisconnectRequestSchema } from "@repo/features/sentry-install-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
-import {
-  type WorkspaceSlackBot,
-  workspaceSlackBotChannelRequestSchema,
-} from "@repo/features/slack-bot-wire";
+import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   CODE_PATH_MAX_CHARS,
   codeLineSchema,
@@ -365,12 +362,7 @@ import type { PageLinks } from "../pages/page-links.js";
 import type { ModelCatalog, OfferedModel } from "../providers/model-catalog.js";
 import type { SlackApp } from "../slack/slack-app.js";
 import type { SlackBot } from "../slack/slack-bot.js";
-import {
-  disconnectSlackBot,
-  readSlackBot,
-  SlackBotUpdateUnconfirmed,
-  updateSlackBot,
-} from "../slack/slack-bot-operations.js";
+import { disconnectSlackBot, readSlackBot, updateSlackBot } from "../slack/slack-bot-operations.js";
 import { postMemberChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import {
   COMMENT_TOOL_REFUSAL,
@@ -5567,8 +5559,8 @@ const SETTINGS_REFUSAL = {
     "Not made: the workspace's Slack bot is not connected; an owner or admin connects it in " +
     `${PRODUCT_NAME}'s Settings.`,
   NOT_PERMITTED:
-    "Not made: only an owner or admin of the workspace may set its Slack bot's repository or " +
-    "channels, or disconnect it.",
+    "Not made: only an owner or admin of the workspace may set its Slack bot's repository, " +
+    "or disconnect it.",
   NOT_REACHABLE:
     "Not made: the GitHub installation connected to the workspace reaches no repository of " +
     "that name.",
@@ -5577,9 +5569,6 @@ const SETTINGS_REFUSAL = {
   UNAVAILABLE:
     "Not made: Slack, or this deployment's Slack bot, could not be reached just now. The call " +
     "may be made again.",
-  UNCONFIRMED:
-    "Not confirmed: the change may have been made, in part or whole, and the bot could not be " +
-    `read back; read it with ${MEMBER_MCP_TOOL.READ_SLACK_BOT} before trying again.`,
 } as const;
 
 function settingsRefusalWords(refusal: HostedRefusal): string {
@@ -5619,9 +5608,7 @@ const READ_SLACK_BOT_TOOL = memberMcpTool({
     "Read the workspace's own Slack bot as its Settings show it: whether this deployment holds " +
     "the bot (configured), the Slack team it is connected to (absent while it is not), whether " +
     "it writes the member the threads that wait on them (notifications), the repository an " +
-    "agent started from Slack works in where its message names none (defaultRepository), and, " +
-    "to an owner or admin, the team's channels, each with its id, name, whether it is private, " +
-    "whether the bot is in it, and its own default repository where one is named. " +
+    "agent started from Slack works in where its message names none (defaultRepository). " +
     `${MEMBER_MCP_TOOL.UPDATE_SLACK_BOT} sets them.`,
   input: ReadSlackBotInputSchema,
   annotations: READ_ONLY,
@@ -5646,38 +5633,16 @@ const UpdateSlackBotInputSchema = Schema.Struct({
   defaultRepository: slackRepositoryInput(
     "The repository an agent started from Slack works in where its message names none",
   ),
-  channel: Schema.optionalKey(
-    describeWire(
-      Schema.Struct({
-        channelId: describeWire(
-          workspaceSlackBotChannelRequestSchema.fields.channelId,
-          `The channel, by the id ${MEMBER_MCP_TOOL.READ_SLACK_BOT} lists it by.`,
-        ),
-        member: Schema.optionalKey(
-          describeWire(
-            Schema.Boolean,
-            "true to put the bot in the channel, a public one alone; false to take it out, " +
-              "which forgets the channel's repository.",
-          ),
-        ),
-        repository: slackRepositoryInput(
-          "The repository an agent started from this channel works in where its message names none",
-        ),
-      }),
-      "One channel of the team to change.",
-    ),
-  ),
 });
 
 const UPDATE_SLACK_BOT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_SLACK_BOT,
   description:
     "Set the workspace's own Slack bot as its Settings do, each change optional and all made " +
-    "together or none: the member's own notifications from it (any member), the workspace's " +
-    "default repository for Slack starts, and one channel, putting the bot in a public channel " +
-    "or taking it out and naming or clearing its default repository (an owner or admin alone, " +
-    "and only once the bot is connected). Connecting and disconnecting the bot is not done " +
-    "here. A refusal changes nothing unless it says the change is not confirmed.",
+    "together or none: the member's own notifications from it (any member) and the workspace's " +
+    "default repository for Slack starts (an owner or admin alone, and only once the bot is " +
+    "connected). Connecting and disconnecting the bot is not done here, and the bot is added " +
+    "to a channel from Slack with /invite. A refusal changes nothing.",
   input: UpdateSlackBotInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ workspace, ...update }) =>
@@ -5687,15 +5652,7 @@ const UPDATE_SLACK_BOT_TOOL = memberMcpTool({
           status: ACTION_RESULT_STATUS.ACCEPTED,
           slackBot: slackBotRecord(slackBot),
         })),
-        Effect.catch((failure) =>
-          Effect.succeed(
-            agentToolRejected(
-              failure instanceof SlackBotUpdateUnconfirmed
-                ? SETTINGS_REFUSAL.UNCONFIRMED
-                : settingsRefusalWords(failure),
-            ),
-          ),
-        ),
+        Effect.catch((failure) => Effect.succeed(agentToolRejected(settingsRefusalWords(failure)))),
       ),
     ),
 });
@@ -5705,7 +5662,7 @@ const DISCONNECT_SLACK_BOT_TOOL = memberMcpTool({
   description:
     "Disconnect the workspace's own Slack bot, as its Disconnect in Settings does: the bot " +
     "starts no agent from Slack and writes no member of the workspace from then on, and every " +
-    "member's Slack id it kept is forgotten, with its default repositories, though the bot " +
+    "member's Slack id it kept is forgotten, with its default repository, though the bot " +
     "stays installed in the Slack team until its admins remove it there. Connecting it again " +
     "is done in the app. Only an owner or an admin of the workspace may; disconnecting one not " +
     "connected changes nothing. Disconnect it only when the member asks for it.",

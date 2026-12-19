@@ -1,6 +1,5 @@
 import { INTEGRATION_PROVIDER } from "./integration-wire.js";
 import { andList } from "./words.js";
-import { WORKSPACE_CALL_FAILURE } from "./workspace-call.js";
 import type { WorkspaceIntegrations } from "./workspace-integrations-live.js";
 import { INVITATION_ROLE } from "./workspace-invitation-wire.js";
 
@@ -122,21 +121,6 @@ export const PHOTO_REFUSAL = {
   UNREADABLE: (name: string) => `${name} could not be read.`,
   TOO_LARGE: (name: string) => `${name} is too large for a workspace photo.`,
 } as const;
-
-const SLACK_CHANNELS_REFUSED = new Map<string, string>([
-  [WORKSPACE_CALL_FAILURE.NOT_FOUND, "This workspace is no longer available to you."],
-  [
-    WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
-    "Only the workspace's owners and admins can see its Slack channels.",
-  ],
-]);
-
-export function slackChannelsFailedWords(refusal: string | undefined): string {
-  return (
-    (refusal === undefined ? undefined : SLACK_CHANNELS_REFUSED.get(refusal)) ??
-    "Couldn't load the Slack team's channels. If the bot was removed from Slack, disconnect Slack below and connect it again."
-  );
-}
 
 const WORKSPACE_CONNECTION_DOES = {
   [INTEGRATION_PROVIDER.GITHUB]: "The repositories agents work in",

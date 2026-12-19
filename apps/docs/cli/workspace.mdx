@@ -719,7 +719,7 @@ vespin setup actions remove <id>
 
 ## vespin slack show
 
-Show the workspace's Slack bot: its team, your notifications, its repositories and channels
+Show the workspace's Slack bot: its team, your notifications, and its default repository
 
 ```sh
 vespin slack show [flags]
@@ -732,7 +732,7 @@ vespin slack show
 
 ## vespin slack set
 
-Set your Slack notifications, the workspace's default repository for Slack starts, or a channel
+Set your Slack notifications or the workspace's default repository for Slack starts
 
 ```sh
 vespin slack set [flags]
@@ -741,10 +741,7 @@ vespin slack set [flags]
 | Argument or flag | What it does |
 | --- | --- |
 | `--notifications choice` | Whether the bot writes you, in Slack, the threads that wait on you (choices: on, off) |
-| `--repo string` | The repository Slack starts work in where a message names none, as owner/name; none clears it. With `--channel`, that channel's own |
-| `--channel string` | A channel to change, by its id or its name as slack show lists them |
-| `--join` | With `--channel`: put the bot in it, a public channel alone |
-| `--leave` | With `--channel`: take the bot out of it, forgetting its repository |
+| `--repo string` | The repository Slack starts work in where a message names none, as owner/name; none clears it |
 
 ```sh
 # Stop the bot writing you
@@ -752,12 +749,6 @@ vespin slack set --notifications off
 
 # Slack starts work in acme/app
 vespin slack set --repo acme/app
-
-# Put the bot in #eng, its starts in acme/api
-vespin slack set --channel eng --join --repo acme/api
-
-# Take the bot out of #eng
-vespin slack set --channel eng --leave
 ```
 
 ## vespin slack disconnect

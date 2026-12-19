@@ -14,9 +14,9 @@ import {
   recordSlackMemberLookup,
   type SlackThread,
   slackAgentThreadAt,
+  slackDefaultRepository,
   slackMemberByEmail,
   slackMessagePostedAs,
-  slackStartRepositories,
   slackStartRepository,
   slackTeamWorkspaces,
   touchSlackAgentThread,
@@ -769,14 +769,9 @@ const startRepository = Effect.fnUntraced(function* (
     if (Result.isSuccess(reached)) return reached.success.repository.fullName;
   }
 
-  const { defaultRepository, channels } = yield* slackStartRepositories(organizationId);
-  const channel = channels.find((each) => each.channelId === addressed.channel)?.repository;
+  const defaultRepository = yield* slackDefaultRepository(organizationId);
 
-  return (
-    channel ??
-    defaultRepository ??
-    Option.getOrNull(yield* slackStartRepository(organizationId, userId))
-  );
+  return defaultRepository ?? Option.getOrNull(yield* slackStartRepository(organizationId, userId));
 });
 
 function messageAt(addressed: SlackAddressed): string {
