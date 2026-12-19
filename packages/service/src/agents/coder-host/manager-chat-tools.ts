@@ -45,7 +45,7 @@ import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { reactionNamed } from "../reaction-emoji.js";
-import { bodyFiles, type EmbedTerms } from "./inbox.js";
+import { bodyFiles, type EmbedTerms, unclosedEmbedRefusal } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { chatAnswerWords } from "./manager-chat-line.js";
 import { posterOf } from "./send-to-user-tool.js";
@@ -654,6 +654,10 @@ function editWords(
   StoreFailure | BlobStoreFailure,
   DatabaseServices
 > {
+  const unclosed = unclosedEmbedRefusal(EDIT_EMBEDS.lead, text);
+
+  if (unclosed !== undefined) return Effect.succeed(Result.fail(unclosed));
+
   const added = addedEmbeds(message.text, text);
 
   if (added.length === 0) return Effect.succeed(Result.succeed({ text, kept: false }));

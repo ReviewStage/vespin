@@ -928,6 +928,36 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_edit's embeds", (it) => {
         }).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, namesEmbed: true, text: "Home." });
       }),
   );
+
+  it.effect(
+    "an edit whose embed caption holds an unescaped double quote is refused, naming it, and its words stay",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const id = yield* shownPicture(manager);
+        const sent = yield* sentWith(manager, `Home.\n\n![Home, dark](${id} "Home, dark")`);
+        const broken = `![Home, dark](${id} "Typing "merge", the list stays")`;
+
+        const edited = yield* editedWith(
+          manager,
+          String(sent.message_id),
+          `Home, fixed.\n\n${broken}`,
+        );
+
+        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+        expect({
+          status: edited.status,
+          reason: String(edited.reason),
+          text: line?.text,
+        }).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: expect.stringMatching(/^Not edited: a picture embed does not close, /u),
+          text: "Home.",
+        });
+        expect(String(edited.reason).endsWith(`: ${broken}`)).toBe(true);
+      }),
+  );
 });
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
