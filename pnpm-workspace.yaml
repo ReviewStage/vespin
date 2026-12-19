@@ -5,6 +5,7 @@ packages:
   - "tools/oxlint/vespin"
 
 catalog:
+  "@anthropic-ai/sdk": 0.136.0
   "@better-auth/oauth-provider": 1.7.30
   "@computesdk/instabox": 1.0.2
   "@computesdk/sail": 1.0.35
