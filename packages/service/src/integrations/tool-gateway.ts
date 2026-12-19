@@ -16,7 +16,7 @@ import {
   type ConnectionDoorServices,
   type ConnectionRefusal,
   callConnectionTool,
-  connectionInstructions,
+  handedServerNotes,
   listConnectionTools,
   nativeAgentConnections,
 } from "./connection-door.js";
@@ -371,23 +371,14 @@ const GATEWAY_INSTRUCTIONS_HEAD = [
 export function gatewayInstructions(
   admitted: AdmittedConversation,
 ): Effect.Effect<Option.Option<string>, never, ConnectionDoorServices> {
-  return Effect.gen(function* () {
-    const servers = yield* nativeAgentConnections(admitted);
-
-    if (servers.length === 0) return Option.none();
-
-    const lines = yield* Effect.forEach(
-      servers,
-      (server) =>
-        Effect.map(connectionInstructions(admitted, server), (said) =>
-          Option.match(said, {
-            onNone: () => `- ${server}`,
-            onSome: (words) => `- ${server}: ${words}`,
-          }),
+  return Effect.map(handedServerNotes(admitted), (notes) =>
+    notes.length === 0
+      ? Option.none()
+      : Option.some(
+          [
+            GATEWAY_INSTRUCTIONS_HEAD,
+            ...notes.map(({ name, instructions }) => `- ${name}: ${instructions}`),
+          ].join("\n"),
         ),
-      { concurrency: "unbounded" },
-    );
-
-    return Option.some([GATEWAY_INSTRUCTIONS_HEAD, ...lines].join("\n"));
-  });
+  );
 }
