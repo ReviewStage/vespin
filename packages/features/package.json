@@ -527,7 +527,8 @@
     "./sealed-page": "./src/sealed-page.js",
     "./agent-servers-model": "./src/agent-servers-model.js",
     "./integration-search": "./src/integration-search.js",
-    "./skill-mention": "./src/skill-mention.js"
+    "./skill-mention": "./src/skill-mention.js",
+    "./use-async-action": "./src/use-async-action.js"
   },
   "types": "./src/index.ts",
   "scripts": {
@@ -558,13 +559,26 @@
     "undici": "8.14.1",
     "ws": "catalog:"
   },
+  "peerDependencies": {
+    "react": ">=19"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@sentry/core": "11.9.0",
     "@types/mdast": "catalog:",
     "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "@types/ws": "catalog:",
     "emojibase-data": "18.0.0",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
