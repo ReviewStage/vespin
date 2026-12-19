@@ -27,6 +27,7 @@ import {
   rememberMemory,
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
+import { removeWorkspaceMember } from "@repo/database/models/organization-store";
 import { linkOrigins, readSubjectOrigins } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { readRunsOnPick } from "@repo/database/models/runs-on-pick";
@@ -1142,7 +1143,7 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   expect(slackGuestFollowers).toEqual([]);
 });
 
-test("save_memory pins only on a turn a member's own words opened, and refuses a pin past the cap", async () => {
+test("save_memory pins only on a turn opened by the words of a member still in the workspace, and refuses a pin past the cap", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
@@ -1161,7 +1162,12 @@ test("save_memory pins only on a turn a member's own words opened, and refuses a
   await database.run(openRunningTurn(manager, []));
   const unopened = await pin("Never force-push to main.", "unopened");
 
-  expect([byAutomation.status, unopened.status]).toEqual([
+  await database.run(openRunningTurn(manager, [{ member: agents.teammates.userId }]));
+  await database.run(removeWorkspaceMember(workspaceId, agents.teammates.userId));
+  const byFormerMember = await pin("Never force-push to main.", "left");
+
+  expect([byAutomation.status, unopened.status, byFormerMember.status]).toEqual([
+    ACTION_RESULT_STATUS.REJECTED,
     ACTION_RESULT_STATUS.REJECTED,
     ACTION_RESULT_STATUS.REJECTED,
   ]);
