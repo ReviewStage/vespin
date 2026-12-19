@@ -362,7 +362,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - extendedWaitUntil:
-    visible: "🐱"
+    visible: "😺"
     timeout: 10000
 - assertVisible: "Characters"
 - assertVisible: "Icons"
@@ -378,8 +378,10 @@ env:
 - pressKey: Enter
 - waitForAnimationToEnd:
     timeout: 5000
-- extendedWaitUntil:
-    visible: "🦊"
+- scrollUntilVisible:
+    element: "🦊"
+    direction: DOWN
+    centerElement: true
     timeout: 10000
 - takeScreenshot: managers-face-search
 - tapOn: "🦊"
@@ -397,6 +399,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-icons
+- scrollUntilVisible:
+    element: "Rocket"
+    direction: DOWN
+    centerElement: true
+    timeout: 10000
 - tapOn: "Rocket"
 - tapOn: "Done"
 - waitForAnimationToEnd:
