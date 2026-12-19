@@ -33,9 +33,7 @@ env:
 - tapOn:
     text: ".*is up for your review.*"
     point: "3%, 50%"
-- extendedWaitUntil:
-    visible: "ada/relay › #128"
-    timeout: 10000
+- assertVisible: "ada/relay › #128"
 - assertNotVisible: "Copy link"
 - takeScreenshot: pull-request-chip-tapped
 - launchApp:
@@ -99,9 +97,7 @@ env:
 - tapOn:
     text: ".*sends the invite; withdrawing one is next.*"
     point: "3%, 50%"
-- extendedWaitUntil:
-    visible: "ada/relay › #128"
-    timeout: 10000
+- assertVisible: "ada/relay › #128"
 - takeScreenshot: pull-request-chip-catch-up-tapped
 - launchApp:
     clearState: true
@@ -142,7 +138,5 @@ env:
 - assertNotVisible: "ada/relay › #318"
 - assertVisible: "Pull request #318.*"
 - tapOn: "Pull request #318.*"
-- extendedWaitUntil:
-    visible: "ada/relay › #318"
-    timeout: 10000
+- assertVisible: "ada/relay › #318"
 - takeScreenshot: pull-request-chip-made-tapped
