@@ -144,7 +144,7 @@ export const EVIDENCE_WORDS = {
   NOT_SHOWN: `Not written: this id names no picture or recording you showed with ${AGENT_TOOL.SHOW_MEDIA} in this transcript:`,
   SOUND: "Not written: a pull request plays no sound clip:",
   NOT_VIDEO_PAIR:
-    "Not written: before_id pairs only WebM or MP4 recordings. Post a picture's before and after as two items, which are drawn side by side:",
+    "Not written: before_id pairs two WebM or MP4 recordings, so both it and id must be one. Post pictures as separate items; two pictures are drawn side by side:",
   TOO_LONG: `Not written: the description would pass GitHub's ${EVIDENCE_BOUNDS.MAX_BODY_CHARS} characters. Write fewer or shorter lines.`,
   NO_ASSETS_BRANCH: `Written in words alone: this repository has no \`${ASSETS_BRANCH}\` branch, so no picture went up. Tell the developer that making one turns pictures on.`,
   NOT_COPIED: `Written in words alone: the pictures could not be put on \`${ASSETS_BRANCH}\`. The call may be made again.`,
