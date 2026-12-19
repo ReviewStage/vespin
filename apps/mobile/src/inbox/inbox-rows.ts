@@ -1,4 +1,5 @@
 import type { InboxMessage } from "@repo/features/inbox-wire";
+import { selectInboxHoldings } from "@repo/host/app-state-reads";
 import {
   INBOX_REACH,
   type InboxReach,
@@ -14,7 +15,9 @@ import {
 } from "@repo/host/inbox-rows";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import type { Collection, InitialQueryBuilder } from "@tanstack/react-db";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxRowsSource } from "../host/host-provider.js";
 import { useWindow } from "../host/use-window.js";
 import { noteInboxKeptStore, noteInboxThreadsKept } from "./inbox-threads-kept.js";
@@ -190,7 +193,8 @@ export function useThreadsMessagesRead(threadIds: readonly string[]): ThreadsMes
   const source = useInboxRowsSource();
   const standing = useStanding(source);
   const messages = standing === undefined ? undefined : source.messages();
-  const asked = threadIds.length > 0;
+  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const asked = threadIds.length > 0 && told?.stored === true;
 
   const kept = useWindow((q) =>
     !asked || messages === undefined
@@ -201,9 +205,10 @@ export function useThreadsMessagesRead(threadIds: readonly string[]): ThreadsMes
   );
 
   const rows = kept.status === WINDOW_READ.ROWS && kept.settled ? kept.rows : undefined;
+  const failed = kept.status === WINDOW_READ.FAILED;
 
   return useMemo(() => {
-    if (!asked) return NO_THREADS_READ;
+    if (!asked || failed) return NO_THREADS_READ;
 
     if (rows === undefined) return THREADS_READING;
     const byThread = new Map<string, ThreadMessage[]>();
@@ -217,7 +222,7 @@ export function useThreadsMessagesRead(threadIds: readonly string[]): ThreadsMes
       ),
       read: true,
     };
-  }, [asked, rows]);
+  }, [asked, failed, rows]);
 }
 
 const NONE_SEARCHED: ReadonlyMap<string, readonly string[]> = new Map();
