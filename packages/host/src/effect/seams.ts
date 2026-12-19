@@ -31,8 +31,8 @@ import type { AccountSourceSeam } from "../account-source.js";
 import type { ComputerUseHelperSeam } from "../computer-use-helper.js";
 import type { HostVmsCommand } from "../daemon/app-host-command.js";
 import type { LaunchdJob } from "../daemon/launchd-job.js";
+import type { FreshFileFailed } from "../fresh-file-failed.js";
 import type { MatchMirror } from "../mirror-match-remote.js";
-import type { FreshFileFailed } from "../node/fresh-file.js";
 import type { RunMode as RunModeFacts } from "../run-mode.js";
 import type { SecretCipher as SecretCipherSeam, TokenVault } from "../settings-store.js";
 
