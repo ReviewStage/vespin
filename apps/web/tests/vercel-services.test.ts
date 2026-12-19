@@ -159,6 +159,12 @@ test("every path the web app is served at sends its own Content Security Policy 
   }
 });
 
+test("a workspace's Drafts & sent, Search, and Machines open the web app on a full page load, not the landing page", () => {
+  for (const path of ["/acme/drafts", "/acme/search", "/acme/machines"]) {
+    expect(servedFile(path), path).toBe("/app.html");
+  }
+});
+
 test("PostHog's path passes what the browser sends on to PostHog, without this origin's cookies or a page's headers", () => {
   for (const [path, upstream] of [
     [`${POSTHOG_PROXY.PATH}/i/v0/e/`, "https://us.i.posthog.com/i/v0/e/"],
