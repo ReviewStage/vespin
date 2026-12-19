@@ -114,13 +114,14 @@ import {
   BUTTON_LOOK,
   CHIP_MARK,
   ChipPullRequestsProvider,
+  chatMessageActs,
+  chatMessageMenu,
   EmptyState,
   FacesAtRest,
   type FeedListSection,
   GLYPH,
   GlassDock,
   HeldAsk,
-  type LongPressGroup,
   type MarkdownVideo,
   menuWithout,
   NewerAskCard,
@@ -591,7 +592,8 @@ export function olderLine(
 const NO_MESSAGES: readonly InboxMessage[] = [];
 
 export interface ThreadDrawnExtra {
-  readonly messageMenu?: readonly LongPressGroup[] | undefined;
+  readonly reply?: (() => void) | undefined;
+  readonly markUnread?: ((messageId: string, sentAt: number) => void) | undefined;
   readonly onLater?: ((subject: LaterSubject) => void) | undefined;
 }
 
@@ -792,25 +794,30 @@ export function useThreadDrawn(
 
   const marksOf = (
     id: string,
+    at: number,
   ): Pick<ThreadMessage, "link" | "more" | "menu" | "reminded" | "reactions"> => {
     if (!persisted.has(id)) return {};
     const subject = { kind: LATER_SUBJECT.MESSAGE, itemId: item.id, messageId: id };
     const offered = reacting.offersOf(id);
+    const markUnread = extra?.markUnread;
+
+    const menu = chatMessageMenu({
+      reply: extra?.reply,
+      acts: chatMessageActs({
+        markUnread: markUnread === undefined ? undefined : () => markUnread(id, at),
+        resolve: id === openAskMessageId ? answer.resolve : undefined,
+      }),
+      reactions: offered.groups,
+      later: [later.messageGroup(subject, extra?.onLater)],
+    });
 
     return {
       link: linkOf(
         { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id, messageId: id },
         workspaceStep,
       ),
-      more:
-        id === openAskMessageId
-          ? [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress: answer.resolve }]
-          : undefined,
-      menu: [
-        ...offered.groups,
-        ...(extra?.messageMenu ?? []),
-        later.messageGroup(subject, extra?.onLater),
-      ],
+      more: menu.more,
+      menu: menu.groups,
       reminded: later.marked(subject),
       reactions: offered.reactions,
     };
@@ -878,7 +885,7 @@ export function useThreadDrawn(
         onOpen: writerOpen(item.agentId, message.writer),
       },
       ...messageFiles(message, threadFiles, openOnWeb),
-      ...marksOf(message.id),
+      ...marksOf(message.id, message.at),
       made: chatMade.own.get(message.id) ?? (index === 0 ? chatMade.own.get(item.id) : undefined),
     };
   });

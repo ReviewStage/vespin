@@ -65,10 +65,24 @@ appId: dev.vespin.ios
     timeout: 10000
 - assertVisible: "Copy message"
 - assertVisible: "Copy link"
-- assertVisible: "Resolve"
-- assertVisible: "Select text"
-- assertVisible: "Share"
-- assertVisible: "Later"
+- assertVisible:
+    text: "Reply in thread"
+    below: "Copy link"
+- assertVisible:
+    text: "Mark as unread"
+    below: "Reply in thread"
+- assertVisible:
+    text: "Resolve"
+    below: "Mark as unread"
+- assertVisible:
+    text: "Select text"
+    below: "Resolve"
+- assertVisible:
+    text: "Share"
+    below: "Select text"
+- assertVisible:
+    text: "Later"
+    below: "Share"
 - takeScreenshot: catch-up-long-press
 - tapOn: "Reply in thread"
 - extendedWaitUntil:

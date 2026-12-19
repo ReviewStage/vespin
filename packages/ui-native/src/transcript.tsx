@@ -7,11 +7,9 @@ import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
   CHAT_EDIT_WORDS,
-  CHAT_THREAD_WORDS,
   chatReactionCard,
   chatReactionEmoji,
   chatReactionWords,
-  chatWorkWords,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
@@ -59,6 +57,7 @@ import { CallMarkRule } from "./call-mark.js";
 import { Card, useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { BUBBLE_PADDING, BUBBLE_SHARE, BubbleHead, ChatBubble, chatRunOf } from "./chat-bubble.js";
+import { chatMessageMenu } from "./chat-message-menu-model.js";
 import { ChatReactionPickSheet, chatReactionGroups } from "./chat-reaction-offers.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
@@ -571,21 +570,18 @@ function ChannelSaid({
   const inboxReply = item.inbox === undefined ? undefined : drawing.inboxReply?.(item.inbox);
   const chatAsk = item.inbox === undefined ? drawing.chatAsk?.(item.place.row) : undefined;
   const asked = item.inbox === undefined ? drawing.chatAskWaiting?.(item.place.row) : undefined;
-  const reacting = [...reactionGroups(item, drawing), ...(drawing.messageGroups?.(item) ?? [])];
   const ground = useMessageGround();
 
-  const replyAct: readonly HeldAct[] =
-    thread === undefined || open === undefined
-      ? []
-      : [
-          {
-            label: CHAT_THREAD_WORDS.REPLY,
-            symbol: GLYPH.REPLY_IN_THREAD,
-            onPress: () => open(thread.root),
-          },
-        ];
+  const menu = chatMessageMenu({
+    reply: thread === undefined || open === undefined ? undefined : () => open(thread.root),
+    work: workDoor(item, drawing),
+    acts: drawing.messageMore?.(item),
+    reactions: reactionGroups(item, drawing),
+    later: drawing.messageGroups?.(item),
+  });
 
-  const threadAct = [...replyAct, ...turnWorkActs(item, drawing)];
+  const reacting = menu.groups;
+  const threadAct = menu.lead;
 
   const origin: PictureOrigin = {
     by: sender.name,
@@ -685,7 +681,7 @@ function ChannelSaid({
                 words={item.words}
                 at={item.at}
                 link={item.quiet === true ? undefined : drawing.messageLink?.(item.place.row)}
-                more={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
+                more={menu.more}
                 groups={reacting}
                 width={width}
               >
@@ -753,7 +749,7 @@ function ChannelSaid({
     <View style={styles.message}>
       {bare ? (
         <HeldMenu
-          acts={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
+          acts={menu.more}
           groups={reacting}
           width={rowWidth(drawing.column)}
           ground={ground}
@@ -1867,22 +1863,16 @@ function ShownMediaView({
   }
 }
 
-function turnWorkActs(
+function workDoor(
   item: Extract<
     TranscriptItem,
     { kind: typeof TRANSCRIPT_ITEM.SAID | typeof TRANSCRIPT_ITEM.MEDIA }
   >,
   drawing: RowDrawing,
-): readonly HeldAct[] {
-  if (item.workShown === undefined) return [];
+) {
+  const shown = item.workShown;
 
-  return [
-    {
-      label: chatWorkWords(item.workShown),
-      symbol: GLYPH.SHOW_WORK,
-      onPress: () => drawing.onToggle(item),
-    },
-  ];
+  return shown === undefined ? undefined : { shown, onToggle: () => drawing.onToggle(item) };
 }
 
 function ChatWorkingRow({
@@ -2495,7 +2485,7 @@ function RowBody({
           ? rowInset(item, drawing)
           : { paddingLeft: SPACE.S4 + MESSAGE_SEAT };
 
-      const workActs = turnWorkActs(item, drawing);
+      const workActs = chatMessageMenu({ work: workDoor(item, drawing) }).lead;
 
       return (
         <View style={[styles.row, mediaInset, styles.media]}>
