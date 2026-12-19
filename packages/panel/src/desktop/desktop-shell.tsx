@@ -94,7 +94,7 @@ import { askChiefComposer } from "../tasks/chief-composer.js";
 import { ChipCards, type TaskFocus } from "../tasks/chip-cards-place.js";
 import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { MentionedAgents } from "../tasks/mentioned-place.js";
-import { isOverviewTab } from "../tasks/use-main-tabs.js";
+import { isOverviewTab } from "../tasks/task-tab-model.js";
 import { useTaskLooks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";

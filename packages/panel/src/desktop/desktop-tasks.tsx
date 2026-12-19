@@ -101,11 +101,11 @@ import type { TaskRelationsDoor } from "../tasks/task-relation-menu.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { TaskRepositoryDoor, TaskStandingDoor } from "../tasks/task-standing.js";
-import { MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
+import { isOverviewTab, MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use-agents.js";
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
-import { isOverviewTab, type MainTab } from "../tasks/use-main-tabs.js";
+import type { MainTab } from "../tasks/use-main-tabs.js";
 import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import { usePins } from "../tasks/use-pin-writes.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
@@ -1314,14 +1314,12 @@ function DescriptionDocument({
         },
       }}
       actions={
-        <>
-          <PlaceMore
-            thing={PHONE_THING[pane]}
-            shown={tasks.shown}
-            groups={(opener) => [...phoneFindGroups(), ...shownGroups(opener)]}
-            ends={() => (pane === TASK_PANE.OVERVIEW ? descriptionMenu : undefined)}
-          />
-        </>
+        <PlaceMore
+          thing={PHONE_THING[pane]}
+          shown={tasks.shown}
+          groups={(opener) => [...phoneFindGroups(), ...shownGroups(opener)]}
+          ends={() => (pane === TASK_PANE.OVERVIEW ? descriptionMenu : undefined)}
+        />
       }
     />
   ) : null;

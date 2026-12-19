@@ -7,7 +7,6 @@ import {
   movedOrder,
   replacementOf,
   STRIP_TAB_KIND,
-  type StripTab,
   sameTab,
   stampedViewed,
   storedStripTab,
@@ -18,13 +17,7 @@ import {
 import { absurd, Option, Schema } from "effect";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { stripTabKept, stripTabStays } from "./strip-tab-kinds.js";
-import { MAIN_TAB } from "./task-tab-model.js";
-
-type OverviewTab = typeof MAIN_TAB.OVERVIEW;
-
-export function isOverviewTab(tab: StripTab | undefined): tab is OverviewTab {
-  return tab === MAIN_TAB.OVERVIEW;
-}
+import { isOverviewTab, MAIN_TAB, type OverviewTab } from "./task-tab-model.js";
 
 export type MainTab = OverviewTab | AgentStripTab | DraftStripTab;
 

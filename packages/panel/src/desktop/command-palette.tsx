@@ -212,9 +212,11 @@ import { InboxItemCard, InboxItemEnd, inboxItemGlyph } from "../tasks/inbox-item
 import { useOpenMessageHit } from "../tasks/message-hit-open.js";
 import { MESSAGE_SEARCH_VIEW_WORDS } from "../tasks/message-search-view-model.js";
 import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actions-button.js";
+import { DRAWN_KINDS, SIDE_PANEL_TAB_KIND } from "../tasks/side-panel-tab-kinds.js";
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
 import { ManagerMark, TaskKey } from "../tasks/task-standing.js";
+import { isOverviewTab } from "../tasks/task-tab-model.js";
 import {
   type AgentsControl,
   type HeldPeople,
@@ -225,14 +227,9 @@ import { anyChoiceOf } from "../tasks/use-inbox-listing.js";
 import { type InboxSearch, useInboxSearch } from "../tasks/use-inbox-search.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
-import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { type MessageSearchRead, useMessageSearch } from "../tasks/use-message-search.js";
 import { useServiceTaskSearch } from "../tasks/use-service-task-search.js";
-import {
-  DRAWN_KINDS,
-  SIDE_PANEL_TAB_KIND,
-  type SidePanelControl,
-} from "../tasks/use-side-panel.js";
+import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
 import { type ReadMarks, useReadMarks } from "../tasks/use-task-looks.js";
 import { useTaskOrigin } from "../tasks/use-task-origin.js";

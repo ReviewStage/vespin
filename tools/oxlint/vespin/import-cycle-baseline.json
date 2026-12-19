@@ -118,12 +118,6 @@
     "packages/panel/src/tasks/pull-request-people.tsx"
   ],
   "packages/panel/src/tasks/pull-request-people.tsx": ["packages/panel/src/actor-ref.tsx"],
-  "packages/panel/src/tasks/strip-tab-kinds.ts": [
-    "packages/panel/src/tasks/tab-look.tsx",
-    "packages/panel/src/tasks/use-main-tabs.ts",
-    "packages/panel/src/tasks/use-side-panel.ts"
-  ],
-  "packages/panel/src/tasks/tab-look.tsx": ["packages/panel/src/tasks/use-side-panel.ts"],
   "packages/panel/src/tasks/task-mentions.tsx": ["packages/panel/src/tasks/mention-chip.tsx"],
   "packages/panel/src/tasks/task-standing.tsx": [
     "packages/panel/src/actor-ref.tsx",
@@ -139,7 +133,5 @@
     "packages/panel/src/tasks/mention-chip.tsx",
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
-  "packages/panel/src/tasks/use-main-tabs.ts": ["packages/panel/src/tasks/strip-tab-kinds.ts"],
-  "packages/panel/src/tasks/use-side-panel.ts": ["packages/panel/src/tasks/strip-tab-kinds.ts"],
   "packages/panel/src/tasks/workspace-machines.tsx": ["packages/panel/src/actor-ref.tsx"]
 }
