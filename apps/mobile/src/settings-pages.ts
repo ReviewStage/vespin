@@ -16,6 +16,7 @@ import {
   SETTINGS_VIEW,
   type SettingsView,
   settingsPageFormerTitles,
+  TOUCH_GIT_FIELDS,
   TOUCH_PREFERENCE_FIELDS,
 } from "@repo/settings/settings-views";
 import { GLYPH, type Glyph } from "@repo/ui-native";
@@ -35,6 +36,8 @@ import { SETTINGS_ROUTE, type SettingsRoute } from "./settings-button.js";
 const PREFERENCES_WORDS = Object.values(TOUCH_PREFERENCE_FIELDS).flatMap((fields) =>
   fields.flatMap((field) => settingLabel(field) ?? []),
 );
+
+const GIT_WORDS = TOUCH_GIT_FIELDS.flatMap((field) => settingLabel(field) ?? []);
 
 const ABOUT_WORDS = ["Version", "What's new", "Help", FEEDBACK_WORDS.TITLE, "Email us"];
 
@@ -77,6 +80,12 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
     words: PREFERENCES_WORDS,
     testId: "settings-preferences",
   },
+  [SETTINGS_VIEW.GIT]: {
+    route: SETTINGS_ROUTE.GIT,
+    symbol: GLYPH.BRANCH,
+    words: GIT_WORDS,
+    testId: "settings-git",
+  },
   [SETTINGS_VIEW.AGENTS]: {
     route: SETTINGS_ROUTE.AGENTS,
     symbol: GLYPH.AGENT,
@@ -118,6 +127,12 @@ const NEEDS_WORKSPACE: ReadonlySet<SettingsView> = new Set([
   SETTINGS_VIEW.ENVIRONMENT,
   SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.SKILLS,
+]);
+
+const SIGNED_IN_PAGES: ReadonlySet<SettingsView> = new Set([
+  SETTINGS_VIEW.ACCOUNT,
+  SETTINGS_VIEW.PREFERENCES,
+  SETTINGS_VIEW.GIT,
 ]);
 
 export function phonePage(view: SettingsView): PhonePage | undefined {
@@ -175,8 +190,7 @@ export function useFoundSettingsPages(tokens: readonly string[], active: boolean
     (chosen !== undefined || !NEEDS_WORKSPACE.has(view)) &&
     (view !== SETTINGS_VIEW.BILLING || billing) &&
     (view !== SETTINGS_VIEW.THIS_MAC || notificationsShown) &&
-    ((view !== SETTINGS_VIEW.ACCOUNT && view !== SETTINGS_VIEW.PREFERENCES) ||
-      signedIn !== undefined);
+    (!SIGNED_IN_PAGES.has(view) || signedIn !== undefined);
 
   const groups = foundDeviceSettingsGroups({
     stands,

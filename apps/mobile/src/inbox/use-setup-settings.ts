@@ -11,6 +11,7 @@ import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
   SETTINGS_VIEW,
   type SettingsView,
+  TOUCH_GIT_FIELDS,
   TOUCH_PREFERENCE_FIELDS,
 } from "@repo/settings/settings-views";
 import { useQuery } from "@tanstack/react-query";
@@ -24,9 +25,10 @@ import { phonePage } from "../settings-pages.js";
 
 const NO_WORKSPACES: readonly Workspace[] = [];
 
-const PHONE_PREFERENCES: ReadonlySet<string> = new Set(
-  Object.values(TOUCH_PREFERENCE_FIELDS).flat(),
-);
+const PHONE_ROWS: Partial<Record<SettingsView, ReadonlySet<string>>> = {
+  [SETTINGS_VIEW.PREFERENCES]: new Set(Object.values(TOUCH_PREFERENCE_FIELDS).flat()),
+  [SETTINGS_VIEW.GIT]: new Set(TOUCH_GIT_FIELDS),
+};
 
 const WEB_ONLY_ROWS: ReadonlySet<string> = new Set([
   SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
@@ -39,11 +41,9 @@ const WEB_ONLY_ROWS: ReadonlySet<string> = new Set([
 function drawnOnPhone(page: SettingsView, key: string, anchor: string | undefined): boolean {
   if (WEB_ONLY_ROWS.has(key) || (anchor !== undefined && WEB_ONLY_ROWS.has(anchor))) return false;
 
-  return (
-    page !== SETTINGS_VIEW.PREFERENCES ||
-    PHONE_PREFERENCES.has(key) ||
-    (anchor !== undefined && PHONE_PREFERENCES.has(anchor))
-  );
+  const rows = PHONE_ROWS[page];
+
+  return rows === undefined || rows.has(key) || (anchor !== undefined && rows.has(anchor));
 }
 
 interface SetupDestined {

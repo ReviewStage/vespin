@@ -128,6 +128,10 @@ const PROFILE_FEATURE = {
     surface: "Settings: Preferences",
     entry: "packages/panel/src/settings/preferences-page.tsx",
   },
+  [RUN_PROFILE.SETTINGS_GIT]: {
+    surface: "Settings: Git",
+    entry: "packages/panel/src/settings/git-page.tsx",
+  },
   [RUN_PROFILE.SETTINGS_WORKSPACE]: {
     surface: "Settings: Workspace",
     entry: "packages/panel/src/settings/workspace-page.tsx",

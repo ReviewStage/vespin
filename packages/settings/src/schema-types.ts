@@ -8,6 +8,7 @@ import type { SoundWhen } from "./sound-when.js";
 export const SETTINGS_PAGE = {
   ACCOUNT: "account",
   PREFERENCES: "preferences",
+  GIT: "git",
   APPEARANCE: "appearance",
   SHORTCUTS: "shortcuts",
   MEMORY: "memory",

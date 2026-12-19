@@ -157,6 +157,7 @@ export const RUN_PROFILE = {
   AGENT_PAGE: "agent-page",
   SETTINGS_ACCOUNT: "settings-account",
   SETTINGS_PREFERENCES: "settings-preferences",
+  SETTINGS_GIT: "settings-git",
   SETTINGS_WORKSPACE: "settings-workspace",
   SETTINGS_AGENTS: "settings-agents",
   SETTINGS_HOSTS: "settings-hosts",

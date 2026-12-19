@@ -31,6 +31,7 @@ interface SettingsPage {
 const SETTINGS_PAGE_ICON = {
   [SETTINGS_VIEW.ACCOUNT]: <GLYPH.PERSON />,
   [SETTINGS_VIEW.PREFERENCES]: <SlidersHorizontalIcon />,
+  [SETTINGS_VIEW.GIT]: <GLYPH.BRANCH />,
   [SETTINGS_VIEW.WORKSPACE]: <GLYPH.PEOPLE />,
   [SETTINGS_VIEW.USAGE]: <ChartColumnIcon />,
   [SETTINGS_VIEW.BILLING]: <CreditCardIcon />,

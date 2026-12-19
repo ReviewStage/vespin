@@ -65,6 +65,7 @@ export {
 export {
   GITHUB_WAKE,
   GITHUB_WAKE_LIST,
+  GITHUB_WAKES_LABEL,
   type GitHubWake,
   githubWakesOffFrom,
   githubWakesOffWith,
