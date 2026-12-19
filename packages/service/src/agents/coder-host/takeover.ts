@@ -529,7 +529,7 @@ const replayFitterOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   files: readonly AgentAttachment[],
 ): Effect.fn.Return<ReplayFitter, never, DatabaseServices | ModelCatalog> {
   const catalog = yield* ModelCatalog;
-  const offered = yield* catalog.read.pipe(Effect.orElseSucceed(() => []));
+  const offered = yield* catalog.read;
 
   const windowTokens = contextWindowOf(
     offered,
