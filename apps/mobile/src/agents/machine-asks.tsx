@@ -34,7 +34,13 @@ function heldMachineNames(accountId: string) {
     );
 }
 
-export function MachineAsks({ signedIn }: { readonly signedIn: boolean }) {
+export function MachineAsks({
+  signedIn,
+  onShown,
+}: {
+  readonly signedIn: boolean;
+  readonly onShown: (shown: boolean) => void;
+}) {
   const acts = useHostActs();
   const write = useWrite();
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
@@ -59,6 +65,10 @@ export function MachineAsks({ signedIn }: { readonly signedIn: boolean }) {
     asks.find((ask) => !ask.lapsed && ask.expiresAt > Date.now());
 
   useEffect(() => setOpened(shown?.id), [shown?.id]);
+
+  const asking = shown !== undefined;
+
+  useEffect(() => onShown(asking), [asking, onShown]);
 
   const app = shown !== undefined && "app" in shown.subject ? shown.subject.app : undefined;
 

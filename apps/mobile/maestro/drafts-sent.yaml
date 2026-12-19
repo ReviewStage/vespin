@@ -34,7 +34,7 @@ env:
       - tapOn:
           id: "home-tile-drafts"
       - extendedWaitUntil:
-          visible: "Drafts & sent"
+          visible: "Sent"
           timeout: 15000
       - assertVisible: "Update the onboarding guide.*"
       - assertVisible: "Group the iOS crash reports.*"
@@ -49,7 +49,7 @@ env:
       - tapOn:
           id: "BackButton"
       - extendedWaitUntil:
-          visible: "Drafts & sent"
+          visible: "Sent"
           timeout: 15000
       - tapOn: "Sent"
       - extendedWaitUntil:
