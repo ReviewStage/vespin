@@ -1,4 +1,3 @@
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
@@ -41,7 +40,6 @@ const DICTATION_NOTE = {
   MICROPHONE_FAILED: "The microphone could not be opened.",
   NO_WORDS: "No words were heard.",
   FAILED: "The recording could not be transcribed. Try again.",
-  OPENAI_KEY_MISSING: "Add an OpenAI API key in Settings",
 } as const;
 
 const SAMPLE_RATE = 16_000;
@@ -146,9 +144,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
         micFailed: DICTATION_NOTE.MICROPHONE_FAILED,
         noWords: DICTATION_NOTE.NO_WORDS,
         failed: DICTATION_NOTE.FAILED,
-        keyMissing: DICTATION_NOTE.OPENAI_KEY_MISSING,
       },
-      isKeyMissing: (failure) => failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING,
       dropClip,
       transcribe: async (uri, durationMs) => {
         const audio = await new File(uri).base64();

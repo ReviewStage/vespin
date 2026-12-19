@@ -22,7 +22,6 @@ import {
   riseAboveEnd,
   useMenu,
 } from "@repo/ui";
-import { OPENAI_KEY_MISSING_NOTE } from "@repo/ui/microphone-access";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -648,7 +647,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
             press: OVERFLOW_PRESS.DICTATE,
             entries: [
               {
-                label: dictation.keyMissing ? OPENAI_KEY_MISSING_NOTE : BOX_WORDS.DICTATE,
+                label: BOX_WORDS.DICTATE,
                 icon: <MicrophoneIcon />,
                 disabled: held || module === undefined,
                 onSelect: dictation.start,
@@ -701,11 +700,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
           <ComposerActions>
             {actions}
             {dictates ? (
-              <DictateButton
-                keyMissing={dictation.keyMissing}
-                onStart={dictateStart}
-                disabled={held || module === undefined}
-              />
+              <DictateButton onStart={dictateStart} disabled={held || module === undefined} />
             ) : null}
             {call}
             <BoxMore card={box.frame} offers={offers} />
