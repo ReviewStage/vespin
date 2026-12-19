@@ -77,4 +77,4 @@ If the agent posts again on a settled thread, it opens back up.
 
 ## Notifications
 
-On the Mac and the web, turn on **Show a notification** or **Sounds** in **Settings › Preferences › Notifications**. On iPhone, threads waiting on you arrive as notifications you can answer from. For Slack, see [Slack](/docs/slack).
+On the Mac and the web, turn on **Desktop notifications** or **Sounds** in **Settings › Preferences › Notifications**. On iPhone, threads waiting on you arrive as notifications you can answer from. For Slack, see [Slack](/docs/slack).

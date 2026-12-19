@@ -505,7 +505,7 @@ export const APP_SETTING_SCHEMA = {
   turnNotifications: accountToggleSetting({
     field: "turnNotifications",
     id: APP_SETTING_ID.TURN_NOTIFICATIONS,
-    label: "Show a notification",
+    label: "Desktop notifications",
     default: false,
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
