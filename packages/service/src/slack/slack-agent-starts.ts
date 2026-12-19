@@ -792,8 +792,8 @@ const MANAGER_OVERHEARD =
   "Where it is for you, react `eyes` on it first, or `+1` for an acknowledgment with nothing new to add, and answer only where you add something.";
 
 const MANAGER_OTHER_BOTS =
-  "Another Slack bot in the thread often ignores messages from bots, and its replies never reach you. " +
-  "Where it should act, tell the person plainly, once, to ask it directly, rather than asking it yourself, waiting on it, or asking again.";
+  "Where you want another Slack bot in the thread to act, never ask it yourself: it often ignores messages from bots, and its replies never reach you. " +
+  "Tell the person plainly, once, to ask it directly, rather than waiting on it or asking again; where they already asked it, that exchange is theirs.";
 
 function managerReplyPlace(chatRoot: string): string {
   return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there. For longer work, post one short \`${AGENT_TOOL.SEND_TO_USER}\` line there as you take it on and leave it as sent, then post the result as a new \`${AGENT_TOOL.SEND_TO_USER}\` reply once done.`;
