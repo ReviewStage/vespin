@@ -216,7 +216,11 @@ export function isPreferenceSettingKey(key: string): key is AccountPreferenceFie
 }
 
 export function settingValueLabel(key: string, value: SettingValue): string {
-  if (isToggle(value)) return value ? TOGGLE_WORDS.ON : TOGGLE_WORDS.OFF;
+  if (isToggle(value)) {
+    const offered = BY_KEY.get(key)?.options?.find((each) => each.value === String(value));
+
+    return offered?.label ?? (value ? TOGGLE_WORDS.ON : TOGGLE_WORDS.OFF);
+  }
 
   if (key === SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX && isCount(value)) {
     return sandboxSizeWords(value);

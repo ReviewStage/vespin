@@ -216,10 +216,10 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
     input.capabilities.includes(HOST_CAPABILITY.MICROPHONE)
       ? {
           id: SETTINGS_SEARCH_ROW.MICROPHONE,
-          label: "Microphone",
+          label: "Microphone access",
           page: SETTINGS_VIEW.THIS_MAC,
           haystack: [
-            "Microphone",
+            "Microphone access",
             "permission access allow privacy system settings dictation dictate",
           ],
         }

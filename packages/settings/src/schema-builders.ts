@@ -256,3 +256,48 @@ export function choiceSetting<
     analytics: { value: choiceAnalytics },
   };
 }
+
+interface BooleanChoiceOption {
+  readonly label: string;
+  readonly hint?: string | undefined;
+}
+
+export function booleanChoiceSetting<Field extends string, Id extends AppSettingId>(
+  spec: ToggleSpec<Field, Id> & {
+    on: BooleanChoiceOption;
+    off: BooleanChoiceOption;
+  },
+): AppSettingSchemaEntry<Field, boolean, Id, boolean> {
+  const tokenOf = (value: boolean | undefined): string => String(value ?? spec.default);
+
+  const optionOf = (value: boolean): SettingOption => {
+    const option = value ? spec.on : spec.off;
+
+    return {
+      value: tokenOf(value),
+      label: option.label,
+      ...(option.hint === undefined ? undefined : { hint: option.hint }),
+    };
+  };
+
+  const byToken: Map<string, boolean> = new Map([
+    [tokenOf(true), true],
+    [tokenOf(false), false],
+  ]);
+
+  return {
+    ...rowEntry(spec, APP_SETTING_KIND.CHOICE, (settings) => {
+      const stored = settings(spec.field);
+
+      return tokenOf(Predicate.isBoolean(stored) ? stored : undefined);
+    }),
+    default: spec.default,
+    guard: boolean(spec.default),
+    control: {
+      value: tokenOf,
+      options: () => [optionOf(true), optionOf(false)],
+      stored: (token) => byToken.get(token),
+    },
+    analytics: { value: toggleAnalytics },
+  };
+}
