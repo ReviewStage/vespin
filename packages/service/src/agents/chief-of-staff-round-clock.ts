@@ -115,6 +115,56 @@ export function chiefOfStaffRoundsArmed(
   return loggedAs("armed", armedAll(userId));
 }
 
+export type RoundsSettingChange = Partial<Pick<RoundState, "mode" | "pausedUntil">>;
+
+const rebooked = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  setting: RoundsSettingChange,
+): Effect.fn.Return<Option.Option<RoundState>, StoreFailure, DatabaseServices> {
+  if (!isServingChief(yield* readAgent(userId, agentId)) || !(yield* roundsOn(userId))) {
+    return yield* writeRoundState(userId, agentId, setting);
+  }
+
+  const standing = yield* readRoundState(userId, agentId);
+  const now = yield* Clock.currentTimeMillis;
+  const timeZone = yield* roundsZoneOf(userId);
+
+  const round = {
+    mode:
+      setting.mode ??
+      Option.match(standing, { onNone: () => ROUNDS_MODE.DYNAMIC, onSome: (each) => each.mode }),
+    pausedUntil:
+      setting.pausedUntil === undefined
+        ? Option.getOrNull(Option.flatMapNullishOr(standing, (each) => each.pausedUntil))
+        : setting.pausedUntil,
+  };
+
+  const day = roundsDayOf(now, timeZone);
+
+  return yield* writeRoundState(userId, agentId, {
+    ...setting,
+    nextRoundAt: bookedAfter(round, {
+      now,
+      timeZone,
+      quietStreak: Option.match(standing, { onNone: () => 0, onSome: (each) => each.quietStreak }),
+      roundsToday: Option.match(standing, {
+        onNone: () => 0,
+        onSome: (each) => roundsTodayOf(each, day),
+      }),
+      moving: false,
+    }),
+  });
+});
+
+export function chiefOfStaffRoundRebooked(
+  userId: string,
+  agentId: string,
+  setting: RoundsSettingChange,
+): Effect.Effect<Option.Option<RoundState>, StoreFailure, DatabaseServices> {
+  return rebooked(userId, agentId, setting);
+}
+
 const MOVED_BY = {
   WORK: "work",
   TASK_STATUS: "task-status",

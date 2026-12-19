@@ -6,12 +6,14 @@ import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { stampMessaged, stampPresence } from "@repo/database/models/presence-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { getTestDB, openAccount, openChiefOfStaff, openWorkspace } from "@repo/database/testing";
+import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  chiefOfStaffRoundRebooked,
   chiefOfStaffRoundsArmed,
   chiefOfStaffRoundsMemberMessaged,
   ROUNDS_WELCOME_BACK,
@@ -248,6 +250,34 @@ it.layer(services)("a Chief of Staff's rounds", (it) => {
           expect(yield* bookedOf(member)).toBe("2026-12-22T16:45:00.000Z");
         }),
       ),
+  );
+
+  it.effect("rebook on a setting change: mornings only, a pause, and off", () =>
+    withSteers(() =>
+      Effect.gen(function* () {
+        const member = yield* memberWithRounds();
+        yield* TestClock.setTime(at("2026-12-14T15:00:00Z"));
+
+        const booked = (setting: Parameters<typeof chiefOfStaffRoundRebooked>[2]) =>
+          Effect.map(chiefOfStaffRoundRebooked(member.userId, member.chief.id, setting), (round) =>
+            Option.map(round, (state) => state.nextRoundAt?.toISOString() ?? null),
+          );
+
+        expect([
+          yield* booked({ mode: ROUNDS_MODE.MORNINGS }),
+          yield* booked({ mode: ROUNDS_MODE.DYNAMIC }),
+          yield* booked({ pausedUntil: new Date(at("2026-12-16T05:00:00Z")) }),
+          yield* booked({ pausedUntil: null }),
+          yield* booked({ mode: ROUNDS_MODE.OFF }),
+        ]).toEqual([
+          Option.some("2026-12-15T13:00:00.000Z"),
+          Option.some("2026-12-14T18:30:00.000Z"),
+          Option.some("2026-12-16T13:00:00.000Z"),
+          Option.some("2026-12-14T18:30:00.000Z"),
+          Option.some(null),
+        ]);
+      }),
+    ),
   );
 
   it.effect("book nothing and say nothing for a member whose experiment is off", () =>
