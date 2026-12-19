@@ -57,6 +57,9 @@ describe("nextRoundAt", () => {
     expect(next(clock("2026-12-14T13:00:00Z", { roundsToday: 0 }))).toEqual(
       Option.some("2026-12-14T13:00:00.000Z"),
     );
+    expect(next(clock("2026-12-14T13:00:00Z", { moving: false }))).toEqual(
+      Option.some("2026-12-14T16:30:00.000Z"),
+    );
     expect(next(clock("2026-12-18T23:30:00Z"))).toEqual(Option.some("2026-12-21T13:00:00.000Z"));
     expect(next(clock("2026-12-19T15:00:00Z"))).toEqual(Option.some("2026-12-21T13:00:00.000Z"));
   });
