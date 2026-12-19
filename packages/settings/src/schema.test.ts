@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import { HOST_CAPABILITY } from "./capabilities.js";
+import { KEEP_AWAKE, type KeepAwake } from "./keep-awake.js";
 import { SETTING_SECTION, SETTINGS_PAGE } from "./schema.js";
 import {
   describedSettings,
@@ -66,5 +68,45 @@ test("the Sounds switch reads either sound value as on, and turning it on plays 
   );
   expect(turns && settingFromOption("soundWhen", turns.off, rowsInput(SOUND_WHEN.ALWAYS))).toBe(
     SOUND_WHEN.OFF,
+  );
+});
+
+test("the keep-awake switch reads every value but never as on, and writes working or never", () => {
+  const rowsInput = (keepAwake: KeepAwake | undefined): SettingsRowsInput => ({
+    settings: settingsView({ keepAwake }),
+    accountDrawn: true,
+    capabilities: [HOST_CAPABILITY.DESKTOP_APP],
+  });
+
+  const switchOf = (keepAwake: KeepAwake | undefined) => {
+    const row = settingRowsForPage(
+      SETTINGS_PAGE.THIS_MAC,
+      SETTING_SECTION.MAIN,
+      rowsInput(keepAwake),
+    ).find((candidate) => candidate.field === "keepAwake");
+
+    return { value: row?.control?.value, turns: row?.control?.switch };
+  };
+
+  const on = (keepAwake: KeepAwake | undefined) => {
+    const { value, turns } = switchOf(keepAwake);
+
+    return value !== turns?.off;
+  };
+
+  expect([undefined, KEEP_AWAKE.NEVER, KEEP_AWAKE.WORKING, KEEP_AWAKE.PLUGGED_IN].map(on)).toEqual([
+    true,
+    false,
+    true,
+    true,
+  ]);
+
+  const turns = switchOf(KEEP_AWAKE.NEVER).turns;
+
+  expect(turns && settingFromOption("keepAwake", turns.on, rowsInput(KEEP_AWAKE.NEVER))).toBe(
+    KEEP_AWAKE.WORKING,
+  );
+  expect(turns && settingFromOption("keepAwake", turns.off, rowsInput(KEEP_AWAKE.PLUGGED_IN))).toBe(
+    KEEP_AWAKE.NEVER,
   );
 });

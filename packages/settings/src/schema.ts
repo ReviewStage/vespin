@@ -48,6 +48,7 @@ import { isGitHubWakesOffJson } from "./github-wakes.js";
 import { isIntrosSeenJson } from "./intros.js";
 import {
   isKeepAwake,
+  KEEP_AWAKE,
   KEEP_AWAKE_DEFAULT,
   KEEP_AWAKE_DETAIL,
   KEEP_AWAKE_LABEL,
@@ -283,6 +284,7 @@ export const APP_SETTING_SCHEMA = {
     values: KEEP_AWAKE_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => KEEP_AWAKE_OPTION_LABEL[choice],
+    switch: { on: KEEP_AWAKE.WORKING, off: KEEP_AWAKE.NEVER },
     guard: (value: UnparsedWireValue) => optional(value, isKeepAwake),
     default: KEEP_AWAKE_DEFAULT,
     page: SETTINGS_PAGE.THIS_MAC,

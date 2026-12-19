@@ -13,7 +13,7 @@ export const KEEP_AWAKE_LIST: readonly KeepAwake[] = Object.values(KEEP_AWAKE);
 
 export const KEEP_AWAKE_DEFAULT: KeepAwake = KEEP_AWAKE.WORKING;
 
-export const KEEP_AWAKE_LABEL = "Keep this Mac awake";
+export const KEEP_AWAKE_LABEL = "Keep this Mac awake while agents are running";
 
 export const KEEP_AWAKE_OPTION_LABEL = {
   [KEEP_AWAKE.NEVER]: "Never",
