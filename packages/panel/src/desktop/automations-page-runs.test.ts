@@ -222,6 +222,67 @@ test("a workspace's earlier runs that could not be read say so under the runs wi
   );
 });
 
+test("Back from a run opened under Failed lands on the runs with Failed still chosen", async () => {
+  const digest = automation(2, { name: "Morning digest" });
+  world.workspaceRuns = [
+    {
+      id: "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      firing: { kind: AUTOMATION_FIRING.MANUAL },
+      status: AUTOMATION_RUN_STATUS.SKIPPED,
+      reason: null,
+      agent: null,
+      firedAt: 2,
+      settledAt: 3,
+      automation: { id: digest.id, name: digest.name },
+    },
+    {
+      id: "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+      firing: { kind: AUTOMATION_FIRING.MANUAL },
+      status: AUTOMATION_RUN_STATUS.FAILED,
+      reason: null,
+      agent: null,
+      firedAt: 1,
+      settledAt: 2,
+      automation: { id: SWEEP.id, name: SWEEP.name },
+    },
+  ];
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.RUNS });
+  await settle();
+
+  const shown = () => [
+    ...page.querySelectorAll<HTMLElement>("[aria-label='Runs shown'] [role=radio]"),
+  ];
+
+  const chosen = () =>
+    shown().find((each) => each.getAttribute("aria-checked") === "true")?.textContent;
+
+  const rows = () =>
+    [...page.querySelectorAll("[aria-label='Runs'] .ui-list-row-lead")].map(
+      (lead) => lead.textContent,
+    );
+
+  act(() =>
+    shown()
+      .find((each) => each.textContent?.startsWith("Failed"))
+      ?.click(),
+  );
+  await settle();
+  const picked = { chosen: chosen(), rows: rows() };
+
+  act(() => page.querySelector<HTMLElement>("[aria-label='Runs'] .ui-list-row button")?.click());
+  await settle();
+  const left = world.windowPath().endsWith(`/automation/${SWEEP.id}`);
+
+  act(() => world.back());
+  await settle();
+
+  expect({ picked, left, back: { chosen: chosen(), rows: rows() } }).toEqual({
+    picked: { chosen: "Failed1", rows: [SWEEP.name] },
+    left: true,
+    back: { chosen: "Failed1", rows: [SWEEP.name] },
+  });
+});
+
 test("webhook curl snippet includes live secret only during reveal wrapped in ReplayPrivate and falls back to placeholder", async () => {
   const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
   await settle();

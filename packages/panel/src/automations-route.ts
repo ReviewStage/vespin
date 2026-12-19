@@ -1,3 +1,4 @@
+import { RUNS_SHOWN, type RunsShown } from "@repo/features/automation-list-model";
 import { AUTOMATION_PRESET, type AutomationPresetName } from "@repo/features/automation-presets";
 import { type NavigateOptions, useNavigate, useRouter } from "@tanstack/react-router";
 import { useMemo } from "react";
@@ -58,6 +59,10 @@ function presetOf(named: string | undefined): AutomationPresetName | undefined {
   return Object.values(AUTOMATION_PRESET).find((preset) => preset === named);
 }
 
+function shownOf(named: string | undefined): RunsShown | undefined {
+  return Object.values(RUNS_SHOWN).find((shown) => shown === named);
+}
+
 function placeOf(
   leaf: string | undefined,
   params: Readonly<Record<string, string | undefined>>,
@@ -84,6 +89,15 @@ function placeOf(
     };
   }
 
+  if (page.kind === AUTOMATIONS_PAGE.RUNS) {
+    const shown = shownOf(search.shown);
+
+    return {
+      place: { kind: page.kind, ...(shown === undefined ? undefined : { shown }) },
+      runs: false,
+    };
+  }
+
   if (page.kind !== AUTOMATIONS_PAGE.EDIT) return { place: { kind: page.kind }, runs: false };
 
   if (automationId === undefined) return undefined;
@@ -101,7 +115,11 @@ function navigationTo(to: AutomationsPlace, workspace: string): NavigateOptions 
     case AUTOMATIONS_PAGE.LIST:
       return { to: "/$workspace/automations", params: { workspace } };
     case AUTOMATIONS_PAGE.RUNS:
-      return { to: "/$workspace/automations/runs", params: { workspace } };
+      return {
+        to: "/$workspace/automations/runs",
+        params: { workspace },
+        search: to.shown === undefined || to.shown === RUNS_SHOWN.ALL ? {} : { shown: to.shown },
+      };
     case AUTOMATIONS_PAGE.NEW:
       return {
         to: "/$workspace/automations/new",
