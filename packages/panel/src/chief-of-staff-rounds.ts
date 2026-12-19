@@ -32,8 +32,21 @@ export function useRoundsOn(): boolean {
   return useAppStateSlice(SELECT_ROUNDS) === true;
 }
 
-export function useRounds(agentId: string, wanted: boolean): RoundsStanding | undefined {
-  return standingOf(useQuery(roundsQuery(agentId, wanted)).data);
+export interface RoundsRead {
+  readonly standing: RoundsStanding | undefined;
+  readonly failed: boolean;
+  readonly retry: () => void;
+}
+
+export function useRounds(agentId: string, wanted: boolean): RoundsRead {
+  const read = useQuery(roundsQuery(agentId, wanted));
+  const standing = standingOf(read.data);
+
+  return {
+    standing,
+    failed: read.isError || (read.data !== undefined && standing === undefined),
+    retry: () => void read.refetch(),
+  };
 }
 
 export function useChangeRounds(agentId: string) {

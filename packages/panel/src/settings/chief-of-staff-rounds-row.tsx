@@ -6,9 +6,18 @@ import {
   roundsHeadLine,
 } from "@repo/features/chief-of-staff-rounds-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { BUTTON_VARIANT, Button, CHOICE_BAR_LOOK, ChoiceBar, Inline, SettingsRow } from "@repo/ui";
+import {
+  BUTTON_VARIANT,
+  Button,
+  CHOICE_BAR_LOOK,
+  ChoiceBar,
+  ErrorState,
+  Inline,
+  SettingsRow,
+  Spinner,
+} from "@repo/ui";
 import { useChangeRounds, useRounds, useRoundsOn } from "../chief-of-staff-rounds.js";
-import { refusedShown } from "../failure-report.js";
+import { readFailedShown, refusedShown } from "../failure-report.js";
 
 export function ChiefOfStaffRoundsRow({
   agentId,
@@ -18,14 +27,36 @@ export function ChiefOfStaffRoundsRow({
   ownChief: boolean;
 }): React.JSX.Element | null {
   const shown = useRoundsOn() && ownChief;
-  const rounds = useRounds(agentId, shown);
+  const read = useRounds(agentId, shown);
   const change = useChangeRounds(agentId);
 
   if (!shown) return null;
-  const mode = rounds?.mode ?? ROUNDS_MODE.DYNAMIC;
+  const rounds = read.standing;
+
+  if (rounds === undefined) {
+    return (
+      <SettingsRow label={ROUNDS_WORDS.LABEL} description={ROUNDS_WORDS.LINE}>
+        {() =>
+          read.failed ? (
+            <ErrorState
+              failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, undefined)}
+              onRetry={read.retry}
+            >
+              {ROUNDS_WORDS.READ_FAILED}
+            </ErrorState>
+          ) : (
+            <Spinner label={ROUNDS_WORDS.READING} />
+          )
+        }
+      </SettingsRow>
+    );
+  }
+
+  const mode = rounds.mode;
   const now = Date.now();
-  const paused = (rounds?.pausedUntil ?? 0) > now;
-  const line = rounds === undefined ? undefined : roundsHeadLine(rounds, now);
+  const paused = (rounds.pausedUntil ?? 0) > now;
+  const line = roundsHeadLine(rounds, now);
+  const busy = change.isPending;
 
   return (
     <SettingsRow
@@ -41,8 +72,9 @@ export function ChiefOfStaffRoundsRow({
           {mode === ROUNDS_MODE.OFF ? null : (
             <Button
               variant={BUTTON_VARIANT.OUTLINE}
-              busy={change.isPending && change.variables?.paused !== undefined}
+              busy={busy && change.variables?.paused !== undefined}
               busyLabel={ROUNDS_WORDS.SAVING}
+              disabled={busy}
               onClick={() => change.mutate({ paused: !paused })}
             >
               {paused ? ROUNDS_WORDS.RESUME : ROUNDS_WORDS.PAUSE}
@@ -53,6 +85,7 @@ export function ChiefOfStaffRoundsRow({
             items={ROUNDS_MODES_SHOWN.map((value) => ({ value, label: ROUNDS_MODE_WORD[value] }))}
             value={mode}
             look={CHOICE_BAR_LOOK.SEGMENTED}
+            disabled={busy}
             onChange={(picked: RoundsMode) => change.mutate({ mode: picked })}
           />
         </Inline>

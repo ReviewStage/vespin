@@ -329,7 +329,7 @@ function OwnAgentHead({
   const ownChief = isOwnChiefOfStaff(agent, tasks.me);
 
   const roundsShown = useRoundsOn() && ownChief;
-  const rounds = useRounds(agent.id, roundsShown);
+  const rounds = useRounds(agent.id, roundsShown).standing;
 
   const roundsLine =
     roundsShown && rounds !== undefined ? roundsHeadLine(rounds, Date.now()) : undefined;

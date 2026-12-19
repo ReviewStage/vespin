@@ -5,10 +5,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const ROUNDS_WORDS = {
   LABEL: "Rounds",
-  LINE: "When your Chief of Staff looks over your work on its own, weekdays from 8 AM to 7 PM.",
+  LINE: "When it looks over your work on its own, weekdays 8 AM to 7 PM.",
   PAUSE: "Pause until tomorrow",
   RESUME: "Resume",
   SAVING: "Saving",
+  READING: "Loading your rounds",
+  READ_FAILED: "Couldn't load your rounds.",
   PAUSED_TOMORROW: "Paused until tomorrow",
   WRITE_FAILED: "Your rounds were not changed.",
 } as const;

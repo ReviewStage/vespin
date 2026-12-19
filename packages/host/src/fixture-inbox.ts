@@ -7083,11 +7083,16 @@ function fixtureRoundAt(): number {
   return new Date().setHours(ROUNDS_HOUR, ROUNDS_MINUTE, 0, 0);
 }
 
-function fixturePauseEnds(): number {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
+const WEEKEND_DAYS: ReadonlySet<number> = new Set([0, 6]);
 
-  return tomorrow.setHours(8, 0, 0, 0);
+function fixturePauseEnds(): number {
+  const morning = new Date();
+
+  do {
+    morning.setDate(morning.getDate() + 1);
+  } while (WEEKEND_DAYS.has(morning.getDay()));
+
+  return morning.setHours(8, 0, 0, 0);
 }
 
 let fixtureRounds: ChiefOfStaffRoundsAnswer = { mode: ROUNDS_MODE.DYNAMIC };
