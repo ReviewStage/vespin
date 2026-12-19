@@ -1,13 +1,14 @@
 import { spendDictationMeter } from "@repo/database/models/quota";
 import { base64Bytes } from "@repo/features/agent-wire";
 import { DICTATION_AUDIO, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
-import { Clock, Effect } from "effect";
-import { openAiKeyMiddleware } from "../accounts/openai-key-middleware.js";
+import { Cause, Clock, Effect, ErrorReporter, Option } from "effect";
 import { dictationDurationOf, recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
-import { transcribeClip } from "./transcription.js";
+import { vespinVoiceKey } from "../voice/voice-key.js";
+import { type TranscriptionFailed, transcribeClip } from "./transcription.js";
 
 const MS_PER_SECOND = 1_000;
 
@@ -15,14 +16,28 @@ export interface DictationProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
+function isIncident(status: number | undefined): boolean {
+  return (
+    status === HOSTED_HTTP_STATUS.UNAUTHORIZED ||
+    status === HOSTED_HTTP_STATUS.FORBIDDEN ||
+    (status !== undefined && status >= HOSTED_HTTP_STATUS.INTERNAL_ERROR)
+  );
+}
+
+function logTranscriptionFailure(failed: TranscriptionFailed): Effect.Effect<void> {
+  const said = `The transcription failed with status ${failed.status ?? "none"}`;
+
+  if (!isIncident(failed.status)) return Effect.logWarning(said);
+
+  return Effect.andThen(Effect.logError(said), ErrorReporter.report(Cause.fail(failed)));
+}
+
 function clipBytes(base64: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(Buffer.from(base64, "base64"));
 }
 
 export function dictationProcedures(seams: DictationProcedureSeams) {
-  const dictation = hosted.dictation
-    .use(accountMiddleware(seams.resolveUserId))
-    .use(openAiKeyMiddleware);
+  const dictation = hosted.dictation.use(accountMiddleware(seams.resolveUserId));
 
   return {
     transcribe: dictation.transcribe.effect(function* ({ input, context }) {
@@ -35,15 +50,21 @@ export function dictationProcedures(seams: DictationProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.REQUEST_TOO_LARGE);
       }
 
+      const key = yield* vespinVoiceKey;
+
+      if (Option.isNone(key)) {
+        yield* Effect.logWarning("a dictation was refused: VOICE_OPENAI_API_KEY is not set");
+
+        return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+      }
+
       const transcribed = yield* transcribeClip({
-        key: context.openAiKey,
+        key: key.value,
         audio: clipBytes(audio),
         audioType,
         keywords,
       }).pipe(
-        Effect.tapError((failed) =>
-          Effect.logWarning(`The transcription failed with status ${failed.status ?? "none"}`),
-        ),
+        Effect.tapError(logTranscriptionFailure),
         Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
       );
 
