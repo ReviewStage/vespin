@@ -48,7 +48,6 @@ function NotificationsRow(): React.JSX.Element {
       standing={
         status === NOTIFICATIONS_STATUS.ON ? PERMISSION_STANDING.ALLOWED : PERMISSION_STANDING.ASK
       }
-      purpose="To tell you when an agent finishes or a command waits on you."
       onGrant={() => askNotifications()}
     />
   );
@@ -68,7 +67,6 @@ function MicrophoneRow({ microphone }: { microphone: MicrophoneControl }): React
         }
         label="Microphone"
         standing={microphoneStanding(microphone.status)}
-        purpose="To hear you when you dictate."
         onGrant={
           microphone.status === MICROPHONE_STATUS.NOT_DETERMINED
             ? microphone.onRequest

@@ -21,12 +21,6 @@ export const KEEP_AWAKE_OPTION_LABEL = {
   [KEEP_AWAKE.PLUGGED_IN]: "While plugged in",
 } as const satisfies Record<KeepAwake, string>;
 
-export const KEEP_AWAKE_DETAIL = {
-  [KEEP_AWAKE.NEVER]: undefined,
-  [KEEP_AWAKE.WORKING]: undefined,
-  [KEEP_AWAKE.PLUGGED_IN]: "Even with no agents running. On battery, only while they work.",
-} as const satisfies Record<KeepAwake, string | undefined>;
-
 const readsKeepAwake = Schema.is(Schema.Literals(KEEP_AWAKE_LIST));
 
 export function isKeepAwake(value: UnparsedWireValue): value is KeepAwake {

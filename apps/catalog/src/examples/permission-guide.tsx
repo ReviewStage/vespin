@@ -30,27 +30,23 @@ function PermissionGuideExample(): React.JSX.Element {
             <PermissionRow
               mark={<PermissionMark glyph={<NotificationsIcon />} />}
               label="Notifications"
-              purpose="To tell you when an agent finishes or a command waits on you."
               standing={PERMISSION_STANDING.ASK}
               onGrant={() => undefined}
             />
             <PermissionRow
               mark={<PermissionMark glyph={<FullDiskAccessIcon />} />}
               label="Full Disk Access"
-              purpose="To let agents on this Mac open files in protected folders without asking each time."
               standing={PERMISSION_STANDING.ALLOWED}
             />
             <PermissionRow
               mark={<PermissionMark glyph={<ScreenRecordingIcon />} />}
               label="Screen Recording"
-              purpose="To let agents see the windows of the apps you allow."
               standing={PERMISSION_STANDING.ASK}
               onGrant={() => undefined}
             />
             <PermissionRow
               mark={<PermissionMark glyph={<AccessibilityIcon />} />}
               label="Accessibility"
-              purpose="To let agents click and type in the apps you allow."
               standing={PERMISSION_STANDING.ASK}
               onGrant={() => undefined}
             />

@@ -83,20 +83,18 @@ function PermissionPress({
 export function PermissionRow({
   mark,
   label,
-  purpose,
   standing,
   error,
   onGrant,
 }: {
   mark: ReactNode;
   label: string;
-  purpose: string;
   standing: PermissionStanding;
   error?: ShownError | undefined;
   onGrant?: (() => Promise<void> | void) | undefined;
 }): React.JSX.Element {
   return (
-    <SettingsRow leading={mark} label={label} description={purpose} error={error}>
+    <SettingsRow leading={mark} label={label} error={error}>
       {() => <PermissionPress label={label} standing={standing} onGrant={onGrant} />}
     </SettingsRow>
   );

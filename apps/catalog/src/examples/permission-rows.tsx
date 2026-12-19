@@ -16,11 +16,9 @@ import { CatalogSection } from "../section";
 function AskedRow({
   glyph,
   label,
-  purpose,
 }: {
   glyph: React.JSX.Element;
   label: string;
-  purpose: string;
 }): React.JSX.Element {
   const [standing, setStanding] = useState<PermissionStanding>(PERMISSION_STANDING.ASK);
 
@@ -28,7 +26,6 @@ function AskedRow({
     <PermissionRow
       mark={<PermissionMark glyph={glyph} />}
       label={label}
-      purpose={purpose}
       standing={standing}
       onGrant={() => setStanding(PERMISSION_STANDING.ALLOWED)}
     />
@@ -43,23 +40,13 @@ function PermissionRows(): React.JSX.Element {
           <PermissionRow
             mark={<PermissionMark glyph={<NotificationsIcon />} />}
             label="Notifications"
-            purpose="To tell you when an agent finishes or a command waits on you."
             standing={PERMISSION_STANDING.ALLOWED}
           />
-          <AskedRow
-            glyph={<FullDiskAccessIcon />}
-            label="Full Disk Access"
-            purpose="To let agents on this Mac open files in protected folders without asking each time."
-          />
-          <AskedRow
-            glyph={<ScreenRecordingIcon />}
-            label="Screen Recording"
-            purpose="To let agents see the windows of the apps you allow."
-          />
+          <AskedRow glyph={<FullDiskAccessIcon />} label="Full Disk Access" />
+          <AskedRow glyph={<ScreenRecordingIcon />} label="Screen Recording" />
           <PermissionRow
             mark={<PermissionMark glyph={<AccessibilityIcon />} />}
             label="Accessibility"
-            purpose="To let agents click and type in the apps you allow."
             standing={PERMISSION_STANDING.UNKNOWN}
           />
         </SettingsSection>

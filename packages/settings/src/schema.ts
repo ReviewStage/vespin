@@ -51,7 +51,6 @@ import {
   isKeepAwake,
   KEEP_AWAKE,
   KEEP_AWAKE_DEFAULT,
-  KEEP_AWAKE_DETAIL,
   KEEP_AWAKE_LABEL,
   KEEP_AWAKE_LIST,
   KEEP_AWAKE_OPTION_LABEL,
@@ -279,10 +278,6 @@ export const APP_SETTING_SCHEMA = {
     field: "keepAwake",
     id: APP_SETTING_ID.KEEP_AWAKE,
     label: KEEP_AWAKE_LABEL,
-    detail: (settings) =>
-      KEEP_AWAKE_DETAIL[
-        KEEP_AWAKE_LIST.find((choice) => choice === settings("keepAwake")) ?? KEEP_AWAKE_DEFAULT
-      ],
     values: KEEP_AWAKE_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => KEEP_AWAKE_OPTION_LABEL[choice],
