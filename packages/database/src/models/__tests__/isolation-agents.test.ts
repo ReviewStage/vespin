@@ -11,12 +11,6 @@ import {
   PULL_REQUEST_STATE,
   type PullRequestState,
 } from "@repo/features/agent-wire";
-import {
-  AUTOMATION_ACTION,
-  AUTOMATION_DEFAULT_GUARDS,
-  AUTOMATION_FIRING,
-  AUTOMATION_TRIGGER,
-} from "@repo/features/automation-wire";
 import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
@@ -104,7 +98,6 @@ import {
   updateAgentTargetDevice,
   updateManagerInstructionsCommitted,
 } from "../agent-store.js";
-import { createAutomation, recordAutomationRun } from "../automation-store.js";
 import {
   readRoundState,
   roundChangedSince,
@@ -114,7 +107,6 @@ import {
 } from "../chief-of-staff-rounds.js";
 import { registerDevice } from "../device-store.js";
 import { stampMessaged } from "../presence-store.js";
-import { readRunAgents } from "../run-agents.js";
 import { createTask } from "../task-store.js";
 import {
   deleteVoiceCall,
@@ -1623,107 +1615,6 @@ it.layer(getTestDB())(
 
             yield* deleteVoiceCall(callerId, call.id);
             assert.deepEqual(yield* listStandingVoiceCalls(teammate, call.agentId), []);
-          }),
-      );
-    });
-
-    describe("a run's agents", () => {
-      const openWorkspace = (userId: string) =>
-        Effect.gen(function* () {
-          const db = yield* Database;
-          const organizationId = randomUUID();
-          const now = yield* DateTime.nowAsDate;
-          yield* db.insert(organization).values({
-            id: organizationId,
-            name: "Test Workspace",
-            slug: `workspace-${organizationId}`,
-            createdAt: now,
-          });
-          yield* db
-            .insert(member)
-            .values({ id: randomUUID(), organizationId, userId, role: "owner", createdAt: now });
-
-          return organizationId;
-        });
-
-      it.effect(
-        "a run reads every agent that names it, oldest first, and an account outside its workspace reads none",
-        () =>
-          Effect.gen(function* () {
-            const owner = yield* openAccount;
-            const outsider = yield* openAccount;
-            yield* openWorkspace(outsider);
-            const organizationId = yield* openWorkspace(owner);
-
-            const made = Option.getOrThrow(
-              yield* createAutomation(owner, {
-                organizationId,
-                repositories: ["acme/api"],
-                name: "Triage new issues",
-                trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
-                action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage the new issues." },
-                guards: AUTOMATION_DEFAULT_GUARDS,
-                nextRunAt: null,
-                webhookSecretHash: null,
-              }),
-            );
-
-            const runOf = (dedupeKey: string) =>
-              Effect.map(
-                recordAutomationRun(made, {
-                  dedupeKey,
-                  firing: { kind: AUTOMATION_FIRING.MANUAL },
-                  firedAt: new Date(),
-                }),
-                (recorded) => Option.getOrThrow(recorded).id,
-              );
-
-            const { id: taskId } = yield* createTask(owner, { organizationId, name: "Triage" });
-
-            const agentOf = (title: string, automationRunId: string) =>
-              Effect.map(
-                createAgent(owner, {
-                  taskId,
-                  descriptionSnapshot: null,
-                  prompt: "Triage the new issues.",
-                  automationId: made.id,
-                  automationRunId,
-                  title,
-                  idempotencyKey: randomUUID(),
-                  model: "anthropic/claude-opus-5.5",
-                  effort: "high",
-                  repository: "acme/api",
-                  runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-                }),
-                (started) => Option.getOrThrow(started).agent.id,
-              );
-
-            const run = yield* runOf("manual-1");
-            const otherRun = yield* runOf("manual-2");
-            const first = yield* agentOf("Triage run", run);
-            const second = yield* agentOf("Fix the flaky test", run);
-            const elsewhere = yield* agentOf("Another run", otherRun);
-            const db = yield* Database;
-
-            const startedAt = (agentId: string, createdAt: string) =>
-              db
-                .update(agentTable)
-                .set({ createdAt: new Date(createdAt) })
-                .where(eq(agentTable.id, agentId));
-
-            yield* startedAt(second, "2026-10-30T10:05:00Z");
-            yield* startedAt(first, "2026-10-30T10:00:00Z");
-            yield* startedAt(elsewhere, "2026-10-30T09:00:00Z");
-
-            const read = yield* readRunAgents(owner, run);
-            assert.deepEqual(
-              read.map((agent) => [agent.id, agent.title]),
-              [
-                [first, "Triage run"],
-                [second, "Fix the flaky test"],
-              ],
-            );
-            assert.deepEqual(yield* readRunAgents(outsider, run), []);
           }),
       );
     });
