@@ -26,8 +26,8 @@ function ErrorStates(): React.JSX.Element {
     <>
       <CatalogSection id="error-state-inline" title="Among rows">
         <div className="catalog-frame">
-          <ErrorState failure={CATALOG_FAILURE} onRetry={stay}>
-            Couldn't load your tasks.
+          <ErrorState failure={CATALOG_FAILURE} onRetry={stay} title="Couldn't load your tasks">
+            The service didn't answer.
           </ErrorState>
         </div>
       </CatalogSection>
@@ -37,19 +37,21 @@ function ErrorStates(): React.JSX.Element {
             failure={CATALOG_FAILURE}
             onRetry={stay}
             placement={ERROR_STATE_PLACEMENT.ROWS}
+            title="Couldn't load older tasks"
           >
-            Couldn't load your tasks.
+            The ones above are kept.
           </ErrorState>
         </div>
       </CatalogSection>
       <CatalogSection id="error-state-centered" title="Alone in its region">
-        <div className="catalog-frame catalog-region catalog-error-region">
+        <div className="catalog-frame catalog-reload-room">
           <ErrorState
             failure={CATALOG_FAILURE}
             placement={ERROR_STATE_PLACEMENT.CENTERED}
             onRetry={stay}
+            title="Couldn't load the changes"
           >
-            Couldn't load the changes.
+            The service didn't answer.
           </ErrorState>
         </div>
       </CatalogSection>
@@ -69,6 +71,11 @@ function ErrorStates(): React.JSX.Element {
       <CatalogSection id="error-state-reload" title="A place that failed to draw">
         <div className="catalog-frame catalog-reload-room">
           <ReloadState failure="This window could not be shown." onReload={stay} />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="error-state-title-alone" title="A title alone">
+        <div className="catalog-frame">
+          <ErrorState failure={CATALOG_FAILURE} onRetry={stay} title="Couldn't load your tasks" />
         </div>
       </CatalogSection>
       <CatalogSection id="error-state-alone" title="No Try again">

@@ -8,6 +8,7 @@ import { BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
 import { EmptyState } from "../empty-state/empty-state.js";
 import { FailureCopy } from "../failure-copy/failure-copy.js";
 import { RetryButton } from "../retry-button/retry-button.js";
+import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 export const ERROR_STATE_PLACEMENT = {
@@ -48,26 +49,28 @@ interface LineActions {
   as?: ErrorStateElement | undefined;
 }
 
+type Words = { title: string; children?: ReactNode } | { title?: undefined; children: ReactNode };
+
 type Placed =
-  | (LineActions & {
-      placement?: typeof ERROR_STATE_PLACEMENT.INLINE | typeof ERROR_STATE_PLACEMENT.ROWS;
-      children: ReactNode;
-    })
+  | (LineActions &
+      Words & {
+        placement?: typeof ERROR_STATE_PLACEMENT.INLINE | typeof ERROR_STATE_PLACEMENT.ROWS;
+      })
   | (LineActions & {
       placement: typeof ERROR_STATE_PLACEMENT.TOOLBAR;
+      title?: undefined;
       children: string;
     })
-  | {
+  | (Words & {
       placement: typeof ERROR_STATE_PLACEMENT.CENTERED;
       exit?: ErrorStateRemedy | undefined;
-      children: ReactNode;
       remedy?: undefined;
       onRemove?: undefined;
       onDismiss?: undefined;
       also?: undefined;
       time?: undefined;
       as?: undefined;
-    };
+    });
 
 const LINE = {
   [ERROR_STATE_PLACEMENT.INLINE]: {
@@ -112,7 +115,7 @@ export function ErrorState(
     failure: ReportedFailure | Unreported;
   } & Placed,
 ): React.JSX.Element | null {
-  const { remedy, onRemove, onDismiss, also, failure, children } = props;
+  const { remedy, onRemove, onDismiss, also, failure, title, children } = props;
   const reached = useContext(ServiceReached);
   const onRetry = reached ? props.onRetry : undefined;
   const Line = props.as ?? ERROR_STATE_ELEMENT.PARAGRAPH;
@@ -132,6 +135,7 @@ export function ErrorState(
         action={again === undefined ? undefined : { ...again, icon: <RetryIcon />, turns: true }}
         secondary={props.placement === ERROR_STATE_PLACEMENT.CENTERED ? props.exit : undefined}
         beside={<FailureCopy failure={failure} />}
+        title={title}
       >
         {children}
       </EmptyState>
@@ -158,7 +162,25 @@ export function ErrorState(
         className={`ui-error-state-words py-state-row-inset ${look.words}`}
         title={props.placement === ERROR_STATE_PLACEMENT.TOOLBAR ? props.children : undefined}
       >
-        {children}
+        {title === undefined ? (
+          children
+        ) : (
+          <>
+            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL} className="block">
+              {title}
+            </Text>
+            {children === undefined ? null : (
+              <Text
+                as={TEXT_ELEMENT.SPAN}
+                variant={TEXT_VARIANT.CAPTION}
+                tone={TEXT_TONE.MUTED}
+                className="block"
+              >
+                {children}
+              </Text>
+            )}
+          </>
+        )}
       </span>
       <span className={`ui-error-state-actions flex min-w-0 gap-control-gap ${look.actions}`}>
         {remedy === undefined ? null : (
