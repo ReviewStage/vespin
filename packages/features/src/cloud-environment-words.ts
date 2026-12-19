@@ -11,7 +11,7 @@ import type { CloudSetupScriptRun } from "./workspace-sandbox-setup-wire.js";
 export const CLOUD_ENVIRONMENT_HEAD = {
   SANDBOX: "Sandbox",
   VARIABLES: "Variables",
-  INSTALL: "Install software",
+  INSTALL: "Install script",
   SETUP: "Setup scripts",
 } as const;
 
@@ -45,9 +45,8 @@ export const SECRET_VARIABLE_WORDS = {
 } as const;
 
 export const CLOUD_SCRIPT_WORDS = {
-  INSTALL_CAPTION: "Installs tools in every new cloud sandbox. Runs with sudo.",
+  INSTALL_CAPTION: "Install tools in every new cloud sandbox, runs with sudo.",
   INSTALL_NONE: "No install script yet",
-  INSTALL_NAME: "Install script",
   SETUP_CAPTION: "Run in each new cloud sandbox after its repository is checked out.",
   SETUP_NONE: "No setup scripts yet",
   READ_FAILED: "Couldn't load the scripts.",

@@ -1,4 +1,8 @@
-import { CLOUD_SCRIPT_WORDS, scriptLastRunWords } from "@repo/features/cloud-environment-words";
+import {
+  CLOUD_ENVIRONMENT_HEAD,
+  CLOUD_SCRIPT_WORDS,
+  scriptLastRunWords,
+} from "@repo/features/cloud-environment-words";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
@@ -32,11 +36,13 @@ import {
   CodePreview,
   ConfirmDialog,
   EditActions,
+  ErrorLine,
   GAP,
   GlyphSlot,
   INLINE_REF_LOOK,
   Inline,
   InlineRef,
+  JUSTIFY,
   OneLine,
   PlayIcon,
   PlusIcon,
@@ -238,28 +244,14 @@ function LastRun({
   );
 }
 
-function ScriptRow({
-  workspaceId,
-  name,
-  target,
-  script,
-  manages,
-  pictures,
-  added,
-  saved,
-}: {
-  workspaceId: string;
-  name: string;
-  target: ScriptTarget;
-  script: string;
-  saved: SavedScript | undefined;
-  manages: boolean;
-  pictures: boolean;
-  added?: { readonly onCancel: () => void } | undefined;
-}): React.JSX.Element {
+function useScriptEdit(
+  workspaceId: string,
+  target: ScriptTarget,
+  script: string,
+  added: { readonly onCancel: () => void } | undefined,
+) {
   const [edited, setEdited] = useState<string | undefined>(undefined);
   const saving = useSaveScript(workspaceId);
-  const { repository } = target;
 
   if (edited !== undefined && edited === script && !saving.isPending) setEdited(undefined);
   const shown = edited ?? script;
@@ -295,6 +287,115 @@ function ScriptRow({
   const editing = changed || added !== undefined;
   const leave = added === undefined ? discard : added.onCancel;
   const saveKey = editing && (savable(shown) || emptied) ? save : undefined;
+
+  return { saving, shown, setEdited, changed, emptied, save, editing, leave, saveKey, removal };
+}
+
+function InstallScriptSection({
+  workspaceId,
+  read,
+  saved,
+  manages,
+}: {
+  workspaceId: string;
+  read: React.JSX.Element | undefined;
+  saved: SavedScript | undefined;
+  manages: boolean;
+}): React.JSX.Element {
+  const script = saved?.script ?? "";
+  const edit = useScriptEdit(workspaceId, {}, script, undefined);
+  const uninstalled = read === undefined && saved === undefined && !manages;
+  const open = read === undefined && !uninstalled;
+
+  return (
+    <SettingsSection
+      {...settingsSectionHead(SECTION.ENVIRONMENT_INSTALL)}
+      caption={CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}
+      empty={uninstalled ? CLOUD_SCRIPT_WORDS.INSTALL_NONE : undefined}
+      frame={open ? SETTINGS_SECTION_FRAME.NONE : SETTINGS_SECTION_FRAME.CARD}
+      action={
+        open && manages && script !== "" && !edit.editing ? (
+          <Button variant={BUTTON_VARIANT.QUIET} icon={<TrashIcon />} onClick={edit.removal.ask}>
+            Delete
+          </Button>
+        ) : undefined
+      }
+    >
+      {read ??
+        (uninstalled ? null : (
+          <Stack gap={GAP.CONTROL}>
+            <ScriptEditor
+              label={CLOUD_ENVIRONMENT_HEAD.INSTALL}
+              value={edit.shown}
+              onChange={edit.setEdited}
+              placeholder={script !== "" ? undefined : PLACEHOLDER.INSTALL}
+              editable={manages}
+              changed={edit.changed}
+              onSave={edit.saveKey}
+              onLeave={edit.editing ? edit.leave : undefined}
+            />
+            <ErrorLine error={saveRefusal(edit.saving.error)} />
+            {saved?.lastRun === undefined && !edit.editing ? null : (
+              <Inline justify={saved?.lastRun === undefined ? JUSTIFY.END : JUSTIFY.BETWEEN}>
+                {saved?.lastRun === undefined ? null : (
+                  <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                    <LastRun run={saved.lastRun} savedAt={saved.updatedAt} />
+                  </Text>
+                )}
+                {edit.editing ? (
+                  <EditActions
+                    leave="Discard"
+                    saving={false}
+                    canSave={savable(edit.shown)}
+                    onLeave={edit.leave}
+                    onSave={edit.save}
+                    deletes={edit.emptied ? "Delete script" : undefined}
+                  />
+                ) : null}
+              </Inline>
+            )}
+          </Stack>
+        ))}
+      {manages ? (
+        <ConfirmDialog
+          open
+          confirm={edit.removal}
+          question={{
+            title: "Delete the install script?",
+            verb: "Delete script",
+            running: "Deleting",
+            loss: CONFIRM_LOSS.IRREVERSIBLE,
+            replayUnmasked: true,
+          }}
+        />
+      ) : null}
+    </SettingsSection>
+  );
+}
+
+function ScriptRow({
+  workspaceId,
+  name,
+  target,
+  script,
+  manages,
+  pictures,
+  added,
+  saved,
+}: {
+  workspaceId: string;
+  name: string;
+  target: ScriptTarget;
+  script: string;
+  saved: SavedScript | undefined;
+  manages: boolean;
+  pictures: boolean;
+  added?: { readonly onCancel: () => void } | undefined;
+}): React.JSX.Element {
+  const { saving, shown, setEdited, changed, emptied, save, editing, leave, saveKey, removal } =
+    useScriptEdit(workspaceId, target, script, added);
+
+  const { repository } = target;
 
   const actions =
     manages && script !== ""
@@ -1331,28 +1432,14 @@ export function CloudSetupSections({
     <SettingsRowsSkeleton label={loadingWords("the scripts")} rows={[SCRIPT_ROW_SKELETON]} />
   ) : undefined;
 
-  const uninstalled = read === undefined && answer?.install == null && !manages;
-
   return (
     <>
-      <SettingsSection
-        {...settingsSectionHead(SECTION.ENVIRONMENT_INSTALL)}
-        caption={CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}
-        empty={uninstalled ? CLOUD_SCRIPT_WORDS.INSTALL_NONE : undefined}
-      >
-        {read ??
-          (uninstalled ? null : (
-            <ScriptRow
-              workspaceId={workspace.id}
-              name={CLOUD_SCRIPT_WORDS.INSTALL_NAME}
-              target={{}}
-              script={answer?.install?.script ?? ""}
-              manages={manages}
-              pictures={pictures}
-              saved={answer?.install ?? undefined}
-            />
-          ))}
-      </SettingsSection>
+      <InstallScriptSection
+        workspaceId={workspace.id}
+        read={read}
+        saved={answer?.install ?? undefined}
+        manages={manages}
+      />
       <RepositoryScriptsSection
         workspaceId={workspace.id}
         saved={answer?.setups ?? []}

@@ -62,7 +62,7 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
   [SETTINGS_VIEW.ENVIRONMENT]: {
     route: SETTINGS_ROUTE.CLOUD_ENVIRONMENT,
     symbol: GLYPH.ENVIRONMENT,
-    words: ["Sandbox", "Variables", "Install software"],
+    words: ["Sandbox", "Variables", "Install script"],
     testId: "settings-cloud-environment",
   },
   [SETTINGS_VIEW.MEMORY]: { route: SETTINGS_ROUTE.MEMORY, symbol: GLYPH.MEMORY, words: [] },
