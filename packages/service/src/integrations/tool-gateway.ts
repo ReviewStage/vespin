@@ -7,10 +7,19 @@ import {
   WireValueSchema,
 } from "@repo/wire";
 import { describeWire, emitJsonSchema, readEither, verbatimJsonSchema } from "@repo/wire/effect";
-import { Effect, Predicate, Result, Schema } from "effect";
+import { Effect, Option, Predicate, Result, Schema } from "effect";
 import MiniSearch from "minisearch";
+import type { AdmittedConversation } from "../agents/sessions/admitted-conversation.js";
 import type { UnparsedWireValue } from "../core.js";
-import type { ConnectionRefusal } from "./connection-door.js";
+import type { HostedEnvironment } from "../environment.js";
+import {
+  type ConnectionDoorServices,
+  type ConnectionRefusal,
+  callConnectionTool,
+  connectionInstructions,
+  listConnectionTools,
+  nativeAgentConnections,
+} from "./connection-door.js";
 import type { McpToolSchema } from "./mcp-tools.js";
 
 export const TOOL_GATEWAY = {
@@ -337,5 +346,48 @@ export function answerCallTool<R>(
     return Result.isSuccess(answered)
       ? answered.success
       : textResult({ ...answered.failure }, true);
+  });
+}
+
+export type ConnectionGatewayServices = ConnectionDoorServices | HostedEnvironment;
+
+export function connectionGatewayDoor(
+  admitted: AdmittedConversation,
+): ToolGatewayDoor<ConnectionGatewayServices> {
+  return {
+    servers: nativeAgentConnections(admitted),
+    tools: (server) => listConnectionTools(admitted, server),
+    call: (server, tool, input, toolUseId) =>
+      callConnectionTool(admitted, server, tool, input, toolUseId),
+  };
+}
+
+const GATEWAY_INSTRUCTIONS_HEAD = [
+  "The member's connected apps are behind this server, and their tools are not listed up front.",
+  "Before you say an app cannot do something, call search_tools with what you want to do, then call_tool with the server and tool it answers.",
+  "Connected apps:",
+].join(" ");
+
+export function gatewayInstructions(
+  admitted: AdmittedConversation,
+): Effect.Effect<Option.Option<string>, never, ConnectionDoorServices> {
+  return Effect.gen(function* () {
+    const servers = yield* nativeAgentConnections(admitted);
+
+    if (servers.length === 0) return Option.none();
+
+    const lines = yield* Effect.forEach(
+      servers,
+      (server) =>
+        Effect.map(connectionInstructions(admitted, server), (said) =>
+          Option.match(said, {
+            onNone: () => `- ${server}`,
+            onSome: (words) => `- ${server}: ${words}`,
+          }),
+        ),
+      { concurrency: "unbounded" },
+    );
+
+    return Option.some([GATEWAY_INSTRUCTIONS_HEAD, ...lines].join("\n"));
   });
 }
