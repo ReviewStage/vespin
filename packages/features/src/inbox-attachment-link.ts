@@ -134,13 +134,19 @@ export function closedPictureDestinations(text: string): readonly string[] {
 
 const MAX_UNCLOSED_SHOWN_CHARS = 200;
 
-export function unclosedPictureEmbeds(text: string): readonly string[] {
+export function unclosedPictureEmbeds(text: string, most: number): readonly string[] {
   const unclosed: string[] = [];
+  let at = 0;
 
   for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
+    if (unclosed.length >= most) break;
+
+    if (match.index < at) continue;
     const closed = pictureClosedAt(text, match.index + match[0].length);
 
-    if (closed === undefined && !insideCode(text, match.index)) {
+    if (closed !== undefined) {
+      at = closed;
+    } else if (!insideCode(text, match.index)) {
       const line = text.slice(match.index).split("\n", 1)[0] ?? "";
 
       unclosed.push(line.slice(0, MAX_UNCLOSED_SHOWN_CHARS).trimEnd());

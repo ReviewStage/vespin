@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { inboxSandboxPicturePaths, withoutSandboxPictures } from "./inbox-attachment-link.js";
+import {
+  inboxSandboxPicturePaths,
+  unclosedPictureEmbeds,
+  withoutSandboxPictures,
+} from "./inbox-attachment-link.js";
 
 const ID = "5690ef21-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
 
@@ -52,6 +56,38 @@ describe("inboxSandboxPicturePaths", () => {
     },
   ])("finds $case", ({ written, paths }) => {
     expect(inboxSandboxPicturePaths(written)).toEqual(paths);
+  });
+});
+
+describe("unclosedPictureEmbeds", () => {
+  it.each([
+    {
+      case: "a caption holding an unescaped double quote",
+      written: `Before:\n![](${ID} "Typing "merge", the list stays")\nAfter.`,
+      unclosed: [`![](${ID} "Typing "merge", the list stays")`],
+    },
+    {
+      case: "nothing where the caption escapes its quotes or uses single ones",
+      written: `![](${ID} "Typing \\"merge\\"") ![](${ID} "Typing 'merge'")`,
+      unclosed: [],
+    },
+    {
+      case: "nothing for an opener written inside a closed picture's caption",
+      written: `![](${ID} "Write ![](missing to draw one")`,
+      unclosed: [],
+    },
+    {
+      case: "nothing for an opener in inline code",
+      written: 'Write `![alt](path "a "b")` to draw one.',
+      unclosed: [],
+    },
+    {
+      case: "at most as many as asked",
+      written: '![a](x "1 "2")\n![b](y "1 "2")\n![c](z "1 "2")',
+      unclosed: ['![a](x "1 "2")', '![b](y "1 "2")'],
+    },
+  ])("finds $case", ({ written, unclosed }) => {
+    expect(unclosedPictureEmbeds(written, 2)).toEqual(unclosed);
   });
 });
 
