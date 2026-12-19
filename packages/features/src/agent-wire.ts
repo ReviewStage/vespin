@@ -1606,6 +1606,11 @@ export const CONVERSATION_PAGE = {
 
 export type ConversationPage = (typeof CONVERSATION_PAGE)[keyof typeof CONVERSATION_PAGE];
 
+export interface ConversationPaging {
+  readonly page: ConversationPage;
+  readonly cursor?: string | undefined;
+}
+
 export const CONVERSATION_CURSOR_MAX_CHARS = 1024;
 
 const conversationEntrySchema = EffectSchema.Struct({
