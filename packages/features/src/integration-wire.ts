@@ -49,9 +49,8 @@ export const INTEGRATION_NAME = {
   [INTEGRATION_PROVIDER.YCOMBINATOR]: "Y Combinator",
 } as const satisfies Record<IntegrationProvider, string>;
 
-export const INTEGRATION_PURPOSE = {
+export const INTEGRATION_PURPOSE: Partial<Record<IntegrationProvider, string>> = {
   [INTEGRATION_PROVIDER.EXECUTOR]: "The apps, APIs, and skills you set up in Executor",
-  [INTEGRATION_PROVIDER.GITHUB]: "Issues, pull requests, and code, as you",
   [INTEGRATION_PROVIDER.GMAIL]: "Read mail and write drafts",
   [INTEGRATION_PROVIDER.GOOGLE_CALENDAR]: "Events, invitations, and free time",
   [INTEGRATION_PROVIDER.GOOGLE_DRIVE]: "Docs, sheets, and files",
@@ -68,7 +67,7 @@ export const INTEGRATION_PURPOSE = {
   [INTEGRATION_PROVIDER.SUPABASE]: "Postgres, auth, storage, and edge functions",
   [INTEGRATION_PROVIDER.VERCEL]: "Deployments, logs, and domains",
   [INTEGRATION_PROVIDER.YCOMBINATOR]: "Bookface companies, founders, and investors",
-} as const satisfies Record<IntegrationProvider, string>;
+};
 
 export const INTEGRATION_GRANT = {
   CONNECT: "connect",
