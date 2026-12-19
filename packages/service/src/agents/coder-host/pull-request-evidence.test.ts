@@ -361,6 +361,47 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
       }),
   );
 
+  it.effect(
+    "a picture given a before_id is refused, and the two posted as two items are drawn side by side",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(52);
+        const beforeId = yield* keptBeside(opened.target, 1, true);
+        const afterId = yield* keptBeside(opened.target, 2, true);
+        const refusing = repository(ASSETS.STANDS);
+
+        const refused = yield* post(opened, refusing, {
+          repository: RELAY_FULL_NAME,
+          number: NUMBER,
+          lines: LINES,
+          media: [{ id: afterId, before_id: beforeId, caption: "Invite screen" }],
+        });
+
+        expect(refused).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: `${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${afterId}`,
+        });
+        expect(refusing.sent.every((each) => each.method === "GET")).toBe(true);
+
+        const github = repository(ASSETS.STANDS);
+
+        const written = yield* post(opened, github, {
+          repository: RELAY_FULL_NAME,
+          number: NUMBER,
+          lines: LINES,
+          media: [
+            { id: beforeId, caption: "Invite screen before" },
+            { id: afterId, caption: "Invite screen after" },
+          ],
+        });
+
+        expect(written).toMatchObject({ status: ACTION_RESULT_STATUS.ACCEPTED, posted: 2 });
+        expect(github.body()).toMatch(
+          /<img [^\n]*alt="Invite screen before"[^\n]*> <img [^\n]*alt="Invite screen after"/u,
+        );
+      }),
+  );
+
   it.effect("uploads an animated GIF and collapsed steps details for a marked recording", () =>
     Effect.gen(function* () {
       const opened = yield* openAgent(46);
