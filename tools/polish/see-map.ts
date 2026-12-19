@@ -44,6 +44,10 @@ const PROFILE_FEATURE = {
     surface: "Inbox manager chat (long)",
     entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
   },
+  [RUN_PROFILE.INBOX_MANAGER_HELD]: {
+    surface: "Inbox manager chat (held)",
+    entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
+  },
   [RUN_PROFILE.INBOX_MANAGER_GAP]: {
     surface: "Inbox manager chat (gap)",
     entry: "packages/panel/src/tasks/manager-chat-tab.tsx",

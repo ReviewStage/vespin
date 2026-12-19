@@ -337,6 +337,7 @@ import {
 import {
   fixtureApartManagerThread,
   fixtureGapManagerChat,
+  fixtureHeldManagerChat,
   fixtureLongManagerChat,
   fixtureLongManagerTranscript,
 } from "./fixture-long-manager.js";
@@ -457,6 +458,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX,
   RUN_PROFILE.INBOX_LARGE,
   RUN_PROFILE.INBOX_MANAGER_LONG,
+  RUN_PROFILE.INBOX_MANAGER_HELD,
   RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_MANAGER_TOP,
@@ -3446,12 +3448,15 @@ const LONG_MANAGER_TRANSCRIPT = fixtureLongManagerTranscript(
 
 const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, ADA, "Release manager");
 
+const HELD_MANAGER_CHAT = fixtureHeldManagerChat(LONG_MANAGER_STARTED, ADA, "Release manager");
+
 const GAP_MANAGER_CHAT = fixtureGapManagerChat(LONG_MANAGER_CHAT);
 
 const APART_MANAGER = fixtureApartManagerThread(LONG_MANAGER_CHAT, ADA);
 
 const LONG_MANAGER_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_LONG,
+  RUN_PROFILE.INBOX_MANAGER_HELD,
   RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
 ]);
@@ -5490,9 +5495,11 @@ function stagedInboxAppState(
               ? (APART_MANAGER?.chat ?? LONG_MANAGER_CHAT)
               : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
                 ? LONG_MANAGER_CHAT
-                : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
-                  ? TOP_RELEASE_MANAGER.chat
-                  : reactedManagerChat(),
+                : state.run.profile === RUN_PROFILE.INBOX_MANAGER_HELD
+                  ? HELD_MANAGER_CHAT
+                  : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
+                    ? TOP_RELEASE_MANAGER.chat
+                    : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: {
         rows:

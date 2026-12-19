@@ -110,6 +110,10 @@ function callPart(turn: number, n: number): WireRecord {
   }
 }
 
+function wrapped(from: readonly string[], at: number): string {
+  return from[((at % from.length) + from.length) % from.length] ?? "";
+}
+
 function turnId(turn: number): string {
   return `fixture-long-manager-turn-${turn}`;
 }
@@ -118,13 +122,13 @@ function turnAt(startedAt: number, turn: number): number {
   return startedAt + turn * TURN_EVERY;
 }
 
-function said(turn: number): string {
-  const worker = WORKERS[turn % WORKERS.length] ?? WORKERS[0];
+function said(turn: number, shown = turn + 1): string {
+  const worker = WORKERS[((turn % WORKERS.length) + WORKERS.length) % WORKERS.length] ?? WORKERS[0];
 
   return [
-    `**${worker.title}:** ${REPORTS[turn % REPORTS.length] ?? ""}`,
+    `**${worker.title}:** ${wrapped(REPORTS, turn)}`,
     [
-      `- **Where it stands:** turn ${turn + 1} of the rollout. [@${worker.title}](https://vespin.dev/ada/agent/${worker.id}) has the next step, and nothing on the release path moves.`,
+      `- **Where it stands:** turn ${shown} of the rollout. [@${worker.title}](https://vespin.dev/ada/agent/${worker.id}) has the next step, and nothing on the release path moves.`,
       "- **What changed:** the run's numbers came in under the last build's, so the rebuild keeps its place in the queue.",
       "- **What waits on you:** nothing yet. I'll ask in a thread if a merge needs your review.",
     ].join("\n"),
@@ -216,15 +220,17 @@ export function fixtureLongManagerTranscript(
   };
 }
 
-export function fixtureLongManagerChat(
+function chatTurns(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
   managerName: string,
-): AppManagerChat {
+  from: number,
+): readonly ManagerChatLiveMessage[] {
   const oldestFirst = Array.from(
-    { length: TURNS },
-    (_, turn): readonly ManagerChatLiveMessage[] => {
-      const at = turnAt(startedAt, turn);
+    { length: TURNS - from },
+    (_, at): readonly ManagerChatLiveMessage[] => {
+      const turn = from + at;
+      const when = turnAt(startedAt, turn);
 
       const sent: ManagerChatLiveMessage = {
         id: `fixture-long-manager-said-${turn}`,
@@ -233,13 +239,13 @@ export function fixtureLongManagerChat(
         authorKind: MANAGER_CHAT_AUTHOR.AGENT,
         authorUserId: null,
         authorName: managerName,
-        text: said(turn),
+        text: said(turn, at + 1),
         attachments: [],
         threadRoot: null,
         broadcast: false,
         turnId: turnId(turn),
         lineId: null,
-        createdAt: at + 5 * MINUTE,
+        createdAt: when + 5 * MINUTE,
         editedAt: null,
       };
 
@@ -252,21 +258,38 @@ export function fixtureLongManagerChat(
         authorKind: MANAGER_CHAT_AUTHOR.PERSON,
         authorUserId: reader.userId,
         authorName: reader.name,
-        text: ASKS[(turn / 2) % ASKS.length] ?? "",
+        text: wrapped(ASKS, turn / 2),
         turnId: null,
         lineId: `fixture-long-manager-line-${turn}`,
-        createdAt: at - MINUTE,
+        createdAt: when - MINUTE,
       };
 
       return [asked, sent];
     },
   ).flat();
 
-  const numbered = oldestFirst.map((message, index) => ({ ...message, seq: 300 + index }));
-  const page = numbered.toReversed().slice(0, MANAGER_CHAT_PAGE);
+  return oldestFirst.map((message, index) => ({ ...message, seq: 300 + index })).toReversed();
+}
+
+export function fixtureLongManagerChat(
+  startedAt: number,
+  reader: { readonly userId: string; readonly name: string },
+  managerName: string,
+): AppManagerChat {
+  const page = chatTurns(startedAt, reader, managerName, 0).slice(0, MANAGER_CHAT_PAGE);
   const oldest = page.at(-1);
 
   return oldest === undefined ? { messages: page } : { messages: page, before: oldest.seq };
+}
+
+const HELD_TURNS = 160;
+
+export function fixtureHeldManagerChat(
+  startedAt: number,
+  reader: { readonly userId: string; readonly name: string },
+  managerName: string,
+): AppManagerChat {
+  return { messages: chatTurns(startedAt, reader, managerName, TURNS - HELD_TURNS) };
 }
 
 const GAP_RUN = { NEWER: 2, MISSING: 6 } as const;
