@@ -509,7 +509,7 @@ function fullMenuTemplate(
         roleItem("togglefullscreen", APP_COMMAND.FULL_SCREEN),
         SEPARATOR,
         actualSizeItem(panel),
-        { ...commandItem(APP_COMMAND.ZOOM_IN), label: "Zoom In" },
+        commandItem(APP_COMMAND.ZOOM_IN),
         commandItem(APP_COMMAND.ZOOM_OUT),
         ...(developerTools ? [SEPARATOR, developerItem(buildLabel)] : []),
       ],
