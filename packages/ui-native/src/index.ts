@@ -373,7 +373,12 @@ export {
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
 
-export { ManagerFaceRow, ManagerFaceSheet } from "./manager-face-picker.js";
+export {
+  type ManagerFaceDraft,
+  ManagerFaceRow,
+  ManagerFaceSheet,
+  useManagerFaceDraft,
+} from "./manager-face-picker.js";
 
 export { recentFaces } from "./manager-face-picker-model.js";
 
