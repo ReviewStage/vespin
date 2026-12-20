@@ -19,7 +19,6 @@ export const CLOUD_ENVIRONMENT_HEAD = {
 } as const;
 
 export const SANDBOX_SIZE_WORDS = {
-  CAPTION: "Running cloud agents switch to a new size the next time they start.",
   SIZE: "Size",
   LOCKED: "Only an owner or admin can change this",
   READ_FAILED: "Couldn't load the sandbox size.",
@@ -49,7 +48,6 @@ export const SECRET_VARIABLE_WORDS = {
 export const CLOUD_SCRIPT_WORDS = {
   INSTALL_CAPTION: "Install tools in every new cloud sandbox, runs with sudo.",
   INSTALL_NONE: "No install script yet",
-  SETUP_CAPTION: "Run in each new cloud sandbox after its repository is checked out.",
   SETUP_NONE: "No setup scripts yet",
   REPOSITORY_SETUP_NONE: "No setup script yet",
   READ_FAILED: "Couldn't load the scripts.",
