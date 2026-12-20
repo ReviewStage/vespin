@@ -4,6 +4,20 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.66.1 — 2026-12-19
+
+### Improvements
+
+- Sidebar rows glide into place when the list changes
+  ([#15627](https://github.com/ReviewStage/vespin/pull/15627))
+- Slack mentions work in the repository their message names, or your last one
+  ([#15492](https://github.com/ReviewStage/vespin/pull/15492))
+
+### Misc
+
+- Updated iOS session replay to record in PostHog with your content masked
+  ([#15451](https://github.com/ReviewStage/vespin/pull/15451))
+
 ## 0.66.0 — 2026-12-19
 
 ### A simpler Settings
