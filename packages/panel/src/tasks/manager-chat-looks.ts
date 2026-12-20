@@ -8,15 +8,34 @@ import {
   readMarkStay,
   unreadChatStay,
 } from "@repo/features/read-mark-stay";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { useKeptShown, useKeptShownNow, whileKeptShown } from "@repo/ui";
+import { STATUS_TONE, useKeptShown, useKeptShownNow, whileKeptShown } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ActResult } from "../act.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { managerThreadsQuery } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
+import { showToast } from "../toast.js";
 import { useWindowLooked } from "../use-page-visible.js";
+
+const THREAD_MARK_REFUSED = "Couldn't mark the thread. Try again.";
+
+export function threadMarkRefused(
+  answer: ActResult<typeof ACT_KIND.AGENTS_MARK_READ>,
+  asked: { readonly agentId: string; readonly thread?: string | undefined },
+): void {
+  if (asked.thread === undefined || !("failure" in answer)) return;
+
+  showToast({
+    replayUnmasked: true,
+    words: THREAD_MARK_REFUSED,
+    tone: STATUS_TONE.DANGER,
+    failure: { surface: FAILURE_SURFACE.ACT, cause: answer },
+  });
+}
 
 export interface ManagerChatMark {
   readonly newAfter: number | undefined;
@@ -159,6 +178,27 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
     unread: markUnreadNow || awaitingUnread === agentId,
     markUnread: agentId === undefined ? undefined : markUnread,
   };
+}
+
+export function useManagerThreadMarkUnread(
+  agentId: string,
+  root: string,
+): (message: ManagerChatLiveMessage) => void {
+  const { mutate: markThread } = useMutation({
+    ...actMutation(ACT_KIND.AGENTS_MARK_READ),
+    onSuccess: threadMarkRefused,
+  });
+
+  return useCallback(
+    (message: ManagerChatLiveMessage) =>
+      markThread({
+        agentId,
+        thread: root,
+        readMark: READ_MARK.UNREAD,
+        unreadFrom: { messageId: message.id, sentAt: message.createdAt },
+      }),
+    [agentId, root, markThread],
+  );
 }
 
 interface ThreadStay {

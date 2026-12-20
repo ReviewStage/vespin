@@ -411,6 +411,7 @@ import {
   fixtureWorkerAgent,
   fixtureWorkerTranscript,
 } from "./fixture-worker-agent.js";
+import { threadMarkChange } from "./manager-threads-follow.js";
 
 export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
@@ -6284,6 +6285,43 @@ export function inboxReadMarksAppState(
 
     return unread === undefined || (item.unread === true) === unread ? item : { ...item, unread };
   });
+}
+
+export interface StagedThreadMark {
+  readonly press: PortActPayload<typeof ACT_KIND.AGENTS_MARK_READ>;
+  readonly at: number;
+}
+
+export type ThreadMarks = ReadonlyMap<string, ReadonlyMap<string, StagedThreadMark>>;
+
+function stagedThreadMarked(
+  page: ManagerThreadsPageView,
+  { press: { agentId, thread, readMark, unreadFrom }, at }: StagedThreadMark,
+): ManagerThreadsPageView {
+  if (thread === undefined) return page;
+
+  return threadMarkChange(
+    unreadFrom === undefined
+      ? { agentId, thread, readMark }
+      : { agentId, thread, readMark, unreadFrom },
+    at,
+  )(page);
+}
+
+export function threadMarksAppState(state: AppStateSnapshot, marks: ThreadMarks): AppStateSnapshot {
+  if (marks.size === 0) return state;
+  const staged = [...marks.values()].flatMap((byRoot) => [...byRoot.values()]);
+
+  const laid = Object.fromEntries(
+    Object.entries(state[LIVE_READ.MANAGER_THREADS]).map(([account, read]) => [
+      account,
+      read.rows === undefined
+        ? read
+        : { ...read, rows: staged.reduce(stagedThreadMarked, read.rows) },
+    ]),
+  );
+
+  return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
 }
 
 export type SavedMemoryWords = ReadonlyMap<string, string>;

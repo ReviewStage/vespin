@@ -5,6 +5,7 @@ import type {
   AgentChoices,
   PostedComments,
   PullRequestMoves,
+  StagedThreadMark,
   ThreadResolves,
   TopLanding,
 } from "@repo/host/fixture-inbox";
@@ -35,6 +36,8 @@ type TasksFixture = {
 >;
 
 const readMarks = new Map<string, boolean>();
+
+const threadMarks = new Map<string, Map<string, StagedThreadMark>>();
 
 let agentChoices: AgentChoices = new Map();
 
@@ -97,6 +100,18 @@ function keepReadMarks(kind: PortActKind, payload: PortActPayload<PortActKind>):
     // SAFETY: the act port pairs each kind with its own payload, and the kind is the read mark's.
     const { itemId, unread } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_READ_STATE>;
     readMarks.set(itemId, unread);
+
+    return true;
+  }
+
+  if (kind === ACT_KIND.AGENTS_MARK_READ) {
+    // SAFETY: as above, the kind is an agent's or thread's read mark.
+    const press = payload as PortActPayload<typeof ACT_KIND.AGENTS_MARK_READ>;
+
+    if (press.thread === undefined) return false;
+    const byRoot = threadMarks.get(press.agentId) ?? new Map<string, StagedThreadMark>();
+    byRoot.set(press.thread, { press, at: Date.now() });
+    threadMarks.set(press.agentId, byRoot);
 
     return true;
   }
@@ -302,11 +317,14 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     },
     fixtureAppState: (state) => {
       const staged = applyFixtureStage(
-        inbox.inboxReadMarksAppState(
-          livedIn.livedInAppState(
-            inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+        inbox.threadMarksAppState(
+          inbox.inboxReadMarksAppState(
+            livedIn.livedInAppState(
+              inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+            ),
+            readMarks,
           ),
-          readMarks,
+          threadMarks,
         ),
       );
 

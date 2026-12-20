@@ -506,12 +506,28 @@ export function ManagerThread({
     return Math.max(...held.map((each) => each.createdAt));
   }, [ready, chatPage?.messages, root]);
 
-  const newLine = useThreadNewLine(id, root, ready ? chatView : undefined, readerId);
+  const { id: newLine, markedFrom } = useThreadNewLine(
+    id,
+    root,
+    ready ? chatView : undefined,
+    readerId,
+  );
 
-  useManagerThreadLooks(
+  const markThreadUnread = useManagerThreadLooks(
     newestAt === undefined || shown?.kind !== AGENT_KIND.MANAGER ? undefined : id,
     root,
     newestAt,
+  );
+
+  const markUnread = useMemo(
+    () =>
+      markThreadUnread === undefined
+        ? undefined
+        : (messageId: string, sentAt: number) => {
+            markedFrom(sentAt);
+            markThreadUnread(messageId, sentAt);
+          },
+    [markThreadUnread, markedFrom],
   );
 
   const askLinks = useMemo(
@@ -653,6 +669,7 @@ export function ManagerThread({
     composer,
     calling: false,
     chatMessages,
+    markUnread,
     resolveOf,
   });
 
