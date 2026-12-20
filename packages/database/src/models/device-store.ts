@@ -1235,6 +1235,10 @@ export function changeMachine(
   }
 
   const write = Effect.gen(function* () {
+    if (share !== undefined && (yield* changeShare(userId, id, share)) === undefined) {
+      return undefined;
+    }
+
     const [changed] = yield* changeSettings({
       userId,
       id,
@@ -1252,8 +1256,6 @@ export function changeMachine(
     }
 
     if (runsAgents !== undefined) yield* changeAgentsPaused(userId, id, runsAgents);
-
-    if (share !== undefined) yield* changeShare(userId, id, share);
 
     return changed.txid;
   });

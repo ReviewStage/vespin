@@ -222,6 +222,14 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             "not the outsider's Mac",
           );
           assert.equal(yield* share(teammate, first, false), undefined, "not the teammate's Mac");
+          assert.equal(
+            yield* changeMachine(owner, studio, {
+              computerUse: false,
+              share: { workspaceId: elsewhere, on: true },
+            }),
+            undefined,
+            "a refused share refuses the settings sent with it",
+          );
 
           assert.deepEqual(yield* offered(teammate), [[studio, first]]);
           assert.deepEqual(yield* usable(teammate), [true, false, false]);
