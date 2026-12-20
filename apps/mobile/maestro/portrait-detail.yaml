@@ -123,7 +123,7 @@ onFlowComplete:
           text: "Ledger rounding"
           id: "task-row"
       - extendedWaitUntil:
-          visible: "Created by .*"
+          visible: "Created"
           timeout: 20000
       - waitForAnimationToEnd:
           timeout: 5000

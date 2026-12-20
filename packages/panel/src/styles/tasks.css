@@ -1,10 +1,10 @@
 @media (pointer: coarse) {
-  .description-byline [data-actor-ref] {
+  .task-origin [data-actor-ref] {
     position: relative;
     overflow: visible;
   }
 
-  .description-byline [data-actor-ref]::before {
+  .task-origin [data-actor-ref]::before {
     position: absolute;
     top: 50%;
     left: 50%;

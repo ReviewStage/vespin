@@ -46,16 +46,8 @@ env:
     timeout: 5000
 - tapOn: "Task Weekly digest email"
 - extendedWaitUntil:
-    visible: "Origin"
+    visible: "Chat with"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: task-origin-collapsed
-- tapOn:
-    id: "origin-trail-toggle"
-- extendedWaitUntil:
-    visible: "created this task"
-    timeout: 5000
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: task-origin-expanded
+- takeScreenshot: task-origin

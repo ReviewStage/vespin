@@ -105,6 +105,15 @@ export interface TaskMadeBy {
   readonly actor: Actor;
 }
 
+export function useTaskCreatorAgent(task: OriginTask): Actor | undefined {
+  const agent = useOriginAgent(task.origin?.agentId);
+
+  return originActor(
+    task.origin,
+    agent === undefined ? undefined : { ...agent, automationName: undefined },
+  );
+}
+
 export function useTaskMaker(task: OriginTask): TaskMadeBy | undefined {
   const agent = useOriginAgent(task.origin?.agentId);
   const actor = originActor(task.origin, agent);

@@ -474,7 +474,12 @@ export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
 export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 
-export { type OriginMessageRead, OriginSection, OriginTrailStrip } from "./origin-section.js";
+export {
+  type OriginMessageRead,
+  OriginSection,
+  OriginTrailStrip,
+  TaskOriginSection,
+} from "./origin-section.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 

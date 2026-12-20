@@ -19,7 +19,7 @@ env:
 - assertVisible: "${TASK}"
 - tapOn: "${TASK}"
 - extendedWaitUntil:
-    visible: "Created by .*"
+    visible: "Created"
     timeout: 20000
 - runFlow:
     file: scroll-in.yaml

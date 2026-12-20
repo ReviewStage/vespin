@@ -17,7 +17,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}

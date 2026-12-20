@@ -66,7 +66,7 @@ import {
 } from "@repo/features/list-read-model";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
-import { ORIGIN_ROOT, ORIGIN_WORDS, taskRequesterOf } from "@repo/features/origin-trail-model";
+import { ORIGIN_ROOT, taskRequesterOf } from "@repo/features/origin-trail-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
@@ -200,7 +200,6 @@ import {
   managerPreview,
   menuWithout,
   NoSelection,
-  OriginSection,
   PATH_PART,
   PartedSections,
   ProblemLine,
@@ -232,6 +231,7 @@ import {
   sectionGlyphColor,
   statusChoice,
   TaskHead,
+  TaskOriginSection,
   TaskRow,
   TRY_AGAIN_WORDS,
   taskPreview,
@@ -402,7 +402,6 @@ const WORDS = {
   EDIT_DESCRIPTION: "Edit description",
   DONE: "Done",
   DONE_EDITING: "Done editing description",
-  CREATED_BY: "Created by",
   SUB_TASKS: "Sub-tasks",
   TASK_RELATIONS: "Task relations",
   STATUS: "Status",
@@ -2024,20 +2023,11 @@ function OverviewHead({
   readonly overview: TaskOverview;
   readonly onUnderBar?: ((under: boolean) => void) | undefined;
 }) {
-  const now = useMinute();
   const { task } = overview;
   useStandingDrawnCount(task);
   const pictureOf = useMemberPictures();
   const following = useFollowingChip(task);
   const members = useListedMembers(task.workspaceId);
-
-  const memberName = useMemo(() => {
-    const byId = new Map(members.map((member) => [member.userId, member.name] as const));
-
-    return (userId: string) => byId.get(userId);
-  }, [members]);
-
-  const requester = taskRequesterOf(task, memberName);
 
   const photoOf = useMenuPhotos(
     pictureOf,
@@ -2062,11 +2052,6 @@ function OverviewHead({
       }
       following={following}
       menus={standingMenus(overview, members, photoOf)}
-      createdBy={
-        requester === undefined
-          ? undefined
-          : `${WORDS.CREATED_BY} ${requester.name}${LINE_PART}${provenanceText(task.createdAt, now)}`
-      }
     />
   );
 }
@@ -2078,16 +2063,22 @@ function OverviewOrigin({ overview }: { readonly overview: TaskOverview }) {
   const openLink = useOpenLink(task.workspaceId);
   const from = held?.trail.root?.kind === ORIGIN_ROOT.MESSAGE ? held.trail.root.from : undefined;
   const message = useOriginMessage(from);
+  const members = useListedMembers(task.workspaceId);
+  const pictureOf = useMemberPictures();
 
-  if (held === undefined) return null;
+  const requester = taskRequesterOf(
+    task,
+    (userId) => members.find((member) => member.userId === userId)?.name,
+  );
 
   return (
-    <OriginSection
-      trail={held.trail}
-      workspace={stepOf(held.workspaceId)}
-      endedAt={task.createdAt}
-      endedWords={ORIGIN_WORDS.CREATED_TASK}
+    <TaskOriginSection
+      trail={held?.trail}
+      workspace={held === undefined ? undefined : stepOf(held.workspaceId)}
+      requester={requester?.name}
+      createdAt={task.createdAt}
       message={message}
+      picture={pictureOf}
       onOpenLink={openLink}
     />
   );

@@ -294,7 +294,7 @@ env:
           timeout: 5000
           optional: true
 - tapOn: "Weekly digest email"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -304,8 +304,8 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
-- assertVisible: "Origin"
+- assertVisible: "Created"
+- assertVisible: "Chat with"
 - waitForAnimationToEnd
 - takeScreenshot: task-overview
 - runFlow:
@@ -542,7 +542,7 @@ env:
 - takeScreenshot: tasks-search
 - tapOn: "Ledger rounding"
 - extendedWaitUntil:
-    visible: "Created by .*"
+    visible: "Created"
     timeout: 20000
 - runFlow:
     file: subflows/scroll-to.yaml

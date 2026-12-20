@@ -1196,7 +1196,7 @@ function DescriptionDocument({
         <ListedDescriptionBody
           task={task}
           standing={standing}
-          origin={<TaskOrigin task={task} />}
+          origin={<TaskOrigin task={task} readerId={reader.readerId} />}
           head={descriptionHead}
           onRetry={region.kind === TASK_REGION.FAILED ? retryDescription : undefined}
         />
@@ -1214,7 +1214,7 @@ function DescriptionDocument({
           looks={looks}
           sectionLinks={sectionLinks}
           standing={standing}
-          origin={<TaskOrigin task={read} />}
+          origin={<TaskOrigin task={read} readerId={reader.readerId} />}
           head={descriptionHead}
           intro={OVERVIEW_INTRO}
           titleActions={!phone}

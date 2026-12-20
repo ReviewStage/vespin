@@ -79,7 +79,7 @@ onFlowComplete:
       - takeScreenshot: ipad-sidebar-tasks
       - tapOn: "Weekly digest email"
       - extendedWaitUntil:
-          visible: "Created by .*"
+          visible: "Created"
           timeout: 20000
       - assertVisible:
           id: "BackButton"
@@ -90,11 +90,11 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "Search tasks"
           timeout: 10000
-      - assertNotVisible: "Created by .*"
+      - assertNotVisible: "Created"
       - takeScreenshot: ipad-sidebar-task-back
       - tapOn: "Weekly digest email"
       - extendedWaitUntil:
-          visible: "Created by .*"
+          visible: "Created"
           timeout: 20000
       - tapOn:
           id: "place-row"
@@ -102,7 +102,7 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "Search tasks"
           timeout: 10000
-      - assertNotVisible: "Created by .*"
+      - assertNotVisible: "Created"
       - runFlow:
           file: subflows/tab.yaml
           env:

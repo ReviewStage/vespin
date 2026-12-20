@@ -14,7 +14,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - repeat:
     while:
       notVisible: "Goal"
