@@ -83,7 +83,8 @@ function drawPage(): void {
       <svg><use href="#file-icon-ts" /></svg>
       <p title="feature-branch" aria-label="Folder">Branch</p>
       <button type="button">Archive</button>
-      <input value="typed-secret" placeholder="Folder" />
+      <input value="typed-secret" placeholder="Filter branches" />
+      <span class="replay-private"><input placeholder="Folder" /></span>
       <div contenteditable="true" role="textbox" aria-placeholder="Delete">
         <p>typed-secret <span contenteditable="false" data-chip="skill"><span class="skill-chip">/feature-branch</span></span></p>
       </div>
@@ -235,7 +236,8 @@ test("the recorder loads before anything records, a stop while it loads holds, a
   assert.ok(recording.includes("#file-icon-ts"), "the icon's symbol");
   assert.ok(recording.includes("own-sheet-rule"), "the panel's own adopted sheet");
 
-  for (const word of ["Settings", "Archive", "Board"]) assert.ok(recording.includes(word), word);
+  for (const word of ["Settings", "Archive", "Board", "Filter branches"])
+    assert.ok(recording.includes(word), word);
 
   for (const word of WORDS) assert.ok(!recording.includes(word), word);
 
