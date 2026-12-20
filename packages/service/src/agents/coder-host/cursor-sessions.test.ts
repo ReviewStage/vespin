@@ -68,6 +68,7 @@ const NO_KEYS: HostedEnvironmentValues = {
   providerKeyEncryptionKeys: Redacted.make(KEK),
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
+  suggestionsOpenAiApiKey: undefined,
   previewApiKeys: {},
   onPreview: false,
 };

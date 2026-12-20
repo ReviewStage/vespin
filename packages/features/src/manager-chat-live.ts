@@ -103,6 +103,12 @@ export const managerChatPinAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
 });
 
+export const managerChatSuggestRequestSchema = EffectSchema.Struct({});
+
+export const managerChatSuggestAnswerSchema = EffectSchema.Struct({
+  started: EffectSchema.Boolean,
+});
+
 export const managerChatEditRequestSchema = EffectSchema.Struct({
   text: EffectSchema.Trim.check(EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_MESSAGE_CHARS)),
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),

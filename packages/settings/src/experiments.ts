@@ -9,6 +9,7 @@ export const EXPERIMENT = {
   SANDBOX_INSTABOX: "sandbox-instabox",
   TIPS: "tips",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
+  SUGGESTED_REPLIES: "suggested-replies",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -141,6 +142,16 @@ export const EXPERIMENTS = [
       "Your Chief of Staff looks over your work on its own through the day, from an 8 AM morning round, and speaks only when something is worth your time.",
     owner: "Dean",
     since: "2026-12-18",
+  },
+  {
+    key: EXPERIMENT.SUGGESTED_REPLIES,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: true,
+    name: "Suggested replies",
+    detail:
+      "After a Manager replies in a thread, suggest your likely next reply as gray text in the reply box. Press Tab to accept it.",
+    owner: "Charles",
+    since: "2026-12-20",
   },
 ] as const satisfies readonly ExperimentEntry[];
 

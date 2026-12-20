@@ -277,6 +277,7 @@ function environment(): Layer.Layer<HostedEnvironment> {
     providerKeyEncryptionKeys: Redacted.make(RING),
     titleAnthropicApiKey: undefined,
     voiceOpenAiApiKey: undefined,
+    suggestionsOpenAiApiKey: undefined,
     previewApiKeys: {},
     onPreview: false,
   };

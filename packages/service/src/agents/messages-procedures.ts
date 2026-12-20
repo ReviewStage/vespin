@@ -100,6 +100,7 @@ import { spokenLineMetadata } from "./coder-host/spoken-line.js";
 import { agentStartOf, startedBlank } from "./coder-host/status.js";
 import { STEER_OUTCOME, type SteerWritten, steerMemberWords } from "./coder-host/steer.js";
 import { summaryOf } from "./coder-host/stop.js";
+import { startThreadSuggestion } from "./coder-host/suggestion.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import {
   cursorOfWire,
@@ -710,6 +711,25 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
 
       return { changed: outcome.changed };
     }),
+
+    chatSuggest: hosted.messages
+      .use(accountMiddleware(seams.resolveUserId))
+      .chatSuggest.effect(function* ({ input, context }) {
+        const { agent } = yield* reachedAgent(context.userId, input.params.id);
+
+        if (agent.kind !== AGENT_KIND.MANAGER) {
+          return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        }
+
+        const started = yield* hostedStoreOrUnavailable(
+          startThreadSuggestion(context.userId, agent, input.params.message),
+        );
+
+        if (Option.isNone(started)) return { started: false };
+        yield* afterResponse("a thread reply's suggestion", started.value);
+
+        return { started: true };
+      }),
 
     chatVersions: signedIn.chatVersions.effect(function* ({ input, context }) {
       const { agent } = yield* reachedAgent(context.userId, input.id);

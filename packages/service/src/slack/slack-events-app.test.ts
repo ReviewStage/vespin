@@ -272,6 +272,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   providerKeyEncryptionKeys: KEY_RING,
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
+  suggestionsOpenAiApiKey: undefined,
   previewApiKeys: {},
   onPreview: false,
 };

@@ -678,6 +678,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
     inboxMessage.editedAt,
     inboxMessage.growing,
     inboxMessage.threadSummary,
+    inboxMessage.suggestion,
   ],
 });
 

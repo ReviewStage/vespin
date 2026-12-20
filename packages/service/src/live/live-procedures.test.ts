@@ -51,6 +51,7 @@ import {
 } from "@repo/database/models/machine-command-store";
 import {
   deleteDroppedManagerChat,
+  editManagerSaid,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { pinManagerChat, pinMessage } from "@repo/database/models/manager-chat-pins";
@@ -123,6 +124,7 @@ import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire"
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origin-live";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
+import { AGENT_SUGGESTION_READ, agentSuggestionOfLive } from "@repo/features/agent-suggestion-live";
 import {
   AGENT_TRANSCRIPT_READ,
   TRANSCRIPT_HEAD,
@@ -250,6 +252,7 @@ import {
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { EXPERIMENT } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
@@ -257,6 +260,7 @@ import {
   TURN_STATUS,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { MockLanguageModelV4 } from "ai/test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   Clock,
@@ -275,6 +279,7 @@ import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
+import { startThreadSuggestion } from "../agents/coder-host/suggestion.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -925,6 +930,245 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         const sql = yield* SqlClient.SqlClient;
         assert.deepEqual(yield* sql.unsafe(statement.sql, [...statement.params]), []);
+      }),
+  );
+
+  it.effect(
+    "opening a Manager's thread with the experiment on suggests the next reply to its newest message once, whoever wrote it, which members read until a newer message lands or that one is edited",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const teammate = yield* openUser;
+        const stranger = yield* openUser;
+        const workspaceId = yield* openWorkspace(dana);
+        yield* joinWorkspace(workspaceId, teammate);
+        yield* openWorkspace(stranger);
+
+        const { agent: manager } = Option.getOrThrow(
+          yield* createAgent(dana, {
+            taskId: null,
+            workspaceId,
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: null,
+            descriptionSnapshot: null,
+            prompt: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            kind: AGENT_KIND.MANAGER,
+          }),
+        );
+
+        const task = yield* startTask(dana, { name: "Relay invitations" });
+
+        const { agent: coder } = Option.getOrThrow(
+          yield* createAgent(dana, {
+            taskId: task.id,
+            descriptionSnapshot: null,
+            prompt: "Fix the invitations.",
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: "acme/relay",
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          }),
+        );
+
+        const now = yield* Clock.currentTimeMillis;
+
+        const say = (
+          id: string,
+          text: string,
+          inReplyTo: string | null,
+          person: boolean,
+          at: number,
+        ) =>
+          writeManagerChatMessage(dana, {
+            agentId: manager.id,
+            id,
+            clientKey: randomUUID(),
+            authorKind: person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+            authorUserId: person ? dana : null,
+            authorName: person ? "Dana" : "Product",
+            text,
+            attachments: [],
+            inReplyTo,
+            broadcast: false,
+            turnId: null,
+            lineId: null,
+            now: new Date(now + at),
+          });
+
+        yield* say("root0001", "Ship the invitations fix tonight.", null, true, 0);
+        yield* say("reply001", "The fix is pushed. Open the pull request?", "root0001", false, 1);
+        yield* say("top00001", "I also started a coding agent on the docs.", null, false, 2);
+
+        const prompts: { readonly role: string; readonly text: string }[][] = [];
+        let answer = '"Yes, open it as ready for review."';
+
+        const model = new MockLanguageModelV4({
+          doGenerate: async (options) => {
+            prompts.push(
+              options.prompt.map((message) =>
+                message.role === "system"
+                  ? { role: message.role, text: message.content }
+                  : {
+                      role: message.role,
+                      text: message.content
+                        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                        .join(""),
+                    },
+              ),
+            );
+
+            return {
+              content: [{ type: "text" as const, text: answer }],
+              finishReason: { unified: "stop" as const, raw: "end_turn" },
+              usage: {
+                inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+                outputTokens: { total: 1, text: 1, reasoning: 0 },
+              },
+              warnings: [],
+            };
+          },
+        });
+
+        const claim = (userId: string, agent: typeof manager, root: string) =>
+          startThreadSuggestion(userId, agent, root, () => model).pipe(
+            Effect.provideService(HostedEnvironment, {
+              ...CHAPTERS_ENVIRONMENT,
+              suggestionsOpenAiApiKey: Redacted.make("suggestions-test-key"),
+            }),
+          );
+
+        const open = (userId: string, root: string) =>
+          Effect.flatMap(claim(userId, manager, root), (started) =>
+            Option.isSome(started) ? Effect.as(started.value, true) : Effect.succeed(false),
+          );
+
+        expect(Option.isNone(yield* claim(dana, coder, "root0001"))).toBe(true);
+        expect(yield* open(dana, "root0001")).toBe(false);
+        expect(prompts).toHaveLength(0);
+
+        yield* writeAccountPreferences(dana, {
+          experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
+        });
+
+        expect(yield* open(dana, "reply001")).toBe(false);
+        expect(prompts).toHaveLength(0);
+
+        const first = yield* claim(dana, manager, "root0001");
+        const second = yield* claim(dana, manager, "root0001");
+        expect(Option.isSome(first) && Option.isNone(second)).toBe(true);
+        yield* Option.getOrThrow(first);
+
+        const system = {
+          role: "system",
+          text: "Predict the next short one sentence follow-up the User would send to the Manager based on the conversation in this thread (plain text only, no quotes).",
+        };
+
+        expect(prompts).toEqual([
+          [
+            system,
+            {
+              role: "user",
+              text: "User: Ship the invitations fix tonight.\n\nManager: The fix is pushed. Open the pull request?\n\nUser:",
+            },
+          ],
+        ]);
+
+        expect(yield* open(dana, "root0001")).toBe(false);
+        expect(prompts).toHaveLength(1);
+
+        const path = "/api/live/agent-suggestion";
+
+        const suggestionFor = (bearer: string, root: string) =>
+          Effect.map(askTask({ bearer, taskId: manager.id, path }), ({ body }) =>
+            agentSuggestionOfLive(
+              Schema.decodeUnknownSync(AGENT_SUGGESTION_READ.answer)(body).queries.suggestion
+                .rows ?? [],
+              root,
+            ),
+          );
+
+        expect(yield* suggestionFor(teammate, "root0001")).toEqual({
+          threadRoot: "root0001",
+          text: "Yes, open it as ready for review.",
+        });
+
+        expect(yield* suggestionFor(teammate, "top00001")).toBeNull();
+
+        for (const refused of [
+          { bearer: stranger, taskId: manager.id, path },
+          { bearer: dana, taskId: coder.id, path },
+        ]) {
+          expect(yield* askTask(refused)).toEqual({
+            status: HOSTED_HTTP_STATUS.NOT_FOUND,
+            body: { error: HOSTED_API_ERROR.NOT_FOUND },
+          });
+        }
+
+        const edit = (text: string, at: number) =>
+          editManagerSaid({
+            userId: dana,
+            managerId: manager.id,
+            messageId: "reply001",
+            text,
+            now: new Date(now + at),
+          });
+
+        yield* edit("The fix is pushed and the pull request is open.", 4);
+        expect(yield* suggestionFor(dana, "root0001")).toBeNull();
+
+        const late = yield* claim(dana, manager, "root0001");
+        yield* edit("The fix is pushed and the pull request is merged.", 5);
+        yield* Option.getOrThrow(late);
+        expect(yield* suggestionFor(dana, "root0001")).toBeNull();
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        expect(yield* open(dana, "root0001")).toBe(true);
+        expect(yield* suggestionFor(dana, "root0001")).toEqual({
+          threadRoot: "root0001",
+          text: "Yes, open it as ready for review.",
+        });
+
+        expect(yield* open(dana, "top00001")).toBe(true);
+        expect(yield* suggestionFor(teammate, "top00001")).toEqual({
+          threadRoot: "top00001",
+          text: "Yes, open it as ready for review.",
+        });
+
+        yield* say("reply002", "Ok nice thank you", "root0001", true, 6);
+        expect(yield* suggestionFor(dana, "root0001")).toBeNull();
+
+        expect(yield* open(dana, "root0001")).toBe(true);
+        expect(prompts.at(-1)).toEqual([
+          system,
+          {
+            role: "user",
+            text: "User: Ship the invitations fix tonight.\n\nManager: The fix is pushed and the pull request is merged.\n\nUser: Ok nice thank you\n\nUser:",
+          },
+        ]);
+        expect(yield* suggestionFor(dana, "root0001")).toEqual({
+          threadRoot: "root0001",
+          text: "Yes, open it as ready for review.",
+        });
+        expect(yield* open(dana, "root0001")).toBe(false);
+
+        yield* say("reply003", "I'll add a cache layer and a retry queue.", "root0001", false, 7);
+        yield* say("reply004", "Don't overengineer it", "root0001", true, 8);
+        expect(yield* open(dana, "root0001")).toBe(true);
+        expect(prompts.at(-1)?.at(-1)?.text).toMatch(
+          /\n\nManager: I'll add a cache layer and a retry queue\.\n\nUser: Don't overengineer it\n\nUser:$/u,
+        );
+
+        answer = "User: Keep it to the one fix.";
+        yield* say("reply005", "Understood, dropping the retry queue.", "root0001", false, 9);
+        expect(yield* open(dana, "root0001")).toBe(true);
+        expect(yield* suggestionFor(dana, "root0001")).toEqual({
+          threadRoot: "root0001",
+          text: "Keep it to the one fix.",
+        });
       }),
   );
 
@@ -2468,6 +2712,7 @@ const CHAPTERS_ENVIRONMENT: HostedEnvironmentValues = {
   providerKeyEncryptionKeys: AGENT_KEY_RING,
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
+  suggestionsOpenAiApiKey: undefined,
   previewApiKeys: {},
   onPreview: false,
 };

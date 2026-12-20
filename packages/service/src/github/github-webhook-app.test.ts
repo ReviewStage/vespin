@@ -246,6 +246,7 @@ function environment(secret: string | undefined): HostedEnvironmentValues {
     providerKeyEncryptionKeys: undefined,
     titleAnthropicApiKey: undefined,
     voiceOpenAiApiKey: undefined,
+    suggestionsOpenAiApiKey: undefined,
     previewApiKeys: {},
     onPreview: false,
   };
