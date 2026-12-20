@@ -54,9 +54,7 @@ import {
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import {
   workspaceSlackBotAnswerSchema,
-  workspaceSlackBotChannelRequestSchema,
   workspaceSlackBotNotificationsRequestSchema,
-  workspaceSlackBotRepositoryRequestSchema,
 } from "./slack-bot-wire.js";
 import { TASK_SEARCH_QUERY_MAX_CHARS } from "./task-list-live.js";
 import { taskSectionsAnswerSchema, taskSectionWriteSchema } from "./task-section-wire.js";
@@ -881,17 +879,6 @@ export const tasksWorkspaceSlackBotNotificationsParamsSchema =
 
 export type TasksWorkspaceSlackBotNotificationsParams =
   typeof tasksWorkspaceSlackBotNotificationsParamsSchema.Type;
-
-export const tasksWorkspaceSlackBotRepositoryParamsSchema =
-  workspaceSlackBotRepositoryRequestSchema;
-
-export type TasksWorkspaceSlackBotRepositoryParams =
-  typeof tasksWorkspaceSlackBotRepositoryParamsSchema.Type;
-
-export const tasksWorkspaceSlackBotChannelParamsSchema = workspaceSlackBotChannelRequestSchema;
-
-export type TasksWorkspaceSlackBotChannelParams =
-  typeof tasksWorkspaceSlackBotChannelParamsSchema.Type;
 
 export const tasksWorkspaceMemberRemoveParamsSchema = workspaceMemberRemovalSchema;
 

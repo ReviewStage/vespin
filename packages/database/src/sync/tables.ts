@@ -821,7 +821,7 @@ export const slackAgentThreadSync = defineSyncTable(slackAgentThread, {
   logKey: [slackAgentThread.agentId, slackAgentThread.chatRoot],
 });
 
-export const slackChannelRepositorySync = defineSyncTable(slackChannelRepository, {
+const slackChannelRepositorySync = defineSyncTable(slackChannelRepository, {
   topics: [{ kind: TOPIC.WORKSPACE_INTEGRATIONS, column: slackChannelRepository.organizationId }],
 });
 

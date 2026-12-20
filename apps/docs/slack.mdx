@@ -1,6 +1,6 @@
 ---
 title: "Slack"
-description: "Connect the bot, map channels to repositories, and work from a thread"
+description: "Connect the bot and work from a thread"
 ---
 
 Vespin's Slack bot starts an agent when you mention @Vespin or DM it. Your workspace's agents then answer in Slack as the bot.
@@ -13,12 +13,8 @@ An owner or admin connects the bot once per workspace. A Vespin workspace connec
   <Step title="Connect Slack">
     In **Settings › Workspace**, click **Connect** on the **Slack** row under **Connections**.
   </Step>
-  <Step title="Pick channels and repositories">
-    Click the **Slack** row to open the bot's page. Under **Channels**:
-
-    - **Default repository**: where agents started from Slack work when nothing else names one.
-    - **Add channel**: adds the bot to a public channel. For a private channel, run `/invite @Vespin` in it.
-    - Each channel can have its own repository, which overrides the default.
+  <Step title="Invite the bot to channels">
+    In Slack, run `/invite @Vespin` in each channel you want to start agents from.
   </Step>
 </Steps>
 
@@ -26,12 +22,7 @@ An owner or admin connects the bot once per workspace. A Vespin workspace connec
 
 Mention @Vespin in a channel the bot is in, or DM the bot. The bot starts an agent on a new task assigned to you. The agent reads the earlier messages in the thread and the files your message shares, video and audio included.
 
-The agent picks a repository in this order:
-
-1. An `owner/name` written in your message.
-2. The channel's repository.
-3. The workspace's default repository.
-4. The repository of your most recent agent.
+The agent works in the repository your message names as `owner/name`, or else the repository of your most recent agent.
 
 The agent reacts and replies in the thread itself. The bot posts there only when a turn fails, is stopped, or hits a usage limit. To send the agent another message, reply in that thread, with or without @Vespin. A thumbs-up or thumbs-down reaction on one of the bot's messages there reaches the agent as feedback.
 

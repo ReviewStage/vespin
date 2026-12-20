@@ -20,7 +20,6 @@ import {
   slackMemberTokenSaved,
   touchSlackAgentThread,
   workspaceSlackInstallation,
-  writeSlackChannelRepository,
 } from "@repo/database/models/slack-installation-store";
 import {
   createSlackManagerApp,
@@ -1319,7 +1318,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description in its channel's repository, reacts to it with 👀, says nothing in the thread, and counts as the member's activity; one from no member starts nothing",
+    "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description in the repository the member last worked in, reacts to it with 👀, says nothing in the thread, and counts as the member's activity; one from no member starts nothing",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
@@ -1335,7 +1334,17 @@ it.layer(SUITE)("our Slack route", (it) => {
           userId: owner,
         });
         yield* connectWorkspaceGitHub(task.workspaceId, RELAY_INSTALLATION);
-        yield* writeSlackChannelRepository(task.workspaceId, "C0001", "Acme/Relay");
+        yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Flaky tests\n",
+          prompt: null,
+          repository: "Acme/Relay",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.API_KEY,
+        });
 
         const [row] = yield* (yield* Database)
           .select({ email: user.email })
