@@ -7,6 +7,7 @@ import {
   readSchedule,
   SCHEDULE_REFUSAL,
   type ScheduleRefusal,
+  scheduleRunsPerDay,
 } from "./automation-schedule.js";
 import type { AutomationChangeParams, AutomationCreateParams } from "./automation-view.js";
 import {
@@ -587,6 +588,8 @@ function githubSettingsProblem(draft: AutomationDraft): string | undefined {
   return undefined;
 }
 
+const DAILY_RUNS_SHOWN_FROM = 2;
+
 export function draftNextRuns(draft: AutomationDraft, now: Date, count: number): readonly number[] {
   if (draft.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE) return [];
   const schedule = scheduleOf(draft);
@@ -602,6 +605,20 @@ export function draftNextRuns(draft: AutomationDraft, now: Date, count: number):
   }
 
   return runs;
+}
+
+export function draftDailyRuns(draft: AutomationDraft, now: Date): number | undefined {
+  if (draft.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE) return undefined;
+  if (draft.schedule.kind === SCHEDULE_KIND.ONCE) return undefined;
+  const perDay = scheduleRunsPerDay(
+    { cron: cronOf(draft.schedule), timezone: draft.timezone },
+    now,
+  );
+
+  if (perDay === undefined) return undefined;
+  const rounded = Math.round(perDay);
+
+  return rounded >= DAILY_RUNS_SHOWN_FROM ? rounded : undefined;
 }
 
 export function createRequestOf(
