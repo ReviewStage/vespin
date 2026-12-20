@@ -2123,8 +2123,7 @@ body,
   --ui-pane-bar-height: var(--ui-toolbar-height);
 }
 
-:where(:root):not([data-ui-room="narrow"]):has(.desktop-shell[data-panel-toggle="true"])
-  .ui-toast-stack {
+:where(:root):not([data-ui-room="narrow"]) .ui-toast-stack {
   right: calc(
     var(--ui-sheet-gap) +
     var(--column-inset) +
