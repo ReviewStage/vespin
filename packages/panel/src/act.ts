@@ -138,8 +138,12 @@ export function actFailureFacts(cause: unknown): FailureFacts | undefined {
   return cause instanceof ActRefusal ? cause.facts : undefined;
 }
 
+export function isDemoRefusal(cause: unknown): boolean {
+  return cause instanceof DemoRefusal;
+}
+
 export function toastActFailure(failure: ShownFailure): void {
-  if (failure.cause instanceof DemoRefusal) {
+  if (isDemoRefusal(failure.cause)) {
     inviteFromDemo();
 
     return;
