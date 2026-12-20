@@ -112,6 +112,8 @@ export function connectWrite(
 }
 
 export function rowLines(row: ServerRow, refusal: string | undefined): readonly ConnectionLine[] {
+  const purpose = INTEGRATION_PURPOSE[row.provider];
+
   const standing: ConnectionLine | undefined =
     row.problem !== undefined
       ? { text: row.problem, problem: true }
@@ -119,14 +121,13 @@ export function rowLines(row: ServerRow, refusal: string | undefined): readonly 
         ? { text: row.note }
         : row.kind === SERVER_ROW.RECONNECT
           ? { text: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED], problem: true }
-          : row.kind === SERVER_ROW.CONNECT
-            ? { text: INTEGRATION_PURPOSE[row.provider] }
+          : row.kind === SERVER_ROW.CONNECT && purpose !== undefined
+            ? { text: purpose }
             : undefined;
 
   return [
     ...(standing === undefined ? [] : [standing]),
     ...(row.said === undefined ? [] : [{ text: row.said }]),
-    ...(bySignIn(row.provider) ? [{ text: INTEGRATION_ROW_WORDS.GITHUB_SIGN_IN }] : []),
     ...(refusal === undefined ? [] : [{ text: refusal, problem: true }]),
   ];
 }

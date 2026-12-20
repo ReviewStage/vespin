@@ -29,6 +29,14 @@ export interface VercelListedSnapshot {
   readonly creationMethod: string | undefined;
 }
 
+export interface VercelListedDrive {
+  readonly name: string;
+  readonly currentSessionId: string | undefined;
+  readonly currentSandboxName: string | undefined;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
 export interface VercelSnapshotsService {
   readonly listSandboxes: (
     namePrefix?: string,
@@ -37,6 +45,8 @@ export interface VercelSnapshotsService {
     sandboxName?: string,
   ) => Effect.Effect<readonly VercelListedSnapshot[], SandboxError>;
   readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<void, SandboxError>;
+  readonly listDrives: () => Effect.Effect<readonly VercelListedDrive[], SandboxError>;
+  readonly deleteDrive: (name: string) => Effect.Effect<void, SandboxError>;
 }
 
 export class VercelSnapshots extends Context.Service<VercelSnapshots, VercelSnapshotsService>()(

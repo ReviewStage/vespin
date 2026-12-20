@@ -9,7 +9,7 @@ import { shellQuoted } from "@repo/features/shell-quote";
 import type { DescriptionRevisionLine } from "@repo/features/task-wire";
 import { Schema } from "effect";
 import { openThreadsText } from "../../tasks/comment-tools.js";
-import { type HandedRule, HandedRuleSchema } from "./workspace-rules-lines.js";
+import { type HandedRule, HandedRuleSchema } from "./pinned-memory-lines.js";
 
 const TURN_MESSAGE_LEAD = {
   TASK: "The task as it stands as this turn opens, handed to you as data because it is new to you or changed since you last read it:",

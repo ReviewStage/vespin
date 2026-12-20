@@ -1,7 +1,3 @@
-import { INTEGRATION_PROVIDER } from "./integration-wire.js";
-import { andList } from "./words.js";
-import { WORKSPACE_CALL_FAILURE } from "./workspace-call.js";
-import type { WorkspaceIntegrations } from "./workspace-integrations-live.js";
 import { INVITATION_ROLE } from "./workspace-invitation-wire.js";
 
 export const NEW_WORKSPACE_WORDS = {
@@ -61,6 +57,8 @@ export const WORKSPACE_READ_FAILED = {
 
 export const LEAVE_WORDS = {
   PRESS: "Leave",
+  LABEL: "Leave workspace",
+  OWNER_HINT: "Transfer ownership before leaving.",
   RUNNING: "Leaving",
   QUESTION: (name: string) => `Leave ${name}?`,
   VERB: (name: string) => `Leave ${name}`,
@@ -77,8 +75,6 @@ export const LEAVE_WORDS = {
   OWNER: "You're its owner. Make an admin the owner first, then you can leave.",
   OWNER_NO_ADMIN:
     "You're its owner. Make a member an admin, then make them the owner, and you can leave.",
-  OWNER_ALONE:
-    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it.",
   OWNER_ALONE_ELSEWHERE:
     "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it on the desktop or the web.",
   OWN: (name: string | undefined) =>
@@ -92,13 +88,6 @@ export const TRANSFER_WORDS = {
   RUNNING: "Transferring",
   BODY: "You become an admin. The new owner can change anyone's role and remove anyone, you included, and only they can give it back.",
   NEW_OWNER: "New owner",
-} as const;
-
-export const PULL_REQUEST_FOOTER_WORDS = {
-  HEADING: "Pull requests",
-  LABEL: "Say where an agent's work started",
-  DETAIL: "Add a line to each agent's pull request linking where it was asked.",
-  LOCKED: "Only an owner or admin can change this",
 } as const;
 
 export function transferQuestionTitle(workspace: string, heir: string | undefined): string {
@@ -123,76 +112,3 @@ export const PHOTO_REFUSAL = {
   TOO_LARGE: (name: string) => `${name} is too large for a workspace photo.`,
 } as const;
 
-const SLACK_CHANNELS_REFUSED = new Map<string, string>([
-  [WORKSPACE_CALL_FAILURE.NOT_FOUND, "This workspace is no longer available to you."],
-  [
-    WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
-    "Only the workspace's owners and admins can see its Slack channels.",
-  ],
-]);
-
-export function slackChannelsFailedWords(refusal: string | undefined): string {
-  return (
-    (refusal === undefined ? undefined : SLACK_CHANNELS_REFUSED.get(refusal)) ??
-    "Couldn't load the Slack team's channels. If the bot was removed from Slack, disconnect Slack below and connect it again."
-  );
-}
-
-const WORKSPACE_CONNECTION_DOES = {
-  [INTEGRATION_PROVIDER.GITHUB]: "The repositories agents work in",
-  [INTEGRATION_PROVIDER.SLACK]: "Start agents from Slack and hear back there",
-  [INTEGRATION_PROVIDER.SENTRY]: "Alerts and new issues start automations",
-  [INTEGRATION_PROVIDER.LINEAR]: "Issues and comments start automations",
-} as const;
-
-const ASK_TO_CONNECT = "Ask an owner or admin to connect it.";
-
-export function unconnectedServiceWords(
-  service: keyof typeof WORKSPACE_CONNECTION_DOES,
-  manages: boolean,
-): string {
-  const does = WORKSPACE_CONNECTION_DOES[service];
-
-  return manages ? does : `${does}. ${ASK_TO_CONNECT}`;
-}
-
-const SENTRY_UNNAMED_LINE = "Its alerts and new issues start automations";
-
-export const LINEAR_STARTS = "issues and comments start automations";
-
-export function connectedServiceWords(
-  service:
-    | typeof INTEGRATION_PROVIDER.SLACK
-    | typeof INTEGRATION_PROVIDER.SENTRY
-    | typeof INTEGRATION_PROVIDER.LINEAR,
-  integrations: WorkspaceIntegrations,
-  manages: boolean,
-): string {
-  if (service === INTEGRATION_PROVIDER.SLACK) {
-    const { team } = integrations.slack;
-
-    return team === undefined
-      ? unconnectedServiceWords(service, manages)
-      : `The ${team.name} workspace`;
-  }
-
-  if (service === INTEGRATION_PROVIDER.LINEAR) {
-    const { organizations } = integrations.linear;
-
-    if (organizations.length === 0) return unconnectedServiceWords(service, manages);
-
-    const names = organizations.flatMap((one) => (one.name === undefined ? [] : [one.name]));
-
-    return names.length === 0 ? `Its ${LINEAR_STARTS}` : `${andList(names)}'s ${LINEAR_STARTS}`;
-  }
-
-  const { installations } = integrations.sentry;
-
-  if (installations.length === 0) return unconnectedServiceWords(service, manages);
-
-  const accounts = installations.flatMap((one) => (one.account === undefined ? [] : [one.account]));
-
-  return accounts.length === 0
-    ? SENTRY_UNNAMED_LINE
-    : `${andList(accounts)}'s alerts and new issues start automations`;
-}

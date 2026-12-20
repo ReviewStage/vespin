@@ -16,7 +16,7 @@ import {
   SETTINGS_VIEW,
   type SettingsView,
   settingsPageFormerTitles,
-  TOUCH_PREFERENCE_FIELDS,
+  TOUCH_GIT_FIELDS,
 } from "@repo/settings/settings-views";
 import { GLYPH, type Glyph } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -32,9 +32,7 @@ import {
 import { billingShown, useHeldBilling } from "./settings-billing.js";
 import { SETTINGS_ROUTE, type SettingsRoute } from "./settings-button.js";
 
-const PREFERENCES_WORDS = Object.values(TOUCH_PREFERENCE_FIELDS).flatMap((fields) =>
-  fields.flatMap((field) => settingLabel(field) ?? []),
-);
+const GIT_WORDS = TOUCH_GIT_FIELDS.flatMap((field) => settingLabel(field) ?? []);
 
 const ABOUT_WORDS = ["Version", "What's new", "Help", FEEDBACK_WORDS.TITLE, "Email us"];
 
@@ -50,7 +48,7 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
   [SETTINGS_VIEW.WORKSPACE]: {
     route: SETTINGS_ROUTE.WORKSPACE,
     symbol: GLYPH.PEOPLE,
-    words: ["Members", "Invitations", "Workspace connections", "GitHub", "Slack", "Sentry"],
+    words: ["Members", "Invitations", "Connections", "GitHub", "Slack", "Sentry"],
     testId: "settings-workspace",
   },
   [SETTINGS_VIEW.BILLING]: {
@@ -62,7 +60,7 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
   [SETTINGS_VIEW.ENVIRONMENT]: {
     route: SETTINGS_ROUTE.CLOUD_ENVIRONMENT,
     symbol: GLYPH.ENVIRONMENT,
-    words: ["Sandbox", "Variables", "Install software"],
+    words: ["Sandbox", "Environment variables", "Install script"],
     testId: "settings-cloud-environment",
   },
   [SETTINGS_VIEW.MEMORY]: { route: SETTINGS_ROUTE.MEMORY, symbol: GLYPH.MEMORY, words: [] },
@@ -71,16 +69,16 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
     symbol: GLYPH.PERSON,
     words: ["Sign out", "Delete account", "Share usage data"],
   },
-  [SETTINGS_VIEW.PREFERENCES]: {
-    route: SETTINGS_ROUTE.PREFERENCES,
-    symbol: GLYPH.OPTIONS,
-    words: PREFERENCES_WORDS,
-    testId: "settings-preferences",
+  [SETTINGS_VIEW.GIT]: {
+    route: SETTINGS_ROUTE.GIT,
+    symbol: GLYPH.BRANCH,
+    words: GIT_WORDS,
+    testId: "settings-git",
   },
   [SETTINGS_VIEW.AGENTS]: {
     route: SETTINGS_ROUTE.AGENTS,
     symbol: GLYPH.AGENT,
-    words: ["Keys", "Plans", "Default permissions"],
+    words: ["Keys", "Plans", "Default permissions", "Follow-up behavior"],
     testId: "settings-agents",
   },
   [SETTINGS_VIEW.HOSTS]: { route: SETTINGS_ROUTE.MACHINES, symbol: GLYPH.HOST, words: [] },
@@ -89,7 +87,11 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
     symbol: GLYPH.PLUG,
     words: settingsPageFormerTitles(SETTINGS_VIEW.CONNECTED_ACCOUNTS),
   },
-  [SETTINGS_VIEW.MCP]: { route: SETTINGS_ROUTE.MCP, symbol: GLYPH.PRODUCT, words: ["CLI"] },
+  [SETTINGS_VIEW.MCP]: {
+    route: SETTINGS_ROUTE.MCP,
+    symbol: GLYPH.PRODUCT,
+    words: settingsPageFormerTitles(SETTINGS_VIEW.MCP),
+  },
   [SETTINGS_VIEW.SKILLS]: { route: SETTINGS_ROUTE.SKILLS, symbol: GLYPH.SKILL, words: [] },
   [SETTINGS_VIEW.THIS_MAC]: {
     route: SETTINGS_ROUTE.NOTIFICATIONS,
@@ -118,6 +120,11 @@ const NEEDS_WORKSPACE: ReadonlySet<SettingsView> = new Set([
   SETTINGS_VIEW.ENVIRONMENT,
   SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.SKILLS,
+]);
+
+const SIGNED_IN_PAGES: ReadonlySet<SettingsView> = new Set([
+  SETTINGS_VIEW.ACCOUNT,
+  SETTINGS_VIEW.GIT,
 ]);
 
 export function phonePage(view: SettingsView): PhonePage | undefined {
@@ -175,8 +182,7 @@ export function useFoundSettingsPages(tokens: readonly string[], active: boolean
     (chosen !== undefined || !NEEDS_WORKSPACE.has(view)) &&
     (view !== SETTINGS_VIEW.BILLING || billing) &&
     (view !== SETTINGS_VIEW.THIS_MAC || notificationsShown) &&
-    ((view !== SETTINGS_VIEW.ACCOUNT && view !== SETTINGS_VIEW.PREFERENCES) ||
-      signedIn !== undefined);
+    (!SIGNED_IN_PAGES.has(view) || signedIn !== undefined);
 
   const groups = foundDeviceSettingsGroups({
     stands,

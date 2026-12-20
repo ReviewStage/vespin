@@ -52,7 +52,13 @@ function usePageLook(): PageLook {
   return useSyncExternalStore(onPageLookChange, pageLook, () => PAGE_LOOK.HIDDEN);
 }
 
-function SidebarCardVideo({ clip }: { clip: SidebarCardClip }): React.JSX.Element {
+function SidebarCardVideo({
+  clip,
+  onFailed,
+}: {
+  clip: SidebarCardClip;
+  onFailed: () => void;
+}): React.JSX.Element {
   const look = usePageLook();
   const video = useRef<HTMLVideoElement>(null);
   const [loadedSrc, setLoadedSrc] = useState<string | undefined>(undefined);
@@ -81,12 +87,18 @@ function SidebarCardVideo({ clip }: { clip: SidebarCardClip }): React.JSX.Elemen
       loop
       playsInline
       preload="none"
+      onError={onFailed}
     />
   );
 }
 
-function SidebarCardClipArea({ clip }: { clip: SidebarCardClip }): React.JSX.Element {
+function SidebarCardClipArea({ clip }: { clip: SidebarCardClip }): React.JSX.Element | null {
   const held = useMotionHeld();
+  const [failedClip, setFailedClip] = useState<SidebarCardClip | undefined>(undefined);
+
+  if (failedClip?.src === clip.src && failedClip.poster === clip.poster) return null;
+
+  const markFailed = () => setFailedClip(clip);
 
   return (
     <div
@@ -99,9 +111,10 @@ function SidebarCardClipArea({ clip }: { clip: SidebarCardClip }): React.JSX.Ele
           src={clip.poster}
           alt=""
           draggable={false}
+          onError={markFailed}
         />
       ) : (
-        <SidebarCardVideo clip={clip} />
+        <SidebarCardVideo clip={clip} onFailed={markFailed} />
       )}
     </div>
   );

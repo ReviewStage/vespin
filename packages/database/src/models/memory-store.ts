@@ -21,6 +21,7 @@ export const MEMORY_OUTCOME = {
   CORRECTED: "corrected",
   NOT_FOUND: "not_found",
   ID_TAKEN: "id_taken",
+  PINS_FULL: "pins_full",
 } as const;
 
 export const MEMORY_FORGET = {
@@ -76,6 +77,7 @@ export interface StoredMemory {
   readonly text: string;
   readonly createdAt: number;
   readonly updatedAt: number;
+  readonly pinnedAt: number | null;
 }
 
 export type MemoryOutcome =
@@ -85,7 +87,8 @@ export type MemoryOutcome =
       readonly evicted: readonly StoredMemory[];
     }
   | { readonly kind: typeof MEMORY_OUTCOME.NOT_FOUND }
-  | { readonly kind: typeof MEMORY_OUTCOME.ID_TAKEN };
+  | { readonly kind: typeof MEMORY_OUTCOME.ID_TAKEN }
+  | { readonly kind: typeof MEMORY_OUTCOME.PINS_FULL };
 
 export type MemorySourceRead = MemorySource &
   (
@@ -107,6 +110,7 @@ const MemoryRowSchema = Schema.Struct({
   text: Schema.String,
   createdAt: InstantColumnSchema,
   updatedAt: InstantColumnSchema,
+  pinnedAt: Schema.NullOr(InstantColumnSchema),
 });
 
 const ROW_COLUMNS = {
@@ -118,6 +122,7 @@ const ROW_COLUMNS = {
   text: memory.text,
   createdAt: memory.createdAt,
   updatedAt: memory.updatedAt,
+  pinnedAt: memory.pinnedAt,
 };
 
 const ScopeSchema = Schema.Struct({
@@ -153,6 +158,38 @@ const findMemories = SqlSchema.findAll({
         .from(memory)
         .where(and(eq(memory.organizationId, key.organizationId), inScope(key.scope)))
         .orderBy(desc(memory.updatedAt), desc(memory.createdAt)),
+    ),
+});
+
+const findPinnedMemories = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, scope: ScopeSchema }),
+  Result: MemoryRowSchema,
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select(ROW_COLUMNS)
+        .from(memory)
+        .where(
+          and(
+            eq(memory.organizationId, key.organizationId),
+            isNotNull(memory.pinnedAt),
+            inScope(key.scope),
+          ),
+        )
+        .orderBy(desc(memory.pinnedAt), desc(memory.id))
+        .limit(MEMORY_BOUNDS.MAX_PINNED),
+    ),
+});
+
+const countPinnedMemories = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ count: Schema.Number }),
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select({ count: count() })
+        .from(memory)
+        .where(and(eq(memory.organizationId, organizationId), isNotNull(memory.pinnedAt))),
     ),
 });
 
@@ -234,7 +271,7 @@ const findLeastRecentlyUsed = SqlSchema.findAll({
       return db
         .select(ROW_COLUMNS)
         .from(memory)
-        .where(eq(memory.organizationId, key.organizationId))
+        .where(and(eq(memory.organizationId, key.organizationId), isNull(memory.pinnedAt)))
         .orderBy(sql`greatest(${memory.updatedAt}, ${lastRecalled})`, memory.createdAt, memory.id)
         .limit(key.limit);
     }),
@@ -308,6 +345,7 @@ const insertMemory = SqlSchema.findOneOption({
     managerId: Schema.NullOr(Schema.String),
     text: Schema.String,
     now: Schema.Date,
+    pinned: Schema.Boolean,
   }),
   Result: MemoryRowSchema,
   execute: (write) =>
@@ -324,6 +362,7 @@ const insertMemory = SqlSchema.findOneOption({
           text: write.text,
           createdAt: write.now,
           updatedAt: write.now,
+          pinnedAt: write.pinned ? write.now : null,
         })
         .returning(ROW_COLUMNS),
     ),
@@ -335,6 +374,8 @@ const updateMemory = SqlSchema.findOneOption({
     ...MemoryWriterFields,
     text: Schema.String,
     now: Schema.Date,
+    updatedAt: Schema.Date,
+    pinned: Schema.optionalKey(Schema.Boolean),
   }),
   Result: MemoryRowSchema,
   execute: (write) =>
@@ -346,7 +387,14 @@ const updateMemory = SqlSchema.findOneOption({
           userId: write.userId,
           agentId: write.agentId,
           messageId: write.messageId,
-          updatedAt: write.now,
+          updatedAt: write.updatedAt,
+          ...(write.pinned === undefined
+            ? undefined
+            : {
+                pinnedAt: write.pinned
+                  ? sql`coalesce(${memory.pinnedAt}, ${write.now})`
+                  : sql`null`,
+              }),
         })
         .where(
           and(
@@ -436,6 +484,7 @@ function storedOf(row: typeof MemoryRowSchema.Type): StoredMemory {
     text: row.text,
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
+    pinnedAt: row.pinnedAt === null ? null : row.pinnedAt.getTime(),
   };
 }
 
@@ -521,6 +570,34 @@ export function matchMemories(
   );
 }
 
+export function listPinnedMemories(
+  organizationId: string,
+  scope: MemoryScope = WORKSPACE_MEMORIES,
+): MemoryStoreEffect<readonly StoredMemory[]> {
+  return Effect.map(findPinnedMemories({ organizationId, scope: scopeKey(scope) }), (rows) =>
+    rows.map(storedOf),
+  );
+}
+
+export function sameMemoryWords(one: string, other: string): boolean {
+  return sameWords(one) === sameWords(other);
+}
+
+function pinsFull(
+  organizationId: string,
+  pinned: boolean | undefined,
+  touched: readonly (StoredMemory | undefined)[],
+): MemoryStoreEffect<boolean> {
+  if (pinned !== true || touched.some((kept) => kept !== undefined && kept.pinnedAt !== null)) {
+    return Effect.succeed(false);
+  }
+
+  return Effect.map(
+    countPinnedMemories(organizationId),
+    ([held]) => (held?.count ?? 0) >= MEMORY_BOUNDS.MAX_PINNED,
+  );
+}
+
 export function countMemoriesIn(
   organizationId: string,
   scope: MemoryScope = WORKSPACE_MEMORIES,
@@ -539,6 +616,7 @@ export function rememberMemory(
   source?: MemorySource,
   scope: MemoryKeepScope = WORKSPACE_MEMORIES,
   id?: string,
+  pinned?: boolean,
 ): MemoryStoreEffect<MemoryOutcome> {
   const writer = {
     userId,
@@ -578,16 +656,46 @@ export function rememberMemory(
         const now = yield* DateTime.nowAsDate;
         const same = every.find((kept) => sameWords(kept.text) === sameWords(text));
 
-        if (replaces !== undefined) {
-          const target = every.find((kept) => kept.id === replaces.toLowerCase());
+        const target =
+          replaces === undefined
+            ? undefined
+            : every.find((kept) => kept.id === replaces.toLowerCase());
 
+        const pinOnly =
+          pinned !== undefined &&
+          target !== undefined &&
+          (source === undefined || target.text === text);
+
+        if (yield* pinsFull(organizationId, pinned, pinOnly ? [target] : [target, same])) {
+          return { kind: MEMORY_OUTCOME.PINS_FULL } as const;
+        }
+
+        if (replaces !== undefined) {
           if (target === undefined) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
+
+          if (pinOnly) {
+            const kept = yield* updateMemory({
+              organizationId,
+              id: target.id,
+              scope: key,
+              userId: target.userId,
+              agentId: target.agentId,
+              messageId: target.messageId,
+              text: target.text,
+              now,
+              updatedAt: new Date(target.updatedAt),
+              pinned,
+            });
+
+            return outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, kept);
+          }
 
           if (same !== undefined && same.id !== target.id) {
             yield* deleteMemory({ organizationId, id: target.id, scope: key });
           }
 
           const id = same?.id ?? target.id;
+          const keepPin = pinned ?? (target.pinnedAt === null ? undefined : true);
 
           const kept = yield* updateMemory({
             organizationId,
@@ -596,6 +704,8 @@ export function rememberMemory(
             ...writer,
             text,
             now,
+            updatedAt: now,
+            ...(keepPin === undefined ? undefined : { pinned: keepPin }),
           });
 
           return outcomeOf(MEMORY_OUTCOME.CORRECTED, kept);
@@ -611,6 +721,8 @@ export function rememberMemory(
             messageId: same.messageId,
             text,
             now,
+            updatedAt: now,
+            ...(pinned === undefined ? undefined : { pinned }),
           });
 
           return outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, kept);
@@ -625,6 +737,7 @@ export function rememberMemory(
           managerId: key.managerId,
           text,
           now,
+          pinned: pinned === true,
         });
 
         return outcomeOf(MEMORY_OUTCOME.KEPT, kept, evicted);

@@ -11,10 +11,10 @@ import {
 } from "@repo/features/automation-wire";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { CREATE_AUTOMATION_TOOL, UPDATE_AUTOMATION_TOOL } from "./automation-tools.js";
+import { SAVE_AUTOMATION_TOOL } from "./automation-tools.js";
 
-const decodeCreate = Schema.decodeUnknownResult(CREATE_AUTOMATION_TOOL.inputSchema);
-const decodeUpdate = Schema.decodeUnknownResult(UPDATE_AUTOMATION_TOOL.inputSchema);
+const decodeCreate = Schema.decodeUnknownResult(SAVE_AUTOMATION_TOOL.inputSchema);
+const decodeUpdate = decodeCreate;
 
 const BASE_CREATE = {
   name: "Check PRs",

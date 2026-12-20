@@ -2,8 +2,7 @@ import {
   INTEGRATION_LANDING,
   INTEGRATION_LANDING_STATUS,
   INTEGRATION_NAME,
-  type IntegrationLandingStatus,
-  type IntegrationProvider,
+  type IntegrationLanding,
   integrationLandingStatusFromWire,
   integrationProviderFromWire,
 } from "@repo/features/integration-wire";
@@ -19,12 +18,7 @@ import { landingDescription, useConnectReturn } from "./connect-return";
 import "./styles.css";
 import { mountPrerenderedPage } from "./mount-page";
 
-interface Landing {
-  readonly provider: IntegrationProvider | undefined;
-  readonly status: IntegrationLandingStatus;
-}
-
-function landingFromAddress(): Landing {
+function landingFromAddress(): IntegrationLanding {
   const query = new URLSearchParams(window.location.search);
 
   return {

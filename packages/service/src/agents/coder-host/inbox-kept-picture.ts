@@ -12,6 +12,9 @@ import {
 } from "@repo/features/description-attachment-link";
 import { closedPictureDestinations } from "@repo/features/inbox-attachment-link";
 import { INBOX_FILE_TYPE } from "@repo/features/inbox-wire";
+import { isLinkHome } from "@repo/features/link-home";
+import { parsedUrl } from "@repo/features/parsed-url";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import { isLowercaseUuid } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
@@ -22,6 +25,7 @@ import type { BlobStoreFailure } from "../../storage/blob-store.js";
 export const KEPT_PICTURE_REFUSAL = {
   UNREACHED: `names no picture you may read: none in your own conversation, such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images, none an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA}, by the id it answered, and none of a task's description, by its address:`,
   PDF: "names a description's PDF, which a post does not copy; draw a picture, a recording, or a sound clip:",
+  NOT_A_PICTURE: `names a ${PRODUCT_NAME} address that is no picture you may embed; embed the picture by its sandbox path or its ${AGENT_TOOL.SHOW_MEDIA} id instead:`,
   CUT_SHORT: `names an id cut short; write a picture's whole id, 36 characters such as 0b9f6c1e-3d2a-4c5b-8e7f-a1b2c3d4e5f6, as ${AGENT_TOOL.SHOW_MEDIA} answered it, never a prefix of it:`,
 } as const;
 
@@ -36,10 +40,14 @@ function keptSourceOf(destination: string): KeptSource | undefined {
   return description === undefined ? undefined : { description };
 }
 
+function isVespinAddress(destination: string): boolean {
+  const url = parsedUrl(destination);
+
+  return url !== undefined && isLinkHome(url);
+}
+
 export function keptAddressesIn(text: string): readonly string[] {
-  return closedPictureDestinations(text).filter(
-    (destination) => descriptionAttachmentOf(destination) !== undefined,
-  );
+  return closedPictureDestinations(text).filter(isVespinAddress);
 }
 
 export function isCutShortId(destination: string): boolean {
@@ -186,6 +194,10 @@ export function readNamedPicture(
   DatabaseServices
 > {
   const unreached = Result.fail(`${KEPT_PICTURE_REFUSAL.UNREACHED} ${destination}`);
+
+  if (keptSourceOf(destination) === undefined && isVespinAddress(destination)) {
+    return Effect.succeed(Result.fail(`${KEPT_PICTURE_REFUSAL.NOT_A_PICTURE} ${destination}`));
+  }
 
   return Effect.gen(function* () {
     const named = yield* readNamedFile(poster, destination);

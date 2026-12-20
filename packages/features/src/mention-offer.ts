@@ -80,9 +80,9 @@ const PER_KIND = 50;
 
 const OFFERED_FROM = [
   MENTION_FROM.MANAGERS,
+  MENTION_FROM.PEOPLE,
   MENTION_FROM.AGENTS,
   MENTION_FROM.TASKS,
-  MENTION_FROM.PEOPLE,
   MENTION_FROM.PULL_REQUESTS,
   MENTION_FROM.FILES,
   MENTION_FROM.PAGES,
@@ -1294,6 +1294,7 @@ export function mentionGroups<Row extends MentionCandidate>(
   if (term.trim() === "") {
     return shown([
       group(MENTION_FROM.MANAGERS, sources.managers),
+      group(MENTION_FROM.PEOPLE, sources.people),
       { title: MENTION_OFFER_GROUP.SUGGESTED, rows: sources.suggested.slice(0, PER_GROUP) },
       { title: MENTION_BROWSE, rows: browsed },
     ]);
@@ -1306,9 +1307,9 @@ export function mentionGroups<Row extends MentionCandidate>(
 
   const ranked = [
     listed(MENTION_FROM.MANAGERS),
+    listed(MENTION_FROM.PEOPLE),
     listed(MENTION_FROM.AGENTS),
     tasks,
-    listed(MENTION_FROM.PEOPLE),
     listed(MENTION_FROM.PULL_REQUESTS),
     group(MENTION_FROM.FILES, sources.files.found(term)),
     listed(MENTION_FROM.PAGES),

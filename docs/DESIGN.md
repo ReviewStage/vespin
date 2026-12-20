@@ -253,7 +253,9 @@ in what runs long, a reply or a path, clips past the ring (`overflow: clip`,
 `overflow-clip-margin: var(--ui-focus-ring-room)`, which names its box because
 Chromium drops a bare `calc()` there), and a card whose clip is its own edge
 sets `--ui-focus-ring-offset` to `--ui-focus-ring-inset` for what it holds, so the
-ring is drawn inside, on a header rounded as the card is. Every
+ring is drawn inside, on a header rounded as the card is; a part inside such a
+card that a picture or page fills rings outside itself at
+`--ui-focus-ring-outset`, since what fills it would cover a ring drawn inside. Every
 control scrolls in with `--ui-focus-ring-reach` to spare (`scroll-margin`), and a
 scroller that fades an edge scroll-pads by the fade, so the keyboard never
 leaves a row sliced at a scroller's edge or under its fade. A

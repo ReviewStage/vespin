@@ -1,4 +1,5 @@
-import type { TranscriptWriters } from "@repo/ui-native";
+import { shareAppState } from "@repo/host/app-state-reads";
+import { type TranscriptWriters, useKept } from "@repo/ui-native";
 import { useMemo } from "react";
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentRowsOf } from "../tasks/task-windows.js";
@@ -13,8 +14,16 @@ export function useTranscriptWriters({
   const memberOf = useMemberFaces(workspaceId);
   const sending = useAgentRowsOf(senders);
 
+  const sendingFaces = useKept(
+    useMemo(
+      () => sending.map((agent) => ({ id: agent.id, face: agent.face ?? undefined })),
+      [sending],
+    ),
+    shareAppState,
+  );
+
   return useMemo(() => {
-    const faces = new Map(sending.map((agent) => [agent.id, agent.face ?? undefined]));
+    const faces = new Map(sendingFaces.map(({ id, face }) => [id, face]));
 
     return {
       faces: {
@@ -23,5 +32,5 @@ export function useTranscriptWriters({
       },
       agentFace: (agentId) => faces.get(agentId),
     };
-  }, [memberOf, sending]);
+  }, [memberOf, sendingFaces]);
 }

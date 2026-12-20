@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { BASE_SNAPSHOT_STATE } from "../base-snapshot-vocabulary.js";
@@ -241,6 +241,70 @@ export function baseSnapshotExpired(
   return expireOne({ ...home, snapshotId, now });
 }
 
+const readyRowSchema = Schema.Struct({
+  ...readySchema.fields,
+  readyAt: Schema.NullOr(Schema.Date),
+  updatedAt: Schema.Date,
+});
+
+export type ReadyBaseSnapshotRow = typeof readyRowSchema.Type;
+
+const listReady = SqlSchema.findAll({
+  Request: Schema.Struct({ provider: Schema.String, namespace: Schema.String }),
+  Result: readyRowSchema,
+  execute: ({ provider, namespace }) =>
+    Database.use((db) =>
+      db
+        .select({
+          provider: baseSnapshotTable.provider,
+          namespace: baseSnapshotTable.namespace,
+          provisionHash: baseSnapshotTable.provisionHash,
+          vcpus: baseSnapshotTable.vcpus,
+          snapshotId: sql<string>`${baseSnapshotTable.snapshotId}`,
+          readyAt: baseSnapshotTable.readyAt,
+          updatedAt: baseSnapshotTable.updatedAt,
+        })
+        .from(baseSnapshotTable)
+        .where(
+          and(
+            eq(baseSnapshotTable.provider, provider),
+            eq(baseSnapshotTable.namespace, namespace),
+            eq(baseSnapshotTable.state, BASE_SNAPSHOT_STATE.READY),
+            isNotNull(baseSnapshotTable.snapshotId),
+          ),
+        )
+        .orderBy(
+          asc(baseSnapshotTable.vcpus),
+          desc(baseSnapshotTable.readyAt),
+          desc(baseSnapshotTable.updatedAt),
+          desc(baseSnapshotTable.provisionHash),
+        ),
+    ),
+});
+
+const pruneOne = SqlSchema.findAll({
+  Request: Schema.Struct({
+    key: keySchema,
+    snapshotId: Schema.String,
+    now: Schema.Date,
+  }),
+  Result: Schema.Struct({ vcpus: Schema.Number }),
+  execute: ({ key, snapshotId, now }) =>
+    Database.use((db) =>
+      db
+        .update(baseSnapshotTable)
+        .set({ state: BASE_SNAPSHOT_STATE.EXPIRED, snapshotId: null, updatedAt: now })
+        .where(
+          and(
+            keyIs(key),
+            eq(baseSnapshotTable.state, BASE_SNAPSHOT_STATE.READY),
+            eq(baseSnapshotTable.snapshotId, snapshotId),
+          ),
+        )
+        .returning({ vcpus: baseSnapshotTable.vcpus }),
+    ),
+});
+
 export function readyBaseSnapshotFor(
   key: BaseSnapshotKey,
 ): BaseSnapshotEffect<Option.Option<ReadyBaseSnapshot>> {
@@ -250,4 +314,18 @@ export function readyBaseSnapshotFor(
       snapshotId === null ? Option.none() : Option.some({ ...chosen, snapshotId }),
     ),
   );
+}
+
+export function readyBaseSnapshotsIn(
+  home: SandboxHome,
+): BaseSnapshotEffect<readonly ReadyBaseSnapshotRow[]> {
+  return listReady(home);
+}
+
+export function pruneBaseSnapshot(
+  key: BaseSnapshotKey,
+  snapshotId: string,
+  now: Date,
+): BaseSnapshotEffect<boolean> {
+  return Effect.map(pruneOne({ key, snapshotId, now }), (rows) => rows.length > 0);
 }

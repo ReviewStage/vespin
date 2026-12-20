@@ -317,7 +317,7 @@
       "flows": ["drafts-sent", "unsent-sends", "tasks"]
     },
     {
-      "paths": ["apps/mobile/src/later/", "packages/ui-native/src/later-row.tsx"],
+      "paths": ["apps/mobile/src/later/"],
       "flows": ["later", "message-reminder", "large-titles"]
     },
     {
@@ -487,6 +487,8 @@
         "transcript-open",
         "transcript-switch",
         "manager-chat-gap",
+        "manager-chat-stored",
+        "manager-chat-asked",
         "manager-thread-apart",
         "link-same-route"
       ]
@@ -594,6 +596,7 @@
       "flows": [
         "managers",
         "manager-chat",
+        "manager-chat-asked",
         "manager-thread",
         "manager-chat-dock",
         "manager-thread-apart",
@@ -606,7 +609,6 @@
         "apps/mobile/src/screens/dms-screens.tsx",
         "apps/mobile/src/agents/use-dms.ts",
         "apps/mobile/src/sidebar-folds.ts",
-        "packages/features/src/dms-model.ts",
         "packages/features/src/sidebar-agents-model.ts",
         "packages/ui-native/src/agent-tree.tsx",
         "packages/ui-native/src/home-tiles.tsx"
@@ -674,7 +676,6 @@
     {
       "paths": [
         "apps/mobile/src/use-mention-offer.ts",
-        "apps/mobile/src/use-offer-pills.ts",
         "apps/mobile/src/use-skill-offer.ts",
         "apps/mobile/src/use-settled-focus.ts",
         "apps/mobile/src/mention-source.tsx",
@@ -777,19 +778,30 @@
       "flows": ["agent-turn-files"]
     },
     {
-      "paths": ["apps/mobile/src/host/fixture-host.ts"],
-      "flows": ["home-first-read", "lists-new-above", "manager-chat-new-below"]
+      "paths": [
+        "apps/mobile/src/host/fixture-host.ts",
+        "packages/host/src/fixture-inbox-stored.ts"
+      ],
+      "flows": [
+        "home-first-read",
+        "lists-new-above",
+        "manager-chat-new-below",
+        "manager-chat-stored"
+      ]
     },
     {
       "paths": [
         "apps/mobile/src/automations/",
-        "apps/mobile/src/app/(app)/(tabs)/(automations)/",
         "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/automations/",
         "apps/mobile/src/app/(app)/automation-editor/",
         "apps/mobile/src/screens/automation-",
         "packages/ui-native/src/firing-look.ts"
       ],
       "flows": ["automations", "automation-editor"]
+    },
+    {
+      "paths": ["apps/mobile/src/sheet-bar.tsx"],
+      "flows": ["managers", "settings-agent-keys", "workspace", "automation-editor"]
     },
     {
       "paths": [
@@ -829,7 +841,7 @@
     },
     {
       "paths": ["apps/mobile/src/app/+native-intent.tsx", "apps/mobile/src/open-link.ts"],
-      "flows": ["link-same-route", "inbox-off", "navigation"]
+      "flows": ["link-same-route", "navigation"]
     },
     {
       "paths": [
@@ -862,15 +874,7 @@
         "apps/mobile/src/tab-",
         "packages/ui-native/src/split-view.tsx"
       ],
-      "flows": [
-        "navigation",
-        "portrait-detail",
-        "related",
-        "sidebar",
-        "ipad-sidebar",
-        "inbox-off",
-        "start-work"
-      ]
+      "flows": ["navigation", "portrait-detail", "related", "sidebar", "ipad-sidebar", "start-work"]
     },
     {
       "paths": [
@@ -897,10 +901,7 @@
       "flows": ["lists-new-above", "home-first-read", "manager-chat-new-below"]
     },
     {
-      "paths": [
-        "patches/@tanstack__db-sqlite-persistence-core",
-        "patches/@tanstack__expo-db-sqlite-persistence"
-      ],
+      "paths": ["patches/@tanstack__db-sqlite-persistence-core"],
       "flows": ["inbox"]
     },
     {

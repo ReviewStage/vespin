@@ -35,8 +35,9 @@ import { sentLineId } from "@repo/wire/host-ids";
 import { GOAL_PART } from "@repo/wire/ui-messages";
 import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
+import { USER_ROLE } from "../../admin/admin-access.js";
 import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
-import { HostedEnvironment } from "../../environment.js";
+import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
@@ -107,6 +108,7 @@ interface AccountAsked {
   readonly model: string;
   readonly onMac?: boolean;
   readonly onHostVm?: boolean;
+  readonly admin?: boolean;
   readonly permissionMode?: AgentPermissionMode;
   readonly runtime?: (typeof CONVERSATION_RUNTIME)[keyof typeof CONVERSATION_RUNTIME];
 }
@@ -115,7 +117,12 @@ const accountWith = (asked: AccountAsked) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
     yield* Effect.flatMap(Database, (db) =>
-      db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+      db.insert(user).values({
+        id: userId,
+        name: "Test User",
+        email: `${userId}@app.test`,
+        ...(asked.admin === true ? { role: USER_ROLE.ADMIN } : undefined),
+      }),
     );
 
     for (const provider of asked.keys) yield* savedKey(userId, provider);
@@ -228,6 +235,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     readonly asked: AccountAsked;
     readonly to: string;
     readonly standing?: (agent: Agent) => Effect.Effect<unknown, StoreFailure, DatabaseServices>;
+    readonly deployment?: HostedEnvironmentValues;
     readonly error: HostedApiError;
   }
 
@@ -263,6 +271,20 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       error: HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING,
     },
     {
+      name: "an admin's agent in a VM on its starter's Mac, on a Preview whose stand-in keys never reach the Mac",
+      asked: { keys: KEYS, model: CLAUDE, onHostVm: true, admin: true },
+      to: GPT,
+      deployment: {
+        ...RIG_ENVIRONMENT,
+        previewApiKeys: {
+          [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make("sk-ant-preview-stand-in-3333"),
+          [PROVIDER_KEY_PROVIDER.OPENAI]: Redacted.make("sk-proj-preview-stand-in-3333"),
+        },
+        onPreview: true,
+      },
+      error: HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING,
+    },
+    {
       name: "a goal running",
       asked: { keys: KEYS, model: GPT },
       to: CLAUDE,
@@ -280,6 +302,9 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       const switched = yield* Effect.result(
         switchedAgent(userId, agent, { model: refusedCase.to, effort: "high" }).pipe(
           Effect.provide(reached),
+          refusedCase.deployment === undefined
+            ? (effect) => effect
+            : Effect.provideService(HostedEnvironment, refusedCase.deployment),
         ),
       );
 

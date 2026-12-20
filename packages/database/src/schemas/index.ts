@@ -40,6 +40,8 @@ export * from "./agent-sandbox.js";
 
 export * from "./agent-session-sandbox.js";
 
+export * from "./agent-viewer.js";
+
 export * from "./agent-wakeup.js";
 
 export * from "./attachment.js";
@@ -51,6 +53,8 @@ export * from "./auth.js";
 export * from "./automation.js";
 
 export * from "./base-snapshot.js";
+
+export * from "./chief-of-staff-round.js";
 
 export * from "./claude-session-entry.js";
 
@@ -146,6 +150,10 @@ export * from "./preferences.js";
 
 export * from "./presence.js";
 
+export * from "./preview-fork-scrub.js";
+
+export * from "./production-database.js";
+
 export * from "./pull-request-chapters.js";
 
 export * from "./push-device.js";
@@ -213,8 +221,6 @@ export * from "./workspace-experiment.js";
 export * from "./workspace-former-slug.js";
 
 export * from "./workspace-preference.js";
-
-export * from "./workspace-rule.js";
 
 export * from "./workspace-sandbox-provider.js";
 

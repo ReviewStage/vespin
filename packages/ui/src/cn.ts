@@ -285,7 +285,6 @@ const TASK_SURFACES = {
     "picture-chat-tall",
     "picture-chat-wide",
     "picture-pair",
-    "picture-pair-least",
     "picture-stand-in",
     "picture-describe",
     "picture-glyph",

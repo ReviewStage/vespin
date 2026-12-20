@@ -1,11 +1,9 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { ViewingAsBanner } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
-import { useLayoutEffect, useRef } from "react";
 import { appPlatform } from "./app-platform.js";
+import { TopStrip } from "./top-strip.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
-
-const HEIGHT_PROPERTY = "--viewing-as-height";
 
 export function ViewingAs(): React.JSX.Element | null {
   const account = useAppStateSlice(selectAccount);
@@ -32,27 +30,9 @@ function ViewingAsStrip({
   onStop: () => Promise<string | undefined>;
 }): React.JSX.Element {
   const stopping = useMutation({ mutationFn: onStop });
-  const strip = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = strip.current;
-
-    if (element === null) return;
-    const root = document.documentElement;
-
-    const observer = new ResizeObserver(() => {
-      root.style.setProperty(HEIGHT_PROPERTY, `${element.offsetHeight}px`);
-    });
-
-    observer.observe(element);
-
-    return () => {
-      observer.disconnect();
-      root.style.removeProperty(HEIGHT_PROPERTY);
-    };
-  }, []);
 
   return (
-    <div ref={strip} className="viewing-as">
+    <TopStrip>
       <ViewingAsBanner
         member={member}
         stop={{
@@ -62,6 +42,6 @@ function ViewingAsStrip({
           failed: stopping.isError,
         }}
       />
-    </div>
+    </TopStrip>
   );
 }

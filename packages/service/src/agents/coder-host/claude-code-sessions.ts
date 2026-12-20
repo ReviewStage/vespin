@@ -10,22 +10,17 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
-import { openProviderKey, PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
+import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted, Result } from "effect";
-import {
-  type AgentApiKey,
-  agentApiKeyOf,
-  GATEWAY_UNREACHED,
-  keyEnvironmentOn,
-} from "../../accounts/own-api-key.js";
+import { type AgentApiKey, agentApiKeyOf, keyEnvironmentOn } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
 import type { SandboxedAgent } from "../machine/in-sandbox.js";
-import { KEY_REFUSAL, PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
+import { PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
   keyReachOf,
@@ -34,6 +29,7 @@ import {
   recordedPayer,
   subscriptionStanding,
 } from "./agent-runtime-choice.js";
+import { usableApiKey } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { claudeCodeCommandRoute, claudeCodeHeldAsWords } from "./harness-commands.js";
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
@@ -94,31 +90,15 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
   ) {
     const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
 
-    const key = yield* agentApiKeyOf(
-      userId,
-      PROVIDER_KEY_PROVIDER.ANTHROPIC,
-      environment,
-      yield* keyReachOf(userId, agent),
-      keyId,
+    const key = yield* usableApiKey(
+      yield* agentApiKeyOf(
+        userId,
+        PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        environment,
+        yield* keyReachOf(userId, agent),
+        keyId,
+      ),
     );
-
-    if (key === undefined) {
-      return yield* new LaunchRefused({ reason: "no API key", keyRefusal: KEY_REFUSAL.MISSING });
-    }
-
-    if (key === PROVIDER_KEY_UNREADABLE) {
-      return yield* new LaunchRefused({
-        reason: "API key unreadable",
-        keyRefusal: KEY_REFUSAL.UNREADABLE,
-      });
-    }
-
-    if (key === GATEWAY_UNREACHED) {
-      return yield* new LaunchRefused({
-        reason: "API key's gateway unreached",
-        keyRefusal: KEY_REFUSAL.GATEWAY_UNREACHED,
-      });
-    }
 
     return apiKeyLaunch(key);
   });

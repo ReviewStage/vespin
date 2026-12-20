@@ -4,6 +4,7 @@ import {
   type LinkDestination,
   type LinkDestinationKind,
   type NumberedAddress,
+  pageOfPlace,
   pullRequestAddressOf,
 } from "./link-grammar.js";
 import { MENTION_KIND, type Mention } from "./mention-link.js";
@@ -56,6 +57,7 @@ export const ENTITY_KIND = {
   COMPUTER: MENTION_KIND.COMPUTER,
   MACHINE: MENTION_KIND.MACHINE,
   SLACK_USER: MENTION_KIND.SLACK_USER,
+  SLACK_USERGROUP: MENTION_KIND.SLACK_USERGROUP,
 } as const satisfies Record<string, Entity["kind"]>;
 
 export type EntityKind = (typeof ENTITY_KIND)[keyof typeof ENTITY_KIND];
@@ -167,7 +169,15 @@ const ENTITY_NAME: EntityNames = {
       return taskName === undefined ? undefined : `${taskName}, version ${version.revision}`;
     },
   },
-  [ENTITY_KIND.COMMENT]: NO_LIVE_NAME,
+  [ENTITY_KIND.COMMENT]: {
+    live: true,
+    held: (comment, known) => {
+      const pageId = pageOfPlace(comment)?.pageId;
+      const page = pageId === undefined ? undefined : known.pages.get(pageId);
+
+      return page === undefined ? undefined : `Comment on ${page}`;
+    },
+  },
   [ENTITY_KIND.PAGE]: {
     live: true,
     held: (page, known) => known.pages.get(page.pageId),
@@ -218,6 +228,7 @@ const ENTITY_NAME: EntityNames = {
   [ENTITY_KIND.COMPUTER]: NO_LIVE_NAME,
   [ENTITY_KIND.MACHINE]: NO_LIVE_NAME,
   [ENTITY_KIND.SLACK_USER]: NO_LIVE_NAME,
+  [ENTITY_KIND.SLACK_USERGROUP]: NO_LIVE_NAME,
 };
 
 export const ENTITY_WORD: Readonly<Record<EntityKind, string>> = {
@@ -257,6 +268,7 @@ export const ENTITY_WORD: Readonly<Record<EntityKind, string>> = {
   [ENTITY_KIND.COMPUTER]: "computer",
   [ENTITY_KIND.MACHINE]: "machine",
   [ENTITY_KIND.SLACK_USER]: "Slack user",
+  [ENTITY_KIND.SLACK_USERGROUP]: "Slack user group",
 };
 
 export function entityWordHeard(kind: EntityKind, name: string): string | undefined {

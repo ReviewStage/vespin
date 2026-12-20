@@ -1,5 +1,4 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type { Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_DEFAULTS,
   APP_SETTING_SCHEMA,
@@ -17,7 +16,6 @@ import { appPlatform } from "../app-platform.js";
 import { NotificationsOff } from "./notifications-off.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import { SlackNotificationsRow } from "./slack-notifications-row.js";
 import { useYourSounds } from "./your-sounds.js";
 
 const PLAY = {
@@ -35,11 +33,9 @@ const NOTIFICATIONS_OFF_WORDS = {
 export function SoundsSection({
   view,
   notifications,
-  workspaces,
 }: {
   view: SettingsRowsInput;
   notifications: NotificationsControl;
-  workspaces: readonly Workspace[];
 }): React.JSX.Element {
   const chosen = {
     [APP_SETTING_SCHEMA.completionSound.field]:
@@ -104,7 +100,6 @@ export function SoundsSection({
         >
           <NotificationsOff words={NOTIFICATIONS_OFF_WORDS.unasked} onAllow={ask} />
         </Reveal>
-        <SlackNotificationsRow workspaces={workspaces} />
       </SettingsSection>
       {clips.list}
     </>

@@ -283,6 +283,7 @@ const ENTITY_MARK: EntityMarks = {
   [ENTITY_KIND.SLACK_USER]: (slackUser, at) => (
     <SlackUserMark name={at.name} avatar={slackUser.avatar} />
   ),
+  [ENTITY_KIND.SLACK_USERGROUP]: () => <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />,
 };
 
 function markOf<K extends EntityKind>(kind: K, entity: EntityOf<K>, at: EntityMarkAt): ReactNode {

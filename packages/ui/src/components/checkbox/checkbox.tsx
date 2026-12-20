@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { cn } from "../../cn.js";
 import { Checkbox as ShadcnCheckbox } from "../../shadcn/checkbox.js";
 
@@ -6,10 +6,12 @@ type Named =
   | {
       children: ReactNode;
       label?: undefined;
+      aside?: undefined;
     }
   | {
       children?: undefined;
       label: string;
+      aside?: ReactNode;
     };
 
 const CHECKBOX =
@@ -34,6 +36,7 @@ export function Checkbox({
   "aria-describedby": describedBy,
   children,
   label,
+  aside,
   detail,
 }: Named & {
   checked: boolean;
@@ -47,6 +50,12 @@ export function Checkbox({
   detail?: ReactNode;
 }): React.JSX.Element {
   const words = label === undefined;
+  const asideId = useId();
+
+  const described =
+    aside === undefined
+      ? describedBy
+      : [describedBy, asideId].filter((id) => id !== undefined).join(" ");
 
   const checkbox = (
     // biome-ignore lint/a11y/noLabelWithoutControl: the box inside is Base UI's checkbox, whose native input the label's press reaches, which the rule cannot see through a component.
@@ -55,6 +64,7 @@ export function Checkbox({
         CHECKBOX,
         (disabled === true || readOnly) && "cursor-default",
         !words && BOX_ALONE,
+        aside !== undefined && "items-center",
       )}
       data-disabled={disabled === true}
       data-read-only={readOnly || undefined}
@@ -69,13 +79,18 @@ export function Checkbox({
         disabled={disabled}
         readOnly={readOnly}
         aria-label={label}
-        aria-describedby={describedBy}
+        aria-describedby={described}
         onCheckedChange={(next) => {
           if (readOnly) return;
           onChange(mixed ? true : next);
         }}
       />
       {words ? <span className="ui-checkbox-words min-w-0 wrap-anywhere">{children}</span> : null}
+      {aside === undefined ? null : (
+        <span id={asideId} className="ui-checkbox-aside flex min-w-0">
+          {aside}
+        </span>
+      )}
     </label>
   );
 

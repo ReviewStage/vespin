@@ -1,6 +1,6 @@
 ---
 name: vespin
-description: "Work in Vespin through its MCP server: find and read tasks, agents, Managers, pages, and inbox threads, hand a request to the Manager that owns its area, start a coding agent and wait on it, and link what you name so it opens in Vespin. Load it when asked to do anything in Vespin, or before you call a tool of the vespin MCP server."
+description: "Sign in to Vespin's MCP server, vespin, and find where to start; the server describes its own tools. Load it when asked to do anything in Vespin, such as its tasks, agents, Managers, pages, or inbox threads, or before you call a tool of the vespin MCP server."
 ---
 
 # Vespin

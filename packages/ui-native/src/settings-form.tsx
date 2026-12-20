@@ -644,7 +644,7 @@ export function ScriptRow({
   script,
   line,
 }: {
-  readonly name: string;
+  readonly name?: string | undefined;
   readonly script: string;
   readonly line?: string | undefined;
 }) {
@@ -656,7 +656,7 @@ export function ScriptRow({
       spacing={SPACE.S1}
       modifiers={[listRowBackground(colors.RAISED), accessibilityElement("combine")]}
     >
-      <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>
+      {name === undefined ? null : <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>}
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),

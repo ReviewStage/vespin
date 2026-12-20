@@ -69,6 +69,7 @@ export const RESERVED_WORKSPACE_SLUGS: ReadonlySet<string> = new Set([
   "connect-github",
   "consent",
   "dashboard",
+  "demo",
   "desktop-session",
   "docs",
   "download",

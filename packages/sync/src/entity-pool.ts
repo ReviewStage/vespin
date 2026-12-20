@@ -1057,10 +1057,16 @@ function inHeldOrder<Row, Change>(
   const leads = behindOf(read)?.leads;
 
   if (ranks === undefined && leads === undefined) return rows;
-  const after = (row: Row) => (leads === undefined || leads(row) ? 0 : 1);
-  const rank = (row: Row) => ranks?.(row) ?? 0;
 
-  return rows.toSorted((one, other) => after(one) - after(other) || rank(one) - rank(other));
+  const keyed = rows.map((row) => ({
+    row,
+    after: leads === undefined || leads(row) ? 0 : 1,
+    rank: ranks?.(row) ?? 0,
+  }));
+
+  return keyed
+    .toSorted((one, other) => one.after - other.after || one.rank - other.rank)
+    .map(({ row }) => row);
 }
 
 function heldMark<Row extends object, Change>(

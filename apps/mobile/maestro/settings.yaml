@@ -75,7 +75,7 @@ env:
     id: "BackButton"
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "This device"
+    element: "App"
 - scrollUntilVisible:
     element:
       id: "settings-notifications"
@@ -236,26 +236,26 @@ env:
     env:
       ELEMENT: "Default permissions"
 - assertVisible: "Default permissions"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Follow-up behavior"
+- assertVisible: "Follow-up behavior"
 - takeScreenshot: settings-agents
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
-      id: "settings-preferences"
+      id: "settings-git"
     direction: UP
-- tapOn:
+- assertNotVisible:
     id: "settings-preferences"
+- tapOn:
+    id: "settings-git"
 - waitForAnimationToEnd
-- assertVisible:
-    text: "Use the Inbox"
-    checked: true
-- assertVisible: "Follow-up behavior"
-- scrollUntilVisible:
-    element: "Commit author"
-- waitForAnimationToEnd
-- takeScreenshot: settings-preferences
-- assertNotVisible: "Open a task once it starts"
+- assertVisible: "Commit author"
+- takeScreenshot: settings-git
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
@@ -290,7 +290,9 @@ env:
 - inputText: "commit"
 - waitForAnimationToEnd
 - assertVisible:
+    id: "settings-git"
+- assertNotVisible:
     id: "settings-preferences"
 - assertNotVisible:
     id: "settings-agents"
-- takeScreenshot: settings-search-preferences
+- takeScreenshot: settings-search-git

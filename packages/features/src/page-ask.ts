@@ -6,7 +6,7 @@ import {
   isOptionPage,
   knownOptionMedia,
 } from "./inbox-wire.js";
-import { LINK_DESTINATION, readLink } from "./link-grammar.js";
+import { pageOfPlace, readLink } from "./link-grammar.js";
 import { chatAsksByMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import type { PagePlace } from "./page-wire.js";
@@ -32,9 +32,9 @@ function ownedBy(place: PagePlace, home: PagePlace | undefined): boolean {
 
 export function textLinksPage(text: string, pageId: string, home?: PagePlace): boolean {
   return [...text.matchAll(WEB_TARGET)].some(([target]) => {
-    const place = readLink(target.replace(SENTENCE_END, ""))?.place;
+    const place = pageOfPlace(readLink(target.replace(SENTENCE_END, ""))?.place);
 
-    return place?.kind === LINK_DESTINATION.PAGE && place.pageId === pageId && ownedBy(place, home);
+    return place?.pageId === pageId && ownedBy(place, home);
   });
 }
 

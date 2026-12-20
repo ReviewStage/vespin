@@ -39,6 +39,7 @@ interface PanelManagerOptions {
   instance?: string | undefined;
   preloadPath: string;
   rendererHtmlPath: string;
+  rendererSearch?: string | undefined;
   rendererUrl: string;
   zoomFactor: () => number;
   placementPath: string | undefined;
@@ -94,6 +95,7 @@ export class PanelManager {
   readonly #instance: string | undefined;
   readonly #preloadPath: string;
   readonly #rendererHtmlPath: string;
+  readonly #rendererSearch: string | undefined;
   readonly #rendererUrl: string;
   readonly #zoomFactor: () => number;
   readonly #onAllClosed: (() => void) | undefined;
@@ -116,6 +118,7 @@ export class PanelManager {
     this.#instance = options.instance;
     this.#preloadPath = options.preloadPath;
     this.#rendererHtmlPath = options.rendererHtmlPath;
+    this.#rendererSearch = options.rendererSearch;
     this.#rendererUrl = options.rendererUrl;
     this.#zoomFactor = options.zoomFactor;
     this.#onAllClosed = options.onAllClosed;
@@ -399,7 +402,11 @@ export class PanelManager {
 
   #load(window: BrowserWindow): void {
     if (window.isDestroyed()) return;
-    window.loadFile(this.#rendererHtmlPath).catch(() => undefined);
+    const search = this.#rendererSearch;
+
+    window
+      .loadFile(this.#rendererHtmlPath, search === undefined ? undefined : { search })
+      .catch(() => undefined);
   }
 
   #followDeaths(window: BrowserWindow): RendererRevival {

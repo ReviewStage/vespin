@@ -22,7 +22,7 @@ export function PhoneAccount({
 }: {
   tasks: SidebarTasksControl;
   account: AccountSnapshot;
-  onSettings: () => void;
+  onSettings: (() => void) | undefined;
   onSignOut: () => Promise<void>;
 }): React.JSX.Element {
   const menu = useMenu(tasks.shown);
@@ -38,13 +38,17 @@ export function PhoneAccount({
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined;
 
   const accountGroup: MenuEntry[] = [
-    {
-      label: "Settings",
-      icon: <AccountAvatar account={account} size={ACTOR_SIZE.INLINE} />,
-      detail: signedIn?.email,
-      detailMasked: true,
-      onSelect: onSettings,
-    },
+    ...(onSettings === undefined
+      ? []
+      : [
+          {
+            label: "Settings",
+            icon: <AccountAvatar account={account} size={ACTOR_SIZE.INLINE} />,
+            detail: signedIn?.email,
+            detailMasked: true,
+            onSelect: onSettings,
+          },
+        ]),
     {
       label: "Send feedback",
       icon: <MessageSquareIcon />,

@@ -16,7 +16,7 @@ import {
   workspaceUnsentSends,
 } from "@repo/features/drafts-sent-model";
 import { UNHEARD_UNDELIVERED, type UndeliveredReply } from "@repo/features/inbox-undelivered";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf, iosChatThreadRoute } from "@repo/features/ios-app-links";
 import { CHAT_ASK_FOCUS } from "@repo/features/ios-chat-ask-route";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -26,7 +26,7 @@ import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { UNSENT_SEND_KIND, type UnsentSend } from "@repo/features/unsent-sends";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
+import type { AppInboxItems, AppInboxRead, AppStateSnapshot } from "@repo/host/app-state";
 import {
   selectAccount,
   selectManagerChat,
@@ -34,11 +34,12 @@ import {
 } from "@repo/host/app-state-reads";
 import { actRefusalSentence } from "@repo/host/contract";
 import { heldValue, standingHolds } from "@repo/host/held-read";
+import { INBOX_WHOLE, inboxItemsOfFeed } from "@repo/host/inbox-rows";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   discardAgentDraft,
   heardDrafts,
@@ -51,13 +52,14 @@ import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useInboxRowsSource } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
+import { useInboxRows } from "../inbox/inbox-rows.js";
 import { dropUndelivered, keepUndelivered, undeliveredLine } from "../inbox/undelivered.js";
-import { useChatAskRoute, useHeldRoute } from "../inbox/use-held-route.js";
+import { useChatAskRoute, useHeldRoute, useOpeningRoute } from "../inbox/use-held-route.js";
 import {
   discardInboxDraft,
   heardLocalInboxDrafts,
   localInboxDraftsNow,
+  placeThreadAsks,
   refusedWords,
   useLocalInboxDraftAgents,
   useLocalInboxDrafts,
@@ -75,8 +77,28 @@ function heldComposerDrafts(accountId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.COMPOSER_DRAFTS][accountId];
 }
 
-function selectInboxRows(state: AppStateSnapshot): AppInboxItems | undefined {
-  return state[LIVE_READ.INBOX_ITEMS].rows ?? undefined;
+function selectInboxFeed(state: AppStateSnapshot): AppInboxRead {
+  return state[LIVE_READ.INBOX_ITEMS];
+}
+
+function inboxItemsIn(items: AppInboxItems | undefined): readonly InboxItem[] {
+  if (items === undefined) return [];
+
+  return [
+    ...Object.values(items[INBOX_SCOPE_KIND.TASK]),
+    ...Object.values(items.agents ?? {}),
+  ].flat();
+}
+
+function threadAskIn(
+  items: AppInboxItems | undefined,
+  agentId: string,
+  thread: string,
+): InboxItem | undefined {
+  return inboxItemsIn(items).find(
+    (item) =>
+      item.agentId === agentId && item.chatThread === thread && item.status === INBOX_STATUS.OPEN,
+  );
 }
 
 export function findWorkspaceInboxItem(
@@ -200,7 +222,6 @@ interface WorkspaceDraftsRead {
   readonly workspaceId: string | undefined;
   readonly cloud: readonly ComposerDraftLiveRow[];
   readonly agents: readonly ListedAgent[];
-  readonly inboxOn: boolean;
   readonly inboxItems: AppInboxItems | undefined;
   readonly holds: boolean;
 }
@@ -210,7 +231,7 @@ function workspaceDraftsOf(
   localAgents: LocalDraftsSnapshot,
   localInbox: LocalDraftsSnapshot,
 ): readonly ListedComposerDraft[] {
-  const { workspaceId, cloud, agents, inboxOn, inboxItems } = read;
+  const { workspaceId, cloud, agents, inboxItems } = read;
 
   if (workspaceId === undefined) return [];
 
@@ -236,9 +257,10 @@ function workspaceDraftsOf(
     local: [...localAgents.drafts, ...localInbox.drafts],
     clearedLocal: cleared,
     agentIds: workspaceAgentIds,
-    inboxOn,
     inboxItemOf: (place) =>
       findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId),
+    threadAskOf: (place) =>
+      place.thread === undefined ? undefined : threadAskIn(inboxItems, place.agentId, place.thread),
   });
 }
 
@@ -248,8 +270,13 @@ function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraft
   const cloud = heldValue(held) ?? NO_CLOUD_DRAFTS;
   const localAgents = useLocalDraftAgents();
   const localInbox = useLocalInboxDraftAgents();
-  const inboxItems = useDraftsSentInboxItems();
-  const inboxOn = useInboxShown();
+
+  const inboxItems = useDraftsSentInboxItems(
+    localInbox.size > 0 ||
+      cloud.some(
+        (row) => row.workspaceId === workspaceId && row.place.kind === COMPOSER_DRAFT_PLACE.INBOX,
+      ),
+  );
 
   const candidateAgentIds = useMemo(() => {
     const ids = new Set<string>();
@@ -274,9 +301,18 @@ function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraft
 
   const agents = useAgentRowsOf(candidateAgentIds);
 
+  useEffect(
+    () =>
+      placeThreadAsks(
+        inboxItemsIn(inboxItems),
+        (agentId) => agents.find((agent) => agent.id === agentId)?.workspaceId,
+      ),
+    [inboxItems, agents],
+  );
+
   return useMemo(
-    () => ({ workspaceId, cloud, agents, inboxOn, inboxItems, holds }),
-    [workspaceId, cloud, agents, inboxOn, inboxItems, holds],
+    () => ({ workspaceId, cloud, agents, inboxItems, holds }),
+    [workspaceId, cloud, agents, inboxItems, holds],
   );
 }
 
@@ -391,8 +427,14 @@ export function agentPlaceName(
   return agent === undefined ? (fallbackTitle ?? DRAFTS_SENT_WORDS.AGENT) : agentName(agent);
 }
 
-export function useDraftsSentInboxItems(): AppInboxItems | undefined {
-  return useQuery({ ...appStateQuery, select: selectInboxRows }).data;
+export function useDraftsSentInboxItems(wanted: boolean): AppInboxItems | undefined {
+  const feed = useQuery({ ...appStateQuery, select: selectInboxFeed }).data;
+  const kept = useInboxRows(wanted && feed?.stored === true ? INBOX_WHOLE : undefined);
+
+  return useMemo(
+    () => (feed === undefined ? undefined : inboxItemsOfFeed(feed, kept)),
+    [feed, kept],
+  );
 }
 
 export function useDraftsSentActions(
@@ -401,9 +443,9 @@ export function useDraftsSentActions(
 ) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const inboxOn = useInboxShown();
   const chatAskRoute = useChatAskRoute();
   const heldRoute = useHeldRoute();
+  const openingRoute = useOpeningRoute();
   const acts = useHostActs();
   const stored = useInboxRowsSource();
   const agentOf = useHeldAgentOf();
@@ -487,15 +529,7 @@ export function useDraftsSentActions(
           arrive(
             "failure" in home
               ? unplaced
-              : home.messageId === undefined
-                ? threadRoute
-                : heldRoute(
-                    iosAppRouteOf({
-                      kind: LINK_DESTINATION.MESSAGE,
-                      agentId: home.agentId,
-                      messageId: home.messageId,
-                    }),
-                  ),
+              : (openingRoute(inboxOpening(held, owner, home)) ?? threadRoute),
           );
         },
         (cause: unknown) => {
@@ -504,7 +538,7 @@ export function useDraftsSentActions(
         },
       );
     },
-    [acts, agentOf, chatAskRoute, go, heldRoute, onOwnTab, router, stored],
+    [acts, agentOf, chatAskRoute, go, onOwnTab, openingRoute, router, stored],
   );
 
   const openDraft = useCallback(
@@ -539,11 +573,11 @@ export function useDraftsSentActions(
       if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
         discardInboxDraft(place);
 
-        if (workspaceId !== undefined) composerDraftSync.clearInboxDraftOnSend(workspaceId, place);
+        if (workspaceId !== undefined) composerDraftSync.clearInboxDraft(workspaceId, place);
       } else {
         discardAgentDraft(place.agentId, place.thread);
 
-        if (workspaceId !== undefined) composerDraftSync.clearAgentDraftOnSend(workspaceId, place);
+        if (workspaceId !== undefined) composerDraftSync.clearAgentDraft(workspaceId, place);
       }
 
       buzz(BUZZ.WARNING);
@@ -564,11 +598,11 @@ export function useDraftsSentActions(
 
       const agent = agentOf(sent.agentId);
       const manager = agent !== undefined && isManager(agent);
-      const route = iosAppRouteOf(sentDestination(sent, inboxOn, manager));
+      const route = iosAppRouteOf(sentDestination(sent, manager));
 
       if (route !== undefined) go(heldRoute(route));
     },
-    [inboxOn, go, heldRoute, agentOf],
+    [go, heldRoute, agentOf],
   );
 
   const openUnsent = useCallback(

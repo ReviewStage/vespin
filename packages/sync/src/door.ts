@@ -25,18 +25,6 @@ export type DoorTable<
     : Handler;
 };
 
-export function declaredMethod<Params, Context, Input, Refusal, Row extends object, Change, Answer>(
-  pool: EntityPool,
-  declaration: WriteDeclaration<Row, Change, Input, Answer>,
-  input: (params: Params, context: Context) => Effect.Effect<Input, Refusal>,
-): DeclaredHandler<(params: Params, context: Context) => Effect.Effect<Answer, Refusal>> {
-  const handler = (params: Params, context: Context) =>
-    Effect.flatMap(input(params, context), (read) => pool.write(declaration, read));
-
-  // SAFETY: the brand is a type no value carries, and it is given only here, in `declaredWrite`, `declaredEither`, and `declaredAfter`, each to a handler built from a write declaration, choosing among two, or waiting before one.
-  return handler as DeclaredHandler<typeof handler>;
-}
-
 export function declaredWrite<
   Row extends object,
   Change,
@@ -76,7 +64,7 @@ export function declaredWrite<
       ),
     );
 
-  // SAFETY: the brand is a type no value carries, and it is given only here, in `declaredMethod`, `declaredEither`, and `declaredAfter`, each to a handler built from a write declaration, choosing among two, or waiting before one.
+  // SAFETY: the brand is a type no value carries, and it is given only here, in `declaredEither`, and in `declaredAfter`, each to a handler built from a write declaration, choosing among two, or waiting before one.
   return handler as DeclaredHandler<typeof handler>;
 }
 

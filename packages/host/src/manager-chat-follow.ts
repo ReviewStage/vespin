@@ -14,6 +14,7 @@ import {
   type ManagerChatSending,
   type ManagerChatUnsendParams,
 } from "@repo/features/agent-view";
+import { composerDraftClearSchema } from "@repo/features/composer-draft-clear";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
@@ -172,6 +173,7 @@ const keptSendSchema = Schema.Struct({
     text: Schema.String,
     sentAt: Schema.Number,
     threadRoot: Schema.optionalKey(Schema.String),
+    clearsDraft: Schema.optionalKey(composerDraftClearSchema),
     refused: agentChatSendAnswerViewSchema,
   }),
 });
@@ -199,7 +201,15 @@ const SENDING: OverlayKind<AppManagerChat, ManagerChatSending> = {
 };
 
 function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | undefined {
-  const { clientKey, text, sentAt, threadRoot, attachments, refused = UNSENT } = message;
+  const {
+    clientKey,
+    text,
+    sentAt,
+    threadRoot,
+    attachments,
+    clearsDraft,
+    refused = UNSENT,
+  } = message;
 
   if (attachments !== undefined && attachments.length > 0) return undefined;
 
@@ -210,6 +220,7 @@ function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | un
       text,
       sentAt,
       ...(threadRoot === undefined ? undefined : { threadRoot }),
+      ...(clearsDraft === undefined ? undefined : { clearsDraft }),
       refused,
     },
   };
@@ -932,7 +943,7 @@ export function heldManagerChats(
       (send: ChatSend): ChatSend =>
       (params) =>
         Effect.gen(function* () {
-          const { agentId, clientKey, text, attachments, threadRoot } = params;
+          const { agentId, clientKey, text, attachments, threadRoot, clearsDraft } = params;
           const sentBy = dependencies.accountId();
 
           const message: ManagerChatSending = {
@@ -940,6 +951,7 @@ export function heldManagerChats(
             text,
             ...(attachments === undefined ? undefined : { attachments }),
             ...(threadRoot === undefined ? undefined : { threadRoot }),
+            ...(clearsDraft === undefined ? undefined : { clearsDraft }),
             sentAt: dependencies.now(),
             ...(sentBy === undefined ? undefined : { sentBy }),
           };

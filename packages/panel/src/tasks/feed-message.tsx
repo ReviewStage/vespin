@@ -272,7 +272,7 @@ export function AskAnswerMessage({
   continues = false,
   settled,
   resolvedAsk,
-  laterable = true,
+  stored = true,
   marked,
 }: {
   item: InboxItem;
@@ -280,7 +280,7 @@ export function AskAnswerMessage({
   images: InboxImageReads;
   settled?: SettledSaid | undefined;
   resolvedAsk?: InboxKnownAsk | undefined;
-  laterable?: boolean | undefined;
+  stored?: boolean | undefined;
   onRemoveDue?: (() => void) | undefined;
   continues?: boolean | undefined;
   onView: (() => void) | undefined;
@@ -288,7 +288,7 @@ export function AskAnswerMessage({
 }): React.JSX.Element {
   const { chips } = useMessageFiles(item.id, message, images);
   const laters = useMessageLaters();
-  const later = laterable ? laters(itemLaterSubject(item.id, message.id)) : undefined;
+  const later = stored ? laters(itemLaterSubject(item.id, message.id)) : undefined;
   const marks = marked?.marks;
   const offered = useChatMarkOffers(marks?.message, marks?.react, marks?.pin);
 
@@ -297,7 +297,11 @@ export function AskAnswerMessage({
     files: filesByName(chips),
     raw: inboxRaw(item.agentId, message),
     onThread: onView,
-    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
+    link: {
+      kind: LINK_DESTINATION.INBOX_ITEM,
+      itemId: item.id,
+      ...(stored && { messageId: message.id }),
+    },
     later,
     removeDue: onRemoveDue,
     ...offered,
@@ -327,11 +331,15 @@ export function AskAnswerMessage({
         under={marked === undefined ? undefined : <ItemMarks marks={marks} agent={marked.agent} />}
       >
         {resolvedAsk === undefined ? (
-          <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
+          <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title}>
+            {words}
+          </ThreadAnswer>
         ) : (
-          <FoldedAsk ask={resolvedAsk} title={item.title} />
+          <>
+            <FoldedAsk ask={resolvedAsk} title={item.title} />
+            {words}
+          </>
         )}
-        {words}
       </FeedMessage>
     </InboxPictures>
   );
@@ -378,7 +386,7 @@ export function AskResolvedMessage({
       onView={undefined}
       settled={SETTLED_SAID.RESOLVED}
       resolvedAsk={resolvedAsk}
-      laterable={resolve.note !== undefined}
+      stored={resolve.note !== undefined}
       marked={noteMarked(resolve.note, marking)}
     />
   );
@@ -472,13 +480,19 @@ export function ChatRowAnswered({
   }
 
   return (
-    <>
-      <AskedPictures itemId={line.askItem?.id} control={asks?.inbox.images}>
-        <ThreadAnswer thread={line.askThread ?? []} answers={answers} title={line.askItem?.title} />
-      </AskedPictures>
+    <ThreadAnswer
+      thread={line.askThread ?? []}
+      answers={answers}
+      title={line.askItem?.title}
+      scope={(answer) => (
+        <AskedPictures itemId={line.askItem?.id} control={asks?.inbox.images}>
+          {answer}
+        </AskedPictures>
+      )}
+    >
       {body.words}
       {body.files}
-    </>
+    </ThreadAnswer>
   );
 }
 
@@ -580,7 +594,7 @@ export function HeldItemMessage({
     files: filesByName(chips),
     raw: inboxRaw(item.agentId, message),
     onThread: onView,
-    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
+    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id, messageId: message.id },
     onMarkUnread,
     later,
     ...offered,
@@ -616,8 +630,9 @@ export function HeldItemMessage({
         </>
       }
     >
-      <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
-      <MessageWords agentId={item.agentId} itemId={item.id} message={message} images={images} />
+      <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title}>
+        <MessageWords agentId={item.agentId} itemId={item.id} message={message} images={images} />
+      </ThreadAnswer>
     </FeedMessage>
   );
 }

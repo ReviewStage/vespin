@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type AgentAttachment, base64Bytes } from "./agent-wire.js";
 import {
+  type AgentDraftPicks,
+  agentDraftPicksOf,
   COMPOSER_DRAFT_DEBOUNCE_MS,
   COMPOSER_DRAFT_PUT_REFUSAL,
   createComposerDraftSync,
@@ -463,6 +465,66 @@ describe("createComposerDraftSync", () => {
     expect(removes).toEqual([]);
   });
 
+  it("carries a thread ask's picks and revision to the cloud and back, since the ask box and the thread box share its place", async () => {
+    const clock = makeFakeClock(1_000);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const puts: ComposerDraftPutParams[] = [];
+    const applied: Array<AgentDraftPicks | undefined> = [];
+
+    const stored: AgentDraftPicks = {
+      picks: { ...EMPTY_INBOX_DRAFT, choices: ["Friday"] },
+      revision: 3,
+    };
+
+    const sync = createComposerDraftSync({
+      now: clock.now,
+      schedule: clock.schedule,
+      onApplyAgent: (_agentId, _thread, _text, _files, row) => applied.push(agentDraftPicksOf(row)),
+      onClearAgent: () => undefined,
+      onApplyInbox: () => undefined,
+      onClearInbox: () => undefined,
+      threadPicks: (agentId, thread) =>
+        agentId === THREAD_PLACE.agentId && thread === THREAD_PLACE.thread ? stored : undefined,
+    });
+
+    sync.setTransport({
+      put: async (params) => {
+        puts.push(params);
+      },
+      remove: async () => undefined,
+    });
+
+    sync.noteAgentDraft(WORKSPACE_ID, THREAD_PLACE, "", [], stored);
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+    sync.noteAgentDraft(WORKSPACE_ID, THREAD_PLACE, "Ship it Friday");
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+
+    expect(puts.map(({ text, choices, revision }) => ({ text, choices, revision }))).toEqual([
+      { text: "", choices: ["Friday"], revision: 3 },
+      { text: "Ship it Friday", choices: ["Friday"], revision: 3 },
+    ]);
+
+    sync.reconcile([
+      rowOf({
+        place: THREAD_PLACE,
+        placeKey: "agent:manager-1:thread-1",
+        text: "Ship it",
+        choices: ["Monday"],
+        revision: 4,
+        updatedAt: 9_000,
+      }),
+    ]);
+
+    expect(applied).toEqual([
+      {
+        picks: { choices: ["Monday"], values: [], steps: undefined, press: undefined },
+        revision: 4,
+      },
+    ]);
+  });
+
   it("debounces edits, flushes on blur/background, and removes on send without stale resurrection", () => {
     const clock = makeFakeClock(1_000);
     const clearedAgents: Array<{ agentId: string; thread: string | undefined }> = [];
@@ -525,15 +587,11 @@ describe("createComposerDraftSync", () => {
     clock.setTime(3_000);
     sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Sending now");
     clock.setTime(3_100);
-    sync.clearAgentDraftOnSend(WORKSPACE_ID, AGENT_PLACE);
-
-    expect(removes).toEqual([
-      {
-        workspaceId: WORKSPACE_ID,
-        placeKey: "agent:agent-1",
-        updatedAt: 3_100,
-      },
-    ]);
+    expect(sync.clearAgentDraftOnSend(AGENT_PLACE)).toEqual({
+      placeKey: "agent:agent-1",
+      updatedAt: 3_100,
+    });
+    expect(removes).toEqual([]);
 
     sync.reconcile([
       rowOf({
@@ -585,7 +643,7 @@ describe("composer-draft-sync race and healing guards", () => {
     expect(events).toEqual(["put:start:1000"]);
 
     clock.setTime(1_100);
-    sync.clearAgentDraftOnSend(WORKSPACE_ID, AGENT_PLACE);
+    sync.clearAgentDraft(WORKSPACE_ID, AGENT_PLACE);
     expect(events).toEqual(["put:start:1000"]);
 
     releasePut?.();
@@ -622,7 +680,7 @@ describe("composer-draft-sync race and healing guards", () => {
       },
     });
 
-    sync.clearAgentDraftOnSend(WORKSPACE_ID, AGENT_PLACE);
+    sync.clearAgentDraft(WORKSPACE_ID, AGENT_PLACE);
     expect(removes).toEqual([]);
 
     sync.reconcile([
@@ -654,7 +712,7 @@ describe("composer-draft-sync race and healing guards", () => {
 
     failNextRemove = true;
     clock.setTime(3_100);
-    sync.clearInboxDraftOnSend(WORKSPACE_ID, INBOX_PLACE);
+    sync.clearInboxDraft(WORKSPACE_ID, INBOX_PLACE);
     await flushMicrotasks();
     expect(removes).toHaveLength(2);
 
@@ -705,7 +763,7 @@ describe("composer-draft-sync race and healing guards", () => {
     sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Account A draft");
     sync.flushAgentDraft(AGENT_PLACE.agentId, undefined);
     clock.setTime(1_100);
-    sync.clearAgentDraftOnSend(WORKSPACE_ID, AGENT_PLACE);
+    sync.clearAgentDraft(WORKSPACE_ID, AGENT_PLACE);
 
     sync.reset();
     sync.setTransport({

@@ -421,8 +421,10 @@ export function useDeviceFold<Key extends ViewChoiceKey>(
   const [onDevice, keep, changeKept] = useKeptFollowed(kept, fallback);
   const [held, hold] = useState<ViewChoiceValue<Key> | undefined>(undefined);
   const [unseeded, setUnseeded] = useState(() => !isKept(kept));
-  const account = useViewChoice(key, unseeded && !staged ? null : undefined);
-  const seed = unseeded && !staged ? Option.getOrUndefined(account.value) : undefined;
+  const account = useViewChoice(key, staged || unseeded ? null : undefined);
+  const stored = Option.getOrUndefined(account.value);
+  const seed = unseeded && !staged ? stored : undefined;
+  const stagedStart = staged ? (stored ?? fallback) : fallback;
   const { answered } = account;
 
   useEffect(() => {
@@ -434,7 +436,7 @@ export function useDeviceFold<Key extends ViewChoiceKey>(
 
   const change = (changed: (standing: ViewChoiceValue<Key>) => ViewChoiceValue<Key>) => {
     if (staged) {
-      hold((was) => changed(was ?? fallback));
+      hold((was) => changed(was ?? stagedStart));
 
       return;
     }
@@ -450,7 +452,7 @@ export function useDeviceFold<Key extends ViewChoiceKey>(
   };
 
   return {
-    value: staged ? (held ?? fallback) : (seed ?? onDevice),
+    value: staged ? (held ?? stagedStart) : (seed ?? onDevice),
     choose: (next) => change(() => next),
     change,
   };

@@ -4,6 +4,370 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.66.1 — 2026-12-19
+
+### Improvements
+
+- Sidebar rows glide into place when the list changes
+  ([#15627](https://github.com/ReviewStage/vespin/pull/15627))
+- Slack mentions work in the repository their message names, or your last one
+  ([#15492](https://github.com/ReviewStage/vespin/pull/15492))
+
+### Misc
+
+- Updated iOS session replay to record in PostHog with your content masked
+  ([#15451](https://github.com/ReviewStage/vespin/pull/15451))
+
+## 0.66.0 — 2026-12-19
+
+### A simpler Settings
+
+Settings drops its restating captions and sublines, turns on/off choices into
+switches, and regroups its pages: a new Git page holds Commit author and GitHub
+wakes, Follow-up behavior moves to Agents, and Connected accounts is
+Integrations again.
+
+[#15578](https://github.com/ReviewStage/vespin/pull/15578)
+[#15579](https://github.com/ReviewStage/vespin/pull/15579)
+[#15580](https://github.com/ReviewStage/vespin/pull/15580)
+[#15582](https://github.com/ReviewStage/vespin/pull/15582)
+[#15583](https://github.com/ReviewStage/vespin/pull/15583)
+[#15584](https://github.com/ReviewStage/vespin/pull/15584)
+[#15585](https://github.com/ReviewStage/vespin/pull/15585)
+[#15586](https://github.com/ReviewStage/vespin/pull/15586)
+[#15587](https://github.com/ReviewStage/vespin/pull/15587)
+[#15588](https://github.com/ReviewStage/vespin/pull/15588)
+[#15589](https://github.com/ReviewStage/vespin/pull/15589)
+[#15590](https://github.com/ReviewStage/vespin/pull/15590)
+[#15591](https://github.com/ReviewStage/vespin/pull/15591)
+[#15592](https://github.com/ReviewStage/vespin/pull/15592)
+[#15593](https://github.com/ReviewStage/vespin/pull/15593)
+[#15594](https://github.com/ReviewStage/vespin/pull/15594)
+[#15595](https://github.com/ReviewStage/vespin/pull/15595)
+[#15596](https://github.com/ReviewStage/vespin/pull/15596)
+[#15597](https://github.com/ReviewStage/vespin/pull/15597)
+[#15598](https://github.com/ReviewStage/vespin/pull/15598)
+[#15599](https://github.com/ReviewStage/vespin/pull/15599)
+[#15600](https://github.com/ReviewStage/vespin/pull/15600)
+[#15601](https://github.com/ReviewStage/vespin/pull/15601)
+[#15602](https://github.com/ReviewStage/vespin/pull/15602)
+[#15603](https://github.com/ReviewStage/vespin/pull/15603)
+[#15604](https://github.com/ReviewStage/vespin/pull/15604)
+[#15605](https://github.com/ReviewStage/vespin/pull/15605)
+[#15606](https://github.com/ReviewStage/vespin/pull/15606)
+[#15607](https://github.com/ReviewStage/vespin/pull/15607)
+[#15608](https://github.com/ReviewStage/vespin/pull/15608)
+[#15610](https://github.com/ReviewStage/vespin/pull/15610)
+[#15611](https://github.com/ReviewStage/vespin/pull/15611)
+[#15613](https://github.com/ReviewStage/vespin/pull/15613)
+[#15614](https://github.com/ReviewStage/vespin/pull/15614)
+[#15615](https://github.com/ReviewStage/vespin/pull/15615)
+[#15616](https://github.com/ReviewStage/vespin/pull/15616)
+[#15617](https://github.com/ReviewStage/vespin/pull/15617)
+[#15618](https://github.com/ReviewStage/vespin/pull/15618)
+[#15619](https://github.com/ReviewStage/vespin/pull/15619)
+[#15620](https://github.com/ReviewStage/vespin/pull/15620)
+[#15621](https://github.com/ReviewStage/vespin/pull/15621)
+[#15622](https://github.com/ReviewStage/vespin/pull/15622)
+[#15623](https://github.com/ReviewStage/vespin/pull/15623)
+[#15624](https://github.com/ReviewStage/vespin/pull/15624)
+[#15625](https://github.com/ReviewStage/vespin/pull/15625)
+[#15626](https://github.com/ReviewStage/vespin/pull/15626)
+[#15628](https://github.com/ReviewStage/vespin/pull/15628)
+
+### One tool gateway for your connected apps
+
+Agents now reach every connected app through one Vespin gateway that finds and
+calls its tools, and transcripts show each call as the app and tool it used.
+
+[#15483](https://github.com/ReviewStage/vespin/pull/15483)
+[#15484](https://github.com/ReviewStage/vespin/pull/15484)
+[#15485](https://github.com/ReviewStage/vespin/pull/15485)
+[#15494](https://github.com/ReviewStage/vespin/pull/15494)
+
+### Reply in Slack as yourself
+
+Connect your own Slack account from Your Slack, or reuse your agents' Slack
+sign-in, and your replies, edits, and reactions post to Slack as you.
+
+[#14774](https://github.com/ReviewStage/vespin/pull/14774)
+[#14763](https://github.com/ReviewStage/vespin/pull/14763)
+[#15035](https://github.com/ReviewStage/vespin/pull/15035)
+[#15448](https://github.com/ReviewStage/vespin/pull/15448)
+[#15436](https://github.com/ReviewStage/vespin/pull/15436)
+[#15449](https://github.com/ReviewStage/vespin/pull/15449)
+[#15461](https://github.com/ReviewStage/vespin/pull/15461)
+
+### Pinned memories
+
+Pin a memory to put it in every agent's prompt, in place of workspace rules,
+and the Memory page now stays fast with long lists.
+
+[#15503](https://github.com/ReviewStage/vespin/pull/15503)
+[#15486](https://github.com/ReviewStage/vespin/pull/15486)
+[#15507](https://github.com/ReviewStage/vespin/pull/15507)
+[#15609](https://github.com/ReviewStage/vespin/pull/15609)
+
+### Improvements
+
+- Dictation now works without adding your own OpenAI key
+  ([#15572](https://github.com/ReviewStage/vespin/pull/15572))
+- Replies to a to-do ask lead with your words and fold the steps behind
+  an "X/N done" tally
+  ([#15581](https://github.com/ReviewStage/vespin/pull/15581),
+  [#15475](https://github.com/ReviewStage/vespin/pull/15475))
+- See who else is viewing an agent as avatars in the task's title bar
+  ([#15560](https://github.com/ReviewStage/vespin/pull/15560),
+  [#15557](https://github.com/ReviewStage/vespin/pull/15557),
+  [#15562](https://github.com/ReviewStage/vespin/pull/15562))
+- Focus in the Inbox answers H for Later, U for read or unread, R to reply,
+  and Shift+/ for its shortcuts
+  ([#15490](https://github.com/ReviewStage/vespin/pull/15490),
+  [#15464](https://github.com/ReviewStage/vespin/pull/15464),
+  [#15501](https://github.com/ReviewStage/vespin/pull/15501))
+- Shift+Cmd+F opens message Search
+  ([#15467](https://github.com/ReviewStage/vespin/pull/15467))
+- Link and open comments on pictures, and copy a link to one message in an
+  Inbox thread
+  ([#15459](https://github.com/ReviewStage/vespin/pull/15459),
+  [#15412](https://github.com/ReviewStage/vespin/pull/15412))
+- Inbox cards and the thread pane drop the resolve circle
+  ([#15295](https://github.com/ReviewStage/vespin/pull/15295))
+- Managers hear once a day about their agents' pull requests with merge
+  conflicts
+  ([#15460](https://github.com/ReviewStage/vespin/pull/15460))
+- Managers stay out of Slack thread messages meant for others
+  ([#15495](https://github.com/ReviewStage/vespin/pull/15495))
+- Fewer, simpler MCP tools: automations save through one `save_automation`
+  tool
+  ([#15321](https://github.com/ReviewStage/vespin/pull/15321),
+  [#15432](https://github.com/ReviewStage/vespin/pull/15432))
+- The sidebar, sync, and iOS Inbox and transcripts stay smoother as agents
+  update
+  ([#15556](https://github.com/ReviewStage/vespin/pull/15556),
+  [#15252](https://github.com/ReviewStage/vespin/pull/15252),
+  [#15253](https://github.com/ReviewStage/vespin/pull/15253),
+  [#15251](https://github.com/ReviewStage/vespin/pull/15251),
+  [#15099](https://github.com/ReviewStage/vespin/pull/15099),
+  [#15100](https://github.com/ReviewStage/vespin/pull/15100))
+
+### Fixes
+
+- Fixed Drafts listing words the Manager thread's reply box opened without
+  ([#15382](https://github.com/ReviewStage/vespin/pull/15382))
+- Fixed withdrawn or replaced Manager asks staying in the Inbox
+  ([#15453](https://github.com/ReviewStage/vespin/pull/15453))
+- Fixed comment chips and cards drawing differently across desktop, web, and
+  iOS, and their links opening in the wrong place
+  ([#15458](https://github.com/ReviewStage/vespin/pull/15458),
+  [#15454](https://github.com/ReviewStage/vespin/pull/15454),
+  [#15409](https://github.com/ReviewStage/vespin/pull/15409))
+- Fixed mention chips you can't open looking openable
+  ([#15445](https://github.com/ReviewStage/vespin/pull/15445))
+- Fixed pictures in a chat group drawing at different sizes and picture chips
+  missing thumbnails
+  ([#15488](https://github.com/ReviewStage/vespin/pull/15488),
+  [#15401](https://github.com/ReviewStage/vespin/pull/15401),
+  [#15456](https://github.com/ReviewStage/vespin/pull/15456))
+- Fixed @ mentions missing in comments on a page opened from the Inbox, and
+  Inbox page cards opening at the wrong version
+  ([#15406](https://github.com/ReviewStage/vespin/pull/15406),
+  [#15466](https://github.com/ReviewStage/vespin/pull/15466))
+- Fixed agents' broken picture embeds and links to threads that don't exist
+  ([#15476](https://github.com/ReviewStage/vespin/pull/15476),
+  [#15473](https://github.com/ReviewStage/vespin/pull/15473),
+  [#15463](https://github.com/ReviewStage/vespin/pull/15463),
+  [#15370](https://github.com/ReviewStage/vespin/pull/15370),
+  [#15452](https://github.com/ReviewStage/vespin/pull/15452))
+- Fixed Manager closing summaries and late pushes for a Manager's turn
+  ([#15380](https://github.com/ReviewStage/vespin/pull/15380))
+- Fixed an agent's wakeup being dropped when its pull request merged or closed
+  ([#15419](https://github.com/ReviewStage/vespin/pull/15419))
+- Fixed dropping an iCloud file into the desktop app
+  ([#15403](https://github.com/ReviewStage/vespin/pull/15403))
+- Fixed the shortcuts list missing message menu keys
+  ([#15471](https://github.com/ReviewStage/vespin/pull/15471))
+- Fixed web links to a workspace's drafts, search, and machines
+  ([#15555](https://github.com/ReviewStage/vespin/pull/15555))
+- Fixed iOS cold launches from a push not opening its ask, and Search losing
+  its top bar while typing
+  ([#15509](https://github.com/ReviewStage/vespin/pull/15509),
+  [#15243](https://github.com/ReviewStage/vespin/pull/15243),
+  [#15369](https://github.com/ReviewStage/vespin/pull/15369),
+  [#15359](https://github.com/ReviewStage/vespin/pull/15359))
+
+### Misc
+
+- Added a public, no-signup demo workspace at `/demo`
+  ([#15264](https://github.com/ReviewStage/vespin/pull/15264),
+  [#15435](https://github.com/ReviewStage/vespin/pull/15435),
+  [#15438](https://github.com/ReviewStage/vespin/pull/15438),
+  [#15440](https://github.com/ReviewStage/vespin/pull/15440))
+- Updated the docs, README, and landing page copy in plain voice
+  ([#15437](https://github.com/ReviewStage/vespin/pull/15437),
+  [#15472](https://github.com/ReviewStage/vespin/pull/15472),
+  [#15277](https://github.com/ReviewStage/vespin/pull/15277),
+  [#15468](https://github.com/ReviewStage/vespin/pull/15468))
+- Updated Preview environments to keep their own keys and clear copied work
+  ([#15576](https://github.com/ReviewStage/vespin/pull/15576),
+  [#15577](https://github.com/ReviewStage/vespin/pull/15577))
+
+## 0.65.0 — 2026-12-18
+
+### Lighter local sandboxes and automatic disk cleanup
+
+Idle local host VMs now stop cleanly instead of writing multi-gigabyte memory
+checkpoints, while keeping your workspace disk intact on wake and automatically
+pruning stale checkpoints and unused starter images.
+
+[#15399](https://github.com/ReviewStage/vespin/pull/15399)
+[#15356](https://github.com/ReviewStage/vespin/pull/15356)
+[#15353](https://github.com/ReviewStage/vespin/pull/15353)
+
+### Cross-workspace inbox, tasks, and agents in MCP
+
+Read your inbox and list tasks and agents across all your workspaces from the
+member MCP and CLI, look up tasks and pull requests by key or repository without
+naming a workspace, and get workspace time zones and your Chief of Staff from
+`list_workspaces`.
+
+[#15299](https://github.com/ReviewStage/vespin/pull/15299)
+[#15300](https://github.com/ReviewStage/vespin/pull/15300)
+[#15294](https://github.com/ReviewStage/vespin/pull/15294)
+[#15282](https://github.com/ReviewStage/vespin/pull/15282)
+[#15281](https://github.com/ReviewStage/vespin/pull/15281)
+[#15307](https://github.com/ReviewStage/vespin/pull/15307)
+[#15287](https://github.com/ReviewStage/vespin/pull/15287)
+[#15322](https://github.com/ReviewStage/vespin/pull/15322)
+[#15283](https://github.com/ReviewStage/vespin/pull/15283)
+[#15285](https://github.com/ReviewStage/vespin/pull/15285)
+[#15271](https://github.com/ReviewStage/vespin/pull/15271)
+[#15278](https://github.com/ReviewStage/vespin/pull/15278)
+[#15304](https://github.com/ReviewStage/vespin/pull/15304)
+[#15319](https://github.com/ReviewStage/vespin/pull/15319)
+[#15266](https://github.com/ReviewStage/vespin/pull/15266)
+[#15293](https://github.com/ReviewStage/vespin/pull/15293)
+[#15272](https://github.com/ReviewStage/vespin/pull/15272)
+[#15284](https://github.com/ReviewStage/vespin/pull/15284)
+
+### Updated Manager chats and proposal cards
+
+Manager chats now open with a header, day dividers, and the Manager's name in
+the composer, while Managers propose new automations and Managers through review
+cards and pause idle Chief of Staff check-ins after a week.
+
+[#15315](https://github.com/ReviewStage/vespin/pull/15315)
+[#15312](https://github.com/ReviewStage/vespin/pull/15312)
+[#15073](https://github.com/ReviewStage/vespin/pull/15073)
+[#15384](https://github.com/ReviewStage/vespin/pull/15384)
+[#15265](https://github.com/ReviewStage/vespin/pull/15265)
+
+### Improvements
+
+- Voice calls with GPT Live now run on `gpt-live-1.2`
+  ([#15405](https://github.com/ReviewStage/vespin/pull/15405))
+- Typing `@` in a composer now lists Managers first, followed by workspace
+  members
+  ([#15375](https://github.com/ReviewStage/vespin/pull/15375))
+- Inbox asks now use a cleaner "Needs you" label and drop redundant "Answered"
+  and "Last reply" text
+  ([#15333](https://github.com/ReviewStage/vespin/pull/15333))
+- Task search now matches singular and plural forms of your search words
+  ([#15323](https://github.com/ReviewStage/vespin/pull/15323))
+- Share into Vespin on iOS with an iMessage-style sheet featuring a To field and
+  the recipient's live chat
+  ([#15119](https://github.com/ReviewStage/vespin/pull/15119))
+- Enjoy Slack-proportioned Home and Manager chats, cleaner Search rows, and
+  quieter iPad sidebar headers on iOS
+  ([#15225](https://github.com/ReviewStage/vespin/pull/15225),
+  [#15217](https://github.com/ReviewStage/vespin/pull/15217),
+  [#15248](https://github.com/ReviewStage/vespin/pull/15248),
+  [#15361](https://github.com/ReviewStage/vespin/pull/15361))
+- Manager pages switch faster without re-rendering kept pages or header actions
+  ([#15364](https://github.com/ReviewStage/vespin/pull/15364),
+  [#15365](https://github.com/ReviewStage/vespin/pull/15365))
+
+### Fixes
+
+- Fixed Done cards lingering on the Inbox deck before their close completes
+  ([#15404](https://github.com/ReviewStage/vespin/pull/15404))
+- Fixed composer drafts remaining after a message is sent
+  ([#15374](https://github.com/ReviewStage/vespin/pull/15374))
+- Fixed clicking a search hit on an Inbox reply not opening that reply directly
+  ([#15381](https://github.com/ReviewStage/vespin/pull/15381))
+- Fixed opening a Manager's draft thread from Drafts & sent taking two steps or
+  opening outside its chat
+  ([#15373](https://github.com/ReviewStage/vespin/pull/15373),
+  [#15360](https://github.com/ReviewStage/vespin/pull/15360))
+- Fixed window data not refreshing when you return to the Vespin window
+  ([#15376](https://github.com/ReviewStage/vespin/pull/15376))
+- Fixed the Manager chat's New divider not resetting when you return to the
+  window
+  ([#15306](https://github.com/ReviewStage/vespin/pull/15306))
+- Fixed inline code chips wrapping their closing edge onto the previous line and
+  word chip comment counts overlapping following text
+  ([#15383](https://github.com/ReviewStage/vespin/pull/15383),
+  [#15239](https://github.com/ReviewStage/vespin/pull/15239),
+  [#15244](https://github.com/ReviewStage/vespin/pull/15244))
+- Fixed withdrawn asks still showing choice buttons in the main Manager chat
+  or missing their reason
+  ([#15254](https://github.com/ReviewStage/vespin/pull/15254),
+  [#15258](https://github.com/ReviewStage/vespin/pull/15258),
+  [#15259](https://github.com/ReviewStage/vespin/pull/15259))
+- Fixed Chief of Staff not explaining why Send is disabled before you connect a
+  provider
+  ([#15249](https://github.com/ReviewStage/vespin/pull/15249))
+- Fixed long turns stalling when reading large transcript rows, or queued turns
+  hanging when stopped or when a runner fails before starting
+  ([#15402](https://github.com/ReviewStage/vespin/pull/15402),
+  [#15395](https://github.com/ReviewStage/vespin/pull/15395),
+  [#15363](https://github.com/ReviewStage/vespin/pull/15363),
+  [#15355](https://github.com/ReviewStage/vespin/pull/15355),
+  [#15396](https://github.com/ReviewStage/vespin/pull/15396))
+- Fixed cloud transcripts missing or misordering entries across checkout paths
+  ([#15387](https://github.com/ReviewStage/vespin/pull/15387),
+  [#15393](https://github.com/ReviewStage/vespin/pull/15393))
+- Fixed Cursor API key refusals and organization-refused Claude plans being
+  misclassified, and let provider keys save without a pre-check
+  ([#15325](https://github.com/ReviewStage/vespin/pull/15325),
+  [#15326](https://github.com/ReviewStage/vespin/pull/15326),
+  [#15334](https://github.com/ReviewStage/vespin/pull/15334),
+  [#15260](https://github.com/ReviewStage/vespin/pull/15260))
+- Fixed credentials appearing in activity lines, push notifications, or agent
+  GitHub mention replies
+  ([#15290](https://github.com/ReviewStage/vespin/pull/15290),
+  [#15301](https://github.com/ReviewStage/vespin/pull/15301),
+  [#15303](https://github.com/ReviewStage/vespin/pull/15303),
+  [#15302](https://github.com/ReviewStage/vespin/pull/15302))
+- Fixed `vespin` CLI hiding the error message on unexpected failures and
+  `wait_for_agent` exceeding MCP's 60-second tool timeout
+  ([#15338](https://github.com/ReviewStage/vespin/pull/15338),
+  [#15276](https://github.com/ReviewStage/vespin/pull/15276))
+- Fixed oversized local runs causing host daemon encoding errors and leaked
+  Claude SDK temp directories filling sandbox disks
+  ([#15354](https://github.com/ReviewStage/vespin/pull/15354),
+  [#15262](https://github.com/ReviewStage/vespin/pull/15262),
+  [#15257](https://github.com/ReviewStage/vespin/pull/15257))
+- Fixed iOS keyboard staying up after an inline feed reply and Inbox cards
+  jumping during scroll
+  ([#15348](https://github.com/ReviewStage/vespin/pull/15348),
+  [#15337](https://github.com/ReviewStage/vespin/pull/15337),
+  [#15351](https://github.com/ReviewStage/vespin/pull/15351),
+  [#15308](https://github.com/ReviewStage/vespin/pull/15308),
+  [#15335](https://github.com/ReviewStage/vespin/pull/15335),
+  [#15166](https://github.com/ReviewStage/vespin/pull/15166))
+
+### Misc
+
+- Added automated retention cleanup for unused Vercel drives and snapshots
+  ([#15377](https://github.com/ReviewStage/vespin/pull/15377))
+- Updated `PRIVACY.md`, `CONTRIBUTING.md`, `SECURITY.md`, and
+  `.github/RELEASE.md`
+  ([#15329](https://github.com/ReviewStage/vespin/pull/15329),
+  [#15332](https://github.com/ReviewStage/vespin/pull/15332))
+- Updated AI SDK, MCP SDK, and dependency versions
+  ([#15352](https://github.com/ReviewStage/vespin/pull/15352))
+
 ## 0.64.0 — 2026-12-17
 
 ### Message search
@@ -18,6 +382,8 @@ Search messages across chats, threads, and tasks from the new Search page or the
 [#15176](https://github.com/ReviewStage/vespin/pull/15176)
 [#15169](https://github.com/ReviewStage/vespin/pull/15169)
 [#15173](https://github.com/ReviewStage/vespin/pull/15173)
+
+![The Search page with invite link typed and Best match chosen: under Manager chat · Release manager, Dean Stratakos's own message comes first, then the Release manager's reply; under Inbox · Who may withdraw a pending invite?, Dean's answer comes before the Add teammate invitations agent's; then the task ACME-46 Expire invite links after 7 days, each match highlighted in its snippet](apps/web/public/changelog/0.64.0/message-search.png)
 
 ### Comment reviews, unread tracking, and edit history
 
@@ -177,6 +543,8 @@ through handled cards with ⌘[ and ⌘].
 [#14613](https://github.com/ReviewStage/vespin/pull/14613)
 [#14846](https://github.com/ReviewStage/vespin/pull/14846)
 
+![The Inbox in Focus view showing one thread, an ask about who can withdraw an invite, with the Focus and Feed switcher in the header and Skip and Done beneath](apps/web/public/changelog/0.63.0/inbox-focus-view.png)
+
 ### Persistent reasoning for GPT-6.3 Astra
 
 Choose Persistent effort on GPT-6.3 Astra and Astra Fast to let an agent keep
@@ -186,6 +554,8 @@ when it is running or sleeping.
 [#15010](https://github.com/ReviewStage/vespin/pull/15010)
 [#15004](https://github.com/ReviewStage/vespin/pull/15004)
 [#15006](https://github.com/ReviewStage/vespin/pull/15006)
+
+![GPT-6.3 Astra's effort menu open with Persistent above Max, under the agent's ∞ Persistent status line counting past 26 hours](apps/web/public/changelog/0.63.0/persistent-reasoning-for-gpt-6-3-astra.png)
 
 ### Linear integration and automation triggers
 
@@ -209,6 +579,8 @@ synced before-and-after player.
 [#14497](https://github.com/ReviewStage/vespin/pull/14497)
 [#14625](https://github.com/ReviewStage/vespin/pull/14625)
 [#14819](https://github.com/ReviewStage/vespin/pull/14819)
+
+![The media viewer in Comment mode over an Invite settings screenshot, a comment pinned to the Link expires row, and its thread open in the comments column](apps/web/public/changelog/0.63.0/comment-on-images-and-recordings.png)
 
 ### Docked ask tray under Pages
 

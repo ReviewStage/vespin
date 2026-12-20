@@ -34,13 +34,12 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
-import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useSignedInAccountId } from "../settings/slack-config-token.js";
@@ -56,7 +55,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { DraftCard, SentCard } from "./draft-cards.js";
 import { PhoneHead } from "./phone-head.js";
-import { findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
+import { draftItemOf, findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
 
 const WORDS = DRAFTS_SENT_WORDS;
 
@@ -204,8 +203,20 @@ function useDraftEditor(
   const openManagerAsk = useOpenManagerAsk(tasks);
   const { agents } = useTaskListCollections();
   const queryClient = useQueryClient();
+  const opening = useRef(0);
+  useEffect(() => {
+    const held = opening;
+
+    return () => {
+      held.current += 1;
+    };
+  }, []);
 
   return ({ place }) => {
+    opening.current += 1;
+    const round = opening.current;
+    const current = () => round === opening.current;
+
     if (place.kind === DRAFT_PLACE.INBOX) {
       const item = findInboxItem(inboxItems, place);
 
@@ -213,14 +224,18 @@ function useDraftEditor(
       const agent = agents.get(place.agentId);
 
       if (agent !== undefined && isManager(agent)) {
-        tasks.agentView.onOpen(place.agentId);
-        void queryClient
-          .fetchQuery(inboxItemHomeQueryOptions(place.itemId))
-          .then((answer) => {
+        void queryClient.fetchQuery(inboxItemHomeQueryOptions(place.itemId)).then(
+          (answer) => {
+            if (!current()) return;
+            tasks.agentView.onOpen(place.agentId);
+
             if ("failure" in answer || answer.messageId === undefined) return;
             tasks.onRevealMessage(messagePlace(place.agentId, place.taskId, answer.messageId));
-          })
-          .catch(() => undefined);
+          },
+          () => {
+            if (current()) tasks.agentView.onOpen(place.agentId);
+          },
+        );
 
         return;
       }
@@ -238,6 +253,8 @@ function useDraftEditor(
         void queryClient
           .fetchQuery(inboxItemHomeQueryOptions(place.itemId))
           .then((answer) => {
+            if (!current()) return;
+
             if (!("failure" in answer) && answer.messageId !== undefined) {
               tasks.agentView.onOpen(place.agentId);
               tasks.onRevealMessage(messagePlace(place.agentId, place.taskId, answer.messageId));
@@ -248,7 +265,7 @@ function useDraftEditor(
             openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
           })
           .catch(() => {
-            openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+            if (current()) openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
           });
 
         return;
@@ -295,11 +312,7 @@ function DraftsList({
         <DraftCard
           key={JSON.stringify(draft.place)}
           draft={draft}
-          item={
-            draft.place.kind === DRAFT_PLACE.INBOX
-              ? findInboxItem(inboxItems, draft.place)
-              : undefined
-          }
+          item={draftItemOf(inboxItems, draft.place)}
           onEdit={() => edit(draft)}
           onOpenAgent={() => openPlace?.(agentPlace(draft.place.agentId, draft.place.taskId))}
         />
@@ -316,7 +329,6 @@ function SentList({
   tasks: TasksControl;
 }): React.JSX.Element {
   const openPlace = useOpenPlace();
-  const inboxOn = useInboxOn();
   const { agents } = useTaskListCollections();
 
   const open = (sent: SentRow) => {
@@ -344,7 +356,7 @@ function SentList({
       return;
     }
 
-    openPlace?.(sentDestination(sent, inboxOn, manager));
+    openPlace?.(sentDestination(sent, manager));
   };
 
   return (
@@ -357,7 +369,7 @@ function SentList({
           <SentCard
             key={sent.id}
             sent={sent}
-            link={sentDestination(sent, inboxOn, manager)}
+            link={sentDestination(sent, manager)}
             onOpen={() => open(sent)}
             onOpenAgent={() => openPlace?.(agentPlace(sent.agentId, sent.taskId))}
           />

@@ -1,15 +1,20 @@
 import { expect, it } from "@effect/vitest";
+import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { memory } from "../../schemas/memory.js";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
 import {
+  listPinnedMemories,
+  MEMORY_OUTCOME,
   MEMORY_SCOPE,
   MEMORY_UNSEARCHABLE,
   type MemoryScope,
+  type MemorySource,
   matchMemories,
   rememberMemory,
+  WORKSPACE_MEMORIES,
 } from "../memory-store.js";
 
 const DEPLOYS = "The web server deploys on every merge to main.";
@@ -18,6 +23,56 @@ const PROMPTS = "System prompts are cached by their exact bytes.";
 const PULL_REQUESTS = "A PR opens ready for review.";
 
 it.layer(getTestDB())("a memory's search column", (it) => {
+  it.effect(
+    "a pinned memory corrected into another memory's words keeps its pin, at the cap an agent's correction into a pinned memory's words still pins, and a member's pin with replaces only pins",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+
+        const agent = yield* openManagerAgent(owner, workspaceId);
+
+        const keep = (text: string, pinned?: boolean, replaces?: string, source?: MemorySource) =>
+          Effect.map(
+            rememberMemory(
+              workspaceId,
+              owner,
+              text,
+              replaces,
+              source,
+              WORKSPACE_MEMORIES,
+              undefined,
+              pinned,
+            ),
+            (kept) => ("memory" in kept ? kept.memory : { id: "", text: kept.kind }),
+          );
+
+        const pinnedWords = Effect.map(listPinnedMemories(workspaceId), (kept) =>
+          kept.map((memory) => memory.text),
+        );
+
+        const deploys = yield* keep(DEPLOYS, true);
+        yield* keep(MERGING);
+        yield* keep(MERGING, undefined, deploys.id);
+
+        expect(yield* pinnedWords).toEqual([MERGING]);
+
+        for (let at = 1; at < MEMORY_BOUNDS.MAX_PINNED; at += 1) {
+          yield* keep(`Pinned memory number ${at}.`, true);
+        }
+
+        const prompts = yield* keep(PROMPTS);
+
+        expect((yield* keep(PULL_REQUESTS, true)).text).toBe(MEMORY_OUTCOME.PINS_FULL);
+        expect((yield* keep(MERGING, true, prompts.id)).text).toBe(MEMORY_OUTCOME.PINS_FULL);
+
+        const fromAgent = { agentId: agent.id, messageId: null };
+
+        expect(yield* keep(MERGING, true, prompts.id, fromAgent)).toMatchObject({ text: MERGING });
+        expect(yield* pinnedWords).toHaveLength(MEMORY_BOUNDS.MAX_PINNED);
+      }),
+  );
+
   it.effect("matches a query by its words' stems, and no word the memory lacks", () =>
     Effect.gen(function* () {
       const db = yield* Database;

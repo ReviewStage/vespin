@@ -1,6 +1,6 @@
 import type { TaskStatus } from "@repo/features/task-wire";
-import type { KeyedCommand } from "@repo/settings/shortcuts";
 import { type MouseEvent, type ReactNode, type Ref, useState } from "react";
+import { ICON_SIZE } from "../../icons/icon-size.js";
 import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
@@ -11,6 +11,7 @@ import {
   useDisclosureFound,
 } from "../disclosure/disclosure.js";
 import type { DropTargetHandlers } from "../drop-target/use-drop-target.js";
+import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { KeptShownWithin } from "../kept-pane/kept-pane.js";
@@ -29,9 +30,6 @@ export interface FeedCardStanding {
   readonly status: TaskStatus;
   readonly label: string;
   readonly settled?: string | undefined;
-  readonly press?:
-    | { readonly onPress: () => void; readonly command?: KeyedCommand | undefined }
-    | undefined;
 }
 
 export interface FeedCardFold {
@@ -47,30 +45,14 @@ export const FEED_CARD_FOLD_WORDS = {
 } as const;
 
 export function StandingMark({ standing }: { standing: FeedCardStanding }): React.JSX.Element {
-  const { press } = standing;
-  const mark = <TaskStatusMark status={standing.status} />;
-
-  if (press === undefined) {
-    return (
-      <span
-        className="ui-feed-card-standing inline-grid size-ui-24 flex-none place-items-center [&>svg]:size-control-icon"
-        role="img"
-        aria-label={standing.label}
-      >
-        {mark}
-      </span>
-    );
-  }
-
   return (
-    <Tooltip label={standing.label} command={press.command}>
-      <IconButton
-        icon={mark}
-        label={standing.label}
-        size={BUTTON_SIZE.COMPACT}
-        onClick={press.onPress}
-      />
-    </Tooltip>
+    <span
+      className="ui-feed-card-standing inline-grid size-ui-24 flex-none place-items-center [&>svg]:size-control-icon"
+      role="img"
+      aria-label={standing.label}
+    >
+      <TaskStatusMark status={standing.status} />
+    </span>
   );
 }
 
@@ -207,6 +189,34 @@ function FeedCardTitle({
   );
 }
 
+function FeedCardGlyph({ children }: { children?: ReactNode }): React.JSX.Element {
+  return (
+    <span className="ui-feed-card-glyph inline-flex w-channel-avatar flex-none justify-center">
+      {children === undefined || children === null ? null : (
+        <GlyphSlot ink={GLYPH_INK.INHERIT} size={ICON_SIZE.SMALL} line>
+          {children}
+        </GlyphSlot>
+      )}
+    </span>
+  );
+}
+
+function FeedCardPlace({
+  unread,
+  children,
+}: {
+  unread: boolean;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <span
+      className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
+    >
+      {children}
+    </span>
+  );
+}
+
 export function FeedCard({
   place,
   title,
@@ -219,7 +229,7 @@ export function FeedCard({
   reminder,
   actions,
   current,
-  standing,
+  settled,
   fold,
   onPress,
   drop,
@@ -236,7 +246,7 @@ export function FeedCard({
   reminder?: FeedCardReminder | undefined;
   actions?: ReactNode;
   current?: boolean | undefined;
-  standing?: FeedCardStanding | undefined;
+  settled?: string | undefined;
   fold?: FeedCardFold | undefined;
   onPress?: (() => void) | undefined;
   drop?: FeedCardDrop | undefined;
@@ -260,14 +270,8 @@ export function FeedCard({
       drop={drop}
       head={
         <>
-          {standing === undefined ? null : (
-            <span className="inline-flex w-channel-avatar flex-none items-center justify-center">
-              <StandingMark standing={standing} />
-            </span>
-          )}
-          <span
-            className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
-          >
+          <FeedCardGlyph>{glyph}</FeedCardGlyph>
+          <FeedCardPlace unread={unread}>
             <span
               className={
                 title === undefined
@@ -278,7 +282,6 @@ export function FeedCard({
               <InlineRef
                 look={INLINE_REF_LOOK.WASH}
                 fit={INLINE_REF_FIT.LINE}
-                glyph={glyph}
                 label={place}
                 onPress={onOpenPlace}
                 hint={false}
@@ -303,12 +306,10 @@ export function FeedCard({
             {need === undefined || reminder !== undefined ? null : (
               <MetaReason reason={{ words: need, tone: STATUS_TONE.ATTENTION }} />
             )}
-            {standing?.settled === undefined ||
-            need !== undefined ||
-            reminder !== undefined ? null : (
-              <MetaReason reason={{ words: standing.settled, tone: STATUS_TONE.NEUTRAL }} />
+            {settled === undefined || need !== undefined || reminder !== undefined ? null : (
+              <MetaReason reason={{ words: settled, tone: STATUS_TONE.NEUTRAL }} />
             )}
-          </span>
+          </FeedCardPlace>
           {(actions === undefined || actions === null) && fold === undefined ? null : (
             <span className="ui-feed-card-actions flex flex-none items-center gap-ui-2">
               {actions}
@@ -331,7 +332,17 @@ export function FeedCardSkeleton({
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <FeedCardFrame head={<Skeleton width={place} />} inert>
+    <FeedCardFrame
+      head={
+        <>
+          <FeedCardGlyph />
+          <FeedCardPlace unread={false}>
+            <Skeleton width={place} />
+          </FeedCardPlace>
+        </>
+      }
+      inert
+    >
       {children}
     </FeedCardFrame>
   );

@@ -44,6 +44,7 @@ import {
   presentationBackground,
   presentationDetents,
   presentationDragIndicator,
+  presentationSizing,
   resizable,
   scrollDismissesKeyboard,
   strokeBorder,
@@ -61,7 +62,7 @@ import {
   type ManagerFaceColor,
   managerFaceName,
 } from "@repo/features/manager-face";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useColorScheme } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { useEmoji } from "./emoji-read.js";
@@ -97,6 +98,7 @@ import {
   withFaceColor,
 } from "./manager-face-picker-model.js";
 import { MANAGER_FACE_SEAT, ManagerFace as ManagerFaceMark } from "./marks.js";
+import { replayPrivate } from "./replay-private.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { PictureRow } from "./settings-form.js";
 import { Text } from "./text.js";
@@ -165,7 +167,7 @@ type GridRow = { readonly group: string } & (
   | { readonly kind: typeof GRID_ROW.CHOICES; readonly cells: readonly FaceCell[] }
 );
 
-type ManagerFaceSheetProps = {
+export type ManagerFaceSheetProps = {
   readonly face: ManagerFace | undefined;
   readonly name?: string | undefined;
   readonly recent: readonly ManagerFace[];
@@ -320,6 +322,7 @@ function NameEditor({
           if (fieldRef.current !== null) noteFieldFocus(fieldRef.current, holds);
         }}
         modifiers={[
+          replayPrivate(),
           font({ textStyle: TYPE_ROLE.PAGE_HEADING, weight: "semibold" }),
           foregroundStyle(colors.TEXT),
           multilineTextAlignment("center"),
@@ -518,6 +521,7 @@ function SearchBar({
           if (fieldRef.current !== null) noteFieldFocus(fieldRef.current, holds);
         }}
         modifiers={[
+          replayPrivate(),
           font({ textStyle: TYPE_ROLE.ROW_TITLE }),
           foregroundStyle(colors.TEXT),
           tint(colors.ACCENT),
@@ -728,7 +732,15 @@ function TabSwitcher({
   );
 }
 
-function ManagerFacePage({
+export type ManagerFaceDraft = {
+  readonly title: string;
+  readonly canSave: boolean;
+  readonly save: () => void;
+  readonly dismiss: () => void;
+  readonly body: ReactNode;
+};
+
+export function useManagerFaceDraft({
   face,
   name,
   recent,
@@ -736,7 +748,7 @@ function ManagerFacePage({
   onDismiss,
   onPick,
   onRename,
-}: ManagerFaceSheetProps) {
+}: ManagerFaceSheetProps): ManagerFaceDraft {
   const colors = useColors();
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<FaceTab>(() => openingTab(face));
@@ -837,82 +849,91 @@ function ManagerFacePage({
 
   const iconPalette = searching ? draftFace.glyph !== undefined : tab === FACE_TAB.ICONS;
 
+  const title = editingName ? WORDS.EDIT_TITLE : WORDS.FACE_TITLE;
+
+  const body = (
+    <Scroll
+      bar={SCROLL_BAR.APART}
+      modifiers={[
+        background(colors.GROUPED),
+        navigationTitle(title),
+        navigationBarTitleDisplayMode("inline"),
+        scrollDismissesKeyboard("interactively"),
+      ]}
+    >
+      <VStack
+        spacing={SPACE.S4}
+        modifiers={[
+          padding({ horizontal: SPACE.S4, top: SPACE.S2, bottom: SPACE.S6 }),
+          frame({ maxWidth: Number.POSITIVE_INFINITY }),
+        ]}
+      >
+        <HeroCard
+          key={session}
+          face={draftFace}
+          initialName={baselineName}
+          draftName={draftName}
+          onDraftName={setDraftName}
+          onSubmitName={() => undefined}
+        />
+        <ColorSwatchCard chosen={color} iconPalette={iconPalette} onChoose={handleChooseColor} />
+        <VStack
+          alignment="leading"
+          spacing={SPACE.S3}
+          modifiers={[
+            padding({ horizontal: SPACE.S3, vertical: SPACE.S3 }),
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            background(
+              colors.RAISED,
+              SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS_OFF_GRID.CARD }),
+            ),
+          ]}
+        >
+          <SearchBar key={session} query={query} onQuery={setQuery} />
+          {searching ? null : <TabSwitcher tab={tab} onTab={setTab} />}
+          {groups.length === 0 ? (
+            <Text
+              modifiers={[
+                foregroundStyle(colors.TEXT_MUTED),
+                padding({ vertical: SPACE.S4, horizontal: SPACE.S2 }),
+              ]}
+            >
+              {waiting ? WORDS.LOADING : WORDS.NONE}
+            </Text>
+          ) : (
+            <LazyVStack alignment="leading" spacing={SPACE.S1}>
+              <LazyVStack.ForEach
+                data={rows}
+                keyExtractor={gridRowKey}
+                overscanCount={OVERSCAN_ROWS}
+                estimatedItemSize={rowSide}
+              >
+                {drawRow}
+              </LazyVStack.ForEach>
+            </LazyVStack>
+          )}
+        </VStack>
+      </VStack>
+    </Scroll>
+  );
+
+  return { title, canSave: commit.canSave, save, dismiss, body };
+}
+
+function ManagerFacePage(props: ManagerFaceSheetProps) {
+  const colors = useColors();
+  const draft = useManagerFaceDraft(props);
+
   return (
     <NavigationStack modifiers={[tint(colors.TEXT)]}>
       <Toolbar>
-        <Scroll
-          bar={SCROLL_BAR.APART}
-          modifiers={[
-            background(colors.GROUPED),
-            navigationTitle(editingName ? WORDS.EDIT_TITLE : WORDS.FACE_TITLE),
-            navigationBarTitleDisplayMode("inline"),
-            scrollDismissesKeyboard("interactively"),
-          ]}
-        >
-          <VStack
-            spacing={SPACE.S4}
-            modifiers={[
-              padding({ horizontal: SPACE.S4, top: SPACE.S2, bottom: SPACE.S6 }),
-              frame({ maxWidth: Number.POSITIVE_INFINITY }),
-            ]}
-          >
-            <HeroCard
-              key={session}
-              face={draftFace}
-              initialName={baselineName}
-              draftName={draftName}
-              onDraftName={setDraftName}
-              onSubmitName={() => undefined}
-            />
-            <ColorSwatchCard
-              chosen={color}
-              iconPalette={iconPalette}
-              onChoose={handleChooseColor}
-            />
-            <VStack
-              alignment="leading"
-              spacing={SPACE.S3}
-              modifiers={[
-                padding({ horizontal: SPACE.S3, vertical: SPACE.S3 }),
-                frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-                background(
-                  colors.RAISED,
-                  SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS_OFF_GRID.CARD }),
-                ),
-              ]}
-            >
-              <SearchBar key={session} query={query} onQuery={setQuery} />
-              {searching ? null : <TabSwitcher tab={tab} onTab={setTab} />}
-              {groups.length === 0 ? (
-                <Text
-                  modifiers={[
-                    foregroundStyle(colors.TEXT_MUTED),
-                    padding({ vertical: SPACE.S4, horizontal: SPACE.S2 }),
-                  ]}
-                >
-                  {waiting ? WORDS.LOADING : WORDS.NONE}
-                </Text>
-              ) : (
-                <LazyVStack alignment="leading" spacing={SPACE.S1}>
-                  <LazyVStack.ForEach
-                    data={rows}
-                    keyExtractor={gridRowKey}
-                    overscanCount={OVERSCAN_ROWS}
-                    estimatedItemSize={rowSide}
-                  >
-                    {drawRow}
-                  </LazyVStack.ForEach>
-                </LazyVStack>
-              )}
-            </VStack>
-          </VStack>
-        </Scroll>
+        {draft.body}
         <Toolbar.Content>
           <ToolbarItem placement="cancellationAction">
             <SwiftUIButton
               label={WORDS.CANCEL}
               systemImage={glyphSymbol(GLYPH.CLOSE)}
-              onPress={dismiss}
+              onPress={draft.dismiss}
               modifiers={[
                 accessibilityLabel(WORDS.CANCEL),
                 accessibilityIdentifier(TEST_ID.CANCEL),
@@ -923,11 +944,11 @@ function ManagerFacePage({
             <SwiftUIButton
               label={WORDS.DONE}
               systemImage={glyphSymbol(GLYPH.CONFIRM)}
-              onPress={save}
+              onPress={draft.save}
               modifiers={[
                 buttonStyle("glassProminent"),
                 tint(colors.ACCENT),
-                disabled(!commit.canSave),
+                disabled(!draft.canSave),
                 accessibilityLabel(WORDS.DONE),
                 accessibilityIdentifier(TEST_ID.SAVE),
               ]}
@@ -953,6 +974,7 @@ function ManagerFaceHost(props: ManagerFaceSheetProps) {
         <Group
           modifiers={[
             presentationDetents(["large"]),
+            presentationSizing("page"),
             presentationDragIndicator("hidden"),
             presentationBackground(colors.GROUPED),
           ]}

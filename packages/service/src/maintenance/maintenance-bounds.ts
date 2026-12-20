@@ -48,6 +48,15 @@ export const RED_PULL_REQUEST_SWEEP = {
   KEEP_NOTICES_FOR: Duration.days(7),
 } as const;
 
+export const CONFLICTING_PULL_REQUEST_SWEEP = {
+  CANDIDATES_PER_RUN: 1_000,
+  AGENTS_TRIED_PER_REPOSITORY: 2,
+  PULL_REQUESTS_PER_QUERY: 50,
+  READ_CONCURRENCY: 4,
+  READ_BUDGET: Duration.seconds(15),
+  READS_BUDGET: Duration.seconds(120),
+} as const;
+
 export const CRON_ENVIRONMENT = {
   CRON_SECRET: "CRON_SECRET",
 } as const;
@@ -66,6 +75,18 @@ export const MAINTENANCE_RECONCILE = {
   TURN_QUEUED_FOR: Duration.minutes(2),
   RUN_MARGIN: Duration.seconds(30),
   SYNC_LOG_BUDGET: Duration.seconds(30),
+} as const;
+
+export const VERCEL_RETENTION = {
+  PREVIEW_DRIVE_TTL: Duration.hours(48),
+  PROD_DRIVE_TTL: Duration.days(7),
+  DRIVES_PER_RUN: 25,
+  WORKSPACE_SEED_SWITCH_GRACE: Duration.hours(1),
+  WORKSPACE_SEEDS_PER_RUN: 20,
+  BASE_SNAPSHOT_KEEP_PER_VCPU: 1,
+  BASE_SNAPSHOT_MIN_AGE: Duration.hours(24),
+  BASE_SNAPSHOTS_PER_RUN: 20,
+  DELETE_CONCURRENCY: 5,
 } as const;
 
 export const LATE_CATCH = {

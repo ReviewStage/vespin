@@ -203,13 +203,16 @@ env:
     timeout: 5000
 - assertVisible: "On it. The invitations agent has its pull request open.*"
 - assertNotVisible: "Reading the invitations task before I answer."
-- assertVisible: "Ship invites without the audit log line\\?"
-- assertVisible: "Ship without it"
-- waitForAnimationToEnd
-- takeScreenshot: managers-chat
 - assertVisible: "You, Grace Hopper, and Release manager reacted with thumbs up"
 - assertVisible: "Release manager reacted with :tada:"
 - assertVisible: "Grace Hopper reacted with :eyes:"
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Ship without it"
+- assertVisible: "Ship invites without the audit log line\\?"
+- waitForAnimationToEnd
+- takeScreenshot: managers-chat
 - runFlow:
     file: subflows/hold-line.yaml
     env:
@@ -310,8 +313,7 @@ env:
 - takeScreenshot: managers-face-picker
 - tapOn: "Teal"
 - assertVisible: "Teal cat"
-- tapOn:
-    id: "manager-face-save"
+- tapOn: "Done"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-face
@@ -319,6 +321,7 @@ env:
     element:
       id: "manager-repositories"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - tapOn:
     id: "manager-repositories"
@@ -359,7 +362,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - extendedWaitUntil:
-    visible: "🐱"
+    visible: "😺"
     timeout: 10000
 - assertVisible: "Characters"
 - assertVisible: "Icons"
@@ -375,13 +378,14 @@ env:
 - pressKey: Enter
 - waitForAnimationToEnd:
     timeout: 5000
-- extendedWaitUntil:
-    visible: "🦊"
+- scrollUntilVisible:
+    element: "🦊"
+    direction: DOWN
+    centerElement: true
     timeout: 10000
 - takeScreenshot: managers-face-search
 - tapOn: "🦊"
-- tapOn:
-    id: "manager-face-save"
+- tapOn: "Done"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-emoji
@@ -395,9 +399,13 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-icons
+- scrollUntilVisible:
+    element: "Rocket"
+    direction: DOWN
+    centerElement: true
+    timeout: 10000
 - tapOn: "Rocket"
-- tapOn:
-    id: "manager-face-save"
+- tapOn: "Done"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-icon
@@ -471,7 +479,7 @@ env:
     direction: DOWN
 - tapOn: "Triage manager"
 - extendedWaitUntil:
-    visible: "(Send a follow-up|Reply)"
+    visible: "(Send a follow-up|Reply|Ask Triage manager to .*)"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 5000

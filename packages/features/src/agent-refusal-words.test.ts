@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  keptRefusedAgent,
   messageRefusalWords,
   startFailureWords,
   startRefusalWords,
@@ -34,5 +35,27 @@ describe("refusal words drawn with no Settings button beside them", () => {
     ],
   ])("%s says where to fix it", (_, words, expected) => {
     expect(words).toBe(expected);
+  });
+});
+
+describe("a refused agent kept across deliveries", () => {
+  const held = { taskId: "task-1", startedBy: { userId: "user-1", name: "Ada" } };
+
+  it("keeps the held agent when a delivery rebuilds the same starter", () => {
+    expect(
+      keptRefusedAgent(held, { taskId: "task-1", startedBy: { userId: "user-1", name: "Ada" } }),
+    ).toBe(held);
+  });
+
+  it("takes the new agent once its starter is renamed", () => {
+    const built = { taskId: "task-1", startedBy: { userId: "user-1", name: "Ada L." } };
+
+    expect(keptRefusedAgent(held, built)).toBe(built);
+  });
+
+  it("takes the new agent once it moves to another task", () => {
+    const built = { ...held, taskId: "task-2" };
+
+    expect(keptRefusedAgent(held, built)).toBe(built);
   });
 });

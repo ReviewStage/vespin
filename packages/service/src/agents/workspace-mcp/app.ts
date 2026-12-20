@@ -1,6 +1,11 @@
 import { MCP_SERVER } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { RENAMED_TOOL, WORKSPACE_MCP_WATCHED_META } from "@repo/features/agent-tools";
+import {
+  ALIASED_TOOL,
+  RENAMED_TOOL,
+  TOOL_GATEWAY,
+  WORKSPACE_MCP_WATCHED_META,
+} from "@repo/features/agent-tools";
 import { isCustomMcpName } from "@repo/features/custom-mcp-wire";
 import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_BOUNDS } from "@repo/features/machine-command-wire";
@@ -35,6 +40,13 @@ import {
   listConnectionTools,
 } from "../../integrations/connection-door.js";
 import type { McpToolSchema } from "../../integrations/mcp-tools.js";
+import {
+  answerCallTool,
+  answerSearchTools,
+  connectionGatewayDoor,
+  GATEWAY_TOOL_LIST,
+  gatewayInstructions,
+} from "../../integrations/tool-gateway.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import type { AgentBrowser } from "../browser/agent-browser.js";
 import type { SandboxDesktop } from "../desktop/sandbox-desktop.js";
@@ -59,9 +71,15 @@ export const WORKSPACE_MCP_PATH = "/api/agents/mcp";
 
 export const WORKSPACE_INTEGRATION_MCP_PATH = `${WORKSPACE_MCP_PATH}/integrations`;
 
-export function workspaceIntegrationMcpUrl(origin: string, connection: string): string {
-  return new URL(`${WORKSPACE_INTEGRATION_MCP_PATH}/${encodeURIComponent(connection)}`, origin)
-    .href;
+export const WORKSPACE_GATEWAY_MCP_PATH = `${WORKSPACE_MCP_PATH}/${TOOL_GATEWAY.SERVER}` as const;
+
+const GATEWAY_CONNECTIONS_PARAM = "connections";
+
+export function workspaceGatewayMcpUrl(origin: string, connections: readonly string[]): string {
+  const url = new URL(WORKSPACE_GATEWAY_MCP_PATH, origin);
+  url.searchParams.set(GATEWAY_CONNECTIONS_PARAM, [...connections].sort().join(","));
+
+  return url.href;
 }
 
 export const WORKSPACE_MCP_FUNCTION = {
@@ -245,11 +263,12 @@ function callWorkspaceTool(
     return Effect.succeed(rpcFailure(JSON_RPC_ERROR.INVALID_PARAMS, "Invalid tools/call params"));
   }
 
-  const { name } = call.success;
-  const renamed = RENAMED_TOOL.get(name);
+  const called = call.success.name;
+  const renamed = RENAMED_TOOL.get(called);
 
   if (renamed !== undefined)
-    return Effect.succeed(Result.succeed(renamedToolResult(name, renamed)));
+    return Effect.succeed(Result.succeed(renamedToolResult(called, renamed)));
+  const name = ALIASED_TOOL.get(called) ?? called;
 
   if (!isServedTool(name)) {
     return Effect.succeed(rpcFailure(JSON_RPC_ERROR.INVALID_PARAMS, `Unknown tool: ${name}`));
@@ -262,7 +281,7 @@ function callWorkspaceTool(
 
     const context = {
       sandbox: sandbox.files,
-      callKey: workspaceMcpCallKey(admitted, name, input),
+      callKey: workspaceMcpCallKey(admitted, called, input),
       seams,
     };
 
@@ -368,6 +387,46 @@ function integrationServer(connection: string): McpServer {
             Result.isSuccess(answered) ? answered.success : refusedCall(answered.failure),
           ),
       );
+    },
+  };
+}
+
+function gatewayServer(): McpServer {
+  return {
+    name: TOOL_GATEWAY.SERVER,
+    instructions: gatewayInstructions,
+    listTools: () =>
+      Effect.succeed(
+        Result.succeed({
+          tools: GATEWAY_TOOL_LIST.map((tool) => ({ ...tool, _meta: ALWAYS_LOADED_META })),
+        }),
+      ),
+    callTool: (admitted, params) => {
+      const call = readEither(CallParamsSchema, DROPPING_EXCESS)(params);
+
+      if (Result.isFailure(call)) {
+        return Effect.succeed(
+          rpcFailure(JSON_RPC_ERROR.INVALID_PARAMS, "Invalid tools/call params"),
+        );
+      }
+
+      const door = connectionGatewayDoor(admitted);
+      const input = fieldOf(params, "arguments") ?? {};
+      const toolUseId = fieldOf(fieldOf(params, "_meta"), CALLER_TOOL_USE_KEY);
+
+      switch (call.success.name) {
+        case TOOL_GATEWAY.SEARCH:
+          return Effect.map(answerSearchTools(door, input), Result.succeed);
+        case TOOL_GATEWAY.CALL:
+          return Effect.map(
+            answerCallTool(door, input, isWireString(toolUseId) ? toolUseId : undefined),
+            Result.succeed,
+          );
+        default:
+          return Effect.succeed(
+            rpcFailure(JSON_RPC_ERROR.INVALID_PARAMS, `Unknown tool: ${call.success.name}`),
+          );
+      }
     },
   };
 }
@@ -505,9 +564,15 @@ const mcpEndpoint = /* @__PURE__ */ Effect.fn("web/workspaceMcpEndpoint")(functi
 
 export function workspaceMcpApp(doors: WorkspaceMcpDoors): WebRoutes<WorkspaceMcpServices> {
   const server = Option.some(workspaceServer(doors));
+  const gateway = Option.some(gatewayServer());
 
   return Layer.mergeAll(
     HttpRouter.add(ANY_METHOD, WORKSPACE_MCP_PATH, hostedRefusing(mcpEndpoint(() => server))),
+    HttpRouter.add(
+      ANY_METHOD,
+      WORKSPACE_GATEWAY_MCP_PATH,
+      hostedRefusing(mcpEndpoint(() => gateway)),
+    ),
     HttpRouter.add(
       ANY_METHOD,
       `${WORKSPACE_INTEGRATION_MCP_PATH}/:connection`,

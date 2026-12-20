@@ -273,6 +273,7 @@ const inboxLiveRowSchema = EffectSchema.Struct({
   closedByName: EffectSchema.NullOr(EffectSchema.String),
   replacedBy: optionalReadingUnknown(EffectSchema.NullOr(inboxReplacementSchema)),
   openAskMessageId: EffectSchema.NullOr(EffectSchema.String),
+  chatThread: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   settledAt: EffectSchema.NullOr(countedNumber),
   unread: EffectSchema.Boolean,
   readThrough: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
@@ -419,6 +420,7 @@ function inboxItemOfLiveRow(
     snoozedUntil: _snoozedUntil,
     fromMessage,
     priority,
+    chatThread,
     ...item
   } = row;
 
@@ -448,6 +450,7 @@ function inboxItemOfLiveRow(
       : { closedBy: { userId: closedBy, name: closedByName } }),
     ...(replacedBy == null ? undefined : { replacedBy }),
     ...(fromMessage == null ? undefined : { fromMessage }),
+    ...(chatThread == null ? undefined : { chatThread }),
     ...(thread.length === 0 ? undefined : { thread: thread.map(message) }),
     ...(settledAt === null ? undefined : { settledAt }),
     ...(markedUnread === true ? { markedUnread } : undefined),

@@ -15,7 +15,6 @@ import {
 } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { actFailureWords, askAct } from "../act.js";
-import { pressMutation } from "../act-mutations.js";
 import { refusalShown } from "../failure-report.js";
 import { computerUseStatusQuery, computerUseStatusRetryMutation, useHeld } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -69,28 +68,24 @@ export const GUIDED_GRANTS = [
     key: STATUS_KEY.FULL_DISK_ACCESS,
     icon: FullDiskAccessIcon,
     label: "Full Disk Access",
-    purpose: "To let agents on this Mac open files in protected folders without asking each time.",
   },
   {
     permission: MAC_PERMISSION.SCREEN_RECORDING,
     key: STATUS_KEY.SCREEN_RECORDING,
     icon: ScreenRecordingIcon,
     label: "Screen Recording",
-    purpose: "To let agents see the windows of the apps you allow.",
   },
   {
     permission: MAC_PERMISSION.ACCESSIBILITY,
     key: STATUS_KEY.ACCESSIBILITY,
     icon: AccessibilityIcon,
     label: "Accessibility",
-    purpose: "To let agents click and type in the apps you allow.",
   },
 ] as const satisfies readonly {
   permission: GuidedPermission;
   key: keyof ComputerUseStatus["permissions"];
   icon: () => React.JSX.Element;
   label: string;
-  purpose: string;
 }[];
 
 function grantStanding(held: boolean | undefined): PermissionStanding {
@@ -110,8 +105,6 @@ export function ComputerUsePermissionRows(): React.JSX.Element | null {
       askAct(ACT_KIND.PERMISSION_GUIDE_OPEN, { permission }),
     onSettled: readAgain,
   });
-
-  const { mutate: openPane } = useMutation(pressMutation(ACT_KIND.PERMISSION_PANE_OPEN));
 
   const guideRefused: SettingRefusal | undefined =
     guiding.error === null
@@ -136,7 +129,6 @@ export function ComputerUsePermissionRows(): React.JSX.Element | null {
           mark={<PermissionMark glyph={<grant.icon />} symbol={art.symbolOf(grant.permission)} />}
           label={grant.label}
           standing={grantStanding(permissions[grant.key])}
-          purpose={grant.purpose}
           error={
             guiding.variables === grant.permission
               ? refusalShown(guideRefused, FAILURE_SURFACE.COMPUTER_USE_PERMISSIONS)
@@ -150,7 +142,6 @@ export function ComputerUsePermissionRows(): React.JSX.Element | null {
               ),
             missing,
           )}
-          onOpenSettings={() => openPane({ permission: grant.permission })}
         />
       ))}
     </>

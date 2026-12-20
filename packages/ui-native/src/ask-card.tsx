@@ -64,6 +64,7 @@ import { heldValue, useHeldValue } from "./held-value.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { PickedCheck } from "./picked-check.js";
+import { replayPrivate } from "./replay-private.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
@@ -493,22 +494,6 @@ function SelectAllHeader({
   );
 }
 
-function StepOutcome({ words }: { readonly words: string }) {
-  const colors = useColors();
-
-  return (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.ROW_LINE }),
-        foregroundStyle(colors.TEXT_MUTED),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-      ]}
-    >
-      {words}
-    </Text>
-  );
-}
-
 function StepRow({
   step,
   ticked,
@@ -568,7 +553,7 @@ export function StepList({
   all,
   onToggle,
   onAll,
-  outcome,
+  selectAll = true,
   repository,
   onOpenLink,
 }: {
@@ -577,7 +562,7 @@ export function StepList({
   readonly all: AllSteps;
   readonly onToggle?: ((index: number) => void) | undefined;
   readonly onAll?: (() => void) | undefined;
-  readonly outcome?: string | undefined;
+  readonly selectAll?: boolean | undefined;
   readonly repository: string | null | undefined;
   readonly onOpenLink: (address: string) => void;
 }) {
@@ -596,7 +581,7 @@ export function StepList({
           marked
           carded={onToggle === undefined}
           header={
-            steps.length > 1 ? (
+            selectAll && steps.length > 1 ? (
               <SelectAllHeader
                 all={all}
                 done={stepsDoneWords(ticked, steps.length)}
@@ -621,7 +606,6 @@ export function StepList({
           ))}
         </AskRows>
       )}
-      {outcome === undefined ? null : <StepOutcome words={outcome} />}
     </VStack>
   );
 }
@@ -696,6 +680,7 @@ function TypedFieldRow({
         onTextChange={change}
         onFocusChange={(focused) => onFocused(fieldRef.current, focused)}
         modifiers={[
+          replayPrivate(),
           textFieldStyle("plain"),
           font({ textStyle: TYPE_ROLE.ROW_TITLE }),
           foregroundStyle(colors.TEXT),

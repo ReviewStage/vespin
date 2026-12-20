@@ -24,15 +24,14 @@ const SCHEMA = {
 } as const;
 
 const DESCRIPTION =
-  `${PRODUCT_NAME}'s MCP server, and a skill that teaches its tools: work through ` +
-  `${PRODUCT_NAME} tasks with Managers and coding agents from your own coding agent.`;
+  `Connects your coding agent to ${PRODUCT_NAME}'s MCP server, signed in as you, to work ` +
+  `through ${PRODUCT_NAME} tasks with Managers and coding agents.`;
 
 const SKILL_DESCRIPTION =
-  `Work in ${PRODUCT_NAME} through its MCP server: find and read tasks, agents, Managers, ` +
-  "pages, and inbox threads, hand a request to the Manager that owns its area, start a " +
-  "coding agent and wait on it, and link what you name so it opens in " +
-  `${PRODUCT_NAME}. Load it when asked to do anything in ${PRODUCT_NAME}, or before you ` +
-  `call a tool of the ${MCP_SERVER_NAME} MCP server.`;
+  `Sign in to ${PRODUCT_NAME}'s MCP server, ${MCP_SERVER_NAME}, and find where to start; the ` +
+  `server describes its own tools. Load it when asked to do anything in ${PRODUCT_NAME}, such ` +
+  "as its tasks, agents, Managers, pages, or inbox threads, or before you call a tool of the " +
+  `${MCP_SERVER_NAME} MCP server.`;
 
 const AUTHOR = { name: PRODUCT_NAME, url: LINK_ORIGIN } as const;
 
@@ -133,9 +132,10 @@ function readme(): string {
     `# ${PRODUCT_NAME} Agent Plugin`,
     "",
     `An [Agent Plugin](https://agent-plugins.org/specification) that connects a coding agent to ` +
-      `${PRODUCT_NAME}'s MCP server at ${SERVER_URL} and teaches it the server's tools in the ` +
-      `\`${PLUGIN_NAME}\` skill. The client signs you in to ${PRODUCT_NAME} in a browser the ` +
-      "first time it connects, so the plugin holds no credential.",
+      `${PRODUCT_NAME}'s MCP server at ${SERVER_URL}, with a \`${PLUGIN_NAME}\` skill that ` +
+      "tells it how to sign in and where to start; the server describes its own tools. The " +
+      `client signs you in to ${PRODUCT_NAME} in a browser the first time it connects, so the ` +
+      "plugin holds no credential.",
     "",
     "- `plugin.json`, `mcp.json`, and `skills/` are the Agent Plugins 1.0 package, which " +
       "Codex and GitHub Copilot read.",

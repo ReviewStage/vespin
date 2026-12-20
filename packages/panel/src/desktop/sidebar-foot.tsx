@@ -58,7 +58,12 @@ import { useOpenPerson } from "../person-door.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { SidebarTip } from "../tips/sidebar-tip.js";
 import { useReadyToastStanding } from "../update-toast.js";
-import { selectCapability, selectUpdateNeeded, useAppStateSlice } from "../use-app-state.js";
+import {
+  selectCapability,
+  selectFixtureMode,
+  selectUpdateNeeded,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import { ActionMenu, type MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
 import { usePlacePreload } from "./place-preload.js";
@@ -124,7 +129,9 @@ function useSidebarUpdatePill(updates: UpdateControl): UpdatePillLook | undefine
 
   const toastStanding = useReadyToastStanding();
 
-  if (!offered) return undefined;
+  const fixtureMode = useAppStateSlice(selectFixtureMode);
+
+  if (!offered || fixtureMode) return undefined;
 
   if (updateNeeded && update.status === UPDATE_STATUS.IDLE) {
     return {
@@ -316,7 +323,7 @@ export function SidebarFoot({
   workspaceId: string | undefined;
   shown: boolean;
   settingsOpen: boolean;
-  onSettings: () => void;
+  onSettings: (() => void) | undefined;
   onSettingsPreload: () => void;
   onSignOut: () => Promise<void>;
 }): React.JSX.Element {
@@ -342,15 +349,17 @@ export function SidebarFoot({
               onClick={() => runAppCommand(APP_COMMAND.SEND_FEEDBACK)}
             />
           </Tooltip>
-          <Tooltip label="Settings" command={APP_COMMAND.SETTINGS}>
-            <IconButton
-              icon={<GearIcon />}
-              label="Settings"
-              aria-current={settingsOpen ? "page" : undefined}
-              onPointerEnter={preloadSettings}
-              onClick={onSettings}
-            />
-          </Tooltip>
+          {onSettings === undefined ? null : (
+            <Tooltip label="Settings" command={APP_COMMAND.SETTINGS}>
+              <IconButton
+                icon={<GearIcon />}
+                label="Settings"
+                aria-current={settingsOpen ? "page" : undefined}
+                onPointerEnter={preloadSettings}
+                onClick={onSettings}
+              />
+            </Tooltip>
+          )}
         </span>
       </SidebarAccountRow>
     </SidebarFootBox>

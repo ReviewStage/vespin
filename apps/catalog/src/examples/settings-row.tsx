@@ -26,6 +26,7 @@ import {
   SettingsAttentionMark,
   SettingsFacts,
   SettingsFoldRow,
+  SettingsInfoMark,
   SettingsLinkRow,
   SettingsRow,
   SettingsRowActSlot,
@@ -97,6 +98,12 @@ function Rows(): React.JSX.Element {
         error={{ words: "The setting could not be saved. Try again.", failure: CATALOG_FAILURE }}
       >
         {(control) => <HeldSwitch label="Show captions" control={control} />}
+      </SettingsRow>
+      <SettingsRow
+        label="Live transcripts"
+        adornment={<SettingsInfoMark note="Shown while an agent speaks" />}
+      >
+        {(control) => <HeldSwitch label="Live transcripts" control={control} />}
       </SettingsRow>
       <SettingsRow
         label="Archive an agent's run once its pull request merges into the default branch"
@@ -425,7 +432,7 @@ function FoldRows(): React.JSX.Element {
       <SettingsFoldRow
         indent={SETTINGS_ROW_INDENT.MARK}
         label="analytical-engine"
-        description="All 24 repositories"
+        description="24 repositories"
         leading={<Mark provider={MARK_PROVIDER.GITHUB} />}
         foldLabel="analytical-engine's repositories"
       >
@@ -461,7 +468,7 @@ function FoldRows(): React.JSX.Element {
 
 function RowsFoldRows(): React.JSX.Element {
   return (
-    <SettingsSection title="Workspace connections">
+    <SettingsSection title="Connections">
       <SettingsRowsFold
         label="GitHub accounts"
         head={(chevron) => (
@@ -490,7 +497,7 @@ function RowsFoldRows(): React.JSX.Element {
           <SettingsFoldRow
             indent={SETTINGS_ROW_INDENT.MARK}
             label="analytical-engine"
-            description="All 3 repositories"
+            description="3 repositories"
             leading={<Mark provider={MARK_PROVIDER.GITHUB} />}
             foldLabel="analytical-engine's repositories"
           >

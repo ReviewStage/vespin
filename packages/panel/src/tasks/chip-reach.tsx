@@ -1,0 +1,138 @@
+import {
+  agentChipReach,
+  CHIP_REACH,
+  type ChipReach,
+  closedChipNote,
+  entityChipReach,
+  heldInWorkspace,
+  MESSAGE_QUOTE,
+  type MessageQuote,
+  reachAgentOf,
+  workspaceMember,
+} from "@repo/features/chip-reach";
+import { ENTITY_KIND, type Entity, entityKindName } from "@repo/features/entity-kind";
+import { isAgentGone } from "@repo/features/shown-agent-read";
+import type { TasksRead } from "@repo/features/tasks-view";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  HoverCard,
+  HoverCardHead,
+  HoverCardNote,
+  INLINE_REF_LOOK,
+  INLINE_REF_NAME,
+  INLINE_REF_TONE,
+  InlineRef,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import type { ReactNode } from "react";
+import { shownAgentQuery, useHeld } from "../live-reads.js";
+import {
+  useAgentPending,
+  useTaskListCollections,
+  useTaskListRow,
+} from "../task-list-collections.js";
+import {
+  AGENTS_LISTED,
+  selectAgentsListed,
+  selectListedTasks,
+  selectWorkspaces,
+  useAppStateSlice,
+} from "../use-app-state.js";
+import { LINKED_PREVIEW, useChipPreview } from "./message-preview-read.js";
+
+function useAgentReach(agentId: string | undefined): ChipReach {
+  const row = useTaskListRow(useTaskListCollections().agents, agentId);
+  const listing = useAppStateSlice(selectAgentsListed);
+  const pending = useAgentPending(agentId);
+
+  const unlisted =
+    agentId !== undefined &&
+    row === undefined &&
+    listing !== undefined &&
+    listing !== AGENTS_LISTED.READING &&
+    !pending;
+
+  const held = useHeld(shownAgentQuery(unlisted ? agentId : undefined));
+
+  if (agentId === undefined) return CHIP_REACH.OPEN;
+
+  return agentChipReach({
+    listed: row !== undefined,
+    found: heldValue(held) !== undefined,
+    gone: held.standing === HELD_STANDING.NEVER_FAILED && isAgentGone(held.cause),
+  });
+}
+
+const QUOTE_OF_PREVIEW = {
+  [LINKED_PREVIEW.SHOWN]: MESSAGE_QUOTE.SHOWN,
+  [LINKED_PREVIEW.READING]: MESSAGE_QUOTE.READING,
+  [LINKED_PREVIEW.REFUSED]: MESSAGE_QUOTE.REFUSED,
+} as const satisfies Record<(typeof LINKED_PREVIEW)[keyof typeof LINKED_PREVIEW], MessageQuote>;
+
+const NO_MESSAGE = { agentId: "", messageId: "" } as const;
+
+function useMessageQuote(entity: Entity, asked: boolean): MessageQuote {
+  const message = entity.kind === ENTITY_KIND.MESSAGE ? entity : undefined;
+  const preview = useChipPreview(message ?? NO_MESSAGE, asked && message !== undefined);
+
+  return QUOTE_OF_PREVIEW[preview.state];
+}
+
+const selectWorkspacesRead = (state: AppStateSnapshot): TasksRead | undefined =>
+  selectListedTasks(state).workspacesStatus;
+
+function useWorkspaceMember(workspace: string | undefined): boolean | undefined {
+  const workspaces = useAppStateSlice(selectWorkspaces);
+  const read = useAppStateSlice(selectWorkspacesRead);
+
+  if (workspace === undefined) return true;
+
+  return workspaceMember(workspaces ?? [], read, workspace);
+}
+
+export function useChipReach(entity: Entity, workspace: string): ChipReach {
+  const held = heldInWorkspace(entity);
+  const member = useWorkspaceMember(held ? workspace : undefined);
+  const agent = useAgentReach(held ? reachAgentOf(entity) : undefined);
+  const asked = entityChipReach(entity, { member, agent, quote: MESSAGE_QUOTE.REFUSED });
+  const quote = useMessageQuote(entity, asked !== CHIP_REACH.OPEN);
+
+  return entityChipReach(entity, { member, agent, quote });
+}
+
+const LOCK = <GLYPH.PRIVATE_CHANNEL />;
+
+export function ClosedChipCard({ entity }: { entity: Entity }): React.JSX.Element {
+  return (
+    <HoverCard data-mention-card="">
+      <HoverCardHead glyph={LOCK} name={entityKindName(entity.kind)} />
+      <HoverCardNote>{closedChipNote(entity.kind)}</HoverCardNote>
+    </HoverCard>
+  );
+}
+
+export function ClosedChip({
+  entity,
+  state,
+  kind,
+}: {
+  entity: Entity;
+  state?: ReactNode;
+  kind: string;
+}): React.JSX.Element {
+  return (
+    <InlineRef
+      look={INLINE_REF_LOOK.PILL}
+      tone={INLINE_REF_TONE.QUIET}
+      glyph={LOCK}
+      label={entityKindName(entity.kind)}
+      name={INLINE_REF_NAME.WHOLE}
+      state={state}
+      card={<ClosedChipCard entity={entity} />}
+      data-mention-ref=""
+      data-kind={kind}
+      data-state={CHIP_REACH.CLOSED}
+    />
+  );
+}

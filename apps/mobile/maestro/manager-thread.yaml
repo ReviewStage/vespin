@@ -109,7 +109,7 @@ env:
     visible: "4 replies.*"
     timeout: 10000
 - runFlow:
-    file: subflows/scroll-in.yaml
+    file: subflows/scroll-to.yaml
     env:
       ELEMENT: ".*Release plan.*"
       BESIDE: ${FLOATING_TABS}

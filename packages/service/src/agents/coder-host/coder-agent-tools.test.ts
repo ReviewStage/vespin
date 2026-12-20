@@ -21,7 +21,13 @@ import {
 import { listRevisions } from "@repo/database/models/description-revisions";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
-import { listMemories } from "@repo/database/models/memory-store";
+import {
+  listMemories,
+  listPinnedMemories,
+  rememberMemory,
+  WORKSPACE_MEMORIES,
+} from "@repo/database/models/memory-store";
+import { removeWorkspaceMember } from "@repo/database/models/organization-store";
 import { linkOrigins, readSubjectOrigins } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { readRunsOnPick } from "@repo/database/models/runs-on-pick";
@@ -85,6 +91,7 @@ import {
   chiefOfStaffStarterInstructions,
   MANAGER_TEMPLATE_DRAFT,
 } from "@repo/features/manager-templates";
+import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { MODEL_PROVIDER, PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
@@ -1136,6 +1143,81 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   expect(slackGuestFollowers).toEqual([]);
 });
 
+test("save_memory pins, or rewrites a pinned memory's words, only on a turn opened by the words of a member still in the workspace, and refuses a pin past the cap", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+
+  const pinned = async () =>
+    (await database.run(listPinnedMemories(workspaceId))).map((memory) => memory.text);
+
+  const pin = (text: string, key: string) =>
+    call(AGENT_TOOL.SAVE_MEMORY, { text, replaces: NEW_MEMORY.NEW, pinned: true }, key);
+
+  await database.run(openRunningTurn(manager, [{ automation: "Nightly triage" }]));
+  const byAutomation = await pin("Never force-push to main.", "automation");
+
+  await database.run(openRunningTurn(manager, []));
+  const unopened = await pin("Never force-push to main.", "unopened");
+
+  await database.run(openRunningTurn(manager, [{ member: agents.teammates.userId }]));
+  await database.run(removeWorkspaceMember(workspaceId, agents.teammates.userId));
+  const byFormerMember = await pin("Never force-push to main.", "left");
+
+  expect([byAutomation.status, unopened.status, byFormerMember.status]).toEqual([
+    ACTION_RESULT_STATUS.REJECTED,
+    ACTION_RESULT_STATUS.REJECTED,
+    ACTION_RESULT_STATUS.REJECTED,
+  ]);
+  expect(String(byAutomation.reason)).toContain("Pin this?");
+  expect(await database.run(listMemories(workspaceId))).toEqual([]);
+
+  await database.run(openRunningTurn(manager, [{ member: owner }]));
+  const byMember = await pin("Never force-push to main.", "member");
+
+  expect(byMember).toMatchObject({
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    memory: { text: "Never force-push to main.", pinned: true },
+  });
+  expect(await pinned()).toEqual(["Never force-push to main."]);
+
+  await database.run(openRunningTurn(manager, []));
+
+  const rewritten = await call(
+    AGENT_TOOL.SAVE_MEMORY,
+    { text: "never force-push to main", replaces: NEW_MEMORY.NEW },
+    "rewrite",
+  );
+
+  expect(rewritten.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+  expect(await pinned()).toEqual(["Never force-push to main."]);
+
+  await database.run(openRunningTurn(manager, [{ member: owner }]));
+
+  for (let at = 1; at < MEMORY_BOUNDS.MAX_PINNED; at += 1) {
+    await database.run(
+      rememberMemory(
+        workspaceId,
+        owner,
+        `Pinned memory number ${at}.`,
+        undefined,
+        undefined,
+        WORKSPACE_MEMORIES,
+        undefined,
+        true,
+      ),
+    );
+  }
+
+  const full = await pin("One more pinned memory.", "full");
+
+  expect(full.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+  expect(String(full.reason)).toContain("unpin one first");
+  expect(await pinned()).toHaveLength(MEMORY_BOUNDS.MAX_PINNED);
+});
+
 test("a worker a Manager starts naming no permission mode inherits the Manager's own permission mode", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
@@ -1544,7 +1626,7 @@ test("a Manager running an automation on a member's message hands the run's agen
   );
 
   const created = await call(
-    AGENT_TOOL.CREATE_AUTOMATION,
+    AGENT_TOOL.SAVE_AUTOMATION,
     {
       name: "Agent audit",
       prompt: "Audit our agents' tool sets.",
@@ -3769,7 +3851,7 @@ test("list_workspace_members answers the members of the agent's own workspace al
   );
 });
 
-test("list_automations, create_automation, update_automation, and delete_automation keep the automations of the caller's workspace as its starter may, under the automations page's own checks and access, once under the call's key, never as a webhook, and reach none of another workspace", async () => {
+test("list_automations, save_automation, and delete_automation keep the automations of the caller's workspace as its starter may, under the automations page's own checks and access, once under the call's key, never as a webhook, and reach none of another workspace", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -3799,7 +3881,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
     status: ACTION_RESULT_STATUS.ACCEPTED,
     automations: [],
   });
-  const created = await call(AGENT_TOOL.CREATE_AUTOMATION, made, "call-make");
+  const created = await call(AGENT_TOOL.SAVE_AUTOMATION, made, "call-make");
   assert.equal(created.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(created));
   const automation = automationOf(created);
   assert.deepEqual(
@@ -3832,7 +3914,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
   assert.ok(isWireString(automation.id));
   const id = automation.id;
-  assert.equal(automationOf(await call(AGENT_TOOL.CREATE_AUTOMATION, made, "call-make")).id, id);
+  assert.equal(automationOf(await call(AGENT_TOOL.SAVE_AUTOMATION, made, "call-make")).id, id);
   assert.deepEqual(countedWith(agents.caller.userId, SERVER_EVENT.AUTOMATION_CREATE), [
     { trigger_kind: "schedule", source: SERVER_AUTOMATION_SOURCE.AGENT },
   ]);
@@ -3850,7 +3932,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   assert.deepEqual([automationOf(read).prompt, read.runs], [prompt.trim(), []]);
 
   const make = (asked: WireRecord, key: string) =>
-    call(AGENT_TOOL.CREATE_AUTOMATION, { ...made, ...asked }, key);
+    call(AGENT_TOOL.SAVE_AUTOMATION, { ...made, ...asked }, key);
 
   assert.deepEqual(
     await make({ trigger: { kind: "webhook" } }, "webhook"),
@@ -3886,7 +3968,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
   assert.deepEqual(
     await call(
-      AGENT_TOOL.CREATE_AUTOMATION,
+      AGENT_TOOL.SAVE_AUTOMATION,
       { name: made.name, prompt, trigger: weekly, model: OPUS },
       "unnamed",
     ),
@@ -3949,6 +4031,10 @@ test("list_automations, create_automation, update_automation, and delete_automat
     await make({ disabledServers: ["neon", "not-a-server"] }, "unknown-server"),
     rejected(`${AUTOMATION_TOOL_REFUSAL.UNKNOWN_SERVERS} not-a-server.`),
   );
+  assert.deepEqual(
+    await make({ enabled: false }, "made-paused"),
+    rejected(AUTOMATION_TOOL_REFUSAL.ENABLED_CREATE),
+  );
 
   const ran = await call(AGENT_TOOL.RUN_AUTOMATION, { automationId: id }, "call-run");
   assert.equal(ran.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(ran));
@@ -3968,7 +4054,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
 
   const update = (asked: WireRecord, by = call, key = "call-change") =>
-    by(AGENT_TOOL.UPDATE_AUTOMATION, { automationId: id, ...asked }, key);
+    by(AGENT_TOOL.SAVE_AUTOMATION, { automationId: id, ...asked }, key);
 
   const paused = automationOf(await update({ enabled: false }));
   assert.deepEqual([paused.enabled, paused.nextRunAt], [false, null]);
@@ -3983,13 +4069,27 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
 
   assert.deepEqual(
-    [changed.prompt, changed.model, changed.effort, changed.runsLandOn, changed.name],
+    [
+      changed.prompt,
+      changed.model,
+      changed.effort,
+      changed.runsLandOn,
+      changed.name,
+      changed.trigger,
+      changed.repositories,
+      changed.scope,
+      changed.enabled,
+    ],
     [
       "Audit the prompts.",
       OPUS,
       "max",
       { kind: "same-agent", agentId: agents.teammates.id },
       "Agent audit",
+      weekly,
+      [RELAY_FULL_NAME],
+      "personal",
+      false,
     ],
   );
 
@@ -4085,7 +4185,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   );
 });
 
-test("create_automation that hands every run to one agent takes no repositories, model, effort, or runsOn, and works in that agent's repository", async () => {
+test("save_automation making an automation that hands every run to one agent takes no repositories, model, effort, or runsOn, and works in that agent's repository", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -4099,7 +4199,7 @@ test("create_automation that hands every run to one agent takes no repositories,
   };
 
   const made = await call(
-    AGENT_TOOL.CREATE_AUTOMATION,
+    AGENT_TOOL.SAVE_AUTOMATION,
     { ...asked, agentId: agents.teammates.id },
     "same-agent",
   );
@@ -4116,7 +4216,7 @@ test("create_automation that hands every run to one agent takes no repositories,
   });
   expect(
     await call(
-      AGENT_TOOL.CREATE_AUTOMATION,
+      AGENT_TOOL.SAVE_AUTOMATION,
       { ...asked, agentId: agents.teammates.id, model: OPUS },
       "half-choice",
     ),
@@ -4124,7 +4224,7 @@ test("create_automation that hands every run to one agent takes no repositories,
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: `${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} effort.`,
   });
-  expect(await call(AGENT_TOOL.CREATE_AUTOMATION, asked, "new-agent")).toEqual({
+  expect(await call(AGENT_TOOL.SAVE_AUTOMATION, asked, "new-agent")).toEqual({
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: `${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} repositories, model, effort, runsOn.`,
   });

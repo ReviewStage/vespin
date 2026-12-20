@@ -262,7 +262,7 @@ it.layer(getTestDB())("a failed turn's phone alert", (it) => {
 });
 
 it.layer(getTestDB())("a finished turn's phone alert", (it) => {
-  it.effect("redacts a credential in what the agent last said, one Markdown split included", () => {
+  it.effect("is never sent, even to a member who turned the Inbox off", () => {
     const sender = recordingApnsSender();
 
     return Effect.gen(function* () {
@@ -270,13 +270,12 @@ it.layer(getTestDB())("a finished turn's phone alert", (it) => {
       yield* writeAccountPreferences(userId, { inbox: false });
       const conversationId = yield* agentConversationOf(userId);
       const agent = Option.getOrThrow(yield* readAgentOfConversation(userId, conversationId));
-      const github = `ghp_${"f".repeat(36)}`;
 
       const turnId = yield* endedAt(
         agent,
         RUN_STATUS.SUCCEEDED,
         yield* Clock.currentTimeMillis,
-        `Pushed with ${github} and **sk-fix**ture0001 and it passed.`,
+        "It passed.",
       );
 
       yield* pushedFor({
@@ -289,9 +288,7 @@ it.layer(getTestDB())("a finished turn's phone alert", (it) => {
         ranMs: 0,
       });
 
-      expect(sender.sent.at(-1)?.payload.aps.alert?.body).toBe(
-        "Pushed with [redacted] and [redacted] and it passed.",
-      );
+      expect(sender.sent).toEqual([]);
     }).pipe(
       Effect.provide(dueCheckListener),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),

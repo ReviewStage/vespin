@@ -1,7 +1,7 @@
 {
   "name": "vespin",
   "version": "1.0.0",
-  "description": "Vespin's MCP server, and a skill that teaches its tools: work through Vespin tasks with Managers and coding agents from your own coding agent.",
+  "description": "Connects your coding agent to Vespin's MCP server, signed in as you, to work through Vespin tasks with Managers and coding agents.",
   "author": {
     "name": "Vespin",
     "url": "https://vespin.dev"

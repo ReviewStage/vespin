@@ -193,27 +193,27 @@ export const ROW_HEAD_LOOK = {
   LIST: {
     column: LEAD_COLUMN.ROW,
     mark: MARK_SIZE.GLYPH,
-    unread: "semibold",
     vertical: ROW_INSET.VERTICAL,
     gap: SPACE_OFF_GRID.S2_5,
+    nest: undefined,
     rule: true,
     sidebarVertical: undefined,
   },
   HOME: {
     column: LEAD_COLUMN.TASK,
     mark: MARK_SIZE.ROW_MARK,
-    unread: "bold",
     vertical: ROW_INSET.MARKED_VERTICAL,
     gap: SPACE_OFF_GRID.S2_5,
+    nest: undefined,
     rule: true,
     sidebarVertical: undefined,
   },
   AGENTS: {
     column: LEAD_COLUMN.TASK,
     mark: MARK_SIZE.ROW_MARK,
-    unread: "bold",
     vertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
     gap: LAYOUT_SIZE.HOME_ROW.GAP,
+    nest: LAYOUT_SIZE.HOME_ROW.NEST,
     rule: false,
     sidebarVertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
   },
@@ -222,9 +222,9 @@ export const ROW_HEAD_LOOK = {
   {
     readonly column: LeadColumn;
     readonly mark: number;
-    readonly unread: "semibold" | "bold";
     readonly vertical: number;
     readonly gap: number;
+    readonly nest: number | undefined;
     readonly rule: boolean;
     readonly sidebarVertical: number | undefined;
   }
@@ -1045,13 +1045,12 @@ export function RowHead({
   );
 
   const pipSize = useScaledSize(MARK_SIZE.DOT);
-  const weight = unread ? look.unread : "regular";
 
   const titled = field ?? (
     <TitleWords
       title={title}
       modifiers={[
-        font({ textStyle: TYPE_ROLE.ROW_TITLE, weight }),
+        font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "regular" }),
         foregroundStyle(ink),
         lineLimit(lines.title),
       ]}
@@ -1455,7 +1454,7 @@ export function ListRow(props: ListRowProps) {
   );
 
   const titleModifiers = [
-    font({ textStyle: TYPE_ROLE.ROW_SUBJECT, weight: unread ? "semibold" : "regular" }),
+    font({ textStyle: TYPE_ROLE.ROW_SUBJECT, weight: "regular" }),
     foregroundStyle(titleInk(colors, unread, done)),
     lineLimit(lines.title),
   ];
@@ -1645,7 +1644,6 @@ const BLOCKED_WORDS = "Blocked";
 
 const SPARED_PIECE = {
   BADGE: "badge",
-  CARET: "caret",
   BLOCKED: "blocked",
   NEEDS_YOU: "needs-you",
   SUB_TASKS: "sub-tasks",
@@ -1657,7 +1655,6 @@ type SparedPiece = (typeof SPARED_PIECE)[keyof typeof SPARED_PIECE];
 
 const SPARED_DROPS: Readonly<Record<SparedPiece, number | undefined>> = {
   [SPARED_PIECE.BADGE]: 1,
-  [SPARED_PIECE.CARET]: undefined,
   [SPARED_PIECE.BLOCKED]: undefined,
   [SPARED_PIECE.NEEDS_YOU]: undefined,
   [SPARED_PIECE.SUB_TASKS]: undefined,
@@ -1868,7 +1865,10 @@ export function foldActions(fold: RowFold | undefined, words: FoldWords): readon
 }
 
 export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
-  return useScaledSize(look.column.width) + look.gap;
+  const column = useScaledSize(look.column.width) + look.gap;
+  const nest = useScaledSize(look.nest ?? 0);
+
+  return look.nest === undefined ? column : nest;
 }
 
 export function TaskRow(props: TaskRowProps) {
@@ -1938,7 +1938,6 @@ export function TaskRow(props: TaskRowProps) {
         SPARED_PIECE.BADGE,
         props.agent === undefined || !badged ? null : <KindBadge kind={props.agent.kind} />,
       ),
-      ...pieceOf(SPARED_PIECE.CARET, caret),
     ],
     end: [
       ...pieceOf(SPARED_PIECE.BLOCKED, blockedMark),
@@ -1986,6 +1985,7 @@ export function TaskRow(props: TaskRowProps) {
         title={name}
         ink={titleInk(colors, unread, finished)}
         spared={spared}
+        trail={caret}
         end={
           !kept ? null : (
             <HStack spacing={END_GAP}>

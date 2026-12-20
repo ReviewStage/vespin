@@ -1,7 +1,6 @@
 import { itemKind, readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { LATEST_INSTANT } from "./inbox-wire.js";
-import { countedNumber } from "./service-wire.js";
+import { countedNumber, LATEST_INSTANT } from "./service-wire.js";
 
 export const LATER_SUBJECT = {
   MESSAGE: "message",
@@ -83,6 +82,8 @@ export const laterRowFields = {
 const laterRowSchema = EffectSchema.Struct(laterRowFields);
 
 export type LaterRow = typeof laterRowSchema.Type;
+
+export type LaterKnownSubject = Extract<LaterRow["subject"], { kind: LaterSubjectKind }>;
 
 export const laterListedSchema = EffectSchema.Struct({
   items: EffectSchema.Array(laterRowSchema),

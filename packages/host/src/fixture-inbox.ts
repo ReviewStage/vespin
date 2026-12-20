@@ -34,6 +34,7 @@ import {
 } from "@repo/features/agent-view";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_FAILURE,
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
@@ -74,6 +75,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
 import type {
   GitHubRepositoriesAnswer,
   GitHubRepositoryPullRequestAnswer,
@@ -194,7 +196,10 @@ import {
   type PictureSourceParams,
   type PictureSourceView,
 } from "@repo/features/picture-source-wire";
-import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
+import {
+  PULL_REQUEST_ACTION,
+  PULL_REQUEST_WRITE_OUTCOME,
+} from "@repo/features/pull-request-write-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
@@ -237,7 +242,8 @@ import {
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { Array as Arr, Option, Schema } from "effect";
+import { TURN_STATUS } from "@repo/wire";
+import { Array as Arr, Option, Schema, Struct } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
   type AppHeldById,
@@ -267,6 +273,39 @@ import {
   fixtureStreamedManager,
 } from "./fixture-agent-transcript.js";
 import {
+  type DemoStory,
+  demoChatAgents,
+  demoChatSent,
+  demoChiefChat,
+  demoEdited,
+  demoIntegrations,
+  demoManagerChat,
+  demoManagerOpening,
+  demoPinned,
+  demoReacted,
+} from "./fixture-demo.js";
+import {
+  DEMO_RUN_AGENT,
+  DEMO_RUN_TITLE,
+  type DemoRunAgent,
+  type DemoRunMoment,
+  demoRunAnswered,
+  demoRunAskedAt,
+  demoRunBegunAt,
+  demoRunKickoff,
+  demoRunMerged,
+  demoRunMoment,
+  demoRunMovedAt,
+  demoRunRanFrom,
+  demoRunReady,
+  demoRunRule,
+  demoRunShows,
+  demoRunStarts,
+  demoRunStatus,
+  demoRunTranscript,
+  demoRunTurn,
+} from "./fixture-demo-run.js";
+import {
   FIXTURE_DESCRIPTION_AGENT_ID,
   fixtureDescriptionAgent,
   fixtureDescriptionTranscript,
@@ -279,6 +318,7 @@ import {
 } from "./fixture-device-messages.js";
 import {
   FIXTURE_ENDED_AGENT_IDS,
+  fixtureAlertsTranscript,
   fixtureEndedAgent,
   fixtureEndedTranscript,
 } from "./fixture-ended-agents.js";
@@ -315,7 +355,17 @@ import {
   fixtureOrchestratorAgent,
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
-import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
+import {
+  FIXTURE_PULL_REQUEST,
+  fixtureChanges,
+  fixtureGeneratedChapters,
+  postedCommentOf,
+  pullRequestMovedBy,
+  type ReadyStanding,
+  threadResolveOf,
+  WITHDRAW_RULE,
+  type WithdrawRule,
+} from "./fixture-pull-requests.js";
 import {
   fixtureSetupChat,
   fixtureSetupIntegrations,
@@ -360,6 +410,17 @@ import {
 export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
 export {
+  DEMO_REPLY_AFTER_MS,
+  demoChatSent,
+  demoChiefChat,
+  demoReplyLands,
+} from "./fixture-demo.js";
+
+export { demoPersona, demoPersonaBack } from "./fixture-demo-persona.js";
+
+export { demoRunMoment, demoRunTicking } from "./fixture-demo-run.js";
+
+export {
   FIXTURE_PULL_REQUEST,
   type PostedComments,
   PULL_REQUEST_MOVE,
@@ -368,6 +429,7 @@ export {
   type PullRequestMoves,
   postedCommentOf,
   pullRequestMovedBy,
+  pullRequestMovesTasksView,
   pullRequestPartsAppState,
   type ThreadResolves,
   threadResolveOf,
@@ -398,11 +460,14 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_MANAGER_TOP,
+  RUN_PROFILE.INBOX_MANAGER_ASKED,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
   RUN_PROFILE.INBOX_PRIORITY,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
+  RUN_PROFILE.DEMO,
+  RUN_PROFILE.LIVED_IN,
 ]);
 
 const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
@@ -416,6 +481,8 @@ const ACCOUNT: AccountSnapshot = {
   name: ADA.name,
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
+
+const EXPIRED_THREAD = fixtureId(310);
 
 const TASK = {
   INVITES: FIXTURE_IDS.TASK,
@@ -445,7 +512,7 @@ const AGENT = {
   TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
-  CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
+  CHIEF_OF_STAFF: FIXTURE_IDS.CHIEF_OF_STAFF,
   FLAKE_CHECK: "e8e9ab8c-cdaf-4a6e-b819-5e6f708192a3",
 } as const;
 
@@ -923,6 +990,16 @@ const INVITES_ITEMS: readonly InboxItem[] = [
             "",
             "It goes out with the digest, on the day [@Which day the digest goes out](https://vespin.dev/personal/inbox/81e2a425-6d9f-4ab7-92df-00000000000d) settled.",
             "",
+            `Grace left a question on the funnel page: ${linkOf(
+              {
+                kind: LINK_DESTINATION.COMMENT,
+                taskId: TASK.INVITES,
+                pageId: FIXTURE_PAGE.id,
+                threadId: EXPIRED_THREAD,
+              },
+              FIXTURE_WORKSPACE_SLUG,
+            )}`,
+            "",
             `For the launch: [@Relay on X](${LINKED.X_POST}), [@the invites walkthrough](${LINKED.VIDEO}), [@REL-42](${LINKED.ISSUE}) and [@Launch plan](${LINKED.PAGE}). Also [@OPS-7](${LINKED.UNCONNECTED_ISSUE}), [@Invite funnel](${LINKED.INSIGHT}), [@Invite copy](${LINKED.DOC}) and [@Relay's profile](${LINKED.X_ACCOUNT}).`,
           ].join("\n"),
         ),
@@ -1197,28 +1274,35 @@ const MANAGER_ASK_ROOT = "a3c9e1f4";
 
 const AGENT_INBOXES = {
   [AGENT.MANAGER]: [
-    item(61, AGENT.MANAGER, MANAGER_ASK_ROOT, "Ship invites without the audit log line?", [
-      agentSaid(
-        610,
-        20 * MINUTE,
-        `The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it? ${mentionMarkdownLink(
-          FIXTURE_MANAGER_PAGE.title,
-          linkOf(
-            {
-              kind: LINK_DESTINATION.PAGE,
-              agentId: AGENT.MANAGER,
-              pageId: FIXTURE_MANAGER_PAGE.id,
-            },
-            FIXTURE_WORKSPACE_SLUG,
-          ),
-        )} has both paths.`,
-        {
-          type: INBOX_ASK.DECIDE,
-          options: [{ label: "Ship without it" }, { label: "Hold for the audit log" }],
-          ...OPEN,
-        },
-      ),
-    ]),
+    item(
+      61,
+      AGENT.MANAGER,
+      MANAGER_ASK_ROOT,
+      "Ship invites without the audit log line?",
+      [
+        agentSaid(
+          610,
+          20 * MINUTE,
+          `The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it? ${mentionMarkdownLink(
+            FIXTURE_MANAGER_PAGE.title,
+            linkOf(
+              {
+                kind: LINK_DESTINATION.PAGE,
+                agentId: AGENT.MANAGER,
+                pageId: FIXTURE_MANAGER_PAGE.id,
+              },
+              FIXTURE_WORKSPACE_SLUG,
+            ),
+          )} has both paths.`,
+          {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Ship without it" }, { label: "Hold for the audit log" }],
+            ...OPEN,
+          },
+        ),
+      ],
+      { chatThread: MANAGER_ASK_ROOT },
+    ),
     item(
       62,
       AGENT.MANAGER,
@@ -1241,7 +1325,12 @@ const AGENT_INBOXES = {
           choices: ["Merge now"],
         }),
       ],
-      { status: INBOX_STATUS.ANSWERED, answeredBy: ADA, settledAt: LANDED - 112 * MINUTE },
+      {
+        status: INBOX_STATUS.ANSWERED,
+        answeredBy: ADA,
+        settledAt: LANDED - 112 * MINUTE,
+        chatThread: MANAGER_THREAD_ROOT,
+      },
     ),
     item(
       63,
@@ -1255,7 +1344,7 @@ const AGENT_INBOXES = {
           ...OPEN,
         }),
       ],
-      { waitsOn: GRACE },
+      { waitsOn: GRACE, chatThread: MANAGER_THREAD_ROOT },
     ),
     item(60, AGENT.MANAGER, "cut-the-release", "Cut the release?", [
       agentSaid(
@@ -1834,9 +1923,18 @@ const SWEEP_PULL_REQUESTS = SWEEP_AGENTS.flatMap((agent, index) =>
       ],
 );
 
+const ALERTS_TURN = "d637f97a-b2e3-4f0c-87ce-e3f4051627b5";
+
 const FAILED_ALERTS_AGENT: AgentSummary = {
   ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.FAILED, 2 * HOUR),
   readThrough: LANDED - 2 * HOUR,
+  turnId: ALERTS_TURN,
+  turn: {
+    id: ALERTS_TURN,
+    queuedAt: LANDED - 2 * HOUR,
+    status: TURN_STATUS.FAILED,
+    failure: AGENT_FAILURE.SANDBOX,
+  },
 };
 
 function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
@@ -3090,7 +3188,7 @@ const EXPIRED_STEP =
 
 const PAGE_THREADS: readonly DescriptionCommentThread[] = [
   {
-    id: fixtureId(310),
+    id: EXPIRED_THREAD,
     scope: DESCRIPTION_COMMENT_SCOPE.WORDS,
     quote: "Expired",
     page: { id: FIXTURE_PAGE.id, version: FIXTURE_PAGE.version, element: EXPIRED_STEP },
@@ -3328,6 +3426,8 @@ const TODOS_TRANSCRIPT = fixtureTodosTranscript(LANDED - TODOS_AGENT_AGO, ADA);
 
 const ORCHESTRATOR_TRANSCRIPT = fixtureOrchestratorTranscript(LANDED - ORCHESTRATOR_AGO, ADA);
 
+const ALERTS_TRANSCRIPT = fixtureAlertsTranscript(LANDED - 2 * HOUR, ADA);
+
 const ENDED_TRANSCRIPTS = new Map(
   FIXTURE_ENDED_AGENT_IDS.map((agentId) => [
     agentId,
@@ -3406,6 +3506,38 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 };
 
 const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
+
+const DEMO_STORY: DemoStory = {
+  landed: LANDED,
+  person: ADA,
+  chief: { id: AGENT.CHIEF_OF_STAFF, name: "Chief of Staff" },
+  links: {
+    invitesTask: mentionMarkdownLink(
+      "Teammate invitations",
+      linkOf({ kind: LINK_DESTINATION.TASK, taskId: TASK.INVITES }, FIXTURE_WORKSPACE_SLUG),
+    ),
+    pullRequest: mentionMarkdownLink(
+      `#${String(INVITES_PULL_REQUEST.number)} ${INVITES_PULL_REQUEST.title}`,
+      INVITES_PULL_REQUEST.url,
+    ),
+    inbox: mentionMarkdownLink(
+      "your Inbox",
+      linkOf({ kind: LINK_DESTINATION.INBOX }, FIXTURE_WORKSPACE_SLUG),
+    ),
+    invitesAgent: mentionMarkdownLink(
+      DEMO_RUN_TITLE[DEMO_RUN_AGENT.INVITES],
+      linkOf({ kind: LINK_DESTINATION.AGENT, agentId: AGENT.INVITES }, FIXTURE_WORKSPACE_SLUG),
+    ),
+    roundingAgent: mentionMarkdownLink(
+      DEMO_RUN_TITLE[DEMO_RUN_AGENT.ROUNDING],
+      linkOf({ kind: LINK_DESTINATION.AGENT, agentId: AGENT.ROUNDING }, FIXTURE_WORKSPACE_SLUG),
+    ),
+    releaseManager: mentionMarkdownLink(
+      "Release manager",
+      linkOf({ kind: LINK_DESTINATION.AGENT, agentId: AGENT.MANAGER }, FIXTURE_WORKSPACE_SLUG),
+    ),
+  },
+};
 
 const MANAGER_LATER_TURN = "fixture-manager-turn-later";
 
@@ -3950,8 +4082,9 @@ function pinnedThreadOf(root: ManagerChatLiveMessage): ManagerThreadView {
   };
 }
 
-function pinnedManagerChat(): AppManagerChatPins {
-  const messages = reactedManagerChat().messages;
+function pinnedManagerChat(
+  messages: readonly ManagerChatLiveMessage[] = reactedManagerChat().messages,
+): AppManagerChatPins {
   const newest = new Map<string, number>();
 
   for (const message of messages.filter(isChatPinned)) {
@@ -3976,6 +4109,26 @@ function reactedManagerChat(): AppManagerChat {
   const reacted = managerChatPresses.reduce(withReactionPress, edited);
 
   return { messages: managerChatPins.reduce(withPinPress, reacted) };
+}
+
+function askedLastManagerChat(chat: AppManagerChat): AppManagerChat {
+  const newest = Math.max(...chat.messages.map((message) => message.seq));
+  const latest = Math.max(...chat.messages.map((message) => message.createdAt));
+
+  const messages = chat.messages
+    .map((message) =>
+      message.id === MANAGER_ASK_ROOT
+        ? { ...message, seq: newest + 1, createdAt: latest + MINUTE }
+        : message,
+    )
+    .toSorted((one, other) => other.seq - one.seq);
+
+  const shown = new Set(messages.map((message) => message.id));
+
+  return {
+    messages,
+    asks: AGENT_INBOXES[AGENT.MANAGER].filter((asked) => shown.has(asked.key)),
+  };
 }
 
 function withQueued(transcript: AppTranscript): AppTranscript {
@@ -4052,6 +4205,7 @@ function stagedTranscripts(
     },
     [AGENT.ROUNDING]: { ...held[AGENT.ROUNDING], [OWN_TRANSCRIPT]: { rows: ROUNDING_TRANSCRIPT } },
     [AGENT.DIGEST]: { ...held[AGENT.DIGEST], [OWN_TRANSCRIPT]: { rows: DIGEST_TRANSCRIPT } },
+    [AGENT.ALERTS]: { ...held[AGENT.ALERTS], [OWN_TRANSCRIPT]: { rows: ALERTS_TRANSCRIPT } },
     [AGENT.MANAGER]: {
       ...held[AGENT.MANAGER],
       [OWN_TRANSCRIPT]: {
@@ -4703,6 +4857,483 @@ function priorityAppState(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
+const DEMO_QUIET_MANAGERS: ReadonlyMap<string, { readonly text: string; readonly at: number }> =
+  new Map([
+    [
+      AGENT.DOCS_MANAGER,
+      {
+        text: "The docs site matches the last release. I'll start an agent when a page falls behind the code.",
+        at: LANDED - DAY,
+      },
+    ],
+    [
+      AGENT.ALERTS_MANAGER,
+      {
+        text: "Usage and error alerts have been quiet all week. I'll tell you here when one needs you.",
+        at: LANDED - 3 * DAY,
+      },
+    ],
+    [
+      AGENT.TRIAGE_MANAGER,
+      {
+        text: "Two issues came in overnight. Both are filed as tasks, and neither needs you.",
+        at: LANDED - 2 * DAY,
+      },
+    ],
+  ]);
+
+const DEMO_OPENED = new WeakMap<AppStateSnapshot, AppStateSnapshot>();
+
+function demoOpenedAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const held = DEMO_OPENED.get(state);
+
+  if (held !== undefined) return held;
+  const chats = state[LIVE_READ.MANAGER_CHAT];
+
+  const opened = [...DEMO_QUIET_MANAGERS].flatMap(([agentId, opening]) => {
+    if ((chats[agentId]?.rows?.messages.length ?? 0) > 0) return [];
+    const speaker = { id: agentId, name: stagedAgent(agentId)?.title ?? "" };
+
+    return [[agentId, { rows: demoManagerOpening(DEMO_STORY, speaker, opening) }] as const];
+  });
+
+  const laid = {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT]: { ...chats, ...Object.fromEntries(opened) },
+  };
+
+  DEMO_OPENED.set(state, laid);
+
+  return laid;
+}
+
+function demoChatsAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const chats = state[LIVE_READ.MANAGER_CHAT];
+  const told = [...demoChatAgents()].filter((agentId) => agentId !== AGENT.CHIEF_OF_STAFF);
+
+  if (told.length === 0) return state;
+
+  const laid = told.map((agentId) => {
+    const speaker = { id: agentId, name: stagedAgent(agentId)?.title ?? "" };
+    const rows = demoManagerChat(DEMO_STORY, speaker, chats[agentId]?.rows ?? { messages: [] });
+
+    return [agentId, { ...chats[agentId], rows }] as const;
+  });
+
+  const release = laid.find(([agentId]) => agentId === AGENT.MANAGER)?.[1].rows;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT]: { ...chats, ...Object.fromEntries(laid) },
+    ...(release === undefined
+      ? undefined
+      : {
+          [LIVE_READ.MANAGER_CHAT_PINS]: {
+            ...state[LIVE_READ.MANAGER_CHAT_PINS],
+            [AGENT.MANAGER]: { rows: pinnedManagerChat(release.messages) },
+          },
+        }),
+  };
+}
+
+const WITHDRAW_ITEM = fixtureId(1);
+
+const WITHDRAW_RULES: ReadonlyMap<string, WithdrawRule> = new Map([
+  ["The member who sent it", WITHDRAW_RULE.SENDER],
+  ["Any admin", WITHDRAW_RULE.ADMIN],
+  ["Both", WITHDRAW_RULE.BOTH],
+]);
+
+const DEMO_RUN_AGENTS: ReadonlyMap<string, DemoRunAgent> = new Map([
+  [AGENT.INVITES, DEMO_RUN_AGENT.INVITES],
+  [AGENT.ROUNDING, DEMO_RUN_AGENT.ROUNDING],
+]);
+
+function demoRunAgentOf(agent: AgentSummary, moment: DemoRunMoment): AgentSummary {
+  const ran = DEMO_RUN_AGENTS.get(agent.id);
+
+  if (ran === undefined) return agent;
+
+  return {
+    ...Struct.omit(agent, ["fromMessage"]),
+    startedByAgentId: AGENT.CHIEF_OF_STAFF,
+    title: DEMO_RUN_TITLE[ran],
+    status: demoRunStatus(moment, ran),
+    createdAt: demoRunBegunAt(moment),
+    runStartedAt: demoRunRanFrom(moment, ran),
+    pendingApprovals: [],
+    turn: demoRunTurn(moment, ran),
+  };
+}
+
+function demoRunListed(
+  agent: NonNullable<ListedTasksView["taskAgents"]>[number],
+  moment: DemoRunMoment,
+): NonNullable<ListedTasksView["taskAgents"]>[number] {
+  const ran = DEMO_RUN_AGENTS.get(agent.id);
+
+  if (ran === undefined) return agent;
+  const moved = demoRunMovedAt(moment, ran);
+  const status = demoRunStatus(moment, ran);
+
+  const listed = {
+    ...Struct.omit(agent, ["fromMessage", "settledAt"]),
+    startedByAgentId: AGENT.CHIEF_OF_STAFF,
+    title: DEMO_RUN_TITLE[ran],
+    status,
+    createdAt: demoRunBegunAt(moment),
+    runStartedAt: demoRunRanFrom(moment, ran),
+    pendingApprovals: [],
+    messagedAt: moved,
+    turn: demoRunTurn(moment, ran),
+  };
+
+  return status === AGENT_STATUS.RUNNING ? listed : { ...listed, settledAt: moved };
+}
+
+const DEMO_FACES: ReadonlyMap<string, ManagerFace> = new Map([
+  [
+    AGENT.CHIEF_OF_STAFF,
+    { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE, emoji: "🧭" },
+  ],
+  [
+    AGENT.MANAGER,
+    { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.PURPLE, emoji: "🚀" },
+  ],
+  [
+    AGENT.DOCS_MANAGER,
+    { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN, emoji: "📚" },
+  ],
+  [
+    AGENT.ALERTS_MANAGER,
+    { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.ORANGE, emoji: "🔔" },
+  ],
+  [
+    AGENT.TRIAGE_MANAGER,
+    { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.TEAL, emoji: "🩺" },
+  ],
+]);
+
+const DEMO_LEFT_OUT: ReadonlySet<string> = new Set([AGENT.ALERTS]);
+
+const DEMO_RUN_TASKS: ReadonlySet<string> = new Set([TASK.INVITES, TASK.ROUNDING]);
+
+function demoFaced<Agent extends { readonly id: string }>(agent: Agent): Agent {
+  const face = DEMO_FACES.get(agent.id);
+
+  return face === undefined ? agent : { ...agent, face };
+}
+
+function demoManaged(task: TaskSummary): TaskSummary {
+  if (DEMO_RUN_TASKS.has(task.id)) {
+    const face = DEMO_FACES.get(AGENT.CHIEF_OF_STAFF);
+
+    return face === undefined
+      ? task
+      : {
+          ...task,
+          manager: { agentId: AGENT.CHIEF_OF_STAFF, name: CHIEF_OF_STAFF.title ?? "", face },
+        };
+  }
+
+  const face = task.manager === undefined ? undefined : DEMO_FACES.get(task.manager.agentId);
+
+  return task.manager === undefined || face === undefined
+    ? task
+    : { ...task, manager: { ...task.manager, face } };
+}
+
+export function demoRunTasksView(list: ListedTasksView, now: number): ListedTasksView {
+  const moment = demoRunMoment(now);
+  const shows = demoRunShows(moment);
+  const checks = demoRunReady(moment) ? CHECK_SUMMARY.PASSING : CHECK_SUMMARY.PENDING;
+  const done = moment?.merged !== undefined;
+
+  const checked = <Listed extends { readonly number: number }>(listed: Listed): Listed =>
+    listed.number === FIXTURE_PULL_REQUEST.READY ? { ...listed, checks } : listed;
+
+  return {
+    ...list,
+    tasks: list.tasks.map((task) => {
+      const managed = demoManaged(task);
+
+      return done && task.id === TASK.INVITES ? { ...managed, status: TASK_STATUS.DONE } : managed;
+    }),
+    taskAgentPins: [],
+    ...(list.taskSections === undefined
+      ? undefined
+      : { taskSections: { sections: [], entries: [], agentEntries: [] } }),
+    ...(list.taskAgents === undefined
+      ? undefined
+      : {
+          taskAgents: list.taskAgents.flatMap((agent) => {
+            if (DEMO_LEFT_OUT.has(agent.id)) return [];
+
+            if (!DEMO_RUN_AGENTS.has(agent.id)) return [demoFaced(agent)];
+
+            return shows ? [demoRunListed(agent, moment)] : [];
+          }),
+        }),
+    ...(list.taskPullRequests === undefined
+      ? undefined
+      : {
+          taskPullRequests: list.taskPullRequests.map((each) => ({
+            ...each,
+            pullRequests: each.pullRequests.map(checked),
+          })),
+        }),
+    ...(list.agentPullRequests === undefined
+      ? undefined
+      : {
+          agentPullRequests: list.agentPullRequests.map((each) => ({
+            ...each,
+            pullRequest: checked(each.pullRequest),
+          })),
+        }),
+  };
+}
+
+const READY_STANDINGS = new WeakMap<DemoRunMoment, ReadyStanding>();
+
+const WAITING_STANDING: ReadyStanding = { ready: false, rule: undefined, at: LANDED };
+
+export function demoRunStanding(now: number): ReadyStanding {
+  const moment = demoRunMoment(now);
+
+  if (moment === undefined) return WAITING_STANDING;
+  const held = READY_STANDINGS.get(moment);
+
+  if (held !== undefined) return held;
+
+  const standing = {
+    ready: demoRunReady(moment),
+    rule: demoRunRule(moment),
+    at: moment.answer?.at ?? LANDED,
+  };
+
+  READY_STANDINGS.set(moment, standing);
+
+  return standing;
+}
+
+const DEMO_ASK_WORDS =
+  "Ship teammate invitations has inviting working and its tests passing. One rule is yours to set before it finishes #128: an invite is a pending `memberships` row, so withdrawing one deletes it, and the description leaves open who may.";
+
+function demoRunItem(item: InboxItem, moment: DemoRunMoment | undefined): InboxItem | undefined {
+  if (item.id !== WITHDRAW_ITEM) return item;
+  const askedAt = demoRunAskedAt(moment);
+
+  if (askedAt === undefined) return undefined;
+
+  const kickoff = demoRunKickoff();
+
+  const asked = {
+    ...item,
+    agentId: AGENT.CHIEF_OF_STAFF,
+    ...(kickoff === undefined
+      ? undefined
+      : {
+          fromMessage: {
+            agentId: AGENT.CHIEF_OF_STAFF,
+            chatId: kickoff,
+            how: FROM_MESSAGE_HOW.NAMED,
+            requesterUserId: ADA.userId,
+          },
+        }),
+    ...(item.thread === undefined
+      ? undefined
+      : {
+          thread: item.thread.map((each) => ({
+            ...each,
+            text: DEMO_ASK_WORDS,
+            createdAt: askedAt,
+          })),
+        }),
+    postedAt: askedAt,
+    updatedAt: askedAt,
+  };
+
+  const answer = moment?.answer;
+
+  if (answer === undefined) return asked;
+
+  const sent = {
+    kind: INBOX_SENDING.REPLY,
+    key: answer.key,
+    text: answer.text,
+    answers: answer.answers,
+    at: answer.at,
+  };
+
+  return inboxSendingDrawn(asked, [sent], ADA);
+}
+
+const DEMO_RUN_STATES = new WeakMap<
+  AppStateSnapshot,
+  {
+    readonly moment: DemoRunMoment | undefined;
+    readonly written: number;
+    readonly state: AppStateSnapshot;
+  }
+>();
+
+const DEMO_WRITTEN_ITEMS = new Map<string, InboxItem>();
+
+let demoItemsWritten = 0;
+
+const DEMO_ITEM_WRITES: ReadonlySet<PortActKind> = new Set([
+  ACT_KIND.AGENTS_INBOX_CLOSE,
+  ACT_KIND.AGENTS_INBOX_HAND_OFF,
+  ACT_KIND.AGENTS_INBOX_ANSWER,
+  ACT_KIND.AGENTS_INBOX_TAKE_BACK,
+]);
+
+function demoItemWritten(kind: PortActKind, answered: PortActResult<PortActKind>): void {
+  if (!DEMO_ITEM_WRITES.has(kind)) return;
+
+  // SAFETY: each of these kinds answers with the item it wrote, or with a failure that carries none.
+  const { item } = answered as { readonly item?: InboxItem };
+
+  if (item === undefined) return;
+  DEMO_WRITTEN_ITEMS.set(item.id, item);
+  demoItemsWritten += 1;
+}
+
+function askedByChief(items: Readonly<Record<string, readonly InboxItem[]>>) {
+  const asked = Object.values(items)
+    .flat()
+    .filter((item) => item.id === WITHDRAW_ITEM);
+
+  const rest = Object.fromEntries(
+    Object.entries(items).map(([id, each]) => [
+      id,
+      each.filter((item) => item.id !== WITHDRAW_ITEM),
+    ]),
+  );
+
+  return {
+    [AGENT.CHIEF_OF_STAFF]: [...asked, ...(rest[AGENT.CHIEF_OF_STAFF] ?? [])],
+    ...Struct.omit(rest, [AGENT.CHIEF_OF_STAFF]),
+  };
+}
+
+function demoRunHoldings(
+  holdings: readonly AppInboxTaskHolding[],
+  onTasks: Readonly<Record<string, readonly InboxItem[]>> | undefined,
+): readonly AppInboxTaskHolding[] {
+  if (onTasks === undefined) return holdings;
+
+  return holdings.flatMap((holding) => {
+    const items = onTasks[holding.taskId];
+
+    if (items === undefined) return [holding];
+
+    if (items.length === 0) return [];
+
+    const updatedAt = Math.max(...items.map((item) => item.updatedAt));
+
+    return [
+      {
+        ...holding,
+        items: items.length,
+        updatedAt,
+        ...(holding.toDo === undefined
+          ? undefined
+          : { toDo: Math.min(holding.toDo, items.length) }),
+      },
+    ];
+  });
+}
+
+function demoRunWaiting(
+  waiting: readonly AppInboxTask[],
+  moment: DemoRunMoment | undefined,
+): readonly AppInboxTask[] {
+  const askedAt = moment?.answer === undefined ? demoRunAskedAt(moment) : undefined;
+
+  return waiting.flatMap((task) => {
+    const items = task.items.flatMap((item) => {
+      if (item.id === WITHDRAW_ITEM) {
+        return askedAt === undefined
+          ? []
+          : [{ ...item, agentId: AGENT.CHIEF_OF_STAFF, postedAt: askedAt }];
+      }
+
+      return DEMO_RUN_AGENTS.has(item.agentId) ? [] : [item];
+    });
+
+    return items.length === 0 ? [] : [{ ...task, items }];
+  });
+}
+
+function demoRunAppState(state: AppStateSnapshot, now: number): AppStateSnapshot {
+  const moment = demoRunMoment(now);
+  const held = DEMO_RUN_STATES.get(state);
+
+  if (held !== undefined && held.moment === moment && held.written === demoItemsWritten) {
+    return held.state;
+  }
+
+  const read = state[LIVE_READ.INBOX_ITEMS];
+  const { rows } = read;
+
+  const kept = (items: Readonly<Record<string, readonly InboxItem[]>>) =>
+    Object.fromEntries(
+      Object.entries(items).map(([id, each]) => [
+        id,
+        each.flatMap((item) => {
+          const shown = demoRunItem(DEMO_WRITTEN_ITEMS.get(item.id) ?? item, moment);
+
+          return shown === undefined || DEMO_RUN_AGENTS.has(shown.agentId) ? [] : [shown];
+        }),
+      ]),
+    );
+
+  const transcripts = state[LIVE_READ.TRANSCRIPT];
+
+  const ran = demoRunShows(moment)
+    ? Object.fromEntries(
+        [...DEMO_RUN_AGENTS].map(([agentId, agent]) => [
+          agentId,
+          {
+            ...transcripts[agentId],
+            [OWN_TRANSCRIPT]: {
+              rows: demoRunTranscript(moment, agent, DEMO_STORY.chief, ADA),
+            },
+          },
+        ]),
+      )
+    : {};
+
+  const onTasks = rows === undefined ? undefined : kept(rows[INBOX_SCOPE_KIND.TASK]);
+
+  const laid = {
+    ...state,
+    [LIVE_READ.INBOX_ITEMS]:
+      rows === undefined || onTasks === undefined
+        ? read
+        : {
+            ...read,
+            rows: {
+              [INBOX_SCOPE_KIND.TASK]: onTasks,
+              ...(rows.agents === undefined
+                ? undefined
+                : { agents: askedByChief(kept(rows.agents)) }),
+            },
+          },
+    [LIVE_READ.TRANSCRIPT]: { ...transcripts, ...ran },
+    inbox: {
+      ...state.inbox,
+      waiting: demoRunWaiting(state.inbox.waiting, moment),
+      tasks: demoRunHoldings(state.inbox.tasks, onTasks),
+    },
+  };
+
+  DEMO_RUN_STATES.set(state, { moment, written: demoItemsWritten, state: laid });
+
+  return laid;
+}
+
 export function inboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
@@ -4711,6 +5342,10 @@ export function inboxAppState(
   const laid = stagedInboxAppState(state, workspaceIds);
 
   if (state.run.profile === RUN_PROFILE.INBOX_PRIORITY) return priorityAppState(laid);
+
+  if (state.run.profile === RUN_PROFILE.DEMO) {
+    return demoRunAppState(demoChatsAppState(demoOpenedAppState(laid)), Date.now());
+  }
 
   return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
     ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS, DEVICE_UNTWINNED)
@@ -4878,13 +5513,17 @@ function stagedInboxAppState(
                 ? LONG_MANAGER_CHAT
                 : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
                   ? TOP_RELEASE_MANAGER.chat
-                  : reactedManagerChat(),
+                  : state.run.profile === RUN_PROFILE.INBOX_MANAGER_ASKED
+                    ? askedLastManagerChat(reactedManagerChat())
+                    : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: {
         rows:
           state.run.profile === RUN_PROFILE.INBOX_ASKS
             ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, ADA, SETUP_STARTED)
-            : CHIEF_OF_STAFF_CHAT,
+            : state.run.profile === RUN_PROFILE.DEMO
+              ? demoChiefChat(DEMO_STORY, Date.now())
+              : CHIEF_OF_STAFF_CHAT,
       },
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
     },
@@ -4920,7 +5559,9 @@ function stagedInboxAppState(
         rows:
           state.run.profile === RUN_PROFILE.INBOX_ASKS
             ? fixtureSetupIntegrations(INTEGRATIONS)
-            : INTEGRATIONS,
+            : state.run.profile === RUN_PROFILE.DEMO
+              ? demoIntegrations(INTEGRATIONS)
+              : INTEGRATIONS,
       },
     },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
@@ -5747,7 +6388,10 @@ function stagedItem(itemId: string): InboxItem | undefined {
 }
 
 function stagedAgent(agentId: string): AgentSummary | undefined {
-  return stagedAgents().find((each) => each.id === agentId);
+  const held = stagedAgents().find((each) => each.id === agentId);
+  const moment = demoRunMoment(Date.now());
+
+  return held === undefined || !demoRunShows(moment) ? held : demoRunAgentOf(held, moment);
 }
 
 function stagedAgents(): readonly AgentSummary[] {
@@ -6768,7 +7412,12 @@ const ANSWERS: StagedAnswers = {
     return { item: takenBackNow(held, Date.now()), outcome: INBOX_TAKE_BACK.TAKEN };
   },
   [ACT_KIND.PULL_REQUESTS_ACTION]: () => ({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
-  [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) => fixtureChanges(number),
+  [ACT_KIND.PULL_REQUESTS_GITHUB_IMAGE]: () => ({
+    contentType: GITHUB_IMAGE_TYPE.PNG,
+    base64: FIXTURE_PICTURE_PNG,
+  }),
+  [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) =>
+    fixtureChanges(number, demoRunStanding(Date.now())),
   [ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: ({ number }) => fixtureGeneratedChapters(number),
   [ACT_KIND.AGENTS_PORTS]: () => ({
     running: true,
@@ -7234,6 +7883,99 @@ function deviceAnswer(
   return devicePinPressed(DEVICE_ITEMS, agentId, pressed) ? { changed: true } : undefined;
 }
 
+export function demoRefuses(kind: PortActKind, payload: PortActPayload<PortActKind>): boolean {
+  if (kind !== ACT_KIND.PULL_REQUESTS_ACTION) return false;
+
+  // SAFETY: the kind is the pull request action's, so its payload is the action's.
+  const { request } = payload as PortActPayload<typeof ACT_KIND.PULL_REQUESTS_ACTION>;
+
+  return (
+    pullRequestMovedBy(undefined, request) === undefined &&
+    threadResolveOf(request) === undefined &&
+    postedCommentOf(request, 0) === undefined
+  );
+}
+
+function demoChatAnswer(
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+  at: number,
+): PortActResult<PortActKind> | undefined {
+  if (kind === ACT_KIND.AGENTS_CHAT_SEND) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is the chat send's.
+    const sent = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_SEND>;
+
+    if (sent.agentId === AGENT.CHIEF_OF_STAFF && sent.threadRoot === undefined) {
+      demoRunStarts(sent, at);
+    }
+
+    demoChatSent(sent, at);
+
+    return undefined;
+  }
+
+  if (kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+    // SAFETY: as above, the kind is an Inbox reply's.
+    const { itemId, clientKey, text, answers } = payload as PortActPayload<
+      typeof ACT_KIND.AGENTS_INBOX_MESSAGE
+    >;
+
+    const rule = WITHDRAW_RULES.get(answers?.choices?.[0] ?? "");
+
+    if (itemId === WITHDRAW_ITEM && answers !== undefined && rule !== undefined) {
+      demoRunAnswered({ rule, answers, key: clientKey, text, at });
+    }
+
+    return undefined;
+  }
+
+  if (kind === ACT_KIND.PULL_REQUESTS_ACTION) {
+    // SAFETY: as above, the kind is a pull request action's.
+    const { number, request } = payload as PortActPayload<typeof ACT_KIND.PULL_REQUESTS_ACTION>;
+
+    if (number === FIXTURE_PULL_REQUEST.READY && request.action === PULL_REQUEST_ACTION.MERGE) {
+      demoRunMerged(at);
+    }
+
+    return undefined;
+  }
+
+  if (kind === ACT_KIND.AGENTS_CHAT_REACT) {
+    // SAFETY: as above, the kind is a reaction's.
+    const { agentId, ...press } = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_REACT>;
+    demoReacted(agentId, press);
+
+    return { changed: true };
+  }
+
+  if (kind === ACT_KIND.AGENTS_CHAT_PIN) {
+    // SAFETY: as above, the kind is a pin's.
+    const { agentId, messageId, pinned, pinnedByName } = payload as PortActPayload<
+      typeof ACT_KIND.AGENTS_CHAT_PIN
+    >;
+
+    demoPinned(agentId, {
+      messageId,
+      pinned,
+      pinnedAt: at,
+      pinnedByName: pinnedByName ?? DEMO_STORY.person.name,
+    });
+
+    return { changed: true };
+  }
+
+  if (kind !== ACT_KIND.AGENTS_CHAT_EDIT) return undefined;
+
+  // SAFETY: as above, the kind is an edit's.
+  const { agentId, messageId, text, answers } = payload as PortActPayload<
+    typeof ACT_KIND.AGENTS_CHAT_EDIT
+  >;
+
+  demoEdited(agentId, { messageId, text, answers, editedAt: at });
+
+  return { changed: true };
+}
+
 export function inboxActAnswer(
   profile: string,
   kind: PortActKind,
@@ -7245,8 +7987,18 @@ export function inboxActAnswer(
     profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES ? deviceAnswer(kind, payload) : undefined;
 
   if (device !== undefined) return { answer: device };
+
+  const demo = profile === RUN_PROFILE.DEMO ? demoChatAnswer(kind, payload, Date.now()) : undefined;
+
+  if (demo !== undefined) return { answer: demo };
+
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 
-  return answer === undefined ? undefined : { answer: answer(payload) };
+  if (answer === undefined) return undefined;
+  const answered = answer(payload);
+
+  if (profile === RUN_PROFILE.DEMO) demoItemWritten(kind, answered);
+
+  return { answer: answered };
 }

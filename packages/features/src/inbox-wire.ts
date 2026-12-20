@@ -21,6 +21,7 @@ import {
 } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
 import { taskRefSchema } from "./cli-task-ref.js";
+import { composerDraftClearSchema } from "./composer-draft-clear.js";
 import { fileMarkers, markersAsNames, unescapedMarkers } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
@@ -34,7 +35,13 @@ import {
   recordingComparisonSchema,
   recordingMarksReadSchema,
 } from "./recording-wire.js";
-import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
+import {
+  chosenIdSchema,
+  countedNumber,
+  LATEST_INSTANT,
+  memberRefSchema,
+  wireUuidSchema,
+} from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
 import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
@@ -1115,6 +1122,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   closedBy: EffectSchema.optionalKey(memberRefSchema),
   replacedBy: optionalReadingUnknown(inboxReplacementSchema),
   fromMessage: optionalReadingUnknown(fromMessageSchema),
+  chatThread: EffectSchema.optionalKey(EffectSchema.String),
   thread: EffectSchema.optionalKey(EffectSchema.Array(inboxMessageSchema)),
   postedAt: countedNumber,
   settledAt: EffectSchema.optionalKey(countedNumber),
@@ -1245,6 +1253,7 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
   revision: EffectSchema.optionalKey(countedNumber),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
   showLinked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
 }).check(
   EffectSchema.makeFilter(
     ({ id, text, clientKey, attachments, answers }) =>
@@ -1401,6 +1410,7 @@ export type StartTitlePiece =
   | {
       readonly kind: typeof START_TITLE_PIECE.FILE;
       readonly name: string;
+      readonly file: string;
       readonly mediaType: string | undefined;
     };
 
@@ -1466,7 +1476,7 @@ function slotPieces(
     if (at > 0) {
       const name = names[from + at - 1] ?? "";
 
-      pieces.push({ kind: START_TITLE_PIECE.FILE, name, mediaType: mediaType(name) });
+      pieces.push({ kind: START_TITLE_PIECE.FILE, name, file: name, mediaType: mediaType(name) });
     }
 
     if (said !== "") pieces.push({ kind: START_TITLE_PIECE.WORDS, words: said });
@@ -1503,7 +1513,14 @@ export function inboxStartTitlePieces(
 
     return file?.name === undefined
       ? [{ kind: START_TITLE_PIECE.WORDS, words: STARTED_TITLE_FALLBACK }]
-      : cutPieces([{ kind: START_TITLE_PIECE.FILE, name: file.name, mediaType: file.mediaType }]);
+      : cutPieces([
+          {
+            kind: START_TITLE_PIECE.FILE,
+            name: file.name,
+            file: file.name,
+            mediaType: file.mediaType,
+          },
+        ]);
   }
 
   const mediaType = (name: string) =>
@@ -1545,8 +1562,6 @@ export const inboxReadMarkRequestSchema = EffectSchema.Struct({
 });
 
 export type InboxReadMarkRequest = typeof inboxReadMarkRequestSchema.Type;
-
-export const LATEST_INSTANT = 8_640_000_000_000_000;
 
 export const inboxRemindRequestSchema = EffectSchema.Struct({
   until: EffectSchema.NullOr(countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT))),

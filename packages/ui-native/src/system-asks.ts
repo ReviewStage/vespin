@@ -1,5 +1,5 @@
 import { VERB } from "@repo/features/words";
-import { Alert, type AlertButton, Share } from "react-native";
+import { Alert, type AlertButton } from "react-native";
 import { failureAlertWords } from "./failure-alert-model.js";
 
 const CANCEL = { LABEL: "Cancel", STYLE: "cancel" } as const;
@@ -128,8 +128,4 @@ export function alertFailure({ message, retry }: FailureAlert): void {
         ];
 
   Alert.alert(words, undefined, buttons);
-}
-
-export function shareWords(message: string): Promise<void> {
-  return Share.share({ message }).then(() => undefined);
 }

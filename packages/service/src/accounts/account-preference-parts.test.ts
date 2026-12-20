@@ -60,7 +60,9 @@ const NO_ENVIRONMENT: HostedEnvironmentValues = {
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: undefined,
   titleAnthropicApiKey: undefined,
+  voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 const ANALYTICS = recordingProductAnalytics();
@@ -189,10 +191,21 @@ it.layer(getTestDB())("a write from a build that still sends Show tips", (it) =>
 
       assert.equal(
         partOf(yield* ask(request(owner, { inbox: false, showTips: false })), "inbox"),
-        false,
+        true,
       );
       assert.equal(partOf(yield* ask(request(owner, { showTips: true })), "showTips"), undefined);
-      assert.equal(partOf(yield* ask(request(owner)), "inbox"), false);
+      assert.equal(partOf(yield* ask(request(owner)), "inbox"), true);
+    }),
+  );
+});
+
+it.layer(getTestDB())("a member who turned the Inbox off", (it) => {
+  it.effect("is answered with the Inbox on, so a released build shows it", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+
+      assert.equal(partOf(yield* ask(request(owner, { inbox: false })), "inbox"), true);
+      assert.equal(partOf(yield* ask(request(owner)), "inbox"), true);
     }),
   );
 });

@@ -1769,11 +1769,6 @@ svg.lucide {
   margin: 0;
 }
 
-.transcript-pictures > .picture-block:not(:only-child) {
-  flex: 1 1 var(--spacing-picture-pair-least);
-  max-width: max-content;
-}
-
 .transcript-pictures > .picture-block:not(:only-child) > .picture-caption {
   contain: inline-size;
 }
@@ -1974,6 +1969,14 @@ svg.lucide {
   margin-right: calc(var(--ui-space-6) * -1);
   opacity: 0;
   transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
+}
+
+.comment-card[data-open="true"] > .ui-scroll-area {
+  margin-right: calc(var(--ui-space-6) * -1);
+}
+
+.comment-entries {
+  padding-right: var(--ui-space-6);
 }
 
 .comment-tools:focus-within,

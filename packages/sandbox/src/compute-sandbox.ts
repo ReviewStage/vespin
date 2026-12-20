@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { cutText, type SandboxVcpus, valueKind } from "@repo/wire";
+import { type SandboxVcpus, valueKind } from "@repo/wire";
 import {
   type CreateInstanceOptions,
   INSTANCE_SIZE_PROFILES,
@@ -11,18 +11,7 @@ import {
   type ProviderInstance,
   type SnapshotCapabilities,
 } from "computesdk";
-import {
-  Cause,
-  Clock,
-  Data,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Predicate,
-  Redacted,
-  Schema,
-} from "effect";
+import { Cause, Clock, Data, Duration, Effect, Option, Predicate, Redacted, Schema } from "effect";
 import {
   BOUND_PASSED_EXIT,
   COMMAND_SIGNAL,
@@ -45,11 +34,10 @@ import {
   SANDBOX_LEASE_TTL,
   SANDBOX_PUT_AWAY_GRACE,
   SANDBOX_STOP_AFTER,
-  Sandbox,
   type SandboxService,
   type TouchBound,
 } from "./sandbox.js";
-import { scrubbedOutput } from "./scrubbed-output.js";
+import { redactedDetail, redactedTail, scrubbedOutput } from "./scrubbed-output.js";
 import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import {
   COMMAND_GONE,
@@ -90,6 +78,7 @@ import {
   SnapshotGone,
   type SnapshotProgress,
   type SnapshotTaking,
+  sandboxNameOf,
   UP_STATUSES,
 } from "./vocabulary.js";
 
@@ -161,13 +150,7 @@ const REACHED_CACHE = {
   CAPACITY: 256,
 } as const;
 
-const DETAIL_CHARS = 300;
-
 const STDERR_TAIL_CHARS = 600;
-
-const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
-
-const REDACTED_DETAIL = "[redacted]";
 
 const CAUSE_DEPTH = 3;
 
@@ -203,10 +186,7 @@ class LeftBehind extends Data.TaggedError("LeftBehind")<{
 }> {}
 
 function said(text: string): string {
-  return cutText(
-    scrubbedOutput(text).replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim(),
-    DETAIL_CHARS,
-  );
+  return redactedDetail(scrubbedOutput(text));
 }
 
 function causeDetail(cause: unknown): string {
@@ -299,19 +279,6 @@ function isSizeUnsupported(cause: unknown): boolean {
   return cause instanceof InstanceSizeError && SIZE_UNSUPPORTED.has(cause.code);
 }
 
-function stderrTail(stderr: string, secrets: readonly string[]): string {
-  const named = secrets
-    .filter((secret) => secret.length > 0)
-    .reduce((written, secret) => written.split(secret).join(REDACTED_DETAIL), stderr);
-
-  const tail = scrubbedOutput(named)
-    .replace(TOKEN_LIKE, REDACTED_DETAIL)
-    .replace(/\s+/gu, " ")
-    .trim();
-
-  return tail.length > STDERR_TAIL_CHARS ? `…${tail.slice(-STDERR_TAIL_CHARS)}` : tail;
-}
-
 function failedOf(failure: Refused | LeftBehind, provider: string): SandboxError {
   if (failure instanceof Refused) return neutralOf(failure, provider);
 
@@ -342,10 +309,6 @@ function sizeClassOf(vcpus: number): InstanceSizeClass | undefined {
 
 function statusOf(info: InstanceInfo): SandboxStatus {
   return STATUS_OF_INSTANCE[info.status];
-}
-
-function nameOf(target: SandboxTarget): string {
-  return Predicate.isString(target) ? target : target.name;
 }
 
 export type SandboxSessionReader = (
@@ -600,7 +563,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const reached = (call: SandboxCall, target: SandboxTarget) =>
     Effect.gen(function* () {
-      const name = nameOf(target);
+      const name = sandboxNameOf(target);
       const now = yield* Clock.currentTimeMillis;
       const cached = reachedCache.get(name);
 
@@ -633,7 +596,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     use: (instance: ProviderInstance) => Effect.Effect<A, Refused, R>,
   ): Effect.Effect<A, Refused, R> =>
     Effect.flatMap(reached(call, target), (instance) =>
-      use(instance).pipe(Effect.tapError(() => Effect.sync(() => forgetReached(nameOf(target))))),
+      use(instance).pipe(
+        Effect.tapError(() => Effect.sync(() => forgetReached(sandboxNameOf(target)))),
+      ),
     );
 
   const processOf = (call: SandboxCall, target: SandboxTarget, commandId: string) =>
@@ -649,7 +614,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   ) =>
     Effect.acquireUseRelease(processOf(call, target, commandId), use, (process) =>
       Effect.sync(() => process.released()),
-    ).pipe(Effect.tapError(() => Effect.sync(() => forgetReached(nameOf(target)))));
+    ).pipe(Effect.tapError(() => Effect.sync(() => forgetReached(sandboxNameOf(target)))));
 
   const neutral = <A>(
     effect: Effect.Effect<A, Refused | LeftBehind>,
@@ -803,7 +768,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       instance.pause === undefined
         ? Effect.fail(unsupported(SANDBOX_CALL.PAUSE, SANDBOX_CAPABILITY.PAUSE))
         : called(SANDBOX_CALL.PAUSE, () => instance.pause?.() ?? Promise.reject()),
-    ).pipe(Effect.ensuring(Effect.sync(() => forgetReached(nameOf(target)))));
+    ).pipe(Effect.ensuring(Effect.sync(() => forgetReached(sandboxNameOf(target)))));
 
   const found = (call: SandboxCall, name: string) =>
     standing(call, name).pipe(
@@ -1081,7 +1046,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           }
 
           const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
-            snapshots.create(nameOf(target), options),
+            snapshots.create(sandboxNameOf(target), options),
           );
 
           const snapshot = Option.getOrUndefined(takenOf(taken));
@@ -1092,7 +1057,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
           return { ...snapshot, expiresAt: undefined } satisfies ExpiringSnapshot;
         }),
-      ).pipe(Effect.ensuring(Effect.sync(() => forgetReached(nameOf(target)))));
+      ).pipe(Effect.ensuring(Effect.sync(() => forgetReached(sandboxNameOf(target)))));
     });
 
   return {
@@ -1198,7 +1163,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             Option.isNone(output)
               ? Effect.fail(unavailable(SANDBOX_CALL.LOGS, "no answer in time"))
               : Effect.succeed(
-                  output.value.stderr === "" ? undefined : stderrTail(output.value.stderr, secrets),
+                  output.value.stderr === ""
+                    ? undefined
+                    : redactedTail(output.value.stderr, secrets, STDERR_TAIL_CHARS),
                 ),
           ),
         ),
@@ -1298,11 +1265,4 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     ),
   };
-}
-
-export function computeSandboxLayer(
-  provider: Provider,
-  config: ComputeSandboxConfig,
-): Layer.Layer<Sandbox> {
-  return Layer.sync(Sandbox, () => computeSandbox(provider, config));
 }

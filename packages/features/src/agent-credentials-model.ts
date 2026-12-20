@@ -64,7 +64,7 @@ export const HARNESS_INFO = {
     keyUrl: "https://platform.openai.com/api-keys",
     keySite: "OpenAI Platform",
     keyExample: "sk-proj-…",
-    keyLoss: `Agents on OpenAI models won't start without a ${PLAN_NAME[PROVIDER_KEY_PROVIDER.OPENAI]}. Calls and dictation will be off.`,
+    keyLoss: `Agents on OpenAI models won't start without a ${PLAN_NAME[PROVIDER_KEY_PROVIDER.OPENAI]}. Calls will be off.`,
   },
   [PROVIDER_KEY_PROVIDER.CURSOR]: {
     name: HARNESS_SPEC[RUNNER_HARNESS.CURSOR].shortName,
@@ -73,7 +73,7 @@ export const HARNESS_INFO = {
     keyNoun: "a Cursor key",
     keyUrl: "https://cursor.com/dashboard/api",
     keySite: "Cursor's dashboard",
-    keyExample: "crsr_…",
+    keyExample: "grok_…",
     keyLoss: "Cursor agents won't start without a Cursor API key.",
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {

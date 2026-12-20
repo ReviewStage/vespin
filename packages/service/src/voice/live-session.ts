@@ -9,7 +9,7 @@ import { EXCESS_KEYS, type UnparsedWireValue, unparsedWire } from "../core.js";
 import { HOSTED_OPENAI_DEFAULTS } from "../providers/openai.js";
 
 export const LIVE_SESSION = {
-  MODEL: "gpt-live-1.1",
+  MODEL: "gpt-live-1.2",
   PATH: "/live/sessions",
   TRANSPORT: "webrtc",
   DELEGATION: "client",

@@ -63,7 +63,7 @@ export function SandboxSizeSection({
   if (!size.sizable) return null;
 
   return (
-    <SettingsSection {...settingsSectionHead(SECTION.ENVIRONMENT_SANDBOX)} caption={WORDS.CAPTION}>
+    <SettingsSection {...settingsSectionHead(SECTION.ENVIRONMENT_SANDBOX)}>
       {size.failed ? (
         <ReadFailed
           line={WORDS.READ_FAILED}

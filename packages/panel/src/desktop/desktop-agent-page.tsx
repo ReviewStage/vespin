@@ -92,7 +92,7 @@ import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import { useDropsHanded } from "../tasks/handed-drops.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { useInboxResolver } from "../tasks/inbox-close.js";
-import { ThreadStanding } from "../tasks/inbox-feed.js";
+import { ThreadDoneKey } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerInstructionsProvider } from "../tasks/manager-chat-intro.js";
 import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
@@ -847,8 +847,8 @@ function OwnAgentPage({
         tab={threadTab(besideThread, agent.id)}
         alone={split.crowded}
         findable={tasks.shown && !sideFocused && split.sideHeld}
-        standing={
-          <ThreadStanding
+        doneKey={
+          <ThreadDoneKey
             tasks={tasks}
             agents={agents}
             inbox={inbox}

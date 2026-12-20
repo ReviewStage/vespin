@@ -106,7 +106,7 @@ function McpAppPage({
       <Stack.Screen options={{ title: name }} />
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
-          <ListSection footer={MCP_CLIENTS_WORDS.CAPTION}>
+          <ListSection>
             {destinations.length === 0 ? null : (
               <ValueRow label={FACT.SIGNS_IN_FROM} value={destinations} />
             )}

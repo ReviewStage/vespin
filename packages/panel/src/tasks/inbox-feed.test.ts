@@ -24,20 +24,29 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import {
+  MESSAGE_SEARCH_FIELD,
+  MESSAGE_SEARCH_KIND,
+  type MessageSearchHit,
+} from "@repo/features/message-search-live";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
 import {
   IDLE_TASKS_VIEW,
   type ListedTasksView,
+  TASK_SEARCH_PAUSE_MILLIS,
   TASKS_READ,
   type TasksSkillsParams,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT, type ExperimentChoices } from "@repo/settings";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { LANDED, LANDED_ATTRIBUTE } from "@repo/ui/landed";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { runAppCommand } from "../app-commands.js";
 import { prefetchAgentPlaces } from "../desktop/pages-on-demand.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState, signedInAs } from "../testing/app-state.js";
@@ -49,7 +58,7 @@ import {
   pressInComposer,
   typeInComposer,
 } from "../testing/composer.js";
-import { testQueryClientNow } from "../testing/copy-feedback.js";
+import { advanceFakeTimers, testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
 declare global {
@@ -1023,7 +1032,18 @@ test("the Inbox opens again on the view the reader last chose, once the window i
   expect(chosen?.textContent).toBe("Feed");
 });
 
-test("a Manager's thread with no title draws its first line's picture and mention as chips", async () => {
+test("a Manager's thread with no title draws its first line's picture, with its thumbnail, and mention as chips", async () => {
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_PICTURE]: ({ pictureId }) =>
+      Promise.resolve(
+        pictureId === "picture-page"
+          ? { contentType: "image/png", base64: "iVBORw0KGgo=" }
+          : { failure: "not-found" },
+      ),
+  });
+
   const thread = managerThread(
     6,
     `T[Picture 1]his page broke, ask [@Digest](https://vespin.dev/${ACME.slug}/agent/${AGENT.id})`,
@@ -1055,6 +1075,9 @@ test("a Manager's thread with no title draws its first line's picture and mentio
     ),
   ).toEqual(["Picture 1", "Digest"]);
   expect(title?.textContent).not.toMatch(/\[Picture 1\]/u);
+  expect(
+    [...(title?.querySelectorAll<HTMLImageElement>("img") ?? [])].map((picture) => picture.src),
+  ).toEqual(["data:image/png;base64,iVBORw0KGgo="]);
 });
 
 test("a Manager's thread card says Slack, linking the Slack thread, only where the thread is mirrored there", async () => {
@@ -1666,4 +1689,76 @@ test("a card answering a reader's ask pick in a thread labels the pill with the 
     delete document.documentElement.dataset.keyboard;
     vi.useRealTimers();
   }
+});
+
+test("a message hit on a folded Inbox reply opens its card unfolded and lands on that reply", async () => {
+  const thread: InboxItem = {
+    ...note("a1b2c3d4-0000-4000-8000-000000000007", "Rollout plan", [1_000, 2_000, 3_000, 4_000]),
+    unread: false,
+  };
+
+  const reply = thread.thread?.[1];
+  assert.ok(reply, "the thread holds a reply before its latest");
+
+  const hit: MessageSearchHit = {
+    rank: 0,
+    kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+    field: MESSAGE_SEARCH_FIELD.MESSAGE,
+    id: reply.id,
+    placeId: thread.id,
+    placeName: thread.title,
+    workspaceId: ACME.id,
+    agentId: AGENT.id,
+    chatId: null,
+    threadRoot: null,
+    itemId: thread.id,
+    taskId: TASK_ID,
+    taskNumber: null,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: AGENT.title,
+    at: reply.createdAt,
+    snippet: reply.text,
+    marks: [[0, 7]],
+  };
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_MESSAGE_SEARCH]: () => Promise.resolve({ hits: [hit] }),
+  });
+  handInbox([thread]);
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await openFeed();
+
+  const folded = cardTitled(thread.title).querySelector(`[data-message-id="${reply.id}"]`);
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  act(() => runAppCommand(APP_COMMAND.COMMAND_PALETTE));
+  const field = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  assert.ok(field && setter, "the palette's field is drawn");
+  act(() => {
+    setter.call(field, "Rollout");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await advanceFakeTimers(TASK_SEARCH_PAUSE_MILLIS);
+  vi.useRealTimers();
+  await settleWindow();
+
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((each) =>
+    each.textContent?.includes(reply.text),
+  );
+
+  assert.ok(option, "the palette draws the reply's hit");
+  act(() => option.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  await settleWindow();
+
+  const landed = cardTitled(thread.title).querySelector(`[data-message-id="${reply.id}"]`);
+
+  expect({ folded, landed: landed?.getAttribute(LANDED_ATTRIBUTE) }).toEqual({
+    folded: null,
+    landed: LANDED.AROUND,
+  });
 });

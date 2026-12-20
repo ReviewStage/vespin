@@ -53,6 +53,8 @@ import { useBillingShown, useOpenTaskBilling } from "./billing.js";
 import { StandingCallProvider } from "./call/standing-call.js";
 import { useDraftsCloudSync, useDraftsOwner } from "./composer-drafts.js";
 import { ServiceReachedByWindow } from "./connection.js";
+import { DemoStrip } from "./demo-banner.js";
+import { DemoInvite } from "./demo-invite.js";
 import { CommandPalette } from "./desktop/command-palette.js";
 import { DesktopShell } from "./desktop/desktop-shell.js";
 import { ListedAutomations } from "./desktop/listed-automations.js";
@@ -133,6 +135,7 @@ import {
   selectAdminAccess,
   selectAdminAccessPending,
   selectAppSettingsView,
+  selectFixtureMode,
   selectRun,
   selectSessionReplay,
   selectSharesUsageData,
@@ -159,8 +162,6 @@ const NOTHING_MORE = (): void => undefined;
 const NO_CAPABILITIES: readonly HostCapability[] = [];
 
 const IDLE_RUN = { fixtureMode: false, profile: RUN_PROFILE.IDLE } as const;
-
-const selectFixtureMode = (state: AppStateSnapshot): boolean => state.run.fixtureMode === true;
 
 const selectUnseenAgents = (state: AppStateSnapshot): readonly string[] => state.agents.unseen;
 
@@ -697,6 +698,8 @@ function DrawnTask({
                           <ListedAutomations tasks={tasks}>
                             <ProposalEditProvider tasks={tasks} openAutomations={openAutomations}>
                               <ViewingAs />
+                              <DemoStrip />
+                              <DemoInvite />
                               <IosAppBar />
                               <ServiceReachedByWindow>
                                 <div

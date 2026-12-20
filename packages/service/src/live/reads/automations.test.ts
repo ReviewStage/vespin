@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
   attachRunAgent,
@@ -39,11 +39,19 @@ import {
   AUTOMATION_TRIGGER,
   type AutomationScope,
 } from "@repo/features/automation-wire";
-import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import {
+  CARRY_ON_REASON,
+  MESSAGE_CHANNEL,
+  MESSAGE_ROLE,
+  TURN_ORIGIN,
+  TURN_STATUS,
+} from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { carryOnKey } from "../../agents/coder-host/carry-on.js";
+import { TURN_FAILURE } from "../../core.js";
 import { automationsRead, automationWorkspaceRunsRead } from "./automations.js";
 
 const openAccount = Effect.gen(function* () {
@@ -129,6 +137,51 @@ const settledTurn = (on: Conversing) =>
     if (turn === undefined) return yield* Effect.die("the turn was not written");
 
     return turn.id;
+  });
+
+const failedTurn = (on: Conversing) =>
+  Effect.gen(function* () {
+    const at = new Date(0);
+
+    const [turn] = yield* Database.use((db) =>
+      db
+        .insert(turns)
+        .values({
+          ...on,
+          origin: TURN_ORIGIN.TYPED,
+          status: TURN_STATUS.FAILED,
+          failure: TURN_FAILURE.RUNNER_LOST,
+          queuedAt: at,
+          startedAt: at,
+          settledAt: at,
+        })
+        .returning({ id: turns.id }),
+    );
+
+    if (turn === undefined) return yield* Effect.die("the turn was not written");
+
+    return turn.id;
+  });
+
+const sentCarryOnLine = (on: Conversing, cutOffTurnId: string, turnId: string) =>
+  Effect.gen(function* () {
+    seq += 1;
+    const at = new Date(seq * 1_000);
+
+    yield* Database.use((db) =>
+      db.insert(messages).values({
+        ...on,
+        seq: 100_000 + seq,
+        turnId,
+        clientId: sentLineId(carryOnKey(cutOffTurnId)),
+        role: MESSAGE_ROLE.USER,
+        parts: [{ type: "text", text: "Carry on." }],
+        metadata: { channel: MESSAGE_CHANNEL.CARRY_ON, reason: CARRY_ON_REASON.RUNNER_LOST },
+        placedAt: at,
+        finishedAt: at,
+        sender: MESSAGE_SENDER.APP,
+      }),
+    );
   });
 
 const sentRunLine = (on: Conversing, runId: string, turnId: string | null) =>
@@ -300,6 +353,43 @@ it.layer(getTestDB())("an automation run handed to a Manager", (it) => {
       yield* openRunningTurn(yield* childOfRun(stranger, elsewhere, runId), []);
 
       assert.equal(yield* lastRunStanding(reader, workspace), AUTOMATION_RUN_STANDING.REST);
+    }),
+  );
+
+  it.effect("rests when a cut-off turn was recovered by carry-on", () =>
+    Effect.gen(function* () {
+      const { reader, workspace, runId, on } = yield* runHandedToManager;
+      const cutOff = yield* failedTurn(on);
+      yield* sentRunLine(on, runId, cutOff);
+      yield* sentCarryOnLine(on, cutOff, yield* settledTurn(on));
+
+      expect(yield* lastRunStanding(reader, workspace)).toBe(AUTOMATION_RUN_STANDING.REST);
+      expect(yield* workspaceRunStandings(reader, workspace)).toEqual([
+        AUTOMATION_RUN_STANDING.REST,
+      ]);
+    }),
+  );
+
+  it.effect("works while a carry-on turn runs after the run's turn was cut off", () =>
+    Effect.gen(function* () {
+      const { reader, workspace, runId, on } = yield* runHandedToManager;
+      const cutOff = yield* failedTurn(on);
+      yield* sentRunLine(on, runId, cutOff);
+      yield* sentCarryOnLine(on, cutOff, yield* openRunningTurn(on, []));
+
+      expect(yield* lastRunStanding(reader, workspace)).toBe(AUTOMATION_RUN_STANDING.WORKING);
+    }),
+  );
+
+  it.effect("fails when the carry-on turn also failed without another carry-on", () =>
+    Effect.gen(function* () {
+      const { reader, workspace, runId, on } = yield* runHandedToManager;
+      const first = yield* failedTurn(on);
+      yield* sentRunLine(on, runId, first);
+      const second = yield* failedTurn(on);
+      yield* sentCarryOnLine(on, first, second);
+
+      expect(yield* lastRunStanding(reader, workspace)).toBe(AUTOMATION_RUN_STANDING.FAILED);
     }),
   );
 });

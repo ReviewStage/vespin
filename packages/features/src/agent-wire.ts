@@ -28,6 +28,7 @@ import { agentBootSchema } from "./agent-boot.js";
 import { AGENT_QUEUE_BOUNDS, agentQueueSchema } from "./agent-queue-wire.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
+import { composerDraftClearSchema } from "./composer-draft-clear.js";
 import {
   DEVICE_LAUNCH_STEP,
   DEVICE_LAUNCH_UNSTARTED,
@@ -197,12 +198,6 @@ export const AGENT_MACHINE = {
 
 export type AgentMachineKind = (typeof AGENT_MACHINE)[keyof typeof AGENT_MACHINE];
 
-export function agentMachineOf(agent: {
-  readonly machine?: AgentMachineKind | undefined;
-}): AgentMachineKind {
-  return agent.machine ?? AGENT_MACHINE.VERCEL;
-}
-
 export const LOCAL_AGENT_REFUSAL = {
   MAC_AWAY: "mac-away",
   CODEX: "codex",
@@ -241,8 +236,6 @@ export const MAC_PRESENCE = {
   READ_TIMEOUT_MS: 12_000,
 } as const;
 
-const PRESENCE_READ_STANDS_MS = MAC_PRESENCE.POLL_MS + MAC_PRESENCE.READ_TIMEOUT_MS;
-
 export const DEVICE_LEASE = {
   MS: 5 * 60 * 1_000,
 } as const;
@@ -258,22 +251,6 @@ export const DEVICE_STANDING = {
 } as const;
 
 export type DeviceStanding = (typeof DEVICE_STANDING)[keyof typeof DEVICE_STANDING];
-
-export interface BeatReading {
-  readonly sinceBeatMs: number;
-  readonly sinceReadMs: number;
-}
-
-export function deviceStanding(beat: BeatReading, readFailed: boolean): DeviceStanding {
-  if (beat.sinceBeatMs <= MAC_PRESENCE.FRESH_MS) return DEVICE_STANDING.ONLINE;
-
-  if (readFailed) return DEVICE_STANDING.UNKNOWN;
-  const ageAtRead = beat.sinceBeatMs - beat.sinceReadMs;
-
-  return beat.sinceReadMs <= PRESENCE_READ_STANDS_MS && ageAtRead > MAC_PRESENCE.FRESH_MS
-    ? DEVICE_STANDING.OFFLINE
-    : DEVICE_STANDING.UNKNOWN;
-}
 
 export const AGENT_BRIEF = {
   DESCRIPTION: "plan",
@@ -772,6 +749,7 @@ export const agentMessageRequestSchema = EffectSchema.Struct({
   attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   comment: EffectSchema.optionalKey(messageCommentSchema),
+  clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
   ...spokenFields,
 }).check(
   EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)),
@@ -789,6 +767,7 @@ export const agentChatSendRequestSchema = EffectSchema.Struct({
   threadRoot: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS)),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
   showLinked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
 }).check(
   EffectSchema.makeFilter(
     ({ id, text, clientKey, attachments }) =>
@@ -816,6 +795,7 @@ export const agentQueueChangeSchema = EffectSchema.Union([
     id: queuedMessageIdSchema,
     text: messageWordsSchema,
     attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
+    clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
     ...spokenFields,
   }).check(
     EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)),
@@ -1601,6 +1581,11 @@ export const CONVERSATION_PAGE = {
 } as const;
 
 export type ConversationPage = (typeof CONVERSATION_PAGE)[keyof typeof CONVERSATION_PAGE];
+
+export interface ConversationPaging {
+  readonly page: ConversationPage;
+  readonly cursor?: string | undefined;
+}
 
 export const CONVERSATION_CURSOR_MAX_CHARS = 1024;
 

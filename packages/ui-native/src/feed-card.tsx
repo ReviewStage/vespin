@@ -51,7 +51,7 @@ import {
   useState,
 } from "react";
 import { useWindowDimensions } from "react-native";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
 import { agentTitleMark } from "./bar-title-model.js";
 import {
@@ -85,6 +85,7 @@ import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
 import { AGENT_TILE_LOOK } from "./mark-look.js";
 import { AgentTile, FailedMark, TaskStatusMark, UnreadDot } from "./marks.js";
+import { useAgeWhile } from "./minute.js";
 import {
   ALWAYS_RESTING,
   type ListNarrowing,
@@ -117,7 +118,6 @@ import {
   GLYPH_GAP,
   LAYOUT_SIZE,
   MARK_SIZE,
-  PRESS_SIZE,
   READING_WIDTH,
   ROW_INSET,
   SPACE,
@@ -586,13 +586,48 @@ export function FeedList<Entry>({
   const holds = holding !== undefined && rows.some((row) => row.key === holding.key);
   const lettingGo = holding !== undefined && holding.scope !== scope ? holding.key : undefined;
 
-  const fieldRowOf = useCallback(
-    (key: string): FieldRow => ({
-      heard: (focused: boolean) => setHolding((was) => heldAfter(was, { key, scope }, focused)),
-      letGo: key === lettingGo,
-    }),
-    [scope, lettingGo],
-  );
+  const fieldRows = useMemo(() => {
+    const held = new Map<string, FieldRow>();
+
+    return {
+      held,
+      of: (key: string): FieldRow => {
+        const kept = held.get(key);
+
+        if (kept !== undefined) return kept;
+
+        const row = {
+          heard: (focused: boolean) => setHolding((was) => heldAfter(was, { key, scope }, focused)),
+          letGo: key === lettingGo,
+        };
+
+        held.set(key, row);
+
+        return row;
+      },
+    };
+  }, [scope, lettingGo]);
+
+  const entryRows = useMemo(() => {
+    const held = new Map<string, { readonly entry: Entry; readonly drawn: ReactElement }>();
+
+    return {
+      held,
+      of: (key: string, entry: Entry): ReactElement => {
+        const kept = held.get(key);
+
+        if (kept?.entry === entry) return kept.drawn;
+
+        const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
+        held.set(key, { entry, drawn });
+
+        return drawn;
+      },
+    };
+  }, [card, swipesOf]);
+
+  const fieldRowOf = fieldRows.of;
+  const entryRowOf = entryRows.of;
 
   const keys = useMemo(
     () => rows.flatMap((row) => (row.kind === FEED_ROW.ENTRY ? [row.key] : [])),
@@ -610,6 +645,15 @@ export function FeedList<Entry>({
   const landed = useListNewAbove(keys, folds, undefined);
   const drawnRows = useRowsHeldWhileMoving(rows, folds, landed);
   const rowKeys = useMemo(() => drawnRows.map(feedRowKey), [drawnRows]);
+
+  useEffect(() => {
+    const listedKeys = new Set(rowKeys);
+
+    for (const held of [fieldRows.held, entryRows.held]) {
+      for (const key of held.keys()) if (!listedKeys.has(key)) held.delete(key);
+    }
+  }, [rowKeys, fieldRows, entryRows]);
+
   const lastKey = rowKeys.at(-1);
   const shown = empty === undefined || empty === null || holds;
   const placeOf = useFootPlaces(keys, shown && keys.length > 0);
@@ -635,7 +679,7 @@ export function FeedList<Entry>({
       }
 
       const { key, entry } = row;
-      const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
+      const drawn = entryRowOf(key, entry);
 
       return (
         <FootPlaceContext value={placeOf(key)}>
@@ -653,7 +697,7 @@ export function FeedList<Entry>({
         </FootPlaceContext>
       );
     },
-    [card, swipesOf, onAtEnd, lastKey, fieldRowOf, placeOf],
+    [entryRowOf, onAtEnd, lastKey, fieldRowOf, placeOf],
   );
 
   return (
@@ -738,43 +782,6 @@ function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
 
   return (
     <AgentTile face={mark.face} harness={mark.harness} size={size} look={AGENT_TILE_LOOK.BARE} />
-  );
-}
-
-export interface FeedCardStanding {
-  readonly status: TaskStatus;
-  readonly label: string;
-  readonly settled?: string | undefined;
-  readonly onPress?: (() => void) | undefined;
-}
-
-function FeedRing({ standing }: { readonly standing: FeedCardStanding }) {
-  const pressArea = [
-    frame({ width: PRESS_SIZE, height: PRESS_SIZE }),
-    SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-  ];
-
-  const mark = (
-    <HStack modifiers={pressArea}>
-      <TaskStatusMark status={standing.status} />
-    </HStack>
-  );
-
-  if (standing.onPress === undefined) {
-    return (
-      <HStack modifiers={[accessibilityElement("ignore"), accessibilityLabel(standing.label)]}>
-        {mark}
-      </HStack>
-    );
-  }
-
-  return (
-    <Button
-      onPress={standing.onPress}
-      modifiers={[buttonStyle("plain"), accessibilityLabel(standing.label)]}
-    >
-      {mark}
-    </Button>
   );
 }
 
@@ -1127,7 +1134,7 @@ function FeedMessageRow({
 export function FeedCard({
   title,
   place,
-  standing,
+  settled: settledWords,
   mark,
   unread,
   need,
@@ -1151,7 +1158,7 @@ export function FeedCard({
 }: {
   readonly title: string;
   readonly place: string;
-  readonly standing?: FeedCardStanding | undefined;
+  readonly settled?: string | undefined;
   readonly mark?: FeedPlaceMark | undefined;
   readonly unread: boolean;
   readonly need?: string | undefined;
@@ -1179,13 +1186,14 @@ export function FeedCard({
   const { width: windowWidth } = useWindowDimensions();
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
-  const settled = need === undefined ? standing?.settled : undefined;
+  const settled = need === undefined ? settledWords : undefined;
   const faceSize = LAYOUT_SIZE.INBOX_ROW.FACE;
   const words = inset.margin + faceSize + GLYPH_GAP.MESSAGE;
   const footRoom = Math.max(0, Math.min(windowWidth, READING_WIDTH) - words - inset.margin);
   const newest = replies.at(-1) ?? root;
   const shownAt = at ?? newest?.at;
   const time = shownAt === undefined ? null : <RowTime at={shownAt} />;
+  const heardAt = useAgeWhile(shownAt, useVoiceOver());
 
   const drawing: ThreadDrawing = useMemo(
     () => ({
@@ -1216,7 +1224,7 @@ export function FeedCard({
     need ?? settled,
     place,
     newest === undefined ? undefined : `${newest.writer.name}: ${plainWords(newest.words)}`,
-    shownAt === undefined ? undefined : sinceHeard(shownAt, Date.now()),
+    shownAt === undefined ? undefined : sinceHeard(shownAt, heardAt),
   ]);
 
   const reminded =
@@ -1265,7 +1273,7 @@ export function FeedCard({
             spacing={0}
             modifiers={[
               padding({
-                trailing: standing === undefined ? inset.margin : 0,
+                trailing: inset.margin,
                 top: SPACE_OFF_GRID.S2_5,
                 bottom: hasMessages ? SPACE.S2 : SPACE_OFF_GRID.S2_5,
               }),
@@ -1293,11 +1301,6 @@ export function FeedCard({
             </VStack>
           </HStack>
         </Button>
-        {standing === undefined ? null : (
-          <HStack modifiers={[padding({ trailing: GLYPH_GAP.COMPACT })]}>
-            <FeedRing standing={standing} />
-          </HStack>
-        )}
       </HStack>
       {hasMessages ? (
         <VStack
@@ -1574,6 +1577,7 @@ export function FeedNotice({
 }) {
   const viewed = useInViewModifiers(onInView);
   const failed = tone === FEED_NOTICE_TONE.FAILED;
+  const heardAt = useAgeWhile(at, useVoiceOver());
 
   return (
     <FeedSummary
@@ -1590,7 +1594,7 @@ export function FeedNotice({
       unread={false}
       context={failed ? <FeedContext failed={words} /> : <FeedContext need={words} />}
       preview={undefined}
-      heard={summaryHeard([words, at === undefined ? undefined : sinceHeard(at, Date.now())])}
+      heard={summaryHeard([words, at === undefined ? undefined : sinceHeard(at, heardAt)])}
       onOpen={onOpen}
       foot={foot}
       viewed={viewed}

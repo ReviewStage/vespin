@@ -84,7 +84,7 @@ test("with no filter the open items show, due first, then upcoming, then saved, 
   );
 });
 
-test("a saved message on an Inbox item opens by the item alone, so the link finds its workspace", () => {
+test("a saved message on an Inbox item opens at that message by the item alone, so the link finds its workspace", () => {
   const subject = {
     kind: LATER_SUBJECT.MESSAGE,
     messageId: "m1",
@@ -103,5 +103,6 @@ test("a saved message on an Inbox item opens by the item alone, so the link find
   assert.deepEqual(laterMessagePlace(subject), {
     kind: LINK_DESTINATION.INBOX_ITEM,
     itemId: "i1",
+    messageId: "m1",
   });
 });

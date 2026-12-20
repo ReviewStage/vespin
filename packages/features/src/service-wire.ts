@@ -63,7 +63,6 @@ export const HOSTED_API_ERROR = {
   ID_TAKEN: "id-taken",
   UPLOAD_NOT_KEPT: "upload-not-kept",
   SANDBOX_SIZE_FIXED: "sandbox-size-fixed",
-  WORKSPACE_RULES_FULL: "workspace-rules-full",
 } as const;
 
 export type HostedApiError = (typeof HOSTED_API_ERROR)[keyof typeof HOSTED_API_ERROR];
@@ -78,6 +77,8 @@ export const IDEMPOTENCY_KEY = {
 const HOSTED_API_ERROR_NAMES = Object.values(HOSTED_API_ERROR);
 
 export const countedNumber = EffectSchema.Finite.check(EffectSchema.isGreaterThanOrEqualTo(0));
+
+export const LATEST_INSTANT = 8_640_000_000_000_000;
 
 export const readServiceAnswer = <S extends EffectSchema.ConstraintDecoder<unknown>>(schema: S) =>
   readEither(schema, { excess: EXCESS_KEYS.DROP });

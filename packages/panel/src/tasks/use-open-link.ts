@@ -3,6 +3,7 @@ import {
   type LinkDestination,
   type NumberedAddress,
   openableLinkOf,
+  pageOfPlace,
   pageOnAgentTask,
   type ReadLink,
   taskNumberOf,
@@ -46,7 +47,7 @@ import {
 import { type Holding, pullRequestBeside } from "../places/pull-request-beside.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
-import { askPageSection } from "./page-section-ask.js";
+import { askPageComment, askPageSection } from "./page-section-ask.js";
 import { pullRequestsOnGitHubNow } from "./pull-request-opens.js";
 import { numberedTaskIdNow } from "./use-link-standing.js";
 
@@ -150,27 +151,44 @@ export function PullRequestsOnGitHub({ children }: { children: ReactNode }): Rea
 
 type PagePlaceBeside = (place: LinkDestination, here: PagesHere) => Route;
 
+function pageBeside(at: LinkDestination, here: PagesHere): Route {
+  if (at.kind !== LINK_DESTINATION.PAGE || taskNumberOf(at) !== undefined) return NOTHING;
+
+  if ("agentId" in at) {
+    return here.agentId === undefined && here.kind !== HERE.INBOX_ITEM
+      ? NOTHING
+      : beside({ kind: THING.PAGE, pageId: at.pageId, place: { agentId: at.agentId } });
+  }
+
+  if (at.taskId === here.taskId) return NOTHING;
+  const place: PagePlace = { taskId: at.taskId };
+
+  return beside({ kind: THING.PAGE, pageId: at.pageId, place });
+}
+
 const PAGE_BESIDE: Readonly<Partial<Record<LinkDestinationName, PagePlaceBeside>>> = {
-  PAGE: (at, here) => {
-    if (at.kind !== LINK_DESTINATION.PAGE || taskNumberOf(at) !== undefined) return NOTHING;
+  PAGE: pageBeside,
+  COMMENT: (at, here) => {
+    const page = at.kind === LINK_DESTINATION.COMMENT ? pageOfPlace(at) : undefined;
 
-    if ("agentId" in at) {
-      return here.agentId === undefined && here.kind !== HERE.INBOX_ITEM
-        ? NOTHING
-        : beside({ kind: THING.PAGE, pageId: at.pageId, place: { agentId: at.agentId } });
-    }
-
-    if (at.taskId === here.taskId) return NOTHING;
-    const place: PagePlace = { taskId: at.taskId };
-
-    return beside({ kind: THING.PAGE, pageId: at.pageId, place });
+    return page === undefined ? NOTHING : pageBeside(page, here);
   },
 };
 
+function routedPlaceOf(address: Address): LinkDestination | undefined {
+  return address.kind === ADDRESS.PLACE ? address.routed?.link.place : undefined;
+}
+
 function pageAnchorOf(address: Address): string | undefined {
-  const place = address.kind === ADDRESS.PLACE ? address.routed?.link.place : undefined;
+  const place = routedPlaceOf(address);
 
   return place?.kind === LINK_DESTINATION.PAGE ? place.anchor : undefined;
+}
+
+function pageThreadOf(address: Address): string | undefined {
+  const place = routedPlaceOf(address);
+
+  return place?.kind === LINK_DESTINATION.COMMENT ? place.threadId : undefined;
 }
 
 function besidePages(address: Address, here: PagesHere): Route {
@@ -206,7 +224,6 @@ export function openPullRequestsHere(
   openFile?: (path: string, lines: MentionLines | undefined, repository: string) => void,
 ): OpenAddressHere {
   return (address) => {
-    if (address.href === undefined) return false;
     const routed = besidePages(address, here);
 
     if (routed.kind !== ROUTE.BESIDE) return false;
@@ -215,7 +232,11 @@ export function openPullRequestsHere(
     if (thing.kind === THING.PAGE && thing.place !== undefined) {
       const anchor = pageAnchorOf(address);
 
+      const threadId = pageThreadOf(address);
+
       if (anchor !== undefined) askPageSection(thing.pageId, anchor);
+
+      if (threadId !== undefined) askPageComment(thing.pageId, threadId);
       openPage(thing.pageId, thing.place);
 
       return true;

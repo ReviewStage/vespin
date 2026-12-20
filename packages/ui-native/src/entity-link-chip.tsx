@@ -1,3 +1,4 @@
+import { CHIP_REACH, reachedChipName } from "@repo/features/chip-reach";
 import {
   type Entity,
   entityKindName,
@@ -13,6 +14,7 @@ import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { CHIP_MARK, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
 import { useChipPullRequest } from "./chip-pull-requests.js";
+import { closedChipMenu } from "./closed-chip-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { GLYPH } from "./glyph.js";
@@ -67,38 +69,53 @@ export function PlaceLinkChip({
   const markOf = useChipMarkOf();
   const href = linkOf(place, workspace);
   const entity: Entity = entityOfDestination(place);
-  const { names: known, foundTaskId, mark: namedMark } = useChipNames(entity, workspace);
+  const named = useChipNames(entity, workspace);
+  const { names: known, foundTaskId, mark: namedMark } = named;
+  const reach = named.reach ?? CHIP_REACH.OPEN;
+  const closed = reach === CHIP_REACH.CLOSED;
   const resolved = entityFound(entity, foundTaskId);
   const bare = fallback === undefined;
   const fallbackName = fallback ?? entityKindName(entity.kind);
 
-  const label =
-    known === undefined ? fallbackName : heldChipName(entity, fallbackName, bare, known);
+  const live = known === undefined ? fallbackName : heldChipName(entity, fallbackName, bare, known);
 
-  const mark = namedMark ?? markOf(resolved);
+  const label = reachedChipName(reach, live, fallbackName, entity.kind);
+  const mark = reach === CHIP_REACH.OPEN ? (namedMark ?? markOf(resolved)) : undefined;
   const word = entityWordHeard(entity.kind, label);
   const heard = word === undefined ? label : `${word} ${label}`;
 
-  return (
+  const chip = (
     <Press
-      accessibilityRole="link"
+      accessibilityRole={closed ? "text" : "link"}
       accessibilityLabel={heard}
       onPress={() => onOpenLink(href)}
+      disabled={closed}
       style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
     >
       {mark === undefined ? (
         <ChipSymbol
-          glyph={ENTITY_GLYPH[entity.kind]}
+          glyph={closed ? GLYPH.CLOSED_CHIP : ENTITY_GLYPH[entity.kind]}
           size={MARK_SIZE.INLINE_GLYPH}
           color={colors.TEXT_MUTED}
         />
       ) : (
         <ChipMarkView mark={mark} size={MARK_SIZE.INLINE_GLYPH} colors={colors} />
       )}
-      <Text numberOfLines={stacked ? undefined : 1} style={[styles.label, { color: colors.TEXT }]}>
+      <Text
+        numberOfLines={stacked ? undefined : 1}
+        style={[styles.label, { color: closed ? colors.TEXT_MUTED : colors.TEXT }]}
+      >
         {label}
       </Text>
     </Press>
+  );
+
+  return closed ? (
+    <ContextMenu groups={closedChipMenu(entity.kind)} title={label} corner={RADIUS.S}>
+      {chip}
+    </ContextMenu>
+  ) : (
+    chip
   );
 }
 

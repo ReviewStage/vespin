@@ -136,9 +136,9 @@ const edited = (
   slack = slackBotOver(undefined),
   text = "On it now",
 ) =>
-  runEditChat(callOf(manager), unparsedWire({ message_id: messageId, text })).pipe(
-    Effect.provide(Layer.succeed(SlackBot, slack)),
-  );
+  runEditChat(callOf(manager), unparsedWire({ message_id: messageId, text }), () =>
+    Promise.reject(new Error("the sandbox was read")),
+  ).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
 
 it.layer(getTestDB())("chat_edit", (it) => {
   it.effect("a Manager edits its own message without marking its chat unread", () =>

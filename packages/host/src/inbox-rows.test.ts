@@ -3,13 +3,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { type SyncedCollection, syncedCollection } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Effect, Exit, Scope } from "effect";
+import { expect } from "vitest";
 import { INBOX_THREAD, type PlacedInboxRow, placedRow } from "./inbox-collections.js";
-import { INBOX_REACH, inboxKeptSlices, inboxRowsWhere } from "./inbox-rows.js";
+import { INBOX_REACH, inboxItemsOfFeed, inboxKeptSlices, inboxRowsWhere } from "./inbox-rows.js";
 import { ITEM } from "./testing/agents-subject.js";
 
 const NOW = 1_800_000_000_000;
@@ -195,3 +197,21 @@ it.effect(
       assert.deepEqual(opened, ids([open, unread, remindedPast, remindedZero, settled]));
     }),
 );
+
+it("reads a stored inbox's threads from its kept rows, since its feed holds none", () => {
+  const TASK_ID = "7c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
+  const onTask = placedRow({ ...ITEM, title: "Approve the deploy?" }, TASK_ID);
+  const onAgent = row(1, { title: "Which name should the app use?" });
+  const feed = { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true as const };
+
+  const items = inboxItemsOfFeed(feed, [onTask, onAgent]);
+
+  expect(items?.[INBOX_SCOPE_KIND.TASK][TASK_ID]?.map((item) => item.title)).toEqual([
+    "Approve the deploy?",
+  ]);
+  expect(items?.agents?.[onAgent.agentId]?.map((item) => item.title)).toEqual([
+    "Which name should the app use?",
+  ]);
+  expect(inboxItemsOfFeed(feed, undefined)).toBeUndefined();
+  expect(inboxItemsOfFeed({ rows: feed.rows }, [onTask])).toBe(feed.rows);
+});

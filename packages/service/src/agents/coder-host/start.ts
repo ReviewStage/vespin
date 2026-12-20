@@ -83,7 +83,6 @@ import {
 import type { Task } from "@repo/features/task-wire";
 import { bothInOrder, causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { newAgentServersOffFrom } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
   SANDBOX_PROVIDER,
@@ -279,7 +278,6 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly complete: boolean;
     readonly keys: AccountKeyRows;
     readonly permissionMode: AgentPermissionMode | undefined;
-    readonly newAgentServersOff: readonly string[];
   },
   HostedRefusal,
   DatabaseServices | ModelCatalog
@@ -319,7 +317,6 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     complete: cursorRead,
     keys,
     permissionMode: preferences?.preferences.agentPermissionMode,
-    newAgentServersOff: newAgentServersOffFrom(preferences?.preferences.newAgentServersOff),
   };
 });
 
@@ -338,7 +335,6 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly choice: ModelChoice;
     readonly keys: AccountKeyRows;
     readonly permissionMode: AgentPermissionMode | undefined;
-    readonly newAgentServersOff: readonly string[];
   },
   HostedRefusal | ModelChoiceRefused,
   DatabaseServices | ModelCatalog
@@ -361,7 +357,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const read = unpaidDefault ? yield* modelChoicesRead(userId, undefined, persistent) : first;
 
-  const { choices, keys, permissionMode, newAgentServersOff } = read;
+  const { choices, keys, permissionMode } = read;
   const { offered, defaultChoice } = choices;
 
   const choice = geminiChoiceTaken(
@@ -371,7 +367,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const validated = validateModelChoice(offered, choice);
 
   if (Result.isSuccess(validated)) {
-    return { choice: validated.success, keys, permissionMode, newAgentServersOff };
+    return { choice: validated.success, keys, permissionMode };
   }
 
   const whole = read.complete ? read : yield* modelChoicesRead(userId, undefined, persistent);
@@ -1028,7 +1024,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     (fitter, noteFiles) => landingOf(userId, ask, fitter, noteFiles, ask.landed),
   );
 
-  const { keys, permissionMode, newAgentServersOff } = read;
+  const { keys, permissionMode } = read;
   const member = ask.automationOrigin === undefined ? userId : undefined;
 
   const reach: Effect.Effect<
@@ -1129,7 +1125,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     githubAccess: reached?.access,
     startBranch: branch,
     extraRepositories,
-    disabledServers: rules.disabledServers ?? newAgentServersOff,
+    disabledServers: rules.disabledServers ?? [],
     mentionedServers:
       serverWords === undefined ? [] : mentionedServers(serverWords, landing.repository),
   });
@@ -1204,7 +1200,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
         id: randomUUID(),
         sendKey: randomUUID(),
         text: handed,
-        attachments: [...(attachments ?? []), ...kept],
+        attachments: [...attachments, ...kept],
         line: {
           ...openingOf(agent, ask, brief, rules.startLine),
           ...(serverWords === undefined ? undefined : { serverWords }),

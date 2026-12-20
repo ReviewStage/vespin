@@ -89,7 +89,6 @@ import {
   type SessionUnreachable,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
-import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
 import { chatOfLine } from "./manager-chat-line.js";
@@ -579,9 +578,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const reads = yield* Effect.fromResult(mentionedRead);
 
-  const experiments = reviewers ? undefined : yield* experimentsOnIn(agent);
-
-  const mentioned = experiments === undefined ? undefined : mentionedContext(pointed, task, reads);
+  const mentioned = reviewers ? undefined : mentionedContext(pointed, task, reads);
 
   const running = yield* Effect.fromResult(read.running);
   const label = yield* Effect.fromResult(read.label);

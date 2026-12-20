@@ -1,6 +1,6 @@
 import type { CodeToken } from "@repo/features/tasks-view";
 import { catchAllButInterrupt } from "@repo/runtime/effect";
-import { Clock, Duration, Effect } from "effect";
+import { type Cause, Clock, Duration, Effect } from "effect";
 import type { TaskCodeHighlighter } from "./task-code-highlighter.js";
 import { plainCodeLines } from "./task-code-remote.js";
 
@@ -10,7 +10,9 @@ const LOAD_RETRY_AFTER = Duration.minutes(1);
 
 type SharedHighlighter = Effect.Effect<TaskCodeHighlighter | undefined>;
 
-function sharedHighlighterOf(load: Effect.Effect<TaskCodeHighlighter, unknown>): SharedHighlighter {
+function sharedHighlighterOf(
+  load: Effect.Effect<TaskCodeHighlighter, Cause.UnknownError>,
+): SharedHighlighter {
   let highlighter: TaskCodeHighlighter | undefined;
   let failedAt: number | undefined;
 
@@ -115,7 +117,9 @@ export interface TaskCodeColoring {
   readonly highlightSnippet: (language: string, code: string) => Effect.Effect<CodeToken[][]>;
 }
 
-function taskCodeColoring(load: Effect.Effect<TaskCodeHighlighter, unknown>): TaskCodeColoring {
+function taskCodeColoring(
+  load: Effect.Effect<TaskCodeHighlighter, Cause.UnknownError>,
+): TaskCodeColoring {
   const sharedHighlighter = sharedHighlighterOf(load);
 
   return {

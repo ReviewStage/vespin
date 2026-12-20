@@ -2,13 +2,10 @@ appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-- swipe:
-    start: 30%, 0%
-    end: 30%, 70%
-- waitForAnimationToEnd
-- extendedWaitUntil:
-    visible: ".*Who can withdraw an invite.*"
-    timeout: 15000
+- runFlow:
+    file: ../subflows/notification-center.yaml
+    env:
+      PUSH: ".*Who can withdraw an invite.*"
 - takeScreenshot: notification-center
 - runFlow:
     when:

@@ -58,7 +58,12 @@ import {
   taskLinkStep,
   taskNumberOf,
 } from "@repo/features/link-grammar";
-import { LIST_READ, LIST_SHOWS, type ListShows, listShows } from "@repo/features/list-read-model";
+import {
+  heldListShows,
+  LIST_READ,
+  LIST_SHOWS,
+  type ListShows,
+} from "@repo/features/list-read-model";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { ORIGIN_ROOT, ORIGIN_WORDS, taskRequesterOf } from "@repo/features/origin-trail-model";
@@ -262,7 +267,6 @@ import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeeping } from "../keeping.js";
 import {
@@ -1581,7 +1585,11 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const { tree } = listing;
   const listRead = useListRead();
   const read = useWholeListRead() ? listRead : LIST_READ.READING;
-  const shows = listShows(!treeEmpty(tree), read);
+
+  const viewHeld =
+    listing.treeViewKnown || (listing.workspace === undefined && listRead === LIST_READ.READ);
+
+  const shows = heldListShows(!treeEmpty(tree), read, viewHeld);
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, shows === LIST_SHOWS.ROWS);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -3007,7 +3015,6 @@ function OverviewAgents({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const newAgent = useNewAgent();
-  const inboxShown = useInboxShown();
   const { task } = overview;
   const [opened, setOpened] = useState<ReadonlySet<string>>(NONE_OPEN);
 
@@ -3066,7 +3073,7 @@ function OverviewAgents({
           />
         )}
       </RowForEach>
-      {overview.waitingElsewhere === 0 || !inboxShown ? null : (
+      {overview.waitingElsewhere === 0 ? null : (
         <LinkRow
           symbol={GLYPH.INBOX}
           label={threadsWaitingWords(overview.waitingElsewhere)}

@@ -28,16 +28,19 @@ import { SHELL_ROOM } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
 import { TextLink } from "../text-link.js";
 import { AttachmentViewer } from "./attachment-viewer.js";
+import { useOpenOnPictureAsk } from "./page-section-ask.js";
 import { useOpenLink } from "./use-open-link.js";
 
 const UNNAMED_PICTURE = "Picture";
+
+const NO_IDS: readonly string[] = [];
 
 const DATA_URL_TYPE = /^data:([^;,]+)[;,]/u;
 
 export interface DescriptionPicturesDoor {
   readonly taskId: string;
   readonly read: PictureReader;
-  readonly open: (id: string) => void;
+  readonly open: (id: string, withComments?: boolean) => void;
   readonly name: (id: string, alt: string) => void;
   readonly pressEdits: boolean;
 }
@@ -48,6 +51,7 @@ interface Viewing {
   readonly ids: readonly string[];
   readonly files: readonly FileChip[];
   readonly at: number;
+  readonly withComments: boolean;
 }
 
 function chipOf(url: string, name: string, mediaId: string): FileChip {
@@ -95,7 +99,7 @@ export function DescriptionPictures({
       read,
       pressEdits: editable,
       name: (id, alt) => names.current.set(id, alt),
-      open: (id) => {
+      open: (id, withComments = false) => {
         const shown = descriptionAttachmentIdsIn(shownText.current, taskId).flatMap((each) => {
           const state = pictureNow(queryClient, taskId, each);
 
@@ -113,6 +117,7 @@ export function DescriptionPictures({
             ids: shown.map((each) => each.id),
             files: shown.map((each) => each.chip),
             at,
+            withComments,
           });
         }
       },
@@ -120,6 +125,7 @@ export function DescriptionPictures({
     [taskId, read, queryClient, editable],
   );
 
+  const holder = useMemo(() => ({ taskId }), [taskId]);
   const shownId = viewing?.ids[viewing.at];
   const heading = shownId === undefined ? undefined : sectionOfPicture(text, taskId, shownId);
 
@@ -133,6 +139,8 @@ export function DescriptionPictures({
           onAt={(at) => setViewing({ ...viewing, at })}
           onClose={() => setViewing(undefined)}
           note={heading === undefined ? undefined : sectionNote?.(heading)}
+          withComments={viewing.withComments}
+          commentHolder={holder}
         />
       )}
     </DescriptionPicturesContext>
@@ -155,6 +163,9 @@ function DescriptionPicture({
   const state = usePicture(pictureQuery(owner, id, door.read), pictureUnread);
   door.name(id, alt);
   const own = owner === door.taskId;
+  useOpenOnPictureAsk(own && state.kind === PICTURE_STATE.READY ? [id] : NO_IDS, (asked) =>
+    door.open(asked, true),
+  );
   const coarse = useCoarsePointer();
   const narrow = useContext(ShellRoomContext) === SHELL_ROOM.NARROW;
 

@@ -6,18 +6,15 @@ import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { IOS_NEW_AGENT_ROUTE, IOS_TAB, iosRouteOnTab } from "@repo/features/ios-app-links";
 import {
   MENU_COMMAND,
-  MENU_OWN_PAGE,
   MENU_SUBJECT,
   type MenuCommand,
   type MenuFocus,
-  type MenuOwnPage,
   type MenuRouteParams,
   menuFocusOf,
+  menuOwnPageLink,
   menuOwnPageOf,
 } from "@repo/features/ios-menu-commands";
 import {
-  GITHUB_PAGE,
-  gitHubPageLink,
   LINK_DESTINATION,
   type LinkDestination,
   linkOf,
@@ -123,41 +120,6 @@ interface Subject {
   readonly threadUnread: boolean;
 }
 
-function ownPageAddress(
-  page: MenuOwnPage,
-  task: TaskSummary | undefined,
-  agentTaskId: string | undefined,
-  stepOf: (workspaceId: string | undefined) => string | undefined,
-): string | undefined {
-  switch (page.kind) {
-    case MENU_OWN_PAGE.PULL_REQUEST:
-      return gitHubPageLink({
-        kind: GITHUB_PAGE.PULL_REQUEST,
-        repository: page.repository,
-        number: page.number,
-      });
-    case MENU_OWN_PAGE.TASK_PAGE: {
-      const step = stepOf(page.workspaceId ?? task?.workspaceId);
-
-      const place = {
-        kind: LINK_DESTINATION.PAGE,
-        taskId: page.taskId,
-        pageId: page.pageId,
-      } as const;
-
-      return step === undefined ? undefined : linkOf(place, step);
-    }
-
-    case MENU_OWN_PAGE.AGENT_PAGE: {
-      const step = stepOf(task?.workspaceId);
-
-      return step === undefined || agentTaskId === undefined
-        ? undefined
-        : linkOf({ kind: LINK_DESTINATION.PAGE, taskId: agentTaskId, pageId: page.pageId }, step);
-    }
-  }
-}
-
 function useSubject(signedIn: boolean): Subject {
   const pathname = usePathname();
   const params = useGlobalSearchParams<MenuRouteParams>();
@@ -182,7 +144,9 @@ function useSubject(signedIn: boolean): Subject {
   const task = useTaskRow(taskNamed?.id ?? agent?.taskId ?? undefined);
 
   const workspaceId =
-    (thread === undefined ? undefined : holderWorkspaceId(thread.holder)) ?? task?.workspaceId;
+    (thread === undefined ? undefined : holderWorkspaceId(thread.holder)) ??
+    task?.workspaceId ??
+    agent?.workspaceId;
 
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
 
@@ -236,8 +200,10 @@ function useSubject(signedIn: boolean): Subject {
   }
 
   if (ownPage !== undefined)
-    address = ownPageAddress(ownPage, task, agent?.taskId ?? undefined, (id) =>
-      linkWorkspaceStep(id, workspaces),
+    address = menuOwnPageLink(
+      ownPage,
+      { workspaceId, agentTaskId: agent?.taskId ?? undefined },
+      (id) => linkWorkspaceStep(id, workspaces),
     );
 
   if (address !== undefined) enabled.push(MENU_COMMAND.OPEN_IN_BROWSER);

@@ -39,12 +39,10 @@ const BILLING_WORDS = {
   CARD: "Card",
   CARD_SET_UP: "Set up",
   NOT_SET_UP: "Not set up",
-  NOT_SET_UP_LINE: "Add one to pay for usage past the included amount.",
   BLOCKED: "Blocked by a failed payment",
   BLOCKED_LINE: "An invoice could not be collected, so new cloud agents are held until it is paid.",
   SET_UP: "Set up billing",
   MANAGE: "Manage billing",
-  OUT_LINE: "The card, invoices and usage by day are kept on vespin.dev.",
   READING: loadingWords("billing"),
   READ_FAILED: readFailedWords("billing"),
 } as const;
@@ -64,7 +62,7 @@ function cardWords(status: BillingStatusAnswer) {
 
   return status.setUp
     ? { value: BILLING_WORDS.CARD_SET_UP, line: undefined }
-    : { value: BILLING_WORDS.NOT_SET_UP, line: BILLING_WORDS.NOT_SET_UP_LINE };
+    : { value: BILLING_WORDS.NOT_SET_UP, line: undefined };
 }
 
 export default function BillingScreen() {
@@ -145,7 +143,7 @@ function BillingPage({
         <ListSection title={BILLING_WORDS.PAYMENT} footer={card.line}>
           <ValueRow label={BILLING_WORDS.CARD} value={card.value} />
         </ListSection>
-        <ListSection footer={BILLING_WORDS.OUT_LINE}>
+        <ListSection>
           <PushRow
             symbol={GLYPH.BILLING}
             label={status.setUp ? BILLING_WORDS.MANAGE : BILLING_WORDS.SET_UP}

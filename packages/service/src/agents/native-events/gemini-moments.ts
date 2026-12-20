@@ -8,6 +8,7 @@ import {
 } from "@repo/agent-runner/protocol";
 import {
   AGENT_TOOL,
+  ALIASED_TOOL,
   GEMINI_TOOL,
   RENAMED_TOOL,
   WORKSPACE_MCP_SERVER_NAMES,
@@ -265,7 +266,10 @@ function storedMcpCall(callId: string, name: string, input: WireValue): StoredCa
 }
 
 function heldCall(name: string): StoredCall {
-  const workspaceTool = RENAMED_TOOL.get(name) ?? (WORKSPACE_TOOLS.has(name) ? name : undefined);
+  const workspaceTool =
+    RENAMED_TOOL.get(name) ??
+    ALIASED_TOOL.get(name) ??
+    (WORKSPACE_TOOLS.has(name) ? name : undefined);
 
   return workspaceTool === undefined
     ? { name, input: undefined }

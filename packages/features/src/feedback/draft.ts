@@ -41,7 +41,7 @@ export const FEEDBACK_COPY = {
 export const CONNECTION_REQUEST_WORDS = {
   TITLE: "Request a connection",
   OPEN: "Request a connection",
-  LEAD: "Missing a tool, or one you cannot connect yet?",
+  LEAD: "Missing a tool?",
 } as const;
 
 export const FEEDBACK_KIND_CHOICES = [

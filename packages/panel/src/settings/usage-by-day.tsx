@@ -26,7 +26,6 @@ import { SelectRow } from "./select-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const WORDS = {
-  CAPTION: "What cloud agents cost each day, by when each session ended, in UTC.",
   MONTH: "Month",
   NONE: "No usage in this month.",
   REST: "Everyone else",
@@ -233,7 +232,7 @@ export function UsageByDaySection({
   onMonth: (month: string) => void;
 }): React.JSX.Element {
   return (
-    <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)} caption={WORDS.CAPTION}>
+    <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)}>
       <MonthSelectRow month={answer.month} months={answer.months} onMonth={onMonth} />
       <SettingsBlock>
         <DayStackChart
@@ -257,7 +256,7 @@ export function UsageByDaySection({
 
 export function UsageByDaySkeleton(): React.JSX.Element {
   return (
-    <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)} caption={WORDS.CAPTION}>
+    <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)}>
       <MonthSelectRowSkeleton label={WORDS.READING} />
       <SettingsBlock>
         <DayStackChartSkeleton />

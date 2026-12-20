@@ -63,8 +63,6 @@ import {
   claimSlackThreadChatRoot,
   linkSlackInstallation,
   recordSlackAgentThread,
-  writeSlackChannelRepository,
-  writeSlackDefaultRepository,
 } from "@repo/database/models/slack-installation-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask, deleteTask } from "@repo/database/models/task-store";
@@ -2049,15 +2047,12 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
           teamName: "Acme",
           userId: owner,
         });
-        yield* writeSlackDefaultRepository(workspaceId, "acme/relay");
-        yield* writeSlackChannelRepository(workspaceId, "C0001", "acme/api");
         yield* linkSlackInstallation({
           organizationId: elsewhere,
           teamId: "T0001",
           teamName: "Acme",
           userId: outsider,
         });
-        yield* writeSlackChannelRepository(elsewhere, "C0001", "globex/web");
         const path = `/api/live/workspace-integrations?workspaceId=${workspaceId}`;
 
         const read = (bearer: string) =>
@@ -2070,13 +2065,23 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
             );
 
             assert.equal(answer.url, LIVE_POLL_URL);
+            assert.deepEqual(
+              answer.queries.slackChannelRepositories?.rows,
+              [],
+              "a released client still reads the channel repositories part, now empty",
+            );
 
             const rows = Schema.decodeUnknownSync(WORKSPACE_INTEGRATIONS_READ.rows)({
               linearOrganizations: answer.queries.linearOrganizations.rows,
               sentryInstallations: answer.queries.sentryInstallations.rows,
               slackInstallation: answer.queries.slackInstallation.rows,
-              slackChannelRepositories: answer.queries.slackChannelRepositories.rows,
             });
+
+            assert.deepEqual(
+              rows.slackInstallation.map((row) => row.defaultRepository),
+              [null],
+              "a released client still reads a default repository, now always none",
+            );
 
             return workspaceIntegrationsOfLive(answer, rows);
           });
@@ -2093,8 +2098,6 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
           slack: {
             configured: false,
             team: { id: "T0001", name: "Acme" },
-            defaultRepository: "acme/relay",
-            channelRepositories: { C0001: "acme/api" },
           },
         };
 
@@ -2464,7 +2467,9 @@ const CHAPTERS_ENVIRONMENT: HostedEnvironmentValues = {
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
   titleAnthropicApiKey: undefined,
+  voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 const askChapters = (options: {
