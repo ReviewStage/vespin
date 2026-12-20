@@ -1,8 +1,10 @@
 import { LINK_MENU_WORDS } from "@repo/features/link-menu-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { isGitHubAddress } from "@repo/host/acts";
 import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { appPlatform } from "./app-platform.js";
+import { inviteFromDemo, useInDemo } from "./demo-invite.js";
 import { useToast } from "./toast.js";
 
 export const LINK_COPY = {
@@ -58,8 +60,12 @@ export function copyImageThroughShell(url: string): Promise<void> {
 
 export function useCopyToast(): (words: string, label: string) => void {
   const copied = useMenuCopy();
+  const demo = useInDemo();
 
-  return (words, label) => copied(() => copyThroughShell(words), label);
+  return (words, label) => {
+    if (demo && isGitHubAddress(words)) inviteFromDemo();
+    else copied(() => copyThroughShell(words), label);
+  };
 }
 
 export function useImageCopyToast(): (url: string, label: string) => void {

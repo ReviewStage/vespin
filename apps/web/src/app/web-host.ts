@@ -62,6 +62,7 @@ import { effectServiceLayer } from "@repo/host/service-layer";
 import { DEVICE_KEPT_KINDS } from "@repo/host/sync-switches";
 import { highlightSnippet } from "@repo/host/task-code";
 import type { AppPlatform } from "@repo/panel/app-platform";
+import { inviteFromDemo } from "@repo/panel/demo-invite";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { RouterHistory } from "@tanstack/react-router";
 import {
@@ -557,6 +558,7 @@ const composedWeb = (
                   fixture === RUN_PROFILE.DEMO
                     ? demoPageFrameUrl
                     : () => new URL(PAGE_IN_MAC_APP_PATH, location.origin).href,
+                ...(fixture === RUN_PROFILE.DEMO ? { openGitHub: inviteFromDemo } : undefined),
               },
         operator,
       };
