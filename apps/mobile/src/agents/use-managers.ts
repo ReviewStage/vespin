@@ -229,7 +229,7 @@ export function useManagerChatLooks(
 
 export interface ThreadNewLine {
   readonly id: string | undefined;
-  readonly markedFrom: (sentAt: number) => void;
+  readonly markedFrom: (sentAt: number) => () => void;
 }
 
 export function useThreadNewLine(
@@ -262,12 +262,12 @@ export function useThreadNewLine(
       })
     : null;
 
-  const latest = useRef({ ready, fresh, wrote, lines, delivered });
   const [holds, setHolds] = useState(newLineHolds);
+  const latest = useRef({ ready, fresh, wrote, lines, delivered, holds });
   const left = useRef(false);
 
   useEffect(() => {
-    latest.current = { ready, fresh, wrote, lines, delivered };
+    latest.current = { ready, fresh, wrote, lines, delivered, holds };
   });
 
   useFocusEffect(
@@ -290,9 +290,12 @@ export function useThreadNewLine(
   const markedFrom = useCallback(
     (sentAt: number) => {
       const marked = { unread: true, readThrough: unreadThroughOf(sentAt) };
+      const before = latest.current.holds;
       const moved = newLineHolds();
       moved.move(root, paneNewLineOf([latest.current.lines, latest.current.delivered], marked));
       setHolds(moved);
+
+      return () => setHolds((standing) => (standing === moved ? before : standing));
     },
     [root],
   );
@@ -304,7 +307,7 @@ export function useManagerThreadLooks(
   agentId: string | undefined,
   root: string,
   newestAt: number | undefined,
-): ((messageId: string, sentAt: number) => void) | undefined {
+): ((messageId: string, sentAt: number, refused: () => void) => void) | undefined {
   const acts = useHostActs();
   const write = useWrite();
   const onScreen = useOnScreen();
@@ -338,7 +341,7 @@ export function useManagerThreadLooks(
   }, [looks, root, newestAt]);
 
   const markUnread = useCallback(
-    (messageId: string, sentAt: number) => {
+    (messageId: string, sentAt: number, refused: () => void) => {
       if (agentId === undefined || looks === undefined) return;
       const letGo = looks.holdUnread(root);
 
@@ -357,7 +360,9 @@ export function useManagerThreadLooks(
           subject: { kind: WRITE_SUBJECT.AGENT_READ, id: agentId },
         },
       ).then((went) => {
-        if (!went) letGo();
+        if (went) return;
+        refused();
+        letGo();
       });
     },
     [acts, agentId, root, looks, write],

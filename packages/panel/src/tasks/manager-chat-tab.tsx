@@ -2054,7 +2054,7 @@ interface ThreadNewLooking {
 interface ThreadNewLine {
   readonly id: string | undefined;
   readonly unread: boolean;
-  readonly markedFrom: (sentAt: number) => void;
+  readonly markedFrom: (sentAt: number) => () => void;
 }
 
 function useThreadNewLine({
@@ -2106,9 +2106,13 @@ function useThreadNewLine({
   const at = newLineAt(lines, line);
 
   const markedFrom = (sentAt: number) => {
+    const before = stay;
     const marked = { unread: true, readThrough: unreadThroughOf(sentAt) };
-    stay.holds.move(root, paneNewLineOf([lines, delivered], marked));
-    setStay((standing) => ({ ...standing, opened: marked }));
+    const holds = newLineHolds();
+    holds.move(root, paneNewLineOf([lines, delivered], marked));
+    setStay((standing) => ({ ...standing, holds, opened: marked }));
+
+    return () => setStay((standing) => (standing.holds === holds ? before : standing));
   };
 
   return {
@@ -2271,10 +2275,7 @@ function ManagerThreadTabBody({
 
   const threadDoors: ChatDoors = {
     ...doors,
-    markUnread: (message) => {
-      markedFrom(message.createdAt);
-      markThreadUnread(message);
-    },
+    markUnread: (message) => markThreadUnread(message, markedFrom(message.createdAt)),
   };
 
   const newKey =

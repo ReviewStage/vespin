@@ -523,10 +523,8 @@ export function ManagerThread({
     () =>
       markThreadUnread === undefined
         ? undefined
-        : (messageId: string, sentAt: number) => {
-            markedFrom(sentAt);
-            markThreadUnread(messageId, sentAt);
-          },
+        : (messageId: string, sentAt: number) =>
+            markThreadUnread(messageId, sentAt, markedFrom(sentAt)),
     [markThreadUnread, markedFrom],
   );
 

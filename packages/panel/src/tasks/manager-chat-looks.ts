@@ -183,20 +183,28 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
 export function useManagerThreadMarkUnread(
   agentId: string,
   root: string,
-): (message: ManagerChatLiveMessage) => void {
+): (message: ManagerChatLiveMessage, refused: () => void) => void {
   const { mutate: markThread } = useMutation({
-    ...actMutation(ACT_KIND.AGENTS_MARK_READ),
+    ...pressMutation(ACT_KIND.AGENTS_MARK_READ),
     onSuccess: threadMarkRefused,
   });
 
   return useCallback(
-    (message: ManagerChatLiveMessage) =>
-      markThread({
-        agentId,
-        thread: root,
-        readMark: READ_MARK.UNREAD,
-        unreadFrom: { messageId: message.id, sentAt: message.createdAt },
-      }),
+    (message: ManagerChatLiveMessage, refused: () => void) =>
+      markThread(
+        {
+          agentId,
+          thread: root,
+          readMark: READ_MARK.UNREAD,
+          unreadFrom: { messageId: message.id, sentAt: message.createdAt },
+        },
+        {
+          onError: refused,
+          onSuccess: (answer) => {
+            if ("failure" in answer) refused();
+          },
+        },
+      ),
     [agentId, root, markThread],
   );
 }
