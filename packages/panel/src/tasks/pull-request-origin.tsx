@@ -55,7 +55,7 @@ import { useMentionDoors } from "./task-mentions.js";
 import { useChatMessage } from "./thread-from-message.js";
 import { AgentFace } from "./transcript-blocks.js";
 import { useOpenLink } from "./use-open-link.js";
-import { useTaskMaker } from "./use-task-origin.js";
+import { useTaskCreatorAgent } from "./use-task-origin.js";
 import { useWorkspaceStepOf } from "./workspace-step.js";
 
 const NO_IDS: readonly string[] = [];
@@ -267,7 +267,7 @@ export function TaskOrigin({
 }): ReactNode {
   const held = useTaskOriginTrail(task);
   const creator = useCreator(task, readerId);
-  const maker = useTaskMaker(task);
+  const maker = useTaskCreatorAgent(task);
   const now = useMinute();
   const root = held?.trail.root;
 
@@ -276,7 +276,7 @@ export function TaskOrigin({
       <Facts look={FACTS_LOOK.LEADING}>
         <Fact label={<ReplayUnmask>{ORIGIN_WORDS.CREATED}</ReplayUnmask>}>
           <ReplayMask>
-            <ActorRef actor={maker?.actor ?? creator} />
+            <ActorRef actor={maker ?? creator} />
           </ReplayMask>
           <ReplayUnmask>
             <span className="text-muted-foreground">
