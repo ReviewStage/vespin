@@ -162,7 +162,7 @@ import {
 import { ACTOR_SIZE, ActorMark, ActorRef, BotBadge, commentAuthor } from "../actor-ref.js";
 import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
+import { useGitHubLinkCopy } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { PanelHeadRoomContext } from "../desktop/panel-head-room.js";
 import {
@@ -472,11 +472,11 @@ function pullRequestTabSubject(url: string): ShortcutSubject {
 function pullRequestActions(
   url: string,
   reading: boolean,
-  copy: (words: string, label: string) => void,
+  copyLink: (url: string) => void,
   onRefresh: () => void,
 ): MenuAction[] {
   return [
-    commandAction(PANEL_COMMAND.COPY_GITHUB_LINK, () => copy(url, LINK_COPY.COPIED), undefined),
+    commandAction(PANEL_COMMAND.COPY_GITHUB_LINK, () => copyLink(url), undefined),
     commandAction(
       PANEL_COMMAND.OPEN_ON_GITHUB,
       () => appPlatform().openGitHub(url),
@@ -733,20 +733,14 @@ function ThreadMenu({
   there: PullRequestThreadView;
 }): React.JSX.Element | null {
   const menu = useMenu(true);
-  const copy = useCopyToast();
+  const copyLink = useGitHubLinkCopy();
   const jump = useThreadJump(thread, there);
   const url = thread.comments[0]?.url;
 
   const links =
     url === undefined
       ? []
-      : [
-          commandAction(
-            PANEL_COMMAND.COPY_GITHUB_LINK,
-            () => copy(url, LINK_COPY.COPIED),
-            undefined,
-          ),
-        ];
+      : [commandAction(PANEL_COMMAND.COPY_GITHUB_LINK, () => copyLink(url), undefined)];
 
   const views: MenuAction[] =
     jump === undefined || there === PULL_REQUEST_THREAD_VIEW.FILES
@@ -788,10 +782,10 @@ type EntryThing = (typeof ENTRY_THING)[keyof typeof ENTRY_THING];
 
 function GitHubEntryMenu({ thing, url }: { thing: EntryThing; url: string }): React.JSX.Element {
   const menu = useMenu(true);
-  const copy = useCopyToast();
+  const copyLink = useGitHubLinkCopy();
 
   const groups = [
-    [commandAction(PANEL_COMMAND.COPY_GITHUB_LINK, () => copy(url, LINK_COPY.COPIED), undefined)],
+    [commandAction(PANEL_COMMAND.COPY_GITHUB_LINK, () => copyLink(url), undefined)],
     [
       commandAction(
         PANEL_COMMAND.OPEN_ON_GITHUB,
@@ -2913,9 +2907,9 @@ function PullRequestTabBody({
     shown && parts.pullRequest.kind === PART.PENDING ? url : undefined,
   );
 
-  const copy = useCopyToast();
-  const copyNow = useRef(copy);
-  copyNow.current = copy;
+  const copyLink = useGitHubLinkCopy();
+  const copyNow = useRef(copyLink);
+  copyNow.current = copyLink;
 
   const handed = useMemo(
     () =>
@@ -2925,7 +2919,7 @@ function PullRequestTabBody({
             pullRequestActions(
               url,
               reading,
-              (words, label) => copyNow.current(words, label),
+              (link) => copyNow.current(link),
               () => refreshAllNow.current(),
             ),
           ],

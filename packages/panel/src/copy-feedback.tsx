@@ -1,6 +1,5 @@
 import { LINK_MENU_WORDS } from "@repo/features/link-menu-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { isGitHubAddress } from "@repo/host/acts";
 import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { appPlatform } from "./app-platform.js";
@@ -60,11 +59,17 @@ export function copyImageThroughShell(url: string): Promise<void> {
 
 export function useCopyToast(): (words: string, label: string) => void {
   const copied = useMenuCopy();
+
+  return (words, label) => copied(() => copyThroughShell(words), label);
+}
+
+export function useGitHubLinkCopy(): (url: string) => void {
+  const copy = useCopyToast();
   const demo = useInDemo();
 
-  return (words, label) => {
-    if (demo && isGitHubAddress(words)) inviteFromDemo();
-    else copied(() => copyThroughShell(words), label);
+  return (url) => {
+    if (demo) inviteFromDemo();
+    else copy(url, LINK_COPY.COPIED);
   };
 }
 
