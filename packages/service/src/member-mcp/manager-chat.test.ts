@@ -18,6 +18,7 @@ import {
   openTaskAgent,
   openWorkspace,
 } from "@repo/database/testing";
+import { QUEUE_CHANGE } from "@repo/features/agent-wire";
 import {
   INBOX_APPROVAL_OPTION,
   INBOX_MESSAGE_AUTHOR,
@@ -30,6 +31,7 @@ import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { MESSAGE_AGENT_REFUSAL } from "../agents/coder-host/agent-message.js";
+import { STEER_OUTCOME } from "../agents/coder-host/steer.js";
 import {
   connected,
   MCP_CLIENT,
@@ -40,7 +42,7 @@ import {
   signUp,
 } from "../testing/member-mcp-auth.js";
 import { MEMBER_MCP_SCOPE } from "./resource.js";
-import { MEMBER_MCP_TOOL, THREAD_REPLY_REFUSAL } from "./tools.js";
+import { CHANGE_QUEUE_REFUSAL, MEMBER_MCP_TOOL, THREAD_REPLY_REFUSAL } from "./tools.js";
 
 type ToolArguments = NonNullable<Parameters<Client["callTool"]>[0]["arguments"]>;
 
@@ -240,7 +242,7 @@ it.effect(
 );
 
 it.effect(
-  "a member replies in their Manager's thread through an outside app as their own reply marked with that app, and no thread of another workspace's Manager, no coding agent, and no queued reply takes one",
+  "a member replies in their Manager's thread through an outside app as their own reply marked with that app, sent at once even with queue true, and no thread of another workspace's Manager and no coding agent takes one, nor does a Manager take a queue change",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* memberMcpStanding();
@@ -296,10 +298,9 @@ it.effect(
 
       const refused = yield* Effect.forEach(
         [
-          { agentId: rows.manager.id, text: "Planted.", queue: false, threadRoot: "f9f9f9f9" },
-          { agentId: rows.foreign.id, text: "Planted.", queue: false, threadRoot: "f9f9f9f9" },
-          { agentId: rows.coder, text: "Planted.", queue: false, threadRoot: "a1a1a1a1" },
-          { agentId: rows.manager.id, text: "Planted.", queue: true, threadRoot: "a1a1a1a1" },
+          { agentId: rows.manager.id, text: "Planted.", threadRoot: "f9f9f9f9" },
+          { agentId: rows.foreign.id, text: "Planted.", threadRoot: "f9f9f9f9" },
+          { agentId: rows.coder, text: "Planted.", threadRoot: "a1a1a1a1" },
         ],
         send,
       );
@@ -307,9 +308,18 @@ it.effect(
       const replied = yield* send({
         agentId: rows.manager.id,
         text: "Main, please.",
-        queue: false,
+        queue: true,
         threadRoot: "b2b2b2b2",
       });
+
+      const queueChange = decodeAnswer(
+        yield* Effect.promise(() =>
+          client.callTool({
+            name: MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE,
+            arguments: { agentId: rows.manager.id, change: { change: QUEUE_CHANGE.RESUME } },
+          }),
+        ),
+      );
 
       yield* Effect.promise(() => client.close());
 
@@ -322,11 +332,21 @@ it.effect(
         { status: ACTION_RESULT_STATUS.REJECTED, reason: THREAD_REPLY_REFUSAL.NO_THREAD },
         { status: ACTION_RESULT_STATUS.REJECTED, reason: MESSAGE_AGENT_REFUSAL.NO_AGENT },
         { status: ACTION_RESULT_STATUS.REJECTED, reason: THREAD_REPLY_REFUSAL.NOT_MANAGER },
-        { status: ACTION_RESULT_STATUS.REJECTED, reason: THREAD_REPLY_REFUSAL.QUEUED },
       ]);
 
+      expect(JSON.parse(queueChange.content[0].text)).toEqual({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: CHANGE_QUEUE_REFUSAL.MANAGER,
+      });
+
       expect(replied.refused, replied.text).toBe(false);
-      expect(JSON.parse(replied.text)).toMatchObject({ threadRoot: "a1a1a1a1" });
+      expect(JSON.parse(replied.text)).toMatchObject({
+        delivery: STEER_OUTCOME.SENT,
+        threadRoot: "a1a1a1a1",
+        note: expect.stringMatching(
+          /^Not queued: a Manager takes no queue, so this went to its chat now/u,
+        ),
+      });
 
       expect(
         threads.own.map(({ text, authorUserId, viaClientId, threadRoot }) => ({

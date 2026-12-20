@@ -1,5 +1,5 @@
 import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
-import type { AutomationPresetName } from "@repo/features/automation-presets";
+import type { StoredAutomationPreset } from "@repo/features/automation-presets";
 import {
   AUTOMATION_BOUNDS,
   AUTOMATION_FIRING,
@@ -20,6 +20,7 @@ import {
   automationActionSchema,
   automationFiringSchema,
   automationGuardsSchema,
+  automationPausedReasonSchema,
   automationRunReasonSchema,
   automationRunStatusSchema,
   automationScopeSchema,
@@ -39,6 +40,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lte,
   not,
   or,
   type SQL,
@@ -53,6 +55,7 @@ import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { member } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
+import { memberPresence } from "../schemas/presence.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
@@ -67,6 +70,7 @@ const AutomationRowSchema = Schema.Struct({
   userId: Schema.String,
   name: Schema.String,
   enabled: Schema.Boolean,
+  pausedFor: Schema.NullOr(automationPausedReasonSchema),
   trigger: automationTriggerSchema,
   action: automationActionSchema,
   guards: automationGuardsSchema,
@@ -91,6 +95,7 @@ export const AUTOMATION_COLUMNS = {
   userId: automation.userId,
   name: automation.name,
   enabled: automation.enabled,
+  pausedFor: automation.pausedFor,
   trigger: automation.trigger,
   action: automation.action,
   guards: automation.guards,
@@ -139,7 +144,7 @@ export interface NewAutomation {
   readonly targetKind?: AutomationTargetKind;
   readonly targetAgentId?: string | null;
   readonly archiveSuccessful?: boolean;
-  readonly preset?: AutomationPresetName | null;
+  readonly preset?: StoredAutomationPreset | null;
   readonly runsOn?: AgentRunsOnRequest | null;
 }
 
@@ -295,7 +300,17 @@ function triggerColumns(
 
 const WrittenSchema = Schema.Struct({ id: Schema.String, txid: Schema.String });
 
-const insertAutomation = SqlSchema.findAll({
+const CommittedAutomationRowSchema = Schema.Struct({
+  ...AutomationRowSchema.fields,
+  txid: Schema.String,
+});
+
+const COMMITTED_AUTOMATION_COLUMNS = {
+  ...AUTOMATION_COLUMNS,
+  txid: CURRENT_TXID,
+};
+
+const insertAutomation = SqlSchema.findOneOption({
   Request: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
     userId: Schema.String,
@@ -316,7 +331,7 @@ const insertAutomation = SqlSchema.findAll({
     runsOnDeviceId: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
-  Result: WrittenSchema,
+  Result: CommittedAutomationRowSchema,
   execute: (row) =>
     Database.use((db) =>
       db
@@ -342,7 +357,7 @@ const insertAutomation = SqlSchema.findAll({
           updatedAt: row.now,
         })
         .onConflictDoNothing({ target: automation.id })
-        .returning({ id: automation.id, txid: CURRENT_TXID }),
+        .returning(COMMITTED_AUTOMATION_COLUMNS),
     ),
 });
 
@@ -379,7 +394,7 @@ const findAutomation = SqlSchema.findOneOption({
     ),
 });
 
-const writeAutomation = SqlSchema.findAll({
+const writeAutomation = SqlSchema.findOneOption({
   Request: Schema.Struct({
     ...AutomationKeySchema.fields,
     access: automationAccessSchema,
@@ -399,14 +414,14 @@ const writeAutomation = SqlSchema.findAll({
     runsOnDeviceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     now: Schema.Date,
   }),
-  Result: WrittenSchema,
+  Result: CommittedAutomationRowSchema,
   execute: ({ userId, id, access, now, trigger, nextRunAt, webhookSecretHash, ...changes }) =>
     Database.use((db) =>
       db
         .update(automation)
         .set({
           ...changes,
-          ...(changes.enabled === true ? { pausedFor: null } : undefined),
+          ...(changes.enabled === undefined ? undefined : { pausedFor: null }),
           ...(nextRunAt === undefined ? undefined : { nextRunAt }),
           ...(webhookSecretHash === undefined ? undefined : { webhookSecretHash }),
           ...(trigger === undefined
@@ -415,13 +430,13 @@ const writeAutomation = SqlSchema.findAll({
           updatedAt: now,
         })
         .where(allowedTo(userId, access, id))
-        .returning({ id: automation.id, txid: CURRENT_TXID }),
+        .returning(COMMITTED_AUTOMATION_COLUMNS),
     ),
 });
 
-const writeTakenOver = SqlSchema.findAll({
+const writeTakenOver = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String, now: Schema.Date }),
-  Result: WrittenSchema,
+  Result: CommittedAutomationRowSchema,
   execute: ({ userId, id, now }) =>
     Database.use((db) =>
       db
@@ -434,7 +449,7 @@ const writeTakenOver = SqlSchema.findAll({
           updatedAt: now,
         })
         .where(allowedTo(userId, AUTOMATION_ACCESS.TAKE_OVER, id))
-        .returning({ id: automation.id, txid: CURRENT_TXID }),
+        .returning(COMMITTED_AUTOMATION_COLUMNS),
     ),
 });
 
@@ -1060,10 +1075,6 @@ const findOwnFailedRuns = SqlSchema.findAll({
     ),
 });
 
-function readWritten(userId: string, id: string): TaskStoreEffect<Option.Option<Automation>> {
-  return findAutomation({ userId, id, access: AUTOMATION_ACCESS.READ });
-}
-
 export function createAutomation(
   userId: string,
   made: NewAutomation,
@@ -1080,6 +1091,13 @@ function automationOf({ automation: written }: AutomationCommitted): Automation 
   return written;
 }
 
+function committedOf({
+  txid,
+  ...written
+}: typeof CommittedAutomationRowSchema.Type): AutomationCommitted {
+  return { automation: written, txid };
+}
+
 export function createAutomationCommitted(
   userId: string,
   made: NewAutomation,
@@ -1090,7 +1108,7 @@ export function createAutomationCommitted(
 
     const { runsOn, ...rest } = made;
 
-    const [row] = yield* insertAutomation({
+    const row = yield* insertAutomation({
       ...rest,
       userId,
       repositories: made.repositories ?? [],
@@ -1103,13 +1121,7 @@ export function createAutomationCommitted(
       now,
     });
 
-    if (row === undefined) return Option.none();
-    const { txid } = row;
-
-    return Option.map(yield* readWritten(userId, row.id), (written) => ({
-      automation: written,
-      txid,
-    }));
+    return Option.map(row, committedOf);
   });
 }
 
@@ -1161,7 +1173,7 @@ export function updateAutomationCommitted(
     const now = yield* DateTime.nowAsDate;
     const { runsOn, ...rest } = changes;
 
-    const [written] = yield* writeAutomation({
+    const written = yield* writeAutomation({
       ...rest,
       ...(runsOn === undefined ? undefined : runsOnColumns(runsOn)),
       userId,
@@ -1170,10 +1182,7 @@ export function updateAutomationCommitted(
       now,
     });
 
-    if (written === undefined) return Option.none();
-    const { txid } = written;
-
-    return Option.map(yield* readWritten(userId, id), (automation) => ({ automation, txid }));
+    return Option.map(written, committedOf);
   });
 }
 
@@ -1182,14 +1191,9 @@ export function takeOverAutomationCommitted(
   id: string,
 ): TaskStoreEffect<Option.Option<AutomationCommitted>> {
   return Effect.gen(function* () {
-    const [written] = yield* writeTakenOver({ userId, id, now: yield* DateTime.nowAsDate });
+    const written = yield* writeTakenOver({ userId, id, now: yield* DateTime.nowAsDate });
 
-    if (written === undefined) return Option.none();
-
-    return Option.map(yield* readWritten(userId, id), (taken) => ({
-      automation: taken,
-      txid: written.txid,
-    }));
+    return Option.map(written, committedOf);
   });
 }
 
@@ -1709,6 +1713,115 @@ export function pauseFailingAutomation(
 ): TaskStoreEffect<Option.Option<Automation>> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.map(writeFailingPaused({ id: automationId, streak, now }), (rows) =>
+      Option.fromUndefinedOr(rows[0]),
+    ),
+  );
+}
+
+const recentlyActive = (activeSince: Date) =>
+  exists(
+    queryBuilder
+      .select({ one: memberPresence.userId })
+      .from(memberPresence)
+      .where(
+        and(
+          eq(memberPresence.userId, automation.userId),
+          or(
+            gte(memberPresence.lastActiveAt, activeSince),
+            gte(memberPresence.lastMessagedAt, activeSince),
+          ),
+        ),
+      ),
+  );
+
+const writeIdlePaused = SqlSchema.findAll({
+  Request: Schema.Struct({ id: Schema.String, activeSince: Schema.Date, now: Schema.Date }),
+  Result: AutomationRowSchema,
+  execute: ({ id, activeSince, now }) =>
+    Database.use((db) =>
+      db
+        .update(automation)
+        .set({
+          enabled: false,
+          pausedFor: AUTOMATION_PAUSED_REASON.IDLE,
+          nextRunAt: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(automation.id, id),
+            eq(automation.enabled, true),
+            lte(automation.createdAt, activeSince),
+            not(recentlyActive(activeSince)),
+          ),
+        )
+        .returning(AUTOMATION_COLUMNS),
+    ),
+});
+
+export function pauseIdleAutomation(
+  automationId: string,
+  activeSince: Date,
+): TaskStoreEffect<Option.Option<Automation>> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(writeIdlePaused({ id: automationId, activeSince, now }), (rows) =>
+      Option.fromUndefinedOr(rows[0]),
+    ),
+  );
+}
+
+const findIdlePaused = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: AutomationRowSchema,
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select(AUTOMATION_COLUMNS)
+        .from(automation)
+        .where(
+          and(
+            eq(automation.userId, userId),
+            eq(automation.pausedFor, AUTOMATION_PAUSED_REASON.IDLE),
+          ),
+        ),
+    ),
+});
+
+export function idlePausedAutomations(userId: string): TaskStoreEffect<readonly Automation[]> {
+  return findIdlePaused(userId);
+}
+
+const writeIdleResumed = SqlSchema.findAll({
+  Request: Schema.Struct({
+    id: Schema.String,
+    nextRunAt: Schema.NullOr(Schema.Date),
+    activeSince: Schema.NullOr(Schema.Date),
+    now: Schema.Date,
+  }),
+  Result: AutomationRowSchema,
+  execute: ({ id, nextRunAt, activeSince, now }) =>
+    Database.use((db) =>
+      db
+        .update(automation)
+        .set({ enabled: true, pausedFor: null, nextRunAt, updatedAt: now })
+        .where(
+          and(
+            eq(automation.id, id),
+            eq(automation.pausedFor, AUTOMATION_PAUSED_REASON.IDLE),
+            activeSince === null ? undefined : recentlyActive(activeSince),
+          ),
+        )
+        .returning(AUTOMATION_COLUMNS),
+    ),
+});
+
+export function resumeIdleAutomation(
+  automationId: string,
+  nextRunAt: Date | null,
+  activeSince: Date | null = null,
+): TaskStoreEffect<Option.Option<Automation>> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(writeIdleResumed({ id: automationId, nextRunAt, activeSince, now }), (rows) =>
       Option.fromUndefinedOr(rows[0]),
     ),
   );

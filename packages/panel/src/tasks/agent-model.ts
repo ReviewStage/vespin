@@ -27,6 +27,7 @@ import {
   type MessageComment,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
+import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import { HARNESS_SPEC, harnessOfProvider, planPayerOf } from "@repo/features/harness-spec";
@@ -699,6 +700,7 @@ export interface SentLine {
   readonly rewound?: boolean | undefined;
   readonly restoresFiles?: boolean | undefined;
   readonly comment?: MessageComment | undefined;
+  readonly clearsDraft?: ComposerDraftClear | undefined;
 }
 
 export function transcriptRowKey(message: AgentTranscriptMessage): string {

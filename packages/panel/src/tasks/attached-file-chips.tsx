@@ -20,7 +20,8 @@ import {
 import { memo, type ReactNode, useMemo, useState } from "react";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
-import { useOpenMediaComments } from "./media-comment-counts.js";
+import { useMediaCommentCounts } from "./media-comment-counts.js";
+import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 const BOX_CHIPS = new WeakMap<MessageAttachment, FileChip>();
 
@@ -87,6 +88,10 @@ function FileChipOf({
   );
 }
 
+export function mediaIdsOf(files: readonly FileChip[]): readonly string[] {
+  return files.flatMap((file) => (file.mediaId === undefined ? [] : [file.mediaId]));
+}
+
 export const AttachedFileChips = memo(function AttachedFileChips({
   files,
   uploading = false,
@@ -97,9 +102,20 @@ export const AttachedFileChips = memo(function AttachedFileChips({
   action?: ViewerAction | undefined;
 }): ReactNode {
   const [viewing, setViewing] = useState<number | undefined>(undefined);
+  const [commentsAsked, setCommentsAsked] = useState(false);
   const openable = files.filter((file) => chipBase64(file) !== "");
-  const open = (file: FileChip) => setViewing(openable.indexOf(file));
-  const openComments = useOpenMediaComments(files.map((file) => file.mediaId));
+
+  const open = (file: FileChip) => {
+    setCommentsAsked(false);
+    setViewing(openable.indexOf(file));
+  };
+
+  const comments = useMediaCommentCounts(files.map((file) => file.mediaId));
+
+  useOpenOnPictureAsk(mediaIdsOf(openable), (mediaId) => {
+    setCommentsAsked(true);
+    setViewing(openable.findIndex((file) => file.mediaId === mediaId));
+  });
 
   const viewer =
     viewing === undefined ? null : (
@@ -109,6 +125,7 @@ export const AttachedFileChips = memo(function AttachedFileChips({
         onAt={setViewing}
         onClose={() => setViewing(undefined)}
         action={action}
+        withComments={commentsAsked}
       />
     );
 
@@ -128,7 +145,7 @@ export const AttachedFileChips = memo(function AttachedFileChips({
           file={file}
           onOpen={() => open(file)}
           uploading={uploading}
-          openComments={openComments[index]}
+          openComments={comments[index]?.open}
         />
       ))}
       {viewer}

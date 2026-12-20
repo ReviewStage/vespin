@@ -186,6 +186,34 @@ it.effect.each([
     keepsDetail: false,
   },
   {
+    said: "a 409 running a command during an active stop operation is sandbox ending",
+    call: MEMORY_CALL.RUN,
+    message: "machine has an active stop operation",
+    answered: "SandboxEnding",
+    keepsDetail: false,
+  },
+  {
+    said: "a 409 writing a file during an active stop operation is sandbox ending",
+    call: MEMORY_CALL.WRITE,
+    message: "machine has an active stop operation",
+    answered: "SandboxEnding",
+    keepsDetail: false,
+  },
+  {
+    said: "a 409 writing a file to a stopped machine is sandbox gone",
+    call: MEMORY_CALL.WRITE,
+    message: "machine is stopped; start it first",
+    answered: "SandboxGone",
+    keepsDetail: false,
+  },
+  {
+    said: "a 409 running a command on a stopped machine is sandbox gone",
+    call: MEMORY_CALL.RUN,
+    message: "machine is stopped; start it first",
+    answered: "SandboxGone",
+    keepsDetail: false,
+  },
+  {
     said: "a 409 creating a sandbox is still a taken name",
     call: MEMORY_CALL.CREATE,
     message: "the name is taken",
@@ -200,12 +228,18 @@ it.effect.each([
 
     const failure = yield* call === MEMORY_CALL.CREATE
       ? Effect.flip(memory.service.create(CREATE_ASK))
-      : Effect.flip(
-          memory.service.run(memory.stand({ name: NAME }).name, {
-            command: "echo",
-            args: ["hi"],
-          }),
-        );
+      : call === MEMORY_CALL.WRITE
+        ? Effect.flip(
+            memory.service.writeFiles(memory.stand({ name: NAME }).name, [
+              { path: "/tmp/fixture/manifest", contents: new Uint8Array(), mode: 0o644 },
+            ]),
+          )
+        : Effect.flip(
+            memory.service.run(memory.stand({ name: NAME }).name, {
+              command: "echo",
+              args: ["hi"],
+            }),
+          );
 
     expect(failure._tag).toBe(answered);
     expect(failure.message.includes(message)).toBe(keepsDetail);
@@ -1002,4 +1036,22 @@ it.effect(
 
       expect(staleFailure._tag).toBe("SandboxGone");
     }),
+);
+
+it.effect("a hung sandbox get fails as unavailable after its read bound", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+
+    vi.spyOn(memory.provider.instances, "getById").mockImplementation(() => new Promise(() => {}));
+
+    const reading = yield* Effect.forkChild(Effect.flip(memory.service.get(NAME)));
+
+    yield* TestClock.adjust(Duration.seconds(8));
+
+    const failure = yield* Fiber.join(reading);
+
+    expect(Predicate.isTagged(failure, "SandboxUnavailable")).toBe(true);
+    expect(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable).toBe(true);
+    expect(detailOf(failure)).toContain("outlasted");
+  }),
 );

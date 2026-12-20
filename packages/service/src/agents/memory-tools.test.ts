@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { listMemories, MEMORY_OUTCOME } from "@repo/database/models/memory-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { Effect } from "effect";
 import { ACTION_RESULT_STATUS } from "../core.js";
-import { type MemoryCall, NEW_MEMORY, runRemember } from "./memory-tools.js";
+import {
+  recordingProductAnalytics,
+  SERVER_EVENT,
+  SERVER_MEMORY_SEARCH_VIA,
+} from "../events/server-events.js";
+import { type MemoryCall, NEW_MEMORY, runRecall, runRemember } from "./memory-tools.js";
+
+const ANALYTICS = recordingProductAnalytics();
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -63,5 +70,33 @@ it.layer(getTestDB())("the coding agent's memory tools", (it) => {
         [fact],
       );
     }),
+  );
+
+  it.effect("each search_memory call is counted with its results and agent, never its words", () =>
+    Effect.gen(function* () {
+      const opened = yield* openCall;
+      const agentId = yield* openAgentOnOwnTask(opened.userId, opened.workspaceId);
+      const call: MemoryCall = { ...opened, source: { agentId, messageId: null } };
+      const fact = "Deploys go out through the merge queue on green.";
+      yield* runRemember(call, { text: fact, replaces: NEW_MEMORY.NEW });
+
+      const missed = yield* runRecall(call, { query: "pgvector embeddings" });
+      const found = yield* runRecall(call, { query: "merge queue" });
+
+      expect([missed.status, found.status]).toEqual([
+        ACTION_RESULT_STATUS.ACCEPTED,
+        ACTION_RESULT_STATUS.ACCEPTED,
+      ]);
+
+      expect(
+        ANALYTICS.recorded
+          .filter((event) => event.workspaceId === call.workspaceId)
+          .filter((event) => event.name === SERVER_EVENT.MEMORY_SEARCH)
+          .map((event) => event.properties),
+      ).toEqual([
+        { via: SERVER_MEMORY_SEARCH_VIA.TOOL, results: 0, agent_id: agentId },
+        { via: SERVER_MEMORY_SEARCH_VIA.TOOL, results: 1, agent_id: agentId },
+      ]);
+    }).pipe(Effect.provide(ANALYTICS.layer)),
   );
 });

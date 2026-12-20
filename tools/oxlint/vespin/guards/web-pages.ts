@@ -226,22 +226,37 @@ function policiesFor(root: string, page: string): readonly (string | undefined)[
   });
 }
 
-function appPolicyProblems(policy: string | undefined, expected: string): readonly string[] {
-  if (policy === undefined) return ["vercel.json: a route to /app.html sends no policy"];
+const INLINED_PAGES = [
+  { page: "app.html", list: "INLINED_BOOT_SCRIPTS" },
+  { page: "demo.html", list: "DEMO_INLINED_BOOT_SCRIPTS" },
+] as const;
+
+type InlinedPage = (typeof INLINED_PAGES)[number];
+
+function appPolicyProblems(
+  page: string,
+  policy: string | undefined,
+  expected: string,
+): readonly string[] {
+  if (policy === undefined) return [`vercel.json: a route to /${page} sends no policy`];
   const directives = directivesOf(policy);
   return [
     ...(directives.get("script-src")?.join(" ") === expected
       ? []
-      : [`vercel.json: a route to /app.html allows scripts other than ${expected}`]),
+      : [`vercel.json: a route to /${page} allows scripts other than ${expected}`]),
     ...(directives.has("script-src-elem")
-      ? ["vercel.json: a route to /app.html sets script-src-elem, which overrides its digests"]
+      ? [`vercel.json: a route to /${page} sets script-src-elem, which overrides its digests`]
       : []),
   ];
 }
 
-async function inlinedScriptProblems(root: string, app: string): Promise<readonly string[]> {
-  const listed = (await loadModule(root, INLINED_SCRIPTS)).INLINED_BOOT_SCRIPTS;
-  if (!Array.isArray(listed)) return [`${INLINED_SCRIPTS}: exports no INLINED_BOOT_SCRIPTS list`];
+async function inlinedScriptProblems(
+  root: string,
+  { page, list }: InlinedPage,
+): Promise<readonly string[]> {
+  const html = readText(root, `${WEB}/${page}`);
+  const listed = (await loadModule(root, INLINED_SCRIPTS))[list];
+  if (!Array.isArray(listed)) return [`${INLINED_SCRIPTS}: exports no ${list} list`];
   const scripts = listed.map((one) => record(one, "an inlined script"));
   const sources = scripts.map((script) => {
     const file = text(script.file, "an inlined script's file");
@@ -249,8 +264,8 @@ async function inlinedScriptProblems(root: string, app: string): Promise<readonl
   });
   const carried = scripts.flatMap((script) => {
     const tag = text(script.tag, "an inlined script's tag");
-    const count = app.split(tag).length - 1;
-    return count === 1 ? [] : [`${WEB}/app.html: carries ${tag} ${count} times, not once`];
+    const count = html.split(tag).length - 1;
+    return count === 1 ? [] : [`${WEB}/${page}: carries ${tag} ${count} times, not once`];
   });
   const returns = sources
     .filter(({ source }) => source.includes("\r"))
@@ -258,13 +273,13 @@ async function inlinedScriptProblems(root: string, app: string): Promise<readonl
   const expected = [...APP_SCRIPT_SOURCES, ...sources.map(({ source }) => digestOf(source))].join(
     " ",
   );
-  const policies = policiesFor(root, "app.html");
+  const policies = policiesFor(root, page);
   if (policies.length === 0)
-    return [...carried, ...returns, "vercel.json: no route answers /app.html"];
+    return [...carried, ...returns, `vercel.json: no route answers /${page}`];
   return [
     ...carried,
     ...returns,
-    ...policies.flatMap((policy) => appPolicyProblems(policy, expected)),
+    ...policies.flatMap((policy) => appPolicyProblems(page, policy, expected)),
   ];
 }
 
@@ -298,7 +313,7 @@ async function webPageProblems(root: string): Promise<readonly string[]> {
       readText(root, `${PUBLIC}/${FRAMED_PAGE}`),
       policiesFor(root, FRAMED_PAGE).find((policy) => policy !== undefined),
     ),
-    ...(await inlinedScriptProblems(root, app)),
+    ...(await Promise.all(INLINED_PAGES.map((page) => inlinedScriptProblems(root, page)))).flat(),
     ...stylesheets(root).flatMap((file) => themeImportProblems(file, readText(root, file))),
     ...textSizeProblems(PANEL_BASE, readText(root, PANEL_BASE)),
   ];

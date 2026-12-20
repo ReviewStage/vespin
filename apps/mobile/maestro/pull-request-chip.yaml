@@ -52,3 +52,71 @@ env:
 - assertNotVisible: "Copy link"
 - assertVisible: ".*follows it once it merges.*"
 - takeScreenshot: pull-request-chip-held-copied
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      catchUp: "true"
+      pullRequestChips: "true"
+- extendedWaitUntil:
+    visible: "10 left"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ".*sends the invite; withdrawing one is next.*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn:
+    text: ".*sends the invite; withdrawing one is next.*"
+    point: "3%, 50%"
+- extendedWaitUntil:
+    visible: "Copy link"
+    timeout: 10000
+- assertVisible: "Preview"
+- assertNotVisible: "Copy message"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-chip-catch-up-held
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "97%, 50%"
+- assertNotVisible: "Copy link"
+- assertVisible: "10 left"
+- assertVisible: ".*sends the invite; withdrawing one is next.*"
+- takeScreenshot: pull-request-chip-catch-up-dismissed
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible: "Started .*PRs.*"
+    timeout: 30000
+- tapOn: "Started .*PRs.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    when:
+      visible: "Show .* more"
+    commands:
+      - tapOn: "Show .* more"
+      - waitForAnimationToEnd:
+          timeout: 5000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Pull request #318.*"
+- longPressOn: "Pull request #318.*"
+- extendedWaitUntil:
+    visible: "Copy link"
+    timeout: 10000
+- assertVisible: "Preview"
+- assertNotVisible: "Copy message"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-chip-made-held
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "97%, 50%"
+- assertNotVisible: "Copy link"
+- assertVisible: "Pull request #318.*"

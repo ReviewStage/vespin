@@ -28,6 +28,7 @@ import {
   PlusIcon,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
+  SettingsPageAction,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
@@ -317,30 +318,26 @@ function ShownSkills({
       )
     );
 
-  const addTo = (scope: InstalledSkillScope) => (
-    <Button
-      variant={BUTTON_VARIANT.OUTLINE}
-      icon={<PlusIcon />}
-      onClick={() => {
-        setAddingFor({ scope });
-        setOpening((was) => was + 1);
-        setAdding(true);
-      }}
-    >
-      {SKILLS_LINE.NEW_SKILL}
-    </Button>
-  );
-
   const first =
     workspace.personal === true ? INSTALLED_SKILL_SCOPE.PERSONAL : INSTALLED_SKILL_SCOPE.WORKSPACE;
 
   return (
     <>
-      {skills === undefined && held.isError ? (
-        <SettingsSection
-          {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}
-          action={addTo(first)}
+      <SettingsPageAction>
+        <Button
+          variant={BUTTON_VARIANT.PRIMARY}
+          icon={<PlusIcon />}
+          onClick={() => {
+            setAddingFor({ scope: first });
+            setOpening((was) => was + 1);
+            setAdding(true);
+          }}
         >
+          {SKILLS_LINE.NEW_SKILL}
+        </Button>
+      </SettingsPageAction>
+      {skills === undefined && held.isError ? (
+        <SettingsSection {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}>
           <ReadFailed
             line={SKILLS_LINE.READ_FAILED}
             surface={FAILURE_SURFACE.SKILLS_READ}
@@ -353,7 +350,6 @@ function ShownSkills({
           {workspace.personal === true ? null : (
             <SettingsSection
               {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}
-              action={addTo(INSTALLED_SKILL_SCOPE.WORKSPACE)}
               empty={emptyOf(groups?.workspace)}
             >
               {rows(groups?.workspace)}
@@ -363,7 +359,6 @@ function ShownSkills({
             {...(workspace.personal === true
               ? settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })
               : settingsSectionHead(SECTION.SKILLS_PERSONAL))}
-            action={addTo(INSTALLED_SKILL_SCOPE.PERSONAL)}
             empty={emptyOf(groups?.personal)}
           >
             {rows(groups?.personal)}

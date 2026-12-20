@@ -2,6 +2,7 @@ import {
   Host,
   HStack,
   Image,
+  Label,
   Menu,
   Picker,
   ScrollView,
@@ -283,6 +284,7 @@ const OPTION_LOOKS: ReadonlySet<ChipLook> = new Set([
 type ChipProps = {
   readonly label: string;
   readonly symbol?: Glyph | undefined;
+  readonly mark?: ReactElement | undefined;
   readonly onPress: () => void;
   readonly look?: ChipLook | undefined;
   readonly size?: ChipSize | undefined;
@@ -487,13 +489,17 @@ export function Chip(props: ChipProps) {
       <OptionChip {...props} />
     );
 
+  const { mark } = props;
+
   return (
     <SwiftUIButton
-      {...actContent(label, symbol, "subheadline")}
+      {...(mark === undefined
+        ? actContent(label, symbol, "subheadline")
+        : { children: <Label title={label} icon={mark} /> })}
       onPress={onPress}
       modifiers={[
         buttonStyle("bordered"),
-        ...(symbol === undefined ? [] : [labelStyle("titleAndIcon")]),
+        ...(symbol === undefined && mark === undefined ? [] : [labelStyle("titleAndIcon")]),
         SwiftModifiers.buttonBorderShape("capsule"),
         controlSize("small"),
         tint(colors.TEXT),
@@ -754,6 +760,30 @@ function systemCapsule(colors: BrandColors) {
   ];
 }
 
+function fieldMenuItems(menu: FieldMenu, colors: BrandColors): ReactNode {
+  return (
+    <>
+      {menu.choices.map((choice, at) => (
+        <Toggle
+          key={at}
+          {...choiceContent(choice, colors)}
+          isOn={choice.on}
+          onIsOnChange={() => choice.onPress()}
+        />
+      ))}
+      {(menu.actions ?? []).map((act) => (
+        <SwiftUIButton
+          key={act.label}
+          {...actContent(act.label, act.symbol)}
+          onPress={act.onPress}
+          modifiers={[disabledModifier(act.disabled)]}
+          {...(act.destructive ? { role: "destructive" } : {})}
+        />
+      ))}
+    </>
+  );
+}
+
 function FieldValuesMenu({
   menu,
   label,
@@ -775,23 +805,84 @@ function FieldValuesMenu({
         accessibilityLabel(`${menu.label}, ${label}`),
       ]}
     >
-      {menu.choices.map((choice, at) => (
-        <Toggle
-          key={at}
-          {...choiceContent(choice, colors)}
-          isOn={choice.on}
-          onIsOnChange={() => choice.onPress()}
-        />
-      ))}
-      {(menu.actions ?? []).map((act) => (
-        <SwiftUIButton
-          key={act.label}
-          {...actContent(act.label, act.symbol)}
-          onPress={act.onPress}
-          modifiers={[disabledModifier(act.disabled)]}
-          {...(act.destructive ? { role: "destructive" } : {})}
-        />
-      ))}
+      {fieldMenuItems(menu, colors)}
+    </Menu>
+  );
+}
+
+export function FilterChip({
+  label,
+  set,
+  menu,
+}: {
+  readonly label: string;
+  readonly set: boolean;
+  readonly menu: FieldMenu;
+}) {
+  const colors = useColors();
+  const glyphSize = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+  const ink = set ? colors.ON_ACCENT : colors.TEXT_BODY;
+
+  return (
+    <Menu
+      label={
+        <HStack spacing={GLYPH_GAP.COMPACT}>
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: set ? "semibold" : "medium" }),
+              foregroundStyle(ink),
+              lineLimit(1),
+            ]}
+          >
+            {label}
+          </Text>
+          <Image {...glyphImage(GLYPH.FILTER_OPENS)} size={glyphSize} color={ink} />
+        </HStack>
+      }
+      modifiers={[
+        menuStyle("button"),
+        menuIndicator("hidden"),
+        buttonStyle(set ? "glassProminent" : "glass"),
+        tint(set ? colors.ACCENT : colors.TEXT),
+        accessibilityLabel(`${menu.label}, ${label}`),
+        ...(set ? [accessibilityAddTraits(["isSelected"])] : []),
+      ]}
+    >
+      {fieldMenuItems(menu, colors)}
+    </Menu>
+  );
+}
+
+export function TextMenu({ label, menu }: { readonly label: string; readonly menu: FieldMenu }) {
+  const colors = useColors();
+  const glyphSize = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+
+  return (
+    <Menu
+      label={
+        <HStack spacing={GLYPH_GAP.COMPACT}>
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
+              foregroundStyle(colors.ACCENT),
+              lineLimit(1),
+            ]}
+          >
+            {label}
+          </Text>
+          <Image {...glyphImage(GLYPH.FILTER_OPENS)} size={glyphSize} color={colors.ACCENT} />
+        </HStack>
+      }
+      modifiers={[
+        menuStyle("button"),
+        menuIndicator("hidden"),
+        buttonStyle("borderless"),
+        tint(colors.ACCENT),
+        fixedSize(),
+        accessibilityLabel(`${menu.label}, ${label}`),
+      ]}
+    >
+      {fieldMenuItems(menu, colors)}
     </Menu>
   );
 }

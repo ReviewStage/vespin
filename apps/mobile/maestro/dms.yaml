@@ -38,8 +38,12 @@ env:
       - takeScreenshot: dms-view-options
       - runFlow:
           file: subflows/dismiss.yaml
-      - tapOn:
-          id: "collapsed"
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Release manager"
+            ITEM: "Show agents"
+      - tapOn: "Show agents"
       - extendedWaitUntil:
           visible: "Cache workspace logos at the edge"
           timeout: 10000
@@ -47,6 +51,7 @@ env:
           text: "Cache workspace logos at the edge"
           below:
             text: "Release manager"
+      - assertVisible: ".*Agents shown"
       - waitForAnimationToEnd
       - takeScreenshot: dms-expanded
       - scrollUntilVisible:
@@ -57,13 +62,29 @@ env:
       - scrollUntilVisible:
           element: "Release manager"
           direction: UP
-      - tapOn:
-          id: "expanded"
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Release manager"
+            ITEM: "Hide agents"
+      - tapOn: "Hide agents"
       - extendedWaitUntil:
           notVisible: "Cache workspace logos at the edge"
           timeout: 10000
+      - assertNotVisible: ".*Agents shown"
       - waitForAnimationToEnd
       - takeScreenshot: dms-folded
+      - tapOn: "Agents of Release manager"
+      - extendedWaitUntil:
+          visible: "Cache workspace logos at the edge"
+          timeout: 10000
+      - assertVisible: ".*Agents shown"
+      - assertVisible: "View options"
+      - tapOn: "Agents of Release manager"
+      - extendedWaitUntil:
+          notVisible: "Cache workspace logos at the edge"
+          timeout: 10000
+      - assertNotVisible: ".*Agents shown"
       - scrollUntilVisible:
           element: "Docs manager"
           direction: DOWN

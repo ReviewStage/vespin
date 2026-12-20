@@ -10,7 +10,7 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { adminLinkFields, adminViewWords } from "../admin/routing.js";
 import {
   ADMIN_WORDS,
@@ -40,7 +40,6 @@ import {
 } from "../links-at-hand-model.js";
 import {
   adminRouteStands,
-  inboxRouteStands,
   type RouteAccess,
   settingsPageRouteStands,
   settingsSubRouteStands,
@@ -532,8 +531,7 @@ export const ROUTED_PLACE = {
   INBOX: {
     routes: ["/places/$workspace/inbox"],
     claims: everyAddress,
-    gate: (params, access) =>
-      params.workspace === undefined ? access.inbox : inboxRouteStands(params.workspace, access),
+    gate: workspaceGate,
     stillThere: () => true,
     binding: PLACE_BINDING.KEPT,
     overThePlan: true,
@@ -830,9 +828,9 @@ export function useWindowPlaceNow(): () => WindowPlace {
   const router = useRouter();
   const access = useRouteAccess();
 
-  return () => {
+  return useCallback(() => {
     const { pathname, href, search } = router.history.location;
 
     return windowPlaceOf(router.matchRoutes(pathname), access, href, search);
-  };
+  }, [router, access]);
 }

@@ -45,7 +45,7 @@ test("a blank secret, empty or spaces alone, reads as unset", async () => {
   }
 });
 
-test("a Preview's stand-in API keys are read on a Preview alone, and production and a local run read none, set or not", async () => {
+test("a Preview's stand-in API keys are read on a Preview alone, and production and a local run read none and stand off Preview, set or not", async () => {
   const standIns = {
     PREVIEW_ANTHROPIC_API_KEY: "sk-ant-preview-stand-in-1111",
     PREVIEW_OPENAI_API_KEY: "sk-proj-preview-stand-in-1111",
@@ -61,9 +61,12 @@ test("a Preview's stand-in API keys are read on a Preview alone, and production 
     ),
     { anthropic: standIns.PREVIEW_ANTHROPIC_API_KEY, openai: standIns.PREVIEW_OPENAI_API_KEY },
   );
+  assert.equal(preview.onPreview, true);
+  assert.equal((await environmentOver({ VERCEL_ENV: "preview" })).onPreview, true);
 
   for (const deployment of ["production", "development", undefined]) {
     const elsewhere = await environmentOver({ ...standIns, VERCEL_ENV: deployment });
     assert.deepEqual(elsewhere.previewApiKeys, {}, String(deployment));
+    assert.equal(elsewhere.onPreview, false, String(deployment));
   }
 });

@@ -173,6 +173,7 @@ import { PagePane } from "../tasks/page-pane.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
 import type { PullRequestMarked } from "../tasks/pull-request-mark.js";
 import { type RunTabLook, useRunTabLooks } from "../tasks/run-action-shells.js";
+import { DRAWN_KINDS, drawsChanges, drawsSubagent } from "../tasks/side-panel-tab-kinds.js";
 import { stripTabTakesFind, stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
 import {
   AgentGlyph,
@@ -183,6 +184,7 @@ import {
   tabLook,
 } from "../tasks/tab-look.js";
 import { COLUMN, type Column, type ColumnKeysHeard } from "../tasks/tab-press.js";
+import { PagePlaceMentions } from "../tasks/task-mentions.js";
 import {
   type FixedSidePanelTab,
   PULL_REQUEST_VIEW,
@@ -206,11 +208,8 @@ import { OnLeavingHere, PullRequestsOnGitHub } from "../tasks/use-open-link.js";
 import { usePageLines, usePageOpenSpan } from "../tasks/use-page-lines.js";
 import {
   type ChangesKindTab,
-  DRAWN_KINDS,
   type DrawnTabs,
-  drawsChanges,
   drawsLocal,
-  drawsSubagent,
   drawsTerminal,
   type FileHistoryStep,
   type FileReadPlace,
@@ -1828,6 +1827,8 @@ export function taskCards(input: {
           : { kind: TAB_KIND.PLAN, taskId, name: task?.name, status: task?.status };
       case TOOL_TARGET.TASK:
         return { kind: TAB_KIND.PLAN, taskId: opened.task, name };
+      case TOOL_TARGET.COMMENT:
+        return { kind: TAB_KIND.PLAN, taskId: opened.task, name };
       case TOOL_TARGET.INBOX:
         return { kind: TAB_KIND.PANEL, tab: SIDE_PANEL_TAB.INBOX };
     }
@@ -1897,19 +1898,25 @@ function TaskPagePane({
   agents: AgentsControl;
 }): React.JSX.Element {
   const taskId = "taskId" in pane.place ? pane.place.taskId : undefined;
+  const agentId = "agentId" in pane.place ? pane.place.agentId : undefined;
   const pageId = pane.page.id;
+
+  const holder = useMemo(() => (agentId === undefined ? undefined : { agentId }), [agentId]);
 
   const control = useDescriptionComments(
     useMemo(() => (taskId === undefined ? { pageId } : { taskId, pageId }), [taskId, pageId]),
     true,
+    holder,
   );
 
   return (
-    <PagePane
-      {...pane}
-      comments={control === undefined ? undefined : { control, doors }}
-      dock={<PageAskDock pageId={pageId} agents={agents} />}
-    />
+    <PagePlaceMentions place={pane.place}>
+      <PagePane
+        {...pane}
+        comments={control === undefined ? undefined : { control, doors }}
+        dock={<PageAskDock pageId={pageId} agents={agents} />}
+      />
+    </PagePlaceMentions>
   );
 }
 

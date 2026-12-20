@@ -55,7 +55,6 @@ import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { InstantColumnSchema } from "./columns.js";
 import { INVITATION_STATUS } from "./invitation-store.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
-import { WORKSPACE_PULL_REQUEST_FOOTER } from "./workspace-preference-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
   type WorkspaceCreation,
@@ -103,7 +102,6 @@ const WorkspaceRowSchema = Schema.Struct({
   ownerImage: Schema.NullOr(Schema.String),
   formerSlugs: Schema.String,
   invitedByName: Schema.NullOr(Schema.String),
-  pullRequestFooter: Schema.Boolean,
 });
 
 const InstallationRowSchema = Schema.Struct({
@@ -416,7 +414,6 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
       ownerImage: WORKSPACE_OWNER_IMAGE,
       formerSlugs: FORMER_SLUGS,
       invitedByName: INVITED_BY_NAME,
-      pullRequestFooter: WORKSPACE_PULL_REQUEST_FOOTER,
     })
     .from(member)
     .innerJoin(organization, eq(organization.id, member.organizationId))
@@ -607,7 +604,7 @@ function workspaceOfRow(
     ...formerSlugsOf(row.formerSlugs),
     ...(row.invitedByName === null ? undefined : { invitedBy: { name: row.invitedByName } }),
     ...(experiments.length === 0 ? undefined : { experiments: experiments.map(experimentOfRow) }),
-    pullRequestFooter: row.pullRequestFooter,
+    pullRequestFooter: true,
   };
 
   return row.personal ? { ...workspace, personal: true } : workspace;

@@ -156,6 +156,31 @@ it.layer(getTestDB())(
             }),
         );
       });
+      describe("a list of one workspace's tasks", () => {
+        it.effect(
+          "answers only that workspace's tasks, and nothing of a workspace the account is not in",
+          () =>
+            Effect.gen(function* () {
+              const { dean, charles, taskId, workspace } = yield* openSharedTask;
+              const outsider = yield* openAccount;
+              const elsewhere = yield* openWorkspace(dean);
+
+              const { id: elsewhereTask } = yield* createTask(dean, {
+                organizationId: elsewhere,
+                name: "Elsewhere",
+              });
+
+              const ids = (userId: string, workspaceId: string) =>
+                Effect.map(listTasks(userId, workspaceId), (tasks) => tasks.map(({ id }) => id));
+
+              expect(yield* ids(dean, workspace)).toEqual([taskId]);
+              expect(yield* ids(dean, elsewhere)).toEqual([elsewhereTask]);
+              expect(yield* ids(charles, workspace)).toEqual([taskId]);
+              expect(yield* ids(charles, elsewhere)).toEqual([]);
+              expect(yield* ids(outsider, workspace)).toEqual([]);
+            }),
+        );
+      });
       describe("a task made under an id its maker chose", () => {
         it.effect(
           "a start under the id of a teammate's task is refused, while its maker's own retry answers the task it made",

@@ -326,6 +326,36 @@ export function readConversationPictureMarks(
   );
 }
 
+const findHashesOf = SqlSchema.findAll({
+  Request: Schema.Struct({ conversationId: Schema.String, ids: Schema.Array(Schema.String) }),
+  Result: Schema.Struct({ sha256: Schema.String }),
+  execute: ({ conversationId, ids }) =>
+    Database.use((db) =>
+      db
+        .select({ sha256: attachment.sha256 })
+        .from(attachment)
+        .where(
+          and(
+            eq(attachment.conversationId, conversationId),
+            inArray(attachment.id, ids),
+            isNotNull(attachment.sha256),
+          ),
+        ),
+    ),
+});
+
+export function readConversationPictureHashes(
+  conversationId: string,
+  ids: readonly string[],
+): TaskStoreEffect<ReadonlySet<string>> {
+  if (ids.length === 0) return Effect.succeed(new Set());
+
+  return Effect.map(
+    findHashesOf({ conversationId, ids }),
+    (rows) => new Set(rows.map((row) => row.sha256)),
+  );
+}
+
 export function readConversationPicture(
   conversationId: string,
   id: string,
@@ -702,34 +732,61 @@ const ShownPictureLineSchema = Schema.Struct({
   ...attachmentBodyFields,
 });
 
-function showingPart(callId: string | undefined): SQL {
-  const called = callId === undefined ? sql`` : sql`, 'toolCallId', ${callId}::text`;
+const SHOW_MEDIA_PART_TYPE = `tool-${AGENT_TOOL.SHOW_MEDIA}`;
 
-  return sql`${messages.parts} @> jsonb_build_array(jsonb_build_object('type', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text${called}, 'output', jsonb_build_object('pictures', jsonb_build_array(jsonb_build_object('id', ${attachment.id}::text)))))`;
+const UUID_PATTERN =
+  "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
+
+function showingCall(calls: ShownPicturesAsked["calls"]): SQL | undefined {
+  if (calls === undefined) return undefined;
+
+  return (
+    or(
+      ...calls.map(
+        (call) =>
+          sql`(${messages.id} = ${call.messageId} and part.value ->> 'toolCallId' = ${call.callId})`,
+      ),
+    ) ?? sql`false`
+  );
 }
 
-function lastShowing(asked: ShownPicturesAsked) {
-  const showing =
-    asked.calls === undefined
-      ? showingPart(undefined)
-      : (or(
-          ...asked.calls.map((call) =>
-            and(eq(messages.id, call.messageId), showingPart(call.callId)),
-          ),
-        ) ?? sql`false`);
+function shownPictureIds(asked: ShownPicturesAsked) {
+  const pictures = sql`(part.value -> 'output' -> 'pictures')`;
+  const listedId = sql`(listed.picture ->> 'id')`;
 
   return queryBuilder
-    .select({ seq: sql<string | null>`max(${messages.seq})`.as("shown_seq") })
-    .from(messages)
-    .where(and(eq(messages.conversationId, attachment.conversationId), showing))
+    .select({
+      pictureId: sql<string>`case when ${listedId} ~ ${UUID_PATTERN} then ${listedId}::uuid end`.as(
+        "picture_id",
+      ),
+    })
+    .from(
+      sql`jsonb_array_elements(${messages.parts}) as part(value) cross join lateral jsonb_array_elements(case when jsonb_typeof(${pictures}) = 'array' then ${pictures} else '[]'::jsonb end) as listed(picture)`,
+    )
+    .where(and(sql`part.value ->> 'type' = ${SHOW_MEDIA_PART_TYPE}`, showingCall(asked.calls)))
     .as("shown");
 }
+
+function agentConversation(asked: ShownPicturesAsked) {
+  return queryBuilder
+    .select({ conversationId: agentTable.conversationId })
+    .from(agentTable)
+    .where(
+      and(
+        eq(agentTable.id, asked.agentId),
+        eq(agentTable.organizationId, asked.organizationId),
+        agentVisibleTo(asked.userId),
+      ),
+    );
+}
+
+const SHOWING_MESSAGE = JSON.stringify([{ type: SHOW_MEDIA_PART_TYPE }]);
 
 const findShownPictureLines = SqlSchema.findAll({
   Request: ShownPicturesAskedSchema,
   Result: ShownPictureLineSchema,
   execute: (asked) => {
-    const shown = lastShowing(asked);
+    const shown = shownPictureIds(asked);
 
     return Database.use((db) =>
       db
@@ -739,20 +796,31 @@ const findShownPictureLines = SqlSchema.findAll({
           byteCount: attachment.byteCount,
           blobKey: attachment.blobKey,
         })
-        .from(attachment)
-        .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
+        .from(messages)
         .innerJoinLateral(shown, sql`true`)
-        .where(
+        .innerJoin(
+          attachment,
           and(
-            eq(agentTable.id, asked.agentId),
-            eq(agentTable.organizationId, asked.organizationId),
-            agentVisibleTo(asked.userId),
-            inArray(attachment.contentType, Object.values(PICTURE_TYPE)),
-            isNotNull(attachment.blobKey),
-            isNotNull(shown.seq),
+            eq(attachment.id, shown.pictureId),
+            eq(attachment.conversationId, messages.conversationId),
           ),
         )
-        .orderBy(desc(shown.seq), attachment.id)
+        .where(
+          and(
+            sql`${messages.conversationId} = (${agentConversation(asked)})`,
+            sql`${messages.parts} @> ${SHOWING_MESSAGE}::jsonb`,
+            asked.calls === undefined
+              ? undefined
+              : inArray(
+                  messages.id,
+                  asked.calls.map((call) => call.messageId),
+                ),
+            inArray(attachment.contentType, Object.values(PICTURE_TYPE)),
+            isNotNull(attachment.blobKey),
+          ),
+        )
+        .groupBy(attachment.id)
+        .orderBy(desc(sql`max(${messages.seq})`), attachment.id)
         .limit(asked.limit),
     );
   },

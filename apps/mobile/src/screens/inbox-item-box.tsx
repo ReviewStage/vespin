@@ -24,12 +24,14 @@ export function InboxItemBox({
   agentName,
   askInThread = false,
   inCard = false,
+  onSent,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly agentName: string;
   readonly askInThread?: boolean | undefined;
   readonly inCard?: boolean | undefined;
+  readonly onSent?: (() => void) | undefined;
 }) {
   const { holder, item } = listed;
   const glanced = inCard ? { ...listed, glance: true as const } : listed;
@@ -79,6 +81,7 @@ export function InboxItemBox({
         doors={doors}
         askInThread={askInThread}
         inCard={inCard}
+        onSent={onSent}
         replies={
           undelivered.lines.length === 0
             ? undefined

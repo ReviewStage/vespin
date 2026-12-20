@@ -1,9 +1,6 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
+import type { ExperimentChoices, HostCapability } from "@repo/settings";
 import {
-  SETTINGS_DEVICE_GROUP_HEADING,
-  SETTINGS_PAGE_GROUP,
-  SETTINGS_PAGE_GROUP_HEADING,
   SETTINGS_PAGE_GROUPS,
   SETTINGS_PAGE_TITLE,
   SETTINGS_VIEW,
@@ -31,6 +28,7 @@ interface SettingsPage {
 const SETTINGS_PAGE_ICON = {
   [SETTINGS_VIEW.ACCOUNT]: <GLYPH.PERSON />,
   [SETTINGS_VIEW.PREFERENCES]: <SlidersHorizontalIcon />,
+  [SETTINGS_VIEW.GIT]: <GLYPH.BRANCH />,
   [SETTINGS_VIEW.WORKSPACE]: <GLYPH.PEOPLE />,
   [SETTINGS_VIEW.USAGE]: <ChartColumnIcon />,
   [SETTINGS_VIEW.BILLING]: <CreditCardIcon />,
@@ -62,18 +60,4 @@ export function shownSettingsPageGroups(
     group,
     pages: pages.filter((page) => settingsPageShown(page, capabilities, experiments, billing)),
   })).filter(({ pages }) => pages.length > 0);
-}
-
-export function settingsGroupHeadingOf(
-  group: SettingsPageGroup,
-  capabilities: readonly HostCapability[],
-): string | undefined {
-  if (
-    group === SETTINGS_PAGE_GROUP.THIS_MAC &&
-    !capabilities.includes(HOST_CAPABILITY.DESKTOP_APP)
-  ) {
-    return SETTINGS_DEVICE_GROUP_HEADING;
-  }
-
-  return SETTINGS_PAGE_GROUP_HEADING[group];
 }

@@ -2,7 +2,13 @@ import { backToWords } from "@repo/features/words";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import { useMemo } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
-import { IconButton } from "../button/button.js";
+import {
+  BUTTON_VARIANT,
+  ButtonLink,
+  type ButtonSize,
+  IconButton,
+  IconButtonLink,
+} from "../button/button.js";
 import { FoldingButton, type FoldingButtonHint } from "../folding-button/folding-button.js";
 import { NavItem } from "../nav-item/nav-item.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -85,5 +91,34 @@ export function BackButton({
       onClick={onBack}
       hint={WayBackHint}
     />
+  );
+}
+
+export function BackLink({
+  label,
+  href,
+  size,
+}: {
+  label: string;
+  href: string;
+  size?: ButtonSize | undefined;
+}): React.JSX.Element {
+  return (
+    <>
+      <span className="contents room-narrow:hidden">
+        <ButtonLink variant={BUTTON_VARIANT.QUIET} size={size} icon={<GLYPH.BACK />} href={href}>
+          {label}
+        </ButtonLink>
+      </span>
+      <span className="hidden room-narrow:contents">
+        <IconButtonLink
+          variant={BUTTON_VARIANT.QUIET}
+          size={size}
+          icon={<GLYPH.BACK />}
+          label={label}
+          href={href}
+        />
+      </span>
+    </>
   );
 }

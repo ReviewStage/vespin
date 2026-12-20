@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { readVercelConfig } from "../server/function-rewrites";
 
 const SERVICE = { WEB: "web" } as const;
@@ -159,6 +159,12 @@ test("every path the web app is served at sends its own Content Security Policy 
   }
 });
 
+test("a workspace's Drafts & sent, Search, and Machines open the web app on a full page load, not the landing page", () => {
+  for (const path of ["/acme/drafts", "/acme/search", "/acme/machines"]) {
+    expect(servedFile(path), path).toBe("/app.html");
+  }
+});
+
 test("PostHog's path passes what the browser sends on to PostHog, without this origin's cookies or a page's headers", () => {
   for (const [path, upstream] of [
     [`${POSTHOG_PROXY.PATH}/i/v0/e/`, "https://us.i.posthog.com/i/v0/e/"],
@@ -207,4 +213,13 @@ test("an asset chunk is cached for good only once its file is found, so a 404 un
   assert.ok(found >= 0);
   assert.ok(cachedForGood.length > 0);
   assert.ok(cachedForGood.every((at) => at > found));
+});
+
+test("marketing and changelog pages allow public Vercel Blob images and media in their CSP", () => {
+  for (const path of ["/changelog", "/changelog/0.66.0", "/guides"]) {
+    const { headers } = answeredHeaders(path);
+    const directives = directivesOf(headers.get("content-security-policy") ?? "");
+    expect(directives.get("img-src"), path).toContain("https://*.public.blob.vercel-storage.com");
+    expect(directives.get("media-src"), path).toContain("https://*.public.blob.vercel-storage.com");
+  }
 });

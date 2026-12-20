@@ -168,7 +168,7 @@ export function usePushRegistration(signedIn: boolean): void {
     }
 
     if (key === undefined) return;
-    registeredPushDevice(acts, key).catch(() => undefined);
+    void registeredPushDevice(acts, key);
   }, [acts, signedIn, key]);
 }
 

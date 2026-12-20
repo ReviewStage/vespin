@@ -1,3 +1,4 @@
+import { CHIP_REACH, reachedChipName } from "@repo/features/chip-reach";
 import {
   type Entity,
   entityKindName,
@@ -8,10 +9,13 @@ import { type LinkDestination, linkOf, pullRequestAddressOf } from "@repo/featur
 import { heldChipName } from "@repo/features/place-chip-model";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
+import { useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { CHIP_MARK, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
 import { useChipPullRequest } from "./chip-pull-requests.js";
+import { closedChipMenu } from "./closed-chip-model.js";
+import { ContextMenu } from "./context-menu.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { GLYPH } from "./glyph.js";
 import { NativeText as Text } from "./native-text.js";
@@ -37,6 +41,10 @@ const styles = StyleSheet.create({
     fontSize: TEXT_SIZE.FOOTNOTE,
     fontWeight: "500",
   },
+  held: {
+    flexShrink: 1,
+    maxWidth: "100%",
+  },
   guest: {
     flexDirection: "row",
     alignItems: "center",
@@ -61,38 +69,53 @@ export function PlaceLinkChip({
   const markOf = useChipMarkOf();
   const href = linkOf(place, workspace);
   const entity: Entity = entityOfDestination(place);
-  const { names: known, foundTaskId, mark: namedMark } = useChipNames(entity, workspace);
+  const named = useChipNames(entity, workspace);
+  const { names: known, foundTaskId, mark: namedMark } = named;
+  const reach = named.reach ?? CHIP_REACH.OPEN;
+  const closed = reach === CHIP_REACH.CLOSED;
   const resolved = entityFound(entity, foundTaskId);
   const bare = fallback === undefined;
   const fallbackName = fallback ?? entityKindName(entity.kind);
 
-  const label =
-    known === undefined ? fallbackName : heldChipName(entity, fallbackName, bare, known);
+  const live = known === undefined ? fallbackName : heldChipName(entity, fallbackName, bare, known);
 
-  const mark = namedMark ?? markOf(resolved);
+  const label = reachedChipName(reach, live, fallbackName, entity.kind);
+  const mark = reach === CHIP_REACH.OPEN ? (namedMark ?? markOf(resolved)) : undefined;
   const word = entityWordHeard(entity.kind, label);
   const heard = word === undefined ? label : `${word} ${label}`;
 
-  return (
+  const chip = (
     <Press
-      accessibilityRole="link"
+      accessibilityRole={closed ? "text" : "link"}
       accessibilityLabel={heard}
       onPress={() => onOpenLink(href)}
+      disabled={closed}
       style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
     >
       {mark === undefined ? (
         <ChipSymbol
-          glyph={ENTITY_GLYPH[entity.kind]}
+          glyph={closed ? GLYPH.CLOSED_CHIP : ENTITY_GLYPH[entity.kind]}
           size={MARK_SIZE.INLINE_GLYPH}
           color={colors.TEXT_MUTED}
         />
       ) : (
         <ChipMarkView mark={mark} size={MARK_SIZE.INLINE_GLYPH} colors={colors} />
       )}
-      <Text numberOfLines={stacked ? undefined : 1} style={[styles.label, { color: colors.TEXT }]}>
+      <Text
+        numberOfLines={stacked ? undefined : 1}
+        style={[styles.label, { color: closed ? colors.TEXT_MUTED : colors.TEXT }]}
+      >
         {label}
       </Text>
     </Press>
+  );
+
+  return closed ? (
+    <ContextMenu groups={closedChipMenu(entity.kind)} title={label} corner={RADIUS.S}>
+      {chip}
+    </ContextMenu>
+  ) : (
+    chip
   );
 }
 
@@ -107,6 +130,9 @@ export function PullRequestLinkChip({
   const stacked = useAccessibilitySize();
   const address = pullRequestAddressOf(url);
   const synced = useChipPullRequest(url);
+  const onOpen = () => onOpenLink(url);
+  const menu = useLinkHoldMenu(url, onOpen);
+  const preview = usePullRequestHoldPreview({ page: url, onOpen });
 
   if (address === undefined) return null;
 
@@ -117,17 +143,29 @@ export function PullRequestLinkChip({
   const heard = look?.heard ?? `Pull request #${address.number}`;
 
   return (
-    <Press
-      accessibilityRole="link"
-      accessibilityLabel={heard}
-      onPress={() => onOpenLink(url)}
-      style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
+    <ContextMenu
+      key={url}
+      groups={menu}
+      title={preview === undefined ? label : undefined}
+      preview={preview}
+      corner={RADIUS.S}
+      style={styles.held}
     >
-      <ChipSymbol glyph={glyph} size={MARK_SIZE.INLINE_GLYPH} color={iconColor} />
-      <Text numberOfLines={stacked ? undefined : 1} style={[styles.label, { color: colors.TEXT }]}>
-        {label}
-      </Text>
-    </Press>
+      <Press
+        accessibilityRole="link"
+        accessibilityLabel={heard}
+        onPress={onOpen}
+        style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
+      >
+        <ChipSymbol glyph={glyph} size={MARK_SIZE.INLINE_GLYPH} color={iconColor} />
+        <Text
+          numberOfLines={stacked ? undefined : 1}
+          style={[styles.label, { color: colors.TEXT }]}
+        >
+          {label}
+        </Text>
+      </Press>
+    </ContextMenu>
   );
 }
 

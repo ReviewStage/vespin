@@ -38,7 +38,7 @@ export type AutomationProposal = typeof automationProposalSchema.Type;
 
 export type ManagerProposal = typeof managerProposalSchema.Type;
 
-const PROPOSAL_KEY_OF = {
+export const PROPOSAL_KEY_OF = {
   [SETUP_PROPOSAL_KIND.AUTOMATION]: PROPOSAL_SETUP_KEY.AUTOMATION,
   [SETUP_PROPOSAL_KIND.MANAGER]: PROPOSAL_SETUP_KEY.MANAGER,
 } as const;

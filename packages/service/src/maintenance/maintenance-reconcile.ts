@@ -1,7 +1,7 @@
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
-import type { SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect } from "effect";
 import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
 import { releaseDeletedSandboxes, releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
@@ -12,11 +12,13 @@ import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js
 import type { WebRoutes } from "../route.js";
 import { MAINTENANCE_RECONCILE, MAINTENANCE_RECONCILE_PATH } from "./maintenance-bounds.js";
 import { scheduledCallApp } from "./scheduled-call-app.js";
+import { reapVercelRetention } from "./vercel-retention.js";
 
-type ReconcileServices = DueCheckServices | SandboxRegistry;
+type ReconcileServices = DueCheckServices | SandboxRegistry | VercelSnapshots;
 
 interface ReconcileStep {
   readonly name: string;
+  readonly budget?: Duration.Duration;
   readonly caught: (now: number) => Effect.Effect<number, unknown, ReconcileServices>;
 }
 
@@ -74,12 +76,21 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   },
   { name: "releaseDeletedSandboxes", caught: releaseDeletedSandboxes },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
+  { name: "vercelRetention", budget: Duration.seconds(30), caught: reapVercelRetention },
 ];
+
+const RESERVED_BUDGET_SECONDS = RECONCILE_STEPS.reduce(
+  (total, step) => total + (step.budget === undefined ? 0 : Duration.toSeconds(step.budget)),
+  0,
+);
+
+const UNRESERVED_STEPS = RECONCILE_STEPS.filter((step) => step.budget === undefined).length;
 
 const STEP_BUDGET = Duration.seconds(
   (MAINTENANCE_RECONCILE.MAX_DURATION_SECONDS -
-    Duration.toSeconds(MAINTENANCE_RECONCILE.RUN_MARGIN)) /
-    RECONCILE_STEPS.length,
+    Duration.toSeconds(MAINTENANCE_RECONCILE.RUN_MARGIN) -
+    RESERVED_BUDGET_SECONDS) /
+    UNRESERVED_STEPS,
 );
 
 const stepRan = (
@@ -87,7 +98,7 @@ const stepRan = (
   now: number,
 ): Effect.Effect<StepAnswer, unknown, ReconcileServices> =>
   step.caught(now).pipe(
-    Effect.timeout(STEP_BUDGET),
+    Effect.timeout(step.budget ?? STEP_BUDGET),
     Effect.tap((caught) =>
       Effect.logInfo("a maintenance reconcile step ran").pipe(Effect.annotateLogs({ caught })),
     ),

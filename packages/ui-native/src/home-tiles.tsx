@@ -1,6 +1,7 @@
 import { HStack, ScrollView, Spacer, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
@@ -14,9 +15,11 @@ import {
   listRowSeparator,
   type ModifierConfig,
   monospacedDigit,
+  opacity,
   padding,
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
+import { memo } from "react";
 import { useAccessibilitySize } from "./accessibility.js";
 import { cardLook } from "./card.js";
 import { font } from "./font.js";
@@ -27,6 +30,8 @@ import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { CARD_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+
+const COUNT_HELD_PLACE = "0";
 
 export interface HomeTileShown {
   readonly key: string;
@@ -55,21 +60,35 @@ function tileLook(colors: BrandColors, accent: boolean): readonly ModifierConfig
   ];
 }
 
-function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
+const HomeTile = memo(function HomeTile({
+  tileKey,
+  glyph,
+  label,
+  count,
+  accent: accented,
+  onPress,
+}: {
+  readonly tileKey: string;
+  readonly glyph: Glyph;
+  readonly label: string;
+  readonly count: number | undefined;
+  readonly accent: boolean | undefined;
+  readonly onPress: () => void;
+}) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const counted = tile.count === undefined ? undefined : String(tile.count);
-  const accent = tile.accent === true;
+  const counted = count === undefined ? undefined : String(count);
+  const accent = accented === true;
   const mutedInk = accent ? colors.ACCENT_TEXT : colors.TEXT_MUTED;
   const labelInk = accent ? colors.ACCENT_TEXT : colors.TEXT;
 
   return (
     <SwiftUIButton
-      onPress={tile.onPress}
+      onPress={onPress}
       modifiers={[
         buttonStyle("plain"),
-        accessibilityIdentifier(`home-tile-${tile.key}`),
-        accessibilityLabel(tile.label),
+        accessibilityIdentifier(`home-tile-${tileKey}`),
+        accessibilityLabel(label),
         ...(counted === undefined ? [] : [accessibilityValue(counted)]),
       ]}
     >
@@ -84,16 +103,17 @@ function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
         ]}
       >
         <HStack>
-          <GlyphImage glyph={tile.glyph} color={mutedInk} />
+          <GlyphImage glyph={glyph} color={mutedInk} />
           <Spacer />
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.TIME }),
               monospacedDigit(),
               foregroundStyle(mutedInk),
+              ...(counted === undefined ? [opacity(0), accessibilityHidden(true)] : []),
             ]}
           >
-            {counted ?? ""}
+            {counted ?? COUNT_HELD_PLACE}
           </Text>
         </HStack>
         <Text
@@ -103,12 +123,12 @@ function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
             ...(large ? [] : [lineLimit(1)]),
           ]}
         >
-          {tile.label}
+          {label}
         </Text>
       </VStack>
     </SwiftUIButton>
   );
-}
+});
 
 export function HomeTiles({ tiles }: { readonly tiles: readonly HomeTileShown[] }) {
   const colors = useColors();
@@ -126,7 +146,15 @@ export function HomeTiles({ tiles }: { readonly tiles: readonly HomeTileShown[] 
     >
       <HStack spacing={inset.margin} modifiers={[padding({ all: inset.margin })]}>
         {tiles.map((tile) => (
-          <HomeTile key={tile.key} tile={tile} />
+          <HomeTile
+            key={tile.key}
+            tileKey={tile.key}
+            glyph={tile.glyph}
+            label={tile.label}
+            count={tile.count}
+            accent={tile.accent}
+            onPress={tile.onPress}
+          />
         ))}
       </HStack>
     </ScrollView>

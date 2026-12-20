@@ -5,12 +5,15 @@ import {
   IOS_PAGE_PARAM,
   IOS_TAB,
   iosAppRouteOf,
+  iosAppRouteOfAddress,
+  iosMessageHitRoute,
   iosRouteHidesTabs,
   iosRouteOnTab,
   iosRouteRenamed,
   iosRouteTab,
 } from "./ios-app-links.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
+import { MESSAGE_HIT_OPENING } from "./message-search-model.js";
 
 function matchesAasaPattern(pattern: string, pathname: string): boolean {
   const escaped = pattern.replace(/[.+?^${}()|[\]\\]/gu, "\\$&").replaceAll("*", ".*");
@@ -137,6 +140,17 @@ describe("Inbox link routing", () => {
     expect(iosRouteOnTab("/inbox/item-1", undefined)).toBe("/(agents)/inbox/item-1");
     expect(iosRouteOnTab("/inbox/item-1", IOS_TAB.SEARCH)).toBe("/(search)/inbox/item-1");
   });
+
+  it("opens a link to one message in a thread at that message, as the thread's reminder push does", () => {
+    for (const home of ["inbox", "task/13410/inbox", "agent/agent-1/inbox"]) {
+      const path = `/stage/${home}/item-1/message/said-1`;
+
+      expect(aasaClaims(path)).toBe(true);
+      expect(iosAppRouteOfAddress(`https://vespin.dev${path}`, undefined)).toBe(
+        "/inbox/item-1?message=said-1",
+      );
+    }
+  });
 });
 
 describe("a page's route on iOS", () => {
@@ -159,5 +173,84 @@ describe("a page's route on iOS", () => {
       "ui-built-from-existing-controls",
     );
     expect(new URLSearchParams(onAgent.split("?")[1]).get(IOS_PAGE_PARAM.SECTION)).toBe("seats");
+  });
+
+  it("opens the page a comment link's thread is on, as the page's own link does", () => {
+    const taskId = "38722a0f-2c74-50d3-8848-f596fe278703";
+    const pageId = "0c212492-542a-438f-a68b-05e2728aee56";
+    const threadId = "f3b0c7a1-1d2e-4c5b-9a8f-7e6d5c4b3a21";
+
+    expect(iosAppRouteOf({ kind: LINK_DESTINATION.COMMENT, taskId, pageId, threadId })).toBe(
+      iosAppRouteOf({ kind: LINK_DESTINATION.PAGE, taskId, pageId }),
+    );
+  });
+
+  it("opens a taskless page's comment on its page, and a picture's comment where the picture is", () => {
+    const taskId = "38722a0f-2c74-50d3-8848-f596fe278703";
+    const agentId = "5ed554f9-500f-43cf-b3e3-b61c0dbfe5eb";
+    const pageId = "0c212492-542a-438f-a68b-05e2728aee56";
+    const mediaId = "9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e";
+    const threadId = "f3b0c7a1-1d2e-4c5b-9a8f-7e6d5c4b3a21";
+    const comment = `?comment=${threadId}`;
+
+    expect(
+      iosAppRouteOfAddress(
+        `https://vespin.dev/stage/agent/${agentId}/page/${pageId}${comment}`,
+        "stage",
+      ),
+    ).toBe(iosAppRouteOf({ kind: LINK_DESTINATION.PAGE, agentId, pageId }));
+    expect(
+      iosAppRouteOfAddress(
+        `https://vespin.dev/stage/task/${taskId}/files/${mediaId}${comment}`,
+        "stage",
+      ),
+    ).toBe(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId }));
+    expect(
+      iosAppRouteOfAddress(
+        `https://vespin.dev/stage/agent/${agentId}/files/${mediaId}${comment}`,
+        "stage",
+      ),
+    ).toBe(iosAppRouteOf({ kind: LINK_DESTINATION.AGENT, agentId }));
+    expect(aasaClaims(`/stage/task/${taskId}/files/${mediaId}`)).toBe(true);
+    expect(aasaClaims(`/stage/agent/${agentId}/files/${mediaId}`)).toBe(true);
+  });
+});
+
+describe("a message search hit's route on iOS", () => {
+  it("lands each hit at its message, through the routes message links take", () => {
+    expect(
+      iosMessageHitRoute({ kind: MESSAGE_HIT_OPENING.CHAT, agentId: "manager", messageId: "m1" }),
+    ).toBe("/agents/manager?message=m1");
+
+    expect(
+      iosMessageHitRoute({
+        kind: MESSAGE_HIT_OPENING.THREAD,
+        agentId: "manager",
+        threadRoot: "root",
+        messageId: "reply",
+      }),
+    ).toBe("/agents/manager/thread/root?message=reply");
+
+    expect(
+      iosMessageHitRoute({
+        kind: MESSAGE_HIT_OPENING.INBOX,
+        itemId: "item",
+        taskId: "task",
+        messageId: "said",
+      }),
+    ).toBe("/inbox/item?message=said");
+
+    expect(
+      iosMessageHitRoute({
+        kind: MESSAGE_HIT_OPENING.INBOX,
+        itemId: "item",
+        taskId: undefined,
+        messageId: undefined,
+      }),
+    ).toBe("/inbox/item");
+
+    expect(iosMessageHitRoute({ kind: MESSAGE_HIT_OPENING.TASK, taskId: "task" })).toBe(
+      "/tasks/task",
+    );
   });
 });

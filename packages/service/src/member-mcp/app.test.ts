@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
 import { Database } from "@repo/database/core/query";
-import { readAgent } from "@repo/database/models/agent-store";
+import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
+import { pauseAgentQueue } from "@repo/database/models/agent-queue-store";
+import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import {
   createAutomation,
   listAutomationRuns,
@@ -27,10 +29,22 @@ import {
   readRunActions,
   setRunActions,
 } from "@repo/database/models/workspace-sandbox-script-store";
+import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { organization } from "@repo/database/schemas/auth";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
-import { joinWorkspace, openInboxItem, openTaskAgent, openWorkspace } from "@repo/database/testing";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import {
+  fakeWorkspaceSeams,
+  joinWorkspace,
+  openInboxItem,
+  openRunningTurn,
+  openTaskAgent,
+  openWorkspace,
+} from "@repo/database/testing";
+import { QUEUE_DELIVERY, QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
+import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { AGENT_MACHINE, QUEUE_CHANGE } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -43,28 +57,52 @@ import {
   DESCRIPTION_COMMENT_STATUS,
 } from "@repo/features/description-comment-wire";
 import { NOTE_KIND } from "@repo/features/description-notes";
-import { INBOX_IMAGE_TYPE, INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
+import {
+  INBOX_ASK,
+  INBOX_IMAGE_TYPE,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
 import { LATER_FILTER } from "@repo/features/later-model";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
 import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
+import { RUN_STATUS } from "@repo/features/turn-run";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
-import { eq } from "drizzle-orm";
-import { DateTime, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
+import { ACTION_RESULT_STATUS, MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
+import { and, eq } from "drizzle-orm";
+import {
+  Clock,
+  DateTime,
+  Effect,
+  Fiber,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
-import { expect } from "vitest";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
 import { NEW_MEMORY } from "../agents/memory-tools.js";
+import { assigneeIdOf } from "../agents/task-assignee.js";
 import { DESKTOP_OAUTH_CLIENT } from "../auth/oauth-clients.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
 import type { PageSandbox } from "../pages/page-links.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
+import { endedAt } from "../testing/agent-turns.js";
 import { openAskOf } from "../testing/agents-app-support.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
+import {
+  connectWorkspaceGitHub,
+  githubReaching,
+  handedRepositoryMint,
+  type InstallationFixture,
+} from "../testing/github-app-fake.js";
 import {
   connected,
   MCP_CLIENT,
@@ -87,30 +125,76 @@ type ToolArguments = NonNullable<Parameters<Client["callTool"]>[0]["arguments"]>
 const IdsSchema = Schema.Array(Schema.Struct({ id: Schema.String }));
 const decodeTasks = Schema.decodeUnknownSync(Schema.Struct({ tasks: IdsSchema }));
 
+const ThreadHeaderSchema = Schema.Struct({
+  id: Schema.String,
+  status: Schema.String,
+  agentTitle: Schema.NullOr(Schema.String),
+  waitsOnMember: Schema.Boolean,
+  ask: Schema.optionalKey(Schema.String),
+});
+
 const decodeInbox = Schema.decodeUnknownSync(
   Schema.Struct({
-    threads: Schema.Array(
+    threads: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
+    nextOffset: Schema.optionalKey(Schema.Number),
+  }),
+);
+
+const decodeHeader = Schema.decodeUnknownSync(ThreadHeaderSchema);
+
+const decodeThreadRead = Schema.decodeUnknownSync(
+  Schema.Struct({
+    thread: Schema.Struct({
+      ...ThreadHeaderSchema.fields,
+      askId: Schema.optionalKey(Schema.String),
+      openAsk: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
+      messages: Schema.Array(
+        Schema.Struct({ id: Schema.String, from: Schema.String, text: Schema.String }),
+      ),
+      older: Schema.optionalKey(Schema.String),
+    }),
+  }),
+);
+
+const decodeAgents = Schema.decodeUnknownSync(Schema.Struct({ agents: IdsSchema }));
+
+const decodeAgentGroups = Schema.decodeUnknownSync(
+  Schema.Struct({
+    workspaces: Schema.Array(
+      Schema.Struct({ workspace: Schema.Struct({ id: Schema.String }), agents: IdsSchema }),
+    ),
+  }),
+);
+
+const decodeTaskGroups = Schema.decodeUnknownSync(
+  Schema.Struct({
+    workspaces: Schema.Array(
+      Schema.Struct({ workspace: Schema.Struct({ id: Schema.String }), tasks: IdsSchema }),
+    ),
+  }),
+);
+
+const decodeInboxGroups = Schema.decodeUnknownSync(
+  Schema.Struct({
+    workspaces: Schema.Array(
       Schema.Struct({
-        id: Schema.String,
-        status: Schema.String,
-        askId: Schema.optionalKey(Schema.String),
-        waitsOnMember: Schema.Boolean,
-        thread: Schema.Array(
-          Schema.Struct({
-            from: Schema.String,
-            ask: Schema.optionalKey(
-              Schema.Struct({
-                options: Schema.optionalKey(Schema.Array(Schema.Struct({ label: Schema.String }))),
-              }),
-            ),
-          }),
-        ),
+        workspace: Schema.Struct({ id: Schema.String }),
+        threads: Schema.Array(Schema.Struct({ id: Schema.String })),
       }),
     ),
   }),
 );
 
-const decodeAgents = Schema.decodeUnknownSync(Schema.Struct({ agents: IdsSchema }));
+const decodeWorkspaces = Schema.decodeUnknownSync(
+  Schema.Struct({
+    member: Schema.Struct({
+      userId: Schema.String,
+      mention: Schema.String,
+      timeZone: Schema.optionalKey(Schema.String),
+    }),
+    workspaces: IdsSchema,
+  }),
+);
 
 const decodeWait = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -266,6 +350,142 @@ it.effect(
 );
 
 it.effect(
+  "save_automation is listed in place of create_automation and update_automation, which an outside app still calls to make and change an automation",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+
+        return { workspace, agentId: yield* openTaskAgent(member.userId, workspace, task.id) };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+      const { tools } = yield* Effect.promise(() => client.listTools());
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return JSON.parse(answer.content[0].text);
+        });
+
+      const made = yield* call(RETIRED_TOOL.CREATE_AUTOMATION, {
+        workspace: `workspace-${rows.workspace}`,
+        name: "Weekly check",
+        prompt: "Check the week.",
+        trigger: WEEKLY,
+        agentId: rows.agentId,
+        repositories: [],
+        scope: "personal",
+        archiveSuccessful: false,
+      });
+
+      const changed = yield* call(RETIRED_TOOL.UPDATE_AUTOMATION, {
+        automationId: made.automation?.id,
+        prompt: "Check the month.",
+      });
+
+      yield* Effect.promise(() => client.close());
+
+      assert.deepEqual(
+        [
+          MEMBER_MCP_TOOL.SAVE_AUTOMATION,
+          RETIRED_TOOL.CREATE_AUTOMATION,
+          RETIRED_TOOL.UPDATE_AUTOMATION,
+        ].filter((name) => tools.some((tool) => tool.name === name)),
+        [MEMBER_MCP_TOOL.SAVE_AUTOMATION],
+      );
+      assert.deepEqual(
+        [made.created, changed.created, changed.automation.id],
+        [true, false, made.automation.id],
+        JSON.stringify([made, changed]),
+      );
+      assert.deepEqual(
+        [changed.automation.name, changed.automation.prompt, changed.automation.trigger],
+        ["Weekly check", "Check the month.", WEEKLY],
+      );
+    }),
+);
+
+it.effect(
+  "a tool listed without its id bounds or closed keys still refuses an id too long, an empty id, and a key it does not take",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch } = yield* standing;
+      const { cookie } = yield* Effect.promise(() => signUp(auth));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+      const { tools } = yield* Effect.promise(() => client.listTools());
+      const listed = tools.find((tool) => tool.name === MEMBER_MCP_TOOL.STOP_AGENT)?.inputSchema;
+      const agentId = randomUUID();
+
+      const refusals = yield* Effect.forEach(
+        [{ agentId: `${agentId}0` }, { agentId: "" }, { agentId, extra: true }],
+        (input) =>
+          Effect.map(
+            Effect.promise(() =>
+              client.callTool({ name: MEMBER_MCP_TOOL.STOP_AGENT, arguments: input }),
+            ),
+            decodeAnswer,
+          ),
+      );
+
+      expect(listed).toEqual({
+        type: "object",
+        properties: { agentId: { type: "string", description: expect.any(String) } },
+        required: ["agentId"],
+      });
+
+      const refusedFor = `Input validation error: Invalid arguments for tool ${MEMBER_MCP_TOOL.STOP_AGENT}: `;
+
+      expect(refusals).toEqual([
+        {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `${refusedFor}agentId: Expected a value with a length of at most 36`,
+            },
+          ],
+        },
+        {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `${refusedFor}agentId: Expected a value with a length of at least 1`,
+            },
+          ],
+        },
+        {
+          isError: true,
+          content: [{ type: "text", text: `${refusedFor}extra: Expected no excess property` }],
+        },
+      ]);
+    }),
+);
+
+it.effect(
   "a member's thread reply, ask answer, and description edit through an outside app record that app's client, and the same writes from the desktop app record none",
   () =>
     Effect.gen(function* () {
@@ -278,6 +498,7 @@ it.effect(
         const agent = yield* openTaskAgent(member.userId, workspace, task.id);
 
         return {
+          workspace,
           taskId: task.id,
           asked: yield* openInboxItem(member.userId, workspace, task.id, agent, true),
           replied: yield* openInboxItem(member.userId, workspace, task.id, agent, false),
@@ -299,6 +520,23 @@ it.effect(
 
       const { client } = yield* connected(fetch, token, REVISION.MODERN);
 
+      const waitingOf = () =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(
+            await client.callTool({
+              name: MEMBER_MCP_TOOL.READ_INBOX,
+              arguments: { workspace: `workspace-${rows.workspace}`, settled: true },
+            }),
+          );
+
+          return decodeInbox(JSON.parse(answer.content[0].text))
+            .threads.map((thread) => decodeHeader(thread))
+            .filter(({ id }) => id === rows.asked)
+            .map(({ status, waitsOnMember }) => ({ status, waitsOnMember }));
+        });
+
+      const asking = yield* waitingOf();
+
       const answers = yield* Effect.forEach(
         [
           [MEMBER_MCP_TOOL.REPLY_TO_THREAD, { threadId: rows.replied, text: "Ship it." }],
@@ -317,6 +555,8 @@ it.effect(
             decodeAnswer(await client.callTool({ name, arguments: args })),
           ),
       );
+
+      const answered = yield* waitingOf();
 
       yield* Effect.promise(() => client.close());
 
@@ -348,11 +588,146 @@ it.effect(
 
       expect(answers.filter((answer) => answer.isError === true)).toEqual([]);
       expect(read).toEqual({ messages: [app, app], revisions: [undefined, app] });
+      expect({ asking, answered }).toEqual({
+        asking: [{ status: INBOX_STATUS.OPEN, waitsOnMember: true }],
+        answered: [{ status: INBOX_STATUS.ANSWERED, waitsOnMember: false }],
+      });
     }),
 );
 
 it.effect(
-  "a member with several workspaces lists the one a list names, reads their own tasks, agents, and inbox, and reads, answers, or changes nothing of a workspace they are not in, an agent's pull request among it",
+  "comment_on_description on a task whose description is empty is refused, pointing to edit_description",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const taskId = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+
+        return (yield* createTask(member.userId, { organizationId: workspace, name: "Skis" })).id;
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const answer = yield* Effect.promise(async () =>
+        decodeAnswer(
+          await client.callTool({
+            name: MEMBER_MCP_TOOL.COMMENT_ON_DESCRIPTION,
+            arguments: { taskId, quote: "Skis", words: "Pack avalanche gear." },
+          }),
+        ),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      const threads = yield* readDescriptionCommentThreads(member.userId, taskId).pipe(
+        Effect.provide(services),
+      );
+
+      expect(JSON.parse(answer.content[0].text)).toEqual({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: expect.stringMatching(
+          new RegExp(`description is empty.*${MEMBER_MCP_TOOL.EDIT_DESCRIPTION}`, "u"),
+        ),
+      });
+      expect(Option.getOrThrow(threads)).toEqual([]);
+    }),
+);
+
+it.effect(
+  "read_inbox names a member's answer by its writer, and an answer whose writer no longer stands as someone",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+        const agent = yield* openTaskAgent(member.userId, workspace, task.id);
+
+        return {
+          workspace,
+          asked: yield* openInboxItem(member.userId, workspace, task.id, agent, true),
+        };
+      }).pipe(Effect.provide(services));
+
+      const askId = yield* readInboxItem(member.userId, rows.asked).pipe(
+        Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
+        Effect.provide(services),
+      );
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const writersOf = () =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(
+            await client.callTool({
+              name: MEMBER_MCP_TOOL.READ_INBOX,
+              arguments: { workspace: `workspace-${rows.workspace}`, threadId: rows.asked },
+            }),
+          );
+
+          return decodeThreadRead(JSON.parse(answer.content[0].text))
+            .thread.messages.map(({ from }) => from)
+            .toSorted();
+        });
+
+      yield* Effect.promise(() =>
+        client.callTool({
+          name: MEMBER_MCP_TOOL.ANSWER_ASK,
+          arguments: {
+            threadId: rows.asked,
+            askId,
+            answer: { reply: INBOX_REPLY.CHOSE, choices: ["Approve"] },
+          },
+        }),
+      );
+
+      const named = yield* writersOf();
+
+      yield* Effect.flatMap(Database, (db) =>
+        db
+          .update(inboxMessage)
+          .set({ userId: null })
+          .where(
+            and(
+              eq(inboxMessage.itemId, rows.asked),
+              eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+            ),
+          ),
+      ).pipe(Effect.provide(services));
+
+      const unnamed = yield* writersOf();
+
+      yield* Effect.promise(() => client.close());
+
+      expect({ named, unnamed }).toEqual({
+        named: ["agent", "you"],
+        unnamed: ["agent", "someone"],
+      });
+    }),
+);
+
+it.effect(
+  "a member with several workspaces lists the one a list names, or every one of theirs where a list of agents or tasks, or the inbox, names none, reads their own tasks, agents, and inbox, and reads, answers, or changes nothing of a workspace they are not in, an agent's pull request among it",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* standing;
@@ -369,9 +744,14 @@ it.effect(
           name: "Seat billing",
         });
 
-        const strangerTask = yield* createTask(stranger.userId, {
+        yield* createTask(stranger.userId, {
           organizationId: elsewhere,
           name: "A stranger's task",
+        });
+
+        const strangerTask = yield* createTask(stranger.userId, {
+          organizationId: elsewhere,
+          name: "Another stranger's task",
         });
 
         const ownAgent = yield* openTaskAgent(member.userId, own, ownTask.id);
@@ -420,10 +800,34 @@ it.effect(
 
       const slugOf = (workspaceId: string) => `workspace-${workspaceId}`;
 
+      const unzoned = yield* call(MEMBER_MCP_TOOL.LIST_WORKSPACES, {});
+
+      yield* Effect.all([
+        writeAccountTimeZone(member.userId, "America/Los_Angeles"),
+        writeAccountTimeZone(stranger.userId, "Asia/Tokyo"),
+      ]).pipe(Effect.provide(services));
+
+      const listed = yield* call(MEMBER_MCP_TOOL.LIST_WORKSPACES, {});
       const unnamed = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { workspace: "nowhere" });
       const tasks = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { workspace: slugOf(rows.own) });
       const agents = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { workspace: slugOf(rows.own) });
+      const everywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, {});
+      const pagedEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { offset: 20 });
+      const idleEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { status: ["completed"] });
+      const busyEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { status: ["running"] });
+      const tasksEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, {});
+      const tasksPagedEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { offset: 20 });
+
+      const openTasksEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, {
+        status: [TASK_STATUS.BACKLOG, TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS],
+        nameContains: "billing",
+      });
+
+      const partWordEverywhere = yield* call(MEMBER_MCP_TOOL.LIST_TASKS, { nameContains: "bill" });
       const inbox = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { workspace: slugOf(rows.own) });
+      const inboxEverywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, {});
+      const pagedInboxEverywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { offset: 20 });
+      const ownThreadAnywhere = yield* call(MEMBER_MCP_TOOL.READ_INBOX, { threadId: rows.ownItem });
 
       const strangers = yield* Effect.forEach(
         [
@@ -435,6 +839,15 @@ it.effect(
           [MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT, { agentId: rows.strangerAgent }],
           [MEMBER_MCP_TOOL.WAIT_FOR_AGENT, { agentId: rows.strangerAgent }],
           [MEMBER_MCP_TOOL.READ_INBOX, { workspace: slugOf(rows.elsewhere) }],
+          [
+            MEMBER_MCP_TOOL.READ_INBOX,
+            { workspace: slugOf(rows.elsewhere), threadId: rows.strangerItem },
+          ],
+          [
+            MEMBER_MCP_TOOL.READ_INBOX,
+            { workspace: slugOf(rows.own), threadId: rows.strangerItem },
+          ],
+          [MEMBER_MCP_TOOL.READ_INBOX, { threadId: rows.strangerItem }],
           [
             MEMBER_MCP_TOOL.ANSWER_ASK,
             {
@@ -518,6 +931,17 @@ it.effect(
       const ended = yield* later({ filter: LATER_FILTER.COMPLETED });
       yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: false });
       const unsaved = yield* later();
+      const idle = yield* call(MEMBER_MCP_TOOL.READ_AGENT_CHANGES, { agentId: rows.ownAgent });
+
+      yield* Effect.gen(function* () {
+        const { conversationId } = Option.getOrThrow(
+          yield* readAgent(member.userId, rows.ownAgent),
+        );
+
+        yield* openRunningTurn({ userId: member.userId, conversationId }, []);
+      }).pipe(Effect.provide(services));
+
+      const midTurn = yield* call(MEMBER_MCP_TOOL.READ_AGENT_CHANGES, { agentId: rows.ownAgent });
 
       yield* Effect.promise(() => client.close());
 
@@ -545,6 +969,29 @@ it.effect(
       );
       assert.deepEqual(unsaved.items, []);
 
+      const { member: named, workspaces } = decodeWorkspaces(JSON.parse(listed.text));
+
+      assert.deepEqual(
+        [named.userId, assigneeIdOf(named.mention)],
+        [member.userId, member.userId],
+        "list_workspaces names the member by an id and a mention link a filter reads as them",
+      );
+      expect(
+        [unzoned, listed].map(({ text }) => decodeWorkspaces(JSON.parse(text)).member.timeZone),
+        "list_workspaces gives the zone Vespin keeps for the member, and none where it keeps none",
+      ).toEqual([undefined, "America/Los_Angeles"]);
+      assert.deepEqual(
+        workspaces.map(({ id }) => id).toSorted(),
+        [rows.own, rows.second].toSorted(),
+      );
+
+      for (const read of [tasks, agents, ...owns]) {
+        assert.ok(
+          !read.text.includes('"isYourTask"') && !read.text.includes('"onYourTask"'),
+          `a member, who works on no task, is never told whether one is theirs: ${read.text}`,
+        );
+      }
+
       assert.equal(unnamed.refused, true);
       assert.ok(
         unnamed.text.includes(slugOf(rows.own)) && unnamed.text.includes(slugOf(rows.second)),
@@ -561,6 +1008,88 @@ it.effect(
       assert.deepEqual(
         decodeInbox(JSON.parse(inbox.text)).threads.map(({ id }) => id),
         [rows.ownItem],
+      );
+      assert.deepEqual(
+        decodeAgentGroups(JSON.parse(everywhere.text))
+          .workspaces.map(({ workspace, agents }) => [workspace.id, agents.map(({ id }) => id)])
+          .toSorted(),
+        [
+          [rows.own, [rows.ownAgent]],
+          [rows.second, []],
+        ].toSorted(),
+        "a list naming no workspace answers each of the member's workspaces, and only theirs",
+      );
+      assert.ok(
+        !everywhere.text.includes(rows.elsewhere) && !everywhere.text.includes(rows.strangerAgent),
+      );
+      assert.equal(pagedEverywhere.refused, true, pagedEverywhere.text);
+      expect(
+        decodeTaskGroups(JSON.parse(tasksEverywhere.text))
+          .workspaces.map(({ workspace, tasks }) => [workspace.id, tasks.map(({ id }) => id)])
+          .toSorted(),
+      ).toEqual(
+        [
+          [rows.own, [rows.ownTask]],
+          [rows.second, []],
+        ].toSorted(),
+      );
+      expect(tasksEverywhere.text).not.toContain(rows.elsewhere);
+      expect(tasksEverywhere.text).not.toContain(rows.strangerTask);
+      expect(tasksPagedEverywhere.refused).toBe(true);
+      expect(
+        [openTasksEverywhere, partWordEverywhere].map((answer) =>
+          decodeTaskGroups(JSON.parse(answer.text))
+            .workspaces.map(({ workspace, tasks }) => [workspace.id, tasks.map(({ id }) => id)])
+            .toSorted(),
+        ),
+      ).toEqual([
+        [
+          [rows.own, [rows.ownTask]],
+          [rows.second, []],
+        ].toSorted(),
+        [
+          [rows.own, []],
+          [rows.second, []],
+        ].toSorted(),
+      ]);
+      expect(
+        decodeInboxGroups(JSON.parse(inboxEverywhere.text))
+          .workspaces.map(({ workspace, threads }) => [workspace.id, threads.map(({ id }) => id)])
+          .toSorted(),
+        "an inbox read naming no workspace answers each of the member's workspaces, and only theirs",
+      ).toEqual(
+        [
+          [rows.own, [rows.ownItem]],
+          [rows.second, []],
+        ].toSorted(),
+      );
+      expect(inboxEverywhere.text).not.toContain(rows.elsewhere);
+      expect(inboxEverywhere.text).not.toContain(rows.strangerItem);
+      expect(pagedInboxEverywhere.refused, pagedInboxEverywhere.text).toBe(true);
+      expect(
+        decodeThreadRead(JSON.parse(ownThreadAnywhere.text)).thread.id,
+        "a thread read naming no workspace finds the thread in the member's own workspace",
+      ).toBe(rows.ownItem);
+
+      const groupIds = (answer: typeof idleEverywhere) =>
+        decodeAgentGroups(JSON.parse(answer.text))
+          .workspaces.map(({ workspace, agents }) => [workspace.id, agents.map(({ id }) => id)])
+          .toSorted();
+
+      assert.deepEqual(
+        groupIds(idleEverywhere),
+        [
+          [rows.own, [rows.ownAgent]],
+          [rows.second, []],
+        ].toSorted(),
+        "a status list naming no workspace narrows each workspace's own list",
+      );
+      assert.deepEqual(
+        groupIds(busyEverywhere),
+        [
+          [rows.own, []],
+          [rows.second, []],
+        ].toSorted(),
       );
 
       for (const refused of strangers) {
@@ -587,6 +1116,435 @@ it.effect(
       );
 
       assert.deepEqual(after, strangerAsk);
+
+      expect(Object.keys(JSON.parse(idle.text))).not.toContain("notPushedYet");
+      expect(JSON.parse(midTurn.text)).toMatchObject({
+        branch: null,
+        pullRequest: null,
+        notPushedYet: expect.stringContaining("mid-turn"),
+      });
+    }),
+);
+
+const decodeKeyPrefixes = Schema.decodeUnknownSync(
+  Schema.Struct({ workspaces: Schema.Array(Schema.Struct({ keyPrefix: Schema.String })) }),
+);
+
+const decodeReadTask = Schema.decodeUnknownSync(
+  Schema.Struct({ task: Schema.Struct({ id: Schema.String }) }),
+);
+
+it.effect(
+  "list_workspaces names each workspace's key prefix, and a task key without a workspace reads and lists in whichever of the member's workspaces its prefix names, and never in a stranger's of that prefix",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+      const stranger = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const named = (ownerId: string, name: string) =>
+          Effect.tap(openWorkspace(ownerId), (id) =>
+            Database.use((db) =>
+              db.update(organization).set({ name }).where(eq(organization.id, id)),
+            ),
+          );
+
+        const acme = yield* named(member.userId, "Acme Labs");
+        const zephyr = yield* named(member.userId, "Zephyr");
+        const elsewhere = yield* named(stranger.userId, "Zephyr");
+        yield* createTask(member.userId, { organizationId: acme, name: "Seat billing" });
+        const task = yield* createTask(member.userId, { organizationId: zephyr, name: "Ledger" });
+
+        yield* createTask(stranger.userId, {
+          organizationId: elsewhere,
+          name: "A stranger's task",
+        });
+
+        const strangerTask = yield* createTask(stranger.userId, {
+          organizationId: elsewhere,
+          name: "Another stranger's task",
+        });
+
+        return {
+          task: task.id,
+          number: task.number,
+          agent: yield* openTaskAgent(member.userId, zephyr, task.id),
+          strangerNumber: strangerTask.number,
+        };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return { refused: answer.isError === true, text: answer.content[0].text };
+        });
+
+      const listed = yield* call(MEMBER_MCP_TOOL.LIST_WORKSPACES, {});
+      const read = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: `zeph-${rows.number}` });
+      const agents = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, { taskId: `ZEPH-${rows.number}` });
+      const unprefixed = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: `${rows.number}` });
+      const unknown = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: "NOPE-1" });
+
+      const unheld = yield* call(MEMBER_MCP_TOOL.LIST_AGENTS, {
+        taskId: `ZEPH-${rows.strangerNumber}`,
+      });
+
+      yield* Effect.promise(() => client.close());
+
+      expect(
+        decodeKeyPrefixes(JSON.parse(listed.text))
+          .workspaces.map(({ keyPrefix }) => keyPrefix)
+          .toSorted(),
+      ).toEqual(["AL", "ZEPH"]);
+      expect(read.refused, read.text).toBe(false);
+      expect(decodeReadTask(JSON.parse(read.text)).task.id).toBe(rows.task);
+      expect(agents.refused, agents.text).toBe(false);
+      expect(decodeAgents(JSON.parse(agents.text)).agents.map(({ id }) => id)).toEqual([
+        rows.agent,
+      ]);
+      expect(unprefixed.refused).toBe(true);
+      expect(unknown.refused).toBe(true);
+      expect(unknown.text).toContain(MEMBER_MCP_TOOL.LIST_WORKSPACES);
+      expect(unknown.text).toContain("ZEPH-");
+      expect(rows.strangerNumber).not.toBe(rows.number);
+      expect(unheld.refused).toBe(true);
+    }),
+);
+
+const decodePersonalMarks = Schema.decodeUnknownSync(
+  Schema.Struct({
+    workspaces: Schema.Array(
+      Schema.Struct({ id: Schema.String, personal: Schema.optionalKey(Schema.Boolean) }),
+    ),
+  }),
+);
+
+it.effect(
+  "list_workspaces marks the member's own personal workspace as personal, and neither a team workspace nor another member's personal workspace they belong to",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+      const stranger = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const seams = yield* fakeWorkspaceSeams;
+        const mine = Option.getOrThrow(yield* ensurePersonalWorkspace(member.userId, seams));
+        const theirs = Option.getOrThrow(yield* ensurePersonalWorkspace(stranger.userId, seams));
+        const team = yield* openWorkspace(member.userId);
+        yield* joinWorkspace(theirs, member.userId);
+
+        return { mine, theirs, team };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const answer = decodeAnswer(
+        yield* Effect.promise(() =>
+          client.callTool({ name: MEMBER_MCP_TOOL.LIST_WORKSPACES, arguments: {} }),
+        ),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      expect(
+        decodePersonalMarks(JSON.parse(answer.content[0].text))
+          .workspaces.map(({ id, personal }) => [id, personal])
+          .toSorted(),
+      ).toEqual(
+        [
+          [rows.mine, true],
+          [rows.theirs, undefined],
+          [rows.team, undefined],
+        ].toSorted(),
+      );
+    }),
+);
+
+const RELAY_INSTALLATION: InstallationFixture = {
+  id: 7101,
+  login: "acme",
+  repositories: [
+    { owner: "acme", name: "relay" },
+    { owner: "acme", name: "shared" },
+  ],
+};
+
+const OTHER_ACME_INSTALLATION: InstallationFixture = {
+  id: 7102,
+  login: "acme",
+  repositories: [
+    { owner: "acme", name: "other" },
+    { owner: "acme", name: "shared" },
+  ],
+};
+
+const ZEPH_INSTALLATION: InstallationFixture = {
+  id: 7103,
+  login: "zeph",
+  repositories: [{ owner: "zeph", name: "ledger" }],
+};
+
+const STRANGER_ZEPH_INSTALLATION: InstallationFixture = {
+  id: 7104,
+  login: "zeph",
+  repositories: [{ owner: "zeph", name: "ledger" }],
+};
+
+it.effect(
+  "a pull request named by its repository without a workspace reads in whichever of the member's workspaces reaches that repository, never a stranger's, and is refused naming the member's workspaces where several or none hold it",
+  () =>
+    Effect.gen(function* () {
+      const github = githubReaching([
+        RELAY_INSTALLATION,
+        OTHER_ACME_INSTALLATION,
+        ZEPH_INSTALLATION,
+        STRANGER_ZEPH_INSTALLATION,
+      ]);
+
+      const { auth, fetch, services } = yield* memberMcpStanding({ github: github.layer });
+      const member = yield* Effect.promise(() => signUp(auth));
+      const stranger = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const installed = (ownerId: string, installation: InstallationFixture) =>
+          Effect.tap(openWorkspace(ownerId), (id) => connectWorkspaceGitHub(id, installation));
+
+        return {
+          relay: yield* installed(member.userId, RELAY_INSTALLATION),
+          other: yield* installed(member.userId, OTHER_ACME_INSTALLATION),
+          zeph: yield* installed(member.userId, ZEPH_INSTALLATION),
+          elsewhere: yield* installed(stranger.userId, STRANGER_ZEPH_INSTALLATION),
+        };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const before = github.sent.length;
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          const mintedOn = github.sent
+            .slice(before)
+            .filter(handedRepositoryMint)
+            .map(({ url }) => url);
+
+          return { refused: answer.isError === true, text: answer.content[0].text, mintedOn };
+        });
+
+      const relay = yield* call(MEMBER_MCP_TOOL.READ_PULL_REQUEST, {
+        repository: "acme/relay",
+        number: 7,
+      });
+
+      const other = yield* call(MEMBER_MCP_TOOL.READ_PULL_REQUEST, {
+        repository: "acme/other",
+        number: 7,
+      });
+
+      const ledger = yield* call(MEMBER_MCP_TOOL.READ_GITHUB_ISSUE, {
+        repository: "zeph/ledger",
+        number: 7,
+      });
+
+      const shared = yield* call(MEMBER_MCP_TOOL.READ_PULL_REQUEST, {
+        repository: "acme/shared",
+        number: 7,
+      });
+
+      const unheld = yield* call(MEMBER_MCP_TOOL.READ_PULL_REQUEST, {
+        repository: "nobody/anything",
+        number: 7,
+      });
+
+      yield* Effect.promise(() => client.close());
+
+      const installationPath = (installation: InstallationFixture) =>
+        `/app/installations/${installation.id}/access_tokens`;
+
+      expect(relay.text).not.toContain(MEMBER_MCP_TOOL.LIST_WORKSPACES);
+      expect(relay.mintedOn).not.toHaveLength(0);
+      expect(
+        relay.mintedOn.every((url) => url.endsWith(installationPath(RELAY_INSTALLATION))),
+      ).toBe(true);
+      expect(other.mintedOn).not.toHaveLength(0);
+      expect(
+        other.mintedOn.every((url) => url.endsWith(installationPath(OTHER_ACME_INSTALLATION))),
+      ).toBe(true);
+      expect(ledger.refused, ledger.text).toBe(false);
+      expect(
+        ledger.mintedOn.every((url) => url.endsWith(installationPath(ZEPH_INSTALLATION))),
+      ).toBe(true);
+      expect(ledger.text).not.toContain(rows.elsewhere);
+      expect(shared.refused).toBe(true);
+      expect(shared.mintedOn).toHaveLength(0);
+      expect(shared.text).toContain(`workspace-${rows.relay}`);
+      expect(shared.text).toContain(`workspace-${rows.other}`);
+      expect(shared.text).not.toContain(`workspace-${rows.zeph}`);
+      expect(unheld.refused).toBe(true);
+      expect(unheld.text).toContain(MEMBER_MCP_TOOL.LIST_WORKSPACES);
+      expect(unheld.text).toContain(`workspace-${rows.zeph}`);
+      expect(unheld.text).not.toContain(rows.elsewhere);
+    }),
+);
+
+it.effect(
+  "read_inbox lists open threads one line each, the asks waiting on the member alone or the settled too when asked, a page at a time, and reads one thread whole, its messages paged to a bound",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+      const words = "w".repeat(7_000);
+
+      const rows = yield* Effect.gen(function* () {
+        const db = yield* Database;
+        const workspace = yield* openWorkspace(member.userId);
+        const second = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+        const agent = yield* openTaskAgent(member.userId, workspace, task.id);
+        yield* db.update(agentTable).set({ title: "Seat agent" }).where(eq(agentTable.id, agent));
+        const notice = () => openInboxItem(member.userId, workspace, task.id, agent, false);
+        const settling = yield* notice();
+        const notices = yield* Effect.forEach(Array.from({ length: 50 }), notice);
+        const asked = yield* openInboxItem(member.userId, workspace, task.id, agent, true);
+        const postedAt = (yield* Clock.currentTimeMillis) + 1_000;
+
+        const later = yield* db
+          .insert(inboxMessage)
+          .values(
+            Array.from({ length: 12 }, (_, at) => ({
+              itemId: asked,
+              author: INBOX_MESSAGE_AUTHOR.AGENT,
+              text: `${at} ${words}`,
+              createdAt: new Date(postedAt + at * 1_000),
+            })),
+          )
+          .returning({ id: inboxMessage.id });
+
+        return { workspace, second, settling, notices, asked, later: later.map(({ id }) => id) };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(
+            await client.callTool({ name: MEMBER_MCP_TOOL.READ_INBOX, arguments: args }),
+          );
+
+          return { refused: answer.isError === true, text: answer.content[0].text };
+        });
+
+      const slug = `workspace-${rows.workspace}`;
+
+      const listed = (args: ToolArguments) =>
+        Effect.map(call({ workspace: slug, ...args }), ({ text }) => decodeInbox(JSON.parse(text)));
+
+      yield* Effect.promise(() =>
+        client.callTool({
+          name: MEMBER_MCP_TOOL.CLOSE_THREAD,
+          arguments: { threadId: rows.settling, revision: 1 },
+        }),
+      );
+
+      const first = yield* listed({});
+      const next = yield* listed({ offset: first.nextOffset ?? 0 });
+      const waiting = yield* listed({ waitingOnMe: true });
+      const withSettled = yield* listed({ settled: true, offset: 50 });
+      const read = yield* call({ workspace: slug, threadId: rows.asked });
+      const page = decodeThreadRead(JSON.parse(read.text)).thread;
+      const before = page.older ?? "";
+
+      const older = decodeThreadRead(
+        JSON.parse((yield* call({ workspace: slug, threadId: rows.asked, before })).text),
+      ).thread;
+
+      const elsewhere = yield* call({
+        workspace: `workspace-${rows.second}`,
+        threadId: rows.asked,
+      });
+
+      const unthreaded = yield* call({ workspace: slug, before });
+
+      yield* Effect.promise(() => client.close());
+
+      const headers = first.threads.map((thread) => decodeHeader(thread));
+
+      expect(headers.length).toBe(50);
+      expect(first.nextOffset).toBe(50);
+      expect(headers[0]).toEqual({
+        id: rows.asked,
+        status: INBOX_STATUS.OPEN,
+        agentTitle: "Seat agent",
+        waitsOnMember: true,
+        ask: INBOX_ASK.DECIDE,
+      });
+      expect(first.threads.some((thread) => "thread" in thread || "messages" in thread)).toBe(
+        false,
+      );
+      expect(headers.slice(1).every(({ waitsOnMember }) => !waitsOnMember)).toBe(true);
+      expect(next.nextOffset).toBeUndefined();
+      expect(new Set([...first.threads, ...next.threads].map(({ id }) => id))).toEqual(
+        new Set([rows.asked, ...rows.notices]),
+      );
+      expect(waiting.threads.map(({ id }) => id)).toEqual([rows.asked]);
+      expect(withSettled.threads.map((thread) => decodeHeader(thread))).toEqual([
+        expect.objectContaining({ id: expect.any(String), status: INBOX_STATUS.OPEN }),
+        expect.objectContaining({
+          id: rows.settling,
+          status: INBOX_STATUS.CLOSED,
+          waitsOnMember: false,
+        }),
+      ]);
+
+      expect(read.text.length).toBeLessThan(70_000);
+      expect(page.askId).toBe(page.openAsk?.id);
+      expect(page.older).toBe(page.messages[0]?.id);
+      expect(page.messages.at(-1)?.id).toBe(rows.later.at(-1));
+      expect(older.openAsk).toBeUndefined();
+      expect(older.older).toBeUndefined();
+      expect([...older.messages, ...page.messages].map(({ id }) => id)).toEqual([
+        page.askId,
+        ...rows.later,
+      ]);
+      expect([elsewhere.refused, unthreaded.refused]).toEqual([true, true]);
     }),
 );
 
@@ -724,8 +1682,10 @@ it.effect(
             { agentId, change: { change: QUEUE_CHANGE.RESUME } },
           ],
           [MEMBER_MCP_TOOL.STOP_AGENT, { agentId }],
-          [MEMBER_MCP_TOOL.ARCHIVE_AGENT, { agentId, reason: "Planted." }],
-          [MEMBER_MCP_TOOL.UNARCHIVE_AGENT, { agentId }],
+          [MEMBER_MCP_TOOL.UPDATE_AGENT, { agentId, archived: true, reason: "Planted." }],
+          [MEMBER_MCP_TOOL.UPDATE_AGENT, { agentId, archived: false }],
+          [AGENT_TOOL.ARCHIVE_AGENT, { agentId, reason: "Planted." }],
+          [AGENT_TOOL.UNARCHIVE_AGENT, { agentId }],
           [MEMBER_MCP_TOOL.WAKE_AGENT, { agentId }],
           [MEMBER_MCP_TOOL.LIST_AGENT_PORTS, { agentId }],
           [MEMBER_MCP_TOOL.SHARE_AGENT_PORT, { agentId, port: 3000 }],
@@ -751,7 +1711,7 @@ it.effect(
           [MEMBER_MCP_TOOL.LIST_AUTOMATIONS, { workspace }],
           [MEMBER_MCP_TOOL.LIST_AUTOMATIONS, { automationId }],
           [
-            MEMBER_MCP_TOOL.CREATE_AUTOMATION,
+            MEMBER_MCP_TOOL.SAVE_AUTOMATION,
             {
               workspace,
               name: "Planted",
@@ -765,7 +1725,7 @@ it.effect(
               runsOn: { machine: "vercel" },
             },
           ],
-          [MEMBER_MCP_TOOL.UPDATE_AUTOMATION, { automationId, name: "Renamed" }],
+          [MEMBER_MCP_TOOL.SAVE_AUTOMATION, { automationId, name: "Renamed" }],
           [MEMBER_MCP_TOOL.RUN_AUTOMATION, { automationId }],
           [MEMBER_MCP_TOOL.DELETE_AUTOMATION, { automationId }],
           [MEMBER_MCP_TOOL.READ_SANDBOX_SETUP, { workspace }],
@@ -1224,7 +2184,7 @@ const decodePicturedAnswer = Schema.decodeUnknownSync(
 );
 
 it.effect(
-  "reading a task lists its pages with who showed them, and reading an agent or its transcript hands back the pictures it showed as image content, at most the bound, passing over one whose file is gone",
+  "reading a task lists its pages with who showed them, and reading an agent or its transcript hands back the pictures it showed as image content, at most the bound, passing over one whose file is gone, unless the read leaves them out",
   () =>
     Effect.gen(function* () {
       const blobs = memoryBlobStore();
@@ -1339,6 +2299,11 @@ it.effect(
       const task = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: rows.taskId });
       const agent = yield* call(MEMBER_MCP_TOOL.READ_AGENT, { agentId: rows.agentId });
 
+      const bare = yield* call(MEMBER_MCP_TOOL.READ_AGENT, {
+        agentId: rows.agentId,
+        includePictures: false,
+      });
+
       const transcript = yield* call(MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT, {
         agentId: rows.agentId,
       });
@@ -1356,6 +2321,10 @@ it.effect(
 
       const newest = rows.pictureIds.toReversed().slice(1, 1 + SHOWN_PICTURE_BOUNDS.MAX_PICTURES);
 
+      expect(bare.answer.status).toBe("accepted");
+      expect(bare.answer.pictures).toBeUndefined();
+      expect(bare.images).toEqual([]);
+
       for (const read of [agent, transcript]) {
         expect(read.answer.pictures.map((picture: { id: string }) => picture.id)).toEqual(newest);
         expect(read.images).toHaveLength(SHOWN_PICTURE_BOUNDS.MAX_PICTURES);
@@ -1365,5 +2334,483 @@ it.effect(
           mimeType: INBOX_IMAGE_TYPE.PNG,
         });
       }
+    }),
+);
+
+it.effect(
+  "a message queued behind a paused queue answers its id, which change_agent_queue edits and deletes it by without reading the agent",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* memberMcpStanding();
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const agentId = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+        const id = yield* openTaskAgent(member.userId, workspace, task.id);
+        yield* pauseAgentQueue(id, QUEUE_PAUSE.STOPPED);
+
+        return id;
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return JSON.parse(answer.content[0].text);
+        });
+
+      const queued = yield* call(MEMBER_MCP_TOOL.MESSAGE_AGENT, {
+        agentId,
+        text: "Seat the guests.",
+        queue: true,
+      });
+
+      const edited = yield* call(MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE, {
+        agentId,
+        change: { change: QUEUE_CHANGE.EDIT, messageId: queued.messageId, text: "Seat them." },
+      });
+
+      const deleted = yield* call(MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE, {
+        agentId,
+        change: { change: QUEUE_CHANGE.DELETE, messageId: queued.messageId },
+      });
+
+      yield* Effect.promise(() => client.close());
+
+      expect(queued).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        delivery: QUEUE_DELIVERY.QUEUED,
+        messageId: expect.any(String),
+        ahead: 0,
+      });
+
+      expect(edited).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        queue: { messages: [{ id: queued.messageId, text: "Seat them." }] },
+      });
+
+      expect(deleted).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        queue: { messages: [] },
+      });
+    }),
+);
+
+it.effect(
+  "a queue change that hands a message on answers a waitCursor, whose wait holds past the turn before it and answers the agent's reply",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* memberMcpStanding();
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const agent = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+        const id = yield* openTaskAgent(member.userId, workspace, task.id);
+        const opened = Option.getOrThrow(yield* readAgent(member.userId, id));
+        const now = yield* Clock.currentTimeMillis;
+        yield* endedAt(opened, RUN_STATUS.SUCCEEDED, now, "Read the floor plan.");
+        yield* pauseAgentQueue(id, QUEUE_PAUSE.STOPPED);
+
+        return opened;
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return JSON.parse(answer.content[0].text);
+        });
+
+      const queued = yield* call(MEMBER_MCP_TOOL.MESSAGE_AGENT, {
+        agentId: agent.id,
+        text: "Seat the guests.",
+        queue: true,
+      });
+
+      const edited = yield* call(MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE, {
+        agentId: agent.id,
+        change: { change: QUEUE_CHANGE.EDIT, messageId: queued.messageId, text: "Seat them." },
+      });
+
+      const resumed = yield* call(MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE, {
+        agentId: agent.id,
+        change: { change: QUEUE_CHANGE.RESUME },
+      });
+
+      const waitOn = () =>
+        call(MEMBER_MCP_TOOL.WAIT_FOR_AGENT, { agentId: agent.id, cursor: resumed.waitCursor });
+
+      const held = yield* Effect.forkChild(waitOn());
+
+      const before = yield* TestClock.adjust("10 seconds").pipe(
+        Effect.andThen(Effect.sync(() => held.pollUnsafe() !== undefined)),
+        Effect.repeat({ until: (done) => done }),
+        Effect.andThen(Fiber.join(held)),
+      );
+
+      const now = yield* Clock.currentTimeMillis;
+
+      yield* endedAt(agent, RUN_STATUS.SUCCEEDED, now, "Seated them by the window.").pipe(
+        Effect.provide(services),
+      );
+
+      const replied = yield* waitOn();
+
+      yield* Effect.promise(() => client.close());
+
+      expect(edited).not.toHaveProperty("waitCursor");
+      expect(resumed).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        waitCursor: expect.any(String),
+      });
+      expect(before).toMatchObject({ outcome: AGENT_WAIT_OUTCOME.STILL_WORKING });
+      expect(replied).toMatchObject({
+        outcome: AGENT_WAIT_OUTCOME.ENDED,
+        latest: "Said: Seated them by the window.",
+      });
+    }),
+);
+
+it.effect(
+  "a message queued to an idle agent answers a waitCursor whose wait answers the agent's reply, and one held behind its turn answers none",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* memberMcpStanding();
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const agent = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+
+        const started = yield* createAgent(member.userId, {
+          taskId: task.id,
+          descriptionSnapshot: null,
+          repository: null,
+          prompt: null,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const opened = Option.getOrThrow(started).agent;
+        const now = yield* Clock.currentTimeMillis;
+        yield* endedAt(opened, RUN_STATUS.SUCCEEDED, now, "Read the floor plan.");
+
+        return opened;
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return JSON.parse(answer.content[0].text);
+        });
+
+      yield* TestClock.adjust("1 second");
+
+      const handedOn = yield* call(MEMBER_MCP_TOOL.MESSAGE_AGENT, {
+        agentId: agent.id,
+        text: "Seat the guests.",
+        queue: true,
+      });
+
+      const waitOn = () =>
+        call(MEMBER_MCP_TOOL.WAIT_FOR_AGENT, { agentId: agent.id, cursor: handedOn.waitCursor });
+
+      const waiting = yield* Effect.forkChild(waitOn());
+
+      const before = yield* TestClock.adjust("10 seconds").pipe(
+        Effect.andThen(Effect.sync(() => waiting.pollUnsafe() !== undefined)),
+        Effect.repeat({ until: (done) => done }),
+        Effect.andThen(Fiber.join(waiting)),
+      );
+
+      const held = yield* call(MEMBER_MCP_TOOL.MESSAGE_AGENT, {
+        agentId: agent.id,
+        text: "Then set the tables.",
+        queue: true,
+      });
+
+      const now = yield* Clock.currentTimeMillis;
+
+      yield* endedAt(agent, RUN_STATUS.SUCCEEDED, now, "Seated them by the window.").pipe(
+        Effect.provide(services),
+      );
+
+      const replied = yield* waitOn();
+
+      yield* Effect.promise(() => client.close());
+
+      expect(handedOn).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        delivery: QUEUE_DELIVERY.HANDED_ON,
+        waitCursor: expect.any(String),
+      });
+      expect(held).toMatchObject({ delivery: QUEUE_DELIVERY.QUEUED, ahead: 0 });
+      expect(held).not.toHaveProperty("waitCursor");
+      expect(before).toMatchObject({ outcome: AGENT_WAIT_OUTCOME.STILL_WORKING });
+      expect(replied).toMatchObject({
+        outcome: AGENT_WAIT_OUTCOME.ENDED,
+        latest: "Said: Seated them by the window.",
+      });
+    }),
+);
+
+const RELAY_FILE = "export const seats = 3;\nexport const sent = 0;";
+
+const STRANGER_FILE = "export const strangerSecret = 1;";
+
+function repositoryFiles(sent: { readonly url: string }): Response | undefined {
+  const path = new URL(sent.url).pathname;
+  const [, owner, name, ...rest] = path.split("/").slice(1);
+  const at = rest.join("/");
+  const text = owner === "acme" && name === "relay" ? RELAY_FILE : STRANGER_FILE;
+
+  if (at === "git/ref/heads%2Fmain") {
+    return Response.json({ object: { type: "commit", sha: "c".repeat(40) } });
+  }
+
+  if (at.startsWith("git/trees/")) {
+    return Response.json({ tree: [{ path: `${owner}.ts`, type: "blob" }], truncated: false });
+  }
+
+  if (!at.startsWith("contents/")) return undefined;
+
+  return Response.json({
+    type: "file",
+    size: text.length,
+    encoding: "base64",
+    content: Buffer.from(text).toString("base64"),
+  });
+}
+
+it.effect(
+  "read_repository_file and list_repository_folder read a task's repository by taskId and never a stranger's task's, and read_task_file and list_task_folder, unlisted, still read it",
+  () =>
+    Effect.gen(function* () {
+      const github = githubReaching(
+        [RELAY_INSTALLATION, STRANGER_ZEPH_INSTALLATION],
+        undefined,
+        {},
+        repositoryFiles,
+      );
+
+      const { auth, fetch, services } = yield* memberMcpStanding({ github: github.layer });
+      const member = yield* Effect.promise(() => signUp(auth));
+      const stranger = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const installed = (ownerId: string, installation: InstallationFixture) =>
+          Effect.tap(openWorkspace(ownerId), (id) => connectWorkspaceGitHub(id, installation));
+
+        const own = yield* installed(member.userId, RELAY_INSTALLATION);
+        const elsewhere = yield* installed(stranger.userId, STRANGER_ZEPH_INSTALLATION);
+
+        const task = yield* createTask(member.userId, {
+          organizationId: own,
+          name: "Seats",
+          repository: "acme/relay",
+        });
+
+        const strangerTask = yield* createTask(stranger.userId, {
+          organizationId: elsewhere,
+          name: "Ledger",
+          repository: "zeph/ledger",
+        });
+
+        return { own, taskId: task.id, strangerTaskId: strangerTask.id };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return { refused: answer.isError === true, text: answer.content[0].text };
+        });
+
+      const file = { path: "src/invite.ts", ref: "main" };
+      const folder = { path: "src", ref: "main" };
+      const { taskId, strangerTaskId } = rows;
+
+      const read = yield* call(MEMBER_MCP_TOOL.READ_REPOSITORY_FILE, { taskId, ...file });
+      const listed = yield* call(MEMBER_MCP_TOOL.LIST_REPOSITORY_FOLDER, { taskId, ...folder });
+
+      const byRepository = yield* call(MEMBER_MCP_TOOL.READ_REPOSITORY_FILE, {
+        workspace: `workspace-${rows.own}`,
+        repository: "acme/relay",
+        ...file,
+      });
+
+      const both = yield* call(MEMBER_MCP_TOOL.READ_REPOSITORY_FILE, {
+        taskId,
+        repository: "acme/relay",
+        ...file,
+      });
+
+      const strangerRead = yield* call(MEMBER_MCP_TOOL.READ_REPOSITORY_FILE, {
+        taskId: strangerTaskId,
+        ...file,
+      });
+
+      const strangerListed = yield* call(MEMBER_MCP_TOOL.LIST_REPOSITORY_FOLDER, {
+        taskId: strangerTaskId,
+        ...folder,
+      });
+
+      const oldRead = yield* call("read_task_file", { taskId, ...file });
+      const oldListed = yield* call("list_task_folder", { taskId, ...folder });
+
+      const oldStrangerRead = yield* call("read_task_file", {
+        taskId: strangerTaskId,
+        ...file,
+      });
+
+      const { tools } = yield* Effect.promise(() => client.listTools());
+
+      yield* Effect.promise(() => client.close());
+
+      expect(read.refused, read.text).toBe(false);
+      expect(read.text).toContain("export const seats = 3;");
+      expect(listed.refused, listed.text).toBe(false);
+      expect(listed.text).toContain("acme.ts");
+      expect(byRepository.refused, byRepository.text).toBe(false);
+      expect(byRepository.text).toContain("export const seats = 3;");
+      expect(both.refused).toBe(true);
+
+      for (const answer of [strangerRead, strangerListed, oldStrangerRead]) {
+        expect(answer.refused).toBe(true);
+        expect(answer.text).not.toContain("strangerSecret");
+        expect(answer.text).not.toContain("zeph");
+        expect(answer.text).not.toContain(strangerTaskId);
+      }
+
+      expect(oldRead).toEqual(read);
+      expect(oldListed).toEqual(listed);
+
+      expect(tools.map((tool) => tool.name)).not.toContain("read_task_file");
+      expect(tools.map((tool) => tool.name)).not.toContain("list_task_folder");
+    }),
+);
+
+it.effect(
+  "update_agent archives an agent with archived: true and a reason and brings it back with archived: false, each alone, and archive_agent and unarchive_agent, unlisted, still do the same",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const agentId = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+
+        return yield* openTaskAgent(member.userId, workspace, task.id);
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return { refused: answer.isError === true, text: answer.content[0].text };
+        });
+
+      const archivedAt = Effect.map(
+        Effect.provide(readAgent(member.userId, agentId), services),
+        (agent) => Option.getOrThrow(agent).archivedAt,
+      );
+
+      const reason = "Its pull request merged.";
+      const update = MEMBER_MCP_TOOL.UPDATE_AGENT;
+
+      const withTitle = yield* call(update, { agentId, archived: true, reason, title: "Seats" });
+      const reasonless = yield* call(update, { agentId, archived: true });
+      const reasonOnUnarchive = yield* call(update, { agentId, archived: false, reason });
+      const beforeArchive = yield* archivedAt;
+      const archive = yield* call(update, { agentId, archived: true, reason });
+      const whileArchived = yield* archivedAt;
+      const unarchive = yield* call(update, { agentId, archived: false });
+      const afterUnarchive = yield* archivedAt;
+      const oldArchive = yield* call(AGENT_TOOL.ARCHIVE_AGENT, { agentId, reason });
+      const whileOldArchived = yield* archivedAt;
+      const oldUnarchive = yield* call(AGENT_TOOL.UNARCHIVE_AGENT, { agentId });
+      const afterOldUnarchive = yield* archivedAt;
+      const renamed = yield* call(update, { agentId, title: "Seats" });
+      const { tools } = yield* Effect.promise(() => client.listTools());
+
+      yield* Effect.promise(() => client.close());
+
+      expect(tools.map((tool) => tool.name)).not.toContain(AGENT_TOOL.ARCHIVE_AGENT);
+      expect(tools.map((tool) => tool.name)).not.toContain(AGENT_TOOL.UNARCHIVE_AGENT);
+      expect(withTitle.refused).toBe(true);
+      expect(reasonless.refused).toBe(true);
+      expect(reasonOnUnarchive.refused).toBe(true);
+      expect(beforeArchive).toBeNull();
+      expect(archive.refused, archive.text).toBe(false);
+      expect(archive.text).toContain('"archived":true');
+      expect(whileArchived).not.toBeNull();
+      expect(unarchive.refused, unarchive.text).toBe(false);
+      expect(unarchive.text).toContain('"archived":false');
+      expect(afterUnarchive).toBeNull();
+      expect(renamed.refused, renamed.text).toBe(false);
+      expect(renamed.text).toContain('"title":"Seats"');
+
+      expect(oldArchive.refused, oldArchive.text).toBe(false);
+      expect(oldArchive.text).toContain('"archived":true');
+      expect(whileOldArchived).not.toBeNull();
+      expect(oldUnarchive.refused, oldUnarchive.text).toBe(false);
+      expect(oldUnarchive.text).toContain('"archived":false');
+      expect(afterOldUnarchive).toBeNull();
     }),
 );

@@ -20,10 +20,13 @@ import {
   writeAgentRunnerRecord,
 } from "@repo/database/models/agent-runner-record";
 import {
+  forgetSessionSandboxCheckedOut,
   forgetSessionSandboxReadied,
+  recordSessionSandboxCheckedOut,
   recordSessionSandboxReadied,
   recordSessionSourceMissed,
   type SessionSandboxRunning,
+  sessionSandboxCheckedOut,
   sessionSandboxReadiedRunner,
 } from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
@@ -227,7 +230,7 @@ const STATE_SHARED_FILES = `${DRIVE_STATE_FOLDER}/shared`;
 const STATE_AGY_SESSIONS = `${DRIVE_STATE_FOLDER}/agy`;
 
 const STATE_FOLDERS_MADE = [
-  `if [ ! -d ${DRIVE_STATE_FOLDER} ]; then install -d -o "$(stat -c %u ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE})" -g "$(stat -c %g ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE})" -m 0775 ${DRIVE_STATE_FOLDER}; fi`,
+  `if [ ! -d ${DRIVE_STATE_FOLDER} ]; then install -d -o "$(stat -L -c %u ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE})" -g "$(stat -L -c %g ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE})" -m 0775 ${DRIVE_STATE_FOLDER}; fi`,
   `install -d -o ${AGENT_USER} -g ${AGENT_USER} -m 0755 ${STATE_SHARED_FILES}`,
   `install -d -o ${AGENT_USER} -g ${AGENT_USER} -m 0700 ${STATE_AGY_SESSIONS} ${AGY_FOLDER.SESSIONS.map((folder) => `${STATE_AGY_SESSIONS}/${folder}`).join(" ")}`,
   `[ -e ${SHARED_FILES_DIRECTORY} ] || [ -L ${SHARED_FILES_DIRECTORY} ] || ln -s ${STATE_SHARED_FILES} ${SHARED_FILES_DIRECTORY}`,
@@ -384,6 +387,30 @@ const READIED_UNFORGOTTEN = "the sandbox's readied runner could not be forgotten
 const readiedForgotten = (session: string, name: string) =>
   forgetSessionSandboxReadied(session, name).pipe(
     Effect.mapError(() => new SandboxUnavailable({ detail: READIED_UNFORGOTTEN })),
+  );
+
+const checkoutRecorded = (place: MachinePlace) =>
+  sessionSandboxCheckedOut(readiedPlaceOf(place)).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`A sandbox's finished checkout was not read: ${failure._tag}`),
+        false,
+      ),
+    ),
+  );
+
+const checkedOutRecorded = (running: SessionSandboxRunning) =>
+  recordSessionSandboxCheckedOut(running).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`A sandbox's finished checkout was not recorded: ${failure._tag}`),
+    ),
+  );
+
+const CHECKOUT_UNFORGOTTEN = "the sandbox's finished checkout could not be forgotten";
+
+const checkoutForgotten = (session: string, name: string) =>
+  forgetSessionSandboxCheckedOut(session, name).pipe(
+    Effect.mapError(() => new SandboxUnavailable({ detail: CHECKOUT_UNFORGOTTEN })),
   );
 
 const WORKING_FOLDER_MADE = `sudo ${AGENT_USER_SUDO.join(" ")} -- mkdir -p ${CODER.CHECKOUT_PATH}`;
@@ -1379,7 +1406,11 @@ function machineOver(
       );
     });
 
-  const identityAwaited = (opened: SandboxRunning, plan: AgentCheckoutPlan) =>
+  const identityAwaited = (
+    opened: SandboxRunning,
+    plan: AgentCheckoutPlan,
+    recorded: Effect.Effect<void>,
+  ) =>
     Effect.gen(function* () {
       const commandId = yield* api.start(opened, {
         command: "bash",
@@ -1396,11 +1427,13 @@ function machineOver(
         "A background checkout's identity",
         api.commandExit(opened, commandId, SETUP_RECORD_WAIT).pipe(
           Effect.flatMap((exit) =>
-            Predicate.isNumber(exit) && exit !== 0
-              ? Effect.logWarning(
-                  `A checkout cloned in the background was not handed its identity: it exited ${exit}`,
-                )
-              : Effect.void,
+            exit === 0
+              ? recorded
+              : Predicate.isNumber(exit)
+                ? Effect.logWarning(
+                    `A checkout cloned in the background was not handed its identity: it exited ${exit}`,
+                  )
+                : Effect.void,
           ),
           Effect.catch((failure) =>
             Effect.logDebug(`A background checkout's identity was not read: ${failure._tag}`),
@@ -1721,20 +1754,30 @@ function machineOver(
 
           const repositorySandbox = checkoutIn({ name, running });
 
+          const checkoutFinished = checkedOutRecorded({
+            sessionId: ask.session,
+            instanceId: name,
+            running,
+          }).pipe(Effect.provideContext(copyContext));
+
           const finishCheckout = checkedOut.pipe(
             Effect.andThen(copyStarted),
             Effect.andThen(
-              created
-                ? Effect.void
-                : readiedForgotten(ask.session, name).pipe(Effect.provideContext(copyContext)),
+              Effect.all(
+                [
+                  checkoutForgotten(ask.session, name),
+                  created ? Effect.void : readiedForgotten(ask.session, name),
+                ],
+                { discard: true },
+              ).pipe(Effect.provideContext(copyContext)),
             ),
             Effect.andThen(plan),
             Effect.flatMap((read) =>
               read === undefined
                 ? Effect.void
                 : cloning
-                  ? identityAwaited({ name, running }, read)
-                  : finishCheckoutWith(repositorySandbox, read),
+                  ? identityAwaited({ name, running }, read, checkoutFinished)
+                  : Effect.andThen(finishCheckoutWith(repositorySandbox, read), checkoutFinished),
             ),
           );
 
@@ -1831,9 +1874,17 @@ function machineOver(
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
       Effect.gen(function* () {
         if (!hasRepository(agent) && setUpDue) yield* openWorkingFolder(checkoutIn(place));
-        const restored = hasRepository(agent) && (yield* ownCheckoutRestored(place, target, agent));
+        const checkedOut = hasRepository(agent) && !setUpDue && (yield* checkoutRecorded(place));
+
+        if (hasRepository(agent) && !checkedOut)
+          yield* checkoutForgotten(place.session, place.name);
+
+        const restored =
+          hasRepository(agent) && !checkedOut && (yield* ownCheckoutRestored(place, target, agent));
 
         if (restored) yield* readiedForgotten(place.session, place.name);
+
+        if (hasRepository(agent) && !checkedOut) yield* checkedOutRecorded(readiedPlaceOf(place));
 
         if (restored || setUpDue) {
           yield* setUpAgain(agent, place, setup, yield* agentGitHubCredential(target, agent));

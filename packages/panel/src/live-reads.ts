@@ -341,8 +341,6 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.TASKS_FOLDER_FOLLOW, repositoryFolderOf(ids, meta)),
   [LIVE_READ.REPOSITORY_PATHS]: (_ids, meta) =>
     askAct(ACT_KIND.TASKS_PATHS_FOLLOW, repositoryPlaceIn(meta)),
-  [LIVE_READ.SLACK_CHANNELS]: ([workspaceId = ""]) =>
-    askAct(ACT_KIND.WORKSPACE_SLACK_CHANNELS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.TOKEN_REPOSITORIES]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: ([workspaceId = ""]) =>
@@ -465,7 +463,6 @@ const LIVE_QUERY_READS = [
   LIVE_READ.REPOSITORY_FILE,
   LIVE_READ.REPOSITORY_FOLDER,
   LIVE_READ.REPOSITORY_PATHS,
-  LIVE_READ.SLACK_CHANNELS,
   LIVE_READ.TOKEN_REPOSITORIES,
   LIVE_READ.WORKSPACE_SANDBOX_SETUP,
   LIVE_READ.WORKSPACE_SANDBOX_SIZE,
@@ -803,9 +800,6 @@ export const providerKeysQuery = (accountId: string | undefined) =>
 export const githubTokenQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.GITHUB_TOKEN, accountIds(accountId));
 
-export const allowedCommandsQuery = (accountId: string | undefined) =>
-  liveReadQuery(LIVE_READ.ALLOWED_COMMANDS, accountIds(accountId));
-
 export const hostsQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.HOSTS, accountIds(accountId));
 
@@ -1101,9 +1095,6 @@ export const repositoryPathsQuery = (place: RepositoryReadPlace | undefined) =>
 export const shownAgentQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.SHOWN_AGENTS, oneId(agentId));
 
-export const slackChannelsQuery = (workspaceId: string | undefined) =>
-  liveReadQuery(LIVE_READ.SLACK_CHANNELS, oneId(workspaceId));
-
 export const tokenRepositoriesQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.TOKEN_REPOSITORIES, oneId(workspaceId));
 
@@ -1139,8 +1130,6 @@ export const providerKeysRetryMutation = () => actMutation(ACT_KIND.PROVIDER_KEY
 
 export const githubTokenRetryMutation = () => actMutation(ACT_KIND.GITHUB_TOKEN_RETRY);
 
-export const allowedCommandsRetryMutation = () => actMutation(ACT_KIND.ALLOWED_COMMANDS_RETRY);
-
 export const hostsRetryMutation = () => actMutation(ACT_KIND.HOSTS_RETRY);
 
 export const machinesRetryMutation = () => actMutation(ACT_KIND.MACHINES_RETRY);
@@ -1150,9 +1139,6 @@ export const agentFollowersRetryMutation = () => actMutation(ACT_KIND.AGENTS_FOL
 export const agentTurnChangesRetryMutation = () => actMutation(ACT_KIND.AGENTS_TURN_CHANGES_RETRY);
 
 export const shownAgentRetryMutation = () => actMutation(ACT_KIND.AGENTS_SHOWN_RETRY);
-
-export const slackChannelsRetryMutation = () =>
-  actMutation(ACT_KIND.WORKSPACE_SLACK_CHANNELS_RETRY);
 
 export const personMachinesRetryMutation = () =>
   actMutation(ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY);

@@ -9,6 +9,7 @@ import {
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_INTRO } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
@@ -454,3 +455,18 @@ test.each([true, false])(
     ).toBe(developer);
   },
 );
+
+test("Edit instructions at the top of a Manager's chat opens the Manager's settings", async () => {
+  const { container } = await mountManagerPage();
+
+  const edit = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === MANAGER_CHAT_INTRO.EDIT,
+  );
+
+  act(() => edit?.click());
+  await settleFrames();
+
+  const dialog = document.querySelector('[role="dialog"]');
+
+  expect(dialog?.textContent).toContain(MANAGER.title);
+});

@@ -15,8 +15,10 @@ import {
   InlineRef,
   InlineRefFitScope,
   InlineRefStillScope,
+  InlineRefToneScope,
   OneLine,
   SubjectLine,
+  TEXT_TONE,
   TEXT_VARIANT,
   Text,
   UserIcon,
@@ -280,6 +282,21 @@ function InlineRefs(): React.JSX.Element {
             what should the expired invite page say?
           </Text>
         </InlineRefStillScope>
+      </CatalogSection>
+      <CatalogSection id="inline-ref-soft" title="In a soft preview line">
+        <InlineRefToneScope tone={INLINE_REF_TONE.SOFT}>
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.SOFT}>
+            3 steps left · Open the task{" "}
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              glyph={<DocumentIcon />}
+              kind="task"
+              label="Teammate invitations"
+              onPress={press}
+            />{" "}
+            for the provider's login
+          </Text>
+        </InlineRefToneScope>
       </CatalogSection>
       <CatalogSection id="inline-ref-subject" title="The subject of a line">
         <div className="catalog-column">

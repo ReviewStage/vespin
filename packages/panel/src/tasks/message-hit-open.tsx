@@ -33,6 +33,10 @@ export function useOpenMessageHit(
             : { taskId: opening.taskId, itemId: opening.itemId, opened: true },
         );
 
+        if (opening.messageId !== undefined) {
+          tasks.onRevealMessage({ itemId: opening.itemId, messageId: opening.messageId });
+        }
+
         return;
       case MESSAGE_HIT_OPENING.TASK:
         tasks.onSelect(opening.taskId);

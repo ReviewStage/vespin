@@ -42,11 +42,11 @@ import {
   agentToolRejected,
   answerableManagersOf,
   callerAgent,
-  callerTask,
   callerUserId,
   callerWorkspace,
   cutOnLine,
   FROM_MESSAGE_INPUT,
+  isYourTaskOf,
   NAME_WORDS,
   orStoreRefusal,
   repositoryRefusalWords,
@@ -190,7 +190,7 @@ export function runReadTask(
           repository: task.repository ?? null,
           startedBy: task.createdBy?.name ?? null,
           startedByUserId: task.createdBy?.userId ?? null,
-          isYourTask: task.id === callerTask(call.caller),
+          ...isYourTaskOf(call.caller, task.id),
           brief: brief ?? null,
           ...blocks,
           followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
@@ -228,8 +228,8 @@ export const CREATE_TASK_REFUSAL = {
     `the mention link ${AGENT_TOOL.LIST_TASKS} hands you, or leave it out for no one.`,
   NOT_MANAGER:
     "Not made: that manager is no unarchived Manager of the workspace, or names no agent; name " +
-    `one by the agent mention link ${AGENT_TOOL.LIST_AGENTS} or ${AGENT_TOOL.LIST_TASKS} hands ` +
-    "you, or null for none.",
+    `one by its id or agent mention link as ${AGENT_TOOL.LIST_AGENTS} or ` +
+    `${AGENT_TOOL.LIST_TASKS} hands you, or null for none.`,
   NO_PARENT: `Not made: no task of your workspace has that id to be its parent; ${AGENT_TOOL.LIST_TASKS} names them.`,
   PARENT_REPOSITORY:
     "Not made: a child task always works in its parent's repository; leave repository out to " +

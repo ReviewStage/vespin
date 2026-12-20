@@ -18,6 +18,7 @@
   --ui-color-ink-inverse: var(--ui-color-ground);
 
   --ui-color-code-text: light-dark(#1f2328, #e6edf3);
+  --ui-color-text-soft: light-dark(#666666, var(--geist-gray-700));
   --ui-color-fill-hover: var(--geist-gray-alpha-100);
   --ui-color-fill-selected: var(--geist-gray-alpha-300);
   --ui-color-fill-current: color-mix(in srgb, var(--ui-color-accent-text) 12%, transparent);
@@ -83,6 +84,7 @@
   --ui-color-ink-inverse: var(--ui-color-ground);
 
   --ui-color-code-text: #1f2328;
+  --ui-color-text-soft: #666666;
   --ui-color-fill-hover: var(--geist-gray-alpha-100);
   --ui-color-fill-selected: var(--geist-gray-alpha-300);
   --ui-color-fill-current: color-mix(in srgb, var(--ui-color-accent-text) 12%, transparent);
@@ -141,6 +143,7 @@
   --ui-color-ink-inverse: var(--ui-color-ground);
 
   --ui-color-code-text: #e6edf3;
+  --ui-color-text-soft: var(--geist-gray-700);
   --ui-color-fill-hover: var(--geist-gray-alpha-100);
   --ui-color-fill-selected: var(--geist-gray-alpha-300);
   --ui-color-fill-current: color-mix(in srgb, var(--ui-color-accent-text) 12%, transparent);

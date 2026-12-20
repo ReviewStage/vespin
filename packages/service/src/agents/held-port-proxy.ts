@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { withSessionClaim } from "@repo/database/models/session-claims";
 import type { SandboxError, SandboxRunning, SandboxService } from "@repo/sandbox";
-import { type Context, Effect, Predicate, Result } from "effect";
+import { type Context, Deferred, Effect, Exit, Predicate, Result } from "effect";
 import {
   openPortProxy,
   type PortProxy,
@@ -16,7 +16,14 @@ interface HeldProxy {
   readonly proxy: PortProxy;
 }
 
+interface OpeningProxy {
+  readonly running: string;
+  readonly result: Deferred.Deferred<PortProxy, SandboxError | PortProxyRefused>;
+}
+
 const held = new Map<string, HeldProxy>();
+
+const opening = new Map<string, OpeningProxy>();
 
 function standingProxy(running: SandboxRunning): PortProxy | undefined {
   const standing = held.get(running.name);
@@ -39,6 +46,8 @@ function keepProxy(running: SandboxRunning, proxy: PortProxy): void {
 export function droppedPortProxy(running: SandboxRunning): Effect.Effect<void> {
   return Effect.sync(() => {
     if (held.get(running.name)?.running === running.running) held.delete(running.name);
+
+    if (opening.get(running.name)?.running === running.running) opening.delete(running.name);
   });
 }
 
@@ -67,8 +76,38 @@ export function heldPortProxy(
 
     if (standing !== undefined) return Effect.succeed(standing);
 
-    return Effect.tap(openPortProxy(api, running, routeLocked), (proxy) =>
-      Effect.sync(() => keepProxy(running, proxy)),
+    const inFlight = opening.get(running.name);
+
+    if (inFlight?.running === running.running) {
+      return Deferred.await(inFlight.result);
+    }
+
+    const entry: OpeningProxy = {
+      running: running.running,
+      result: Deferred.makeUnsafe<PortProxy, SandboxError | PortProxyRefused>(),
+    };
+
+    opening.set(running.name, entry);
+
+    const settled = Effect.exit(openPortProxy(api, running, routeLocked)).pipe(
+      Effect.flatMap((exit) =>
+        Effect.gen(function* () {
+          const current = opening.get(running.name) === entry;
+
+          if (current) opening.delete(running.name);
+
+          if (current && Exit.isSuccess(exit)) keepProxy(running, exit.value);
+
+          yield* Deferred.done(entry.result, exit);
+        }),
+      ),
+    );
+
+    return Effect.uninterruptibleMask((restore) =>
+      Effect.andThen(
+        Effect.forkDetach(settled, { startImmediately: true }),
+        restore(Deferred.await(entry.result)),
+      ),
     );
   });
 }

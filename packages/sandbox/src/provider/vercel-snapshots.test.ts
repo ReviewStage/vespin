@@ -1,5 +1,11 @@
 import { it } from "@effect/vitest";
-import { APIError, Sandbox as VercelSandbox, Snapshot as VercelSnapshot } from "@vercel/sandbox";
+import {
+  APIError,
+  Drive,
+  DriveAPIError,
+  Sandbox as VercelSandbox,
+  Snapshot as VercelSnapshot,
+} from "@vercel/sandbox";
 import { Effect, Exit } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { VercelSnapshots } from "../vercel-snapshots.js";
@@ -174,4 +180,85 @@ it.effect(
 
       expect(Exit.isFailure(failed)).toBe(true);
     }).pipe(Effect.provide(vercelSnapshotsLayer)),
+);
+
+function driveOf(
+  name: string,
+  overrides?: { currentSessionId?: string; currentSandboxName?: string },
+) {
+  return new Drive({
+    drive: {
+      id: `drv_${name}`,
+      name,
+      projectId: "prj_1",
+      region: "iad1",
+      maxSizeBytes: 1_000_000,
+      createdAt: AT - 20_000,
+      updatedAt: AT - 10_000,
+      ...overrides,
+    },
+  });
+}
+
+it.effect("lists Vercel drives and deletes a drive idempotently", () =>
+  Effect.gen(function* () {
+    const listedDrive = driveOf("pv123456-agent-sandbox-1-drive");
+
+    const attachedDrive = driveOf("agent-sandbox-2-drive", {
+      currentSessionId: "sess_2",
+      currentSandboxName: "agent-sandbox-2",
+    });
+
+    // SAFETY: listDrives only calls .toArray() on the returned Paginator.
+    const drivePaginator = paginatorOf([listedDrive, attachedDrive]) as Awaited<
+      ReturnType<typeof Drive.list>
+    >;
+
+    const listDrivesSpy = vi.spyOn(Drive, "list").mockResolvedValue(drivePaginator);
+    const deleteMock = vi.spyOn(listedDrive, "delete").mockResolvedValue(undefined);
+    vi.spyOn(Drive, "get").mockResolvedValueOnce(listedDrive);
+
+    const snapshots = yield* VercelSnapshots;
+    const drives = yield* snapshots.listDrives();
+    yield* snapshots.deleteDrive(listedDrive.name);
+
+    expect(listDrivesSpy).toHaveBeenCalledWith(expect.objectContaining({ limit: VERCEL_MAX_PAGE }));
+    expect(drives).toEqual([
+      {
+        name: "pv123456-agent-sandbox-1-drive",
+        currentSessionId: undefined,
+        currentSandboxName: undefined,
+        createdAt: AT - 20_000,
+        updatedAt: AT - 10_000,
+      },
+      {
+        name: "agent-sandbox-2-drive",
+        currentSessionId: "sess_2",
+        currentSandboxName: "agent-sandbox-2",
+        createdAt: AT - 20_000,
+        updatedAt: AT - 10_000,
+      },
+    ]);
+    expect(deleteMock).toHaveBeenCalledTimes(1);
+
+    const notFound = new DriveAPIError(new Response("not found", { status: 404 }), {
+      message: "Status code 404 is not ok: not found",
+      text: "not found",
+    });
+
+    vi.spyOn(Drive, "get").mockRejectedValueOnce(notFound);
+    yield* snapshots.deleteDrive("already-gone-drive");
+
+    const attachedError = new DriveAPIError(new Response("drive_attached", { status: 409 }), {
+      message: "Status code 409 is not ok: drive_attached",
+      text: "drive_attached",
+    });
+
+    const busyDrive = driveOf("busy-drive");
+    vi.spyOn(busyDrive, "delete").mockRejectedValueOnce(attachedError);
+    vi.spyOn(Drive, "get").mockResolvedValueOnce(busyDrive);
+    const failed = yield* Effect.exit(snapshots.deleteDrive("busy-drive"));
+
+    expect(Exit.isFailure(failed)).toBe(true);
+  }).pipe(Effect.provide(vercelSnapshotsLayer)),
 );

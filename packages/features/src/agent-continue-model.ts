@@ -3,6 +3,7 @@ import {
   AGENT_FAILURE,
   AGENT_STATUS,
   type AgentFailure,
+  type AgentRuntime,
   type AgentStatus,
   type AgentSummary,
 } from "./agent-wire.js";
@@ -85,9 +86,10 @@ export function failedLineWords(
   failure: AgentFailure | undefined,
   starter: string | undefined,
   continuable: boolean,
+  runtime?: AgentRuntime,
 ): string {
   const words =
-    failure === undefined ? undefined : agentFailureWords(failure, starter, continuable);
+    failure === undefined ? undefined : agentFailureWords(failure, starter, continuable, runtime);
 
   return `Failed: ${words ?? FAILED_UNSAID}`;
 }

@@ -542,7 +542,7 @@ env:
 - takeScreenshot: pull-request-dequeue
 - tapOn:
     text: "Remove from queue"
-    below: "Remove from the merge queue?"
+    below: "Removing this pull request from the queue.*"
     index: 0
 - extendedWaitUntil:
     notVisible: "Queued #2"

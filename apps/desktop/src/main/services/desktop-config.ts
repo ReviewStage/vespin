@@ -10,6 +10,7 @@ interface DesktopLaunch {
   readonly profile: string;
   readonly captureMode: boolean;
   readonly fixtureMode: boolean;
+  readonly scenario?: string;
 }
 
 export interface DesktopConfig {

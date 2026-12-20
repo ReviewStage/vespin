@@ -2,7 +2,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
-import { COMPOSER_DRAFT_PUT_REFUSAL } from "@repo/features/composer-draft-sync";
+import { agentDraftPicksOf, COMPOSER_DRAFT_PUT_REFUSAL } from "@repo/features/composer-draft-sync";
 import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "@repo/features/composer-draft-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -12,7 +12,12 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 import { AppState } from "react-native";
-import { applyRemoteDraft, clearRemoteDraft, keptPictures } from "./agents/composer-drafts.js";
+import {
+  applyRemoteDraft,
+  applyRemotePicks,
+  clearRemoteDraft,
+  keptPictures,
+} from "./agents/composer-drafts.js";
 import { composerDraftSync, setComposerDraftRemoteHandlers } from "./composer-draft-sync.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
@@ -49,8 +54,10 @@ export function useComposerDraftsSync(signedIn: boolean): void {
 
   useEffect(() => {
     setComposerDraftRemoteHandlers({
-      onApplyAgent: (agentId, thread, text, files) =>
-        applyRemoteDraft(agentId, thread, text, files.map(heldPictureOf)),
+      onApplyAgent: (agentId, thread, text, files, row) => {
+        if (thread !== undefined) applyRemotePicks(agentId, thread, agentDraftPicksOf(row));
+        applyRemoteDraft(agentId, thread, text, files.map(heldPictureOf));
+      },
       onClearAgent: clearRemoteDraft,
       onApplyInbox: applyRemoteInboxDraft,
       onClearInbox: clearRemoteInboxDraft,

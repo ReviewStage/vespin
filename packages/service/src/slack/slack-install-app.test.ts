@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { workspaceSlackInstallation } from "@repo/database/models/slack-installation-store";
+import {
+  linkSlackInstallation,
+  slackMemberLookup,
+  slackMemberTokenSaved,
+  workspaceSlackInstallation,
+} from "@repo/database/models/slack-installation-store";
 import { user } from "@repo/database/schemas/auth";
 import {
   getTestDB,
@@ -31,6 +36,7 @@ import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { SlackApp, type SlackAppSettings, slackAppService } from "./slack-app.js";
 import { slackBotProcedures } from "./slack-bot-procedures.js";
 import { slackInstallApp } from "./slack-install-app.js";
+import { slackMemberTokenProcedures } from "./slack-member-token-procedures.js";
 
 const ORIGIN = "https://app.test";
 const CALLBACK = `${ORIGIN}${HOSTED_SERVICE_PATH.SLACK_OAUTH_CALLBACK}`;
@@ -53,12 +59,17 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: KEYS,
   titleAnthropicApiKey: undefined,
+  voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 const TEAM = { id: "T0TEAM", name: "Acme" };
 const CODE = "1234.5678.abcd";
 const BOT_TOKEN = "xoxb-test-token";
+const MEMBER_CODE = "9876.5432.dcba";
+const OTHER_TEAM_CODE = "1111.2222.eeee";
+const MEMBER_TOKEN = "xoxp-test-token";
 
 const CLIENT_BASIC = `Basic ${btoa(`${SETTINGS.clientId}:${Redacted.value(SETTINGS.clientSecret)}`)}`;
 
@@ -99,6 +110,31 @@ function slackApi() {
     const form = Object.fromEntries(new URLSearchParams(await new Response(init.body).text()));
     heard.push({ method, form });
     const bearer = new Headers(init.headers).get("authorization");
+
+    if (
+      method === "oauth.v2.access" &&
+      (form.code === MEMBER_CODE || form.code === OTHER_TEAM_CODE)
+    ) {
+      return Response.json({
+        ok: true,
+        app_id: "A0APP",
+        authed_user: {
+          id: "U0MEMBER",
+          scope: "chat:write,reactions:write",
+          access_token: MEMBER_TOKEN,
+          token_type: "user",
+        },
+        team: form.code === MEMBER_CODE ? TEAM : { id: "T0ELSE", name: "Elsewhere" },
+        enterprise: null,
+        is_enterprise_install: false,
+      });
+    }
+
+    if (method === "auth.revoke") {
+      return bearer === `Bearer ${MEMBER_TOKEN}`
+        ? Response.json({ ok: true, revoked: true })
+        : Response.json({ ok: false, error: "not_authed" });
+    }
 
     if (method === "oauth.v2.access") {
       const granted =
@@ -157,23 +193,24 @@ const standing = (settings: SlackAppSettings | undefined) =>
     yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
     const context = yield* Effect.context<never>().pipe(Effect.provide(services));
 
+    const resolveUserId = (incoming: Request) =>
+      Effect.succeed(
+        Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
+      );
+
     const procedures = hostedFetchAsClient({
-      workspaceSlackBot: slackBotProcedures({
-        resolveUserId: (incoming) =>
-          Effect.succeed(
-            Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
-          ),
-      }),
+      workspaceSlackBot: slackBotProcedures({ resolveUserId }),
+      slackMemberToken: slackMemberTokenProcedures({ resolveUserId }),
     });
 
     // SAFETY: the install yields the database, the Slack app, and the HTTP client alone, which is all a test provides of the web runtime's services.
     const webServices = context as Context.Context<WebServices>;
 
-    const install = (userId: string, workspaceId: string) =>
+    const begin = (path: string, userId: string, workspaceId: string) =>
       Effect.gen(function* () {
         const response = yield* Effect.promise(() =>
           procedures(
-            new Request(new URL(HOSTED_SERVICE_PATH.WORKSPACE_SLACK_BOT_INSTALL, ORIGIN), {
+            new Request(new URL(path, ORIGIN), {
               method: "POST",
               headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
               body: JSON.stringify({ workspaceId }),
@@ -192,6 +229,15 @@ const standing = (settings: SlackAppSettings | undefined) =>
         return { status: response.status, body, url, state: url?.searchParams.get("state") };
       });
 
+    const install = (userId: string, workspaceId: string) =>
+      begin(HOSTED_SERVICE_PATH.WORKSPACE_SLACK_BOT_INSTALL, userId, workspaceId);
+
+    const connect = (userId: string, workspaceId: string) =>
+      begin(HOSTED_SERVICE_PATH.SLACK_MEMBER_TOKEN_CONNECT, userId, workspaceId);
+
+    const disconnect = (userId: string, workspaceId: string) =>
+      begin(HOSTED_SERVICE_PATH.SLACK_MEMBER_TOKEN_DISCONNECT, userId, workspaceId);
+
     const returned = (query: Record<string, string>, signedIn?: string) =>
       Effect.gen(function* () {
         const response = yield* Effect.promise(() =>
@@ -208,6 +254,8 @@ const standing = (settings: SlackAppSettings | undefined) =>
     return {
       slack,
       install,
+      connect,
+      disconnect,
       returned,
     };
   });
@@ -285,5 +333,79 @@ it.layer(getTestDB())("Add to Slack", (it) => {
       assert.deepEqual(group.slack.heard, []);
       assert.equal(Option.isNone(yield* workspaceSlackInstallation(workspaceId)), true);
     }),
+  );
+
+  it.effect(
+    "any member connects their own Slack account for the workspace's team, and disconnecting revokes it, while a grant for another team or from another browser keeps nothing",
+    () =>
+      Effect.gen(function* () {
+        const group = yield* standing(SETTINGS);
+        const { owner, member, stranger, workspaceId } = yield* team;
+
+        assert.deepEqual(
+          (yield* group.connect(member, workspaceId)).body,
+          { error: HOSTED_API_ERROR.NOT_FOUND },
+          "a workspace without Slack has nothing to connect to",
+        );
+
+        yield* linkSlackInstallation({
+          organizationId: workspaceId,
+          teamId: TEAM.id,
+          teamName: TEAM.name,
+          userId: owner,
+        });
+
+        assert.deepEqual((yield* group.connect(stranger, workspaceId)).body, {
+          error: HOSTED_API_ERROR.NOT_FOUND,
+        });
+
+        const begun = yield* group.connect(member, workspaceId);
+
+        assert.deepEqual(
+          [
+            begun.url?.searchParams.get("user_scope"),
+            begun.url?.searchParams.get("scope"),
+            begun.url?.searchParams.get("team"),
+            begun.url?.searchParams.get("redirect_uri"),
+          ],
+          ["chat:write,reactions:write", null, TEAM.id, CALLBACK],
+          "only the member's own scopes are asked, on the workspace's team, through the one callback",
+        );
+
+        const elsewhere =
+          (yield* group.connect(member, workspaceId)).state ?? assert.fail("no state");
+
+        const otherBrowser =
+          (yield* group.connect(member, workspaceId)).state ?? assert.fail("no state");
+
+        assert.equal(
+          yield* group.returned({ code: OTHER_TEAM_CODE, state: elsewhere }, member),
+          landed(INTEGRATION_LANDING_STATUS.NOT_COMPLETED),
+        );
+        assert.equal(
+          yield* group.returned({ code: MEMBER_CODE, state: otherBrowser }, owner),
+          landed(INTEGRATION_LANDING_STATUS.EXPIRED),
+        );
+        assert.equal(yield* slackMemberTokenSaved(workspaceId, member), false);
+
+        assert.equal(
+          yield* group.returned({ code: MEMBER_CODE, state: begun.state ?? "" }, member),
+          landed(INTEGRATION_LANDING_STATUS.CONNECTED),
+        );
+        assert.equal(yield* slackMemberTokenSaved(workspaceId, member), true);
+        assert.equal(yield* slackMemberTokenSaved(workspaceId, owner), false);
+        assert.deepEqual(
+          Option.map(yield* slackMemberLookup(workspaceId, member), (found) => found.slackUserId),
+          Option.some("U0MEMBER"),
+        );
+        assert.equal(Option.isSome(yield* workspaceSlackInstallation(workspaceId)), true);
+
+        assert.deepEqual((yield* group.disconnect(member, workspaceId)).body, { connected: false });
+        assert.equal(yield* slackMemberTokenSaved(workspaceId, member), false);
+        assert.ok(
+          group.slack.heard.some(({ method }) => method === "auth.revoke"),
+          "the member's token is revoked in Slack too",
+        );
+      }),
   );
 });

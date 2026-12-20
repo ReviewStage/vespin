@@ -1,4 +1,5 @@
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
+import type { ConversationPaging } from "@repo/features/agent-wire";
 import {
   type AgentPullRequest,
   PULL_REQUEST_STATE,
@@ -16,7 +17,6 @@ import {
   SERVER_EVENT,
   SERVER_PULL_REQUEST_ACTION,
 } from "../events/server-events.js";
-import type { ConversationPaging } from "../github/conversation-pages.js";
 import type { GitHubBearer } from "../github/github-app.js";
 import {
   namedOverviewConversation,

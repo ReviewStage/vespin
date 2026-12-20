@@ -196,6 +196,7 @@ export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     name: automation.name,
     enabled: automation.enabled,
     pausedReason: null,
+    pausedFor: automation.pausedFor,
     trigger: automation.trigger,
     action: automation.action,
     guards: automation.guards,
@@ -388,16 +389,10 @@ export interface AutomationWritten {
   readonly txid: string | undefined;
 }
 
-export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const checkedAutomationCreate = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   made: typeof automationCreateRequestSchema.Type,
-  source: ServerAutomationSource,
-  runsOn: AgentRunsOnRequest | null,
-): Effect.fn.Return<
-  AutomationWritten,
-  HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
-> {
+) {
   const now = yield* Clock.currentTimeMillis;
   const nextRunAt = yield* firstDue(made.trigger, now, true);
   const action = yield* checkedAction(userId, made.action);
@@ -411,6 +406,24 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   const target = yield* checkedTarget(userId, made.target ?? { kind: AUTOMATION_TARGET.NEW_AGENT });
+
+  return { nextRunAt, action, standing, scope, target };
+});
+
+export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  made: typeof automationCreateRequestSchema.Type,
+  source: ServerAutomationSource,
+  runsOn: AgentRunsOnRequest | null,
+): Effect.fn.Return<
+  AutomationWritten,
+  HostedRefusal,
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
+> {
+  const { nextRunAt, action, standing, scope, target } = yield* checkedAutomationCreate(
+    userId,
+    made,
+  );
 
   const webhook =
     made.trigger.kind === AUTOMATION_TRIGGER.WEBHOOK ? mintWebhookSecret() : undefined;

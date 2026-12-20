@@ -6,6 +6,7 @@ import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import {
   CHATGPT_DEVICE_LOGIN,
+  FAST_ACCESS,
   GEMINI_PLAN_LOGIN,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -118,6 +119,7 @@ import {
   resealProviderKey,
   saveProviderKey,
   setPlanStatus,
+  setProviderKeyFastAccess,
   setProviderKeyForAgents,
   withProviderKeyLocked,
 } from "../provider-key-store.js";
@@ -451,7 +453,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           const { owner, other } = yield* openAccounts;
           const { ANTHROPIC, OPENAI } = PROVIDER_KEY_PROVIDER;
           const { API_KEY, CHATGPT_OAUTH, CLAUDE_SETUP_TOKEN } = PROVIDER_KEY_KIND;
-          const { UNVERIFIED, VERIFIED } = PROVIDER_KEY_STATUS;
+          const { UNVERIFIED } = PROVIDER_KEY_STATUS;
           yield* saveProviderKey(
             owner,
             OPENAI,
@@ -474,12 +476,12 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           yield* saveProviderKey(other, OPENAI, API_KEY, sealed("theirs"), "…d", null, new Date(4));
 
           assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner)), [
-            [ANTHROPIC, API_KEY, "key", VERIFIED],
+            [ANTHROPIC, API_KEY, "key", UNVERIFIED],
             [ANTHROPIC, CLAUDE_SETUP_TOKEN, "token", UNVERIFIED],
             [OPENAI, CHATGPT_OAUTH, "plan", UNVERIFIED],
           ]);
           assert.deepEqual(shown(yield* listAccountProviderKeyRows(other)), [
-            [OPENAI, API_KEY, "theirs", VERIFIED],
+            [OPENAI, API_KEY, "theirs", UNVERIFIED],
           ]);
         }),
     );
@@ -491,7 +493,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           const { owner, other } = yield* openAccounts;
           const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
           const { API_KEY } = PROVIDER_KEY_KIND;
-          const { UNVERIFIED, VERIFIED } = PROVIDER_KEY_STATUS;
+          const { UNVERIFIED } = PROVIDER_KEY_STATUS;
           const baseUrl = "https://gateway.example.test/v1";
 
           const gatewayOf = (
@@ -535,7 +537,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             ["token", UNVERIFIED, baseUrl],
           ]);
           assert.deepEqual(gatewayOf(yield* listAccountProviderKeyRows(other)), [
-            ["theirs", VERIFIED, null],
+            ["theirs", UNVERIFIED, null],
           ]);
 
           yield* saveProviderKey(
@@ -551,7 +553,41 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           );
 
           assert.deepEqual(gatewayOf(yield* listProviderKeyRows(owner, API_KEY)), [
-            ["key", VERIFIED, null],
+            ["key", UNVERIFIED, null],
+          ]);
+        }),
+    );
+
+    it.effect(
+      "a saved key's fast mode is written on its own account's row alone, and only while that row still holds the key it was checked with",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
+          const { API_KEY } = PROVIDER_KEY_KIND;
+
+          const fastOf = (rows: readonly { sealedKey: string; fastAccess: string | null }[]) =>
+            rows.map((row) => [row.sealedKey, row.fastAccess]);
+
+          const id = yield* saveProviderKey(
+            owner,
+            ANTHROPIC,
+            API_KEY,
+            sealed("key"),
+            "…k",
+            null,
+            new Date(1),
+          );
+
+          yield* setProviderKeyFastAccess(other, id, "key", FAST_ACCESS.ENABLED);
+          yield* setProviderKeyFastAccess(owner, id, "replaced", FAST_ACCESS.ENABLED);
+
+          assert.deepEqual(fastOf(yield* listProviderKeyRows(owner, API_KEY)), [["key", null]]);
+
+          yield* setProviderKeyFastAccess(owner, id, "key", FAST_ACCESS.NOT_ENABLED);
+
+          assert.deepEqual(fastOf(yield* listProviderKeyRows(owner, API_KEY)), [
+            ["key", FAST_ACCESS.NOT_ENABLED],
           ]);
         }),
     );

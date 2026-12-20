@@ -1032,7 +1032,7 @@ test("a thread's box carries the reader's open ask in place of its message's inl
   expect(sent[0]?.answers?.choices).toEqual(["Cut it"]);
 });
 
-test("a file left in a thread's ask box moves to the reply box when the ask settles, though its words were already sent", async () => {
+test("a thread's ask box and its reply box are one draft, so what was typed while the ask was open stays when it settles", async () => {
   installScrollIntoView();
 
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
@@ -1059,6 +1059,7 @@ test("a file left in a thread's ask box moves to the reply box when the ask sett
     id: ASKED_ITEM_ID,
     agentId: MANAGER,
     key: "a1b2c3d4",
+    chatThread: root.id,
     revision: 1,
     version: INBOX_WIRE_VERSION,
     title: "Cut the release tonight?",
@@ -1153,7 +1154,7 @@ test("a file left in a thread's ask box moves to the reply box when the ask sett
   const askPlace = inboxHeld.current?.placeOf(open);
   expect(askPlace).toBeDefined();
 
-  await draw(askOf(INBOX_STATUS.ANSWERED), () => {
+  await act(async () => {
     if (askPlace === undefined) return;
     writerHeld.current?.update(askPlace, (was) => ({
       ...was,
@@ -1161,6 +1162,7 @@ test("a file left in a thread's ask box moves to the reply box when the ask sett
       attachments: [shot],
     }));
   });
+  await draw(askOf(INBOX_STATUS.ANSWERED));
 
   const replyDraft = writerHeld.current?.heldAt(
     (place) =>
@@ -1171,6 +1173,7 @@ test("a file left in a thread's ask box moves to the reply box when the ask sett
   );
 
   expect(replyDraft?.attachments).toEqual([shot]);
+  expect(replyDraft?.text).toContain("Ship it Friday");
 });
 
 test("thread button hides the draft label while that exact thread is open and shows it when closed or another thread is open", async () => {

@@ -453,8 +453,12 @@ export const COMMENT_LINE_LEAD = {
 
 const DESCRIPTION_WORDS = "the description";
 
+const PICTURE_WORDS = "a picture";
+
 export function commentLineSubject(line: CommentLineMetadata): string {
-  return line.page_title ?? DESCRIPTION_WORDS;
+  if (line.page_title !== undefined) return line.page_title;
+
+  return line.media_id === undefined ? DESCRIPTION_WORDS : PICTURE_WORDS;
 }
 
 export const SLACK_LINE_LEAD = {

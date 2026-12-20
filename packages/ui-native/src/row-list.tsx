@@ -36,6 +36,7 @@ import {
   listRowBackground,
   listRowInsets,
   listRowSeparator,
+  listSectionMargins,
   listSectionSpacing,
   listStyle,
   menuIndicator,
@@ -75,7 +76,9 @@ import {
   useReduceMotion,
   useScaledSize,
 } from "./accessibility.js";
-import { type ListScopes, ScopeControl } from "./button.js";
+import { type FieldMenu, FilterChip, type ListScopes, ScopeControl, TextMenu } from "./button.js";
+import { FadingScroll } from "./fading-scroll.js";
+import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
 import { useDockKeyboard, useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
@@ -167,7 +170,7 @@ const HEADER_GAP = {
 const HEADER_TYPE = {
   [SECTION_LOOK.CAPTION]: { style: TYPE_ROLE.GROUP_HEADER, weight: "medium" },
   [SECTION_LOOK.GROUP]: { style: TYPE_ROLE.SECTION_HEAD, weight: "bold" },
-  [SECTION_LOOK.HOME]: { style: TYPE_ROLE.SECTION_HEAD, weight: "bold" },
+  [SECTION_LOOK.HOME]: { style: TYPE_ROLE.ROW_LINE, weight: "medium" },
 } as const satisfies Record<
   SectionLook,
   { readonly style: TypeRole; readonly weight: "medium" | "semibold" | "bold" }
@@ -209,6 +212,7 @@ type RowListProps = {
   readonly scopes?: ListScopes | undefined;
   readonly scopesMenu?: BarMenu | undefined;
   readonly narrowing?: ListScopes | undefined;
+  readonly filters?: ListFilters | undefined;
   readonly empty?: ReactNode | undefined;
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
   readonly holdsRows?: boolean | undefined;
@@ -299,14 +303,13 @@ export function ScopeRow({
   readonly menu?: BarMenu | undefined;
 }) {
   const colors = useColors();
-  const grouped = useContext(RowGroupedContext);
 
   if (menu === undefined) {
     return (
       <HStack
         modifiers={[
           listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-          listRowBackground(colors.GROUND),
+          listRowBackground("clear"),
           listRowSeparator("hidden"),
         ]}
       >
@@ -322,7 +325,7 @@ export function ScopeRow({
       modifiers={[
         padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 }),
         listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-        listRowBackground(grouped ? "clear" : colors.GROUND),
+        listRowBackground("clear"),
         listRowSeparator("hidden"),
       ]}
     >
@@ -344,6 +347,103 @@ export function ScopeRow({
   );
 }
 
+export type ListFilter = {
+  readonly label: string;
+  readonly set: boolean;
+  readonly menu: FieldMenu;
+};
+
+export type ListFilters = {
+  readonly label: string;
+  readonly filters: readonly ListFilter[];
+  readonly tally?: string | undefined;
+  readonly order?: Omit<ListFilter, "set"> | undefined;
+};
+
+function TallyRow({
+  tally,
+  order,
+}: {
+  readonly tally: string | undefined;
+  readonly order: ListFilters["order"];
+}) {
+  const colors = useColors();
+  const inset = useRowInset();
+
+  return (
+    <HStack
+      alignment="center"
+      modifiers={[
+        padding({ horizontal: inset.margin, bottom: SPACE.S1 }),
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+        listRowBackground("clear"),
+        listRowSeparator("hidden"),
+      ]}
+    >
+      {tally === undefined ? null : (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE }),
+            foregroundStyle(colors.TEXT_MUTED),
+            monospacedDigit(),
+            lineLimit(1),
+          ]}
+        >
+          {tally}
+        </Text>
+      )}
+      <Spacer />
+      {order === undefined ? null : <TextMenu label={order.label} menu={order.menu} />}
+    </HStack>
+  );
+}
+
+function FilterRow({ filters }: { readonly filters: ListFilters }) {
+  const stacked = useAccessibilitySize();
+  const inset = useRowInset();
+
+  const each = filters.filters.map((filter) => (
+    <FilterChip key={filter.menu.label} label={filter.label} set={filter.set} menu={filter.menu} />
+  ));
+
+  const edge = padding({ horizontal: inset.margin, top: SPACE.S1, bottom: SPACE.S2 });
+
+  const chips = (
+    <HStack
+      modifiers={[
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+        listRowBackground("clear"),
+        listRowSeparator("hidden"),
+      ]}
+    >
+      {stacked ? (
+        <VStack
+          alignment="leading"
+          spacing={SPACE.S2}
+          modifiers={[edge, accessibilityLabel(filters.label)]}
+        >
+          {each}
+        </VStack>
+      ) : (
+        <FadingScroll modifiers={[accessibilityLabel(filters.label)]}>
+          <HStack spacing={SPACE.S2} modifiers={[edge]}>
+            {each}
+          </HStack>
+        </FadingScroll>
+      )}
+    </HStack>
+  );
+
+  return (
+    <Section modifiers={[listSectionMargins({ edges: "top", length: 0 })]}>
+      {chips}
+      {filters.tally === undefined && filters.order === undefined ? null : (
+        <TallyRow tally={filters.tally} order={filters.order} />
+      )}
+    </Section>
+  );
+}
+
 export function RowList({
   look,
   selected,
@@ -356,6 +456,7 @@ export function RowList({
   scopes,
   scopesMenu,
   narrowing,
+  filters,
   empty,
   onChooseStart,
   holdsRows = false,
@@ -492,6 +593,9 @@ export function RowList({
                   )}
                   {narrowing === undefined || choosing !== undefined ? null : (
                     <ScopeRow scopes={narrowing} />
+                  )}
+                  {filters === undefined || choosing !== undefined ? null : (
+                    <FilterRow filters={filters} />
                   )}
                   <RowSearchedContext value={searchedWords}>
                     <RowChoosingContext value={choosing !== undefined}>
@@ -714,6 +818,8 @@ function GroupHeader({
   const leadWidth = useScaledSize(leadColumn?.width ?? MARK_SIZE.LEAD);
   const rolling = useRollingCount(progress === undefined ? (count ?? 0) : progressKey(progress));
   const textStyle = HEADER_TYPE[look].style;
+  const home = look === SECTION_LOOK.HOME;
+  const systemHead = sidebar && !home;
 
   const lead =
     owner !== undefined ? (
@@ -731,14 +837,14 @@ function GroupHeader({
     ) : glyph === undefined ? null : (
       <Image
         {...glyphImage(glyph)}
-        {...(sidebar ? {} : { size: glyphSize })}
+        {...(systemHead ? {} : { size: glyphSize })}
         {...(glyphColor !== undefined
           ? { color: sectionInk(glyphColor, dark) }
-          : sidebar
+          : systemHead
             ? {}
             : { color: colors.TEXT_MUTED })}
         modifiers={[
-          ...(sidebar ? [font({ textStyle: TYPE_ROLE.ROW_TITLE }), imageScale("medium")] : []),
+          ...(systemHead ? [font({ textStyle: TYPE_ROLE.ROW_TITLE }), imageScale("medium")] : []),
           accessibilityHidden(),
         ]}
       />
@@ -748,19 +854,18 @@ function GroupHeader({
     ? [font({ textStyle: TYPE_ROLE.SIDEBAR_HEAD }), monospacedDigit()]
     : [font({ textStyle }), monospacedDigit(), foregroundStyle(colors.TEXT_MUTED)];
 
-  const figures =
-    progress !== undefined ? (
-      <Text modifiers={[...figureLook, accessibilityLabel(progress.heard), ...rolling]}>
-        {`${progress.done}/${progress.total}`}
-      </Text>
-    ) : count === undefined ? null : (
-      <Text modifiers={[...figureLook, ...rolling]}>{String(count)}</Text>
-    );
+  const figures = home ? null : progress !== undefined ? (
+    <Text modifiers={[...figureLook, accessibilityLabel(progress.heard), ...rolling]}>
+      {`${progress.done}/${progress.total}`}
+    </Text>
+  ) : count === undefined ? null : (
+    <Text modifiers={[...figureLook, ...rolling]}>{String(count)}</Text>
+  );
 
   const words = (
     <Text
       modifiers={
-        sidebar
+        systemHead
           ? [
               font({ textStyle: TYPE_ROLE.SIDEBAR_HEAD }),
               lineLimit(stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD),
@@ -771,7 +876,14 @@ function GroupHeader({
                 weight:
                   grouped && look === SECTION_LOOK.CAPTION ? "semibold" : HEADER_TYPE[look].weight,
               }),
-              foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
+              foregroundStyle(group && !home ? colors.TEXT : colors.TEXT_MUTED),
+              ...(sidebar
+                ? [
+                    lineLimit(
+                      stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD,
+                    ),
+                  ]
+                : []),
             ]
       }
     >
@@ -781,8 +893,18 @@ function GroupHeader({
 
   const countUnder = sidebar && stacked;
 
+  const titled =
+    home && folded !== undefined ? (
+      <HStack spacing={GLYPH_GAP.REGULAR}>
+        {words}
+        <FoldCaret folded={folded} />
+      </HStack>
+    ) : (
+      words
+    );
+
   const chevronMark =
-    folded === undefined ? null : (
+    folded === undefined || home ? null : (
       <Image
         {...glyphImage(GLYPH.UNFOLDED)}
         size={chevron}
@@ -805,7 +927,7 @@ function GroupHeader({
     accessibilityAddTraits(["isHeader"]),
   ];
 
-  const gaps = HEADER_GAP[sidebar ? SECTION_LOOK.GROUP : look];
+  const gaps = HEADER_GAP[systemHead ? SECTION_LOOK.GROUP : look];
   const leadGap = leadColumn === undefined ? gaps.parts : gaps.lead;
 
   if (stacked && !sidebar) {
@@ -826,7 +948,7 @@ function GroupHeader({
           ) : (
             <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
           )}
-          {words}
+          {titled}
         </HStack>
         {endLine ? (
           <HStack
@@ -856,11 +978,11 @@ function GroupHeader({
         )}
         {countUnder ? (
           <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
-            {words}
+            {titled}
             {figures}
           </VStack>
         ) : (
-          words
+          titled
         )}
       </HStack>
       {toned}
@@ -1138,6 +1260,7 @@ export function ListSection({
   const [own, setOwn] = useState(false);
   const look = useContext(ListLookContext);
   const sidebar = look === LIST_LOOK.SIDEBAR;
+  const ownCaret = !sidebar || sectionLook === SECTION_LOOK.HOME;
   const folds = foldable || (sidebar && title !== undefined && footer === undefined);
   const folded = foldable ? (held ?? own) : own;
   const stacked = useAccessibilitySize();
@@ -1172,7 +1295,7 @@ export function ListSection({
         leadColumn={leadColumn}
         look={sectionLook}
         sidebar={sidebar}
-        folded={folds && !sidebar ? folded : undefined}
+        folded={folds && ownCaret ? folded : undefined}
         endRoom={loneAdd && stacked && !sidebar}
       />
     );
@@ -1319,7 +1442,7 @@ export function ListSection({
     );
 
   const expansion =
-    sidebar && folds
+    sidebar && folds && !ownCaret
       ? { isExpanded: !folded, onIsExpandedChange: (expanded: boolean) => setFolded(!expanded) }
       : {};
 

@@ -1,6 +1,8 @@
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { INBOX_SHOW, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
+import type { OpenedMessageHit } from "@repo/features/message-search-model";
+import type { MessageSearchSort } from "@repo/features/message-search-query";
 import {
   agentSearchSubject,
   automationSearchSubject,
@@ -25,7 +27,6 @@ import { useDeferredValue, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxListing } from "../inbox/use-inbox.js";
 import { useHeldMembers } from "../member-pictures.js";
 import {
@@ -42,6 +43,7 @@ import {
   useWaiting,
 } from "../tasks/use-tasks.js";
 import { useRecentOpened } from "./recent-opened.js";
+import { useMessageSearch } from "./use-message-search.js";
 
 const NO_IDS: readonly string[] = [];
 
@@ -57,6 +59,7 @@ export interface SearchFound {
   readonly agents: readonly TaskAgentLine[];
   readonly people: readonly WorkspaceMember[];
   readonly automations: readonly AutomationSummary[];
+  readonly messages: readonly OpenedMessageHit[];
   readonly listing: ReadListing;
   readonly readerId: string | undefined;
   readonly current: boolean;
@@ -68,13 +71,20 @@ export interface SearchFound {
   readonly tasksById: ReadonlyMap<string, TaskSummary>;
   readonly peopleReading: boolean;
   readonly automationsReading: boolean;
+  readonly messagesReading: boolean;
   readonly peopleUnread: (() => void) | undefined;
   readonly automationsUnread: (() => void) | undefined;
+  readonly messagesUnread: (() => void) | undefined;
 }
 
-export function useSearchFound(typed: string): SearchFound {
+export function useSearchFound(
+  typed: string,
+  sort: MessageSearchSort,
+  messagesSearched: boolean,
+): SearchFound {
   const query = useDeferredValue(typed);
   const listing = useTasksListing(query, { drawsTree: false, ranksFound: true });
+  const messages = useMessageSearch(query, listing.workspace?.id, sort, messagesSearched);
 
   const inbox = useInboxListing({
     show: INBOX_SHOW.ALL,
@@ -82,7 +92,6 @@ export function useSearchFound(typed: string): SearchFound {
     searchPlace: INBOX_SEARCH_PLACE.EVERYTHING,
   });
 
-  const inboxShown = useInboxShown();
   const reading = useWholeListRead();
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectListStatus });
   const workspace = listing.workspace;
@@ -141,10 +150,8 @@ export function useSearchFound(typed: string): SearchFound {
 
   const inboxFound = useMemo(
     () =>
-      inboxShown
-        ? rankedBySearch(inbox.listed, query, (listed) => inboxSearchSubject(listed, inbox.wordsOf))
-        : [],
-    [inboxShown, inbox.listed, inbox.wordsOf, query],
+      rankedBySearch(inbox.listed, query, (listed) => inboxSearchSubject(listed, inbox.wordsOf)),
+    [inbox.listed, inbox.wordsOf, query],
   );
 
   const people = useMemo(
@@ -157,8 +164,8 @@ export function useSearchFound(typed: string): SearchFound {
     [automations.rows, query],
   );
 
-  const inboxReading = inboxShown && inbox.held === HELD_STANDING.NEVER;
-  const inboxSearching = inboxShown && inbox.searching;
+  const inboxReading = inbox.held === HELD_STANDING.NEVER;
+  const inboxSearching = inbox.searching;
   const peopleReading = members.members === undefined && !members.failed;
   const automationsReading = automations.rows === undefined && !automations.failed;
   const peopleUnread = members.members === undefined && members.failed ? members.retry : undefined;
@@ -176,6 +183,7 @@ export function useSearchFound(typed: string): SearchFound {
       agents,
       people,
       automations: automationsFound,
+      messages: messages.hits,
       tasksById,
       listing,
       readerId: inbox.readerId,
@@ -185,8 +193,10 @@ export function useSearchFound(typed: string): SearchFound {
       agentsReading,
       peopleReading,
       automationsReading,
+      messagesReading: messages.reading,
       peopleUnread,
       automationsUnread,
+      messagesUnread: messages.unread,
       current: query === typed,
       answered: query,
     }),
@@ -204,6 +214,7 @@ export function useSearchFound(typed: string): SearchFound {
       agentsReading,
       peopleReading,
       automationsReading,
+      messages,
       peopleUnread,
       automationsUnread,
       query,
@@ -224,7 +235,6 @@ export interface SearchRecent {
 export function useSearchRecent(): SearchRecent {
   const kept = useRecentOpened();
   const inbox = useInboxListing({ show: INBOX_SHOW.ALL, search: "" });
-  const inboxShown = useInboxShown();
   const reading = useWholeListRead();
 
   const recentIds = useMemo(() => {
@@ -267,7 +277,7 @@ export function useSearchRecent(): SearchRecent {
 
     const rows = recentRows(kept, workspace?.id, {
       task: (id) => tasksById.get(id),
-      thread: (id) => (inboxShown ? threadsById.get(id) : undefined),
+      thread: (id) => threadsById.get(id),
       agent: (id) => {
         const agent = agentsById.get(id);
 
@@ -278,7 +288,7 @@ export function useSearchRecent(): SearchRecent {
     });
 
     return { rows, tasksById };
-  }, [kept, workspace, listedTasks, inbox.listed, inboxShown, listedAgents, waiting, pullRequests]);
+  }, [kept, workspace, listedTasks, inbox.listed, listedAgents, waiting, pullRequests]);
 
   return useMemo(
     () => ({ ...found, listing, readerId: inbox.readerId }),

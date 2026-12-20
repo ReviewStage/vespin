@@ -7,7 +7,6 @@ import {
   type SubjectOrigin,
 } from "@repo/database/models/origins";
 import { slackThreadOfChatRoot } from "@repo/database/models/slack-installation-store";
-import { readWorkspacePullRequestFooter } from "@repo/database/models/workspace-preference-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
@@ -15,7 +14,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { escapePattern } from "@repo/features/text-escape";
 import { Effect, Option, Predicate } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { SlackBot } from "../../slack/slack-bot.js";
+import { SlackBot, type SlackBotFailure } from "../../slack/slack-bot.js";
 import { workspaceStepOf } from "../written-mentions.js";
 
 const MARK = PRODUCT_NAME.toLowerCase();
@@ -88,6 +87,20 @@ function footerLine(parts: FooterParts): string {
   return [FOOTER_MARK.OPEN, `<sub>${line.join(SEPARATOR)}</sub>`, FOOTER_MARK.CLOSE].join("\n");
 }
 
+function slackLinkOrNone(link: Effect.Effect<Option.Option<string>, SlackBotFailure>) {
+  return link.pipe(
+    Effect.catchTag("SlackBotFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning(
+          "A pull request's footer leaves out the Slack link it could not read",
+          failure.message,
+        ),
+        Option.none<string>(),
+      ),
+    ),
+  );
+}
+
 const slackOrigin = (
   workspaceId: string,
   channel: string,
@@ -97,7 +110,7 @@ const slackOrigin = (
     const slack = yield* SlackBot;
     const bot = yield* slack.forWorkspace(workspaceId);
 
-    return yield* bot.permalink(channel, ts);
+    return yield* slackLinkOrNone(bot.permalink(channel, ts));
   });
 
 const chatLineSlackLink = (readerId: string, managerId: string, root: string) =>
@@ -111,7 +124,7 @@ const chatLineSlackLink = (readerId: string, managerId: string, root: string) =>
     const slack = yield* SlackBot;
     const bot = yield* slack.forAgent(manager.value);
 
-    return yield* bot.permalink(thread.value.channelId, thread.value.threadTs);
+    return yield* slackLinkOrNone(bot.permalink(thread.value.channelId, thread.value.threadTs));
   });
 
 const chatLineOf = (
@@ -216,8 +229,6 @@ const requesterName = (agent: Agent, first: SubjectOrigin | undefined) =>
 
 const footerOf = (userId: string, agent: Agent): FooterEffect<string | undefined> =>
   Effect.gen(function* () {
-    if (!(yield* readWorkspacePullRequestFooter(agent.organizationId))) return undefined;
-
     const step = yield* workspaceStepOf(userId, agent.organizationId);
 
     const [first] = yield* readAgentOriginsUngated(agent.id);

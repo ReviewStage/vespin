@@ -88,7 +88,7 @@ function FeedCards(): React.JSX.Element {
             place="Release manager"
             onOpenPlace={() => {}}
             unread
-            need="Asked you"
+            need="Needs you"
             actions={<Actions unread />}
           >
             <ChannelMessage
@@ -151,7 +151,7 @@ function FeedCards(): React.JSX.Element {
             place="Release manager"
             onOpenPlace={() => {}}
             unread
-            need="Asked you"
+            need="Needs you"
             actions={<Actions unread />}
           >
             <ChannelMessage
@@ -189,7 +189,7 @@ function FeedCards(): React.JSX.Element {
             title="Cut the release?"
             onOpenPlace={() => {}}
             unread
-            need="Asked you"
+            need="Needs you"
             mark={<SlackThreadMark href="https://slack.com/archives/C0123/p1700000000000100" />}
             actions={<Actions unread />}
           >
@@ -228,62 +228,12 @@ function FeedCards(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
-        id="feed-card-standing"
-        title="An open card's standing as the task status ring at the head's start, pressed to resolve it; one waiting on someone else as the half ring"
-      >
-        <div className="catalog-frame flex flex-col gap-block-gap">
-          <FeedCard
-            place="Release manager"
-            onOpenPlace={() => {}}
-            need="Asked you"
-            standing={{
-              status: TASK_STATUS.TODO,
-              label: "Resolve",
-              press: { onPress: () => {} },
-            }}
-          >
-            <ChannelMessage
-              avatar={MANAGER_AVATAR}
-              name="Release manager"
-              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-            >
-              <Text>Cut the release tonight, or wait for the invitations fix?</Text>
-            </ChannelMessage>
-          </FeedCard>
-          <FeedCard
-            place="Expire invitations after a week"
-            onOpenPlace={() => {}}
-            standing={{
-              status: TASK_STATUS.IN_PROGRESS,
-              label: "Resolve",
-              press: { onPress: () => {} },
-            }}
-          >
-            <ChannelMessage
-              avatar={ADA_AVATAR}
-              name="Ada Lovelace"
-              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-            >
-              <Text>Should an invitation expire after a week, or a month?</Text>
-            </ChannelMessage>
-          </FeedCard>
-        </div>
-      </CatalogSection>
-      <CatalogSection
-        id="feed-card-standing-alone"
-        title="The standing ring alone, as a Manager thread pane's header draws it: open to resolve, waiting on someone else, and settled"
+        id="feed-card-standing-mark"
+        title="The standing mark alone, as a bundle's ask rows draw it: open, waiting on someone else, and settled"
       >
         <div className="catalog-frame flex items-center gap-block-gap">
-          <StandingMark
-            standing={{ status: TASK_STATUS.TODO, label: "Resolve", press: { onPress: () => {} } }}
-          />
-          <StandingMark
-            standing={{
-              status: TASK_STATUS.IN_PROGRESS,
-              label: "Mark done",
-              press: { onPress: () => {} },
-            }}
-          />
+          <StandingMark standing={{ status: TASK_STATUS.TODO, label: "Needs you" }} />
+          <StandingMark standing={{ status: TASK_STATUS.IN_PROGRESS, label: "Waiting" }} />
           <StandingMark
             standing={{ status: TASK_STATUS.DONE, label: "Answered", settled: "Answered" }}
           />
@@ -291,13 +241,13 @@ function FeedCards(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="feed-card-handled"
-        title="A handled card folded to its head: the done mark, how it settled after the place, and the chevron that shows the thread, its head as tall as the open card's beneath; a withdrawn one with the canceled mark"
+        title="A handled card folded to its head: how it settled after the place, and the chevron that shows the thread, its head as tall as the open card's beneath; a withdrawn one says so"
       >
         <div className="catalog-frame flex flex-col gap-block-gap">
           <FeedCard
             place="Release manager"
             onOpenPlace={() => {}}
-            standing={{ status: TASK_STATUS.DONE, label: "Answered", settled: "Answered" }}
+            settled="Resolved"
             fold={{ open: false, onToggle: () => {} }}
           >
             <Text>Cut the release tonight.</Text>
@@ -305,21 +255,12 @@ function FeedCards(): React.JSX.Element {
           <FeedCard
             place="Ledger rounding"
             onOpenPlace={() => {}}
-            standing={{ status: TASK_STATUS.CANCELED, label: "Withdrawn", settled: "Withdrawn" }}
+            settled="Withdrawn"
             fold={{ open: false, onToggle: () => {} }}
           >
             <Text>Round half to even?</Text>
           </FeedCard>
-          <FeedCard
-            place="Expire invitations after a week"
-            onOpenPlace={() => {}}
-            need="Asked you"
-            standing={{
-              status: TASK_STATUS.TODO,
-              label: "Resolve",
-              press: { onPress: () => {} },
-            }}
-          >
+          <FeedCard place="Expire invitations after a week" onOpenPlace={() => {}} need="Needs you">
             <ChannelMessage
               avatar={ADA_AVATAR}
               name="Ada Lovelace"

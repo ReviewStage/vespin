@@ -11,7 +11,6 @@ const SLACK_APP_ENVIRONMENT = {
 export const SLACK_BOT_SCOPES = [
   "app_mentions:read",
   "assistant:write",
-  "bookmarks:read",
   "channels:history",
   "channels:join",
   "channels:manage",
@@ -19,8 +18,6 @@ export const SLACK_BOT_SCOPES = [
   "chat:write",
   "chat:write.customize",
   "chat:write.public",
-  "dnd:read",
-  "emoji:read",
   "files:read",
   "files:write",
   "groups:history",
@@ -29,8 +26,6 @@ export const SLACK_BOT_SCOPES = [
   "im:history",
   "im:read",
   "im:write",
-  "metadata.message:read",
-  "pins:read",
   "reactions:read",
   "reactions:write",
   "team:read",
@@ -39,6 +34,8 @@ export const SLACK_BOT_SCOPES = [
   "users:read",
   "users:read.email",
 ] as const;
+
+export const SLACK_MEMBER_SCOPES = ["chat:write", "reactions:write"] as const;
 
 export interface SlackAppSettings {
   readonly clientId: string;

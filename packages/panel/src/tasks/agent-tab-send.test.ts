@@ -13,6 +13,8 @@ import {
   type AgentSummary,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
+import { TASKS_READ } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { MESSAGE_ROLE } from "@repo/wire";
@@ -23,6 +25,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
+import { handState, type ListedAppState, stateWith } from "../testing/app-state.js";
 import {
   composerEditor,
   editorBundleLanded,
@@ -40,6 +43,14 @@ import { AgentTab } from "./agent-tab.js";
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 const KEY = "d16fbf9e-8c7d-42d0-9abb-be91cf7d8076";
+
+const WORKSPACE = {
+  id: "workspace-stage",
+  slug: "stage",
+  name: "Stage",
+  role: WORKSPACE_ROLE.OWNER,
+  github: null,
+} as const;
 
 const PRESSED_AT = Date.parse("2026-10-30T15:42:00Z");
 
@@ -110,8 +121,11 @@ async function drawnTab(
   later: readonly AgentTranscriptMessage[],
   agent = AGENT_SUMMARY,
   statuses: readonly [AgentStatus, AgentStatus] = [AGENT_STATUS.COMPLETED, AGENT_STATUS.COMPLETED],
+  state?: Partial<ListedAppState>,
 ) {
   fakeAppBridge({});
+
+  if (state !== undefined) handState({}, state);
   const answers: ((answer: AgentAgentAnswer) => void)[] = [];
   const sent: { text: string; clientKey: string; attachments?: unknown }[] = [];
   let release: () => void = () => undefined;
@@ -440,15 +454,33 @@ test("words copied from a line with a chip paste back into the box as that chip,
   const task = `https://vespin.dev/stage/task/${TASK}`;
   const written = `Ask [@Digest](${digest}) about [the tile](${task})`;
 
-  const tab = await drawnTab([
+  const listed = stateWith({}, {}).tasks;
+
+  const tab = await drawnTab(
+    [
+      {
+        id: "turn-2",
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [{ type: "step-start" }, { type: "text", text: written }],
+        startedAt: 81_000,
+        finishedAt: 82_000,
+      },
+    ],
+    AGENT_SUMMARY,
+    [AGENT_STATUS.COMPLETED, AGENT_STATUS.COMPLETED],
     {
-      id: "turn-2",
-      role: MESSAGE_ROLE.ASSISTANT,
-      parts: [{ type: "step-start" }, { type: "text", text: written }],
-      startedAt: 81_000,
-      finishedAt: 82_000,
+      tasks: {
+        ...listed,
+        listed: true,
+        listStatus: TASKS_READ.READY,
+        workspaces: [WORKSPACE],
+        workspacesStatus: TASKS_READ.READY,
+        taskAgents: [
+          { ...AGENT_SUMMARY, title: "Digest", workspaceId: WORKSPACE.id, repository: null },
+        ],
+      },
     },
-  ]);
+  );
 
   await tab.landRow();
 

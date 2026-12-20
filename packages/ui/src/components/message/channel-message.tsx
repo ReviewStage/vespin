@@ -201,7 +201,6 @@ export function ThreadReplies({
   faces,
   open = false,
   mark,
-  lastAt,
   drafted = false,
   unread = false,
   onOpen,
@@ -210,7 +209,6 @@ export function ThreadReplies({
   mark?: MetaReasonValue | undefined;
   drafted?: boolean | undefined;
   unread?: boolean | undefined;
-  lastAt?: number | undefined;
   faces: readonly ReactNode[];
   open?: boolean | undefined;
   onOpen: () => void;
@@ -261,12 +259,6 @@ export function ThreadReplies({
             </>
           )}
         </span>
-        {lastAt === undefined ? null : (
-          <OneLine className={`ui-thread-replies-last min-w-0 grow basis-0 ${SHOWN_ON_HOVER}`}>
-            {CHAT_THREAD_WORDS.LAST_REPLY}{" "}
-            <Time at={lastAt} look={TIME_LOOK.REPLIED} hint={false} />
-          </OneLine>
-        )}
       </span>
       <span className={`flex flex-none items-center ${SHOWN_ON_HOVER}`} aria-hidden>
         <ChevronRightIcon />

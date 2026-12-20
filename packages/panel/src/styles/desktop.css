@@ -52,7 +52,7 @@ body,
   top: calc(
     var(--ui-viewport-top) +
     env(safe-area-inset-top, 0px) +
-    var(--viewing-as-height, 0px) +
+    var(--top-strip-height, 0px) +
     var(--ios-app-bar-height, 0px)
   );
   right: env(safe-area-inset-right, 0px);
@@ -64,7 +64,7 @@ body,
   font-size: var(--ui-type-body-size);
 }
 
-.viewing-as {
+.top-strip {
   position: fixed;
   top: calc(var(--ui-viewport-top) + env(safe-area-inset-top, 0px));
   right: env(safe-area-inset-right, 0px);
@@ -74,7 +74,7 @@ body,
 
 .ios-app-bar {
   position: fixed;
-  top: calc(var(--ui-viewport-top) + env(safe-area-inset-top, 0px) + var(--viewing-as-height, 0px));
+  top: calc(var(--ui-viewport-top) + env(safe-area-inset-top, 0px) + var(--top-strip-height, 0px));
   right: env(safe-area-inset-right, 0px);
   left: env(safe-area-inset-left, 0px);
   background: var(--ui-color-ground);
@@ -224,7 +224,16 @@ body,
   position: relative;
 }
 
-.sidebar-tasks > li[data-dragging="true"],
+.sidebar-tasks:not([data-dragging="true"]) > li {
+  transition:
+    --ui-list-row-hover var(--ui-duration-hover) var(--ui-motion-exit),
+    --ui-task-row-hover var(--ui-duration-hover) var(--ui-motion-exit);
+}
+
+.sidebar-tasks > li[data-dragging="true"] {
+  filter: opacity(0.4);
+}
+
 .sidebar-sections > .sidebar-sections-item[data-dragging="true"] {
   opacity: 0.4;
 }
@@ -266,6 +275,9 @@ body,
 
 .sidebar-sections > .sidebar-sections-item {
   position: relative;
+}
+
+.sidebar-sections[data-dragging="true"] > .sidebar-sections-item {
   transition:
     transform var(--ui-duration-fast) var(--ui-spring-fast),
     opacity var(--ui-duration-quick) var(--ui-motion-exit);

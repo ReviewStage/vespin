@@ -7,6 +7,7 @@ import { trimmedText } from "./text-schema.js";
 export const MEMORY_BOUNDS = {
   MAX_CHARS: 400,
   MAX_MEMORIES: 1_000,
+  MAX_PINNED: 25,
   MAX_QUERY_CHARS: 300,
 } as const;
 
@@ -47,6 +48,7 @@ export const memorySummarySchema = EffectSchema.Struct({
   managerSource: EffectSchema.optionalKey(memoryManagerSourceSchema),
   recalls30d: countedNumber,
   lastRecalledAt: EffectSchema.NullOr(countedNumber),
+  pinned: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type MemorySummary = typeof memorySummarySchema.Type;
@@ -70,6 +72,7 @@ export const memorySaveRequestSchema = EffectSchema.Struct({
   text: trimmedText(MEMORY_BOUNDS.MAX_CHARS),
   replaces: EffectSchema.optionalKey(memoryIdSchema),
   [MEMORY_QUERY.MANAGER_ID]: memoryManagerIdSchema,
+  pinned: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(EffectSchema.makeFilter(({ id, replaces }) => id === undefined || replaces === undefined));
 
 export const memorySaveAnswerSchema = EffectSchema.Struct({

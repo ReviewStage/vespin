@@ -49,6 +49,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useEffectEvent,
 } from "react";
 import { useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -147,6 +148,7 @@ export type BarSearch = {
   readonly placeholder: string;
   readonly text: string;
   readonly onChange: (text: string) => void;
+  readonly refilled?: number | undefined;
 };
 
 export type BarPath = {
@@ -402,6 +404,13 @@ function useSearchWords(search: BarSearch | undefined) {
   useEffect(() => {
     text.set(query);
   }, [searching]);
+
+  const refill = useEffectEvent(() => text.set(query));
+  const refilled = search?.refilled;
+
+  useEffect(() => {
+    if (refilled !== undefined) refill();
+  }, [refilled]);
 
   return text;
 }

@@ -7,6 +7,7 @@ import {
 } from "./description-comment-wire.js";
 import { markersAsNames } from "./file-marker.js";
 import { plainWords } from "./plain-words.js";
+import { READ_MARK, type ReadMark } from "./read-mark.js";
 import { IRREVERSIBLE_WORDS } from "./words.js";
 
 export const COMMENT_ACT = {
@@ -167,4 +168,25 @@ export function unreadOpenThreads(
     (thread) =>
       thread.status === DESCRIPTION_COMMENT_STATUS.OPEN && threadUnread(thread, readerId) === true,
   ).length;
+}
+
+function writtenBy(entry: DescriptionCommentEntry, readerId: string): boolean {
+  return (
+    entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER && entry.writer.by?.userId === readerId
+  );
+}
+
+export function threadLookSends(
+  thread: DescriptionCommentThread,
+  readerId: string,
+  readMark: ReadMark,
+): boolean {
+  if (thread.readThrough === undefined) return false;
+  const newest = threadComments(thread).at(-1);
+
+  if (readMark === READ_MARK.SEEN && newest !== undefined && !writtenBy(newest, readerId)) {
+    return true;
+  }
+
+  return threadUnread(thread, readerId) === true;
 }

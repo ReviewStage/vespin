@@ -10,9 +10,16 @@ const COUNTS_FRESH_MS = 30_000;
 
 const COUNTS_UNANSWERED = new Error("The open comment counts went unanswered.");
 
+export interface MediaCommentCount {
+  readonly open: number;
+  readonly unread: boolean;
+}
+
+const NO_COMMENTS: MediaCommentCount = { open: 0, unread: false };
+
 interface CountAsk {
   readonly id: string;
-  readonly answer: (open: number) => void;
+  readonly answer: (count: MediaCommentCount) => void;
   readonly fail: () => void;
 }
 
@@ -30,7 +37,15 @@ function sendAsked(): void {
       (answer) => {
         for (const each of batch) {
           if ("failure" in answer) each.fail();
-          else each.answer(answer.counts[each.id]?.open ?? 0);
+          else {
+            const count = answer.counts[each.id];
+
+            each.answer(
+              count === undefined
+                ? NO_COMMENTS
+                : { open: count.open, unread: (count.unread ?? 0) > 0 },
+            );
+          }
         }
       },
       () => {
@@ -40,7 +55,7 @@ function sendAsked(): void {
   }
 }
 
-function openCommentsOf(id: string): Promise<number> {
+function commentCountOf(id: string): Promise<MediaCommentCount> {
   return new Promise((answer, fail) => {
     if (asked.length === 0) queueMicrotask(sendAsked);
     asked.push({ id, answer, fail: () => fail(COUNTS_UNANSWERED) });
@@ -50,19 +65,32 @@ function openCommentsOf(id: string): Promise<number> {
 function mediaCommentCountQuery(id: string | undefined, on: boolean) {
   return queryOptions({
     queryKey: [QUERY_ROOT.MEDIA_COMMENT_COUNTS, id ?? ""],
-    queryFn: id === undefined || id === "" || !on ? skipToken : () => openCommentsOf(id),
+    queryFn: id === undefined || id === "" || !on ? skipToken : () => commentCountOf(id),
     staleTime: COUNTS_FRESH_MS,
     retry: false,
   });
 }
 
-export function useOpenMediaComments(ids: readonly (string | undefined)[]): readonly number[] {
+export function useMediaCommentCounts(
+  ids: readonly (string | undefined)[],
+): readonly MediaCommentCount[] {
   const on = useMediaCommentsContext() !== undefined;
 
   return useQueries({
     queries: ids.map((id) => mediaCommentCountQuery(id, on)),
-    combine: (results) => results.map((result) => result.data ?? 0),
+    combine: (results) => results.map((result) => result.data ?? NO_COMMENTS),
   });
+}
+
+export function useRecountMediaComment(): (id: string) => void {
+  const client = useQueryClient();
+
+  return useCallback(
+    (id) => {
+      void client.invalidateQueries({ queryKey: [QUERY_ROOT.MEDIA_COMMENT_COUNTS, id] });
+    },
+    [client],
+  );
 }
 
 export function useRecountMediaComments(): () => void {

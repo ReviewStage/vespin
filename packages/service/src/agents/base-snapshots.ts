@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { BASE_SNAPSHOT_STATE } from "@repo/database/base-snapshot-vocabulary";
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type BaseSnapshotBuild,
   type BaseSnapshotKey,
@@ -50,6 +50,7 @@ import {
   AGENT_RUNNER_FOLDER,
   AgentImage,
   type AgentImageFiles,
+  type AgentImageMissing,
   type AgentImageService,
   type AgentSnapshotSource,
   agentImageFilesAt,
@@ -308,7 +309,7 @@ const builtSnapshot = (
 
 const consumeBaseSnapshotBuild = (
   message: BaseSnapshotMessage,
-): Effect.Effect<QueueAnswer, unknown, BaseSnapshotBuildServices> =>
+): Effect.Effect<QueueAnswer, AgentImageMissing | StoreFailure, BaseSnapshotBuildServices> =>
   Effect.gen(function* () {
     const image = yield* AgentImage;
     const provision = yield* image.provision;

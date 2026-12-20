@@ -54,6 +54,7 @@ import {
   TURN_OPEN,
   TURN_STATUS,
   TURN_TERMINAL,
+  type TurnStatus,
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
@@ -1646,6 +1647,12 @@ const AgentsOfWorkspaceSchema = Schema.Struct({
   automation: Schema.NullOr(Schema.Boolean),
   automationId: Schema.NullOr(Schema.String),
   taskStatus: Schema.NullOr(taskStatusSchema),
+  newestTurn: Schema.NullOr(
+    Schema.Struct({
+      statuses: Schema.Array(Schema.Literals(Object.values(TURN_STATUS))),
+      none: Schema.Boolean,
+    }),
+  ),
   pullRequest: Schema.NullOr(Schema.Struct({ repository: Schema.String, number: Schema.Number })),
   except: Schema.NullOr(Schema.String),
   around: Schema.NullOr(AgentAroundSchema),
@@ -1691,6 +1698,24 @@ function linkedPullRequest(pullRequest: { readonly repository: string; readonly 
   );
 }
 
+function newestTurnStands(asked: NewestTurnAsked): SQL {
+  const ofAgent = eq(turns.conversationId, agentTable.conversationId);
+
+  const newest = queryBuilder
+    .select({ status: turns.status })
+    .from(turns)
+    .where(ofAgent)
+    .orderBy(desc(turns.queuedAt), desc(turns.id))
+    .limit(1);
+
+  const none = notExists(queryBuilder.select({ one: turns.id }).from(turns).where(ofAgent));
+
+  const statuses =
+    asked.statuses.length === 0 ? undefined : inArray(sql`(${newest})`, [...asked.statuses]);
+
+  return or(statuses, asked.none ? none : undefined) ?? sql`false`;
+}
+
 function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
   const { userId, organizationId, repository, taskId, words, except } = request;
 
@@ -1719,6 +1744,7 @@ function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
             .from(task)
             .where(and(eq(task.id, agentTable.taskId), eq(task.status, request.taskStatus))),
         ),
+    request.newestTurn === null ? undefined : newestTurnStands(request.newestTurn),
     taskId === null ? undefined : eq(agentTable.taskId, taskId),
     words === null ? undefined : agentNamed(words),
     request.pullRequest === null ? undefined : linkedPullRequest(request.pullRequest),
@@ -1738,13 +1764,19 @@ function ownOfAgent(around: typeof AgentAroundSchema.Type): SQL {
 }
 
 function workspaceListOrder(request: typeof AgentsOfWorkspaceSchema.Type): SQL[] {
-  const { around } = request;
+  const { around, words } = request;
+  const newest = [desc(agentTable.createdAt), desc(agentTable.id)];
 
-  if (around === null) return [desc(agentTable.createdAt), desc(agentTable.id)];
+  if (around === null) {
+    return words === null
+      ? newest
+      : [sql`case when ${agentTable.kind} = ${AGENT_KIND.MANAGER} then 0 else 1 end`, ...newest];
+  }
+
   const onTask = around.taskId === null ? sql`false` : eq(agentTable.taskId, around.taskId);
   const nearness = sql`case when ${ownOfAgent(around)} then 0 when ${onTask} then 1 else 2 end`;
 
-  return [nearness, desc(agentTable.createdAt), desc(agentTable.id)];
+  return [nearness, ...newest];
 }
 
 const findAgentsOfWorkspace = SqlSchema.findAll({
@@ -2174,6 +2206,114 @@ const findAgentsOnPullRequest = SqlSchema.findAll({
         )
         .orderBy(desc(agentTable.createdAt), asc(agentTable.id))
         .limit(limit),
+    ),
+});
+
+const AnyOnBranchesSchema = Schema.Struct({
+  repository: Schema.String,
+  branches: Schema.Array(Schema.String),
+  unarchivedOnly: Schema.Boolean,
+});
+
+const AnyOnPullRequestSchema = Schema.Struct({
+  repository: Schema.String,
+  number: Schema.Number,
+  unarchivedOnly: Schema.Boolean,
+});
+
+const AnyOnHeadSchema = Schema.Struct({
+  repository: Schema.String,
+  branches: Schema.Array(Schema.String),
+  sha: Schema.String,
+  unarchivedOnly: Schema.Boolean,
+});
+
+const findAnyAgentOnBranches = SqlSchema.findOneOption({
+  Request: AnyOnBranchesSchema,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ repository, branches, unarchivedOnly }) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(
+          and(
+            namesDeliveredRepository(agentTable.repository, repository),
+            inArray(agentTable.branch, [...branches]),
+            unarchivedWhere(unarchivedOnly),
+          ),
+        )
+        .limit(1)
+        .unionAll(
+          db
+            .select({ id: agentTable.id })
+            .from(agentRepository)
+            .innerJoin(agentTable, eq(agentTable.id, agentRepository.agentId))
+            .where(
+              and(
+                namesDeliveredRepository(agentRepository.repository, repository),
+                inArray(agentRepository.headBranch, [...branches]),
+                unarchivedWhere(unarchivedOnly),
+              ),
+            )
+            .limit(1),
+        )
+        .unionAll(
+          db
+            .select({ id: agentTable.id })
+            .from(agentPullRequest)
+            .innerJoin(agentTable, eq(agentTable.id, agentPullRequest.agentId))
+            .where(
+              and(
+                namesDeliveredRepository(agentPullRequest.repository, repository),
+                inArray(agentPullRequest.headBranch, [...branches]),
+                unarchivedWhere(unarchivedOnly),
+              ),
+            )
+            .limit(1),
+        )
+        .limit(1),
+    ),
+});
+
+const findAnyAgentOnHead = SqlSchema.findOneOption({
+  Request: AnyOnHeadSchema,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ repository, branches, sha, unarchivedOnly }) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentPullRequest)
+        .innerJoin(agentTable, eq(agentTable.id, agentPullRequest.agentId))
+        .where(
+          and(
+            namesDeliveredRepository(agentPullRequest.repository, repository),
+            inArray(agentPullRequest.headBranch, [...branches]),
+            sql`${agentPullRequest.pullRequest} ->> 'headSha' = ${sha}`,
+            unarchivedWhere(unarchivedOnly),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
+const findAnyAgentOnPullRequest = SqlSchema.findOneOption({
+  Request: AnyOnPullRequestSchema,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ repository, number, unarchivedOnly }) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentPullRequest)
+        .innerJoin(agentTable, eq(agentTable.id, agentPullRequest.agentId))
+        .where(
+          and(
+            namesDeliveredRepository(agentPullRequest.repository, repository),
+            eq(agentPullRequest.number, number),
+            unarchivedWhere(unarchivedOnly),
+          ),
+        )
+        .limit(1),
     ),
 });
 
@@ -2676,6 +2816,11 @@ export function listAgentLines(
 
 type AgentAround = typeof AgentAroundSchema.Type;
 
+export interface NewestTurnAsked {
+  readonly statuses: readonly TurnStatus[];
+  readonly none: boolean;
+}
+
 interface WorkspaceAgentsAsked {
   readonly repository?: string;
   readonly taskId?: string;
@@ -2687,6 +2832,7 @@ interface WorkspaceAgentsAsked {
   readonly automation?: boolean;
   readonly automationId?: string;
   readonly taskStatus?: TaskStatus;
+  readonly newestTurn?: NewestTurnAsked;
   readonly pullRequest?: { readonly repository: string; readonly number: number };
   readonly except?: string;
   readonly around?: AgentAround;
@@ -2708,6 +2854,7 @@ function workspaceRequest(userId: string, organizationId: string, options: Works
     automation: options.automation ?? null,
     automationId: options.automationId ?? null,
     taskStatus: options.taskStatus ?? null,
+    newestTurn: options.newestTurn ?? null,
     pullRequest: options.pullRequest ?? null,
     except: options.except ?? null,
     around: options.around ?? null,
@@ -3047,6 +3194,57 @@ export function listAgentsOnHead(
   return Effect.map(
     findAgentsOnHead({ repository, branches, sha, limit, unarchivedOnly }),
     (linked) => ownedNewestFirst(linkedFound(linked), limit),
+  );
+}
+
+export function hasAgentOnBranches(
+  repository: string,
+  branches: readonly string[],
+  options: { readonly unarchivedOnly?: boolean } = {},
+): AgentStoreEffect<boolean> {
+  if (branches.length === 0) return Effect.succeed(false);
+
+  return Effect.map(
+    findAnyAgentOnBranches({
+      repository,
+      branches,
+      unarchivedOnly: options.unarchivedOnly ?? false,
+    }),
+    Option.isSome,
+  );
+}
+
+export function hasAgentOnPullRequest(
+  repository: string,
+  number: number,
+  options: { readonly unarchivedOnly?: boolean } = {},
+): AgentStoreEffect<boolean> {
+  return Effect.map(
+    findAnyAgentOnPullRequest({
+      repository,
+      number,
+      unarchivedOnly: options.unarchivedOnly ?? false,
+    }),
+    Option.isSome,
+  );
+}
+
+export function hasAgentOnHead(
+  repository: string,
+  branches: readonly string[],
+  sha: string,
+  options: { readonly unarchivedOnly?: boolean } = {},
+): AgentStoreEffect<boolean> {
+  if (branches.length === 0) return Effect.succeed(false);
+
+  return Effect.map(
+    findAnyAgentOnHead({
+      repository,
+      branches,
+      sha,
+      unarchivedOnly: options.unarchivedOnly ?? false,
+    }),
+    Option.isSome,
   );
 }
 

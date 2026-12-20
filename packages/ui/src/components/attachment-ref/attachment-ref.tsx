@@ -6,18 +6,14 @@ import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 
 const THUMB = "ui-attachment-ref-thumb size-attachment-ref-thumb rounded-ui-6 object-cover";
 
-const THUMB_WAITING =
-  "ui-attachment-ref-thumb-waiting inline-flex size-attachment-ref-thumb items-center justify-center [&>svg]:size-[1em]";
+const THUMB_BOX =
+  "ui-attachment-ref-thumb-box inline-flex size-attachment-ref-thumb items-center justify-center [&>svg]:size-[1em]";
 
 const PREVIEW =
   "ui-attachment-ref-preview block h-auto max-h-attachment-ref-preview w-auto max-w-attachment-ref-preview rounded-ui-6";
 
-function WaitingThumb(): React.JSX.Element {
-  return (
-    <span className={THUMB_WAITING}>
-      <ImageIcon />
-    </span>
-  );
+function ThumbBox({ children }: { children: ReactNode }): React.JSX.Element {
+  return <span className={THUMB_BOX}>{children}</span>;
 }
 
 function pillGlyph({
@@ -33,7 +29,7 @@ function pillGlyph({
     return <img className={THUMB} src={image} alt="" onError={onBroken} />;
   }
 
-  return glyph ?? <WaitingThumb />;
+  return <ThumbBox>{glyph ?? <ImageIcon />}</ThumbBox>;
 }
 
 export function AttachmentRef({

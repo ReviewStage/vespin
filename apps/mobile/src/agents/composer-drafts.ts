@@ -1,6 +1,10 @@
-import { withLocalAttachmentMarkers } from "@repo/features/composer-draft-sync";
+import {
+  type AgentDraftPicks,
+  withLocalAttachmentMarkers,
+} from "@repo/features/composer-draft-sync";
 import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { draftHasContent, type ListedComposerDraft } from "@repo/features/drafts-sent-model";
+import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { useEffect, useSyncExternalStore } from "react";
 import { forgetKeptDraftFiles, keepDraftFiles } from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
@@ -22,6 +26,8 @@ const unsentReplies = new Map<string, Map<string, UnsentDraft>>();
 const unsentPictures = new Map<string, readonly HeldPicture[]>();
 
 const unsentReplyPictures = new Map<string, Map<string, readonly HeldPicture[]>>();
+
+const unsentReplyPicks = new Map<string, Map<string, AgentDraftPicks>>();
 
 const unsentUpdatedAt = new Map<string, number>();
 
@@ -67,12 +73,17 @@ function buildLocalAgentDrafts(): LocalDraftsSnapshot {
     if (draftHasContent(draft)) entries.push(draft);
   }
 
-  const replyAgents = new Set([...unsentReplies.keys(), ...unsentReplyPictures.keys()]);
+  const replyAgents = new Set([
+    ...unsentReplies.keys(),
+    ...unsentReplyPictures.keys(),
+    ...unsentReplyPicks.keys(),
+  ]);
 
   for (const agentId of replyAgents) {
     const threadIds = new Set([
       ...(unsentReplies.get(agentId)?.keys() ?? []),
       ...(unsentReplyPictures.get(agentId)?.keys() ?? []),
+      ...(unsentReplyPicks.get(agentId)?.keys() ?? []),
     ]);
 
     for (const thread of threadIds) {
@@ -80,14 +91,21 @@ function buildLocalAgentDrafts(): LocalDraftsSnapshot {
       const placeKey = composerDraftPlaceKey(place);
       const text = unsentReplies.get(agentId)?.get(thread)?.words ?? "";
       const attachmentCount = unsentReplyPictures.get(agentId)?.get(thread)?.length ?? 0;
+      const picked = unsentReplyPicks.get(agentId)?.get(thread);
+      const steps = picked?.picks.steps;
+      const press = picked?.picks.press;
+      const revision = picked?.revision;
 
       const draft: ListedComposerDraft = {
         placeKey,
         place,
         text,
         attachmentCount,
-        choices: [],
-        values: [],
+        choices: picked?.picks.choices ?? [],
+        values: picked?.picks.values ?? [],
+        ...(steps === undefined ? undefined : { steps }),
+        ...(press === undefined ? undefined : { press }),
+        ...(revision === undefined ? undefined : { revision }),
         updatedAt: unsentUpdatedAt.get(placeKey) ?? 0,
       };
 
@@ -114,6 +132,8 @@ const NO_DRAFTED: ReadonlySet<string> = new Set();
 
 let draftedThreads = new Map<string, ReadonlySet<string>>();
 
+let draftedAgents: ReadonlySet<string> = NO_DRAFTED;
+
 function hasWords(words: string | undefined): boolean {
   return words !== undefined && /\S/u.test(words);
 }
@@ -124,20 +144,22 @@ function threadsHeld(agentId: string): ReadonlySet<string> {
   );
 
   const pictured = [...(unsentReplyPictures.get(agentId)?.keys() ?? [])];
+  const picked = [...(unsentReplyPicks.get(agentId)?.keys() ?? [])];
 
-  const held = new Set([...worded, ...pictured]);
+  const held = new Set([...worded, ...pictured, ...picked]);
 
   return held.size === 0 ? NO_DRAFTED : held;
 }
 
-function sameThreads(one: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
-  return one.size === other.size && [...one].every((thread) => other.has(thread));
+function sameMembers(one: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
+  return one.size === other.size && [...one].every((member) => other.has(member));
 }
 
 function draftsChanged(): void {
   const agents = new Set([
     ...unsentReplies.keys(),
     ...unsentReplyPictures.keys(),
+    ...unsentReplyPicks.keys(),
     ...draftedThreads.keys(),
   ]);
 
@@ -148,16 +170,22 @@ function draftsChanged(): void {
 
       if (now === NO_DRAFTED) return [];
 
-      return [[agentId, was !== undefined && sameThreads(was, now) ? was : now] as const];
+      return [[agentId, was !== undefined && sameMembers(was, now) ? was : now] as const];
     }),
   );
 
   localAgentDraftsSnapshot = buildLocalAgentDrafts();
 
+  const drafting = new Set(localAgentDraftsSnapshot.drafts.map((draft) => draft.place.agentId));
+
+  if (!sameMembers(draftedAgents, drafting)) {
+    draftedAgents = drafting.size === 0 ? NO_DRAFTED : drafting;
+  }
+
   for (const listener of draftListeners) listener();
 }
 
-function heardDrafts(listener: () => void): () => void {
+export function heardDrafts(listener: () => void): () => void {
   draftListeners.add(listener);
 
   return () => draftListeners.delete(listener);
@@ -173,6 +201,14 @@ export function localAgentDrafts(): LocalDraftsSnapshot {
 
 export function useLocalAgentDrafts(): LocalDraftsSnapshot {
   return useSyncExternalStore(heardDrafts, localAgentDrafts);
+}
+
+export function localDraftAgents(): ReadonlySet<string> {
+  return draftedAgents;
+}
+
+export function useLocalDraftAgents(): ReadonlySet<string> {
+  return useSyncExternalStore(heardDrafts, localDraftAgents);
 }
 
 function notifyRemote(
@@ -277,7 +313,118 @@ export function applyRemoteDraft(
 }
 
 export function clearRemoteDraft(agentId: string, thread: string | undefined): void {
+  if (thread !== undefined) applyRemotePicks(agentId, thread, undefined);
   applyRemoteDraft(agentId, thread, "", []);
+}
+
+function samePicks(one: AgentDraftPicks | undefined, other: AgentDraftPicks | undefined): boolean {
+  if (one === undefined || other === undefined) return one === other;
+
+  return (
+    one.revision === other.revision &&
+    JSON.stringify([one.picks.choices, one.picks.values, one.picks.steps, one.picks.press]) ===
+      JSON.stringify([
+        other.picks.choices,
+        other.picks.values,
+        other.picks.steps,
+        other.picks.press,
+      ])
+  );
+}
+
+function holdPicks(agentId: string, thread: string, picked: AgentDraftPicks | undefined): boolean {
+  const byThread = unsentReplyPicks.get(agentId) ?? new Map<string, AgentDraftPicks>();
+
+  if (samePicks(byThread.get(thread), picked)) return false;
+
+  if (picked === undefined) byThread.delete(thread);
+  else byThread.set(thread, picked);
+
+  if (byThread.size === 0) unsentReplyPicks.delete(agentId);
+  else unsentReplyPicks.set(agentId, byThread);
+
+  return true;
+}
+
+function picksHeld(agentId: string, thread: string | undefined): boolean {
+  return thread !== undefined && keptPicks(agentId, thread) !== undefined;
+}
+
+export function keptPicks(agentId: string, thread: string): AgentDraftPicks | undefined {
+  return unsentReplyPicks.get(agentId)?.get(thread);
+}
+
+export function keepPicks(
+  agentId: string,
+  thread: string,
+  picked: AgentDraftPicks | undefined,
+): void {
+  if (!holdPicks(agentId, thread, picked)) return;
+  const key = agentDraftKey(agentId, thread);
+
+  if (picked !== undefined) {
+    unsentUpdatedAt.set(key, Date.now());
+    clearedLocalAt.delete(key);
+  }
+
+  draftsChanged();
+}
+
+export interface LapsedPicks {
+  readonly agentId: string;
+  readonly thread: string;
+}
+
+export function lapseThreadPicks(
+  items: readonly Pick<InboxItem, "agentId" | "chatThread" | "revision" | "status">[],
+): readonly LapsedPicks[] {
+  const lapsed = [...unsentReplyPicks].flatMap(([agentId, byThread]) =>
+    [...byThread].flatMap(([thread, { revision }]) => {
+      const asked = items.filter((item) => item.agentId === agentId && item.chatThread === thread);
+
+      const gone =
+        asked.length > 0 &&
+        asked.every((item) => revision === undefined || item.revision >= revision) &&
+        !asked.some((item) => item.status === INBOX_STATUS.OPEN && item.revision === revision);
+
+      return gone ? [{ agentId, thread }] : [];
+    }),
+  );
+
+  for (const { agentId, thread } of lapsed) holdPicks(agentId, thread, undefined);
+
+  if (lapsed.length > 0) draftsChanged();
+
+  return lapsed;
+}
+
+export function standingPicks(
+  agentId: string,
+  thread: string,
+  item: Pick<InboxItem, "revision" | "status"> | undefined,
+): AgentDraftPicks | undefined {
+  const picked = keptPicks(agentId, thread);
+
+  return item?.status === INBOX_STATUS.OPEN && picked?.revision === item.revision
+    ? picked
+    : undefined;
+}
+
+export function applyRemotePicks(
+  agentId: string,
+  thread: string,
+  picked: AgentDraftPicks | undefined,
+): void {
+  if (holdPicks(agentId, thread, picked)) draftsChanged();
+}
+
+export function tellThreadBox(agentId: string, thread: string): void {
+  notifyRemote(
+    agentId,
+    thread,
+    keptDraft(agentId, thread)?.words ?? "",
+    keptPictures(agentId, thread),
+  );
 }
 
 export function keptDraft(agentId: string, thread: string | undefined): UnsentDraft | undefined {
@@ -304,6 +451,7 @@ export function clearSentAgentDraft(agentId: string, thread: string | undefined)
     pictures?.delete(thread);
 
     if (pictures !== undefined && pictures.size === 0) unsentReplyPictures.delete(agentId);
+    holdPicks(agentId, thread, undefined);
   }
 
   unsentUpdatedAt.delete(key);
@@ -339,7 +487,7 @@ function keepDraftInternal(
     if (nowWorded) {
       if (localEdit) unsentUpdatedAt.set(key, Date.now());
       clearedLocalAt.delete(key);
-    } else if (keptPictures(agentId, thread).length === 0) {
+    } else if (keptPictures(agentId, thread).length === 0 && !picksHeld(agentId, thread)) {
       unsentUpdatedAt.delete(key);
     }
   }
@@ -428,7 +576,7 @@ function holdPictures(
   if (pictures.length > 0) {
     unsentUpdatedAt.set(key, Date.now());
     clearedLocalAt.delete(key);
-  } else if (!hasWords(keptDraft(agentId, thread)?.words)) {
+  } else if (!hasWords(keptDraft(agentId, thread)?.words) && !picksHeld(agentId, thread)) {
     unsentUpdatedAt.delete(key);
   }
 
@@ -459,6 +607,7 @@ export function followDraftsAccount(signedIn: boolean): void {
     unsentReplies.clear();
     unsentPictures.clear();
     unsentReplyPictures.clear();
+    unsentReplyPicks.clear();
     unsentUpdatedAt.clear();
     clearedLocalAt.clear();
     draftsChanged();

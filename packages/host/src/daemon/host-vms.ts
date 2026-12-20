@@ -27,6 +27,7 @@ import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { Reporter } from "../effect/seams.js";
 import {
   SMOLVM_EGRESS_ACTION,
+  SMOLVM_MACHINE_STATE,
   SMOLVM_TRANSPORT,
   type SmolvmEgressRule,
   type SmolvmFailure,
@@ -41,6 +42,7 @@ import {
   smolvmHealth,
   smolvmMachine,
   smolvmMachineNames,
+  smolvmMachinesListed,
   smolvmStart,
 } from "../node/smolvm/smolvm-client.js";
 import {
@@ -48,6 +50,7 @@ import {
   gatewayDecider,
   HOST_VM_GATEWAY_STAND_IN,
 } from "./gateway-decider.js";
+import { pruneSmolvmImageSeeds, sweepSmolvmScratch } from "./smolvm-disk.js";
 import {
   SMOLVM_SERVE_ROUTE,
   type SmolvmPlaces,
@@ -212,6 +215,7 @@ export type HostVms =
       readonly socket: string;
       readonly decider: GatewayDecider;
       readonly seeds: string;
+      readonly machines: string;
       readonly restarted: boolean;
       readonly serve: Stream.Stream<HostVmsServe>;
     };
@@ -392,12 +396,31 @@ const connected = Effect.fnUntraced(function* (options: HostVmsOptions, places: 
   return { restarted, exited };
 });
 
+const startupDiskCleaned = Effect.fnUntraced(function* (places: SmolvmPlaces) {
+  const listed = yield* smolvmMachinesListed(places.socket).pipe(
+    Effect.orElseSucceed(() => undefined),
+  );
+
+  if (listed !== undefined) {
+    const pausingVms = new Set(
+      listed
+        .filter((machine) => machine.state === SMOLVM_MACHINE_STATE.PAUSING)
+        .map((machine) => machine.name),
+    );
+
+    yield* sweepSmolvmScratch(places.machines, { pausingVms });
+  }
+
+  yield* pruneSmolvmImageSeeds(places.machines);
+});
+
 const served = Effect.fnUntraced(function* (options: HostVmsOptions) {
   const places = smolvmPlaces(options.stateRoot);
   yield* smolvmServeFolders(places);
   yield* backupExcluded(options, places.state);
   yield* rootfsReady(options.smolvm, places.state);
   const first = yield* connected(options, places);
+  yield* startupDiskCleaned(places);
 
   return { places, ...first };
 });
@@ -607,6 +630,7 @@ export const hostVms = Effect.fnUntraced(function* (
           socket: places.socket,
           decider,
           seeds: places.cacheDisks,
+          machines: places.machines,
           restarted,
           serve: SubscriptionRef.changes(serve),
         } satisfies HostVms;

@@ -271,6 +271,45 @@ it.layer(getTestDB())("comments on a picture by its attachment", (it) => {
       }),
   );
 
+  it.effect(
+    "a review on a picture holds its threads, then sends them along from the thread's own route",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspace = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspace);
+        const picture = yield* keepPicture(owner, manager.conversationId);
+
+        const held = yield* asked(owner, HTTP_METHOD.POST, commentsPath(picture), {
+          ...startOn(picture, "Crop the header."),
+          held: true,
+        });
+
+        expect(held.status).toBe(HOSTED_HTTP_STATUS.CREATED);
+        const first = threadIn(held);
+
+        const second = threadIn(
+          yield* asked(owner, HTTP_METHOD.POST, commentsPath(picture), {
+            ...startOn(picture, "Darken the footer."),
+            held: true,
+          }),
+        );
+
+        const sent = yield* act(owner, second.id, {
+          action: DESCRIPTION_COMMENT_ACTION.REPLY,
+          clientKey: randomUUID(),
+          words: "That's all.",
+          along: [first.id],
+        });
+
+        expect(sent.status).toBe(HOSTED_HTTP_STATUS.OK);
+        expect(threadIn(sent).entries.map((entry) => entry.words)).toEqual([
+          "Darken the footer.",
+          "That's all.",
+        ]);
+      }),
+  );
+
   it.effect("a start naming another picture in its body than its path is refused", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;

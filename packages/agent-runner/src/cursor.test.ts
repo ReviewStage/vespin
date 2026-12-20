@@ -6,6 +6,7 @@ import { type Cause, Deferred, Effect, Exit, Fiber, Layer, Match, Queue, Stream 
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import {
+  CURSOR_KEY_REFUSED,
   type CursorConfig,
   INPUT_LINE,
   type InputLine,
@@ -284,6 +285,57 @@ it.effect(
       assert.deepEqual(cursor.environment, {
         PATH: "/usr/bin",
         NODE_PATH: "/usr/local/lib/node_modules",
+      });
+    }),
+);
+
+it.effect.each([
+  {
+    said: "marks a run Cursor refused the key for",
+    run: { messages: [], status: "error", error: "Invalid API key", errorCode: "BAD_USER_API_KEY" },
+    detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
+  },
+  {
+    said: "marks a run whose wait rejects with an AuthenticationError of any code",
+    run: {
+      messages: [],
+      waitRejects: { name: "AuthenticationError", code: "KEY_REVOKED", message: "Invalid API key" },
+    },
+    detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
+  },
+  {
+    said: "marks a run whose wait rejects with permission_denied",
+    run: {
+      messages: [],
+      waitRejects: {
+        name: "UnknownAgentError",
+        code: "permission_denied",
+        message: "[permission_denied] [permission_denied] Error",
+      },
+    },
+    detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
+  },
+  {
+    said: "leaves any other failed run unmarked",
+    run: { messages: [], status: "error", error: "Invalid API key", errorCode: "BAD_MODEL_NAME" },
+    detail: "Invalid API key",
+  },
+] satisfies readonly { said: string; run: FakeRun; detail: string }[])(
+  "$said in the failed launch's end",
+  ({ run: script, detail }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const { write, run } = yield* launch([script], service);
+
+      yield* write(CONFIG);
+      yield* write(message("Read the README.", LINE.FIRST));
+
+      assert.equal(yield* outcomeOf(run), RUNNER_END.FAILED);
+      assert.deepEqual(messagesOf(service.applied).at(-1), {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail,
       });
     }),
 );

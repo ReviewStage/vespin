@@ -407,9 +407,13 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
 
   const boxOf = (name: string) => new MemoryBox(name, boxFiles);
 
-  const stop = (record: MemorySandboxRecord) => {
+  const paused = (record: MemorySandboxRecord) => {
     record.status = SANDBOX_STATUS.STOPPED;
     state.stopped.push({ name: record.name, running: record.running });
+  };
+
+  const stop = (record: MemorySandboxRecord) => {
+    paused(record);
 
     for (const each of state.commands) {
       if (each.running === record.running && each.exit === null) each.exit = KILLED_EXIT;
@@ -666,7 +670,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
         ...(hooks.pauses === true
           ? {
               pause: async (handle: MemoryHandle) => {
-                stop(recordOf(handle));
+                paused(recordOf(handle));
               },
               resume: async (handle: MemoryHandle) => {
                 resumed(recordOf(handle));

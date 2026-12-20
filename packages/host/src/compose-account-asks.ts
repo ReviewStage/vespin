@@ -162,6 +162,9 @@ export type AccountAsksClient = Pick<
   | "createSlackManagerApp"
   | "slackManagerAppInstallUrl"
   | "renameSlackManagerApp"
+  | "readSlackMemberToken"
+  | "connectSlackMemberToken"
+  | "disconnectSlackMemberToken"
   | "forgetMemory"
   | "saveMemory"
   | "readSound"
@@ -811,6 +814,9 @@ function actsOf(
     SLACK_MANAGER_APP_CREATE: (creation) => asked(client.createSlackManagerApp(creation)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
     SLACK_MANAGER_APP_RENAME: (rename) => asked(client.renameSlackManagerApp(rename)),
+    SLACK_MEMBER_TOKEN_READ: (read) => asked(client.readSlackMemberToken(read)),
+    SLACK_MEMBER_TOKEN_CONNECT: (connect) => asked(client.connectSlackMemberToken(connect)),
+    SLACK_MEMBER_TOKEN_DISCONNECT: (removal) => asked(client.disconnectSlackMemberToken(removal)),
     SOUND_READ: (read) => asked(client.readSound(read)),
     SOUND_ADD: soundAdd,
     SOUND_RENAME: declaredWrite(

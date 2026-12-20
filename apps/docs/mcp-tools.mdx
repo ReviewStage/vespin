@@ -3,9 +3,9 @@ title: "MCP tools"
 description: "Every tool Vespin MCP offers, with its inputs"
 ---
 
-Vespin MCP offers these tools to any agent you connect. Each acts as you, with your permissions, so it allows and refuses exactly what the app does. To connect an agent, see [MCP](/vespin-mcp).
+Vespin MCP offers these tools to any agent you connect. Each tool acts as you, with your permissions, so it allows and refuses exactly what the app does. To connect an agent, see [MCP](/vespin-mcp).
 
-Each tool answers JSON text. A read of an agent also returns the pictures it showed, as images after that text. A refusal comes back marked as an error, with `status: "rejected"` and why. A tool that lists, makes, or changes something of a workspace takes its slug as `workspace`, from `list_workspaces`, even where you belong to only one. A call that names a task, agent, or automation by its id may leave it out, since the id settles the workspace; a task named by its key, such as ACME-42, takes it.
+Each tool returns JSON text. Reading an agent also returns the pictures it showed, as images after the text. A refusal comes back marked as an error, with `status: "rejected"` and the reason. A tool that lists, creates, or changes something in a workspace takes the workspace's slug as `workspace`, from `list_workspaces`, even if you belong to only one. A call that names a task, agent, or automation by its id can leave `workspace` out, since the id settles it. A task named by its key, such as ACME-42, still needs it.
 
 ## Workspaces and members
 
@@ -21,7 +21,7 @@ Creates a workspace you own.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `name` | string, required | The new workspace's name, at most 64 characters, its ends trimmed. (1–64 characters) |
+| `name` | string, required | The new workspace's name, at most 64 characters, its ends trimmed. (1 to 64 characters) |
 
 ### list_workspace_members
 
@@ -29,7 +29,7 @@ The workspace's members, owners first, with each one's role, and former members.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 
 ### rename_workspace
 
@@ -37,8 +37,8 @@ Renames the workspace. Owners and admins only; your first workspace keeps its na
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to rename, by the slug list_workspaces answered. (1–48 characters) |
-| `name` | string, required | The new name, at most 64 characters. (1–64 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
+| `name` | string, required | The new name, at most 64 characters. (1 to 64 characters) |
 
 ### set_workspace_slug
 
@@ -46,8 +46,8 @@ Changes the workspace's slug. Old links keep working. Owners only.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose slug to change, by the slug list_workspaces answered. (1–48 characters) |
-| `slug` | string, required | The new slug: lowercase letters and digits, with single hyphens between them. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
+| `slug` | string, required | The new slug: lowercase letters and digits, with single hyphens between them. (1 to 48 characters) |
 
 ### set_workspace_photo
 
@@ -55,7 +55,7 @@ Sets or removes the workspace's photo. Owners and admins only.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose photo to set, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `photo` | string or null, required | The photo as a base64 `data:` URL of a PNG, JPEG, or WebP image (image/png, image/jpeg, image/webp), at most 100000 bytes decoded, such as a 256-pixel square; null removes it, and a personal workspace then shows its owner's sign-in picture to every member. |
 
 ### invite_to_workspace
@@ -64,7 +64,7 @@ Invites an email address. The invitation expires after 48 hours. Only the owner 
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to invite them to, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `email` | string, required | The address to invite, whose account alone may accept. (up to 254 characters) |
 | `role` | `admin` \| `member`, required | The role it offers: member, or admin, which only the owner may offer. |
 
@@ -74,7 +74,7 @@ Pending invitations, with their accept links. Owners and admins only.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose invitations to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 
 ### cancel_workspace_invitation
 
@@ -82,7 +82,7 @@ Cancels a pending invitation. Owners and admins only.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace the invitation is to, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `invitationId` | string, required | The invitation's id, as list_workspace_invitations answered it. |
 
 ### change_workspace_member_role
@@ -91,7 +91,7 @@ Makes a member an admin or a member. Owners only.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace the member is in, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `userId` | string, required | The member's account id, as list_workspace_members answered it. |
 | `role` | `admin` \| `member`, required | The role they take: admin, who manages the workspace's members and settings beside the owner, or member. |
 
@@ -101,7 +101,7 @@ Removes a member. An owner removes admins and members; an admin removes members.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to remove them from, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `userId` | string, required | The member's account id, as list_workspace_members answered it. |
 
 ## Tasks
@@ -112,11 +112,11 @@ The workspace's tasks, newest first, 50 a page, each with the Manager it is unde
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
-| `nameContains` | string | Only the tasks whose name or repository holds each of these words, whatever their case and punctuation; leave it out for all. (1–200 characters) |
+| `workspace` | string | The workspace's slug; leave it out to list every workspace the member belongs to in one answer. (1 to 48 characters) |
+| `nameContains` | string | Only the tasks whose name or repository holds each of these as a whole word, whatever their case and punctuation, so ski finds no skill; leave it out for all. (1 to 200 characters) |
 | `repository` | string | Only the tasks working in this repository, as owner/name; leave it out for all. (up to 140 characters) |
 | `manager` | string or null | Only the tasks under this Manager, by its id as list_agents answered it or its agent mention link, or null for the tasks under none; leave it out for all. |
-| `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Filter by status; omit for all. |
+| `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled`, or an array of them | Only the tasks at this status, or at any status of a list, such as ["backlog","todo","in-progress"] for the open ones; omit for all. (at least 1 item) |
 | `assignee` | string or null | Only the tasks assigned to this member, by their mention link, or null for the tasks no one is assigned to; leave it out for all. |
 | `offset` | integer | How many of the matching tasks to pass over, newest first: the nextOffset an earlier list answered, to read the next page; leave it out for the first. (at least 0) |
 
@@ -126,8 +126,8 @@ One task, by its id or its key, such as ACME-42: its key, status, priority, repo
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id to read the task in whichever workspace it stands. (1–48 characters) |
-| `taskId` | string, required | The task to read, by the id list_tasks answered or by its key, such as ACME-42, whose prefix must be its workspace's. (1–64 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
+| `taskId` | string, required | The task to read, by the id list_tasks answered or by its key, such as ACME-42, whose prefix must be its workspace's. (1 to 64 characters) |
 
 ### create_task
 
@@ -135,16 +135,16 @@ Creates a task you own, with a description to start from where given, and no age
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
-| `name` | string, required | The task's name, as the developer would name it in the sidebar: 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key. (1–200 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
+| `name` | string, required | The task's name, as the developer would name it in the sidebar: 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key. (1 to 200 characters) |
 | `repository` | string or null | The GitHub repository its agents work in, as owner/name, which the workspace's GitHub installation must reach, or null for none; required, but left out where you give a parentTaskId or subTaskIds, whose repository it takes. |
 | `brief` | string | The developer's own words about the task, which Vespin is handed when they open a call on it; their words where they gave them, left out otherwise. (up to 16000 characters) |
 | `description` | string | The description's body to start it with, as Markdown under its sections' ## headings, without the # title, which the task's name is; an agent started on it with no prompt is handed it. Left out, it starts empty. (up to 200000 characters) |
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled`, required | Where the task stands: todo for work to start, backlog for work filed for later. |
 | `priority` | `none` \| `urgent` \| `high` \| `medium` \| `low` | How much the task matters; none for a task no one has weighed yet. |
 | `assignee` | string or null | The member the task is assigned to, who is on it now, by their mention link as list_tasks or another read names them, `[@Name](https://vespin.dev/&lt;workspace&gt;/person/&lt;id&gt;)`, or its address alone; a member of the task's workspace. null for no one. |
-| `manager` | string or null | The Manager the task is under, apart from its assignee, by its agent mention link as list_tasks or list_agents names it, `[@Name](https://vespin.dev/&lt;workspace&gt;/agent/&lt;id&gt;)`, or its address alone; an unarchived Manager of the task's workspace. null for none. (1–2000 characters) |
-| `parentTaskId` | string | The task to make it a child of, by the id list_tasks answered or its key, such as ACME-42: a task of your workspace, whose repository it works in. Left out, it stands at the top. (1–64 characters) |
+| `manager` | string or null | The Manager the task is under, apart from its assignee, by its id as list_agents answers it, or its agent mention link as list_tasks or list_agents names it, `[@Name](https://vespin.dev/&lt;workspace&gt;/agent/&lt;id&gt;)`, or its address alone; an unarchived Manager of the task's workspace. null for none. (1 to 2000 characters) |
+| `parentTaskId` | string | The task to make it a child of, by the id list_tasks answered or its key, such as ACME-42: a task of your workspace, whose repository it works in. Left out, it stands at the top. (1 to 64 characters) |
 | `subTaskIds` | array of string | Its sub-tasks (the tasks it is the parent of), each by the id list_tasks answered or its key, such as ACME-42, each a task of your workspace with no parent yet, working in one repository with it, which it takes, so leave repository out. Left out, it has none. (up to 50 items) |
 | `blockedBy` | array of string | Its blocked-by (the tasks it waits on), each by the id list_tasks answered or its key, such as ACME-42, each a task of your workspace, such as a sibling whose work comes first. Left out, it waits on none. (up to 50 items) |
 | `blocks` | array of string | Its blocks (the tasks that wait on it), each by the id list_tasks answered or its key, such as ACME-42, each a task of your workspace. Left out, none waits on it. (up to 50 items) |
@@ -155,15 +155,15 @@ Changes a task's name, repository, status, priority, assignee, Manager, pin, sec
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task, by its id as list_tasks or list_agents answered it, or by its key, such as ACME-42. (1–64 characters) |
-| `name` | string | Its new name, as the sidebar shows it, which its description's heading follows: 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key. (1–200 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
+| `taskId` | string, required | The task, by its id as list_tasks or list_agents answered it, or by its key, such as ACME-42. (1 to 64 characters) |
+| `name` | string | Its new name, as the sidebar shows it, which its description's heading follows: 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key. (1 to 200 characters) |
 | `repository` | string or null | The GitHub repository its agents work in, as owner/name, which the workspace's GitHub installation must reach; null for none. |
 | `pinned` | boolean | true to pin it in the member's sidebar, false to unpin it; their pin alone, no other member's. |
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Where the task now stands. |
 | `priority` | `none` \| `urgent` \| `high` \| `medium` \| `low` | How much the task matters; none for a task no one has weighed yet. |
 | `assignee` | string or null | The member the task is assigned to, who is on it now, by their mention link as list_tasks or another read names them, `[@Name](https://vespin.dev/&lt;workspace&gt;/person/&lt;id&gt;)`, or its address alone; a member of the task's workspace. null for no one. |
-| `manager` | string or null | The Manager the task is under, apart from its assignee, by its agent mention link as list_tasks or list_agents names it, `[@Name](https://vespin.dev/&lt;workspace&gt;/agent/&lt;id&gt;)`, or its address alone; an unarchived Manager of the task's workspace. null for none. (1–2000 characters) |
+| `manager` | string or null | The Manager the task is under, apart from its assignee, by its id as list_agents answers it, or its agent mention link as list_tasks or list_agents names it, `[@Name](https://vespin.dev/&lt;workspace&gt;/agent/&lt;id&gt;)`, or its address alone; an unarchived Manager of the task's workspace. null for none. (1 to 2000 characters) |
 | `sectionId` | string or null | The sidebar section the member keeps it in, by the id list_tasks or create_section answered; it leaves the section it stood in and lands at the top of this one. null takes it out of its section, back under Tasks. |
 | `parentTaskId` | string or null | The task to make it a child of, by the id list_tasks answered or its key, such as ACME-42: a task of your workspace working in the same repository, and neither this task nor one of its sub-tasks; where its agents run stays its own. null takes it out from under its parent, to stand at the top. |
 | `blockedBy` | object | Its blocked-by (the tasks it waits on), changed: tasks of your workspace to add and to take away, each by the id list_tasks answered or its key, such as ACME-42. |
@@ -175,9 +175,9 @@ Turns one relation between two tasks into another kind, in one step.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose relation to move, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
-| `otherTaskId` | string, required | The other task of the relation, in the same workspace, by the id list_tasks answered or by its key. (1–64 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
+| `taskId` | string, required | The task whose relation to move, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
+| `otherTaskId` | string, required | The other task of the relation, in the same workspace, by the id list_tasks answered or by its key. (1 to 64 characters) |
 | `from` | `blocked-by` \| `blocks` \| `sub-task` \| `parent`, required | How the other task stands to the task now: blocked-by (the other blocks it), blocks (it blocks the other), sub-task (the other is its child), or parent (the other is its parent). |
 | `to` | `blocked-by` \| `blocks` \| `sub-task` \| `parent`, required | The new relation, in the same terms as `from`; must differ from `from`. |
 
@@ -187,8 +187,8 @@ Deletes a task for good. Its sub-tasks stay, moved to the top level. It stops no
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task to delete, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
+| `taskId` | string, required | The task to delete, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
 
 ### edit_description
 
@@ -196,8 +196,8 @@ Edits a task's description as you: adds a point under a heading, or replaces tex
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose description to edit, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
+| `taskId` | string, required | The task whose description to edit, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
 | `notes` | array of object, required | The notes to take, in order: `add` with the `section` heading to add under and its `text`, or `replace` with the `find` text copied exactly from the description and the `text` it becomes, empty to delete it. (up to 40 items) |
 
 ### list_description_revisions
@@ -206,8 +206,8 @@ The history of a task's description, newest first, 50 a page: each revision's nu
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose description's history to read, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
+| `taskId` | string, required | The task whose description's history to read, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
 | `before` | integer | The earlier a page answered, to read the next older page; leave it out for the newest. (at least 1) |
 
 ### read_description_revision
@@ -216,8 +216,8 @@ The whole description as it stood after one revision, cut at 40000 characters. R
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose description's history to read, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
+| `taskId` | string, required | The task whose description's history to read, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
 | `seq` | integer, required | The revision to read, by the number list_description_revisions answered. (at least 1) |
 
 ### restore_description_revision
@@ -226,8 +226,8 @@ Puts a revision back as the description's text. A restore that changes the text 
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose description to restore, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
+| `taskId` | string, required | The task whose description to restore, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
 | `seq` | integer, required | The revision to put back, by the number list_description_revisions answered. (at least 1) |
 
 ### create_section
@@ -236,8 +236,8 @@ Adds a section to your sidebar.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
-| `title` | string, required | The section's title, as the sidebar shows it, at most 60 characters. (1–60 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
+| `title` | string, required | The section's title, as the sidebar shows it, at most 60 characters. (1 to 60 characters) |
 | `emoji` | string | One emoji the section wears beside its title; leave it out for none. (up to 32 characters) |
 
 ### delete_section
@@ -246,7 +246,7 @@ Deletes a sidebar section. Its tasks go back under Tasks.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `sectionId` | string, required | The section's id, as list_tasks or create_section answered it. (1–36 characters) |
+| `sectionId` | string, required | The section's id, as list_tasks or create_section answered it. (1 to 36 characters) |
 
 ### read_page
 
@@ -254,32 +254,8 @@ Reads a page an agent showed on a task: its title, version, and HTML.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `pageId` | string, required | The page's id, as a mention of it or a link to it names. (1–36 characters) |
+| `pageId` | string, required | The page's id, as a mention of it or a link to it names. (1 to 36 characters) |
 | `version` | integer or `newest`, required | The version to read: its number, as show_page's answer or a mention of the page names it, or "newest" for the newest there is. (a number at least 1) |
-
-### read_task_file
-
-Reads a file of the task's repository on GitHub, up to 500 lines at a time. Never reads the agent's sandbox.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose repository to read, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
-| `path` | string, required | The file's path from the repository's root, such as src/index.ts. (1–1024 characters) |
-| `firstLine` | integer | The first line to read, from 1; 1 where left out. (at least 1) |
-| `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1–255 characters) |
-
-### list_task_folder
-
-Lists a folder of the task's repository on GitHub.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose repository to read, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
-| `path` | string | The folder's path from the repository's root, such as src; the root where left out. (up to 1024 characters) |
-| `recursive` | boolean | true to list everything under the folder, each entry by its path from the folder; false or left out for the folder's own entries. |
-| `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1–255 characters) |
 
 ## Agents
 
@@ -289,25 +265,27 @@ Coding agents and Managers, newest first, 50 a page, with each one's status, mod
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
-| `taskId` | string | Only the agents on this task, by the id a listed agent's task answered or its key, such as ACME-42; leave it out for the whole workspace. (1–64 characters) |
-| `words` | string | Only the agents whose title, task's name, repository, or (for a Manager) instructions hold each of these words, whatever their case and punctuation, so a project's name finds its Manager and tasks; leave it out for every agent. (1–200 characters) |
+| `workspace` | string | The workspace's slug; leave it out to list every workspace the member belongs to in one answer, or with a taskId that task's agents in whichever of them it stands in. (1 to 48 characters) |
+| `taskId` | string | Only the agents on this task, by the id a listed agent's task answered or its key, such as ACME-42; leave it out for the whole workspace. (1 to 64 characters) |
+| `words` | string | Only the agents whose title, task's name, repository, or (for a Manager) instructions hold each of these words, whatever their case and punctuation, so a project's name finds its Manager and tasks; leave it out for every agent. (1 to 200 characters) |
 | `repository` | string | Only the agents working in this repository, as owner/name; leave it out for every repository. (up to 140 characters) |
 | `manager` | boolean | true for only the Managers, false for only the coding agents; leave it out for both. |
 | `archived` | boolean | true for only the archived agents, false for only those not archived; leave it out for both. |
-| `startedBy` | string | Only the agents this member started, by their mention link, `[@Name](…/person/&lt;id&gt;)`, or its address alone; leave it out for every member's. (1–2000 characters) |
+| `startedBy` | string | Only the agents this member started, by their mention link, `[@Name](…/person/&lt;id&gt;)`, or its address alone; leave it out for every member's. (1 to 2000 characters) |
+| `status` | array of `starting` \| `running` \| `completed` \| `failed` \| `cancelled` | Only the agents whose status is one of these, such as ["running"] for those at work now. completed means idle between turns, an agent never sent a message included; leave it out for every status. (1 to 5 items) |
 | `taskStatus` | string | Only the agents on a task that stands here, such as done. (backlog, todo, in-progress, done, or canceled) |
 | `pullRequest` | object | Only the agents behind this pull request, which opened it or work on its branch, by its repository as owner/name and its number; their task says what it was for. |
 | `offset` | integer | How many of the matching agents to pass over: the nextOffset an earlier list answered, to read the next page; leave it out for the first. (at least 0) |
 
 ### read_agent
 
-One agent: what list_agents says of it, the messages waiting in its queue, and the newest pictures it showed. Its transcript is read_agent_transcript's, and its branch and pull request read_agent_changes'. The agent isn't told.
+One agent: what list_agents says of it, the messages waiting in its queue, and the newest pictures it showed, unless you leave them out. Its transcript is read_agent_transcript's, and its branch and pull request read_agent_changes'. The agent isn't told.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 | `includeInstructions` | boolean | When true, include a Manager's resolved standing instructions as agent.instructions (omitted by default and for coding agents). |
+| `includePictures` | boolean | false to leave out the pictures the agent showed, which can come to megabytes, where you want only where it stands, such as its title or status; true or left out attaches them. |
 
 ### read_agent_transcript
 
@@ -315,22 +293,22 @@ An agent's whole transcript, a page at a time, one worker's transcript, or one c
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `worker` | string | One of the agent's workers, by the callId of the call that started it, as an entry of the agent's page names it, to read that worker's transcript instead; leave it out for the agent's own. (1–128 characters) |
+| `agentId` | string, required | The agent's id, as list_agents answered it. (1 to 36 characters) |
+| `worker` | string | One of the agent's workers, by the callId of the call that started it, as an entry of the agent's page names it, to read that worker's transcript instead; leave it out for the agent's own. (1 to 128 characters) |
 | `call` | object | One call of the transcript to read whole, its input and its output, instead of a page; leave it out to read a page. |
 | `from` | `end` \| `start` | Where to read its transcript from where neither before nor after is given: end, the default, for its newest page, or start for its first, from the message it was started with. |
 | `before` | object | The older place a page answered, to read the page of entries before it. |
 | `after` | object | The newer place a page answered, to read the page of entries after it. |
-| `entries` | integer | At most how many entries of its transcript the page holds, such as 1 for what it last said or did; as many as fit in 16000 characters when left out. (1–200) |
+| `entries` | integer | At most how many entries of its transcript the page holds, such as 1 for what it last said or did; as many as fit in 16000 characters when left out. (1 to 200) |
 
 ### wait_for_agent
 
-Waits on an agent or Manager instead of polling read_agent. It holds up to 240 seconds and answers as soon as the agent's turn ends (`ended`, whether it completed, failed, or was stopped) or it opens a new ask (`asked`), else `still_working`. Each answer gives the agent's status, its latest line, its open asks, and a cursor; call again with the cursor to keep waiting. Answer an ask with answer_ask, except a setup card, marked `answerInApp`, which you settle in the app. Pass the `waitCursor` that start_agent answered, or that message_agent answered where its delivery is `sent`, so the wait never answers a turn that ended before your message. A message that's held (delivery `queued`) or queued behind the agent's turn comes back without one. The agent isn't told.
+Waits on an agent or Manager instead of polling read_agent. It holds up to 50 seconds and answers as soon as the agent's turn ends (`ended`, whether it completed, failed, or was stopped) or it opens a new ask (`asked`), else `still_working`. Each answer gives the agent's status, its latest line, its open asks, and a cursor; call again with the cursor to keep waiting. Where a Manager's turn wrote in its chat, the answer also gives that turn's newest message as `reply`, in full up to 16,000 characters, with its id and its `threadRoot` where it's in a thread, so you can answer in that thread with message_agent without reading the chat. Answer an ask with answer_ask, except a setup card, marked `answerInApp`, which you settle in the app. Pass the `waitCursor` that start_agent answered, or that message_agent answered where its delivery is `sent`, so the wait never answers a turn that ended before your message. A message that's held (delivery `queued`) or queued behind the agent's turn comes back without one. The agent isn't told.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents or start_agent answered it. (1–36 characters) |
-| `cursor` | string | The cursor an earlier wait_for_agent answered, or the waitCursor message_agent or start_agent answered, to wait for what changed since; leave it out to wait from where the agent stands now. |
+| `agentId` | string, required | The agent's id, as list_agents or start_agent answered it. (1 to 36 characters) |
+| `cursor` | string | The cursor an earlier wait_for_agent answered, or the waitCursor message_agent (a queued message only where it was handed on), change_agent_queue, or start_agent answered, to wait for what changed since; leave it out to wait from where the agent stands now. |
 
 ### read_manager_chat
 
@@ -338,10 +316,10 @@ A Manager's chat as you see it in the app, the newest first, or one of its threa
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The Manager's id, as list_agents answered it. (1–36 characters) |
-| `threadRoot` | string | A message's id, to read the thread it stands in: its root and its replies, the newest first; leave it out to read the chat's own messages. (1–64 characters) |
+| `agentId` | string, required | The Manager's id, as list_agents answered it. (1 to 36 characters) |
+| `threadRoot` | string | A message's id, to read the thread it stands in: its root and its replies, the newest first; leave it out to read the chat's own messages. (1 to 64 characters) |
 | `cursor` | string | The nextCursor a previous read answered, for the page before it. |
-| `limit` | integer | How many messages to read, 1 to 100; 20 where left out. (1–100) |
+| `limit` | integer | How many messages to read, 1 to 100; 20 where left out. (1 to 100) |
 
 ### read_agent_changes
 
@@ -349,8 +327,8 @@ The agent's pull request: its state, checks, reviewers, and changed files, or on
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `path` | string | One file the pull request changes, by its path from the repository's root as files names it, to read its patch as well; leave it out to list the files alone. (1–4096 characters) |
+| `agentId` | string, required | The agent's id, as list_agents answered it. (1 to 36 characters) |
+| `path` | string | One file the pull request changes, by its path from the repository's root as files names it, to read its patch as well; leave it out to list the files alone. (1 to 4096 characters) |
 
 ### start_agent
 
@@ -358,14 +336,14 @@ Starts an agent on a task, on the task's description itself or on a prompt given
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task to start the agent on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in; with from, the task of the agent it starts from. (1–64 characters) |
-| `prompt` | string | What the agent should do, typed to it as its first message; the developer's words where they named the job. Leave it out to start the agent on the task's description itself. (1–64000 characters) |
-| `note` | string | Everything else the agent should hear as it starts (what to start with, what to watch out for, what to leave alone), handed to it after the description or the prompt in the same first message; leave it out where there is nothing beyond the description. (1–64000 characters) |
-| `title` | string | The agent's title from the start, how the developer sees it named: 2–4 plain words saying what it works on, such as "Mail unread dots", never only its role, and never a commit-style line, a pull request title, or a ticket key; leave it out to have it named from what it is told. (1–80 characters) |
-| `branch` | string | The branch of the task's repository to clone the agent's checkout at and cut its own branch from, such as the repository's default branch or the head branch of a pull request it builds on; it must already be on GitHub. Required on a task with a repository, except with from; leave it out for a task with no repository or a start from another agent. (1–255 characters) |
-| `model` | string | The model to run on, by its catalog id (such as anthropic/claude-opus-5.5), as list_models lists it. Leave it and effort out to run on the member's default model and effort, or with from on the model of the agent it starts from. (1–200 characters) |
-| `effort` | string | The reasoning effort, as the model lists it (such as high); given with the model or not at all. (1–200 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
+| `taskId` | string, required | The task to start the agent on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace; with from, the task of the agent it starts from. (1 to 64 characters) |
+| `prompt` | string | What the agent should do, typed to it as its first message; the developer's words where they named the job. Leave it out to start the agent on the task's description itself. (1 to 64000 characters) |
+| `note` | string | Everything else the agent should hear as it starts (what to start with, what to watch out for, what to leave alone), handed to it after the description or the prompt in the same first message; leave it out where there is nothing beyond the description. (1 to 64000 characters) |
+| `title` | string | The agent's title from the start, how the developer sees it named: 2–4 plain words saying what it works on, such as "Mail unread dots", never only its role, and never a commit-style line, a pull request title, or a ticket key; leave it out to have it named from what it is told. (1 to 80 characters) |
+| `branch` | string | The branch of the task's repository to clone the agent's checkout at and cut its own branch from, such as the repository's default branch or the head branch of a pull request it builds on; it must already be on GitHub. Required on a task with a repository, except with from; leave it out for a task with no repository or a start from another agent. (1 to 255 characters) |
+| `model` | string | The model to run on, by its catalog id (such as anthropic/claude-opus-5.5), as list_models lists it. Leave it and effort out to run on the member's default model and effort, or with from on the model of the agent it starts from. (1 to 200 characters) |
+| `effort` | string | The reasoning effort, as the model lists it (such as high); given with the model or not at all. (1 to 200 characters) |
 | `permissionMode` | string, required | How the agent's tool calls are answered: full_access runs every one unasked, ask asks a member before a file edit or a shell command, and auto leaves each to the harness's own review, which asks where it cannot decide. A Cursor model takes auto or full_access, and another mode on it is refused. Every start names it, one with from included. (full_access, ask, or auto) |
 | `runsOn` | object | Where the agent runs: &#123;"machine":"vercel"&#125; for the cloud, &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the member's own devices (a Mac or a host) by its name, or a teammate's Mac by its name or its owner's, as "Ada's MacBook Pro", or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; it must be online, and a name matching none of those devices, or several, is refused with them listed. An agent started on a teammate's Mac is theirs. list_machines lists each place with the runsOn to pass. Every start names it but one with from, which runs where the agent it starts from runs unless it names another place, which moves it there. |
 | `from` | object | Another agent of your workspace to take over from, on its own task: the new agent is handed its brief, its transcript (with Vespin's summary of the steps that do not fit), and a copy of its work, runs on its model unless you name one, and hears the note after them; it takes no prompt and no branch. mode continue continues the agent, which is stopped; mode fork forks it at messageId, and it goes on. |
@@ -378,13 +356,13 @@ Before you make a Manager, a task, or an agent, look for one that already fits: 
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to make the Manager in, by the slug list_workspaces answered. (1–48 characters) |
-| `name` | string | The new Manager's name, its title from the start; left out, the template's. (1–80 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
+| `name` | string | The new Manager's name, its title from the start; left out, the template's. (1 to 80 characters) |
 | `template` | string | A starter template to make it from, which fills in its name, face, and instructions: backend (Backend Engineer), frontend (Frontend Engineer), mobile (Mobile Engineer), devops (DevOps / Infrastructure Engineer), qa (QA / Test Engineer), security (Security Engineer). Each of those you pass overrides the template's. (backend, frontend, mobile, devops, qa, or security) |
 | `face` | object | The face it wears: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, in the character's place if you like; left out, one is picked. |
 | `instructions` | string | Its standing instructions, carried on its every turn: what it owns and how it works; left out, the template's, or none. An empty string makes it with none, the template's included. (up to 20000 characters) |
-| `model` | string | The model it runs on, by its catalog id, as list_models lists it; left out with effort, the member's default model and effort. (1–200 characters) |
-| `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1–200 characters) |
+| `model` | string | The model it runs on, by its catalog id, as list_models lists it; left out with effort, the member's default model and effort. (1 to 200 characters) |
+| `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1 to 200 characters) |
 
 ### message_agent
 
@@ -392,10 +370,10 @@ Sends an agent a message as you, or queues it behind the agent's turn. One whose
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `text` | string, required | What to tell the agent, as the member's own words: it reads them as a message the member typed in its composer. (1–16000 characters) |
-| `queue` | boolean, required | false to steer it into the turn under way, as the composer's ↩ would, or start a turn on an idle agent; true to queue it behind the agent's turn, as the composer's ⌘↩ would: it waits unsent, and goes as the member's next message once the turn and every message queued before it are over, at once where the agent stands idle. Any member who may message the agent queues to it. |
-| `threadRoot` | string | For a Manager, a message's id as read_manager_chat answered it, to reply in the thread it stands in, as the member's reply in that thread would; leave it out to write in the chat itself. A reply is never queued, so it goes with queue false. (1–64 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
+| `text` | string, required | What to tell the agent, as the member's own words: it reads them as a message the member typed in its composer. (1 to 16000 characters) |
+| `queue` | boolean | false or left out to steer it into the turn under way, as the composer's ↩ would, or start a turn on an idle agent; true to queue it behind the agent's turn, as the composer's ⌘↩ would: it waits unsent, and goes as the member's next message once the turn and every message queued before it are over, at once where the agent stands idle. Any member who may message the agent queues to it. A Manager takes no queue. |
+| `threadRoot` | string | For a Manager, a message's id as read_manager_chat answered it, to reply in the thread it stands in, as the member's reply in that thread would; leave it out to write in the chat itself. (1 to 64 characters) |
 
 ### change_agent_queue
 
@@ -403,7 +381,7 @@ Resumes, holds, edits, deletes, reorders, or steers the messages queued for an a
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 | `change` | object, required | The change: resume the paused queue; hold a message or let it go; edit its words; delete it; reorder the queue; or steer a message into the turn under way now, with new words or as it stands. |
 
 ### stop_agent
@@ -412,7 +390,7 @@ Stops the agent's turn. Its work so far stands. Every stop also cancels a wakeup
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 
 ### update_agent
 
@@ -420,32 +398,17 @@ Changes an agent's title, model, effort, context window, pin, or MCP servers, or
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 | `title` | string | The agent's title as its tab shows it: 2–4 plain words saying what it works on, such as "Mail unread dots", never only its role, and never a commit-style line, a pull request title, or a ticket key; empty clears it, so the tab shows the model's name. (up to 80 characters) |
-| `model` | string | The model it runs on from its next step, by its catalog id as list_models answers it; given with the effort or not at all. (1–200 characters) |
-| `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1–200 characters) |
+| `model` | string | The model it runs on from its next step, by its catalog id as list_models answers it; given with the effort or not at all. (1 to 200 characters) |
+| `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1 to 200 characters) |
 | `contextWindow` | `standard` \| `long` | The context window it runs on, standard or long, as list_models' contextWindows lists the model's; required with a model that lists two, and refused with one whose list is empty. |
 | `pinned` | boolean | Whether the member keeps it pinned in their sidebar, the pin theirs alone. |
 | `disabledServers` | array of string | The MCP servers switched off for the agent, by connection name, the whole list, which replaces the one standing; empty switches every server back on. Its next turn reads it. (up to 32 items) |
 | `face` | object | A Manager's face, the whole of it, as its Settings pick it: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, worn in the character's place, or neither. Refused for a coding agent. |
 | `instructions` | string | A Manager's instructions, the whole text, which replaces what stands and which it follows from its next turn; read what stands first with read_agent (includeInstructions: true) before editing another Manager's instructions, and pass empty to clear them. Refused for a coding agent. (up to 20000 characters) |
-
-### archive_agent
-
-Archives an agent: it is stopped first and its open asks are withdrawn, then it leaves every list but the archived ones and takes no message. Its transcript, branch, and pull request stay, but an agent on a device has its folder removed there, so work it never pushed is lost. An agent still starting is refused.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `reason` | string, required | Why it is archived, in a short sentence its archived banner shows beside the member's name, such as its pull request having merged. (1–500 characters) |
-
-### unarchive_agent
-
-Brings an archived agent back. It starts no turn, its withdrawn asks stay withdrawn, and its paused queue stays paused until `change_agent_queue` resumes it.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `archived` | boolean | true to archive it, with reason; false to bring it back; named with no other change. |
+| `reason` | string | Why it is archived, in a short sentence its archived banner shows beside the member's name, such as its pull request having merged; required with archived: true, and refused otherwise. (1 to 500 characters) |
 
 ### rewind_agent
 
@@ -453,8 +416,8 @@ Takes an agent back to the moment before one of its lines, deleting the workers 
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `lineId` | string, required | The line to take the agent back to the moment before, by the lineId read_agent_transcript names on a line sent to the agent. (1–128 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
+| `lineId` | string, required | The line to take the agent back to the moment before, by the lineId read_agent_transcript names on a line sent to the agent. (1 to 128 characters) |
 
 ### delete_agent
 
@@ -462,7 +425,7 @@ Deletes an agent for good. Its branch and pull request stay on GitHub. It stops 
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 
 ### wake_agent
 
@@ -470,7 +433,7 @@ Resumes a cloud agent's sandbox.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 
 ### list_agent_ports
 
@@ -478,7 +441,7 @@ The ports listening in a cloud agent's sandbox, and the one shared.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 
 ### share_agent_port
 
@@ -486,8 +449,8 @@ Shares one port of a cloud agent's sandbox by link, or stops sharing.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `port` | integer or null, required | The port to share, one a server listens on as list_agent_ports lists them; null to stop sharing. (1024–65535) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
+| `port` | integer or null, required | The port to share, one a server listens on as list_agent_ports lists them; null to stop sharing. (1024 to 65535) |
 
 ### list_agent_browser_tabs
 
@@ -495,7 +458,7 @@ The tabs in a cloud agent's browser, with who drives each.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 
 ### open_agent_browser_tab
 
@@ -503,7 +466,7 @@ Opens an address in the agent's browser and takes the tab over for you.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 | `address` | string, required | The http or https address to open the tab at. |
 
 ### take_over_agent_browser_tab
@@ -512,8 +475,8 @@ Takes a tab over, so the agent waits until you hand it back or 60 seconds pass.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `tabId` | string, required | The tab's id, as list_agent_browser_tabs answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
+| `tabId` | string, required | The tab's id, as list_agent_browser_tabs answered it. (1 to 36 characters) |
 
 ### hand_back_agent_browser_tab
 
@@ -521,8 +484,8 @@ Hands a tab back to the agent.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `tabId` | string, required | The tab's id, as list_agent_browser_tabs answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
+| `tabId` | string, required | The tab's id, as list_agent_browser_tabs answered it. (1 to 36 characters) |
 
 ### run_action
 
@@ -530,8 +493,8 @@ Runs one of the repository's run actions in a cloud agent's sandbox.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `actionId` | string, required | The run action, by its id among the agent's repository's actions as read_sandbox_setup answered them. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
+| `actionId` | string, required | The run action, by its id among the agent's repository's actions as read_sandbox_setup answered them. (1 to 36 characters) |
 
 ### stop_run_action
 
@@ -539,8 +502,8 @@ Stops a run action.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `actionId` | string, required | The run action, by its id among the agent's repository's actions as read_sandbox_setup answered them. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
+| `actionId` | string, required | The run action, by its id among the agent's repository's actions as read_sandbox_setup answered them. (1 to 36 characters) |
 
 ### list_models
 
@@ -560,19 +523,24 @@ Sets the model, effort, and context window your agents start on.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `model` | string, required | The default model, by its catalog id as list_models answers it. (1–200 characters) |
-| `effort` | string, required | The default reasoning effort, as the model lists it. (1–200 characters) |
+| `model` | string, required | The default model, by its catalog id as list_models answers it. (1 to 200 characters) |
+| `effort` | string, required | The default reasoning effort, as the model lists it. (1 to 200 characters) |
 | `contextWindow` | `standard` \| `long` | The default context window, standard or long: required where list_models lists the model's contextWindows, and refused where it lists none, since that model runs on one window. |
 
 ## Inbox
 
 ### read_inbox
 
-Your threads: asks waiting on you first, then other open threads, then the latest 20 settled.
+Your open threads, one line each: asks waiting on you first, then other open threads, 50 a page. Filter to what waits on you, add the latest 20 settled, or read one thread in full by its id.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string | The workspace's slug; leave it out to list every workspace the member belongs to in one answer, or to read a threadId in whichever of them it stands. (1 to 48 characters) |
+| `threadId` | string | One thread to read in full, by its id as a list answered it; leave it out to list threads. (1 to 36 characters) |
+| `before` | string | With threadId, the older a page of its messages answered, to read the page before it; leave it out for the latest. (1 to 36 characters) |
+| `waitingOnMe` | boolean | true for only the open asks that wait on the member (waitsOnMember); leave it out for every open thread. |
+| `settled` | boolean | true to list the latest 20 settled threads after the open ones; leave it out for open threads alone. |
+| `offset` | integer | How many of the listed threads to pass over: the nextOffset an earlier list answered, to read the next page; leave it out for the first. (at least 0) |
 
 ### answer_ask
 
@@ -580,8 +548,8 @@ Answers an open ask as you: a choice, a to-do's done or not done, a form, or wor
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `threadId` | string, required | The thread's id, as read_inbox answered it. (1–36 characters) |
-| `askId` | string, required | The id of the message whose ask you answer: the thread's askId, as read_inbox answered it. (1–36 characters) |
+| `threadId` | string, required | The thread's id, from read_inbox. (1 to 36 characters) |
+| `askId` | string, required | The id of the message whose ask you answer: the thread's askId, as read_inbox answered it. (1 to 36 characters) |
 | `answer` | object, required | How the member answers, by its reply: chose, with choices, for a decide; answered, with their words in note, where no option of a decide fits or an answer asks no fields; submitted, with values, for an answer's fields; and done or not-done, with steps, for a do. |
 | `note` | string | The member's words with the answer, in Markdown: the answer itself for answered, and otherwise anything they add; none where left out. (up to 8000 characters) |
 
@@ -591,7 +559,7 @@ Acknowledges a notice, as Got it does. If this settles the last thing an automat
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `threadId` | string, required | The thread's id, as read_inbox answered it. (1–36 characters) |
+| `threadId` | string, required | The thread's id, from read_inbox. (1 to 36 characters) |
 | `revision` | integer, required | The thread's revision, as read_inbox answered it. (at least 0) |
 
 ### reply_to_thread
@@ -600,8 +568,8 @@ Writes on a thread without answering its ask.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `threadId` | string, required | The thread's id, as read_inbox answered it. (1–36 characters) |
-| `text` | string, required | The member's message, in Markdown, short and complete. (1–8000 characters) |
+| `threadId` | string, required | The thread's id, from read_inbox. (1 to 36 characters) |
+| `text` | string, required | The member's message, in Markdown, short and complete. (1 to 8000 characters) |
 
 ### close_thread
 
@@ -609,7 +577,7 @@ Closes a thread without answering it. If this settles the last thing an automati
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `threadId` | string, required | The thread's id, as read_inbox answered it. (1–36 characters) |
+| `threadId` | string, required | The thread's id, from read_inbox. (1 to 36 characters) |
 | `revision` | integer, required | The thread's revision, as read_inbox answered it. (at least 0) |
 
 ### mark_thread_read
@@ -618,7 +586,7 @@ Marks a thread read or unread, for you only.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `threadId` | string, required | The thread's id, as read_inbox answered it. (1–36 characters) |
+| `threadId` | string, required | The thread's id, from read_inbox. (1 to 36 characters) |
 | `read` | boolean, required | true to mark it read, as opening it does; false to mark it unread, which holds until the member reads it again. |
 
 ### mark_inbox_read
@@ -627,7 +595,7 @@ Marks every thread read.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 
 ### remind_thread
 
@@ -635,7 +603,7 @@ Hides a thread until a time, or ends its reminder.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `threadId` | string, required | The thread's id, as read_inbox answered it. (1–36 characters) |
+| `threadId` | string, required | The thread's id, from read_inbox. (1 to 36 characters) |
 | `at` | string or null, required | When the thread comes back, as a time with its offset, such as 2026-10-20T09:00-07:00, in the member's own zone where you know it; null to end a reminder set before. |
 
 ### remind_message
@@ -644,9 +612,9 @@ Sets a reminder on one message, or ends it.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `messageId` | string, required | The message's id, as read_inbox answers it on each message of a thread. (1–200 characters) |
-| `threadId` | string | The inbox thread the message is in, as read_inbox answered it; leave it out for a message of a Manager's chat. (1–36 characters) |
-| `agentId` | string | The Manager whose chat holds the message; leave it out for a message of an inbox thread. (1–36 characters) |
+| `messageId` | string, required | The message's id, as read_inbox answers it on each message of a thread. (1 to 200 characters) |
+| `threadId` | string | The inbox thread the message is in, as read_inbox answered it; leave it out for a message of a Manager's chat. (1 to 36 characters) |
+| `agentId` | string | The Manager whose chat holds the message; leave it out for a message of an inbox thread. (1 to 36 characters) |
 | `at` | string or null, required | When the reminder comes due, as a time with its offset, such as 2026-10-20T09:00-07:00, in the member's own zone where you know it; null to end a reminder set before, leaving the message saved. |
 
 ### save_message
@@ -655,9 +623,9 @@ Saves one message for later, or takes it out of Later.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `messageId` | string, required | The message's id, as read_inbox answers it on each message of a thread. (1–200 characters) |
-| `threadId` | string | The inbox thread the message is in, as read_inbox answered it; leave it out for a message of a Manager's chat. (1–36 characters) |
-| `agentId` | string | The Manager whose chat holds the message; leave it out for a message of an inbox thread. (1–36 characters) |
+| `messageId` | string, required | The message's id, as read_inbox answers it on each message of a thread. (1 to 200 characters) |
+| `threadId` | string | The inbox thread the message is in, as read_inbox answered it; leave it out for a message of a Manager's chat. (1 to 36 characters) |
+| `agentId` | string | The Manager whose chat holds the message; leave it out for a message of an inbox thread. (1 to 36 characters) |
 | `saved` | boolean, required | true to save it for later; false to take it out of Later, its reminder with it. |
 
 ### list_later
@@ -674,9 +642,9 @@ Starts a new thread with an agent.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `title` | string | The thread's subject; leave it out to have it titled from the message. (1–160 characters) |
-| `text` | string, required | The member's message, in Markdown, short and complete. (1–8000 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
+| `title` | string | The thread's subject; leave it out to have it titled from the message. (1 to 160 characters) |
+| `text` | string, required | The member's message, in Markdown, short and complete. (1 to 8000 characters) |
 
 ## Pull requests
 
@@ -686,12 +654,12 @@ Reads one part of a pull request: its overview, checks, conversation, or changes
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered: required with repository; leave it out with agentId, whose agent settles it. (1–48 characters) |
-| `agentId` | string | A coding agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1–36 characters) |
+| `workspace` | string | The workspace's slug, with repository; optional. Leave it out with agentId. (1 to 48 characters) |
+| `agentId` | string | A coding agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1 to 36 characters) |
 | `repository` | string | The pull request's repository, as owner/name, one the workspace's GitHub installation reaches, with number; leave it out with agentId. (up to 140 characters) |
 | `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
 | `part` | `overview` \| `checks` \| `conversation` \| `changes` | What to read: overview (the default), checks, conversation, or changes. |
-| `path` | string | With changes, one file by its path as files names it, to read its patch as well. (1–4096 characters) |
+| `path` | string | With changes, one file by its path as files names it, to read its patch as well. (1 to 4096 characters) |
 | `offset` | integer | With conversation or changes, the nextOffset an earlier read answered, to read the next page; leave it out for the first. (at least 0) |
 
 ### agent_pull_request_action
@@ -700,7 +668,7 @@ Makes one change on GitHub as you: merge, auto-merge, review, comment, label, an
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
 | `number` | integer, required | The pull request of the agent's repository to change, by its number: the agent's own, which read_agent_changes answers, or another, such as one stacked on it. (at least 1) |
 | `change` | object, required | The change, named by its action, with the fields that action takes. |
 
@@ -710,8 +678,8 @@ Marks files viewed or not viewed.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered: required with repository; leave it out with agentId, whose agent settles it. (1–48 characters) |
-| `agentId` | string | A coding agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1–36 characters) |
+| `workspace` | string | The workspace's slug, with repository; optional. Leave it out with agentId. (1 to 48 characters) |
+| `agentId` | string | A coding agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1 to 36 characters) |
 | `repository` | string | The pull request's repository, as owner/name, one the workspace's GitHub installation reaches, with number; leave it out with agentId. (up to 140 characters) |
 | `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
 | `paths` | array of string, required | The files, by their paths as read_pull_request's changes name them. (up to 50 items) |
@@ -723,10 +691,10 @@ Reads a pull request's chapters.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string | An agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1–36 characters) |
+| `agentId` | string | An agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1 to 36 characters) |
 | `repository` | string | The repository whose pull request to read, as owner/name, with number; leave it out with agentId. (up to 140 characters) |
 | `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
-| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered: required with repository; leave it out with agentId, whose agent settles it. (1–48 characters) |
+| `workspace` | string | The workspace's slug, with repository; optional. Leave it out with agentId. (1 to 48 characters) |
 
 ### generate_pull_request_chapters
 
@@ -734,10 +702,10 @@ Generates chapters on your own key of the provider you name, Anthropic or OpenAI
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `agentId` | string | An agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1–36 characters) |
+| `agentId` | string | An agent whose repository the pull request is of, by its id as list_agents answered it, with number; leave it out to name the repository instead. (1 to 36 characters) |
 | `repository` | string | The repository whose pull request to read, as owner/name, with number; leave it out with agentId. (up to 140 characters) |
 | `number` | integer, required | The pull request's number, in the repository that repository or agentId names. For an agent's own pull request, pass the number read_agent_changes answers. (at least 1) |
-| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered: required with repository; leave it out with agentId, whose agent settles it. (1–48 characters) |
+| `workspace` | string | The workspace's slug, with repository; optional. Leave it out with agentId. (1 to 48 characters) |
 | `provider` | `anthropic` \| `openai`, required | The provider whose API key the member saved to generate on, one of the chaptersProviders list_models answers. |
 
 ## Comments
@@ -748,10 +716,10 @@ The comment threads on a task's description, or on one of its pages or media att
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task or picture stands in, by the slug list_workspaces answered: required with a task's key, and otherwise the workspace that must hold it; leave it out for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
-| `page` | string | A page, by the id a mention of it or a link to it names, to read its threads instead of the description's: one of the task's where you name taskId, or on its own any page the member can open, such as a Manager's or one shown on no task. (1–36 characters) |
-| `media` | string | A picture or video, by its id (a thread's mediaId), to read its threads instead of the description's: one of the task's where you name taskId, or on its own any your workspace shows you, such as one in a Manager's chat. (1–200 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task or picture; optional. (1 to 48 characters) |
+| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1 to 64 characters) |
+| `page` | string | A page, by the id a mention of it or a link to it names, to read its threads instead of the description's: one of the task's where you name taskId, or on its own any page the member can open, such as a Manager's or one shown on no task. (1 to 36 characters) |
+| `media` | string | A picture or video, by its id (a thread's mediaId), to read its threads instead of the description's: one of the task's where you name taskId, or on its own any your workspace shows you, such as one in a Manager's chat. (1 to 200 characters) |
 | `status` | `open` \| `resolved`, required | Which threads to read: open or resolved. |
 
 ### comment_on_description
@@ -760,9 +728,9 @@ Starts a comment thread on words of a task's description, as you. Every agent of
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string, required | The task whose description's comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
-| `quote` | string, required | The words of the description the thread stands on, copied exactly from the description as read_task reads it, as much as stands there exactly once. (1–2000 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
+| `taskId` | string, required | The task whose description's comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
+| `quote` | string, required | The words of the description the thread stands on, copied exactly from the description as read_task reads it, as much as stands there exactly once. (1 to 2000 characters) |
 | `words` | string, required | The comment, in plain words, as the member's own: every member of the workspace reads it under the member's name. (up to 8000 characters) |
 
 ### reply_to_comment
@@ -771,9 +739,9 @@ Replies in a thread, on a task or on a picture with no task. Every agent in it i
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task or picture stands in, by the slug list_workspaces answered: required with a task's key, and otherwise the workspace that must hold it; leave it out for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
-| `thread` | string, required | The thread's id, as read_comments lists it. (1–36 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task or picture; optional. (1 to 48 characters) |
+| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1 to 64 characters) |
+| `thread` | string, required | The thread's id, as read_comments lists it. (1 to 36 characters) |
 | `words` | string, required | The comment, in plain words, as the member's own: every member of the workspace reads it under the member's name. (up to 8000 characters) |
 
 ### update_comment
@@ -782,9 +750,9 @@ Resolves or reopens a thread, on a task or on a picture with no task.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace the task or picture stands in, by the slug list_workspaces answered: required with a task's key, and otherwise the workspace that must hold it; leave it out for whichever workspace it stands in. (1–48 characters) |
-| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
-| `thread` | string, required | The thread's id, as read_comments lists it. (1–36 characters) |
+| `workspace` | string | The slug of the workspace that must hold the task or picture; optional. (1 to 48 characters) |
+| `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1 to 64 characters) |
+| `thread` | string, required | The thread's id, as read_comments lists it. (1 to 36 characters) |
 | `resolved` | boolean, required | true to resolve the thread once what it asked is settled; false to reopen a resolved one where it is unsettled again. |
 
 ## Repositories and GitHub
@@ -795,7 +763,7 @@ The repositories the workspace reaches through the GitHub App or members' tokens
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 
 ### set_token_repository
 
@@ -803,7 +771,7 @@ Adds or removes a repository on your own GitHub token.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `repository` | string, required | The repository, by its full name (owner/name), as list_repositories lists it. (up to 140 characters) |
 | `added` | boolean, required | true to add the repository on the member's own GitHub token, false to remove it. |
 
@@ -813,11 +781,12 @@ Reads a file of a repository on GitHub.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
-| `repository` | string, required | The repository, by its full name (owner/name), as list_repositories lists it. (up to 140 characters) |
-| `path` | string, required | The file's path from the repository's root, such as src/index.ts. (1–1024 characters) |
+| `workspace` | string | The workspace's slug: required with repository; with taskId, optional, the workspace that must hold the task. (1 to 48 characters) |
+| `repository` | string | The repository, by its full name (owner/name), as list_repositories lists it; or name taskId instead. (up to 140 characters) |
+| `taskId` | string | A task the member can open, whose repository to read, in place of repository, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
+| `path` | string, required | The file's path from the repository's root, such as src/index.ts. (1 to 1024 characters) |
 | `firstLine` | integer | The first line to read, from 1; 1 where left out. (at least 1) |
-| `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1–255 characters) |
+| `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1 to 255 characters) |
 
 ### list_repository_folder
 
@@ -825,11 +794,12 @@ Lists a folder of a repository on GitHub.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
-| `repository` | string, required | The repository, by its full name (owner/name), as list_repositories lists it. (up to 140 characters) |
+| `workspace` | string | The workspace's slug: required with repository; with taskId, optional, the workspace that must hold the task. (1 to 48 characters) |
+| `repository` | string | The repository, by its full name (owner/name), as list_repositories lists it; or name taskId instead. (up to 140 characters) |
+| `taskId` | string | A task the member can open, whose repository to read, in place of repository, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
 | `path` | string | The folder's path from the repository's root, such as src; the root where left out. (up to 1024 characters) |
 | `recursive` | boolean | true to list everything under the folder, each entry by its path from the folder; false or left out for the folder's own entries. |
-| `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1–255 characters) |
+| `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1 to 255 characters) |
 
 ### list_repository_skills
 
@@ -837,7 +807,7 @@ The skills you can choose by name for an agent, as the composer's `/` list offer
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `repository` | string | The repository whose skills lead the list, by its full name (owner/name); the member's installed skills alone where left out. (up to 140 characters) |
 
 ### read_github_issue
@@ -846,7 +816,7 @@ Reads an issue or pull request's title, state, and author.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string | The workspace whose GitHub installation reaches the repository, by the slug list_workspaces answered; leave it out for whichever of the member's workspaces holds the repository. (1 to 48 characters) |
 | `repository` | string, required | The repository, by its full name (owner/name), as list_repositories lists it. (up to 140 characters) |
 | `number` | integer, required | The issue's or pull request's number in the repository. (at least 1) |
 
@@ -879,7 +849,7 @@ The workspace's install script, each repository's setup script, and its run acti
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose setup it is, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 
 ### edit_sandbox_setup
 
@@ -887,7 +857,7 @@ Replaces the install script or a repository's setup script. Owners and admins on
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose setup it is, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `target` | object, required | The script to save: kind workspace for the workspace's install script, which runs once in each build of a repository's base snapshot; or kind repository with repository, as owner/name, for that repository's setup script, which runs once in each new agent sandbox of it. |
 | `script` | string, required | The whole script, which replaces the one that stood; an empty one removes it. (up to 65536 characters) |
 
@@ -897,7 +867,7 @@ Adds, changes, or removes a repository's run action. Owners and admins only.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose setup it is, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `repository` | string, required | The repository whose run actions to edit, as owner/name, under any casing of its name. (up to 140 characters) |
 | `edit` | object, required | The edit, by its operation, with only the fields it takes: add (label, command, and optionally icon, isDefault, and position); change (actionId, and any of label, command, icon, isDefault, and position, each left out unchanged); or remove (actionId). |
 
@@ -907,7 +877,7 @@ The workspace's environment variables, by name. Never their values.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose environment variables to act on, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 
 ### set_environment_variable
 
@@ -915,7 +885,7 @@ Sets an environment variable. Owners and admins only. The value is never shown a
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose environment variables to act on, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `name` | string, required | The variable's name: a letter or underscore, then letters, digits, and underscores, such as DATABASE_URL. (up to 256 characters) |
 | `value` | string, required | The value, as the agents' environment will hold it, at most 32768 characters. (up to 32768 characters) |
 
@@ -925,7 +895,7 @@ Deletes an environment variable. Owners and admins only.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose environment variables to act on, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `name` | string, required | The variable's name: a letter or underscore, then letters, digits, and underscores, such as DATABASE_URL. (up to 256 characters) |
 
 ## Skills
@@ -936,7 +906,7 @@ The skills installed in the workspace that your agents load, as **Settings › S
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose skills to list or whose GitHub installation reads a source, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 
 ### read_installed_skill
 
@@ -952,7 +922,7 @@ What installing from a source would install. It installs nothing.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose skills to list or whose GitHub installation reads a source, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `source` | string, required | What to install from, as the member would paste it into Add skill: a GitHub repository (owner/name or its address), a link to one of its folders, an `npx skills add` line naming one, or a skill's own SKILL.md text. (up to 131072 characters) |
 
 ### install_skill
@@ -961,7 +931,7 @@ Installs skills from a source for your agents. Call `preview_skill_install` firs
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose skills to list or whose GitHub installation reads a source, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `source` | string, required | What to install from, as the member would paste it into Add skill: a GitHub repository (owner/name or its address), a link to one of its folders, an `npx skills add` line naming one, or a skill's own SKILL.md text. (up to 131072 characters) |
 | `scope` | `personal` \| `workspace`, required | Whose the skills are: personal, the member's alone in every workspace they belong to; or workspace, offered to the agents of every member of the workspace, never in the member's personal workspace. |
 | `install` | object, required | What to install, by the kind preview_skill_install answered for the source: source with the skills and the commit sha it answered, or text with the name and summary to install the skill by. |
@@ -982,47 +952,29 @@ The workspace's automations, or one in full with its runs.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string | The workspace to list, by the slug list_workspaces answered: required without automationId; leave it out with automationId, whose automation settles it. (1–48 characters) |
-| `automationId` | string | One automation to read whole, its prompt in full and its newest runs, by the id this tool answered; leave it out to list them all. (1–36 characters) |
+| `workspace` | string | The workspace's slug: required without automationId; leave it out with automationId, whose automation settles it. (1 to 48 characters) |
+| `automationId` | string | One automation to read whole, its prompt in full and its newest runs, by the id this tool answered; leave it out to list them all. (1 to 36 characters) |
 
-### create_automation
+### save_automation
 
-Creates an automation on a schedule, or a GitHub, Sentry, or Slack event. Webhook triggers are made in the app.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
-| `name` | string, required | (1–80 characters) |
-| `prompt` | string, required | Each run's first message; make it stand alone, since no one watches a run. (1–12000 characters) |
-| `trigger` | object, required | cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and time on that zone's clock, to run once, after which it is paused. GitHub: senders names whose events fire it, of people, app-agents (our agents), and other-bots (for pull-request-merged, whose pull request it is), on every event but check-failed; drafts on pull-request-opened, -labeled, and -updated, forks on every pull-request event, and prereleases on release-published say whether a draft, a fork's pull request, or a prerelease fires it. moments (pull-request-updated only) left out is every moment; tags match a release's tag exactly. Sentry: prefer alert-triggered, fired by an alert rule whose action is "Send a notification via Vespin"; issue-created fires on every new issue and ignores environment, which Sentry leaves off it. A filter matches any of its values, and every filter given must. Slack: message-posted fires on each new top-level message, a person's or another app's, in a channel the workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on the automations page. |
-| `repositories` | array of string, required | owner/name, reached by the workspace's GitHub installation; runs start in the first. [] for none, which a GitHub trigger cannot take. (up to 10 items) |
-| `model` | string, required | Catalog id from list_models, given with effort. (1–200 characters) |
-| `effort` | string, required | (1–200 characters) |
-| `disabledServers` | array of string | The member's connections each run's agent is not handed, by what they connect, such as neon, sentry, or notion-2 for a second Notion account; the whole list. (up to 32 items) |
-| `agentId` | string or null | Hand every run to this agent, by its list_agents id, so runs share its memory; null for a new agent each run, the default. |
-| `scope` | `personal` \| `workspace`, required | personal is for the creator's own use and workspace is shared with every member; any member may change, run, or delete either. |
-| `archiveSuccessful` | boolean, required | Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open. |
-| `runsOn` | object, required | Where each run's agent starts: &#123;"machine":"vercel"&#125; for the cloud, or &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the member's own devices (a Mac or a host) by its name, or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; list_machines lists each place with the runsOn to pass. A run that fires while its device is offline fails. It places each agent a run starts: a run handed to the one agent named runs where that agent already runs. |
-
-### update_automation
-
-Changes an automation. A new trigger replaces the old one whole.
+Creates an automation on a schedule, or a GitHub, Sentry, or Slack event, or changes one when given its `automationId`: what you leave out stays, and a new trigger replaces the old one whole. Creating one takes `workspace`, `name`, `prompt`, `trigger`, `scope`, and `archiveSuccessful`, and also `repositories`, `model`, `effort`, and `runsOn` unless `agentId` hands every run to one agent. Webhook triggers are made in the app.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `automationId` | string, required | The automation's id, as list_automations or create_automation answered it. (1–36 characters) |
-| `enabled` | boolean | false pauses it, true resumes it; missed firings are not run late. |
-| `name` | string | (1–80 characters) |
-| `prompt` | string | Each run's first message; make it stand alone, since no one watches a run. (1–12000 characters) |
-| `trigger` | object | cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and time on that zone's clock, to run once, after which it is paused. GitHub: senders names whose events fire it, of people, app-agents (our agents), and other-bots (for pull-request-merged, whose pull request it is), on every event but check-failed; drafts on pull-request-opened, -labeled, and -updated, forks on every pull-request event, and prereleases on release-published say whether a draft, a fork's pull request, or a prerelease fires it. moments (pull-request-updated only) left out is every moment; tags match a release's tag exactly. Sentry: prefer alert-triggered, fired by an alert rule whose action is "Send a notification via Vespin"; issue-created fires on every new issue and ignores environment, which Sentry leaves off it. A filter matches any of its values, and every filter given must. Slack: message-posted fires on each new top-level message, a person's or another app's, in a channel the workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on the automations page. |
+| `workspace` | string | The workspace to make it in, by its slug: required without automationId; leave it out with automationId, whose automation settles it. (1 to 48 characters) |
+| `automationId` | string | The automation to change, by its id as list_automations or this tool answered it. Leave it out to make a new automation. (1 to 36 characters) |
+| `enabled` | boolean | With automationId: false pauses it, true resumes it; missed firings are not run late. |
+| `name` | string | (1 to 80 characters) |
+| `prompt` | string | Each run's first message; make it stand alone, since no one watches a run. (1 to 12000 characters) |
+| `trigger` | object | cron: five fields in an IANA timezone, at most every fifteen minutes; at: once, on that zone's clock, then paused. GitHub: senders (people, app-agents for our agents, other-bots) and drafts, forks, and prereleases are required on the events they apply to, and a refusal names any missing; moments left out is every moment. Sentry: prefer alert-triggered, from an alert rule whose action is "Send a notification via Vespin"; issue-created ignores environment. Each filter matches any of its values, and all filters given must. Slack: message-posted fires on each new top-level message in a channel the workspace's Slack bot is in, channel by name or id. Webhooks are made only on the automations page. |
 | `repositories` | array of string | owner/name, reached by the workspace's GitHub installation; runs start in the first. [] for none, which a GitHub trigger cannot take. (up to 10 items) |
-| `model` | string | Catalog id from list_models, given with effort. (1–200 characters) |
-| `effort` | string | (1–200 characters) |
+| `model` | string | Catalog id from list_models, given with effort. (1 to 200 characters) |
+| `effort` | string | (1 to 200 characters) |
 | `disabledServers` | array of string | The member's connections each run's agent is not handed, by what they connect, such as neon, sentry, or notion-2 for a second Notion account; the whole list. (up to 32 items) |
-| `agentId` | string or null | Hand every run to this agent, by its list_agents id, so runs share its memory; null for a new agent each run, the default. |
+| `agentId` | string or null | Hand every run to this agent, by its list_agents id, so runs share its memory; null for a new agent each run, the default. (1 to 36 characters) |
 | `scope` | `personal` \| `workspace` | personal is for the creator's own use and workspace is shared with every member; any member may change, run, or delete either. |
 | `archiveSuccessful` | boolean | Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open. |
-| `runsOn` | object | Where each run's agent starts: &#123;"machine":"vercel"&#125; for the cloud, or &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the automation's creator's own devices (a Mac or a host) by its name, or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; list_machines lists each place with the runsOn to pass. A run that fires while its device is offline fails. It places each agent a run starts: a run handed to the one agent named runs where that agent already runs. |
+| `runsOn` | object | Where each run's agent starts: &#123;"machine":"vercel"&#125; for the cloud, or &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the automation's creator's own devices (a Mac or a host) by its name, the member's for a new one, or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; list_machines lists each place with the runsOn to pass. A run that fires while its device is offline fails. It places each agent a run starts: a run handed to the one agent named runs where that agent already runs. |
 
 ### run_automation
 
@@ -1030,7 +982,7 @@ Runs an automation now.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `automationId` | string, required | The automation's id, as list_automations or create_automation answered it. (1–36 characters) |
+| `automationId` | string, required | The automation's id, as list_automations or save_automation answered it. (1 to 36 characters) |
 
 ### delete_automation
 
@@ -1038,7 +990,7 @@ Deletes an automation.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `automationId` | string, required | The automation's id, as list_automations or create_automation answered it. (1–36 characters) |
+| `automationId` | string, required | The automation's id, as list_automations or save_automation answered it. (1 to 36 characters) |
 
 ## Memory
 
@@ -1048,8 +1000,8 @@ Searches the workspace's [memory](/memory) for the memories some words find, bes
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose shared memory to act on, by the slug list_workspaces answered. (1–48 characters) |
-| `query` | string, required | A few words naming what to look for, such as the area, tool, or convention at hand. (1–300 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
+| `query` | string, required | A few words naming what to look for, such as the area, tool, or convention at hand. (1 to 300 characters) |
 
 ### save_memory
 
@@ -1057,8 +1009,8 @@ Keeps a fact or convention in the workspace's memory as your own words. A memory
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose shared memory to act on, by the slug list_workspaces answered. (1–48 characters) |
-| `text` | string, required | The fact or convention, as one self-contained statement a later task can read without this call, such as "The web server's tests run on PGlite through `test:store`." (1–400 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
+| `text` | string, required | The fact or convention, as one self-contained statement a later task can read without this call, such as "The web server's tests run on PGlite through `test:store`." (1 to 400 characters) |
 | `replaces` | string or `new`, required | The id of the memory this one says again or changes, as search_memory answered it, or "new" where no memory it answered holds the fact. |
 
 ### list_memories
@@ -1067,7 +1019,7 @@ Lists every memory in the workspace, most recently kept or corrected first, with
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose shared memory to act on, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 
 ### forget_memory
 
@@ -1075,8 +1027,8 @@ Deletes one memory for good. You may delete your own, and an owner or admin may 
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose shared memory to act on, by the slug list_workspaces answered. (1–48 characters) |
-| `memoryId` | string, required | The memory to forget, by the id search_memory answered it. (1–36 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
+| `memoryId` | string, required | The memory to forget, by the id search_memory answered it. (1 to 36 characters) |
 
 ## Integrations, Slack, and Sentry
 
@@ -1110,7 +1062,7 @@ Renames one of your integrations.
 | Input | Type | Description |
 | --- | --- | --- |
 | `connection` | string, required | The account, by the connection name list_integrations answered, such as notion, or notion-2 for a second Notion account. |
-| `label` | string, required | What the member calls the account, such as the workspace it is at the provider. (1–64 characters) |
+| `label` | string, required | What the member calls the account, such as the workspace it is at the provider. (1 to 64 characters) |
 
 ### disconnect_integration
 
@@ -1122,22 +1074,20 @@ Disconnects an integration.
 
 ### read_slack_bot
 
-The workspace's Slack bot: its default repository, channels, and your notifications.
+The workspace's Slack bot: its team and your notifications.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose Slack bot it is, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 
 ### update_slack_bot
 
-Changes your Slack notifications, or the bot's repository and channels (owners and admins).
+Changes your Slack notifications.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose Slack bot it is, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `notifications` | boolean | Whether the bot writes the member, in Slack, the threads that wait on them; the member's own switch, which holds in every workspace. |
-| `defaultRepository` | string or null | The repository an agent started from Slack works in where its message names none, as owner/name, one the workspace's GitHub reaches; null clears it. |
-| `channel` | object | One channel of the team to change. |
 
 ### disconnect_slack_bot
 
@@ -1145,7 +1095,7 @@ Disconnects the Slack bot. Owners and admins only.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace whose Slack bot it is, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 
 ### list_sentry_installations
 
@@ -1153,7 +1103,7 @@ The workspace's Sentry installations.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 
 ### disconnect_sentry
 
@@ -1161,8 +1111,8 @@ Disconnects a Sentry installation. Owners and admins only.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
-| `installationId` | string, required | The installation, by the id list_sentry_installations answered. (1–64 characters) |
+| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
+| `installationId` | string, required | The installation, by the id list_sentry_installations answered. (1 to 64 characters) |
 
 ## MCP clients
 
@@ -1178,7 +1128,7 @@ Disconnects an app. Its access ends within 15 minutes.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `clientId` | string, required | The client, by the id list_mcp_clients answered. (1–2048 characters) |
+| `clientId` | string, required | The client, by the id list_mcp_clients answered. (1 to 2048 characters) |
 
 ## Feedback
 
@@ -1188,4 +1138,4 @@ Sends product feedback to the people who make Vespin, signed with your name and 
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `feedback` | string, required | What to tell the people who make Vespin, in plain words: what you were doing, which tool it was about, what got in the way, and what would have worked better. (1–8000 characters) |
+| `feedback` | string, required | What to tell the people who make Vespin, in plain words: what you were doing, which tool it was about, what got in the way, and what would have worked better. (1 to 8000 characters) |

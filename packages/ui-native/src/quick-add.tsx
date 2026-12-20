@@ -18,6 +18,7 @@ import { font } from "./font.js";
 import { useRowInset } from "./layout-margin.js";
 import { ROW_HEAD_LOOK, RowHead, rowPlacement, StatusRing } from "./list-row.js";
 import { ProblemLine } from "./problem-line.js";
+import { replayPrivate } from "./replay-private.js";
 import { RowSystemLookContext } from "./row-open.js";
 import { LINK_ROW_LOOK, type LinkRowLook } from "./task-rows.js";
 import { Text } from "./text.js";
@@ -121,6 +122,7 @@ function TitleField({ words, onWords, onAdd, onClose, maxLength }: TitleFieldPro
           onTextChange={onWords}
           onFocusChange={onFocusChange}
           modifiers={[
+            replayPrivate(),
             font({ textStyle: TYPE_ROLE.ROW_TITLE }),
             textFieldStyle("plain"),
             submitLabel("return"),

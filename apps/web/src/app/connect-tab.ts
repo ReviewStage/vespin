@@ -77,6 +77,7 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
     const slack = client[WORKSPACE_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL];
     const linear = client[WORKSPACE_ACT_KIND.WORKSPACE_LINEAR_INSTALL];
     const managerSlack = client[ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL];
+    const memberSlack = client[ACCOUNT_ASK_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT];
     const billingSetup = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP];
     const billingPortal = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL];
     const customMcpAdd = client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_ADD];
@@ -102,6 +103,9 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
       [ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: (
         ...args: Parameters<typeof managerSlack>
       ) => press(() => managerSlack(...args)),
+      [ACCOUNT_ASK_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: (
+        ...args: Parameters<typeof memberSlack>
+      ) => press(() => memberSlack(...args)),
       [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP]: (...args: Parameters<typeof billingSetup>) =>
         press(() => billingSetup(...args)),
       [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL]: (...args: Parameters<typeof billingPortal>) =>

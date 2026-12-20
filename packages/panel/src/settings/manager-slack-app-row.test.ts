@@ -39,7 +39,6 @@ function mountRow(): HTMLElement {
             slack: {
               configured: true,
               team: { id: "T0ACME", name: "Acme" },
-              channelRepositories: {},
             },
             sentry: { configured: false, installations: [] },
           },

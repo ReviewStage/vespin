@@ -8,7 +8,9 @@ export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
 
 export {
   AgentTree,
+  type AgentTreeFold,
   type AgentTreeGroup,
+  type AgentTreeNest,
   type AgentTreeTop,
 } from "./agent-tree.js";
 
@@ -117,6 +119,7 @@ export {
   type ChipMarkOf,
   type ChipMarksHeld,
   chipMarkOf,
+  keptComputerApps,
   machineChipMark,
   withKeptAppIcons,
 } from "./chip-mark-model.js";
@@ -237,7 +240,6 @@ export {
   FeedCard,
   type FeedCardEarlier,
   type FeedCardMessage,
-  type FeedCardStanding,
   type FeedCatchUp,
   FeedList,
   type FeedListSection,
@@ -340,8 +342,6 @@ export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
-export { type LaterAgentLook, type LaterKnownSubject, LaterRow } from "./later-row.js";
-
 export {
   NO_WRITES,
   newestValue,
@@ -359,6 +359,7 @@ export {
   type LongPressGroup,
   LongPressMenu,
   ROW_ACTION_TONE,
+  ROW_AT_LOOK,
   type RowAction,
   type RowActionTone,
   RowDisclosure,
@@ -372,7 +373,12 @@ export {
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
 
-export { ManagerFaceRow, ManagerFaceSheet } from "./manager-face-picker.js";
+export {
+  type ManagerFaceDraft,
+  ManagerFaceRow,
+  ManagerFaceSheet,
+  useManagerFaceDraft,
+} from "./manager-face-picker.js";
 
 export { recentFaces } from "./manager-face-picker-model.js";
 
@@ -422,6 +428,8 @@ export {
   type SharedThreadMention,
   type WorkspaceMentions,
 } from "./mention-source-model.js";
+
+export { MESSAGE_HIT_LEAD, type MessageHitLead, MessageHitRow } from "./message-hit-row.js";
 
 export { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 
@@ -515,7 +523,6 @@ export {
 } from "./pull-request-look.js";
 
 export {
-  BotTag,
   githubFace,
   type HeadPicker,
   type HeadReviewer,
@@ -550,6 +557,8 @@ export {
   type FooterTone,
   footerToneOf,
   LIST_LOOK,
+  type ListFilter,
+  type ListFilters,
   type ListLook,
   ListSection,
   PartedSections,
@@ -714,9 +723,6 @@ export {
   ConversationStartPage,
   MENU_CHIP_LOOK,
   MenuChip,
-  START_LAYOUT,
-  StartPage,
-  ToolChip,
 } from "./start-page.js";
 
 export {
@@ -757,7 +763,6 @@ export {
   type ChoiceAsk,
   type FailureAlert,
   type NameAsk,
-  shareWords,
   WORDS_KIND,
   type WordsAct,
   type WordsAsk,

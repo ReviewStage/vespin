@@ -6,7 +6,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Effect, Exit, Fiber, Layer, Path, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { localHeldKept } from "./held-kept.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { KEPT_LIST } from "./kept-lists.js";
@@ -253,6 +253,57 @@ it.effect("keeps a kept answer too big for one transaction whole, with its curso
 
     assert.deepEqual(loaded, { rows: keys.map(plan), cursor: "7" });
   }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect(
+  "keeps a whole answer's held order and cursor together across a write cut off before its end",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped();
+      const { name: read, kind } = KEPT_LIST.TASK_LIST_PLANS;
+      const name = { read, kind, workspace: undefined };
+      const plan = (key: string) => ({ id: key, title: `Plan ${key}` });
+      const first = Array.from({ length: 600 }, (_, at) => `p${at}`);
+      const next = ["p600", ...first.filter((key) => key !== "p3")];
+
+      const answer = (keys: readonly string[], cursor: string) => ({
+        ...name,
+        cursor,
+        upserted: keys.map((key) => ({ key, row: plan(key) })),
+        deleted: [],
+        held: { every: keys },
+      });
+
+      const opened = <A>(step: (database: LocalDatabaseConnection) => Effect.Effect<A>) =>
+        Effect.scoped(Effect.flatMap(openLocalDatabase(root, ACCOUNT), step));
+
+      yield* opened((database) => localRows(database).answered(answer(first, "7")));
+
+      yield* opened((database) => {
+        const cutOff: LocalDatabaseConnection = {
+          ...database,
+          prepare: (sql) => {
+            if (sql.startsWith("INSERT OR REPLACE INTO cursor")) throw new Error("killed");
+
+            return database.prepare(sql);
+          },
+        };
+
+        return localRows(cutOff).answered(answer(next, "8"));
+      });
+
+      expect(yield* opened((database) => localRows(database).loaded(name))).toEqual({
+        rows: first.map(plan),
+        cursor: "7",
+      });
+
+      yield* opened((database) => localRows(database).answered(answer(next, "8")));
+
+      expect(yield* opened((database) => localRows(database).loaded(name))).toEqual({
+        rows: next.map(plan),
+        cursor: "8",
+      });
+    }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
 it.effect("keeps the row of an answer written while a bigger one is still being written", () =>

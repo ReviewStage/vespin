@@ -463,6 +463,6 @@ test("the Recent and Handled tabs draw a Manager's thread once though two of its
   );
 
   await pick("Handled");
-  expect(timesDrawn(page, "Cut the release?")).toBe(1);
-  expect(page.textContent).not.toContain("Lead with invites?");
+  expect(timesDrawn(page, "Lead with invites?")).toBe(1);
+  expect(page.textContent).not.toContain("Cut the release?");
 });

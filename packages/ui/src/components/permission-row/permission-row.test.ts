@@ -38,7 +38,6 @@ function row(standing: PermissionStanding, onGrant: () => void): React.JSX.Eleme
   return createElement(PermissionRow, {
     mark: createElement(PermissionMark, { glyph: null }),
     label: "Full Disk Access",
-    purpose: "To open files in protected folders.",
     standing,
     onGrant,
   });

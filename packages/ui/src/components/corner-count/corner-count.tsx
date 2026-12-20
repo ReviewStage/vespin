@@ -1,6 +1,12 @@
 import type { MouseEvent, ReactNode } from "react";
 import { cappedCount } from "../count-figure/count-figure.js";
-import { PictureCommentMark } from "./picture-comment-mark.js";
+import {
+  PICTURE_COMMENT_MARK_PLACE,
+  PictureCommentMark,
+  type PictureCommentMarkPlace,
+} from "./picture-comment-mark.js";
+
+export { PICTURE_COMMENT_MARK_PLACE, type PictureCommentMarkPlace };
 
 export const CORNER_DOT_TONE = {
   ACCENT: "accent",
@@ -26,15 +32,24 @@ const CORNER_DOT_INK = {
   [CORNER_DOT_TONE.ATTENTION]: "bg-attention",
 } as const satisfies Record<CornerDotTone, string>;
 
+export const CORNER_COUNT_PLACE = {
+  CORNER: "corner",
+  INLINE: "inline",
+} as const;
+
+export type CornerCountPlace = (typeof CORNER_COUNT_PLACE)[keyof typeof CORNER_COUNT_PLACE];
+
 export function CornerCount({
   count,
+  place = CORNER_COUNT_PLACE.CORNER,
   children,
 }: {
   count: number;
+  place?: CornerCountPlace | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <span className="ui-corner-count">
+    <span className="ui-corner-count" data-place={place}>
       {children}
       {count > 0 ? (
         <span className="ui-corner-count-mark" aria-hidden="true">
@@ -95,17 +110,21 @@ export function CornerBadge({
 
 export function PictureCommentCount({
   count,
+  unread,
+  place,
   onPress,
   children,
 }: {
   count: number;
+  unread?: boolean | undefined;
+  place?: PictureCommentMarkPlace | undefined;
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <span className="ui-picture-comment-count relative inline-flex max-w-full">
       {children}
-      <PictureCommentMark count={count} onPress={onPress} />
+      <PictureCommentMark count={count} unread={unread} place={place} onPress={onPress} />
     </span>
   );
 }

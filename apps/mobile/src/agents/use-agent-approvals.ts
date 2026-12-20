@@ -210,8 +210,28 @@ export function useAgentApprovals(
     [agentId],
   );
 
+  const asks = useMemo(
+    () => [...held.values()].toSorted((a, b) => a.approval.askedAt - b.approval.askedAt),
+    [held],
+  );
+
+  const heldCall = useMemo(() => {
+    const byCall = new Map(
+      asks.flatMap((ask) =>
+        ask.approval.subagentId === undefined ? [[ask.approval.toolUseId, ask] as const] : [],
+      ),
+    );
+
+    return (callId: string) => {
+      const ask = byCall.get(callId);
+
+      return ask === undefined
+        ? undefined
+        : heldCallOf(ask, (press, why) => answer(ask.approval.id, press, why));
+    };
+  }, [asks, answer]);
+
   return useMemo(() => {
-    const asks = [...held.values()].toSorted((a, b) => a.approval.askedAt - b.approval.askedAt);
     const waiting = asks.filter((ask) => ask.settled === undefined);
 
     const onRow = (ask: Held) =>
@@ -221,20 +241,8 @@ export function useAgentApprovals(
     const oldestDrawn = waiting.find(onRow);
     const oldest = waiting.find((ask) => !onRow(ask));
 
-    const byCall = new Map(
-      asks.flatMap((ask) =>
-        ask.approval.subagentId === undefined ? [[ask.approval.toolUseId, ask] as const] : [],
-      ),
-    );
-
     return {
-      heldCall: (callId) => {
-        const ask = byCall.get(callId);
-
-        return ask === undefined
-          ? undefined
-          : heldCallOf(ask, (press, why) => answer(ask.approval.id, press, why));
-      },
+      heldCall,
       waiting:
         newest === undefined
           ? undefined
@@ -258,5 +266,5 @@ export function useAgentApprovals(
             },
       messageSent,
     };
-  }, [held, drawn, answer, messageSent]);
+  }, [asks, heldCall, drawn, answer, messageSent]);
 }

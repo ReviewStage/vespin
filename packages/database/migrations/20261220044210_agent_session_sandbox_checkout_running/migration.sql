@@ -1,0 +1,1 @@
+ALTER TABLE "agent_session_sandbox" ADD COLUMN "checkout_running" text;

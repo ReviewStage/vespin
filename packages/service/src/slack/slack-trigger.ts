@@ -14,7 +14,12 @@ import { Clock, Effect, Exit, Option } from "effect";
 import { cadenceOrUnavailable } from "../automations/automation-cadence.js";
 import { integrationEventHeard, queueIntegrationEvent } from "../triggers/trigger-queue.js";
 import { boundedSummary, type NormalizedEvent } from "../triggers/trigger-source.js";
-import { SlackBot, type SlackBotService, type SlackWorkspaceBot } from "./slack-bot.js";
+import {
+  SlackBot,
+  type SlackBotFailure,
+  type SlackBotService,
+  type SlackWorkspaceBot,
+} from "./slack-bot.js";
 
 const SLACK_MESSAGE = "message";
 
@@ -117,13 +122,29 @@ function titleOf(text: string): string | undefined {
   return clipped(first, TITLE_CHARS);
 }
 
+function unreadLeftOut(what: string, read: Effect.Effect<Option.Option<string>, SlackBotFailure>) {
+  return read.pipe(
+    Effect.map(Option.getOrUndefined),
+    Effect.catchTag("SlackBotFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning(`A Slack trigger's event leaves out ${what} it could not read`, {
+          failure: failure.message,
+        }),
+        undefined,
+      ),
+    ),
+  );
+}
+
 const postEvent = Effect.fnUntraced(function* (bot: SlackWorkspaceBot, post: SlackPost) {
-  const name = Option.getOrUndefined(yield* bot.channelName(post.channel));
+  const name = yield* unreadLeftOut("the channel's name", bot.channelName(post.channel));
 
   const writer =
-    post.user === undefined ? post.appName : Option.getOrUndefined(yield* bot.userName(post.user));
+    post.user === undefined
+      ? post.appName
+      : yield* unreadLeftOut("the writer's name", bot.userName(post.user));
 
-  const link = Option.getOrUndefined(yield* bot.permalink(post.channel, post.ts));
+  const link = yield* unreadLeftOut("the message's link", bot.permalink(post.channel, post.ts));
   const title = titleOf(post.text);
   const channelWords = name === undefined ? post.channel : `#${name} (${post.channel})`;
 

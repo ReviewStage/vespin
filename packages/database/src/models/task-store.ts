@@ -901,9 +901,9 @@ function nextTaskNumber(organizationId: string): TaskStoreEffect<number> {
 }
 
 const findTasks = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String }),
+  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.optionalKey(Schema.String) }),
   Result: TaskListRowSchema,
-  execute: ({ userId }) =>
+  execute: ({ userId, workspaceId }) =>
     Database.use((db) =>
       db
         .select({
@@ -919,7 +919,12 @@ const findTasks = SqlSchema.findAll({
         .from(task)
         .leftJoin(taskPin, readersPin(userId))
         .leftJoin(taskRead, readersMark(userId))
-        .where(taskReachableBy(userId))
+        .where(
+          and(
+            taskReachableBy(userId),
+            workspaceId === undefined ? undefined : eq(task.organizationId, workspaceId),
+          ),
+        )
         .orderBy(desc(task.createdAt), desc(task.id)),
     ),
 });
@@ -1421,9 +1426,12 @@ export function createTaskOnce(
   );
 }
 
-export function listTasks(userId: string): TaskStoreEffect<readonly TaskSummary[]> {
+export function listTasks(
+  userId: string,
+  workspaceId?: string,
+): TaskStoreEffect<readonly TaskSummary[]> {
   return Effect.gen(function* () {
-    const rows = yield* findTasks({ userId });
+    const rows = yield* findTasks(workspaceId === undefined ? { userId } : { userId, workspaceId });
     const devices = yield* devicesOf(rows);
     const names = yield* readAccountNames(namedAccountsOf(rows, devices));
     const managers = yield* readSeenManagers(userId, rows);

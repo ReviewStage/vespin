@@ -19,11 +19,13 @@ import { user } from "@repo/database/schemas/auth";
 import {
   getTestDB,
   joinWorkspace,
+  openAgentConversation,
   openChiefOfStaff,
   openManagerAgent,
   openWorkspace,
   storedAttachmentOf,
 } from "@repo/database/testing";
+import { AGENT_PART } from "@repo/features/agent-parts";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
@@ -35,13 +37,19 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
+import { sentMessageWords } from "@repo/features/transcript-copy";
 import { SandboxRegistry } from "@repo/sandbox";
-import { SANDBOX_PROVIDER, unparsedWire } from "@repo/wire";
+import { MESSAGE_ROLE, SANDBOX_PROVIDER, unparsedWire, valueFromJsonText } from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
-import { askableAgent, commentAskMessage, reviewAskMessage } from "./comment-ask.js";
+import {
+  askableAgent,
+  commentAskMessage,
+  commentLineMetadata,
+  reviewAskMessage,
+} from "./comment-ask.js";
 import { memberCommentFiles } from "./comment-files.js";
 import { COMMENT_TOOL_REFUSAL, runCommentTool } from "./comment-tools.js";
 import { memberCommentAnswer } from "./description-comments-procedures.js";
@@ -108,6 +116,8 @@ const UNREACHED = Layer.mergeAll(
 
 const PICTURE_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
+const PICTURE_NAME = "Logo draft.png";
+
 function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread {
   if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE || !("thread" in outcome.answer)) {
     throw new Error(`no thread: ${JSON.stringify(outcome)}`);
@@ -130,18 +140,17 @@ const openManagerPictureThread = Effect.gen(function* () {
     etag: stored.id,
   });
 
-  const kept = yield* keepConversationPicture(
-    { userId: owner, conversationId: manager.conversationId },
-    {
-      stored,
-      sha256: randomUUID().replaceAll("-", "").repeat(2),
-      contentType: CONVERSATION_MEDIA_TYPE.PNG,
-      width: 1200,
-      height: 720,
-    },
-  );
+  const kept = {
+    stored,
+    sha256: randomUUID().replaceAll("-", "").repeat(2),
+    contentType: CONVERSATION_MEDIA_TYPE.PNG,
+    width: 1200,
+    height: 720,
+  } as const;
 
-  const picture = Option.getOrThrow(kept).id;
+  const picture = Option.getOrThrow(
+    yield* keepConversationPicture({ userId: owner, conversationId: manager.conversationId }, kept),
+  ).id;
 
   const thread = threadOf(
     yield* startMediaCommentThread(
@@ -149,12 +158,13 @@ const openManagerPictureThread = Effect.gen(function* () {
       {
         clientKey: randomUUID(),
         media: { id: picture, region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } },
+        quote: PICTURE_NAME,
         words: "Can we crop the header?",
       },
     ),
   );
 
-  return { owner, teammate, workspace, elsewhere, manager, picture, thread };
+  return { owner, teammate, workspace, elsewhere, manager, picture, thread, kept };
 });
 
 const openManagerPageThreads = Effect.gen(function* () {
@@ -494,6 +504,83 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
   );
 
   it.effect(
+    "an agent reads the threads members left on its Manager's chat copy of a picture by the id show_media answered it, never one on a copy in another workspace or another account's, and is told a short id is not one",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspace, elsewhere, manager, picture, thread, kept } =
+          yield* openManagerPictureThread;
+
+        const keptIn = (organizationId: string, userId = owner) =>
+          Effect.gen(function* () {
+            const conversationId = yield* openAgentConversation(userId, organizationId);
+
+            return Option.getOrThrow(
+              yield* keepConversationPicture(
+                { userId, conversationId },
+                { ...kept, stored: storedAttachmentOf(PICTURE_BYTES.length) },
+              ),
+            ).id;
+          });
+
+        const shown = yield* keptIn(workspace);
+        const stranger = yield* openAccount("Grace Hopper");
+
+        const unseen = yield* Effect.forEach(
+          [
+            { userId: owner, organizationId: elsewhere },
+            { userId: stranger, organizationId: yield* openWorkspace(stranger) },
+          ],
+          ({ userId, organizationId }) =>
+            Effect.gen(function* () {
+              const copy = yield* keptIn(organizationId, userId);
+
+              return threadOf(
+                yield* startMediaCommentThread(
+                  { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId },
+                  { clientKey: randomUUID(), media: { id: copy }, words: "Not yours to read." },
+                ),
+              ).id;
+            }),
+        );
+
+        const writer = {
+          actor: DESCRIPTION_COMMENT_ACTOR.AGENT,
+          userId: owner,
+          agentId: manager.id,
+        } as const;
+
+        const read = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          { workspaceId: workspace, writer },
+          unparsedWire({ media: shown, status: "open" }),
+        );
+
+        const short = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          { workspaceId: workspace, writer },
+          unparsedWire({ media: shown.slice(0, 8), status: "open" }),
+        );
+
+        expect(read).toEqual({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          threads: [
+            expect.objectContaining({
+              thread: thread.id,
+              mediaId: picture,
+              comments: [expect.objectContaining({ words: "Can we crop the header?" })],
+            }),
+          ],
+        });
+
+        for (const id of unseen) expect(JSON.stringify(read)).not.toContain(id);
+        expect(short).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: COMMENT_TOOL_REFUSAL.SHORT_MEDIA,
+        });
+      }),
+  );
+
+  it.effect(
     "a thread on a picture with no task is asked of an agent of its workspace the asker sees, hands over the picture, names the thread alone, and withdraws on the thread",
     () =>
       Effect.gen(function* () {
@@ -529,11 +616,28 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
 
         expect(files).toEqual([
           {
-            name: `media ${picture}`,
+            name: PICTURE_NAME,
             mediaType: AGENT_ATTACHMENT_TYPE.PNG,
             data: Buffer.from(PICTURE_BYTES).toString("base64"),
           },
         ]);
+
+        const echo = sentMessageWords({
+          id: randomUUID(),
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: AGENT_PART.TEXT, text: "Can we crop the header?" }],
+          metadata: valueFromJsonText(
+            JSON.stringify(
+              commentLineMetadata({
+                threadId: thread.id,
+                mediaId: picture,
+                words: "Can we crop the header?",
+              }),
+            ),
+          ),
+        });
+
+        expect(echo).toBe("Commented on a picture\n\nCan we crop the header?");
 
         const text = commentAskMessage({ thread, sender: "Charles Pan" });
 

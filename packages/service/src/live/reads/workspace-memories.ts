@@ -92,6 +92,7 @@ export const workspaceMemoriesRead = bindLiveRead(WORKSPACE_MEMORIES_READ, {
           >`case when ${agentTable.kind} = ${AGENT_KIND.MANAGER} and ${agentTable.taskId} is null then coalesce(${agentTable.title}, ${agentTable.model}) end`,
           recalls30d: recallsSince(instantParam(recalledSince)),
           lastRecalledAt: LAST_RECALLED_AT,
+          pinned: sql<boolean>`${memory.pinnedAt} is not null`,
         },
         instants: { createdAt: memory.createdAt, updatedAt: memory.updatedAt },
       },

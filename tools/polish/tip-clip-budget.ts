@@ -1,10 +1,13 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
+import type { ThemedTipClip } from "../../packages/panel/src/tips/tip-clips.ts";
 import { THEMES, type Theme } from "./driver.ts";
 import { REPOSITORY_ROOT } from "./see-fixture.ts";
 import type { TipRecipe } from "./tip-recipes.ts";
 
-export const TIP_CLIPS_DIR = path.join(
+export const TIP_CLIPS_DIR = path.join(REPOSITORY_ROOT, "artifacts", "tip-clips");
+
+export const TIP_CLIPS_LEGACY_DIR = path.join(
   REPOSITORY_ROOT,
   "packages",
   "panel",
@@ -38,9 +41,12 @@ function kilobytes(bytes: number): string {
   return `${Math.ceil(bytes / 1024)} KB`;
 }
 
-export function tipClipProblems(recipes: readonly TipRecipe[], dir: string): readonly string[] {
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function recipeProblems(recipes: readonly TipRecipe[]): string[] {
   const problems: string[] = [];
-  const expected = new Set<string>();
   const seen = new Set<string>();
 
   for (const recipe of recipes) {
@@ -52,7 +58,16 @@ export function tipClipProblems(recipes: readonly TipRecipe[], dir: string): rea
         `tip recipe "${recipe.id}" runs ${recipe.seconds} s; a clip runs ${TIP_CLIP.MIN_SECONDS}–${TIP_CLIP.MAX_SECONDS} s`,
       );
     }
+  }
 
+  return problems;
+}
+
+export function tipClipProblems(recipes: readonly TipRecipe[], dir: string): readonly string[] {
+  const problems = recipeProblems(recipes);
+  const expected = new Set<string>();
+
+  for (const recipe of recipes) {
     for (const theme of THEMES) {
       for (const kind of Object.values(TIP_CLIP_KIND)) {
         const file = tipClipFile(recipe.id, theme, kind);
@@ -79,6 +94,71 @@ export function tipClipProblems(recipes: readonly TipRecipe[], dir: string): rea
       if (!expected.has(file)) {
         problems.push(`${file} belongs to no tip recipe in tools/polish/tip-recipes.ts`);
       }
+    }
+  }
+
+  return problems;
+}
+
+export function tipClipManifestProblems(
+  recipes: readonly TipRecipe[],
+  clips: Readonly<Partial<Record<string, ThemedTipClip>>>,
+  cdnPrefix: string,
+  legacyDir: string,
+): readonly string[] {
+  const problems = recipeProblems(recipes);
+  const escapedPrefix = escapeRegExp(cdnPrefix);
+  const expected = new Set<string>();
+
+  if (existsSync(legacyDir)) {
+    for (const file of readdirSync(legacyDir)) {
+      problems.push(
+        `${path.relative(REPOSITORY_ROOT, path.join(legacyDir, file))} must not be committed; upload tip clips with \`pnpm tips:clips --upload\``,
+      );
+    }
+  }
+
+  for (const recipe of recipes) {
+    expected.add(recipe.id);
+    const entry = clips[recipe.id];
+
+    if (entry === undefined) {
+      problems.push(
+        `tip "${recipe.id}" is missing from packages/panel/src/tips/tip-clips.ts; run \`pnpm tips:clips --upload ${recipe.id}\``,
+      );
+      continue;
+    }
+
+    for (const theme of THEMES) {
+      const themed = entry[theme];
+
+      const videoPattern = new RegExp(
+        `^${escapedPrefix}${escapeRegExp(recipe.id)}\\.${theme}\\.[0-9a-f]{12}\\.${TIP_CLIP_KIND.VIDEO}$`,
+      );
+
+      const posterPattern = new RegExp(
+        `^${escapedPrefix}${escapeRegExp(recipe.id)}\\.${theme}\\.[0-9a-f]{12}\\.${TIP_CLIP_KIND.POSTER}$`,
+      );
+
+      if (!videoPattern.test(themed.src)) {
+        problems.push(
+          `tip "${recipe.id}" (${theme}) src is not a content-hashed CDN URL: ${themed.src}`,
+        );
+      }
+
+      if (!posterPattern.test(themed.poster)) {
+        problems.push(
+          `tip "${recipe.id}" (${theme}) poster is not a content-hashed CDN URL: ${themed.poster}`,
+        );
+      }
+    }
+  }
+
+  for (const id of Object.keys(clips)) {
+    if (!expected.has(id)) {
+      problems.push(
+        `tip "${id}" in packages/panel/src/tips/tip-clips.ts belongs to no tip recipe in tools/polish/tip-recipes.ts`,
+      );
     }
   }
 

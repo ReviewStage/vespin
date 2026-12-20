@@ -12,9 +12,10 @@ import {
 } from "../agents/agent-tools.js";
 import { fencedWithin } from "../agents/fenced-text.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
-import type { SlackBot, SlackThreadMessage } from "./slack-bot.js";
+import { type SlackBot, type SlackThreadMessage, slackFailureWords } from "./slack-bot.js";
 import {
   reachChannel,
+  reachedChannels,
   reachSlack,
   readsPrivateChannels,
   SLACK_REACH_REFUSAL,
@@ -117,7 +118,7 @@ export const REACT_SLACK_TOOL = {
 } as const;
 
 const listedChannels = Effect.fn("web/slackAgentChannels")(function* (reach: SlackReach) {
-  const listed = yield* reach.bot.channels;
+  const listed = yield* reachedChannels(reach.bot);
 
   if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
   const channels: WireRecord[] = [];
@@ -178,9 +179,21 @@ const authorNames = Effect.fn("web/slackAuthorNames")(function* (
 
   for (const { user } of messages) {
     if (user === undefined || names.has(user)) continue;
+
+    const name = yield* reach.bot.userName(user).pipe(
+      Effect.catchTag("SlackBotFailure", (failure) =>
+        Effect.as(
+          Effect.logWarning("A Slack author's name was not read, so their id stands in", {
+            failure: failure.message,
+          }),
+          Option.none<string>(),
+        ),
+      ),
+    );
+
     names.set(
       user,
-      Option.getOrElse(yield* reach.bot.userName(user), () => user),
+      Option.getOrElse(name, () => user),
     );
   }
 
@@ -192,7 +205,20 @@ const readMessages = Effect.fn("web/slackReadMessages")(function* (
   messages: readonly SlackThreadMessage[],
 ) {
   const names = yield* authorNames(reach, messages);
-  const own = yield* reach.bot.memberSlackId(reach.agent.userId);
+
+  const own = yield* reach.bot.memberSlackId(reach.agent.userId).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(
+          "The member's own Slack id was not read, so their messages read as outside",
+          {
+            failure: slackFailureWords(failure),
+          },
+        ),
+        Option.none<string>(),
+      ),
+    ),
+  );
 
   return messages.map((message): WireRecord => {
     const byBot =

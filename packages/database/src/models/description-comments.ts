@@ -38,7 +38,20 @@ import {
 import { sectionAt } from "@repo/features/description-sections";
 import type { ReadMark } from "@repo/features/read-mark";
 import { isUuid } from "@repo/wire";
-import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseClient, queryBuilder } from "../core/query.js";
@@ -46,6 +59,7 @@ import { CURRENT_TXID } from "../core/txid.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { user } from "../schemas/auth.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
+import { descriptionCommentVersion } from "../schemas/description-comment-version.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -119,6 +133,7 @@ export type DescriptionCommentSubject = { readonly pageId: string } | { readonly
 const ThreadHomeSchema = Schema.Union([
   Schema.Struct({ taskId: Schema.String }),
   Schema.Struct({ attachmentId: Schema.String }),
+  Schema.Struct({ attachmentIds: Schema.Array(Schema.String) }),
   Schema.Struct({ pageId: Schema.String }),
 ]);
 
@@ -128,6 +143,9 @@ function onHome(home: ThreadHome): SQL {
   if ("taskId" in home) return eq(descriptionCommentThread.taskId, home.taskId);
 
   if ("attachmentId" in home) return eq(descriptionCommentThread.attachmentId, home.attachmentId);
+
+  if ("attachmentIds" in home)
+    return inArray(descriptionCommentThread.attachmentId, [...home.attachmentIds]);
 
   return (
     and(
@@ -300,6 +318,33 @@ const lockPicture = SqlSchema.findOneOption({
   Request: PictureAskSchema,
   Result: PictureSchema,
   execute: (ask) => Database.use((db) => pictureQuery(db, ask).for("no key update")),
+});
+
+const copiedFrom = alias(attachment, "copied_from");
+
+const findCommentedCopies = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    attachmentId: Schema.String,
+    workspaceId: Schema.String,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, attachmentId, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ id: attachment.id })
+        .from(descriptionCommentThread)
+        .innerJoin(attachment, eq(attachment.id, descriptionCommentThread.attachmentId))
+        .innerJoin(copiedFrom, eq(copiedFrom.sha256, attachment.sha256))
+        .where(
+          and(
+            eq(copiedFrom.id, attachmentId),
+            ne(attachment.id, attachmentId),
+            attachmentReadableBy(userId),
+            eq(PICTURE_WORKSPACE, workspaceId),
+          ),
+        ),
+    ),
 });
 
 const findPictureOwner = SqlSchema.findOneOption({
@@ -1290,6 +1335,9 @@ function homedOn(held: HeldHome, home: ThreadHome): boolean {
 
   if ("attachmentId" in home) return held.attachmentId === home.attachmentId;
 
+  if ("attachmentIds" in home)
+    return held.attachmentId !== null && home.attachmentIds.includes(held.attachmentId);
+
   return held.taskId === null && held.pageId === home.pageId;
 }
 
@@ -1597,6 +1645,32 @@ function settled(
   });
 }
 
+const LAST_REPLACED = sql<Date | null>`(select max(${descriptionCommentVersion.replacedAt}) from ${descriptionCommentVersion} where ${descriptionCommentVersion.commentId} = ${descriptionComment}.${sql.identifier(descriptionComment.id.name)})`;
+
+function commentVersionKept(entry: EntryRow, words: string, now: Date): TaskStoreEffect<void> {
+  if (entry.words === null || entry.words === words) return Effect.void;
+  const previous = entry.words;
+
+  return Effect.asVoid(
+    Database.use((db) =>
+      db.insert(descriptionCommentVersion).select(
+        db
+          .select({
+            commentId: descriptionComment.id,
+            words: sql<string>`${previous}::text`.as("words"),
+            writtenAt:
+              sql<Date>`coalesce(${LAST_REPLACED}, ${descriptionComment.editedAt}, ${descriptionComment.createdAt})`.as(
+                "written_at",
+              ),
+            replacedAt: sql<Date>`${now.toISOString()}::timestamptz`.as("replaced_at"),
+          })
+          .from(descriptionComment)
+          .where(eq(descriptionComment.id, entry.id)),
+      ),
+    ),
+  );
+}
+
 function actedOn(
   place: EntryPlace,
   writer: DescriptionCommentWriterRef,
@@ -1650,6 +1724,7 @@ function actedOn(
           const tooMany = yield* filesEdited(place, entry.id, writer.userId, request, now);
 
           if (tooMany !== undefined) return refused(tooMany);
+          yield* commentVersionKept(entry, request.words, now);
           yield* Database.use((db) =>
             db
               .update(descriptionComment)
@@ -1920,6 +1995,32 @@ export function readMediaCommentThreads(
   });
 }
 
+export function readMediaCopiesCommentThreads(
+  userId: string,
+  attachmentId: string,
+  workspaceId?: string,
+): TaskStoreEffect<Option.Option<readonly DescriptionCommentThread[]>> {
+  return Effect.gen(function* () {
+    const picture = pictureReached(
+      isUuid(attachmentId) ? yield* findPicture({ userId, attachmentId }) : Option.none(),
+      workspaceId,
+    );
+
+    if (Option.isNone(picture)) return Option.none();
+    const { id } = picture.value;
+
+    const copies = yield* findCommentedCopies({
+      userId,
+      attachmentId: id,
+      workspaceId: picture.value.workspaceId,
+    });
+
+    const attachmentIds = [id, ...copies.map((copy) => copy.id)];
+
+    return Option.some(yield* threadsOf({ attachmentIds }, { readerId: userId }));
+  });
+}
+
 export function readMediaCommentCounts(
   userId: string,
   attachmentIds: readonly string[],
@@ -2145,6 +2246,59 @@ export function readCommentThreadHome(
       taskId,
       workspaceId: homedIn,
     }));
+  });
+}
+
+const MAX_COMMENT_VERSIONS_READ = 100;
+
+const CommentVersionSchema = Schema.Struct({
+  words: Schema.String,
+  writtenAt: InstantColumnSchema,
+  replacedAt: InstantColumnSchema,
+});
+
+export type CommentVersion = typeof CommentVersionSchema.Type;
+
+const findCommentVersions = SqlSchema.findAll({
+  Request: Schema.Struct({ threadId: Schema.String, entryId: Schema.String }),
+  Result: CommentVersionSchema,
+  execute: ({ threadId, entryId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          words: descriptionCommentVersion.words,
+          writtenAt: descriptionCommentVersion.writtenAt,
+          replacedAt: descriptionCommentVersion.replacedAt,
+        })
+        .from(descriptionCommentVersion)
+        .innerJoin(
+          descriptionComment,
+          eq(descriptionComment.id, descriptionCommentVersion.commentId),
+        )
+        .where(
+          and(
+            eq(descriptionCommentVersion.commentId, entryId),
+            eq(descriptionComment.threadId, threadId),
+          ),
+        )
+        .orderBy(desc(descriptionCommentVersion.replacedAt))
+        .limit(MAX_COMMENT_VERSIONS_READ),
+    ),
+});
+
+export function readCommentVersions(
+  userId: string,
+  threadId: string,
+  entryId: string,
+  workspaceId?: string,
+): TaskStoreEffect<Option.Option<readonly CommentVersion[]>> {
+  return Effect.gen(function* () {
+    const home = yield* readCommentThreadHome(userId, threadId, workspaceId);
+
+    if (Option.isNone(home) || !isUuid(entryId)) return Option.map(home, () => []);
+    const versions = yield* findCommentVersions({ threadId, entryId });
+
+    return Option.some(versions);
   });
 }
 

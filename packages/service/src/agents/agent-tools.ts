@@ -78,6 +78,7 @@ import {
   type RefusedDevice,
   startBranchSchema,
 } from "@repo/features/agent-wire";
+import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import {
   DEVICE_VMS_UNAVAILABLE_WHY,
   deviceAgentRegisterRequestSchema,
@@ -229,12 +230,13 @@ import {
 } from "./task-manager.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
 import {
+  AGENT_LIST_FILTER_REFUSAL,
   AGENT_LIST_INPUT,
   type AgentTask,
   type AgentTaskReading,
   agentTaskOf,
+  COMPLETED_STATUS_WORDS,
   listedFilter,
-  taskReading,
   WORKSPACE_AGENTS_LIST_LIMIT,
   workspaceAgent,
   workspaceAgentsOf,
@@ -298,7 +300,7 @@ export const UPDATE_TASK_REFUSAL = {
     `member by the mention link ${AGENT_TOOL.LIST_TASKS} hands you, or null for no one.`,
   NOT_MANAGER:
     "Not run: that manager is no unarchived Manager of the task's workspace, or names no agent; " +
-    `name a Manager by the agent mention link ${AGENT_TOOL.LIST_AGENTS} or ` +
+    `name a Manager by its id or agent mention link as ${AGENT_TOOL.LIST_AGENTS} or ` +
     `${AGENT_TOOL.LIST_TASKS} hands you, or null for none.`,
   NOT_MEMBER_OR_MANAGER:
     "Not run: that assignee is no member of the task's workspace, or that manager is no " +
@@ -978,8 +980,9 @@ export const LIST_AGENTS_TOOL = {
   name: AGENT_TOOL.LIST_AGENTS,
   description:
     "List the agents of your workspace, on any task and started by any member, yourself left out: " +
-    "each with its id, title, model and effort, status (starting, running, completed, failed, canceled) " +
-    "and why where it failed, its branch, one line of what it last did, its task and whether that is yours, " +
+    `each with its id, title, model and effort, status (${Object.values(AGENT_STATUS).join(", ")}; ` +
+    `${COMPLETED_STATUS_WORDS}) and why where it failed, ` +
+    "its branch, one line of what it last did, its task and whether that is yours, " +
     "whether it is archived, and a Manager's face. The agents that matter to you come first: the agent that started you and " +
     "the agents you started, then those on your task, then the rest, the newest started first, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand. ` +
@@ -1007,6 +1010,7 @@ export const CODER_READ_AGENT_TOOL = {
     "resolved standing instructions on agent.instructions (for example, before editing them " +
     `with ${AGENT_TOOL.UPDATE_AGENT}). Read one to learn why an agent went quiet, what it is ` +
     "stuck on, or what was said to it, before you message it or decide what comes next. " +
+    `A status of ${COMPLETED_STATUS_WORDS}. ` +
     "The agent is not told.",
   inputSchema: CODER_READ_AGENT_INPUT,
 } as const;
@@ -1037,6 +1041,8 @@ export const START_AGENT_TOOL = {
     "so never follow it with a message to the agent unless there is something new to say. " +
     "It answers the agent's model, effort, permissionMode, and runsOn, whether named or your own. " +
     "The agent messages you when it finishes or needs you. " +
+    "It carries the connected apps and MCP servers of the developer you work for, or on a " +
+    "teammate's Mac that teammate's, whoever asked for the work. " +
     `A rejected model or effort lists the choices, which ${AGENT_TOOL.LIST_MODELS} lists beforehand. ` +
     "Use from to continue an agent that failed, ended, or ran out of context, again if need be, " +
     "or to fork one; that start copies its work and summarizes its transcript, so it may take a " +
@@ -1336,12 +1342,14 @@ export const UNARCHIVE_AGENT_TOOL = {
   inputSchema: READ_AGENT_INPUT,
 } as const;
 
+const TASK_OPEN_STATUSES = [TASK_STATUS.BACKLOG, TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS];
+
 const LIST_TASKS_INPUT = Schema.Struct({
   nameContains: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
-      "Only the tasks whose name or repository holds each of these words, whatever their case " +
-        "and punctuation; leave it out for all.",
+      "Only the tasks whose name or repository holds each of these as a whole word, whatever " +
+        "their case and punctuation, so ski finds no skill; leave it out for all.",
     ),
   ),
   repository: Schema.optionalKey(
@@ -1357,7 +1365,13 @@ const LIST_TASKS_INPUT = Schema.Struct({
         "its agent mention link, or null for the tasks under none; leave it out for all.",
     ),
   ),
-  status: Schema.optionalKey(describeWire(taskStatusSchema, "Filter by status; omit for all.")),
+  status: Schema.optionalKey(
+    describeWire(
+      Schema.Union([taskStatusSchema, Schema.Array(taskStatusSchema).check(Schema.isMinLength(1))]),
+      "Only the tasks at this status, or at any status of a list, such as " +
+        `${JSON.stringify(TASK_OPEN_STATUSES)} for the open ones; omit for all.`,
+    ),
+  ),
   assignee: Schema.optionalKey(
     describeWire(
       taskAssigneeWrittenSchema,
@@ -1385,7 +1399,8 @@ export const LIST_TASKS_TOOL = {
     "repository, who started it, whether it is the task you work on, " +
     "its followers (each with their name and id, and whether its agents may use their machines), " +
     "and the sectionId of the sidebar section the developer you work for keeps it in, the newest " +
-    `first and at most ${TASKS_LIST_LIMIT} a page, with nextOffset where more stand; and beside ` +
+    `first and at most ${TASKS_LIST_LIMIT} a page, with nextOffset where more stand and total, ` +
+    "how many match in all; and beside " +
     "them every section that developer keeps in this workspace's sidebar, by its id and title.",
   inputSchema: LIST_TASKS_INPUT,
 } as const;
@@ -1467,7 +1482,7 @@ function rowEntriesOf(record: StoredMessageRecord, sent: LineSent | undefined): 
 interface AgentReading {
   readonly id: string;
   readonly task: AgentTask | null;
-  readonly onYourTask: boolean;
+  readonly onYourTask?: boolean;
   readonly archived: boolean;
   readonly title: string;
   readonly model: string;
@@ -1484,7 +1499,7 @@ interface AgentReading {
   readonly face?: ManagerFace;
 }
 
-const standingsOf = (agents: readonly Agent[]) =>
+export const standingsOf = (agents: readonly Agent[]) =>
   Effect.gen(function* () {
     const standingOf = yield* standingsReached(
       agents.map((agent) => agent.conversationId),
@@ -1536,7 +1551,9 @@ const readAgentReading = (
     newest === undefined
       ? undefined
       : entriesOf(newest.message)
-          .map((entry) => cut(entry, AGENT_TOOL_BOUNDS.ACTIVITY_CHARS))
+          .map((entry) =>
+            cut(redactCredentialsKeepingPaths(entry), AGENT_TOOL_BOUNDS.ACTIVITY_CHARS),
+          )
           .at(-1);
 
   const owns = agent.kind === AGENT_KIND.MANAGER ? ownsOf(agent) : null;
@@ -1588,8 +1605,37 @@ export function callerWorkspaceId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.organizationId : caller.workspaceId;
 }
 
-export function callerTask(caller: AgentCaller): string | null {
+function callerTask(caller: AgentCaller): string | null {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.taskId : null;
+}
+
+export function onYourTaskOf(
+  caller: AgentCaller,
+  taskId: string | null,
+): { readonly onYourTask: boolean } | undefined {
+  return caller.kind === AGENT_CALLER.AGENT
+    ? { onYourTask: taskId !== null && taskId === caller.agent.taskId }
+    : undefined;
+}
+
+export function isYourTaskOf(
+  caller: AgentCaller,
+  taskId: string,
+): { readonly isYourTask: boolean } | undefined {
+  return caller.kind === AGENT_CALLER.AGENT
+    ? { isYourTask: taskId === caller.agent.taskId }
+    : undefined;
+}
+
+function taskReadingOf(caller: AgentCaller, task: AgentTask | null): AgentTaskReading {
+  return { task, ...onYourTaskOf(caller, task?.id ?? null) };
+}
+
+function taskAnswer({ task, onYourTask }: AgentTaskReading) {
+  return {
+    task: task === null ? null : { ...task },
+    ...(onYourTask === undefined ? undefined : { onYourTask }),
+  };
 }
 
 export const callerWorkspace = (
@@ -1621,7 +1667,7 @@ export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
 
     return Option.some({
       agent,
-      task: taskReading(task, callerTask(caller)),
+      task: taskReadingOf(caller, task),
       workspaceId: workspace.value,
     });
   });
@@ -1779,7 +1825,7 @@ function runOfCaller(calling: Agent) {
   );
 }
 
-const startedReading = (agent: Agent, offered: readonly OfferedModel[], ownTask: string | null) =>
+const startedReading = (agent: Agent, offered: readonly OfferedModel[], caller: AgentCaller) =>
   Effect.gen(function* () {
     const standing = yield* standingsOf([agent]);
 
@@ -1792,7 +1838,7 @@ const startedReading = (agent: Agent, offered: readonly OfferedModel[], ownTask:
       permissionMode: permissionModeOf(agent),
       runsOn: agentRunsOnOf(agent),
       status: standing(agent).status,
-      onYourTask: agent.taskId === ownTask,
+      ...onYourTaskOf(caller, agent.taskId),
     };
   });
 
@@ -1816,7 +1862,7 @@ const startedBefore = (call: AgentCall, userId: string) =>
       return Option.some(agentToolRejected(START_AGENT_REFUSAL.NO_SUCH_TASK));
     }
 
-    const reading = yield* startedReading(agent, yield* offeredModels, callerTask(caller));
+    const reading = yield* startedReading(agent, yield* offeredModels, caller);
     const from = agent.startedFrom;
 
     const continuedBy =
@@ -1851,7 +1897,6 @@ const listedReadings = (
   taskOf: (agent: Agent) => AgentTask | null,
 ) =>
   Effect.gen(function* () {
-    const ownTask = callerTask(caller);
     const reach = answerReachOf(callerAgent(caller));
     const agents = yield* answerableAgents(reach, callerUserId(caller), listed);
     const standing = yield* standingsOf(agents);
@@ -1862,7 +1907,7 @@ const listedReadings = (
       readingRecord(
         readAgentReading(
           agent,
-          taskReading(taskOf(agent), ownTask),
+          taskReadingOf(caller, taskOf(agent)),
           standing(agent),
           newest.get(agent.conversationId),
           offered,
@@ -1900,11 +1945,19 @@ export function runListAgents(
 
       if (Result.isFailure(listedTask)) return agentToolRejected(listedTask.failure);
 
-      const listed = yield* workspaceAgentsOf(userId, workspace.value, callerAgent(caller), {
+      const found = yield* workspaceAgentsOf(userId, workspace.value, callerAgent(caller), {
         ...narrowed.success,
         taskId: listedTask.success,
-      });
+      }).pipe(
+        Effect.map(Option.some),
+        Effect.catchTag("StatusScanSpent", () => Effect.succeed(Option.none())),
+      );
 
+      if (Option.isNone(found)) {
+        return agentToolRejected(AGENT_LIST_FILTER_REFUSAL.STATUS_SCAN_SPENT);
+      }
+
+      const listed = found.value;
       const { taskOf, nextOffset } = listed;
 
       return {
@@ -2217,6 +2270,7 @@ export const agentWaitStandingOf = (caller: AgentCaller, agentId: string) =>
 
     return Option.some({
       conversationId: agent.conversationId,
+      manager: agent.kind === AGENT_KIND.MANAGER,
       turnId: standing.turn?.id ?? null,
       newestMessageId: newest?.id ?? null,
       edge,
@@ -2670,7 +2724,7 @@ export function runStartAgent(
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        agent: yield* startedReading(agent, yield* offeredModels, ownTask),
+        agent: yield* startedReading(agent, yield* offeredModels, caller),
         ...earlierContinuations(landing?.success.continuedBy, agent.id),
         ...(folderFallback === undefined
           ? undefined
@@ -3165,8 +3219,7 @@ export function runStopAgent(
         agent: {
           id: agent.id,
           title: agent.title ?? agent.model,
-          task: task.task === null ? null : { ...task.task },
-          onYourTask: task.onYourTask,
+          ...taskAnswer(task),
           status,
         },
         stopped,
@@ -3195,8 +3248,7 @@ function archiveAnswer(agent: Agent, task: AgentTaskReading): WireRecord {
     agent: {
       id: agent.id,
       title: agent.title ?? agent.model,
-      task: task.task === null ? null : { ...task.task },
-      onYourTask: task.onYourTask,
+      ...taskAnswer(task),
       archived: agent.archivedAt !== null,
     },
   };
@@ -3382,8 +3434,7 @@ export function runUpdateAgent(
           effort: agent.effort,
           contextWindow: agent.contextWindow,
           disabledServers: [...agent.disabledServers],
-          task: task.task === null ? null : { ...task.task },
-          onYourTask: task.onYourTask,
+          ...taskAnswer(task),
           archived: agent.archivedAt !== null,
           ...(pinned === undefined ? undefined : { pinned }),
           ...(face === undefined
@@ -3394,14 +3445,6 @@ export function runUpdateAgent(
       };
     }),
   );
-}
-
-const isUuid = Schema.is(wireUuidSchema);
-
-function managerFilterIdOf(asked: string): string | undefined {
-  const trimmed = asked.trim().toLowerCase();
-
-  return managerIdOf(asked.trim()) ?? (isUuid(trimmed) ? trimmed : undefined);
 }
 
 export function runListTasks(
@@ -3422,9 +3465,7 @@ export function runListTasks(
   const managerAsked = asked.success.manager;
 
   const managerId =
-    managerAsked === undefined || managerAsked === null
-      ? managerAsked
-      : managerFilterIdOf(managerAsked);
+    managerAsked === undefined || managerAsked === null ? managerAsked : managerIdOf(managerAsked);
 
   if (managerId === undefined && managerAsked !== undefined) {
     return Effect.succeed(agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TASKS));
@@ -3432,6 +3473,8 @@ export function runListTasks(
 
   const offset = asked.success.offset ?? 0;
   const assigned = asked.success.assignee;
+  const statusAsked = asked.success.status;
+  const statuses = statusAsked === undefined ? undefined : new Set([statusAsked].flat());
 
   const assigneeId =
     assigned === undefined || assigned === null ? assigned : assigneeIdOf(assigned);
@@ -3448,15 +3491,14 @@ export function runListTasks(
         return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
       }
 
-      const ownTask = callerTask(caller);
       const userId = callerUserId(caller);
-      const listed = yield* listTasks(userId);
+      const listed = yield* listTasks(userId, workspace.value);
       const reach = answerReachOf(callerAgent(caller));
 
       const answerable = yield* answerableTaskIds(
         reach,
         userId,
-        listed.filter((task) => task.workspaceId === workspace.value).map((task) => task.id),
+        listed.map((task) => task.id),
       );
 
       const matching = listed.filter(
@@ -3465,7 +3507,7 @@ export function runListTasks(
           (words === undefined || taskHoldsEachWord(task, words)) &&
           (repository === undefined || task.repository?.toLowerCase() === repository) &&
           (managerId === undefined || (task.manager?.agentId ?? null) === managerId) &&
-          (asked.success.status === undefined || task.status === asked.success.status) &&
+          (statuses === undefined || (task.status !== undefined && statuses.has(task.status))) &&
           (assigned === undefined || (task.assignee?.userId ?? null) === assigneeId),
       );
 
@@ -3495,7 +3537,7 @@ export function runListTasks(
         name: task.name,
         repository: task.repository ?? null,
         startedBy: task.createdBy?.name ?? null,
-        isYourTask: task.id === ownTask,
+        ...isYourTaskOf(caller, task.id),
         sectionId: sectionOf.get(task.id) ?? null,
         followers: (followers.get(task.id) ?? []).map((follower) => ({ ...follower })),
       }));
@@ -3506,6 +3548,7 @@ export function runListTasks(
         status: ACTION_RESULT_STATUS.ACCEPTED,
         tasks,
         nextOffset: next < matching.length ? next : null,
+        total: matching.length,
         sections: sections.map((section) => ({ id: section.id, title: section.title })),
       };
     }),
@@ -3634,7 +3677,7 @@ function pageCut(html: string): PageCut {
 type PageStanding =
   | {
       readonly task: { readonly id: string; readonly name: string | null };
-      readonly isYourTask: boolean;
+      readonly isYourTask?: boolean;
     }
   | { readonly agent: { readonly id: string } }
   | Record<string, never>;
@@ -3653,7 +3696,7 @@ const pageStandingOf = (caller: AgentCaller, taskId: string) =>
 
     return Option.some<PageStanding>({
       task: { id: taskId, name: names.get(taskId)?.name ?? null },
-      isYourTask: taskId === callerTask(caller),
+      ...isYourTaskOf(caller, taskId),
     });
   });
 

@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
   "name": "Vespin",
-  "description": "One workspace for your team and its coding agents: Claude Code, Codex, Cursor, and Gemini agents work in the cloud, you answer them from one inbox, and you merge their pull requests.",
+  "description": "One workspace for your team and its coding agents. Claude Code, Codex, Cursor, and Gemini agents build in the cloud or on your machines and open pull requests, and you answer them and merge from one Inbox.",
   "colors": {
     "primary": "#ff9900",
     "light": "#ff9900",
@@ -63,27 +63,27 @@
     "groups": [
       {
         "group": "Get started",
-        "pages": ["index", "install", "quickstart"]
+        "pages": ["index", "install"]
       },
       {
-        "group": "Concepts",
+        "group": "Core concepts",
         "pages": ["managers", "tasks", "inbox", "memory", "pull-requests", "permissions"]
       },
       {
-        "group": "Guides",
+        "group": "Environments",
+        "pages": ["cloud-environment", "machines", "handoff", "ports-and-terminal"]
+      },
+      {
+        "group": "Integrations & workflows",
         "pages": [
-          "move-to-vespin",
-          "cloud-environment",
-          "machines",
-          "handoff",
-          "ports-and-terminal",
           "integrations",
-          "vespin-mcp",
-          "cli",
-          "automations",
           "slack",
           "sentry",
-          "voice-calls"
+          "automations",
+          "vespin-mcp",
+          "cli",
+          "voice-calls",
+          "move-to-vespin"
         ]
       },
       {
@@ -116,5 +116,11 @@
       "github": "https://github.com/ReviewStage/vespin",
       "website": "https://vespin.dev"
     }
-  }
+  },
+  "redirects": [
+    {
+      "source": "/quickstart",
+      "destination": "/install"
+    }
+  ]
 }

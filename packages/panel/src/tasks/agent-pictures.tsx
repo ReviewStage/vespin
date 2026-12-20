@@ -12,6 +12,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { FileChip, RecordingComparison } from "@repo/features/attachment-model";
 import { isPlayedType, type KeptPicture } from "@repo/features/conversation-picture-wire";
+import type { CommentHolder } from "@repo/features/link-grammar";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
 import { formatBytes } from "@repo/features/number-format";
 import { ACT_KIND } from "@repo/host/acts";
@@ -39,19 +40,34 @@ import { pictureUnread } from "../failure-report.js";
 import { knownPictureSize, PICTURE_FIT, PictureBlock } from "../picture-block.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { useAddToDescription } from "./add-to-description.js";
-import { AttachedFileChips } from "./attached-file-chips.js";
+import { AttachedFileChips, mediaIdsOf } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
-import { useOpenMediaComments } from "./media-comment-counts.js";
+import { useMediaCommentCounts } from "./media-comment-counts.js";
+import { PictureCommentHolderProvider } from "./media-comments-context.js";
+import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 export interface AgentPictureDoor {
   readonly owner: string;
   readonly read: PictureReader;
+  readonly holder?: CommentHolder;
 }
 
 const AgentPicturesContext = createContext<AgentPictureDoor | undefined>(undefined);
 
-export const AgentPicturesProvider = AgentPicturesContext.Provider;
+export function AgentPicturesProvider({
+  value,
+  children,
+}: {
+  value: AgentPictureDoor;
+  children?: ReactNode;
+}): ReactNode {
+  return (
+    <AgentPicturesContext value={value}>
+      <PictureCommentHolderProvider value={value.holder}>{children}</PictureCommentHolderProvider>
+    </AgentPicturesContext>
+  );
+}
 
 const NO_COMPUTER_APPS: ComputerApps = {
   byCall: new Map(),
@@ -84,7 +100,31 @@ export function useAgentPictureDoor(agentId: string, callId?: string): AgentPict
     [agentId, callId],
   );
 
-  return useMemo(() => ({ owner: callId ?? agentId, read }), [agentId, callId, read]);
+  return useMemo(
+    () =>
+      callId === undefined
+        ? { owner: agentId, read, holder: { agentId } }
+        : { owner: callId, read },
+    [agentId, callId, read],
+  );
+}
+
+export function useMessagePictureDoor(
+  agentId: string,
+  itemId: string | undefined,
+): AgentPictureDoor {
+  const agentDoor = useAgentPictureDoor(agentId);
+
+  const readThread = useCallback(
+    (owner: string, attachmentId: string) =>
+      askAct(ACT_KIND.AGENTS_INBOX_ATTACHMENT, { itemId: owner, attachmentId }),
+    [],
+  );
+
+  return useMemo(
+    () => (itemId === undefined ? agentDoor : { owner: itemId, read: readThread }),
+    [agentDoor, itemId, readThread],
+  );
 }
 
 function viewerName(words: string, picture: KeptPicture): string {
@@ -200,6 +240,7 @@ function OpenViewer({
       onClose={onClose}
       action={action}
       withComments={withComments}
+      reviews
     />
   );
 }
@@ -248,7 +289,7 @@ function ShownOne({
   onOpen: (withComments: boolean) => void;
 }): ReactNode {
   const state = usePicture(pictureQuery(door.owner, shown.picture.id, door.read), pictureUnread);
-  const [openComments] = useOpenMediaComments([shown.picture.id]);
+  const [comments] = useMediaCommentCounts([shown.picture.id]);
   const wireComparison = shown.picture.comparison;
 
   const beforeState = usePicture(
@@ -287,7 +328,8 @@ function ShownOne({
       onOpen={() => onOpen(false)}
       onOpenComments={() => onOpen(true)}
       fit={PICTURE_FIT.CHAT}
-      openComments={openComments}
+      openComments={comments?.open}
+      unreadComments={comments?.unread}
     />
   );
 }
@@ -337,12 +379,13 @@ function KeptTile({
   caption: string;
   onOpen: (id: string) => void;
 }): ReactNode {
-  const [openComments] = useOpenMediaComments([picture.id]);
+  const [comments] = useMediaCommentCounts([picture.id]);
 
   return (
     <PictureSetTile
       state={usePicture(pictureQuery(door.owner, picture.id, door.read), pictureUnread)}
-      openComments={openComments}
+      openComments={comments?.open}
+      unreadComments={comments?.unread}
       width={picture.width}
       height={picture.height}
       words={words}
@@ -430,6 +473,12 @@ export function ChatPictures({
     };
   }, [door, shown, open]);
 
+  useOpenOnPictureAsk(chatIds(chat), (id) => {
+    const key = [...(chat?.byKey ?? [])].find(([, each]) => each.picture.id === id)?.[0];
+
+    if (key !== undefined) chat?.open(key, true);
+  });
+
   return (
     <ChatPicturesContext value={chat}>
       {children}
@@ -484,6 +533,7 @@ function KeptRow({
   );
 
   const openAt = (id: string, withComments = false) => open(kept, id, withComments);
+  useOpenOnPictureAsk(keptIds(kept), (id) => openAt(id, true));
 
   return (
     <>
@@ -506,6 +556,14 @@ function KeptRow({
       {viewer}
     </>
   );
+}
+
+function keptIds(kept: readonly ViewedPicture[]): readonly string[] {
+  return kept.map((each) => each.picture.id);
+}
+
+function chatIds(chat: ChatPictureDoor | undefined): readonly string[] {
+  return chat === undefined ? [] : [...chat.byKey.values()].map((each) => each.picture.id);
 }
 
 function isShownPlayed(
@@ -532,6 +590,7 @@ function ShownSet({
   );
 
   const openAt = (id: string, withComments = false) => open(kept, id, withComments);
+  useOpenOnPictureAsk(keptIds(kept), (id) => openAt(id, true));
 
   return (
     <>
@@ -841,9 +900,15 @@ export function KeptFileChips({
   const chips = useKeptChips(files.filter((file) => !drawn.delete(file.name)));
   const addToDescription = useAddToDescription();
   const [viewing, setViewing] = useState<number | undefined>(undefined);
+  const [commentsAsked, setCommentsAsked] = useState(false);
   const played = chips.filter(playsInLine);
   const rest = chips.filter((chip) => !playsInLine(chip));
-  const playedComments = useOpenMediaComments(played.map((chip) => chip.mediaId));
+  const playedComments = useMediaCommentCounts(played.map((chip) => chip.mediaId));
+
+  useOpenOnPictureAsk(mediaIdsOf(played), (mediaId) => {
+    setCommentsAsked(true);
+    setViewing(played.findIndex((chip) => chip.mediaId === mediaId));
+  });
 
   return (
     <>
@@ -855,8 +920,12 @@ export function KeptFileChips({
           caption={undefined}
           marks={chip.marks}
           comparison={chip.comparison}
-          onOpen={() => setViewing(index)}
-          openComments={playedComments[index]}
+          onOpen={() => {
+            setCommentsAsked(false);
+            setViewing(index);
+          }}
+          openComments={playedComments[index]?.open}
+          unreadComments={playedComments[index]?.unread}
         />
       ))}
       {viewing === undefined ? null : (
@@ -866,6 +935,8 @@ export function KeptFileChips({
           onAt={setViewing}
           onClose={() => setViewing(undefined)}
           action={addToDescription}
+          withComments={commentsAsked}
+          reviews
         />
       )}
       <AttachedFileChips files={rest} uploading={sending} action={addToDescription} />

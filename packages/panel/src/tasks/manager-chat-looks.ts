@@ -73,7 +73,6 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
   latest.current = mark;
   const visit = useRef(0);
   const unopened = useRef(false);
-  const lookedSaid = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (agentId === undefined) return;
@@ -88,7 +87,6 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
       unopened.current = !lookedNow.current;
 
       if (lookedNow.current) {
-        lookedSaid.current = latest.current.saidAt;
         looks.open(agentId);
         looks.moved(agentId, latest.current.saidAt);
       }
@@ -106,17 +104,13 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
     if (agentId === undefined || !looked || !page.now()) return;
     const opening = unopened.current;
     unopened.current = false;
-
-    if (opening || latest.current.saidAt !== lookedSaid.current) {
-      setStay(placedStay(agentId, latest.current));
-    }
+    setStay(placedStay(agentId, latest.current));
 
     if (opening) looks.open(agentId);
   }, [agentId, looked, looks, page]);
 
   useEffect(() => {
     if (agentId === undefined || !looked || !page.now()) return;
-    lookedSaid.current = saidAt;
     looks.moved(agentId, saidAt);
   }, [agentId, saidAt, looked, looks, page]);
 

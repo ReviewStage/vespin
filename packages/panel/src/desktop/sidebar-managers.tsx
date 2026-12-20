@@ -31,6 +31,7 @@ import {
 } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 
+import { m } from "motion/react";
 import { type RefObject, useContext, useMemo, useRef } from "react";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { usePhoneRoom } from "../stage-room.js";
@@ -224,7 +225,8 @@ export function SidebarManagers({
 
   if (tops.none && !foldered) {
     return (
-      <nav
+      <m.nav
+        layout="position"
         className="sidebar-group"
         aria-label={SIDEBAR_AGENT_HEAD.MANAGERS}
         data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
@@ -233,7 +235,7 @@ export function SidebarManagers({
           {NEW_MANAGER}
         </NavItem>
         <NewManagerCard tasks={tasks} asking={askNewManager} onOpen={onOpen} />
-      </nav>
+      </m.nav>
     );
   }
 
@@ -256,7 +258,8 @@ export function SidebarManagers({
   );
 
   return (
-    <nav
+    <m.nav
+      layout="position"
       className="sidebar-group"
       aria-label={SIDEBAR_AGENT_HEAD.MANAGERS}
       data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
@@ -302,7 +305,7 @@ export function SidebarManagers({
         {sorted.length === 0 ? null : rows(sorted, false)}
       </GroupHeader>
       <NewManagerCard tasks={tasks} asking={askNewManager} onOpen={onOpen} />
-    </nav>
+    </m.nav>
   );
 }
 
@@ -388,7 +391,8 @@ export function OtherAgents({
   );
 
   return (
-    <nav
+    <m.nav
+      layout="position"
       className="sidebar-group"
       aria-label={SIDEBAR_AGENT_HEAD.OTHER_AGENTS}
       data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
@@ -409,6 +413,6 @@ export function OtherAgents({
       >
         {rows(agents, false)}
       </GroupHeader>
-    </nav>
+    </m.nav>
   );
 }

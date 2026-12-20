@@ -22,6 +22,7 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { machineName, type ThisMac } from "@repo/features/machine-name";
+import { readerLast } from "@repo/features/member-order";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { MENTION_FROM, MENTION_WIDEN, narrowingQuery } from "@repo/features/mention-kind";
 import { type Mention, type MentionPlace, pageRepositoryOf } from "@repo/features/mention-link";
@@ -337,7 +338,7 @@ function personRows(
   readerId: string | undefined,
   workspace: string,
 ): readonly PanelCandidate[] {
-  return people.map((person) => ({
+  return readerLast(people, readerId).map((person) => ({
     ...personCandidate(person, person.userId === readerId, workspace),
     card: actorCard(person.actor),
   }));
@@ -1369,13 +1370,14 @@ export function useMentionPicker({
   const wordStart = trigger?.start;
   const wordQuery = trigger?.query;
   useEffect(() => {
-    if (shownKey === undefined || wordStart === undefined || wordQuery === undefined) return;
+    if (reading || shownKey === undefined || wordStart === undefined || wordQuery === undefined)
+      return;
     setHighlight((held) =>
       held?.start === wordStart && held.query === wordQuery && held.key === shownKey
         ? held
         : { start: wordStart, query: wordQuery, key: shownKey },
     );
-  }, [shownKey, wordStart, wordQuery]);
+  }, [reading, shownKey, wordStart, wordQuery]);
 
   const highlightRow = (index: number) => {
     const row = rows[index];

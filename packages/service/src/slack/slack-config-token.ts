@@ -7,21 +7,19 @@ import {
   slackConfigTokenOf,
 } from "@repo/database/models/slack-config-token-store";
 import { Data, DateTime, Duration, Effect, Option, Redacted, Schema } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
-
-const SLACK_ROTATE_URL = "https://slack.com/api/tooling.tokens.rotate";
+import {
+  SLACK_CALL_AUTH,
+  SLACK_CALL_DEADLINE,
+  SLACK_CALL_OUTCOME,
+  SLACK_METHOD,
+  slackCallReading,
+} from "./slack-web-api.js";
 
 const ROTATE_AHEAD = Duration.minutes(5);
 
-const ROTATE_DEADLINE = Duration.seconds(10);
-
 const SLACK_RATE_LIMITED = "ratelimited";
-
-const AnswerSchema = Schema.Struct({
-  ok: Schema.Boolean,
-  error: Schema.optionalKey(Schema.String),
-});
 
 const RotatedSchema = Schema.Struct({
   token: Schema.String,
@@ -56,41 +54,21 @@ function unusable(reason: SlackConfigTokenUnusableReason) {
 function rotateToken(
   refreshToken: Redacted.Redacted<string>,
 ): Effect.Effect<Rotated, SlackConfigTokenUnusable, HttpClient.HttpClient> {
-  const request = HttpClientRequest.post(SLACK_ROTATE_URL).pipe(
-    HttpClientRequest.acceptJson,
-    HttpClientRequest.bodyUrlParams({ refresh_token: Redacted.value(refreshToken) }),
+  return slackCallReading(
+    SLACK_METHOD.TOOLING_TOKENS_ROTATE,
+    { refresh_token: Redacted.value(refreshToken) },
+    SLACK_CALL_AUTH.none(),
+    RotatedSchema,
+    SLACK_CALL_DEADLINE,
+  ).pipe(
+    Effect.mapError(({ outcome, code }) =>
+      unusable(
+        outcome === SLACK_CALL_OUTCOME.REFUSED && code !== SLACK_RATE_LIMITED
+          ? SLACK_CONFIG_TOKEN_UNUSABLE.REFUSED
+          : SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED,
+      )(),
+    ),
   );
-
-  return Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
-
-    const body = yield* client
-      .execute(request)
-      .pipe(
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Unknown)),
-        Effect.scoped,
-        Effect.timeout(ROTATE_DEADLINE),
-        Effect.mapError(unusable(SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED)),
-      );
-
-    const said = yield* Schema.decodeUnknownEffect(AnswerSchema)(body).pipe(
-      Effect.mapError(unusable(SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED)),
-    );
-
-    if (!said.ok) {
-      return yield* Effect.fail(
-        unusable(
-          said.error === SLACK_RATE_LIMITED
-            ? SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED
-            : SLACK_CONFIG_TOKEN_UNUSABLE.REFUSED,
-        )(),
-      );
-    }
-
-    return yield* Schema.decodeUnknownEffect(RotatedSchema)(body).pipe(
-      Effect.mapError(unusable(SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED)),
-    );
-  });
 }
 
 function isFresh(token: SlackConfigToken, now: DateTime.Utc): boolean {

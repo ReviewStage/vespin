@@ -49,7 +49,9 @@ const STATUS_SAID = /\bstatus(?: code)? (\d{3})\b/iu;
 
 const SNAPSHOT_NOT_FOUND = "snapshot_not_found";
 
-const ENDING_SAID = /stopping|snapshotting/iu;
+const GONE_SAID = /\bmachine is stopped\b|\bmachine_not_running\b/iu;
+
+const ENDING_SAID = /stopping|snapshotting|\bactive stop operation\b/iu;
 
 const QUOTA_SAID = /quota|credit|spend|subscription|payment|billing/iu;
 
@@ -136,7 +138,7 @@ function planLimitOf(
 }
 
 function statusRefusal(status: number, said: string, retryable: boolean): ProviderRefusal {
-  if (GONE_STATUSES.has(status)) {
+  if (GONE_STATUSES.has(status) || (status === ANSWERED.CONFLICT && GONE_SAID.test(said))) {
     return refused(REFUSAL.GONE);
   }
 

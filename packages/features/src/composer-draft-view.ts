@@ -1,9 +1,6 @@
 import { Schema as EffectSchema } from "effect";
-import {
-  composerDraftInstantSchema,
-  composerDraftPlaceKeySchema,
-  composerDraftPutRequestSchema,
-} from "./composer-draft-wire.js";
+import { composerDraftInstantSchema, composerDraftPlaceKeySchema } from "./composer-draft-clear.js";
+import { composerDraftPutRequestSchema } from "./composer-draft-wire.js";
 import { composerDraftsContract } from "./contract/composer-drafts.js";
 import { answerView } from "./hosted-failure.js";
 import { workspaceIdSchema } from "./task-wire.js";

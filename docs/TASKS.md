@@ -384,7 +384,7 @@ subagent's tab stays in the side panel.
   Sounds): once as a turn of an agent they started ends, never on a Stop, in
   the background only while the window is behind, and once for a burst of
   ends. A notification is posted only where they turned that on beside it
-  (Show a notification), and only while the window is behind (the Mac app's
+  (Desktop notifications), and only while the window is behind (the Mac app's
   panel, or the web app's tab hidden): silent, titled by the agent or its
   task and saying it finished or failed, or, for an item asking them
   something, titled by the task with the question as its body; a click opens
@@ -701,8 +701,7 @@ message and never the description, and works in the task's repository the same w
 On a task with no repository it works in an empty folder, with no checkout
 and no repository credential installed in its sandbox, and opens no pull request. How it runs,
 its routes, and what it is told are described in
-`packages/service/README.md` under "The agent service" and "The
-agent routes"; New task ("The Tasks tab" above), the column's New agent,
+[`packages/service/docs/agents.md`](../packages/service/docs/agents.md); New task ("The Tasks tab" above), the column's New agent,
 the terminal picker's Start an agent, and the agent tabs ("Agent tabs"
 above), and Settings › Agents are how the
 developer starts one, watches it, stops it, and chooses what it runs on.

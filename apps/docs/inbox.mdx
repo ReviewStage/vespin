@@ -1,22 +1,24 @@
 ---
 title: "Inbox"
-description: "Answer your agents' questions, to-dos, and notices from one feed"
+description: "Answer, resolve, or set aside what your agents need from you"
 ---
 
-The Inbox lists the threads your agents post when they need something from you. Press <kbd>⇧⌘I</kbd> to open it.
+The Inbox collects the threads your agents post when they need something from you. Press <kbd>⇧⌘I</kbd> to open it.
 
-To work without it, turn off **Use the Inbox** in **Settings › Preferences**. Agents on tasks assigned to you, or that you start on unassigned tasks, then ask in their replies instead of posting threads.
+<Frame>
+  <img src="/images/inbox-dark.png" alt="The Inbox in its Feed view: under Needs your call, an agent asks who can withdraw a teammate invite with three options, and the Release manager asks whether to ship invites without the audit log line" />
+</Frame>
 
 ## Asks
 
 An agent's message can end in one ask:
 
-- **A decision:** pick one option, or several where it says **Pick any**. Options with pictures add **None of these**.
-- **A to-do:** steps you do by hand. Tick each one you did, or **Select all**, and **Send**. Send with nothing ticked when you couldn't do them.
+- **A decision:** pick one option, or several when it says **Pick any**. Options with pictures add **None of these**.
+- **A to-do:** steps you do by hand. Tick each one you finished, or **Select all**, then **Send**. Send with nothing ticked if you couldn't do them.
 - **A form:** fields to fill in.
 - **An answer:** a reply in your own words.
 
-A message with no ask is a notice. **Got it** acknowledges it.
+A message without an ask is a notice. Click **Got it** to acknowledge it.
 
 <Frame>
   <img src="/images/inbox-todo.png" alt="A to-do in the Inbox: Select all above three steps to verify a mail domain, each with a checkbox" />
@@ -26,31 +28,34 @@ An ask waits on the member it's addressed to, then the task's assignee, then who
 
 ## Answer
 
-Pick, tick, or fill in, add a note if the agent needs one, and **Send**. Press <kbd>1</kbd>–<kbd>9</kbd> to pick an option and <kbd>⏎</kbd> to send. Send with nothing picked to reply without answering.
+Pick, tick, or fill in, add a note if the agent needs more context, and **Send**. Press a number key from <kbd>1</kbd> to <kbd>9</kbd> to pick an option, and <kbd>⏎</kbd> to send. Send with nothing picked to reply without answering.
 
 <Frame>
   <img src="/images/inbox-decide.png" alt="A decision in the Inbox: Who can withdraw an invite?, three options with the third marked Recommended, and Add a note under them" />
 </Frame>
 
-Select words in a message and press <kbd>R</kbd> to quote them in your reply.
+Select text in a message and press <kbd>R</kbd> to quote it in your reply.
 
 ## Resolve and Later
 
-**Resolve** (<kbd>E</kbd>) closes an item without answering it, and the agent is told. <kbd>⌘Z</kbd> undoes it until the agent has been told.
+**Resolve** (<kbd>E</kbd>) closes an item without answering, and tells the agent. Press <kbd>⌘Z</kbd> to undo it before the agent is told.
 
-**Later** (<kbd>H</kbd>) sets an item aside. See [Later](#later).
+**Later** (<kbd>H</kbd>) sets an item aside until a time you pick, or until you remove it. The item comes back to the top of the feed when its time arrives. **Later** also works on any message in a thread or a Manager's chat.
+
+**Later** in the Inbox's header lists what you've set aside under **Overdue**, **Upcoming**, and **Set aside**. Open a row to jump to its message, or use its menu to pick a new time or **Remove from Later**.
 
 ## What the feed shows
 
-The Inbox opens on **Focus**, one card at a time. **Feed** shows a card for each thread you're in, newest first. Read a thread, answer its ask, or reply to it in place. **Needs you** holds what waits on you, **New** what's unread, **Earlier** what you've read but isn't done, and **Handled**, folded at the foot, what's done. Press a section's header to fold or open it. A card you answer stays where it is until you come back. For every key, see [Keyboard shortcuts](/shortcuts).
+The Inbox opens on **Focus**, one card at a time. **Feed** shows a card for each thread you're in, newest first, to answer or reply in place, grouped into sections:
 
-## Later
+- **Needs your call**: asks waiting on you.
+- **Needs your look**: unread threads that don't need an answer from you.
+- **Earlier**: threads you've read that aren't done yet.
+- **Handled**: done threads, folded at the bottom.
 
-**Later** sets an Inbox item, or any message in a thread or a Manager's chat, aside until a time you pick, or with no time until you take it out. Press <kbd>H</kbd> on an Inbox item. The item leaves the feed, and when its time comes it's back at the top.
-
-**Later** in the Inbox's header lists what you've set aside under **Overdue**, **Upcoming**, and **Set aside**, and counts what's overdue. Open a row to go to its message, or use its menu to pick a new time or **Remove from Later**.
+Click a section's header to fold or unfold it. A card you answer stays put until you leave and come back. For every key, see [Keyboard shortcuts](/shortcuts).
 
 ## Away from the app
 
-- Slack: with the Vespin bot connected, agents can DM you there. See [Slack](/slack).
-- Mac and web: turn on **Play a sound** or **Show a notification** in **Settings › Preferences › Notifications**.
+- **Slack:** with the Vespin bot connected, agents can DM you there. See [Slack](/slack).
+- **Mac and web:** turn on **Sounds** or **Desktop notifications** in **Settings › Preferences › Notifications**.

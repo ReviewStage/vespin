@@ -9,33 +9,28 @@ appId: dev.vespin.ios
     visible:
       id: "share-field"
     timeout: 30000
+- assertVisible: "New message"
+- assertVisible: "To:"
+- takeScreenshot: share-page-empty
+- tapOn:
+    id: "share-to"
+- inputText: "chief"
 - assertVisible: "Chief of Staff"
-- assertVisible: "Release captain"
-- takeScreenshot: share-page
-- tapOn: "iOS engineer"
-- assertVisible:
+- assertNotVisible: "Release manager"
+- takeScreenshot: share-page-matches
+- tapOn:
+    text: "Chief of Staff"
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: share-page-chat
+- tapOn:
     id: "share-to"
-- takeScreenshot: share-page-one
-- tapOn: "Release captain"
-- assertVisible:
-    id: "share-to"
-    text: ".*Release captain.*"
-- assertNotVisible:
-    id: "share-to"
-    text: ".*iOS engineer.*"
-- takeScreenshot: share-page-replaced
-- tapOn: "Refresh fix"
-- assertVisible:
-    id: "share-to"
-    text: ".*Refresh fix.*"
-- takeScreenshot: share-page-agent
-- tapOn: "Pick a share sheet design"
-- assertVisible:
-    id: "share-to"
-    text: ".*Pick a share sheet design.*"
-- takeScreenshot: share-page-thread
-- tapOn: "Managers, agents, threads"
-- inputText: "refresh"
-- assertVisible: "Refresh fix"
-- assertNotVisible: "Growth"
-- takeScreenshot: share-page-search
+- eraseText: 1
+- assertNotVisible: "Chief of Staff"
+- inputText: "invitations"
+- tapOn:
+    text: "Build teammate invitations"
+    index: 0
+- assertVisible: "Build teammate invitations"
+- waitForAnimationToEnd
+- takeScreenshot: share-page-picked

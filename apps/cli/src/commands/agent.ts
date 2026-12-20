@@ -7,6 +7,7 @@ import {
 } from "@repo/features/agent-queue-wire";
 import {
   AGENT_CURSOR_START,
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
   type AgentQueueChange,
@@ -729,13 +730,13 @@ const sendCommand = Command.make(
     thread: Flag.String("thread").pipe(
       Flag.optional,
       Flag.withDescription(
-        "Reply in a Manager's thread, by the id of any of its messages as `vespin agent chat` prints them. Never queued.",
+        "Reply in a Manager's thread, by the id of any of its messages as `vespin agent chat` prints them.",
       ),
     ),
     queue: Flag.Boolean("queue").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
-        "Queue it behind the agent's turn, as ⌘↩ does, rather than steer the turn under way; any member who may message the agent queues to it; a paused queue sends nothing until `vespin agent queue resume`",
+        "Queue it behind a coding agent's turn, as ⌘↩ does, rather than steer the turn under way, while a Manager takes it in its chat; any member who may message the agent queues to it; a paused queue sends nothing until `vespin agent queue resume`",
       ),
     ),
     messageId: Flag.String("message-id").pipe(
@@ -747,12 +748,6 @@ const sendCommand = Command.make(
   },
   ({ agent: id, file, thread, queue, messageId: namedId }) =>
     Effect.gen(function* () {
-      if (Option.isSome(thread) && queue) {
-        return yield* usage(
-          "A reply in a thread is never queued, so --thread goes without --queue.",
-        );
-      }
-
       if (Option.isSome(namedId) && !queue) {
         return yield* usage("--message-id names a queued message, so it goes with --queue.");
       }
@@ -763,9 +758,15 @@ const sendCommand = Command.make(
 
       const text = yield* readInput(file);
       const { hosted } = yield* session;
+      const clientKey = Option.getOrElse(namedId, () => crypto.randomUUID());
 
-      if (queue) {
-        const messageId = Option.getOrElse(namedId, () => crypto.randomUUID());
+      const queues =
+        queue &&
+        Option.isNone(thread) &&
+        (yield* askService(hosted.agents.read, { id })).agent.kind !== AGENT_KIND.MANAGER;
+
+      if (queues) {
+        const messageId = clientKey;
 
         const answered = yield* askService(
           hosted.messages.queue,
@@ -805,7 +806,7 @@ const sendCommand = Command.make(
           hosted.messages.chatSend,
           {
             params: { id },
-            body: { text, clientKey: crypto.randomUUID(), threadRoot: thread.value },
+            body: { text, clientKey, threadRoot: thread.value },
           },
           HOSTED_DEADLINE.STEER,
           THREAD_REPLY_REFUSAL_WORDS,
@@ -832,7 +833,7 @@ const sendCommand = Command.make(
 
       const { agent } = yield* askService(
         hosted.messages.send,
-        { params: { id }, body: { text, clientKey: crypto.randomUUID() } },
+        { params: { id }, body: { text, clientKey } },
         HOSTED_DEADLINE.STEER,
       );
 

@@ -5,13 +5,15 @@ import {
   type MarkedPictures,
   markedPictures,
 } from "@repo/features/file-marker";
-import { AttachmentRef, CornerCount } from "@repo/ui";
+import { AttachmentRef, PICTURE_COMMENT_MARK_PLACE, PictureCommentCount } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useState } from "react";
+import { mediaIdsOf } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
-import { useOpenMediaComments } from "./media-comment-counts.js";
+import { useMediaCommentCounts } from "./media-comment-counts.js";
+import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 export interface WordFiles {
   readonly names: ReadonlySet<string>;
@@ -54,12 +56,16 @@ export function WordFileChip({
   onOpen,
   uploading = false,
   openComments = 0,
+  unreadComments = false,
+  onOpenComments,
 }: {
   name: string;
   file: FileChip | undefined;
   onOpen?: ((name: string) => void) | undefined;
   uploading?: boolean | undefined;
   openComments?: number | undefined;
+  unreadComments?: boolean | undefined;
+  onOpenComments?: ((name: string) => void) | undefined;
 }): React.JSX.Element {
   const here = file !== undefined && (chipBase64(file) !== "" || file.url !== "");
   const open = here && onOpen !== undefined ? () => onOpen(name) : undefined;
@@ -76,7 +82,22 @@ export function WordFileChip({
     />
   );
 
-  return openComments > 0 ? <CornerCount count={openComments}>{ref}</CornerCount> : ref;
+  const openCommentsOf = here ? onOpenComments : undefined;
+
+  return openComments > 0 ? (
+    <span className="me-ui-4">
+      <PictureCommentCount
+        count={openComments}
+        unread={unreadComments}
+        place={PICTURE_COMMENT_MARK_PLACE.OVERHANG}
+        onPress={openCommentsOf === undefined ? undefined : () => openCommentsOf(name)}
+      >
+        {ref}
+      </PictureCommentCount>
+    </span>
+  ) : (
+    ref
+  );
 }
 
 export function LineWords({ pieces }: { pieces: readonly (string | FileChip)[] }): ReactNode {
@@ -95,6 +116,7 @@ export function LineWords({ pieces }: { pieces: readonly (string | FileChip)[] }
 
 type UseWordFileViewerResult = {
   readonly open: (name: string) => void;
+  readonly openComments: (name: string) => void;
   readonly viewer: ReactNode;
 };
 
@@ -102,21 +124,38 @@ function useWordFileViewer(
   files: readonly FileChip[],
   action: ViewerAction | undefined,
 ): UseWordFileViewerResult {
-  const [viewing, setViewing] = useState<string | undefined>(undefined);
-  const at = viewing === undefined ? -1 : files.findIndex((file) => file.name === viewing);
+  const [viewing, setViewing] = useState<
+    { readonly name: string; readonly withComments: boolean } | undefined
+  >(undefined);
+
+  const at = viewing === undefined ? -1 : files.findIndex((file) => file.name === viewing.name);
+
+  useOpenOnPictureAsk(mediaIdsOf(files), (mediaId) => {
+    const name = files.find((file) => file.mediaId === mediaId)?.name;
+
+    if (name !== undefined) setViewing({ name, withComments: true });
+  });
 
   const viewer =
-    at === -1 ? null : (
+    viewing === undefined || at === -1 ? null : (
       <AttachmentViewer
         files={files}
         at={at}
-        onAt={(next) => setViewing(files[next]?.name)}
+        onAt={(next) => {
+          const name = files[next]?.name;
+          setViewing(name === undefined ? undefined : { ...viewing, name });
+        }}
         onClose={() => setViewing(undefined)}
         action={action}
+        withComments={viewing.withComments}
       />
     );
 
-  return { open: setViewing, viewer };
+  return {
+    open: (name) => setViewing({ name, withComments: false }),
+    openComments: (name) => setViewing({ name, withComments: true }),
+    viewer,
+  };
 }
 
 function filesInWords<File extends FileChip>(
@@ -162,7 +201,7 @@ export function useWordFiles(
   );
 
   const file = (name: string) => files.find((each) => namedBy(each, name));
-  const openComments = useOpenMediaComments(files.map((each) => each.mediaId));
+  const comments = useMediaCommentCounts(files.map((each) => each.mediaId));
 
   const chip = (name: string) => {
     const named = file(name);
@@ -174,7 +213,9 @@ export function useWordFiles(
         file={named}
         onOpen={viewer.open}
         uploading={uploading}
-        openComments={openComments[at]}
+        openComments={comments[at]?.open}
+        unreadComments={comments[at]?.unread}
+        onOpenComments={viewer.openComments}
       />
     );
   };

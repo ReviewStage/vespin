@@ -41,7 +41,7 @@ export const CHANGE_TASK_RELATION_INPUT = Schema.Struct({
   taskId: describeWire(
     TASK_REF_INPUT,
     `The task whose relation to move, by the id ${MEMBER_MCP_TOOL.LIST_TASKS} answered, or by ` +
-      "its key, such as ACME-42, with the workspace it stands in.",
+      "its key, such as ACME-42, whose prefix names its workspace.",
   ),
   otherTaskId: describeWire(
     TASK_REF_INPUT,

@@ -64,15 +64,32 @@ env:
     visible:
       id: "share-field"
     timeout: 120000
-- assertVisible: "Send to"
-- assertVisible: "Chief of Staff"
-- assertVisible: "Recent"
+- assertVisible: "New message"
+- assertVisible: "To:"
 - waitForAnimationToEnd
 - takeScreenshot: share-extension
-- tapOn: "Chief of Staff"
-- assertVisible:
+- tapOn:
     id: "share-to"
+- inputText: "chief"
+- assertVisible: "Chief of Staff"
+- takeScreenshot: share-extension-matches
+- tapOn:
+    text: "Chief of Staff"
+    index: 0
+- waitForAnimationToEnd
+- assertVisible: ".*your Chief of Staff.*"
 - takeScreenshot: share-extension-chief
+- tapOn:
+    id: "share-to"
+- eraseText: 1
+- assertNotVisible: "Chief of Staff"
+- inputText: "invitations"
+- tapOn:
+    text: "Build teammate invitations"
+    index: 0
+- assertVisible: "Build teammate invitations"
+- waitForAnimationToEnd
+- takeScreenshot: share-extension-picked
 - tapOn:
     id: "share-close"
 - assertNotVisible:

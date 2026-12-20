@@ -371,6 +371,7 @@ function ItemViewer({
         if (walked !== undefined) onShow(walked.picture);
       }}
       onClose={onClose}
+      reviews
     />
   );
 }

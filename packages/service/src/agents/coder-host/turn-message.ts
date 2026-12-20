@@ -12,21 +12,22 @@ import { WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { pendingRunnerHanded } from "@repo/database/models/runner-line-store";
 import { readTask } from "@repo/database/models/task-store";
-import { listPinnedWorkspaceRules } from "@repo/database/models/workspace-rule-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { workingStyleFrom } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
 import { Effect, Option, Result, Schema } from "effect";
 import { managerMemories, matchWorkspaceMemories } from "../../accounts/workspace-memories.js";
+import { SERVER_MEMORY_SEARCH_VIA } from "../../events/server-events.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { standingContext } from "../agent-runtime/standing-context.js";
 import { recallSource } from "../memory-provenance.js";
-import { recordMemoryRecalls } from "../memory-tools.js";
+import { recordMemoryRecalls, recordMemorySearch } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
 import { descriptionsDatedFrom } from "../workspace-experiment-on.js";
+import { pinnedMemoriesChangedWords, pinnedMemoriesOf } from "./pinned-memory-lines.js";
 import {
   handedAfterCompaction,
   handedToldPrompt,
@@ -49,7 +50,6 @@ import {
   turnKindWords,
 } from "./turn-context.js";
 import { workingStyleChangedWords } from "./working-style-lines.js";
-import { type HandedRule, rulesChangedWords } from "./workspace-rules-lines.js";
 
 export interface CoderTurn {
   readonly kind: SessionTurn | undefined;
@@ -156,16 +156,21 @@ const tasklessOf = (admitted: AdmittedConversation, turn: CoderTurn) =>
 
 const memoriesOf = (agent: Agent, words: string) =>
   Effect.gen(function* () {
-    const found = yield* matchWorkspaceMemories(
+    const searched = yield* matchWorkspaceMemories(
       agent.userId,
       agent.organizationId,
       words,
       agent.kind === AGENT_KIND.MANAGER ? managerMemories(agent.id) : WORKSPACE_MEMORIES,
     );
 
+    if (Option.isNone(searched)) return undefined;
+    const found = searched.value;
+    const call = { workspaceId: agent.organizationId, userId: agent.userId };
+    yield* recordMemorySearch(call, agent.id, SERVER_MEMORY_SEARCH_VIA.TURN, found.length);
+
     if (found.length === 0) return undefined;
     yield* recordMemoryRecalls(
-      { workspaceId: agent.organizationId, userId: agent.userId },
+      call,
       found.map((memory) => memory.id),
       yield* recallSource(agent),
     );
@@ -196,10 +201,9 @@ const workingStyleOf = (agent: Agent, handed: TurnHanded) =>
 const rulesOf = (agent: Agent, handed: TurnHanded) =>
   Effect.gen(function* () {
     if (handed.toldPrompt === true) return { rules: [], text: undefined };
-    const pinned = yield* listPinnedWorkspaceRules(agent.organizationId);
-    const rules: readonly HandedRule[] = pinned.map(({ id, text }) => ({ id, text }));
+    const rules = yield* pinnedMemoriesOf(agent);
 
-    return { rules, text: rulesChangedWords(handed.rules ?? [], rules) };
+    return { rules, text: pinnedMemoriesChangedWords(handed.rules ?? [], rules) };
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => ({ rules: handed.rules ?? [], text: undefined })),

@@ -1,5 +1,10 @@
 import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
-import { type ManagerThreadView, withChatReplies } from "./manager-threads-live.js";
+import {
+  type ManagerThreadMessage,
+  type ManagerThreadView,
+  withChatReplies,
+} from "./manager-threads-live.js";
+import type { NewLineMessage } from "./new-line-model.js";
 
 export interface ThreadReadGap {
   readonly above: number;
@@ -111,4 +116,29 @@ export function cardThreadOf(
   readerId: string | undefined,
 ): ManagerThreadView {
   return withChatReplies(thread, withThreadReplies(chat, threadMessagesOf(read)), readerId);
+}
+
+export function threadLineMessage(
+  message: Pick<ManagerChatLiveMessage, "id" | "createdAt" | "authorUserId">,
+  readerId: string | undefined,
+): NewLineMessage {
+  return { id: message.id, at: message.createdAt, own: message.authorUserId === readerId };
+}
+
+export function openedEarlierOf(
+  held: readonly ManagerChatLiveMessage[],
+  thread: Pick<ManagerThreadView, "rootId" | "agentId">,
+  recent: readonly Pick<ManagerChatLiveMessage, "seq">[],
+  latest: readonly Pick<ManagerChatLiveMessage, "id">[],
+): readonly ManagerThreadMessage[] {
+  const drawn = new Set(latest.map((reply) => reply.id));
+  const oldest = Math.min(...recent.map((reply) => reply.seq));
+
+  return held
+    .filter(
+      (message) =>
+        message.threadRoot === thread.rootId && message.seq < oldest && !drawn.has(message.id),
+    )
+    .toSorted((one, other) => one.seq - other.seq)
+    .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));
 }

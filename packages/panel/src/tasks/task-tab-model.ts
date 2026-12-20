@@ -1,6 +1,14 @@
+import type { StripTab } from "@repo/ui/tab-strip-model";
+
 export const MAIN_TAB = {
   OVERVIEW: "overview",
 } as const;
+
+export type OverviewTab = typeof MAIN_TAB.OVERVIEW;
+
+export function isOverviewTab(tab: StripTab | undefined): tab is OverviewTab {
+  return tab === MAIN_TAB.OVERVIEW;
+}
 
 export const SIDE_PANEL_TAB = {
   DESCRIPTION: "plan",

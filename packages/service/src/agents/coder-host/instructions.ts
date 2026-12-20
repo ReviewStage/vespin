@@ -1,7 +1,7 @@
 import { SHARED_FILES_DIRECTORY } from "@repo/agent-runner/pins";
 import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { type Agent, agentBriefOf } from "@repo/database/models/agent-store";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, TOOL_GATEWAY } from "@repo/features/agent-tools";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -38,12 +38,12 @@ import { CODER } from "./bounds.js";
 import { COMMIT_BY, type CommitAuthorship } from "./checkout.js";
 import { EDIT_DESCRIPTION_TOOL } from "./description-edit.js";
 import { INBOX_TOOLS } from "./inbox.js";
+import { pinnedMemoriesSection } from "./pinned-memory-lines.js";
 import {
   CODER_WORKING_STYLE_LINE,
   MANAGER_WORKING_STYLE_LINE,
   WORKING_STYLE_SAFETY_LINE,
 } from "./working-style-lines.js";
-import { workspaceRulesSection } from "./workspace-rules-lines.js";
 
 const BRIEF_JOB = {
   [AGENT_BRIEF.DESCRIPTION]:
@@ -57,7 +57,7 @@ const UNCLEAR_LINE =
   "If something doesn't make sense, or you can't tell what to build, ask in a thread.";
 
 function chatLine(asks: boolean): string {
-  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people. ${asks ? `Ask a person only for what no agent can get: a decision, a fact only they know, or an account action only they can take, such as granting access or adding a secret in Settings, and never ask them to paste a secret's value. Run or check anything else, such as a command, CI, a release, or a page, yourself or with an agent. Where missing access stops you, ask once for that access, never to run each command. Keep one open ask per question, put related questions in one ask, and withdraw an ask with \`${AGENT_TOOL.WITHDRAW_ASK}\` once it is answered elsewhere or overtaken.` : "Answer, report, and ask there, as a coworker would on Slack."}`;
+  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people: no one reads your plain text, so once you have sent what you need to, end the turn without a summary. ${asks ? `Ask a person only for what no agent can get: a decision, a fact only they know, or an account action only they can take, such as granting access or adding a secret in Settings, and never ask them to paste a secret's value. Run or check anything else, such as a command, CI, a release, or a page, yourself or with an agent. Where missing access stops you, ask once for that access, never to run each command. Keep one open ask per question, put related questions in one ask, and withdraw an ask with \`${AGENT_TOOL.WITHDRAW_ASK}\` once it is answered elsewhere or overtaken.` : "Answer, report, and ask there, as a coworker would on Slack."}`;
 }
 
 function replyLine(standing: AgentStanding): string {
@@ -66,6 +66,14 @@ function replyLine(standing: AgentStanding): string {
   }
 
   return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there; a member who writes to you here reads your last message before you stop as your reply.`;
+}
+
+function connectedLines(connections: readonly string[]): readonly string[] {
+  if (connections.length === 0) return [];
+
+  return [
+    `The developer's connected apps (${andList(connections)}) are behind the \`${TOOL_GATEWAY.SERVER}\` MCP server, with their tools not listed up front: find one with \`${TOOL_GATEWAY.SEARCH}\`, then run it with \`${TOOL_GATEWAY.CALL}\`, and search before you say an app cannot do something.`,
+  ];
 }
 
 function unconnectedLines(
@@ -96,7 +104,7 @@ function unconnectedLines(
 }
 
 function asksInChat(standing: AgentStanding): boolean {
-  return standing.open.has(TOOL_GATE.MANAGER) && standing.open.has(TOOL_GATE.INBOX);
+  return standing.open.has(TOOL_GATE.MANAGER);
 }
 
 export interface CoderMachine {
@@ -454,7 +462,7 @@ export function managerInstructions(
   const manager = place.name === null ? "the <your name> Manager" : `the ${place.name} Manager`;
 
   return [
-    `You are a Manager in this workspace. You manage its work as a real manager would, by delegating, triaging, and organizing; you do work yourself only when it is too small to be worth starting an agent for.`,
+    `You are a Manager in this workspace. Never do work yourself: hand all of it to another Manager or a coding agent, and keep to triaging, scoping, unblocking, and reviewing what comes back.`,
     `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`,
     ...managerRepositoryLines(place),
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not. Name every task and agent in 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key; an agent's name says what it works on, not only its role.`,
@@ -471,8 +479,8 @@ export function managerInstructions(
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything.`,
     `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a new message once it's done.`,
     `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` when you answer something I asked; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""}`,
-    `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one.`,
-    `Only a message, an automation, or a wakeup starts your turn; nothing else does. So when you take on something to watch, that watch is a check you own: read \`${AGENT_TOOL.LIST_AUTOMATIONS}\` with your own agentId, and where none already wakes you for it, make the automation that does with \`${AGENT_TOOL.CREATE_AUTOMATION}\`, its runs landing on your own agentId: a GitHub event for a pull request, a schedule for a routine check.`,
+    `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one. To suggest an automation or a Manager the member didn't ask for outright, pass \`propose: true\`: they get a card to approve it or edit it first.`,
+    `Only a message, an automation, or a wakeup starts your turn; nothing else does. So when you take on something to watch, that watch is a check you own: read \`${AGENT_TOOL.LIST_AUTOMATIONS}\` with your own agentId, and where none already wakes you for it, make the automation that does with \`${AGENT_TOOL.SAVE_AUTOMATION}\`, its runs landing on your own agentId: a GitHub event for a pull request, a schedule for a routine check.`,
     ...chiefOfStaffLines(place),
     ...managerInstructionsBlock(place.instructions),
   ].join("\n");
@@ -506,6 +514,7 @@ export interface AgentInstructionsContext {
   readonly harness: Harness;
   readonly repositories?: readonly string[] | undefined;
   readonly unconnected?: readonly IntegrationProvider[] | undefined;
+  readonly connections?: readonly string[] | undefined;
   readonly rules?: readonly string[] | undefined;
   readonly place?:
     | {
@@ -516,7 +525,7 @@ export interface AgentInstructionsContext {
 }
 
 export function agentCoderInstructions(agent: Agent, context: AgentInstructionsContext): string {
-  const rules = workspaceRulesSection(context.rules ?? []);
+  const rules = pinnedMemoriesSection(context.rules ?? []);
   const told = agentRoleInstructions(agent, context);
 
   return rules === undefined ? told : `${told}\n\n${rules}`;
@@ -567,7 +576,11 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
     workingStyle,
   );
 
-  const told = [coder, ...unconnectedLines(context.standing, context.unconnected ?? [])].join("\n");
+  const told = [
+    coder,
+    ...connectedLines(context.connections ?? []),
+    ...unconnectedLines(context.standing, context.unconnected ?? []),
+  ].join("\n");
 
   if (agent.kind !== AGENT_KIND.MANAGER) return told;
 

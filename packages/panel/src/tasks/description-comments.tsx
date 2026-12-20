@@ -7,7 +7,11 @@ import {
 } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { textChange } from "@repo/features/description-comment-anchor";
-import { threadComments, threadUnread } from "@repo/features/description-comment-model";
+import {
+  threadComments,
+  threadLookSends,
+  threadUnread,
+} from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
@@ -23,7 +27,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import type { DescriptionSection } from "@repo/features/description-sections";
 import { fileMarkers } from "@repo/features/file-marker";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { type CommentHolder, commentPlace, commentSubjectOf } from "@repo/features/link-grammar";
 import type { FrameBox, PagePicked } from "@repo/features/page-pick";
 import { readMarkStay } from "@repo/features/read-mark-stay";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
@@ -65,6 +69,7 @@ import {
   cssCustomProperties,
   type DialogQuestion,
   DRAFT_WORD,
+  EditedMark,
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
@@ -133,6 +138,7 @@ import { VIRTUAL_ROWS_ANCHOR, VirtualRows, type VirtualRowsHandle } from "@repo/
 import { useSelector } from "@tanstack/react-store";
 import { Equal } from "effect";
 import {
+  type CSSProperties,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -171,6 +177,7 @@ import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { attachmentChips } from "./attached-file-chips.js";
 import { useHandedWords } from "./box-words.js";
+import { useCommentEditHistory } from "./comment-edit-history.js";
 import {
   COMMENT_CARD_LEAST,
   COMMENTS_FILTER,
@@ -181,8 +188,9 @@ import {
   PAGE_COMMENT_WORDS,
   type PageCommentOn,
   PendingSetter,
+  type PinPlace,
   pageDraftOn,
-  pinStands,
+  pinPlace,
   threadsByElement,
   useCommentFocus,
 } from "./comment-focus.js";
@@ -196,18 +204,23 @@ import {
 import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
+import { MEDIA_REVIEW_LEAD, useMediaReview } from "./media-review.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import { keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
+import { pagePinGroups } from "./page-pin-groups.js";
 import {
+  CommentReviewPress,
   type HeldComment,
   PAGE_REVIEW_WORDS,
   type PageReviewControl,
   type PendingComment,
   type ReviewControl,
+  type ThreadReview,
 } from "./page-review.js";
 import { PendingWords } from "./pending-comments.js";
 import { pressPlace, ReplyPress, roomAround } from "./reply-to-selection.js";
 import { useMentionLink } from "./task-mentions.js";
+import { useHeldUnread, useUnreadListed } from "./unread-listing.js";
 import { useOpenLink } from "./use-open-link.js";
 import {
   useWordsDatePicker,
@@ -407,6 +420,8 @@ const COMMENT_WORDS = {
   NOT_SENT: "This comment could not be sent.",
   NOT_SENT_MANY: "These comments could not be sent.",
   YOU: "You",
+  UNREAD: "Unread",
+  PIN_UNREAD: ", unread",
 } as const;
 
 type WriterSubjectResult = { subject: AgentSubject; elsewhere: boolean };
@@ -463,6 +478,7 @@ function WrittenComment({
   said,
   at,
   now,
+  unread = false,
   trailing,
   children,
 }: {
@@ -471,13 +487,22 @@ function WrittenComment({
   said?: string;
   at: number;
   now: number;
+  unread?: boolean;
   trailing?: ReactNode;
   children?: ReactNode;
 }): React.JSX.Element {
   const { author, nameRef } = useWriter(writer, agents);
 
   return (
-    <Comment author={author} nameRef={nameRef} said={said} at={at} now={now} trailing={trailing}>
+    <Comment
+      author={author}
+      nameRef={nameRef}
+      said={said}
+      at={at}
+      now={now}
+      unread={unread ? COMMENT_WORDS.UNREAD : undefined}
+      trailing={trailing}
+    >
       {children}
     </Comment>
   );
@@ -535,7 +560,7 @@ interface ThreadDoors {
   readonly control: DescriptionCommentsControl;
   readonly agents: EditAgents | undefined;
   readonly me: string | undefined;
-  readonly review?: PageReviewControl | undefined;
+  readonly review?: ThreadReview | undefined;
 }
 
 const DELETE_QUESTION: DialogQuestion = {
@@ -574,18 +599,60 @@ const DISCARD_MANY_QUESTION: DialogQuestion = {
   replayUnmasked: true,
 };
 
+function CommentEdited({
+  thread,
+  entry,
+  editedAt,
+  first,
+  agents,
+  words,
+}: {
+  thread: DescriptionCommentThread;
+  entry: DescriptionCommentEntry;
+  editedAt: number;
+  first: boolean;
+  agents: EditAgents | undefined;
+  words: string;
+}): React.JSX.Element {
+  const { author } = useWriter(entry.writer, agents);
+
+  const history = useCommentEditHistory(
+    {
+      threadId: thread.id,
+      entryId: entry.id,
+      authorName: author.name,
+      words,
+      editedAt,
+      shownOf: (version) => (first ? ownWordsOf(thread, version) : version),
+    },
+    <WriterMark writer={entry.writer} agents={agents} />,
+  );
+
+  return (
+    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
+      <EditedMark history={history} label={COMMENT_WORDS.EDITED} />
+    </Text>
+  );
+}
+
+function taskHolderOf(taskId: string | undefined): CommentHolder | undefined {
+  return taskId === undefined ? undefined : { taskId };
+}
+
 function CommentEntry({
   thread,
   entry,
   first,
   doors,
   now,
+  unread = false,
 }: {
   thread: DescriptionCommentThread;
   entry: DescriptionCommentEntry;
   first: boolean;
   doors: ThreadDoors;
   now: number;
+  unread?: boolean;
 }): React.JSX.Element {
   const [editing, setEditing] = useState<string | undefined>(undefined);
 
@@ -616,14 +683,12 @@ function CommentEntry({
   );
 
   const linkItems = useLinkItems();
-  const linkedTaskId = doors.control.taskId;
+  const { holder = taskHolderOf(doors.control.taskId) } = doors.control;
 
-  const copies =
-    linkedTaskId === undefined
-      ? []
-      : keyedLinks(
-          linkItems({ kind: LINK_DESTINATION.COMMENT, taskId: linkedTaskId, threadId: thread.id }),
-        );
+  const linked =
+    holder === undefined ? undefined : commentPlace(holder, thread.id, commentSubjectOf(thread));
+
+  const copies = linked === undefined ? [] : keyedLinks(linkItems(linked));
 
   const mine = writtenByReader(entry, doors.me);
   const shown = first ? ownWordsOf(thread, entry.words ?? "") : (entry.words ?? "");
@@ -757,12 +822,18 @@ function CommentEntry({
         agents={doors.agents}
         at={entry.at}
         now={now}
+        unread={unread}
         trailing={
           <>
             {entry.editedAt === undefined ? null : (
-              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-                <ReplayUnmask>{COMMENT_WORDS.EDITED}</ReplayUnmask>
-              </Text>
+              <CommentEdited
+                thread={thread}
+                entry={entry}
+                editedAt={entry.editedAt}
+                first={first}
+                agents={doors.agents}
+                words={shown}
+              />
             )}
             <CommentTools>
               {first ? (
@@ -1421,13 +1492,13 @@ function useThreadLook(thread: DescriptionCommentThread, open: boolean, doors: T
       readMarkStay((id, readMark) => {
         if (look === undefined || me === undefined || shown.current.id !== id) return;
 
-        if (threadUnread(shown.current, me) === true) look(id, readMark);
+        if (threadLookSends(shown.current, me, readMark)) look(id, readMark);
       }),
     [look, me],
   );
 
   const { id } = thread;
-  const newest = threadComments(thread).at(-1)?.at;
+  const newest = threadComments(thread).length;
 
   useEffect(() => {
     if (!open) return;
@@ -1450,6 +1521,7 @@ function ThreadCard({
   onClose,
   quote = false,
   pointed = false,
+  unread = false,
   onShowWords,
 }: {
   thread: DescriptionCommentThread;
@@ -1460,6 +1532,7 @@ function ThreadCard({
   onClose?: (() => void) | undefined;
   quote?: boolean;
   pointed?: boolean;
+  unread?: boolean;
   onShowWords?: (() => void) | undefined;
 }): React.JSX.Element {
   const now = useMinute();
@@ -1572,6 +1645,7 @@ function ThreadCard({
                 first={entry.id === first?.id}
                 doors={doors}
                 now={now}
+                unread={unread && entry.id === first?.id}
               />
             ) : entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED ? null : (
               <EventLine key={entry.id} entry={entry} agents={doors.agents} now={now} />
@@ -1600,28 +1674,11 @@ function ThreadCard({
           autoFocus={pressed}
           failure={note}
           review={
-            review === undefined || thread.page === undefined
+            review === undefined || (thread.page === undefined && thread.media === undefined)
               ? undefined
               : {
                   open: review.held.length > 0,
-                  onHold: (words, attachments) => {
-                    review.hold({
-                      clientKey: crypto.randomUUID(),
-                      version: thread.page?.version ?? 0,
-                      element: undefined,
-                      reply: {
-                        threadId: thread.id,
-                        quote: thread.quote,
-                        ...(thread.page?.element === undefined
-                          ? undefined
-                          : { path: thread.page.element }),
-                      },
-                      words,
-                      attachments,
-                    });
-
-                    return true;
-                  },
+                  onHold: (words, attachments) => review.holdReply(thread, words, attachments),
                 }
           }
           onCancel={onClose}
@@ -2785,6 +2842,7 @@ export function DescriptionCommentLayer({
 
 const COMMENTS_FILTER_WORDS = {
   [COMMENTS_FILTER.OPEN]: "Open",
+  [COMMENTS_FILTER.UNREAD]: "Unread",
   [COMMENTS_FILTER.RESOLVED]: "Resolved",
 } as const satisfies Record<CommentsFilter, string>;
 
@@ -2840,6 +2898,10 @@ const NO_COMMENTS = {
     title: "No comments",
     line: "Select words in the description, or press a block's comment button, to start a thread.",
   },
+  [COMMENTS_FILTER.UNREAD]: {
+    title: "No unread comments",
+    line: undefined,
+  },
   [COMMENTS_FILTER.RESOLVED]: {
     title: "No resolved comments",
     line: undefined,
@@ -2893,6 +2955,7 @@ function ThreadList({
     true,
   );
 
+  const unreadListed = useHeldUnread(listed, doors.me, true);
   const rows = [...held.drawn].sort((a, b) => listedRank(a) - listedRank(b));
   const keys = rows.map((card) => card.id);
   const none = !control.failed && rows.length === 0 && control.read;
@@ -2956,6 +3019,7 @@ function ThreadList({
                       open
                       place={THREAD_PLACE.LIST}
                       quote
+                      unread={unreadListed.has(card.thread.id)}
                       doors={doors}
                       onShowWords={onShowWords(card.thread)}
                     />
@@ -2973,6 +3037,7 @@ function ThreadList({
 const LISTING_WORDS = {
   LABEL: "Comments shown",
   [COMMENTS_FILTER.OPEN]: "Open",
+  [COMMENTS_FILTER.UNREAD]: "Unread",
   [COMMENTS_FILTER.RESOLVED]: "Resolved",
 } as const;
 
@@ -2998,7 +3063,20 @@ function DescriptionCommentList({
   const { threads: all } = control;
   const open = useMemo(() => all.filter(openThread), [all]);
   const resolved = useMemo(() => all.filter((thread) => !openThread(thread)), [all]);
-  const listed = listing === COMMENTS_FILTER.OPEN ? open : resolved;
+  const unread = useUnreadListed(all, open, doors.me, listing === COMMENTS_FILTER.UNREAD);
+  const unreadGone = listing === COMMENTS_FILTER.UNREAD && unread.count === undefined;
+  const shownListing = unreadGone ? COMMENTS_FILTER.OPEN : listing;
+
+  useEffect(() => {
+    if (unreadGone) onListing(COMMENTS_FILTER.OPEN);
+  }, [unreadGone, onListing]);
+
+  const listed = {
+    [COMMENTS_FILTER.OPEN]: open,
+    [COMMENTS_FILTER.UNREAD]: unread.listed,
+    [COMMENTS_FILTER.RESOLVED]: resolved,
+  }[shownListing];
+
   const list = useRef<HTMLDivElement>(null);
   const run = useRef<VirtualRowsHandle>(null);
   const finding = useFindOpen();
@@ -3040,13 +3118,22 @@ function DescriptionCommentList({
             label: LISTING_WORDS[COMMENTS_FILTER.OPEN],
             count: String(open.length),
           },
+          ...(unread.count === undefined
+            ? []
+            : [
+                {
+                  value: COMMENTS_FILTER.UNREAD,
+                  label: LISTING_WORDS[COMMENTS_FILTER.UNREAD],
+                  count: String(unread.count),
+                },
+              ]),
           {
             value: COMMENTS_FILTER.RESOLVED,
             label: LISTING_WORDS[COMMENTS_FILTER.RESOLVED],
             count: String(resolved.length),
           },
         ]}
-        value={listing}
+        value={shownListing}
         look={CHOICE_BAR_LOOK.SEGMENTED}
         size={CHOICE_BAR_SIZE.COMPACT}
         stretch
@@ -3057,10 +3144,10 @@ function DescriptionCommentList({
 
   const threads = (
     <ThreadList
-      key={listing}
+      key={shownListing}
       control={control}
       listed={listed}
-      empty={NO_COMMENTS[listing]}
+      empty={NO_COMMENTS[shownListing]}
       doors={doors}
       onShowWords={(thread) => (openThread(thread) ? () => reveal(thread.id) : undefined)}
       flush
@@ -3119,7 +3206,7 @@ function ThreadsPane({
   onPointed?: ((threadId: string | undefined) => void) | undefined;
 }): React.JSX.Element {
   const listed = control.threads.filter((thread) =>
-    filter === COMMENTS_FILTER.OPEN ? openThread(thread) : !openThread(thread),
+    filter === COMMENTS_FILTER.RESOLVED ? !openThread(thread) : openThread(thread),
   );
 
   return (
@@ -3169,6 +3256,7 @@ const NO_PAGE_COMMENTS = {
     title: "No comments",
     line: "Press Comment, then an element of the page, to start a thread with the agent that wrote it.",
   },
+  [COMMENTS_FILTER.UNREAD]: NO_COMMENTS[COMMENTS_FILTER.UNREAD],
   [COMMENTS_FILTER.RESOLVED]: NO_COMMENTS[COMMENTS_FILTER.RESOLVED],
 } as const satisfies Record<CommentsFilter, { title: string; line: string | undefined }>;
 
@@ -3260,6 +3348,21 @@ function underElement(room: HTMLElement | null, box: FrameBox | undefined): Fram
   const foot = room.getBoundingClientRect().height;
 
   return inWindow(room, box.bottom <= foot ? box : { ...box, bottom: Math.max(box.top, 0) });
+}
+
+function lowestBox(
+  paths: readonly string[],
+  marks: ReadonlyMap<string, FrameBox | null>,
+): FrameBox | undefined {
+  let lowest: FrameBox | undefined;
+
+  for (const path of paths) {
+    const box = marks.get(path) ?? undefined;
+
+    if (box !== undefined && (lowest === undefined || box.bottom > lowest.bottom)) lowest = box;
+  }
+
+  return lowest;
 }
 
 function keptPin(pins: Map<string, HTMLElement>, path: string) {
@@ -3391,13 +3494,17 @@ function PagePin({
   const fallback: DescriptionCommentWriter = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER };
   const { author } = useWriter(first?.writer ?? fallback, doors.agents);
   const comments = threads.length;
+  const { me } = doors;
+  const unread = me !== undefined && threads.some((each) => threadUnread(each, me) === true);
+  const label = countWords(comments, TERM.COMMENT);
 
   return (
     <CommentPin
       cardAt={cardAt}
       author={author}
       count={comments}
-      label={countWords(comments, TERM.COMMENT)}
+      unread={unread}
+      label={unread ? `${label}${COMMENT_WORDS.PIN_UNREAD}` : label}
       open={open}
       stands={stands}
       onPress={onOpen}
@@ -3563,6 +3670,10 @@ export function HeldComments({
 }
 
 const HELD_PIN_STEP = 28;
+
+function pinAt(place: PinPlace): CSSProperties {
+  return { left: place.left, top: place.top, translate: `max(-100%, ${-place.left}px) 0` };
+}
 
 export function HeldPin({
   held,
@@ -3732,7 +3843,7 @@ export function PageCommentLayer({
   open: readonly string[] | undefined;
   floats: boolean;
   onOpen: (threads: readonly string[] | undefined) => void;
-  onHint: (path: string | undefined) => void;
+  onHint: (paths: readonly string[] | undefined) => void;
   onReply: (selected: PagePicked) => void;
   onWholePage: () => void;
   onStopPick: () => void;
@@ -3751,7 +3862,11 @@ export function PageCommentLayer({
   const full = { ...doors, control, review };
   const byElement = threadsByElement(control.threads);
   const opened = control.threads.filter((thread) => open?.includes(thread.id) === true);
-  const at = opened[0]?.page?.element;
+
+  const openPaths = opened.flatMap((thread) =>
+    thread.page?.element === undefined ? [] : [thread.page.element],
+  );
+
   const layer = useRef<HTMLDivElement>(null);
   const sheet = useSheetRoom(layer);
   const sheeted = floats && sheet && opened.length > 0;
@@ -3772,13 +3887,17 @@ export function PageCommentLayer({
     if (heldOpen !== undefined && heldThere.length === 0) setHeldOpen(undefined);
   }, [heldOpen, heldThere.length]);
 
-  const pins = [...(pinsHidden ? [] : byElement)].flatMap(([path, threads]) => {
-    const box = marks.get(path);
+  const pins = pagePinGroups(
+    [...(pinsHidden ? [] : byElement)].flatMap(([path, threads]) => {
+      const box = marks.get(path);
 
-    if (box === undefined || box === null || box.bottom < 0) return [];
+      if (box === undefined || box === null || box.bottom < 0) return [];
 
-    return [{ path, threads, box }];
-  });
+      return [{ path, threads, box }];
+    }),
+  );
+
+  const pinned = new Set(pins.flatMap((pin) => pin.paths));
 
   const heldMarks = [...heldByElement(pinsHidden ? [] : (review?.held ?? []))].flatMap(
     ([path, held]) => {
@@ -3786,15 +3905,19 @@ export function PageCommentLayer({
 
       if (box === undefined || box === null || box.bottom < 0) return [];
 
-      return [{ path, held, box, step: byElement.has(path) ? HELD_PIN_STEP : 0 }];
+      return [{ path, held, box, step: pinned.has(path) ? HELD_PIN_STEP : 0 }];
     },
   );
 
+  const pointed = heldMarks.some((mark) => mark.path === over)
+    ? over
+    : pins.find((pin) => over !== undefined && pin.paths.includes(over))?.path;
+
   usePointedPin(
-    over,
+    pointed,
     {
-      held: heldMarks.some((mark) => mark.path === over),
-      posted: pins.some((pin) => pin.path === over),
+      held: heldMarks.some((mark) => mark.path === pointed),
+      posted: pins.some((pin) => pin.path === pointed),
     },
     heldPins.current,
     postedPins.current,
@@ -3803,9 +3926,7 @@ export function PageCommentLayer({
   const draftMark = draftPinAt(
     drafted,
     marks,
-    (path) =>
-      Number(!pinsHidden && byElement.has(path)) +
-      Number(heldMarks.some((mark) => mark.path === path)),
+    (path) => Number(pinned.has(path)) + Number(heldMarks.some((mark) => mark.path === path)),
   );
 
   return (
@@ -3817,30 +3938,28 @@ export function PageCommentLayer({
               key={path}
               ref={keptPin(heldPins.current, path)}
               className="page-comment-pin"
-              data-stands={pinStands(box)}
-              style={{ left: Math.max(box.left - step, 0), top: Math.max(box.top, 0) }}
+              style={pinAt(pinPlace(box, step))}
             >
               <HeldPin
                 held={held}
                 open={heldOpen === path}
-                stands={pinStands(box)}
+                stands={pinPlace(box, step).stands}
                 cardAt={() => underElement(room.current, marks.get(path) ?? undefined)}
                 onOpen={() => {
                   if (review.editing) return;
                   onOpen(undefined);
                   setHeldOpen(heldOpen === path ? undefined : path);
                 }}
-                onHint={(over) => onHint(over ? path : undefined)}
+                onHint={(over) => onHint(over ? [path] : undefined)}
               />
             </span>
           ))}
-      {pins.map(({ path, threads, box }) => (
+      {pins.map(({ path, paths, threads, box }) => (
         <span
           key={path}
           ref={keptPin(postedPins.current, path)}
           className="page-comment-pin"
-          data-stands={pinStands(box)}
-          style={{ left: Math.max(box.left, 0), top: Math.max(box.top, 0) }}
+          style={pinAt(pinPlace(box, 0))}
         >
           <PagePin
             threads={threads}
@@ -3855,25 +3974,18 @@ export function PageCommentLayer({
                   : threads.map((thread) => thread.id),
               );
             }}
-            onHint={(over) => onHint(over ? path : undefined)}
-            stands={pinStands(box)}
-            cardAt={() => underElement(room.current, marks.get(path) ?? undefined)}
+            onHint={(over) => onHint(over ? paths : undefined)}
+            stands={pinPlace(box, 0).stands}
+            cardAt={() => underElement(room.current, lowestBox(paths, marks))}
           />
         </span>
       ))}
       {drafted === undefined || draftMark === undefined ? null : (
-        <span
-          className="page-comment-pin"
-          data-stands={pinStands(draftMark.box)}
-          style={{
-            left: Math.max(draftMark.box.left - draftMark.step, 0),
-            top: Math.max(draftMark.box.top, 0),
-          }}
-        >
+        <span className="page-comment-pin" style={pinAt(pinPlace(draftMark.box, draftMark.step))}>
           <DraftPin
             words={drafted.words}
             files={drafted.attachments}
-            stands={pinStands(draftMark.box)}
+            stands={pinPlace(draftMark.box, draftMark.step).stands}
             cardAt={() => underElement(room.current, draftMark.at ?? PAGE_TOP)}
             onOpen={() => {
               if (review?.editing === true) return;
@@ -3881,17 +3993,19 @@ export function PageCommentLayer({
               onOpen(undefined);
               onReopen(draftMark.at);
             }}
-            onHint={(over) => onHint(over ? drafted.element?.path : undefined)}
+            onHint={(over) =>
+              onHint(over && drafted.element !== undefined ? [drafted.element.path] : undefined)
+            }
           />
         </span>
       )}
       <RectFloat
         open={floats && !sheet && !pinsHidden && opened.length > 0}
         anchor={() =>
-          at === undefined
+          openPaths[0] === undefined
             ? inWindow(room.current, PAGE_TOP)
-            : (underElement(room.current, marks.get(at) ?? undefined) ??
-              pinBox(postedPins.current, at))
+            : (underElement(room.current, lowestBox(openPaths, marks)) ??
+              pinBox(postedPins.current, openPaths[0]))
         }
         side={POPOVER_SIDE.BELOW}
         least={COMMENT_CARD_LEAST}
@@ -4145,6 +4259,7 @@ const NO_MEDIA_COMMENTS: Record<
   { readonly title: string; readonly line: string | undefined }
 > = {
   [COMMENTS_FILTER.OPEN]: { title: MEDIA_COMMENT_WORDS.EMPTY_OPEN, line: undefined },
+  [COMMENTS_FILTER.UNREAD]: NO_COMMENTS[COMMENTS_FILTER.UNREAD],
   [COMMENTS_FILTER.RESOLVED]: { title: MEDIA_COMMENT_WORDS.EMPTY_RESOLVED, line: undefined },
 };
 
@@ -4188,6 +4303,7 @@ export function MediaComments({
   onOpen,
   onSeek,
   onPointed,
+  review,
 }: {
   control: DescriptionCommentsControl;
   doors: Omit<ThreadDoors, "control" | "review">;
@@ -4197,7 +4313,9 @@ export function MediaComments({
   onOpen: (thread: DescriptionCommentThread | undefined) => void;
   onSeek?: ((timeMs: number) => void) | undefined;
   onPointed?: ((threadId: string | undefined) => void) | undefined;
+  review?: MediaReviewOn | undefined;
 }): React.JSX.Element {
+  const reviewing = useMediaReview(control, control.mediaId, review?.fileName ?? "");
   const list = useRef<HTMLDivElement>(null);
   const run = useRef<VirtualRowsHandle>(null);
   const opened = control.threads.find((thread) => thread.id === open);
@@ -4223,7 +4341,7 @@ export function MediaComments({
   return (
     <ThreadsPane
       control={control}
-      doors={{ ...doors, control }}
+      doors={{ ...doors, control, review: review === undefined ? undefined : reviewing }}
       filter={filter}
       onFilter={onFilter}
       empty={NO_MEDIA_COMMENTS}
@@ -4236,6 +4354,32 @@ export function MediaComments({
 
         if (thread.media?.timestampMs !== undefined) onSeek?.(thread.media.timestampMs);
       }}
+    />
+  );
+}
+
+export interface MediaReviewOn {
+  readonly fileName: string;
+}
+
+export function MediaReviewPress({
+  control,
+  mediaId,
+  fileName,
+}: {
+  control: DescriptionCommentsControl;
+  mediaId: string;
+  fileName: string;
+}): React.JSX.Element | null {
+  const review = useMediaReview(control, mediaId, fileName);
+
+  if (review.held.length === 0) return null;
+
+  return (
+    <CommentReviewPress
+      review={review}
+      lead={MEDIA_REVIEW_LEAD}
+      pendingOf={(held, busy) => <PendingPageComment comment={held} review={review} busy={busy} />}
     />
   );
 }
@@ -4268,6 +4412,7 @@ export function MediaCommentLayer({
   onStarted,
   onCancel,
   onSeek,
+  review,
 }: {
   control: DescriptionCommentsControl;
   doors: Omit<ThreadDoors, "control" | "review">;
@@ -4292,8 +4437,11 @@ export function MediaCommentLayer({
   onStarted: (threadId: string) => void;
   onCancel: () => void;
   onSeek?: ((timeMs: number) => void) | undefined;
+  review?: MediaReviewOn | undefined;
 }): React.JSX.Element {
-  const full = { ...doors, control };
+  const reviewing = useMediaReview(control, mediaId, fileName);
+  const shownReview = review === undefined ? undefined : reviewing;
+  const full = { ...doors, control, review: shownReview };
   const starting = useRef<HTMLDivElement>(null);
   const pins = useRef(new Map<string, HTMLElement>());
 
@@ -4427,6 +4575,23 @@ export function MediaCommentLayer({
               })}
               onStarted={onStarted}
               onCancel={onCancel}
+              review={
+                shownReview === undefined
+                  ? undefined
+                  : {
+                      open: shownReview.held.length > 0,
+                      onHold: (words, attachments) => {
+                        shownReview.hold({
+                          region: pending.region,
+                          timestampMs: pending.timestampMs,
+                          words,
+                          attachments,
+                        });
+
+                        return true;
+                      },
+                    }
+              }
             />
           </div>
         )}

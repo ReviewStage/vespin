@@ -4,11 +4,11 @@ import {
   listInstalledSkills,
 } from "@repo/database/models/installed-skill-store";
 import { readTaskHeader, type TaskStoreFailure } from "@repo/database/models/task-store";
-import { INSTALLED_SKILL_SCOPE } from "@repo/features/installed-skill-wire";
 import {
   TASK_FILE_REFUSAL,
   TASK_SKILL_BOUNDS,
   TASK_SKILL_SOURCE,
+  TASK_SKILL_SOURCE_OF_SCOPE,
   type TaskSkill,
   type TaskSkillsAnswer,
 } from "@repo/features/task-wire";
@@ -18,11 +18,6 @@ import { readRepositorySkills, skillFilePath } from "../agents/repository-skills
 import { type GitHubApp, markRefusedToken } from "../github/github-app.js";
 import { GITHUB_API_FAILURE_TAGS, logGitHubReadFailure } from "../github/github-refusal.js";
 import { reachTaskRepository, refused } from "./task-file.js";
-
-const SOURCE_OF_SCOPE = {
-  [INSTALLED_SKILL_SCOPE.WORKSPACE]: TASK_SKILL_SOURCE.WORKSPACE,
-  [INSTALLED_SKILL_SCOPE.PERSONAL]: TASK_SKILL_SOURCE.PERSONAL,
-} as const satisfies Record<InstalledSkill["scope"], TaskSkill["source"]>;
 
 function mergedSkills(
   repository: readonly TaskSkill[],
@@ -35,7 +30,7 @@ function mergedSkills(
           {
             name: skill.name,
             description: skill.description.slice(0, TASK_SKILL_BOUNDS.MAX_DESCRIPTION_CHARS),
-            source: SOURCE_OF_SCOPE[skill.scope],
+            source: TASK_SKILL_SOURCE_OF_SCOPE[skill.scope],
           },
         ]
       : [],

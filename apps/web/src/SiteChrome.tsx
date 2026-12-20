@@ -6,7 +6,6 @@ import {
   BUTTON_VARIANT,
   ButtonLink,
   type ButtonVariant,
-  DownloadIcon,
   IconButtonLink,
   MARK_PROVIDER,
   ProductMark,
@@ -22,6 +21,8 @@ import {
 import { captureSiteEvent, SITE_EVENT } from "./analytics";
 
 const DOCS_URL = "/docs";
+
+const DEMO_URL = "/demo";
 
 export const WEB_APP_URL = PANEL_PATH;
 
@@ -72,6 +73,9 @@ export function SiteNavigation({ current }: ChromeProps): React.JSX.Element {
           >
             About
           </TextLink>
+          <TextLink href={DEMO_URL} variant={TEXT_VARIANT.LABEL} height={TEXT_LINK_HEIGHT.CONTROL}>
+            Demo
+          </TextLink>
           <TextLink href={DOCS_URL} variant={TEXT_VARIANT.LABEL} height={TEXT_LINK_HEIGHT.CONTROL}>
             Docs
           </TextLink>
@@ -108,7 +112,7 @@ export function SiteDownload({
     <ButtonLink
       variant={variant}
       href={DESKTOP_DOWNLOAD_URL}
-      endIcon={<DownloadIcon />}
+      icon={<ProviderMark provider={MARK_PROVIDER.APPLE} />}
       onClick={() => captureSiteEvent(SITE_EVENT.DOWNLOAD_PRESS)}
     >
       Download for Mac

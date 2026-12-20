@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
-import { scrubbedOutput } from "./scrubbed-output.js";
+import { describe, expect, it } from "vitest";
+import { redactedTail, scrubbedOutput } from "./scrubbed-output.js";
 
 describe("command output kept in a report or a failure", () => {
   it.each([
@@ -32,5 +32,19 @@ describe("command output kept in a report or a failure", () => {
       "E: Unable to locate package docker-compose-plugin; v24.11.1; 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d";
 
     assert.equal(scrubbedOutput(line), line);
+  });
+});
+
+describe("a failure's stderr tail", () => {
+  it("keeps the end, without named secrets or credentials", () => {
+    const tail = redactedTail(
+      `${"x ".repeat(400)}clone https://bob:hunter22@example.com failed with plain-secret`,
+      ["plain-secret"],
+      60,
+    );
+
+    expect(tail.startsWith("…")).toBe(true);
+    expect(tail.endsWith("failed with [redacted]")).toBe(true);
+    expect(tail.includes("hunter22")).toBe(false);
   });
 });

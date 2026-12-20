@@ -1,4 +1,9 @@
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
+import {
+  activeStepIndex,
+  groupRecordingMarks,
+  recordingSteps,
+} from "@repo/features/recording-marks";
 import type { RecordingMark } from "@repo/features/recording-wire";
 import { playheadText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
@@ -15,6 +20,7 @@ import { KEPT_KIND } from "./keep-model.js";
 import { MediaBox } from "./media-box.js";
 import { MediaFailed } from "./media-failed.js";
 import { mediaFrame } from "./media-frame.js";
+import { MEDIA_PLAYERS, useMediaPlayers } from "./media-players.js";
 import { NativeText as Text } from "./native-text.js";
 import {
   type PictureRef,
@@ -23,6 +29,7 @@ import {
   usePictureRef,
 } from "./picture-source.js";
 import { Press } from "./press.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -35,13 +42,12 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
-import {
-  activeNativeStepIndex,
-  groupNativeRecordingMarks,
-  nativeRecordingSteps,
-} from "./video-marks-model.js";
 
 const CANNOT_PLAY = "This video can't play here.";
+
+function chapterText(chapter: { readonly text: string }): string {
+  return chapter.text;
+}
 
 const VIDEO_PLAYER_ID = "video-player";
 
@@ -153,9 +159,9 @@ function VideoStepList({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const steps = useMemo(() => nativeRecordingSteps(marks), [marks]);
-  const groups = useMemo(() => groupNativeRecordingMarks(marks), [marks]);
-  const active = activeNativeStepIndex(steps, currentTimeMs);
+  const steps = useMemo(() => recordingSteps(marks), [marks]);
+  const groups = useMemo(() => groupRecordingMarks(marks, chapterText), [marks]);
+  const active = activeStepIndex(steps, currentTimeMs);
   const [closedChapters, setClosedChapters] = useState<ReadonlySet<string>>(() => new Set());
 
   const toggleChapter = (key: string) => {
@@ -298,7 +304,22 @@ function VideoStepList({
   );
 }
 
-export function Video({
+export function Video(props: VideoProps) {
+  if (useMediaPlayers() === MEDIA_PLAYERS.STILL) {
+    return (
+      <MediaFailed
+        glyph={GLYPH.VIDEO_PLAY}
+        line={MEDIA_READ_WORDS.VIDEO_IN_APP}
+        heard={`${props.label}. ${MEDIA_READ_WORDS.VIDEO_IN_APP}`}
+        style={styles.frame}
+      />
+    );
+  }
+
+  return <PlayingVideo {...props} />;
+}
+
+function PlayingVideo({
   source: ref,
   label,
   marks,
@@ -470,21 +491,19 @@ export function Video({
     </HeldMenu>
   );
 
-  if (!hasMarks) {
-    return <MediaBox frame={frame}>{playerBlock}</MediaBox>;
-  }
-
   return (
     <MediaBox frame={frame}>
-      <View style={styles.stack}>
+      <ReplayPrivate style={styles.stack}>
         {playerBlock}
-        <VideoStepList
-          marks={marks}
-          currentTimeMs={currentTime * MS_PER_SECOND}
-          ready={ready}
-          onSeek={seekTo}
-        />
-      </View>
+        {hasMarks ? (
+          <VideoStepList
+            marks={marks}
+            currentTimeMs={currentTime * MS_PER_SECOND}
+            ready={ready}
+            onSeek={seekTo}
+          />
+        ) : null}
+      </ReplayPrivate>
     </MediaBox>
   );
 }

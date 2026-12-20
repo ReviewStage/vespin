@@ -19,31 +19,36 @@ import type { InboxRow } from "@repo/features/inbox-digest";
 import { inboxFeedEntries } from "@repo/features/inbox-feed-model";
 import type { InboxAnyHolder, InboxGroup } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   CARD_FLING,
   CardStack,
   type CardStackAct,
   type CardStackPlace,
-  EMPTY_STATE_ACTION_LOOK,
   EmptyState,
   useMinute,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
-import { useAppCommand } from "../app-commands.js";
+import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { useInboxResolver } from "./inbox-close.js";
-import { finishDeckCard } from "./inbox-deck-done.js";
+import { deckCardLater, finishDeckCard, laterDeckCard } from "./inbox-deck-done.js";
 import {
   type CardDoors,
+  focusReplyIn,
   InboxFocusCard,
+  toggleEntryRead,
   useFeedActs,
   useReadWhileShown,
   type ViewedThread,
+  wordsSelected,
 } from "./inbox-feed.js";
 import { FocusCaughtUp } from "./inbox-focus-caught-up.js";
 import { useFocusSteps } from "./inbox-focus-steps.js";
+import { cardsHeld, INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
+import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
+import { useItemLaters, useMessageLaters } from "./message-later.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
@@ -55,12 +60,39 @@ const FOCUS_WORDS = {
   NEXT: "Skip to the next card",
   DONE: "Done",
   SKIP: "Skip",
-  ZERO_TITLE: "Inbox zero",
-  ZERO_BODY: "You went through every card. New asks land here as agents send them.",
-  ZERO_BACK: "Back to the feed",
   FAILED_TITLE: "Couldn't load your Inbox",
   RETRY: "Try again",
+  KEYS_GROUP: "Focus",
+  KEY_SKIP: "Skip to the next card",
+  KEY_PREVIOUS: "Previous card",
+  KEY_DONE: "Done and go to the next card",
+  KEY_REPLY: "Reply in the card",
+  KEY_SHOW: "Show shortcuts",
 } as const;
+
+const FOCUS_KEYS: readonly SheetGroup[] = [
+  {
+    title: FOCUS_WORDS.KEYS_GROUP,
+    keys: [
+      { label: FOCUS_WORDS.KEY_SKIP, chord: APP_SHORTCUTS[APP_COMMAND.NEXT_INBOX_ITEM].chord },
+      {
+        label: FOCUS_WORDS.KEY_PREVIOUS,
+        chord: APP_SHORTCUTS[APP_COMMAND.PREVIOUS_INBOX_ITEM].chord,
+      },
+      { label: FOCUS_WORDS.KEY_DONE, chord: APP_SHORTCUTS[APP_COMMAND.RESOLVE].chord },
+      {
+        label: APP_SHORTCUTS[APP_COMMAND.TOGGLE_READ].label,
+        chord: APP_SHORTCUTS[APP_COMMAND.TOGGLE_READ].chord,
+      },
+      {
+        label: APP_SHORTCUTS[APP_COMMAND.REMIND_ME].label,
+        chord: APP_SHORTCUTS[APP_COMMAND.REMIND_ME].chord,
+      },
+      { label: FOCUS_WORDS.KEY_REPLY, chord: APP_SHORTCUTS[APP_COMMAND.REPLY_TO_SELECTION].chord },
+      { label: FOCUS_WORDS.KEY_SHOW, chord: APP_SHORTCUTS[APP_COMMAND.INBOX_SHORTCUTS].chord },
+    ],
+  },
+];
 
 const NO_FAILED_AGENTS: readonly never[] = [];
 
@@ -72,6 +104,10 @@ function recentFirst(cards: readonly FocusCard[]): readonly FocusCard[] {
 
 function deckPlace(count: number, at: number): CardStackPlace | undefined {
   return at < 0 || at >= count ? undefined : { at: at + 1, total: count };
+}
+
+function stackShown(frame: HTMLElement | null): boolean {
+  return frame !== null && frame.closest("[hidden]") === null;
 }
 
 function stackHolds(frame: HTMLElement | null): boolean {
@@ -143,6 +179,8 @@ function FocusDeck({
       ),
     [groups, threads, readerId, now, managerId],
   );
+
+  const heldCards = cardsHeld(cards.length, tasks.workspace?.id, readerId);
 
   const [deck, setDeck] = useState<InboxDeck>(EMPTY_INBOX_DECK);
   const [place, setPlace] = useState<DeckPlace>(DECK_START);
@@ -221,9 +259,46 @@ function FocusDeck({
 
   const finish = acting === undefined || !unhandled ? undefined : () => done(acting);
 
+  const laterDoors = { itemLaters: useItemLaters(), messageLaters: useMessageLaters() };
+  const actingLater = acting === undefined ? undefined : deckCardLater(acting, laterDoors);
+
+  const putLater =
+    acting === undefined || actingLater === undefined || !unhandled
+      ? undefined
+      : () => {
+          setLetGo(acting.key);
+          laterDeckCard(acting, actingLater, setDeck);
+        };
+
   useReadWhileShown(acting, shown, acts);
   useFocusSteps({ back: shown ? back : undefined, forward: shown ? forward : undefined }, holds);
   useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
+  useAppCommand(APP_COMMAND.REMIND_ME, keyed(putLater), holds);
+  useAppCommand(
+    APP_COMMAND.TOGGLE_READ,
+    keyed(acting === undefined ? undefined : () => toggleEntryRead(acting, acts)),
+    holds,
+  );
+  useAppCommand(
+    APP_COMMAND.REPLY_TO_SELECTION,
+    keyed(acting === undefined ? undefined : () => focusReplyIn(frame.current)),
+    () => holds() && !wordsSelected(),
+  );
+  const [sheet, setSheet] = useState(false);
+  useAppCommand(
+    APP_COMMAND.INBOX_SHORTCUTS,
+    shown ? () => setSheet(stackShown(frame.current)) : undefined,
+    FOCUSED_OFFER,
+  );
+
+  const keysSheet = (
+    <KeysSheet
+      open={sheet}
+      groups={FOCUS_KEYS}
+      closer={APP_SHORTCUTS[APP_COMMAND.INBOX_SHORTCUTS].chord}
+      onDismiss={() => setSheet(false)}
+    />
+  );
 
   const caughtUp = pass.ended || (remaining.length === 0 && pass.done > 0);
 
@@ -231,6 +306,7 @@ function FocusDeck({
     return (
       <div ref={frame} className="flex min-h-0 flex-1 flex-col">
         {head}
+        {keysSheet}
         <ReplayUnmask>
           <FocusCaughtUp
             pass={pass}
@@ -248,6 +324,7 @@ function FocusDeck({
     return (
       <div ref={frame} className="flex min-h-0 flex-1 flex-col">
         {head}
+        {keysSheet}
         {failed ? (
           <EmptyState
             icon={<GLYPH.FAILED />}
@@ -258,23 +335,7 @@ function FocusDeck({
           />
         ) : null}
         {reading || pending || failed ? null : (
-          <EmptyState
-            icon={<GLYPH.DONE />}
-            title={FOCUS_WORDS.ZERO_TITLE}
-            replayUnmasked
-            action={
-              toFeed === undefined
-                ? undefined
-                : {
-                    label: FOCUS_WORDS.ZERO_BACK,
-                    look: EMPTY_STATE_ACTION_LOOK.QUIET,
-                    icon: <GLYPH.INBOX />,
-                    onClick: toFeed,
-                  }
-            }
-          >
-            {FOCUS_WORDS.ZERO_BODY}
-          </EmptyState>
+          <InboxZero view={INBOX_ZERO_VIEW.FOCUS} hadCards={heldCards} toFeed={toFeed} />
         )}
       </div>
     );
@@ -307,6 +368,7 @@ function FocusDeck({
   return (
     <div ref={frame} className="flex min-h-0 flex-1 flex-col">
       {head}
+      {keysSheet}
       <ReplayUnmask>
         <CardStack
           label={FOCUS_WORDS.STACK}

@@ -46,6 +46,7 @@ import {
   agentBeforeSchema,
   agentCallIdSchema,
   agentCursorSchema,
+  QUEUE_CHANGE,
   TRANSCRIPT_PARTS_QUERY,
 } from "@repo/features/agent-wire";
 import type { InboxAnswers } from "@repo/features/inbox-wire";
@@ -57,6 +58,7 @@ import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
+import { clearSentDraft } from "../composer-drafts/sent-draft.js";
 import { unparsedWire, wireUuidSchema } from "../core.js";
 import { afterResponse } from "../http/after-response.js";
 import { ownRowOfClientId } from "../http/client-id.js";
@@ -466,7 +468,10 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(tooLongMiddleware)
       .send.effect(function* ({ input, context }) {
         const { agent, target } = yield* reachedAgent(context.userId, input.params.id);
-        const { retry, channel, delegationId, lines, comment, attachments, ...typed } = input.body;
+
+        const { retry, channel, delegationId, lines, comment, attachments, clearsDraft, ...typed } =
+          input.body;
+
         const handed = yield* handedFilesOrNone(context.userId, target, attachments);
         const words = handed === undefined ? typed : { ...typed, attachments: handed };
 
@@ -490,6 +495,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           line,
           retry === true,
         );
+
+        yield* clearSentDraft(context.userId, agent.organizationId, clearsDraft);
 
         const summary = yield* summaryOf(context.userId, agent);
 
@@ -531,6 +538,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           broadcast: _broadcast,
           showLinked,
           attachments,
+          clearsDraft,
           ...typed
         } = input.body;
 
@@ -553,6 +561,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         );
 
         if (id !== undefined) yield* chatIdHeldByNoOther(context.userId, agent.id, id);
+
+        yield* clearSentDraft(context.userId, agent.organizationId, clearsDraft);
 
         const messageId = yield* chatMessageIdOf(context.userId, agent.id, words.clientKey, {
           outcome,
@@ -651,7 +661,13 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         if (outcome.changed && agent.kind === AGENT_KIND.MANAGER) {
           yield* afterResponse(
             "a chat reaction's Slack mirror",
-            mirrorChatReactionToSlack(agent, named, reaction.name, input.body.reacted),
+            mirrorChatReactionToSlack(
+              agent,
+              named,
+              reaction.name,
+              input.body.reacted,
+              context.userId,
+            ),
           );
         }
 
@@ -902,7 +918,13 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
     }) {
       const { agent } = yield* reachedAgent(context.userId, input.params.id);
 
-      return { queue: yield* changeAgentQueue(context.userId, agent, input.body) };
+      const queue = yield* changeAgentQueue(context.userId, agent, input.body);
+
+      if (input.body.change === QUEUE_CHANGE.ADD) {
+        yield* clearSentDraft(context.userId, agent.organizationId, input.body.clearsDraft);
+      }
+
+      return { queue };
     }),
 
     agentWorker: held.agentWorker.effect(function* ({ input, context }) {

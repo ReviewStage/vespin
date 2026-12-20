@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AUTOMATION_ACTION,
@@ -17,9 +17,9 @@ import {
   CLOUD_SETUP_SCRIPT,
   REPOSITORY_SCRIPT_KIND,
 } from "@repo/features/workspace-sandbox-setup-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Redacted, Result } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import {
@@ -55,6 +55,7 @@ import {
 import {
   automationRunPayload,
   createAutomation,
+  createAutomationCommitted,
   deleteAutomation,
   integrationAutomationsOn,
   listAutomationRuns,
@@ -64,8 +65,9 @@ import {
   recordAutomationRun,
   takeOverAutomationCommitted,
   updateAutomation,
+  updateAutomationCommitted,
 } from "../automation-store.js";
-import { ensureChiefOfStaff } from "../chief-of-staff.js";
+import { chiefsOfStaffServing, ensureChiefOfStaff } from "../chief-of-staff.js";
 import { githubMentionMember, githubMentionWorkspace } from "../github-mention-store.js";
 import {
   type InstalledSkillFile,
@@ -115,11 +117,8 @@ import {
   slackMemberByEmail,
   slackMemberLookup,
   slackMemberOf,
-  slackStartRepositories,
   slackUnresolvedConnections,
   workspaceSlackInstallation,
-  writeSlackChannelRepository,
-  writeSlackDefaultRepository,
 } from "../slack-installation-store.js";
 import { createTask } from "../task-store.js";
 import {
@@ -133,10 +132,6 @@ import {
   removeWorkspaceVariable,
   setWorkspaceVariables,
 } from "../workspace-environment-store.js";
-import {
-  experimentOnInAnyWorkspaceOf,
-  setWorkspaceExperiment,
-} from "../workspace-experiment-store.js";
 import { listScriptRuns, recordScriptRun } from "../workspace-sandbox-script-run-store.js";
 import {
   listRepositorySetups,
@@ -371,42 +366,6 @@ it.layer(getTestDB())(
             yield* set(mine, "KEPT", "kept", AT);
 
             assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine), { KEPT: "kept" });
-          }),
-      );
-    });
-
-    describe("a workspace's experiments", () => {
-      it.effect(
-        "read as on for a member of a workspace that turned one on, and for no one outside it",
-        () =>
-          Effect.gen(function* () {
-            const [ada, bob] = [yield* openAccount, yield* openAccount];
-            const acme = yield* openWorkspace(ada);
-            yield* openWorkspace(bob);
-            const before = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
-            yield* setWorkspaceExperiment({
-              organizationId: acme,
-              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
-              on: true,
-              by: ada,
-            });
-
-            const read = {
-              ada: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES),
-              bob: yield* experimentOnInAnyWorkspaceOf(bob, EXPERIMENT.QUIET_TASK_NUDGES),
-            };
-
-            yield* setWorkspaceExperiment({
-              organizationId: acme,
-              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
-              on: false,
-              by: ada,
-            });
-            const after = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
-
-            assert.equal(before, false);
-            assert.deepEqual(read, { ada: true, bob: false });
-            assert.equal(after, false);
           }),
       );
     });
@@ -975,39 +934,6 @@ it.layer(getTestDB())(
             assert.equal(Option.isNone(yield* openSlackBot(ring, theirs)), true);
           }),
       );
-
-      it.effect(
-        "a workspace reads only its own Slack repositories, and a channel's cleared one is gone",
-        () =>
-          Effect.gen(function* () {
-            const member = yield* openAccount;
-            const ours = yield* openWorkspace;
-            const theirs = yield* openWorkspace;
-
-            for (const organizationId of [ours, theirs]) {
-              yield* linkSlackInstallation({
-                organizationId,
-                teamId: "T0001",
-                teamName: "Team",
-                userId: member,
-              });
-            }
-
-            yield* writeSlackDefaultRepository(ours, "Acme/Relay");
-            yield* writeSlackChannelRepository(ours, "C0001", "Acme/Api");
-            yield* writeSlackChannelRepository(ours, "C0002", "Acme/Web");
-            yield* writeSlackChannelRepository(ours, "C0002", null);
-
-            assert.deepEqual(yield* slackStartRepositories(ours), {
-              defaultRepository: "Acme/Relay",
-              channels: [{ channelId: "C0001", repository: "Acme/Api" }],
-            });
-            assert.deepEqual(yield* slackStartRepositories(theirs), {
-              defaultRepository: null,
-              channels: [],
-            });
-          }),
-      );
     });
 
     describe("the integration installation store", () => {
@@ -1325,6 +1251,37 @@ it.layer(getTestDB())(
         }),
       );
 
+      it.effect("is read by the member it serves alone, one for each of their workspaces", () =>
+        Effect.gen(function* () {
+          const ada = yield* openAccount;
+          const bob = yield* openAccount;
+          const shared = yield* openWorkspace(ada);
+          const own = yield* openWorkspace(ada);
+          yield* joinWorkspace(shared, bob, WORKSPACE_ROLE.MEMBER);
+
+          const adaShared = Option.getOrThrow(
+            yield* ensureChiefOfStaff({ userId: ada, workspaceId: shared }, CHOICE),
+          );
+
+          const adaOwn = Option.getOrThrow(
+            yield* ensureChiefOfStaff({ userId: ada, workspaceId: own }, CHOICE),
+          );
+
+          const bobShared = Option.getOrThrow(
+            yield* ensureChiefOfStaff({ userId: bob, workspaceId: shared }, CHOICE),
+          );
+
+          assert.deepEqual(
+            yield* chiefsOfStaffServing(ada),
+            new Map([
+              [shared, adaShared],
+              [own, adaOwn],
+            ]),
+          );
+          assert.deepEqual(yield* chiefsOfStaffServing(bob), new Map([[shared, bobShared]]));
+        }),
+      );
+
       it.effect("is made for no account that is not a member of the workspace", () =>
         Effect.gen(function* () {
           const ada = yield* openAccount;
@@ -1574,6 +1531,82 @@ it.layer(getTestDB())(
                   enabled: automation.enabled,
                 })),
                 Option.some({ userId: owner, enabled: false }),
+              );
+            }),
+        );
+
+        it.effect(
+          "creating, updating, and taking over an automation return the row written by the statement without re-reading outside it",
+          () =>
+            Effect.gen(function* () {
+              const owner = yield* openAccount;
+              const creator = yield* openAccount;
+              const workspaceId = yield* openWorkspace(owner);
+              yield* joinWorkspace(workspaceId, creator);
+
+              const sql = yield* SqlClient.SqlClient;
+              const suffix = randomUUID().replaceAll("-", "");
+              const fnName = `mutate_automation_after_write_${suffix}`;
+              const triggerName = `trg_${fnName}`;
+
+              yield* Effect.ensuring(
+                Effect.gen(function* () {
+                  yield* sql.unsafe(`
+                    create function ${fnName}() returns trigger as $$
+                    begin
+                      if new.organization_id = '${workspaceId}' then
+                        if new.user_id = '${owner}' and new.name <> 'mutated-on-takeover' then
+                          update automation set name = 'mutated-on-takeover' where id = new.id;
+                        elsif new.user_id <> '${owner}' and new.name <> 'mutated-after-write' then
+                          update automation set name = 'mutated-after-write' where id = new.id;
+                        end if;
+                      end if;
+                      return new;
+                    end;
+                    $$ language plpgsql
+                  `);
+                  yield* sql.unsafe(`
+                    create trigger ${triggerName}
+                    after insert or update on automation
+                    for each row execute function ${fnName}()
+                  `);
+
+                  const created = Option.getOrThrow(
+                    yield* createAutomationCommitted(creator, {
+                      ...nightly(workspaceId),
+                      name: "Created name",
+                    }),
+                  );
+
+                  expect(created.automation.name).toBe("Created name");
+                  expect(created.txid).toMatch(/^\d+$/u);
+
+                  const updated = Option.getOrThrow(
+                    yield* updateAutomationCommitted(creator, created.automation.id, {
+                      name: "Updated name",
+                    }),
+                  );
+
+                  expect(updated.automation.name).toBe("Updated name");
+                  expect(updated.txid).toMatch(/^\d+$/u);
+
+                  yield* leaveWorkspace(workspaceId, creator);
+
+                  const taken = Option.getOrThrow(
+                    yield* takeOverAutomationCommitted(owner, created.automation.id),
+                  );
+
+                  expect(taken.automation.userId).toBe(owner);
+                  expect(taken.automation.enabled).toBe(false);
+                  expect(taken.automation.name).toBe("mutated-after-write");
+                  expect(taken.txid).toMatch(/^\d+$/u);
+                }),
+                sql
+                  .unsafe(`drop trigger if exists ${triggerName} on automation`)
+                  .pipe(
+                    Effect.andThen(sql.unsafe(`drop function if exists ${fnName}()`)),
+                    Effect.ignore,
+                  ),
               );
             }),
         );

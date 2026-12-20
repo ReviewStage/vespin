@@ -25,9 +25,9 @@ import {
 import { HOST_CAPABILITY } from "./capabilities.js";
 import {
   COMMIT_AUTHOR_DEFAULT,
-  COMMIT_AUTHOR_DETAIL,
   COMMIT_AUTHOR_LABEL,
   COMMIT_AUTHOR_LIST,
+  COMMIT_AUTHOR_RETIRED,
   isCommitAuthor,
 } from "./commit-author.js";
 import { COMPUTER_USE_DETAIL, COMPUTER_USE_LABEL, isComputerUseAppsJson } from "./computer-use.js";
@@ -49,8 +49,8 @@ import { isGitHubWakesOffJson } from "./github-wakes.js";
 import { isIntrosSeenJson } from "./intros.js";
 import {
   isKeepAwake,
+  KEEP_AWAKE,
   KEEP_AWAKE_DEFAULT,
-  KEEP_AWAKE_DETAIL,
   KEEP_AWAKE_LABEL,
   KEEP_AWAKE_LIST,
   KEEP_AWAKE_OPTION_LABEL,
@@ -77,6 +77,7 @@ import {
 } from "./pull-request-open.js";
 import {
   accountToggleSetting,
+  booleanChoiceSetting,
   buildToggleSetting,
   choiceSetting,
   hiddenSetting,
@@ -105,7 +106,6 @@ import {
 import {
   isWorkingStyle,
   WORKING_STYLE_DEFAULT,
-  WORKING_STYLE_DETAIL,
   WORKING_STYLE_HINT,
   WORKING_STYLE_LABEL,
   WORKING_STYLE_LIST,
@@ -121,6 +121,7 @@ export {
   SETTINGS_RESET_SCOPE,
   type SettingSection,
   type SettingSideEffectId,
+  type SettingSwitch,
   type SettingsPage,
   type SettingsResetScope,
   type SettingTier,
@@ -276,13 +277,10 @@ export const APP_SETTING_SCHEMA = {
     field: "keepAwake",
     id: APP_SETTING_ID.KEEP_AWAKE,
     label: KEEP_AWAKE_LABEL,
-    detail: (settings) =>
-      KEEP_AWAKE_DETAIL[
-        KEEP_AWAKE_LIST.find((choice) => choice === settings("keepAwake")) ?? KEEP_AWAKE_DEFAULT
-      ],
     values: KEEP_AWAKE_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => KEEP_AWAKE_OPTION_LABEL[choice],
+    switch: { on: KEEP_AWAKE.WORKING, off: KEEP_AWAKE.NEVER },
     guard: (value: UnparsedWireValue) => optional(value, isKeepAwake),
     default: KEEP_AWAKE_DEFAULT,
     page: SETTINGS_PAGE.THIS_MAC,
@@ -294,8 +292,7 @@ export const APP_SETTING_SCHEMA = {
   voice: choiceSetting({
     field: "voice",
     id: APP_SETTING_ID.VOICE,
-    label: "Voice",
-    detail: "A new voice applies on the next call.",
+    label: "Default voice",
     values: OFFERED_VOICE_LIST,
     token: (voice) => voice,
     optionLabel: voiceOptionLabel,
@@ -358,8 +355,6 @@ export const APP_SETTING_SCHEMA = {
     field: "usageData",
     id: APP_SETTING_ID.USAGE_DATA,
     label: "Share usage data",
-    detail:
-      "Counts of the features you use, recordings of this window with your words masked, and error and crash reports, from this device.",
     default: true,
     unpackagedDefault: false,
     page: SETTINGS_PAGE.ACCOUNT,
@@ -369,11 +364,12 @@ export const APP_SETTING_SCHEMA = {
     sideEffect: SETTING_SIDE_EFFECT.USAGE_DATA,
     tier: SETTING_TIER.ASK,
   }),
-  preferBuiltInMicrophone: toggleSetting({
+  preferBuiltInMicrophone: booleanChoiceSetting({
     field: "preferBuiltInMicrophone",
     id: APP_SETTING_ID.PREFER_BUILT_IN_MICROPHONE,
-    label: "Prefer the Mac's microphone",
-    detail: "Dictation listens on it even when headphones are connected.",
+    label: "Microphone",
+    on: { label: "Built-in microphone", hint: "Recommended" },
+    off: { label: "System default" },
     default: true,
     page: SETTINGS_PAGE.THIS_MAC,
     order: 4,
@@ -394,8 +390,8 @@ export const APP_SETTING_SCHEMA = {
     optionLabel: (choice) => AGENT_ENTER_LABEL[choice],
     guard: (value: UnparsedWireValue) => optional(value, isAgentEnter),
     default: AGENT_ENTER.STEER,
-    page: SETTINGS_PAGE.PREFERENCES,
-    section: SETTING_SECTION.AGENTS,
+    page: SETTINGS_PAGE.AGENTS,
+    section: SETTING_SECTION.AGENT_PREFERENCES,
     order: 400,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
@@ -405,18 +401,13 @@ export const APP_SETTING_SCHEMA = {
     field: "commitAuthor",
     id: APP_SETTING_ID.COMMIT_AUTHOR,
     label: "Commit author",
-    detail: (settings) => {
-      const chosen = settings("commitAuthor");
-
-      return COMMIT_AUTHOR_DETAIL[isCommitAuthor(chosen) ? chosen : COMMIT_AUTHOR_DEFAULT];
-    },
     values: COMMIT_AUTHOR_LIST,
+    retired: COMMIT_AUTHOR_RETIRED,
     token: (choice) => choice,
     optionLabel: (choice) => COMMIT_AUTHOR_LABEL[choice],
     guard: (value: UnparsedWireValue) => optional(value, isCommitAuthor),
     default: COMMIT_AUTHOR_DEFAULT,
-    page: SETTINGS_PAGE.PREFERENCES,
-    section: SETTING_SECTION.AGENTS,
+    page: SETTINGS_PAGE.GIT,
     order: 450,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
@@ -426,7 +417,6 @@ export const APP_SETTING_SCHEMA = {
     field: "workingStyle",
     id: APP_SETTING_ID.WORKING_STYLE,
     label: "Working style",
-    detail: WORKING_STYLE_DETAIL,
     values: WORKING_STYLE_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => WORKING_STYLE_LABEL[choice],
@@ -451,7 +441,7 @@ export const APP_SETTING_SCHEMA = {
     guard: (value: UnparsedWireValue) => optional(value, isPermissionMode),
     default: PERMISSION_MODE_DEFAULT,
     page: SETTINGS_PAGE.AGENTS,
-    section: SETTING_SECTION.NEW_AGENTS,
+    section: SETTING_SECTION.AGENT_PREFERENCES,
     order: 100,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.ASK,
@@ -460,10 +450,11 @@ export const APP_SETTING_SCHEMA = {
   soundWhen: choiceSetting({
     field: "soundWhen",
     id: APP_SETTING_ID.SOUND_WHEN,
-    label: "Play a sound",
+    label: "Sounds",
     values: SOUND_WHEN_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => SOUND_WHEN_LABEL[choice],
+    switch: { on: SOUND_WHEN.BACKGROUND, off: SOUND_WHEN.OFF },
     guard: (value: UnparsedWireValue) => optional(value, isSoundWhen),
     default: SOUND_WHEN.OFF,
     page: SETTINGS_PAGE.PREFERENCES,
@@ -511,7 +502,7 @@ export const APP_SETTING_SCHEMA = {
   turnNotifications: accountToggleSetting({
     field: "turnNotifications",
     id: APP_SETTING_ID.TURN_NOTIFICATIONS,
-    label: "Show a notification",
+    label: "Desktop notifications",
     default: false,
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
@@ -565,7 +556,7 @@ export const APP_SETTING_SCHEMA = {
   githubWakesOff: hiddenSetting({
     field: "githubWakesOff",
     id: APP_SETTING_ID.GITHUB_WAKES_OFF,
-    page: SETTINGS_PAGE.PREFERENCES,
+    page: SETTINGS_PAGE.GIT,
     order: 940,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     guard: isGitHubWakesOffJson,
@@ -592,11 +583,9 @@ export const APP_SETTING_SCHEMA = {
     label: "Use the Inbox",
     default: true,
     page: SETTINGS_PAGE.PREFERENCES,
-    section: SETTING_SECTION.GENERAL,
     order: 306,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
-    visible: accountDrawn,
+    visible: () => false,
   }),
   lineNumbers: accountToggleSetting({
     field: "lineNumbers",

@@ -4,6 +4,7 @@ import {
   type InboxMissing,
   STEP_WORDS,
   stepsDoneWords,
+  stepsTallyWords,
   unnamedStep,
   unpickedAskWords,
 } from "@repo/features/inbox-ask-words";
@@ -93,6 +94,7 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { isWireBoolean } from "@repo/wire";
 import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
 import { ActorRef } from "../actor-ref.js";
@@ -689,10 +691,15 @@ function StepList({
     <Stack gap={GAP.CONTROL} {...(readOnly === true ? {} : { [OPTIONS_ATTRIBUTE]: "" })}>
       {steps.length > 1 ? (
         <Stack gap={GAP.CONTROL} data-inbox-select-all="">
-          <Inline gap={GAP.ICON} wrap={false}>
+          <Inline wrap={false}>
             <Checkbox
               label={
                 all === ALL_STEPS.ALL ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL
+              }
+              aside={
+                <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                  {stepsDoneWords(ticked, steps.length)}
+                </Text>
               }
               checked={all === ALL_STEPS.ALL}
               mixed={all === ALL_STEPS.SOME}
@@ -700,27 +707,48 @@ function StepList({
               readOnly={readOnly}
               onChange={() => onAll?.()}
             />
-            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {stepsDoneWords(ticked, steps.length)}
-            </Text>
           </Inline>
           <DocumentRule />
         </Stack>
       ) : null}
-      <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.CONTROL} aria-label={STEP_WORDS.LIST}>
-        {steps.map((step, at) => (
-          <li key={at} data-inbox-step="">
-            <StepBox
-              step={step}
-              at={at}
-              checked={ticked.has(at)}
-              disabled={disabled}
-              readOnly={readOnly}
-              onChange={() => onStep?.(at)}
-            />
-          </li>
-        ))}
-      </Stack>
+      <StepItems
+        steps={steps}
+        ticked={ticked}
+        disabled={disabled}
+        readOnly={readOnly}
+        onStep={onStep}
+      />
+    </Stack>
+  );
+}
+
+function StepItems({
+  steps,
+  ticked,
+  disabled,
+  readOnly,
+  onStep,
+}: {
+  steps: readonly string[];
+  ticked: ReadonlySet<number>;
+  disabled?: boolean | undefined;
+  readOnly?: boolean | undefined;
+  onStep?: ((at: number) => void) | undefined;
+}): React.JSX.Element {
+  return (
+    <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.CONTROL} aria-label={STEP_WORDS.LIST}>
+      {steps.map((step, at) => (
+        <li key={at} data-inbox-step="">
+          <StepBox
+            step={step}
+            at={at}
+            checked={ticked.has(at)}
+            disabled={disabled}
+            readOnly={readOnly}
+            onChange={() => onStep?.(at)}
+          />
+        </li>
+      ))}
     </Stack>
   );
 }
@@ -990,20 +1018,53 @@ export function FoldedAsk({
   );
 }
 
-export function ThreadAnswer({
+function AnsweredSteps({
+  ask,
+  title,
+  draft,
+}: {
+  ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>;
+  title: string | undefined;
+  draft: InboxDraft;
+}): React.JSX.Element {
+  const steps = stepsOf(ask, title);
+  const ticked = new Set(draft.steps ?? []);
+
+  return (
+    <div className="inbox-ask-answered flex min-w-0 flex-col" data-inbox-answered="">
+      <Disclosure>
+        <DisclosureSummary look={DISCLOSURE_SUMMARY.QUIET}>
+          {stepsTallyWords(ticked, steps.length)}
+        </DisclosureSummary>
+        <DisclosureBody>
+          <ReplayPrivate>
+            <AskWords>
+              <StepItems steps={steps} ticked={ticked} readOnly />
+            </AskWords>
+          </ReplayPrivate>
+        </DisclosureBody>
+      </Disclosure>
+    </div>
+  );
+}
+
+function AnswerLead({
   thread,
   answers,
   title,
 }: {
   thread: readonly InboxMessage[];
-  answers: InboxAnswers | undefined;
-  title?: string | undefined;
+  answers: InboxAnswers;
+  title: string | undefined;
 }): React.JSX.Element | null {
-  if (answers === undefined) return null;
   const picked = threadAnsweredAsk(thread, answers);
   const answered = picked ?? threadAnsweredInWords(thread, answers);
 
   if (answered === undefined) return <AnswerWordsOf thread={thread} answers={answers} />;
+
+  if (answered.ask.type === INBOX_ASK.DO) {
+    return <AnsweredSteps ask={answered.ask} title={title} draft={answered.draft} />;
+  }
 
   if (picked === undefined) return <FoldedAsk ask={answered.ask} title={title} />;
 
@@ -1014,6 +1075,42 @@ export function ThreadAnswer({
     >
       <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
     </div>
+  );
+}
+
+function answersDo(thread: readonly InboxMessage[], answers: InboxAnswers): boolean {
+  const answered = threadAnsweredAsk(thread, answers) ?? threadAnsweredInWords(thread, answers);
+
+  return answered?.ask.type === INBOX_ASK.DO;
+}
+
+export function ThreadAnswer({
+  thread,
+  answers,
+  title,
+  scope = (answer) => answer,
+  children,
+}: {
+  thread: readonly InboxMessage[];
+  answers: InboxAnswers | undefined;
+  title?: string | undefined;
+  scope?: ((answer: React.ReactNode) => React.ReactNode) | undefined;
+  children?: React.ReactNode;
+}): React.JSX.Element {
+  if (answers === undefined) return <>{children}</>;
+
+  const answer = scope(<AnswerLead thread={thread} answers={answers} title={title} />);
+
+  return answersDo(thread, answers) ? (
+    <>
+      {children}
+      {answer}
+    </>
+  ) : (
+    <>
+      {answer}
+      {children}
+    </>
   );
 }
 

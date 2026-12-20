@@ -54,6 +54,7 @@ function Comments(): React.JSX.Element {
               }}
               at={now - 40 * MINUTE}
               now={now}
+              unread="Unread"
               trailing={
                 <MoreButton thing="Comment" size={BUTTON_SIZE.COMPACT} onClick={() => {}} />
               }
@@ -87,6 +88,16 @@ function Comments(): React.JSX.Element {
               label="1 comment"
               preview="Can the retry wait for the queue to drain first?"
               open={false}
+              onPress={() => undefined}
+              onHover={() => undefined}
+            />
+            <CommentPin
+              author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
+              count={2}
+              label="2 comments, unread"
+              preview="Replied: the queue drains first now."
+              open={false}
+              unread
               onPress={() => undefined}
               onHover={() => undefined}
             />

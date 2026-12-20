@@ -5,10 +5,12 @@ import { searchHit } from "@repo/features/search-score";
 import { type MatchRange, searchTokens } from "@repo/features/search-tokens";
 import { noMatchWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { LEAVE_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
   describedSettings,
+  GITHUB_WAKES_LABEL,
   HOST_CAPABILITY,
   LISTED_EXPERIMENTS,
   type SettingsRowsInput,
@@ -78,8 +80,6 @@ import { focusSearchField, Highlighted } from "./search-field.js";
 import { settingsPageOf } from "./settings/pages.js";
 import { settingsPageShown } from "./settings/settings-rows.js";
 import { settingsSectionEntries } from "./settings/settings-sections.js";
-
-const LEAVE_WORD = "Leave";
 
 const SETTINGS_SEARCH_INPUT_ID = "settings-search-input";
 
@@ -159,6 +159,17 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           haystack: ["GitHub personal access token", "classic token PAT add manage"],
         }
       : undefined,
+    input.accountDrawn
+      ? {
+          id: SETTINGS_SEARCH_ROW.GITHUB_WAKES,
+          label: GITHUB_WAKES_LABEL,
+          page: SETTINGS_VIEW.GIT,
+          haystack: [
+            GITHUB_WAKES_LABEL,
+            "reviews comments failed checks finished checks merge queue merges closes pull request",
+          ],
+        }
+      : undefined,
     ...LISTED_EXPERIMENTS.map((entry) =>
       input.accountDrawn
         ? {
@@ -217,10 +228,10 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
     input.capabilities.includes(HOST_CAPABILITY.MICROPHONE)
       ? {
           id: SETTINGS_SEARCH_ROW.MICROPHONE,
-          label: "Microphone",
+          label: "Microphone access",
           page: SETTINGS_VIEW.THIS_MAC,
           haystack: [
-            "Microphone",
+            "Microphone access",
             "permission access allow privacy system settings dictation dictate",
           ],
         }
@@ -275,7 +286,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           page: SETTINGS_VIEW.AGENTS,
           haystack: [
             "Codex",
-            "openai api key byok own key gpt chatgpt plan subscription billing provider credential dictation dictate",
+            "openai api key byok own key gpt chatgpt plan subscription billing provider credential",
           ],
         }
       : undefined,
@@ -306,10 +317,9 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
     input.workspace !== undefined && input.workspace.role !== WORKSPACE_ROLE.OWNER
       ? {
           id: SETTINGS_SECTION.LEAVE,
-          label: `${LEAVE_WORD} ${input.workspace.name}`,
-          replayMaskedFrom: LEAVE_WORD.length + 1,
+          label: LEAVE_WORDS.LABEL,
           page: SETTINGS_VIEW.WORKSPACE,
-          haystack: [`Leave ${input.workspace.name}`, "leave quit exit workspace"],
+          haystack: [LEAVE_WORDS.LABEL, input.workspace.name, "leave quit exit workspace"],
         }
       : undefined,
     input.workspace !== undefined &&
@@ -330,11 +340,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           haystack: ["Workspace URL", "Change URL slug link address workspace"],
         }
       : undefined,
-    ...shownShortcutGroups(
-      input.settings.experiments,
-      input.capabilities,
-      input.settings.inbox !== false,
-    ).flatMap((group) => [
+    ...shownShortcutGroups(input.settings.experiments, input.capabilities).flatMap((group) => [
       ...group.commands.map((command) => ({
         id: command,
         label: shortcutLabel(command),

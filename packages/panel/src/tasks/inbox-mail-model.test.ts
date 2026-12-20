@@ -1,5 +1,6 @@
 import { inboxRowOf } from "@repo/features/inbox-digest";
-import { inboxLatestMarkdown, inboxMemberName } from "@repo/features/inbox-list-model";
+import { FEED_ENTRY } from "@repo/features/inbox-feed-model";
+import { INBOX_RUN, inboxLatestMarkdown, inboxMemberName } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -23,6 +24,7 @@ import {
   mailLatest,
   mailPicked,
   mailPickOf,
+  mailRuns,
   mailStep,
 } from "./inbox-mail-model.js";
 import { threadViewOf } from "./use-feed-threads.js";
@@ -90,7 +92,7 @@ describe("mailHeld", () => {
   const stays = () => false;
 
   it("keeps the picked thread at its place, ahead of a thread tied with it, once it leaves the list", () => {
-    const hold = mailHoldOf(undefined, listed, { key: "b" });
+    const hold = mailHoldOf(undefined, listed, listed, { key: "b" });
     const answered = [dated("a", 30), dated("b", 40), dated("c", 20), dated("d", 10)];
     const left = [dated("a", 30), dated("c", 20), dated("d", 10)];
 
@@ -102,8 +104,15 @@ describe("mailHeld", () => {
     ]);
   });
 
+  it("holds a thread that already left the list when it is picked again, as Back to it does", () => {
+    const left = [dated("a", 30), dated("c", 20), dated("d", 10)];
+    const hold = mailHoldOf(undefined, left, listed, { key: "b" });
+
+    expect(mailHeld(left, listed, hold, stays).map(({ key }) => key)).toEqual(["a", "b", "c", "d"]);
+  });
+
   it("lets the picked thread go once it is deleted or put off", () => {
-    const hold = mailHoldOf(undefined, listed, { key: "b" });
+    const hold = mailHoldOf(undefined, listed, listed, { key: "b" });
     const left = [dated("a", 30), dated("c", 20), dated("d", 10)];
 
     expect(mailHeld(left, left, hold, stays)).toEqual(left);
@@ -200,5 +209,63 @@ describe("mailLatest", () => {
     expect(latest.kind === MAIL_LATEST.CHAT && mailChatWriter(latest.message, reader.userId)).toBe(
       "You",
     );
+  });
+});
+
+describe("mailRuns", () => {
+  const card = (key: string, pinnedReply: boolean) => {
+    const reply = messageRow(`${key}-reply`, 2, key);
+
+    return {
+      key,
+      kind: FEED_ENTRY.MANAGER_THREAD,
+      thread: threadViewOf(
+        threadRow(key, [pinnedReply ? { ...reply, pinnedAt: 1 } : reply]),
+        () => true,
+      ),
+      asks: [],
+    };
+  };
+
+  const cards = [card("a", false), card("b", true), card("c", false), card("d", true)];
+
+  it("stands threads holding a pinned message first, under Pinned, in their order", () => {
+    const { runs, shown } = mailRuns(cards, [], undefined);
+
+    expect(runs?.map(({ run, count }) => [run, count])).toEqual([
+      [INBOX_RUN.PINNED, 2],
+      [INBOX_RUN.REST, 2],
+    ]);
+    expect(shown.map(({ key }) => key)).toEqual(["b", "d", "a", "c"]);
+  });
+
+  it("stands a Manager thread first when it carries an ask of a pinned task", () => {
+    const pinnedTask = {
+      id: "3f2c8a51-6d0e-4b7a-9c14-2e5f7a9b0d36",
+      workspaceId: "workspace-personal",
+      name: "Teammate invitations",
+      createdAt: 1,
+      updatedAt: 2,
+      repository: null,
+      pinnedAt: 3,
+    };
+
+    const asking = { ...card("e", false), asks: [{ holder: { task: pinnedTask } }] };
+    const { shown } = mailRuns([card("a", false), asking], [], undefined);
+
+    expect(shown.map(({ key }) => key)).toEqual(["e", "a"]);
+  });
+
+  it("draws no sections while nothing is pinned", () => {
+    const plain = [card("a", false), card("c", false)];
+
+    expect(mailRuns(plain, [], undefined)).toEqual({ runs: undefined, shown: plain });
+  });
+
+  it("leaves a folded section's threads out of the steps, except the open one", () => {
+    const { runs, shown } = mailRuns(cards, [INBOX_RUN.PINNED], "d");
+
+    expect(runs?.[0]?.count).toBe(2);
+    expect(shown.map(({ key }) => key)).toEqual(["d", "a", "c"]);
   });
 });

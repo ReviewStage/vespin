@@ -13,7 +13,6 @@ import { useMemo } from "react";
 import { keptChoiceNow, useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
   appStateIn,
-  selectInboxOn,
   selectListedTasks,
   selectSettingsHeld,
   selectStoredExperimentChoices,
@@ -30,7 +29,6 @@ export interface RouteAccess {
   readonly experimentsRead: boolean;
   readonly workspaces: readonly GateWorkspace[];
   readonly listed: string | undefined;
-  readonly inbox: boolean;
 }
 
 export const UNREAD_ROUTE_ACCESS: RouteAccess = {
@@ -39,7 +37,6 @@ export const UNREAD_ROUTE_ACCESS: RouteAccess = {
   experimentsRead: false,
   workspaces: NO_WORKSPACES,
   listed: undefined,
-  inbox: true,
 };
 
 function stepOf(workspace: GateWorkspace | undefined): string | undefined {
@@ -60,7 +57,6 @@ function selectRouteAccess(state: AppStateSnapshot): Omit<RouteAccess, "listed">
     experiments: selectStoredExperimentChoices(state),
     experimentsRead: selectSettingsHeld(state),
     workspaces: selectWorkspaces(state),
-    inbox: selectInboxOn(state),
   };
 }
 
@@ -87,8 +83,7 @@ export function sameRouteAccess(left: RouteAccess, right: RouteAccess): boolean 
     left.experiments === right.experiments &&
     left.experimentsRead === right.experimentsRead &&
     left.workspaces === right.workspaces &&
-    left.listed === right.listed &&
-    left.inbox === right.inbox
+    left.listed === right.listed
   );
 }
 
@@ -130,10 +125,6 @@ export function settingsSubRouteStands(page: string, sub: string): boolean {
   const view = settingsViewNamed(page);
 
   return view !== undefined && settingsSubNamed(view, sub) !== undefined;
-}
-
-export function inboxRouteStands(workspace: string, access: RouteAccess): boolean {
-  return access.inbox && workspaceRouteStands(workspace, access);
 }
 
 export function pathUnder(pathname: string, workspace: string): string {

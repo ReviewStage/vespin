@@ -46,6 +46,7 @@ export type ComposerSend = {
 export interface ComposerRefusal {
   readonly onRefused: () => void;
   readonly words: string | undefined;
+  readonly reason?: string | undefined;
 }
 
 export type ComposerStop = {
@@ -140,11 +141,13 @@ function SendPress({
   const busy = send.busy === true ? { busy: true, busyLabel: send.busyLabel } : {};
   const type = onSend === undefined ? BUTTON_TYPE.SUBMIT : BUTTON_TYPE.BUTTON;
 
+  const heldFor = held ? refuses?.reason : undefined;
+
   const refusing =
     refuses === undefined
       ? {}
       : {
-          focusableWhenDisabled: empty && !held,
+          focusableWhenDisabled: refuses.reason === undefined ? empty && !held : held,
           onRefused: refuses.onRefused,
           "aria-describedby": refusalId,
         };
@@ -166,7 +169,7 @@ function SendPress({
   }
 
   return (
-    <Tooltip label={label} chord={chord}>
+    <Tooltip label={heldFor ?? label} chord={heldFor === undefined ? chord : undefined}>
       {icon === undefined ? (
         <IconButton
           submit={SUBMIT_STATE.READY}

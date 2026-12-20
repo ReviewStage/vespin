@@ -60,6 +60,7 @@ import {
 import { TestClock } from "effect/testing";
 import { DUE_CHECK_ACTED, dueCheckMoved } from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
+import { keptAfterResponse } from "../../http/after-response.js";
 import {
   answeredUntilDone,
   DEVICE_POLL,
@@ -356,7 +357,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       yield* answeredUntilDone(api.pause(before), answering);
       const afterStale = mac.vms.get(ask.label);
 
-      mac.refuses.add(SANDBOX_REQUEST_KIND.PAUSE);
+      mac.refuses.add(SANDBOX_REQUEST_KIND.STOP);
       yield* Effect.result(answeredUntilDone(api.pause(resumed), answering));
       const listed = yield* answeredUntilDone(api.get(ask.label), answering);
 
@@ -366,7 +367,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
   );
 
   it.effect(
-    "puts a VM away by pausing it and wakes it by resuming, each wake a new runner session",
+    "puts a VM away by stopping it and wakes it by starting, each wake a new runner session",
     () =>
       Effect.gen(function* () {
         const { api, ask, mac, answering } = yield* openHostAgent(true);
@@ -378,7 +379,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         const woken = yield* answeredUntilDone(openedOn(api, ask), answering);
         const read = yield* answeredUntilDone(api.get(ask.label), answering);
 
-        assert.equal(away, SANDBOX_VM_STATE.PAUSED);
+        assert.equal(away, SANDBOX_VM_STATE.STOPPED);
         assert.equal(awayRead?.running, undefined);
         assert.deepEqual(
           [opened.running, woken.running, read?.running],
@@ -388,9 +389,9 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           mac.seen.map((each) => each.kind),
           [
             SANDBOX_REQUEST_KIND.CREATE,
-            SANDBOX_REQUEST_KIND.PAUSE,
+            SANDBOX_REQUEST_KIND.STOP,
             SANDBOX_REQUEST_KIND.GET,
-            SANDBOX_REQUEST_KIND.RESUME,
+            SANDBOX_REQUEST_KIND.START,
             SANDBOX_REQUEST_KIND.GET,
           ],
         );
@@ -412,8 +413,8 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         mac.seen.map((each) => each.kind),
         [
           SANDBOX_REQUEST_KIND.CREATE,
-          SANDBOX_REQUEST_KIND.PAUSE,
-          SANDBOX_REQUEST_KIND.RESUME,
+          SANDBOX_REQUEST_KIND.STOP,
+          SANDBOX_REQUEST_KIND.START,
           SANDBOX_REQUEST_KIND.CREATE,
         ],
       );
@@ -502,7 +503,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
-  it.effect("resumes a VM its Mac reports paused rather than making it again", () =>
+  it.effect("starts a VM its Mac reports paused rather than making it again", () =>
     Effect.gen(function* () {
       const { api, ask, mac, answering } = yield* openHostAgent(true);
 
@@ -513,32 +514,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.equal(woken.running, "vmm-2");
       assert.deepEqual(
         mac.seen.map((each) => each.kind),
-        [SANDBOX_REQUEST_KIND.CREATE, SANDBOX_REQUEST_KIND.GET, SANDBOX_REQUEST_KIND.RESUME],
-      );
-    }),
-  );
-
-  it.effect("stops and starts a VM on a Mac whose host cannot pause yet", () =>
-    Effect.gen(function* () {
-      const { api, ask, mac, answering } = yield* openHostAgent(true);
-
-      mac.knowsPause = false;
-      const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
-      yield* answeredUntilDone(api.pause(opened), answering);
-      const away = mac.vms.get(ask.label);
-      const woken = yield* answeredUntilDone(openedOn(api, ask), answering);
-
-      assert.equal(away, SANDBOX_VM_STATE.STOPPED);
-      assert.equal(woken.running, "vmm-2");
-      assert.deepEqual(
-        mac.seen.map((each) => each.kind),
-        [
-          SANDBOX_REQUEST_KIND.CREATE,
-          SANDBOX_REQUEST_KIND.PAUSE,
-          SANDBOX_REQUEST_KIND.STOP,
-          SANDBOX_REQUEST_KIND.RESUME,
-          SANDBOX_REQUEST_KIND.START,
-        ],
+        [SANDBOX_REQUEST_KIND.CREATE, SANDBOX_REQUEST_KIND.GET, SANDBOX_REQUEST_KIND.START],
       );
     }),
   );
@@ -642,7 +618,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
 
       assert.equal(held, true);
       assert.equal(whileHeld, SANDBOX_VM_STATE.RUNNING);
-      assert.equal(mac.vms.get(ask.label), SANDBOX_VM_STATE.PAUSED);
+      assert.equal(mac.vms.get(ask.label), SANDBOX_VM_STATE.STOPPED);
       assert.equal(yield* api.touch(ask.label), false);
     }),
   );
@@ -720,7 +696,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         );
         assert.deepEqual(
           [afterRelease, mac.vms.get(ask.label)],
-          [DUE_CHECK_ACTED, SANDBOX_VM_STATE.PAUSED],
+          [DUE_CHECK_ACTED, SANDBOX_VM_STATE.STOPPED],
         );
       }).pipe(
         Effect.provideService(DueCheckListener, {
@@ -807,7 +783,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       const afterRelease = yield* swept;
 
       assert.deepEqual([whileHeld, stateWhileHeld], [0, SANDBOX_VM_STATE.RUNNING]);
-      assert.deepEqual([afterRelease, mac.vms.get(ask.label)], [1, SANDBOX_VM_STATE.PAUSED]);
+      assert.deepEqual([afterRelease, mac.vms.get(ask.label)], [1, SANDBOX_VM_STATE.STOPPED]);
     }),
   );
 
@@ -820,7 +796,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       yield* answeredUntilDone(openedOn(api, ask), answering);
       yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
       yield* macSeenNow(deviceId);
-      mac.silentOn.add(SANDBOX_REQUEST_KIND.PAUSE);
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.STOP);
       const now = yield* Clock.currentTimeMillis;
 
       const sweeping = yield* Effect.forkChild(
@@ -845,7 +821,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       yield* releaseAgentRunnerLease(agentId, holder);
 
       yield* answeredUntilDone(openedOn(api, ask), answering);
-      mac.silentOn.delete(SANDBOX_REQUEST_KIND.PAUSE);
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.STOP);
 
       while (sweeping.pollUnsafe() === undefined) {
         yield* answering;
@@ -863,60 +839,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
-  it.effect.each([
-    { kind: SANDBOX_REQUEST_KIND.PAUSE, knowsPause: true },
-    { kind: SANDBOX_REQUEST_KIND.STOP, knowsPause: false },
-  ])(
-    "withdraws a sweep's $kind its Mac has not claimed once the VM is woken",
-    ({ kind, knowsPause }) =>
-      Effect.gen(function* () {
-        const { api, ask, mac, answering: answered, deviceId, userId } = yield* openHostAgent(true);
-        mac.knowsPause = knowsPause;
-        const answering = Effect.andThen(macSeenNow(deviceId), answered);
-
-        yield* answeredUntilDone(openedOn(api, ask), answering);
-        yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
-        yield* macSeenNow(deviceId);
-        mac.silentOn.add(kind);
-        const now = yield* Clock.currentTimeMillis;
-
-        const sweeping = yield* Effect.forkChild(
-          Effect.provideService(
-            stopIdleHostSandboxes(now),
-            SandboxRegistry,
-            sandboxRegistryOver(api),
-          ),
-        );
-
-        const putAwayWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
-          waiting.some((each) => each.kind === kind),
-        );
-
-        while (!(yield* putAwayWaiting)) {
-          yield* answering;
-          yield* TestClock.adjust(DEVICE_POLL);
-        }
-
-        yield* answeredUntilDone(openedOn(api, ask), answering);
-        mac.silentOn.delete(kind);
-
-        while (sweeping.pollUnsafe() === undefined) {
-          yield* answering;
-          yield* TestClock.adjust(DEVICE_POLL);
-        }
-
-        const row = yield* hostSandboxNamed(ask.label);
-
-        assert.ok(mac.seen.every((each) => each.kind !== kind));
-        assert.equal(mac.vms.get(ask.label), SANDBOX_VM_STATE.RUNNING);
-        assert.equal(
-          Option.map(row, (each) => each.desiredState).pipe(Option.getOrUndefined),
-          HOST_SANDBOX_STATE.RUNNING,
-        );
-      }),
-  );
-
-  it.effect("hands an idle VM's claim back when the sweep is cut off waiting on its Mac", () =>
+  it.effect("withdraws a sweep's stop its Mac has not claimed once the VM is woken", () =>
     Effect.gen(function* () {
       const { api, ask, mac, answering: answered, deviceId, userId } = yield* openHostAgent(true);
       const answering = Effect.andThen(macSeenNow(deviceId), answered);
@@ -924,7 +847,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       yield* answeredUntilDone(openedOn(api, ask), answering);
       yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
       yield* macSeenNow(deviceId);
-      mac.silentOn.add(SANDBOX_REQUEST_KIND.PAUSE);
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.STOP);
       const now = yield* Clock.currentTimeMillis;
 
       const sweeping = yield* Effect.forkChild(
@@ -935,11 +858,58 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         ),
       );
 
-      const pauseWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
-        waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.PAUSE),
+      const putAwayWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
+        waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
       );
 
-      while (!(yield* pauseWaiting)) {
+      while (!(yield* putAwayWaiting)) {
+        yield* answering;
+        yield* TestClock.adjust(DEVICE_POLL);
+      }
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.STOP);
+
+      while (sweeping.pollUnsafe() === undefined) {
+        yield* answering;
+        yield* TestClock.adjust(DEVICE_POLL);
+      }
+
+      const row = yield* hostSandboxNamed(ask.label);
+
+      assert.ok(mac.seen.every((each) => each.kind !== SANDBOX_REQUEST_KIND.STOP));
+      assert.equal(mac.vms.get(ask.label), SANDBOX_VM_STATE.RUNNING);
+      assert.equal(
+        Option.map(row, (each) => each.desiredState).pipe(Option.getOrUndefined),
+        HOST_SANDBOX_STATE.RUNNING,
+      );
+    }),
+  );
+
+  it.effect("hands an idle VM's claim back when the sweep is cut off waiting on its Mac", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId, userId } = yield* openHostAgent(true);
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.STOP);
+      const now = yield* Clock.currentTimeMillis;
+
+      const sweeping = yield* Effect.forkChild(
+        Effect.provideService(
+          stopIdleHostSandboxes(now),
+          SandboxRegistry,
+          sandboxRegistryOver(api),
+        ),
+      );
+
+      const stopWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
+        waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
+      );
+
+      while (!(yield* stopWaiting)) {
         yield* answering;
         yield* TestClock.adjust(DEVICE_POLL);
       }
@@ -954,6 +924,47 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
+  it.effect(
+    "hands idle VM stops to after-response so a silent Mac does not hold up the sweep",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
+        const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+        yield* answeredUntilDone(openedOn(api, ask), answering);
+        yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+        yield* macSeenNow(deviceId);
+        mac.silentOn.add(SANDBOX_REQUEST_KIND.STOP);
+
+        const now = yield* Clock.currentTimeMillis;
+        const after = keptAfterResponse();
+
+        const claimedCount = yield* stopIdleHostSandboxes(now).pipe(
+          Effect.provideService(SandboxRegistry, sandboxRegistryOver(api)),
+          Effect.provide(after.layer),
+        );
+
+        expect(claimedCount).toBe(1);
+
+        const claimed = yield* hostSandboxNamed(ask.label);
+        expect(Option.map(claimed, (each) => each.desiredState)).toEqual(
+          Option.some(HOST_SANDBOX_STATE.STOPPED),
+        );
+
+        const stopping = yield* Effect.forkChild(after.run);
+
+        while (stopping.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.seconds(5));
+        }
+
+        yield* Fiber.join(stopping);
+        const reopened = yield* hostSandboxNamed(ask.label);
+        expect(Option.map(reopened, (each) => each.desiredState)).toEqual(
+          Option.some(HOST_SANDBOX_STATE.RUNNING),
+        );
+      }),
+  );
+
   it.effect("queues no stop for the run a wake began after the sweep's claim", () =>
     Effect.gen(function* () {
       const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
@@ -966,7 +977,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       const claimedRun = yield* hostSandboxNamed(ask.label);
       yield* claimIdleHostSandbox(ask.label, new Date(now - Duration.toMillis(HOST_SANDBOX_IDLE)));
 
-      mac.silentOn.add(SANDBOX_REQUEST_KIND.RESUME);
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.START);
       const waking = yield* Effect.forkChild(api.getOrCreate(ask));
       yield* answering;
       yield* TestClock.adjust(DEVICE_POLL);
@@ -976,7 +987,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       );
 
       yield* answeredUntilDone(api.pause({ name: ask.label, running }), answering);
-      mac.silentOn.delete(SANDBOX_REQUEST_KIND.RESUME);
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.START);
 
       while (waking.pollUnsafe() === undefined) {
         yield* answering;
@@ -994,7 +1005,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
   );
 
   it.effect(
-    "keeps a VM's row running when a wake withdraws the sweep's pause and goes unanswered",
+    "keeps a VM's row running when a wake withdraws the sweep's stop and goes unanswered",
     () =>
       Effect.gen(function* () {
         const { api, ask, mac, answering: answered, deviceId, userId } = yield* openHostAgent(true);
@@ -1003,8 +1014,8 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         yield* answeredUntilDone(openedOn(api, ask), answering);
         yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
         yield* macSeenNow(deviceId);
-        mac.silentOn.add(SANDBOX_REQUEST_KIND.PAUSE);
-        mac.silentOn.add(SANDBOX_REQUEST_KIND.RESUME);
+        mac.silentOn.add(SANDBOX_REQUEST_KIND.STOP);
+        mac.silentOn.add(SANDBOX_REQUEST_KIND.START);
         const now = yield* Clock.currentTimeMillis;
 
         const sweeping = yield* Effect.forkChild(
@@ -1015,11 +1026,11 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           ),
         );
 
-        const pauseWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
-          waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.PAUSE),
+        const stopWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
+          waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
         );
 
-        while (!(yield* pauseWaiting)) {
+        while (!(yield* stopWaiting)) {
           yield* answering;
           yield* TestClock.adjust(DEVICE_POLL);
         }
@@ -1033,7 +1044,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
 
         const row = yield* hostSandboxNamed(ask.label);
 
-        assert.ok(mac.seen.every((each) => each.kind !== SANDBOX_REQUEST_KIND.PAUSE));
+        assert.ok(mac.seen.every((each) => each.kind !== SANDBOX_REQUEST_KIND.STOP));
         assert.equal(mac.vms.get(ask.label), SANDBOX_VM_STATE.RUNNING);
         assert.equal(
           Option.map(row, (each) => each.desiredState).pipe(Option.getOrUndefined),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIST_SHOWS, listRead, listShows } from "./list-read-model.js";
+import { heldListShows, LIST_READ, LIST_SHOWS, listRead, listShows } from "./list-read-model.js";
 import { TASKS_READ } from "./tasks-view.js";
 
 describe("listShows", () => {
@@ -36,5 +36,40 @@ describe("listShows", () => {
     },
   ])("$case: $expected", ({ rows, view, expected }) => {
     expect(listShows(rows, listRead(view))).toBe(expected);
+  });
+});
+
+describe("heldListShows", () => {
+  it.each([
+    {
+      case: "rows before their view is held",
+      rows: true,
+      read: LIST_READ.READ,
+      held: false,
+      expected: LIST_SHOWS.READING,
+    },
+    {
+      case: "rows once their view is held",
+      rows: true,
+      read: LIST_READ.READING,
+      held: true,
+      expected: LIST_SHOWS.ROWS,
+    },
+    {
+      case: "a failed read before the view is held",
+      rows: false,
+      read: LIST_READ.FAILED,
+      held: false,
+      expected: LIST_SHOWS.FAILED,
+    },
+    {
+      case: "an empty listed account once held",
+      rows: false,
+      read: LIST_READ.READ,
+      held: true,
+      expected: LIST_SHOWS.EMPTY,
+    },
+  ])("$case: $expected", ({ rows, read, held, expected }) => {
+    expect(heldListShows(rows, read, held)).toBe(expected);
   });
 });

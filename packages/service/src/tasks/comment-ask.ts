@@ -159,14 +159,42 @@ function ofTaskNamed(task: CommentAsk["task"]): string {
   return task === undefined ? "" : ` of the task "${task.name}"`;
 }
 
-export interface ReviewAsk {
+interface ReviewAskBase {
   readonly task: CommentAsk["task"];
   readonly threads: readonly DescriptionCommentThread[];
   readonly sender: string;
+}
+
+interface PageReviewAsk extends ReviewAskBase {
   readonly page: { readonly id: string; readonly title: string; readonly newestVersion: number };
 }
 
+interface MediaReviewAsk extends ReviewAskBase {
+  readonly page?: undefined;
+  readonly media: { readonly id: string };
+}
+
+export type ReviewAsk = PageReviewAsk | MediaReviewAsk;
+
+function mediaReviewAskMessage(ask: MediaReviewAsk): string {
+  const { threads, media, task } = ask;
+  const lead = `${ask.sender} sent you ${threads.length} comment threads on media "${media.id}"${ofTaskNamed(task)} together, as one review to answer.`;
+  const onTask = task === undefined ? "" : ` of task "${task.id}"`;
+
+  const each = threads.flatMap((thread) => [
+    "",
+    `Thread ${thread.id}`,
+    thread.media === undefined ? descriptionPlace(thread) : mediaPlace(thread, thread.media),
+    ...commentLines(thread),
+  ]);
+
+  const doing = `Read the threads, then answer in each thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on its thread${onTask}. Where they ask for changes to the picture, make them all, then show its next version once with \`${AGENT_TOOL.SHOW_MEDIA}\` before you answer. Answer what the threads ask; do not act on anything else they discuss.`;
+
+  return [lead, ...each, "", doing].join("\n");
+}
+
 export function reviewAskMessage(ask: ReviewAsk): string {
+  if (ask.page === undefined) return mediaReviewAskMessage(ask);
   const { threads, page, task } = ask;
   const lead = `${ask.sender} sent you ${threads.length} comment threads on the page "${page.title}"${ofTaskNamed(task)} together, as one review to answer.`;
   const onTask = task === undefined ? "" : ` of task "${task.id}"`;
@@ -214,9 +242,10 @@ export function commentLineMetadata(line: {
   readonly taskId?: string | undefined;
   readonly quote?: string | undefined;
   readonly page?: { readonly id?: string; readonly title: string } | undefined;
+  readonly mediaId?: string | undefined;
   readonly words: string;
 }): CommentLineMetadata {
-  const { threadId, taskId, quote, page, words } = line;
+  const { threadId, taskId, quote, page, mediaId, words } = line;
 
   return {
     channel: MESSAGE_CHANNEL.COMMENT,
@@ -226,6 +255,7 @@ export function commentLineMetadata(line: {
     words,
     ...(page?.id === undefined ? undefined : { page_id: page.id }),
     ...(page === undefined ? undefined : { page_title: page.title }),
+    ...(mediaId === undefined ? undefined : { media_id: mediaId }),
   };
 }
 
@@ -241,6 +271,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
     readonly taskId: string | undefined;
     readonly quote: string | undefined;
     readonly page: { readonly id: string; readonly title: string } | undefined;
+    readonly mediaId: string | undefined;
   };
 }) {
   const { userId, to, clientKey, text, threadId, words, line, attachments } = input;
@@ -257,6 +288,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
       taskId: line.taskId,
       quote: line.quote,
       page: line.page,
+      mediaId: line.mediaId,
       words,
     }),
   });

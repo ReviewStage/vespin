@@ -6,10 +6,12 @@ import {
   type FileChip,
   sizeLabel,
 } from "@repo/features/attachment-model";
+import { unreadOpenThreads } from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import type { CommentHolder } from "@repo/features/link-grammar";
 import { diagramAlt } from "@repo/features/mermaid-diagram";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SHORTCUT_KEY, type ShortcutChord } from "@repo/settings/shortcuts";
@@ -21,6 +23,7 @@ import {
   ButtonLink,
   CloseIcon,
   CopyButton,
+  CornerCount,
   DIALOG_SIZE,
   DIALOG_VEIL,
   Dialog,
@@ -67,7 +70,16 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { DIAGRAM_REFUSED_LINE, PDF_REFUSED_LINE, useSideBundles } from "../bundle-loader.js";
 import {
   copyImageThroughShell,
@@ -76,14 +88,24 @@ import {
   useImageCopyToast,
 } from "../copy-feedback.js";
 import type { MenuAction } from "../desktop/action-menu.js";
-import { MEDIA_COMMENT_LAYER, MEDIA_COMMENTS } from "../desktop/pages-on-demand.js";
+import {
+  MEDIA_COMMENT_LAYER,
+  MEDIA_COMMENTS,
+  MEDIA_REVIEW_PRESS,
+} from "../desktop/pages-on-demand.js";
 import { PhoneHead, PlaceMore } from "../desktop/phone-head.js";
 import { useAppearance, useDrawing } from "../diagram-drawing.js";
 import { failureShown } from "../failure-report.js";
+import { useMemberDirectory } from "../member-directory.js";
 import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { keptFlag, keptKey, useKept } from "../use-kept.js";
-import { COMMENTS_FILTER, type CommentsFilter } from "./comment-focus.js";
+import {
+  COMMENTS_FILTER,
+  type CommentsFilter,
+  unreadComments,
+  unreadLabel,
+} from "./comment-focus.js";
 import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
 import type { PendingMediaComment } from "./description-comments.js";
 import { FileTypeIcon } from "./file-type-icon.js";
@@ -91,7 +113,13 @@ import { useRecountMediaComments } from "./media-comment-counts.js";
 import {
   type MediaCommentsContextValue,
   useMediaCommentsContext,
+  usePictureCommentHolder,
 } from "./media-comments-context.js";
+import {
+  type PictureCommentAsk,
+  settlePictureComment,
+  usePictureCommentAsk,
+} from "./page-section-ask.js";
 import { useDescriptionComments } from "./use-description-comments.js";
 import { linkPressOf } from "./use-open-link.js";
 import { WholeFile, type WholeFileNote } from "./whole-file.js";
@@ -396,6 +424,7 @@ interface ViewerMediaComments {
   readonly onStopPick: () => void;
   readonly onStarted: (threadId: string) => void;
   readonly onCancel: () => void;
+  readonly reviewing: boolean;
 }
 
 const NO_COMMENT_TIMES: readonly number[] = [];
@@ -485,6 +514,7 @@ function ViewerVideo({
             onStopPick={mediaComments.onStopPick}
             onStarted={mediaComments.onStarted}
             onCancel={mediaComments.onCancel}
+            review={mediaComments.reviewing ? { fileName: file.name } : undefined}
             onSeek={(ms) => {
               player.current?.pause();
               seek(ms);
@@ -616,6 +646,7 @@ function AttachmentBody({
             onStopPick={mediaComments.onStopPick}
             onStarted={mediaComments.onStarted}
             onCancel={mediaComments.onCancel}
+            review={mediaComments.reviewing ? { fileName: file.name } : undefined}
           />
         )}
       </div>
@@ -741,6 +772,8 @@ export function AttachmentViewer({
   note,
   opening = IMAGE_OPENING.FITTED,
   withComments = false,
+  reviews = false,
+  commentHolder,
 }: {
   files: readonly FileChip[];
   at: number;
@@ -750,6 +783,8 @@ export function AttachmentViewer({
   note?: React.ReactNode;
   opening?: ImageOpening;
   withComments?: boolean;
+  reviews?: boolean;
+  commentHolder?: CommentHolder | undefined;
 }): React.JSX.Element | null {
   const titleId = useId();
   const viewer = useRef<HTMLDivElement>(null);
@@ -803,13 +838,20 @@ export function AttachmentViewer({
     [commentable, mediaContext, mediaId],
   );
 
-  const commentsControl = useDescriptionComments(commentsSubject, true);
+  const heldBy = usePictureCommentHolder();
+  const commentsControl = useDescriptionComments(commentsSubject, true, commentHolder ?? heldBy);
   const recountComments = useRecountMediaComments();
+  const { readerId } = useMemberDirectory();
   const openComments = commentsControl?.threads.filter(openThread).length;
+
+  const unreadOpen =
+    commentsControl === undefined || readerId === undefined
+      ? undefined
+      : unreadOpenThreads(commentsControl.threads, readerId);
 
   useEffect(() => {
     if (openComments !== undefined) recountComments();
-  }, [openComments, recountComments]);
+  }, [openComments, unreadOpen, recountComments]);
 
   const [selecting, setSelecting] = useState(withComments);
   const resetFor = useRef({ at, mediaId });
@@ -823,7 +865,28 @@ export function AttachmentViewer({
     setPointedThreadId(undefined);
   }, [at, mediaId]);
 
-  if (selecting && commentsControl?.read === true) {
+  const commentAsk = usePictureCommentAsk(commentable ? mediaId : undefined);
+  const askedThread = commentsControl?.threads.find((thread) => thread.id === commentAsk?.threadId);
+  const [heardAsk, setHeardAsk] = useState<PictureCommentAsk | undefined>(undefined);
+
+  if (commentAsk !== undefined && askedThread !== undefined && heardAsk !== commentAsk) {
+    setHeardAsk(commentAsk);
+    setSelecting(false);
+    setCommenting(false);
+    setPending(undefined);
+    setCommentsFilter(openThread(askedThread) ? COMMENTS_FILTER.OPEN : COMMENTS_FILTER.RESOLVED);
+    setOpenThreadId(askedThread.id);
+  }
+
+  const showsColumn = useEffectEvent(() => changeCommentsOpen(() => true));
+
+  useEffect(() => {
+    if (heardAsk === undefined) return;
+    showsColumn();
+    settlePictureComment(heardAsk);
+  }, [heardAsk]);
+
+  if (selecting && commentsControl?.read === true && askedThread === undefined) {
     setSelecting(false);
 
     const [first] = commentsControl.threads
@@ -930,8 +993,14 @@ export function AttachmentViewer({
             setOpenThreadId(threadId);
           },
           onCancel: () => setPending(undefined),
+          reviewing: reviews && !phone,
         }
       : undefined;
+
+  const unreadThreads =
+    mediaComments === undefined
+      ? 0
+      : unreadComments(mediaComments.control.threads, mediaComments.doors.me);
 
   const hug = !phone && video && file.comparison === undefined && !commentsOpen;
 
@@ -1024,14 +1093,19 @@ export function AttachmentViewer({
                               icon={<MessageSquarePlusIcon aria-hidden="true" />}
                             />
                             <HeaderButton
-                              label={
+                              label={unreadLabel(
                                 commentsOpen
                                   ? VIEWER_LABEL.HIDE_COMMENTS
-                                  : VIEWER_LABEL.SHOW_COMMENTS
-                              }
+                                  : VIEWER_LABEL.SHOW_COMMENTS,
+                                unreadThreads,
+                              )}
                               expanded={commentsOpen}
                               onClick={toggleComments}
-                              icon={<MessageSquareTextIcon aria-hidden="true" />}
+                              icon={
+                                <CornerCount count={unreadThreads}>
+                                  <MessageSquareTextIcon aria-hidden="true" />
+                                </CornerCount>
+                              }
                             />
                           </>
                         )}
@@ -1126,6 +1200,13 @@ export function AttachmentViewer({
                   )}
                   {mediaComments === undefined ? null : (
                     <>
+                      {mediaComments.reviewing ? (
+                        <MEDIA_REVIEW_PRESS
+                          control={mediaComments.control}
+                          mediaId={mediaComments.mediaId}
+                          fileName={file.name}
+                        />
+                      ) : null}
                       <HeaderButton
                         label={VIEWER_LABEL.COMMENT}
                         pressed={commenting}
@@ -1133,12 +1214,17 @@ export function AttachmentViewer({
                         icon={<MessageSquarePlusIcon aria-hidden="true" />}
                       />
                       <HeaderButton
-                        label={
-                          commentsOpen ? VIEWER_LABEL.HIDE_COMMENTS : VIEWER_LABEL.SHOW_COMMENTS
-                        }
+                        label={unreadLabel(
+                          commentsOpen ? VIEWER_LABEL.HIDE_COMMENTS : VIEWER_LABEL.SHOW_COMMENTS,
+                          unreadThreads,
+                        )}
                         expanded={commentsOpen}
                         onClick={toggleComments}
-                        icon={<MessageSquareTextIcon aria-hidden="true" />}
+                        icon={
+                          <CornerCount count={unreadThreads}>
+                            <MessageSquareTextIcon aria-hidden="true" />
+                          </CornerCount>
+                        }
                       />
                       <PlaceMore
                         thing={VIEWER_THING}
@@ -1197,6 +1283,7 @@ export function AttachmentViewer({
                       onFilter={setCommentsFilter}
                       onOpen={(thread) => setOpenThreadId(thread?.id)}
                       onPointed={setPointedThreadId}
+                      review={mediaComments.reviewing ? { fileName: file.name } : undefined}
                       onSeek={
                         video
                           ? (ms) => {

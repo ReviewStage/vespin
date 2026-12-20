@@ -1,4 +1,5 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
+import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import { INBOX_BOX_WORDS, sendPicksWords } from "@repo/features/inbox-ask-words";
 import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import {
@@ -13,13 +14,13 @@ import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
+  CHAT_ASK_SURFACE,
   type ChatAsk,
   type ChatThreadReplies,
   chatAskOf,
   chatAsksByMessage,
   chatSetAsideAsk,
   chatThreadAsk,
-  chatWordsSent,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
@@ -38,7 +39,6 @@ import {
   STATUS_TONE,
   useMinute,
 } from "@repo/ui";
-import { Equal } from "effect";
 import {
   createContext,
   type ReactNode,
@@ -51,7 +51,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
+import { useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -71,7 +71,7 @@ import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { SetupAskCard } from "./setup-card.js";
 import type { SkillSource } from "./skill-picker.js";
-import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
+import type { UnheardWords } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKeptThread } from "./use-inbox-items.js";
 import { useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
@@ -220,10 +220,13 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
 
 function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const asks = useContext(ManagerAsksContext);
+  const surface = useContext(AsksInThreadContext) ? CHAT_ASK_SURFACE.THREAD : CHAT_ASK_SURFACE.CHAT;
   const listed = asks?.byMessage.get(messageId);
   const settled = listed !== undefined && chatAskOf(listed, asks?.readerId) === undefined;
   const item = useKeptThread(settled ? listed : undefined);
-  const ask = item === undefined ? undefined : chatSetAsideAsk(inboxRowOf(item), item.thread);
+
+  const ask =
+    item === undefined ? undefined : chatSetAsideAsk(inboxRowOf(item), item.thread, surface);
 
   if (asks === undefined || item === undefined || ask === undefined) return null;
 
@@ -479,6 +482,7 @@ export type ThreadSender = (
   attachments: readonly AgentAttachment[],
   unheard: (went: UnheardWords) => void,
   showLinked?: true,
+  clearsDraft?: ComposerDraftClear,
 ) => void;
 
 function AskBox({
@@ -519,7 +523,7 @@ function AskBox({
         }
 
         const place = asked.placeOf(on);
-        writer.update(place, (was) => ({ ...was, text: "", attachments: [] }));
+        const clearsDraft = writer.sent(place, (was) => ({ ...was, text: "", attachments: [] }));
         inThread(
           message.text,
           message.attachments,
@@ -530,6 +534,7 @@ function AskBox({
               attachments: [...went.attachments, ...was.attachments],
             })),
           showLinked,
+          clearsDraft,
         );
         settled?.(true);
       },
@@ -554,41 +559,6 @@ function AskBox({
       />
     </InboxPictures>
   );
-}
-
-interface StandingBox {
-  readonly itemId: string | undefined;
-  readonly place: DraftPlace;
-}
-
-function chatBoxStanding(agent: AgentSummary, messages: readonly string[]): StandingBox {
-  return { itemId: undefined, place: agentDraftPlace(agent.taskId, agent.id, messages[0]) };
-}
-
-function carryWords(
-  writer: DraftWriter,
-  from: DraftPlace,
-  to: DraftPlace,
-  left: InboxItem | undefined,
-): void {
-  const moved = writer.heldAt((place) => Equal.equals(place, from));
-
-  if (moved === undefined || (moved.text === "" && moved.attachments.length === 0)) return;
-  const words = left !== undefined && chatWordsSent(left, moved.text) ? "" : moved.text;
-
-  writer.update(to, (was) => ({
-    ...was,
-    text: [was.text, words].filter((each) => each !== "").join("\n"),
-    attachments: [...was.attachments, ...moved.attachments],
-  }));
-
-  writer.update(from, (was) => ({ ...was, text: "", attachments: [] }));
-}
-
-function leftAsk(asks: ManagerAsks | undefined, itemId: string | undefined): InboxItem | undefined {
-  if (asks === undefined || itemId === undefined) return undefined;
-
-  return [...asks.byMessage.values()].find((item) => item.id === itemId);
 }
 
 export function ChatThreadBox({
@@ -624,21 +594,6 @@ export function ChatThreadBox({
     chosen: shown === undefined ? undefined : inboxRowOf(shown),
     active: false,
     marks,
-  });
-
-  const wanted: StandingBox =
-    asks === undefined || asking === undefined
-      ? chatBoxStanding(agent, messages)
-      : { itemId: asking.item.id, place: asks.inbox.placeOf(asking.item) };
-
-  const writer = useDraftWriter();
-  const standing = useRef<StandingBox>(chatBoxStanding(agent, messages));
-  useLayoutEffect(() => {
-    const was = standing.current;
-
-    if (was.itemId === wanted.itemId) return;
-    standing.current = wanted;
-    carryWords(writer, was.place, wanted.place, leftAsk(asks, was.itemId));
   });
 
   return (

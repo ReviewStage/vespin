@@ -18,6 +18,7 @@ import {
   descriptionFileDataUrlSchema,
 } from "./description-attachment-wire.js";
 import {
+  commentVersionsAnswerSchema,
   descriptionCommentActionRequestSchema,
   descriptionCommentMediaCountsAnswerSchema,
   descriptionCommentStartRequestSchema,
@@ -53,9 +54,7 @@ import {
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import {
   workspaceSlackBotAnswerSchema,
-  workspaceSlackBotChannelRequestSchema,
   workspaceSlackBotNotificationsRequestSchema,
-  workspaceSlackBotRepositoryRequestSchema,
 } from "./slack-bot-wire.js";
 import { TASK_SEARCH_QUERY_MAX_CHARS } from "./task-list-live.js";
 import { taskSectionsAnswerSchema, taskSectionWriteSchema } from "./task-section-wire.js";
@@ -881,17 +880,6 @@ export const tasksWorkspaceSlackBotNotificationsParamsSchema =
 export type TasksWorkspaceSlackBotNotificationsParams =
   typeof tasksWorkspaceSlackBotNotificationsParamsSchema.Type;
 
-export const tasksWorkspaceSlackBotRepositoryParamsSchema =
-  workspaceSlackBotRepositoryRequestSchema;
-
-export type TasksWorkspaceSlackBotRepositoryParams =
-  typeof tasksWorkspaceSlackBotRepositoryParamsSchema.Type;
-
-export const tasksWorkspaceSlackBotChannelParamsSchema = workspaceSlackBotChannelRequestSchema;
-
-export type TasksWorkspaceSlackBotChannelParams =
-  typeof tasksWorkspaceSlackBotChannelParamsSchema.Type;
-
 export const tasksWorkspaceMemberRemoveParamsSchema = workspaceMemberRemovalSchema;
 
 export type TasksWorkspaceMemberRemoveParams = typeof tasksWorkspaceMemberRemoveParamsSchema.Type;
@@ -1017,6 +1005,18 @@ export const tasksMediaCommentCountsAnswerSchema = EffectSchema.Union([
 ]);
 
 export type TasksMediaCommentCountsAnswer = typeof tasksMediaCommentCountsAnswerSchema.Type;
+
+export const tasksCommentVersionsParamsSchema = EffectSchema.Struct({
+  threadId: EffectSchema.NonEmptyString,
+  entryId: EffectSchema.NonEmptyString,
+});
+
+export const tasksCommentVersionsAnswerSchema = EffectSchema.Union([
+  commentVersionsAnswerSchema,
+  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
+]);
+
+export type TasksCommentVersionsAnswer = typeof tasksCommentVersionsAnswerSchema.Type;
 
 export const tasksCommentFileParamsSchema = EffectSchema.Struct({
   fileId: EffectSchema.NonEmptyString,

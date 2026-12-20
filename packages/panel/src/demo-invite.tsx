@@ -1,0 +1,38 @@
+import { DemoInviteDialog } from "@repo/ui";
+import { useSyncExternalStore } from "react";
+import { DEMO_WEB_PATH, selectDemoRun } from "./demo-run.js";
+import { useAppStateSlice } from "./use-app-state.js";
+
+const readers = new Set<() => void>();
+
+let invited = false;
+
+function told(next: boolean): void {
+  if (next === invited) return;
+  invited = next;
+
+  for (const reader of readers) reader();
+}
+
+function subscribe(reader: () => void): () => void {
+  readers.add(reader);
+
+  return () => readers.delete(reader);
+}
+
+export function inviteFromDemo(): void {
+  told(true);
+}
+
+export function useInDemo(): boolean {
+  return useAppStateSlice(selectDemoRun) === true;
+}
+
+export function DemoInvite(): React.JSX.Element | null {
+  const demo = useInDemo();
+  const open = useSyncExternalStore(subscribe, () => invited);
+
+  if (!demo) return null;
+
+  return <DemoInviteDialog open={open} webHref={DEMO_WEB_PATH} onDismiss={() => told(false)} />;
+}

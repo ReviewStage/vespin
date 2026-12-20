@@ -52,6 +52,7 @@ import { SELECT_BOX_PLACE, SelectBox } from "../selection/select-box.js";
 import { SwitchRoom } from "../switch/switch.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import {
+  PlacedItem,
   reachInRun,
   VIRTUAL_ROWS_ANCHOR,
   type VirtualRowMeasurements,
@@ -76,6 +77,7 @@ export type ListRowCurrent = (typeof LIST_ROW_CURRENT)[keyof typeof LIST_ROW_CUR
 export const LIST_ROW_CURRENT_LOOK = {
   SHEET: "sheet",
   TINT: "tint",
+  FILL: "fill",
 } as const;
 
 export type ListRowCurrentLook = (typeof LIST_ROW_CURRENT_LOOK)[keyof typeof LIST_ROW_CURRENT_LOOK];
@@ -1000,8 +1002,8 @@ export function ListRow({
           aria-labelledby={titleId}
           className="ui-list-row-actions row-1 flex items-center gap-ui-4"
         >
-          {actions}
           {chord}
+          {actions}
         </div>
       ) : chord === null ? null : (
         <div className="ui-list-row-actions row-1 flex items-center gap-ui-4">{chord}</div>
@@ -1018,7 +1020,7 @@ export function ListRow({
     </>
   );
 
-  const { ref: placeRef, ...placed } = place ?? {};
+  const { ref: placeRef, motion, ...placed } = place ?? {};
   const opens = onPress !== undefined;
 
   const itemRef = useCallback(
@@ -1034,9 +1036,10 @@ export function ListRow({
 
   return (
     <>
-      <li
+      <PlacedItem
         id={id}
         {...placed}
+        motion={motion}
         {...nestedItem(depth, nest)}
         ref={place === undefined ? (onPress ? undefined : ref) : itemRef}
         className={ROW_CLASS}
@@ -1076,7 +1079,7 @@ export function ListRow({
         {boxed === undefined || selectKey === undefined ? null : (
           <SelectBox selectKey={selectKey} place={SELECT_BOX_PLACE.UNREAD_GUTTER} />
         )}
-      </li>
+      </PlacedItem>
       {rowMenu.popup}
     </>
   );

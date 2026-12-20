@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
+import { readConversationPictureHashes } from "@repo/database/models/conversation-pictures";
 import {
   editManagerSaid,
   MANAGER_SAID_EDIT,
@@ -18,23 +19,45 @@ import {
 } from "@repo/database/models/manager-chat-reactions";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  closedPictureDestinations,
+  trimmedWithoutPictures,
+} from "@repo/features/inbox-attachment-link";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type { WireRecord } from "@repo/wire";
+import { sha256Hex, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { type ChatAnswer, readChatAnswers } from "../../inbox/inbox-store.js";
+import {
+  type ChatAnswer,
+  type InboxBodyPicture,
+  readChatAnswers,
+} from "../../inbox/inbox-store.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
-import { editChatReplyInSlack, mirrorChatReactionToSlack } from "../../slack/slack-chat-mirror.js";
+import {
+  editChatReplyInSlack,
+  managerWordsNamed,
+  mirrorChatReactionToSlack,
+} from "../../slack/slack-chat-mirror.js";
+import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
+import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { reactionNamed } from "../reaction-emoji.js";
+import { bodyFiles, type EmbedTerms, unclosedEmbedRefusal } from "./inbox.js";
+import type { InboxSandboxDoor } from "./inbox-image.js";
 import { chatAnswerWords } from "./manager-chat-line.js";
+import { posterOf } from "./send-to-user-tool.js";
 
 const EDIT_CHAT_CHARS = 8_000;
 
 const SLACK_EDITED = "Also edited in the Slack thread it was posted to.";
+
+const PICTURES_KEPT =
+  "The message already shows the pictures your embeds name, so they stay as sent and their embeds were left out of its words.";
+
+const EDIT_EMBEDS: EmbedTerms = { lead: "Not edited:", pdf: false };
 
 const CHAT_LIMIT = {
   DEFAULT: 20,
@@ -73,6 +96,9 @@ const CHAT_REFUSAL = {
   NOT_YOURS: "Not edited: that message is not yours; you edit only your own messages.",
   GROWING: "Not edited: that message is still being written; try again once it is done.",
   SPOKEN: `Not edited: that message is a line spoken on a voice call, which stays as it was said; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
+  NEW_EMBEDS: (destinations: readonly string[]) =>
+    `Not edited: an edit changes only a message's words, and its pictures stay as sent, so text embeds no picture the message does not already show. ` +
+    `Take out the embed of ${destinations.join(", ")} and call again; to show another picture, send it in a new ${AGENT_TOOL.SEND_TO_USER} message.`,
 } as const;
 
 const LIMIT = Schema.optionalKey(
@@ -171,7 +197,7 @@ const EDIT_CHAT_INPUT = Schema.Struct({
   ),
   text: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(EDIT_CHAT_CHARS)),
-    "The message's new words in Markdown, replacing its old words whole.",
+    "The message's new words in Markdown, replacing its old words whole. Its pictures stay as sent: an embed of one it already shows is left out of its words, and an embed of any other picture is refused.",
   ),
 });
 
@@ -251,6 +277,22 @@ function reactionsShown(given: readonly ManagerChatReactionGiven[] | undefined) 
   };
 }
 
+function mediaShown(message: ManagerChatMessage) {
+  const media = message.attachments.flatMap((attachment) =>
+    "id" in attachment
+      ? [
+          {
+            id: attachment.id,
+            type: attachment.mediaType,
+            ...(attachment.caption === undefined ? undefined : { caption: attachment.caption }),
+          },
+        ]
+      : [],
+  );
+
+  return media.length === 0 ? undefined : { media };
+}
+
 function shown(
   message: ManagerChatMessage,
   format: string | undefined,
@@ -266,6 +308,7 @@ function shown(
     from,
     ...(answer === undefined ? undefined : { answer }),
     text: message.text,
+    ...mediaShown(message),
     ...thread,
     ...(message.editedAt === null ? undefined : { edited: true }),
     ...reactionsShown(reactions),
@@ -586,23 +629,95 @@ export function runReactChat(
   );
 }
 
+function addedEmbeds(was: string, text: string): readonly string[] {
+  const held = new Set(closedPictureDestinations(was));
+
+  return closedPictureDestinations(text).filter((destination) => !held.has(destination));
+}
+
+function hashOf(file: InboxBodyPicture): string {
+  return "landed" in file ? file.landed.sha256 : sha256Hex(file.bytes);
+}
+
+interface EditWords {
+  readonly text: string;
+  readonly kept: boolean;
+}
+
+function editWords(
+  manager: Agent,
+  message: ManagerChatMessage,
+  text: string,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<
+  Result.Result<EditWords, string>,
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices
+> {
+  const unclosed = unclosedEmbedRefusal(EDIT_EMBEDS.lead, text);
+
+  if (unclosed !== undefined) return Effect.succeed(Result.fail(unclosed));
+
+  const added = addedEmbeds(message.text, text);
+
+  if (added.length === 0) return Effect.succeed(Result.succeed({ text, kept: false }));
+
+  return Effect.gen(function* () {
+    const embeds = added.map((destination) => `![](<${destination}>)`).join("\n");
+    const named = yield* bodyFiles(posterOf(manager), embeds, sandbox, EDIT_EMBEDS);
+
+    if (Result.isFailure(named)) return Result.fail(named.failure);
+
+    const shown = yield* readConversationPictureHashes(
+      manager.conversationId,
+      message.attachments.flatMap((attachment) => ("id" in attachment ? [attachment.id] : [])),
+    );
+
+    const kept = new Set(
+      named.success.files.flatMap((file) => (shown.has(hashOf(file)) ? [file.path] : [])),
+    );
+
+    const unshown = added.filter((destination) => !kept.has(destination));
+
+    if (unshown.length > 0) return Result.fail(CHAT_REFUSAL.NEW_EMBEDS(unshown));
+
+    return Result.succeed({
+      text: trimmedWithoutPictures(text, (destination) => kept.has(destination)).text,
+      kept: true,
+    });
+  }).pipe(withAttachmentUploads);
+}
+
 export function runEditChat(
   call: AgentCall,
   input: UnparsedWireValue,
+  sandbox: InboxSandboxDoor,
 ): Effect.Effect<WireRecord, never, DatabaseServices | SlackBot> {
   return readChatWith(call, input, Schema.decodeUnknownResult(EDIT_CHAT_INPUT), (owner, edit) =>
     Effect.gen(function* () {
+      const standing = yield* readManagerChatMessage(owner.userId, owner.agentId, edit.message_id);
+
+      const words = Option.isSome(standing)
+        ? yield* editWords(owner.manager, standing.value, edit.text, sandbox)
+        : Result.succeed({ text: edit.text, kept: false });
+
+      if (Result.isFailure(words)) return agentToolRejected(words.failure);
+
       const outcome = yield* editManagerSaid({
         userId: owner.userId,
         managerId: owner.agentId,
         messageId: edit.message_id,
-        text: edit.text,
+        text: yield* managerWordsNamed(owner.manager, words.success.text),
         now: yield* DateTime.nowAsDate,
       });
 
       switch (outcome.status) {
         case MANAGER_SAID_EDIT.EDITED: {
-          const answer = { status: ACTION_RESULT_STATUS.ACCEPTED, message_id: outcome.message.id };
+          const answer: WireRecord = {
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+            message_id: outcome.message.id,
+            ...(words.success.kept ? { note: PICTURES_KEPT } : undefined),
+          };
 
           const inSlack = yield* editChatReplyInSlack(
             owner.manager,

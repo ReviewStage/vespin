@@ -62,7 +62,7 @@ import {
   type ManagerChatThreadSummary,
 } from "./manager-chat-live.js";
 
-const CHAT_MESSAGE_ID = /^[0-9a-f]{8}$/u;
+export const CHAT_MESSAGE_ID = /^[0-9a-f]{8}$/u;
 
 export const CHAT_ASK = {
   READER: "reader",
@@ -89,6 +89,7 @@ export interface ChatAskQuiet {
   readonly said: SettledSaid;
   readonly why: string | undefined;
   readonly note: InboxMessage | undefined;
+  readonly noteChatId?: string | undefined;
   readonly at: number;
   readonly replacement?: ChatAskReplacement | undefined;
 }
@@ -187,6 +188,7 @@ export function chatThreadAsk<Item extends Omit<InboxItem, "thread">>(
             said: SETTLED_SAID.WITHDREW,
             why: withdrawnWhy(line.reason),
             note: line.note,
+            noteChatId: line.noteChatId,
             at,
           },
         ];
@@ -253,8 +255,6 @@ interface ChatLaidMessage {
   readonly clientKey?: string | null;
   readonly inboxMessageId?: string | null;
   readonly answers?: InboxAnswers | null;
-  readonly authorKind?: ManagerChatAuthor;
-  readonly text?: string;
 }
 
 interface ChatLineAsks<Item> {
@@ -281,7 +281,7 @@ function chatLineAsks<Item>(asks: readonly ChatThreadAsk<Item>[]): ChatLineAsks<
     byWithdraw: new Map(
       asks.flatMap((asked) =>
         (asked.quiet ?? []).flatMap((quiet) =>
-          quiet.note === undefined ? [] : [[quiet.note.id, quiet] as const],
+          quiet.noteChatId === undefined ? [] : [[quiet.noteChatId, quiet] as const],
         ),
       ),
     ),
@@ -291,11 +291,10 @@ function chatLineAsks<Item>(asks: readonly ChatThreadAsk<Item>[]): ChatLineAsks<
 function chatLineOf<Message extends ChatLaidMessage, Item>(
   message: Message,
   lineAsks: ChatLineAsks<Item>,
-  withdrawRows: ReadonlyMap<string, ChatAskQuiet>,
 ): ChatThreadLine<Message, Item> {
-  const kept = withdrawRows.get(message.id);
+  const withdraw = lineAsks.byWithdraw.get(message.id);
 
-  if (kept !== undefined) return { kind: CHAT_THREAD_LINE.CHAT, message, withdraw: kept };
+  if (withdraw !== undefined) return { kind: CHAT_THREAD_LINE.CHAT, message, withdraw };
   const noted = message.inboxMessageId ?? undefined;
   const resolved = noted === undefined ? undefined : lineAsks.byNote.get(noted);
 
@@ -308,9 +307,6 @@ function chatLineOf<Message extends ChatLaidMessage, Item>(
     };
   }
 
-  const withdraw = noted === undefined ? undefined : lineAsks.byWithdraw.get(noted);
-
-  if (withdraw !== undefined) return { kind: CHAT_THREAD_LINE.CHAT, message, withdraw };
   const answers = message.answers ?? undefined;
   const asked = answers === undefined ? undefined : lineAsks.byMessage.get(answers.ask);
 
@@ -373,53 +369,6 @@ function answersSetup(message: InboxMessage, thread: readonly InboxMessage[]): b
   );
 }
 
-function withdrawRowsOf<Message extends ChatLaidMessage, Item extends Pick<InboxItem, "key">>(
-  messages: readonly Message[],
-  asks: readonly ChatThreadAsk<Item>[],
-  at: ReadonlyMap<string, number>,
-  drawnNotes: ReadonlySet<string>,
-): ReadonlyMap<string, ChatAskQuiet> {
-  const rows = new Map<string, ChatAskQuiet>();
-
-  const known = new Set(
-    asks.flatMap(({ resolves, quiet }) => [
-      ...resolves.flatMap(({ note }) => (note === undefined ? [] : [note.id])),
-      ...(quiet ?? []).flatMap(({ note }) => (note === undefined ? [] : [note.id])),
-    ]),
-  );
-
-  for (const { item, quiet } of asks) {
-    const asked = chatAskMessage(item);
-    const floor = asked === undefined ? undefined : at.get(asked);
-
-    if (floor === undefined) continue;
-
-    for (const event of quiet ?? []) {
-      if (event.kind !== CHAT_ASK_QUIET.WITHDRAWN || event.why === undefined) continue;
-
-      if (event.note !== undefined && drawnNotes.has(event.note.id)) continue;
-
-      const row = messages.find((message, index) => {
-        const noted = message.inboxMessageId ?? undefined;
-
-        return (
-          index > floor &&
-          !rows.has(message.id) &&
-          message.authorKind === MANAGER_CHAT_AUTHOR.AGENT &&
-          noted !== undefined &&
-          !known.has(noted) &&
-          (message.answers ?? undefined) === undefined &&
-          message.text === event.why
-        );
-      });
-
-      if (row !== undefined) rows.set(row.id, event);
-    }
-  }
-
-  return rows;
-}
-
 function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<InboxItem, "key">>(
   messages: readonly Message[],
   asks: readonly ChatThreadAsk<Item>[],
@@ -429,8 +378,6 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
   const at = new Map(messages.map((message, index) => [message.id, index] as const));
   const twins = chatTwinsOf(held);
   const drawnNotes = new Set(messages.flatMap((row) => row.inboxMessageId ?? []));
-  const withdrawRows = withdrawRowsOf(messages, asks, at, drawnNotes);
-  const keptWithdraws = new Set(withdrawRows.values());
 
   const laid = asks.flatMap(
     ({ item, thread, resolves, quiet }): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] => {
@@ -480,7 +427,8 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
 
       const quieted = (withQuiet ? (quiet ?? []) : []).flatMap(
         (event): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] =>
-          (event.note !== undefined && drawnNotes.has(event.note.id)) || keptWithdraws.has(event)
+          (event.note !== undefined && drawnNotes.has(event.note.id)) ||
+          (event.noteChatId !== undefined && at.has(event.noteChatId))
             ? []
             : [
                 {
@@ -508,7 +456,7 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
   return [
     ...inboxAfter(-1),
     ...messages.flatMap((message, index): ChatThreadLineWithQuiet<Message, Item>[] => [
-      chatLineOf(message, lineAsks, withdrawRows),
+      chatLineOf(message, lineAsks),
       ...inboxAfter(index),
     ]),
   ];
@@ -935,14 +883,10 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
     repliers.push(replier);
   }
 
-  const withdrawn = asks.flatMap(({ quiet }) =>
-    (quiet ?? []).flatMap((event) => (event.note === undefined ? [] : [event.at])),
-  );
-
-  const latest = [...(summary.lastAt === null ? [] : [summary.lastAt]), ...times, ...withdrawn];
+  const latest = [...(summary.lastAt === null ? [] : [summary.lastAt]), ...times];
 
   return {
-    count: summary.count + lines.length + withdrawn.length,
+    count: summary.count + lines.length,
     lastAt: latest.length === 0 ? undefined : Math.max(...latest),
     repliers,
   };
@@ -956,6 +900,10 @@ export function chatWordsSent(left: InboxItem, words: string): boolean {
   return inboxRowThread(inboxRowOf(left).digest, left.thread).some(
     (message) => message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.text.trim() === said,
   );
+}
+
+export function leftAskWords(left: InboxItem, words: string): string {
+  return left.status !== INBOX_STATUS.OPEN && chatWordsSent(left, words) ? "" : words;
 }
 
 export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAsk | undefined {
@@ -983,11 +931,21 @@ function latestAskHeld(
   return asked === undefined ? undefined : held(thread).get(asked.id);
 }
 
+export const CHAT_ASK_SURFACE = {
+  CHAT: "chat",
+  THREAD: "thread",
+} as const;
+
+export type ChatAskSurface = (typeof CHAT_ASK_SURFACE)[keyof typeof CHAT_ASK_SURFACE];
+
 export function chatSetAsideAsk(
   row: InboxRow,
   kept: readonly InboxMessage[] | undefined,
+  surface: ChatAskSurface,
 ): InboxKnownAsk | undefined {
-  return latestAskHeld(row, kept, inboxSetAsideAsks);
+  return surface === CHAT_ASK_SURFACE.THREAD
+    ? latestAskHeld(row, kept, inboxSetAsideAsks)
+    : undefined;
 }
 
 export interface ChatAskSeed {

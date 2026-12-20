@@ -36,11 +36,17 @@ import { SlackApp, slackAppService } from "./slack-app.js";
 import {
   SlackBot,
   SlackBotFailure,
+  SlackFileFailure,
   type SlackWebApi,
   slackBotFromEnvironment,
   slackBotOver,
 } from "./slack-bot.js";
-import { disconnectSlackBot, readSlackBot, updateSlackBot } from "./slack-bot-operations.js";
+import {
+  changeSlackChannel,
+  disconnectSlackBot,
+  readSlackBot,
+  setSlackDefaultRepository,
+} from "./slack-bot-operations.js";
 
 const KNOWN_EMAIL = "known@app.test";
 const POSTED = { channel: "D0001", ts: "1700000000.000100" };
@@ -333,7 +339,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
     },
   );
 
-  it.effect("moves or disconnects the bot for an owner alone, never a member or a stranger", () =>
+  it.effect("disconnects the bot for an owner alone, never a member or a stranger", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount(`${randomUUID()}@app.test`);
       const teammate = yield* openAccount(`${randomUUID()}@app.test`);
@@ -347,13 +353,11 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         userId: owner,
       });
       const before = yield* readSlackBot(owner, workspace);
-      const moved = { channel: { channelId: "C0001", member: true } };
 
       for (const [userId, error] of [
         [teammate, HOSTED_API_ERROR.NOT_PERMITTED],
         [stranger, HOSTED_API_ERROR.NOT_FOUND],
       ] as const) {
-        assert.deepEqual(yield* Effect.flip(updateSlackBot(userId, workspace, moved)), { error });
         assert.deepEqual(yield* Effect.flip(disconnectSlackBot(userId, workspace)), { error });
       }
 
@@ -363,6 +367,88 @@ it.layer(getTestDB())("the Slack bot", (it) => {
       Effect.provideService(SlackApp, slackAppService(undefined, [])),
       Effect.provide(NO_GITHUB),
     ),
+  );
+
+  it.effect(
+    "answers an owner an empty channel list and takes a released client's channel or default repository change as no change",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount(`${randomUUID()}@app.test`);
+        const workspace = yield* openWorkspace(owner);
+        yield* linkSlackInstallation({
+          organizationId: workspace,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+        const before = yield* readSlackBot(owner, workspace);
+
+        assert.deepEqual(before.channels, []);
+        assert.deepEqual(yield* changeSlackChannel(owner, workspace), before);
+        assert.deepEqual(yield* setSlackDefaultRepository(owner, workspace), before);
+        assert.deepEqual(yield* readSlackBot(owner, workspace), before);
+      }).pipe(
+        Effect.provideService(SlackBot, slackBotOver(fakeSlack)),
+        Effect.provideService(SlackApp, slackAppService(undefined, [])),
+        Effect.provide(NO_GITHUB),
+      ),
+  );
+
+  it.effect(
+    "hands a call Slack refuses to its caller with Slack's code, and posts a message whose file Slack would not take saying so",
+    () => {
+      const posted: Readonly<Record<string, string>>[] = [];
+
+      const slack: SlackWebApi = (method, args) => {
+        if (method === "chat.postMessage" && args.channel === "C0001") {
+          posted.push(args);
+
+          return Effect.succeed({ ok: true, channel: "C0001", ts: POSTED.ts });
+        }
+
+        return Effect.fail(new SlackBotFailure({ method, code: "ratelimited" }));
+      };
+
+      const transfer = {
+        ...slackFileTransferFake(),
+        read: () => Effect.fail(new SlackFileFailure()),
+      };
+
+      return Effect.gen(function* () {
+        const bot = yield* slackBotOver(slack, transfer).forWorkspace(randomUUID());
+
+        const refused = yield* Effect.all([
+          Effect.flip(bot.post("C0002", CONTENT)),
+          Effect.flip(bot.permalink("C0001", "1.0")),
+          Effect.flip(bot.userName("U0001")),
+          Effect.flip(bot.channels),
+          Effect.flip(bot.message("C0001", "1.0")),
+        ]);
+
+        expect(refused.map((failure) => failure.message)).toEqual([
+          "Slack answered chat.postMessage with ratelimited",
+          "Slack answered chat.getPermalink with ratelimited",
+          "Slack answered users.info with ratelimited",
+          "Slack answered conversations.list with ratelimited",
+          "Slack answered conversations.replies with ratelimited",
+        ]);
+        expect(yield* Effect.flip(bot.download("https://files.slack.com/a.png", 10))).toEqual(
+          new SlackFileFailure(),
+        );
+
+        const sent = yield* bot.reply("C0001", "1.0", {
+          ...CONTENT,
+          files: [{ name: "shot.png", bytes: new Uint8Array([1, 2, 3]) }],
+          withUnsent: (unsent) => ({
+            text: `${CONTENT.text}; ${unsent.map((file) => file.name).join()} was not sent`,
+            blocks: [],
+          }),
+        });
+
+        expect(sent).toEqual(Option.some({ channel: "C0001", ts: POSTED.ts }));
+        expect(posted.map((args) => args.text)).toEqual([`${CONTENT.text}; shot.png was not sent`]);
+      });
+    },
   );
 
   it.effect(

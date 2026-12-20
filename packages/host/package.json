@@ -24,6 +24,8 @@
     "./fixture-stage": "./src/fixture-stage.js",
     "./fixture-inbox": "./src/fixture-inbox.js",
     "./bridge": "./src/bridge.js",
+    "./dropped-files": "./src/dropped-files.js",
+    "./dropped-file-read": "./src/dropped-file-read.js",
     "./contract": "./src/contract/index.js",
     "./agent-notices": "./src/agent-notices.js",
     "./app-flavor": "./src/app-flavor.js",
@@ -53,6 +55,7 @@
     "./local-rows": "./src/local-rows.js",
     "./task-list-following": "./src/task-list-following.js",
     "./task-list-row-readers": "./src/task-list-row-readers.js",
+    "./open-task-count": "./src/open-task-count.js",
     "./task-list-windows": "./src/task-list-windows.js",
     "./sync-switches": "./src/sync-switches.js"
   },

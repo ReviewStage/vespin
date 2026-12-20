@@ -1,5 +1,5 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
+import { type InboxFields, type InboxRow, inboxItemOfRow } from "@repo/features/inbox-digest";
 import { inboxInOrder } from "@repo/features/inbox-live";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { ROW_GONE, type RowCollection, type RowKind, rowOf, type StandingRows } from "@repo/sync";
@@ -16,7 +16,7 @@ import {
   or,
   type Ref,
 } from "@tanstack/db";
-import type { AppInboxItems } from "./app-state.js";
+import type { AppInboxItems, AppInboxRead } from "./app-state.js";
 import {
   type InboxHoldings,
   type InboxItemsOf,
@@ -151,6 +151,56 @@ export function inboxRowsSource(
     threadsSaying: words.threadsSaying,
     wordsMoved: words.heard,
   };
+}
+
+const placedItems = new WeakMap<PlacedInboxRow, InboxItem>();
+
+export function inboxItemOfPlaced(placed: PlacedInboxRow): InboxItem {
+  const kept = placedItems.get(placed);
+
+  if (kept !== undefined) return kept;
+  const { taskId: _placed, ...row } = placed;
+  const item = inboxItemOfRow(row);
+  placedItems.set(placed, item);
+
+  return item;
+}
+
+function inOrder(
+  lists: ReadonlyMap<string, readonly InboxItem[]>,
+): Readonly<Record<string, readonly InboxItem[]>> {
+  return Object.fromEntries([...lists].map(([holder, items]) => [holder, inboxInOrder(items)]));
+}
+
+const groupedRows = new WeakMap<readonly PlacedInboxRow[], AppInboxItems>();
+
+export function inboxItemsOfRows(rows: readonly PlacedInboxRow[]): AppInboxItems {
+  const kept = groupedRows.get(rows);
+
+  if (kept !== undefined) return kept;
+  const tasks = new Map<string, InboxItem[]>();
+  const agents = new Map<string, InboxItem[]>();
+
+  for (const row of rows) {
+    const [lists, holder] = row.taskId === null ? [agents, row.agentId] : [tasks, row.taskId];
+    const list = lists.get(holder) ?? [];
+    list.push(inboxItemOfPlaced(row));
+    lists.set(holder, list);
+  }
+
+  const grouped = { [INBOX_SCOPE_KIND.TASK]: inOrder(tasks), agents: inOrder(agents) };
+  groupedRows.set(rows, grouped);
+
+  return grouped;
+}
+
+export function inboxItemsOfFeed(
+  feed: Pick<AppInboxRead, "rows" | "stored">,
+  kept: readonly PlacedInboxRow[] | undefined,
+): AppInboxItems | undefined {
+  if (feed.stored !== true) return feed.rows;
+
+  return kept === undefined ? undefined : inboxItemsOfRows(kept);
 }
 
 export function threadMessagesWhere(

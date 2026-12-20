@@ -6,6 +6,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
+import type { CommentHolder } from "@repo/features/link-grammar";
 import type { ReadMark } from "@repo/features/read-mark";
 import {
   FAILURE_CONDITION,
@@ -44,7 +45,7 @@ import {
 } from "../surface-open-span.js";
 import { useToast } from "../toast.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
-import { useRecountMediaComments } from "./media-comment-counts.js";
+import { useRecountMediaComment } from "./media-comment-counts.js";
 
 const UNANSWERED = { failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED } as const;
 
@@ -214,6 +215,7 @@ function surfaceOf(action: DescriptionCommentActionRequest["action"]): FailureSu
 export function useDescriptionComments(
   subject: CommentSubject | undefined,
   onScreen: boolean,
+  holder?: CommentHolder,
 ): DescriptionCommentsControl | undefined {
   const drawn = useDrawnComments(subject);
   useCommentsOpenSpan(
@@ -225,7 +227,7 @@ export function useDescriptionComments(
   const { mutateAsync: sendStart } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_START));
   const { mutateAsync: sendCommentAct } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_ACT));
   const { mutateAsync: sendMark } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_MARK_READ));
-  const recountMedia = useRecountMediaComments();
+  const recountMedia = useRecountMediaComment();
   const toast = useToast();
   const drafts = useDraftWriter();
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(new Map());
@@ -333,7 +335,7 @@ export function useDescriptionComments(
     (threadId: string, readMark: ReadMark) => {
       sendMark({ threadId, readMark }).then(
         (marked) => {
-          if (marked && mediaId !== undefined) recountMedia();
+          if (marked && mediaId !== undefined) recountMedia(mediaId);
         },
         () => undefined,
       );
@@ -358,6 +360,7 @@ export function useDescriptionComments(
             taskId,
             ...(pageId === undefined ? undefined : { pageId }),
             ...(mediaId === undefined ? undefined : { mediaId }),
+            ...(holder === undefined ? undefined : { holder }),
             threads: rows ?? NO_THREADS,
             read: isSuccess,
             failed: isError,
@@ -372,6 +375,7 @@ export function useDescriptionComments(
       taskId,
       pageId,
       mediaId,
+      holder,
       refused,
       rows,
       isSuccess,

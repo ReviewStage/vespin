@@ -1,8 +1,11 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  assertDemoFixtureLeftOut,
+  assertDemoFixtureShipped,
   HIGHLIGHT_WORKER_BUILD,
   LUCIDE_WHOLE,
+  livedInFixtureLeftOut,
   lucideWholeModule,
   panelDefines,
   panelStaticDirectories,
@@ -16,6 +19,8 @@ const LUCIDE_WHOLE_ID = "\0lucide-whole";
 const CONTENT_TYPES = new Map([
   [".png", "image/png"],
   [".m4a", "audio/mp4"],
+  [".mp4", "video/mp4"],
+  [".webp", "image/webp"],
   [".js", "text/javascript"],
 ]);
 
@@ -30,22 +35,55 @@ async function filesUnder(directory: string): Promise<readonly string[]> {
 }
 
 export function panelResolve(): Plugin {
+  let lucideWhole = LUCIDE_WHOLE;
+
   return {
     name: "panel-resolve",
     enforce: "pre",
+    configResolved(config) {
+      if (config.command === "serve") lucideWhole = "lucide-react";
+    },
     resolveId(source, importer) {
       if (source === LUCIDE_WHOLE_ID) return LUCIDE_WHOLE_ID;
 
       return redirectOf(source, importer);
     },
     load(id) {
-      return id === LUCIDE_WHOLE_ID ? lucideWholeModule(LUCIDE_WHOLE) : undefined;
+      return id === LUCIDE_WHOLE_ID ? lucideWholeModule(lucideWhole) : undefined;
     },
     transform(code, id) {
       if (id.includes("/node_modules/") || !LUCIDE_DYNAMIC_IMPORT.test(code)) return undefined;
       const whole = new RegExp(LUCIDE_DYNAMIC_IMPORT.source, "g");
 
       return { code: code.replace(whole, `import("${LUCIDE_WHOLE_ID}")`), map: null };
+    },
+  };
+}
+
+function panelFixtureLeftOut(): Plugin {
+  let leftOut = false;
+  let client = false;
+
+  return {
+    name: "panel-fixture-left-out",
+    enforce: "pre",
+    configResolved(config) {
+      leftOut = config.command === "build";
+      client = !config.build.ssr;
+    },
+    resolveId(source, importer) {
+      return leftOut ? livedInFixtureLeftOut(source, importer) : undefined;
+    },
+    generateBundle(_options, bundle) {
+      if (!leftOut) return;
+
+      const files = Object.values(bundle).flatMap((output) =>
+        output.type === "chunk" ? [output.fileName, ...output.moduleIds] : [output.fileName],
+      );
+
+      assertDemoFixtureLeftOut("The web build", files);
+
+      if (client) assertDemoFixtureShipped("The web build", files);
     },
   };
 }
@@ -115,5 +153,5 @@ function panelStaticFiles(assetBase: string): Plugin {
 }
 
 export function panelBuild(assetBase: string): Plugin[] {
-  return [panelResolve(), panelDefine(), panelStaticFiles(assetBase)];
+  return [panelResolve(), panelFixtureLeftOut(), panelDefine(), panelStaticFiles(assetBase)];
 }

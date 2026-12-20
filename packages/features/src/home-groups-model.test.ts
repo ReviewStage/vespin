@@ -160,25 +160,22 @@ it("stands Pinned, counting its Managers, where only Managers are pinned", () =>
   expect([homePinnedGroup(home)?.title, homeRunsCount(home.pinned)]).toEqual(["Pinned", 2]);
 });
 
-it("counts drafts including 0 and the workspace's automations and tasks, leaves a count out until its list is read, and shows Catch up only while it holds an ask", () => {
+it("draws every tile from the first read, a count left out until its list is read and a known 0 kept as 0", () => {
   const automations = [{ id: "one" }, { id: "two" }];
 
   expect([
-    homeTiles({ automations, tasks: 5 }),
-    homeTiles({ catchUp: 0, automations: undefined, tasks: undefined }),
-    homeTiles({ catchUp: 6, drafts: 0, automations, tasks: 5 }),
+    homeTiles({ catchUp: undefined, drafts: undefined, automations: undefined, tasks: undefined }),
+    homeTiles({ catchUp: 0, drafts: 0, automations, tasks: 5 }),
     homeTiles({ catchUp: 6, drafts: 3, automations, tasks: 5 }),
   ]).toEqual([
     [
-      { kind: HOME_TILE.AUTOMATIONS, count: 2 },
-      { kind: HOME_TILE.TASKS, count: 5 },
-    ],
-    [
+      { kind: HOME_TILE.CATCH_UP, count: undefined },
+      { kind: HOME_TILE.DRAFTS, count: undefined },
       { kind: HOME_TILE.AUTOMATIONS, count: undefined },
       { kind: HOME_TILE.TASKS, count: undefined },
     ],
     [
-      { kind: HOME_TILE.CATCH_UP, count: 6 },
+      { kind: HOME_TILE.CATCH_UP, count: 0 },
       { kind: HOME_TILE.DRAFTS, count: 0 },
       { kind: HOME_TILE.AUTOMATIONS, count: 2 },
       { kind: HOME_TILE.TASKS, count: 5 },
@@ -196,16 +193,25 @@ it("includes unsent sends in the Drafts & sent tile count", () => {
   const automations = [{ id: "one" }];
 
   expect([
-    homeTiles({ drafts: 2, unsent: 1, automations, tasks: 4 }),
-    homeTiles({ drafts: 0, unsent: 3, automations, tasks: 4 }),
+    homeTiles({ catchUp: 0, drafts: 2, unsent: 1, automations, tasks: 4 }),
+    homeTiles({ catchUp: 0, drafts: 0, unsent: 3, automations, tasks: 4 }),
+    homeTiles({ catchUp: 0, drafts: undefined, unsent: 3, automations, tasks: 4 }),
   ]).toEqual([
     [
+      { kind: HOME_TILE.CATCH_UP, count: 0 },
       { kind: HOME_TILE.DRAFTS, count: 3 },
       { kind: HOME_TILE.AUTOMATIONS, count: 1 },
       { kind: HOME_TILE.TASKS, count: 4 },
     ],
     [
+      { kind: HOME_TILE.CATCH_UP, count: 0 },
       { kind: HOME_TILE.DRAFTS, count: 3 },
+      { kind: HOME_TILE.AUTOMATIONS, count: 1 },
+      { kind: HOME_TILE.TASKS, count: 4 },
+    ],
+    [
+      { kind: HOME_TILE.CATCH_UP, count: 0 },
+      { kind: HOME_TILE.DRAFTS, count: undefined },
       { kind: HOME_TILE.AUTOMATIONS, count: 1 },
       { kind: HOME_TILE.TASKS, count: 4 },
     ],

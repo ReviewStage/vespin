@@ -848,6 +848,7 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return service.commentMarkAnswer ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
       }),
+    commentVersions: () => Effect.succeed({ versions: [] }),
     mediaCommentCounts: () => Effect.succeed({ counts: {} }),
     readCommentFile: () => Effect.succeed({ failure: TASK_CALL_FAILURE.NOT_FOUND }),
     readPicture: (taskId, attachmentId) =>
@@ -1252,13 +1253,6 @@ export function fakeService(tasks: Task[]): FakeService {
           return Effect.as(service.integrationsGate, service.slackBotAnswer);
         }),
       slackBotNotifications: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      slackBotRepository: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      slackBotChannel: (channel) =>
-        Effect.suspend(() => {
-          service.reads.push(`slack-bot-channel:${channel.workspaceId}:${channel.channelId}`);
-
-          return Effect.as(service.integrationsGate, service.slackBotAnswer);
-        }),
       photo: (workspaceId) =>
         Effect.sync(() => {
           service.reads.push(`photo:${workspaceId}`);

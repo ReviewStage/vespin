@@ -37,7 +37,7 @@ export const WORKSPACE_DRIVE = {
   FAILED_LATELY: Duration.hours(24),
 } as const;
 
-const WORKSPACE_SEED = {
+export const WORKSPACE_SEED = {
   OPENED_WITHIN: Duration.days(29),
   REBUILT_AFTER: Duration.days(7),
 } as const;
@@ -314,6 +314,19 @@ export const startedTurnDriveBuilt = Effect.fn("web/startedTurnDriveBuilt")(func
   );
 
   if (Option.isNone(placement)) return;
+
+  const workspaceProvider = yield* Effect.option(
+    workspaceSandboxProvider(agent.organizationId).pipe(
+      Effect.tapError((failure) =>
+        Effect.logWarning(`a launch's seed build was not asked for: ${failure.message}`),
+      ),
+    ),
+  );
+
+  if (Option.isNone(workspaceProvider) || workspaceProvider.value !== placement.value.provider) {
+    return;
+  }
+
   const home = { provider: placement.value.provider, namespace };
 
   if (forkStartSnapshot(agent.startedFrom, home) !== undefined) return;

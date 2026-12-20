@@ -293,6 +293,19 @@ describe("deduplicatePushRouter", () => {
     ).toBe(false);
   });
 
+  it("lets a push into a route that holds a navigator through before its nested state is resolved", () => {
+    const tabs = stackState([{ key: "agents-index-0", name: "agents/index" }], {
+      key: "tabs-stack-1",
+      routeNames: ["agents/index", "inbox/catch-up"],
+    });
+
+    const state = stackState([{ key: "tabs-0", name: "(tabs)", params: {}, state: tabs }], {
+      routeNames: ["(tabs)", "settings"],
+    });
+
+    expect(isDuplicatePush(state, pushAction("(tabs)", {}))).toBe(false);
+  });
+
   it("ignores non-PUSH actions, preloaded routes past index, and actions for other stacks", () => {
     const state = stackState(
       [

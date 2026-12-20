@@ -13,6 +13,7 @@ import {
   type FeedManagerThread,
   type FeedNeed,
   type FeedTaskThread,
+  feedEntriesKept,
   feedEntryHandling,
   feedEntryMark,
   feedEntryTitle,
@@ -189,6 +190,34 @@ test("the replies counted new on a card are those someone else sent since the fe
     feedFresh(taskThread([message("1", 10, false), message("5", 50, true)]), laid, READER),
     undefined,
   );
+});
+
+test("a feed derived again keeps each card that reads the same, so only the changed card draws again", () => {
+  const { item: quiet } = taskThread([message("1", 10, false)]);
+  const { item: busy } = taskThread([message("2", 20, false)]);
+  const other = { ...busy, id: "9b4e6c1a-3f2d-4e8b-a7c5-1d0f9e8b6a33" };
+
+  const derive = (rows: readonly InboxRow[]) =>
+    inboxFeedEntries({
+      groups: [{ holder: undefined, items: rows }],
+      threads: [],
+      agents: [],
+      readerId: READER,
+      now: 100,
+    });
+
+  const first = derive([quiet, other]);
+  const again = feedEntriesKept(first, derive([{ ...quiet }, { ...other }]));
+
+  expect(again).toBe(first);
+
+  const replied = taskThread([message("2", 20, false), message("3", 30, false)]).item;
+  const next = feedEntriesKept(first, derive([{ ...quiet }, { ...replied, id: other.id }]));
+
+  expect(next).not.toBe(first);
+  expect(next[0]).toBe(first[0]);
+  expect(next[1]).not.toBe(first[1]);
+  expect(next[1]?.activityAt).toBe(30);
 });
 
 const ASK_MESSAGE: InboxMessage = {
@@ -456,6 +485,39 @@ test("a quiet reply the reader has not seen adds nothing to the count of new rep
   });
 });
 
+test("a Manager thread's unread ask stands in Needs you while open, and once its Manager withdraws or replaces it, no longer needs the reader nor reads as new", () => {
+  const asking = intentThread(undefined, [{ intent: ASK }]);
+  const [reply] = asking.replies;
+
+  if (reply === undefined) throw new Error("The thread holds no ask.");
+  const key = "5e6f7a8b";
+  const thread = { ...asking, unread: false, replies: [{ ...reply, id: key }] };
+  const { item } = taskThread([ASK_MESSAGE]);
+
+  const laneWith = (settled: Pick<InboxItem, "status" | "closedReason">) => {
+    const asked = { ...item, ...settled, key, agentId: thread.agentId, unread: false };
+
+    const entries = inboxFeedEntries({
+      groups: [{ holder: undefined, items: [asked] }],
+      threads: [thread],
+      agents: [],
+      readerId: READER,
+      now: 100,
+    });
+
+    const laid = feedLay(entries, FEED_NOTHING_LAID);
+
+    if (laid.needsYou.length > 0) return "needs you";
+
+    return laid.fresh.length > 0 ? "new" : "earlier";
+  };
+
+  expect(laneWith({ status: INBOX_STATUS.OPEN })).toBe("needs you");
+  expect(
+    laneWith({ status: INBOX_STATUS.CLOSED, closedReason: "Replaced by the updated ask." }),
+  ).toBe("earlier");
+});
+
 test("a quiet Manager thread the reader set a reminder on or marked unread keeps its card", () => {
   const quiet = intentThread(QUIET, [{ intent: QUIET }]);
 
@@ -483,6 +545,13 @@ test("a Manager's card whose asks were answered and resolved reads as answered, 
     handling: FEED_HANDLING.HANDLED,
     settled: "Answered",
   });
+  expect(feedEntryMark(manager, READER, 100)).toMatchObject({
+    label: "Answered",
+    reason: undefined,
+  });
+  expect(managerThreadReason(manager.thread, [resolved.item, answered.item], READER, 100)).toBe(
+    undefined,
+  );
 });
 
 test("a Manager's card with no ask reads as done while no message is newer than the reader's mark", () => {
@@ -500,13 +569,31 @@ test("a Manager's card with no ask reads as done while no message is newer than 
   });
 });
 
-test("a Manager's card is titled by its first ask, else by its first message's first line", () => {
-  const asked = taskThread([message("1", 10, false)]);
+test("a Manager's card is titled by its latest open ask, else its latest ask, else its first message's first line", () => {
+  const askWith = (title: string, status: (typeof INBOX_STATUS)[keyof typeof INBOX_STATUS]) => {
+    const asked = taskThread([message("1", 10, false)], { status });
 
-  assert.deepEqual(
-    [feedEntryTitle(managerThread([asked])), feedEntryTitle(managerThread([]))],
-    ["A thread", "Two asks."],
-  );
+    return { ...asked, item: { ...asked.item, title } };
+  };
+
+  const earlierAnswered = askWith("Earlier answered ask", INBOX_STATUS.ANSWERED);
+  const newerOpen = askWith("Newer open ask", INBOX_STATUS.OPEN);
+  const earlierOpen = askWith("Earlier open ask", INBOX_STATUS.OPEN);
+  const newerAnswered = askWith("Newer answered ask", INBOX_STATUS.ANSWERED);
+
+  expect([
+    feedEntryTitle(managerThread([earlierAnswered, newerOpen])),
+    feedEntryTitle(managerThread([earlierOpen, newerOpen])),
+    feedEntryTitle(managerThread([earlierOpen, newerAnswered])),
+    feedEntryTitle(managerThread([earlierAnswered, newerAnswered])),
+    feedEntryTitle(managerThread([])),
+  ]).toEqual([
+    "Newer open ask",
+    "Newer open ask",
+    "Earlier open ask",
+    "Newer answered ask",
+    "Two asks.",
+  ]);
 });
 
 test.each([

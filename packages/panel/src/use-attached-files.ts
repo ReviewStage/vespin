@@ -23,6 +23,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { DROP_PAYLOAD, type DropTarget, useDropTarget } from "@repo/ui";
 import { useEffect, useRef, useState } from "react";
+import { droppedFileReader } from "./app-platform.js";
 import { attachmentKindOf, countAttachmentTooLarge } from "./attachment-too-large.js";
 import { uploadedTypeOf } from "./attachment-upload.js";
 import { reportShownFailure } from "./failure-report.js";
@@ -166,6 +167,14 @@ async function attachmentOf<Uploaded extends UploadedAttachment>(
   return { attachment: { name, mediaType, data: base64Of(bytes) } };
 }
 
+async function fromDisk(file: File): Promise<File> {
+  const read = droppedFileReader();
+
+  if (read === undefined) return file;
+
+  return (await read(file).catch(() => undefined)) ?? file;
+}
+
 interface FilesRead<Uploaded> {
   readonly attachments: readonly Held<Uploaded>[];
   readonly refusal: string | undefined;
@@ -187,7 +196,7 @@ async function readFiles<Uploaded extends UploadedAttachment>(
       break;
     }
 
-    const read = await attachmentOf(file, upload, inlineBytes);
+    const read = await attachmentOf(await fromDisk(file), upload, inlineBytes);
 
     if ("refusal" in read) {
       refusal ??= read.refusal;

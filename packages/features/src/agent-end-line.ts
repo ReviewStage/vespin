@@ -14,6 +14,7 @@ import {
   AGENT_FAILURE,
   AGENT_STATUS,
   type AgentFailure,
+  type AgentRuntime,
   type AgentStatus,
   type HostAsleep,
   type NativeAgentRuntime,
@@ -44,6 +45,7 @@ export function endLineParts(
   hostLost?: { readonly host: string },
   launchStopped?: LaunchStopped,
   hostAsleep?: HostAsleep,
+  runtime?: AgentRuntime,
 ): EndLineParts | undefined {
   switch (status) {
     case AGENT_STATUS.CANCELED:
@@ -67,7 +69,11 @@ export function endLineParts(
         return { words, failed: true, failure, ...(unstarted !== undefined && { unstarted }) };
       }
 
-      return { words: failedLineWords(failure, starter, continuable), failed: true, failure };
+      return {
+        words: failedLineWords(failure, starter, continuable, runtime),
+        failed: true,
+        failure,
+      };
     }
 
     case AGENT_STATUS.STARTING:

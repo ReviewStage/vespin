@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { threadUnread, unreadOpenThreads } from "./description-comment-model.js";
+import { threadLookSends, threadUnread, unreadOpenThreads } from "./description-comment-model.js";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -8,6 +8,7 @@ import {
   type DescriptionCommentEntry,
   type DescriptionCommentThread,
 } from "./description-comment-wire.js";
+import { READ_MARK } from "./read-mark.js";
 
 const READER = "reader";
 
@@ -126,5 +127,30 @@ describe("unreadOpenThreads", () => {
     const { readThrough: _readThrough, markedUnread: _markedUnread, ...older } = unreadOpen;
 
     expect(unreadOpenThreads([older], READER)).toBeUndefined();
+  });
+});
+
+describe("threadLookSends", () => {
+  const reply = entry(DESCRIPTION_COMMENT_ENTRY.COMMENT, BY_TEAMMATE, 3_000);
+
+  it("sends a seen mark for a teammate's reply the host's optimistic mark already passed", () => {
+    expect(
+      threadLookSends({ ...threadWith(reply), readThrough: 9_000 }, READER, READ_MARK.SEEN),
+    ).toBe(true);
+  });
+
+  it("sends no seen mark for the reader's own reply, nor any mark for a read thread", () => {
+    const own = threadWith(entry(DESCRIPTION_COMMENT_ENTRY.COMMENT, BY_READER, 3_000));
+
+    expect(threadLookSends(own, READER, READ_MARK.SEEN)).toBe(false);
+    expect(
+      threadLookSends({ ...threadWith(reply), readThrough: 9_000 }, READER, READ_MARK.READ),
+    ).toBe(false);
+  });
+
+  it("sends nothing to a service that keeps no read state", () => {
+    const { readThrough: _readThrough, markedUnread: _markedUnread, ...older } = threadWith(reply);
+
+    expect(threadLookSends(older, READER, READ_MARK.SEEN)).toBe(false);
   });
 });

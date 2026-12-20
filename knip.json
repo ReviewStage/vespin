@@ -8,7 +8,8 @@
         "scripts/vercel-deployed-paths.mjs",
         "scripts/test-durations.mjs",
         "scripts/tsconfig-references.mjs",
-        "scripts/maestro-launch-waits.mjs"
+        "scripts/maestro-launch-waits.mjs",
+        "scripts/claude-hooks/*.mjs"
       ],
       "project": ["scripts/**"]
     },
@@ -62,14 +63,17 @@
         "server/workflows/web-workflow-steps.ts",
         "src/*.tsx",
         "src/app/main.tsx",
+        "src/app/demo-main.tsx",
         "src/entry-server.tsx",
         "scripts/*.ts",
         "server/feedback.mjs",
         "server/feedback.d.mts",
+        "playwright.config.ts",
+        "e2e/*.spec.ts",
         "vite.config.ts"
       ],
       "vite": false,
-      "project": ["src/**", "server/**", "scripts/**", "tests/**"],
+      "project": ["src/**", "server/**", "scripts/**", "tests/**", "e2e/**"],
       "ignoreDependencies": ["@repo/brand"]
     },
     "packages/*": {
@@ -78,6 +82,16 @@
         "src/testing/index.ts",
         "src/effect/index.ts",
         "src/analytics/index.ts"
+      ],
+      "project": ["src/**"]
+    },
+    "packages/panel": {
+      "entry": [
+        "src/ui-messages/index.ts",
+        "src/testing/index.ts",
+        "src/effect/index.ts",
+        "src/analytics/index.ts",
+        "src/tasks/tasks-lived-in-left-out.ts"
       ],
       "project": ["src/**"]
     },
@@ -126,12 +140,23 @@
       "entry": ["repository-guard.ts"],
       "project": ["**/*.ts"]
     },
+    "tools/prompt-size": {
+      "entry": ["src/probe.mjs"],
+      "project": ["src/**"]
+    },
     "tools/strip-comments": {
       "entry": ["src/tree-sitter-read.ts"],
       "project": ["src/**"]
     },
     "tools/polish": {
-      "entry": ["polish-shots.ts", "see.ts", "tip-clips.ts", "tip-clips-check.ts"],
+      "entry": [
+        "demo-check.ts",
+        "polish-shots.ts",
+        "see.ts",
+        "tip-clips.ts",
+        "tip-clips-check.ts",
+        "upload-tip-clips.ts"
+      ],
       "ignoreDependencies": ["playwright", "vite"]
     },
     "packages/brand": {

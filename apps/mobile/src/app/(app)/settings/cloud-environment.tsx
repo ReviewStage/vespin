@@ -120,7 +120,7 @@ function ReadSection<Answer>({
   rows,
 }: {
   readonly title: string;
-  readonly footer: (answer: Answer) => string;
+  readonly footer: (answer: Answer) => string | undefined;
   readonly read: SectionRead<Answer>;
   readonly reading: string;
   readonly failed: string;
@@ -278,11 +278,7 @@ function CloudEnvironmentPage({
               read={size}
               reading={loadingWords("the sandbox size")}
               failed={SANDBOX_SIZE_WORDS.READ_FAILED}
-              footer={() =>
-                manages
-                  ? SANDBOX_SIZE_WORDS.CAPTION
-                  : `${SANDBOX_SIZE_WORDS.CAPTION} ${SANDBOX_SIZE_WORDS.LOCKED}.`
-              }
+              footer={() => (manages ? undefined : `${SANDBOX_SIZE_WORDS.LOCKED}.`)}
               rows={() =>
                 manages ? (
                   <MenuPickRow
@@ -305,15 +301,14 @@ function CloudEnvironmentPage({
             read={environment}
             reading={loadingWords("the variables")}
             failed={VARIABLE_WORDS.READ_FAILED}
-            footer={({ variables }) =>
-              [
+            footer={({ variables }) => {
+              const lines = [
                 addRefusal,
                 variables.length === 0 ? VARIABLE_WORDS.NONE : undefined,
-                VARIABLE_WORDS.CAPTION,
-              ]
-                .filter((words) => words !== undefined)
-                .join("\n")
-            }
+              ].filter((words) => words !== undefined);
+
+              return lines.length === 0 ? undefined : lines.join("\n");
+            }}
             add={
               adds && saved !== undefined
                 ? {
@@ -356,11 +351,7 @@ function CloudEnvironmentPage({
             }
             rows={({ install }) =>
               install == null ? null : (
-                <ScriptRow
-                  name={CLOUD_SCRIPT_WORDS.INSTALL_NAME}
-                  script={install.script}
-                  line={scriptLine(install, now)}
-                />
+                <ScriptRow script={install.script} line={scriptLine(install, now)} />
               )
             }
           />
@@ -370,9 +361,7 @@ function CloudEnvironmentPage({
             reading={loadingWords("the scripts")}
             failed={CLOUD_SCRIPT_WORDS.READ_FAILED}
             footer={({ setups }) =>
-              setups.length === 0
-                ? `${CLOUD_SCRIPT_WORDS.SETUP_NONE} ${CLOUD_SCRIPT_WORDS.SETUP_CAPTION}`
-                : CLOUD_SCRIPT_WORDS.SETUP_CAPTION
+              setups.length === 0 ? CLOUD_SCRIPT_WORDS.SETUP_NONE : undefined
             }
             rows={({ setups }) =>
               setups.map((each) => (

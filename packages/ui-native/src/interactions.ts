@@ -31,6 +31,8 @@ const MODIFIER = {
   ROW_TIME: "vespinRowTime",
   WORKING_BREATH: "vespinWorkingBreath",
   DICTATION_WAVE: "vespinDictationWave",
+  SPARED_MARKS: "vespinSparedMarks",
+  REPLAY_PRIVATE: "vespinReplayPrivate",
 } as const;
 
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
@@ -55,6 +57,27 @@ export interface DictationWaveOptions {
 
 export function dictationWave(options: DictationWaveOptions): ModifierConfig {
   return createModifier(MODIFIER.DICTATION_WAVE, { ...options });
+}
+
+export interface SparedMarksOptions {
+  readonly drops: readonly number[];
+  readonly ends: readonly boolean[];
+  readonly endGap: number;
+  readonly gap: number;
+  readonly bareGap: number;
+  readonly endInset: number;
+}
+
+export function sparedMarks(options: SparedMarksOptions): ModifierConfig {
+  return createModifier(MODIFIER.SPARED_MARKS, {
+    ...options,
+    drops: [...options.drops],
+    ends: [...options.ends],
+  });
+}
+
+export function replayPrivate(): ModifierConfig {
+  return createModifier(MODIFIER.REPLAY_PRIVATE, {});
 }
 
 export function cellFocusRingOff(): ModifierConfig {

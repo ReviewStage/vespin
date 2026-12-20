@@ -9,7 +9,6 @@ import { useAsyncAction } from "@repo/ui/use-async-action";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
-import { selectNewAgentServersOff, useAppStateSlice } from "../use-app-state.js";
 import type { CallWhenStarted } from "../voice-call.js";
 import { useNewAgentPermissionMode } from "./agent-approvals.js";
 import { AgentComposer, COMPOSER_DOCK_CLASS } from "./agent-composer.js";
@@ -66,8 +65,6 @@ export function DraftAgentTab({
   const shownNote = starting.refusal ?? draft.refused;
   const fallback = useAgentDefault().choice;
 
-  const newAgentServersOff = useAppStateSlice(selectNewAgentServersOff) ?? NONE_OFF;
-
   const latest = useRef(control);
   latest.current = control;
 
@@ -75,8 +72,7 @@ export function DraftAgentTab({
   const listed = [...(control.agents ?? []), ...(control.archived ?? [])];
   const source = fork === undefined ? undefined : listed.find((agent) => agent.id === fork.agentId);
 
-  const unswitchedServers =
-    fork === undefined ? newAgentServersOff : (source?.disabledServers ?? NONE_OFF);
+  const unswitchedServers = fork === undefined ? NONE_OFF : (source?.disabledServers ?? NONE_OFF);
 
   const choice = draft.choice ?? (source === undefined ? fallback : forkChoice(source));
 

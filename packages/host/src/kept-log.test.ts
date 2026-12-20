@@ -5,8 +5,8 @@ import {
   movedLater,
 } from "@repo/features/agent-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
-import { it } from "vitest";
-import { type LogWindow, withNewestPage } from "./kept-log.js";
+import { expect, it } from "vitest";
+import { keptRun, type LogWindow, withNewestPage } from "./kept-log.js";
 
 function message(id: number, seq = id): AgentTranscriptMessage {
   return { id: `message-${id}`, seq, role: MESSAGE_ROLE.ASSISTANT, parts: [] };
@@ -105,4 +105,64 @@ it("a gap whose cursor is null, left with only a moved row under it, pages from 
   );
 
   assert.equal(window.before, null);
+});
+
+it("keptRun returns the newest run without measuring rows when there are no older cuts", () => {
+  const held: LogWindow<AgentTranscriptMessage, string> = {
+    rows: messages(1, 5),
+    before: "1",
+    starts: [{ from: "message-1", before: "1" }],
+  };
+
+  const kept = keptRun(held, 100, () => {
+    throw new Error("should not measure when no older cuts exist");
+  });
+
+  expect(kept.rows.map((row) => row.id)).toEqual(ids(1, 5));
+  expect(kept.before).toBe("1");
+});
+
+it("keptRun stops measuring as soon as size exceeds room", () => {
+  const held: LogWindow<AgentTranscriptMessage, string> = {
+    rows: messages(1, 6),
+    before: "1",
+    starts: [
+      { from: "message-4", before: "4" },
+      { from: "message-1", before: "1" },
+    ],
+  };
+
+  const kept = keptRun(held, 50, (row) => {
+    if (row.id === "message-1" || row.id === "message-2" || row.id === "message-3") {
+      throw new Error(`should not measure older row ${row.id} once newest cut exceeds room`);
+    }
+
+    return 60;
+  });
+
+  expect(kept.rows.map((row) => row.id)).toEqual(ids(4, 6));
+  expect(kept.before).toBe("4");
+});
+
+it("keptRun keeps older cuts that fit within room and stops once an older cut overflows", () => {
+  const held: LogWindow<AgentTranscriptMessage, string> = {
+    rows: messages(1, 6),
+    before: "1",
+    starts: [
+      { from: "message-5", before: "5" },
+      { from: "message-3", before: "3" },
+      { from: "message-1", before: "1" },
+    ],
+  };
+
+  const kept = keptRun(held, 100, (row) => {
+    if (row.id === "message-1") {
+      throw new Error("should stop measuring older cut as soon as room is exceeded");
+    }
+
+    return row.id === "message-2" ? 40 : 20;
+  });
+
+  expect(kept.rows.map((row) => row.id)).toEqual(ids(3, 6));
+  expect(kept.before).toBe("3");
 });

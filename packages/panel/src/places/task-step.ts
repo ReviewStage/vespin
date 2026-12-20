@@ -2,7 +2,8 @@ import { type LinkDestination, taskLinkStep } from "@repo/features/link-grammar"
 import type { ManagerView } from "@repo/features/manager-overview-model";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { type StripTab, sameTab } from "@repo/ui/tab-strip-model";
-import { isOverviewTab, type MainTab } from "../tasks/use-main-tabs.js";
+import { isOverviewTab } from "../tasks/task-tab-model.js";
+import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 
 export type SideStep = SidePanelTab | null | undefined;

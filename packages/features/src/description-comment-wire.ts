@@ -273,6 +273,8 @@ export const descriptionCommentMediaStartSchema = EffectSchema.Struct({
   ),
   words: descriptionCommentWordsSchema,
   attachments: descriptionCommentFilesSchema,
+  held: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  along: reviewAlongSchema,
 });
 
 export type DescriptionCommentStartRequest = typeof descriptionCommentDescriptionStartSchema.Type;
@@ -357,6 +359,16 @@ export const commentReadMarkAnswerSchema = EffectSchema.Struct({
   readThrough: optionalReadingUnknown(countedNumber),
   markedUnread: EffectSchema.Boolean,
   txid: EffectSchema.String,
+});
+
+const commentVersionSchema = EffectSchema.Struct({
+  text: EffectSchema.String,
+  writtenAt: countedNumber,
+  replacedAt: countedNumber,
+});
+
+export const commentVersionsAnswerSchema = EffectSchema.Struct({
+  versions: EffectSchema.Array(commentVersionSchema),
 });
 
 export const descriptionCommentThreadAnswerSchema = EffectSchema.Union([

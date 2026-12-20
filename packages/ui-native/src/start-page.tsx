@@ -1,5 +1,4 @@
 import {
-  Circle,
   Divider,
   Host,
   HStack,
@@ -9,7 +8,6 @@ import {
   Button as SwiftUIButton,
   Toggle,
   VStack,
-  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
@@ -40,24 +38,13 @@ import {
   Composer,
   type ComposerDictation,
   type ComposerMenu,
-  ComposerPageField,
   type ComposerPills,
   DICTATION_PHASE,
-  DockedTools,
 } from "./composer.js";
 import { type SkillSuggestion, SkillSuggestions } from "./composer-head.js";
 import type { ComposerSend } from "./composer-press.js";
 import { font } from "./font.js";
-import {
-  BAR_EDGE,
-  BAR_GLASS,
-  BAR_MARGIN,
-  BarHead,
-  DockedRow,
-  GlassDock,
-  useDockKeyboard,
-  useDockRoom,
-} from "./glass-bar.js";
+import { GlassDock } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { dropPictures } from "./interactions.js";
@@ -66,8 +53,8 @@ import { AgentTile, HarnessMark, RepositoryPicture, TaskStatusMark } from "./mar
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
-import { STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { useColors } from "./tokens/colors.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { useWindowSizeClass } from "./use-window-size-class.js";
 import { WINDOW_SIZE_CLASS } from "./window-size-class.js";
@@ -91,7 +78,7 @@ export type ChipMenu = {
   readonly submenus?: readonly BarMenu[] | undefined;
 };
 
-export type ChipPlace =
+type ChipPlace =
   | {
       readonly face?: ManagerFaceValue | undefined;
       readonly harness?: ModelProvider | undefined;
@@ -291,47 +278,6 @@ export function MenuChip(props: MenuChipProps) {
   );
 }
 
-export function ToolChip({
-  label,
-  symbol,
-  on,
-  onPress,
-  testId,
-}: {
-  readonly label: string;
-  readonly symbol: Glyph;
-  readonly on?: string | undefined;
-  readonly onPress: () => void;
-  readonly testId?: string | undefined;
-}) {
-  const colors = useColors();
-  const dot = useScaledSize(MARK_SIZE.DOT);
-
-  return (
-    <SwiftUIButton
-      onPress={onPress}
-      modifiers={[
-        ...chipStyle(MENU_CHIP_LOOK.COMPOSER),
-        tint(colors.TEXT),
-        accessibilityLabel(on === undefined ? label : `${label}: ${on}`),
-        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
-      ]}
-    >
-      <ZStack alignment="topTrailing">
-        <Image {...glyphImage(symbol)} modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE })]} />
-        {on === undefined ? null : (
-          <Circle
-            modifiers={[
-              frame({ width: dot, height: dot }),
-              foregroundStyle(toneColor(colors, STATUS_TONE.COMPLETE)),
-            ]}
-          />
-        )}
-      </ZStack>
-    </SwiftUIButton>
-  );
-}
-
 function GroupChoices({ group }: { readonly group: ChipMenuGroup }) {
   const colors = useColors();
 
@@ -381,13 +327,6 @@ type StartSkills = {
   readonly onPick: (name: string) => void;
 };
 
-export const START_LAYOUT = {
-  DOCKED: "docked",
-  FITTED: "fitted",
-} as const;
-
-type StartLayout = (typeof START_LAYOUT)[keyof typeof START_LAYOUT];
-
 type StartPageProps = {
   readonly title?: string | undefined;
   readonly head?: ReactNode;
@@ -416,155 +355,10 @@ function StartNote({ words }: { readonly words: string }) {
   );
 }
 
-function StartSheetPage(props: StartPageProps) {
-  const { title, head, words, notes, pills, testIds, onDropPictures } = props;
-  const colors = useColors();
-  const room = useDockRoom();
-  const keyboard = useDockKeyboard();
-  const muted = [font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)];
-
-  return (
-    <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
-      <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("immediately")]}>
-        <VStack
-          alignment="leading"
-          spacing={SPACE_OFF_GRID.S2_5}
-          modifiers={[
-            padding({ horizontal: SPACE.S4 }),
-            frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
-            frame({ maxWidth: Number.POSITIVE_INFINITY }),
-            padding({ top: SPACE_OFF_GRID.S2_5, bottom: room + keyboard }),
-            ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
-          ]}
-        >
-          <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
-            {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
-            {head}
-          </VStack>
-          <ComposerPageField
-            placeholder={words.placeholder}
-            words={words.words}
-            onWords={words.onWords}
-            onLongPaste={words.onLongPaste}
-            pills={pills}
-            autoFocus
-            testId={testIds.field}
-            onSend={props.onStart}
-            sendAsk={props.startAsk}
-            onDropPictures={onDropPictures}
-          />
-          {notes.map((note) => (
-            <StartNote key={note} words={note} />
-          ))}
-        </VStack>
-      </Scroll>
-    </Host>
-  );
-}
-
 function startOffer({ skills }: Pick<StartPageProps, "skills">): ReactNode {
   if (skills === undefined) return undefined;
 
   return <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />;
-}
-
-function StartTools(props: StartPageProps) {
-  const { add, chips, dictation, onTalk, words, testIds } = props;
-  const offer = startOffer(props);
-
-  return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
-      {offer === undefined ? null : (
-        <VStack
-          alignment="leading"
-          modifiers={[
-            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            padding({ all: BAR_EDGE }),
-            ...BAR_GLASS,
-            padding({ horizontal: BAR_MARGIN }),
-          ]}
-        >
-          <BarHead>{offer}</BarHead>
-        </VStack>
-      )}
-      <DockedTools
-        addMenu={add.menu}
-        onAdd={add.onAdd}
-        tools={chips}
-        dictation={dictation}
-        onSend={props.onStart}
-        onTalk={words.words.trim() === "" ? onTalk : undefined}
-        addTestId={testIds.add}
-      />
-    </VStack>
-  );
-}
-
-function StartFittedPage(props: StartPageProps) {
-  const { title, head, words, notes, pills, testIds, onDropPictures } = props;
-  const colors = useColors();
-  const muted = [font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)];
-
-  return (
-    <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
-      <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("immediately")]}>
-        <VStack
-          alignment="leading"
-          spacing={SPACE_OFF_GRID.S2_5}
-          modifiers={[
-            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            padding({ top: SPACE_OFF_GRID.S2_5, bottom: SPACE.S4 }),
-            ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
-          ]}
-        >
-          <VStack
-            alignment="leading"
-            spacing={SPACE_OFF_GRID.S2_5}
-            modifiers={[padding({ horizontal: SPACE.S4 })]}
-          >
-            <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
-              {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
-              {head}
-            </VStack>
-            <ComposerPageField
-              placeholder={words.placeholder}
-              words={words.words}
-              onWords={words.onWords}
-              onLongPaste={words.onLongPaste}
-              pills={pills}
-              autoFocus
-              testId={testIds.field}
-              onSend={props.onStart}
-              sendAsk={props.startAsk}
-              onDropPictures={onDropPictures}
-            />
-            {notes.map((note) => (
-              <StartNote key={note} words={note} />
-            ))}
-          </VStack>
-          <StartTools {...props} />
-        </VStack>
-      </Scroll>
-    </Host>
-  );
-}
-
-export function StartPage(props: StartPageProps & { readonly layout?: StartLayout | undefined }) {
-  const { layout = START_LAYOUT.DOCKED, ...page } = props;
-
-  if (layout === START_LAYOUT.FITTED) return <StartFittedPage {...page} />;
-
-  return (
-    <GlassDock
-      bar={
-        <DockedRow>
-          <StartTools {...page} />
-        </DockedRow>
-      }
-    >
-      <StartSheetPage {...page} />
-    </GlassDock>
-  );
 }
 
 type ConversationStartPageProps = Pick<

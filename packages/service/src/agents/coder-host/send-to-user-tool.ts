@@ -52,7 +52,7 @@ import {
 } from "../../inbox/inbox-store.js";
 import { burnedKeptRecording, readReachedKeptMedia } from "../../slack/kept-recording-burn.js";
 import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
-import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
+import { managerWordsNamed, postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import { keepStoredPictures, pictureToKeep } from "../../storage/attachment-keeps.js";
 import {
@@ -67,15 +67,16 @@ import {
   callerAgent,
   FROM_MESSAGE_INPUT,
 } from "../agent-tools.js";
-import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
 import { causeOfChatAsk } from "./from-message.js";
 import {
   askWords,
+  bodyFiles,
+  type EmbedTerms,
   openAskStanding,
   pictureWords,
+  placeChatAsk,
   postChatAsk,
-  readableBodyFiles,
   readyChatAsk,
   type ThreadPoster,
 } from "./inbox.js";
@@ -100,8 +101,6 @@ const SEND_TO_USER_REFUSAL = {
   NO_THREAD: (id: string) =>
     `Not sent: No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
   UNASKED: "Not sent: to and title name an ask's; add the ask, or leave them out.",
-  NO_INBOX:
-    "Not sent: the member your asks would wait on keeps no Inbox, so a message takes no ask; ask in its words instead.",
   ASK_REFUSED: (reason: string) => `Not sent: its ask was refused. ${reason}`,
 } as const;
 
@@ -136,6 +135,8 @@ const SEND_TO_USER_INPUT = Schema.Struct({
 
 const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
 
+const CHAT_EMBEDS: EmbedTerms = { lead: "Not sent:", pdf: false };
+
 const CHAT_THREAD_WORDS =
   "Reply in threads: set thread_ts to the parent message id when answering or following up; omit it only for a new topic.";
 
@@ -169,12 +170,6 @@ export const SEND_TO_USER_TOOL = {
   description: `${SEND_TO_USER_WORDS} ${CHAT_ASK_WORDS}`,
   inputSchema: SEND_TO_USER_INPUT,
 } as const;
-
-export function sendToUserToolOf(on: { readonly inboxOn: boolean }) {
-  if (on.inboxOn) return SEND_TO_USER_TOOL;
-
-  return { ...SEND_TO_USER_TOOL, description: SEND_TO_USER_WORDS };
-}
 
 function readSend(input: UnparsedWireValue): Result.Result<typeof SEND_TO_USER_INPUT.Type, string> {
   const read = readInput(input);
@@ -503,7 +498,7 @@ function slackPicturesOf(
   });
 }
 
-function posterOf(manager: Agent): ThreadPoster {
+export function posterOf(manager: Agent): ThreadPoster {
   const { userId, taskId, id: agentId, organizationId, conversationId, managerRole } = manager;
 
   return {
@@ -545,7 +540,7 @@ export function sentToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, ask, to, title, replaces, fromMessage } = send;
+  const { thread_ts: threadTs, ask, to, title, replaces, fromMessage } = send;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -563,14 +558,11 @@ export function sentToUser(
   const poster = posterOf(manager);
 
   return Effect.gen(function* () {
+    const text = yield* managerWordsNamed(manager, send.text);
     const handed = yield* readNativeTurnHanded(target);
 
     if (handed.spoken === true && ask === undefined) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.SPOKEN);
-    }
-
-    if (ask !== undefined && !(yield* experimentsOnIn(manager)).inboxOn) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.NO_INBOX);
     }
 
     const sentBefore = yield* readManagerChatMessageByKey(
@@ -601,27 +593,39 @@ export function sentToUser(
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(askCause.failure));
     }
 
-    const asked =
+    const post =
       ask === undefined
         ? undefined
-        : yield* readyChatAsk(
-            poster,
-            input,
-            {
-              title: title ?? titleOf(text),
-              body: text,
-              ask,
-              ...(to === undefined ? undefined : { to }),
-            },
-            sandbox,
-          );
+        : {
+            title: title ?? titleOf(text),
+            body: text,
+            ask,
+            ...(to === undefined ? undefined : { to }),
+          };
+
+    const place = post === undefined ? undefined : yield* placeChatAsk(poster, input, post);
+
+    if (place !== undefined && Result.isFailure(place)) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(place.failure));
+    }
+
+    const named =
+      Option.isSome(sentBefore) && ask === undefined
+        ? Result.succeed({ body: text, files: [] })
+        : yield* bodyFiles(poster, text, sandbox, CHAT_EMBEDS);
+
+    if (Result.isFailure(named)) return agentToolRejected(named.failure);
+
+    const asked =
+      post === undefined || place === undefined
+        ? undefined
+        : yield* readyChatAsk(poster, post, place.success, named.success, sandbox);
 
     if (asked !== undefined && Result.isFailure(asked)) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(asked.failure));
     }
 
-    const files =
-      asked === undefined ? yield* readableBodyFiles(poster, text, sandbox) : asked.success.files;
+    const { files } = named.success;
 
     const chatPictures =
       files.length === 0 || Option.isSome(sentBefore)

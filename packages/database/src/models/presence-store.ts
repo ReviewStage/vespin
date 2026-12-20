@@ -23,9 +23,25 @@ const upsertPresence = SqlSchema.void({
     ),
 });
 
+const upsertMessaged = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
+  execute: ({ userId, now }) =>
+    Database.use((db) =>
+      db
+        .insert(memberPresence)
+        .values({ userId, lastMessagedAt: now })
+        .onConflictDoUpdate({
+          target: memberPresence.userId,
+          set: {
+            lastMessagedAt: sql`greatest(${memberPresence.lastMessagedAt}, excluded.last_messaged_at)`,
+          },
+        }),
+    ),
+});
+
 const findPresence = SqlSchema.findOneOption({
   Request: Schema.String,
-  Result: Schema.Struct({ lastActiveAt: InstantColumnSchema }),
+  Result: Schema.Struct({ lastActiveAt: Schema.NullOr(InstantColumnSchema) }),
   execute: (userId) =>
     Database.use((db) =>
       db
@@ -39,9 +55,13 @@ export function stampPresence(userId: string): PresenceEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => upsertPresence({ userId, now }));
 }
 
+export function stampMessaged(userId: string): PresenceEffect<void> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) => upsertMessaged({ userId, now }));
+}
+
 export function readLastActive(userId: string): PresenceEffect<Option.Option<Date>> {
   return Effect.map(
     findPresence(userId),
-    Option.map((row) => row.lastActiveAt),
+    Option.flatMap((row) => Option.fromNullishOr(row.lastActiveAt)),
   );
 }

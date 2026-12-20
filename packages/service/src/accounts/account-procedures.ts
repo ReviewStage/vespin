@@ -11,6 +11,7 @@ import {
 } from "@repo/settings";
 import { Clock, Effect, Predicate } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
+import { idleCheckInsResumed } from "../agents/idle-check-ins.js";
 import { standingSupportAccess } from "../auth/auth-policy.js";
 import {
   HOSTED_REFUSAL,
@@ -64,6 +65,7 @@ export function accountProcedures(seams: AccountProcedureSeams) {
 
     active: signedIn.active.effect(function* ({ context }) {
       yield* hostedStoreOrUnavailable(stampPresence(context.userId));
+      yield* idleCheckInsResumed(context.userId);
 
       return PRESENCE_DONE;
     }),

@@ -63,6 +63,7 @@ import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { NEW_MANAGER_ROUTE } from "../inbox/proposal-edit-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
+import { useKeptWorkspaceName } from "../kept-workspace-name.js";
 import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
@@ -457,8 +458,9 @@ export function AgentListSections({ unreadOnly = false }: { readonly unreadOnly?
     <AgentTree
       groups={agentGroups(dms, list, unreadOnly, placing, askIcon, acts, reveal)}
       keyOf={(agent) => agent.id}
-      row={(agent) => (
+      row={(agent, nest) => (
         <AgentListRow
+          nest={nest}
           line={{
             agent,
             unread: dms.unread(agent),
@@ -567,7 +569,7 @@ const HomeBar = memo(function HomeBar({
   const newManager = useNewManagerAct();
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const title = homeTitle(switcher?.chosen.name);
+  const title = homeTitle(useKeptWorkspaceName(switcher?.chosen.name));
   const barOptions = useMemo(() => ({ title, headerTitle: "" }), [title]);
 
   const trailing = useMemo(

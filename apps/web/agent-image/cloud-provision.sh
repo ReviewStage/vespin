@@ -408,7 +408,7 @@ case "${DOCKER_HOST:-}" in "" | unix:///var/run/docker.sock | unix:///run/docker
 case "${DOCKER_CONTEXT:-}" in "" | default) local_context=1 ;; *) local_context= ;; esac
 if [ -n "$local_host" ] && [ -n "$local_context" ]; then
   if ! pgrep -x dockerd > /dev/null; then
-    [ -d /workspace/.agent ] || sudo -n install -d -o "$(stat -c %u /workspace)" -g "$(stat -c %g /workspace)" -m 0775 /workspace/.agent
+    [ -d /workspace/.agent ] || sudo -n install -d -o "$(stat -L -c %u /workspace)" -g "$(stat -L -c %g /workspace)" -m 0775 /workspace/.agent
     sudo -n sh -c 'setsid -f dockerd >> /var/log/dockerd.log 2>&1 < /dev/null'
   fi
   if ! timeout 30 sh -c 'until /usr/bin/docker info > /dev/null 2>&1; do sleep 0.2; done'; then
@@ -433,22 +433,39 @@ provision_runner() {
   runuser -u nobody -- cat /opt/agent/agent-runner/* /usr/local/share/agent-recording/cursor.js > /dev/null
 }
 
+link_onto_data() {
+  local path="$1" target="$2" owner="$3" group="$4" mode="$5"
+  install -d -o "$owner" -g "$group" -m "$mode" "$target"
+  if [ -L "$path" ]; then
+    ln -sfn "$target" "$path"
+    return
+  fi
+  if [ -d "$path" ]; then
+    cp -a "$path/." "$target/"
+    rm -rf -- "$path"
+    install -d -o "$owner" -g "$group" -m "$mode" "$target"
+  fi
+  ln -s "$target" "$path"
+}
+
 provision_agent_user() {
   if ! id -u "$AGENT_USER" > /dev/null 2>&1; then
     useradd --create-home --shell /bin/bash "$AGENT_USER"
   fi
-  gh_stack_registered "/home/$AGENT_USER" "$AGENT_USER"
-  local group
+  local group home="/home/$AGENT_USER"
   group="$(id -gn "$DEFAULT_USER")"
+  if mountpoint -q /data; then
+    link_onto_data "$home" "/data/$AGENT_USER-home" "$AGENT_USER" "$group" 0700
+  fi
+  gh_stack_registered "$home" "$AGENT_USER"
   usermod -aG "$group" "$AGENT_USER"
   usermod -aG "$(id -gn "$(machine_user)")" "$AGENT_USER"
   usermod -aG docker "$AGENT_USER"
-  local home="/home/$AGENT_USER"
   for folder in "${AGENT_HOME_FOLDERS[@]}"; do
     install -d -o "$AGENT_USER" -g "$group" -m 0770 "$home/$folder"
   done
-  chown "$AGENT_USER:$group" "$home"
-  chmod 0700 "$home"
+  chown "$AGENT_USER:$group" "$home/"
+  chmod 0700 "$home/"
 }
 
 provision_agent_layout() {
@@ -476,9 +493,14 @@ provision_git_system_config() {
 }
 
 provision_workspace() {
-  local owner
+  local owner group
   owner="$(machine_user)"
-  install -d -o "$owner" -g "$(id -gn "$owner")" -m 0755 /workspace
+  group="$(id -gn "$owner")"
+  if mountpoint -q /data; then
+    link_onto_data /workspace /data/workspace "$owner" "$group" 0755
+  else
+    install -d -o "$owner" -g "$group" -m 0755 /workspace
+  fi
 }
 
 hold_service_starts

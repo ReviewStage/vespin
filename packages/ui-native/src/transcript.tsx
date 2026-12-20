@@ -599,7 +599,7 @@ function ChannelSaid({
   const message = (
     <MessageRow
       name={sender.name}
-      face={<SenderFace sender={sender} faces={faces} size={MARK_SIZE.MESSAGE_FACE} />}
+      face={<SenderFace sender={sender} faces={faces} size={MARK_SIZE.CHAT_FACE} />}
       settled={item.settled}
       address={sender.address}
       opens={!item.joinsAbove}
@@ -2252,7 +2252,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
             name={name ?? ""}
             userId={userId}
             writers={writers}
-            size={MARK_SIZE.MESSAGE_FACE}
+            size={MARK_SIZE.CHAT_FACE}
           />
         }
         address={item.senderAddress}

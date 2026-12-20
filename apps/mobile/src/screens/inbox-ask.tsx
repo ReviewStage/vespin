@@ -53,7 +53,12 @@ import {
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { CHAT_ASK, chatAskOf, chatSetAsideAsk } from "@repo/features/manager-chat-ask";
+import {
+  CHAT_ASK,
+  type ChatAskSurface,
+  chatAskOf,
+  chatSetAsideAsk,
+} from "@repo/features/manager-chat-ask";
 import type { PendingPicture } from "@repo/features/picture-chips";
 import { storedTitle } from "@repo/features/plain-words";
 import { setupThreadCard } from "@repo/features/setup-card-model";
@@ -524,11 +529,12 @@ export function heldChatAsk(
   readerId: string | undefined,
   links: RowMessageLinks,
   media: ((itemId: string) => HeldAskMedia) | undefined,
+  surface: ChatAskSurface,
 ): ReactNode {
   if (row === undefined) return undefined;
   const ask = chatAskOf(rowItem(row), readerId);
   const forOther = ask?.kind === CHAT_ASK.OTHER;
-  const shown = forOther ? ask.ask : chatSetAsideAsk(row, kept);
+  const shown = forOther ? ask.ask : chatSetAsideAsk(row, kept, surface);
 
   if (shown === undefined) return undefined;
   const held = media?.(row.id);
@@ -700,6 +706,21 @@ const CARD_TEST_IDS = {
 
 const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as const;
 
+export function afterSent(
+  send: (typed: string) => boolean | Promise<boolean>,
+  onSent: (() => void) | undefined,
+): (typed: string) => boolean | Promise<boolean> {
+  if (onSent === undefined) return send;
+
+  return async (typed) => {
+    const sent = await send(typed);
+
+    if (sent) onSent();
+
+    return sent;
+  };
+}
+
 export function ThreadComposer({
   item,
   answer,
@@ -713,6 +734,7 @@ export function ThreadComposer({
   replies,
   sendable,
   onSend,
+  onSent,
   allowNewThread = true,
   focusAsk,
   onFocusChange,
@@ -735,6 +757,7 @@ export function ThreadComposer({
   readonly replies?: ReactNode | undefined;
   readonly sendable?: boolean | undefined;
   readonly onSend?: ((typed: string) => boolean | Promise<boolean>) | undefined;
+  readonly onSent?: (() => void) | undefined;
   readonly allowNewThread?: boolean | undefined;
   readonly focusAsk?: number | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
@@ -894,7 +917,7 @@ export function ThreadComposer({
           },
         };
 
-  const sendWith = startsNew || onSend === undefined ? sendTyped : onSend;
+  const sendWith = afterSent(startsNew || onSend === undefined ? sendTyped : onSend, onSent);
 
   const props = {
     placeholder,

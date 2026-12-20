@@ -20,6 +20,18 @@
     font-weight: var(--ui-type-emphasis-weight);
     line-height: var(--ui-space-16);
     text-align: center;
+    white-space: nowrap;
+  }
+
+  .ui-corner-count[data-place="inline"] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-4);
+  }
+
+  .ui-corner-count[data-place="inline"] > .ui-corner-count-mark {
+    position: static;
+    box-shadow: none;
   }
 
   .ui-corner-dot[data-place="cutout"] {

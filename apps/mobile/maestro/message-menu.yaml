@@ -95,6 +95,17 @@ env:
       ELEMENT: "3 replies.*"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "3 replies.*"
+          direction: DOWN
+          centerElement: true
+          timeout: 10000
+      - waitForAnimationToEnd:
+          timeout: 5000
 - tapOn: "3 replies.*"
 - extendedWaitUntil:
     visible: "Which pull request is it?"

@@ -1,4 +1,6 @@
 import { CLI_EXIT, type CliExit } from "@repo/features/cli-exit";
+import { PRODUCT_NAME } from "@repo/features/product-name";
+import { valueKind } from "@repo/wire";
 import { Console, Data, Effect, FileSystem, Option, Queue, Stdio, Stream, Terminal } from "effect";
 import { JSON_FLAG, QUIET_FLAG } from "./flags.js";
 
@@ -10,6 +12,15 @@ export class CommandFailed extends Data.TaggedError("CommandFailed")<{
   readonly exit: CliExit;
   readonly message: string;
 }> {}
+
+export function unexpectedFailureLine(cause: unknown): string {
+  const kind = cause instanceof Error ? cause.name : valueKind(cause);
+  const message = cause instanceof Error ? cause.message.trim() : "";
+
+  return message.length > 0
+    ? `${PRODUCT_NAME} CLI failed unexpectedly (${kind}): ${message}`
+    : `${PRODUCT_NAME} CLI failed unexpectedly (${kind}).`;
+}
 
 export interface Answer {
   readonly json: unknown;

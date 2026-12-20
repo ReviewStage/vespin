@@ -394,6 +394,7 @@ env:
       ELEMENT: "Status, .*"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
+      CLEAR: "true"
 - tapOn: "Status, .*"
 - takeScreenshot: task-status-menu
 - tapOn:

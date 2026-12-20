@@ -1,5 +1,5 @@
 import { SANDBOX_RECORD_KIND, type SandboxRecordKind } from "@repo/wire";
-import { type Duration, Effect, Predicate } from "effect";
+import { type Duration, Effect } from "effect";
 import type { SandboxService } from "./sandbox.js";
 import {
   SANDBOX_CALL,
@@ -11,6 +11,7 @@ import {
   SandboxUnavailable,
   SNAPSHOT_PROGRESS,
   SnapshotGone,
+  sandboxNameOf,
 } from "./vocabulary.js";
 
 export interface SandboxRecord {
@@ -39,10 +40,6 @@ const NOT_OURS = {
   [SANDBOX_RECORD_KIND.SANDBOX]: "is not this deployment's sandbox",
   [SANDBOX_RECORD_KIND.SNAPSHOT]: "is not this deployment's snapshot",
 } as const satisfies Record<SandboxRecordKind, string>;
-
-function idOf(target: SandboxTarget): string {
-  return Predicate.isString(target) ? target : target.name;
-}
 
 function snapshotOf(from: SandboxSource): string | undefined {
   return "snapshotId" in from ? from.snapshotId : undefined;
@@ -115,7 +112,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     target: SandboxTarget,
     act: () => Effect.Effect<A, SandboxError>,
   ): Effect.Effect<A, SandboxError> =>
-    ours(call, SANDBOX_RECORD_KIND.SANDBOX, idOf(target), act, Effect.fail);
+    ours(call, SANDBOX_RECORD_KIND.SANDBOX, sandboxNameOf(target), act, Effect.fail);
 
   const restoring = <A>(
     call: SandboxCall,

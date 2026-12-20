@@ -16,6 +16,7 @@ import {
   type AgentRunsOnRequest,
   disabledServersSchema,
 } from "@repo/features/agent-wire";
+import { automationTriggerText } from "@repo/features/automation-list-model";
 import { readSchedule, SCHEDULE_REFUSAL } from "@repo/features/automation-schedule";
 import {
   AUTOMATION_ACTION,
@@ -41,6 +42,7 @@ import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { cleanMachineName } from "@repo/features/machine-name";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { isRecord, isWireArray } from "@repo/wire";
@@ -49,6 +51,7 @@ import { Clock, Effect, Option, Predicate, Result, Schema, Struct } from "effect
 import type * as HttpClient from "effect/http/HttpClient";
 import {
   changeAutomationAs,
+  checkedAutomationCreate,
   createAutomationAs,
   removeAutomationAs,
   runAutomationNowAs,
@@ -82,7 +85,9 @@ import {
 import { answerReachOf, privateToAnother } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import { causeCarriedBy, inheritedAll, linkCause } from "./coder-host/from-message.js";
+import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { acceptedAgentChoice } from "./coder-host/start.js";
+import { PROPOSE_INPUT, proposalCardPosted } from "./proposal-cards.js";
 import { workspaceAgent } from "./workspace-agents.js";
 
 const RUNS_READ = 10;
@@ -106,9 +111,10 @@ export const AUTOMATION_TOOL_REFUSAL = {
     "scope as personal or workspace; archiveSuccessful as true or false; " +
     `and runsOn as ${IN_THE_CLOUD_WORDS} or a device of the developer's by its name or its id.`,
   MISSING_CREATE:
-    "Not made: every automation names its repositories, model, effort, scope, archiveSuccessful, " +
-    "and runsOn; none is taken from where you work or from the developer's " +
-    "defaults. repositories is an array of owner/name the workspace's GitHub installation " +
+    "Not made: leaving automationId out makes an automation, which takes its name, prompt, " +
+    "trigger, scope, and archiveSuccessful, and its repositories, model, effort, and runsOn " +
+    "unless agentId hands every run to one agent; none is taken from " +
+    "where you work or from the developer's defaults. repositories is an array of owner/name the workspace's GitHub installation " +
     "reaches, the one you work in among them where the run should work there, or [] for none; " +
     `model is a catalog id and effort one of its efforts, as ${AGENT_TOOL.LIST_MODELS} answers them; ` +
     "scope is personal or workspace; archiveSuccessful is true or false; " +
@@ -120,6 +126,13 @@ export const AUTOMATION_TOOL_REFUSAL = {
     "is an array of people, app-agents, and other-bots; drafts, forks, and prereleases are true " +
     "or false. Missing:",
   GITHUB_FLAG_EXTRA: "Not run: a GitHub trigger takes",
+  UNREADABLE_PROPOSE: "Not made: pass propose as true to propose it, or leave it out to make it.",
+  PROPOSE_CHANGE:
+    "Not run: propose only proposes a new automation; leave automationId out to propose one, " +
+    "or leave propose out to change one the developer asked you to change.",
+  ENABLED_CREATE:
+    "Not made: an automation is on as it is made, so enabled goes only with automationId; make " +
+    "it, then pause it with its id where it should start paused.",
   UNREADABLE_UPDATE:
     `Not run: name the automation by the id ${AGENT_TOOL.LIST_AUTOMATIONS} answered, and at ` +
     "least one change, a model with its effort, both or neither, and runsOn, where given, as " +
@@ -172,7 +185,7 @@ export const AUTOMATION_TOOL_REFUSAL = {
 
 const AUTOMATION_ID = describeWire(
   wireUuidSchema,
-  `The automation's id, as ${AGENT_TOOL.LIST_AUTOMATIONS} or ${AGENT_TOOL.CREATE_AUTOMATION} answered it.`,
+  `The automation's id, as ${AGENT_TOOL.LIST_AUTOMATIONS} or ${AGENT_TOOL.SAVE_AUTOMATION} answered it.`,
 );
 
 const PROMPT = describeWire(
@@ -250,21 +263,14 @@ const TRIGGER = describeWire(
     sentryTriggerSchema,
     slackTriggerSchema,
   ]),
-  "cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and " +
-    "time on that zone's clock, to run once, after which it is paused. GitHub: senders names " +
-    "whose events fire it, of people, app-agents (our agents), and other-bots (for " +
-    "pull-request-merged, whose pull request it is), on every event but check-failed; drafts " +
-    "on pull-request-opened, -labeled, and -updated, forks on every pull-request event, and " +
-    "prereleases on release-published say whether a draft, a fork's pull request, or a " +
-    "prerelease fires it. moments (pull-request-updated only) left out is every moment; tags " +
-    "match a release's tag exactly. " +
-    "Sentry: prefer alert-triggered, fired by an alert rule whose action is " +
-    `"Send a notification via ${PRODUCT_NAME}"; issue-created fires on every new issue and ` +
-    "ignores environment, which Sentry leaves off it. A filter matches any of its values, and " +
-    "every filter given must. Slack: message-posted " +
-    "fires on each new top-level message, a person's or another app's, in a channel the " +
-    "workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on " +
-    "the automations page.",
+  "cron: five fields in an IANA timezone, at most every fifteen minutes; at: once, on that " +
+    "zone's clock, then paused. GitHub: senders (people, app-agents for our agents, other-bots) " +
+    "and drafts, forks, and prereleases are required on the events they apply to, and a refusal " +
+    "names any missing; moments left out is every moment. Sentry: prefer alert-triggered, from " +
+    `an alert rule whose action is "Send a notification via ${PRODUCT_NAME}"; issue-created ` +
+    "ignores environment. Each filter matches any of its values, and all filters given must. " +
+    "Slack: message-posted fires on each new top-level message in a channel the workspace's " +
+    "Slack bot is in, channel by name or id. Webhooks are made only on the automations page.",
 );
 
 const REPOSITORIES = describeWire(
@@ -305,6 +311,11 @@ const ARCHIVE_SUCCESSFUL = describeWire(
   "Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open.",
 );
 
+export const SAME_AGENT_CREATE_WORDS =
+  "With agentId, repositories, model, effort, and runsOn may be left out, since each run goes " +
+  "to that agent as it stands, on its own model and machine; repositories then default to its " +
+  "repository.";
+
 const AGENT_ID = describeWire(
   Schema.NullOr(wireUuidSchema),
   `Hand every run to this agent, by its ${AGENT_TOOL.LIST_AGENTS} id, so runs share its ` +
@@ -340,10 +351,10 @@ const AUTOMATION_FIELDS = {
 const CREATE_AUTOMATION_INPUT = Schema.Struct({
   ...Struct.mapOmit(
     AUTOMATION_FIELDS,
-    ["name", "prompt", "trigger", "repositories", "model", "effort", "scope", "archiveSuccessful"],
+    ["name", "prompt", "trigger", "scope", "archiveSuccessful"],
     Schema.optionalKey,
   ),
-  runsOn: RUNS_ON,
+  runsOn: Schema.optionalKey(RUNS_ON),
 });
 
 const UPDATE_AUTOMATION_INPUT = Schema.Struct({
@@ -358,11 +369,32 @@ const UPDATE_AUTOMATION_INPUT = Schema.Struct({
   runsOn: Schema.optionalKey(RUNS_ON),
 });
 
+const SAVE_AUTOMATION_INPUT = Schema.Struct({
+  automationId: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      `The automation to change, by its id as ${AGENT_TOOL.LIST_AUTOMATIONS} or this tool ` +
+        "answered it. Leave it out to make a new automation.",
+    ),
+  ),
+  enabled: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "With automationId: false pauses it, true resumes it; missed firings are not run late.",
+    ),
+  ),
+  ...Struct.map(AUTOMATION_FIELDS, Schema.optionalKey),
+  runsOn: Schema.optionalKey(RUNS_ON),
+});
+
 const DELETE_AUTOMATION_INPUT = Schema.Struct({ automationId: AUTOMATION_ID });
 
 const RUN_AUTOMATION_INPUT = Schema.Struct({ automationId: AUTOMATION_ID });
 
 const CREATE_REQUIRED = [
+  "name",
+  "prompt",
+  "trigger",
   "repositories",
   "model",
   "effort",
@@ -371,8 +403,22 @@ const CREATE_REQUIRED = [
   "runsOn",
 ] as const;
 
+const SAME_AGENT_CREATE_REQUIRED = [
+  "name",
+  "prompt",
+  "trigger",
+  "scope",
+  "archiveSuccessful",
+] as const;
+
 const readListAsked = Schema.decodeUnknownResult(LIST_AUTOMATIONS_INPUT);
 const readCreateAsked = Schema.decodeUnknownResult(CREATE_AUTOMATION_INPUT);
+const readProposeAsked = Schema.decodeUnknownResult(Schema.Struct({ propose: PROPOSE_INPUT }));
+
+const readSaveAsked = Schema.decodeUnknownResult(
+  Schema.Struct({ automationId: SAVE_AUTOMATION_INPUT.fields.automationId }),
+);
+
 const readUpdateAsked = Schema.decodeUnknownResult(UPDATE_AUTOMATION_INPUT);
 const readDeleteAsked = Schema.decodeUnknownResult(DELETE_AUTOMATION_INPUT);
 const readRunAsked = Schema.decodeUnknownResult(RUN_AUTOMATION_INPUT);
@@ -392,35 +438,28 @@ export const LIST_AUTOMATIONS_TOOL = {
   inputSchema: LIST_AUTOMATIONS_INPUT,
 } as const;
 
-export const CREATE_AUTOMATION_TOOL = {
-  name: AGENT_TOOL.CREATE_AUTOMATION,
+export const SAVE_AUTOMATION_TOOL = {
+  name: AGENT_TOOL.SAVE_AUTOMATION,
   description:
-    "Make an automation in your workspace for the developer you work for, as the automations " +
-    `page would: each time its trigger fires, ${PRODUCT_NAME} starts an agent on its prompt, in its ` +
-    "repositories or in none, on its creator's keys and connections, on a task of its own with no one watching, or " +
-    "hands the run to the one agent named. It is on as it is made, and runs as the developer. " +
-    "Name its repositories, model, effort, scope, archiveSuccessful, and the " +
-    "machine its runs start on (runsOn): none is taken from where you work or the developer's " +
-    `defaults; ${AGENT_TOOL.LIST_MODELS} answers the models and efforts, and ` +
-    `${AGENT_TOOL.LIST_MACHINES} the machines. ` +
-    `One fired by Sentry needs ${PRODUCT_NAME}'s Sentry integration installed on the workspace first, ` +
-    `and one fired by Slack its Slack bot connected. ` +
-    "Make one when the developer asks for it, or one whose runs land on your own agentId for a " +
-    "recurring check you own; never otherwise on your own. Read " +
-    `${AGENT_TOOL.LIST_AUTOMATIONS} first so you make none they already have.`,
-  inputSchema: CREATE_AUTOMATION_INPUT,
-} as const;
-
-export const UPDATE_AUTOMATION_TOOL = {
-  name: AGENT_TOOL.UPDATE_AUTOMATION,
-  description:
-    "Change an automation of your workspace, by its id as " +
-    `${AGENT_TOOL.LIST_AUTOMATIONS} answered it, as its editor on the automations page would: ` +
-    "what you leave out stands, and a trigger given replaces the one standing whole, a switch " +
-    `to Sentry needing ${PRODUCT_NAME}'s Sentry integration installed on the workspace, and to Slack ` +
-    "its Slack bot connected. Change one only " +
-    "where the developer asked for it.",
-  inputSchema: UPDATE_AUTOMATION_INPUT,
+    "Make or change an automation of your workspace, as the automations page would. Leave " +
+    "automationId out to make one for the developer you work for: each time its trigger fires, " +
+    `${PRODUCT_NAME} starts an agent on its prompt, in its repositories or in none, on its ` +
+    "creator's keys and connections, on a task of its own with no one watching, or hands the run " +
+    "to the one agent named. It is on as it is made, and runs as the developer. Making one " +
+    "takes its name, prompt, trigger, scope, and archiveSuccessful, and its repositories, model, " +
+    "effort, and the machine its runs start on (runsOn): none is taken from where you work or " +
+    `the developer's defaults; ${AGENT_TOOL.LIST_MODELS} answers the models and efforts, and ` +
+    `${AGENT_TOOL.LIST_MACHINES} the machines. ${SAME_AGENT_CREATE_WORDS} Give automationId to ` +
+    "change that automation: what you leave out stands, null clears agentId, and a trigger or " +
+    "list given replaces the one standing whole. One fired by Sentry needs " +
+    `${PRODUCT_NAME}'s Sentry integration installed on the workspace first, and one fired by ` +
+    "Slack its Slack bot connected. Make one when the developer asks for it, or one whose runs " +
+    "land on your own agentId for a recurring check you own, and change one only where the " +
+    "developer asked; never otherwise on your own. To suggest a new one they didn't ask for, " +
+    "pass propose: true, which sends them a card to approve it or edit it first. Read " +
+    `${AGENT_TOOL.LIST_AUTOMATIONS} first so you make none they already have. The answer's ` +
+    "created says whether it made one.",
+  inputSchema: Schema.Struct({ ...SAVE_AUTOMATION_INPUT.fields, propose: PROPOSE_INPUT }),
 } as const;
 
 export const DELETE_AUTOMATION_TOOL = {
@@ -429,7 +468,7 @@ export const DELETE_AUTOMATION_TOOL = {
     "Delete an automation of your workspace with its history of runs, by its id as " +
     `${AGENT_TOOL.LIST_AUTOMATIONS} answered it, as its Delete on the automations page would; ` +
     "the agents its runs started stay. Delete one only when the developer asks for it, and " +
-    `pause one with ${AGENT_TOOL.UPDATE_AUTOMATION} where they only want it to stop.`,
+    `pause one with ${AGENT_TOOL.SAVE_AUTOMATION} where they only want it to stop.`,
   inputSchema: DELETE_AUTOMATION_INPUT,
 } as const;
 
@@ -531,7 +570,17 @@ const runsOnOfAutomation = Effect.fnUntraced(function* (
 function missingCreateFields(input: UnparsedWireValue): readonly string[] {
   const named = isRecord(input) ? input : {};
 
-  return CREATE_REQUIRED.filter((field) => named[field] === undefined);
+  if (!Predicate.isString(named.agentId)) {
+    return CREATE_REQUIRED.filter((field) => named[field] === undefined);
+  }
+
+  const missing = SAME_AGENT_CREATE_REQUIRED.filter((field) => named[field] === undefined);
+
+  if (named.model !== undefined && named.effort === undefined) return [...missing, "effort"];
+
+  if (named.effort !== undefined && named.model === undefined) return [...missing, "model"];
+
+  return missing;
 }
 
 function githubFlagsRefused(input: UnparsedWireValue): WireRecord | undefined {
@@ -718,25 +767,32 @@ const choiceRefused = (
         Effect.catch((refusal) => Effect.succeed(refusalWords(refusal))),
       );
 
+interface Landing {
+  readonly target: AutomationTarget;
+  readonly repository: string | null;
+}
+
 const landingNamed = (
   userId: string,
   workspaceId: string,
   agentId: string | null | undefined,
   caller: Agent | undefined,
-): Effect.Effect<
-  Result.Result<AutomationTarget | undefined, string>,
-  StoreFailure,
-  DatabaseServices
-> => {
+): Effect.Effect<Result.Result<Landing | undefined, string>, StoreFailure, DatabaseServices> => {
   if (agentId === undefined) return Effect.succeed(Result.succeed(undefined));
 
-  if (agentId === null)
-    return Effect.succeed(Result.succeed({ kind: AUTOMATION_TARGET.NEW_AGENT }));
+  if (agentId === null) {
+    return Effect.succeed(
+      Result.succeed({ target: { kind: AUTOMATION_TARGET.NEW_AGENT }, repository: null }),
+    );
+  }
 
   return Effect.map(workspaceAgent(userId, workspaceId, agentId, caller?.id), (found) =>
     Option.isNone(found) || privateToAnother(answerReachOf(caller), found.value)
       ? Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AGENT)
-      : Result.succeed({ kind: AUTOMATION_TARGET.SAME_AGENT, agentId: found.value.id }),
+      : Result.succeed({
+          target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: found.value.id },
+          repository: found.value.repository,
+        }),
   );
 };
 
@@ -814,32 +870,105 @@ export function runListAutomations(
   );
 }
 
-export function runCreateAutomation(
-  call: AgentCall,
-  input: UnparsedWireValue,
-): Effect.Effect<WireRecord, never, AutomationToolServices> {
+type CreateAsked = typeof CREATE_AUTOMATION_INPUT.Type;
+
+function createAskedOf(input: UnparsedWireValue): Result.Result<CreateAsked, WireRecord> {
   const missing = missingCreateFields(input);
 
   if (missing.length > 0) {
-    return Effect.succeed(
+    return Result.fail(
       agentToolRejected(`${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} ${missing.join(", ")}.`),
     );
   }
 
   const flags = githubFlagsRefused(input);
 
-  if (flags !== undefined) return Effect.succeed(flags);
+  if (flags !== undefined) return Result.fail(flags);
   const asked = readCreateAsked(input);
 
   if (Result.isFailure(asked)) {
-    return Effect.succeed(agentToolRejected(AUTOMATION_TOOL_REFUSAL.UNREADABLE_CREATE));
+    return Result.fail(agentToolRejected(AUTOMATION_TOOL_REFUSAL.UNREADABLE_CREATE));
   }
 
-  const made = asked.success;
-  const choice: ModelChoice = { model: made.model, effort: made.effort };
   const servers = serversRefused(input);
 
-  if (servers !== undefined) return Effect.succeed(servers);
+  return servers === undefined ? Result.succeed(asked.success) : Result.fail(servers);
+}
+
+const automationPlanned = Effect.fnUntraced(function* (
+  call: AgentCall,
+  made: CreateAsked,
+  workspaceId: string,
+  userId: string,
+) {
+  const schedule = yield* scheduleRefused(made.trigger);
+
+  if (schedule !== undefined) return Result.fail(schedule);
+  const integration = yield* integrationRefused(workspaceId, made.trigger);
+
+  if (integration !== undefined) return Result.fail(integration);
+  const choice = namedChoice(made) ?? undefined;
+  const model = yield* choiceRefused(userId, choice, "Not made");
+
+  if (model !== undefined) return Result.fail(model);
+
+  const runsOn =
+    made.runsOn === undefined
+      ? Result.succeed(null)
+      : yield* runsOnOfAutomation(userId, made.runsOn, "Not made");
+
+  if (Result.isFailure(runsOn)) return Result.fail(runsOn.failure);
+
+  const landing = yield* landingNamed(userId, workspaceId, made.agentId, callerAgent(call.caller));
+
+  if (Result.isFailure(landing)) return Result.fail(landing.failure);
+  const agentRepository = landing.success?.repository ?? null;
+
+  const action: AutomationAction = {
+    kind: AUTOMATION_ACTION.AGENT,
+    prompt: made.prompt,
+    ...(choice === undefined ? undefined : { choice }),
+    ...(made.disabledServers === undefined ? undefined : { disabledServers: made.disabledServers }),
+  };
+
+  return Result.succeed({
+    request: {
+      repositories: made.repositories ?? (agentRepository === null ? [] : [agentRepository]),
+      name: made.name,
+      trigger: made.trigger,
+      action,
+      scope: made.scope,
+      ...(landing.success === undefined ? undefined : { target: landing.success.target }),
+      archiveSuccessful: made.archiveSuccessful,
+    },
+    runsOn: runsOn.success,
+  });
+});
+
+function createRefused(refusal: HostedRefusal, scope: CreateAsked["scope"]): WireRecord {
+  return agentToolRejected(
+    refusal.error === HOSTED_API_ERROR.INVALID_REQUEST && scope === AUTOMATION_SCOPE.WORKSPACE
+      ? AUTOMATION_TOOL_REFUSAL.WORKSPACE_SCOPE
+      : refusalWords(refusal),
+  );
+}
+
+function savedAutomation(summary: AutomationSummary, created: boolean): WireRecord {
+  return {
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    created,
+    automation: automationReading(summary, false),
+  };
+}
+
+function runCreateAutomation(
+  call: AgentCall,
+  input: UnparsedWireValue,
+): Effect.Effect<WireRecord, never, AutomationToolServices> {
+  const asked = createAskedOf(input);
+
+  if (Result.isFailure(asked)) return Effect.succeed(asked.failure);
+  const made = asked.success;
 
   return orStoreRefusal(
     Effect.gen(function* () {
@@ -854,87 +983,78 @@ export function runCreateAutomation(
         const kept = yield* summaryOf(userId, already.value).pipe(Effect.result);
 
         return Result.isSuccess(kept)
-          ? {
-              status: ACTION_RESULT_STATUS.ACCEPTED,
-              automation: automationReading(kept.success, false),
-            }
+          ? savedAutomation(kept.success, true)
           : agentToolRejected(refusalWords(kept.failure));
       }
 
-      const schedule = yield* scheduleRefused(made.trigger);
+      const planned = yield* automationPlanned(call, made, workspace.value, userId);
 
-      if (schedule !== undefined) return agentToolRejected(schedule);
-      const integration = yield* integrationRefused(workspace.value, made.trigger);
-
-      if (integration !== undefined) return agentToolRejected(integration);
-      const model = yield* choiceRefused(userId, choice, "Not made");
-
-      if (model !== undefined) return agentToolRejected(model);
-      const runsOn = yield* runsOnOfAutomation(userId, made.runsOn, "Not made");
-
-      if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
-
-      const landing = yield* landingNamed(
-        userId,
-        workspace.value,
-        made.agentId,
-        callerAgent(call.caller),
-      );
-
-      if (Result.isFailure(landing)) return agentToolRejected(landing.failure);
-
-      const action: AutomationAction = {
-        kind: AUTOMATION_ACTION.AGENT,
-        prompt: made.prompt,
-        choice,
-        ...(made.disabledServers === undefined
-          ? undefined
-          : { disabledServers: made.disabledServers }),
-      };
+      if (Result.isFailure(planned)) return agentToolRejected(planned.failure);
 
       const written = yield* createAutomationAs(
         userId,
-        {
-          id,
-          workspaceId: workspace.value,
-          repositories: made.repositories,
-          name: made.name,
-          trigger: made.trigger,
-          action,
-          scope: made.scope,
-          ...(landing.success === undefined ? undefined : { target: landing.success }),
-          archiveSuccessful: made.archiveSuccessful,
-        },
+        { id, workspaceId: workspace.value, ...planned.success.request },
         SERVER_AUTOMATION_SOURCE.AGENT,
-        runsOn.success,
+        planned.success.runsOn,
       ).pipe(Effect.result);
 
-      if (Result.isFailure(written)) {
-        const refusal = written.failure;
-
-        if (
-          refusal.error === HOSTED_API_ERROR.INVALID_REQUEST &&
-          made.scope === AUTOMATION_SCOPE.WORKSPACE
-        ) {
-          return agentToolRejected(AUTOMATION_TOOL_REFUSAL.WORKSPACE_SCOPE);
-        }
-
-        return agentToolRejected(refusalWords(refusal));
-      }
+      if (Result.isFailure(written)) return createRefused(written.failure, made.scope);
 
       if (written.success.automation.workspaceId !== workspace.value) {
         return agentToolRejected(AUTOMATION_TOOL_REFUSAL.UNAVAILABLE);
       }
 
-      return {
-        status: ACTION_RESULT_STATUS.ACCEPTED,
-        automation: automationReading(written.success.automation, false),
-      };
+      return savedAutomation(written.success.automation, true);
     }),
   );
 }
 
-export function runUpdateAutomation(
+function runCreateOrProposeAutomation(
+  call: AgentCall,
+  input: UnparsedWireValue,
+  sandbox: InboxSandboxDoor,
+) {
+  const propose = readProposeAsked(input);
+
+  if (Result.isFailure(propose)) {
+    return Effect.succeed(agentToolRejected(AUTOMATION_TOOL_REFUSAL.UNREADABLE_PROPOSE));
+  }
+
+  if (propose.success.propose !== true) return runCreateAutomation(call, input);
+  const asked = createAskedOf(input);
+
+  if (Result.isFailure(asked)) return Effect.succeed(asked.failure);
+  const made = asked.success;
+
+  return orStoreRefusal(
+    Effect.gen(function* () {
+      const workspace = yield* callerWorkspace(call.caller);
+
+      if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
+      const userId = callerUserId(call.caller);
+      const planned = yield* automationPlanned(call, made, workspace.value, userId);
+
+      if (Result.isFailure(planned)) return agentToolRejected(planned.failure);
+      const { request, runsOn } = planned.success;
+
+      const checked = yield* checkedAutomationCreate(userId, {
+        workspaceId: workspace.value,
+        ...request,
+      }).pipe(Effect.result);
+
+      if (Result.isFailure(checked)) return createRefused(checked.failure, made.scope);
+
+      return yield* proposalCardPosted(call, sandbox, {
+        subject: calledId(userId, call.clientKey),
+        name: request.name,
+        detail: automationTriggerText(request.trigger, request.repositories),
+        proposal: { kind: SETUP_PROPOSAL_KIND.AUTOMATION, request, runsOn },
+      });
+    }),
+  );
+}
+
+function runUpdateAutomation(
   call: AgentCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, AutomationToolServices> {
@@ -1032,7 +1152,7 @@ export function runUpdateAutomation(
         {
           ...rest,
           ...(action === undefined ? undefined : { action }),
-          ...(landing.success === undefined ? undefined : { target: landing.success }),
+          ...(landing.success === undefined ? undefined : { target: landing.success.target }),
         },
         SERVER_AUTOMATION_SOURCE.AGENT,
         machine?.success,
@@ -1051,12 +1171,60 @@ export function runUpdateAutomation(
         return agentToolRejected(refusalWords(refusal));
       }
 
-      return {
-        status: ACTION_RESULT_STATUS.ACCEPTED,
-        automation: automationReading(written.success.automation, false),
-      };
+      return savedAutomation(written.success.automation, false);
     }),
   );
+}
+
+function enabledOnCreate(input: UnparsedWireValue): boolean {
+  return isRecord(input) && input.enabled !== undefined;
+}
+
+function proposedChange(input: UnparsedWireValue): boolean {
+  return isRecord(input) && input.propose === true;
+}
+
+export function runSaveAutomation(
+  call: AgentCall,
+  input: UnparsedWireValue,
+): Effect.Effect<WireRecord, never, AutomationToolServices> {
+  const asked = readSaveAsked(input);
+
+  if (Result.isFailure(asked)) {
+    return Effect.succeed(agentToolRejected(AUTOMATION_TOOL_REFUSAL.UNREADABLE_ID));
+  }
+
+  if (asked.success.automationId !== undefined) return runUpdateAutomation(call, input);
+
+  if (enabledOnCreate(input)) {
+    return Effect.succeed(agentToolRejected(AUTOMATION_TOOL_REFUSAL.ENABLED_CREATE));
+  }
+
+  return runCreateAutomation(call, input);
+}
+
+export function runSaveOrProposeAutomation(
+  call: AgentCall,
+  input: UnparsedWireValue,
+  sandbox: InboxSandboxDoor,
+) {
+  const asked = readSaveAsked(input);
+
+  if (Result.isFailure(asked)) {
+    return Effect.succeed(agentToolRejected(AUTOMATION_TOOL_REFUSAL.UNREADABLE_ID));
+  }
+
+  if (asked.success.automationId !== undefined) {
+    return proposedChange(input)
+      ? Effect.succeed(agentToolRejected(AUTOMATION_TOOL_REFUSAL.PROPOSE_CHANGE))
+      : runUpdateAutomation(call, input);
+  }
+
+  if (enabledOnCreate(input)) {
+    return Effect.succeed(agentToolRejected(AUTOMATION_TOOL_REFUSAL.ENABLED_CREATE));
+  }
+
+  return runCreateOrProposeAutomation(call, input, sandbox);
 }
 
 export function runDeleteAutomation(

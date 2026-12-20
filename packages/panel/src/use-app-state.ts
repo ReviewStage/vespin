@@ -41,9 +41,7 @@ export {
   selectCapability,
   selectDeveloperMode,
   selectExperiment,
-  selectFailedRuns,
   selectInbox,
-  selectInboxOn,
   selectInboxTasks,
   selectInboxWaiting,
   selectMachineCommandDevice,
@@ -53,7 +51,6 @@ export {
   selectManagerChatThread,
   selectMirrors,
   selectNetwork,
-  selectNewAgentServersOff,
   selectNotifications,
   selectPermissionCoach,
   selectPoolThread,
@@ -333,6 +330,9 @@ export const selectSupportAccessInputs = (
   access: state.access,
   account: state.account,
 });
+
+export const selectFixtureMode = (state: AppStateSnapshot): boolean =>
+  state.run.fixtureMode === true;
 
 export const selectFixtureStaged = (state: AppStateSnapshot): boolean =>
   loadedTasksFixture()?.fixtureTasksView(state.run) !== undefined;

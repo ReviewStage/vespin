@@ -917,7 +917,7 @@ export interface InboxListView<Holder extends InboxAnyHolder = InboxHolder> {
   readonly runs?: InboxRunsView | undefined;
 }
 
-const INBOX_RUN = {
+export const INBOX_RUN = {
   PINNED: "pinned",
   REST: "rest",
 } as const;
@@ -925,6 +925,11 @@ const INBOX_RUN = {
 export type InboxRun = (typeof INBOX_RUN)[keyof typeof INBOX_RUN];
 
 export const INBOX_RUNS: readonly InboxRun[] = [INBOX_RUN.PINNED, INBOX_RUN.REST];
+
+export const INBOX_RUN_LABEL = {
+  [INBOX_RUN.PINNED]: "Pinned",
+  [INBOX_RUN.REST]: "Everything else",
+} as const satisfies Record<InboxRun, string>;
 
 interface InboxRunsView {
   readonly counts: Readonly<Record<InboxRun, number>>;
@@ -1717,6 +1722,7 @@ export type InboxThreadEventLine = { readonly key: string } & (
       readonly kind: typeof INBOX_THREAD_EVENT.WITHDRAWN;
       readonly reason: string;
       readonly note: InboxMessage | undefined;
+      readonly noteChatId: string | undefined;
       readonly at: number | undefined;
     }
   | {
@@ -1760,19 +1766,9 @@ function closeNote(
 
 function withdrawNote(
   thread: readonly InboxMessage[],
-  reason: string,
-  at: number | undefined,
+  noteId: string | undefined,
 ): InboxMessage | undefined {
-  if (at === undefined) return undefined;
-
-  return thread.find(
-    (message) =>
-      message.author === INBOX_MESSAGE_AUTHOR.AGENT &&
-      message.ask === undefined &&
-      message.answers === undefined &&
-      message.createdAt === at &&
-      message.text === reason,
-  );
+  return noteId === undefined ? undefined : thread.find((message) => message.id === noteId);
 }
 
 function closerOf(
@@ -1839,8 +1835,17 @@ function askEvent(
   if (ask.withdrawnReason !== undefined) {
     const reason = ask.withdrawnReason;
     const at = ask.withdrawnAt;
-    const note = withdrawNote(thread, reason, at);
-    const line = { key, kind: INBOX_THREAD_EVENT.WITHDRAWN, reason, note, at } as const;
+    const note = withdrawNote(thread, ask.withdrawnNote?.id);
+    const noteChatId = ask.withdrawnNote?.chatId;
+
+    const line = {
+      key,
+      kind: INBOX_THREAD_EVENT.WITHDRAWN,
+      reason,
+      note,
+      noteChatId,
+      at,
+    } as const;
 
     return { after: standsAfter(thread, index, ask.withdrawnAt), line };
   }

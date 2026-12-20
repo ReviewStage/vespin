@@ -51,6 +51,7 @@ export interface AppPlatform {
   voiceCall?(call: StandingCall | null): void;
   stopImpersonating?(memberId: string): Promise<string | undefined>;
   askForNotifications?(): void;
+  readDroppedFile?(file: File): Promise<File | undefined>;
 }
 
 let installed: AppPlatform | undefined;
@@ -72,6 +73,10 @@ export function appPlatform(): AppPlatform {
   if (installed === undefined) throw new Error("No app platform is installed in this window.");
 
   return installed;
+}
+
+export function droppedFileReader(): AppPlatform["readDroppedFile"] {
+  return installed?.readDroppedFile;
 }
 
 export function opensTabs(): boolean {

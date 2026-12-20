@@ -5,8 +5,8 @@ description: Take the CHANGELOG.md screenshots for a Vespin release, or redo an 
 
 # Changelog screenshots
 
-The rules every picture follows are in the comment atop `CHANGELOG.md`; this
-is how to meet them. A release's pictures come from its own build: the commit
+The rules every picture follows are in `.github/RELEASE.md` (Write the
+changelog entry); this is how to meet them. A release's pictures come from its own build: the commit
 the release's tag (`v<version>`, what shipped), or for a release not yet
 tagged, the head of its version pull request. The
 work is in four parts: plan the shots, stage them in a throwaway patch, build
@@ -275,7 +275,16 @@ to stdout, and decode the output here (a run-on-Mac tool may cut or
 spill long output; keep each transfer under about 10 MB). Read each one against the spec and the rules above, fix
 the staging, rebuild, and capture again; it took 0.12.0 four rounds.
 
-Land the finished PNGs in `apps/web/public/changelog/<version>/`, named for
-the section, each under its section's pull request links in `CHANGELOG.md`
-with alt text that says what the picture shows. `./scripts/check.sh` checks
-every image path exists.
+Upload the finished PNGs to the `vespin-public-assets` Vercel Blob store instead
+of committing new images to `apps/web/public/changelog/` or `apps/docs/images/`:
+
+```sh
+pnpm assets:upload --prefix changelog/<version> out/*.png
+```
+
+For docs screenshots, pass `--prefix docs` instead. The script reads
+`PUBLIC_ASSETS_READ_WRITE_TOKEN` from the environment or `.env.local` (run
+`vercel env pull --environment=development` once to pull it) and prints each
+file's public CDN URL and a ready-to-paste Markdown line. Link each picture by
+its CDN URL under its section's pull request links in `CHANGELOG.md` with alt
+text that says what the picture shows. Leave existing historical PNGs in place.

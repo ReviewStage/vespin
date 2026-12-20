@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import {
   INPUT_LINE,
   PERMISSION_MODE,
+  RUNNER_END,
   RUNNER_ENV,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
@@ -106,7 +107,9 @@ const NO_KEYS: HostedEnvironmentValues = {
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: Redacted.make(KEK),
   titleAnthropicApiKey: undefined,
+  voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 function ring(): KeyRing {
@@ -377,6 +380,91 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         const remade = (yield* launchRead(api.commands.at(-1), readGeminiConfig)).config;
         assert.ok(Result.isFailure(refused));
         assert.equal(remade.session, AGY_SESSION);
+      }),
+  );
+
+  it.effect(
+    "a turn's delivery whose sandbox stops before runner upload leaves its turn queued, and the delivery after it launches",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi({ pauses: true });
+        const { userId, agent } = yield* openAgent();
+        const sequence = { next: 0 };
+
+        const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
+        const opened = yield* sessions.open(yield* writtenLine(agent, "First turn."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        sequence.next = 12;
+        yield* runnerTook(agent.id);
+        yield* turnsSettled(agent.conversationId);
+        yield* runnerEnded({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: opened.sessionId,
+          sequence: 11,
+          launch: yield* runnerLaunchOf(agent.id),
+        }).pipe(Effect.provide(services(api)));
+
+        api.failWrite.remaining = 1;
+        yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Second turn."));
+
+        const refused = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        expect(Result.isFailure(refused)).toBe(true);
+
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        expect(handed).toBe(TURN_HANDOVER.AWAITED);
+        expect(api.commands.length).toBe(2);
+      }),
+  );
+
+  it.effect(
+    "runnerEnded returns LINES_WAITING when a failed end still has an unaccepted line awaiting an open turn, and LEFT once no open turn awaits it",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi({ pauses: true });
+        const { userId, agent } = yield* openAgent();
+        const sequence = { next: 0 };
+
+        const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
+        const opened = yield* sessions.open(yield* writtenLine(agent, "First turn."));
+        expect(opened.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return;
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        yield* runnerTook(agent.id);
+        yield* turnsSettled(agent.conversationId);
+        yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Follow-up turn."));
+
+        const launch = yield* runnerLaunchOf(agent.id);
+
+        const withWaitingLine = yield* runnerEnded({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: opened.sessionId,
+          sequence: 11,
+          reason: RUNNER_END.FAILED,
+          launch,
+        }).pipe(Effect.provide(services(api)));
+
+        expect(withWaitingLine).toBe(RUNNER_ENDED.LINES_WAITING);
+
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        yield* turnsSettled(agent.conversationId);
+
+        const afterSettled = yield* runnerEnded({
+          target: { userId, conversationId: agent.conversationId },
+          sessionId: opened.sessionId,
+          sequence: 21,
+          reason: RUNNER_END.FAILED,
+          launch: yield* runnerLaunchOf(agent.id),
+        }).pipe(Effect.provide(services(api)));
+
+        expect(afterSettled).toBe(RUNNER_ENDED.LEFT);
       }),
   );
 

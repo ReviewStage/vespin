@@ -7,10 +7,10 @@ import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { registerDevice } from "@repo/database/models/device-store";
 import {
-  addWorkspaceRule,
-  editWorkspaceRule,
-  listPinnedWorkspaceRules,
-} from "@repo/database/models/workspace-rule-store";
+  MEMORY_OUTCOME,
+  rememberMemory,
+  WORKSPACE_MEMORIES,
+} from "@repo/database/models/memory-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -28,13 +28,16 @@ import {
   chiefOfStaffStarterInstructions,
   MANAGER_TEMPLATE_DRAFT,
 } from "@repo/features/manager-templates";
+import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { WORKING_STYLE } from "@repo/settings";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Effect, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { changedAgent } from "../agent-change.js";
 import { standingOfAgent } from "../tool-catalog/gates.js";
 import { agentCoderInstructions, managerInstructions } from "./instructions.js";
+import { pinnedMemoriesOf } from "./pinned-memory-lines.js";
 
 const ON_THE_MAC = "You run straight on the developer's own machine";
 
@@ -327,6 +330,8 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
 
         expect(coderText).toContain("where the developer works through a task with coding agents");
         expect(coderText).toContain("Work on a branch named");
+        expect(managerText).toContain("no one reads your plain text");
+        expect(coderText).not.toContain("no one reads your plain text");
         expect(coderText).toContain("Save screenshots under");
       }),
   );
@@ -416,7 +421,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
   );
 
   it.effect(
-    "a workspace with no pinned rules gets no rules section, and its pinned rules close the instructions under one heading in the order they were pinned, an edit moving none, in the same bytes on every build",
+    "a workspace with no pinned memories gets no section, and its pinned memories close the instructions under one heading, newest pinned first and at most the cap, a correction moving none, in the same bytes on every build",
     () =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
@@ -427,7 +432,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
           idempotencyKey: randomUUID(),
           model: "anthropic/claude-opus-5.5",
           effort: "high",
-          descriptionSnapshot: "# Pinned rules\n",
+          descriptionSnapshot: "# Pinned memories\n",
           prompt: null,
           repository: "acme/app",
           runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
@@ -445,26 +450,65 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
           harness: RUNNER_HARNESS.CLAUDE_CODE,
         };
 
-        const built = Effect.map(listPinnedWorkspaceRules(workspaceId), (rules) =>
-          agentCoderInstructions(agent, { ...base, rules: rules.map((rule) => rule.text) }),
+        const built = Effect.map(pinnedMemoriesOf(agent), (pinned) =>
+          agentCoderInstructions(agent, { ...base, rules: pinned.map((one) => one.text) }),
         );
+
+        const keep = (text: string, pinned?: boolean, replaces?: string) =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust("1 second");
+
+            const kept = yield* rememberMemory(
+              workspaceId,
+              userId,
+              text,
+              replaces,
+              undefined,
+              WORKSPACE_MEMORIES,
+              undefined,
+              pinned,
+            );
+
+            return "memory" in kept ? kept.memory : assert.fail(kept.kind);
+          });
 
         const bare = yield* built;
         expect(bare).toBe(agentCoderInstructions(agent, base));
-        expect(bare).not.toContain("Workspace rules");
+        expect(bare).not.toContain("Pinned memories");
 
-        const first = yield* addWorkspaceRule(workspaceId, userId, "Use pnpm, never npm.");
-        yield* addWorkspaceRule(workspaceId, userId, "Write dates in Eastern time.");
-        yield* addWorkspaceRule(workspaceId, userId, "Open every pull request ready for review.");
-        assert.ok("rule" in first);
-        yield* editWorkspaceRule(workspaceId, userId, first.rule.id, "Use pnpm, never yarn.");
+        const first = yield* keep("Use pnpm, never npm.", true);
+        yield* keep("Write dates in Eastern time.", true);
+        yield* keep("The web server's tests run on PGlite.");
+        yield* keep("Open every pull request ready for review.", true);
+        yield* keep("Use pnpm, never yarn.", undefined, first.id);
 
-        const ruled = yield* built;
+        const pinned = yield* built;
 
-        expect(ruled).toBe(
-          `${bare}\n\n## Workspace rules\n\nThese are this workspace's standing rules; follow them.\n- Use pnpm, never yarn.\n- Write dates in Eastern time.\n- Open every pull request ready for review.`,
+        expect(pinned).toBe(
+          `${bare}\n\n## Pinned memories\n\nMembers pinned these memories for you and every agent; follow them.\n- Open every pull request ready for review.\n- Write dates in Eastern time.\n- Use pnpm, never yarn.`,
         );
-        expect(yield* built).toBe(ruled);
+        expect(yield* built).toBe(pinned);
+
+        for (let at = 4; at <= MEMORY_BOUNDS.MAX_PINNED; at += 1) {
+          yield* keep(`Pinned memory number ${at}.`, true);
+        }
+
+        const over = yield* rememberMemory(
+          workspaceId,
+          userId,
+          "One more pinned memory.",
+          undefined,
+          undefined,
+          WORKSPACE_MEMORIES,
+          undefined,
+          true,
+        );
+
+        expect(over.kind).toBe(MEMORY_OUTCOME.PINS_FULL);
+
+        const full = (yield* built).split("\n").filter((line) => line.startsWith("- "));
+        expect(full).toHaveLength(MEMORY_BOUNDS.MAX_PINNED);
+        expect(full[0]).toBe(`- Pinned memory number ${MEMORY_BOUNDS.MAX_PINNED}.`);
       }),
   );
 });

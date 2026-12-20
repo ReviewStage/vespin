@@ -19,7 +19,7 @@ import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
-import type { SettingsSubPage } from "@repo/settings/settings-views";
+import { isRepositorySubPage, type SettingsSubPage } from "@repo/settings/settings-views";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
@@ -344,7 +344,8 @@ export function IntegrationsSection({
 }): React.JSX.Element {
   if (!signedIn) return <PageNote>{PAGE_LINE.SIGNED_OUT}</PageNote>;
 
-  if (sub !== undefined) return <IntegrationProviderPage provider={sub} />;
+  if (sub !== undefined && !isRepositorySubPage(sub))
+    return <IntegrationProviderPage provider={sub} />;
 
   return <SearchedRows filter={filter} workspace={workspace} onOpen={onSubChange} />;
 }

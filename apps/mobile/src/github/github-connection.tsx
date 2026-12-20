@@ -86,13 +86,10 @@ export function githubLines(
 
 export function GitHubPageRow({ workspaceId }: { readonly workspaceId: string }) {
   const router = useRouter();
-  const { listed, read, failed } = useWorkspaceRepositories(workspaceId);
+  const { read, failed } = useWorkspaceRepositories(workspaceId);
 
-  const lines: readonly ConnectionLine[] = read
-    ? githubLines(listed, undefined)
-    : failed
-      ? [{ text: GITHUB_WORDS.READ_FAILED, problem: true }]
-      : [];
+  const lines: readonly ConnectionLine[] =
+    !read && failed ? [{ text: GITHUB_WORDS.READ_FAILED, problem: true }] : [];
 
   return (
     <ConnectionRow

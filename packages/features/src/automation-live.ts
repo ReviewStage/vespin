@@ -24,6 +24,7 @@ import {
   automationActionSchema,
   automationFiringReadSchema,
   automationGuardsSchema,
+  automationPausedForReadSchema,
   automationRunReasonReadSchema,
   automationRunStatusReadSchema,
   automationTriggerReadSchema,
@@ -86,6 +87,7 @@ const automationLiveRowSchema = EffectSchema.Struct({
   taskName: EffectSchema.NullOr(EffectSchema.String),
   name: EffectSchema.String,
   enabled: EffectSchema.Boolean,
+  pausedFor: EffectSchema.optionalKey(automationPausedForReadSchema),
   trigger: automationTriggerReadSchema,
   action: automationActionSchema,
   guards: EffectSchema.optionalKey(automationGuardsSchema),
@@ -309,6 +311,7 @@ export function automationsOfLiveRows(
       name: row.name,
       enabled: row.enabled,
       pausedReason: null,
+      ...(row.pausedFor === undefined ? undefined : { pausedFor: row.pausedFor }),
       trigger: row.trigger,
       action: row.action,
       ...(row.guards === undefined ? undefined : { guards: row.guards }),
@@ -334,14 +337,12 @@ export function automationsOfLiveRows(
   );
 }
 
-export function automationRunsOfLiveRows(
-  rows: AutomationRunsLiveRows,
+function runSummaryOf(
+  row: typeof runLiveRowSchema.Type,
   now: number,
-): readonly AutomationRunSummary[] {
-  const runs = orderedLiveRows(AUTOMATION_RUNS_READ.parts.runs, rows.runs);
-  const handedOn = handedOnRuns(runs);
-
-  return runs.map((row) => ({
+  handedOn: ReadonlySet<string>,
+): AutomationRunSummary {
+  return {
     id: row.id,
     firing: row.firing,
     status: row.status,
@@ -349,7 +350,17 @@ export function automationRunsOfLiveRows(
     agent: runAgentOf(row, now, handedOn.has(row.id)),
     firedAt: row.firedAt,
     settledAt: row.settledAt,
-  }));
+  };
+}
+
+export function automationRunsOfLiveRows(
+  rows: AutomationRunsLiveRows,
+  now: number,
+): readonly AutomationRunSummary[] {
+  const runs = orderedLiveRows(AUTOMATION_RUNS_READ.parts.runs, rows.runs);
+  const handedOn = handedOnRuns(runs);
+
+  return runs.map((row) => runSummaryOf(row, now, handedOn));
 }
 
 export function automationWorkspaceRunsOfLiveRows(
@@ -360,13 +371,7 @@ export function automationWorkspaceRunsOfLiveRows(
   const handedOn = handedOnRuns(runs);
 
   return runs.map((row) => ({
-    id: row.id,
-    firing: row.firing,
-    status: row.status,
-    reason: row.reason,
-    agent: runAgentOf(row, now, handedOn.has(row.id)),
-    firedAt: row.firedAt,
-    settledAt: row.settledAt,
+    ...runSummaryOf(row, now, handedOn),
     automation: { id: row.automationId, name: row.automationName },
   }));
 }

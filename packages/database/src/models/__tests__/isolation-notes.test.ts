@@ -27,6 +27,7 @@ import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { attachment, descriptionCommentThread } from "../../schemas/attachment.js";
@@ -71,6 +72,7 @@ import {
   readCommentThread,
   readCommentThreadFile,
   readCommentThreadHome,
+  readCommentVersions,
   readDescriptionCommentFile,
   readDescriptionCommentThreads,
   readMediaCommentCounts,
@@ -908,6 +910,35 @@ it.layer(getTestDB())(
                 yield* markCommentThread(owner, onShared.id, READ_MARK.READ, elsewhere),
               ),
             ).toBe(true);
+            const reply = replied.entries[1]?.id ?? "";
+
+            for (const words of ["Done, cropped.", "Done, cropped.", "Done, cropped tight."]) {
+              yield* actOnCommentThread(member(owner), onShared.id, {
+                action: DESCRIPTION_COMMENT_ACTION.EDIT,
+                entry: reply,
+                words,
+              });
+              yield* TestClock.adjust("1 minute");
+            }
+
+            expect(
+              Option.map(yield* readCommentVersions(teammate, onShared.id, reply), (versions) =>
+                versions.map(({ words, writtenAt, replacedAt }) => ({
+                  words,
+                  writtenAt: writtenAt.getTime(),
+                  replacedAt: replacedAt.getTime(),
+                })),
+              ),
+            ).toEqual(
+              Option.some([
+                { words: "Done, cropped.", writtenAt: 0, replacedAt: 120_000 },
+                { words: "Done.", writtenAt: 0, replacedAt: 0 },
+              ]),
+            );
+            expect(Option.isNone(yield* readCommentVersions(outsider, onShared.id, reply))).toBe(
+              true,
+            );
+
             expect(
               Option.map(yield* readCommentThreadFile(owner, fileId), (file) => file.contentType),
             ).toEqual(Option.some(AGENT_ATTACHMENT_TYPE.PDF));

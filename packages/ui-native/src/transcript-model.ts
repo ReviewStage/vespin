@@ -152,7 +152,6 @@ import { SUGGESTION_LEAD, suggestionWords } from "@repo/features/reply-button-wi
 import {
   callHeading,
   dayRuleText,
-  repliedText,
   sameDay,
   timeOfDayText,
   WORKING_LINE,
@@ -354,7 +353,7 @@ export const RULE_LOOK = {
   DAY: "day",
 } as const;
 
-export type RuleLook = (typeof RULE_LOOK)[keyof typeof RULE_LOOK];
+type RuleLook = (typeof RULE_LOOK)[keyof typeof RULE_LOOK];
 
 export interface TranscriptPlace {
   readonly message: string;
@@ -450,7 +449,6 @@ export interface ChatThreadMark {
   readonly repliers: readonly ChatSender[];
   readonly words: string;
   readonly reason?: ThreadReason | undefined;
-  readonly last?: string | undefined;
 }
 
 interface SaidAgent {
@@ -1441,7 +1439,7 @@ function agentNaming(
       : reading.placeAddress?.({ kind: LINK_DESTINATION.AGENT, agentId: called.id });
 
   return {
-    line: agentCallLine(view.kind, view.subject.trim().split("\n")[0]),
+    line: agentCallLine(view.kind, view.subject),
     chip: name,
     agent,
     sent,
@@ -2825,7 +2823,6 @@ function threadMarkOf(
     repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
     words,
     reason,
-    last: replies.lastAt === undefined ? undefined : repliedText(replies.lastAt, reading.now),
   };
 }
 

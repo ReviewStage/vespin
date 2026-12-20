@@ -23,6 +23,7 @@ import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
+import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
 import { conversations, messages, turns } from "../../schemas/storage.js";
 import {
   CONVERSATION_KIND,
@@ -51,6 +52,7 @@ import {
   appendSessionEntries,
   deleteSessionEntries,
   listSessionEntrySessions,
+  listSessionEntrySubkeys,
   loadSessionEntries,
   loadSessionEntryPage,
   type SessionEntry,
@@ -60,6 +62,7 @@ import {
   keepConversationPicture,
   type PictureToKeep,
   readConversationPicture,
+  readConversationPictureHashes,
 } from "../conversation-pictures.js";
 import { REWIND_REFUSAL, rewindConversation } from "../conversation-rewind.js";
 import {
@@ -469,6 +472,117 @@ it.layer(getTestDB())(
             assert.deepEqual(yield* paged(other.userId, owner.conversationId, MAIN), [[]]);
           }),
       );
+
+      it.effect(
+        "a cloud session written under either /workspace/repository or /data/workspace/repository loads, pages, lists, and deletes from both paths",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAgent;
+            const other = yield* openAgent;
+            const instaboxProject = "-data-workspace-repository";
+            const instaboxMain = { projectKey: instaboxProject, sessionId: SESSION };
+            const legacySession = randomUUID();
+
+            yield* appendSessionEntries(
+              owner.userId,
+              owner.conversationId,
+              MAIN,
+              written([entry("vercel-1")]),
+            );
+            yield* appendSessionEntries(
+              owner.userId,
+              owner.conversationId,
+              SUBAGENT,
+              written([entry("sub-1")]),
+            );
+
+            expect(yield* loaded(owner.userId, owner.conversationId, instaboxMain)).toEqual([
+              entry("vercel-1"),
+            ]);
+            expect((yield* paged(owner.userId, owner.conversationId, instaboxMain)).flat()).toEqual(
+              [entry("vercel-1")],
+            );
+            expect(
+              (yield* listSessionEntrySessions(
+                owner.userId,
+                owner.conversationId,
+                instaboxProject,
+              )).map((row) => row.sessionId),
+            ).toEqual([SESSION]);
+            expect(
+              yield* listSessionEntrySubkeys(owner.userId, owner.conversationId, instaboxMain),
+            ).toEqual(["subagents/agent-1"]);
+
+            yield* (yield* Database).insert(claudeSessionEntries).values({
+              conversationId: owner.conversationId,
+              projectKey: instaboxProject,
+              sessionId: legacySession,
+              subpath: null,
+              entry: entry("legacy-instabox-1"),
+              opens: true,
+            });
+            yield* appendSessionEntries(
+              owner.userId,
+              owner.conversationId,
+              { projectKey: instaboxProject, sessionId: legacySession },
+              written([entry("instabox-2")]),
+            );
+
+            expect(
+              yield* loaded(owner.userId, owner.conversationId, {
+                projectKey: instaboxProject,
+                sessionId: legacySession,
+              }),
+            ).toEqual([entry("legacy-instabox-1"), entry("instabox-2")]);
+            expect(
+              (yield* paged(owner.userId, owner.conversationId, {
+                projectKey: PROJECT,
+                sessionId: legacySession,
+              })).flat(),
+            ).toEqual([entry("legacy-instabox-1"), entry("instabox-2")]);
+            expect(yield* loaded(other.userId, owner.conversationId, instaboxMain)).toEqual([]);
+
+            yield* deleteSessionEntries(owner.userId, owner.conversationId, {
+              projectKey: PROJECT,
+              sessionId: legacySession,
+            });
+            expect(
+              yield* loaded(owner.userId, owner.conversationId, {
+                projectKey: instaboxProject,
+                sessionId: legacySession,
+              }),
+            ).toEqual([]);
+          }),
+      );
+
+      it.effect(
+        "a long cloud session written under both paths pages in order, within a launch's wait",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAgent;
+            const legacySession = randomUUID();
+            const uuids = Array.from({ length: 8000 }, (_, at) => `long-${at}`);
+
+            yield* (yield* Database).insert(claudeSessionEntries).values(
+              uuids.map((uuid, at) => ({
+                conversationId: owner.conversationId,
+                projectKey: at % 2 === 0 ? "-data-workspace-repository" : PROJECT,
+                sessionId: legacySession,
+                subpath: null,
+                entry: entry(uuid),
+                opens: at === 0,
+              })),
+            );
+
+            expect(
+              (yield* paged(owner.userId, owner.conversationId, {
+                projectKey: PROJECT,
+                sessionId: legacySession,
+              })).flat(),
+            ).toEqual(uuids.map(entry));
+          }),
+        4_000,
+      );
     });
 
     describe("a conversation's pictures", () => {
@@ -540,6 +654,11 @@ it.layer(getTestDB())(
               yield* readConversationPicture(other.conversationId, first.value.id),
               Option.none(),
               "a picture is not read through another account's conversation",
+            );
+            assert.deepEqual(
+              yield* readConversationPictureHashes(other.conversationId, [first.value.id]),
+              new Set(),
+              "a picture's hash is not read through another account's conversation",
             );
           }),
       );

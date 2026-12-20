@@ -33,9 +33,7 @@ import {
   tasksWorkspacePullRequestFooterSetParamsSchema,
   tasksWorkspaceRenameParamsSchema,
   tasksWorkspaceSentryDisconnectParamsSchema,
-  tasksWorkspaceSlackBotChannelParamsSchema,
   tasksWorkspaceSlackBotNotificationsParamsSchema,
-  tasksWorkspaceSlackBotRepositoryParamsSchema,
   tasksWorkspaceSlugSetParamsSchema,
   tasksWorkspaceTokenRepositoriesParamsSchema,
   tasksWorkspaceTokenRepositorySetParamsSchema,
@@ -187,21 +185,6 @@ export const WORKSPACE_ACTS = declaredActs({
     input: tasksWorkspaceSlackBotNotificationsParamsSchema,
     output: workspaceSlackBotAnswerSchema,
     refusal: "Could not change your Slack notifications on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-  }),
-  WORKSPACE_SLACK_BOT_REPOSITORY: hostAct({
-    input: tasksWorkspaceSlackBotRepositoryParamsSchema,
-    output: workspaceSlackBotAnswerSchema,
-    refusal: "Could not change the Slack bot's default repository on this system.",
-    panelOnly: true,
-    door: ACT.ROW_WRITE,
-  }),
-  WORKSPACE_SLACK_BOT_CHANNEL: hostAct({
-    input: tasksWorkspaceSlackBotChannelParamsSchema,
-    output: workspaceSlackBotAnswerSchema,
-    refusal:
-      "Could not change that channel. Check that the bot is still in Slack and that GitHub still reaches its repository.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
@@ -444,17 +427,6 @@ export const WORKSPACE_FOLLOWS = liveFollows({
     retry: {
       name: "WORKSPACE_ENVIRONMENT_RETRY",
       refusal: "Could not read that workspace's environment again on this system.",
-    },
-  }),
-  WORKSPACE_SLACK_CHANNELS_FOLLOW: liveFollow({
-    slice: LIVE_READ.SLACK_CHANNELS,
-    hold: HOLD.WINDOW,
-    key: tasksWorkspaceParamsSchema,
-    refusal: "Could not read that workspace's Slack channels on this system.",
-    panelOnly: true,
-    retry: {
-      name: "WORKSPACE_SLACK_CHANNELS_RETRY",
-      refusal: "Could not read that workspace's Slack channels again on this system.",
     },
   }),
   WORKSPACE_INVITATIONS_FOLLOW: liveFollow({

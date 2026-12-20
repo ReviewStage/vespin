@@ -37,6 +37,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
   Button,
+  CornerCount,
   cn,
   cssCustomProperties,
   ERROR_STATE_PLACEMENT,
@@ -58,7 +59,11 @@ import {
   Tooltip,
   useResizeEdge,
 } from "@repo/ui";
-import { commentsHome, type DescriptionCommentsControl } from "@repo/ui/description-comments";
+import {
+  commentsHome,
+  type DescriptionCommentsControl,
+  openThread,
+} from "@repo/ui/description-comments";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -129,6 +134,8 @@ import {
   type PageCommentOn,
   pageDraftPlace,
   threadsByElement,
+  unreadComments,
+  unreadLabel,
   withQuote,
 } from "./comment-focus.js";
 import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
@@ -143,6 +150,14 @@ import {
   usePageReview,
 } from "./page-review.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
+import {
+  type PageCommentAsk,
+  type PageVersionAsk,
+  settlePageComment,
+  settlePageVersion,
+  usePageCommentAsk,
+  usePageVersionAsk,
+} from "./page-section-ask.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { usePageZoom } from "./page-zoom.js";
 import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
@@ -283,7 +298,7 @@ interface FrameComments {
   readonly picking: boolean;
   readonly shown: string | undefined;
   readonly covered: number;
-  readonly hinted: string | undefined;
+  readonly hinted: readonly string[] | undefined;
   readonly marks: readonly PageMark[];
   readonly onPicked: (picked: PagePicked) => void;
   readonly onStopped: () => void;
@@ -311,6 +326,10 @@ function sameMarks(a: readonly PageMark[], b: readonly PageMark[]): boolean {
   );
 }
 
+function samePaths(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((path, at) => path === b[at]);
+}
+
 function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: FrameComments) {
   const latest = useRef(asks);
   latest.current = asks;
@@ -325,7 +344,7 @@ function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: Fram
     picking: boolean;
     shown: string | undefined;
     covered: number;
-    hinted: string | undefined;
+    hinted: readonly string[] | undefined;
     marks: readonly PageMark[];
   }>({ picking: false, shown: undefined, covered: 0, hinted: undefined, marks: [] });
 
@@ -340,8 +359,13 @@ function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: Fram
       post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.SHOW, path: shown ?? "", covered });
     }
 
-    if (hinted !== told.current.hinted) {
-      post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.HINT, path: hinted ?? "" });
+    if (!samePaths(hinted ?? [], told.current.hinted ?? [])) {
+      post({
+        type: PAGE_PICK_TYPE,
+        act: PAGE_PICK_ACT.HINT,
+        path: hinted?.[0] ?? "",
+        paths: hinted ?? [],
+      });
     }
 
     if (!sameMarks(marks, told.current.marks)) {
@@ -831,6 +855,18 @@ function PagePaneBody({
   const pageZoom = usePageZoom(frame);
   const threads = comments?.control.threads;
   const [chosen, setChosen] = useState<number | undefined>(undefined);
+  const versionAsk = usePageVersionAsk(page.id);
+  const [heardVersion, setHeardVersion] = useState<PageVersionAsk | undefined>(undefined);
+
+  if (versionAsk !== undefined && heardVersion !== versionAsk) {
+    setHeardVersion(versionAsk);
+    setChosen(versionAsk.version >= page.version ? undefined : versionAsk.version);
+  }
+
+  useEffect(() => {
+    if (heardVersion !== undefined) settlePageVersion(heardVersion);
+  }, [heardVersion]);
+
   const version = chosen === undefined ? page.version : Math.min(chosen, page.version);
   const phone = usePhoneRoom();
   const review = usePageReview(comments?.control, page.id, version);
@@ -846,7 +882,8 @@ function PagePaneBody({
     [pins.hidden, threads, reviewing?.held, draftedOn],
   );
 
-  const [hinted, setHinted] = useState<string | undefined>(undefined);
+  const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
+  const [hinted, setHinted] = useState<readonly string[] | undefined>(undefined);
   const [showing, setShowing] = useState<string | undefined>(undefined);
 
   const shown =
@@ -871,6 +908,26 @@ function PagePaneBody({
     },
   });
 
+  const commentAsk = usePageCommentAsk(page.id);
+  const askedThread = threads?.find((thread) => thread.id === commentAsk?.threadId);
+  const [heardAsk, setHeardAsk] = useState<PageCommentAsk | undefined>(undefined);
+
+  if (commentAsk !== undefined && askedThread !== undefined && heardAsk !== commentAsk) {
+    setHeardAsk(commentAsk);
+    setShowing(undefined);
+    setCommentsFilter(openThread(askedThread) ? COMMENTS_FILTER.OPEN : COMMENTS_FILTER.RESOLVED);
+    commenting.setOpen([askedThread.id]);
+  }
+
+  useEffect(() => {
+    if (heardAsk !== undefined) settlePageComment(heardAsk);
+  }, [heardAsk]);
+
+  const linkedOpen =
+    heardAsk !== undefined && commenting.open?.includes(heardAsk.threadId) === true;
+
+  const columnShown = commenting.column || (pins.hidden && linkedOpen);
+
   const copyWithToast = useCopyToast();
   const queryClient = useQueryClient();
   const step = (to: number) => setChosen(to === page.version ? undefined : to);
@@ -884,8 +941,11 @@ function PagePaneBody({
   const source = showingSource || sourceQuery.isSuccess ? sourceRead(sourceQuery) : undefined;
   const toggleLabel = showingSource ? "View page" : "View source";
   const toggleView = () => setView(showingSource ? PAGE_VIEW.PAGE : PAGE_VIEW.SOURCE);
-  const commentsLabel = commenting.column ? "Hide comments" : "Show comments";
-  const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
+  const commentsLabel = columnShown ? "Hide comments" : "Show comments";
+
+  const unreadThreads =
+    comments === undefined ? 0 : unreadComments(comments.control.threads, comments.doors.me);
+
   const commentsWidth = usePageCommentsWidth();
   const outline = usePageOutline(frame, page.id, `${page.id}@${version}@${reloads}`);
 
@@ -1082,11 +1142,15 @@ function PagePaneBody({
               )}
             />
           ) : null}
-          <Tooltip label={commentsLabel}>
+          <Tooltip label={unreadLabel(commentsLabel, unreadThreads)}>
             <IconButton
-              icon={<MessageSquareTextIcon aria-hidden="true" />}
-              label={commentsLabel}
-              aria-expanded={commenting.column}
+              icon={
+                <CornerCount count={unreadThreads}>
+                  <MessageSquareTextIcon aria-hidden="true" />
+                </CornerCount>
+              }
+              label={unreadLabel(commentsLabel, unreadThreads)}
+              aria-expanded={columnShown}
               onClick={commenting.toggleColumn}
             />
           </Tooltip>
@@ -1153,7 +1217,7 @@ function PagePaneBody({
                   picking={commenting.picking}
                   pending={commenting.pending}
                   open={commenting.open}
-                  floats={!commenting.column}
+                  floats={!columnShown}
                   pinsHidden={pins.hidden}
                   onOpen={commenting.setOpen}
                   onHint={setHinted}
@@ -1174,7 +1238,7 @@ function PagePaneBody({
               <PageOutline outline={outline} marks={outlineMarks} />
             </PageFrame>
           )}
-          {comments === undefined || !commenting.column ? null : (
+          {comments === undefined || !columnShown ? null : (
             <aside
               className="page-comments-column"
               aria-label="Comments"

@@ -1,5 +1,9 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
-import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  INBOX_SCOPE_KIND,
+  type SendingMessage,
+} from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   type ListedAgent,
@@ -36,6 +40,8 @@ import {
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  type AppInboxItems,
+  type AppInboxRead,
   type AppMessageSends,
   type AppStateSnapshot,
   NO_MESSAGE_SENDS,
@@ -125,6 +131,7 @@ import {
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
+import { keepIdentity } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
 
@@ -208,8 +215,6 @@ const NO_INBOX_READ_MARKS: InboxReadMarks = new Map();
 const MACHINE_ASKED = new WeakSet<object>();
 
 const SETUP_OWED = new WeakSet<object>();
-
-const INBOX_OFF = new WeakSet<object>();
 
 const LONG_LISTS = new WeakSet<object>();
 
@@ -383,14 +388,6 @@ function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
   return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
 }
 
-function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapshot {
-  const { settings } = held;
-
-  if (!inboxOff || settings === undefined || settings.stored.inbox !== undefined) return held;
-
-  return { ...held, settings: { ...settings, stored: { ...settings.stored, inbox: false } } };
-}
-
 function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
   const automations = held[LIVE_READ.AUTOMATIONS];
   const listed = automations?.[FIXTURE_IDS.WORKSPACE];
@@ -416,6 +413,16 @@ const NO_CHIEF_OF_STAFF = new WeakSet<object>();
 const TURN_CHANGES_ON = new WeakSet<object>();
 
 const INBOX_PRIORITY = new WeakSet<object>();
+
+const INBOX_STORED = new WeakSet<object>();
+
+const STORED_LAID = new WeakSet<object>();
+
+const STORED_ROWS = new WeakMap<object, AppInboxItems>();
+
+const STORED_MOVED = new WeakMap<object, () => void>();
+
+const STORED_INBOX_READ: AppInboxRead = { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true };
 
 const UNSENT_SENDS = new WeakSet<object>();
 
@@ -914,7 +921,6 @@ export function stageFixture(
   updateNeeded = false,
   machineAsk = false,
   setupOwed = false,
-  inboxOff = false,
   resetCredits = false,
   dueReminder = false,
   longLists = false,
@@ -926,8 +932,11 @@ export function stageFixture(
   inboxPriority = false,
   queuedAnswers = false,
   unsentSends = false,
+  inboxStored = false,
 ): void {
   if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
+
+  if (inboxStored) INBOX_STORED.add(state);
 
   if (queuedAnswers) QUEUED_ANSWERS.add(state);
 
@@ -949,8 +958,6 @@ export function stageFixture(
   if (machineAsk) MACHINE_ASKED.add(state);
 
   if (setupOwed) SETUP_OWED.add(state);
-
-  if (inboxOff) INBOX_OFF.add(state);
 
   if (resetCredits) RESET_CREDITS.add(state);
 
@@ -1050,10 +1057,7 @@ export function stageFixture(
   const laid = {
     ...withQueuedAnswers(
       withDescriptionDiagram(
-        withLongLists(
-          withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
-          LONG_LISTS.has(state),
-        ),
+        withLongLists(withSetupOwed(chosen, SETUP_OWED.has(state)), LONG_LISTS.has(state)),
         DESCRIPTION_DIAGRAM.has(state),
       ),
       QUEUED_ANSWERS.has(state),
@@ -1079,7 +1083,60 @@ export function stageFixture(
   const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
 
   stagedLists.add(lists);
-  state.update(stagedPatch(held, staged), heldTasksList(state, lists, reading));
+  state.update(
+    stagedPatch(held, storedInbox(state, held, staged)),
+    heldTasksList(state, lists, reading),
+  );
+}
+
+function storedInbox(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  held: AppStateSnapshot,
+  staged: AppStateSnapshot,
+): AppStateSnapshot {
+  if (!INBOX_STORED.has(state)) return staged;
+  const { rows } = staged[LIVE_READ.INBOX_ITEMS];
+
+  if (rows === undefined) return staged;
+  const kept = STORED_ROWS.get(state);
+  const next = kept === undefined ? rows : keepIdentity(kept, rows);
+
+  if (next !== kept) {
+    STORED_ROWS.set(state, next);
+    STORED_MOVED.get(state)?.();
+  }
+
+  return {
+    ...staged,
+    [LIVE_READ.INBOX_ITEMS]: STORED_LAID.has(state)
+      ? STORED_INBOX_READ
+      : held[LIVE_READ.INBOX_ITEMS],
+  };
+}
+
+export function storedInboxRows(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): AppInboxItems | undefined {
+  return STORED_ROWS.get(state);
+}
+
+export function onStoredInboxMoved(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  heard: () => void,
+): () => void {
+  STORED_MOVED.set(state, heard);
+
+  return () => {
+    STORED_MOVED.delete(state);
+  };
+}
+
+export function storedInboxLaid(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  if (STORED_LAID.has(state)) return;
+  STORED_LAID.add(state);
+  stageFixture(state);
 }
 
 export function landThread(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {

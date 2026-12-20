@@ -11,7 +11,6 @@ import {
   catchUpDraft,
   catchUpLeave,
   catchUpNewFrom,
-  catchUpOnWords,
   catchUpPressGate,
   catchUpRun,
   catchUpSend,
@@ -207,7 +206,6 @@ describe("catchUpDeck", () => {
       "second",
     ]);
     expect(catchUpRun(["first", "second"], "missing").order).toEqual(["first", "second"]);
-    expect(catchUpOnWords(6)).toBe("Catch up on 6");
   });
 
   it("offers Undo after Later even once the reminder hides the ask from Needs you, and keeps it in front while restoring", () => {

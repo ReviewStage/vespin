@@ -1,40 +1,84 @@
 ---
 title: "Install"
-description: "Get Vespin running and connect an agent and GitHub"
+description: "Sign in, then connect a model provider and GitHub"
 ---
 
-Vespin is a Mac app for Apple silicon on macOS 14 or newer, and a web app at [vespin.dev/app](https://vespin.dev/app). Both open the same workspace.
+Vespin runs as a Mac app on Apple silicon with macOS 14 or later, and as a web app at [vespin.dev/app](https://vespin.dev/app). Both open the same workspace.
 
-To run agents on a Linux server or another Mac of yours, install no app: run the command in [Machines](/machines) on it.
+## Get Vespin
 
-## Download for Mac
+<Tabs>
+  <Tab title="Mac">
+    <Steps>
+      <Step title="Download">
+        Get the DMG from the [latest release](https://github.com/ReviewStage/vespin/releases/latest).
+      </Step>
+      <Step title="Install">
+        Drag Vespin to your Applications folder.
+      </Step>
+      <Step title="Sign in">
+        Open Vespin and sign in with Google or GitHub.
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="Web">
+    Open [vespin.dev/app](https://vespin.dev/app) and sign in with Google or GitHub. It works on your phone too.
+  </Tab>
+  <Tab title="CLI">
+    Install the `vespin` command-line tool with Node 20 or later, then sign in:
 
-1. Download the DMG from the [latest release](https://github.com/ReviewStage/vespin/releases/latest).
-2. Drag Vespin to your Applications folder.
-3. Open Vespin and sign in with Google or GitHub.
+    ```sh
+    npm i -g vespin
+    vespin login
+    ```
 
-## Setup
+    For other ways to install it, see [CLI](/cli).
+  </Tab>
+  <Tab title="Host">
+    To run agents on a Linux server or on a Mac without the app, run this on it as the user that should run them. Don't use `sudo`.
 
-A new account walks through setup. You need an agent and GitHub to start a task.
+    ```sh
+    curl -fsSL https://vespin.dev/install.sh | sh
+    ```
+
+    Open the link it prints, check that the code matches, and click **Connect**. For requirements, see [Machines](/machines).
+  </Tab>
+</Tabs>
+
+## Set up your account
+
+Setup asks for a provider and GitHub. Connect both before your first task.
 
 ### Connect a provider
 
 Agents run on your own plan or API key. Vespin doesn't bill for model usage.
 
-- **Claude plan**: with [Claude Code](https://code.claude.com/docs/en/setup) installed, run `claude setup-token` in a terminal and paste the token it prints.
-- **Codex plan**: in ChatGPT's **Settings → Security**, turn on device code authorization for Codex, then enter the code Vespin shows.
-- **Google AI plan**: sign in with the Google account whose plan your agents run on, then paste the code Google shows.
-- **API key**: paste an Anthropic, OpenAI, Cursor, or Gemini key. Cursor agents run on a key alone.
+<Tabs>
+  <Tab title="Claude plan">
+    With [Claude Code](https://code.claude.com/docs/en/setup) installed, run `claude setup-token` in a terminal and paste the token it prints.
+  </Tab>
+  <Tab title="Codex plan">
+    In ChatGPT, open **Settings › Security** and turn on device code authorization for Codex. Then enter the code Vespin shows.
+  </Tab>
+  <Tab title="Google AI plan">
+    Sign in with the Google account whose plan your agents should use, then paste the code Google shows.
+  </Tab>
+  <Tab title="API key">
+    Paste an Anthropic, OpenAI, Cursor, or Gemini key. Cursor agents run on a key alone.
+  </Tab>
+</Tabs>
 
-Add as many plans and keys as you have. In **Settings › Agents**, each agent's plans and keys stand in one list, used in the order listed: a turn starts on the first with room. Drag them to change the order.
+**Settings › Agents** lists each agent's plans and keys in order, and a turn starts on the first one with room left. Drag them to reorder.
 
 ### Connect GitHub
 
-- **GitHub App** (recommended): choose which repositories it can reach. Agents hear about reviews, comments, and failed checks as they happen.
-- **Personal access token**: a classic token with the `repo` scope. Vespin checks your pull requests about once a minute, and the token can reach every repository your GitHub account can.
+- **GitHub App** (recommended): pick the repositories it can reach. Agents hear about reviews, comments, and failed checks as they happen.
+- **Personal access token**: a classic token with the `repo` scope. Vespin checks your pull requests about once a minute, and the token reaches every repository your GitHub account can.
 
 You can skip GitHub during setup and connect it later in **Settings › Workspace**.
 
 ## Next step
 
-Start [your first task](/quickstart).
+<Card title="Managers" icon="users" href="/managers">
+  Ask your Chief of Staff for a change, and meet the Managers that own each area.
+</Card>

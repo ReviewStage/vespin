@@ -29,7 +29,7 @@ import {
   AUTOMATIONS_READ,
 } from "@repo/features/automation-live";
 import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
-import { TURN_OPEN } from "@repo/wire";
+import { MESSAGE_CHANNEL, TURN_OPEN } from "@repo/wire";
 import { HOST_MINTED_ID_NAMESPACE, SENT_KIND } from "@repo/wire/host-ids";
 import {
   and,
@@ -46,6 +46,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
+import { CARRY_ON } from "../../agents/coder-host/carry-on.js";
 import { failureWordOf } from "../../agents/coder-host/status.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { sessionEndedOf } from "../agent-standing.js";
@@ -77,9 +78,13 @@ const openTurn = (status: SQLWrapper) =>
   )})`;
 
 function sentLineIdOf(clientKey: SQLWrapper): SQL<string> {
-  const named = sql`decode(${HOST_MINTED_ID_NAMESPACE.replaceAll("-", "")}, 'hex') || convert_to('["' || ${SENT_KIND}::text || '","' || ${clientKey}::text || '"]', 'UTF8')`;
+  const named = sql`decode(${HOST_MINTED_ID_NAMESPACE.replaceAll("-", "")}, 'hex') || convert_to('[' || to_json(${SENT_KIND}::text)::text || ',' || to_json(${clientKey}::text)::text || ']', 'UTF8')`;
 
   return sql<string>`(select encode(set_byte(set_byte(digest.bytes, 6, (get_byte(digest.bytes, 6) & 15) | 128), 8, (get_byte(digest.bytes, 8) & 63) | 128), 'hex')::uuid::text from (select substring(sha256(${named}) from 1 for 16) as bytes) as digest)`;
+}
+
+function carryOnKeyOf(turnId: SQLWrapper): SQL<string> {
+  return sql`'[' || to_json(${MESSAGE_CHANNEL.CARRY_ON}::text)::text || ',' || to_json(${turnId}::text)::text || ']'`;
 }
 
 function latestTurnIdIn(name: string, conversationId: SQLWrapper) {
@@ -99,10 +104,19 @@ function runTurnOf(userId: string, runId: SQLWrapper, name: string) {
     eq(messages.clientId, sentLineIdOf(runId)),
   );
 
-  const lineTurn = queryBuilder
-    .select({ id: sql`coalesce(${messages.turnId}, ${messages.awaitsTurnId})` })
-    .from(messages)
-    .where(runLine);
+  const lineTurn = sql`with recursive carry_chain(turn_id, depth) as (
+    select coalesce(${messages.turnId}, ${messages.awaitsTurnId}), 0
+    from ${messages}
+    where ${runLine}
+    union all
+    select coalesce(next_line.turn_id, next_line.awaits_turn_id), carry_chain.depth + 1
+    from carry_chain
+    inner join ${messages} as next_line
+      on next_line.conversation_id = ${agentTable.conversationId}
+      and next_line.client_id = ${sentLineIdOf(carryOnKeyOf(sql`carry_chain.turn_id`))}
+    where carry_chain.turn_id is not null and carry_chain.depth < ${CARRY_ON.LIMIT}
+  )
+  select turn_id from carry_chain where turn_id is not null order by depth desc limit 1`;
 
   const visibleAgents = queryBuilder
     .select({ id: agentTable.id })

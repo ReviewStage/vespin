@@ -101,9 +101,9 @@ const at = (requests: readonly RecordedRequest[], method: string, path: string) 
   requests.filter((request) => request.method === method && request.pathname === path);
 
 const settled = (done: () => boolean) =>
-  Effect.yieldNow.pipe(
-    Effect.repeat({ until: done, times: 20_000 }),
-    Effect.andThen(Effect.sync(() => expect(done()).toBe(true))),
+  Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))).pipe(
+    Effect.repeat({ until: done }),
+    Effect.asVoid,
   );
 
 const elapsed = (total: Duration.Duration) =>
@@ -284,6 +284,7 @@ describe("a host's daemon", () => {
           socket: places.socket,
           decider: ENV_KEPT_DECIDER,
           seeds: places.cacheDisks,
+          machines: places.machines,
           restarted: false,
           serve: Stream.empty,
         }),

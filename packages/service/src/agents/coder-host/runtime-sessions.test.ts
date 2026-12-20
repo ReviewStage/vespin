@@ -277,7 +277,9 @@ function environment(): Layer.Layer<HostedEnvironment> {
     githubWebhookSecret: undefined,
     providerKeyEncryptionKeys: Redacted.make(RING),
     titleAnthropicApiKey: undefined,
+    voiceOpenAiApiKey: undefined,
     previewApiKeys: {},
+    onPreview: false,
   };
 
   return Layer.succeed(HostedEnvironment, values);

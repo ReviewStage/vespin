@@ -19,6 +19,7 @@ import { appBridge } from "../app-bridge.js";
 import { appPlatform } from "../app-platform.js";
 import { transcriptQuery } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { useHeldThroughExit } from "../use-held-through-exit.js";
 import { useVoiceCall } from "../voice-call.js";
 import { type CallCardOf, type CallCardPresses, callCardOf } from "./call-card-of.js";
 
@@ -166,25 +167,13 @@ export function CallCardDock({
   const card =
     docked && standing !== undefined && standing.agentId !== agentShown ? standing.card : undefined;
 
-  const last = useRef(card);
-
-  if (card !== undefined) last.current = card;
-
-  const [gone, setGone] = useState(card === undefined);
-
-  if (card !== undefined && gone) setGone(false);
-  const drawn = card ?? (gone ? undefined : last.current);
+  const { held: drawn, onExited } = useHeldThroughExit(card);
 
   if (drawn === undefined) return null;
 
   return (
     <ReplayMask>
-      <CallCard
-        {...drawn}
-        surface={surface}
-        leaving={card === undefined}
-        onLeft={() => setGone(true)}
-      />
+      <CallCard {...drawn} surface={surface} leaving={card === undefined} onLeft={onExited} />
     </ReplayMask>
   );
 }

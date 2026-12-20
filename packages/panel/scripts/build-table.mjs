@@ -31,6 +31,46 @@ export function redirectOf(specifier, importer) {
   return target === undefined || importer === target ? undefined : target;
 }
 
+const LIVED_IN_FIXTURE = path.join(panelRoot, "src/tasks/lived-in-fixture.ts");
+
+const LIVED_IN_FIXTURE_LEFT_OUT = path.join(panelRoot, "src/tasks/tasks-lived-in-left-out.ts");
+
+const LIVED_IN_SPECIFIER = /(?:^|\/)lived-in-fixture\.js$/;
+
+export function livedInFixtureLeftOut(specifier, importer) {
+  if (importer === undefined || !LIVED_IN_SPECIFIER.test(specifier)) return undefined;
+  const resolved = path.resolve(path.dirname(importer), specifier.replace(/\.js$/, ".ts"));
+
+  return resolved === LIVED_IN_FIXTURE ? LIVED_IN_FIXTURE_LEFT_OUT : undefined;
+}
+
+const DEMO_FIXTURE_FILE = /(?:^|[\\/])lived-in-[^\\/]*$/;
+
+export function assertDemoFixtureLeftOut(build, files) {
+  const shipped = [...new Set(files.filter((file) => DEMO_FIXTURE_FILE.test(file)))];
+
+  if (shipped.length === 0) return;
+
+  throw new Error(
+    `${build} ships the lived-in demo fixture, which only source builds may hold:\n${shipped.join("\n")}`,
+  );
+}
+
+const DEMO_RUNS_ON = [
+  /[\\/]panel[\\/]src[\\/]tasks[\\/]tasks-fixture-loader\.ts(?:\?|$)/,
+  /[\\/]host[\\/]src[\\/]fixture-inbox\.ts(?:\?|$)/,
+];
+
+export function assertDemoFixtureShipped(build, files) {
+  const missing = DEMO_RUNS_ON.filter((module) => !files.some((file) => module.test(file)));
+
+  if (missing.length === 0) return;
+
+  throw new Error(
+    `${build} leaves out the fixture the public /demo runs on:\n${missing.map(String).join("\n")}`,
+  );
+}
+
 export const LUCIDE_WHOLE = panelRequire.resolve("lucide-react");
 
 export function lucideWholeModule(file) {

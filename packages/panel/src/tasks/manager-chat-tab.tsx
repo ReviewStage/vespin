@@ -37,6 +37,7 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import {
   rootOfThreadRead,
   threadGapsOf,
+  threadLineMessage,
   threadMessagesOf,
   threadRootOf,
   withThreadReplies,
@@ -58,13 +59,12 @@ import {
   managerWorkingLine,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { managerFirstAsk } from "@repo/features/manager-greeting";
+import { managerAsk } from "@repo/features/manager-greeting";
 import type { MessageFileChip } from "@repo/features/message-files";
 import type { MadeThing } from "@repo/features/message-made-model";
 import { messageLinksIn, QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import {
   type NewLineMark,
-  type NewLineMessage,
   newLineAt,
   newLineHolds,
   paneNewLineOf,
@@ -73,6 +73,7 @@ import {
 import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
+import { dayText, sameDay } from "@repo/features/time-format";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
@@ -116,6 +117,7 @@ import type { AgentActAnswer } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
+import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
@@ -131,6 +133,7 @@ import { QUERY_ROOT } from "../query-keys.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
@@ -148,6 +151,7 @@ import { useCallRoute } from "./agent-machines.js";
 import {
   agentLines,
   agentName,
+  type ConnectFailure,
   macOwnerOf,
   providerOf,
   SENT_LINE_STATE,
@@ -169,7 +173,7 @@ import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { useChiefComposerAsks } from "./chief-composer.js";
 import { ChiefModelsUnread, isOwnChiefOfStaff, useChiefBox } from "./chief-setup.js";
-import { ChiefStartCard, useChiefStart } from "./chief-welcome.js";
+import { ChiefStartCard, DemoStartCard, useChiefStart } from "./chief-welcome.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import {
   AskQuietMessage,
@@ -193,6 +197,7 @@ import {
   withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
+import { ChatDayRule, ManagerChatIntro } from "./manager-chat-intro.js";
 import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
 import { type ChatPin, chatPinnedBy, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
@@ -224,6 +229,7 @@ import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
+import { TranscriptAgent } from "./transcript-agent.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import {
@@ -687,6 +693,8 @@ function sendingLinesOf(
 }
 
 const CHAT_ROW = {
+  INTRO: "intro",
+  DAY: "day",
   SETUP: "setup",
   MESSAGE: "message",
   ANSWER: "answer",
@@ -698,6 +706,8 @@ const CHAT_ROW = {
 } as const;
 
 type ChatRow =
+  | { readonly kind: typeof CHAT_ROW.INTRO; readonly key: string }
+  | { readonly kind: typeof CHAT_ROW.DAY; readonly key: string; readonly at: number }
   | { readonly kind: typeof CHAT_ROW.SETUP; readonly key: string }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
   | {
@@ -727,6 +737,8 @@ type ChatRow =
     };
 
 const SETUP_KEY = "setup";
+
+const INTRO_KEY = "intro";
 
 const RULE_KEY = "rule";
 
@@ -778,17 +790,65 @@ function gapRowOf(gap: ManagerChatGap): ChatRow {
   return { kind: CHAT_ROW.GAP, key: String(gap.below), gap };
 }
 
+function rowAt(row: ChatRow): number | undefined {
+  if (row.kind === CHAT_ROW.MESSAGE) return row.line.message.createdAt;
+
+  return row.kind === CHAT_ROW.SENDING ? row.line.sentAt : undefined;
+}
+
+function opened(row: ChatRow): ChatRow {
+  if (row.kind === CHAT_ROW.MESSAGE && !row.line.place.opens) {
+    return { ...row, line: { ...row.line, place: { ...row.line.place, opens: true } } };
+  }
+
+  if (row.kind === CHAT_ROW.SENDING && !row.place.opens) {
+    return { ...row, place: { ...row.place, opens: true } };
+  }
+
+  return row;
+}
+
+function withDayRows(rows: readonly ChatRow[]): readonly ChatRow[] {
+  let day: number | undefined;
+
+  return rows.flatMap((row): readonly ChatRow[] => {
+    const at = rowAt(row);
+
+    if (at === undefined || (day !== undefined && sameDay(day, at))) return [row];
+    day = at;
+
+    return [{ kind: CHAT_ROW.DAY, key: dayText(at), at }, opened(row)];
+  });
+}
+
+const SETUP_PLACE = {
+  OPENING: "opening",
+  LAST: "last",
+} as const;
+
+type SetupPlace = (typeof SETUP_PLACE)[keyof typeof SETUP_PLACE];
+
 function chatRowsOf(
   start: boolean,
-  setup: boolean,
+  setup: SetupPlace | undefined,
   lines: readonly ManagerChatLine[],
   gaps: readonly ManagerChatGap[],
   headed: Set<string>,
   sent: readonly ChatRow[],
 ): readonly ChatRow[] {
   const laid = messageRowsOf(lines, gaps, headed);
+  const intro = start ? [{ kind: CHAT_ROW.INTRO, key: INTRO_KEY } as const] : [];
 
-  if (!(start && setup)) return [...laid, ...sent];
+  if (setup === undefined || (setup === SETUP_PLACE.OPENING && !start))
+    return [...intro, ...withDayRows([...laid, ...sent])];
+
+  if (setup === SETUP_PLACE.LAST) {
+    return [
+      ...intro,
+      ...withDayRows([...laid, ...sent]),
+      { kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const,
+    ];
+  }
 
   const opening = laid.findIndex(
     (row) =>
@@ -798,10 +858,13 @@ function chatRowsOf(
   const at = opening === -1 ? laid.length : opening;
 
   return [
-    ...laid.slice(0, at),
-    { kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const,
-    ...laid.slice(at),
-    ...sent,
+    ...intro,
+    ...withDayRows([
+      ...laid.slice(0, at),
+      { kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const,
+      ...laid.slice(at),
+      ...sent,
+    ]),
   ];
 }
 
@@ -993,6 +1056,8 @@ function useChatRowClass(
 function findRowOf(row: ChatRow): FindRow {
   if (
     row.kind === CHAT_ROW.RULE ||
+    row.kind === CHAT_ROW.INTRO ||
+    row.kind === CHAT_ROW.DAY ||
     row.kind === CHAT_ROW.SETUP ||
     row.kind === CHAT_ROW.GAP ||
     row.kind === CHAT_ROW.QUIET
@@ -1166,6 +1231,7 @@ function useManagerChatBox({
       ...(message.retry === undefined ? undefined : { retry: message.retry }),
       ...(thread === undefined ? undefined : { threadRoot: thread }),
       ...(message.showLinked === undefined ? undefined : { showLinked: message.showLinked }),
+      ...(message.clearsDraft === undefined ? undefined : { clearsDraft: message.clearsDraft }),
     } satisfies AgentChatSendParams).then((answer): AgentActAnswer => {
       if (messageLinksIn(message.text).length > 0) {
         void queryClient.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW] });
@@ -1352,6 +1418,7 @@ function useManagerChatBox({
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
     readonly sendable?: boolean | undefined;
+    readonly unpaid?: ConnectFailure | undefined;
     readonly takesDrops?: boolean | undefined;
   }) => (
     <>
@@ -1374,6 +1441,7 @@ function useManagerChatBox({
         talks={wiring.talks}
         takesFocus={wiring.takesFocus}
         sendable={wiring.sendable}
+        unpaid={wiring.unpaid}
         takesDrops={wiring.takesDrops}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
@@ -1550,6 +1618,7 @@ function ManagerChatTabBody({
           transcript.hostLost,
           undefined,
           transcript.hostAsleep,
+          agent.runtime,
         );
 
   const before = chat?.before;
@@ -1598,8 +1667,40 @@ function ManagerChatTabBody({
       readerThreads?.filter((thread) => thread.agentId === agent.id).length,
     );
 
-  const start = useChiefStart(agent, control.models, written, chief);
-  const starts = start.shown !== CHIEF_START_SHOWN.NONE;
+  const demo = useAppStateSlice(selectDemoRun) === true;
+  const start = useChiefStart(agent, control.models, written, chief && !demo);
+
+  const demoQuestions = useMemo(
+    () =>
+      view.messages.filter(
+        (line) =>
+          line.message.authorKind === MANAGER_CHAT_AUTHOR.PERSON &&
+          line.message.threadRoot === null,
+      ),
+    [view.messages],
+  );
+
+  const demoAnswered =
+    demo &&
+    chief &&
+    composer.sent.length === 0 &&
+    demoQuestions.every((line) => (line.message.thread?.count ?? 0) > 0);
+
+  const demoAsked = useMemo(
+    () => new Set(demoQuestions.map((line) => line.message.text)),
+    [demoQuestions],
+  );
+
+  const setup = demo
+    ? demoAnswered
+      ? demoQuestions.length === 0
+        ? SETUP_PLACE.OPENING
+        : SETUP_PLACE.LAST
+      : undefined
+    : start.shown === CHIEF_START_SHOWN.NONE
+      ? undefined
+      : SETUP_PLACE.OPENING;
+
   const seeksStart = chief && shown && !written && !olderFailed && !olderOut;
 
   useEffect(() => {
@@ -1610,13 +1711,13 @@ function ManagerChatTabBody({
     () =>
       chatRowsOf(
         before === undefined,
-        starts,
+        setup,
         view.top,
         chat?.gaps ?? NO_GAPS,
         headed.current,
         sendingRowsOf(composer.sent, view.sending.channel),
       ),
-    [before, starts, view.top, chat?.gaps, composer.sent, view.sending],
+    [before, setup, view.top, chat?.gaps, composer.sent, view.sending],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
@@ -1805,8 +1906,16 @@ function ManagerChatTabBody({
     );
 
   const drawRow = (row: ChatRow): ReactNode => {
+    if (row.kind === CHAT_ROW.INTRO) return <ManagerChatIntro name={name} face={agent.face} />;
+
+    if (row.kind === CHAT_ROW.DAY) return <ChatDayRule at={row.at} />;
+
     if (row.kind === CHAT_ROW.SETUP)
-      return <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />;
+      return demo ? (
+        <DemoStartCard asked={demoAsked} onStart={composer.sendWords} />
+      ) : (
+        <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />
+      );
 
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
@@ -1888,46 +1997,37 @@ function ManagerChatTabBody({
   return (
     <AgentTabFrame label={name} drops>
       <AgentPicturesProvider value={pictures}>
-        <UndeliveredLines value={marks}>
-          {log}
-          <AgentTabFoot>
-            <ThreadsDock threads={threads} />
-            <CallPlaceProvider owner={macOwner} route={callRoute}>
-              <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
-            </CallPlaceProvider>
-            {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
-            <div className="manager-chat-box contents" ref={boxRef}>
-              {chatBox.dock({
-                box,
-                approvalsWaiting: approvals.waiting,
-                transcript,
-                queue: undefined,
-                firstAsk:
-                  composer.sent.length > 0
-                    ? undefined
-                    : managerFirstAsk(chat, name, agent.managerRole),
-                sendable: !chief || chiefBox.sendable,
-                takesFocus: !(chief && phone),
-                takesDrops: true,
-              })}
-            </div>
-          </AgentTabFoot>
-        </UndeliveredLines>
+        <TranscriptAgent value={agent.id}>
+          <UndeliveredLines value={marks}>
+            {log}
+            <AgentTabFoot>
+              <ThreadsDock threads={threads} />
+              <CallPlaceProvider owner={macOwner} route={callRoute}>
+                <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
+              </CallPlaceProvider>
+              {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
+              <div className="manager-chat-box contents" ref={boxRef}>
+                {chatBox.dock({
+                  box,
+                  approvalsWaiting: approvals.waiting,
+                  transcript,
+                  queue: undefined,
+                  firstAsk: managerAsk(name),
+                  sendable: !chief || chiefBox.sendable,
+                  unpaid: chief ? chiefBox.unpaid : undefined,
+                  takesFocus: !(chief && phone),
+                  takesDrops: true,
+                })}
+              </div>
+            </AgentTabFoot>
+          </UndeliveredLines>
+        </TranscriptAgent>
       </AgentPicturesProvider>
     </AgentTabFrame>
   );
 }
 
 const NOT_IN_THREADS = { mark: { unread: false, readThrough: null }, replies: [] } as const;
-
-function threadLineMessage(
-  message: ManagerChatLiveMessage,
-  readerId: string | undefined,
-): NewLineMessage {
-  const { id, createdAt, authorUserId } = message;
-
-  return { id, at: createdAt, own: readerId !== undefined && authorUserId === readerId };
-}
 
 export interface ThreadOpening {
   readonly mark: NewLineMark;
@@ -2190,7 +2290,8 @@ function ManagerThreadTabBody({
     if (row.kind === CHAT_ROW.RULE)
       return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
-    if (row.kind === CHAT_ROW.SETUP) return null;
+    if (row.kind === CHAT_ROW.SETUP || row.kind === CHAT_ROW.INTRO || row.kind === CHAT_ROW.DAY)
+      return null;
 
     if (row.kind === CHAT_ROW.GAP)
       return <ThreadGap agentId={agent.id} root={root} gap={row.gap} />;

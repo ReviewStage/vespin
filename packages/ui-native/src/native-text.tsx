@@ -1,5 +1,5 @@
-import { type ComponentProps, createContext, useContext } from "react";
-import { Text as ReactNativeText, StyleSheet, type TextStyle } from "react-native";
+import { type ComponentProps, createContext, type ReactNode, useContext } from "react";
+import { Text as ReactNativeText, StyleSheet, type TextProps, type TextStyle } from "react-native";
 import { useBoldText } from "./accessibility.js";
 import { LINE_HEIGHT_SCALE, TEXT_FONT } from "./tokens/type.js";
 
@@ -33,6 +33,16 @@ type Drawn = { readonly family: string; readonly weight: Weight };
 
 const DEFAULT_SIZE = 14;
 
+const RAMP = createContext<TextProps["dynamicTypeRamp"]>(undefined);
+
+export function ExtensionTextRamp({ children }: { readonly children: ReactNode }) {
+  return <RAMP.Provider value="body">{children}</RAMP.Provider>;
+}
+
+export function useTextRamp(): TextProps["dynamicTypeRamp"] {
+  return useContext(RAMP);
+}
+
 const AROUND = createContext<Drawn | undefined>(undefined);
 
 function leading(flat: TextStyle, led: boolean): TextStyle {
@@ -43,6 +53,7 @@ function leading(flat: TextStyle, led: boolean): TextStyle {
 
 export function NativeText({ style, ...props }: ComponentProps<typeof ReactNativeText>) {
   const around = useContext(AROUND);
+  const ramp = useTextRamp();
   const bold = useBoldText();
   const flat: TextStyle = StyleSheet.flatten(style) ?? {};
   const named = flat.fontWeight ?? (around === undefined ? "400" : undefined);
@@ -55,6 +66,7 @@ export function NativeText({ style, ...props }: ComponentProps<typeof ReactNativ
   return (
     <AROUND.Provider value={drawn}>
       <ReactNativeText
+        dynamicTypeRamp={ramp}
         {...props}
         style={[
           style,

@@ -5,14 +5,17 @@ import {
   gitHubPageLink,
   LINK_DESTINATION,
   type LinkDestination,
+  pageOfPlace,
   pullRequestAddressOf,
   readLink,
   readShownLink,
   taskNumberOf,
 } from "./link-grammar.js";
+import { MESSAGE_HIT_OPENING, type MessageHitOpening } from "./message-search-model.js";
 
 export interface AppLinkComponent {
   readonly "/": string;
+  readonly "?"?: Readonly<Record<string, string>>;
   readonly exclude?: true;
   readonly comment: string;
 }
@@ -31,6 +34,11 @@ export const IOS_APP_LINK_COMPONENTS: readonly AppLinkComponent[] = [
     comment: "A message of an agent's, such as one of a Manager's chat, landed on in its page.",
   },
   {
+    "/": "/*/agent/*/files/*",
+    "?": { comment: "?*" },
+    comment: "A comment on a picture or video of an agent with no task.",
+  },
+  {
     "/": "/*/agent/*/*",
     exclude: true,
     comment: "An agent's workers and changes, which the web draws.",
@@ -42,6 +50,11 @@ export const IOS_APP_LINK_COMPONENTS: readonly AppLinkComponent[] = [
     comment: "A message of an agent on a task, landed on in its page.",
   },
   { "/": "/*/task/*/agent/*", comment: "An agent on a task." },
+  {
+    "/": "/*/task/*/files/*",
+    "?": { comment: "?*" },
+    comment: "A comment on a picture or video of a task's.",
+  },
   {
     "/": "/*/task/*/*",
     exclude: true,
@@ -156,13 +169,23 @@ export function iosAppRouteOf(place: LinkDestination, workspace?: string): strin
     case LINK_DESTINATION.INBOX:
       return IOS_ROUTE.CATCH_UP;
     case LINK_DESTINATION.INBOX_ITEM:
-      return `${IOS_ROUTE.INBOX}/${encodeURIComponent(place.itemId)}`;
+      return place.messageId === undefined
+        ? `${IOS_ROUTE.INBOX}/${encodeURIComponent(place.itemId)}`
+        : iosInboxMessageRoute(place.itemId, place.messageId);
     case LINK_DESTINATION.BOARD:
       return IOS_ROUTE.TASKS;
     case LINK_DESTINATION.TASK:
       return taskRoute(place.taskId, workspace);
     case LINK_DESTINATION.PAGE:
       return iosPageRoute(place, workspace);
+    case LINK_DESTINATION.COMMENT: {
+      const page = pageOfPlace(place);
+
+      if (page !== undefined) return iosPageRoute(page, workspace);
+
+      return "taskId" in place ? taskRoute(place.taskId, workspace) : iosAgentRoute(place.agentId);
+    }
+
     case LINK_DESTINATION.AGENT:
       return iosAgentRoute(place.agentId);
     case LINK_DESTINATION.MESSAGE:
@@ -487,4 +510,19 @@ export function iosAppRouteOfAddress(
   }
 
   return iosRepositoryPullRequestRoute({ workspaceId, ...named });
+}
+
+export function iosMessageHitRoute(opening: MessageHitOpening): string {
+  switch (opening.kind) {
+    case MESSAGE_HIT_OPENING.CHAT:
+      return iosAgentMessageRoute(opening.agentId, opening.messageId);
+    case MESSAGE_HIT_OPENING.THREAD:
+      return iosChatThreadRoute(opening.agentId, opening.threadRoot, opening.messageId);
+    case MESSAGE_HIT_OPENING.INBOX:
+      return opening.messageId === undefined
+        ? iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: opening.itemId })
+        : iosInboxMessageRoute(opening.itemId, opening.messageId);
+    case MESSAGE_HIT_OPENING.TASK:
+      return taskRoute(opening.taskId, undefined);
+  }
 }

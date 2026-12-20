@@ -13,6 +13,7 @@ export const QUERY_ROOT = {
   WORKSPACE_BILLING_TOKENS: "workspace-billing-tokens",
   WORKSPACE_BILLING_ACTIVITY: "workspace-billing-activity",
   WORKSPACE_MACHINES: "workspace-machines",
+  AGENT_VIEWERS: "agent-viewers",
   COMPUTER_USE_STATUS_ASKED: "computer-use-status-asked",
   WORKSPACE_BILLING_SETUP_AWAITED: "workspace-billing-setup-awaited",
   MENTION_AGENTS: "mention-agents",
@@ -30,6 +31,7 @@ export const QUERY_ROOT = {
   WORKSPACE_AGENTS: "workspace-agents",
   AGENT_PART: "agent-part",
   CHAT_VERSIONS: "chat-versions",
+  COMMENT_VERSIONS: "comment-versions",
   MESSAGE_PREVIEW: "message-preview",
   GITHUB_EDIT_HISTORY: "github-edit-history",
   APP_STATE: "appState",
@@ -58,10 +60,12 @@ export const QUERY_ROOT = {
 } as const;
 
 const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
+  QUERY_ROOT.AGENT_VIEWERS,
   QUERY_ROOT.WORKSPACE_AGENTS,
   QUERY_ROOT.PAGE_SOURCE,
   QUERY_ROOT.AGENT_PART,
   QUERY_ROOT.CHAT_VERSIONS,
+  QUERY_ROOT.COMMENT_VERSIONS,
   QUERY_ROOT.GITHUB_EDIT_HISTORY,
   QUERY_ROOT.TASK_NEWEST_REVISION,
   QUERY_ROOT.PULL_REQUEST_CHANGES,

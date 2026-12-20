@@ -440,7 +440,7 @@ function BundleCard({
       glyph={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
       unread={rows.some(isUnread)}
       need={reason}
-      standing={handled ? feedItemsMark(rows, readerId, now) : undefined}
+      settled={handled ? feedItemsMark(rows, readerId, now).reason : undefined}
       fold={fold}
     >
       <div className="flex min-w-0 flex-col gap-tight-gap">
@@ -454,8 +454,8 @@ function BundleCard({
                 <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} truncate>
                   {row.title}
                 </Text>
-                {mark.settled === undefined ? null : (
-                  <MetaReason reason={{ words: mark.settled, tone: STATUS_TONE.NEUTRAL }} />
+                {mark.reason === undefined ? null : (
+                  <MetaReason reason={{ words: mark.reason, tone: STATUS_TONE.NEUTRAL }} />
                 )}
               </span>
               {onViewThread === undefined ? null : (

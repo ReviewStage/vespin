@@ -92,6 +92,11 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
   },
   { src: "/api/agents/mcp", route: "agents/mcp", query: `${DISPATCH_QUERY.PATH}=agents/mcp` },
   {
+    src: "/api/agents/mcp/connections",
+    route: "agents/mcp",
+    query: `${DISPATCH_QUERY.PATH}=agents/mcp/connections`,
+  },
+  {
     src: "/api/agents/mcp/integrations/([^/]+)",
     route: "agents/mcp",
     query: `${DISPATCH_QUERY.PATH}=agents/mcp/integrations/$1`,

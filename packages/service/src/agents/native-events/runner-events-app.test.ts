@@ -3,7 +3,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { it } from "@effect/vitest";
 import {
+  CURSOR_KEY_REFUSED,
   GEMINI_EVENT,
+  GEMINI_SESSION_LOST_DETAIL,
   RUNNER_END,
   RUNNER_EVENT,
   type RunnerEvent,
@@ -21,6 +23,7 @@ import {
   saveProviderKey,
   setPlanUsage,
 } from "@repo/database/models/provider-key-store";
+import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { readTask, updateTask } from "@repo/database/models/task-store";
 import {
   type SettledTurnListener,
@@ -28,7 +31,7 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
-import { messages, turns } from "@repo/database/schemas/storage";
+import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
@@ -46,11 +49,12 @@ import { TURN_STATUS, valueFromJsonText, type WireRecord, type WireValue } from 
 import { sentLineId } from "@repo/wire/host-ids";
 import { noNetwork } from "@repo/wire/testing";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { Clock, Duration, Effect, ErrorReporter, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { DUE_CHECK_ACTED } from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
 import {
@@ -62,7 +66,21 @@ import {
 import type { AfterResponse } from "../../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import { CODER_REFUSAL } from "../coder-host/bounds.js";
+import { NATIVE_SESSION_PREFIX } from "../coder-host/native-runtime.js";
+import {
+  NativeAgentSessions,
+  RUNNER_ANSWER,
+  RUNNER_CHOICE,
+  TURN_HANDOVER,
+} from "../coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
+import {
+  MACHINE_UP,
+  SESSION_CANCEL_OUTCOME,
+  SESSION_RESET_OUTCOME,
+  SESSION_SEND_OUTCOME,
+} from "../sessions/agent-sessions.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
   RUNNER_EVENTS_PATH,
@@ -83,6 +101,7 @@ const standingWith = (
   options: RunnerEventsOptions,
   after:
     | Layer.Layer<AfterResponse>
+    | Layer.Layer<NativeAgentSessions>
     | Layer.Layer<SettledTurnListener | StartedTurnListener>
     | Layer.Layer<never> = Layer.empty,
 ) =>
@@ -146,6 +165,11 @@ const HARNESS = {
     model: "google/gemini-4-neon",
     runtime: CONVERSATION_RUNTIME.GEMINI,
     payer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
+  },
+  CURSOR: {
+    model: "cursor/composer-2.5",
+    runtime: CONVERSATION_RUNTIME.CURSOR,
+    payer: AGENT_PAYER.API_KEY,
   },
 } as const;
 
@@ -883,8 +907,148 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         );
       }),
   );
+  it.effect.each([
+    {
+      said: "refuses it fails the turn saying so and marks the key invalid",
+      ending: {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
+      },
+      status: PROVIDER_KEY_STATUS.INVALID,
+      failed: true,
+    },
+    {
+      said: "fails a run on for another reason, though its words quote the refusal mark, leaves unverified",
+      ending: {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: `The model said ${CURSOR_KEY_REFUSED} mid-sentence`,
+      },
+      status: PROVIDER_KEY_STATUS.UNVERIFIED,
+      failed: false,
+    },
+    {
+      said: "finishes a run on marks the key verified",
+      ending: { type: "status", agent_id: "agent-cursor", status: "FINISHED" },
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      failed: false,
+    },
+  ])("a Cursor API key that Cursor $said", ({ ending, status, failed }) =>
+    Effect.gen(function* () {
+      const post = yield* standing;
+      const agent = yield* agentOn(HARNESS.CURSOR, ["Find the queue."]);
+
+      const key = yield* saveProviderKey(
+        agent.userId,
+        PROVIDER_KEY_PROVIDER.CURSOR,
+        PROVIDER_KEY_KIND.API_KEY,
+        { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-cursor-key" },
+        "…mnop",
+        null,
+        new Date(0),
+      );
+
+      yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.API_KEY, key);
+
+      yield* post(
+        agent.bearer,
+        (
+          [
+            { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+            ending,
+          ] satisfies readonly WireValue[]
+        ).map(
+          // SAFETY: each message above is one the Cursor runner emits, written in its JSON shape.
+          (message, sequence) => ({ sequence, message }) as RunnerEvent,
+        ),
+      );
+
+      const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.API_KEY);
+      const { turns: written } = yield* transcriptOf(agent.target.conversationId);
+
+      assert.deepEqual(
+        rows.map((row) => row.status),
+        [status],
+      );
+      assert.equal(
+        written.some((turn) => turn.failureDetail?.includes(CODER_REFUSAL.ACCOUNT_KEY_REFUSED)),
+        failed,
+      );
+      assert.ok(
+        !failed ||
+          written.every((turn) => turn.failureDetail?.includes(CURSOR_KEY_REFUSED) !== true),
+      );
+    }),
+  );
+
   it.effect(
-    "a relaunch that fails before taking its line fails the queued follow-up as lost, though the launch before it idled warm",
+    "a Cursor API key refused before the launch accepts its line fails as a model error, marks the key invalid, and opens no issue",
+    () =>
+      Effect.gen(function* () {
+        const reported: unknown[] = [];
+
+        const reporting = ErrorReporter.layer([
+          ErrorReporter.make(({ attributes }) => {
+            reported.push(attributes.agentId);
+          }),
+        ]);
+
+        const post = yield* standingWith({}, reporting);
+        const agent = yield* agentOn(HARNESS.CURSOR, ["Find the queue."]);
+
+        const key = yield* saveProviderKey(
+          agent.userId,
+          PROVIDER_KEY_PROVIDER.CURSOR,
+          PROVIDER_KEY_KIND.API_KEY,
+          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-cursor-key" },
+          "…mnop",
+          null,
+          new Date(0),
+        );
+
+        yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.API_KEY, key);
+
+        yield* post(
+          agent.bearer,
+          (
+            [
+              {
+                type: RUNNER_EVENT.END,
+                reason: RUNNER_END.FAILED,
+                detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
+              },
+            ] satisfies readonly WireValue[]
+          ).map(
+            // SAFETY: the message above is one the Cursor runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
+
+        const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.API_KEY);
+        const db = yield* Database;
+
+        const written = yield* db
+          .select({
+            status: turns.status,
+            failure: turns.failure,
+            failureDetail: turns.failureDetail,
+          })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        expect(rows.map((row) => row.status)).toEqual([PROVIDER_KEY_STATUS.INVALID]);
+        expect(written.map((turn) => [turn.status, turn.failure])).toEqual([
+          [TURN_STATUS.FAILED, TURN_FAILURE.MODEL],
+        ]);
+        expect(written[0]?.failureDetail).toContain(CODER_REFUSAL.ACCOUNT_KEY_REFUSED);
+        expect(written[0]?.failureDetail).not.toContain(CURSOR_KEY_REFUSED);
+        expect(reported).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "a relaunch that fails before taking its line fails the queued follow-up as lost and never started, though the launch before it idled warm",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
@@ -934,19 +1098,89 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         const db = yield* Database;
 
         const written = yield* db
-          .select({ status: turns.status, failure: turns.failure })
+          .select({ status: turns.status, failure: turns.failure, startedAt: turns.startedAt })
           .from(turns)
           .where(eq(turns.conversationId, agent.target.conversationId));
 
         assert.deepEqual(
           written
-            .map((turn) => [turn.status, turn.failure])
+            .map((turn) => [turn.status, turn.failure, turn.startedAt === null])
             .sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
           [
-            [TURN_STATUS.FAILED, TURN_FAILURE.RUNNER_LOST],
-            [TURN_STATUS.SETTLED, null],
+            [TURN_STATUS.FAILED, TURN_FAILURE.RUNNER_LOST, true],
+            [TURN_STATUS.SETTLED, null, false],
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "a relaunch that fails before taking its line fails the queued follow-up even when a prior warm projection recorded no warmLaunch",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.CODEX, ["Run the probe."]);
+
+        const events = (from: number, messages: readonly WireValue[]) =>
+          messages.map(
+            // SAFETY: each message is one app-server or the runner emits, written in its JSON shape.
+            (message, index) => ({ sequence: from + index, message }) as RunnerEvent,
+          );
+
+        yield* post(
+          agent.bearer,
+          events(0, [
+            { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+            notification("turn/started", { turn: { id: "turn-1" } }),
+            notification("turn/completed", { turn: { id: "turn-1", status: "completed" } }),
+            { type: RUNNER_EVENT.IDLE },
+          ]),
+        );
+
+        const db = yield* Database;
+        yield* db
+          .update(conversations)
+          .set({ nativeProjection: sql`${conversations.nativeProjection} - 'warmLaunch'` })
+          .where(eq(conversations.id, agent.target.conversationId));
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* writer.writeAwaitingLine(
+          agent.target,
+          {
+            text: "And the follow-up.",
+            clientKey: randomUUID(),
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: agent.userId },
+          },
+          Effect.succeed(true),
+        );
+
+        const relaunched = randomBytes(32).toString("base64url");
+        yield* recordAgentRunnerToken(agent.userId, agent.agentId, runnerTokenDigest(relaunched));
+        yield* post(
+          relaunched,
+          events(4, [
+            {
+              type: RUNNER_EVENT.END,
+              reason: RUNNER_END.FAILED,
+              detail: "the CLI could not start",
+            },
+          ]),
+          RECORDED_LAUNCH + 1,
+        );
+
+        const written = yield* db
+          .select({ status: turns.status, failure: turns.failure })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        expect(
+          written
+            .map((turn) => [turn.status, turn.failure])
+            .sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
+        ).toEqual([
+          [TURN_STATUS.FAILED, TURN_FAILURE.RUNNER_LOST],
+          [TURN_STATUS.SETTLED, null],
+        ]);
       }),
   );
 });
@@ -1008,3 +1242,124 @@ it.layer(SUITE)("the runner events route, on a persistent Codex turn", (it) => {
       }),
   );
 });
+
+it.layer(SUITE)(
+  "the runner events route, when a resume loses its session before a turn opens",
+  (it) => {
+    const recordingRetries = () => {
+      const retries: { readonly replayed: boolean; readonly lineId: string | undefined }[] = [];
+
+      const layer = Layer.succeed(NativeAgentSessions, {
+        sessions: () =>
+          Option.some(
+            Effect.succeed({
+              boot: () =>
+                Effect.succeed({
+                  outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+                  sessionId: `${NATIVE_SESSION_PREFIX.claude_code}${randomUUID()}`,
+                  up: Effect.succeed(MACHINE_UP.READY),
+                }),
+              open: () =>
+                Effect.succeed({
+                  outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+                  sessionId: `${NATIVE_SESSION_PREFIX.claude_code}${randomUUID()}`,
+                }),
+              send: (sessionId) =>
+                Effect.succeed({
+                  outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+                  sessionId,
+                  deliveryId: randomUUID(),
+                }),
+              retry: (sessionId, message, replayed = false) =>
+                Effect.sync(() => {
+                  retries.push({ replayed, lineId: message.lineId });
+
+                  return {
+                    outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+                    sessionId,
+                    deliveryId: randomUUID(),
+                  };
+                }),
+              answer: () => Effect.succeed(RUNNER_ANSWER.NOT_LIVE),
+              retune: () => Effect.succeed(RUNNER_CHOICE.NOT_LIVE),
+              halt: () => Effect.succeed(true),
+              deliverTurn: () => Effect.succeed(TURN_HANDOVER.HANDED),
+              warm: () => Effect.void,
+              cancel: () => Effect.succeed({ outcome: SESSION_CANCEL_OUTCOME.ACCEPTED }),
+              reset: () => Effect.succeed({ outcome: SESSION_RESET_OUTCOME.RESET }),
+            }),
+          ),
+      });
+
+      return { retries, layer };
+    };
+
+    for (const scenario of [
+      {
+        name: "Claude Code",
+        harness: HARNESS.CLAUDE_CODE,
+        prefix: NATIVE_SESSION_PREFIX.claude_code,
+        detail: `Claude Code returned an error result: No conversation found with session ID: ${SESSION}`,
+      },
+      {
+        name: "Gemini",
+        harness: HARNESS.GEMINI,
+        prefix: NATIVE_SESSION_PREFIX.gemini,
+        detail: GEMINI_SESSION_LOST_DETAIL,
+      },
+    ]) {
+      it.effect(
+        `replays a ${scenario.name} turn once from its awaiting line instead of failing runner_lost, and fails without looping if the replay also loses its session`,
+        () =>
+          Effect.gen(function* () {
+            const { retries, layer } = recordingRetries();
+            const post = yield* standingWith({}, layer);
+            const agent = yield* agentOn(scenario.harness, ["Pick up where we left off."]);
+
+            yield* claimRuntimeSession(
+              agent.target,
+              `${scenario.prefix}${randomUUID()}`,
+              new Date(0),
+            );
+
+            const failedEnd = (sequence: number): RunnerEvent =>
+              // SAFETY: RUNNER_EVENT.END with RUNNER_END.FAILED matches the runner's wire shape.
+              ({
+                sequence,
+                message: {
+                  type: RUNNER_EVENT.END,
+                  reason: RUNNER_END.FAILED,
+                  detail: scenario.detail,
+                },
+              }) as RunnerEvent;
+
+            yield* post(agent.bearer, [failedEnd(0)], RECORDED_LAUNCH);
+
+            const afterFirst = yield* transcriptOf(agent.target.conversationId);
+            expect(afterFirst.turns.map((turn) => turn.status)).toEqual([TURN_STATUS.RUNNING]);
+            expect(retries).toEqual([{ replayed: true, lineId: agent.lineId }]);
+
+            const relaunched = randomBytes(32).toString("base64url");
+            yield* recordAgentRunnerToken(
+              agent.userId,
+              agent.agentId,
+              runnerTokenDigest(relaunched),
+            );
+            yield* post(relaunched, [failedEnd(1)], RECORDED_LAUNCH + 1);
+
+            const db = yield* Database;
+
+            const afterSecond = yield* db
+              .select({ status: turns.status, failure: turns.failure })
+              .from(turns)
+              .where(eq(turns.conversationId, agent.target.conversationId));
+
+            expect(retries).toHaveLength(1);
+            expect(afterSecond.map((turn) => [turn.status, turn.failure])).toEqual([
+              [TURN_STATUS.FAILED, TURN_FAILURE.MODEL],
+            ]);
+          }),
+      );
+    }
+  },
+);

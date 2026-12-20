@@ -1,3 +1,4 @@
+import { unreadOpenThreads } from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_BOUNDS,
   DESCRIPTION_COMMENT_SCOPE,
@@ -6,7 +7,15 @@ import {
 import type { FrameBox } from "@repo/features/page-pick";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
 import { countWords, TERM } from "@repo/features/words";
-import { COMMENT_PIN_STANDS, type CommentPinStands, TextButton, Tooltip } from "@repo/ui";
+import {
+  COMMENT_PIN_STANDS,
+  CORNER_COUNT_PLACE,
+  type CommentPinStands,
+  CornerCount,
+  TextButton,
+  Tooltip,
+  VisuallyHidden,
+} from "@repo/ui";
 import {
   openThread,
   PENDING_THREAD,
@@ -28,7 +37,7 @@ import {
 import { type DescriptionCommentPlace, DRAFT_PLACE } from "../composer-drafts.js";
 import type { DescriptionEditorHandle, EditorSpan } from "../description-editor/contract.js";
 
-export const COMMENTS_FILTER = { OPEN: "open", RESOLVED: "resolved" } as const;
+export const COMMENTS_FILTER = { OPEN: "open", UNREAD: "unread", RESOLVED: "resolved" } as const;
 
 export type CommentsFilter = (typeof COMMENTS_FILTER)[keyof typeof COMMENTS_FILTER];
 
@@ -196,21 +205,40 @@ export function CommentFocusScope({
   );
 }
 
-export function CommentsToggle(): React.JSX.Element | null {
+export function unreadComments(
+  threads: readonly DescriptionCommentThread[],
+  readerId: string | undefined,
+): number {
+  return readerId === undefined ? 0 : (unreadOpenThreads(threads, readerId) ?? 0);
+}
+
+export function unreadLabel(label: string, unread: number): string {
+  return unread === 0 ? label : `${label}, ${unread} unread`;
+}
+
+export function CommentsToggle({
+  readerId,
+}: {
+  readerId: string | undefined;
+}): React.JSX.Element | null {
   const control = useDescriptionCommentsControlOrUndefined();
   const { listing, onListing } = useCommentFocus();
 
   if (control === undefined || control.threads.length === 0) return null;
   const listed = listing !== undefined;
+  const unread = unreadComments(control.threads, readerId);
 
   return (
     <span className={`${COMMENTS_TOGGLE_CLASS} actor-line`}>
-      <Tooltip label={listed ? TOGGLE_WORDS.MARGIN : TOGGLE_WORDS.LIST}>
+      <Tooltip label={unreadLabel(listed ? TOGGLE_WORDS.MARGIN : TOGGLE_WORDS.LIST, unread)}>
         <TextButton
           aria-expanded={listed}
           onClick={() => onListing(listed ? undefined : COMMENTS_FILTER.OPEN)}
         >
-          <ReplayUnmask>{commentCount(control.threads.length)}</ReplayUnmask>
+          <CornerCount count={unread} place={CORNER_COUNT_PLACE.INLINE}>
+            <ReplayUnmask>{commentCount(control.threads.length)}</ReplayUnmask>
+          </CornerCount>
+          {unread === 0 ? null : <VisuallyHidden>{unreadLabel("", unread)}</VisuallyHidden>}
         </TextButton>
       </Tooltip>
     </span>
@@ -249,6 +277,20 @@ export function ownWordsIn(text: string): boolean {
 
 export function pinStands(box: FrameBox): CommentPinStands {
   return box.left < PIN_ROOM ? COMMENT_PIN_STANDS.INSIDE : COMMENT_PIN_STANDS.BESIDE;
+}
+
+export interface PinPlace {
+  readonly stands: CommentPinStands;
+  readonly left: number;
+  readonly top: number;
+}
+
+export function pinPlace(box: FrameBox, step: number): PinPlace {
+  return {
+    stands: box.left > 0 ? COMMENT_PIN_STANDS.BESIDE : COMMENT_PIN_STANDS.INSIDE,
+    left: Math.max(box.left, 0),
+    top: Math.max(box.top, 0) + step,
+  };
 }
 
 export function threadsByElement(

@@ -59,7 +59,13 @@ import {
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
-import { agentWakeOf, checksCompletedWakeOf, wakeAgents } from "./agent-wakes.js";
+import {
+  type AgentWake,
+  agentWakeOf,
+  checksCompletedWakeOf,
+  wakeAgents,
+  wakeHasAgent,
+} from "./agent-wakes.js";
 import { clearRevokedAuthorization, GitHubApp } from "./github-app.js";
 import { GITHUB_DELIVERY_READ } from "./github-delivery-read-bounds.js";
 import { setInstallationStatus } from "./github-installations.js";
@@ -452,7 +458,7 @@ const readAgainOnBranches = /* @__PURE__ */ Effect.fn("web/githubWebhookReadAgai
   return landed.filter(Boolean).length;
 });
 
-interface DeliveryToRead {
+export interface DeliveryToRead {
   readonly event: string;
   readonly deliveryId: string;
   readonly payload: UnparsedWireValue;
@@ -472,19 +478,44 @@ type DeliveryReadServices =
 
 const NOTHING_READ: DeliveryReadCounts = { read: 0, told: 0 };
 
-function deliveryReadsAnything(
+const deliveryNeedsReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryNeedsReads")(function* (
   event: string,
   payload: UnparsedWireValue,
   agentLogin: string | undefined,
   now: number,
-): boolean {
-  return (
+): Effect.fn.Return<boolean, never, DatabaseServices> {
+  if (
     githubMentionOf(event, payload, agentLogin) !== undefined ||
-    deliveryTarget(event, payload) !== undefined ||
-    agentWakeOf(event, payload, now) !== undefined ||
-    checksCompletedWakeOf(event, payload, now) !== undefined
+    deliveryTarget(event, payload) !== undefined
+  ) {
+    return true;
+  }
+
+  const wakes = [
+    agentWakeOf(event, payload, now),
+    checksCompletedWakeOf(event, payload, now),
+  ].filter((wake): wake is AgentWake => wake !== undefined);
+
+  if (wakes.length === 0) return false;
+
+  return yield* Effect.gen(function* () {
+    for (const wake of wakes) {
+      if (yield* wakeHasAgent(wake)) return true;
+    }
+
+    return false;
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(
+          "github webhook: could not check if a wake matches an agent; enqueueing anyway",
+          { failure: failure._tag },
+        ),
+        true,
+      ),
+    ),
   );
-}
+});
 
 const deliveryReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryReads")(function* ({
   event,
@@ -532,13 +563,13 @@ const vercelHand = (delivery: DeliveryToRead) =>
     Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
   );
 
-interface GitHubDeliveryReadsService {
+export interface GitHubDeliveryReadsService {
   readonly hand: (
     delivery: DeliveryToRead,
   ) => Effect.Effect<DeliveryReadCounts, HostedRefusal, DeliveryReadServices>;
 }
 
-const GitHubDeliveryReads = Context.Reference<GitHubDeliveryReadsService>(
+export const GitHubDeliveryReads = Context.Reference<GitHubDeliveryReadsService>(
   "@repo/service/GitHubDeliveryReads",
   { defaultValue: () => ({ hand: deliveryReads }) },
 );
@@ -660,7 +691,7 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
       queueGithubRuns(request.headers[DELIVERY_HEADER.DELIVERY] ?? "", event, payload, agentLogin),
     );
 
-    if (!deliveryReadsAnything(event, payload, agentLogin, yield* Clock.currentTimeMillis)) {
+    if (!(yield* deliveryNeedsReads(event, payload, agentLogin, yield* Clock.currentTimeMillis))) {
       return hostedJsonResponse(200, { ...NOTHING_READ, queued });
     }
 

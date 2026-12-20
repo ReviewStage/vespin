@@ -170,11 +170,16 @@ function readerMac(reader: { readonly userId: string; readonly name: string }): 
   return { id: "fixture-machine-mac", name: "MacBook Pro", owner: { ...reader } };
 }
 
-function toolPart(tool: string, callId: string, input: WireRecord, output: WireRecord): WireRecord {
+export function toolPart(
+  tool: string,
+  callId: string,
+  input: WireRecord,
+  output: WireRecord,
+): WireRecord {
   return { type: `tool-${tool}`, toolCallId: callId, state: "output-available", input, output };
 }
 
-function runningPart(tool: string, callId: string, input: WireRecord): WireRecord {
+export function runningPart(tool: string, callId: string, input: WireRecord): WireRecord {
   return { type: `tool-${tool}`, toolCallId: callId, state: "input-available", input };
 }
 

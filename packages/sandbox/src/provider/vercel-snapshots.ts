@@ -1,9 +1,16 @@
-import { cutText } from "@repo/wire";
-import { APIError, Sandbox as VercelSandbox, Snapshot as VercelSnapshot } from "@vercel/sandbox";
+import {
+  APIError,
+  Drive,
+  DriveAPIError,
+  Sandbox as VercelSandbox,
+  Snapshot as VercelSnapshot,
+} from "@vercel/sandbox";
 import { Effect, Layer } from "effect";
 import { errorWords, REFUSAL, sandboxRefusal } from "../refusal.js";
+import { redactedDetail } from "../scrubbed-output.js";
 import {
   VERCEL_SNAPSHOT_STATUS,
+  type VercelListedDrive,
   type VercelListedSandbox,
   type VercelListedSnapshot,
   VercelSnapshots,
@@ -16,14 +23,6 @@ const PAGE = { LIMIT: 50 } as const;
 const ANSWERED_SETTLED: ReadonlySet<number> = new Set([400, 409]);
 
 const SETTLED_SAID = /expired|deleted/iu;
-
-const DETAIL_CHARS = 300;
-
-const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
-
-function said(text: string): string {
-  return cutText(text.replace(TOKEN_LIKE, "[redacted]").replace(/\s+/gu, " ").trim(), DETAIL_CHARS);
-}
 
 function isGoneRefusal(cause: unknown): boolean {
   const { code } = sandboxRefusal(cause);
@@ -42,7 +41,7 @@ function isAlreadyDeleted(cause: unknown): boolean {
 }
 
 function unavailableOf(call: SandboxCall, cause: unknown): SandboxUnavailable {
-  return new SandboxUnavailable({ call, detail: said(errorWords(cause)) });
+  return new SandboxUnavailable({ call, detail: redactedDetail(errorWords(cause)) });
 }
 
 function listSandboxes(
@@ -116,10 +115,56 @@ function deleteSnapshot(snapshotId: string): Effect.Effect<void, SandboxUnavaila
   );
 }
 
+const NOT_FOUND_STATUS = 404;
+
+function isDriveGone(cause: unknown): boolean {
+  if (isGoneRefusal(cause)) return true;
+
+  return cause instanceof DriveAPIError && cause.response.status === NOT_FOUND_STATUS;
+}
+
+function listDrives(): Effect.Effect<readonly VercelListedDrive[], SandboxUnavailable> {
+  return Effect.tryPromise({
+    try: async (signal) => {
+      const page = await Drive.list({
+        limit: PAGE.LIMIT,
+        signal,
+      });
+
+      return (await page.toArray()).map(
+        (each): VercelListedDrive => ({
+          name: each.name,
+          currentSessionId: each.currentSessionId,
+          currentSandboxName: each.currentSandboxName,
+          createdAt: each.createdAt.getTime(),
+          updatedAt: each.updatedAt.getTime(),
+        }),
+      );
+    },
+    catch: (cause) => unavailableOf(SANDBOX_CALL.VOLUME, cause),
+  }).pipe(Effect.withSpan("web/vercelListDrives"));
+}
+
+function deleteDrive(name: string): Effect.Effect<void, SandboxUnavailable> {
+  return Effect.tryPromise({
+    try: async (signal) => {
+      const drive = await Drive.get({ name, signal });
+      await drive.delete({ signal });
+    },
+    catch: (cause) => cause,
+  }).pipe(
+    Effect.catchIf(isDriveGone, () => Effect.void),
+    Effect.mapError((cause) => unavailableOf(SANDBOX_CALL.VOLUME, cause)),
+    Effect.withSpan("web/vercelDeleteDrive"),
+  );
+}
+
 const vercelSnapshots: VercelSnapshotsService = {
   listSandboxes,
   listSnapshots,
   deleteSnapshot,
+  listDrives,
+  deleteDrive,
 };
 
 export const vercelSnapshotsLayer: Layer.Layer<VercelSnapshots> = Layer.succeed(

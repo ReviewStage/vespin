@@ -33,7 +33,7 @@ export const appStateQuery = queryOptions({
 
 export interface FollowedAppStateInto extends FollowedAppState {
   readonly taskList: TaskListCollections;
-  readonly indexTaskList: () => void;
+  readonly indexTaskList: () => boolean;
 }
 
 export function followAppStateInto(

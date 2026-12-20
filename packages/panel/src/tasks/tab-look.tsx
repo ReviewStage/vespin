@@ -33,8 +33,8 @@ import { providerOf } from "./agent-model.js";
 import { fileLook } from "./file-look.js";
 import { PullRequestMark, type PullRequestMarked } from "./pull-request-mark.js";
 import { type RunTabLook, runActionGlyph, runningGlyph } from "./run-action-shells.js";
+import { SIDE_PANEL_TAB_KIND } from "./side-panel-tab-kinds.js";
 import { type FixedSidePanelTab, SIDE_PANEL_TAB } from "./task-tab-model.js";
-import { SIDE_PANEL_TAB_KIND } from "./use-side-panel.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
 export const TAB_KIND = {
