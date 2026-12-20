@@ -25,7 +25,7 @@ import {
   agentSandboxHolds,
   WORK_BEATS,
 } from "@repo/database/models/agent-sandbox-holds";
-import { agentSandboxRelease } from "@repo/database/models/agent-sandboxes";
+import { agentSandboxRelease, recordAgentSandboxUse } from "@repo/database/models/agent-sandboxes";
 import {
   sessionSandboxOf,
   sessionSourceMissed,
@@ -114,6 +114,7 @@ import {
   isRefusedForGood,
   isSandboxError,
   SANDBOX_CALL,
+  Sandbox,
   type SandboxCall,
   type SandboxError,
   type SandboxFile,
@@ -3464,7 +3465,7 @@ const keptWarmForMember = Effect.fn("web/keptWarmForMember")(function* (
     target.conversationId,
   );
 
-  if (turn === undefined) return false;
+  if (turn === undefined || RUNNING_TURN_STATUSES.has(turn.status)) return false;
 
   const human = yield* turnTookMemberLine(
     { userId: target.userId, agentId, conversationId: target.conversationId },
@@ -3474,12 +3475,17 @@ const keptWarmForMember = Effect.fn("web/keptWarmForMember")(function* (
   if (!human) return false;
   const now = yield* Clock.currentTimeMillis;
 
-  return yield* onSessionSandbox(
-    sessionId,
-    touchAgentSandbox(sandboxName, now + Duration.toMillis(CODER.MANAGER_WARM)),
-  ).pipe(
+  const kept = Effect.gen(function* () {
+    const sandbox = yield* Sandbox;
+    yield* sandbox.touch(sandboxName, { until: now + Duration.toMillis(CODER.MANAGER_WARM) });
+    yield* recordAgentSandboxUse({ sandboxName, at: new Date(now), writtenBefore: new Date(now) });
+  });
+
+  return yield* onSessionSandbox(sessionId, kept).pipe(
     Effect.as(true),
-    Effect.orElseSucceed(() => false),
+    Effect.catch((failure) =>
+      Effect.as(Effect.logWarning(`a Manager's sandbox was not kept warm: ${failure._tag}`), false),
+    ),
   );
 });
 
