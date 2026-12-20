@@ -129,6 +129,7 @@ async function captureShot(
     viewport: { width: frame.width, height: frame.height },
     ...(frame.phone && { hasTouch: true, isMobile: true }),
     colorScheme: theme,
+    deviceScaleFactor: 2,
     reducedMotion: "reduce",
   });
 

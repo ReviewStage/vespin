@@ -54,6 +54,7 @@ import type { PortActPayload } from "@repo/host/contract";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
   ANNOUNCE,
+  Badge,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -68,6 +69,7 @@ import {
   GAP,
   type Gap,
   HarnessMark,
+  Inline,
   MARK_PROVIDER,
   MoreButton,
   moreLabel,
@@ -84,6 +86,7 @@ import {
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
+  SettingsConnectedMark,
   SettingsLine,
   SettingsOrderedRows,
   SettingsRow,
@@ -95,6 +98,7 @@ import {
   SettingsRowUsage,
   SettingsSection,
   SettingsSectionsSkeleton,
+  STATUS_TONE,
   Stack,
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_TYPE,
@@ -107,7 +111,7 @@ import {
   useConfirmDialog,
   useMenu,
 } from "@repo/ui";
-import { GLYPH, PlusIcon } from "@repo/ui/icons";
+import { CheckIcon, GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -1346,10 +1350,12 @@ function HarnessCredentials({
   onOpen,
   onClose,
   aligned,
+  bare = false,
 }: {
   provider: SettingsProvider;
   answer: AppProviderKeyList;
   aligned: PageAlignment;
+  bare?: boolean;
   open: HarnessSteps | undefined;
   onOpen: (steps: HarnessSteps) => void;
   onClose: () => void;
@@ -1390,8 +1396,10 @@ function HarnessCredentials({
     onOpen({ steps });
   };
 
+  const Frame = bare ? BareFrame : SettingsSection;
+
   return (
-    <SettingsSection anchor={harness.anchor}>
+    <Frame anchor={harness.anchor}>
       <SettingsRow
         leading={
           <SettingsRowMark>
@@ -1503,8 +1511,17 @@ function HarnessCredentials({
           <State ok={false}>{WORDS.RENAME_FAILED}</State>
         </SettingsLine>
       ) : null}
-    </SettingsSection>
+    </Frame>
   );
+}
+
+function BareFrame({
+  children,
+}: {
+  anchor?: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return <>{children}</>;
 }
 
 type UseCredentialsResult = {
@@ -1647,4 +1664,258 @@ export function AgentConnectSection({
   onConnected: (connected: boolean) => void;
 }): React.JSX.Element {
   return <CredentialLists signedIn gap={GAP.SECTION} onConnected={onConnected} />;
+}
+
+export const SETUP_LOOK = {
+  BEFORE: "before",
+  QUIET: "quiet",
+  BADGE: "badge",
+  SUMMARY: "summary",
+} as const;
+
+export type SetupLook = (typeof SETUP_LOOK)[keyof typeof SETUP_LOOK];
+
+const LOOK_WORDS = {
+  CONNECTED: "Connected",
+  ADD_ANOTHER: "Add another",
+  ADD_PROVIDER: "Add another provider",
+  BOTH: (names: readonly string[]) => `${NAMES_JOINED.format(names)} connected`,
+} as const;
+
+const NAMES_JOINED = new Intl.ListFormat("en", { type: "conjunction" });
+
+interface ConnectedCredential {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+}
+
+function connectedOf(
+  answer: ProviderKeysAnswer,
+  provider: SettingsProvider,
+): readonly ConnectedCredential[] {
+  const plans = plansOf(answer, provider).filter(standing);
+  const names = planNamesOf(provider, plans);
+  const planName = keepsPlan(provider) ? HARNESS_PLAN[provider].planName : WORDS.API_KEY;
+
+  return [
+    ...plans.map((plan) => ({
+      id: plan.id,
+      name: names.get(plan.id) ?? planName,
+      kind: planName,
+    })),
+    ...keysOf(answer, provider)
+      .filter((key) => keyStanding(key.status))
+      .map((key) => ({ id: key.id ?? KEY_WITHOUT_ID, name: apiKeyName(key), kind: WORDS.API_KEY })),
+  ];
+}
+
+function ProviderLead({ provider }: { provider: SettingsProvider }): React.JSX.Element {
+  return (
+    <SettingsRowMark>
+      <HarnessMark provider={HARNESS[provider].mark} />
+    </SettingsRowMark>
+  );
+}
+
+function LookMenu({ thing }: { thing: string }): React.JSX.Element {
+  const door = useRef<HTMLButtonElement | null>(null);
+
+  return (
+    <CredentialMenu
+      thing={thing}
+      door={door}
+      groups={[
+        [{ label: LOOK_WORDS.ADD_ANOTHER, onSelect: () => undefined }],
+        [{ label: WORDS.DISCONNECT, danger: true, onSelect: () => undefined }],
+      ]}
+    />
+  );
+}
+
+function QuietHarness({
+  provider,
+  connected,
+}: {
+  provider: SettingsProvider;
+  connected: readonly ConnectedCredential[];
+}): React.JSX.Element {
+  const harness = HARNESS[provider];
+
+  return (
+    <SettingsSection anchor={harness.anchor}>
+      <SettingsRow
+        leading={<ProviderLead provider={provider} />}
+        label={harness.name}
+        adornment={<SettingsConnectedMark note={LOOK_WORDS.CONNECTED} />}
+        description={connected.map((each) => each.name).join(", ")}
+        controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        end={() => <LookMenu thing={harness.name} />}
+      />
+    </SettingsSection>
+  );
+}
+
+function BadgeHarness({
+  provider,
+  connected,
+}: {
+  provider: SettingsProvider;
+  connected: readonly ConnectedCredential[];
+}): React.JSX.Element {
+  const harness = HARNESS[provider];
+  const press = useRef<HTMLButtonElement | null>(null);
+  const planProvider = keepsPlan(provider) ? provider : undefined;
+
+  return (
+    <SettingsSection anchor={harness.anchor}>
+      <SettingsRow
+        leading={<ProviderLead provider={provider} />}
+        label={harness.name}
+        adornment={
+          <Badge tone={STATUS_TONE.COMPLETE} icon={<CheckIcon />}>
+            {LOOK_WORDS.CONNECTED}
+          </Badge>
+        }
+        controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+      >
+        {() =>
+          planProvider === undefined ? (
+            <AddKeyPress provider={provider} press={press} onOpen={() => undefined} />
+          ) : (
+            <AddPress provider={planProvider} press={press} onOpen={() => undefined} />
+          )
+        }
+      </SettingsRow>
+      {connected.map((each) => (
+        <SettingsRow
+          key={each.id}
+          leading={harness.rowMark}
+          label={each.name}
+          description={each.name === each.kind ? undefined : each.kind}
+          controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+          end={() => <LookMenu thing={each.name} />}
+        />
+      ))}
+    </SettingsSection>
+  );
+}
+
+function SummaryLists({
+  answer,
+  open,
+  onOpen,
+  onClose,
+  aligned,
+}: {
+  answer: AppProviderKeyList;
+  aligned: PageAlignment;
+  open: OpenSteps | undefined;
+  onOpen: (steps: OpenSteps) => void;
+  onClose: () => void;
+}): React.JSX.Element {
+  const ready = HARNESSES_DRAWN.filter((provider) => harnessReady(answer, provider));
+  const rest = HARNESSES_DRAWN.filter((provider) => !ready.includes(provider));
+
+  const lines = ready.flatMap((provider) => connectedOf(answer, provider).map((each) => each.name));
+
+  return (
+    <Stack gap={GAP.SECTION}>
+      {ready.length === 0 ? null : (
+        <SettingsSection>
+          <SettingsRow
+            leading={
+              <Inline gap={GAP.TIGHT}>
+                {ready.map((provider) => (
+                  <ProviderLead key={provider} provider={provider} />
+                ))}
+              </Inline>
+            }
+            label={LOOK_WORDS.BOTH(ready.map((provider) => HARNESS[provider].name))}
+            adornment={<SettingsConnectedMark note={LOOK_WORDS.CONNECTED} />}
+            description={lines.join(" · ")}
+            controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+            end={() => <LookMenu thing={LOOK_WORDS.CONNECTED} />}
+          />
+        </SettingsSection>
+      )}
+      {rest.length === 0 ? null : (
+        <SettingsSection title={ready.length === 0 ? undefined : LOOK_WORDS.ADD_PROVIDER}>
+          {rest.map((provider) => (
+            <HarnessCredentials
+              key={provider}
+              provider={provider}
+              answer={answer}
+              open={open?.provider === provider ? open : undefined}
+              onOpen={(steps) => onOpen({ ...steps, provider })}
+              onClose={onClose}
+              aligned={aligned}
+              bare
+            />
+          ))}
+        </SettingsSection>
+      )}
+    </Stack>
+  );
+}
+
+export function SetupLookSection({
+  look,
+  onConnected,
+}: {
+  look: SetupLook;
+  onConnected: (connected: boolean) => void;
+}): React.JSX.Element {
+  const { answer } = useCredentials({ signedIn: true, harnesses: HARNESSES_DRAWN, onConnected });
+  const [open, setOpen] = useState<OpenSteps | undefined>(undefined);
+
+  if (look === SETUP_LOOK.BEFORE || answer === undefined) {
+    return <AgentConnectSection onConnected={onConnected} />;
+  }
+
+  const aligned = pageAlignment(answer, HARNESSES_DRAWN, Date.now());
+
+  if (look === SETUP_LOOK.SUMMARY) {
+    return (
+      <ReplayMask>
+        <SummaryLists
+          answer={answer}
+          open={open}
+          onOpen={setOpen}
+          onClose={() => setOpen(undefined)}
+          aligned={aligned}
+        />
+      </ReplayMask>
+    );
+  }
+
+  return (
+    <ReplayMask>
+      <Stack gap={GAP.SECTION}>
+        {HARNESSES_DRAWN.map((provider) => {
+          const connected = connectedOf(answer, provider);
+
+          if (connected.length === 0) {
+            return (
+              <HarnessCredentials
+                key={provider}
+                provider={provider}
+                answer={answer}
+                open={open?.provider === provider ? open : undefined}
+                onOpen={(steps) => setOpen({ ...steps, provider })}
+                onClose={() => setOpen(undefined)}
+                aligned={aligned}
+              />
+            );
+          }
+
+          return look === SETUP_LOOK.QUIET ? (
+            <QuietHarness key={provider} provider={provider} connected={connected} />
+          ) : (
+            <BadgeHarness key={provider} provider={provider} connected={connected} />
+          );
+        })}
+      </Stack>
+    </ReplayMask>
+  );
 }

@@ -72,6 +72,10 @@ export function webFixtureUrl(
 
   if (scenario !== undefined) params.set("scenario", scenario);
 
+  const look = process.env.SETUP_LOOK;
+
+  if (look !== undefined) params.set("setupLook", look);
+
   return new URL(`app?${params}`, base).toString();
 }
 

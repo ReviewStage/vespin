@@ -243,6 +243,11 @@
     height: 12px;
   }
 
+  .ui-settings-connected-mark > svg {
+    width: 16px;
+    height: 16px;
+  }
+
   .ui-settings-attention-mark > svg {
     width: 16px;
     height: 16px;

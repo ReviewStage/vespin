@@ -70,6 +70,7 @@ import { selectDemoRun } from "../demo-run.js";
 import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
+import { SetupAgentPreview, setupLookAsked } from "../onboarding/setup-agent-preview.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
 import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
 import {
@@ -1161,6 +1162,19 @@ export function DesktopShell({
   const awayLabel = awayBack(behind).label;
   const awayPress = history.canGoBack ? history.onBack : tasks.onGoHome;
   const away = useMemo(() => ({ label: awayLabel, onPress: awayPress }), [awayLabel, awayPress]);
+
+  const look = setupLookAsked();
+
+  if (look !== undefined) {
+    return (
+      <ScrollArea>
+        <div className="desktop-onboarding relative">
+          <div className="desktop-drag-strip absolute inset-x-0 top-0" />
+          <SetupAgentPreview look={look} />
+        </div>
+      </ScrollArea>
+    );
+  }
 
   if (!updateNeeded && setup !== SETUP_GATE.NONE && signedInId !== undefined) {
     return (
