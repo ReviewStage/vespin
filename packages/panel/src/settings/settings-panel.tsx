@@ -19,9 +19,8 @@ import {
 } from "@repo/settings/settings-views";
 import type { AppSettingsView } from "@repo/settings/wire";
 import { TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useBillingShown } from "../billing.js";
-import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { AccountSection } from "./account-section.js";
 import { AgentsPage } from "./agents-page.js";
 import { AppearanceSection } from "./appearance-page.js";
@@ -43,7 +42,6 @@ import { WindowShortcutSections } from "./shortcuts-page.js";
 import { SkillsPage } from "./skills-page.js";
 import { UpdatesSection } from "./updates.js";
 import { UsagePage } from "./usage-page.js";
-import { WorkspaceMachinesPage } from "./workspace-machines-page.js";
 import { WorkspacePage, type WorkspaceSettingsControl } from "./workspace-page.js";
 import { useSettingsWrites } from "./writes.js";
 
@@ -75,10 +73,8 @@ export function SettingsPanel({
   workspace,
   capabilities,
   integrationsFilter,
-  tasks,
 }: SettingsPanelProps & {
   integrationsFilter?: IntegrationsFilter | undefined;
-  tasks: TasksControl;
 }): React.JSX.Element {
   const writes = useSettingsWrites();
   const shown = workspace ? shownWorkspace(workspace) : undefined;
@@ -161,18 +157,6 @@ export function SettingsPanel({
           sub={sub}
           onSubChange={onSubChange}
         />
-      ) : (
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {SIGNED_OUT_WORDS}
-        </Text>
-      )}
-
-      {view !== SETTINGS_VIEW.MACHINES ? null : signedIn ? (
-        shown ? (
-          <ReplayMask>
-            <WorkspaceMachinesPage workspace={shown} tasks={tasks} />
-          </ReplayMask>
-        ) : null
       ) : (
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           {SIGNED_OUT_WORDS}

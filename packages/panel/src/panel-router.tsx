@@ -193,7 +193,7 @@ const machinesRoute = createRoute({
 
     throw redirect({
       to: "/$workspace/settings/$page",
-      params: { workspace: params.workspace, page: SETTINGS_VIEW.MACHINES },
+      params: { workspace: params.workspace, page: SETTINGS_VIEW.HOSTS },
       replace: true,
     });
   },
