@@ -4,6 +4,7 @@ import type { Agent } from "@repo/database/models/agent-store";
 import {
   type ManagerChatMessage,
   readManagerChatMessage,
+  readManagerChatMessageByKey,
 } from "@repo/database/models/manager-chat-messages";
 import {
   claimSlackThreadChatRoot,
@@ -213,6 +214,28 @@ export function inboxReplyChat(
           threadRoot: asked.threadRoot ?? asked.id,
           text: reply.text,
           inboxMessageId: reply.inboxMessageId,
+        }),
+      }),
+    ),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
+  );
+}
+
+export function spokenLineChat(
+  userId: string,
+  agent: Agent,
+  lineKey: string | undefined,
+): Effect.Effect<SteerChat | undefined, never, DatabaseServices> {
+  if (agent.kind !== AGENT_KIND.MANAGER || lineKey === undefined) return Effect.succeed(undefined);
+
+  return readManagerChatMessageByKey(userId, agent.id, lineKey).pipe(
+    Effect.map(
+      Option.match({
+        onNone: () => undefined,
+        onSome: (spoken): SteerChat => ({
+          id: spoken.id,
+          threadRoot: spoken.threadRoot ?? spoken.id,
         }),
       }),
     ),

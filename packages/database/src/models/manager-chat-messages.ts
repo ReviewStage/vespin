@@ -126,6 +126,7 @@ export type ManagerChatOutcome =
 
 export interface ManagerChatLineWrite {
   readonly conversationId: string;
+  readonly callId: string;
   readonly clientKey: string;
   readonly callerId: string | null;
   readonly text: string;
@@ -425,6 +426,63 @@ const findCallOn = SqlSchema.findAll({
         .limit(1),
     ),
 });
+
+const findTurnCall = SqlSchema.findAll({
+  Request: Schema.Struct({ ...ChatKeySchema.fields, turnId: Schema.String }),
+  Result: Schema.Struct({ callId: Schema.String }),
+  execute: ({ userId, agentId, turnId }) =>
+    Database.use((db) =>
+      db
+        .select({ callId: sql<string>`${messages.metadata}->>'voice_session_id'` })
+        .from(messages)
+        .innerJoin(agentTable, eq(agentTable.conversationId, messages.conversationId))
+        .where(
+          and(
+            eq(agentTable.id, agentId),
+            eq(agentTable.kind, AGENT_KIND.MANAGER),
+            agentReachableBy(userId),
+            or(eq(messages.turnId, turnId), eq(messages.awaitsTurnId, turnId)),
+            sql`${messages.metadata}->>'channel' = ${MESSAGE_CHANNEL.VOICE}`,
+            sql`${messages.metadata}->>'voice_session_id' is not null`,
+          ),
+        )
+        .orderBy(desc(messages.seq))
+        .limit(1),
+    ),
+});
+
+const findCallRoot = SqlSchema.findAll({
+  Request: Schema.Struct({ ...ChatKeySchema.fields, callId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, agentId, callId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: sql<string>`${chatColumns.id}` })
+        .from(inboxMessage)
+        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
+        .innerJoin(
+          messages,
+          and(
+            eq(messages.conversationId, agentTable.conversationId),
+            sql`${messages.metadata}->>'line_key' = ${chatColumns.clientKey}`,
+          ),
+        )
+        .where(
+          ofReachedChat(
+            userId,
+            agentId,
+            isNull(chatColumns.threadRoot),
+            sql`${messages.metadata}->>'voice_session_id' = ${callId}`,
+            sql`${messages.metadata}->>'channel' = ${MESSAGE_CHANNEL.VOICE}`,
+          ),
+        )
+        .orderBy(asc(chatColumns.seq))
+        .limit(1),
+    ),
+});
+
+const callRootOf = (userId: string, agentId: string, callId: string) =>
+  Effect.map(findCallRoot({ userId, agentId, callId }), ([root]) => root?.id ?? null);
 
 const saidSpokenSql = exists(
   queryBuilder
@@ -813,10 +871,12 @@ function repeatOf(standing: string, given: string): boolean {
 }
 
 const insertedLine = Effect.fnUntraced(function* (
+  userId: string,
   manager: typeof ChatOfConversationSchema.Type,
   line: ManagerChatLineWrite,
 ) {
   const { clientKey, callerId, text, now } = line;
+  const threadRoot = yield* callRootOf(userId, manager.id, line.callId);
 
   const authorName =
     callerId === null
@@ -836,7 +896,7 @@ const insertedLine = Effect.fnUntraced(function* (
       authorName,
       text,
       attachments: [],
-      threadRoot: null,
+      threadRoot,
       broadcast: false,
       intent: null,
       turnId: null,
@@ -972,7 +1032,7 @@ const lineWritten = Effect.fnUntraced(function* (
 
   yield* settleGrowing(manager.id);
 
-  return yield* insertedLine(manager, line);
+  return yield* insertedLine(userId, manager, line);
 });
 
 export function growManagerChatLine(
@@ -1085,6 +1145,20 @@ export function readManagerChatMessageByKey(
   return Effect.map(findMessages({ userId, agentId, clientKey }), (rows) =>
     Option.fromNullishOr(rows[0]),
   );
+}
+
+export function readTurnCallThread(
+  userId: string,
+  agentId: string,
+  turnId: string,
+): AgentStoreEffect<Option.Option<string>> {
+  return Effect.gen(function* () {
+    const [call] = yield* findTurnCall({ userId, agentId, turnId });
+
+    if (call === undefined) return Option.none();
+
+    return Option.fromNullishOr(yield* callRootOf(userId, agentId, call.callId));
+  });
 }
 
 export function readManagerChatMessageOfLine(
