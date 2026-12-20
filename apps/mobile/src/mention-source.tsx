@@ -1,43 +1,15 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { automationTriggerText } from "@repo/features/automation-list-model";
-import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { type InboxRow, inboxRowsOf } from "@repo/features/inbox-digest";
-import { inboxLineKind } from "@repo/features/inbox-list-model";
-import {
-  LINK_DESTINATION,
-  type LinkDestination,
-  linkWorkspaceStep,
-} from "@repo/features/link-grammar";
+import { linkWorkspaceStep } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { readerLast } from "@repo/features/member-order";
-import { MENTION_FROM } from "@repo/features/mention-kind";
-import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
-import {
-  agentCandidate,
-  automationCandidate,
-  MENTION_OFFER_KIND,
-  type MentionCandidate,
-  type MentionOfferFrom,
-  personCandidate,
-  taskCandidate,
-  threadCandidate,
-} from "@repo/features/mention-offer";
-import { agentName } from "@repo/features/model-label";
-import type { TaskSummary } from "@repo/features/task-wire";
-import { taskKey } from "@repo/features/workspace-key";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
-  automationChipMark,
-  CHIP_MARK,
-  type ChipMark,
-  INBOX_LINE_LOOK,
-  machineChipMark,
-  type SharedAgentMention,
-  type SharedThreadMention,
-  type WorkspaceMentions,
+  type WorkspaceMentionReads,
+  type WorkspaceMentionsRead,
+  workspaceMentionsBuilder,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -58,30 +30,8 @@ import { useListedMembers } from "./member-pictures.js";
 import { useAgentWindow, useTaskWindow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 
-export interface WorkspaceMentionsRead {
-  readonly rows: WorkspaceMentions;
-  readonly named: ReadonlyMap<string, LinkDestination>;
-  readonly marks: ReadonlyMap<string, ChipMark>;
-  readonly tasks: ReadonlyMap<string, TaskSummary>;
-  readonly agentNames: ReadonlyMap<string, string>;
-  readonly workspaceName: string | undefined;
-}
-
-interface SourceReads {
-  readonly workspaceId: string;
-  readonly step: string;
-  readonly workspaceName: string | undefined;
-  readonly members: ReturnType<typeof useListedMembers>;
-  readonly agents: ReturnType<typeof useAgentWindow>;
-  readonly tasks: readonly TaskSummary[];
-  readonly threads: Readonly<Record<string, readonly InboxRow[]>> | undefined;
-  readonly automations: ReturnType<typeof useWorkspaceAutomations>["rows"];
-  readonly machines: ReturnType<typeof useMemberMachines>;
-  readonly models: NonNullable<ReturnType<typeof useModelCatalog>>["models"] | undefined;
-}
-
 interface HeldReads {
-  readonly reads: SourceReads | undefined;
+  readonly reads: WorkspaceMentionReads | undefined;
   readonly built: WorkspaceMentionsRead | undefined;
 }
 
@@ -98,141 +48,9 @@ const selectNoThreads = (): undefined => undefined;
 const selectThreads = (state: AppStateSnapshot) =>
   state[LIVE_READ.INBOX_ITEMS].rows?.[INBOX_SCOPE_KIND.TASK];
 
-const ROW_DESTINATION = {
-  [MENTION_OFFER_KIND.AGENT]: (agentId: string) => ({ kind: LINK_DESTINATION.AGENT, agentId }),
-  [MENTION_OFFER_KIND.TASK]: (taskId: string) => ({ kind: LINK_DESTINATION.TASK, taskId }),
-  [MENTION_OFFER_KIND.PERSON]: (userId: string) => ({ kind: LINK_DESTINATION.PERSON, userId }),
-} as const;
-
-function namedOf(rows: readonly MentionCandidate[]): ReadonlyMap<string, LinkDestination> {
-  return new Map(
-    rows.flatMap((row): [string, LinkDestination][] =>
-      row.kind === MENTION_OFFER_KIND.AGENT ||
-      row.kind === MENTION_OFFER_KIND.TASK ||
-      row.kind === MENTION_OFFER_KIND.PERSON
-        ? [[row.target, ROW_DESTINATION[row.kind](row.id)]]
-        : [],
-    ),
-  );
-}
-
-function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
-  const { workspaceId, step, workspaceName } = reads;
-  const marks = new Map<string, ChipMark>();
-
-  const ownTasks = reads.tasks.filter((task) => task.workspaceId === workspaceId);
-  const tasks = new Map(ownTasks.map((task) => [task.id, task]));
-
-  const ownAgents = reads.agents.filter(
-    (agent) => agent.workspaceId === workspaceId && agent.archivedAt === undefined,
-  );
-
-  const agentNames = new Map(ownAgents.map((agent) => [agent.id, agentName(agent, reads.models)]));
-
-  const agents = ownAgents.map(
-    (agent): SharedAgentMention => ({
-      ...agentCandidate(
-        {
-          id: agent.id,
-          name: agentNames.get(agent.id) ?? "",
-          detail: agent.taskId === null ? undefined : tasks.get(agent.taskId)?.name,
-        },
-        step,
-      ),
-      taskId: agent.taskId ?? undefined,
-      archived: false,
-      summary: agent,
-    }),
-  );
-
-  const keyOf = (number: number | undefined) =>
-    workspaceName === undefined || number === undefined
-      ? undefined
-      : taskKey(workspaceName, number);
-
-  const taskRows = ownTasks.map((task) => taskCandidate(task, keyOf(task.number), step));
-
-  const threads = Object.entries(reads.threads ?? {})
-    .flatMap(([holderTaskId, items]) => {
-      const holder = tasks.get(holderTaskId)?.name;
-
-      return holder === undefined ? [] : items.map((item) => ({ item, holder, holderTaskId }));
-    })
-    .map(({ item, holder, holderTaskId }): SharedThreadMention => {
-      const row = threadCandidate(item, holder, step);
-      const look = INBOX_LINE_LOOK[inboxLineKind(item)];
-
-      if (look !== undefined) {
-        marks.set(row.target, { kind: CHIP_MARK.GLYPH, glyph: look.symbol, tone: look.tone });
-      }
-
-      return { ...row, holderTaskId, updatedAt: item.updatedAt };
-    });
-
-  const people = readerLast(reads.members, reads.members.find((member) => member.you)?.userId).map(
-    (member) => personCandidate(member, member.you, step),
-  );
-
-  const unread: readonly [MentionOfferFrom, boolean][] = [
-    [MENTION_FROM.AUTOMATIONS, reads.automations === undefined],
-    [MENTION_FROM.MACHINES, reads.machines === undefined],
-  ];
-
-  const automations = (reads.automations ?? []).map((automation) => {
-    const row = automationCandidate(
-      automation,
-      automationTriggerText(automation.trigger, automation.repositories ?? []),
-      step,
-    );
-
-    marks.set(row.target, automationChipMark(automation));
-
-    return row;
-  });
-
-  const machines = (reads.machines ?? []).map((machine) => {
-    const target = encodeMention(
-      { kind: MENTION_KIND.MACHINE, machineId: machine.id },
-      { workspace: step, repository: null },
-    );
-
-    marks.set(target, machineChipMark(machine));
-
-    return {
-      id: machine.id,
-      name: machine.name,
-      ownerId: machine.userId,
-      terms: [
-        reads.members.find((member) => member.userId === machine.userId)?.name,
-        DEVICE_PLATFORM_NAME[machine.platform],
-      ].filter((term) => term !== undefined),
-    };
-  });
-
-  const rows: WorkspaceMentions = {
-    workspaceId,
-    step,
-    agents,
-    tasks: taskRows,
-    people,
-    threads,
-    automations,
-    machines,
-    readerId: reads.members.find((member) => member.you)?.userId,
-    pending: new Set(unread.flatMap(([from, waits]) => (waits ? [from] : []))),
-  };
-
-  return {
-    rows,
-    named: namedOf([...agents, ...taskRows, ...people]),
-    marks,
-    tasks,
-    agentNames,
-    workspaceName,
-  };
-}
-
-function useSourceReads(workspaceId: string | undefined): SourceReads | undefined {
+function useWorkspaceMentionReads(
+  workspaceId: string | undefined,
+): WorkspaceMentionReads | undefined {
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
   const step = workspaces === undefined ? undefined : linkWorkspaceStep(workspaceId, workspaces);
   const workspaceName = workspaces?.find(({ id }) => id === workspaceId)?.name;
@@ -309,9 +127,10 @@ function useSourceReads(workspaceId: string | undefined): SourceReads | undefine
 export function MentionSourceProvider({ children }: { readonly children: ReactNode }) {
   const wants = useRef(new Map<symbol, string>());
   const [wanted, setWanted] = useState<string | undefined>(undefined);
-  const reads = useSourceReads(wanted);
+  const reads = useWorkspaceMentionReads(wanted);
   const listeners = useRef(new Set<() => void>());
   const held = useRef<HeldReads>({ reads: undefined, built: undefined });
+  const [build] = useState(workspaceMentionsBuilder);
 
   useEffect(() => {
     held.current = { reads, built: undefined };
@@ -337,13 +156,13 @@ export function MentionSourceProvider({ children }: { readonly children: ReactNo
         const now = held.current;
 
         if (now.built === undefined && now.reads !== undefined) {
-          held.current = { reads: now.reads, built: mentionsOf(now.reads) };
+          held.current = { reads: now.reads, built: build(now.reads) };
         }
 
         return held.current.built;
       },
     }),
-    [],
+    [build],
   );
 
   return <MentionSourceContext value={store}>{children}</MentionSourceContext>;
