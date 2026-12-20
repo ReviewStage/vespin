@@ -40,7 +40,7 @@ flows_running() {
     ((${#names[@]} > 0)) || return 0
     for file in "$MAESTRO"/*.yaml "$MAESTRO"/notification/*.yaml; do
         for name in "${names[@]}"; do
-            if grep -Eq "(file|runFlow): *subflows/$name\$" "$file"; then
+            if grep -Eq "(file|runFlow): *(\.\./)?subflows/$name\$" "$file"; then
                 if [[ "$file" == "$MAESTRO"/notification/* ]]; then
                     echo notification
                 else

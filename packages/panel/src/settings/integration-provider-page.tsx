@@ -7,6 +7,7 @@ import {
 import {
   INTEGRATION_ACCOUNTS_MAX,
   INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
@@ -38,6 +39,7 @@ import { type IntegrationStatuses, useIntegrationStatuses } from "../integration
 import { useIntegrationToolReads } from "../integration-tools.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { YourSlackSection } from "./your-slack-section.js";
 
 const NOT_OFFERED = (name: string) => `${name} isn't available here.`;
 
@@ -68,6 +70,17 @@ export function IntegrationProviderPage({
 }: {
   provider: IntegrationProvider;
 }): React.JSX.Element {
+  if (provider !== INTEGRATION_PROVIDER.SLACK) return <ProviderAccounts provider={provider} />;
+
+  return (
+    <Stack gap={GAP.PAGE}>
+      <YourSlackSection />
+      <ProviderAccounts provider={provider} />
+    </Stack>
+  );
+}
+
+function ProviderAccounts({ provider }: { provider: IntegrationProvider }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
   const name = INTEGRATION_NAME[provider];
 

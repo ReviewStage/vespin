@@ -8,7 +8,6 @@ const P = PRODUCT_NAME;
 const DOCS = {
   HOME: "/docs",
   INSTALL: "/docs/install",
-  QUICKSTART: "/docs/quickstart",
   MANAGERS: "/docs/managers",
   TASKS: "/docs/tasks",
   INBOX: "/docs/inbox",
@@ -165,9 +164,9 @@ export const HOME_FAQ: readonly FaqEntry[] = [
         link("web app", PANEL_PATH),
         ", and sign in with Google or GitHub. Then connect a model provider and GitHub, as ",
         link("Install", DOCS.INSTALL),
-        " describes, and send your first task to your Chief of Staff, as ",
-        link("Quickstart", DOCS.QUICKSTART),
-        " walks through.",
+        " describes. Then ask your Chief of Staff for a change, and it starts coding agents on it, as ",
+        link("Managers", DOCS.MANAGERS),
+        " explains.",
       ),
       list(
         [

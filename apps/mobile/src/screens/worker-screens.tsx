@@ -2,7 +2,7 @@ import { agentAtWork } from "@repo/features/agent-status";
 import { agentStateWords } from "@repo/features/glyph-state";
 import { providerOf } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
-import { selectInboxReader } from "@repo/host/app-state-reads";
+import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
 import {
   AgentTranscript,
   agentTitleMark,
@@ -23,13 +23,14 @@ import {
   type TranscriptToggles,
   toggledAt,
   useColors,
+  useKept,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   workerTranscriptItems,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   useAgentMedia,
   useAgentTranscript,
@@ -88,7 +89,7 @@ export function WorkerScreen() {
 
   const failed = held?.failed === true || transcript?.failure !== undefined;
 
-  const items = useMemo(
+  const built = useMemo(
     () =>
       workerTranscriptItems(transcript, delegated?.task ?? "", failed, {
         writing,
@@ -103,12 +104,24 @@ export function WorkerScreen() {
     [transcript, delegated?.task, failed, writing, readerId, toggles, whole.read, placeAddress],
   );
 
+  const items = useKept(built, shareAppState);
+
   const cuts = useMemo(() => openCuts(items), [items]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
   const mediaIds = useMemo(() => shownMediaIds(items), [items]);
   const senders = useMemo(() => sentByAgentIds(items), [items]);
   const media = useAgentMedia(id, mediaIds, call);
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const mediaSources = media.sources;
+
+  const mediaSource = useCallback((mediaId: string) => mediaSources.get(mediaId), [mediaSources]);
+
+  const harness = agent === undefined ? undefined : providerOf(agent.model);
+
+  const origin = useMemo(
+    () => ({ mark: agentTitleMark({ harness, working: false, fallbackAgent: true }) }),
+    [harness],
+  );
 
   const title =
     delegated?.job ?? (cardTitle(transcript?.word?.title ?? "") || WORKER_WORDS.SUBAGENT);
@@ -126,15 +139,7 @@ export function WorkerScreen() {
       />
       <StackSubtitle words={subtitle} leading={regular} />
       <GlassDock bar={<LatestFoot />}>
-        <PictureOriginProvider
-          origin={{
-            mark: agentTitleMark({
-              harness: agent === undefined ? undefined : providerOf(agent.model),
-              working: false,
-              fallbackAgent: true,
-            }),
-          }}
-        >
+        <PictureOriginProvider origin={origin}>
           <AgentTranscript
             items={items}
             bar={barRoom}
@@ -160,7 +165,7 @@ export function WorkerScreen() {
                 params: { id, page: item.page, version: String(item.version), title: item.title },
               })
             }
-            mediaSource={(mediaId) => media.sources.get(mediaId)}
+            mediaSource={mediaSource}
             onRetryMedia={media.retry}
             onOpenAddress={openInSafari}
           />

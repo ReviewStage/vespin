@@ -62,6 +62,7 @@ export const APP_COMMAND = {
   HOME: "home",
   INBOX: "inbox",
   DRAFTS: "drafts",
+  SEARCH: "search",
   TASKS: "tasks",
   PREVIOUS_INBOX_ITEM: "previous-inbox-item",
   NEXT_INBOX_ITEM: "next-inbox-item",
@@ -281,7 +282,6 @@ export interface AppShortcut {
   chord: ShortcutChord;
   experiment?: Experiment;
   capability?: HostCapability;
-  inbox?: true;
 }
 
 export const APP_SHORTCUTS = {
@@ -470,7 +470,7 @@ export const APP_SHORTCUTS = {
     chord: { key: SHORTCUT_KEY.ESCAPE, bare: true },
   },
   [APP_COMMAND.HOME]: { label: "Chief of Staff", chord: { key: SHORTCUT_KEY.H, shift: true } },
-  [APP_COMMAND.INBOX]: { label: "Inbox", chord: { key: SHORTCUT_KEY.I, shift: true }, inbox: true },
+  [APP_COMMAND.INBOX]: { label: "Inbox", chord: { key: SHORTCUT_KEY.I, shift: true } },
   [APP_COMMAND.DRAFTS]: {
     label: "Drafts & sent",
     chord: {
@@ -479,6 +479,7 @@ export const APP_SHORTCUTS = {
       browser: { key: SHORTCUT_KEY.D, option: true, shift: true },
     },
   },
+  [APP_COMMAND.SEARCH]: { label: "Search", chord: { key: SHORTCUT_KEY.F, shift: true } },
   [APP_COMMAND.TASKS]: { label: "Tasks", chord: { key: SHORTCUT_KEY.B, shift: true } },
   [APP_COMMAND.EXIT_AGENT_THREADS]: {
     label: "Back to transcript",
@@ -491,12 +492,10 @@ export const APP_SHORTCUTS = {
   [APP_COMMAND.PREVIOUS_INBOX_ITEM]: {
     label: "Previous inbox item",
     chord: { key: SHORTCUT_KEY.K, plain: true },
-    inbox: true,
   },
   [APP_COMMAND.NEXT_INBOX_ITEM]: {
     label: "Next inbox item",
     chord: { key: SHORTCUT_KEY.J, plain: true },
-    inbox: true,
   },
   [APP_COMMAND.REPLY_TO_SELECTION]: {
     label: "Reply to selection",
@@ -505,7 +504,6 @@ export const APP_SHORTCUTS = {
   [APP_COMMAND.INBOX_SHORTCUTS]: {
     label: "Inbox shortcuts",
     chord: { key: SHORTCUT_KEY.SLASH, plain: true, shift: true },
-    inbox: true,
   },
   [APP_COMMAND.SET_STATUS]: {
     label: "Set status",
@@ -578,6 +576,12 @@ export const IN_CONTEXT_KEY = {
   MESSAGE_THREAD: "in-context-message-thread",
   MESSAGE_EDIT: "in-context-message-edit",
   MESSAGE_COPY: "in-context-message-copy",
+  MESSAGE_PIN: "in-context-message-pin",
+  MESSAGE_COPY_LINK: "in-context-message-copy-link",
+  MESSAGE_UNREAD: "in-context-message-unread",
+  MESSAGE_RESOLVE: "in-context-message-resolve",
+  MESSAGE_LATER: "in-context-message-later",
+  MESSAGE_DELETE: "in-context-message-delete",
 } as const;
 
 export type InContextKey = (typeof IN_CONTEXT_KEY)[keyof typeof IN_CONTEXT_KEY];
@@ -720,6 +724,30 @@ export const IN_CONTEXT_SHORTCUTS = {
     label: "Copy message",
     chord: { key: SHORTCUT_KEY.C },
   },
+  [IN_CONTEXT_KEY.MESSAGE_PIN]: {
+    label: "Pin or unpin message",
+    chord: APP_SHORTCUTS[APP_COMMAND.PIN].chord,
+  },
+  [IN_CONTEXT_KEY.MESSAGE_COPY_LINK]: {
+    label: "Copy link to message",
+    chord: APP_SHORTCUTS[APP_COMMAND.COPY_LINK].chord,
+  },
+  [IN_CONTEXT_KEY.MESSAGE_UNREAD]: {
+    label: "Mark message as unread",
+    chord: APP_SHORTCUTS[APP_COMMAND.TOGGLE_READ].chord,
+  },
+  [IN_CONTEXT_KEY.MESSAGE_RESOLVE]: {
+    label: "Resolve",
+    chord: APP_SHORTCUTS[APP_COMMAND.RESOLVE].chord,
+  },
+  [IN_CONTEXT_KEY.MESSAGE_LATER]: {
+    label: "Remind me later",
+    chord: APP_SHORTCUTS[APP_COMMAND.REMIND_ME].chord,
+  },
+  [IN_CONTEXT_KEY.MESSAGE_DELETE]: {
+    label: "Delete message",
+    chord: APP_SHORTCUTS[APP_COMMAND.DELETE].chord,
+  },
 } as const satisfies Record<InContextKey, InContextShortcut>;
 
 export const APP_SHORTCUT_GROUPS = [
@@ -743,36 +771,57 @@ export const APP_SHORTCUT_GROUPS = [
     ],
   },
   {
+    title: "Go to",
+    keys: [],
+    commands: [
+      APP_COMMAND.HOME,
+      APP_COMMAND.INBOX,
+      APP_COMMAND.DRAFTS,
+      APP_COMMAND.SEARCH,
+      APP_COMMAND.TASKS,
+      APP_COMMAND.AUTOMATIONS,
+    ],
+  },
+  {
     title: "Tasks",
-    keys: [IN_CONTEXT_KEY.INBOX_OPTION],
+    keys: [],
     commands: [
       APP_COMMAND.NEW_TASK,
       APP_COMMAND.COPY_LINK,
       APP_COMMAND.COPY_CONTENT,
       APP_COMMAND.COPY_FULL_TRANSCRIPT,
-      APP_COMMAND.COMMENT_ON_SELECTION,
       APP_COMMAND.TOGGLE_COMMENT_PINS,
-      APP_COMMAND.TOGGLE_READ,
-      APP_COMMAND.REMIND_ME,
-      APP_COMMAND.RESOLVE,
       APP_COMMAND.PIN,
+      APP_COMMAND.SET_STATUS,
       APP_COMMAND.VERSION_HISTORY,
-      APP_COMMAND.OPEN_ON_GITHUB,
-      APP_COMMAND.DELETE,
-      APP_COMMAND.OPEN_IN_TASK,
       APP_COMMAND.EXIT_VERSION_HISTORY,
-      APP_COMMAND.HOME,
-      APP_COMMAND.INBOX,
-      APP_COMMAND.DRAFTS,
-      APP_COMMAND.TASKS,
+      APP_COMMAND.OPEN_ON_GITHUB,
+      APP_COMMAND.OPEN_IN_TASK,
+      APP_COMMAND.DELETE,
       APP_COMMAND.EXIT_AGENT_THREADS,
       APP_COMMAND.CLOSE_THREAD,
-      APP_COMMAND.PREVIOUS_INBOX_ITEM,
+    ],
+  },
+  {
+    title: "Inbox",
+    keys: [IN_CONTEXT_KEY.INBOX_OPTION],
+    commands: [
       APP_COMMAND.NEXT_INBOX_ITEM,
+      APP_COMMAND.PREVIOUS_INBOX_ITEM,
+      APP_COMMAND.RESOLVE,
+      APP_COMMAND.TOGGLE_READ,
+      APP_COMMAND.REMIND_ME,
       APP_COMMAND.REPLY_TO_SELECTION,
       APP_COMMAND.INBOX_SHORTCUTS,
-      APP_COMMAND.SET_STATUS,
-      APP_COMMAND.AUTOMATIONS,
+    ],
+  },
+  {
+    title: "Edit",
+    keys: [],
+    commands: [
+      APP_COMMAND.COMMENT_ON_SELECTION,
+      APP_COMMAND.MENTION_LINES,
+      APP_COMMAND.INSERT_PICTURE,
     ],
   },
   {
@@ -782,6 +831,12 @@ export const APP_SHORTCUT_GROUPS = [
       IN_CONTEXT_KEY.MESSAGE_THREAD,
       IN_CONTEXT_KEY.MESSAGE_EDIT,
       IN_CONTEXT_KEY.MESSAGE_COPY,
+      IN_CONTEXT_KEY.MESSAGE_COPY_LINK,
+      IN_CONTEXT_KEY.MESSAGE_PIN,
+      IN_CONTEXT_KEY.MESSAGE_UNREAD,
+      IN_CONTEXT_KEY.MESSAGE_RESOLVE,
+      IN_CONTEXT_KEY.MESSAGE_LATER,
+      IN_CONTEXT_KEY.MESSAGE_DELETE,
     ],
     commands: [],
   },
@@ -805,9 +860,7 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.MOVE_TAB_RIGHT,
       APP_COMMAND.MOVE_ROW_UP,
       APP_COMMAND.MOVE_ROW_DOWN,
-      APP_COMMAND.MENTION_LINES,
       APP_COMMAND.RUN_ACTION,
-      APP_COMMAND.INSERT_PICTURE,
     ],
   },
   {
@@ -1139,12 +1192,6 @@ export function shortcutShown(
   return experimentStands && capabilityStands;
 }
 
-export function shortcutOfInbox(command: KeyedCommand): boolean {
-  const shortcut: AppShortcut = APP_SHORTCUTS[command];
-
-  return shortcut.inbox === true;
-}
-
 export function shortcutWorkspaceExperiment(
   command: KeyedCommand,
 ): WorkspaceExperiment | undefined {
@@ -1181,7 +1228,6 @@ export function inContextShown(
 export function shownShortcutGroups(
   experiments: ExperimentChoices,
   capabilities: readonly HostCapability[],
-  inbox: boolean,
 ): readonly {
   readonly title: string;
   readonly commands: readonly KeyedCommand[];
@@ -1193,8 +1239,7 @@ export function shownShortcutGroups(
       commands: group.commands.filter(
         (command) =>
           !shortcutLayered(APP_SHORTCUTS[command].chord) &&
-          shortcutShown(command, experiments, capabilities) &&
-          (inbox || !shortcutOfInbox(command)),
+          shortcutShown(command, experiments, capabilities),
       ),
       keys: group.keys.filter((key) => inContextShown(key, capabilities)),
     };

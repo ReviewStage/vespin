@@ -17,7 +17,6 @@ import {
   type ShortcutChord,
   shortcutAccelerator,
   shortcutLabel,
-  shortcutOfInbox,
   shortcutShown,
   shortcutWorkspaceExperiment,
 } from "@repo/settings/shortcuts";
@@ -369,8 +368,7 @@ function menuGate(
   return {
     shown: (command) =>
       shortcutShown(command, choices, capabilities) &&
-      ((shortcutWorkspaceExperiment(command) === undefined && !shortcutOfInbox(command)) ||
-        offered?.includes(command) === true),
+      (shortcutWorkspaceExperiment(command) === undefined || offered?.includes(command) === true),
     named: (command) => shortcutLabel(command),
   };
 }
@@ -509,7 +507,7 @@ function fullMenuTemplate(
         roleItem("togglefullscreen", APP_COMMAND.FULL_SCREEN),
         SEPARATOR,
         actualSizeItem(panel),
-        { ...commandItem(APP_COMMAND.ZOOM_IN), label: "Zoom In" },
+        commandItem(APP_COMMAND.ZOOM_IN),
         commandItem(APP_COMMAND.ZOOM_OUT),
         ...(developerTools ? [SEPARATOR, developerItem(buildLabel)] : []),
       ],
@@ -522,6 +520,7 @@ function fullMenuTemplate(
         commandItem(APP_COMMAND.HOME),
         commandItem(APP_COMMAND.INBOX),
         commandItem(APP_COMMAND.DRAFTS),
+        commandItem(APP_COMMAND.SEARCH),
         commandItem(APP_COMMAND.TASKS),
         commandItem(APP_COMMAND.AUTOMATIONS),
         SEPARATOR,

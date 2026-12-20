@@ -3,7 +3,7 @@ import type { HtmlTagDescriptor, Plugin, Rollup } from "vite";
 type Bundle = Rollup.OutputBundle;
 
 const PANEL_MODULE = "/src/app/web-panel.tsx";
-const PANEL_PAGE = "/app.html";
+const PANEL_PAGES: ReadonlySet<string> = new Set(["/app.html", "/demo.html"]);
 
 function chunkOf(bundle: Bundle, fileName: string) {
   const output = bundle[fileName];
@@ -53,7 +53,7 @@ export function panelPreload(): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(_html, { path, bundle, chunk }) {
-        if (path !== PANEL_PAGE || bundle === undefined || chunk === undefined) return undefined;
+        if (!PANEL_PAGES.has(path) || bundle === undefined || chunk === undefined) return undefined;
 
         return panelPreloads(bundle, chunk.fileName);
       },

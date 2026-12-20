@@ -92,8 +92,8 @@ export function App(): React.JSX.Element {
       bar={<SiteNavigation current={{ page: SITE_PAGE.HOME }} />}
       barCall={<SiteBarDownload />}
       badge={<LandingBackedBy href={Y_COMBINATOR_PAGE} />}
-      title="The unified workspace for teams and agents."
-      lead="Designed to keep every task moving, day and night."
+      title="The unified workspace for you and your agents."
+      lead="Designed to keep your team of agents moving, day and night."
       actions={
         <>
           <SiteDownload />
@@ -121,33 +121,28 @@ export function App(): React.JSX.Element {
       cast={LANDING_CAST}
     >
       <LandingSection
-        title="Chief of Staff"
-        lead="One chat for all your work."
+        title="Your personal Chief of Staff."
+        lead="Your point person for all your work. Ask for a feature or a fix, and it hands the work to the right agents and monitors it until it's finished."
         scene={LANDING_SCENE.CHIEF}
       />
       <LandingSection
-        title="Managers"
-        lead="Owners that remember their area, so you don't repeat yourself."
+        title="Hire your own engineering team."
+        lead="A Manager is a persistent agent teammate that you can create with one click. They learn your conventions, orchestrate agents, and keep work moving."
         scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
-        title="Monitor all your agents with one inbox."
-        lead="Agents only post to your inbox when something needs your attention."
+        title="Monitor your agents with one inbox."
+        lead="Agents post here only when they need you, with the context you need to make a decision."
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
-        title="Start agents from Slack or your terminal."
-        lead={`Mention @${PRODUCT_NAME} in a thread, or run the vespin CLI.`}
-        scene={LANDING_SCENE.STARTS}
-      />
-      <LandingSection
         title="Bring your own subscriptions and keys."
-        lead="Run agents on your Claude, Codex, or Google AI plan, or bring your own API keys."
+        lead="Run agents on your existing Claude, Codex, Gemini, or Cursor plans."
         scene={LANDING_SCENE.KEYS}
       />
       <LandingSection
         title="Check in from anywhere."
-        lead="Use the Mac app at your desk, or the web app on your phone."
+        lead={`Use ${PRODUCT_NAME} on the web, on your Mac, or on your iPhone (app coming soon).`}
         scene={LANDING_SCENE.DEVICES}
       />
       <LandingMore title="And much more." items={MORE_FEATURES} />

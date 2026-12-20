@@ -1,13 +1,17 @@
-import path from "node:path";
-import { REPOSITORY_ROOT } from "./see-fixture.ts";
-import { TIP_CLIPS_DIR, tipClipProblems } from "./tip-clip-budget.ts";
+import { TIP_CLIP, TIP_CLIP_CDN_PREFIX } from "../../packages/panel/src/tips/tip-clips.ts";
+import { TIP_CLIPS_LEGACY_DIR, tipClipManifestProblems } from "./tip-clip-budget.ts";
 import { TIP_RECIPES } from "./tip-recipes.ts";
 
-const problems = tipClipProblems(TIP_RECIPES, TIP_CLIPS_DIR);
+const problems = tipClipManifestProblems(
+  TIP_RECIPES,
+  TIP_CLIP,
+  TIP_CLIP_CDN_PREFIX,
+  TIP_CLIPS_LEGACY_DIR,
+);
 
 if (problems.length > 0) {
   process.stderr.write(
-    `error: the tip clips in ${path.relative(REPOSITORY_ROOT, TIP_CLIPS_DIR)} are off:\n${problems.map((problem) => `  ${problem}`).join("\n")}\n`,
+    `error: the sidebar tip clips are off:\n${problems.map((problem) => `  ${problem}`).join("\n")}\n`,
   );
   process.exitCode = 1;
 }

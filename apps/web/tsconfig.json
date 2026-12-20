@@ -8,7 +8,9 @@
     "src/**/*.tsx",
     "server/**/*.ts",
     "tests/**/*.ts",
+    "e2e/**/*.ts",
     "scripts/**/*.ts",
+    "playwright.config.ts",
     "vite.config.ts"
   ],
   "references": [

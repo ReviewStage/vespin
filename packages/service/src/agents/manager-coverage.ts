@@ -95,8 +95,7 @@ export const MANAGER_COVERAGE = {
   },
   [AGENT_TOOL.FORGET_MEMORY]: { procedures: { account: ["forgetMemory"] } },
   [AGENT_TOOL.LIST_AUTOMATIONS]: { procedures: { automations: ["list", "read", "runs"] } },
-  [AGENT_TOOL.CREATE_AUTOMATION]: { procedures: { automations: ["create"] } },
-  [AGENT_TOOL.UPDATE_AUTOMATION]: { procedures: { automations: ["read", "change"] } },
+  [AGENT_TOOL.SAVE_AUTOMATION]: { procedures: { automations: ["create", "read", "change"] } },
   [AGENT_TOOL.RUN_AUTOMATION]: { procedures: { automations: ["run"] } },
   [AGENT_TOOL.DELETE_AUTOMATION]: { procedures: { automations: ["remove"] } },
   [AGENT_TOOL.SKILLS]: {
@@ -121,7 +120,7 @@ export const MANAGER_COVERAGE = {
   [AGENT_TOOL.SETTINGS]: {
     procedures: {
       account: ["preferences", "writePreferences"],
-      workspaces: ["rename", "setSlug", "setPullRequestFooter", "setExperiment"],
+      workspaces: ["rename", "setSlug", "setExperiment"],
       workspaceSandboxSize: ["read", "put"],
       integrations: ["statuses", "connect"],
       github: ["connection"],
@@ -129,7 +128,6 @@ export const MANAGER_COVERAGE = {
     rows: [
       SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
       SETTINGS_SEARCH_ROW.WORKSPACE_SLUG,
-      SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
       SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX,
       SETTINGS_SEARCH_ROW.API_KEY_ANTHROPIC,
       SETTINGS_SEARCH_ROW.API_KEY_OPENAI,
@@ -143,7 +141,6 @@ export const MANAGER_COVERAGE = {
       SETTINGS_SEARCH_ROW.AGENT_FAST,
       SETTINGS_SEARCH_ROW.EXPERIMENTS_WORKSPACE,
       SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT,
-      SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
       SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES,
       SETTINGS_SEARCH_ROW.MACHINE_DEFAULT,
       SETTINGS_SEARCH_ROW.MACHINE_COMMANDS,
@@ -250,6 +247,7 @@ export const MANAGER_EXCLUSIONS = {
     remove: MEMBER_ONLY,
   },
   agentPages: { frame: SCREEN_ONLY },
+  agentViewers: { view: SCREEN_ONLY },
   agentPullRequests: {
     action: CODING_AGENT,
     viewed: CODING_AGENT,
@@ -493,6 +491,7 @@ export const MANAGER_EXCLUSIONS = {
   },
   pushDevices: { register: INTERNAL, unregister: INTERNAL, status: INTERNAL, notify: INTERNAL },
   slackConfigToken: { read: SECRET, save: SECRET, remove: SECRET },
+  slackMemberToken: { read: SECRET, connect: NEEDS_BROWSER, disconnect: SECRET },
   slackManagerApp: {
     list: SCREEN_ONLY,
     create: SECRET,
@@ -521,14 +520,6 @@ export const MANAGER_EXCLUSIONS = {
   sent: { list: SCREEN_ONLY },
   voice: { open: SCREEN_ONLY },
   workspaceEnvironment: { put: SECRET, save: SECRET },
-  workspaceRules: {
-    list: NOT_YET_BUILT,
-    add: NOT_YET_BUILT,
-    edit: NOT_YET_BUILT,
-    delete: NOT_YET_BUILT,
-    approve: NOT_YET_BUILT,
-    dismiss: NOT_YET_BUILT,
-  },
   workspaceSandboxSetup: {
     read: CODING_AGENT,
     putInstall: CODING_AGENT,
@@ -559,6 +550,7 @@ export const MANAGER_EXCLUSIONS = {
     transfer: DESTRUCTIVE,
     leave: DESTRUCTIVE,
     delete: DESTRUCTIVE,
+    setPullRequestFooter: RETIRED,
   },
 } as const satisfies ManagerExclusions;
 
@@ -566,6 +558,7 @@ export const MANAGER_ROW_EXCLUSIONS = {
   [SETTINGS_SEARCH_ROW.UPDATES]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.CHANGELOG]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.GITHUB_ACCESS]: NEEDS_BROWSER,
+  [SETTINGS_SEARCH_ROW.GITHUB_WAKES]: NOT_YET_BUILT,
   [SETTINGS_SEARCH_ROW.MICROPHONE]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.MCP_CONNECT]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.CLI_INSTALL]: SCREEN_ONLY,

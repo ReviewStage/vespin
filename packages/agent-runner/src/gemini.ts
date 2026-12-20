@@ -28,7 +28,6 @@ import { agyInstallScript } from "./agy-install.js";
 import {
   agyServersUnlisted,
   agyToolPlanFor,
-  agyTrimNoteOf,
   clearAgyRelayAccess,
   writeAgyMcpConfig,
 } from "./agy-mcp.js";
@@ -403,8 +402,6 @@ interface GeminiLaunch {
   effort: GeminiEffort;
   modelId: string;
   configOptions: readonly ConfigOption[] | undefined;
-  readonly toolNote: string | undefined;
-  toolNoteDue: boolean;
   instructionsDue: boolean;
   conversed: boolean;
   readonly accepted: Set<string>;
@@ -847,9 +844,7 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   if (!compact) launch.open = true;
   yield* accepted(launch, outgoing.lines, snapshot);
 
-  const note = launch.toolNoteDue ? launch.toolNote : undefined;
-  const told = launch.instructionsDue ? launch.context.config.instructions : undefined;
-  const instructions = [told, note].filter((words) => words !== undefined).join("\n\n");
+  const instructions = launch.instructionsDue ? (launch.context.config.instructions ?? "") : "";
 
   const text = compact
     ? COMPACT_COMMAND
@@ -870,7 +865,6 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
     : [];
 
   launch.instructionsDue = compact;
-  launch.toolNoteDue = compact && launch.toolNoteDue;
   launch.conversed = true;
 
   const heard: Heard = {
@@ -1302,7 +1296,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     heard: undefined,
   };
 
-  const plan = yield* agyToolPlanFor(servers, config.toolLists);
+  const plan = agyToolPlanFor(servers, config.toolLists);
 
   if (plan === undefined) return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
 
@@ -1478,8 +1472,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     effort: config.effort,
     modelId: "",
     configOptions: opened.session.configOptions,
-    toolNote: agyTrimNoteOf(plan),
-    toolNoteDue: true,
     instructionsDue: opened.session.made || !seen.replayedMember,
     conversed: !opened.session.made && seen.replayedMember,
     accepted: new Set(),

@@ -124,9 +124,9 @@ export type LaterMessageSubject = Extract<
 >;
 
 export function laterMessagePlace(subject: LaterMessageSubject): LinkDestination | undefined {
-  const { itemId, taskId, agentId, chatId } = subject;
+  const { itemId, messageId, taskId, agentId, chatId } = subject;
 
-  if (itemId !== null) return { kind: LINK_DESTINATION.INBOX_ITEM, itemId };
+  if (itemId !== null) return { kind: LINK_DESTINATION.INBOX_ITEM, itemId, messageId };
 
   if (agentId === null || chatId === null) return undefined;
 

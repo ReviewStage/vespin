@@ -1,15 +1,15 @@
 ---
 title: "Tasks"
-description: "A task's Overview, description, sub-tasks, agents, pages, and each agent's browser and desktop"
+description: "Start work, follow its agents, and drive their browser and desktop"
 ---
 
-A task is one piece of work, from the sentence that starts it to its merged pull requests. It holds the work's agents and their pull requests, its sub-tasks, its pages, and its Inbox threads.
+A task is one piece of work, from the request that starts it to its merged pull requests. It holds the work's agents and their pull requests, its sub-tasks, its pages, and its Inbox threads.
 
-Ask your Chief of Staff or another [Manager](/managers) to start one: it makes the task and starts a coding agent on it. **+** beside a group on the **Tasks** page adds a task with no agent.
+To start one, ask your Chief of Staff or another [Manager](/managers). It creates the task and starts a coding agent on it. To add a task without an agent, click **+** beside a group on the **Tasks** page.
 
 ## The Overview
 
-The task's name, at the top of the task, opens its **Overview**: its status, priority, and assignee, its sub-tasks, its agents, and its pages.
+Click the task's name at the top to open its **Overview**: its description, status, priority, assignee, sub-tasks, agents, and pages.
 
 <Frame>
   <img src="/images/tasks-overview.png" alt="A task's Overview: Teammate invitations with its status, priority, and assignee, five sub-tasks two of them done, two agents, the start of the description, and its sections listed beside it" />
@@ -17,42 +17,40 @@ The task's name, at the top of the task, opens its **Overview**: its status, pri
 
 ## Description
 
-Every task's **Overview** opens with its description. You and the task's agents edit it as the work goes on.
+An agent you start on a task gets its description as the prompt, unless you write your own. You and the task's agents edit it as the work moves.
 
-Select words and press <kbd>⇧⌘M</kbd> to **Comment** on them. A comment goes to the agents already in its thread and to any agent you `@`-mention.
+Select text and press <kbd>⇧⌘M</kbd> to **Comment** on it. A comment goes to the agents already in its thread and to any agent you `@`-mention.
 
-**Version history** (<kbd>⌥⇧⌘H</kbd>) lists every saved version with who wrote it. **Restore this version** brings an older one back.
-
-An agent you start on a task is handed its description, unless you give it words of your own in its place. For every key, see [Keyboard shortcuts](/shortcuts).
+**Version history** (<kbd>⌥⇧⌘H</kbd>) lists every saved version and who wrote it. **Restore this version** brings an older one back. For every key, see [Keyboard shortcuts](/shortcuts).
 
 ## Sub-tasks and relations
 
-A sub-task is a task of its own that works in its parent's repository. A task can also be blocked by another. A block is advice: nothing stops a blocked task's agents from starting.
+A sub-task is a full task that works in its parent's repository. A task can be blocked by another, but agents on a blocked task can still start.
 
 ## Agents
 
-Every agent on a task works in the task's repository. Press <kbd>⌘T</kbd> (<kbd>⌥⌘T</kbd> in a browser) outside the side panel to start another. A cloud agent works in its own sandbox, set up in [Cloud environment](/cloud-environment), and asks before acting as its [permissions](/permissions) say.
+Every agent on a task works in the task's repository. Press <kbd>⌘T</kbd> (<kbd>⌥⌘T</kbd> in a browser) outside the side panel to start another. Each cloud agent gets its own sandbox, set up in [Cloud environment](/cloud-environment), and asks before acting according to its [permissions](/permissions).
 
 ## Pages
 
-An agent can show you an interactive page, such as a chart, a table, or a mockup. A comment on a page goes to the agent that wrote it. **Start a review** to send several at once.
+An agent can show you an interactive page, such as a chart, a table, or a mockup. Comments on a page go to the agent that wrote it. Click **Start a review** to send several at once.
 
 ## The agent's browser {#the-agents-browser}
 
-A cloud agent has its own browser, a Chromium in its sandbox, which it uses to check pages it built or to reach a site you sign in to. Open its tabs from **+** in the task's side panel. A tab the agent opens stays out of your panel until you do.
+Each cloud agent has a Chromium browser in its sandbox, to check pages it built or reach sites you sign in to. Open its tabs from **+** in the task's side panel. Tabs the agent opens stay out of your panel until you open them.
 
 <Frame>
   <img src="/images/tasks-browser.png" alt="An agent's Browser tab beside its conversation: Relay's accept page live, the bar beneath it saying You're in control with Hand back, and the agent asking you to sign in for it" />
 </Frame>
 
-**Take control** to drive a tab yourself. The agent waits until you **Hand back**, or until 60 seconds after your last input.
+Click **Take control** to drive a tab yourself. The agent waits until you click **Hand back**, or until 60 seconds after your last input.
 
-To sign in for the agent, open a **New browser tab**, sign in, and hand it back. The cookies stay in that agent's sandbox for as long as it lasts.
+To sign in for the agent, open a **New browser tab**, sign in, and hand it back. The cookies stay in that agent's sandbox for as long as the sandbox lasts.
 
 Screenshots and recordings the agent takes appear in its conversation, which every member who can open the task can see.
 
 ## The agent's desktop {#the-agents-desktop}
 
-A cloud agent also has a Linux desktop in its sandbox. It uses it to try apps it can't reach through a browser, such as an Electron app it built. Open it as **Desktop** from **+** in the task's side panel.
+Each cloud agent also has a Linux desktop in its sandbox, to test apps a browser can't reach, such as an Electron app. Open it as **Desktop** from **+** in the task's side panel.
 
-**Take control** to click and type on it yourself, and use the taskbar to open a terminal or a browser. While you drive, the agent can't click or type on the desktop. It gets it back when you **Hand back**, or 60 seconds after your last input. One member drives at a time.
+Click **Take control** to use it yourself, and open a terminal or a browser from the taskbar. While you're in control, the agent can't click or type on the desktop. It gets control back when you click **Hand back**, or 60 seconds after your last input. Only one member can be in control at a time.

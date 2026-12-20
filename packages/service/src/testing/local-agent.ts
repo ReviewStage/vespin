@@ -103,5 +103,7 @@ export const LOCAL_AGENT_ENVIRONMENT = Layer.succeed(HostedEnvironment, {
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
   titleAnthropicApiKey: undefined,
+  voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 });

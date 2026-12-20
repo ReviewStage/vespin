@@ -1,5 +1,5 @@
 import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
-import type { AutomationPresetName } from "@repo/features/automation-presets";
+import type { StoredAutomationPreset } from "@repo/features/automation-presets";
 import {
   AUTOMATION_BOUNDS,
   AUTOMATION_FIRING,
@@ -144,7 +144,7 @@ export interface NewAutomation {
   readonly targetKind?: AutomationTargetKind;
   readonly targetAgentId?: string | null;
   readonly archiveSuccessful?: boolean;
-  readonly preset?: AutomationPresetName | null;
+  readonly preset?: StoredAutomationPreset | null;
   readonly runsOn?: AgentRunsOnRequest | null;
 }
 

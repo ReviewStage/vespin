@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import { MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import { MICROPHONE_STATUS, type MicrophoneStatus } from "@repo/settings/microphone";
@@ -37,10 +36,6 @@ function NotificationsRow(): React.JSX.Element {
   const status = useAppStateSlice(selectNotifications)?.status;
   const { mutate: askNotifications } = useMutation(pressMutation(ACT_KIND.NOTIFICATIONS_REQUEST));
 
-  const { mutate: openNotificationSettings } = useMutation(
-    pressMutation(ACT_KIND.NOTIFICATIONS_OPEN_SETTINGS),
-  );
-
   return (
     <PermissionRow
       mark={
@@ -53,9 +48,7 @@ function NotificationsRow(): React.JSX.Element {
       standing={
         status === NOTIFICATIONS_STATUS.ON ? PERMISSION_STANDING.ALLOWED : PERMISSION_STANDING.ASK
       }
-      purpose="To tell you when an agent finishes or a command waits on you."
       onGrant={() => askNotifications()}
-      onOpenSettings={() => openNotificationSettings()}
     />
   );
 }
@@ -74,13 +67,11 @@ function MicrophoneRow({ microphone }: { microphone: MicrophoneControl }): React
         }
         label="Microphone"
         standing={microphoneStanding(microphone.status)}
-        purpose="To hear you when you dictate."
         onGrant={
           microphone.status === MICROPHONE_STATUS.NOT_DETERMINED
             ? microphone.onRequest
             : microphone.onOpenSettings
         }
-        onOpenSettings={microphone.onOpenSettings}
       />
     </div>
   );
@@ -101,10 +92,7 @@ export function PermissionsSection({
   microphone?: MicrophoneControl | undefined;
 }): React.JSX.Element {
   return (
-    <SettingsSection
-      {...settingsSectionHead(SECTION.PERMISSIONS)}
-      caption={`What macOS lets ${PRODUCT_NAME} do on this Mac. Each is changed in System Settings › Privacy & Security.`}
-    >
+    <SettingsSection {...settingsSectionHead(SECTION.PERMISSIONS)}>
       <SystemPermissionRows />
       {microphone === undefined ? null : <MicrophoneRow microphone={microphone} />}
     </SettingsSection>

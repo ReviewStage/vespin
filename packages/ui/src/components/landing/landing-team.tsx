@@ -1,7 +1,6 @@
 import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
-import { RESOLVE } from "@repo/features/inbox-ask-words";
-import { FEED_NEED, FEED_NEED_WORDS, INBOX_FEED_WORDS } from "@repo/features/inbox-feed-model";
-import { INBOX_SETTLED_STANDING, RECOMMENDED } from "@repo/features/inbox-list-model";
+import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
+import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import {
   MANAGER_VIEW,
@@ -34,7 +33,7 @@ import {
 import { ComposerBody } from "../composer-frame/composer-body.js";
 import { ComposerFoot } from "../composer-frame/composer-foot.js";
 import { ComposerFrame } from "../composer-frame/composer-frame.js";
-import { FeedCard, type FeedCardStanding } from "../feed-card/feed-card.js";
+import { FeedCard } from "../feed-card/feed-card.js";
 import { INLINE_REF_LOOK, INLINE_REF_NAME, InlineRef } from "../inline-ref/inline-ref.js";
 import { MANAGER_FACE_SIZE } from "../manager-face/manager-face.js";
 import { ChannelMessage } from "../message/channel-message.js";
@@ -291,15 +290,6 @@ export type LandingAskState = {
 
 const THREAD_OPEN = { open: true, onToggle: still } as const;
 
-function askStanding(answered: boolean): FeedCardStanding {
-  return answered
-    ? {
-        status: TASK_STATUS.DONE,
-        label: INBOX_SETTLED_STANDING.ANSWERED,
-      }
-    : { status: TASK_STATUS.TODO, label: RESOLVE, press: { onPress: still } };
-}
-
 function ManagerAskCard({ ask, picked, answered }: LandingAskState): React.JSX.Element {
   return (
     <FeedCard
@@ -310,7 +300,6 @@ function ManagerAskCard({ ask, picked, answered }: LandingAskState): React.JSX.E
       fold={THREAD_OPEN}
       unread={!answered}
       need={answered ? undefined : FEED_NEED_WORDS[FEED_NEED.ASK]}
-      standing={askStanding(answered)}
     >
       <TeamMessage from={managerSpeaker(ask.manager)} ago={ask.ago}>
         <Text>{ask.words}</Text>
@@ -339,11 +328,6 @@ function NoticeCard({ notice }: { notice: LandingNotice }): React.JSX.Element {
       onOpenPlace={still}
       fold={THREAD_OPEN}
       unread
-      standing={{
-        status: TASK_STATUS.TODO,
-        label: INBOX_FEED_WORDS.MARK_DONE,
-        press: { onPress: still },
-      }}
     >
       <TeamMessage from={managerSpeaker(notice.manager)} ago={notice.ago}>
         <Text>{notice.words}</Text>

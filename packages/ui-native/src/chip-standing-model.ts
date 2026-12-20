@@ -1,5 +1,6 @@
 import { entityWordHeard } from "@repo/features/entity-kind";
 import type { LinkStanding } from "@repo/features/link-standing-model";
+import { githubCommentLabel } from "@repo/features/mention-link";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import type { Glyph } from "./glyph.js";
 import { ISSUE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
@@ -24,11 +25,14 @@ export function chipStanding(
   chip: MarkdownChip,
   linkStanding: (page: string) => LinkStanding | undefined,
 ): StandingLook | undefined {
-  const standing = chip.github === undefined ? undefined : linkStanding(chip.github);
+  const page = chip.github;
+
+  if (page === undefined) return undefined;
+  const standing = linkStanding(page);
 
   if (standing?.pullRequest !== undefined) {
     const look = PULL_REQUEST_LOOK[pullRequestMarkState(standing.pullRequest)];
-    const name = `#${standing.pullRequest.number}`;
+    const name = githubCommentLabel(page, `#${standing.pullRequest.number}`);
 
     return {
       glyph: look.symbol,
@@ -40,7 +44,7 @@ export function chipStanding(
 
   if (standing?.issue !== undefined) {
     const look = ISSUE_LOOK[standing.issue.state];
-    const name = `#${standing.issue.number} ${standing.title}`;
+    const name = githubCommentLabel(page, `#${standing.issue.number} ${standing.title}`);
 
     return {
       glyph: look.symbol,

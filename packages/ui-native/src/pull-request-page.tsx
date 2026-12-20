@@ -104,7 +104,7 @@ function QuietTag({ words }: { readonly words: string }) {
   );
 }
 
-export function BotTag() {
+function BotTag() {
   return <QuietTag words={BOT_TAG_WORDS} />;
 }
 

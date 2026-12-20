@@ -545,8 +545,6 @@ export const AGY_EAGER_TOOL = {
   MESSAGE_AGENT: "message_agent",
 } as const;
 
-export const AGY_INTEGRATION_NAME_CHARS = 24_000;
-
 const GeminiEffortSchema = Schema.Literals(Object.values(GEMINI_EFFORT));
 
 const AgyToolListingSchema = Schema.Struct({

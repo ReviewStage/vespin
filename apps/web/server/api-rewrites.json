@@ -131,6 +131,10 @@
     "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp"
   },
   {
+    "src": "/api/agents/mcp/connections",
+    "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp/connections"
+  },
+  {
     "src": "/api/agents/mcp/integrations/([^/]+)",
     "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp/integrations/$1"
   },

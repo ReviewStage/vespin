@@ -8,9 +8,9 @@ import { readAccountPreferences } from "@repo/database/models/account-store";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { listPinnedWorkspaceRules } from "@repo/database/models/workspace-rule-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
+import { TOOL_GATEWAY } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { githubWakesOffFrom, workingStyleFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
@@ -19,11 +19,10 @@ import { GitHubApp } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import {
   type ConnectionDoorServices,
-  listConnectionTools,
   nativeAgentConnections,
   nativeAgentUnconnected,
 } from "../../integrations/connection-door.js";
-import type { McpToolSchema } from "../../integrations/mcp-tools.js";
+import { GATEWAY_TOOL_LIST } from "../../integrations/tool-gateway.js";
 import type { AgentMachine, MachineLayout } from "../machine/agent-machine.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
@@ -38,12 +37,13 @@ import { standingOfAgent } from "../tool-catalog/gates.js";
 import {
   WORKSPACE_MCP_FUNCTION,
   WORKSPACE_MCP_PATH,
-  workspaceIntegrationMcpUrl,
+  workspaceGatewayMcpUrl,
 } from "../workspace-mcp/app.js";
 import { workspaceStepOf } from "../written-mentions.js";
 import { agentAuthorship } from "./checkout.js";
 import { HARNESS_ADAPTERS } from "./harness-adapter.js";
 import { agentCoderInstructions } from "./instructions.js";
+import { type HandedRule, pinnedMemoriesOf } from "./pinned-memory-lines.js";
 import {
   type LaunchInstructions,
   type RunnerServices,
@@ -51,7 +51,6 @@ import {
   runnerSessions,
 } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
-import type { HandedRule } from "./workspace-rules-lines.js";
 
 export interface NativeAgentSessionsOptions {
   readonly run: SandboxRunner;
@@ -75,8 +74,7 @@ const agentDeveloperName = (agent: Agent) =>
   );
 
 const pinnedRules = (agent: Agent) =>
-  listPinnedWorkspaceRules(agent.organizationId).pipe(
-    Effect.map((rules): readonly HandedRule[] => rules.map(({ id, text }) => ({ id, text }))),
+  pinnedMemoriesOf(agent).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed((): readonly HandedRule[] => []),
   );
@@ -129,6 +127,7 @@ const nativeCoderInstructions = (
       preferences,
       repositories,
       unconnected,
+      connections,
       rules,
     ] = yield* Effect.all(
       [
@@ -146,6 +145,7 @@ const nativeCoderInstructions = (
         ),
         managerRepositories(userId, agent),
         nativeAgentUnconnected(launchAdmitted(userId, agent)),
+        nativeAgentConnections(launchAdmitted(userId, agent)),
         pinnedRules(agent),
       ],
       { concurrency: "unbounded" },
@@ -163,6 +163,7 @@ const nativeCoderInstructions = (
       place,
       repositories,
       unconnected,
+      connections,
       rules: rules.map((rule) => rule.text),
       wakesOff: githubWakesOffFrom(preferences?.preferences.githubWakesOff),
       workingStyle,
@@ -182,38 +183,39 @@ function launchAdmitted(userId: string, agent: Agent): AdmittedConversation {
   };
 }
 
-const nativeIntegrations = (userId: string, agent: Agent, origin: string) =>
-  Effect.map(nativeAgentConnections(launchAdmitted(userId, agent)), (names) =>
-    names.map((name) => ({ name, url: workspaceIntegrationMcpUrl(origin, name) })),
-  );
-
-function listingOf(tools: readonly McpToolSchema[]): AgyToolListing {
-  return {
-    names: tools.map((tool) => tool.name),
-    readOnly: tools.flatMap((tool) => (tool.annotations?.readOnlyHint === true ? [tool.name] : [])),
-  };
+export function handedIntegrations(
+  connections: readonly string[],
+  origin: string,
+): readonly IntegrationServer[] {
+  return connections.length === 0
+    ? []
+    : [{ name: TOOL_GATEWAY.SERVER, url: workspaceGatewayMcpUrl(origin, connections) }];
 }
 
-const agyToolLists = (userId: string, agent: Agent, integrations: readonly IntegrationServer[]) =>
-  Effect.gen(function* () {
-    const admitted = launchAdmitted(userId, agent);
-    const standing = yield* standingOfAgent(Option.some(agent));
+const nativeIntegrations = (userId: string, agent: Agent, origin: string) =>
+  Effect.map(nativeAgentConnections(launchAdmitted(userId, agent)), (names) =>
+    handedIntegrations(names, origin),
+  );
 
-    const listed = yield* Effect.forEach(
-      integrations.filter(({ name }) => name !== MCP_SERVER),
-      ({ name }) =>
-        Effect.map(listConnectionTools(admitted, name), (tools) => [name, tools] as const),
-      { concurrency: "unbounded" },
-    );
+const GATEWAY_LISTING: AgyToolListing = {
+  names: GATEWAY_TOOL_LIST.map((tool) => tool.name),
+  readOnly: GATEWAY_TOOL_LIST.flatMap((tool) =>
+    tool.annotations?.readOnlyHint === true ? [tool.name] : [],
+  ),
+};
 
+const agyToolLists = (agent: Agent, integrations: readonly IntegrationServer[]) =>
+  Effect.map(standingOfAgent(Option.some(agent)), (standing) => {
     const ours: AgyToolListing = {
       names: offeredTools(standing).map((tool) => tool.name),
       readOnly: [],
     };
 
+    const handed = integrations.some(({ name }) => name === TOOL_GATEWAY.SERVER);
+
     return Object.fromEntries([
       [MCP_SERVER, ours] as const,
-      ...listed.map(([name, tools]) => [name, listingOf(tools)] as const),
+      ...(handed ? [[TOOL_GATEWAY.SERVER, GATEWAY_LISTING] as const] : []),
     ]);
   });
 
@@ -249,7 +251,7 @@ export function nativeAgentSessionsLayer(
             Effect.withSpan("web/nativeIntegrations"),
           ),
         agyToolLists: (agent, integrations) =>
-          agyToolLists(account, agent, integrations).pipe(
+          agyToolLists(agent, integrations).pipe(
             Effect.provideContext(context),
             Effect.withSpan("web/agyToolLists"),
           ),

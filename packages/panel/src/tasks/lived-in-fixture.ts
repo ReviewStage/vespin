@@ -184,15 +184,6 @@ function healthyIntegrations(
   );
 }
 
-const SLACK_CHANNELS = [
-  { id: "C0STAGEENG", name: "eng", private: false, member: true },
-  { id: "C0STAGEREL", name: "releases", private: false, member: true },
-  { id: "C0STAGEIOS", name: "ios", private: false, member: true },
-  { id: "C0STAGEFDBK", name: "feedback", private: false, member: true },
-  { id: "G0STAGEINC", name: "incidents", private: true, member: true },
-  { id: "C0STAGEGEN", name: "general", private: false, member: false },
-] as const;
-
 const REPOSITORIES = {
   installed: true,
   repositories: Object.values(LIVED_IN_REPOSITORY).map((fullName, index) => {
@@ -400,18 +391,9 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
           slack: {
             configured: true,
             team: { id: "T0STAGE", name: "Stage" },
-            defaultRepository: LIVED_IN_REPOSITORY.VESPIN,
-            channelRepositories: {
-              C0STAGEENG: LIVED_IN_REPOSITORY.VESPIN,
-              C0STAGEIOS: LIVED_IN_REPOSITORY.VESPIN,
-            },
           },
         },
       },
-    },
-    [LIVE_READ.SLACK_CHANNELS]: {
-      ...state[LIVE_READ.SLACK_CHANNELS],
-      [LIVED_IN_WORKSPACE_ID]: { rows: SLACK_CHANNELS },
     },
     [LIVE_READ.REPOSITORY_LISTS]: {
       ...state[LIVE_READ.REPOSITORY_LISTS],

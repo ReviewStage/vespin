@@ -42,6 +42,7 @@ import {
 import { threadResolvedAsk } from "@repo/features/inbox-settled-asks";
 import { INBOX_ASK, inboxThreadWithOlder, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
+import type { LaterKnownSubject } from "@repo/features/later-wire";
 import {
   CHAT_THREAD_LINE,
   type ChatAnswerShown,
@@ -56,13 +57,11 @@ import {
   inboxNoteSaid,
   mergedChatThreadAsks,
 } from "@repo/features/manager-chat-ask";
-import {
-  MANAGER_CHAT_AUTHOR,
-  type ManagerChatLiveMessage,
-  sendingChatAttachments,
-} from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import {
   cardThreadOf,
+  openedEarlierOf,
+  threadLineMessage,
   threadMessagesOf,
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
@@ -79,7 +78,6 @@ import {
   cardNewFrom,
   cardNewLineOf,
   type NewLineHolds,
-  type NewLineMessage,
   type NewLineThread,
   newLineAt,
   newLineHolds,
@@ -108,7 +106,6 @@ import {
   FeedCard,
   type FeedCardEarlier,
   type FeedCardMessage,
-  type FeedCardStanding,
   type FeedCatchUp,
   FeedList,
   type FeedListSection,
@@ -119,7 +116,6 @@ import {
   type FeedSwipes,
   feedCardSlice,
   GLYPH,
-  type LaterKnownSubject,
   type ListScopes,
   type MarkdownVideo,
   type MarkdownWordPicture,
@@ -134,8 +130,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
-import { memo, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
-import { THREAD_BOX, useThreadBoxCarry } from "../agents/thread-box-carry.js";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import {
   useManagerChatThread,
@@ -304,24 +299,6 @@ function ItemCardBox({
   );
 }
 
-function ManagerAskBox({
-  agentId,
-  root,
-  itemId,
-  agentName,
-  press,
-}: {
-  readonly agentId: string;
-  readonly root: string;
-  readonly itemId: string;
-  readonly agentName: string;
-  readonly press: ReactNode;
-}) {
-  useThreadBoxCarry(agentId, root, { box: THREAD_BOX.INBOX, itemId }, undefined);
-
-  return <ItemCardBox itemId={itemId} agentName={agentName} asked press={press} />;
-}
-
 function rowAsk(item: InboxRow, readerId: string | undefined): InboxKnownAsk | undefined {
   const asking = openAskOf(item.digest.openAsks);
 
@@ -355,22 +332,12 @@ interface FeedDoors {
   readonly opened: (key: string) => void;
   readonly remind: Pick<ReturnType<typeof useRemind>, "removeDue">;
   readonly reminders: HeldReminders;
-  readonly settle: FeedSettleAction;
   readonly newLines: NewLineHolds;
   readonly shownReplies: ShownHolds;
   readonly earlierOpened: Set<string>;
 }
 
 type FeedSettleAction = (entry: PhoneFeedEntry) => RowAction | undefined;
-
-function feedStanding(entry: PhoneFeedEntry, doors: FeedDoors): FeedCardStanding | undefined {
-  const mark = feedEntryMark(entry, doors.readerId, Date.now());
-
-  if (mark === undefined) return undefined;
-  const { status, label, reason } = mark;
-
-  return { status, label, settled: reason, onPress: doors.settle(entry)?.onPress };
-}
 
 function needWords(
   entry: { readonly need?: FeedNeed | undefined },
@@ -403,13 +370,6 @@ interface FeedAgentWriter {
   readonly name: string;
   readonly harness?: ModelProvider | undefined;
   readonly face?: ManagerFace | null | undefined;
-}
-
-function threadLineMessage(
-  message: ManagerThreadMessage,
-  readerId: string | undefined,
-): NewLineMessage {
-  return { id: message.id, at: message.createdAt, own: message.authorUserId === readerId };
 }
 
 type FeedCardAnswer = Pick<FeedCardMessage, "stamp" | "answered" | "values">;
@@ -897,7 +857,7 @@ function TaskThreadCard({
         title={storedTitle(item.title, links)}
         place={holderName(holder)}
         mark={holderMark(holder)}
-        standing={feedStanding(entry, doors)}
+        settled={feedEntryMark(entry, doors.readerId, Date.now())?.reason}
         unread={entry.unread}
         need={needWords(entry, reminder)}
         reminder={reminder}
@@ -1095,26 +1055,6 @@ function chatCardAnswer(
     },
     settles,
   };
-}
-
-function openedEarlierOf(
-  held: readonly ManagerChatLiveMessage[],
-  thread: ManagerThreadView,
-  recent: readonly ManagerThreadMessage[],
-  latest: readonly ManagerThreadMessage[],
-): readonly ManagerThreadMessage[] {
-  const drawn = new Set(latest.map((reply) => reply.id));
-
-  const oldest =
-    recent.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...recent.map((reply) => reply.seq));
-
-  return held
-    .filter(
-      (message) =>
-        message.threadRoot === thread.rootId && message.seq < oldest && !drawn.has(message.id),
-    )
-    .toSorted((one, other) => one.seq - other.seq)
-    .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));
 }
 
 function ManagerThreadCard({
@@ -1666,7 +1606,7 @@ function ManagerThreadCard({
         title={feedEntryTitle(entry, links) ?? name}
         place={name}
         mark={{ face: read.managerFace ?? undefined }}
-        standing={feedStanding(entry, doors)}
+        settled={feedEntryMark(entry, doors.readerId, Date.now())?.reason}
         unread={entry.unread}
         need={needWords(entry, reminder)}
         reminder={reminder}
@@ -1696,12 +1636,11 @@ function ManagerThreadCard({
                   onSent={lowerKeyboard}
                 />
               ) : (
-                <ManagerAskBox
+                <ItemCardBox
                   key={asked.item.id}
-                  agentId={agentId}
-                  root={rootId}
                   itemId={asked.item.id}
                   agentName={name}
+                  asked
                   press={press}
                 />
               )
@@ -1974,10 +1913,21 @@ export function InboxFeedList({
     [read],
   );
 
-  const remind = useMemo(
-    () => ({ removeDue: laterRemoveDue(removeDue, later) }),
-    [removeDue, later],
+  const laterNow = useRef(later);
+
+  useEffect(() => {
+    laterNow.current = later;
+  });
+
+  const removeDueLater = useCallback<ReturnType<typeof useRemind>["removeDue"]>(
+    (on) =>
+      laterRemoveDue(removeDue, {
+        clearDue: (matches) => laterNow.current.clearDue(matches),
+      })(on),
+    [removeDue],
   );
+
+  const remind = useMemo(() => ({ removeDue: removeDueLater }), [removeDueLater]);
 
   const [reminders, setReminders] = useState(heldReminders);
   const left = useRef(false);
@@ -2005,7 +1955,6 @@ export function InboxFeedList({
       opened,
       remind,
       reminders,
-      settle,
       newLines,
       shownReplies,
       earlierOpened,
@@ -2019,7 +1968,6 @@ export function InboxFeedList({
       opened,
       remind,
       reminders,
-      settle,
       newLines,
       shownReplies,
       earlierOpened,

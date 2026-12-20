@@ -31,20 +31,17 @@ export function redirectOf(specifier, importer) {
   return target === undefined || importer === target ? undefined : target;
 }
 
-const TASKS_FIXTURE_LOADER = path.join(panelRoot, "src/tasks/tasks-fixture-loader.ts");
+const LIVED_IN_FIXTURE = path.join(panelRoot, "src/tasks/lived-in-fixture.ts");
 
-const TASKS_FIXTURE_LOADER_LEFT_OUT = path.join(
-  panelRoot,
-  "src/tasks/tasks-fixture-loader-left-out.ts",
-);
+const LIVED_IN_FIXTURE_LEFT_OUT = path.join(panelRoot, "src/tasks/tasks-lived-in-left-out.ts");
 
-const FIXTURE_LOADER = /(?:^|\/)tasks-fixture-loader\.js$/;
+const LIVED_IN_SPECIFIER = /(?:^|\/)lived-in-fixture\.js$/;
 
-export function fixtureLoaderLeftOut(specifier, importer) {
-  if (importer === undefined || !FIXTURE_LOADER.test(specifier)) return undefined;
+export function livedInFixtureLeftOut(specifier, importer) {
+  if (importer === undefined || !LIVED_IN_SPECIFIER.test(specifier)) return undefined;
   const resolved = path.resolve(path.dirname(importer), specifier.replace(/\.js$/, ".ts"));
 
-  return resolved === TASKS_FIXTURE_LOADER ? TASKS_FIXTURE_LOADER_LEFT_OUT : undefined;
+  return resolved === LIVED_IN_FIXTURE ? LIVED_IN_FIXTURE_LEFT_OUT : undefined;
 }
 
 const DEMO_FIXTURE_FILE = /(?:^|[\\/])lived-in-[^\\/]*$/;
@@ -56,6 +53,21 @@ export function assertDemoFixtureLeftOut(build, files) {
 
   throw new Error(
     `${build} ships the lived-in demo fixture, which only source builds may hold:\n${shipped.join("\n")}`,
+  );
+}
+
+const DEMO_RUNS_ON = [
+  /[\\/]panel[\\/]src[\\/]tasks[\\/]tasks-fixture-loader\.ts(?:\?|$)/,
+  /[\\/]host[\\/]src[\\/]fixture-inbox\.ts(?:\?|$)/,
+];
+
+export function assertDemoFixtureShipped(build, files) {
+  const missing = DEMO_RUNS_ON.filter((module) => !files.some((file) => module.test(file)));
+
+  if (missing.length === 0) return;
+
+  throw new Error(
+    `${build} leaves out the fixture the public /demo runs on:\n${missing.map(String).join("\n")}`,
   );
 }
 
@@ -112,7 +124,6 @@ export function panelDefines(highlightWorkerText) {
 export function panelStaticDirectories() {
   return [
     { from: path.join(panelRoot, "voices"), to: "voices" },
-    { from: path.join(panelRoot, "src/tips/clips"), to: "tip-clips" },
     { from: path.dirname(panelRequire.resolve("@repo/ui/boot/boot-mark.js")), to: "boot" },
   ];
 }

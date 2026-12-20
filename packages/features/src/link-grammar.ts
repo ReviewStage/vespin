@@ -183,6 +183,7 @@ export const SCHEME_LINK_HOST = {
   COMPUTER: "computer",
   MACHINE: "machine",
   SLACK_USER: "slack-user",
+  SLACK_USERGROUP: "slack-usergroup",
 } as const;
 
 export type SchemeLinkHost = (typeof SCHEME_LINK_HOST)[keyof typeof SCHEME_LINK_HOST];
@@ -226,6 +227,25 @@ const linkDestinationSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.COMMENT),
     taskId: idSchema,
+    mediaId: idSchema,
+    threadId: idSchema,
+  }),
+  EffectSchema.Struct({
+    kind: EffectSchema.Literal(LINK_DESTINATION.COMMENT),
+    agentId: idSchema,
+    mediaId: idSchema,
+    threadId: idSchema,
+  }),
+  EffectSchema.Struct({
+    kind: EffectSchema.Literal(LINK_DESTINATION.COMMENT),
+    agentId: idSchema,
+    pageId: idSchema,
+    threadId: idSchema,
+  }),
+  EffectSchema.Struct({
+    kind: EffectSchema.Literal(LINK_DESTINATION.COMMENT),
+    taskId: idSchema,
+    pageId: EffectSchema.optionalKey(idSchema),
     threadId: idSchema,
   }),
   EffectSchema.Struct({
@@ -281,15 +301,18 @@ const linkDestinationSchema = EffectSchema.Union([
     kind: EffectSchema.Literal(LINK_DESTINATION.INBOX_ITEM),
     taskId: idSchema,
     itemId: idSchema,
+    messageId: EffectSchema.optionalKey(idSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.INBOX_ITEM),
     agentId: idSchema,
     itemId: idSchema,
+    messageId: EffectSchema.optionalKey(idSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.INBOX_ITEM),
     itemId: idSchema,
+    messageId: EffectSchema.optionalKey(idSchema),
   }),
   EffectSchema.Struct({ kind: EffectSchema.Literal(LINK_DESTINATION.AUTOMATIONS) }),
   EffectSchema.Struct({
@@ -376,6 +399,18 @@ function namesItemPicture(more: readonly string[]): boolean {
   return step === STEP.FILES && id !== undefined && isLowercaseUuid(id) && after.length === 0;
 }
 
+function inboxItemFields(itemId: string, more: readonly string[]) {
+  const [step, messageId, ...after] = more;
+
+  if (more.length === 0 || namesItemPicture(more)) {
+    return { kind: LINK_DESTINATION.INBOX_ITEM, itemId };
+  }
+
+  return step === STEP.MESSAGE && messageId !== undefined && after.length === 0
+    ? { kind: LINK_DESTINATION.INBOX_ITEM, itemId, messageId }
+    : undefined;
+}
+
 function taskStepOf(step: string): string {
   const key = writtenTaskKeyOf(step);
 
@@ -387,8 +422,10 @@ function taskFields(taskId: string, rest: readonly string[]) {
 
   if (step === STEP.AGENT && id !== undefined) return agentFields(taskId, id, more);
 
-  if (step === STEP.INBOX && id !== undefined && namesItemPicture(more)) {
-    return { kind: LINK_DESTINATION.INBOX_ITEM, taskId: taskId, itemId: id };
+  if (step === STEP.INBOX && id !== undefined) {
+    const item = inboxItemFields(id, more);
+
+    return item === undefined ? undefined : { ...item, taskId: taskId };
   }
 
   if (id === undefined || more.length > 0) return undefined;
@@ -404,8 +441,6 @@ function taskFields(taskId: string, rest: readonly string[]) {
       return WHOLE.test(id) ? { kind: LINK_DESTINATION.TASK, taskId: taskId } : undefined;
     case STEP.WORKER:
       return { kind: LINK_DESTINATION.TASK, taskId: taskId };
-    case STEP.INBOX:
-      return { kind: LINK_DESTINATION.INBOX_ITEM, taskId: taskId, itemId: id };
     case STEP.FILES:
       return isLowercaseUuid(id) ? { kind: LINK_DESTINATION.TASK, taskId: taskId } : undefined;
     default:
@@ -424,8 +459,10 @@ function agentFields(taskId: string | undefined, agentId: string, rest: readonly
 
   if (step === STEP.CHANGES) return threadFields(task, agentId, rest);
 
-  if (step === STEP.INBOX && taskId === undefined && id !== undefined && namesItemPicture(more)) {
-    return { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId: id };
+  if (step === STEP.INBOX && taskId === undefined && id !== undefined) {
+    const item = inboxItemFields(id, more);
+
+    return item === undefined ? undefined : { ...item, agentId };
   }
 
   if (id === undefined || more.length > 0) return undefined;
@@ -435,10 +472,6 @@ function agentFields(taskId: string | undefined, agentId: string, rest: readonly
 
   if (step === STEP.PAGE && taskId === undefined)
     return { kind: LINK_DESTINATION.PAGE, agentId, pageId: id };
-
-  if (step === STEP.INBOX && taskId === undefined) {
-    return { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId: id };
-  }
 
   if (step === STEP.WORKER) return { kind: LINK_DESTINATION.WORKER, ...task, agentId, callId: id };
 
@@ -517,9 +550,7 @@ function inboxFields(step: string | undefined, rest: readonly string[]) {
     return taskId === undefined || more.length > 0 ? undefined : { kind: LINK_DESTINATION.INBOX };
   }
 
-  return rest.length === 0 || namesItemPicture(rest)
-    ? { kind: LINK_DESTINATION.INBOX_ITEM, itemId: step }
-    : undefined;
+  return inboxItemFields(step, rest);
 }
 
 function adminFields(step: string | undefined, rest: readonly string[]) {
@@ -573,6 +604,45 @@ function anchoredPlace(place: LinkDestination | undefined, hash: string) {
   return anchor === undefined ? place : { ...place, anchor };
 }
 
+function commentFields(steps: readonly string[], threadId: string) {
+  const [holder, holderId, step, id, ...more] = steps;
+
+  if (holder === undefined || holderId === undefined || id === undefined || more.length > 0) {
+    return undefined;
+  }
+
+  const home = TASK_STEPS.has(holder)
+    ? { taskId: holderId }
+    : holder === STEP.AGENT
+      ? { agentId: holderId }
+      : undefined;
+
+  const on =
+    step === STEP.PAGE
+      ? { pageId: id }
+      : step === STEP.FILES && isLowercaseUuid(id)
+        ? { mediaId: id }
+        : undefined;
+
+  return home === undefined || on === undefined
+    ? undefined
+    : { kind: LINK_DESTINATION.COMMENT, ...home, ...on, threadId };
+}
+
+function commentOnPlace(
+  steps: readonly string[],
+  thread: readonly string[],
+  hash: string,
+): LinkDestination | undefined {
+  const [threadId] = thread;
+
+  if (thread.length !== 1 || threadId === undefined || fragmentAnchor(hash) !== undefined) {
+    return undefined;
+  }
+
+  return Option.getOrUndefined(readPlace(commentFields(steps, threadId)));
+}
+
 function personLink(userId: string, hash: string): LinkDestination | undefined {
   const machineId = machineOfFragment(hash.replace(/^#/u, ""));
 
@@ -593,8 +663,9 @@ function placePath(place: LinkDestination): readonly string[] {
       return [STEP.TASKS];
     case LINK_DESTINATION.TASK:
     case LINK_DESTINATION.SECTION:
-    case LINK_DESTINATION.COMMENT:
       return [STEP.TASK, place.taskId];
+    case LINK_DESTINATION.COMMENT:
+      return commentPath(place);
     case LINK_DESTINATION.VERSION:
       return [STEP.TASK, place.taskId, STEP.VERSION, String(place.revision)];
     case LINK_DESTINATION.PAGE:
@@ -620,13 +691,7 @@ function placePath(place: LinkDestination): readonly string[] {
     case LINK_DESTINATION.INBOX:
       return [STEP.INBOX];
     case LINK_DESTINATION.INBOX_ITEM:
-      if ("taskId" in place && place.taskId !== undefined) {
-        return [STEP.TASK, place.taskId, STEP.INBOX, place.itemId];
-      }
-
-      return "agentId" in place
-        ? [STEP.AGENT, place.agentId, STEP.INBOX, place.itemId]
-        : [STEP.INBOX, place.itemId];
+      return [...inboxItemPath(place), ...messagePath(place.messageId)];
     case LINK_DESTINATION.AUTOMATIONS:
       return [STEP.AUTOMATIONS];
     case LINK_DESTINATION.AUTOMATION:
@@ -650,6 +715,30 @@ function placePath(place: LinkDestination): readonly string[] {
 
       return place.section === undefined ? [STEP.ADMIN] : [STEP.ADMIN, place.section];
   }
+}
+
+function commentPath(place: CommentDestination): readonly string[] {
+  const holder = "taskId" in place ? [STEP.TASK, place.taskId] : [STEP.AGENT, place.agentId];
+
+  if ("mediaId" in place) return [...holder, STEP.FILES, place.mediaId];
+
+  return place.pageId === undefined ? holder : [...holder, STEP.PAGE, place.pageId];
+}
+
+function inboxItemPath(
+  place: Extract<LinkDestination, { readonly kind: typeof LINK_DESTINATION.INBOX_ITEM }>,
+): readonly string[] {
+  if ("taskId" in place && place.taskId !== undefined) {
+    return [STEP.TASK, place.taskId, STEP.INBOX, place.itemId];
+  }
+
+  return "agentId" in place
+    ? [STEP.AGENT, place.agentId, STEP.INBOX, place.itemId]
+    : [STEP.INBOX, place.itemId];
+}
+
+function messagePath(messageId: string | undefined): readonly string[] {
+  return messageId === undefined ? [] : [STEP.MESSAGE, messageId];
 }
 
 function agentPath(taskId: string | undefined, agentId: string): readonly string[] {
@@ -710,7 +799,8 @@ export function readLink(target: string): ReadLink | undefined {
         )
       : taskOwn
         ? taskLink(taskId, url.hash)
-        : anchoredPlace(Option.getOrUndefined(readPlace(placeFields(placeSteps))), url.hash);
+        : (commentOnPlace(placeSteps, thread, url.hash) ??
+          anchoredPlace(Option.getOrUndefined(readPlace(placeFields(placeSteps))), url.hash));
 
   const place = read?.kind === LINK_DESTINATION.PERSON ? personLink(read.userId, url.hash) : read;
 
@@ -729,11 +819,69 @@ export function withTaskId(place: LinkDestination, taskId: string): LinkDestinat
   return "taskId" in place ? { ...place, taskId: taskId } : place;
 }
 
+export type CommentDestination = Extract<
+  LinkDestination,
+  { readonly kind: typeof LINK_DESTINATION.COMMENT }
+>;
+
+export type CommentHolder = { readonly taskId: string } | { readonly agentId: string };
+
+export type CommentSubject = { readonly pageId: string } | { readonly mediaId: string };
+
+export function commentSubjectOf(thread: {
+  readonly page?: { readonly id: string };
+  readonly media?: { readonly id: string };
+}): CommentSubject | undefined {
+  if (thread.page !== undefined) return { pageId: thread.page.id };
+
+  return thread.media === undefined ? undefined : { mediaId: thread.media.id };
+}
+
+export function commentPlace(
+  holder: CommentHolder,
+  threadId: string,
+  on: CommentSubject | undefined,
+): CommentDestination | undefined {
+  const place = Option.getOrUndefined(
+    readPlace({ kind: LINK_DESTINATION.COMMENT, ...holder, ...on, threadId }),
+  );
+
+  return place?.kind === LINK_DESTINATION.COMMENT ? place : undefined;
+}
+
+export type PageDestination = Extract<
+  LinkDestination,
+  { readonly kind: typeof LINK_DESTINATION.PAGE }
+>;
+
+export function pageOfPlace(place: LinkDestination | undefined): PageDestination | undefined {
+  if (place?.kind === LINK_DESTINATION.PAGE) return place;
+
+  if (place?.kind !== LINK_DESTINATION.COMMENT || !("pageId" in place)) return undefined;
+  const { pageId } = place;
+
+  if (pageId === undefined) return undefined;
+
+  return "taskId" in place
+    ? { kind: LINK_DESTINATION.PAGE, taskId: place.taskId, pageId }
+    : { kind: LINK_DESTINATION.PAGE, agentId: place.agentId, pageId };
+}
+
 export function pageOnAgentTask(
   place: LinkDestination,
   taskOfAgent: (agentId: string) => string | null | undefined,
 ): LinkDestination {
-  if (place.kind !== LINK_DESTINATION.PAGE || !("agentId" in place)) return place;
+  if (!("agentId" in place)) return place;
+
+  if (place.kind === LINK_DESTINATION.COMMENT && "pageId" in place) {
+    const taskId = taskOfAgent(place.agentId);
+
+    if (taskId === null || taskId === undefined) return place;
+
+    return commentPlace({ taskId }, place.threadId, { pageId: place.pageId }) ?? place;
+  }
+
+  if (place.kind !== LINK_DESTINATION.PAGE) return place;
   const taskId = taskOfAgent(place.agentId);
 
   if (taskId === null || taskId === undefined) return place;
@@ -990,6 +1138,39 @@ export function issueAddressOf(target: string): NumberedAddress | undefined {
   return page?.kind === GITHUB_PAGE.ISSUE
     ? { repository: page.repository, number: page.number }
     : undefined;
+}
+
+export const GITHUB_COMMENT = {
+  COMMENT: "comment",
+  REVIEW: "review",
+} as const;
+
+export type GitHubCommentKind = (typeof GITHUB_COMMENT)[keyof typeof GITHUB_COMMENT];
+
+export interface GitHubComment {
+  readonly kind: GitHubCommentKind;
+  readonly page: string;
+}
+
+const GITHUB_COMMENT_FRAGMENT = {
+  [GITHUB_COMMENT.COMMENT]: /^#(?:(?:discussion_)?r|issuecomment-)\d{1,20}$/u,
+  [GITHUB_COMMENT.REVIEW]: /^#pullrequestreview-\d{1,20}$/u,
+} as const;
+
+export function githubCommentOf(target: string): GitHubComment | undefined {
+  const page = readGitHubPage(target);
+
+  if (page?.kind !== GITHUB_PAGE.PULL_REQUEST && page?.kind !== GITHUB_PAGE.ISSUE) {
+    return undefined;
+  }
+
+  const hash = parsedUrl(target)?.hash ?? "";
+
+  const kind = Object.values(GITHUB_COMMENT).find((each) =>
+    GITHUB_COMMENT_FRAGMENT[each].test(hash),
+  );
+
+  return kind === undefined ? undefined : { kind, page: gitHubPageLink(page) };
 }
 
 export const OPENABLE_LINK = {

@@ -88,7 +88,7 @@ type RowTie<Part extends AnyLiveRows, Columns, Instants> = [
         string}`;
     };
 
-interface Orderable {
+export interface Orderable {
   orderBy(...columns: SQL[]): LiveSelect;
 }
 

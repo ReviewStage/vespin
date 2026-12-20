@@ -10,7 +10,7 @@ const FilesSchema = Schema.fromJsonString(Schema.Record(Schema.String, Schema.St
 
 const decodeFiles = Schema.decodeUnknownOption(FilesSchema);
 
-function memoryStorage(): Storage {
+export function memoryStorage(): Storage {
   const items = new Map<string, string>();
 
   return {

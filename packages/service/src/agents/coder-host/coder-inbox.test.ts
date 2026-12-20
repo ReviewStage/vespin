@@ -272,7 +272,7 @@ const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it) => {
   it.effect(
-    "a post copies onto its thread a picture an agent of its workspace showed, by the id show_media answered, and a description's, by its address; any other picture beside a transcript, and another workspace's, are refused alike",
+    "a post copies onto its thread a picture an agent of its workspace showed, by the id show_media answered, and a description's, by its address; any other picture beside a transcript, another workspace's, and a thread's file address are refused alike",
     () =>
       Effect.gen(function* () {
         const agent = yield* openAgent;
@@ -327,6 +327,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         }
 
         assert.deepEqual(copies, [shot, plan]);
+
+        const [, threadAddress = ""] = addresses[0] ?? [];
+        const again = { ...QUEUE, key: "invite-queue-again", body: `![Form](${threadAddress})` };
+
+        expect(refusalOf(yield* post(agent, again))).toBe(
+          `Not posted: a picture ${KEPT_PICTURE_REFUSAL.NOT_A_PICTURE} ${threadAddress}`,
+        );
       }),
   );
 

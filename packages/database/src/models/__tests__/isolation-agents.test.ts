@@ -11,12 +11,7 @@ import {
   PULL_REQUEST_STATE,
   type PullRequestState,
 } from "@repo/features/agent-wire";
-import {
-  AUTOMATION_ACTION,
-  AUTOMATION_DEFAULT_GUARDS,
-  AUTOMATION_FIRING,
-  AUTOMATION_TRIGGER,
-} from "@repo/features/automation-wire";
+import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
@@ -103,9 +98,15 @@ import {
   updateAgentTargetDevice,
   updateManagerInstructionsCommitted,
 } from "../agent-store.js";
-import { createAutomation, recordAutomationRun } from "../automation-store.js";
+import {
+  readRoundState,
+  roundChangedSince,
+  roundsDueBy,
+  roundsOfMember,
+  writeRoundState,
+} from "../chief-of-staff-rounds.js";
 import { registerDevice } from "../device-store.js";
-import { readRunAgents } from "../run-agents.js";
+import { stampMessaged } from "../presence-store.js";
 import { createTask } from "../task-store.js";
 import {
   deleteVoiceCall,
@@ -1618,103 +1619,66 @@ it.layer(getTestDB())(
       );
     });
 
-    describe("a run's agents", () => {
-      const openWorkspace = (userId: string) =>
-        Effect.gen(function* () {
-          const db = yield* Database;
-          const organizationId = randomUUID();
-          const now = yield* DateTime.nowAsDate;
-          yield* db.insert(organization).values({
-            id: organizationId,
-            name: "Test Workspace",
-            slug: `workspace-${organizationId}`,
-            createdAt: now,
-          });
-          yield* db
-            .insert(member)
-            .values({ id: randomUUID(), organizationId, userId, role: "owner", createdAt: now });
-
-          return organizationId;
-        });
-
+    describe("a Chief of Staff's round clock", () => {
       it.effect(
-        "a run reads every agent that names it, oldest first, and an account outside its workspace reads none",
+        "only the member a Chief of Staff serves reads or writes its rounds, and no other agent keeps any",
         () =>
           Effect.gen(function* () {
-            const owner = yield* openAccount;
-            const outsider = yield* openAccount;
-            yield* openWorkspace(outsider);
-            const organizationId = yield* openWorkspace(owner);
+            const ada = yield* openAccount;
+            const dean = yield* openAccount;
+            const workspace = yield* openWorkspace(ada);
+            yield* joinWorkspace(workspace, dean);
+            const chief = yield* openChiefOfStaff(ada, workspace);
+            const deansChief = yield* openChiefOfStaff(dean, workspace);
+            const manager = yield* openManagerAgent(ada, workspace);
+            const due = new Date("2026-12-14T13:00:00Z");
+            yield* stampMessaged(ada);
 
-            const made = Option.getOrThrow(
-              yield* createAutomation(owner, {
-                organizationId,
-                repositories: ["acme/api"],
-                name: "Triage new issues",
-                trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
-                action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage the new issues." },
-                guards: AUTOMATION_DEFAULT_GUARDS,
-                nextRunAt: null,
-                webhookSecretHash: null,
-              }),
-            );
-
-            const runOf = (dedupeKey: string) =>
+            const kept = (userId: string, agentId: string) =>
               Effect.map(
-                recordAutomationRun(made, {
-                  dedupeKey,
-                  firing: { kind: AUTOMATION_FIRING.MANUAL },
-                  firedAt: new Date(),
-                }),
-                (recorded) => Option.getOrThrow(recorded).id,
+                readRoundState(userId, agentId),
+                Option.map((state) => state.quietStreak),
               );
 
-            const { id: taskId } = yield* createTask(owner, { organizationId, name: "Triage" });
-
-            const agentOf = (title: string, automationRunId: string) =>
+            const wrote = (userId: string, agentId: string, quietStreak: number) =>
               Effect.map(
-                createAgent(owner, {
-                  taskId,
-                  descriptionSnapshot: null,
-                  prompt: "Triage the new issues.",
-                  automationId: made.id,
-                  automationRunId,
-                  title,
-                  idempotencyKey: randomUUID(),
-                  model: "anthropic/claude-opus-5.5",
-                  effort: "high",
-                  repository: "acme/api",
-                  runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-                }),
-                (started) => Option.getOrThrow(started).agent.id,
+                writeRoundState(userId, agentId, { quietStreak, nextRoundAt: due }),
+                Option.isSome,
               );
 
-            const run = yield* runOf("manual-1");
-            const otherRun = yield* runOf("manual-2");
-            const first = yield* agentOf("Triage run", run);
-            const second = yield* agentOf("Fix the flaky test", run);
-            const elsewhere = yield* agentOf("Another run", otherRun);
-            const db = yield* Database;
-
-            const startedAt = (agentId: string, createdAt: string) =>
-              db
-                .update(agentTable)
-                .set({ createdAt: new Date(createdAt) })
-                .where(eq(agentTable.id, agentId));
-
-            yield* startedAt(second, "2026-10-30T10:05:00Z");
-            yield* startedAt(first, "2026-10-30T10:00:00Z");
-            yield* startedAt(elsewhere, "2026-10-30T09:00:00Z");
-
-            const read = yield* readRunAgents(owner, run);
             assert.deepEqual(
-              read.map((agent) => [agent.id, agent.title]),
-              [
-                [first, "Triage run"],
-                [second, "Fix the flaky test"],
-              ],
+              {
+                wrote: [
+                  yield* wrote(ada, chief.id, 1),
+                  yield* wrote(dean, chief.id, 2),
+                  yield* wrote(ada, deansChief.id, 2),
+                  yield* wrote(ada, manager.id, 2),
+                ],
+                read: [
+                  yield* kept(ada, chief.id),
+                  yield* kept(dean, chief.id),
+                  yield* kept(ada, manager.id),
+                ],
+                mode: Option.map(yield* readRoundState(ada, chief.id), (state) => state.mode),
+                due: (yield* roundsDueBy(due, 10)).map((round) => [round.agentId, round.userId]),
+                members: [
+                  (yield* roundsOfMember(ada)).map((round) => round.agentId),
+                  (yield* roundsOfMember(dean)).map((round) => round.agentId),
+                ],
+                changed: [
+                  yield* roundChangedSince(ada, chief.id, new Date(0)),
+                  yield* roundChangedSince(dean, chief.id, new Date(0)),
+                ],
+              },
+              {
+                wrote: [true, false, false, false],
+                read: [Option.some(1), Option.none(), Option.none()],
+                mode: Option.some(ROUNDS_MODE.DYNAMIC),
+                due: [[chief.id, ada]],
+                members: [[chief.id], []],
+                changed: [true, false],
+              },
             );
-            assert.deepEqual(yield* readRunAgents(outsider, run), []);
           }),
       );
     });

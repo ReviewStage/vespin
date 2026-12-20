@@ -20,7 +20,6 @@ import {
   inboxAttentionSelect,
   memoizedSelect,
   selectInboxHoldings,
-  selectInboxOn,
   selectInboxReader,
 } from "../app-state-reads.js";
 import type { HostOperator } from "../host-operator.js";
@@ -84,7 +83,7 @@ function accountInboxOf(host: NoticeHost): Stream.Stream<AgentAccountInboxAnswer
 const NONE: readonly never[] = [];
 
 function selectFeedBadged(state: AppState): boolean {
-  return selectInboxReader(state) !== undefined && selectInboxOn(state);
+  return selectInboxReader(state) !== undefined;
 }
 
 function feedCountedSelect() {

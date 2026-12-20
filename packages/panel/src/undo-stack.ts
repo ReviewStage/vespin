@@ -102,7 +102,7 @@ const EMPTY_LINE: UndoLine = { undo: [], redo: [] };
 
 const undoLine = new Store<UndoLine>(EMPTY_LINE);
 
-let turn: Promise<unknown> = Promise.resolve();
+let turn: Promise<UndoRan | undefined> = Promise.resolve(undefined);
 
 let generation = 0;
 

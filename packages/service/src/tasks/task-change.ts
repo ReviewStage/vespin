@@ -18,6 +18,7 @@ import type { SandboxRegistry } from "@repo/sandbox";
 import { Data, Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { archivedWithTaskLetGo, doneTaskArchive } from "../agents/agent-change.js";
+import { chiefOfStaffRoundsTaskMoved } from "../agents/chief-of-staff-round-clock.js";
 import { everyStoppedForGood, everyStopsForGood } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import type { SandboxDeleteReach } from "../agents/session-sandboxes.js";
@@ -225,6 +226,14 @@ export const taskChangeSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (statusMoved && task.status === TASK_STATUS.IN_PROGRESS) {
     yield* quietTaskChecksTried(QUIET_TASK_SUBJECT.TASK, task.id);
+  }
+
+  if (statusMoved) {
+    yield* Effect.forEach(
+      new Set([userId, task.assignee?.userId ?? userId]),
+      chiefOfStaffRoundsTaskMoved,
+      { discard: true },
+    );
   }
 
   if (statusMoved && isTaskSettled(task.status)) {

@@ -24,6 +24,14 @@ function withMeta(
   );
 }
 
+function withoutMeta(html: string, attribute: "name" | "property", key: string): string {
+  const tag = new RegExp(
+    `[ \\t]*<meta\\s+${attribute}="${key.replaceAll(".", "\\.")}"\\s+content="[^"]*"\\s*/?>\\n?`,
+  );
+
+  return html.replace(tag, "");
+}
+
 function withCanonical(html: string, url: string): string {
   const tag = /(<link\s+rel="canonical"\s+href=")[^"]*(")/;
 
@@ -76,13 +84,19 @@ export function withPageHead(
   rewritten = withHeadAdditions(rewritten, head);
 
   if (head.image === undefined) return rewritten;
-  const origin = new URL(head.url).origin;
-  rewritten = withMeta(rewritten, "property", "og:image", `${origin}${head.image.src}`);
-  rewritten = withMeta(rewritten, "name", "twitter:image", `${origin}${head.image.src}`);
+  const imageUrl = new URL(head.image.src, head.url).href;
+  rewritten = withMeta(rewritten, "property", "og:image", imageUrl);
+  rewritten = withMeta(rewritten, "name", "twitter:image", imageUrl);
   rewritten = withMeta(rewritten, "property", "og:image:alt", head.image.alt);
   rewritten = withMeta(rewritten, "name", "twitter:image:alt", head.image.alt);
 
-  if (imageSize === undefined) return rewritten;
+  if (imageSize === undefined) {
+    rewritten = withoutMeta(rewritten, "property", "og:image:width");
+    rewritten = withoutMeta(rewritten, "property", "og:image:height");
+
+    return withoutMeta(rewritten, "property", "og:image:type");
+  }
+
   rewritten = withMeta(rewritten, "property", "og:image:width", String(imageSize.width));
 
   return withMeta(rewritten, "property", "og:image:height", String(imageSize.height));

@@ -4,6 +4,11 @@ import { type FixtureStage, fixtureStageNamed } from "@repo/host/fixture-stage";
 const FIXTURE_PARAMETER = "fixture";
 const STAGE_PARAMETER = "stage";
 
+export interface WebFixture {
+  readonly profile: RunProfile;
+  readonly stage?: FixtureStage | undefined;
+}
+
 export function developmentFixtureProfile(search: string): RunProfile | undefined {
   if (!import.meta.env.DEV) return undefined;
   const named = new URLSearchParams(search).get(FIXTURE_PARAMETER);
@@ -11,9 +16,10 @@ export function developmentFixtureProfile(search: string): RunProfile | undefine
   return Object.values(RUN_PROFILE).find((profile) => profile === named);
 }
 
-export function developmentFixtureStage(search: string): FixtureStage | undefined {
-  if (!import.meta.env.DEV) return undefined;
-  const named = new URLSearchParams(search).get(STAGE_PARAMETER);
+export function developmentFixture(search: string): WebFixture | undefined {
+  const profile = developmentFixtureProfile(search);
 
-  return fixtureStageNamed(named);
+  if (profile === undefined) return undefined;
+
+  return { profile, stage: fixtureStageNamed(new URLSearchParams(search).get(STAGE_PARAMETER)) };
 }

@@ -3,12 +3,7 @@
 import { act, createElement, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import {
-  activeStepIndex,
-  chapterSegments,
-  RECORDING_MARK_KIND,
-  type RecordingMark,
-} from "./recording-marks.js";
+import { chapterSegments, RECORDING_MARK_KIND, type RecordingMark } from "./recording-marks.js";
 import { RECORDING_STEP_RAIL_VIEW, RecordingStepRail } from "./recording-step-rail.js";
 import { VideoPlayer, type VideoPlayerHandle } from "./video-player.js";
 
@@ -91,15 +86,6 @@ test("chapterSegments names the comments whose time falls inside each chapter", 
   );
 
   expect(segments.map((segment) => segment.note)).toEqual(["2 comments", "2 comments", undefined]);
-});
-
-test("activeStepIndex returns the latest step at or before the current time", () => {
-  const steps = FLAT_MARKS.filter((mark) => mark.kind === RECORDING_MARK_KIND.STEP);
-
-  expect(activeStepIndex(steps, 0)).toBe(0);
-  expect(activeStepIndex(steps, 5_999)).toBe(0);
-  expect(activeStepIndex(steps, 6_000)).toBe(1);
-  expect(activeStepIndex(steps, 30_000)).toBe(3);
 });
 
 test("RecordingStepRail renders flat steps, marks the active step, and seeks on click", () => {

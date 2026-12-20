@@ -1122,6 +1122,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   closedBy: EffectSchema.optionalKey(memberRefSchema),
   replacedBy: optionalReadingUnknown(inboxReplacementSchema),
   fromMessage: optionalReadingUnknown(fromMessageSchema),
+  chatThread: EffectSchema.optionalKey(EffectSchema.String),
   thread: EffectSchema.optionalKey(EffectSchema.Array(inboxMessageSchema)),
   postedAt: countedNumber,
   settledAt: EffectSchema.optionalKey(countedNumber),
@@ -1409,6 +1410,7 @@ export type StartTitlePiece =
   | {
       readonly kind: typeof START_TITLE_PIECE.FILE;
       readonly name: string;
+      readonly file: string;
       readonly mediaType: string | undefined;
     };
 
@@ -1474,7 +1476,7 @@ function slotPieces(
     if (at > 0) {
       const name = names[from + at - 1] ?? "";
 
-      pieces.push({ kind: START_TITLE_PIECE.FILE, name, mediaType: mediaType(name) });
+      pieces.push({ kind: START_TITLE_PIECE.FILE, name, file: name, mediaType: mediaType(name) });
     }
 
     if (said !== "") pieces.push({ kind: START_TITLE_PIECE.WORDS, words: said });
@@ -1511,7 +1513,14 @@ export function inboxStartTitlePieces(
 
     return file?.name === undefined
       ? [{ kind: START_TITLE_PIECE.WORDS, words: STARTED_TITLE_FALLBACK }]
-      : cutPieces([{ kind: START_TITLE_PIECE.FILE, name: file.name, mediaType: file.mediaType }]);
+      : cutPieces([
+          {
+            kind: START_TITLE_PIECE.FILE,
+            name: file.name,
+            file: file.name,
+            mediaType: file.mediaType,
+          },
+        ]);
   }
 
   const mediaType = (name: string) =>

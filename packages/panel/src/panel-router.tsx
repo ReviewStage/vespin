@@ -81,6 +81,7 @@ function writeSearch(search: Readonly<Record<string, WireBoundaryInput>>): strin
   return written === "" ? "" : `?${written}`;
 }
 
+/** @public */
 export interface PanelRouterContext {
   readonly queryClient: QueryClient;
   readonly access: RouteAccess;
@@ -211,9 +212,24 @@ const taskIndexRoute = createRoute({
   validateSearch: taskSearchSchema,
 });
 
-const taskPageRoute = createRoute({ getParentRoute: () => taskRoute, path: "page/$pageId" });
+const taskPageRoute = createRoute({
+  getParentRoute: () => taskRoute,
+  path: "page/$pageId",
+  validateSearch: taskSearchSchema,
+});
+
+const taskFileRoute = createRoute({
+  getParentRoute: () => taskRoute,
+  path: "files/$mediaId",
+  validateSearch: taskSearchSchema,
+});
 
 const taskInboxItemRoute = createRoute({ getParentRoute: () => taskRoute, path: "inbox/$itemId" });
+
+const taskInboxMessageRoute = createRoute({
+  getParentRoute: () => taskRoute,
+  path: "inbox/$itemId/message/$messageId",
+});
 
 const taskAgentRoute = createRoute({ getParentRoute: () => taskRoute, path: "agent/$agentId" });
 
@@ -277,11 +293,26 @@ const agentMessageRoute = createRoute({
   path: "message/$messageId",
 });
 
-const agentPageRoute = createRoute({ getParentRoute: () => agentRoute, path: "page/$pageId" });
+const agentPageRoute = createRoute({
+  getParentRoute: () => agentRoute,
+  path: "page/$pageId",
+  validateSearch: taskSearchSchema,
+});
+
+const agentFileRoute = createRoute({
+  getParentRoute: () => agentRoute,
+  path: "files/$mediaId",
+  validateSearch: taskSearchSchema,
+});
 
 const agentInboxItemRoute = createRoute({
   getParentRoute: () => agentRoute,
   path: "inbox/$itemId",
+});
+
+const agentInboxMessageRoute = createRoute({
+  getParentRoute: () => agentRoute,
+  path: "inbox/$itemId/message/$messageId",
 });
 
 const inboxRoute = createRoute({
@@ -289,10 +320,6 @@ const inboxRoute = createRoute({
   path: "inbox",
   beforeLoad: ({ context, params, location }) => {
     const { listed } = context.access;
-
-    if (!context.access.inbox) {
-      throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
-    }
 
     if (workspaceRouteStands(params.workspace, context.access) || listed === undefined) return;
     throw redirect({
@@ -320,6 +347,11 @@ const inboxItemRoute = createRoute({
   getParentRoute: () => inboxRoute,
   path: "$itemId",
   validateSearch: inboxItemSearchSchema,
+});
+
+const inboxMessageRoute = createRoute({
+  getParentRoute: () => inboxRoute,
+  path: "$itemId/message/$messageId",
 });
 
 const automationPagesRoute = createRoute({
@@ -597,7 +629,9 @@ const routeTree = rootRoute.addChildren([
       taskRoute.addChildren([
         taskIndexRoute,
         taskPageRoute,
+        taskFileRoute,
         taskInboxItemRoute,
+        taskInboxMessageRoute,
         taskAgentRoute.addChildren([
           taskAgentIndexRoute,
           taskAgentWorkerRoute,
@@ -611,9 +645,11 @@ const routeTree = rootRoute.addChildren([
         agentChangesRoute.addChildren([agentChangesIndexRoute, agentThreadRoute]),
         agentMessageRoute,
         agentPageRoute,
+        agentFileRoute,
         agentInboxItemRoute,
+        agentInboxMessageRoute,
       ]),
-      inboxRoute.addChildren([inboxIndexRoute, inboxTaskRoute, inboxItemRoute]),
+      inboxRoute.addChildren([inboxIndexRoute, inboxTaskRoute, inboxItemRoute, inboxMessageRoute]),
       automationPagesRoute.addChildren([
         automationsRoute.addChildren([
           automationsIndexRoute,

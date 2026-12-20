@@ -38,3 +38,9 @@ export function listShows(rows: boolean, read: ListRead): ListShows {
 
   return LIST_SHOWS.READING;
 }
+
+export function heldListShows(rows: boolean, read: ListRead, viewHeld: boolean): ListShows {
+  if (!viewHeld && read !== LIST_READ.FAILED) return LIST_SHOWS.READING;
+
+  return listShows(rows, read);
+}

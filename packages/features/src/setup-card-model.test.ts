@@ -156,14 +156,14 @@ describe("setupResultCard", () => {
       {
         kind: SETUP_RESULT.DONE,
         key: "soundWhen",
-        title: "Play a sound",
+        title: "Sounds",
         change: { from: "off", to: "always" },
       },
       { valueLabel: (_, value) => (value === "off" ? "Off" : "Always") },
     );
 
     expect([drawn.title, drawn.detail, drawn.act]).toEqual([
-      "Play a sound: Always",
+      "Sounds: Always",
       "Was Off",
       SETUP_ACT.UNDO,
     ]);

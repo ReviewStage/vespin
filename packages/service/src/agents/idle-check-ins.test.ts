@@ -2,19 +2,28 @@ import { expect, it } from "@effect/vitest";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { listAutomations } from "@repo/database/models/automation-store";
+import { chiefOfStaffOf } from "@repo/database/models/chief-of-staff";
+import { readRoundState } from "@repo/database/models/chief-of-staff-rounds";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { stampPresence } from "@repo/database/models/presence-store";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { AUTOMATION_PAUSED_REASON } from "@repo/features/automation-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { EXPERIMENT } from "@repo/settings";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Layer } from "effect";
+import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { chiefOfStaffEnsured } from "./chief-of-staff.js";
+import { chiefOfStaffRoundsArmed } from "./chief-of-staff-round-clock.js";
 import {
+  ChiefOfStaffRoundSteer,
+  chiefOfStaffRoundDueCheck,
+  ROUND_PROMPT,
+} from "./chief-of-staff-rounds.js";
+import {
+  checkInFiringSkipped,
   IDLE_CHECK_IN,
-  idleCheckInSkipped,
   idleCheckInsResumed,
   memberMessaged,
 } from "./idle-check-ins.js";
@@ -63,8 +72,8 @@ it.layer(services)("a weekday check-in", (it) => {
 
         yield* TestClock.adjust(Duration.days(8));
 
-        expect(yield* idleCheckInSkipped(returning.checkInId)).toBe(true);
-        expect(yield* idleCheckInSkipped(away.checkInId)).toBe(true);
+        expect(yield* checkInFiringSkipped(returning.checkInId)).toBe(true);
+        expect(yield* checkInFiringSkipped(away.checkInId)).toBe(true);
 
         expect(yield* checkInOf(returning)).toMatchObject({
           enabled: false,
@@ -98,7 +107,7 @@ it.layer(services)("a weekday check-in", (it) => {
       yield* memberMessaged(member.userId);
       yield* TestClock.adjust(Duration.days(5));
 
-      expect(yield* idleCheckInSkipped(member.checkInId)).toBe(false);
+      expect(yield* checkInFiringSkipped(member.checkInId)).toBe(false);
       expect(yield* checkInOf(member)).toMatchObject({ enabled: true, pausedFor: null });
     }),
   );
@@ -110,14 +119,14 @@ it.layer(services)("a weekday check-in", (it) => {
         const member = yield* memberWithCheckIn;
 
         yield* TestClock.adjust(Duration.days(8));
-        expect(yield* idleCheckInSkipped(member.checkInId)).toBe(true);
+        expect(yield* checkInFiringSkipped(member.checkInId)).toBe(true);
 
         yield* TestClock.adjust(Duration.days(1));
-        expect(yield* idleCheckInSkipped(member.checkInId)).toBe(true);
+        expect(yield* checkInFiringSkipped(member.checkInId)).toBe(true);
 
         yield* stampPresence(member.userId);
 
-        expect(yield* idleCheckInSkipped(member.checkInId)).toBe(false);
+        expect(yield* checkInFiringSkipped(member.checkInId)).toBe(false);
         expect(yield* checkInOf(member)).toMatchObject({ enabled: true, pausedFor: null });
         expect(yield* welcomesOf(member)).toHaveLength(1);
       }),
@@ -128,12 +137,175 @@ it.layer(services)("a weekday check-in", (it) => {
       const member = yield* memberWithCheckIn;
 
       yield* TestClock.adjust(Duration.days(8));
-      expect(yield* idleCheckInSkipped(member.checkInId)).toBe(true);
+      expect(yield* checkInFiringSkipped(member.checkInId)).toBe(true);
 
       yield* memberMessaged(member.userId);
 
       expect(yield* checkInOf(member)).toMatchObject({ enabled: true, pausedFor: null });
       expect(yield* welcomesOf(member)).toHaveLength(1);
     }),
+  );
+});
+
+const MONDAY = {
+  SEVEN_AM: Date.parse("2026-12-14T12:00:00Z"),
+  EIGHT_AM: Date.parse("2026-12-14T13:00:00Z"),
+  NINE_AM: Date.parse("2026-12-14T14:00:00Z"),
+  NOON: Date.parse("2026-12-14T17:00:00Z"),
+} as const;
+
+const TUESDAY_NINE_AM = Date.parse("2026-12-15T14:00:00Z");
+
+interface Steered {
+  readonly at: number;
+  readonly text: string;
+}
+
+const onMondayMorning = <A, E, R>(test: (steered: Steered[]) => Effect.Effect<A, E, R>) => {
+  const steered: Steered[] = [];
+
+  return Effect.andThen(TestClock.setTime(MONDAY.SEVEN_AM), test(steered)).pipe(
+    Effect.provideService(ChiefOfStaffRoundSteer, (_userId, _chief, line) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        Effect.sync(() => void steered.push({ at: now, text: line.text })),
+      ),
+    ),
+  );
+};
+
+const roundsTurned = (userId: string, on: boolean) =>
+  Effect.andThen(
+    writeAccountPreferences(userId, { experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: on } }),
+    chiefOfStaffRoundsArmed(userId),
+  );
+
+const bookedRoundOf = (member: Member) =>
+  Effect.map(readRoundState(member.userId, member.chiefId), (round) =>
+    Option.getOrUndefined(Option.map(round, (state) => state.nextRoundAt?.getTime() ?? null)),
+  );
+
+const roundDueAt = (member: Member, dueAt: number) =>
+  Effect.andThen(TestClock.setTime(dueAt), chiefOfStaffRoundDueCheck.handle(member.chiefId, dueAt));
+
+const nextCheckInOf = (member: Member) =>
+  Effect.map(checkInOf(member), (checkIn) => checkIn?.nextRunAt?.getTime());
+
+it.layer(services)("a weekday check-in beside a Chief of Staff's rounds", (it) => {
+  it.effect(
+    "leaves the weekday morning to the round alone once its member has rounds on, and keeps its next run moving",
+    () =>
+      onMondayMorning((steered) =>
+        Effect.gen(function* () {
+          const member = yield* memberWithCheckIn;
+          yield* stampPresence(member.userId);
+          yield* roundsTurned(member.userId, true);
+
+          expect(yield* bookedRoundOf(member)).toBe(MONDAY.EIGHT_AM);
+          yield* roundDueAt(member, MONDAY.EIGHT_AM);
+
+          yield* TestClock.setTime(MONDAY.NINE_AM);
+          expect(yield* checkInFiringSkipped(member.checkInId)).toBe(true);
+
+          expect(steered).toEqual([{ at: MONDAY.EIGHT_AM, text: ROUND_PROMPT.MORNING }]);
+          expect(yield* checkInOf(member)).toMatchObject({ enabled: true, pausedFor: null });
+          expect(yield* nextCheckInOf(member)).toBe(TUESDAY_NINE_AM);
+        }),
+      ),
+  );
+
+  it.effect("runs at 9:00 as before for a member with rounds off, with no round booked", () =>
+    onMondayMorning((steered) =>
+      Effect.gen(function* () {
+        const member = yield* memberWithCheckIn;
+        yield* stampPresence(member.userId);
+        yield* roundsTurned(member.userId, false);
+
+        yield* TestClock.setTime(MONDAY.NINE_AM);
+        expect(yield* checkInFiringSkipped(member.checkInId)).toBe(false);
+
+        expect(yield* bookedRoundOf(member)).toBeUndefined();
+        expect(steered).toEqual([]);
+        expect(yield* checkInOf(member)).toMatchObject({ enabled: true, pausedFor: null });
+      }),
+    ),
+  );
+
+  it.effect("comes back the next weekday when its member turns rounds off midweek", () =>
+    onMondayMorning(() =>
+      Effect.gen(function* () {
+        const member = yield* memberWithCheckIn;
+        yield* stampPresence(member.userId);
+        yield* roundsTurned(member.userId, true);
+
+        yield* TestClock.setTime(MONDAY.NINE_AM);
+        expect(yield* checkInFiringSkipped(member.checkInId)).toBe(true);
+
+        yield* TestClock.setTime(MONDAY.NOON);
+        yield* roundsTurned(member.userId, false);
+
+        expect(yield* nextCheckInOf(member)).toBe(TUESDAY_NINE_AM);
+        yield* TestClock.setTime(TUESDAY_NINE_AM);
+        expect(yield* checkInFiringSkipped(member.checkInId)).toBe(false);
+      }),
+    ),
+  );
+
+  it.effect(
+    "is still made beside the round for a new Chief of Staff whose member has rounds on, and runs once they turn rounds off",
+    () =>
+      onMondayMorning(() =>
+        Effect.gen(function* () {
+          const userId = yield* openAccount;
+          const workspaceId = yield* openWorkspace(userId);
+          yield* writeAccountPreferences(userId, {
+            setupFinished: true,
+            experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: true },
+          });
+          yield* writeAccountTimeZone(userId, "America/New_York");
+
+          yield* chiefOfStaffEnsured({ userId, workspaceId });
+
+          yield* stampPresence(userId);
+          const chiefId = Option.getOrThrow(yield* chiefOfStaffOf({ userId, workspaceId }));
+          const round = Option.getOrThrow(yield* readRoundState(userId, chiefId));
+          const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+
+          if (checkIn === undefined) return yield* Effect.die("no check-in was made");
+          expect(checkIn.targetAgentId).toBe(chiefId);
+          expect(round.nextRoundAt?.getTime()).toBe(MONDAY.EIGHT_AM);
+
+          yield* TestClock.setTime(MONDAY.NINE_AM);
+          expect(yield* checkInFiringSkipped(checkIn.id)).toBe(true);
+
+          yield* TestClock.setTime(MONDAY.NOON);
+          yield* roundsTurned(userId, false);
+
+          yield* TestClock.setTime(TUESDAY_NINE_AM);
+          expect(yield* checkInFiringSkipped(checkIn.id)).toBe(false);
+        }),
+      ),
+  );
+
+  it.effect(
+    "resumes from an idle pause without its own welcome-back once its member has rounds on",
+    () =>
+      onMondayMorning(() =>
+        Effect.gen(function* () {
+          const member = yield* memberWithCheckIn;
+
+          yield* TestClock.adjust(Duration.days(8));
+          expect(yield* checkInFiringSkipped(member.checkInId)).toBe(true);
+          expect(yield* checkInOf(member)).toMatchObject({
+            pausedFor: AUTOMATION_PAUSED_REASON.IDLE,
+          });
+
+          yield* roundsTurned(member.userId, true);
+          yield* memberMessaged(member.userId);
+
+          expect(yield* checkInOf(member)).toMatchObject({ enabled: true, pausedFor: null });
+          expect(yield* nextCheckInOf(member)).not.toBeUndefined();
+          expect(yield* welcomesOf(member)).toHaveLength(0);
+        }),
+      ),
   );
 });

@@ -4,7 +4,6 @@ import {
   type BillingStatusAnswer,
 } from "@repo/features/billing-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { formatMonth } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
@@ -58,17 +57,13 @@ const WORDS = {
   MANAGE: "Manage billing",
   MANAGING: "Opening",
   NOT_SET_UP: "Not set up",
-  NOT_SET_UP_LINE: "Add one to pay for usage past the included amount.",
   BLOCKED: "Blocked by a failed payment",
   BLOCKED_LINE:
     "An invoice could not be collected, so new cloud agents are held until it is paid. Update the card from Manage billing.",
-  membersCaption: (month: string) => `What each member's cloud agents cost in ${month}.`,
   MEMBERS_READING: "usage by member",
   MEMBERS_NONE: "No usage",
   DRIVE: "Workspace drive",
   FORMER: "Former member",
-  ownCaption: (month: string) =>
-    `What your cloud agents cost the workspace in ${month}. Its owners and admins see every member's.`,
   OWN_READING: "your usage",
   OWN_CLOUD_AGENTS: "Cloud agents",
   DAILY_READ_FAILED: "Couldn't load spend by day.",
@@ -149,12 +144,10 @@ function usageName(userId: string | null, member: WorkspaceMember | undefined): 
 }
 
 function MemberUsageSection({
-  month,
   totals,
   byId,
   readerId,
 }: {
-  month: string;
   totals: readonly MemberTotal[];
   byId: ReadonlyMap<string, WorkspaceMember>;
   readerId: string | undefined;
@@ -165,10 +158,7 @@ function MemberUsageSection({
   );
 
   return (
-    <SettingsSection
-      {...settingsSectionHead(SECTION.BILLING_MEMBERS)}
-      caption={WORDS.membersCaption(formatMonth(month))}
-    >
+    <SettingsSection {...settingsSectionHead(SECTION.BILLING_MEMBERS)}>
       {rows.length === 0 ? (
         <SettingsRow label={WORDS.MEMBERS_NONE}>
           {() => <SettingsRowValue>{dollarsOf(0)}</SettingsRowValue>}
@@ -206,12 +196,9 @@ function MemberUsageSection({
   );
 }
 
-function OwnUsageSection({ month, total }: { month: string; total: number }): React.JSX.Element {
+function OwnUsageSection({ total }: { total: number }): React.JSX.Element {
   return (
-    <SettingsSection
-      {...settingsSectionHead(SECTION.BILLING_OWN)}
-      caption={WORDS.ownCaption(formatMonth(month))}
-    >
+    <SettingsSection {...settingsSectionHead(SECTION.BILLING_OWN)}>
       <SettingsRow label={WORDS.OWN_CLOUD_AGENTS}>
         {() => (
           <SettingsRowValue>
@@ -276,12 +263,9 @@ function UsageMonthSections({
         onMonth={setMonth}
       />
       {manages ? (
-        <MemberUsageSection month={answer.month} totals={totals} byId={byId} readerId={readerId} />
+        <MemberUsageSection totals={totals} byId={byId} readerId={readerId} />
       ) : (
-        <OwnUsageSection
-          month={answer.month}
-          total={totals.reduce((sum, each) => sum + each.amountMicroUsd, 0)}
-        />
+        <OwnUsageSection total={totals.reduce((sum, each) => sum + each.amountMicroUsd, 0)} />
       )}
       <UsageBreakdownSections
         workspaceId={workspace.id}
@@ -344,7 +328,7 @@ function StatusSection({
     ? { tone: SETTINGS_ROW_STATE.ATTENTION, name: WORDS.BLOCKED, line: WORDS.BLOCKED_LINE }
     : status.setUp
       ? undefined
-      : { tone: SETTINGS_ROW_STATE.PLAIN, name: WORDS.NOT_SET_UP, line: WORDS.NOT_SET_UP_LINE };
+      : { tone: SETTINGS_ROW_STATE.PLAIN, name: WORDS.NOT_SET_UP, line: undefined };
 
   let setupSent = false;
 
@@ -369,7 +353,7 @@ function StatusSection({
         description={
           state === undefined ? undefined : (
             <SettingsRowStateLine state={state.tone}>
-              {state.name}. {state.line}
+              {state.line === undefined ? state.name : `${state.name}. ${state.line}`}
             </SettingsRowStateLine>
           )
         }

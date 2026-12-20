@@ -868,15 +868,7 @@ export function composeLocalAgents(
             }
 
             return wroteAll;
-          }).pipe(
-            Effect.catch(() =>
-              Effect.sync(() => {
-                report("a local agent's files could not be written");
-
-                return false;
-              }),
-            ),
-          );
+          });
 
         const restored = (
           agentId: string,

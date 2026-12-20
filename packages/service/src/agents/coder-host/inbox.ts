@@ -11,7 +11,9 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
+  inboxAttachmentOf,
   inboxSandboxPicturePaths,
+  unclosedPictureEmbeds,
   withoutSandboxPictures,
 } from "@repo/features/inbox-attachment-link";
 import {
@@ -152,7 +154,7 @@ export function askWords(words: string): string {
 
 export function pictureWords(kept: { readonly pdf: boolean }): string {
   return (
-    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id (the whole 36-character id, never a prefix), the attachment id of a picture in your own conversation (such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images), or a ${AGENT_TOOL.READ_TASK} picture address (copied in): ` +
+    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id (the whole 36-character id, never a prefix), the attachment id of a picture in your own conversation (such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images), or a ${AGENT_TOOL.READ_TASK} picture address (copied in; never an Inbox thread's file address): ` +
     `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4 video or WAV/MP3/M4A/AAC/Ogg audio ≤${MAX_VIDEO_MB} MB` +
     (kept.pdf ? `, or PDF ≤${MAX_PDF_MB} MB` : "") +
     `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} per message (adjacent items show side by side). ` +
@@ -455,6 +457,23 @@ const PICTURE_REFUSALS: SandboxImageRefusals = {
 };
 
 const KEPT_TOO_LARGE = `names a picture by id larger than ${MAX_PDF_MB} MB, or a video or a sound clip larger than ${MAX_VIDEO_MB} MB, the most a post holds; render it smaller, or record a shorter flow or clip:`;
+
+const MAX_UNCLOSED_NAMED = 3;
+
+const UNCLOSED_EMBED = String.raw`embed does not close, so readers would see its raw text; inside a caption, write a double quote as \" or use single quotes, such as "Typing \"merge\"" or "Typing 'merge'"`;
+
+export function unclosedEmbedRefusal(lead: string, body: string): string | undefined {
+  const embeds = unclosedPictureEmbeds(body, MAX_UNCLOSED_NAMED);
+  const [only] = embeds;
+
+  if (only === undefined) return undefined;
+
+  if (embeds.length === 1) {
+    return `${lead} a picture ${UNCLOSED_EMBED}: ${only}`;
+  }
+
+  return `${lead} a picture ${UNCLOSED_EMBED}; fix each such embed and call again:${embeds.map((embed) => `\n- ${embed}`).join("")}`;
+}
 
 const UNDRAWN_PDF =
   "names a PDF, which a chat message does not draw; draw a picture of it instead:";
@@ -859,6 +878,10 @@ export function bodyFiles(
     );
   }
 
+  const unclosed = unclosedEmbedRefusal(terms.lead, body);
+
+  if (unclosed !== undefined) return Effect.succeed(Result.fail(unclosed));
+
   return Effect.gen(function* () {
     const read: InboxBodyPicture[] = [];
     const failures: string[] = [];
@@ -912,6 +935,12 @@ function keptOptionUrl(
 > {
   const words = label === undefined ? {} : { label };
   const link = Result.succeed({ media: { type: INBOX_OPTION_MEDIA.LINK, url, ...words } });
+
+  if (inboxAttachmentOf(url) !== undefined) {
+    return Effect.succeed(
+      Result.fail(`${OPTION_MEDIA_REFUSED} ${KEPT_PICTURE_REFUSAL.NOT_A_PICTURE} ${url}`),
+    );
+  }
 
   if (descriptionAttachmentOf(url) === undefined) return Effect.succeed(link);
 

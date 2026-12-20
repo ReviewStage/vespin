@@ -408,10 +408,10 @@ const startupDiskCleaned = Effect.fnUntraced(function* (places: SmolvmPlaces) {
         .map((machine) => machine.name),
     );
 
-    yield* Effect.ignore(sweepSmolvmScratch(places.machines, { pausingVms }));
+    yield* sweepSmolvmScratch(places.machines, { pausingVms });
   }
 
-  yield* Effect.ignore(pruneSmolvmImageSeeds(places.machines));
+  yield* pruneSmolvmImageSeeds(places.machines);
 });
 
 const served = Effect.fnUntraced(function* (options: HostVmsOptions) {

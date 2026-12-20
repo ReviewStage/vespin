@@ -12,7 +12,12 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskBlockRequest, TaskStanding, TaskSummary } from "@repo/features/task-wire";
 import { RENAME_FAILED_NOTE, TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
+import {
+  placeOfCommentTarget,
+  placeOfTaskTarget,
+  TOOL_TARGET,
+  type ToolTarget,
+} from "@repo/features/tool-call-model";
 import { taskKey } from "@repo/features/workspace-key";
 import { INTRO } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -68,6 +73,7 @@ import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useNamedTask, useParentTask, useTaskListCollections } from "../task-list-collections.js";
 import { AgentCard, agentSubject } from "../tasks/agent-ref.js";
+import { AgentViewers } from "../tasks/agent-viewers.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
 import { startCloudDraft, useCloudBrowserTabs } from "../tasks/cloud-browser-tabs.js";
@@ -96,11 +102,11 @@ import type { TaskRelationsDoor } from "../tasks/task-relation-menu.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { TaskRepositoryDoor, TaskStandingDoor } from "../tasks/task-standing.js";
-import { MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
+import { isOverviewTab, MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use-agents.js";
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
-import { isOverviewTab, type MainTab } from "../tasks/use-main-tabs.js";
+import type { MainTab } from "../tasks/use-main-tabs.js";
 import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import { usePins } from "../tasks/use-pin-writes.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
@@ -524,6 +530,11 @@ function DescriptionDocument({
   const openMention = tasks.onShowMention;
   const revealed = tasks.sectionReveal;
   const { mainTabs, sidePanel, agents, agentThreads } = tasks;
+
+  const viewedAgent = phone
+    ? undefined
+    : followedAgent(mainTabs.tab, { shown: tasks.shown, covered: sidePanel.fullScreen });
+
   const backToOr = useBackToOr();
 
   const onPressTab = (pressed: TabPressed) =>
@@ -630,6 +641,8 @@ function DescriptionDocument({
         if (target.agent === undefined && target.task === taskId) return openOverview();
 
         return openPlace?.(placeOfTaskTarget(target));
+      case TOOL_TARGET.COMMENT:
+        return openPlace?.(placeOfCommentTarget(target));
     }
   };
 
@@ -1307,14 +1320,12 @@ function DescriptionDocument({
         },
       }}
       actions={
-        <>
-          <PlaceMore
-            thing={PHONE_THING[pane]}
-            shown={tasks.shown}
-            groups={(opener) => [...phoneFindGroups(), ...shownGroups(opener)]}
-            ends={() => (pane === TASK_PANE.OVERVIEW ? descriptionMenu : undefined)}
-          />
-        </>
+        <PlaceMore
+          thing={PHONE_THING[pane]}
+          shown={tasks.shown}
+          groups={(opener) => [...phoneFindGroups(), ...shownGroups(opener)]}
+          ends={() => (pane === TASK_PANE.OVERVIEW ? descriptionMenu : undefined)}
+        />
       }
     />
   ) : null;
@@ -1383,6 +1394,9 @@ function DescriptionDocument({
                         shown={tasks.shown}
                         actions={
                           <>
+                            {viewedAgent === undefined ? null : (
+                              <AgentViewers agentId={viewedAgent} />
+                            )}
                             {rename.refused || barRename.refused ? (
                               <ErrorState
                                 placement={ERROR_STATE_PLACEMENT.TOOLBAR}

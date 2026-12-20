@@ -56,6 +56,10 @@ const PROFILE_FEATURE = {
     surface: "Inbox manager chat (top)",
     entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
   },
+  [RUN_PROFILE.INBOX_MANAGER_ASKED]: {
+    surface: "Inbox manager chat (asked)",
+    entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
+  },
   [RUN_PROFILE.INBOX_ASKS]: {
     surface: "Inbox asks",
     entry: "packages/panel/src/tasks/inbox-ask-controls.tsx",
@@ -67,6 +71,10 @@ const PROFILE_FEATURE = {
   [RUN_PROFILE.INBOX_PRIORITY]: {
     surface: "Inbox priority",
     entry: "packages/panel/src/tasks/inbox-priority.tsx",
+  },
+  [RUN_PROFILE.DEMO]: {
+    surface: "Public demo",
+    entry: "packages/panel/src/demo-banner.tsx",
   },
   [RUN_PROFILE.PERSON]: {
     surface: "Person profile",
@@ -123,6 +131,10 @@ const PROFILE_FEATURE = {
   [RUN_PROFILE.SETTINGS_PREFERENCES]: {
     surface: "Settings: Preferences",
     entry: "packages/panel/src/settings/preferences-page.tsx",
+  },
+  [RUN_PROFILE.SETTINGS_GIT]: {
+    surface: "Settings: Git",
+    entry: "packages/panel/src/settings/git-page.tsx",
   },
   [RUN_PROFILE.SETTINGS_WORKSPACE]: {
     surface: "Settings: Workspace",

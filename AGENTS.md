@@ -12,6 +12,7 @@ working through a task with coding agents.
 | `./scripts/check.sh` | Every portable check: for a release, a broad refactor, or on request |
 | `./scripts/run.sh` | Run the desktop app against live sessions (`--fixture smoke`, `--keep-running`, `--instance <name>`, `--preview`) |
 | `pnpm see <profile>` | Drive the web fixture in a sandbox or Mac (`--list`, `--stage`, `--step`, `--video`) and write PNG, a11y, and console output under `artifacts/see/` |
+| `pnpm test:e2e` | Run the Playwright web user-journey tests in Chromium against seeded fixtures |
 | `./scripts/evidence.sh` | Write the fixture PNG under `artifacts/` |
 | `pnpm release:macos` | Local signed, notarized DMG, zip, and update manifest |
 | `pnpm lint:fix` | Formatting and safe lint fixes |
@@ -81,9 +82,12 @@ never hand-build one. A missing control or variant is added there.
   user content or secrets wrapped in `@repo/ui`'s `ReplayPrivate` (inherited
   across shadow roots). Wrap any new surface showing user content or secrets
   in `ReplayPrivate`.
-- The iOS app's replay (`apps/mobile/src/crash-reports.ts`) masks everything.
-- PR media goes only to the `pr-assets` branch and shows only fixture or test
-  data: never a transcript, customer data, a credential, or a member's screen.
+- The iOS app's replay (`apps/mobile/src/session-replay.ts`) masks all text
+  and media by default and unmasks only native tab-bar labels; inputs and
+  secrets also wear `@repo/ui-native`'s `ReplayPrivate` or `replayPrivate()`.
+- PR media goes to the public Vercel Blob store for a public repository and to
+  the `pr-assets` branch for a private one, and shows only fixture or test data:
+  never a transcript, customer data, a credential, or a member's screen.
 - Never add to this file (`AGENTS.md`, which `CLAUDE.md` links to) unless the
   user explicitly approved the addition. Keep entries in AGENTS.md and
   PRIVACY.md to 1–2 plain sentences by category or invariant — never

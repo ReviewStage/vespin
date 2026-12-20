@@ -254,8 +254,6 @@ export const PRODUCT_ACCOUNT_ACTION = {
 export type ProductAccountAction =
   (typeof PRODUCT_ACCOUNT_ACTION)[keyof typeof PRODUCT_ACCOUNT_ACTION];
 
-export const ProductAccountActionSchema = Schema.Literals(Object.values(PRODUCT_ACCOUNT_ACTION));
-
 export const PRODUCT_UPDATE_ACTION = {
   CHECK: "check",
   INSTALL: "install",
@@ -305,6 +303,7 @@ export const PRODUCT_SETTINGS_VIEW = {
   CLOUD_SETUP: "cloud_setup",
   ACCOUNT: "account",
   PREFERENCES: "preferences",
+  GIT: "git",
   NOTIFICATIONS: "notifications",
   THIS_MAC: "this_mac",
   EXPERIMENTAL: "experimental",
@@ -375,8 +374,6 @@ export const PRODUCT_SETTING_VALUE = {
 export type ProductSettingValue =
   (typeof PRODUCT_SETTING_VALUE)[keyof typeof PRODUCT_SETTING_VALUE];
 
-export const ProductSettingValueSchema = Schema.Literals(Object.values(PRODUCT_SETTING_VALUE));
-
 export const PRODUCT_EXPERIMENT = {
   BROWSER: "browser",
   CHAT: "chat",
@@ -412,6 +409,7 @@ export const PRODUCT_EXPERIMENT = {
   SANDBOX_INSTABOX: "sandbox-instabox",
   INBOX_MAIL_VIEW: "inbox-mail-view",
   TIPS: "tips",
+  CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",
@@ -1035,7 +1033,7 @@ export const PRODUCT_PAGE_VERSION = {
   NEWEST: "newest",
 } as const;
 
-export type ProductPageVersion = (typeof PRODUCT_PAGE_VERSION)[keyof typeof PRODUCT_PAGE_VERSION];
+type ProductPageVersion = (typeof PRODUCT_PAGE_VERSION)[keyof typeof PRODUCT_PAGE_VERSION];
 
 export const PRODUCT_HEADING_FROM = {
   ROW: "row",

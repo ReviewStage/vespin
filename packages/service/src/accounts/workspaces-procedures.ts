@@ -126,7 +126,7 @@ export function workspacesProcedures(seams: WorkspacesProcedureSeams) {
       return { workspace: yield* answeredWorkspace(userId, workspace.id) };
     }),
     setPullRequestFooter: account.setPullRequestFooter.effect(function* ({ context, input }) {
-      return yield* workspacePullRequestFooterSet(context.userId, input.workspaceId, input.on);
+      return yield* workspacePullRequestFooterSet(context.userId, input.workspaceId);
     }),
   };
 }

@@ -51,6 +51,7 @@ import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
+import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { failedUnderMark } from "../state-glyph.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -78,7 +79,7 @@ import { type MenuEntry, rowMenu } from "./action-menu.js";
 import { agentRowMenuGroups, FACE_IN, rowDoors, useAgentActions } from "./agent-actions.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
-import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./sidebar-sections.js";
+import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./section-dialogs.js";
 import { useFocusedRowKeys } from "./task-actions.js";
 import { SIDEBAR_ROW_TIME } from "./task-card.js";
 import { WaitingCount } from "./task-row-parts.js";
@@ -244,6 +245,7 @@ export function AgentListRow({
 
   const { face } = actions;
   const [startingAgent, setStartingAgent] = useState(false);
+  const demo = useInDemo();
 
   const startsAgents: ManagerOfAgent | undefined =
     look === AGENT_ROW_LOOK.SIDEBAR && isManager(agent) && agent.workspaceId !== undefined
@@ -407,7 +409,7 @@ export function AgentListRow({
                   icon={<PlusIcon />}
                   label={MANAGER_AGENT_WORDS.NEW(name)}
                   size={BUTTON_SIZE.COMPACT}
-                  onClick={() => setStartingAgent(true)}
+                  onClick={() => (demo ? inviteFromDemo() : setStartingAgent(true))}
                 />
               </Tooltip>
             )

@@ -11,13 +11,17 @@ import { describe, expect } from "vitest";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 describe("the stored tool set", () => {
-  it.effect("keeps a retired add_suggestion call in a stored transcript", () =>
+  it.effect.each([
+    [RETIRED_TOOL.ADD_SUGGESTION, { label: "Fix the refresh" }],
+    [RETIRED_TOOL.CREATE_AUTOMATION, { name: "Weekly check" }],
+    [RETIRED_TOOL.UPDATE_AUTOMATION, { automationId: "automation_1", name: "Monthly check" }],
+  ] as const)("keeps a retired %s call in a stored transcript", ([tool, input]) =>
     Effect.gen(function* () {
       const part = {
-        type: `tool-${RETIRED_TOOL.ADD_SUGGESTION}`,
+        type: `tool-${tool}`,
         toolCallId: "call_1",
         state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
-        input: { label: "Fix the refresh" },
+        input,
         output: { added: true },
       };
 

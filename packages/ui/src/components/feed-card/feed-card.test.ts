@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import { TASK_STATUS } from "@repo/features/task-wire";
 import { act, createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -34,7 +33,7 @@ function HandledCard(): React.JSX.Element {
     createElement(FeedCard, {
       place: "Release manager",
       onOpenPlace: () => setOpened((count) => count + 1),
-      standing: { status: TASK_STATUS.DONE, label: SETTLED, settled: SETTLED },
+      settled: SETTLED,
       fold: { open, onToggle: () => setOpen((was) => !was) },
       children: THREAD,
     }),

@@ -134,7 +134,8 @@ data: never a real screen, transcript, customer, or credential.
   email address outside the reserved `example.com` domains, an unknown
   `@mention`, or a link outside Stage's and Vespin's own.
 
-The production web build swaps `tasks-fixture-loader.ts` for
-`tasks-fixture-loader-left-out.ts`, and the build fails if any `lived-in-*`
+The production web build swaps `lived-in-fixture.ts` for
+`tasks-lived-in-left-out.ts`, keeping the loader the public `/demo` runs on,
+and the build fails if any `lived-in-*`
 module ends up in its output. Desktop builds, release builds included, keep the
 fixture so the demo runs in the real app.

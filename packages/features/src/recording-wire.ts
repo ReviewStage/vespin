@@ -210,9 +210,12 @@ export interface PairedRecordingMarks {
   readonly groups: readonly PairedRecordingGroup[];
 }
 
-type ChapterMark = Extract<RecordingMark, { readonly kind: typeof RECORDING_MARK_KIND.CHAPTER }>;
+export type ChapterMark = Extract<
+  RecordingMark,
+  { readonly kind: typeof RECORDING_MARK_KIND.CHAPTER }
+>;
 
-type StepMark = Extract<RecordingMark, { readonly kind: typeof RECORDING_MARK_KIND.STEP }>;
+export type StepMark = Extract<RecordingMark, { readonly kind: typeof RECORDING_MARK_KIND.STEP }>;
 
 function normalizedStepText(text: string): string {
   return text.replace(/\s+/gu, " ").trim().toLowerCase();

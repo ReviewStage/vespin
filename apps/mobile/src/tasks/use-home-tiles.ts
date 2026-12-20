@@ -5,6 +5,7 @@ import { HOME_TILE, type HomeTile, homeTiles } from "@repo/features/home-groups-
 import { IOS_CATCH_UP_ROUTE, iosRouteOnTab } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { LIST_READ } from "@repo/features/list-read-model";
+import { UNSENT_SEND_KIND } from "@repo/features/unsent-sends";
 import { openTaskCount } from "@repo/host/open-task-count";
 import { GLYPH, type HomeTileShown } from "@repo/ui-native";
 import { useRouter } from "expo-router";
@@ -18,8 +19,8 @@ import {
   useWorkspaceUnsentSends,
 } from "../drafts/use-drafts-sent.js";
 import { useTaskListCollections } from "../host/host-provider.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useCatchUpCount } from "../inbox/use-inbox-feed.js";
+import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 import { SPLIT_TAB } from "../split-route.js";
 import { useOwnTab } from "../tab-route.js";
 import { useListRead } from "./use-list-read.js";
@@ -87,11 +88,15 @@ function useOpenTaskCount(workspaceId: string | undefined): number {
 export function useHomeTiles(workspaceId: string | undefined): readonly HomeTileShown[] {
   const router = useRouter();
   const own = useOwnTab();
-  const activityShown = useInboxShown();
   const catchUp = useCatchUpCount();
   const automations = useWorkspaceAutomations(workspaceId).rows;
   const drafts = useWorkspaceDraftsCount(workspaceId);
-  const inboxItems = useDraftsSentInboxItems();
+
+  const unsentInbox = useUnsentSends().all.some(
+    (send) => send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE,
+  );
+
+  const inboxItems = useDraftsSentInboxItems(unsentInbox);
   const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems);
   const tasksRead = useListRead();
 
@@ -102,19 +107,17 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
       router.push(own === undefined ? iosRouteOnTab(route, undefined) : `/(${own})${route}`);
 
     return {
-      catchUp: activityShown
-        ? () =>
-            router.push(
-              own === undefined
-                ? iosRouteOnTab(IOS_CATCH_UP_ROUTE, undefined)
-                : `/(${own})${IOS_CATCH_UP_ROUTE}`,
-            )
-        : undefined,
+      catchUp: () =>
+        router.push(
+          own === undefined
+            ? iosRouteOnTab(IOS_CATCH_UP_ROUTE, undefined)
+            : `/(${own})${IOS_CATCH_UP_ROUTE}`,
+        ),
       drafts: () => pushOnOwn(DRAFTS_ROUTE),
       automations: () => pushOnOwn(AUTOMATIONS_ROUTE),
       tasks: () => pushOnOwn(SPLIT_TAB.TASKS),
     };
-  }, [router, own, activityShown]);
+  }, [router, own]);
 
   return useMemo(() => {
     const openTasks = tasksRead === LIST_READ.READING ? undefined : openCount;

@@ -91,7 +91,8 @@ menu's own path (`updateTask`, as `src/tasks/tasks-procedures.ts`'s PATCH runs i
 for that starter, never archiving the task the agent works on, stopping no
 agent, as the menu's archive stops none, and recording no reason, since a
 task's archive keeps only when it stands from; `list_automations`,
-`create_automation`, `update_automation`, `delete_automation`, and
+`save_automation` (with `create_automation` and `update_automation` still
+served as unlisted aliases), `delete_automation`, and
 `run_automation`
 (`src/agents/automation-tools.ts`), which list the workspace's automations
 the starter may read, or read one whole with its newest runs, and make,

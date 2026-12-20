@@ -19,6 +19,7 @@ export const memory = pgTable(
     managerId: uuid("manager_id").references(() => agentTable.id, { onDelete: "cascade" }),
     createdAt: timestamptz("created_at").notNull(),
     updatedAt: timestamptz("updated_at").notNull(),
+    pinnedAt: timestamptz("pinned_at"),
   },
   (table) => [
     index("memory_organization_updated").on(table.organizationId, table.updatedAt),

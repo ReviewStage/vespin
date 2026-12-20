@@ -145,7 +145,7 @@ import {
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
-import { runCreateOrProposeAutomation } from "./automation-tools.js";
+import { runSaveOrProposeAutomation } from "./automation-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { runCreateOrProposeManager } from "./coder-host/manager-create.js";
@@ -990,6 +990,47 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
+    "approving a change card for a setting Vespin no longer has is refused and leaves the card open",
+    () =>
+      Effect.gen(function* () {
+        const { owner, post, read, message } = yield* openInbox();
+
+        const asked = yield* post({
+          key: "pull-request-footer",
+          title: "Turn off the pull request footer",
+          body: "Stop adding the Vespin footer to pull requests.",
+          ask: {
+            type: INBOX_ASK.SETUP,
+            card: SETUP_CARD.CONFIRM,
+            key: "workspace-pull-requests",
+            title: "Say where an agent's work started",
+            change: { from: "on", to: "off" },
+          },
+          needsReply: false,
+        });
+
+        assert.ok(Result.isSuccess(asked));
+        const itemId = asked.success.id;
+
+        const approved = yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: {
+            ask: Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id,
+            reply: INBOX_REPLY.APPROVED,
+          },
+        });
+
+        const page = yield* read();
+
+        expect([approved.status, page.items.find((each) => each.id === itemId)?.status]).toEqual([
+          HOSTED_HTTP_STATUS.BAD_REQUEST,
+          INBOX_STATUS.OPEN,
+        ]);
+      }),
+  );
+
+  it.effect(
     "a proposal card's Create makes the automation it proposes but refuses a webhook's, and a Manager created from the editor settles its card",
     () =>
       Effect.gen(function* () {
@@ -1196,6 +1237,41 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           },
         );
       }),
+  );
+
+  it.effect("a Manager's chat ask reads back the chat thread it was asked in", () =>
+    Effect.gen(function* () {
+      const asked = yield* askedOnManagerChat(fakeAgentSessions());
+      const { owner, agent, post, read } = asked;
+
+      yield* writeManagerChatMessage(owner, {
+        agentId: agent.id,
+        id: "b2c3d4e5",
+        clientKey: randomUUID(),
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        authorUserId: null,
+        authorName: "Chief of Staff",
+        text: "One more thing on the icon.",
+        attachments: [],
+        inReplyTo: "a1b2c3d4",
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        now: new Date(yield* Clock.currentTimeMillis),
+      });
+
+      const inThread = yield* post({ ...APP_ICON_ASK, key: "b2c3d4e5", title: "Dark mode too?" });
+
+      assert.ok(Result.isSuccess(inThread));
+      const items = (yield* read()).items;
+
+      assert.deepEqual(
+        [asked.item.id, inThread.success.id].map(
+          (id) => items.find((each) => each.id === id)?.chatThread,
+        ),
+        ["a1b2c3d4", "a1b2c3d4"],
+      );
+    }),
   );
 
   it.effect(
@@ -1756,7 +1832,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       assert.deepEqual(readSetup(set).setup, {
         kind: SETUP_RESULT.DONE,
         key: "soundWhen",
-        title: "Play a sound",
+        title: "Sounds",
         change: { from: SOUND_WHEN.OFF, to: SOUND_WHEN.ALWAYS },
       });
       assert.equal(yield* settingNow("soundWhen"), SOUND_WHEN.ALWAYS);
@@ -1960,7 +2036,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const propose = (input: WireBoundaryInput) =>
           run(
-            runCreateOrProposeAutomation(
+            runSaveOrProposeAutomation(
               { ...managerCall(manager), clientKey: randomUUID() },
               unparsedWire(input),
               () => assert.fail("the sandbox was opened"),

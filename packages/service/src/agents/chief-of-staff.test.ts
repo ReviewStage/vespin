@@ -9,6 +9,7 @@ import { saveProviderKey, setProviderKeyStatus } from "@repo/database/models/pro
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
+import { BUILT_IN_AUTOMATION } from "@repo/features/automation-presets";
 import { AUTOMATION_ACTION, AUTOMATION_TARGET } from "@repo/features/automation-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -200,12 +201,18 @@ it("serves the live weekday check-in prompt to existing Chiefs of Staff while ke
   ].join("\n");
 
   const fromOriginal = resolvedChiefOfStaffCheckInPrompt(
-    { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: original } },
+    {
+      preset: BUILT_IN_AUTOMATION.CHIEF_OF_STAFF_CHECK_IN,
+      action: { kind: AUTOMATION_ACTION.AGENT, prompt: original },
+    },
     { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
   );
 
   const fromRanking = resolvedChiefOfStaffCheckInPrompt(
-    { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: withRanking } },
+    {
+      preset: BUILT_IN_AUTOMATION.CHIEF_OF_STAFF_CHECK_IN,
+      action: { kind: AUTOMATION_ACTION.AGENT, prompt: withRanking },
+    },
     { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
   );
 
@@ -218,14 +225,20 @@ it("serves the live weekday check-in prompt to existing Chiefs of Staff while ke
 
   expect(
     resolvedChiefOfStaffCheckInPrompt(
-      { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: custom } },
+      {
+        preset: BUILT_IN_AUTOMATION.CHIEF_OF_STAFF_CHECK_IN,
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: custom },
+      },
       { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
     ),
   ).toBe(custom);
 
   expect(
     resolvedChiefOfStaffCheckInPrompt(
-      { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: withRanking } },
+      {
+        preset: BUILT_IN_AUTOMATION.CHIEF_OF_STAFF_CHECK_IN,
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: withRanking },
+      },
       { managerRole: null },
     ),
   ).toBe(withRanking);

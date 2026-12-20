@@ -17,8 +17,13 @@ npx mint dev
 The logos and favicon are copies of `packages/brand`'s artwork; its
 `README.md` lists the commands that refresh them.
 
-Screenshots go in `images/` and are taken the way the changelog's are
-(`.agents/skills/changelog-screenshots`).
+Take screenshots the way the changelog's are
+(`.agents/skills/changelog-screenshots`) and upload new ones to the public
+`vespin-public-assets` Vercel Blob store with
+`pnpm assets:upload --prefix docs <files...>` (pull
+`PUBLIC_ASSETS_READ_WRITE_TOKEN` with `vercel env pull --environment=development`)
+instead of committing new PNGs under `images/`. Leave existing historical files
+in `images/` in place.
 
 ## Style
 
@@ -72,7 +77,7 @@ can't find it in the code, leave it out.
 - A path through Settings uses `›`: **Settings › Workspace**.
 - Keys go in `<kbd>`, one chord per element, with the Mac's glyphs as
   `apps/docs/shortcuts.mdx` prints them: <kbd>⇧⌘I</kbd>, a range as
-  <kbd>1</kbd>–<kbd>9</kbd>. Give the browser's chord where it differs:
+  <kbd>1</kbd> to <kbd>9</kbd>. Give the browser's chord where it differs:
   <kbd>⌘N</kbd> (<kbd>⌥⌘N</kbd> in a browser).
 - Code, commands, file names, and literal values go in backticks.
 
@@ -102,7 +107,7 @@ What it says now, which tells the reader what happens and what they do:
 > sandboxes and open pull requests. When an agent needs a decision, a to-do,
 > or your review, it posts a thread to your Inbox, and you answer it there.
 
-From the first draft of `quickstart.mdx`, a step that described the screen:
+From an early draft of the docs, a step that described the screen:
 
 > **Watch the agent work.** The task opens on its agent's tab, which shows
 > each step the agent takes.

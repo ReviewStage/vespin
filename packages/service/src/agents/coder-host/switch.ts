@@ -46,9 +46,10 @@ import { logStoreFailureAmong } from "../../http/store-failure.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { runsInSandbox } from "../machine/in-sandbox.js";
 import {
+  AgentApiKeyUnreadable,
   AgentCredentialMissing,
-  agentRuntimeChoice,
   deviceHarnessRefusal,
+  placedRuntimeChoice,
 } from "./agent-runtime-choice.js";
 import { harnessOf } from "./native-runtime.js";
 import { harnessTakesMode, permissionModeOf } from "./permission-mode.js";
@@ -260,10 +261,19 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
     if (lacks !== undefined)
       return yield* refused(SERVER_SWITCH_REFUSAL.MAC, localAgentRefused(lacks));
   } else {
-    const paid = yield* Effect.result(agentRuntimeChoice(agent.userId, choice.model));
+    const paid = yield* Effect.result(
+      placedRuntimeChoice(agent.userId, choice.model, undefined, agent),
+    );
 
     if (Result.isFailure(paid)) {
       const failure = paid.failure;
+
+      if (failure instanceof AgentApiKeyUnreadable) {
+        return yield* refused(
+          SERVER_SWITCH_REFUSAL.NO_PAYER,
+          HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE,
+        );
+      }
 
       if (!(failure instanceof AgentCredentialMissing)) {
         return yield* hostedStoreOrUnavailable(Effect.fail(failure));

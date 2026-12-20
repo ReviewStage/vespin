@@ -13,7 +13,8 @@ import {
   UNREAD_TAB_NAMES,
   untitledStripTab,
 } from "./tasks/strip-tab-kinds.js";
-import { isOverviewTab, type MainTab } from "./tasks/use-main-tabs.js";
+import { isOverviewTab } from "./tasks/task-tab-model.js";
+import type { MainTab } from "./tasks/use-main-tabs.js";
 import type { SidePanelTab } from "./tasks/use-side-panel.js";
 import type { TasksControl } from "./tasks/use-tasks-tab.js";
 import type { RoutedViews } from "./workspace-routes.js";

@@ -821,7 +821,7 @@ export const slackAgentThreadSync = defineSyncTable(slackAgentThread, {
   logKey: [slackAgentThread.agentId, slackAgentThread.chatRoot],
 });
 
-export const slackChannelRepositorySync = defineSyncTable(slackChannelRepository, {
+const slackChannelRepositorySync = defineSyncTable(slackChannelRepository, {
   topics: [{ kind: TOPIC.WORKSPACE_INTEGRATIONS, column: slackChannelRepository.organizationId }],
 });
 
@@ -893,7 +893,7 @@ export const agentDelegationSync = defineSyncTable(agentDelegationTable, {
   ],
 });
 
-export const workspacePreferenceSync = defineSyncTable(workspacePreference, {
+const workspacePreferenceSync = defineSyncTable(workspacePreference, {
   topics: [{ kind: TOPIC.WORKSPACE, column: workspacePreference.organizationId }],
   log: LOG.EVERY,
 });

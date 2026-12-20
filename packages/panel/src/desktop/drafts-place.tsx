@@ -40,7 +40,6 @@ import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
-import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useSignedInAccountId } from "../settings/slack-config-token.js";
@@ -56,7 +55,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { DraftCard, SentCard } from "./draft-cards.js";
 import { PhoneHead } from "./phone-head.js";
-import { findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
+import { draftItemOf, findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
 
 const WORDS = DRAFTS_SENT_WORDS;
 
@@ -313,11 +312,7 @@ function DraftsList({
         <DraftCard
           key={JSON.stringify(draft.place)}
           draft={draft}
-          item={
-            draft.place.kind === DRAFT_PLACE.INBOX
-              ? findInboxItem(inboxItems, draft.place)
-              : undefined
-          }
+          item={draftItemOf(inboxItems, draft.place)}
           onEdit={() => edit(draft)}
           onOpenAgent={() => openPlace?.(agentPlace(draft.place.agentId, draft.place.taskId))}
         />
@@ -334,7 +329,6 @@ function SentList({
   tasks: TasksControl;
 }): React.JSX.Element {
   const openPlace = useOpenPlace();
-  const inboxOn = useInboxOn();
   const { agents } = useTaskListCollections();
 
   const open = (sent: SentRow) => {
@@ -362,7 +356,7 @@ function SentList({
       return;
     }
 
-    openPlace?.(sentDestination(sent, inboxOn, manager));
+    openPlace?.(sentDestination(sent, manager));
   };
 
   return (
@@ -375,7 +369,7 @@ function SentList({
           <SentCard
             key={sent.id}
             sent={sent}
-            link={sentDestination(sent, inboxOn, manager)}
+            link={sentDestination(sent, manager)}
             onOpen={() => open(sent)}
             onOpenAgent={() => openPlace?.(agentPlace(sent.agentId, sent.taskId))}
           />

@@ -12,7 +12,12 @@ import {
 import { INBOX_BOUNDS, INBOX_TOOL } from "./inbox-wire.js";
 import { SENTRY_TRIGGER_EVENT, TRIGGER_PROVIDER } from "./trigger-catalog.js";
 
-export { AUTOMATION_PRESET, type AutomationPresetName } from "./automation-preset-name.js";
+export {
+  AUTOMATION_PRESET,
+  type AutomationPresetName,
+  BUILT_IN_AUTOMATION,
+  type StoredAutomationPreset,
+} from "./automation-preset-name.js";
 
 type AutomationPresetTrigger =
   | { readonly kind: typeof AUTOMATION_TRIGGER.SCHEDULE; readonly cron: string }

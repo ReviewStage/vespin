@@ -30,18 +30,14 @@ export interface ComposerFieldInsets {
 }
 
 export function composerFieldInsets({
-  page,
   pill,
   apart,
   leads,
 }: {
-  readonly page: boolean;
   readonly pill: boolean;
   readonly apart: boolean;
   readonly leads: boolean;
 }): ComposerFieldInsets {
-  if (page) return { top: 0, bottom: 0, leading: 0, trailing: 0 };
-
   const inline = pill && !apart;
 
   return {

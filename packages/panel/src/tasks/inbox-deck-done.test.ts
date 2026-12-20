@@ -7,7 +7,7 @@ import {
   type InboxDeck,
 } from "@repo/features/inbox-deck-model";
 import { type InboxFields, type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
-import { inboxFeedEntries } from "@repo/features/inbox-feed-model";
+import { FEED_ENTRY, inboxFeedEntries } from "@repo/features/inbox-feed-model";
 import type { InboxAgentHolder, InboxAnyHolder } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -16,9 +16,11 @@ import {
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
 } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { expect, test } from "vitest";
-import { finishDeckCard } from "./inbox-deck-done.js";
+import { deckCardLater, finishDeckCard, laterDeckCard } from "./inbox-deck-done.js";
 import type { FeedActs } from "./inbox-feed.js";
+import type { MessageLater } from "./message-later.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
 
 const NOW = 1_000;
@@ -115,4 +117,107 @@ test("a refused close puts the card back on the deck", () => {
   for (const { onRefused } of resolving) onRefused?.();
 
   expect(remaining()).toEqual(["ask"]);
+});
+
+test("Later on a card sets its open ask aside and takes the card off the deck", () => {
+  const cards = cardsOf([OPEN_ASK]);
+  let deck: InboxDeck = deckView(EMPTY_INBOX_DECK, cards, DECK_START, NOW).deck;
+  const card = deckView(deck, cards, DECK_START, NOW).current;
+  const put: { readonly itemId: string; readonly until: number | null }[] = [];
+
+  if (card === undefined) throw new Error("the open ask was not dealt");
+
+  const laterOf = (itemId: string): MessageLater => ({
+    held: false,
+    at: undefined,
+    onLater: (until) => put.push({ itemId, until }),
+    onRemove: unasked,
+    mark: undefined,
+  });
+
+  const later = deckCardLater(card, {
+    itemLaters: (item) => laterOf(item.id),
+    messageLaters: unasked,
+  });
+
+  if (later === undefined) throw new Error("the card offered no Later");
+
+  laterDeckCard(card, later, (change) => {
+    deck = change(deck);
+  });
+
+  expect(put).toEqual([{ itemId: "ask", until: null }]);
+  expect(deckView(deck, cards, DECK_START, NOW).remaining).toEqual([]);
+});
+
+test("Later on a Manager thread sets aside its open ask, not a newer closed one", () => {
+  const closed: InboxRow = {
+    ...OPEN_ASK,
+    id: "closed",
+    key: "closed",
+    status: INBOX_STATUS.CLOSED,
+  };
+
+  const card: DeckCard<InboxAnyHolder, InboxRow> = {
+    kind: FEED_ENTRY.MANAGER_THREAD,
+    key: "manager-thread",
+    activityAt: 20,
+    unread: false,
+    due: false,
+    thread: {
+      agentId: "manager",
+      rootId: "root",
+      rootSeq: 1,
+      latestSeq: 1,
+      replyCount: 0,
+      managerTitle: "Release manager",
+      managerFace: null,
+      lastActivityAt: 20,
+      doneThrough: null,
+      unread: false,
+      readThrough: null,
+      markedUnread: false,
+      remindAt: null,
+      remindThrough: null,
+      root: {
+        id: "root",
+        agentId: "manager",
+        seq: 1,
+        clientKey: "root",
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        authorUserId: null,
+        authorName: "Release manager",
+        text: "Two asks.",
+        attachments: [],
+        threadRoot: null,
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        createdAt: 1,
+        editedAt: null,
+      },
+      replies: [],
+      askedEarlier: [],
+    },
+    asks: [
+      { holder: HOLDER, item: OPEN_ASK },
+      { holder: HOLDER, item: closed },
+    ],
+    dueAsks: [],
+  };
+
+  const put: string[] = [];
+
+  deckCardLater(card, {
+    itemLaters: (item) => ({
+      held: false,
+      at: undefined,
+      onLater: () => put.push(item.id),
+      onRemove: unasked,
+      mark: undefined,
+    }),
+    messageLaters: unasked,
+  })?.onLater(null);
+
+  expect(put).toEqual(["ask"]);
 });

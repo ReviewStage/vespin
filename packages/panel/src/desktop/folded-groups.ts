@@ -121,8 +121,13 @@ interface FoldChoices {
   readonly openedManagers: DeviceFold<readonly string[]>;
 }
 
-export function useFoldedGroups(staged: boolean): FoldedGroups {
+export function useFoldedGroups(staged: boolean, openedFirst?: string): FoldedGroups {
   const KEY = VIEW_CHOICE_KEY;
+
+  const firstOpened = useMemo(
+    (): readonly string[] => (openedFirst === undefined ? NONE : [openedFirst]),
+    [openedFirst],
+  );
 
   const choices: FoldChoices = {
     groups: useDeviceFold(KEY.SIDEBAR_FOLDED_GROUPS, KEPT.FOLDED_GROUPS, NONE, staged),
@@ -132,7 +137,12 @@ export function useFoldedGroups(staged: boolean): FoldedGroups {
     managers: useDeviceFold(KEY.SIDEBAR_MANAGERS_FOLDED, KEPT.MANAGERS_FOLDED, false, staged),
     sections: useDeviceFold(KEY.SIDEBAR_FOLDED_SECTIONS, KEPT.FOLDED_SECTIONS, NONE, staged),
     opened: useDeviceFold(KEY.SIDEBAR_OPENED_TASKS, KEPT.OPENED_TASKS, NONE, staged),
-    openedManagers: useDeviceFold(KEY.SIDEBAR_OPENED_MANAGERS, KEPT.OPENED_MANAGERS, NONE, staged),
+    openedManagers: useDeviceFold(
+      KEY.SIDEBAR_OPENED_MANAGERS,
+      KEPT.OPENED_MANAGERS,
+      firstOpened,
+      staged,
+    ),
   };
 
   const press = useSteadyDoor((pressed: (folds: FoldChoices) => void) => pressed(choices));

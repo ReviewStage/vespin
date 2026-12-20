@@ -95,7 +95,7 @@ curl -fsSL https://vespin.dev/install.sh | sh
 
 Then sign in, connect an agent plan or API key and GitHub, and ask your Chief
 of Staff for a change. See [Install](https://vespin.dev/docs/install) and
-[Your first task](https://vespin.dev/docs/quickstart).
+[Managers](https://vespin.dev/docs/managers).
 
 ## Contributing
 

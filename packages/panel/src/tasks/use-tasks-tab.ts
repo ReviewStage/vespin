@@ -8,6 +8,7 @@ import {
   LINK_DESTINATION,
   type LinkDestination,
   type NumberedAddress,
+  pageOfPlace,
   type ReadLink,
   taskLinkStep,
   taskNumberOf,
@@ -126,7 +127,8 @@ import {
 import type { SectionReveal } from "./description-body.js";
 import type { RevisionSource } from "./description-history-model.js";
 import type { ItemMessagePlace, MessageReveal } from "./message-links.js";
-import { askPageSection } from "./page-section-ask.js";
+import { askPageComment, askPageSection, askPictureComment } from "./page-section-ask.js";
+import { DRAWN_KINDS } from "./side-panel-tab-kinds.js";
 import {
   stripTabClosesIdle,
   stripTabDrawsAgain,
@@ -149,7 +151,7 @@ import {
   type RepositoryMenuAsk,
   useTaskMenus,
 } from "./task-repository-menus.js";
-import { MAIN_TAB, SIDE_PANEL_TAB } from "./task-tab-model.js";
+import { isOverviewTab, MAIN_TAB, SIDE_PANEL_TAB } from "./task-tab-model.js";
 import { loadedTasksFixture } from "./tasks-fixture-loader.js";
 import type { ThreadAsked, ThreadReveal } from "./thread-reveal.js";
 import { useAgentPullRequestAddress } from "./use-agent-pull-request.js";
@@ -164,13 +166,12 @@ import { useHistoryOpenSpan, useHistoryRows } from "./use-history-rows.js";
 import { useIdleTabs } from "./use-idle-tabs.js";
 import { useInboxWaitingTasks } from "./use-inbox-slices.js";
 import { useInboxTaskAgents } from "./use-inbox-task-agents.js";
-import { isOverviewTab, type MainTab, type MainTabsControl, useMainTabs } from "./use-main-tabs.js";
+import { type MainTab, type MainTabsControl, useMainTabs } from "./use-main-tabs.js";
 import { type NewTask, type NewTaskShown, useNewTask } from "./use-new-task.js";
 import { usePageLines } from "./use-page-lines.js";
 import { usePinWrites } from "./use-pin-writes.js";
 import { usePinnedTabTasks } from "./use-pinned-tab-tasks.js";
 import {
-  DRAWN_KINDS,
   type SidePanelControl,
   type SidePanelTab,
   type TaskHolds,
@@ -178,7 +179,7 @@ import {
 } from "./use-side-panel.js";
 import { useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
 import { useEndTerminalTab } from "./use-terminal-session.js";
-import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
+import { useWarmAgent, warmableAgent, warmSandbox } from "./use-warm-agent.js";
 import { listedAgentIn } from "./use-workspace-agents.js";
 import { sayRestored } from "./version-restored.js";
 
@@ -189,7 +190,7 @@ export type InboxChoice = (
   readonly opened?: true;
 };
 
-export interface InboxViewControl {
+interface InboxViewControl {
   readonly onClear: () => void;
   readonly single?: boolean;
   readonly onSingle?: (single: boolean) => void;
@@ -236,7 +237,13 @@ type OverviewPlace = Extract<
       | typeof LINK_DESTINATION.TASK
       | typeof LINK_DESTINATION.SECTION
       | typeof LINK_DESTINATION.COMMENT;
+    readonly taskId: string;
   }
+>;
+
+type TaskPagePlace = Extract<
+  LinkDestination,
+  { readonly kind: typeof LINK_DESTINATION.PAGE; readonly taskId: string }
 >;
 
 type TaskTabPlace =
@@ -245,10 +252,7 @@ type TaskTabPlace =
       | typeof LINK_DESTINATION.CHANGES
       | typeof LINK_DESTINATION.PULL_REQUEST_THREAD
     > & { readonly taskId: string })
-  | Extract<
-      LinkDestination,
-      { readonly kind: typeof LINK_DESTINATION.PAGE; readonly taskId: string }
-    >;
+  | TaskPagePlace;
 
 function stepOf(workspace: Pick<Workspace, "id" | "slug">): string {
   return workspace.slug ?? workspace.id;
@@ -1075,8 +1079,11 @@ export function useTasksTab(input: {
     (shownInbox === null || inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen));
 
   const warmListed = useTaskListRowAs(listCollections.agents, warmAgent, warmableAgent);
-  const warmHeld = warmableAgent(agents.rows.held?.find((agent) => agent.id === warmAgent));
-  useWarmAgent(warmAgent, warmListed || warmHeld);
+  const warmHeldAgent = agents.rows.held?.find((agent) => agent.id === warmAgent);
+  const warmHeld = warmableAgent(warmHeldAgent);
+
+  const warmListedSandbox = useTaskListRowAs(listCollections.agents, warmAgent, warmSandbox);
+  useWarmAgent(warmAgent, warmListed || warmHeld, warmListedSandbox ?? warmHeldAgent?.sandbox);
 
   useQuery(heldTaskQuery(boundForGood ? undefined : boundFor));
 
@@ -2116,6 +2123,12 @@ export function useTasksTab(input: {
     }
   };
 
+  const revealLinkedMessage = (place: InboxItemPlace) => {
+    if (place.messageId !== undefined) {
+      revealMessage({ itemId: place.itemId, messageId: place.messageId });
+    }
+  };
+
   const openInboxItemOn = (
     workspace: string,
     place: InboxItemPlace,
@@ -2136,6 +2149,7 @@ export function useTasksTab(input: {
           };
 
     standInbox(inboxIn(linked.id), chosen, linked.list);
+    revealLinkedMessage(place);
   };
 
   const openInboxItemById = (place: InboxItemPlace) => {
@@ -2145,7 +2159,11 @@ export function useTasksTab(input: {
     if (inboxView?.standingIn !== undefined && asked && standing.itemId === place.itemId) {
       standInbox(inboxView.standingIn, { ...standing, opened: true });
 
-      if ("taskId" in standing) return;
+      if ("taskId" in standing) {
+        revealLinkedMessage(place);
+
+        return;
+      }
     }
 
     const kept = keptItemHome(queryClient, place.itemId);
@@ -2158,11 +2176,7 @@ export function useTasksTab(input: {
           : listedRows.task(kept.taskId)?.workspaceId;
 
     if (kept !== undefined && keptHome !== undefined) {
-      const found = {
-        kind: LINK_DESTINATION.INBOX_ITEM,
-        agentId: kept.agentId,
-        itemId: place.itemId,
-      };
+      const found = { ...place, agentId: kept.agentId };
 
       openInboxItemOn(keptHome, found, kept.taskId ?? undefined);
 
@@ -2179,15 +2193,12 @@ export function useTasksTab(input: {
             itemId: place.itemId,
             opened: true,
           });
+          revealLinkedMessage(place);
 
           return;
         }
 
-        const found = {
-          kind: LINK_DESTINATION.INBOX_ITEM,
-          agentId: home.agentId,
-          itemId: place.itemId,
-        };
+        const found = { ...place, agentId: home.agentId };
 
         openInboxItemOn(home.workspaceId, found, home.taskId ?? undefined);
       });
@@ -2280,18 +2291,48 @@ export function useTasksTab(input: {
   const arriveOnMention = (mention: DescriptionMention) =>
     arriveAt(mention.taskId, () => showMention(mention));
 
+  const openTaskPage = (place: TaskPagePlace) => {
+    const tab = pageTab(place.pageId);
+    linkOnTask({ taskId: place.taskId, side: { tab, link: place } }, () =>
+      linkPanelTab(place, tab),
+    );
+  };
+
   const openRouted = ({ declared, link }: RoutedLink) => {
     const { workspace, place } = link;
 
     switch (declared) {
       case LINK_ROUTED_PLACE.COMMENT: {
         if (place.kind !== LINK_DESTINATION.COMMENT) return;
+        const { threadId } = place;
+        const page = pageOfPlace(place);
+
+        if (page !== undefined) {
+          askPageComment(page.pageId, threadId);
+
+          if ("agentId" in page) openAgentsPage(page.agentId, page.pageId, workspace);
+          else openTaskPage(page);
+
+          return;
+        }
+
+        if ("mediaId" in place) askPictureComment(place.mediaId, threadId);
+
+        if (!("taskId" in place)) {
+          openAgentPlace({ kind: LINK_DESTINATION.AGENT, agentId: place.agentId }, workspace);
+
+          return;
+        }
+
         const { taskId } = place;
+        const described = !("mediaId" in place);
 
         linkOnTask({ taskId: taskId, column: MAIN_TAB.OVERVIEW }, () => {
           showOverview(place);
+
+          if (!described) return;
           commentAsks.current += 1;
-          setCommentReveal({ taskId, thread: place.threadId, ask: commentAsks.current });
+          setCommentReveal({ taskId, thread: threadId, ask: commentAsks.current });
         });
 
         return;
@@ -2309,7 +2350,6 @@ export function useTasksTab(input: {
 
       case LINK_ROUTED_PLACE.PAGE: {
         if (place.kind !== LINK_DESTINATION.PAGE) return;
-        const tab = pageTab(place.pageId);
 
         if (place.anchor !== undefined) askPageSection(place.pageId, place.anchor);
 
@@ -2319,8 +2359,7 @@ export function useTasksTab(input: {
           return;
         }
 
-        const step = { taskId: place.taskId, side: { tab, link: place } };
-        linkOnTask(step, () => linkPanelTab(place, tab));
+        openTaskPage(place);
 
         return;
       }

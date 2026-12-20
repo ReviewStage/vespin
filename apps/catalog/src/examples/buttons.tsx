@@ -142,6 +142,14 @@ function Buttons(): React.JSX.Element {
           >
             compact
           </ButtonLink>
+          <ButtonLink
+            variant={BUTTON_VARIANT.INK}
+            size={BUTTON_SIZE.PROMINENT}
+            icon={<PlusIcon />}
+            href="#buttons-link"
+          >
+            prominent
+          </ButtonLink>
         </Inline>
       </CatalogSection>
       <CatalogSection id="buttons-large" title="Large, a player's Play">

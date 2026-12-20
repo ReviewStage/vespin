@@ -11,6 +11,8 @@ const NOUN = {
 
 export const RECORDING_COMMENT_NOUN = NOUN.COMMENT;
 
+export { recordingSteps } from "@repo/features/recording-marks";
+
 export { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
 
 export interface RecordingChapterMark {
@@ -28,27 +30,12 @@ export interface RecordingStepMark {
 
 export type RecordingMark = RecordingChapterMark | RecordingStepMark;
 
-export interface IndexedRecordingStep {
-  readonly index: number;
-  readonly step: RecordingStepMark;
-}
-
-export interface RecordingMarkGroup {
-  readonly key: string;
-  readonly chapter: RecordingChapterMark | undefined;
-  readonly steps: readonly IndexedRecordingStep[];
-}
-
 export function recordingChapters(
   marks: readonly RecordingMark[],
 ): readonly RecordingChapterMark[] {
   return marks.filter(
     (mark): mark is RecordingChapterMark => mark.kind === RECORDING_MARK_KIND.CHAPTER,
   );
-}
-
-export function recordingSteps(marks: readonly RecordingMark[]): readonly RecordingStepMark[] {
-  return marks.filter((mark): mark is RecordingStepMark => mark.kind === RECORDING_MARK_KIND.STEP);
 }
 
 export function chapterCommentCounts(
@@ -98,59 +85,4 @@ export function chapterSegments(
       note: commented > 0 ? countWords(commented, NOUN.COMMENT) : undefined,
     };
   });
-}
-
-export function groupRecordingMarks(
-  marks: readonly RecordingMark[],
-): readonly RecordingMarkGroup[] {
-  const groups: RecordingMarkGroup[] = [];
-
-  let current:
-    | {
-        readonly key: string;
-        readonly chapter: RecordingChapterMark | undefined;
-        readonly steps: IndexedRecordingStep[];
-      }
-    | undefined;
-
-  let stepIndex = 0;
-
-  for (const [markIndex, mark] of marks.entries()) {
-    if (mark.kind === RECORDING_MARK_KIND.CHAPTER) {
-      current = {
-        key: `chapter-${String(markIndex)}-${mark.title}`,
-        chapter: mark,
-        steps: [],
-      };
-      groups.push(current);
-      continue;
-    }
-
-    if (current === undefined) {
-      current = {
-        key: "steps-leading",
-        chapter: undefined,
-        steps: [],
-      };
-      groups.push(current);
-    }
-
-    current.steps.push({ index: stepIndex, step: mark });
-    stepIndex += 1;
-  }
-
-  return groups;
-}
-
-export function activeStepIndex(
-  steps: readonly RecordingStepMark[],
-  currentTimeMs: number,
-): number {
-  let active = -1;
-
-  for (const [index, step] of steps.entries()) {
-    if (step.timeMs <= currentTimeMs) active = index;
-  }
-
-  return active;
 }

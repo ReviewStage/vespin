@@ -1,23 +1,23 @@
 ---
-title: "Connected accounts"
-description: "Connect your accounts at other services so your agents can use their tools"
+title: "Integrations"
+description: "Connect Gmail, Linear, Stripe, and custom MCP servers for your agents"
 ---
 
-An integration gives your agents the tools of an account you have at another service, such as Linear or Notion. Agents use those tools as you, so they can see and do what your account can.
+An integration gives your agents the tools of one of your accounts at another service, such as Linear or Notion. Agents use those tools as you, so they see and do what your account can.
 
 ## Connect an account
 
-Integrations belong to you, not to a workspace. In **Settings › Connected accounts**, click **Connect** next to a service and sign in. If a sign-in expires later, click **Reconnect**.
+Integrations belong to you, not to a workspace. In **Settings › Integrations**, click **Connect** next to a service and sign in. If a sign-in expires, click **Reconnect**.
 
-The **GitHub** integration uses the GitHub account you sign in to Vespin with. It's separate from the GitHub connection in **Settings › Workspace**, which gives agents access to your repositories.
+The **GitHub** integration uses the GitHub account you sign in to Vespin with. The GitHub connection in **Settings › Workspace** is separate: it gives agents access to your repositories.
 
 Connecting **Slack** also lets Vespin's Slack bot recognize you. See [Slack](/slack).
 
 ## Services
 
-Which services you see can depend on your account.
+The services you see can depend on your account.
 
-<CardGroup cols={3}>
+<Columns cols={3}>
   <Card title="Executor" icon="/images/integrations/executor.svg">
     Your apps, APIs, and skills in Executor
   </Card>
@@ -72,30 +72,30 @@ Which services you see can depend on your account.
   <Card title="Y Combinator" icon="/images/integrations/ycombinator.svg">
     Bookface companies, founders, and investors
   </Card>
-</CardGroup>
+</Columns>
 
 ## More than one account
 
-Some services let you connect more than one account, such as two Notion workspaces. Press **Add account** on the service's page, and use **Rename** in an account's **⋯** menu to tell them apart. When an agent isn't sure which account you mean, it asks before making changes.
+Some services take more than one account, such as two Notion workspaces. Press **Add account** on the service's page. To tell the accounts apart, choose **Rename** from an account's **⋯** menu. When an agent can't tell which account you mean, it asks before it changes anything.
 
 ## Custom MCP servers
 
-Under **Custom MCP servers** in **Settings › Connected accounts**, **Add custom MCP server** connects a remote MCP server by its public `https://` URL. Choose how it signs in: **OAuth** in your browser, **Header (API key)**, or **None**. A custom MCP server is yours, like an integration, and your agents get its tools.
+To connect a remote MCP server by its public `https://` URL, click **Add custom MCP server** under **Custom MCP servers** in **Settings › Integrations**. Choose how it signs in: **OAuth** in your browser, **Header (API key)**, or **None**. A custom MCP server is yours, like an integration, and your agents get its tools.
 
-An agent can draft a server you asked it for by name and URL. The draft shows as **Drafted by an agent** until you press **Set up** and choose how it signs in.
+Ask an agent for a server by name and URL, and it drafts one for you. The draft shows as **Drafted by an agent** until you press **Set up** and choose how it signs in.
 
 ## What agents get
 
-By default, every agent you start can use every tool from your connected integrations, including tools that make changes. Automation runs get them too, since they run as you. To start new agents without an integration, switch it off under **MCP servers** in **Settings › Agents**.
+By default, every agent you start, automation runs included, can use every tool from your connected integrations, including tools that make changes. To start new agents without an integration, turn it off under **MCP servers** in **Settings › Agents**.
 
-To turn an integration off for one agent, open **MCP servers** from the **+** menu in its message box. You can also `@`-mention a server to give the agent access for its next turn only.
+To turn an integration off for one agent, open **MCP servers** from the **+** menu in its message box. To give an agent a server for its next turn only, `@`-mention the server.
 
 Your agent uses your integrations even when a teammate messages it. See [Handoff](/handoff).
 
-Anything a tool returns, including a credential, ends up in the agent's transcript and is sent to its model.
+Everything a tool returns, credentials included, lands in the agent's transcript and goes to its model.
 
 ## Disconnect
 
-Press **Disconnect** at the foot of the service's page, or, with several accounts there, choose it from an account's **⋯** menu. Vespin revokes its access at the service, and agents lose the account on their next call. Other accounts at the same service stay connected.
+Press **Disconnect** at the foot of the service's page. With several accounts, choose **Disconnect** from the account's **⋯** menu. Vespin revokes its access at the service, and agents lose the account on their next call. Your other accounts at that service stay connected.
 
 From a terminal, use `vespin integrations`. See [Workspace](/cli/workspace).

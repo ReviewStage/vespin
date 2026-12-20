@@ -212,7 +212,7 @@ function KeyInADialog(): React.JSX.Element {
           confirm={removal}
           question={{
             title: "Delete your OpenAI API key?",
-            body: "Calls and dictation will be off until a key is saved again.",
+            body: "Calls will be off until a key is saved again.",
             verb: "Delete key",
             running: "Deleting",
             loss: CONFIRM_LOSS.IRREVERSIBLE,

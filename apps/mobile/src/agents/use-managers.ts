@@ -6,14 +6,13 @@ import {
 } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { threadLineMessage } from "@repo/features/manager-chat-thread-read";
 import type { ManagerChatLine, ManagerChatView } from "@repo/features/manager-chat-view";
 import { type ManagerFace, sameManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
 import {
   type NewLine,
-  type NewLineMessage,
   newLineAt,
   newLineHolds,
   paneNewLineOf,
@@ -33,11 +32,11 @@ import {
 } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
-import { selectAccountId } from "@repo/host/app-state-reads";
+import { selectAccountId, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import { BUZZ, type MessageFaces } from "@repo/ui-native";
+import { BUZZ, type MessageFaces, useKept } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
@@ -225,17 +224,6 @@ export function useManagerChatLooks(
     newAfter: current ? stay.newAfter : undefined,
     newOverOwn: current && stay.newOverOwn,
     markUnread: agentId === undefined ? undefined : markUnread,
-  };
-}
-
-function threadLineMessage(
-  message: ManagerChatLiveMessage,
-  readerId: string | undefined,
-): NewLineMessage {
-  return {
-    id: message.id,
-    at: message.createdAt,
-    own: readerId !== undefined && message.authorUserId === readerId,
   };
 }
 
@@ -452,7 +440,7 @@ export function useChatFaces(
   readerId: string | undefined,
 ): ChatFaces | undefined {
   const memberOf = useMemberFaces(manager?.workspaceId);
-  const face = manager?.face;
+  const face = useKept(manager?.face, shareAppState);
   const managerName = manager === undefined ? undefined : agentName(manager);
   const readerName = readerId === undefined ? undefined : memberOf(readerId)?.name;
 

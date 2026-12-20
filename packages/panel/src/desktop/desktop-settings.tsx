@@ -1,17 +1,19 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { integrationNamed } from "@repo/features/integration-search";
-import { INTEGRATION_NAME, INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
+import { INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { type HostCapability, NO_EXPERIMENTS, SETTINGS_VIEW_COUNTED_AS } from "@repo/settings";
+import { NO_EXPERIMENTS, SETTINGS_VIEW_COUNTED_AS } from "@repo/settings";
 import {
+  isRepositorySubPage,
   SETTINGS_PAGE_GROUP,
+  SETTINGS_PAGE_GROUP_HEADING,
   SETTINGS_VIEW,
   type SettingsPageGroup,
   type SettingsView,
   settingsSubNamed,
+  settingsSubTitle,
 } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -46,14 +48,9 @@ import { useBillingShown } from "../billing.js";
 import { CallCardDock } from "../call/standing-call.js";
 import { useListEdge, useScreenRef, useScreenSplit } from "../column-split.js";
 import { LinkWorkspaceProvider, useLinkItems, useOpenInTab } from "../copy-link-item.js";
-import { SettingsPageLink } from "../open-settings.js";
 import type { NavigationHistory, WindowHistory } from "../places/window-history.js";
 import { revealWithin, scrollerOf } from "../scroll-within.js";
-import {
-  settingsGroupHeadingOf,
-  settingsPageOf,
-  shownSettingsPageGroups,
-} from "../settings/pages.js";
+import { settingsPageOf, shownSettingsPageGroups } from "../settings/pages.js";
 import { pageResetControl } from "../settings/reset.js";
 import { SettingsPanel, type SettingsPanelProps } from "../settings/settings-panel.js";
 import { experimentsShown, settingsRowsInput, shownWorkspace } from "../settings/settings-rows.js";
@@ -95,19 +92,8 @@ export interface SettingsStep {
 
 function pageDescription(view: SettingsView): ReactNode {
   switch (view) {
-    case SETTINGS_VIEW.AGENTS:
-      return <ReplayUnmask>Plans and API keys are used in the order listed.</ReplayUnmask>;
     case SETTINGS_VIEW.CONNECTED_ACCOUNTS:
       return <ReplayUnmask>Apps your agents can use.</ReplayUnmask>;
-    case SETTINGS_VIEW.HOSTS:
-      return <ReplayUnmask>Macs and servers that run your agents and their commands.</ReplayUnmask>;
-    case SETTINGS_VIEW.THIS_MAC:
-      return (
-        <ReplayUnmask>
-          How {PRODUCT_NAME} runs on this Mac. What agents may do here is set on{" "}
-          <SettingsPageLink page={SETTINGS_VIEW.HOSTS} />.
-        </ReplayUnmask>
-      );
     default:
       return undefined;
   }
@@ -223,16 +209,14 @@ function ListHead({
 function PageGroup({
   group,
   listed,
-  capabilities,
   children,
 }: {
   group: SettingsPageGroup;
   listed: Workspace | undefined;
-  capabilities: readonly HostCapability[];
   children: ReactNode;
 }): React.JSX.Element {
   const workspace = group === SETTINGS_PAGE_GROUP.WORKSPACE ? listed : undefined;
-  const heading = settingsGroupHeadingOf(group, capabilities);
+  const heading = SETTINGS_PAGE_GROUP_HEADING[group];
 
   if (workspace === undefined && heading === undefined) {
     return (
@@ -301,7 +285,8 @@ export function DesktopSettings({
   const named =
     sub === undefined && settings.view === SETTINGS_VIEW.WORKSPACE && listed !== undefined;
 
-  const title = sub !== undefined ? INTEGRATION_NAME[sub] : named ? listed.name : shown.title;
+  const masked = named || (sub !== undefined && isRepositorySubPage(sub));
+  const title = sub !== undefined ? settingsSubTitle(sub) : named ? listed.name : shown.title;
   const writes = useSettingsWrites();
   const billing = useBillingShown(listed);
   const preloadUsage = useUsagePreload(listed);
@@ -446,12 +431,7 @@ export function DesktopSettings({
                   ) : (
                     shownSettingsPageGroups(settings.capabilities, experiments, billing).map(
                       ({ group, pages }) => (
-                        <PageGroup
-                          key={group}
-                          group={group}
-                          listed={listed}
-                          capabilities={settings.capabilities}
-                        >
+                        <PageGroup key={group} group={group} listed={listed}>
                           <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.ROW}>
                             {pages.map((view) => (
                               <SettingsPageRow
@@ -486,12 +466,12 @@ export function DesktopSettings({
           subject={sub ?? settings.view}
           title={
             onList === undefined ? (
-              <ReplayUnmask>{named ? <ReplayMask>{title}</ReplayMask> : title}</ReplayUnmask>
+              <ReplayUnmask>{masked ? <ReplayMask>{title}</ReplayMask> : title}</ReplayUnmask>
             ) : (
               title
             )
           }
-          titleReplayUnmasked={!named}
+          titleReplayUnmasked={!masked}
           description={sub === undefined ? pageDescription(settings.view) : undefined}
           actions={reset}
           lead={

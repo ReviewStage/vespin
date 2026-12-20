@@ -3,10 +3,8 @@ import { describe, expect, it } from "vitest";
 import { withPageScripts } from "./page-find.js";
 import {
   hasPageOutline,
-  normalizeHeadingWords,
   PAGE_OUTLINE_EVENT,
   PAGE_OUTLINE_MAX_HEADINGS,
-  PAGE_OUTLINE_MAX_LABEL_CHARS,
   PAGE_OUTLINE_TYPE,
   type PageOutlineHeading,
   pageOutlineAnswerSchema,
@@ -39,15 +37,6 @@ describe("hasPageOutline", () => {
     expect(hasPageOutline(makeHeadings(2))).toBe(true);
     expect(hasPageOutline(makeHeadings(3))).toBe(true);
     expect(hasPageOutline(makeHeadings(8))).toBe(true);
-  });
-});
-
-describe("normalizeHeadingWords", () => {
-  it("normalizes heading whitespace and caps label length within bounds", () => {
-    expect(normalizeHeadingWords("  Hello\n   world  ")).toBe("Hello world");
-    expect(normalizeHeadingWords("a".repeat(PAGE_OUTLINE_MAX_LABEL_CHARS + 50))).toHaveLength(
-      PAGE_OUTLINE_MAX_LABEL_CHARS,
-    );
   });
 });
 

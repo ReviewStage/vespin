@@ -25,7 +25,7 @@ import {
   agentSandboxHolds,
   WORK_BEATS,
 } from "@repo/database/models/agent-sandbox-holds";
-import { agentSandboxRelease } from "@repo/database/models/agent-sandboxes";
+import { agentSandboxRelease, recordAgentSandboxUse } from "@repo/database/models/agent-sandboxes";
 import {
   sessionSandboxOf,
   sessionSourceMissed,
@@ -34,6 +34,7 @@ import {
   type Agent,
   hasRepository,
   lastSettledTurnsOfReached,
+  latestTurnsOf,
   latestTurnsOfReached,
   RUNNING_TURN_STATUSES,
   readAgent,
@@ -53,6 +54,7 @@ import {
   readNativeRewind,
 } from "@repo/database/models/conversation-rewind";
 import { deviceAgentAwaitsUpdate } from "@repo/database/models/device-agent-store";
+import { turnTookMemberLine } from "@repo/database/models/from-message";
 import { holdsSessionClearedMark } from "@repo/database/models/message-reads";
 import {
   claimRuntimeSession,
@@ -112,6 +114,7 @@ import {
   isRefusedForGood,
   isSandboxError,
   SANDBOX_CALL,
+  Sandbox,
   type SandboxCall,
   type SandboxError,
   type SandboxFile,
@@ -209,7 +212,6 @@ import {
 } from "../sessions/agent-sessions.js";
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
-import { experimentsOnIn, experimentsReadIn } from "../workspace-experiment-on.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { type AgentImage, AgentImageMissing } from "./agent-image.js";
 import { agentFailureSaid, agentLogIds, keptFailureWords, runningLogId } from "./agent-log.js";
@@ -611,7 +613,9 @@ function launchFingerprint(
     ...credentialEnv(credential.credentials ?? []),
   }).sort(([one], [other]) => one.localeCompare(other));
 
-  const names = integrations.map((each) => each.name).sort();
+  const names = integrations
+    .map(({ name, url }) => [name, url] as const)
+    .sort(([one], [other]) => one.localeCompare(other));
 
   const asks = mode === AGENT_PERMISSION_MODE.FULL_ACCESS ? undefined : mode;
 
@@ -889,6 +893,18 @@ function failureWords(failure: { readonly _tag: string }): string {
   return isSandboxError(failure) ? failure.message : failureKind(failure);
 }
 
+const SANDBOX_CHECKOUT_REFUSALS: readonly string[] = [
+  REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE,
+  REPOSITORY_REFUSAL.SANDBOX_REFUSED,
+  REPOSITORY_REFUSAL.CHECKOUT_FAILED,
+];
+
+function sandboxFailed(failure: { readonly _tag: string }): boolean {
+  if (!(failure instanceof CheckoutRefused)) return isSandboxError(failure);
+
+  return SANDBOX_CHECKOUT_REFUSALS.some((refusal) => failure.reason.startsWith(refusal));
+}
+
 function namedOutcome(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) return failure.reason === CODER_REFUSAL.NOT_REACHABLE;
 
@@ -1085,7 +1101,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
             const warmForMs = !runsInSandbox(agent)
               ? Duration.toMillis(Duration.sum(CODER.RUNNER_WARM, CODER.RUNNER_WARM_SLACK))
-              : undefined;
+              : agent.kind === AGENT_KIND.MANAGER
+                ? Duration.toMillis(CODER.MANAGER_WARM)
+                : undefined;
 
             return {
               config: {
@@ -1517,10 +1535,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           fresh: fresh && Option.isNone(pending),
         };
 
-        const [opened, experiments] = yield* Effect.all(
-          [coderTurnMessage(admitted, agent, turn, handed, now, prompt), experimentsOnIn(agent)],
-          { concurrency: "unbounded" },
-        );
+        const opened = yield* coderTurnMessage(admitted, agent, turn, handed, now, prompt);
 
         const switched = fresh ? handed.switched : undefined;
         const beside = besideBytes(opened.text, content);
@@ -1547,7 +1562,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           route !== COMMAND_ROUTE.COMPACT &&
           route !== COMMAND_ROUTE.GOAL;
 
-        const standing = { ...experiments, memoryOn: true, descriptionsOn: true };
+        const standing = { memoryOn: true, descriptionsOn: true };
         const kept = fresh && Option.isNone(pending) ? standing : (handed.experiments ?? standing);
 
         const next: TurnHanded = {
@@ -1606,16 +1621,12 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const opened = handed.experiments;
 
         if (opened === undefined) return false;
-        const read = yield* experimentsReadIn(agent);
-
-        if (Option.isNone(read)) return false;
-        const standing = read.value;
 
         return (
           opened.descriptionsOn === false ||
           opened.turnEndOn === true ||
           opened.replyButtonsOn === true ||
-          (opened.inboxOn ?? true) !== standing.inboxOn
+          opened.inboxOn === false
         );
       });
 
@@ -2589,7 +2600,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           const turnFailure =
             refused?.failure === TURN_FAILURE.PLAN_LIMIT
               ? TURN_FAILURE.PLAN_LIMIT
-              : isSandboxError(failure)
+              : sandboxFailed(failure)
                 ? TURN_FAILURE.SANDBOX
                 : TURN_FAILURE.MODEL;
 
@@ -3440,6 +3451,44 @@ export const runnerEnded = Effect.fn("web/runnerEnded")(function* (ending: Runne
   );
 });
 
+const keptWarmForMember = Effect.fn("web/keptWarmForMember")(function* (
+  target: ConversationTarget,
+  sessionId: string,
+  agentId: string,
+  sandboxName: string,
+) {
+  const agent = yield* readAgent(target.userId, agentId);
+
+  if (Option.isNone(agent) || agent.value.kind !== AGENT_KIND.MANAGER) return false;
+
+  const turn = (yield* latestTurnsOf(target.userId, [target.conversationId])).get(
+    target.conversationId,
+  );
+
+  if (turn === undefined || RUNNING_TURN_STATUSES.has(turn.status)) return false;
+
+  const human = yield* turnTookMemberLine(
+    { userId: target.userId, agentId, conversationId: target.conversationId },
+    turn.id,
+  );
+
+  if (!human) return false;
+  const now = yield* Clock.currentTimeMillis;
+
+  const kept = Effect.gen(function* () {
+    const sandbox = yield* Sandbox;
+    yield* sandbox.touch(sandboxName, { until: now + Duration.toMillis(CODER.MANAGER_WARM) });
+    yield* recordAgentSandboxUse({ sandboxName, at: new Date(now), writtenBefore: new Date(now) });
+  });
+
+  return yield* onSessionSandbox(sessionId, kept).pipe(
+    Effect.as(true),
+    Effect.catch((failure) =>
+      Effect.as(Effect.logWarning(`a Manager's sandbox was not kept warm: ${failure._tag}`), false),
+    ),
+  );
+});
+
 export const runnerIdled = Effect.fn("web/runnerIdled")(function* (
   idle: Pick<RunnerEnding, "target" | "sessionId" | "sequence">,
 ) {
@@ -3454,6 +3503,9 @@ export const runnerIdled = Effect.fn("web/runnerIdled")(function* (
   if (launch !== undefined && idle.sequence < launch.firstSequence) return false;
 
   if (found.value.machine === AGENT_MACHINE.VERCEL) {
+    if (yield* keptWarmForMember(idle.target, idle.sessionId, agentId, found.value.name))
+      return false;
+
     return yield* sandboxStoppedIfUnheld({
       userId: idle.target.userId,
       agentId,

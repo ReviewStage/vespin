@@ -48,6 +48,15 @@ export const RED_PULL_REQUEST_SWEEP = {
   KEEP_NOTICES_FOR: Duration.days(7),
 } as const;
 
+export const CONFLICTING_PULL_REQUEST_SWEEP = {
+  CANDIDATES_PER_RUN: 1_000,
+  AGENTS_TRIED_PER_REPOSITORY: 2,
+  PULL_REQUESTS_PER_QUERY: 50,
+  READ_CONCURRENCY: 4,
+  READ_BUDGET: Duration.seconds(15),
+  READS_BUDGET: Duration.seconds(120),
+} as const;
+
 export const CRON_ENVIRONMENT = {
   CRON_SECRET: "CRON_SECRET",
 } as const;
