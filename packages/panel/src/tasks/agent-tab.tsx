@@ -159,7 +159,6 @@ import {
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { replyFromWords } from "@repo/features/words";
 import type { AppTranscriptGap } from "@repo/host/app-state";
-import { EXPERIMENT } from "@repo/settings";
 import {
   ANNOUNCE,
   CarryOnLine,
@@ -265,7 +264,6 @@ import {
   useTaskListRowAs,
 } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
-import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { useVoiceCall } from "../voice-call.js";
 import {
@@ -3026,7 +3024,6 @@ function AgentTabView({
   const pending = composer.sent.length > 0;
 
   const going = useKept(composer.going, sameSet);
-
 
   const points = useKept(
     useMemo(() => rewindPoints(kept, pending, readerId, going), [kept, pending, readerId, going]),
