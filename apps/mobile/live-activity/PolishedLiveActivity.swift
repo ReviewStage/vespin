@@ -7,19 +7,21 @@ typealias PolishedState = AgentsActivityAttributes.ContentState
 extension AgentsActivityAttributes.ContentState {
   var polished: Bool { look == "polished" }
 
-  var polishedCountTone: Color { waiting > 0 ? Color("Attention") : Color("Text") }
+  var polishedKeyline: Color { Color("TextMuted") }
 
-  var polishedKeyline: Color { waiting > 0 ? Color("Attention") : Color("TextMuted") }
+  var polishedRoom: Int { waiting > 0 ? PolishedRows.most - 1 : PolishedRows.most }
+
+  var polishedAgentRoom: Int { waiting > 0 ? PolishedRows.mostAgents - 1 : PolishedRows.mostAgents }
 
   var polishedMore: Int {
     if let managers {
-      let shownManagers = Array(managers.prefix(PolishedRows.most))
-      let room = max(0, PolishedRows.most - shownManagers.count)
+      let shownManagers = Array(managers.prefix(polishedRoom))
+      let room = max(0, polishedRoom - shownManagers.count)
       let shownLoose = min(room, (unmanaged ?? []).count)
       let covered = shownManagers.reduce(0) { $0 + $1.working } + shownLoose
       return max(0, running - covered)
     }
-    return max(0, running - min(PolishedRows.mostAgents, agents.count))
+    return max(0, running - min(polishedAgentRoom, agents.count))
   }
 }
 
@@ -41,12 +43,8 @@ enum PolishedIsland {
         PolishedCount(state: state)
           .padding(.leading, PolishedMetric.islandSide)
       }
-      DynamicIslandExpandedRegion(.trailing) {
-        PolishedNeedsYou(state: state)
-          .padding(.trailing, PolishedMetric.islandSide)
-      }
       DynamicIslandExpandedRegion(.bottom) {
-        if state.running > 0 {
+        if state.running > 0 || state.waiting > 0 {
           PolishedRows(state: state)
             .padding(.horizontal, PolishedMetric.islandSide)
             .padding(.top, 6)
@@ -78,9 +76,9 @@ struct PolishedCompactCount: View {
           .font(.body.weight(.semibold))
           .monospacedDigit()
           .contentTransition(.numericText(value: Double(state.running)))
-          .foregroundStyle(state.polishedCountTone)
+          .foregroundStyle(Color("Text"))
       } else {
-        Image("TaskStatusDone").foregroundStyle(Color("Complete"))
+        Image("TaskStatusDone").foregroundStyle(Color("Text"))
       }
     }
     .accessibilityLabel(state.countText)
@@ -112,21 +110,16 @@ struct PolishedCount: View {
   }
 }
 
-struct PolishedNeedsYou: View {
-  let state: PolishedState
-
+struct PolishedInboxMark: View {
   var body: some View {
-    if state.waiting > 0 {
-      HStack(spacing: 5) {
-        Image("Inbox")
-        Text(state.waitingText)
-          .contentTransition(.numericText(value: Double(state.waiting)))
-      }
-      .font(.subheadline.weight(.medium))
-      .foregroundStyle(Color("Attention"))
-      .lineLimit(1)
-      .transition(.opacity)
+    ZStack {
+      RoundedRectangle(cornerRadius: PolishedMetric.mark * AgentTileMark.rounding).fill(Color("Well"))
+      Image("Inbox")
+        .font(.system(size: PolishedMetric.mark * AgentTileMark.glyphScale))
+        .foregroundStyle(Color("Text"))
     }
+    .frame(width: PolishedMetric.mark, height: PolishedMetric.mark)
+    .accessibilityHidden(true)
   }
 }
 
@@ -139,18 +132,18 @@ struct PolishedRows: View {
   var body: some View {
     VStack(spacing: PolishedMetric.rowSpacing) {
       if let managers = state.managers {
-        ForEach(managers.prefix(Self.most)) { manager in
+        ForEach(managers.prefix(state.polishedRoom)) { manager in
           PolishedRow(trailing: .words(manager.workingText)) {
             ManagerFaceMark(face: manager.face, size: PolishedMetric.mark)
           } title: {
             manager.name
           }
         }
-        ForEach((state.unmanaged ?? []).prefix(max(0, Self.most - managers.count))) { agent in
+        ForEach((state.unmanaged ?? []).prefix(max(0, state.polishedRoom - managers.count))) { agent in
           PolishedAgentRow(agent: agent)
         }
       } else {
-        ForEach(state.agents.prefix(Self.mostAgents)) { agent in
+        ForEach(state.agents.prefix(state.polishedAgentRoom)) { agent in
           PolishedAgentRow(agent: agent)
         }
       }
@@ -161,6 +154,14 @@ struct PolishedRows: View {
           .foregroundStyle(Color("TextMuted"))
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.leading, PolishedMetric.mark + PolishedMetric.gap)
+      }
+      if state.waiting > 0 {
+        PolishedRow(trailing: .words("\(state.waiting)")) {
+          PolishedInboxMark()
+        } title: {
+          "Needs you"
+        }
+        .transition(.opacity)
       }
     }
     .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -219,12 +220,8 @@ struct PolishedLockScreen: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: PolishedMetric.headerGap) {
-      HStack(alignment: .center) {
-        PolishedCount(state: state)
-        Spacer(minLength: 8)
-        PolishedNeedsYou(state: state)
-      }
-      if state.running > 0 {
+      PolishedCount(state: state)
+      if state.running > 0 || state.waiting > 0 {
         PolishedRows(state: state)
       }
     }
