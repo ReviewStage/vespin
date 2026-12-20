@@ -22,17 +22,12 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { askKept, firstNotKept, KEPT, type Kept, notKept } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { useStagedSkip } from "../demo-invite.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { pressRows, ROW_WRITE } from "../undo-stack.js";
-import {
-  appStateIn,
-  drawAhead,
-  selectFixtureStaged,
-  selectListedTasks,
-  useAppStateSlice,
-} from "../use-app-state.js";
+import { appStateIn, drawAhead, selectListedTasks, useAppStateSlice } from "../use-app-state.js";
 import { useTaskRowDoors } from "./task-row-doors.js";
 
 const TASK_MARKED_NOTES = {
@@ -151,13 +146,13 @@ function usePinViews(): PinViews {
 export function useSectionWrites(): PinWrites["onWriteSections"] {
   const toast = useToast();
   const client = useQueryClient();
-  const fixture = useAppStateSlice(selectFixtureStaged) === true;
+  const skipped = useStagedSkip();
   const { mutateAsync: sendSections } = useMutationCalls(actMutation(ACT_KIND.TASKS_WRITE_SECTION));
 
   return (writes) => {
     const [first, ...rest] = writes;
 
-    if (first === undefined || fixture) return;
+    if (first === undefined || skipped()) return;
     const asked = askKept(sendSections({ writes: [first, ...rest] }));
     const now = Date.now();
     drawAhead(client, (state) => withSectionWrites(state, writes, now), asked);
@@ -176,7 +171,7 @@ export function useSectionWrites(): PinWrites["onWriteSections"] {
 export function useAgentPinWrite(): PinWrites["onPinAgent"] {
   const client = useQueryClient();
   const toast = useToast();
-  const fixture = useAppStateSlice(selectFixtureStaged) === true;
+  const skipped = useStagedSkip();
   const agentPinDoors = useTaskRowDoors(ROW_WRITE.AGENT_PIN.kind);
   const sendAgentPin = agentPinDoors.send;
 
@@ -203,7 +198,7 @@ export function useAgentPinWrite(): PinWrites["onPinAgent"] {
   };
 
   const pinAgent = (agentId: string, pinned: boolean) => {
-    if (fixture) return;
+    if (skipped()) return;
 
     const pressed = pressRows(ROW_WRITE.AGENT_PIN, agentPinDoors, [
       { id: agentId, after: { pinned, position: null } },
@@ -232,7 +227,7 @@ export function useAgentPinWrite(): PinWrites["onPinAgent"] {
 export function usePinWrites(typedNames: () => TaskNames): PinWrites {
   const client = useQueryClient();
   const toast = useToast();
-  const fixture = useAppStateSlice(selectFixtureStaged) === true;
+  const skipped = useStagedSkip();
   const taskPinDoors = useTaskRowDoors(ROW_WRITE.TASK_PIN.kind, typedNames);
   const agentPinDoors = useTaskRowDoors(ROW_WRITE.AGENT_PIN.kind, typedNames);
   const sendTaskPin = taskPinDoors.send;
@@ -247,7 +242,7 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
   const pinAgent = useAgentPinWrite();
 
   const markTask = (taskId: string, mark: TaskMark): Promise<boolean> => {
-    if (fixture) return Promise.resolve(false);
+    if (skipped()) return Promise.resolve(false);
     const pinned = mark === TASK_MARK.PIN;
 
     const pressed = pressRows(ROW_WRITE.TASK_PIN, taskPinDoors, [
@@ -273,7 +268,7 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
   };
 
   const pinRepository = (repository: string, pinned: boolean) => {
-    if (fixture) return;
+    if (skipped()) return;
     askKept(sendRepositoryPin({ repository, pinned })).then((changed) => {
       if (changed.kept) return;
       toast({
@@ -286,7 +281,7 @@ export function usePinWrites(typedNames: () => TaskNames): PinWrites {
   };
 
   const movePins = (moves: readonly PinMove[], putBack?: () => void) => {
-    if (fixture || moves.length === 0) return;
+    if (moves.length === 0 || skipped()) return;
     const pressedBy = accountIn(client);
 
     const asked = moves.map(({ agent, id, position }) => {
