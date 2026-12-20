@@ -609,7 +609,9 @@ export function draftNextRuns(draft: AutomationDraft, now: Date, count: number):
 
 export function draftDailyRuns(draft: AutomationDraft, now: Date): number | undefined {
   if (draft.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE) return undefined;
+
   if (draft.schedule.kind === SCHEDULE_KIND.ONCE) return undefined;
+
   const perDay = scheduleRunsPerDay(
     { cron: cronOf(draft.schedule), timezone: draft.timezone },
     now,

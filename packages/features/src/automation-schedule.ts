@@ -120,9 +120,11 @@ export function scheduleRunsPerDay(
 
   if (Result.isFailure(read)) return undefined;
   const cron = read.success;
+
   const timesInDay =
     (cron.minutes.size || RUNS_PER_DAY.MINUTES_IN_HOUR) *
     (cron.hours.size || RUNS_PER_DAY.HOURS_IN_DAY);
+
   const anyTimeOfDay = Cron.make({
     ...cron,
     seconds: [],
@@ -130,6 +132,7 @@ export function scheduleRunsPerDay(
     hours: [],
     tz: Option.getOrUndefined(cron.tz),
   });
+
   let days = 0;
 
   for (let day = 1; day <= RUNS_PER_DAY.WINDOW_DAYS; day += 1) {
