@@ -5,7 +5,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
-import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   type WorkspaceMentionReads,
   type WorkspaceMentionsRead,
@@ -27,7 +27,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { useInboxRows } from "./inbox/inbox-rows.js";
 import { useMemberMachines } from "./member-machines.js";
 import { useListedMembers } from "./member-pictures.js";
-import { useAgentWindow, useTaskWindow } from "./tasks/task-windows.js";
+import { useAgentWindow, useWorkspaceTasks } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 
 interface HeldReads {
@@ -64,9 +64,7 @@ function useWorkspaceMentionReads(
       : { kind: AGENT_WINDOW.WORKSPACE, workspaceId, archived: false },
   );
 
-  const tasks = useTaskWindow(
-    workspaceId === undefined ? undefined : { kind: TASK_WINDOW.WORKSPACE, workspaceId },
-  );
+  const tasks = useWorkspaceTasks(workspaceId);
 
   const held = useQuery({
     ...appStateQuery,

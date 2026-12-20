@@ -1,0 +1,58 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: ../subflows/open-link.yaml
+          env:
+            LINK: "vespin://inbox"
+      - extendedWaitUntil:
+          visible: "Home|No conversations yet|No tasks yet|Tasks|Skip"
+          timeout: 120000
+      - runFlow:
+          file: ../subflows/tab.yaml
+          env:
+            TAB: Agents
+      - extendedWaitUntil:
+          visible:
+            id: "home-tile-.*"
+          timeout: 120000
+      - runFlow:
+          file: ../subflows/open-link.yaml
+          env:
+            LINK: "vespin://agents/5eed0002-0000-4000-8000-0000001e8481"
+      - extendedWaitUntil:
+          visible:
+            id: "composer-field"
+          timeout: 60000
+      - extendedWaitUntil:
+          visible: "Twenty seconds pass on the agent before focus"
+          timeout: 20000
+          optional: true
+      - tapOn:
+          id: "composer-field"
+      - extendedWaitUntil:
+          visible: "space"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: "Five seconds pass with the composer focused"
+          timeout: 5000
+          optional: true
+      - inputText: "@"
+      - extendedWaitUntil:
+          visible: "(Suggested|Browse)"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: "Thirty seconds pass with the mention menu open"
+          timeout: 30000
+          optional: true
+      - runFlow:
+          file: ../subflows/back.yaml
+      - extendedWaitUntil:
+          visible:
+            id: "home-tile-.*"
+          timeout: 30000
