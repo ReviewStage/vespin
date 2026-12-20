@@ -278,11 +278,7 @@ function CloudEnvironmentPage({
               read={size}
               reading={loadingWords("the sandbox size")}
               failed={SANDBOX_SIZE_WORDS.READ_FAILED}
-              footer={() =>
-                manages
-                  ? SANDBOX_SIZE_WORDS.CAPTION
-                  : `${SANDBOX_SIZE_WORDS.CAPTION} ${SANDBOX_SIZE_WORDS.LOCKED}.`
-              }
+              footer={() => (manages ? undefined : `${SANDBOX_SIZE_WORDS.LOCKED}.`)}
               rows={() =>
                 manages ? (
                   <MenuPickRow
@@ -365,9 +361,7 @@ function CloudEnvironmentPage({
             reading={loadingWords("the scripts")}
             failed={CLOUD_SCRIPT_WORDS.READ_FAILED}
             footer={({ setups }) =>
-              setups.length === 0
-                ? `${CLOUD_SCRIPT_WORDS.SETUP_NONE} ${CLOUD_SCRIPT_WORDS.SETUP_CAPTION}`
-                : CLOUD_SCRIPT_WORDS.SETUP_CAPTION
+              setups.length === 0 ? CLOUD_SCRIPT_WORDS.SETUP_NONE : undefined
             }
             rows={({ setups }) =>
               setups.map((each) => (
