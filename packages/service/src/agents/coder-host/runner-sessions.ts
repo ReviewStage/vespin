@@ -1116,6 +1116,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                   : undefined),
                 ...(resumed.fork === true ? { fork: true } : undefined),
                 warm: true,
+                ...(agent.kind === AGENT_KIND.MANAGER ? { manager: true as const } : undefined),
                 ...(warmForMs === undefined ? undefined : { warmForMs }),
               },
               rewind,
