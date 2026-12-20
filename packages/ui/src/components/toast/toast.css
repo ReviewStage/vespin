@@ -1,11 +1,14 @@
 @layer components {
   .ui-toast-stack {
+    --ui-toast-way: 1;
+    top: calc(var(--ui-viewport-top) + var(--ui-space-8));
     right: var(--ui-space-16);
-    bottom: calc(var(--ui-space-16) + var(--ui-keyboard-inset));
     width: min(340px, calc(var(--ui-stage-width) - 2 * var(--ui-space-16)));
   }
 
   :root[data-ui-room="narrow"] .ui-toast-stack {
+    --ui-toast-way: -1;
+    top: auto;
     right: calc(var(--ui-space-8) + env(safe-area-inset-right, 0px));
     bottom: calc(
       max(var(--ui-keyboard-inset), env(safe-area-inset-bottom, 0px)) +
@@ -27,7 +30,7 @@
     --ui-toast-peek: var(--ui-space-8);
     --ui-toast-scale: calc(1 - var(--toast-index, 0) * 0.05);
     --ui-toast-rise: calc(
-      -1 *
+      var(--ui-toast-way) *
       (
         var(--toast-index, 0) *
         var(--ui-toast-peek) +
@@ -36,14 +39,14 @@
       )
     );
     position: absolute;
+    top: 0;
     right: 0;
-    bottom: 0;
     z-index: calc(-1 * var(--toast-index, 0));
     box-sizing: border-box;
     width: 100%;
     height: var(--toast-frontmost-height, auto);
     pointer-events: auto;
-    transform-origin: bottom center;
+    transform-origin: top center;
     transform: translateX(var(--toast-swipe-movement-x, 0px)) translateY(var(--ui-toast-rise))
       scale(var(--ui-toast-scale));
     transition:
@@ -55,7 +58,7 @@
   .ui-toast[data-expanded] {
     --ui-toast-scale: 1;
     --ui-toast-rise: calc(
-      -1 *
+      var(--ui-toast-way) *
       (var(--toast-offset-y, 0px) + var(--toast-index, 0) * var(--ui-space-8))
     );
     height: var(--toast-height, auto);
@@ -63,11 +66,26 @@
 
   .ui-toast[data-expanded]::after {
     position: absolute;
-    top: 100%;
     right: 0;
+    bottom: 100%;
     left: 0;
     height: var(--ui-space-8);
     content: "";
+  }
+
+  :root[data-ui-room="narrow"] .ui-toast {
+    top: auto;
+    bottom: 0;
+    transform-origin: bottom center;
+  }
+
+  :root[data-ui-room="narrow"] .ui-toast[data-expanded]::after {
+    top: 100%;
+    bottom: auto;
+  }
+
+  [data-ui-profile="desktop"] .ui-toast {
+    -webkit-app-region: no-drag;
   }
 
   .ui-toast-card {
@@ -90,7 +108,7 @@
 
   .ui-toast[data-starting-style] {
     opacity: 0;
-    transform: translateY(calc(var(--ui-toast-rise) + var(--ui-space-12)))
+    transform: translateY(calc(var(--ui-toast-rise) - var(--ui-toast-way) * var(--ui-space-12)))
       scale(var(--ui-toast-scale));
   }
 
