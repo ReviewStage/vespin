@@ -919,6 +919,13 @@ export {
 } from "./window-size-class.js";
 
 export {
+  type MentionMember,
+  type WorkspaceMentionReads,
+  type WorkspaceMentionsRead,
+  workspaceMentionsBuilder,
+} from "./workspace-mentions-model.js";
+
+export {
   adminAction,
   BarLeadTitle,
   newWorkspaceAction,
