@@ -24,7 +24,7 @@ import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
 import { followAppState } from "@repo/panel/use-app-state";
 import { liftBootFrameOnFirstDraw } from "@repo/ui/boot-frame";
 import type { RouterHistory } from "@tanstack/react-router";
-import { startTransition } from "react";
+import { lazy, Suspense, startTransition } from "react";
 import { createRoot } from "react-dom/client";
 import { withLoadLink } from "./load-link";
 import { WebAppearance } from "./web-appearance";
@@ -82,6 +82,13 @@ export function startWebPanel(
   sentry: WebSentryReports,
   hiddenBeforePanel: boolean,
 ): WebPanel {
+  const query = new URLSearchParams(location.search);
+
+  const Study =
+    import.meta.env.DEV && query.get("fixture") === "idle" && query.has("kinetic")
+      ? lazy(() => import("./kinetic/study"))
+      : undefined;
+
   const router = createPanelRouter(history, queryClient);
   let chunksIn = false;
   void loadRouteChunksAt(router, history.location.pathname).then(() => {
@@ -120,7 +127,15 @@ export function startWebPanel(
         root.render(
           <PanelRoot failure={TAB_FAILED} onReload={reloadTab} taskList={taskList}>
             <WebAppearance />
-            <PanelRouterProvider router={router} landing={landed} />
+            {Study === undefined ? (
+              <PanelRouterProvider router={router} landing={landed} />
+            ) : (
+              <Suspense fallback={null}>
+                <Study>
+                  <PanelRouterProvider router={router} landing={landed} />
+                </Study>
+              </Suspense>
+            )}
           </PanelRoot>,
         ),
       );
