@@ -40,8 +40,50 @@ enum MotionProbe {
     return "used=?"
   }
 
+  nonisolated(unsafe) static var watched = NSHashTable<UIWindow>.weakObjects()
+
+  static func watchTaps(_ window: UIWindow?) {
+    guard let window, !watched.contains(window) else { return }
+    watched.add(window)
+    let tap = UITapGestureRecognizer(target: TapWatcher.shared, action: #selector(TapWatcher.tapped(_:)))
+    tap.cancelsTouchesInView = false
+    tap.delaysTouchesEnded = false
+    window.addGestureRecognizer(tap)
+    say("focus watching window")
+  }
+
   static func after(frames: Int, _ run: @escaping () -> Void) {
     guard frames > 0 else { return run() }
     DispatchQueue.main.asyncAfter(deadline: .now() + Double(frames) / 60) { run() }
+  }
+}
+
+final class TapWatcher: NSObject {
+  nonisolated(unsafe) static let shared = TapWatcher()
+
+  @objc func tapped(_ tap: UITapGestureRecognizer) {
+    guard let window = tap.view as? UIWindow else { return }
+    let point = tap.location(in: window)
+    var chain: [String] = []
+    var v = window.hitTest(point, with: nil)
+    while let u = v, chain.count < 16 {
+      chain.append("\(type(of: u))\(u.isUserInteractionEnabled ? "" : "!ui")")
+      v = u.superview
+    }
+    MotionProbe.say("focus windowTap point=\(point) first=\(UIResponder.probeFirst()) chain=\(chain.joined(separator: ">"))")
+  }
+}
+
+extension UIResponder {
+  nonisolated(unsafe) private static weak var probeFound: UIResponder?
+
+  static func probeFirst() -> String {
+    probeFound = nil
+    UIApplication.shared.sendAction(#selector(probeCapture), to: nil, from: nil, for: nil)
+    return probeFound.map { String(describing: type(of: $0)) } ?? "none"
+  }
+
+  @objc private func probeCapture() {
+    UIResponder.probeFound = self
   }
 }

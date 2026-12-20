@@ -1,0 +1,22 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible: "Clear the release backlog.*"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn:
+    id: "composer-field"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: probe-focus-after-tap-1
+- tapOn:
+    point: "40%,92%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: probe-focus-after-tap-2

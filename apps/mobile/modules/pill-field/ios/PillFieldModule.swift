@@ -689,10 +689,22 @@ final class PillTextView: UITextView {
   weak var field: PillFieldView?
   private(set) var beginning = false
 
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    if event?.type == .touches { MotionProbe.say("focus hit point=\(point) bounds=\(bounds) hit=\(hit.map { String(describing: type(of: $0)) } ?? "nil") enabled=\(isUserInteractionEnabled)") }
+    return hit
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+    MotionProbe.say("focus touchesEnded first=\(isFirstResponder)")
+    super.touchesEnded(touches, with: event)
+  }
+
   override func becomeFirstResponder() -> Bool {
     beginning = true
     defer { beginning = false }
     let became = super.becomeFirstResponder()
+    MotionProbe.say("focus become=\(became) editable=\(isEditable) window=\(window != nil) hidden=\(isHidden) alpha=\(alpha) frame=\(frame) fieldFrame=\(field?.frame ?? .zero) fieldEnabled=\(field?.isUserInteractionEnabled ?? false)")
     if !became { field?.editingRefused() }
 
     return became
@@ -761,6 +773,17 @@ final class PillTextView: UITextView {
 }
 
 final class PillFieldView: ExpoView, UITextViewDelegate {
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    if event?.type == .touches {
+      var chain: [String] = []
+      var v: UIView? = self
+      while let u = v, chain.count < 14 { chain.append("\(type(of: u))\(u.isUserInteractionEnabled ? "" : "!ui")\(u.bounds.contains(u.convert(point, from: self)) ? "" : "!in")"); v = u.superview }
+      MotionProbe.say("focus fieldHit point=\(point) bounds=\(bounds) hit=\(hit.map { String(describing: type(of: $0)) } ?? "nil") chain=\(chain.joined(separator: ">"))")
+    }
+    return hit
+  }
+
   let onWords = EventDispatcher()
   let onHeight = EventDispatcher()
   let onFocusChange = EventDispatcher()
@@ -1077,6 +1100,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   func textViewShouldBeginEditing(_ textView: UITextView) -> Bool {
+    MotionProbe.say("focus shouldBegin editable=\(editable) beginning=\(self.textView.beginning)")
     guard editable else { return false }
     if self.textView.beginning, textView.window != nil, !reportedFocused {
       reportedFocused = true
@@ -1105,6 +1129,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   override func willMove(toWindow newWindow: UIWindow?) {
     super.willMove(toWindow: newWindow)
+    MotionProbe.watchTaps(newWindow)
     if newWindow == nil { bareOfferBar.hide() }
   }
 
