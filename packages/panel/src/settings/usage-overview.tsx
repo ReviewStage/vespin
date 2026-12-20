@@ -127,6 +127,7 @@ interface Overview {
   readonly shown: RangeFigures;
   readonly prior: PriorFigures;
   readonly providerFiltered: boolean;
+  readonly retryActivity: (() => void) | undefined;
 }
 
 function answerRange(answer: { from: string; to: string }): DayRange {
@@ -272,12 +273,14 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
     label: () => WORDS.AGENTS_STARTED,
     value: (overview) => shownCount(overview.shown.activity?.agentsStarted),
     hint: (overview) => activityHint(overview, (figures) => figures.activity?.agentsStarted),
+    retry: (overview) => overview.retryActivity,
   },
   {
     key: "merged",
     label: () => WORDS.PULL_REQUESTS_MERGED,
     value: (overview) => shownCount(overview.shown.activity?.pullRequestsMerged),
     hint: (overview) => activityHint(overview, (figures) => figures.activity?.pullRequestsMerged),
+    retry: (overview) => overview.retryActivity,
   },
   {
     key: "sandbox-hours",
@@ -584,6 +587,7 @@ function useOverview(
         shown: figuresOf(answer, activityRead, member, provider),
         prior,
         providerFiltered: provider !== undefined,
+        retryActivity: activityRead === undefined ? () => void activity.refetch() : undefined,
       }
     : undefined;
 }

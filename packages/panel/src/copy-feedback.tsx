@@ -10,7 +10,7 @@ export const LINK_COPY = {
   COPIED: LINK_MENU_WORDS.COPIED,
 } as const;
 
-const COPY_FAILED_NOTE = "Could not copy to the clipboard. Try again.";
+const COPY_FAILED_NOTE = "Couldn't copy to the clipboard.";
 
 let latestMenuCopy = 0;
 

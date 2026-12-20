@@ -47,7 +47,7 @@ const MACHINE_LIST_WORDS = {
   all: (count: number) => `All ${count} machines`,
   more: (count: number) => `${count} more`,
   NOTE: "It chooses a machine per command. Pick a machine to make it the default.",
-  REFUSED: "The default machine could not be changed.",
+  REFUSED: "Couldn't change the default machine.",
 } as const;
 
 function useAgentTools(agentId: string | undefined): WorkspaceToolsAnswer | undefined {

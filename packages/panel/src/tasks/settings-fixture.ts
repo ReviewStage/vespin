@@ -1016,12 +1016,9 @@ function monthLength(month: string): number {
 }
 
 function stagedRange(asked: { month?: string; from?: string; to?: string }): DayRange {
-  const range =
-    asked.from !== undefined && asked.to !== undefined
-      ? { from: asked.from, to: asked.to }
-      : monthRange(asked.month ?? "2026-10");
+  if (asked.from !== undefined && asked.to !== undefined) return { from: asked.from, to: asked.to };
 
-  return rangeThrough(range, dayOf(new Date(NOW)));
+  return rangeThrough(monthRange(asked.month ?? "2026-10"), dayOf(new Date(NOW)));
 }
 
 function rangeScale(days: readonly string[]): number {

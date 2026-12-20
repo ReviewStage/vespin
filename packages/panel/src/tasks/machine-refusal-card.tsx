@@ -51,7 +51,7 @@ const MACHINE_REFUSAL_WORDS = {
   OFFER: "Make one of these this agent's default and try again:",
   NO_OTHER: "No other machine can take it now.",
   USING: "Setting the default",
-  REFUSED: "The default machine could not be changed.",
+  REFUSED: "Couldn't change the default machine.",
   UNSENT: "The default machine changed, but the agent could not be told to try again.",
 } as const;
 

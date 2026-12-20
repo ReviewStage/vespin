@@ -123,8 +123,8 @@ export function useExpiredServerToasts(): void {
           latest.current.toast({
             words:
               outcome === GRANT_OUTCOME.NOT_OPENED
-                ? `Your browser could not be opened to reconnect ${INTEGRATION_NAME[server.provider]}.`
-                : `${INTEGRATION_NAME[server.provider]} could not be reconnected.`,
+                ? `Couldn't open your browser to reconnect ${INTEGRATION_NAME[server.provider]}.`
+                : `Couldn't reconnect ${INTEGRATION_NAME[server.provider]}.`,
             tone: STATUS_TONE.DANGER,
             mark: server.provider,
             subject,

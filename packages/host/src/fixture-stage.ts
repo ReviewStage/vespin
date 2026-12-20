@@ -10,7 +10,9 @@ import {
   type TasksPageParams,
 } from "@repo/features/tasks-view";
 import { APP_SETTING_DEFAULTS, EXPERIMENT } from "@repo/settings";
+import { ACT_KIND } from "./acts.js";
 import { type AppStateSnapshot, RUN_PROFILE, type RunProfile } from "./app-state.js";
+import type { PortActKind } from "./contract/kinds.js";
 import { FIXTURE_FALLBACKS_PAGE } from "./fixture-fallbacks-agent.js";
 
 export const FIXTURE_IDS = {
@@ -112,6 +114,7 @@ export const FIXTURE_STAGE = {
   THREAD_DRAFT: "thread-draft",
   TIPS: "tips",
   OFFLINE: "offline",
+  USAGE_ACTIVITY_UNREAD: "usage-activity-unread",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
@@ -121,6 +124,7 @@ export interface FixtureStageDefinition {
   readonly profiles: readonly RunProfile[];
   readonly description: string;
   readonly apply: (state: AppStateSnapshot) => AppStateSnapshot;
+  readonly unanswered?: readonly PortActKind[];
 }
 
 const THREAD_DRAFT_TEXT = "Ship the expired-invite copy behind a quick smoke check first.";
@@ -218,6 +222,14 @@ export const FIXTURE_STAGES = {
     description: "Draw the window as if the service can't be reached",
     apply: applyOffline,
   },
+  [FIXTURE_STAGE.USAGE_ACTIVITY_UNREAD]: {
+    name: FIXTURE_STAGE.USAGE_ACTIVITY_UNREAD,
+    profiles: [RUN_PROFILE.SETTINGS_USAGE],
+    description:
+      "Leave the Usage page's activity read unanswered, so its agent and merge tiles fail",
+    apply: (state) => state,
+    unanswered: [ACT_KIND.WORKSPACE_BILLING_ACTIVITY],
+  },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 
 export function fixtureStageNamed(name: string | null | undefined): FixtureStage | undefined {
@@ -228,6 +240,18 @@ export function fixtureStageNamed(name: string | null | undefined): FixtureStage
 
 export function fixtureStageApplies(stage: FixtureStage, profile: string): boolean {
   return FIXTURE_STAGES[stage].profiles.some((supported) => supported === profile);
+}
+
+export function fixtureStageUnanswered(
+  run: { readonly profile: string; readonly fixtureStage?: string | undefined },
+  kind: PortActKind,
+): boolean {
+  const stage = fixtureStageNamed(run.fixtureStage);
+
+  if (stage === undefined || !fixtureStageApplies(stage, run.profile)) return false;
+  const definition: FixtureStageDefinition = FIXTURE_STAGES[stage];
+
+  return definition.unanswered?.includes(kind) === true;
 }
 
 export function applyFixtureStage(state: AppStateSnapshot): AppStateSnapshot {

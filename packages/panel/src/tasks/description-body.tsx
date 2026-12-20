@@ -627,7 +627,7 @@ function DescriptionTaskBox({
   );
 }
 
-const DESCRIPTION_NOT_SAVED = "The description could not be saved.";
+const DESCRIPTION_NOT_SAVED = "Couldn't save the description.";
 
 const NO_SECTION_EDITS: readonly DescriptionSectionEdit[] = [];
 

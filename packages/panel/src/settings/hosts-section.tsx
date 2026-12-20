@@ -156,7 +156,7 @@ function StandingLine({
 }
 
 const THIS_MAC_WORDS = {
-  TURN_ON_FAILED: "Could not turn on this Mac. Try again.",
+  TURN_ON_FAILED: "Couldn't turn on this Mac.",
   NEEDS_APPROVAL: `macOS won't run agents on this Mac until you allow ${PRODUCT_NAME} in System Settings › General › Login Items.`,
   OPEN_LOGIN_ITEMS: "Open Login Items",
   WONT_START: "Won't start",
