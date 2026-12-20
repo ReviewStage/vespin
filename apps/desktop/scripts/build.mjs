@@ -188,6 +188,7 @@ await fs.mkdir(path.join(outputRoot, "icon"), { recursive: true });
 
 const WINDOW_ENTRIES = {
   panel: { source: "src/renderer/index.tsx", document: "index.html" },
+  introduction: { source: "src/renderer/introduction/index.tsx", document: "introduction.html" },
   call: { source: "src/renderer/call/index.tsx", document: "call.html" },
   "permission-guide": {
     source: "src/renderer/permission-guide/index.tsx",
@@ -314,8 +315,11 @@ await Promise.all([
     logLevel: "info",
   }),
   build({
-    entryPoints: [path.join(appRoot, "src/preload/index.ts")],
-    outfile: path.join(outputRoot, "preload.js"),
+    entryPoints: {
+      preload: path.join(appRoot, "src/preload/index.ts"),
+      "introduction-preload": path.join(appRoot, "src/preload/introduction.ts"),
+    },
+    outdir: outputRoot,
     bundle: true,
     platform: "node",
     format: "cjs",
@@ -368,6 +372,7 @@ assertProductionBundles([
   "mirror-match.js",
   "task-code.js",
   "preload.js",
+  "introduction-preload.js",
   "renderer",
 ]);
 

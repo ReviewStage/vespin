@@ -46,6 +46,7 @@ interface PanelManagerOptions {
   placementPath: string | undefined;
   closing: () => boolean;
   quietFirstShow?: boolean;
+  introduce?: (panel: BrowserWindow) => BrowserWindow | undefined;
   onAllClosed?: () => void;
   onFullScreenChanged?: () => void;
   followResponsiveness?: (window: BrowserWindow) => void;
@@ -106,10 +107,12 @@ export class PanelManager {
   readonly #placementPath: string | undefined;
   readonly #closing: () => boolean;
   #quietFirstShow: boolean;
+  readonly #introduce: PanelManagerOptions["introduce"];
+  #introduction: BrowserWindow | undefined;
   readonly #system: PanelSystem;
   readonly #windows = new Map<number, BrowserWindow>();
   readonly #hidden = new WeakSet<BrowserWindow>();
-  readonly #showOnDraw = new WeakMap<BrowserWindow, () => void>();
+  readonly #showOnDraw = new WeakMap<BrowserWindow, (drawn: boolean) => void>();
 
   readonly #material: WindowMaterial;
 
@@ -128,6 +131,7 @@ export class PanelManager {
     this.#onRendererGone = options.onRendererGone;
     this.#placementPath = options.placementPath;
     this.#closing = options.closing;
+    this.#introduce = options.introduce;
     this.#quietFirstShow = options.quietFirstShow ?? false;
     this.#system = options.system ?? { BrowserWindow, app, screen, dialog };
   }
@@ -229,14 +233,15 @@ export class PanelManager {
 
   drawn(webContents: WebContents): void {
     for (const window of this.#windows.values()) {
-      if (!window.isDestroyed() && window.webContents === webContents) this.#showFirst(window);
+      if (!window.isDestroyed() && window.webContents === webContents)
+        this.#showFirst(window, true);
     }
   }
 
-  #showFirst(window: BrowserWindow): void {
+  #showFirst(window: BrowserWindow, drawn = false): void {
     const show = this.#showOnDraw.get(window);
     this.#showOnDraw.delete(window);
-    show?.();
+    show?.(drawn);
   }
 
   owns(webContents: WebContents): boolean {
@@ -271,6 +276,12 @@ export class PanelManager {
 
   #focusWindow(window: BrowserWindow | undefined): void {
     if (!window || window.isDestroyed() || !this.#runMode.takesFocus) return;
+
+    if (this.#introduction) {
+      this.#introduction.focus();
+
+      return;
+    }
 
     if (process.platform === "darwin") this.#system.app.focus({ steal: true });
     window.show();
@@ -351,14 +362,22 @@ export class PanelManager {
     window.webContents.on("did-finish-load", drew);
     const unseen = setTimeout(() => this.#showFirst(window), FIRST_DRAW_WAIT_MS);
     onRendererDeath(page, "panel", () => this.#showFirst(window));
-    this.#showOnDraw.set(window, () => {
+    this.#showOnDraw.set(window, (drawn) => {
       clearTimeout(unseen);
 
       if (window.isDestroyed() || this.#closing()) return;
 
       if (placement.zoomed) window.maximize();
 
-      if (this.#quietFirstShow) this.#showQuietly(window);
+      if (drawn) this.#introduction = this.#introduce?.(window);
+
+      if (this.#introduction) {
+        this.#introduction.once("closed", () => {
+          this.#introduction = undefined;
+
+          if (!this.#closing()) this.#focusWindow(window);
+        });
+      } else if (this.#quietFirstShow) this.#showQuietly(window);
       else if (this.#runMode.takesFocus) this.#focusWindow(window);
       else window.showInactive();
     });
