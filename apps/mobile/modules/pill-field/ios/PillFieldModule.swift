@@ -994,6 +994,14 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
     let held = heldRuns()
 
+    if !held.isEmpty, MotionProbe.awaitLanding {
+      awaitingLanding = true
+      landingWatch = NotificationCenter.default.addObserver(forName: MotionProbe.landed, object: nil, queue: nil) { [weak self] _ in
+        MainActor.assumeIsolated { self?.landed(from: "transcript") }
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.landed(from: "timeout") }
+    }
+
     if !held.isEmpty {
       redraw([], force: false)
       changes += 1
@@ -1002,6 +1010,19 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     quiet = false
     followOffer(before: "", selected: false)
     return ["runs": held.map(\.told), "changes": changes]
+  }
+
+  private var awaitingLanding = false
+
+  private var landingWatch: NSObjectProtocol?
+
+  func landed(from source: String) {
+    guard awaitingLanding else { return }
+    awaitingLanding = false
+    if let landingWatch { NotificationCenter.default.removeObserver(landingWatch) }
+    landingWatch = nil
+    MotionProbe.say("landed via \(source)")
+    setNeedsLayout()
   }
 
   func putBack(_ runs: [Run]) {
@@ -1683,6 +1704,11 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let widthMoved = toldWidth.map { abs($0 - width) >= heightStep } ?? true
     toldWidth = width
     if let target = heightMotion.target, abs(target - height) < heightStep, !widthMoved || !heightMotion.moving {
+      updateBareOfferBar()
+      return
+    }
+    if awaitingLanding, !widthMoved, let target = heightMotion.target, height < target {
+      MotionProbe.say("hold for landing want=\(String(format: "%.2f", height))")
       updateBareOfferBar()
       return
     }

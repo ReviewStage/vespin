@@ -42,6 +42,12 @@ final class HeightMotion: NSObject {
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
     link.add(to: .main, forMode: .common)
     self.link = link
+    if MotionProbe.stepNow {
+      let first = target.map { $0 + offset(at: 1.0 / 60) } ?? height
+      self.shown = first
+      MotionProbe.say("step now \(String(format: "%.2f", first))")
+      step(first)
+    }
   }
 
   func stop() {

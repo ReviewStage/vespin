@@ -13,6 +13,12 @@ enum MotionProbe {
 
   static var takeDelayFrames: Int { UserDefaults.standard.integer(forKey: "probeTakeDelayFrames") }
 
+  static var awaitLanding: Bool { UserDefaults.standard.bool(forKey: "probeAwaitLanding") }
+
+  static var stepNow: Bool { UserDefaults.standard.bool(forKey: "probeStepNow") }
+
+  static let landed = Notification.Name("VespinProbeTranscriptGrew")
+
   static func budget(_ view: UIView) -> String {
     var cls: AnyClass? = type(of: view)
     while let c = cls {

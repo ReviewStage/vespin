@@ -184,6 +184,9 @@ final class KeyboardDockView: ExpoView {
   }
 
   private func contentGrew(from old: CGSize?) {
+    if let old, let grown = roomed?.contentSize.height, grown - old.height >= overlapStep {
+      NotificationCenter.default.post(name: Notification.Name("VespinProbeTranscriptGrew"), object: nil)
+    }
     dockSay("content old=\(String(format: "%.2f", old?.height ?? -1)) new=\(String(format: "%.2f", roomed?.contentSize.height ?? -1)) offset=\(String(format: "%.2f", roomed?.contentOffset.y ?? -1))")
     guard let scroller = roomed, let old, !scroller.isTracking, !scroller.isDecelerating else { return }
     guard scroller.contentSize.height - old.height >= overlapStep else { return }
