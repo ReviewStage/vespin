@@ -24,6 +24,7 @@ import {
   SETTINGS_ROW_INDENT,
   SETTINGS_ROW_STATE,
   SettingsAttentionMark,
+  SettingsConnectedMark,
   SettingsFacts,
   SettingsFoldRow,
   SettingsInfoMark,
@@ -249,6 +250,16 @@ function StateRows(): React.JSX.Element {
       >
         {() => <Button variant={BUTTON_VARIANT.OUTLINE}>Reconnect</Button>}
       </SettingsRow>
+      <SettingsRow
+        label="Linear"
+        leading={
+          <SettingsRowMark>
+            <Mark provider={MARK_PROVIDER.LINEAR} />
+          </SettingsRowMark>
+        }
+        adornment={<SettingsConnectedMark note="Connected" />}
+        description="alex@example.com"
+      />
       <SettingsRow label="Voice" adornment={<SettingsAttentionMark note="Needs an API key" />}>
         {() => null}
       </SettingsRow>
