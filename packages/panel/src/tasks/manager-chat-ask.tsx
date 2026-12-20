@@ -56,6 +56,7 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { ComposerFocusApart, ComposerFocusCarry } from "./composer-field.js";
+import { useDeckSent } from "./deck-sent.js";
 import { HeldReplies } from "./held-reply.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
@@ -414,9 +415,10 @@ function InlineAsk({
   const draft = inbox.draftOf(item);
   const sending = inbox.sending.has(item.id);
   const sendable = picksAnswer(asks, item);
+  const deckSent = useDeckSent();
 
   const send = () => {
-    if (sendable) inbox.onMessage(item, draft);
+    if (sendable) inbox.onMessage(item, draft, deckSent?.(item.id));
   };
 
   const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
@@ -483,6 +485,7 @@ export type ThreadSender = (
   unheard: (went: UnheardWords) => void,
   showLinked?: true,
   clearsDraft?: ComposerDraftClear,
+  settled?: (taken: boolean) => void,
 ) => void;
 
 function AskBox({
@@ -535,8 +538,8 @@ function AskBox({
             })),
           showLinked,
           clearsDraft,
+          settled,
         );
-        settled?.(true);
       },
     }),
     [asked, writer, inThread, readerId],

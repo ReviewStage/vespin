@@ -176,6 +176,7 @@ import { useChiefComposerAsks } from "./chief-composer.js";
 import { ChiefModelsUnread, isOwnChiefOfStaff, useChiefBox } from "./chief-setup.js";
 import { ChiefStartCard, DemoStartCard, useChiefStart } from "./chief-welcome.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
+import { useDeckSent } from "./deck-sent.js";
 import {
   AskQuietMessage,
   ChatRowAnswered,
@@ -1221,8 +1222,11 @@ function useManagerChatBox({
     );
   };
 
+  const deckSent = useDeckSent();
+
   const send: MessageSender = useApprovingSend((agentId, message) => {
     keepFiles(message.clientKey, message);
+    const settled = deckSent?.(undefined);
 
     return sendChat({
       agentId,
@@ -1233,20 +1237,33 @@ function useManagerChatBox({
       ...(thread === undefined ? undefined : { threadRoot: thread }),
       ...(message.showLinked === undefined ? undefined : { showLinked: message.showLinked }),
       ...(message.clearsDraft === undefined ? undefined : { clearsDraft: message.clearsDraft }),
-    } satisfies AgentChatSendParams).then((answer): AgentActAnswer => {
-      if (messageLinksIn(message.text).length > 0) {
-        void queryClient.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW] });
-      }
+    } satisfies AgentChatSendParams)
+      .then((answer): AgentActAnswer => {
+        if (messageLinksIn(message.text).length > 0) {
+          void queryClient.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW] });
+        }
 
-      if ("failure" in answer) return answer;
-      const { agent: sent, txid, queued } = answer;
+        if ("failure" in answer) return answer;
+        const { agent: sent, txid, queued } = answer;
 
-      return {
-        agent: sent,
-        ...(txid === undefined ? undefined : { txid }),
-        ...(queued === undefined ? undefined : { queued: true as const }),
-      };
-    });
+        return {
+          agent: sent,
+          ...(txid === undefined ? undefined : { txid }),
+          ...(queued === undefined ? undefined : { queued: true as const }),
+        };
+      })
+      .then(
+        (answer) => {
+          settled?.(!("failure" in answer));
+
+          return answer;
+        },
+        (cause: unknown) => {
+          settled?.(false);
+
+          return Promise.reject(cause);
+        },
+      );
   }, approvals);
 
   const unsend: MessageUnsender = (agentId, clientKey) => unsendChat({ agentId, clientKey });
