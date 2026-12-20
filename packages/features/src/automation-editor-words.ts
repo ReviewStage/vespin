@@ -16,6 +16,7 @@ import {
   type PullRequestMoment,
 } from "./automation-wire.js";
 import { AUTOMATION_SAVE_REFUSAL_WORDS } from "./automation-words.js";
+import { formatCount } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   LINEAR_TRIGGER_EVENT,
@@ -225,8 +226,12 @@ export function workspaceOwnerDetail(workspaceName: string, changers: string): s
   return `Everyone in ${workspaceName} can see and run it. ${changers}, owners, and admins can change it.`;
 }
 
-export function nextRunWords(when: string): string {
-  return `Next: ${when}`;
+export function nextRunWords(when: string, dailyRuns?: number): string {
+  const next = `Next: ${when}`;
+
+  return dailyRuns === undefined
+    ? next
+    : `${next} · Runs about ${formatCount(dailyRuns)} times a day`;
 }
 
 export const WEBHOOK_WORDS = {

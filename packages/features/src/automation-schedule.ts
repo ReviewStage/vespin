@@ -1,5 +1,12 @@
 import { Cron, DateTime, Option, Result } from "effect";
 
+const RUNS_PER_DAY = {
+  WINDOW_DAYS: 28,
+  DAY_MS: 24 * 60 * 60_000,
+  MINUTES_IN_HOUR: 60,
+  HOURS_IN_DAY: 24,
+} as const;
+
 export const SCHEDULE_PRESET = {
   HOURLY: "0 * * * *",
   DAILY: "0 9 * * *",
@@ -103,4 +110,34 @@ export function scheduleNextRuns(schedule: Schedule, now: Date, count: number): 
   }
 
   return runs;
+}
+
+export function scheduleRunsPerDay(
+  schedule: { readonly cron: string; readonly timezone: string },
+  from: Date,
+): number | undefined {
+  const read = readCron(schedule.cron, schedule.timezone);
+
+  if (Result.isFailure(read)) return undefined;
+  const cron = read.success;
+
+  const timesInDay =
+    (cron.minutes.size || RUNS_PER_DAY.MINUTES_IN_HOUR) *
+    (cron.hours.size || RUNS_PER_DAY.HOURS_IN_DAY);
+
+  const anyTimeOfDay = Cron.make({
+    ...cron,
+    seconds: [],
+    minutes: [],
+    hours: [],
+    tz: Option.getOrUndefined(cron.tz),
+  });
+
+  let days = 0;
+
+  for (let day = 1; day <= RUNS_PER_DAY.WINDOW_DAYS; day += 1) {
+    if (Cron.match(anyTimeOfDay, from.getTime() + day * RUNS_PER_DAY.DAY_MS)) days += 1;
+  }
+
+  return (timesInDay * days) / RUNS_PER_DAY.WINDOW_DAYS;
 }
