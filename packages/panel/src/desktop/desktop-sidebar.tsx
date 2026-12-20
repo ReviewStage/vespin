@@ -57,6 +57,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
+import { inviteFromDemo } from "../demo-invite.js";
 import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { StepGlyph } from "../entities/step-glyph.js";
@@ -822,6 +823,12 @@ function SidebarColumn({
 
   const askNewSection = useSteadyDoor(() => {
     const { workspace } = tasks;
+
+    if (demo) {
+      inviteFromDemo();
+
+      return;
+    }
 
     if (workspace !== undefined) sectionEdits.beginCreate(workspace.id, newSectionButton.current);
   });

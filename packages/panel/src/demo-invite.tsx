@@ -2,7 +2,7 @@ import { DemoInviteDialog } from "@repo/ui";
 import { useEffect, useSyncExternalStore } from "react";
 import { DEMO_WEB_PATH, selectDemoRun } from "./demo-run.js";
 import { divertDangerToasts } from "./toast.js";
-import { useAppStateSlice } from "./use-app-state.js";
+import { selectFixtureStaged, useAppStateSlice } from "./use-app-state.js";
 
 const readers = new Set<() => void>();
 
@@ -27,6 +27,17 @@ export function inviteFromDemo(): void {
 
 export function useInDemo(): boolean {
   return useAppStateSlice(selectDemoRun) === true;
+}
+
+export function useStagedSkip(): () => boolean {
+  const staged = useAppStateSlice(selectFixtureStaged) === true;
+  const demo = useInDemo();
+
+  return () => {
+    if (staged && demo) inviteFromDemo();
+
+    return staged;
+  };
 }
 
 export function DemoInvite(): React.JSX.Element | null {
