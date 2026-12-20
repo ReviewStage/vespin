@@ -26,7 +26,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { mp4Bytes, noNetwork } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option } from "effect";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { HOSTED_API_ERROR, RUN_EVENT, RUN_STATUS, sessionKey } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -377,7 +377,7 @@ it.layer(SUITE)("an agent's queue", (it) => {
           text: "Then tidy up.",
           id: randomUUID(),
         });
-        assert.equal(agentSessions.sent.length, before);
+        expect(agentSessions.sent.length).toBe(before);
 
         const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
 
@@ -391,20 +391,18 @@ it.layer(SUITE)("an agent's queue", (it) => {
           .slice(before)
           .map((each) => JSON.stringify(each.message.message));
 
-        assert.deepEqual(
+        expect(
           ["Open the pull request.", "Also update the docs.", "And run the tests."].map(
             (text, index) => handed[index]?.includes(text),
           ),
-          [true, true, true],
-        );
-        assert.equal(handed.length, 3);
-        assert.deepEqual(
+        ).toEqual([true, true, true]);
+        expect(handed.length).toBe(3);
+        expect(
           (yield* queueChanged(ask, owner, agent.id, { change: QUEUE_CHANGE.RESUME })).messages.map(
             (message) => message.text,
           ),
-          ["Then tidy up."],
-        );
-        assert.equal(Option.getOrUndefined(yield* agentBootOf(agent.id))?.phase, BOOT_PHASE.READY);
+        ).toEqual(["Then tidy up."]);
+        expect(Option.getOrUndefined(yield* agentBootOf(agent.id))?.phase).toBe(BOOT_PHASE.READY);
       }),
   );
 });

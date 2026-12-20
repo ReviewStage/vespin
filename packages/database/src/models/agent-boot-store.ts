@@ -343,6 +343,16 @@ export function agentBootHandedOff(
   );
 }
 
+export function agentBootReady(agentId: string, at: Date): AgentBootEffect<void> {
+  return Effect.asVoid(
+    underAgentQueueLock(
+      agentId,
+      moved(agentId, { from: [BOOT_PHASE.HANDING_OFF], to: BOOT_PHASE.READY, at }),
+      () => false,
+    ),
+  );
+}
+
 export function pauseQueueForStop(agentId: string, at: Date): AgentBootEffect<void> {
   return Effect.asVoid(
     underAgentQueueLock(

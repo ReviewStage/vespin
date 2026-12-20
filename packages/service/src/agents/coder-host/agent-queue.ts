@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import {
   agentBootHandedOff,
   agentBootOf,
+  agentBootReady,
   endAgentBoot,
 } from "@repo/database/models/agent-boot-store";
 import {
@@ -183,7 +184,14 @@ const handOnBootHeld = (
       ),
     );
 
-    if (Option.isSome(claimed)) yield* sendClaimed(sessionsFor, agent, claimed.value);
+    const sent = Option.isSome(claimed) && (yield* sendClaimed(sessionsFor, agent, claimed.value));
+
+    if (sent) return;
+    yield* agentBootReady(agent.id, yield* DateTime.nowAsDate).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("agent-queue: a first launch's hand-off did not end", cause),
+      ),
+    );
   });
 
 export const claimNext = Effect.fn("web/claimNextQueued")(function* (agent: Agent) {
@@ -208,11 +216,17 @@ export const sendClaimed = Effect.fn("web/sendClaimedQueued")(function* (
   agent: Agent,
   message: QueuedMessageRow,
 ) {
-  yield* sendQueued(sessionsFor, agent, message).pipe(
+  return yield* sendQueued(sessionsFor, agent, message).pipe(
+    Effect.as(true),
     Effect.catch((refusal: HostedRefusal) =>
-      hostedStoreOrUnavailable(refuseQueuedMessage(agent.id, message, refusal.error)),
+      Effect.as(
+        hostedStoreOrUnavailable(refuseQueuedMessage(agent.id, message, refusal.error)),
+        false,
+      ),
     ),
-    Effect.catchCause((cause) => Effect.logWarning("agent-queue: a hand-off failed", cause)),
+    Effect.catchCause((cause) =>
+      Effect.as(Effect.logWarning("agent-queue: a hand-off failed", cause), false),
+    ),
   );
 });
 
