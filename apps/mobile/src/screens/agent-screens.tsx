@@ -559,6 +559,7 @@ function AgentComposerBar({
 
   const props = {
     placeholder: firstAsk ?? composer.placeholder,
+    placeholderInReplay: firstAsk === undefined,
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,

@@ -21,6 +21,10 @@ public final class PillFieldModule: Module {
         view.placeholder = placeholder ?? ""
       }
 
+      Prop("placeholderInReplay") { (view: PillFieldView, shown: Bool?) in
+        view.placeholderInReplay = shown ?? false
+      }
+
       Prop("maxLines") { (view: PillFieldView, lines: Int?) in
         view.maxLines = max(lines ?? defaultMaxLines, 1)
       }
@@ -854,6 +858,12 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     }
   }
 
+  var placeholderInReplay = false {
+    didSet {
+      placeholderLabel.accessibilityIdentifier = placeholderInReplay ? ReplayMark.noMask : nil
+    }
+  }
+
   var maxLines = defaultMaxLines {
     didSet {
       if maxLines != oldValue { measured = nil }
@@ -880,6 +890,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     placeholderLabel.font = bodyFont()
     placeholderLabel.adjustsFontForContentSizeCategory = true
     placeholderLabel.isAccessibilityElement = false
+    textView.accessibilityIdentifier = ReplayMark.noCapture
     addSubview(textView)
     addSubview(placeholderLabel)
     drawLook()
@@ -1673,4 +1684,9 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     onHeight(["height": height])
     updateBareOfferBar()
   }
+}
+
+private enum ReplayMark {
+  static let noCapture = "ph-no-capture"
+  static let noMask = "ph-no-mask"
 }

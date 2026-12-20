@@ -114,6 +114,7 @@ interface PillFieldProps {
   readonly onPastePictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
   readonly repository?: string | null | undefined;
   readonly placeholder?: string | undefined;
+  readonly placeholderInReplay?: boolean | undefined;
   readonly maxLines?: number | undefined;
   readonly editable?: boolean | undefined;
   readonly autoFocus?: boolean | undefined;
@@ -138,6 +139,7 @@ export function PillField({
   onPastePictures,
   repository = null,
   placeholder,
+  placeholderInReplay,
   maxLines,
   editable,
   autoFocus,
@@ -325,6 +327,7 @@ export function PillField({
       value={handed}
       look={look}
       placeholder={placeholder}
+      placeholderInReplay={placeholderInReplay}
       maxLines={maxLines}
       editable={editable}
       pastesPictures={onPastePictures !== undefined}
