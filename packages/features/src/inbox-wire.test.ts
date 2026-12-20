@@ -41,6 +41,8 @@ import {
   inboxThreadWithOlder,
   inboxTodoTicks,
   knownOptionMedia,
+  LINKED_MEDIA,
+  linkedMediaOf,
   SETUP_CARD,
   START_TITLE_PIECE,
   standingAsk,
@@ -537,6 +539,16 @@ test("a page on no task decodes as a page piece on this build", () => {
   expect(ask.type === INBOX_ASK.DECIDE && "options" in ask).toBe(true);
   const options = ask.type === INBOX_ASK.DECIDE && "options" in ask ? ask.options : [];
   expect(options[0] === undefined ? [] : knownOptionMedia(options[0])).toEqual([AGENT_PAGE_PIECE]);
+});
+
+test("an option's link to a picture or a recording on the public store draws as that media", () => {
+  const store = "https://store.public.blob.vercel-storage.com/pr-evidence/o/r/pr-1";
+
+  expect(linkedMediaOf(`${store}/focus.1e8389633a70.gif`)).toBe(LINKED_MEDIA.PICTURE);
+  expect(linkedMediaOf(`${store}/flow.WEBM`)).toBe(LINKED_MEDIA.RECORDING);
+  expect(linkedMediaOf(`${store}/notes.pdf`)).toBeUndefined();
+  expect(linkedMediaOf("https://example.com/focus.gif")).toBeUndefined();
+  expect(linkedMediaOf("http://store.public.blob.vercel-storage.com/focus.gif")).toBeUndefined();
 });
 
 const releasedOptionSchema = EffectSchema.Struct({

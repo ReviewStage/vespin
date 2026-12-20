@@ -7,6 +7,9 @@ import {
   type InboxOptionMedia,
   type InboxOptionPage,
   knownOptionMedia,
+  LINKED_MEDIA,
+  type LinkedMedia,
+  linkedMediaOf,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -78,6 +81,27 @@ function FileThumb({
   );
 }
 
+const LINKED_KIND: Record<
+  LinkedMedia,
+  typeof OPTION_MEDIA_KIND.PICTURE | typeof OPTION_MEDIA_KIND.RECORDING
+> = {
+  [LINKED_MEDIA.PICTURE]: OPTION_MEDIA_KIND.PICTURE,
+  [LINKED_MEDIA.RECORDING]: OPTION_MEDIA_KIND.RECORDING,
+};
+
+function LinkThumb({ url }: { url: string }) {
+  const linked = linkedMediaOf(url);
+
+  return (
+    <PageThumb
+      fit={PAGE_THUMB_FIT.CONTAIN}
+      image={linked === LINKED_MEDIA.PICTURE ? url : undefined}
+      video={linked === LINKED_MEDIA.RECORDING ? url : undefined}
+      glyph={linked === undefined ? <GLYPH.OPEN_EXTERNALLY /> : undefined}
+    />
+  );
+}
+
 function PageFrameThumb({ page }: { page: InboxOptionPage }) {
   const frame = useRef<HTMLIFrameElement>(null);
   usePageTheme(frame, PAGE_ROOM.OWN);
@@ -132,13 +156,16 @@ function pieceOf(
         mark: <EntityGlyph kind={ENTITY_KIND.PAGE} />,
         onOpen: () => doors.openPage(piece),
       };
-    case INBOX_OPTION_MEDIA.LINK:
+    case INBOX_OPTION_MEDIA.LINK: {
+      const linked = linkedMediaOf(piece.url);
+
       return {
-        kind: OPTION_MEDIA_KIND.LINK,
+        kind: linked === undefined ? OPTION_MEDIA_KIND.LINK : LINKED_KIND[linked],
         caption: piece.label ?? addressWords(piece.url),
-        thumb: <PageThumb glyph={<GLYPH.OPEN_EXTERNALLY />} />,
+        thumb: <LinkThumb url={piece.url} />,
         onOpen: () => doors.openLink(piece.url),
       };
+    }
   }
 }
 
