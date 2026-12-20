@@ -11,7 +11,7 @@ import {
 import type { PullRequestActionRequest } from "@repo/features/pull-request-write-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { createContext, useContext, useMemo } from "react";
-import { sendAct } from "../act.js";
+import { isDemoRefusal, sendAct } from "../act.js";
 import type { WritePlace } from "./pull-request-writes.js";
 
 export interface PullRequestSource {
@@ -60,9 +60,11 @@ function repositoryPullRequestWrite(
 ): PullRequestSource["write"] {
   return (request) =>
     sendAct(ACT_KIND.PULL_REQUESTS_ACTION, { ...pullRequest, request }).catch(
-      (): RepositoryPullRequestWriteAnswerView => ({
-        failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.UNANSWERED,
-      }),
+      (cause: unknown): RepositoryPullRequestWriteAnswerView => {
+        if (isDemoRefusal(cause)) throw cause;
+
+        return { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.UNANSWERED };
+      },
     );
 }
 
