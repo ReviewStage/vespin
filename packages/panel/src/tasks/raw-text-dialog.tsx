@@ -83,7 +83,7 @@ function RawTextDialog({
     >
       <ReplayPrivate>
         <Stack gap={GAP.FIELD}>
-          <RawBlocks blocks={rawTextBlocks({ text: offer.text, ask })} />
+          <RawBlocks blocks={rawTextBlocks({ text: offer.text, pictures: offer.pictures, ask })} />
           {offer.versions === undefined ? null : <EarlierVersions edited={offer.versions} />}
         </Stack>
       </ReplayPrivate>
