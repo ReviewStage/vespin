@@ -1,3 +1,4 @@
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { waitingOnWords } from "@repo/features/inbox-feed-model";
 import {
@@ -41,7 +42,6 @@ import {
   ThreadAskInChat,
 } from "../screens/inbox-ask.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { useAgentRowsOf } from "../tasks/task-windows.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useAskingRows, useManagerAskRows } from "./use-chat-thread-ask.js";
 
@@ -149,7 +149,7 @@ export function useChatAskDrawing({
   readerId,
   managerName,
   links,
-  workspaceId,
+  shown,
 }: {
   readonly agentId: string | undefined;
   readonly thread: ReadonlySet<string> | undefined;
@@ -158,15 +158,14 @@ export function useChatAskDrawing({
   readonly readerId: string | undefined;
   readonly managerName: string;
   readonly links: RowMessageLinks;
-  readonly workspaceId: string | undefined;
+  readonly shown: ListedAgent | undefined;
 }): ChatAskDrawing {
   const rows = useManagerAskRows(agentId);
-  const holderIds = useMemo(() => (agentId === undefined ? [] : [agentId]), [agentId]);
-  const [holderRow] = useAgentRowsOf(holderIds);
+  const workspaceId = shown?.workspaceId;
 
   const holder = useMemo(
-    () => (holderRow === undefined ? undefined : agentHolder(holderAgentOf(holderRow))),
-    [holderRow],
+    () => (shown === undefined ? undefined : agentHolder(holderAgentOf(shown))),
+    [shown],
   );
 
   const asking = useAskingRows(agentId, readerId);

@@ -1035,7 +1035,7 @@ const AgentConversation = memo(function AgentConversation({
     readerId,
     managerName: chatFaces?.managerName ?? "",
     links: askLinks,
-    workspaceId: shown?.workspaceId,
+    shown,
   });
 
   const pending = agent?.pendingApprovals;
