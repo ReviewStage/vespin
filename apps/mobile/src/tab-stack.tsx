@@ -12,7 +12,7 @@ import {
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import type { ReactElement } from "react";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
@@ -101,6 +101,7 @@ export function TabStack() {
   const compact = sizeClass === WINDOW_SIZE_CLASS.COMPACT;
   const regular = sizeClass === WINDOW_SIZE_CLASS.REGULAR;
   const pagesLead = useShowSidebarAct();
+  const { left, right } = useSafeAreaInsets();
 
   const stack = (
     <Stack
@@ -114,7 +115,7 @@ export function TabStack() {
         headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
-        contentStyle: { backgroundColor: colors.GROUND },
+        contentStyle: { backgroundColor: colors.GROUND, paddingLeft: left, paddingRight: right },
         ...(drawsLargeTitle(route.name) && {
           headerLargeTitleEnabled: true,
           headerLargeTitleStyle: { color: colors.TEXT },

@@ -71,7 +71,6 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
@@ -1763,7 +1762,6 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
 
 function CatchUpCardHead({ pill }: { readonly pill: CatchUpPill }) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
 
   return (
     <VStack spacing={0}>
@@ -1771,9 +1769,6 @@ function CatchUpCardHead({ pill }: { readonly pill: CatchUpPill }) {
         modifiers={[
           frame({ minHeight: PRESS_SIZE, maxWidth: Number.POSITIVE_INFINITY }),
           padding({ horizontal: SPACE.S3, vertical: SPACE.S2 }),
-          ...(insets.left > 0 || insets.right > 0
-            ? [padding({ leading: insets.left, trailing: insets.right })]
-            : []),
         ]}
       >
         <HStack modifiers={[padding({ horizontal: SPACE.S4 })]}>
