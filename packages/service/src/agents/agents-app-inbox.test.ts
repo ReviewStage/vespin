@@ -10,8 +10,11 @@ import {
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
   type AutomationRunOutcome,
+  attachRunAgent,
   automationRunsOn,
+  claimAutomationRun,
   createAutomation,
+  failStartedRun,
   listAutomations,
   readAutomation,
   recordAutomationRun,
@@ -721,7 +724,15 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             return next;
           });
 
-        yield* runSettled({ status: AUTOMATION_RUN_STATUS.STARTED, agentId: agent.id });
+        const claimed = yield* fired;
+        assert.equal(yield* claimAutomationRun(claimed.id), true);
+        assert.deepEqual(
+          (yield* waiting()).failedRuns?.map((each) => each.id),
+          [run.id],
+          "a claimed run that has no agent yet leaves the failure shown",
+        );
+
+        assert.equal(yield* attachRunAgent(claimed.id, agent.id), true);
         assert.deepEqual((yield* waiting()).failedRuns, []);
 
         const again = yield* runSettled({
@@ -735,8 +746,18 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
 
         const overtaken = yield* fired;
-        yield* runSettled({ status: AUTOMATION_RUN_STATUS.STARTED, agentId: agent.id });
+
+        const newer = yield* runSettled({
+          status: AUTOMATION_RUN_STATUS.STARTED,
+          agentId: agent.id,
+        });
+
         yield* TestClock.adjust("1 minute");
+
+        assert.equal(
+          yield* failStartedRun(newer.id, agent.id, AUTOMATION_RUN_REASON.REPOSITORY_UNREACHABLE),
+          true,
+        );
 
         yield* settleAutomationRun(overtaken.id, {
           status: AUTOMATION_RUN_STATUS.FAILED,
@@ -744,9 +765,9 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         });
 
         assert.deepEqual(
-          (yield* waiting()).failedRuns,
-          [],
-          "a run that fails after a newer run started stays cleared",
+          (yield* waiting()).failedRuns?.map((each) => each.id),
+          [newer.id],
+          "a run that fails after a newer run started stays cleared, even once that newer run fails",
         );
       }),
   );
