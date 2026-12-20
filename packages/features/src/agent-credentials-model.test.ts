@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { credentialsLine } from "./agent-credentials-model.js";
+import { credentialsLine, stopAtTyped } from "./agent-credentials-model.js";
 import { PROVIDER_KEY_PROVIDER } from "./provider-key-wire.js";
 
 const plan = (id: string, addedAt: number, email?: string) => ({
@@ -33,5 +33,25 @@ describe("credentialsLine", () => {
         [key, endpoint, endpoint],
       ),
     ).toBe("2 Claude plans · API key · 2 custom endpoints");
+  });
+});
+
+describe("stopAtTyped", () => {
+  it("takes a whole percent from 1 to 100, with or without its sign, and nothing else", () => {
+    expect(
+      ["75", " 42% ", "100", "1", "0", "101", "7.5", "-3", "", "abc", "50 %"].map(stopAtTyped),
+    ).toEqual([
+      75,
+      42,
+      100,
+      1,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      50,
+    ]);
   });
 });
