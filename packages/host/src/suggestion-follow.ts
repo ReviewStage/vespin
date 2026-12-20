@@ -45,17 +45,18 @@ function followSuggestion(
             return "failure" in sealed ? pushedFailure(sealed, stands()) : sealed;
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
-    decode: (parts) => Option.some(parts.suggestion),
-    publish: (rows, cause) =>
+    decode: (parts, delta) =>
+      Option.map(readSuggestions(parts.suggestion), (suggestions) => ({ suggestions, delta })),
+    publish: (read, cause) =>
       Effect.sync(() => {
-        if (rows === undefined && denied) {
-          return answers.refused(refusedFacts(AGENT_CALL_FAILURE.NOT_FOUND, cause));
+        if (read === undefined) {
+          return denied
+            ? answers.refused(refusedFacts(AGENT_CALL_FAILURE.NOT_FOUND, cause))
+            : answers.unanswered();
         }
 
-        const suggestions = rows === undefined ? Option.none() : readSuggestions(rows);
-
-        if (Option.isNone(suggestions)) return answers.unanswered();
-        answers.answered(suggestions.value);
+        if (read.delta) return;
+        answers.answered(read.suggestions);
       }),
   });
 }

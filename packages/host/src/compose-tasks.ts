@@ -1217,7 +1217,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
                   after,
                 )
               : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
-          decode: decodeBrowserTabs,
+          decode: (rows) => decodeBrowserTabs(rows),
           publish: (rows) =>
             Effect.sync(() => {
               if (rows === undefined) answers.unanswered();
