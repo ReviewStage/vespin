@@ -77,6 +77,7 @@ import { dayText, sameDay } from "@repo/features/time-format";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
+import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ChannelMessage,
@@ -1683,6 +1684,7 @@ function ManagerChatTabBody({
   const demoAnswered =
     demo &&
     chief &&
+    agent.id === FIXTURE_IDS.CHIEF_OF_STAFF &&
     composer.sent.length === 0 &&
     demoQuestions.every((line) => (line.message.thread?.count ?? 0) > 0);
 

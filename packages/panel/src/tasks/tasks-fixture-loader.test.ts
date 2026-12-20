@@ -1,4 +1,4 @@
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { OWN_TRANSCRIPT, RUN_PROFILE } from "@repo/host/app-state";
@@ -28,7 +28,7 @@ it("lists an agent the fixture archived as archived", async () => {
   expect(listed?.archivedAt).toBeDefined();
 });
 
-it("opens every agent the demo lists, a Manager aside, on a transcript", async () => {
+it("opens every agent the demo lists, a Manager aside, inside a task on a transcript", async () => {
   await loadTasksFixture();
   const fixture = loadedTasksFixture();
 
@@ -58,6 +58,27 @@ it("opens every agent the demo lists, a Manager aside, on a transcript", async (
     )
     .map((agent) => agent.title);
 
+  const taskless = workers.filter((agent) => agent.taskId == null).map((agent) => agent.title);
+
   expect(workers.length).toBeGreaterThan(0);
   expect(blank).toEqual([]);
+  expect(taskless).toEqual([]);
+});
+
+it("gives every workspace the demo lists a Chief of Staff to open on", async () => {
+  await loadTasksFixture();
+  const view = loadedTasksFixture()?.fixtureTasksView(DEMO);
+
+  const chiefless = (view?.workspaces ?? [])
+    .filter(
+      (workspace) =>
+        !(view?.taskAgents ?? []).some(
+          (agent) =>
+            agent.workspaceId === workspace.id && agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF,
+        ),
+    )
+    .map((workspace) => workspace.name);
+
+  expect(view?.workspaces.length).toBeGreaterThan(1);
+  expect(chiefless).toEqual([]);
 });

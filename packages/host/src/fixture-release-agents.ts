@@ -1,11 +1,6 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import {
-  AGENT_MESSAGE_LEAD,
-  AGENT_STATUS,
-  type AgentTranscriptMessage,
-  agentMessageReplyLine,
-} from "@repo/features/agent-wire";
-import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
+import { AGENT_SENDER, AGENT_STATUS, type AgentTranscriptMessage } from "@repo/features/agent-wire";
+import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
 import { runningPart, toolPart } from "./fixture-agent-transcript.js";
 
@@ -16,6 +11,7 @@ type ReleaseStatus = typeof AGENT_STATUS.RUNNING | typeof AGENT_STATUS.COMPLETED
 export interface ReleaseWork {
   readonly key: string;
   readonly title: string;
+  readonly task: string;
   readonly status: ReleaseStatus;
   readonly brief: string;
   readonly work: readonly WireRecord[];
@@ -24,7 +20,7 @@ export interface ReleaseWork {
 
 interface ReleaseRun {
   readonly startedAt: number;
-  readonly manager: { readonly id: string; readonly name: string };
+  readonly reader: { readonly userId: string; readonly name: string };
   readonly pullRequest?: { readonly number: number; readonly url: string };
 }
 
@@ -65,6 +61,7 @@ function patched(callId: string, files: readonly string[]): WireRecord {
 export const RELEASE_SWEEP: readonly ReleaseWork[] = [
   {
     key: "terminals",
+    task: "Stop unattended Terminals after 5m or 1h",
     title: "Stop unattended Terminals after 1h",
     status: AGENT_STATUS.RUNNING,
     brief:
@@ -98,6 +95,7 @@ export const RELEASE_SWEEP: readonly ReleaseWork[] = [
   },
   {
     key: "audit-export",
+    task: "Audit log export",
     title: "Paginate the audit log export",
     status: AGENT_STATUS.RUNNING,
     brief: "Paginate the audit log export: a large workspace's export times out after 30 seconds.",
@@ -130,6 +128,7 @@ export const RELEASE_SWEEP: readonly ReleaseWork[] = [
   },
   {
     key: "webhooks",
+    task: "Webhook retries",
     title: "Retry webhook deliveries on 5xx",
     status: AGENT_STATUS.RUNNING,
     brief:
@@ -166,6 +165,7 @@ export const RELEASE_SWEEP: readonly ReleaseWork[] = [
   },
   {
     key: "trim-docs",
+    task: "Trim the agent and privacy docs",
     title: "Trim AGENTS.md and PRIVACY.md",
     status: AGENT_STATUS.COMPLETED,
     brief:
@@ -191,6 +191,7 @@ export const RELEASE_SWEEP: readonly ReleaseWork[] = [
   },
   {
     key: "rounding-fix",
+    task: "Ledger rounding flake",
     title: "Fix the flaky rounding test",
     status: AGENT_STATUS.COMPLETED,
     brief:
@@ -220,6 +221,7 @@ export const RELEASE_SWEEP: readonly ReleaseWork[] = [
   },
   {
     key: "legacy-invites",
+    task: "Drop legacy invites",
     title: "Drop the legacy invite table",
     status: AGENT_STATUS.COMPLETED,
     brief:
@@ -254,6 +256,7 @@ export const RELEASE_SWEEP: readonly ReleaseWork[] = [
   },
   {
     key: "logos",
+    task: "Workspace logo caching",
     title: "Cache workspace logos at the edge",
     status: AGENT_STATUS.COMPLETED,
     brief:
@@ -285,9 +288,10 @@ export const RELEASE_SWEEP: readonly ReleaseWork[] = [
 
 export const RELEASE_FLAKE_CHECK: ReleaseWork = {
   key: "flake-check",
+  task: "Rounding flake cause",
   title: "Find why the rounding test flakes",
   status: AGENT_STATUS.RUNNING,
-  brief: "Find out why the rounding test flakes. There's no task for this: tell me what you find.",
+  brief: "Find out why the rounding test flakes, and report what you find to the Release manager.",
   work: [
     said("Running `totals.test.ts` until it fails, with the seed printed so a failure replays."),
     ran(
@@ -311,25 +315,15 @@ export const RELEASE_FLAKE_CHECK: ReleaseWork = {
 
 function briefed(
   work: ReleaseWork,
-  manager: ReleaseRun["manager"],
+  reader: ReleaseRun["reader"],
   at: number,
 ): AgentTranscriptMessage {
   return {
     id: `release-${work.key}-brief`,
     role: MESSAGE_ROLE.USER,
-    parts: [
-      {
-        type: "text",
-        text: [
-          `${AGENT_MESSAGE_LEAD} · ${manager.name} to you:`,
-          work.brief,
-          agentMessageReplyLine(manager.id),
-        ].join("\n\n"),
-      },
-    ],
-    metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+    parts: [{ type: "text", text: work.brief }],
     sentAt: at,
-    sentBy: { name: manager.name, agent: true, agentId: manager.id },
+    sentBy: { kind: AGENT_SENDER.MEMBER, userId: reader.userId, name: reader.name },
   };
 }
 
@@ -351,7 +345,7 @@ export function fixtureReleaseTranscript(work: ReleaseWork, run: ReleaseRun): Ap
   const running = work.status === AGENT_STATUS.RUNNING;
 
   const messages: readonly AgentTranscriptMessage[] = [
-    briefed(work, run.manager, run.startedAt),
+    briefed(work, run.reader, run.startedAt),
     {
       id: `release-${work.key}-turn`,
       role: MESSAGE_ROLE.ASSISTANT,
