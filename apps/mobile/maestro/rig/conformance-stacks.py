@@ -115,6 +115,7 @@ def main():
     ap.add_argument("--to", dest="end", type=float, default=None)
     ap.add_argument("--paths", type=int, default=20)
     ap.add_argument("--depth", type=int, default=30)
+    ap.add_argument("--drop", default=None)
     ap.add_argument("--tree", action="store_true")
     ap.add_argument("--under", default=None)
     ap.add_argument("--tree-depth", type=int, default=14)
@@ -126,6 +127,11 @@ def main():
         (r for r in rows if r[1].startswith("Main Thread") and a.app in r[1]),
         key=lambda r: r[0],
     )
+    if a.drop:
+        dropped = re.compile(a.drop)
+        kept = [r for r in main_rows if not any(dropped.search(n) for n, _ in r[3])]
+        print(f"dropped {len(main_rows) - len(kept)} samples matching /{a.drop}/")
+        main_rows = kept
     if a.start is not None:
         main_rows = [r for r in main_rows if r[0] >= a.start]
     if a.end is not None:

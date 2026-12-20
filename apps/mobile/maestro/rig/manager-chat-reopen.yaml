@@ -13,7 +13,7 @@ appId: dev.vespin.ios
     timeout: 30000
 - extendedWaitUntil:
     visible: "rig-never-shown"
-    timeout: 4000
+    timeout: 12000
     optional: true
 - repeat:
     times: ${OPENS || 6}
