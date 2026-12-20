@@ -20,9 +20,7 @@ declare global {
 let held: HeldSession | undefined;
 
 function fixtureAsked(): boolean {
-  return (
-    import.meta.env.DEV && new URLSearchParams(location.search).has(EARLY_SESSION.FIXTURE_PARAMETER)
-  );
+  return new URLSearchParams(location.search).has(EARLY_SESSION.FIXTURE_PARAMETER);
 }
 
 function takenSession(input: RequestInfo | URL, init: RequestInit | undefined) {
