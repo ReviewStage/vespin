@@ -2122,3 +2122,13 @@ body,
   > .ui-pane-bar {
   --ui-pane-bar-height: var(--ui-toolbar-height);
 }
+
+:where(:root):not([data-ui-room="narrow"]):has(.desktop-shell[data-panel-toggle="true"])
+  .ui-toast-stack {
+  right: calc(
+    var(--ui-sheet-gap) +
+    var(--column-inset) +
+    var(--title-bar-control) +
+    var(--ui-space-8)
+  );
+}
