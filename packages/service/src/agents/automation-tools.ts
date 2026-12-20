@@ -1122,6 +1122,12 @@ function runUpdateAutomation(
 
       if (model !== undefined) return agentToolRejected(model);
 
+      if (runsOn !== undefined && standing.userId !== userId) {
+        return agentToolRejected(
+          "Not changed: only an automation's creator can change the machine its runs start on.",
+        );
+      }
+
       const machine =
         runsOn === undefined
           ? undefined
