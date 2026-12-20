@@ -833,6 +833,13 @@ export const managerChatVersionsParamsSchema = EffectSchema.Struct({
 
 export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
 
+export const chatSentParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+});
+
+export const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
+
 export const messagePreviewParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
@@ -845,6 +852,8 @@ export const messagePreviewAnswerViewSchema = answerView(messagesContract.previe
 export type MessagePreviewAnswerView = typeof messagePreviewAnswerViewSchema.Type;
 
 export type ManagerChatVersionsAnswerView = typeof managerChatVersionsAnswerViewSchema.Type;
+
+export type ChatSentAnswerView = typeof chatSentAnswerViewSchema.Type;
 
 export type ManagerChatPinAnswerView = typeof managerChatPinAnswerViewSchema.Type;
 

@@ -473,7 +473,7 @@ function storedFileBlock(
   };
 }
 
-function runnerContent(message: string | UserContent, at: RunnerFiles): RunnerContentResult {
+export function runnerContent(message: string | UserContent, at: RunnerFiles): RunnerContentResult {
   if (Predicate.isString(message)) {
     return { content: [{ type: "text", text: message }], files: [] };
   }

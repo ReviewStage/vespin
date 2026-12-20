@@ -37,6 +37,7 @@ import {
   managerChatReadingQuerySchema,
 } from "../manager-chat-reading-wire.js";
 import { messagePreviewAnswerSchema } from "../message-preview-wire.js";
+import { sentTurnAnswerSchema } from "../sent-turn-wire.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactBodyInput, refuses } from "./base.js";
 
@@ -200,6 +201,15 @@ export const messagesContract = {
     )
     .input(EffectSchema.Struct(byChatMessage))
     .output(EffectSchema.flip(managerChatVersionsAnswerSchema)),
+  chatSent: readProcedure
+    .meta(
+      openapi({
+        method: HTTP_METHOD.GET,
+        path: "/api/agents/{id}/chat-messages/{message}/sent",
+      }),
+    )
+    .input(EffectSchema.Struct(byChatMessage))
+    .output(EffectSchema.flip(sentTurnAnswerSchema)),
   chatThreadDelete: messageProcedure
     .meta(
       openapi({

@@ -55,6 +55,7 @@ import {
   listSessionEntrySubkeys,
   loadSessionEntries,
   loadSessionEntryPage,
+  readSessionEntryOfUuid,
   type SessionEntry,
   type SessionEntryPage,
 } from "../claude-session-entries.js";
@@ -82,7 +83,7 @@ import {
 } from "../native-projection-store.js";
 import { claimRuntimeSession } from "../recorded-session.js";
 import { acceptRunnerLine, queueRunnerLine, runnerLinesPast } from "../runner-line-store.js";
-import { type ConversationTarget, storeWriter } from "../writer.js";
+import { type ConversationTarget, readSentLine, storeWriter } from "../writer.js";
 
 it.layer(getTestDB())(
   "an agent's conversation and its lines, which no account outside its reach reads or writes",
@@ -424,6 +425,37 @@ it.layer(getTestDB())(
         }),
       );
 
+      it.effect("an account reads a line sent to its own agent, and never another's", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAgent;
+          const other = yield* openAgent;
+          const clientId = randomUUID();
+
+          const [line] = yield* (yield* Database)
+            .insert(messages)
+            .values({
+              userId: owner.userId,
+              conversationId: owner.conversationId,
+              seq: 1,
+              clientId,
+              role: MESSAGE_ROLE.USER,
+              parts: [{ type: "text", text: "Ship it" }],
+              placedAt: new Date(0),
+            })
+            .returning({ id: messages.id });
+
+          const id = line?.id ?? "";
+          const read = (target: ConversationTarget) => readSentLine(target, id);
+
+          expect(
+            yield* read({ userId: other.userId, conversationId: owner.conversationId }),
+          ).toStrictEqual(Option.none());
+          expect(Option.map(yield* read(owner), (sent) => sent.clientId)).toStrictEqual(
+            Option.some(clientId),
+          );
+        }),
+      );
+
       it.effect("an account reads and writes its own agent's transcript, and never another's", () =>
         Effect.gen(function* () {
           const owner = yield* openAgent;
@@ -448,6 +480,15 @@ it.layer(getTestDB())(
             [],
           );
           assert.deepEqual(yield* loaded(owner.userId, owner.conversationId, MAIN), [entry("a")]);
+          expect(
+            yield* readSessionEntryOfUuid(other.userId, owner.conversationId, "a"),
+          ).toStrictEqual(Option.none());
+          expect(
+            Option.map(
+              yield* readSessionEntryOfUuid(owner.userId, owner.conversationId, "a"),
+              (stored) => stored.entry,
+            ),
+          ).toStrictEqual(Option.some(entry("a")));
         }),
       );
 

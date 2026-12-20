@@ -12,6 +12,7 @@ import { readAccountNames } from "@repo/database/models/workspace-store";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { TOOL_GATEWAY } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { githubWakesOffFrom, workingStyleFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
 import { deploymentOrigin } from "../../deployment-origin.js";
@@ -40,7 +41,7 @@ import {
   workspaceGatewayMcpUrl,
 } from "../workspace-mcp/app.js";
 import { workspaceStepOf } from "../written-mentions.js";
-import { agentAuthorship } from "./checkout.js";
+import { agentAuthorship, type CommitAuthorship } from "./checkout.js";
 import { HARNESS_ADAPTERS } from "./harness-adapter.js";
 import { agentCoderInstructions } from "./instructions.js";
 import { type HandedRule, pinnedMemoriesOf } from "./pinned-memory-lines.js";
@@ -109,29 +110,52 @@ const managerRepositories = (userId: string, agent: Agent) =>
         Effect.orElseSucceed(() => undefined),
       );
 
+interface OutsideInstructions {
+  readonly authorship: CommitAuthorship | undefined;
+  readonly unconnected: readonly IntegrationProvider[];
+  readonly connections: readonly string[];
+}
+
 const nativeCoderInstructions = (
   userId: string,
   agent: Agent,
   harness: Harness,
   place: Pick<MachineLayout, "checkoutPath" | "sharedFiles">,
 ) =>
-  Effect.gen(function* () {
-    const target = { userId, conversationId: agent.conversationId };
+  coderInstructionsWith(
+    userId,
+    agent,
+    harness,
+    place,
+    Effect.all({
+      authorship: hasRepository(agent)
+        ? agentAuthorship({ userId, conversationId: agent.conversationId }, agent)
+        : Effect.succeed(undefined),
+      unconnected: nativeAgentUnconnected(launchAdmitted(userId, agent)),
+      connections: nativeAgentConnections(launchAdmitted(userId, agent)),
+    }),
+  );
 
+export const coderInstructionsWith = <R>(
+  userId: string,
+  agent: Agent,
+  harness: Harness,
+  place: Pick<MachineLayout, "checkoutPath" | "sharedFiles">,
+  outside: Effect.Effect<OutsideInstructions, never, R>,
+) =>
+  Effect.gen(function* () {
     const [
-      authorship,
+      { authorship, unconnected, connections },
       workspace,
       taskNumber,
       developerName,
       standing,
       preferences,
       repositories,
-      unconnected,
-      connections,
       rules,
     ] = yield* Effect.all(
       [
-        hasRepository(agent) ? agentAuthorship(target, agent) : Effect.succeed(undefined),
+        outside,
         workspaceStepOf(userId, agent.organizationId).pipe(
           Effect.tapError(logStoreFailure),
           Effect.orElseSucceed(() => agent.organizationId),
@@ -144,8 +168,6 @@ const nativeCoderInstructions = (
           Effect.orElseSucceed(() => undefined),
         ),
         managerRepositories(userId, agent),
-        nativeAgentUnconnected(launchAdmitted(userId, agent)),
-        nativeAgentConnections(launchAdmitted(userId, agent)),
         pinnedRules(agent),
       ],
       { concurrency: "unbounded" },

@@ -398,6 +398,7 @@ export type AgentClient = Pick<
   | "chatPin"
   | "chatEdit"
   | "chatVersions"
+  | "chatSent"
   | "messagePreview"
   | "chatThreadDelete"
   | "chatSend"
@@ -2552,6 +2553,7 @@ function composed(
       asked(client.agentPart(agentId, messageId, index, callId)),
     AGENTS_CHAT_VERSIONS: ({ agentId, messageId }) =>
       asked(client.chatVersions(agentId, messageId)),
+    AGENTS_CHAT_SENT: ({ agentId, messageId }) => asked(client.chatSent(agentId, messageId)),
     AGENTS_MESSAGE_PREVIEW: ({ agentId, messageId, holderAgentId, holderMessageId }) =>
       asked(
         client.messagePreview(

@@ -344,6 +344,10 @@ function ContextLine({
       text: message.text,
       pictures: message.attachments,
       versions: message.editedAt === null ? undefined : { agentId, message },
+      sent:
+        message.authorKind === MANAGER_CHAT_AUTHOR.PERSON
+          ? { agentId, messageId: message.id }
+          : undefined,
     },
   });
 

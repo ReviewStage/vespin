@@ -340,6 +340,7 @@
     "./description-comment-live": "./src/description-comment-live.js",
     "./description-comment-model": "./src/description-comment-model.js",
     "./manager-chat-live": "./src/manager-chat-live.js",
+    "./sent-turn-wire": "./src/sent-turn-wire.js",
     "./manager-chat-reading-wire": "./src/manager-chat-reading-wire.js",
     "./chat-picture-places": "./src/chat-picture-places.js",
     "./manager-chat-ask": "./src/manager-chat-ask.js",
