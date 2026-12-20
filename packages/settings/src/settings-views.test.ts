@@ -4,6 +4,7 @@ import {
   SETTINGS_VIEW,
   type SettingsView,
   settingsSubNamed,
+  settingsViewNamed,
 } from "./settings-views.js";
 
 const DRAWN: ReadonlySet<SettingsView> = new Set([
@@ -59,5 +60,11 @@ describe("settingsSubNamed", () => {
     expect(settingsSubNamed(SETTINGS_VIEW.ENVIRONMENT, "github")).toBeUndefined();
     expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "acme/relay")).toBeUndefined();
     expect(settingsSubNamed(SETTINGS_VIEW.WORKSPACE, "github")).toBe("github");
+  });
+});
+
+describe("settingsViewNamed", () => {
+  it("lands a link to the retired Workspace machines page on Your machines", () => {
+    expect(settingsViewNamed("machines")).toBe(SETTINGS_VIEW.HOSTS);
   });
 });

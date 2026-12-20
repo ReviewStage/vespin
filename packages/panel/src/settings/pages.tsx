@@ -1,4 +1,3 @@
-import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { ExperimentChoices, HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_GROUPS,
@@ -17,7 +16,6 @@ import {
   InfoIcon,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { EntityGlyph } from "../entities/entity-glyph.js";
 import { settingsPageShown } from "./settings-rows.js";
 
 interface SettingsPage {
@@ -35,7 +33,6 @@ const SETTINGS_PAGE_ICON = {
   [SETTINGS_VIEW.ENVIRONMENT]: <CloudCogIcon />,
   [SETTINGS_VIEW.AGENTS]: <GLYPH.AGENT />,
   [SETTINGS_VIEW.HOSTS]: <GLYPH.HOST />,
-  [SETTINGS_VIEW.MACHINES]: <EntityGlyph kind={ENTITY_KIND.MACHINE} />,
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: <PlugIcon />,
   [SETTINGS_VIEW.MCP]: <ProductMark small glyph />,
   [SETTINGS_VIEW.SKILLS]: <GLYPH.SKILL />,
