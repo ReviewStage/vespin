@@ -225,6 +225,7 @@ interface TargetColumns {
 
 const checkedTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  organizationId: string,
   target: AutomationTarget,
 ): Effect.fn.Return<TargetColumns, HostedRefusal, DatabaseServices> {
   if (target.kind === AUTOMATION_TARGET.NEW_AGENT) {
@@ -235,7 +236,9 @@ const checkedTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
     return { targetKind: AUTOMATION_TARGET.SAME_AGENT, targetAgentId: null };
   const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, target.agentId));
 
-  if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  if (Option.isNone(agent) || agent.value.organizationId !== organizationId) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
 
   return { targetKind: AUTOMATION_TARGET.SAME_AGENT, targetAgentId: agent.value.id };
 });
@@ -355,7 +358,9 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       : yield* checkedScope(userId, standing.organizationId, asked.scope);
 
   const target =
-    asked.target === undefined ? undefined : yield* checkedTarget(userId, asked.target);
+    asked.target === undefined
+      ? undefined
+      : yield* checkedTarget(userId, standing.organizationId, asked.target);
 
   yield* checkTriggerRepositories(trigger, asked.repositories ?? standing.repositories);
 
@@ -405,7 +410,11 @@ export const checkedAutomationCreate = /* @__PURE__ */ Effect.fnUntraced(functio
     made.scope ?? AUTOMATION_SCOPE.PERSONAL,
   );
 
-  const target = yield* checkedTarget(userId, made.target ?? { kind: AUTOMATION_TARGET.NEW_AGENT });
+  const target = yield* checkedTarget(
+    userId,
+    standing.organizationId,
+    made.target ?? { kind: AUTOMATION_TARGET.NEW_AGENT },
+  );
 
   return { nextRunAt, action, standing, scope, target };
 });

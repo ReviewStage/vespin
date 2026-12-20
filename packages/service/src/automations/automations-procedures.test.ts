@@ -944,6 +944,25 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.ok(installation);
         yield* connectWorkspaceGitHub(personal, installation);
 
+        const foreignTargetCreate = yield* made({
+          ...weekdays(personal),
+          target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId },
+        });
+
+        const personalAutomation = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* made(weekdays(personal)),
+        ).automation;
+
+        const foreignTargetPatch = yield* ask(automationPath(personalAutomation.id), owner, {
+          method: "PATCH",
+          body: { target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId } },
+        });
+
+        assert.equal(foreignTargetCreate.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+        assert.equal(foreignTargetPatch.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+
         const inPersonalWorkspace = yield* made({
           ...weekdays(personal),
           scope: AUTOMATION_SCOPE.WORKSPACE,
