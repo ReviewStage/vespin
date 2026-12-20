@@ -1,5 +1,5 @@
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
-import { inboxRowThread } from "@repo/features/inbox-digest";
+import { type InboxRow, inboxRowThread } from "@repo/features/inbox-digest";
 import { waitingOnWords } from "@repo/features/inbox-feed-model";
 import { inboxThreadMessages } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
@@ -127,7 +127,7 @@ export function useChatAskDrawing({
   readonly links: RowMessageLinks;
   readonly workspaceId: string | undefined;
 }): ChatAskDrawing {
-  const { rows, asking, holderOf } = useManagerAsksRead(agentId, readerId);
+  const { rows, asking, holderOf, unsentOf, wholeOf } = useManagerAsksRead(agentId, readerId);
 
   const threadRows = useMemo(
     () =>
@@ -191,19 +191,32 @@ export function useChatAskDrawing({
     [mergedMessagesById, keptOf],
   );
 
-  const carded = useMemo(
-    () => new Map([...mergedByMessage.values(), ...asking.values()].map((item) => [item.id, item])),
-    [mergedByMessage, asking],
-  );
+  const carded = useMemo(() => {
+    const byId = new Map<string, InboxRow>();
+
+    for (const item of [...mergedByMessage.values(), ...asking.values()]) {
+      const held = byId.get(item.id);
+
+      if (held === undefined || item.revision > held.revision) byId.set(item.id, item);
+    }
+
+    return byId;
+  }, [mergedByMessage, asking]);
 
   const cardGroups = useMemo(
     () =>
-      [...carded.values()].flatMap((row) => {
-        const holder = holderOf(row.id);
+      [...carded.keys()].flatMap((itemId) => {
+        const whole = wholeOf(itemId);
 
-        return holder === undefined ? [] : [{ holder, items: [rowItem(row, messagesOf(row.id))] }];
+        if (whole !== undefined) return [{ holder: whole.holder, items: [whole.item] }];
+        const holder = holderOf(itemId);
+        const unsent = unsentOf(itemId);
+
+        return holder === undefined || unsent === undefined
+          ? []
+          : [{ holder, items: [rowItem(unsent, keptOf(itemId))] }];
       }),
-    [carded, holderOf, messagesOf],
+    [carded, wholeOf, holderOf, unsentOf, keptOf],
   );
 
   const cardThreads = useSendsDrawn(cardGroups);
@@ -215,13 +228,15 @@ export function useChatAskDrawing({
       for (const item of items) {
         byItem.set(
           item.id,
-          messagesOf(item.id) === undefined ? { holder, item, reading: true } : { holder, item },
+          wholeOf(item.id) === undefined && keptOf(item.id) === undefined
+            ? { holder, item, reading: true }
+            : { holder, item },
         );
       }
     }
 
     return (itemId: string) => byItem.get(itemId);
-  }, [cardThreads, messagesOf]);
+  }, [cardThreads, wholeOf, keptOf]);
 
   const asked = useMemo(() => {
     const laid = mergedThreadAsks.map(({ row: item, messages }) => {

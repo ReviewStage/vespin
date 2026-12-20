@@ -12,7 +12,7 @@ import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
+import { useInboxGroupsRead, useInboxWholeGroupsIn } from "../inbox/inbox-groups.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { useSendsDrawnOnRows } from "../inbox/use-thread-answer.js";
 import { useAgentRowsOf } from "../tasks/task-windows.js";
@@ -37,6 +37,8 @@ interface ManagerAsksRead {
   readonly rows: ReadonlyMap<string, InboxRow>;
   readonly asking: ReadonlyMap<string, InboxRow>;
   readonly holderOf: (itemId: string) => InboxAnyHolder | undefined;
+  readonly unsentOf: (itemId: string) => InboxRow | undefined;
+  readonly wholeOf: (itemId: string) => InboxThreadHeld | undefined;
   readonly read: boolean;
 }
 
@@ -52,6 +54,7 @@ export function useManagerAsksRead(
 
   const { groups: rawGroups, read } = useInboxGroupsRead(undefined, reach);
   const groups = useSendsDrawnOnRows(rawGroups);
+  const wholeGroups = useInboxWholeGroupsIn(undefined, reach);
   const agentIds = useMemo(() => (agentId === undefined ? [] : [agentId]), [agentId]);
   const [listed] = useAgentRowsOf(agentIds);
 
@@ -77,8 +80,25 @@ export function useManagerAsksRead(
       }
     }
 
-    return { rows, asking, holderOf: (itemId) => holders.get(itemId) ?? own, read };
-  }, [groups, agentId, reach, readerId, read, listed]);
+    const unsent = new Map(
+      rawGroups.flatMap((group) => group.items.map((item) => [item.id, item] as const)),
+    );
+
+    const whole = new Map(
+      wholeGroups.flatMap(({ holder, items }) =>
+        items.map((item) => [item.id, { holder, item }] as const),
+      ),
+    );
+
+    return {
+      rows,
+      asking,
+      holderOf: (itemId) => holders.get(itemId) ?? own,
+      unsentOf: (itemId) => unsent.get(itemId),
+      wholeOf: (itemId) => whole.get(itemId),
+      read,
+    };
+  }, [rawGroups, groups, wholeGroups, agentId, reach, readerId, read, listed]);
 }
 
 export interface ChatThreadAskRead {
