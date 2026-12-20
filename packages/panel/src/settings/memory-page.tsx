@@ -7,13 +7,14 @@ import {
   MANAGER_MEMORY_WORDS,
   MEMORY_ACT,
   MEMORY_EDITOR_WORDS,
+  MEMORY_GROUP,
   MEMORY_PAGE_WORDS,
-  MEMORY_PINNED,
+  MEMORY_PINNED_CAPTION,
   MEMORY_PINS_FULL,
   MEMORY_SAVED_WORDS,
   MEMORY_SCOPE,
   MEMORY_UNRECALLED_WORDS,
-  memoriesPinnedFirst,
+  memoriesByPin,
   memorySaveRefusal,
   recallsText,
 } from "@repo/features/memory-settings-words";
@@ -59,7 +60,6 @@ import {
   SettingsEmpty,
   SettingsLine,
   SettingsPageAction,
-  SettingsPinnedMark,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsRowsSkeleton,
@@ -114,6 +114,7 @@ import {
   PeopleFilterChips,
   toggled,
 } from "./people-filter.js";
+import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 export type MemorySectionScope =
   | { readonly kind: typeof MEMORY_SCOPE.WORKSPACE }
@@ -365,7 +366,6 @@ function MemoryRow({
             <MemoryWords text={memory.text} found={found} />
           </ReplayPrivate>
         ),
-        adornment: memory.pinned === true ? <SettingsPinnedMark note={MEMORY_PINNED} /> : undefined,
         description: <SavedLine shown={shown} workspaceStep={workspaceStep} />,
         control: <MemoryUse memory={memory} />,
         controls: SETTINGS_ROW_CONTROLS.BESIDE,
@@ -714,9 +714,11 @@ function useMemoryPin(place: MemoriesFollowParams) {
 
 function MemoryRows({
   listed,
+  label,
   children,
 }: {
   listed: readonly ShownMemory[];
+  label: string;
   children: (shown: ShownMemory) => React.JSX.Element;
 }): React.JSX.Element {
   const { scroller, shiftedBy } = usePageScroll();
@@ -730,7 +732,7 @@ function MemoryRows({
       estimate={MEMORY_ESTIMATE_PX}
       anchor={VIRTUAL_ROWS_ANCHOR.START}
       holdsFocus
-      aria-label="Memories"
+      aria-label={label}
     >
       {(index) => {
         const each = listed[index];
@@ -798,15 +800,19 @@ function MemoryList({
 
   const byId = new Map(narrowed.map((each) => [each.memory.id, each]));
 
-  const listed = memoriesPinnedFirst(narrowed.map(({ memory }) => memory)).flatMap(
-    (memory) => byId.get(memory.id) ?? [],
-  );
+  const shownOf = (sorted: readonly MemorySummary[]) =>
+    sorted.flatMap((memory) => byId.get(memory.id) ?? []);
+
+  const grouped = memoriesByPin(narrowed.map(({ memory }) => memory));
+  const pinnedRows = shownOf(grouped.pinned);
+  const otherRows = shownOf(grouped.other);
+  const listed = [...pinnedRows, ...otherRows];
 
   const drawn = new Set(listed.map((each) => each.memory.id));
   const standing: ReadonlySet<string> = new Set([...selected].filter((id) => drawn.has(id)));
 
   if (standing.size !== selected.size) setSelected(standing);
-  const chosen = listed.filter((each) => standing.has(each.memory.id)).map((each) => each.memory);
+  const chosen = listed.flatMap((each) => (standing.has(each.memory.id) ? [each.memory] : []));
   const unchoose = () => setSelected(new Set());
   useAppCommand(APP_COMMAND.CLEAR_SELECTION, chosen.length > 0 ? unchoose : undefined);
   const forgettable = asked.filter((memory) => memory.forgettable);
@@ -877,6 +883,21 @@ function MemoryList({
     );
   };
 
+  const rowsOf = (rows: readonly ShownMemory[], label: string) => (
+    <MemoryRows listed={rows} label={label}>
+      {(each) => (
+        <MemoryRow
+          shown={each}
+          found={found}
+          chosen={standing.has(each.memory.id)}
+          onChoose={() => setSelected(toggled(standing, each.memory.id))}
+          menu={rowMenu(each)}
+          workspaceStep={workspaceStep}
+        />
+      )}
+    </MemoryRows>
+  );
+
   return (
     <SettingsSection anchor={SETTINGS_SEARCH_ROW.MEMORY} frame={SETTINGS_SECTION_FRAME.NONE}>
       <Stack gap={GAP.SECTION}>
@@ -923,20 +944,23 @@ function MemoryList({
           />
         ) : (
           <div id={regionId}>
-            <SettingsSection>
-              <MemoryRows listed={listed}>
-                {(each) => (
-                  <MemoryRow
-                    shown={each}
-                    found={found}
-                    chosen={standing.has(each.memory.id)}
-                    onChoose={() => setSelected(toggled(standing, each.memory.id))}
-                    menu={rowMenu(each)}
-                    workspaceStep={workspaceStep}
-                  />
+            {pinnedRows.length === 0 ? (
+              <SettingsSection>{rowsOf(otherRows, MEMORY_PAGE_WORDS.LIST)}</SettingsSection>
+            ) : (
+              <Stack gap={GAP.SECTION}>
+                <SettingsSection
+                  {...settingsSectionHead(SECTION.MEMORY_PINNED)}
+                  caption={MEMORY_PINNED_CAPTION[scope.kind]}
+                >
+                  {rowsOf(pinnedRows, MEMORY_GROUP.PINNED)}
+                </SettingsSection>
+                {otherRows.length === 0 ? null : (
+                  <SettingsSection {...settingsSectionHead(SECTION.MEMORY_OTHER)}>
+                    {rowsOf(otherRows, MEMORY_GROUP.OTHER)}
+                  </SettingsSection>
                 )}
-              </MemoryRows>
-            </SettingsSection>
+              </Stack>
+            )}
           </div>
         )}
       </Stack>

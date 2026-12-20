@@ -1,5 +1,6 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
+import { MEMORY_GROUP } from "@repo/features/memory-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
@@ -132,6 +133,8 @@ export const SECTION = {
   CLI_SIGN_IN: SETTINGS_SEARCH_ROW.CLI_SIGN_IN,
   SKILLS_FIRST: SETTINGS_SEARCH_ROW.ADD_SKILL,
   SKILLS_PERSONAL: SETTINGS_SEARCH_ROW.SKILLS_PERSONAL,
+  MEMORY_PINNED: "memory-pinned",
+  MEMORY_OTHER: "memory-other",
   EXPERIMENTS_WORKSPACE: SETTINGS_SEARCH_ROW.EXPERIMENTS_WORKSPACE,
   EXPERIMENTS_ACCOUNT: SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT,
   PREFERENCES_GENERAL: "preferences-general",
@@ -410,6 +413,14 @@ const SETTINGS_SECTIONS = {
     head: SKILLS_LINE.PERSONAL,
     words: "skills skill personal mine just me",
     drawn: (input) => input.workspace !== undefined && input.workspace.personal !== true,
+  },
+  [SECTION.MEMORY_PINNED]: {
+    found: SECTION_FOUND.PAGE,
+    head: MEMORY_GROUP.PINNED,
+  },
+  [SECTION.MEMORY_OTHER]: {
+    found: SECTION_FOUND.PAGE,
+    head: MEMORY_GROUP.OTHER,
   },
   [SECTION.APPEARANCE_GROUP]: {
     found: SECTION_FOUND.ROWS,
