@@ -1,4 +1,5 @@
 import type { ShortcutChord } from "@repo/settings/shortcuts";
+import { AnimatePresence, m } from "motion/react";
 import { memo, type ReactNode, useId } from "react";
 import { inputProblem, type ReportedFailure, type Unreported } from "../../reported-failure.js";
 import {
@@ -226,6 +227,16 @@ export function ComposerFootNote({ note }: { note: ComposerNote }): React.JSX.El
   );
 }
 
+const SEND_PLACE = {
+  STOP: "stop",
+  TALK: "talk",
+  SEND: "send",
+} as const;
+
+const PLACE_AWAY = { opacity: 0, scale: 0.8, pointerEvents: "none" } as const;
+
+const PLACE_HERE = { opacity: 1, scale: 1, pointerEvents: "auto" } as const;
+
 const SendPlace = memo(function SendPlace({
   send,
   stop,
@@ -237,15 +248,34 @@ const SendPlace = memo(function SendPlace({
   talk: ComposerTalk | undefined;
   refusalId: string;
 }): React.JSX.Element {
-  if (stop !== undefined) return <StopButton stop={stop} />;
+  const talks = talk !== undefined && send.empty && send.busy !== true;
+  const kind = stop !== undefined ? SEND_PLACE.STOP : talks ? SEND_PLACE.TALK : SEND_PLACE.SEND;
 
-  if (talk !== undefined && send.empty && send.busy !== true) {
-    return (
-      <TalkButton keyMissing={talk.keyMissing} disabled={talk.disabled} onPress={talk.onPress} />
-    );
-  }
-
-  return <SendButton send={send} refusalId={refusalId} />;
+  return (
+    <span className="ui-composer-send-place inline-grid place-items-center *:[grid-area:1/1]">
+      <AnimatePresence initial={false}>
+        <m.span
+          key={kind}
+          className="inline-grid place-items-center"
+          initial={PLACE_AWAY}
+          animate={PLACE_HERE}
+          exit={PLACE_AWAY}
+        >
+          {stop !== undefined ? (
+            <StopButton stop={stop} />
+          ) : talk !== undefined && talks ? (
+            <TalkButton
+              keyMissing={talk.keyMissing}
+              disabled={talk.disabled}
+              onPress={talk.onPress}
+            />
+          ) : (
+            <SendButton send={send} refusalId={refusalId} />
+          )}
+        </m.span>
+      </AnimatePresence>
+    </span>
+  );
 });
 
 export function ComposerFoot({

@@ -18,6 +18,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  CurrentGlide,
   dropBelowStart,
   EllipsisIcon,
   ERROR_STATE_PLACEMENT,
@@ -962,65 +963,67 @@ function SidebarColumn({
               <LazyMotion features={domMax}>
                 <MotionConfig reducedMotion="user" transition={still ? STILL : GLIDE}>
                   <LayoutGroup>
-                    <div
-                      {...roving}
-                      ref={bodyRef}
-                      className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
-                    >
-                      {places}
-                      <HeldChiefOfStaff
-                        chief={chief}
-                        tasks={tasks}
-                        drops={drops}
-                        inSight={overlay.inSight}
-                        runs={runsPlace}
-                      />
-                      {listUnread}
-                      {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
-                        <HeldPinned
-                          pinned={pinned}
+                    <CurrentGlide>
+                      <div
+                        {...roving}
+                        ref={bodyRef}
+                        className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
+                      >
+                        {places}
+                        <HeldChiefOfStaff
+                          chief={chief}
                           tasks={tasks}
+                          drops={drops}
+                          inSight={overlay.inSight}
+                          runs={runsPlace}
+                        />
+                        {listUnread}
+                        {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
+                          <HeldPinned
+                            pinned={pinned}
+                            tasks={tasks}
+                            folds={folds}
+                            inSight={overlay.inSight}
+                            runs={runsPlace}
+                            onDropOut={drops?.onDropOut}
+                            onCarried={setCarrying}
+                            carried={carrying}
+                          />
+                        ) : null}
+                        <HeldSections
+                          sections={lists.sections}
+                          workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
+                          context={sectionsContext}
+                        />
+                        <HeldManagers
+                          tasks={tasks}
+                          tops={managerTops}
+                          drops={drops}
                           folds={folds}
                           inSight={overlay.inSight}
                           runs={runsPlace}
-                          onDropOut={drops?.onDropOut}
-                          onCarried={setCarrying}
-                          carried={carrying}
+                          newSection={newSection}
+                          foldered={lists.sections.length > 0}
+                          onOpen={onOpenManager}
                         />
-                      ) : null}
-                      <HeldSections
-                        sections={lists.sections}
-                        workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
-                        context={sectionsContext}
-                      />
-                      <HeldManagers
-                        tasks={tasks}
-                        tops={managerTops}
-                        drops={drops}
-                        folds={folds}
-                        inSight={overlay.inSight}
-                        runs={runsPlace}
-                        newSection={newSection}
-                        foldered={lists.sections.length > 0}
-                        onOpen={onOpenManager}
-                      />
-                      <HeldOtherAgents
-                        agents={lists.other}
-                        tasks={tasks}
-                        drops={drops}
-                        folds={folds}
-                        inSight={overlay.inSight}
-                        runs={runsPlace}
-                      />
-                      {tasks.signedIn &&
-                      tasks.listStanding === HELD_STANDING.NEVER &&
-                      !tasks.listKept ? (
-                        <AgentRowsSkeleton widths={LIST_SKELETON} />
-                      ) : null}
-                      {tasks.signedIn ? null : (
-                        <NoteLine look={NOTE_LINE_LOOK.ROWS}>Sign in to start a task.</NoteLine>
-                      )}
-                    </div>
+                        <HeldOtherAgents
+                          agents={lists.other}
+                          tasks={tasks}
+                          drops={drops}
+                          folds={folds}
+                          inSight={overlay.inSight}
+                          runs={runsPlace}
+                        />
+                        {tasks.signedIn &&
+                        tasks.listStanding === HELD_STANDING.NEVER &&
+                        !tasks.listKept ? (
+                          <AgentRowsSkeleton widths={LIST_SKELETON} />
+                        ) : null}
+                        {tasks.signedIn ? null : (
+                          <NoteLine look={NOTE_LINE_LOOK.ROWS}>Sign in to start a task.</NoteLine>
+                        )}
+                      </div>
+                    </CurrentGlide>
                   </LayoutGroup>
                 </MotionConfig>
               </LazyMotion>

@@ -1248,7 +1248,7 @@ function sectionHeld(
   held: FeedSection | undefined,
   now: FeedSection | undefined,
 ): held is FeedSection {
-  return held !== undefined && now !== FEED_SECTION.NEEDS_YOU;
+  return held !== undefined && held !== FEED_SECTION.NEEDS_YOU && now !== FEED_SECTION.NEEDS_YOU;
 }
 
 const NONE_SETTLED = () => false;

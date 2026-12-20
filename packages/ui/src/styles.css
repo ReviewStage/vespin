@@ -73,6 +73,7 @@
 @import "./components/choice-list/choice-list.css";
 @import "./components/readable-controls/readable-controls.css";
 @import "./components/choice-bar/choice-bar.css";
+@import "./components/current-glide/current-glide.css";
 @import "./components/settings-page/settings-page.css";
 @import "./components/settings-section/settings-section.css";
 @import "./components/slider/slider.css";

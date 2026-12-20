@@ -10,6 +10,7 @@ import { middleOpensTab, middlePressOf, preventFocusMove } from "../../middle-pr
 import { said } from "../../said.js";
 import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { CountFigure } from "../count-figure/count-figure.js";
+import { CurrentFill, useCurrentGlides } from "../current-glide/current-glide.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
 import { rovingItem } from "../roving-keys/roving-keys.js";
@@ -205,6 +206,7 @@ export function NavItem({
 }: NavItemProps): React.JSX.Element {
   const framed = said(actions);
   const selecting = useContext(ListSelectionContext);
+  const glides = useCurrentGlides();
 
   const go = (event: MouseEvent<HTMLButtonElement>) => {
     selecting?.passOver(event);
@@ -216,6 +218,7 @@ export function NavItem({
       type="button"
       className={ROW}
       data-variant={variant}
+      data-glides={glides ? "true" : undefined}
       data-unread={unread === true ? "true" : undefined}
       data-nested={nested === true ? "true" : undefined}
       id={props.id}
@@ -239,6 +242,7 @@ export function NavItem({
       onKeyDown={props.onKeyDown}
       {...(roving === true ? rovingItem() : undefined)}
     >
+      {current === undefined ? null : <CurrentFill />}
       {said(icon) ? <Glyph icon={icon} /> : null}
       {variant === NAV_ITEM_VARIANT.STEP ? (
         <StepWords name={children} detail={detail} />

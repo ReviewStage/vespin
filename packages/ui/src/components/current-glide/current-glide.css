@@ -1,0 +1,17 @@
+@layer components {
+  .ui-current-fill {
+    background: var(--ui-row-current-fill);
+    box-shadow: var(--ui-row-current-edge);
+  }
+
+  :is(.ui-nav-item, .ui-list-row)[data-glides="true"] {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .ui-nav-item[data-glides="true"]:is([aria-current="page"], [aria-current="location"]),
+  .ui-list-row[data-glides="true"][data-current="true"][data-current-look="sheet"] {
+    background: none;
+    box-shadow: none;
+  }
+}

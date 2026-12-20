@@ -41,7 +41,7 @@ function PopoverContent({
           data-slot="popover-content"
           render={(frame) => <MenuCardFrame {...frame} />}
           className={cn(
-            "ui-popover flex max-h-(--available-height) flex-col overflow-hidden text-popover-foreground animate-menu-in data-ending-style:pointer-events-none data-ending-style:animate-menu-leave",
+            "ui-popover flex max-h-(--available-height) flex-col overflow-hidden text-popover-foreground origin-[var(--transform-origin,top)] animate-menu-in data-ending-style:pointer-events-none data-ending-style:animate-menu-leave",
             className,
           )}
           {...props}

@@ -2830,6 +2830,7 @@ function FeedRun({
       estimate={section === FEED_SECTION.HANDLED ? FEED_ROW_ESTIMATE_PX : FEED_CARD_ESTIMATE_PX}
       gap={FEED_CARD_GAP_PX}
       holdsFocus
+      glides
       className="inbox-feed-cards min-w-0"
       handle={run}
       measurements={measured.get(section)}

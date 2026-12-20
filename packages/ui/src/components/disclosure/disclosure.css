@@ -145,3 +145,9 @@
     transform: rotate(180deg);
   }
 }
+
+@layer components {
+  details[data-grows]::details-content {
+    content-visibility: visible;
+  }
+}

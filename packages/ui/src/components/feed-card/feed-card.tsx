@@ -1,5 +1,13 @@
 import type { TaskStatus } from "@repo/features/task-wire";
-import { type MouseEvent, type ReactNode, type Ref, useState } from "react";
+import { m } from "motion/react";
+import {
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ICON_SIZE } from "../../icons/icon-size.js";
 import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
@@ -98,6 +106,29 @@ export interface FeedCardDrop {
   readonly overlay: ReactNode;
 }
 
+const CLIPPED = { overflow: "clip" } as const;
+
+function Grow({ children }: { children: ReactNode }): React.JSX.Element {
+  const inner = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    const element = inner.current;
+
+    if (element === null || !("ResizeObserver" in globalThis)) return undefined;
+    const seen = new ResizeObserver(() => setHeight(element.offsetHeight));
+    seen.observe(element);
+
+    return () => seen.disconnect();
+  }, []);
+
+  return (
+    <m.div initial={false} animate={{ height: height ?? "auto" }} style={CLIPPED}>
+      <div ref={inner}>{children}</div>
+    </m.div>
+  );
+}
+
 function FeedCardFrame({
   head,
   inert,
@@ -152,9 +183,11 @@ function FeedCardFrame({
         {drawn || kept ? (
           <div hidden={!drawn}>
             <div ref={body?.rest} className="ui-feed-card-rest">
-              <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap border-t border-card-edge px-card-head-inline pt-ui-2 pb-card-head-block">
-                <KeptShownWithin shown={!folded}>{children}</KeptShownWithin>
-              </div>
+              <Grow>
+                <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap border-t border-card-edge px-card-head-inline pt-ui-2 pb-card-head-block">
+                  <KeptShownWithin shown={!folded}>{children}</KeptShownWithin>
+                </div>
+              </Grow>
             </div>
           </div>
         ) : null}

@@ -345,8 +345,8 @@
     ui-dialog-rise var(--ui-duration-fast) var(--ui-spring-fast),
     ui-dialog-shake var(--ui-duration-fast) var(--ui-motion-exit);
   --animate-menu-in:
-    ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) both,
-    ui-menu-drop var(--ui-duration-fast) var(--ui-spring-fast) both;
+    ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-pane) both,
+    ui-menu-drop var(--ui-duration-quick) var(--ui-motion-pane) both;
   --animate-tooltip-in:
     ui-tooltip-fade var(--ui-duration-quick) var(--ui-motion-exit) both,
     ui-tooltip-grow var(--ui-duration-fast) var(--ui-spring-fast) both;

@@ -26,6 +26,7 @@ export function Fold({
       <details
         {...details}
         className={cn("group/fold min-w-0", className)}
+        data-grows=""
         onToggle={(event) => {
           details.onToggle(event);
           onToggle?.(event);

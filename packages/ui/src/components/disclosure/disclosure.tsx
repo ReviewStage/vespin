@@ -1,3 +1,4 @@
+import { AnimatePresence, m } from "motion/react";
 import {
   type ComponentPropsWithoutRef,
   createContext,
@@ -221,6 +222,7 @@ export function Disclosure({
         {...props}
         {...details}
         className="ui-disclosure min-w-0"
+        data-grows=""
         data-look={framed ? undefined : skin}
         onToggle={(event) => {
           details.onToggle(event);
@@ -460,6 +462,10 @@ const BODY_INSET = {
   [DISCLOSURE_BODY.NONE]: undefined,
 } as const satisfies Record<DisclosureBodyInset, string | undefined>;
 
+const FOLDED = { height: 0, opacity: 0, overflow: "clip" } as const;
+
+const UNFOLDED = { height: "auto", opacity: 1, transitionEnd: { overflow: "visible" } } as const;
+
 export function DisclosureBody({
   inset = DISCLOSURE_BODY.INDENTED,
   children,
@@ -469,11 +475,21 @@ export function DisclosureBody({
 }): React.JSX.Element | null {
   const drawn = useDisclosureBodyDrawn();
 
-  if (!drawn) return null;
-
   return (
-    <div className={cn("ui-disclosure-body", BODY_INSET[inset])} data-inset={inset}>
-      {children}
-    </div>
+    <AnimatePresence initial={false}>
+      {drawn ? (
+        <m.div
+          key="body"
+          className="ui-disclosure-grow"
+          initial={FOLDED}
+          animate={UNFOLDED}
+          exit={FOLDED}
+        >
+          <div className={cn("ui-disclosure-body", BODY_INSET[inset])} data-inset={inset}>
+            {children}
+          </div>
+        </m.div>
+      ) : null}
+    </AnimatePresence>
   );
 }

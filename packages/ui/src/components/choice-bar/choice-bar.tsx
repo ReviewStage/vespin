@@ -2,6 +2,7 @@ import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
 import { keepIdentity } from "@repo/wire";
 import { Array as Arr } from "effect";
+import { m } from "motion/react";
 import {
   type ButtonHTMLAttributes,
   type ComponentType,
@@ -111,7 +112,7 @@ const FOLDED_AT = {
 const CHOSEN = ':scope > [aria-selected="true"], :scope > [aria-checked="true"]';
 
 const BAR =
-  "ui-choice-bar ui-scroll-area relative items-center flex-nowrap min-w-0 max-w-full [scrollbar-width:none]";
+  "ui-choice-bar ui-scroll-area relative isolate items-center flex-nowrap min-w-0 max-w-full [scrollbar-width:none]";
 
 const WORDS_FRAME =
   "ui-choice-bar-frame relative flex min-w-0 max-w-full self-stretch items-center pe-control-icon [.ui-pane-bar-middle>&]:flex-1";
@@ -182,8 +183,7 @@ const OPTION_FLEX = {
   shared: "flex-[1_1_0]",
 } as const;
 
-const THUMB_BOX =
-  "ui-choice-bar-thumb absolute top-0 left-0 hidden [[data-thumb]_&]:block origin-top-left pointer-events-none motion-safe:[[data-thumb=sliding]_&]:[transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast)]";
+const PILL_BOX = "ui-choice-bar-pill pointer-events-none absolute inset-0 -z-1";
 
 const THUMB_LOOK = {
   underline: UNDERLINE_BAR,
@@ -674,7 +674,6 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
       data-folded={step === FOLD_STEP.NONE ? undefined : step}
       data-stretch={stretch ? "true" : undefined}
     >
-      <span className={cn(THUMB_BOX, THUMB_LOOK[look])} aria-hidden="true" />
       {items.map((item) => {
         const chosen = item.value === value;
         const count = countOf(item.count);
@@ -692,6 +691,13 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
             disabled={disabled || item.disabled === true}
             onMouseDown={roving ? undefined : keepFocus}
           >
+            {chosen ? (
+              <m.span
+                layoutId={label}
+                className={cn(PILL_BOX, THUMB_LOOK[look])}
+                aria-hidden="true"
+              />
+            ) : null}
             {item.icon === undefined || words ? null : (
               <span className={ICON} aria-hidden="true">
                 {item.icon}

@@ -113,7 +113,7 @@
 
   @keyframes ui-menu-drop {
     from {
-      transform: translateY(calc(-1 * var(--ui-space-4)));
+      transform: scale(0.96);
     }
   }
 

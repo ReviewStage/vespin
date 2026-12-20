@@ -12,7 +12,7 @@ export const DROPDOWN_MENU_ITEM_LIT =
   "hover:not-disabled:not-aria-disabled:bg-secondary focus-visible:not-disabled:not-aria-disabled:bg-secondary data-popup-open:not-disabled:not-aria-disabled:bg-secondary data-[variant=destructive]:hover:not-disabled:bg-destructive/16 data-[variant=destructive]:focus-visible:not-disabled:bg-destructive/16";
 
 export const DROPDOWN_MENU_SURFACE =
-  "flex flex-col p-menu-inset text-foreground animate-menu-in data-[leaving=true]:pointer-events-none data-[leaving=true]:animate-menu-leave data-[leaving=true]:transition-none data-ending-style:pointer-events-none data-ending-style:animate-menu-leave data-ending-style:transition-none data-[placed=false]:invisible";
+  "flex flex-col p-menu-inset text-foreground origin-[var(--transform-origin,top)] animate-menu-in data-[leaving=true]:pointer-events-none data-[leaving=true]:animate-menu-leave data-[leaving=true]:transition-none data-ending-style:pointer-events-none data-ending-style:animate-menu-leave data-ending-style:transition-none data-[placed=false]:invisible";
 
 const DROPDOWN_MENU_POPUP = "max-h-menu-max max-w-menu-most min-w-menu-least overflow-hidden";
 

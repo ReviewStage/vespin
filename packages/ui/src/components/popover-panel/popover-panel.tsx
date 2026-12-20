@@ -18,7 +18,7 @@ import { IconButton } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const PANEL = [
-  "ui-popover-panel flex flex-col rounded-menu border border-border-strong bg-popover text-popover-foreground shadow-menu animate-menu-in focus-visible:outline-none *:shrink-0 data-ending-style:pointer-events-none data-ending-style:animate-menu-leave",
+  "ui-popover-panel flex flex-col rounded-menu border border-border-strong bg-popover text-popover-foreground shadow-menu origin-[var(--transform-origin,top)] animate-menu-in focus-visible:outline-none *:shrink-0 data-ending-style:pointer-events-none data-ending-style:animate-menu-leave",
   "data-[look=card]:max-h-popover-room data-[look=card]:gap-block-gap data-[look=card]:overflow-x-hidden data-[look=card]:overflow-y-auto data-[look=card]:overscroll-contain data-[look=card]:p-card-inset-snug data-[look=card]:text-caption",
 ].join(" ");
 

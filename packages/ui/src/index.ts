@@ -101,50 +101,29 @@ export * from "./components/chip-popover/chip-popover.js";
 export * from "./components/choice/count-part.js";
 
 export * from "./components/choice-bar/choice-bar.js";
-
 export * from "./components/choice-list/choice-list.js";
-
 export * from "./components/code-card/code-card.js";
-
 export * from "./components/code-card/code-editor.js";
-
 export * from "./components/code-card/code-preview.js";
-
 export * from "./components/code-card/file-code-card.js";
-
 export * from "./components/collection-page/collection-page.js";
-
 export * from "./components/combobox/combobox.js";
-
 export * from "./components/combobox/use-combobox-field.js";
-
 export * from "./components/command-ask/command-ask.js";
-
 export * from "./components/comment/comment.js";
-
 export * from "./components/comment/comment-pin.js";
-
 export * from "./components/comment/comment-quote.js";
-
 export * from "./components/comment/media-comment-surface.js";
-
 export * from "./components/composer-frame/composer-body.js";
-
 export * from "./components/composer-frame/composer-foot.js";
-
 export * from "./components/composer-frame/composer-frame.js";
-
 export * from "./components/confirm-dialog/confirm-dialog.js";
-
 export * from "./components/context-lines/context-lines.js";
-
 export * from "./components/copy-button/copy-button.js";
-
 export * from "./components/copy-field/copy-field.js";
-
 export * from "./components/corner-count/corner-count.js";
-
 export * from "./components/count-figure/count-figure.js";
+export * from "./components/current-glide/current-glide.js";
 
 export * from "./components/date-range-picker/date-range-picker.js";
 

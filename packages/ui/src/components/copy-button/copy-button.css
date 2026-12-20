@@ -1,10 +1,4 @@
 @layer components {
-  .ui-copy-glyph[data-turned] {
-    animation:
-      ui-copy-glyph-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards,
-      ui-copy-glyph-pop var(--ui-duration-fast) var(--ui-spring-fast) backwards;
-  }
-
   .ui-copy-lead > .ui-copy-glyph {
     opacity: 0;
   }
@@ -26,18 +20,6 @@
 
     .ui-chip:hover .ui-copy-lead > .ui-copy-glyph {
       opacity: 1;
-    }
-  }
-
-  @keyframes ui-copy-glyph-fade {
-    from {
-      opacity: 0;
-    }
-  }
-
-  @keyframes ui-copy-glyph-pop {
-    from {
-      transform: scale(0.6);
     }
   }
 }

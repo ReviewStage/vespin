@@ -29,6 +29,7 @@ import type { StatusTone } from "../../status-tone.js";
 import { useClipped } from "../../use-clipped.js";
 import { BUTTON_SIZE } from "../button/button.js";
 import { CARD_CORNER, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
+import { CurrentFill, useCurrentGlides } from "../current-glide/current-glide.js";
 import { GLYPH_PLACE_CONTROL } from "../glyph-slot/glyph-slot.js";
 import { InlineRefStillScope } from "../inline-ref/inline-ref-fit.js";
 import { withContextMenu } from "../menu/context-menu.js";
@@ -1034,6 +1035,8 @@ export function ListRow({
   const actsOnHover =
     actionsAt === LIST_ROW_ACTIONS.HOVER || chord !== null || (moreDrawn && !said(actions));
 
+  const glides = useCurrentGlides() && currentLook === LIST_ROW_CURRENT_LOOK.SHEET;
+
   return (
     <>
       <PlacedItem
@@ -1049,6 +1052,7 @@ export function ListRow({
         data-actions={actsOnHover ? LIST_ROW_ACTIONS.HOVER : undefined}
         data-current={current === undefined ? undefined : "true"}
         data-current-look={currentLook}
+        data-glides={glides ? "true" : undefined}
         data-selected={chosen ? "true" : undefined}
         data-select-box={
           boxed === undefined ? undefined : boxed.selected.size > 0 ? "shown" : "rest"
@@ -1075,6 +1079,7 @@ export function ListRow({
         {...withContextMenu(rowMenu.doors, {})}
         style={{ ...place?.style, ...rowProperties(depth) }}
       >
+        {current !== undefined && glides ? <CurrentFill /> : null}
         {row}
         {boxed === undefined || selectKey === undefined ? null : (
           <SelectBox selectKey={selectKey} place={SELECT_BOX_PLACE.UNREAD_GUTTER} />

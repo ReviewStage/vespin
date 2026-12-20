@@ -9,13 +9,7 @@ import {
   type Virtualizer,
 } from "@tanstack/react-virtual";
 import { Predicate } from "effect";
-import {
-  AnimatePresence,
-  type HTMLMotionProps,
-  type MotionStyle,
-  m,
-  useIsPresent,
-} from "motion/react";
+import { AnimatePresence, type MotionProps, type MotionStyle, m, useIsPresent } from "motion/react";
 import {
   type ComponentPropsWithRef,
   type CSSProperties,
@@ -128,10 +122,10 @@ export interface VirtualRowPlace {
   readonly "data-row-key": string;
   readonly "aria-setsize": number;
   readonly "aria-posinset": number;
-  readonly motion?: HTMLMotionProps<"li"> | undefined;
+  readonly motion?: MotionProps | undefined;
 }
 
-function glideOf(key: string, entering: boolean): HTMLMotionProps<"li"> {
+function glideOf(key: string, entering: boolean): MotionProps {
   return {
     layout: "position",
     layoutId: key,
@@ -357,6 +351,28 @@ export function PlacedItem({
       {...item}
       {...motion}
       inert={!present || item.inert}
+      // SAFETY: a placed row's style holds lengths and custom properties, which MotionStyle reads alike.
+      style={style as MotionStyle}
+    />
+  );
+}
+
+function PlacedRow({
+  motion,
+  style,
+  ...row
+}: Omit<ComponentPropsWithRef<"div">, MotionClash> & {
+  motion: VirtualRowPlace["motion"];
+}): React.JSX.Element {
+  const present = useIsPresent();
+
+  if (motion === undefined) return <div {...row} style={style} />;
+
+  return (
+    <m.div
+      {...row}
+      {...motion}
+      inert={!present || row.inert}
       // SAFETY: a placed row's style holds lengths and custom properties, which MotionStyle reads alike.
       style={style as MotionStyle}
     />
@@ -983,30 +999,32 @@ export function VirtualRows({
     );
   }
 
+  const rows = items.map((item) => {
+    const place = placeOf(item);
+
+    return (
+      <PlacedRow
+        key={item.key}
+        motion={place.motion}
+        ref={place.ref}
+        style={place.style}
+        data-index={item.index}
+        role="listitem"
+        aria-setsize={place["aria-setsize"]}
+        aria-posinset={place["aria-posinset"]}
+        {...{ [VIRTUAL_ROW_KEY_ATTRIBUTE]: place[VIRTUAL_ROW_KEY_ATTRIBUTE] }}
+        data-row-contain={Predicate.isFunction(contain) ? contain(item.index) : undefined}
+        className={rowClassOf(rowClassName, item.index)}
+      >
+        <VirtualRowCell draw={children} index={item.index} place={place} />
+      </PlacedRow>
+    );
+  });
+
   return (
     // biome-ignore lint/a11y/useSemanticElements: the block is a flow of the caller's own rows, which a <ul>'s list styling and a <li>'s marker would reach.
     <div {...run} role="list">
-      {items.map((item) => {
-        const place = placeOf(item);
-
-        return (
-          // biome-ignore lint/a11y/useSemanticElements: see the block above.
-          <div
-            key={item.key}
-            ref={place.ref}
-            style={place.style}
-            data-index={item.index}
-            role="listitem"
-            aria-setsize={place["aria-setsize"]}
-            aria-posinset={place["aria-posinset"]}
-            {...{ [VIRTUAL_ROW_KEY_ATTRIBUTE]: place[VIRTUAL_ROW_KEY_ATTRIBUTE] }}
-            data-row-contain={Predicate.isFunction(contain) ? contain(item.index) : undefined}
-            className={rowClassOf(rowClassName, item.index)}
-          >
-            <VirtualRowCell draw={children} index={item.index} place={place} />
-          </div>
-        );
-      })}
+      {glides ? <AnimatePresence initial={false}>{rows}</AnimatePresence> : rows}
     </div>
   );
 }
