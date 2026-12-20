@@ -258,6 +258,16 @@ export const hostDoneAnswerSchema = EffectSchema.Struct({
   txid: EffectSchema.optionalKey(EffectSchema.String),
 });
 
+const MACHINE_SHARE_BOUNDS = { MAX_WORKSPACE_ID_CHARS: 200 } as const;
+
+const machineShareSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.String.check(
+    EffectSchema.isNonEmpty(),
+    EffectSchema.isMaxLength(MACHINE_SHARE_BOUNDS.MAX_WORKSPACE_ID_CHARS),
+  ),
+  on: EffectSchema.Boolean,
+});
+
 export const machineChangeRequestSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   commandMode: EffectSchema.optionalKey(machineCommandModeSchema),
@@ -265,6 +275,7 @@ export const machineChangeRequestSchema = EffectSchema.Struct({
   removeApp: EffectSchema.optionalKey(appName),
   makeDefault: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   runsAgents: EffectSchema.optionalKey(EffectSchema.Boolean),
+  share: EffectSchema.optionalKey(machineShareSchema),
 });
 
 export function hostInstallCommand(installScriptUrl: string): string {

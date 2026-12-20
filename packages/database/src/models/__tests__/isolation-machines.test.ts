@@ -77,10 +77,12 @@ import {
   changeMachine,
   deviceLayout,
   devicesSeenSince,
+  isDeviceUsableBy,
   joinCommandDevice,
   registerDevice,
   removeMachine,
   saveDeviceAppLooks,
+  teammateDevicesSeenSince,
   workspaceMachinesOf,
 } from "../device-store.js";
 import {
@@ -135,11 +137,32 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           const since = new Date(0);
 
           assert.deepEqual(yield* workspaceMachinesOf(owner, shared, since), [
-            { id: laptop, name: "Laptop", platform: darwin, userId: owner, online: true },
-            { id: studio, name: "Studio", platform: darwin, userId: other, online: true },
+            {
+              id: laptop,
+              name: "Laptop",
+              platform: darwin,
+              userId: owner,
+              online: true,
+              shared: false,
+            },
+            {
+              id: studio,
+              name: "Studio",
+              platform: darwin,
+              userId: other,
+              online: true,
+              shared: false,
+            },
           ]);
           assert.deepEqual(yield* workspaceMachinesOf(owner, shared, since, other), [
-            { id: studio, name: "Studio", platform: darwin, userId: other, online: true },
+            {
+              id: studio,
+              name: "Studio",
+              platform: darwin,
+              userId: other,
+              online: true,
+              shared: false,
+            },
           ]);
           assert.deepEqual(yield* workspaceMachinesOf(outsider, shared, since), [], "not a member");
           assert.deepEqual(
@@ -147,6 +170,72 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             [],
             "a workspace the member is not in",
           );
+        }),
+    );
+
+    it.effect(
+      "a teammate is offered and may start on a member's Mac only in a workspace its owner lets teammates use it in, and an outsider never",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other: teammate } = yield* openAccounts;
+          const outsider = `user-${randomUUID()}`;
+          const db = yield* Database;
+          yield* db
+            .insert(user)
+            .values({ id: outsider, name: "Test User", email: `${outsider}@app.test` });
+          const first = yield* openWorkspace(owner);
+          const second = yield* openWorkspace(owner);
+          yield* joinWorkspace(first, teammate);
+          yield* joinWorkspace(second, teammate);
+          const elsewhere = yield* openWorkspace(outsider);
+          const studio = randomUUID();
+          yield* registerDevice(owner, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+          const since = new Date(0);
+
+          const offered = (reader: string) =>
+            Effect.map(teammateDevicesSeenSince(reader, since), (rows) =>
+              rows.map((row) => [row.id, row.workspaceId]),
+            );
+
+          const usable = (reader: string) =>
+            Effect.all([
+              isDeviceUsableBy(reader, studio, first),
+              isDeviceUsableBy(reader, studio, second),
+              isDeviceUsableBy(reader, studio, elsewhere),
+            ]);
+
+          assert.deepEqual(yield* offered(teammate), [], "off by default");
+          assert.deepEqual(yield* usable(teammate), [false, false, false]);
+
+          const share = (by: string, workspaceId: string, on: boolean) =>
+            changeMachine(by, studio, { share: { workspaceId, on } });
+
+          assert.notEqual(yield* share(owner, first, true), undefined);
+          assert.equal(
+            yield* share(owner, elsewhere, true),
+            undefined,
+            "not the owner's workspace",
+          );
+          assert.equal(
+            yield* share(outsider, elsewhere, true),
+            undefined,
+            "not the outsider's Mac",
+          );
+          assert.equal(yield* share(teammate, first, false), undefined, "not the teammate's Mac");
+
+          assert.deepEqual(yield* offered(teammate), [[studio, first]]);
+          assert.deepEqual(yield* usable(teammate), [true, false, false]);
+          assert.deepEqual(yield* offered(outsider), []);
+          assert.deepEqual(yield* usable(outsider), [false, false, false]);
+          assert.deepEqual(
+            (yield* workspaceMachinesOf(teammate, first, since)).map((each) => each.shared),
+            [true],
+          );
+
+          assert.notEqual(yield* share(owner, first, false), undefined);
+          assert.notEqual(yield* share(owner, first, false), undefined, "off stays off");
+          assert.deepEqual(yield* offered(teammate), []);
+          assert.deepEqual(yield* usable(teammate), [false, false, false]);
         }),
     );
 

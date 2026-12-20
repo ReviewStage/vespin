@@ -90,6 +90,7 @@ import {
   Unlink,
   User,
   UserCheck,
+  Users,
   Volume2,
   VolumeOff,
   X,
@@ -211,6 +212,8 @@ export const UpdateIcon = lucideGlyph(CircleArrowUp, "settings-icon");
 export const ExternalIcon = lucideGlyph(ExternalLink, "link-icon");
 
 export const UserIcon = lucideGlyph(User, "settings-icon");
+
+export const TeammatesIcon = lucideGlyph(Users, "settings-icon");
 
 export const SearchIcon = lucideGlyph(Search, "search-glyph");
 

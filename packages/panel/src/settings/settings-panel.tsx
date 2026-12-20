@@ -176,7 +176,7 @@ export function SettingsPanel({
 
       {view === SETTINGS_VIEW.AGENTS ? <AgentsPage signedIn={signedIn} view={panelView} /> : null}
 
-      {view === SETTINGS_VIEW.HOSTS ? <HostsSection signedIn={signedIn} /> : null}
+      {view === SETTINGS_VIEW.HOSTS ? <HostsSection signedIn={signedIn} workspace={shown} /> : null}
 
       {view === SETTINGS_VIEW.CONNECTED_ACCOUNTS ? (
         <IntegrationsSection

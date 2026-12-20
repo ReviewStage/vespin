@@ -82,7 +82,8 @@ output and screenshots of an allowed app's window are sent to the agent's
 model and stored in its transcript, unredacted**; recordings of an app are
 stored in the transcript only. Agents running on your own
 machines use that machine's existing logins, including its GitHub sign-in, and
-act with everything that sign-in can reach.
+act with everything that sign-in can reach. A teammate you let use your Mac in
+a workspace runs agents there with that Mac's logins.
 
 ### Usage data and session replays
 

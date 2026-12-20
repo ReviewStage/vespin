@@ -21,6 +21,7 @@ import {
   readFailedWords,
   SIGNED_OUT_WORDS,
 } from "@repo/features/words";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ANNOUNCE,
@@ -82,6 +83,7 @@ import {
   MachineAgentRows,
   MachineRemoveRow,
   MachineRunsAgentsRow,
+  MachineShareRow,
   machineListedOf,
   useMachineRemove,
   useMachineSettings,
@@ -91,6 +93,7 @@ import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
+import { TeamMachinesSection } from "./team-machines-section.js";
 
 const WORDS = {
   NONE: MACHINES_WORDS.NONE,
@@ -472,7 +475,13 @@ function useMachineLanding(landing: MachineLanding | undefined, drawn: boolean):
   }, [drawn, machineId, ask]);
 }
 
-export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Element | null {
+export function HostsSection({
+  signedIn,
+  workspace,
+}: {
+  signedIn: boolean;
+  workspace: Workspace | undefined;
+}): React.JSX.Element | null {
   const { mutateAsync: sendHostsRemove, ...hostRemoving } = useMutation(
     actMutation(ACT_KIND.HOSTS_REMOVE),
   );
@@ -687,6 +696,16 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     return machine === undefined ? null : <MachineRunsAgentsRow machine={machine} />;
   };
 
+  const teamWorkspace = workspace?.personal === true ? undefined : workspace;
+
+  const shareRow = (id: string | undefined) => {
+    const machine = machineOfId(id);
+
+    return machine === undefined || teamWorkspace === undefined ? null : (
+      <MachineShareRow machine={machine} workspaceId={teamWorkspace.id} />
+    );
+  };
+
   const thisMacId = thisMac?.deviceId ?? listedMac?.id ?? thisMacMachine?.id;
 
   const thisMacHosts =
@@ -724,6 +743,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                     ) : (
                       <ThisMacAgentsRow on={thisMacOn} onChange={switchThisMac} />
                     )}
+                    {shareRow(thisMacMachine?.id)}
                     {agentRows(thisMacMachine?.id)}
                     {thisMac.enrolled === true || keptMac !== undefined ? (
                       <MachineRemoveRow onRemove={askRemoveThisMac} locked={turningOff.busy} />
@@ -756,6 +776,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                   rows={
                     <>
                       {runsAgentsRow(host.id)}
+                      {shareRow(host.id)}
                       {agentRows(host.id)}
                       <MachineRemoveRow
                         onRemove={() => askRemove(host, label)}
@@ -831,17 +852,24 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     />
   ) : null;
 
+  const team =
+    signedIn && accountId !== undefined && teamWorkspace !== undefined ? (
+      <TeamMachinesSection workspace={teamWorkspace} readerId={accountId} />
+    ) : null;
+
   return (
     <>
       {loaded && empty ? (
         <>
           {add}
           {list}
+          {team}
         </>
       ) : (
         <>
           {loaded ? <DefaultMachineRow machines={machines} thisMac={thisMac} /> : null}
           {list}
+          {team}
           {add}
         </>
       )}

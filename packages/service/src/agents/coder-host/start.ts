@@ -18,7 +18,7 @@ import {
   taskNamesOf,
 } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
-import { devicesNamed } from "@repo/database/models/device-store";
+import { devicesNamed, isDeviceUsableBy } from "@repo/database/models/device-store";
 import { hostMachineOf } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -27,6 +27,7 @@ import {
   assignUnassignedTaskCommitted,
   beginTaskWorkCommitted,
   readTask,
+  readTaskWorkspace,
   type StoredTask,
 } from "@repo/database/models/task-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
@@ -937,7 +938,18 @@ const startedAsOf = Effect.fnUntraced(function* (
       ? isWorkspaceMember(owner, ask.workspaceId)
       : Effect.map(taskNamesOf(owner, [ask.taskId]), (names) => names.has(ask.taskId));
 
-  if (yield* hostedStoreOrUnavailable(seen)) return owner;
+  const workspaceId =
+    ask.taskId === null
+      ? Option.some(ask.workspaceId)
+      : yield* hostedStoreOrUnavailable(readTaskWorkspace(userId, ask.taskId));
+
+  const usable = Option.isSome(workspaceId)
+    ? isDeviceUsableBy(userId, device.id, workspaceId.value)
+    : Effect.succeed(false);
+
+  if ((yield* hostedStoreOrUnavailable(usable)) && (yield* hostedStoreOrUnavailable(seen))) {
+    return owner;
+  }
 
   const name = (yield* hostedStoreOrUnavailable(readAccountNames([owner]))).get(owner);
 
