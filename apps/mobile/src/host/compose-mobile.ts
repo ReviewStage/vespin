@@ -33,7 +33,7 @@ import {
   WindowPushes,
 } from "@repo/host/act-port";
 import { AgentNoticeDoors } from "@repo/host/agent-notices";
-import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
+import { type AppInboxItems, RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import type { AppBridge } from "@repo/host/bridge";
 import {
   AppStateStore,
@@ -53,6 +53,7 @@ import {
   type DuplicateHostAct,
   Environment,
   HOST_PLATFORM_CONCERN,
+  type HostAssembly,
   HostAssemblyTag,
   HostOpeningTag,
   type HostTag,
@@ -161,6 +162,7 @@ export interface MobileHostOptions {
   readonly fixtureLandRows?: boolean | undefined;
   readonly fixtureFlipMarks?: boolean | undefined;
   readonly fixtureInboxPriority?: boolean | undefined;
+  readonly fixtureInboxStored?: boolean | undefined;
   readonly fixtureQueuedAnswers?: boolean | undefined;
   readonly fixtureUnsentSends?: boolean | undefined;
   readonly fixtureHoldTasksRead?: boolean | undefined;
@@ -352,6 +354,9 @@ const stagedFixture = (
     | "flipMarks"
     | "holdTasksRead"
     | "landTasksRead"
+    | "storedInboxRows"
+    | "storedInboxLaid"
+    | "onStoredInboxMoved"
   >,
   state: AppStateStore,
   updateNeeded: boolean,
@@ -373,11 +378,41 @@ const stagedFixture = (
   inboxPriority: boolean,
   queuedAnswers: boolean,
   unsentSends: boolean,
+  standsInbox: HostAssembly["fixtureInbox"],
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const { stageFixture, landThread, landManagerMessage } = fixtureHost;
       const landRow = fixtureHost.landRows;
+      const inboxStored = standsInbox === undefined ? undefined : yield* standsInbox;
+      let laid: AppInboxItems | undefined;
+
+      const layStored = Effect.suspend(() => {
+        const rows = fixtureHost.storedInboxRows(state);
+
+        if (inboxStored === undefined || rows === undefined || rows === laid) return Effect.void;
+
+        return Effect.andThen(
+          inboxStored.lay(rows),
+          Effect.sync(() => {
+            laid = rows;
+            fixtureHost.storedInboxLaid(state);
+          }),
+        );
+      });
+
+      const storedMoved = yield* Queue.unbounded<void>();
+
+      if (inboxStored !== undefined) {
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            fixtureHost.onStoredInboxMoved(state, () => {
+              Queue.offerUnsafe(storedMoved, undefined);
+            }),
+          ),
+          (stop) => Effect.sync(stop),
+        );
+      }
 
       if (holdTasksRead) fixtureHost.holdTasksRead(state);
       stageFixture(
@@ -396,12 +431,29 @@ const stagedFixture = (
         inboxPriority,
         queuedAnswers,
         unsentSends,
+        inboxStored !== undefined,
       );
+      yield* layStored;
       yield* publishAppStateChanges(
         state,
         () => Effect.sync(() => stageFixture(state, updateNeeded)),
         report,
       );
+
+      if (inboxStored !== undefined) {
+        yield* Effect.forkScoped(
+          Effect.forever(
+            Effect.andThen(
+              Queue.take(storedMoved),
+              Effect.catchCause(layStored, (cause) =>
+                Effect.sync(() =>
+                  report(`The fixture's stored Inbox was not laid: ${Cause.pretty(cause)}`),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
 
       if (landThreads) {
         yield* Effect.forkScoped(
@@ -595,6 +647,8 @@ export function composeMobile(
         effectServiceLayer(mobile.operator, report),
       ).pipe(Layer.provideMerge(hostStandingBesideOpeningLayer));
 
+      const { fixtureInbox } = yield* HostAssemblyTag;
+
       const staged =
         fixtureHost === undefined
           ? Layer.empty
@@ -620,6 +674,7 @@ export function composeMobile(
               options.fixtureInboxPriority === true,
               options.fixtureQueuedAnswers === true,
               options.fixtureUnsentSends === true,
+              options.fixtureInboxStored === true ? fixtureInbox : undefined,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));
