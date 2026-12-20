@@ -33,6 +33,7 @@ import {
 } from "@repo/ui";
 import { SmilePlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { m } from "motion/react";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
@@ -422,7 +423,7 @@ export function SidebarSections({
   };
 
   return (
-    <nav className="sidebar-group" aria-label="Sections">
+    <m.nav layout="position" className="sidebar-group" aria-label="Sections">
       <Stack
         as={LAYOUT_ELEMENT.UL}
         gap={GAP.SECTION}
@@ -431,13 +432,13 @@ export function SidebarSections({
         {...keys}
       >
         {sections.map((drawn, at) => (
-          <li key={drawn.section.id} className="sidebar-sections-item">
+          <m.li layout="position" key={drawn.section.id} className="sidebar-sections-item">
             <SidebarSection
               drawn={drawn}
               context={context}
               place={{ at, count: sections.length, onMove: move }}
             />
-          </li>
+          </m.li>
         ))}
         {creating === undefined ? null : (
           <li className="sidebar-sections-item sidebar-sections-new">
@@ -453,6 +454,6 @@ export function SidebarSections({
           </li>
         )}
       </Stack>
-    </nav>
+    </m.nav>
   );
 }
