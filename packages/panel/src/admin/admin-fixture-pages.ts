@@ -1,3 +1,4 @@
+import { EFFORT } from "@repo/agent-runner/protocol";
 import {
   ADMIN_FAILURE_KIND,
   ADMIN_PULL_REQUEST,
@@ -26,6 +27,8 @@ import { ACTIVITY_FEATURE, MEANINGFUL_ACTION } from "@repo/features/admin-overvi
 import {
   ADMIN_ATTENTION_KIND,
   ADMIN_DAY_PARAM,
+  ADMIN_METRICS_SCOPE,
+  ADMIN_METRICS_SCOPE_PARAM,
   ADMIN_METRICS_WINDOW_DEFAULT,
   ADMIN_METRICS_WINDOW_PARAM,
   ADMIN_MONTH_PARAM,
@@ -34,6 +37,7 @@ import {
   ADMIN_WORKSPACE_ID_PARAM,
   ADMIN_WORKSPACES_KIND,
   ADMIN_WORKSPACES_KIND_PARAM,
+  adminMetricsScope,
   adminMetricsWindow,
   adminWorkspacesKind,
 } from "@repo/features/admin-wire";
@@ -108,8 +112,20 @@ const PEOPLE: readonly Person[] = [
   { id: "user-dennis", name: "Dennis Ritchie", admin: false, activeDays: 2, joinedDaysAgo: 3 },
 ];
 
+const ADMIN_ACCOUNTS = 3;
+
+const PRIYA_KEY_INVALID_HOURS = 30;
+
+const KEN_LINEAR_EXPIRED_HOURS = 9;
+
 function personOf(id: string): Person {
   return PEOPLE.find((person) => person.id === id) ?? ADA;
+}
+
+function keptByScope(query: Query): (person: Person) => boolean {
+  const all = adminMetricsScope(query[ADMIN_METRICS_SCOPE_PARAM]) === ADMIN_METRICS_SCOPE.ALL;
+
+  return (person) => all || !person.admin;
 }
 
 function emailOf(person: Person): string {
@@ -163,6 +179,7 @@ interface StagedWorkspace {
   readonly members: readonly string[];
   readonly installation: string | null;
   readonly suspended: boolean;
+  readonly chargeable: boolean;
   readonly agentsWeek: number;
   readonly usageUsd: number;
   readonly createdDaysAgo: number;
@@ -176,6 +193,7 @@ const SHARED_WORKSPACES: readonly StagedWorkspace[] = [
     members: ["user-grace", "user-alan", "user-ada", "user-katherine", "user-theo", "user-priya"],
     installation: "relay-dev",
     suspended: false,
+    chargeable: true,
     agentsWeek: 64,
     usageUsd: 38.4,
     createdDaysAgo: 190,
@@ -187,6 +205,7 @@ const SHARED_WORKSPACES: readonly StagedWorkspace[] = [
     members: ["user-maya", "user-edsger", "user-barbara"],
     installation: "atlas-labs",
     suspended: false,
+    chargeable: false,
     agentsWeek: 41,
     usageUsd: 22.75,
     createdDaysAgo: 170,
@@ -198,6 +217,7 @@ const SHARED_WORKSPACES: readonly StagedWorkspace[] = [
     members: ["user-katherine", "user-ken", "user-margaret", "user-dennis"],
     installation: "northwind-hq",
     suspended: false,
+    chargeable: false,
     agentsWeek: 27,
     usageUsd: 14.1,
     createdDaysAgo: 120,
@@ -209,6 +229,7 @@ const SHARED_WORKSPACES: readonly StagedWorkspace[] = [
     members: ["user-theo", "user-priya"],
     installation: null,
     suspended: false,
+    chargeable: false,
     agentsWeek: 9,
     usageUsd: 6.2,
     createdDaysAgo: 101,
@@ -220,6 +241,7 @@ const SHARED_WORKSPACES: readonly StagedWorkspace[] = [
     members: ["user-edsger", "user-alan"],
     installation: "ledgerline",
     suspended: true,
+    chargeable: false,
     agentsWeek: 0,
     usageUsd: 1.3,
     createdDaysAgo: 88,
@@ -234,6 +256,7 @@ function personalWorkspace(person: Person): StagedWorkspace {
     members: [person.id],
     installation: person.id.replace("user-", ""),
     suspended: false,
+    chargeable: false,
     agentsWeek: Math.round(person.activeDays * 0.9),
     usageUsd: rounded(person.activeDays * 0.55),
     createdDaysAgo: person.joinedDaysAgo,
@@ -290,30 +313,46 @@ const PROMPTS = [
     label: "Coding agent",
     source: "agent-instructions",
     sections: [
-      { heading: null, chars: 1_420 },
-      { heading: "Your task", chars: 2_310 },
-      { heading: "Pull requests", chars: 1_870 },
-      { heading: "Reaching the developer", chars: 2_640 },
+      [null, "You are a coding agent working on one task in the developer's repository."],
+      [
+        "Your task",
+        "Read the task's description first. Work on a branch cut from the default branch, and keep each change to one logical piece of work.",
+      ],
+      [
+        "Pull requests",
+        "Open a pull request once the change is tested, and say in it how you checked it.",
+      ],
+      [
+        "Reaching the developer",
+        "Post in the Inbox when you need a decision or have something ready to review. Put everything essential in your last message.",
+      ],
     ],
   },
   {
     label: "Manager",
     source: "manager-instructions",
     sections: [
-      { heading: null, chars: 1_160 },
-      { heading: "Your agents", chars: 2_980 },
-      { heading: "Asks", chars: 1_540 },
+      [null, "You are a Manager: you plan work and start coding agents on it."],
+      [
+        "Your agents",
+        "Start one agent per pull request, and check on each through its messages rather than by polling.",
+      ],
+      ["Asks", "Ask the developer only for what blocks work, one question per thread."],
     ],
   },
   {
     label: "Chief of Staff",
     source: "chief-of-staff-instructions",
     sections: [
-      { heading: null, chars: 980 },
-      { heading: "Your Managers", chars: 2_120 },
+      [null, "You are the Chief of Staff: you route the developer's requests to their Managers."],
+      ["Your Managers", "Hand each request to the Manager whose project it belongs to."],
     ],
   },
 ] as const;
+
+function sectionText(heading: string | null, body: string): string {
+  return heading === null ? `${body}\n` : `\n## ${heading}\n\n${body}\n`;
+}
 
 const LIMITS = [
   ["Agents", "Turn time limit", "AGENT_TURN_LIMIT_MS", ADMIN_LIMIT_UNIT.DURATION_MS, 90 * MINUTE],
@@ -344,11 +383,15 @@ export function stagedAdminCatalog(now: number): AdminCatalog {
     prompts: PROMPTS.map((prompt) => ({
       label: prompt.label,
       source: prompt.source,
-      chars: prompt.sections.reduce((sum, section) => sum + section.chars, 0),
-      sections: [...prompt.sections],
-      text: prompt.sections
-        .map((section) => (section.heading === null ? "" : `## ${section.heading}\n`))
-        .join("\n"),
+      chars: prompt.sections.reduce(
+        (sum, [heading, body]) => sum + sectionText(heading, body).length,
+        0,
+      ),
+      sections: prompt.sections.map(([heading, body]) => ({
+        heading,
+        chars: sectionText(heading, body).length,
+      })),
+      text: prompt.sections.map(([heading, body]) => sectionText(heading, body)).join(""),
     })),
     limits: LIMITS.map(([group, label, constant, unit, value]) => ({
       group,
@@ -466,6 +509,15 @@ function monthScale(month: string, months: readonly string[]): number {
   return back === 0 ? 0.68 : 1 - back * 0.12;
 }
 
+function wouldRefuse(
+  workspace: StagedWorkspace,
+  month: string,
+  currentMonth: string,
+  usageUsd: number,
+): boolean {
+  return month === currentMonth && !workspace.chargeable && usageUsd > INCLUDED_USD;
+}
+
 function billingFigures(usageUsd: number) {
   return {
     usageUsd: rounded(usageUsd),
@@ -485,7 +537,7 @@ export function stagedAdminBilling(query: Query, now: number): AdminBilling {
     id: workspace.id,
     name: workspace.name,
     personal: isPersonal(workspace),
-    wouldRefuse: workspace.suspended,
+    wouldRefuse: wouldRefuse(workspace, month, currentMonth, workspace.usageUsd * scale),
     ...billingFigures(workspace.usageUsd * scale),
   })).sort((one, other) => other.usageUsd - one.usageUsd);
 
@@ -597,26 +649,26 @@ export function stagedAdminReliability(query: Query, now: number): AdminReliabil
         ),
         attentionAccount(
           personOf("user-priya"),
-          now - 30 * HOUR,
+          now - PRIYA_KEY_INVALID_HOURS * HOUR,
           [
             {
               kind: ADMIN_ATTENTION_KIND.PROVIDER_KEY,
               provider: MODEL_PROVIDER.OPENAI,
               status: PROVIDER_KEY_STATUS.INVALID,
-              since: now - 30 * HOUR,
+              since: now - PRIYA_KEY_INVALID_HOURS * HOUR,
             },
           ],
           2,
         ),
         attentionAccount(
           personOf("user-ken"),
-          now - 9 * HOUR,
+          now - KEN_LINEAR_EXPIRED_HOURS * HOUR,
           [
             {
               kind: ADMIN_ATTENTION_KIND.INTEGRATION,
               provider: INTEGRATION_PROVIDER.LINEAR,
               status: INTEGRATION_ROW_STATUS.EXPIRED,
-              since: now - 9 * HOUR,
+              since: now - KEN_LINEAR_EXPIRED_HOURS * HOUR,
             },
           ],
           0,
@@ -646,17 +698,21 @@ export function stagedAdminUsers(query: Query, now: number): AdminUserList {
   const search = query[ADMIN_USERS_SEARCH_PARAM];
   const sought = (search ?? "").trim().toLowerCase();
 
+  const kept = keptByScope(query);
+  const hidesAdmins = !kept(ADA);
+
   const found = PEOPLE.filter(
     (person) =>
-      sought === "" ||
-      person.name.toLowerCase().includes(sought) ||
-      emailOf(person).includes(sought),
+      kept(person) &&
+      (sought === "" ||
+        person.name.toLowerCase().includes(sought) ||
+        emailOf(person).includes(sought)),
   );
 
   return {
     generatedAt: now,
     windowDays,
-    total: sought === "" ? USERS_TOTAL : found.length,
+    total: sought === "" ? USERS_TOTAL - (hidesAdmins ? ADMIN_ACCOUNTS : 0) : found.length,
     limit: USERS_LIMIT,
     search,
     signIn: { accounts: USERS_TOTAL, methods: { google: 288, github: 341, other: 14 } },
@@ -676,7 +732,10 @@ export function stagedAdminWorkspaces(query: Query, now: number): AdminWorkspace
   const search = query[ADMIN_USERS_SEARCH_PARAM];
   const sought = (search ?? "").trim().toLowerCase();
 
+  const kept = keptByScope(query);
+
   const rows = (kind === ADMIN_WORKSPACES_KIND.ALL ? WORKSPACES : SHARED_WORKSPACES)
+    .filter((workspace) => workspace.members.some((id) => kept(personOf(id))))
     .filter((workspace) => sought === "" || workspace.name.toLowerCase().includes(sought))
     .map((workspace) => workspaceRow(workspace, now));
 
@@ -697,17 +756,15 @@ export function stagedAdminWorkspaces(query: Query, now: number): AdminWorkspace
   };
 }
 
-function workspaceOf(id: string | undefined): StagedWorkspace {
-  return (
-    WORKSPACES.find((workspace) => workspace.id === id) ??
-    SHARED_WORKSPACES[0] ??
-    personalWorkspace(ADA)
+export function stagedAdminWorkspace(query: Query, now: number): AdminWorkspaceDetail | undefined {
+  const workspace = WORKSPACES.find(
+    (workspace) => workspace.id === query[ADMIN_WORKSPACE_ID_PARAM],
   );
-}
 
-export function stagedAdminWorkspace(query: Query, now: number): AdminWorkspaceDetail {
-  const workspace = workspaceOf(query[ADMIN_WORKSPACE_ID_PARAM]);
+  if (workspace === undefined) return undefined;
+
   const months = monthsBack(now, 4);
+  const currentMonth = months[0] ?? monthOf(now);
 
   return {
     generatedAt: now,
@@ -724,12 +781,17 @@ export function stagedAdminWorkspace(query: Query, now: number): AdminWorkspaceD
       joinedAt: now - (workspace.createdDaysAgo - index * 9) * DAY,
     })),
     billing: {
-      currentMonth: months[0] ?? monthOf(now),
+      currentMonth,
       months: months.map((month) => ({
         month,
         ...billingFigures(workspace.usageUsd * monthScale(month, months)),
       })),
-      wouldRefuse: workspace.suspended,
+      wouldRefuse: wouldRefuse(
+        workspace,
+        currentMonth,
+        currentMonth,
+        workspace.usageUsd * monthScale(currentMonth, months),
+      ),
       members: workspace.members.map((id, index) => ({
         userId: id,
         account: owner(personOf(id)),
@@ -749,8 +811,11 @@ function calendar(now: number, person: Person, rate: number) {
   }));
 }
 
-export function stagedAdminUser(query: Query, now: number): AdminUserDetail {
-  const person = personOf(query[ADMIN_USER_ID_PARAM] ?? ADA.id);
+export function stagedAdminUser(query: Query, now: number): AdminUserDetail | undefined {
+  const person = PEOPLE.find((person) => person.id === query[ADMIN_USER_ID_PARAM]);
+
+  if (person === undefined) return undefined;
+
   const windowDays = windowOf(query);
   const days = trailingDays(now, windowDays);
   const rate = person.activeDays / 30;
@@ -849,7 +914,7 @@ export function stagedAdminUser(query: Query, now: number): AdminUserDetail {
         createdAt: now - hours * HOUR,
         repository,
         model: "anthropic/claude-opus-5.5",
-        effort: "high",
+        effort: EFFORT.HIGH,
         contextWindow: CONTEXT_WINDOW.STANDARD,
         status,
         failure: status === AGENT_STATUS.FAILED ? AGENT_FAILURE.SANDBOX : null,
@@ -877,13 +942,29 @@ export function stagedAdminUser(query: Query, now: number): AdminUserDetail {
           statusAt: now - 6 * HOUR,
           fastAccess: FAST_ACCESS.ENABLED,
         },
+        ...(person.id === "user-priya"
+          ? [
+              {
+                provider: MODEL_PROVIDER.OPENAI,
+                status: PROVIDER_KEY_STATUS.INVALID,
+                statusAt: now - PRIYA_KEY_INVALID_HOURS * HOUR,
+                fastAccess: FAST_ACCESS.NOT_ENABLED,
+              },
+            ]
+          : []),
       ],
       connections: [
-        {
-          provider: INTEGRATION_PROVIDER.LINEAR,
-          status: INTEGRATION_ROW_STATUS.CONNECTED,
-          at: now - 40 * DAY,
-        },
+        person.id === "user-ken"
+          ? {
+              provider: INTEGRATION_PROVIDER.LINEAR,
+              status: INTEGRATION_ROW_STATUS.EXPIRED,
+              at: now - KEN_LINEAR_EXPIRED_HOURS * HOUR,
+            }
+          : {
+              provider: INTEGRATION_PROVIDER.LINEAR,
+              status: INTEGRATION_ROW_STATUS.CONNECTED,
+              at: now - 40 * DAY,
+            },
         {
           provider: INTEGRATION_PROVIDER.SENTRY,
           status: INTEGRATION_ROW_STATUS.CONNECTED,
@@ -892,7 +973,7 @@ export function stagedAdminUser(query: Query, now: number): AdminUserDetail {
       ],
       defaults: {
         model: "anthropic/claude-opus-5.5",
-        effort: "high",
+        effort: EFFORT.HIGH,
         contextWindow: CONTEXT_WINDOW.STANDARD,
         experiments: [],
       },
@@ -915,7 +996,7 @@ export function stagedAdminUser(query: Query, now: number): AdminUserDetail {
 export function stagedAdminDay(query: Query, now: number): AdminDayDetail {
   const day = query[ADMIN_DAY_PARAM] ?? dayKey(now);
   const weight = weekdayWeight(day) * wobble(day, 0.1);
-  const active = PEOPLE.slice(0, weight < 1 ? 5 : 9);
+  const active = PEOPLE.filter(keptByScope(query)).slice(0, weight < 1 ? 5 : 9);
 
   const accounts = active.map((person, index) => ({
     ...owner(person),

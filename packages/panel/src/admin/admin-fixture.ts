@@ -11,6 +11,7 @@ import {
   ADMIN_METRICS_WINDOW_DEFAULT,
   ADMIN_METRICS_WINDOW_PARAM,
   ADMIN_READ,
+  ADMIN_REFUSED,
   type AdminReadAnswer,
   type AdminReadParams,
   adminMetricsScope,
@@ -200,6 +201,16 @@ function answered<Answer>(read: (query: AdminQuery, now: number) => Answer): Sta
   return (query, now) => ({ answer: read(query, now) });
 }
 
+function answeredIfFound<Answer>(
+  read: (query: AdminQuery, now: number) => Answer | undefined,
+): StagedRead {
+  return (query, now) => {
+    const answer = read(query, now);
+
+    return answer === undefined ? { refused: ADMIN_REFUSED.MISSING } : { answer };
+  };
+}
+
 const STAGED_READS: Readonly<Record<AdminReadParams["procedure"], StagedRead>> = {
   [ADMIN_READ.METRICS]: answered(adminMetrics),
   [ADMIN_READ.CATALOG]: answered((_query, now) => stagedAdminCatalog(now)),
@@ -207,9 +218,9 @@ const STAGED_READS: Readonly<Record<AdminReadParams["procedure"], StagedRead>> =
   [ADMIN_READ.BILLING]: answered(stagedAdminBilling),
   [ADMIN_READ.RELIABILITY]: answered(stagedAdminReliability),
   [ADMIN_READ.USERS]: answered(stagedAdminUsers),
-  [ADMIN_READ.USER]: answered(stagedAdminUser),
+  [ADMIN_READ.USER]: answeredIfFound(stagedAdminUser),
   [ADMIN_READ.WORKSPACES]: answered(stagedAdminWorkspaces),
-  [ADMIN_READ.WORKSPACE]: answered(stagedAdminWorkspace),
+  [ADMIN_READ.WORKSPACE]: answeredIfFound(stagedAdminWorkspace),
   [ADMIN_READ.DAY]: answered(stagedAdminDay),
 };
 
