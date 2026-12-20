@@ -14,9 +14,6 @@ import type { CatalogModel } from "@repo/features/models-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import {
   BANNER_LOOK,
-  BUTTON_SIZE,
-  BUTTON_VARIANT,
-  Button,
   CircleCheckIcon,
   GLYPH_INK,
   GlyphSlot,
@@ -42,7 +39,7 @@ import { useTaskListCollections, useTaskListRowAs } from "../task-list-collectio
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
-import { ConnectAgentMenu, NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
+import { NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
 import {
   type RepositoryMend,
   RepositoryMendDetail,
@@ -187,7 +184,8 @@ function AgentStep({
       leading={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
       title={<ReplayUnmask>{CHIEF_START.AGENT}</ReplayUnmask>}
       description={<ReplayUnmask>{connect.line}</ReplayUnmask>}
-      actions={<ConnectAgentMenu connect={connect} size={BUTTON_SIZE.COMPACT} />}
+      chevron
+      onPress={() => connect.connect(connect.offered.length === 1 ? connect.offered[0] : undefined)}
     />
   );
 }
@@ -230,16 +228,8 @@ function Checklist({
           leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
           title={<ReplayUnmask>{mend.state.label}</ReplayUnmask>}
           description={<RepositoryMendDetail mend={mend} />}
-          actions={
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={mend.manages ? <ProviderMark provider={MARK_PROVIDER.GITHUB} /> : undefined}
-              onClick={mend.open}
-            >
-              {mend.label}
-            </Button>
-          }
+          chevron
+          onPress={mend.open}
         />
       )}
       {written ? (
