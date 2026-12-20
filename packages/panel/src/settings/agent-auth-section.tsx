@@ -1631,7 +1631,7 @@ function HarnessCredentials({
   const drag = useRowDrag(sending ? undefined : order.move, { handle: SETTINGS_ORDER_HANDLE });
   const [unconfirmed, setUnconfirmed] = useState(false);
   const addPress = useRef<HTMLButtonElement | null>(null);
-  const handBack = useRef<AddSteps | undefined>(undefined);
+  const handBack = useRef<AddSteps | typeof STEPS.REPLACE | undefined>(undefined);
   const names = planNamesOf(provider, plans);
   const planProvider = keepsPlan(provider) ? provider : undefined;
   const adding = open === undefined || open.steps === STEPS.REPLACE ? undefined : open.steps;
@@ -1639,7 +1639,7 @@ function HarnessCredentials({
   const asks = useRef(new Map<string, () => void>());
 
   const replacing =
-    open !== undefined && "subscriptionId" in open
+    folded && open !== undefined && "subscriptionId" in open
       ? credentials.find((credential) => credential.id === open.subscriptionId)
       : undefined;
 
@@ -1652,7 +1652,7 @@ function HarnessCredentials({
     if (lost) addPress.current?.focus();
   }, [open, plans.length, keys.length]);
 
-  const close = (steps: AddSteps) => () => {
+  const close = (steps: AddSteps | typeof STEPS.REPLACE) => () => {
     handBack.current = steps;
     onClose();
   };
@@ -1711,15 +1711,15 @@ function HarnessCredentials({
                   <CredentialPasteSteps
                     kind={keyPaste(provider, replacing.key)}
                     held
-                    onKept={onClose}
-                    onEscape={onClose}
+                    onKept={close(STEPS.REPLACE)}
+                    onEscape={close(STEPS.REPLACE)}
                   />
                 ) : planProvider === undefined ? null : (
                   <PlanSteps
                     provider={planProvider}
                     placement={{ subscriptionId: replacing.id }}
                     held
-                    onDone={onClose}
+                    onDone={close(STEPS.REPLACE)}
                   />
                 )
             : adding === STEPS.ADD && planProvider !== undefined
@@ -1762,12 +1762,15 @@ function HarnessCredentials({
           adding !== undefined ? (
             <CancelPress onCancel={close(adding)} />
           ) : replacing !== undefined ? (
-            <CancelPress onCancel={onClose} />
+            <CancelPress onCancel={close(STEPS.REPLACE)} />
           ) : folded ? (
             <FoldedFix
               provider={provider}
               credentials={order.ordered}
-              onOpen={(subscriptionId) => onOpen({ steps: STEPS.REPLACE, subscriptionId })}
+              onOpen={(subscriptionId) => {
+                handBack.current = undefined;
+                onOpen({ steps: STEPS.REPLACE, subscriptionId });
+              }}
               onAddKey={() => openSteps(STEPS.KEY)}
             />
           ) : planProvider === undefined ? (
