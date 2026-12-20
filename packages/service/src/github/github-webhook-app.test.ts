@@ -83,8 +83,11 @@ const SECRET = "whsec-fixture-luke";
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
 
+let nextInstallationId = 700_000;
+
 const installationOfRelay = () => {
-  const id = 700_000 + Math.floor(Math.random() * 90_000);
+  const id = nextInstallationId;
+  nextInstallationId += 2;
 
   return { id, accountId: id + 1, login: RELAY.owner, repositories: [RELAY] };
 };
@@ -397,12 +400,14 @@ const MEMBER_WRITER: CommentWriter = {
   association: "MEMBER",
 };
 
+let nextCommentId = 1;
+
 function commentDelivery(
   installationId: number,
   on: { readonly number: number; readonly pullRequest: boolean },
   body: string,
   writer: CommentWriter,
-  commentId: number = Math.floor(Math.random() * 1_000_000_000),
+  commentId: number = nextCommentId++,
 ) {
   const kind = on.pullRequest ? "pull" : "issues";
 
@@ -483,8 +488,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
     "a user revoking the App's authorization clears that GitHub user's tokens alone, keeps the row, and the user's token for GitHub's MCP server asks for a new sign-in",
     () =>
       Effect.gen(function* () {
-        const githubUserIdOf = () => 800_000 + Math.floor(Math.random() * 90_000);
-        const revoked = githubUserIdOf();
+        const revoked = 800_000;
         const kept = revoked + 1;
 
         const accountWith = (githubUserId: number) =>
