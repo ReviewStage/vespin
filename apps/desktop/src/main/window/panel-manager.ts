@@ -107,12 +107,12 @@ export class PanelManager {
   readonly #placementPath: string | undefined;
   readonly #closing: () => boolean;
   #quietFirstShow: boolean;
-  readonly #introduce: PanelManagerOptions["introduce"];
+  #introduce: PanelManagerOptions["introduce"];
   #introduction: BrowserWindow | undefined;
   readonly #system: PanelSystem;
   readonly #windows = new Map<number, BrowserWindow>();
   readonly #hidden = new WeakSet<BrowserWindow>();
-  readonly #showOnDraw = new WeakMap<BrowserWindow, (drawn: boolean) => void>();
+  readonly #showOnDraw = new WeakMap<BrowserWindow, () => void>();
 
   readonly #material: WindowMaterial;
 
@@ -233,15 +233,34 @@ export class PanelManager {
 
   drawn(webContents: WebContents): void {
     for (const window of this.#windows.values()) {
-      if (!window.isDestroyed() && window.webContents === webContents)
-        this.#showFirst(window, true);
+      if (window.isDestroyed() || window.webContents !== webContents) continue;
+      this.#introduceOnce(window);
+      this.#showFirst(window);
     }
   }
 
-  #showFirst(window: BrowserWindow, drawn = false): void {
+  #introduceOnce(window: BrowserWindow): void {
+    const introduce = this.#introduce;
+    this.#introduce = undefined;
+
+    if (!introduce || this.#closing() || this.#hidden.has(window)) return;
+    const overlay = introduce(window);
+
+    if (!overlay) return;
+    this.#introduction = overlay;
+
+    if (window.isVisible()) window.hide();
+    overlay.once("closed", () => {
+      this.#introduction = undefined;
+
+      if (!this.#closing()) this.#focusWindow(window);
+    });
+  }
+
+  #showFirst(window: BrowserWindow): void {
     const show = this.#showOnDraw.get(window);
     this.#showOnDraw.delete(window);
-    show?.(drawn);
+    show?.();
   }
 
   owns(webContents: WebContents): boolean {
@@ -362,22 +381,14 @@ export class PanelManager {
     window.webContents.on("did-finish-load", drew);
     const unseen = setTimeout(() => this.#showFirst(window), FIRST_DRAW_WAIT_MS);
     onRendererDeath(page, "panel", () => this.#showFirst(window));
-    this.#showOnDraw.set(window, (drawn) => {
+    this.#showOnDraw.set(window, () => {
       clearTimeout(unseen);
 
-      if (window.isDestroyed() || this.#closing()) return;
+      if (window.isDestroyed() || this.#closing() || this.#introduction) return;
 
       if (placement.zoomed) window.maximize();
 
-      if (drawn) this.#introduction = this.#introduce?.(window);
-
-      if (this.#introduction) {
-        this.#introduction.once("closed", () => {
-          this.#introduction = undefined;
-
-          if (!this.#closing()) this.#focusWindow(window);
-        });
-      } else if (this.#quietFirstShow) this.#showQuietly(window);
+      if (this.#quietFirstShow) this.#showQuietly(window);
       else if (this.#runMode.takesFocus) this.#focusWindow(window);
       else window.showInactive();
     });
