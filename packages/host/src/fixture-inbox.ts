@@ -5271,11 +5271,47 @@ export function demoRunTasksView(list: ListedTasksView, now: number): ListedTask
   const checked = <Listed extends { readonly number: number }>(listed: Listed): Listed =>
     listed.number === FIXTURE_PULL_REQUEST.READY ? { ...listed, checks } : listed;
 
+  const taskAgents =
+    list.taskAgents === undefined
+      ? undefined
+      : [
+          ...list.taskAgents.flatMap((agent) => {
+            if (DEMO_LEFT_OUT.has(agent.id)) return [];
+
+            if (!DEMO_RUN_AGENTS.has(agent.id)) return [demoFaced(agent)];
+
+            return shows ? [demoRunListed(agent, moment)] : [];
+          }),
+          ...DEMO_MANAGED_AGENTS.flatMap((agent) =>
+            list.taskAgents?.some(({ id }) => id === agent.id) ? [] : [demoManagedListed(agent)],
+          ),
+          demoFaced({
+            ...RELAY_CHIEF_OF_STAFF,
+            workspaceId: DEMO_TEAM_WORKSPACE_ID,
+            repository: null,
+            settledAt: RELAY_CHIEF_OF_STAFF.createdAt,
+          }),
+        ];
+
+  const invitesAgents = (taskAgents ?? []).filter((agent) => agent.taskId === TASK.INVITES);
+
+  const counted = (task: TaskSummary): TaskSummary =>
+    task.id !== TASK.INVITES || task.agents === undefined
+      ? task
+      : {
+          ...task,
+          agents: {
+            ...task.agents,
+            total: invitesAgents.length,
+            working: invitesAgents.filter((agent) => agent.status === AGENT_STATUS.RUNNING).length,
+          },
+        };
+
   return {
     ...list,
     tasks: [
       ...list.tasks.map((task) => {
-        const managed = demoManaged(task);
+        const managed = counted(demoManaged(task));
 
         return done && task.id === TASK.INVITES
           ? { ...managed, status: TASK_STATUS.DONE }
@@ -5289,28 +5325,7 @@ export function demoRunTasksView(list: ListedTasksView, now: number): ListedTask
     ...(list.taskSections === undefined
       ? undefined
       : { taskSections: { sections: [], entries: [], agentEntries: [] } }),
-    ...(list.taskAgents === undefined
-      ? undefined
-      : {
-          taskAgents: [
-            ...list.taskAgents.flatMap((agent) => {
-              if (DEMO_LEFT_OUT.has(agent.id)) return [];
-
-              if (!DEMO_RUN_AGENTS.has(agent.id)) return [demoFaced(agent)];
-
-              return shows ? [demoRunListed(agent, moment)] : [];
-            }),
-            ...DEMO_MANAGED_AGENTS.flatMap((agent) =>
-              list.taskAgents?.some(({ id }) => id === agent.id) ? [] : [demoManagedListed(agent)],
-            ),
-            demoFaced({
-              ...RELAY_CHIEF_OF_STAFF,
-              workspaceId: DEMO_TEAM_WORKSPACE_ID,
-              repository: null,
-              settledAt: RELAY_CHIEF_OF_STAFF.createdAt,
-            }),
-          ],
-        }),
+    ...(taskAgents === undefined ? undefined : { taskAgents }),
     ...(list.taskPullRequests === undefined
       ? undefined
       : {
@@ -6658,7 +6673,7 @@ function stagedAgents(): readonly AgentSummary[] {
 }
 
 function stagedAgentPage(held: AgentSummary): AgentPage {
-  const task = [...OWN_TASKS, ...LISTED_TASKS, ...DEMO_MANAGED_TASKS].find(
+  const task = [...OWN_TASKS, ...LISTED_TASKS, ...DEMO_MANAGED_TASKS, INVITES_TASK].find(
     (each) => each.id === held.taskId,
   );
 
