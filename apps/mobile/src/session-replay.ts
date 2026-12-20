@@ -10,11 +10,15 @@ import Constants from "expo-constants";
 import PostHog, { type PostHogSessionReplayConfig } from "posthog-react-native";
 import { useEffect } from "react";
 import { reportReplayFailure } from "./crash-reports.js";
+import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { launchFixtureProfile } from "./host/launch-arguments.js";
 import { replayFollower } from "./replay-account.js";
 
-const SESSION_REPLAY_SAMPLE_RATE = 0.1;
+const SESSION_REPLAY_SAMPLE_RATE = {
+  TESTFLIGHT: 1,
+  APP_STORE: 0.1,
+} as const;
 
 const SESSION_REPLAY_CONFIG = {
   maskAllTextInputs: true,
@@ -22,7 +26,6 @@ const SESSION_REPLAY_CONFIG = {
   maskAllSandboxedViews: true,
   captureLog: false,
   captureNetworkTelemetry: false,
-  sampleRate: SESSION_REPLAY_SAMPLE_RATE,
 } as const satisfies PostHogSessionReplayConfig;
 
 const PostHogBuildSchema = Schema.Struct({ projectApiKey: Schema.String });
@@ -49,7 +52,12 @@ function replayClient(): PostHog | undefined {
     preloadFeatureFlags: false,
     personProfiles: "always",
     enableSessionReplay: true,
-    sessionReplayConfig: SESSION_REPLAY_CONFIG,
+    sessionReplayConfig: {
+      ...SESSION_REPLAY_CONFIG,
+      sampleRate: crashReportsModule.installedFromTestFlight()
+        ? SESSION_REPLAY_SAMPLE_RATE.TESTFLIGHT
+        : SESSION_REPLAY_SAMPLE_RATE.APP_STORE,
+    },
   });
 }
 

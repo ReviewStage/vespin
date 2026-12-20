@@ -57,6 +57,10 @@ public final class CrashReportsModule: Module {
       Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     }
 
+    Function("installedFromTestFlight") { () -> Bool in
+      Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    }
+
     Function("processStartedAt") { () -> Double? in
       processStartedAt()
     }
