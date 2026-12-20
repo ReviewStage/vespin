@@ -148,8 +148,7 @@ env:
             - repeat:
                 times: 20
                 while:
-                  notVisible:
-                    id: "home-tile-automations"
+                  notVisible: "Unread"
                 commands:
                   - swipe:
                       start: "50%, 40%"
@@ -161,8 +160,8 @@ env:
                 duration: 1500
             - waitForAnimationToEnd
             - swipe:
-                start: "12%, 65%"
-                end: "28%, 65%"
+                start: "12%, 52%"
+                end: "28%, 52%"
                 duration: 600
       - runFlow:
           when:
