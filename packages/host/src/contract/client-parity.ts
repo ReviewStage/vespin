@@ -126,6 +126,7 @@ const IOS = {
     "Prototype Inbox views are tried on the desktop and the web first; iOS keeps its own Inbox",
   ),
   TIPS: notYet("Sidebar tips are tried on the desktop and the web first"),
+  SUGGESTED_REPLIES: notYet("Suggested replies are tried on the desktop and the web first"),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
@@ -732,6 +733,7 @@ const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.INBOX_PRIORITY_VIEW]: EVERYWHERE,
   [EXPERIMENT.SANDBOX_INSTABOX]: EVERYWHERE,
   [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: EVERYWHERE,
+  [EXPERIMENT.SUGGESTED_REPLIES]: panel(IOS.SUGGESTED_REPLIES),
   ...bySyncSwitch(() => EVERYWHERE),
 } as const satisfies Record<Experiment, ClientParityRow>;
 

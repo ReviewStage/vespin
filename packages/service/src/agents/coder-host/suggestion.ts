@@ -1,5 +1,6 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { accountExperimentOn } from "@repo/database/models/account-store";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   keepThreadReplySuggestion,
@@ -12,6 +13,7 @@ import { AGENT_SUGGESTION_BOUNDS } from "@repo/features/agent-suggestion-live";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { failureKind } from "@repo/runtime/effect";
+import { EXPERIMENT } from "@repo/settings";
 import { generateText, type LanguageModel } from "ai";
 import { Clock, Duration, Effect, Option, Redacted } from "effect";
 import { TURN_STATUS } from "../../core.js";
@@ -157,20 +159,29 @@ export function suggestWith(
   );
 }
 
+function lunaModel(key: Redacted.Redacted): LanguageModel {
+  return createOpenAI({ apiKey: Redacted.value(key) }).responses(NEXT_REPLY.MODEL);
+}
+
 export function suggestNextMessage(
   turn: SettledAgentTurn,
   agent: Option.Option<Agent>,
+  modelOf: (key: Redacted.Redacted) => LanguageModel = lunaModel,
 ): Effect.Effect<void, never, DatabaseServices | HostedEnvironment> {
   return Effect.gen(function* () {
     if (Option.isNone(agent) || agent.value.kind !== AGENT_KIND.MANAGER) return;
     const { suggestionsOpenAiApiKey } = yield* HostedEnvironment;
 
     if (suggestionsOpenAiApiKey === undefined) return;
+    const on = yield* accountExperimentOn(agent.value.userId, EXPERIMENT.SUGGESTED_REPLIES);
 
-    const model = createOpenAI({ apiKey: Redacted.value(suggestionsOpenAiApiKey) }).responses(
-      NEXT_REPLY.MODEL,
-    );
-
-    yield* suggestWith(model, turn, agent);
-  });
+    if (!on) return;
+    yield* suggestWith(modelOf(suggestionsOpenAiApiKey), turn, agent);
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(
+        `a thread reply suggestion's experiment could not be read: ${failureKind(failure)}`,
+      ),
+    ),
+  );
 }

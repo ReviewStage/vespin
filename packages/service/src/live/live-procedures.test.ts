@@ -253,6 +253,7 @@ import {
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { EXPERIMENT } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
@@ -279,7 +280,7 @@ import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
-import { suggestWith } from "../agents/coder-host/suggestion.js";
+import { suggestNextMessage, suggestWith } from "../agents/coder-host/suggestion.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -1070,7 +1071,24 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         yield* suggestWith(model, settled(coder.conversationId, coderTurnId), Option.some(coder));
         expect(prompts).toHaveLength(0);
 
-        yield* suggestWith(model, settled(manager.conversationId, turnId), Option.some(manager));
+        const suggestOnKey = suggestNextMessage(
+          settled(manager.conversationId, turnId),
+          Option.some(manager),
+          () => model,
+        ).pipe(
+          Effect.provideService(HostedEnvironment, {
+            ...CHAPTERS_ENVIRONMENT,
+            suggestionsOpenAiApiKey: Redacted.make("suggestions-test-key"),
+          }),
+        );
+
+        yield* suggestOnKey;
+        expect(prompts).toHaveLength(0);
+
+        yield* writeAccountPreferences(dana, {
+          experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
+        });
+        yield* suggestOnKey;
         expect(prompts).toHaveLength(1);
         expect(prompts[0]).toContain("Dana: Ship the invitations fix tonight.");
         expect(prompts[0]).toContain("Manager: The fix is pushed. Open the pull request?");
