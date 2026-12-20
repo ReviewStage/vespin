@@ -526,7 +526,7 @@ export function ManagerThread({
     readerId,
     managerName,
     links: askLinks,
-    workspaceId: shown?.workspaceId,
+    shown,
   });
 
   const askIds = useMemo(() => askDrawing.asks.map(({ item }) => item.id), [askDrawing.asks]);
