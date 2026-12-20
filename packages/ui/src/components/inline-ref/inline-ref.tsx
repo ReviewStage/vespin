@@ -19,11 +19,6 @@ import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { MarkedWords, type WordsMark } from "../marked-words/marked-words.js";
 import { useLinkAddress } from "../menu/link-address.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
-import {
-  SELECTED_FILL_CLASS,
-  SelectedFillEdges,
-  useSelectedFill,
-} from "../selected-fill/selected-fill.js";
 import { TEXT_ELEMENT, TEXT_FONT, TEXT_TRUNCATE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import {
@@ -187,8 +182,6 @@ function rootClass({
   if (fit === INLINE_REF_FIT.LINE && !inWords) parts.push(LOOK_GAP[look].row);
 
   if (pill && fit === INLINE_REF_FIT.LINE && !inWords) parts.push(PILL_ROW);
-
-  if (inWords) parts.push(SELECTED_FILL_CLASS);
 
   if (!pill) parts.push(gone ? "text-muted-foreground" : "text-inherit");
 
@@ -569,7 +562,7 @@ function InlineRefRoot({
   const stated = !(state === undefined || state === null || labelHidden);
   const asided = fit === INLINE_REF_FIT.LINE && inWords;
   const ownRef = pressable ? linkAddress : carded ? focusUnlessInControl : noFocus;
-  const rootRef = useSelectedFill(inWords, useLineAside(asided, ownRef));
+  const rootRef = useLineAside(asided, ownRef);
   const drag = useDragGuard();
   const labelClassName = `${labelClass({ look, fit, inWords, name, gone, pressable })}${name === INLINE_REF_NAME.PATH ? ` ${REPLAY_PRIVATE}` : ""}`;
   const isolated = name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.FLOW;
@@ -588,7 +581,6 @@ function InlineRefRoot({
 
   const face = (
     <>
-      {inWords ? <SelectedFillEdges /> : null}
       {kind === undefined ? null : <Heard words={`${kind} `} inWords={inWords} />}
       {glyph === undefined ? null : (
         <span className={glyphClass(look, inWords)} aria-hidden="true">
