@@ -4,6 +4,7 @@ export const MOTION_TOKEN = {
   DURATION_QUICK: "--ui-duration-quick",
   DURATION_EXIT: "--ui-duration-exit",
   DURATION_SPRING: "--ui-duration-shape",
+  DURATION_SHOWCASE: "--ui-duration-showcase",
   SPRING: "--ui-spring",
   SPRING_FAST: "--ui-spring-fast",
   EASE_EXIT: "--ui-motion-exit",

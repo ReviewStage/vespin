@@ -1,25 +1,17 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { THEME } from "@repo/settings";
-import { type AnimationEvent, useEffect, useMemo, useState } from "react";
+import { type AnimationEvent, useEffect, useMemo, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { ProductMark } from "../../marks/product-mark.js";
-import { motionHeld } from "../../motion-timing.js";
+import { MOTION_TOKEN, milliseconds, motionHeld } from "../../motion-timing.js";
 import { type Profile, surfaceAttributes } from "../../tokens/surface.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
-
-export const FIRST_LAUNCH_LOOK = {
-  BEAM: "beam",
-  BLOOM: "bloom",
-  RISE: "rise",
-} as const;
-
-export type FirstLaunchLook = (typeof FIRST_LAUNCH_LOOK)[keyof typeof FIRST_LAUNCH_LOOK];
-
-export const FIRST_LAUNCH_LOOKS: readonly FirstLaunchLook[] = Object.values(FIRST_LAUNCH_LOOK);
-
-export function isFirstLaunchLook(value: unknown): value is FirstLaunchLook {
-  return FIRST_LAUNCH_LOOKS.some((look) => look === value);
-}
+import {
+  FIRST_LAUNCH_LOOK,
+  FIRST_LAUNCH_LOOKS,
+  type FirstLaunchLook,
+} from "./first-launch-look.js";
+import { type FirstLaunchSound, playFirstLaunchSound } from "./first-launch-sound.js";
 
 const LEAVE_ANIMATION = {
   ENDED: "ui-first-launch-leave",
@@ -137,6 +129,29 @@ export function FirstLaunch({ look, profile, onDone }: FirstLaunchProps): React.
   const [skipped, setSkipped] = useState(false);
   const [still] = useState(() => motionHeld());
   const motes = useMemo(() => motesOf(look), [look]);
+  const root = useRef<HTMLDivElement>(null);
+  const sound = useRef<FirstLaunchSound | undefined>(undefined);
+
+  useEffect(() => {
+    const element = root.current;
+
+    if (element === null || still) return;
+
+    const seconds = (token: string) =>
+      milliseconds(getComputedStyle(element).getPropertyValue(token)) / 1000;
+
+    const played = playFirstLaunchSound(look, seconds(MOTION_TOKEN.DURATION_SHOWCASE));
+
+    sound.current = played;
+
+    return () => played.fadeOut(seconds(MOTION_TOKEN.DURATION_SPRING));
+  }, [look, still]);
+
+  useEffect(() => {
+    if (!skipped || root.current === null) return;
+    const exit = getComputedStyle(root.current).getPropertyValue(MOTION_TOKEN.DURATION_EXIT);
+    sound.current?.fadeOut(milliseconds(exit) / 1000);
+  }, [skipped]);
 
   useEffect(() => {
     const skipOnEscape = (event: KeyboardEvent) => {
@@ -165,6 +180,7 @@ export function FirstLaunch({ look, profile, onDone }: FirstLaunchProps): React.
 
   return (
     <div
+      ref={root}
       className="ui-first-launch"
       {...surfaceAttributes(profile, THEME.DARK)}
       data-look={look}
