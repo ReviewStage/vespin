@@ -3,8 +3,10 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   VOICE_CALL_FAILURE,
+  VOICE_CALL_REACHED,
   VOICE_EVENTS_CHANNEL,
   type VoiceCallConnected,
+  type VoiceCallEnded,
   type VoiceCallFailure,
   type VoiceCallInto,
   type VoiceCallPeerEvents,
@@ -27,6 +29,13 @@ import {
   useState,
 } from "react";
 import { sendAct } from "./act.js";
+import {
+  PANEL_SPAN,
+  type PanelSpanAttributes,
+  recordPanelSpan,
+  VOICE_CALL_SPAN_ATTRIBUTE,
+  type VoiceCallSpanAttribute,
+} from "./panel-spans.js";
 import { useSteadyDoor } from "./steady-door.js";
 import { frameLevel } from "./tasks/frame-level.js";
 import {
@@ -59,6 +68,8 @@ const VOICE_CALL_NOTE: Record<VoiceCallFailure, string> = {
 };
 
 const ANALYZER_FFT_SIZE = 1_024;
+
+const HEARD_SAMPLE_MS = 250;
 
 const LEVEL_FALL = 0.86;
 
@@ -151,6 +162,17 @@ async function connectWindow(
   };
 
   for (const track of microphone.getTracks()) peer.addTrack(track, microphone);
+  const peaks = { you: 0, voice: 0 };
+  const samples = new Uint8Array(ANALYZER_FFT_SIZE);
+
+  const sampling =
+    meters === undefined
+      ? undefined
+      : setInterval(() => {
+          peaks.you = Math.max(peaks.you, heard(meters.you, samples));
+          peaks.voice = Math.max(peaks.voice, heard(meters.voice, samples));
+        }, HEARD_SAMPLE_MS);
+
   const channel = peer.createDataChannel(VOICE_EVENTS_CHANNEL);
   channel.onmessage = (message) => events.onMessage(String(message.data));
   channel.onopen = () => events.onChannelOpen();
@@ -175,7 +197,10 @@ async function connectWindow(
       silenceSpeaker: (muted) => {
         speaker.muted = muted;
       },
+      heard: () =>
+        meters === undefined ? undefined : { microphone: peaks.you > 0, voice: peaks.voice > 0 },
       release: () => {
+        clearInterval(sampling);
         peer.close();
 
         for (const track of microphone.getTracks()) track.stop();
@@ -185,6 +210,36 @@ async function connectWindow(
       },
     },
   };
+}
+
+function callEndedAttributes(ended: VoiceCallEnded): PanelSpanAttributes {
+  const attributes: Partial<Record<VoiceCallSpanAttribute, string | boolean>> = {
+    [VOICE_CALL_SPAN_ATTRIBUTE.AGENT]: ended.agentId,
+    [VOICE_CALL_SPAN_ATTRIBUTE.REACHED]: ended.reached,
+    [VOICE_CALL_SPAN_ATTRIBUTE.END]: ended.end,
+  };
+
+  if (ended.callId !== undefined) attributes[VOICE_CALL_SPAN_ATTRIBUTE.CALL] = ended.callId;
+
+  if (ended.failure !== undefined) attributes[VOICE_CALL_SPAN_ATTRIBUTE.FAILURE] = ended.failure;
+
+  if (ended.heard !== undefined) {
+    attributes[VOICE_CALL_SPAN_ATTRIBUTE.MICROPHONE_HEARD] = ended.heard.microphone;
+    attributes[VOICE_CALL_SPAN_ATTRIBUTE.VOICE_HEARD] = ended.heard.voice;
+    attributes[VOICE_CALL_SPAN_ATTRIBUTE.SILENT] =
+      ended.reached === VOICE_CALL_REACHED.LIVE && !ended.heard.microphone && !ended.heard.voice;
+  }
+
+  return attributes;
+}
+
+function recordCallEnded(ended: VoiceCallEnded, startedAt: number): void {
+  recordPanelSpan({
+    name: PANEL_SPAN.VOICE_CALL_ENDED,
+    startedAt,
+    endedAt: Date.now(),
+    attributes: () => callEndedAttributes(ended),
+  });
 }
 
 function heard(analyzer: AnalyserNode | undefined, samples: Uint8Array<ArrayBuffer>): number {
@@ -234,6 +289,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
   const [levels] = useState(() => levelsOf(meters));
   const opener = useRef(openMicrophone);
   const pressed = useRef<AudioContext | undefined>(undefined);
+  const pressedAt = useRef(0);
 
   useEffect(() => {
     opener.current = openMicrophone;
@@ -277,16 +333,19 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
       onChange: setCall,
       onFailure: (failure, cause, words) =>
         toastCallFailure(words ?? VOICE_CALL_NOTE[failure], cause),
+      onEnded: (ended) => recordCallEnded(ended, pressedAt.current),
     }),
   );
 
   const start = (into: VoiceCallInto) => {
     pressed.current = pressedContext();
+    pressedAt.current = Date.now();
     session.start(into);
   };
 
   const startWhenStarted = (): CallWhenStarted => {
     pressed.current = pressedContext();
+    pressedAt.current = Date.now();
     let land: CallWhenStarted = () => undefined;
     session.startLanding(
       new Promise((resolve) => {

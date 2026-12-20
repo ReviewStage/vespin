@@ -1,4 +1,5 @@
 import {
+  SENTRY_CALL_SPAN,
   SENTRY_LOOP_STALL_ATTRIBUTE,
   SENTRY_SURFACE_SPAN,
   SENTRY_WINDOW_SPAN,
@@ -19,6 +20,7 @@ export const PANEL_SPAN = {
   KEYSTROKE_INBOX_ANSWER: "keystroke.inbox_answer",
   ROW_PRESS: "press.row",
   SURFACE_OPEN: SENTRY_SURFACE_SPAN.OPEN,
+  VOICE_CALL_ENDED: SENTRY_CALL_SPAN.ENDED,
 } as const;
 
 type PanelSpanName = (typeof PANEL_SPAN)[keyof typeof PANEL_SPAN];
@@ -73,10 +75,25 @@ export type TranscriptPath = (typeof TRANSCRIPT_PATH)[keyof typeof TRANSCRIPT_PA
 
 export const LIVE_SEAL_ERROR_ATTRIBUTE = "transcript.live_seal_error";
 
+export const VOICE_CALL_SPAN_ATTRIBUTE = {
+  AGENT: "voice_call.agent_id",
+  CALL: "voice_call.call_id",
+  REACHED: "voice_call.reached",
+  END: "voice_call.end",
+  FAILURE: "voice_call.failure",
+  MICROPHONE_HEARD: "voice_call.microphone_heard",
+  VOICE_HEARD: "voice_call.voice_heard",
+  SILENT: "voice_call.silent",
+} as const;
+
+export type VoiceCallSpanAttribute =
+  (typeof VOICE_CALL_SPAN_ATTRIBUTE)[keyof typeof VOICE_CALL_SPAN_ATTRIBUTE];
+
 export type PanelSpanAttributes = Partial<Readonly<Record<PanelSpanAttribute, number>>> &
   Partial<SurfaceOpenAttributes> &
   Partial<Readonly<Record<typeof TRANSCRIPT_PATH_ATTRIBUTE, TranscriptPath>>> &
-  Partial<Readonly<Record<typeof LIVE_SEAL_ERROR_ATTRIBUTE, LiveSealError>>>;
+  Partial<Readonly<Record<typeof LIVE_SEAL_ERROR_ATTRIBUTE, LiveSealError>>> &
+  Partial<Readonly<Record<VoiceCallSpanAttribute, string | boolean>>>;
 
 export interface PanelSpan {
   readonly name: PanelSpanName;
