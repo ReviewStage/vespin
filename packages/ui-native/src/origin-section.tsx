@@ -630,7 +630,8 @@ export function TaskOriginSection({
             words === "" ? null : (
               <Press
                 accessibilityRole="link"
-                accessibilityLabel={ORIGIN_WORDS.OPEN_MESSAGE}
+                accessibilityLabel={words}
+                accessibilityHint={ORIGIN_WORDS.OPEN_MESSAGE}
                 onPress={() => onOpenLink(linkOf(place, workspace))}
                 style={[styles.quote, { borderColor: colors.CHIP_EDGE_STRONG }]}
               >
