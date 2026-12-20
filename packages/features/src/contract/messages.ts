@@ -28,6 +28,8 @@ import {
   managerChatPinRequestSchema,
   managerChatReactAnswerSchema,
   managerChatReactRequestSchema,
+  managerChatSuggestAnswerSchema,
+  managerChatSuggestRequestSchema,
   managerChatThreadDeleteAnswerSchema,
   managerChatThreadDeleteRequestSchema,
   managerChatVersionsAnswerSchema,
@@ -180,6 +182,17 @@ export const messagesContract = {
     )
     .input(exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatPinRequestSchema))
     .output(EffectSchema.flip(managerChatPinAnswerSchema)),
+  chatSuggest: pinProcedure
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: "/api/agents/{id}/chat-messages/{message}/suggestion",
+        successStatus: ACCEPTED,
+        inputStructure: "detailed",
+      }),
+    )
+    .input(exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatSuggestRequestSchema))
+    .output(EffectSchema.flip(managerChatSuggestAnswerSchema)),
   chatEdit: messageProcedure
     .meta(bodyCap(EDIT_BODY_BYTES))
     .meta(

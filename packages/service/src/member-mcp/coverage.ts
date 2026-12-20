@@ -293,6 +293,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     recordVoiceLine: SCREEN_ONLY,
     chatReact: SCREEN_ONLY,
     chatPin: SCREEN_ONLY,
+    chatSuggest: SCREEN_ONLY,
     chatEdit: SCREEN_ONLY,
     chatThreadDelete: SCREEN_ONLY,
     chatVersions: SCREEN_ONLY,

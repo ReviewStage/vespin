@@ -4,12 +4,14 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { CHAT_AUTHOR_STORED, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { AGENT_SUGGESTION_READ } from "@repo/features/agent-suggestion-live";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { and, eq, isNotNull, notExists, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
 import { admitManagerTopics, CHAT_READS, managerChatTopics } from "./manager-chat.js";
 
 const later = alias(inboxMessage, "later_in_thread");
+
+const threadRootOf = sql<string>`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`;
 
 function suggestionStatement(userId: string, id: string) {
   const laterReply = queryBuilder
@@ -18,7 +20,7 @@ function suggestionStatement(userId: string, id: string) {
     .where(
       and(
         eq(later.agentId, inboxMessage.agentId),
-        eq(later.threadRoot, inboxMessage.threadRoot),
+        eq(later.threadRoot, threadRootOf),
         sql`${later.seq} > ${inboxMessage.seq}`,
       ),
     );
@@ -28,7 +30,7 @@ function suggestionStatement(userId: string, id: string) {
     {
       ordered: false,
       columns: {
-        threadRoot: sql<string>`${inboxMessage.threadRoot}`,
+        threadRoot: threadRootOf,
         text: sql<string>`${inboxMessage.suggestion}`,
       },
     },
@@ -41,8 +43,8 @@ function suggestionStatement(userId: string, id: string) {
           and(
             eq(inboxMessage.agentId, id),
             agentReachableBy(userId),
-            isNotNull(inboxMessage.threadRoot),
             isNotNull(inboxMessage.suggestion),
+            ne(inboxMessage.suggestion, ""),
             eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
             notExists(laterReply),
           ),

@@ -456,7 +456,7 @@ function suggestionsOfThreadDropped(edited: SQL) {
       .where(
         and(
           isNotNull(inboxMessage.suggestion),
-          sql`(${inboxMessage.agentId}, ${inboxMessage.threadRoot}) in (${threads})`,
+          sql`(${inboxMessage.agentId}, coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})) in (${threads})`,
         ),
       ),
   );
@@ -1319,24 +1319,54 @@ export function deleteOwnManagerChatThread(
 
 const LATER_IN_THREAD = alias(inboxMessage, "later_in_thread");
 
-const findThreadsOfTurn = SqlSchema.findAll({
-  Request: Schema.Struct({ agentId: Schema.String, turnId: Schema.String }),
-  Result: Schema.Struct({ root: Schema.String }),
-  execute: ({ agentId, turnId }) =>
+const NEWEST_IN_THREAD = alias(inboxMessage, "newest_in_thread");
+
+const SUGGESTION_CLAIMED = "";
+
+const threadRootOf = sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`;
+
+const claimThreadSuggestion = SqlSchema.findAll({
+  Request: Schema.Struct({ agentId: Schema.String, root: Schema.String }),
+  Result: Schema.Struct({ messageId: Schema.String, text: Schema.String }),
+  execute: ({ agentId, root }) =>
     Database.use((db) =>
       db
-        .selectDistinct({ root: sql<string>`${inboxMessage.threadRoot}` })
-        .from(inboxMessage)
+        .update(inboxMessage)
+        .set({ suggestion: SUGGESTION_CLAIMED })
         .where(
           and(
             eq(inboxMessage.agentId, agentId),
-            eq(inboxMessage.turnId, turnId),
-            isNotNull(inboxMessage.threadRoot),
+            eq(
+              inboxMessage.id,
+              db
+                .select({ id: NEWEST_IN_THREAD.id })
+                .from(NEWEST_IN_THREAD)
+                .where(
+                  and(
+                    eq(NEWEST_IN_THREAD.agentId, agentId),
+                    or(eq(NEWEST_IN_THREAD.threadRoot, root), eq(NEWEST_IN_THREAD.chatId, root)),
+                  ),
+                )
+                .orderBy(desc(NEWEST_IN_THREAD.seq))
+                .limit(1),
+            ),
             eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
+            eq(inboxMessage.growing, false),
+            isNull(inboxMessage.suggestion),
           ),
-        ),
+        )
+        .returning({ messageId: sql<string>`${inboxMessage.chatId}`, text: inboxMessage.text }),
     ),
 });
+
+function claimedRow(agentId: string, root: string, messageId: string) {
+  return and(
+    eq(inboxMessage.agentId, agentId),
+    eq(inboxMessage.chatId, messageId),
+    sql`${threadRootOf} = ${root}`,
+    eq(inboxMessage.suggestion, SUGGESTION_CLAIMED),
+  );
+}
 
 const writeThreadSuggestion = SqlSchema.void({
   Request: Schema.Struct({
@@ -1354,9 +1384,7 @@ const writeThreadSuggestion = SqlSchema.void({
         .set({ suggestion })
         .where(
           and(
-            eq(inboxMessage.agentId, agentId),
-            eq(inboxMessage.chatId, messageId),
-            eq(inboxMessage.threadRoot, root),
+            claimedRow(agentId, root, messageId),
             eq(inboxMessage.growing, false),
             eq(inboxMessage.text, readText),
             notExists(
@@ -1379,11 +1407,29 @@ const writeThreadSuggestion = SqlSchema.void({
     ),
 });
 
-export function managerThreadsOfTurn(
+const releaseThreadSuggestion = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String, root: Schema.String, messageId: Schema.String }),
+  execute: ({ agentId, root, messageId }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ suggestion: null })
+        .where(claimedRow(agentId, root, messageId)),
+    ),
+});
+
+export interface ClaimedThreadReply {
+  readonly messageId: string;
+  readonly text: string;
+}
+
+export function claimThreadReplySuggestion(
   agentId: string,
-  turnId: string,
-): AgentStoreEffect<readonly string[]> {
-  return Effect.map(findThreadsOfTurn({ agentId, turnId }), (rows) => rows.map((row) => row.root));
+  root: string,
+): AgentStoreEffect<Option.Option<ClaimedThreadReply>> {
+  return Effect.map(claimThreadSuggestion({ agentId, root }), (rows) =>
+    Option.fromNullishOr(rows[0]),
+  );
 }
 
 export function keepThreadReplySuggestion(write: {
@@ -1395,4 +1441,12 @@ export function keepThreadReplySuggestion(write: {
   readonly suggestion: string;
 }): AgentStoreEffect<void> {
   return writeThreadSuggestion(write);
+}
+
+export function releaseThreadReplySuggestion(release: {
+  readonly agentId: string;
+  readonly root: string;
+  readonly messageId: string;
+}): AgentStoreEffect<void> {
+  return releaseThreadSuggestion(release);
 }

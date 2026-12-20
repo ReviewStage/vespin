@@ -22,7 +22,6 @@ import { queueAfterSettle } from "./agent-queue.js";
 import { outsideTransaction } from "./outside-transaction.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { reportToStarter } from "./starter-report.js";
-import { suggestNextMessage } from "./suggestion.js";
 import { agentAfterPendingSwitch } from "./switch.js";
 
 export type SettledTurnAgentRead = (
@@ -93,12 +92,6 @@ export const settledTurnListenerReading = (
           }),
         );
 
-      const suggested = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
-        afterResponse(
-          "a settled turn's suggested next message",
-          suggestNextMessage(turn, agent).pipe(Effect.provideContext(reach), outsideTransaction),
-        );
-
       const archived = (agent: Option.Option<Agent>) =>
         afterResponse(
           "a finished automation run's archive",
@@ -147,7 +140,6 @@ export const settledTurnListenerReading = (
                         archived(agent),
                         outcomeRecorded(turn, agent),
                         roundsPulledIn(agent),
-                        suggested(turn, agent),
                       ],
                       { discard: true },
                     ),
