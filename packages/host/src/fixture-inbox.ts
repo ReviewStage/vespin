@@ -1687,6 +1687,12 @@ function agentOn(
     createdAt: LANDED - startedAgo,
     status,
     turnId: null,
+    ...(status === AGENT_STATUS.RUNNING
+      ? {
+          turnId: id,
+          turn: { id, queuedAt: LANDED - startedAgo, status: TURN_STATUS.RUNNING },
+        }
+      : undefined),
     runStartedAt: LANDED - startedAgo,
     startedBy: ADA,
     runtime: AGENT_RUNTIME.CLAUDE_CODE,
