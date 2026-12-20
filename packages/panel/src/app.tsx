@@ -67,6 +67,7 @@ import { TabSwitcher } from "./desktop/tab-switcher.js";
 import { useWorkspaceKeys } from "./desktop/workspace-keys.js";
 import { useExpiredServerToasts } from "./expired-server-toasts.js";
 import { FeedbackDialog } from "./feedback-dialog.js";
+import { FirstLaunchGate } from "./first-launch-gate.js";
 import { type GitHubConnectControl, GitHubConnectProvider } from "./github-connect.js";
 import { useInboxRoute } from "./inbox-route.js";
 import { IosAppBar } from "./ios-app-bar.js";
@@ -759,6 +760,10 @@ function DrawnTask({
                                   </ShellRoomContext>
                                 </div>
                               </ServiceReachedByWindow>
+                              <FirstLaunchGate
+                                signedOut={accountGated}
+                                fixture={run.fixtureMode || run.captureMode}
+                              />
                             </ProposalEditProvider>
                           </ListedAutomations>
                         </GitHubConnectProvider>

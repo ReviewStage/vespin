@@ -5,7 +5,29 @@ import { askAct, pressAct, tellAct } from "@repo/panel/act";
 import { appBridge } from "@repo/panel/app-bridge";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import { openBrowserLiveOverPort } from "@repo/panel/browser-live-port";
+import type { FirstLaunchAsk } from "@repo/panel/first-launch-gate";
+import { isFirstLaunchLook, PROFILE } from "@repo/ui";
 import { applySessionReplay } from "./session-replay";
+
+declare const FIRST_LAUNCH_REPLAY: string | undefined;
+
+function replayWord(): string {
+  try {
+    return FIRST_LAUNCH_REPLAY ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function firstLaunch(): FirstLaunchAsk {
+  const word = replayWord();
+
+  return {
+    profile: PROFILE.DESKTOP,
+    replay: word !== "",
+    look: isFirstLaunchLook(word) ? word : undefined,
+  };
+}
 
 const unsaved = { page: false, descriptionWords: false };
 
@@ -52,6 +74,7 @@ export const DESKTOP_PLATFORM: AppPlatform = {
   openBrowserLive: openBrowserLiveOverPort,
   applySessionReplay,
   readDroppedFile,
+  firstLaunch,
   unsavedWork: (ask) => {
     unsaved.page = ask !== undefined;
     tellUnsavedWork();

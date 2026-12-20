@@ -90,6 +90,14 @@ export function replayProjectKeyDefine(env) {
   };
 }
 
+export function firstLaunchReplayDefine(env) {
+  const releaseBuild = resolveSigningMode(env).mode === SIGNING_MODE.DEVELOPER_ID;
+
+  return {
+    FIRST_LAUNCH_REPLAY: JSON.stringify(releaseBuild ? "" : (env.VESPIN_FIRST_LAUNCH ?? "")),
+  };
+}
+
 export const APP_UPDATE_FEED_URL =
   "https://github.com/ReviewStage/vespin/releases/latest/download/";
 

@@ -1,0 +1,362 @@
+@layer components {
+  .ui-first-launch {
+    --first-launch-beat: var(--ui-duration-showcase);
+    --first-launch-tile: calc(var(--ui-space-96) * 1.5);
+    --first-launch-glow: var(--ui-color-accent);
+    --first-launch-ground: color-mix(in srgb, var(--ui-color-accent) 5%, var(--ui-color-well));
+
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--ui-z-tooltip) + 1);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    overflow: clip;
+    background: radial-gradient(
+      ellipse 90% 80% at 50% 42%,
+      var(--first-launch-ground),
+      var(--ui-color-well) 75%
+    );
+    color: var(--ui-color-text);
+    cursor: default;
+    user-select: none;
+    animation: ui-first-launch-leave var(--ui-duration-fast) var(--ui-motion-exit)
+      calc(var(--first-launch-beat) * 2.6) forwards;
+  }
+
+  .ui-first-launch[data-still] {
+    animation-delay: calc(var(--ui-late-delay) * 2);
+  }
+
+  .ui-first-launch[data-skipped] {
+    animation: ui-first-launch-skip var(--ui-duration-exit) var(--ui-motion-exit) forwards;
+  }
+
+  .ui-first-launch-light,
+  .ui-first-launch-motes {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .ui-first-launch-mote {
+    position: absolute;
+    left: var(--mote-x);
+    top: var(--mote-y);
+    width: calc(var(--ui-space-2) * var(--mote-size));
+    aspect-ratio: 1;
+    border-radius: var(--ui-radius-full);
+    background: var(--first-launch-glow);
+    box-shadow: 0 0 calc(var(--ui-space-6) * var(--mote-size))
+      color-mix(in srgb, var(--first-launch-glow) 85%, transparent);
+    opacity: 0;
+    transform: translate(var(--mote-dx), var(--mote-dy));
+    animation: ui-first-launch-drift calc(var(--first-launch-beat) * var(--mote-life))
+      var(--ui-motion-exit) calc(var(--first-launch-beat) * var(--mote-delay)) both;
+  }
+
+  .ui-first-launch-mote[data-hot] {
+    background: color-mix(in srgb, var(--first-launch-glow) 40%, var(--ui-color-ink));
+  }
+
+  .ui-first-launch-stage {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+  }
+
+  .ui-first-launch-halo,
+  .ui-first-launch-tile {
+    grid-area: 1 / 1;
+  }
+
+  .ui-first-launch-halo {
+    width: calc(var(--first-launch-tile) * 3.2);
+    aspect-ratio: 1;
+    border-radius: var(--ui-radius-full);
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--first-launch-glow) 30%, transparent),
+      transparent 62%
+    );
+    pointer-events: none;
+    animation: ui-first-launch-fade calc(var(--first-launch-beat) * 0.9) var(--ui-motion-exit)
+      calc(var(--first-launch-beat) * 0.6) both;
+  }
+
+  .ui-first-launch-tile {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    width: var(--first-launch-tile);
+    aspect-ratio: 1;
+    border-radius: calc(var(--first-launch-tile) * 0.225);
+    overflow: clip;
+    background: var(--ui-color-avatar-tile);
+    color: var(--ui-color-avatar-ink);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--ui-color-ink) 9%, transparent),
+      0 calc(var(--first-launch-tile) * 0.08) calc(var(--first-launch-tile) * 0.3)
+      color-mix(in srgb, var(--ui-color-well) 80%, transparent),
+      0 0 calc(var(--first-launch-tile) * 0.45)
+      color-mix(in srgb, var(--first-launch-glow) 22%, transparent);
+    animation: ui-first-launch-arrive calc(var(--first-launch-beat) * 0.9) var(--ui-spring)
+      calc(var(--first-launch-beat) * 0.55) both;
+  }
+
+  .ui-first-launch-glyph {
+    grid-area: 1 / 1;
+    width: 78%;
+    aspect-ratio: 1;
+  }
+
+  .ui-first-launch-sheen {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      115deg,
+      transparent 35%,
+      color-mix(in srgb, var(--ui-color-ink) 24%, transparent) 50%,
+      transparent 65%
+    );
+    transform: translateX(120%);
+    animation: ui-first-launch-sweep calc(var(--first-launch-beat) * 0.8) var(--ui-motion-pane)
+      calc(var(--first-launch-beat) * 1.3) both;
+  }
+
+  .ui-first-launch-skip {
+    position: absolute;
+    right: var(--ui-page-inset);
+    bottom: var(--ui-page-inset);
+    animation: ui-first-launch-fade var(--ui-duration-quick) var(--ui-motion-exit)
+      calc(var(--first-launch-beat) * 0.8) both;
+  }
+
+  .ui-first-launch[data-look="beam"] {
+    .ui-first-launch-light {
+      inset: 0 0 auto;
+      height: 78%;
+      background:
+        repeating-conic-gradient(
+          from 160deg at 50% -12%,
+          transparent 0deg 2deg,
+          color-mix(in srgb, var(--first-launch-glow) 14%, transparent) 3deg 4deg,
+          transparent 5deg 7deg
+        ),
+        conic-gradient(
+          from 156deg at 50% -12%,
+          transparent 0deg,
+          color-mix(in srgb, var(--first-launch-glow) 55%, transparent) 16deg,
+          color-mix(in srgb, var(--first-launch-glow) 70%, var(--ui-color-ink)) 24deg,
+          color-mix(in srgb, var(--first-launch-glow) 55%, transparent) 32deg,
+          transparent 48deg
+        );
+      mask-image:
+        linear-gradient(to bottom, #000 10%, transparent 95%),
+        conic-gradient(
+          from 156deg at 50% -12%,
+          transparent 0deg,
+          #000 14deg 34deg,
+          transparent 48deg
+        );
+      mask-composite: intersect;
+      transform-origin: top;
+      animation: ui-first-launch-pour calc(var(--first-launch-beat) * 1.1) var(--ui-motion-pane)
+        both;
+    }
+
+    .ui-first-launch-tile {
+      background: linear-gradient(
+        to bottom,
+        color-mix(in srgb, var(--first-launch-glow) 16%, var(--ui-color-avatar-tile)),
+        var(--ui-color-avatar-tile) 55%
+      );
+    }
+
+    .ui-first-launch-mote {
+      animation-timing-function: var(--ui-motion-exit);
+    }
+  }
+
+  .ui-first-launch[data-look="bloom"] {
+    .ui-first-launch-light {
+      background: radial-gradient(
+        circle at 50% 50%,
+        color-mix(in srgb, var(--first-launch-glow) 42%, transparent),
+        color-mix(in srgb, var(--first-launch-glow) 12%, transparent) 22%,
+        transparent 52%
+      );
+      animation: ui-first-launch-swell calc(var(--first-launch-beat) * 1.4) var(--ui-motion-pane)
+        calc(var(--first-launch-beat) * 0.25) both;
+    }
+
+    .ui-first-launch-halo {
+      width: var(--first-launch-tile);
+      background: none;
+      box-shadow:
+        0 0 0 var(--ui-space-2) color-mix(in srgb, var(--first-launch-glow) 70%, transparent),
+        0 0 var(--ui-space-24) color-mix(in srgb, var(--first-launch-glow) 60%, transparent);
+      opacity: 0;
+      transform: scale(4);
+      animation: ui-first-launch-ring calc(var(--first-launch-beat) * 1.2) var(--ui-motion-pane)
+        calc(var(--first-launch-beat) * 0.45) both;
+    }
+
+    .ui-first-launch-tile {
+      animation: ui-first-launch-swell-in calc(var(--first-launch-beat) * 0.9) var(--ui-spring)
+        calc(var(--first-launch-beat) * 0.35) both;
+    }
+
+    .ui-first-launch-sheen {
+      animation-delay: calc(var(--first-launch-beat) * 1.05);
+    }
+
+    .ui-first-launch-mote {
+      animation-timing-function: var(--ui-motion-pane);
+    }
+  }
+
+  .ui-first-launch[data-look="rise"] {
+    .ui-first-launch-light {
+      background:
+        radial-gradient(
+          ellipse 75% 50% at 50% 100%,
+          color-mix(in srgb, var(--first-launch-glow) 40%, transparent),
+          color-mix(in srgb, var(--first-launch-glow) 10%, transparent) 55%,
+          transparent 80%
+        ),
+        linear-gradient(
+          to top,
+          color-mix(in srgb, var(--first-launch-glow) 12%, transparent),
+          transparent 45%
+        );
+      animation: ui-first-launch-dawn calc(var(--first-launch-beat) * 1.2) var(--ui-motion-pane)
+        both;
+    }
+
+    .ui-first-launch-tile {
+      clip-path: inset(0 round calc(var(--first-launch-tile) * 0.225));
+      animation: ui-first-launch-wipe calc(var(--first-launch-beat) * 1) var(--ui-motion-pane)
+        calc(var(--first-launch-beat) * 0.5) both;
+    }
+
+    .ui-first-launch-halo {
+      animation-delay: calc(var(--first-launch-beat) * 0.9);
+    }
+
+    .ui-first-launch-sheen {
+      animation-delay: calc(var(--first-launch-beat) * 1.45);
+    }
+  }
+
+  .ui-first-launch[data-still] {
+    .ui-first-launch-light,
+    .ui-first-launch-halo,
+    .ui-first-launch-tile,
+    .ui-first-launch-sheen,
+    .ui-first-launch-skip {
+      animation: none;
+    }
+
+    .ui-first-launch-mote {
+      animation: none;
+      opacity: calc(var(--mote-glow) * 0.7);
+      transform: translate(calc(var(--mote-dx) * 0.35), calc(var(--mote-dy) * 0.35));
+    }
+  }
+
+  @keyframes ui-first-launch-leave {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-first-launch-skip {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-first-launch-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-first-launch-drift {
+    0% {
+      opacity: 0;
+      transform: translate(0, 0);
+    }
+
+    25% {
+      opacity: var(--mote-glow);
+    }
+
+    70% {
+      opacity: calc(var(--mote-glow) * 0.8);
+    }
+
+    100% {
+      opacity: 0;
+      transform: translate(var(--mote-dx), var(--mote-dy));
+    }
+  }
+
+  @keyframes ui-first-launch-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(var(--ui-space-24)) scale(0.94);
+    }
+  }
+
+  @keyframes ui-first-launch-sweep {
+    from {
+      transform: translateX(-120%);
+    }
+  }
+
+  @keyframes ui-first-launch-pour {
+    from {
+      opacity: 0;
+      transform: scaleY(0.15);
+    }
+  }
+
+  @keyframes ui-first-launch-swell {
+    from {
+      opacity: 0;
+      transform: scale(0.3);
+    }
+  }
+
+  @keyframes ui-first-launch-swell-in {
+    from {
+      opacity: 0;
+      transform: scale(0.82);
+    }
+  }
+
+  @keyframes ui-first-launch-ring {
+    from {
+      opacity: 1;
+      transform: scale(0.9);
+    }
+  }
+
+  @keyframes ui-first-launch-dawn {
+    from {
+      opacity: 0;
+      transform: translateY(12%);
+    }
+  }
+
+  @keyframes ui-first-launch-wipe {
+    from {
+      opacity: 0.4;
+      clip-path: inset(100% 0 0 round calc(var(--first-launch-tile) * 0.225));
+    }
+  }
+}

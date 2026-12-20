@@ -25,6 +25,7 @@
 @import "./components/card/card.css";
 @import "./components/facts/facts.css";
 @import "./components/file-text/file-text.css";
+@import "./components/first-launch/first-launch.css";
 @import "./chart/chart.css";
 @import "./components/virtual-rows/virtual-rows.css";
 @import "./components/conversation/conversation.css";

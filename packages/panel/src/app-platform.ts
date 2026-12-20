@@ -9,6 +9,7 @@ import {
   installBrowserChords,
   installCommandKey,
 } from "@repo/settings/shortcuts";
+import type { FirstLaunchAsk } from "./first-launch-gate.js";
 import type { SessionReplayWord } from "./session-replay.js";
 import type { OpenBrowserLive } from "./tasks/cloud-browser-live.js";
 
@@ -52,6 +53,7 @@ export interface AppPlatform {
   stopImpersonating?(memberId: string): Promise<string | undefined>;
   askForNotifications?(): void;
   readDroppedFile?(file: File): Promise<File | undefined>;
+  firstLaunch?(): FirstLaunchAsk;
 }
 
 let installed: AppPlatform | undefined;

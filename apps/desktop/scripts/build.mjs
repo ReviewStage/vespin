@@ -15,7 +15,11 @@ import {
 import { build } from "esbuild";
 import { appFlavorDefine, resolveAppFlavor } from "./app-flavor.mjs";
 import { writeDockIcons } from "./dock-icons.mjs";
-import { replayProjectKeyDefine, signingModeDefine } from "./package-config.mjs";
+import {
+  firstLaunchReplayDefine,
+  replayProjectKeyDefine,
+  signingModeDefine,
+} from "./package-config.mjs";
 import { tailwindPlugin } from "./tailwind.mjs";
 
 const NODE_BUNDLE_DEFINES = { "process.env.NODE_ENV": JSON.stringify("production") };
@@ -251,6 +255,7 @@ const rendererBuild = build({
   define: {
     ...panelDefines(highlightWorkerText),
     ...replayProjectKeyDefine(process.env),
+    ...firstLaunchReplayDefine(process.env),
   },
 });
 

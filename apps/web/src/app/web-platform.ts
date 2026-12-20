@@ -6,6 +6,7 @@ import { openTargetOf } from "@repo/features/open-address";
 import { isGitHubAddress, isMailAddress, isWebAddress } from "@repo/host/acts";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import { COMMAND_KEY, type CommandKey } from "@repo/settings/shortcuts";
+import { isFirstLaunchLook, PROFILE } from "@repo/ui";
 import { stopImpersonating } from "../auth-client";
 import { browserLinkPlatform } from "../link-platform";
 import { openBrowserLiveOverWebSocket } from "./web-browser-live";
@@ -131,6 +132,18 @@ function lazySessionReplay(): AppPlatform["applySessionReplay"] {
   };
 }
 
+const FIRST_LAUNCH_PARAMETER = "firstLaunch";
+
+function developmentFirstLaunch(search: string): AppPlatform["firstLaunch"] {
+  if (!import.meta.env.DEV) return undefined;
+  const named = new URLSearchParams(search).get(FIRST_LAUNCH_PARAMETER);
+
+  if (named === null) return undefined;
+  const look = isFirstLaunchLook(named) ? named : undefined;
+
+  return () => ({ profile: PROFILE.WEB, replay: true, look });
+}
+
 function browserCommandKey(browser: SystemNaming = navigator): CommandKey {
   const system = browser.userAgentData?.platform ?? browser.platform;
 
@@ -168,6 +181,10 @@ export function webPlatform(
     ...(linkPlatform === LINK_PLATFORM.MAC ? { macAppLink } : undefined),
     ...(linkPlatform === LINK_PLATFORM.IOS ? { iosAppLink } : undefined),
   };
+
+  const firstLaunch = developmentFirstLaunch(location.search);
+
+  if (firstLaunch !== undefined) platform.firstLaunch = firstLaunch;
 
   if (shell.unsavedWork !== undefined) platform.unsavedWork = shell.unsavedWork;
 
