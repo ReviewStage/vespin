@@ -154,6 +154,7 @@ interface SectionContext {
   readonly runs: SidebarRunsPlace;
   readonly onDropAgent: (agent: ListedAgent, zone: string, at: number) => void;
   readonly onCarried: (carried: boolean) => void;
+  readonly carrying: boolean;
 }
 
 function sectionActionGroups(
@@ -249,9 +250,11 @@ export function AgentRowsSkeleton({ widths }: { widths: readonly string[] }): Re
 function SectionFoot({
   drawn,
   tasks,
+  carrying,
 }: {
   drawn: DrawnSection;
   tasks: SidebarTasksControl;
+  carrying: boolean;
 }): React.JSX.Element | null {
   const coarse = useCoarsePointer();
 
@@ -261,7 +264,7 @@ function SectionFoot({
     return <AgentRowsSkeleton widths={SECTION_SKELETON} />;
   }
 
-  if (coarse) return null;
+  if (coarse || !carrying) return null;
 
   return (
     <div className={SIDEBAR_SECTION_SLOT}>
@@ -365,7 +368,7 @@ function SidebarSection({
         {rowCount === 0 ? null : (
           <SectionRows drawn={drawn} context={context} agents={drawn.managers} folded={false} />
         )}
-        <SectionFoot drawn={drawn} tasks={context.tasks} />
+        <SectionFoot drawn={drawn} tasks={context.tasks} carrying={context.carrying} />
       </GroupHeader>
       {menu.drawn === undefined ? null : (
         <ActionMenu

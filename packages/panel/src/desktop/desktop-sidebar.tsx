@@ -844,6 +844,7 @@ function SidebarColumn({
       runs: runsPlace,
       onDropAgent: dropOut,
       onCarried: setCarrying,
+      carrying,
     }),
     [
       tasks,
@@ -854,6 +855,7 @@ function SidebarColumn({
       folds.toggleSection,
       runsPlace,
       dropOut,
+      carrying,
     ],
   );
 
