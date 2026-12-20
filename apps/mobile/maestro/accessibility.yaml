@@ -48,7 +48,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-task

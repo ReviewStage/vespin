@@ -1,7 +1,7 @@
 import { VStack } from "@expo/ui/swift-ui";
 import { listRowBackground, listRowInsets, listRowSeparator } from "@expo/ui/swift-ui/modifiers";
 import type { FromMessage } from "@repo/features/agent-wire";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   ORIGIN_ROOT,
@@ -91,6 +91,18 @@ const styles = StyleSheet.create({
   stepEnd: {
     fontSize: TEXT_SIZE.CAPTION,
     paddingTop: SPACE_OFF_GRID.S0_5,
+  },
+  facts: {
+    gap: SPACE.S2,
+  },
+  fact: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACE.S3,
+  },
+  factLabel: {
+    fontSize: TEXT_SIZE.FOOTNOTE,
+    minWidth: SPACE.S12,
   },
   collapsePress: {
     flexDirection: "row",
@@ -481,6 +493,153 @@ export function OriginSection({
             onOpenLink={onOpenLink}
             padded={false}
           />
+        </HostedViews>
+      </VStack>
+    </ListSection>
+  );
+}
+
+function OriginFact({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: React.ReactNode;
+}) {
+  const colors = useColors();
+
+  return (
+    <View style={styles.fact}>
+      <Text style={[styles.factLabel, { color: colors.TEXT_MUTED }]}>{label}</Text>
+      <View style={styles.inlineWrap}>{children}</View>
+    </View>
+  );
+}
+
+function messagePlaceOf(root: OriginRoot | undefined) {
+  return root?.kind === ORIGIN_ROOT.MESSAGE
+    ? ({
+        kind: LINK_DESTINATION.MESSAGE,
+        agentId: root.from.agentId,
+        messageId: root.from.chatId,
+      } as const)
+    : undefined;
+}
+
+function OriginFrom({
+  root,
+  message,
+  workspace,
+  onOpenLink,
+}: {
+  readonly root: OriginRoot;
+  readonly message: OriginMessageRead | undefined;
+  readonly workspace: string;
+  readonly onOpenLink: (href: string) => void;
+}) {
+  if (root.kind !== ORIGIN_ROOT.MESSAGE)
+    return (
+      <RootActorChip root={root} message={message} workspace={workspace} onOpenLink={onOpenLink} />
+    );
+
+  return (
+    <>
+      <PlaceLinkChip
+        place={{
+          kind: LINK_DESTINATION.MESSAGE,
+          agentId: root.from.agentId,
+          messageId: root.from.chatId,
+        }}
+        workspace={workspace}
+        onOpenLink={onOpenLink}
+      />
+      <SlackMark from={root.from} message={message} onOpenLink={onOpenLink} />
+    </>
+  );
+}
+
+export function TaskOriginSection({
+  trail,
+  workspace,
+  requester,
+  createdAt,
+  message,
+  onOpenLink,
+}: {
+  readonly trail: OriginTrail | undefined;
+  readonly workspace: string | undefined;
+  readonly requester: string | undefined;
+  readonly createdAt: number;
+  readonly message?: OriginMessageRead | undefined;
+  readonly onOpenLink: (href: string) => void;
+}) {
+  const inset = useRowInset();
+  const colors = useColors();
+  const now = useMinute();
+  const root = trail?.root;
+  const place = messagePlaceOf(root);
+  const words = place === undefined ? undefined : message?.text.trim();
+  const ago = sinceText(createdAt, now);
+
+  return (
+    <ListSection>
+      <VStack
+        alignment="leading"
+        modifiers={[
+          listRowBackground("clear"),
+          listRowSeparator("hidden"),
+          listRowInsets({
+            leading: inset.lead,
+            trailing: inset.margin,
+            top: SPACE.S1,
+            bottom: SPACE.S2,
+          }),
+        ]}
+      >
+        <HostedViews matchContents={{ vertical: true }}>
+          <View style={styles.unpaddedContainer}>
+            <View style={styles.facts}>
+              <OriginFact label={ORIGIN_WORDS.CREATED}>
+                {trail === undefined || workspace === undefined ? (
+                  requester === undefined ? null : (
+                    <Text style={[styles.caption, { color: colors.TEXT }]}>{requester}</Text>
+                  )
+                ) : (
+                  <PlaceLinkChip
+                    place={{ kind: LINK_DESTINATION.AGENT, agentId: trail.opener }}
+                    workspace={workspace}
+                    onOpenLink={onOpenLink}
+                  />
+                )}
+                <Text style={[styles.caption, { color: colors.TEXT_MUTED }]}>{`· ${ago}`}</Text>
+              </OriginFact>
+              {root === undefined || workspace === undefined ? null : (
+                <OriginFact label={ORIGIN_WORDS.FROM_LABEL}>
+                  <OriginFrom
+                    root={root}
+                    message={message}
+                    workspace={workspace}
+                    onOpenLink={onOpenLink}
+                  />
+                </OriginFact>
+              )}
+            </View>
+            {place === undefined ||
+            workspace === undefined ||
+            words === undefined ||
+            words === "" ? null : (
+              <Press
+                accessibilityRole="link"
+                accessibilityLabel={ORIGIN_WORDS.OPEN_MESSAGE}
+                onPress={() => onOpenLink(linkOf(place, workspace))}
+                style={[styles.quote, { borderColor: colors.CHIP_EDGE_STRONG }]}
+              >
+                <Text numberOfLines={3} style={[styles.quoteText, { color: colors.TEXT }]}>
+                  {words}
+                </Text>
+              </Press>
+            )}
+          </View>
         </HostedViews>
       </VStack>
     </ListSection>

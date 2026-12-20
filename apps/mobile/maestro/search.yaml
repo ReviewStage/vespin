@@ -166,7 +166,7 @@ onFlowComplete:
 - tapOn:
     text: "Ledger rounding"
     id: "task-row"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - takeScreenshot: search-opened
 - runFlow:
     when:
@@ -182,7 +182,7 @@ onFlowComplete:
           while:
             notVisible:
               text: "Fix ledger rounding"
-              leftOf: "Created by .*"
+              leftOf: "Created"
           commands:
             - swipe:
                 start: "41%, 45%"
@@ -191,7 +191,7 @@ onFlowComplete:
             - waitForAnimationToEnd
       - tapOn:
           text: "Fix ledger rounding"
-          leftOf: "Created by .*"
+          leftOf: "Created"
       - waitForAnimationToEnd
       - assertVisible: "Ledger rounding"
       - assertNotVisible:

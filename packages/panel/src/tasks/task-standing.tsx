@@ -494,11 +494,13 @@ export function TaskStandingChips({
   onSet,
   relations,
   inSight = true,
+  end,
 }: {
   task: TaskRelationSubject;
   onSet: ((standing: TaskStanding) => void | Promise<void>) | undefined;
   relations?: TaskRelationsDoor | undefined;
   inSight?: boolean | undefined;
+  end?: ReactNode;
 }): React.JSX.Element | null {
   const { status, priority } = task;
   const standing = status !== undefined && priority !== undefined;
@@ -520,7 +522,15 @@ export function TaskStandingChips({
       />
     );
 
-  if (status === undefined || priority === undefined) return asked;
+  if (status === undefined || priority === undefined)
+    return asked === null && end === undefined ? (
+      asked
+    ) : (
+      <>
+        {asked}
+        {end === undefined ? null : <div className="plan-task-standing flex">{end}</div>}
+      </>
+    );
 
   return (
     <div className="plan-task-standing">
@@ -564,6 +574,7 @@ export function TaskStandingChips({
         </ReplayWords>
         <FollowingChip task={task} editable={onSet !== undefined} />
         {asked}
+        {end}
       </Inline>
     </div>
   );

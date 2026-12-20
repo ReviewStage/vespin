@@ -48,7 +48,7 @@ env:
     text: ".*holds this release's checklist.*"
     point: "6%,50%"
 - waitForAnimationToEnd
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - assertNotVisible: "Files"
 - takeScreenshot: settings-skill-link
 - runFlow:
