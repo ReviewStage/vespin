@@ -1691,14 +1691,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
-  .desktop-agent
-  .chief-setup {
-  margin-inline: calc(-1 * var(--row-inset));
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
   :is(.desktop-agent, .manager-thread-pane)
   .agent-tab-foot
   > *,
