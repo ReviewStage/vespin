@@ -74,6 +74,7 @@ import { ActionMenu } from "./action-menu.js";
 import { awayPlaceOf } from "./back-place.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
 import { useNarrowFocus } from "./narrow-focus.js";
+import { OfflineMark, OfflineStrip } from "./offline-mark.js";
 import { PhoneHead } from "./phone-head.js";
 import { PLACE_LIST, PLACE_LIST_TITLE, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import type { SidebarCollapse } from "./sidebar-collapse.js";
@@ -194,6 +195,11 @@ function ListHead({
     <>
       <div className="desktop-drag-strip" />
       <HistoryButtons history={history} room={room} />
+      <div className="title-bar-controls">
+        <ReplayUnmask>
+          <OfflineMark />
+        </ReplayUnmask>
+      </div>
       {exit}
       <Text
         as={TEXT_ELEMENT.DIV}
@@ -461,6 +467,7 @@ export function DesktopSettings({
         aria-label={title}
         hidden={hidden.item}
       >
+        {onList === undefined ? null : <OfflineStrip />}
         <SettingsPage
           key={sub ?? settings.view}
           subject={sub ?? settings.view}
