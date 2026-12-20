@@ -95,6 +95,8 @@ const LANDED_THREADS = 12;
 
 const LANDED_CHAT_EVERY = "10 seconds";
 
+const LATE_INBOX_AFTER = "1500 millis";
+
 const LANDED_CHAT_MESSAGES = 4;
 
 const LANDED_ROWS_EVERY = "5 seconds";
@@ -163,6 +165,7 @@ export interface MobileHostOptions {
   readonly fixtureFlipMarks?: boolean | undefined;
   readonly fixtureInboxPriority?: boolean | undefined;
   readonly fixtureInboxStored?: boolean | undefined;
+  readonly fixtureInboxLate?: boolean | undefined;
   readonly fixtureQueuedAnswers?: boolean | undefined;
   readonly fixtureUnsentSends?: boolean | undefined;
   readonly fixtureHoldTasksRead?: boolean | undefined;
@@ -379,6 +382,7 @@ const stagedFixture = (
   queuedAnswers: boolean,
   unsentSends: boolean,
   standsInbox: HostAssembly["fixtureInbox"],
+  inboxLate: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -433,7 +437,8 @@ const stagedFixture = (
         unsentSends,
         inboxStored !== undefined,
       );
-      yield* layStored;
+
+      if (!inboxLate) yield* layStored;
       yield* publishAppStateChanges(
         state,
         () => Effect.sync(() => stageFixture(state, updateNeeded)),
@@ -441,17 +446,18 @@ const stagedFixture = (
       );
 
       if (inboxStored !== undefined) {
-        yield* Effect.forkScoped(
-          Effect.forever(
-            Effect.andThen(
-              Queue.take(storedMoved),
-              Effect.catchCause(layStored, (cause) =>
-                Effect.sync(() =>
-                  report(`The fixture's stored Inbox was not laid: ${Cause.pretty(cause)}`),
-                ),
-              ),
-            ),
+        const layReported = Effect.catchCause(layStored, (cause) =>
+          Effect.sync(() =>
+            report(`The fixture's stored Inbox was not laid: ${Cause.pretty(cause)}`),
           ),
+        );
+
+        const followed = Effect.forever(Effect.andThen(Queue.take(storedMoved), layReported));
+
+        yield* Effect.forkScoped(
+          inboxLate
+            ? Effect.andThen(Effect.delay(layReported, LATE_INBOX_AFTER), followed)
+            : followed,
         );
       }
 
@@ -675,6 +681,7 @@ export function composeMobile(
               options.fixtureQueuedAnswers === true,
               options.fixtureUnsentSends === true,
               options.fixtureInboxStored === true ? fixtureInbox : undefined,
+              options.fixtureInboxLate === true,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));
