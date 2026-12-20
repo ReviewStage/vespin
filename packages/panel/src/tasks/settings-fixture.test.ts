@@ -1,3 +1,4 @@
+import { ADMIN_READ } from "@repo/features/admin-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE } from "@repo/host/app-state";
 import { describe, expect, it } from "vitest";
@@ -14,5 +15,14 @@ describe("settingsActAnswer", () => {
     );
 
     expect(staged?.answer).toMatchObject(asked);
+  });
+
+  it.each(Object.values(ADMIN_READ))("answers the demo's Admin %s read", (procedure) => {
+    const staged = settingsActAnswer(RUN_PROFILE.DEMO, ACT_KIND.ADMIN_READ, {
+      procedure,
+      query: {},
+    });
+
+    expect(staged?.answer).toEqual({ answer: expect.anything() });
   });
 });
