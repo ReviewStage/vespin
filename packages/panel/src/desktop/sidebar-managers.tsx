@@ -314,6 +314,7 @@ export function chiefLineage(
   groups: SidebarAgentGroups,
   chief: ListedAgent | undefined,
   managers: readonly ListedAgent[],
+  folds: Pick<FoldedGroups, "managersFolded" | "toggleManagers">,
 ): SidebarAgentGroups {
   if (chief === undefined) return groups;
   const byManager = new Map(groups.byManager);
@@ -323,7 +324,11 @@ export function chiefLineage(
     ...groups,
     byManager,
     folded: (managerId) =>
-      managerId === chief.id ? !groups.folded(managerId) : groups.folded(managerId),
+      managerId === chief.id ? folds.managersFolded : groups.folded(managerId),
+    onToggle: (managerId) => {
+      if (managerId === chief.id) folds.toggleManagers();
+      else groups.onToggle(managerId);
+    },
   };
 }
 

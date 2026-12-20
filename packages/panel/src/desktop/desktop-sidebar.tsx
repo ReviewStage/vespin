@@ -486,7 +486,7 @@ function walkedAgents(
     ),
     ...(lists.chief === undefined ? drawn(managers, folds.managersFolded) : []),
     ...drawn(lists.other, folds.folded(OTHER_AGENTS_FOLD)),
-  ];
+  ].filter((agent) => !isPendingManager(agent));
 }
 
 function SidebarWalk({
@@ -741,8 +741,8 @@ function SidebarColumn({
   const managerTops = useManagerTops(tasks, tasks.taskAgentPins, lists.sectioned);
 
   const groups = useMemo(
-    () => chiefLineage(lists.groups, chief, managerTops.sorted),
-    [lists.groups, chief, managerTops.sorted],
+    () => chiefLineage(lists.groups, chief, managerTops.sorted, folds),
+    [lists.groups, chief, managerTops.sorted, folds],
   );
 
   const { pinned: pinnedAgents, sections: sectionsDrawn, other } = lists;
