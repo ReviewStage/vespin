@@ -722,6 +722,7 @@ const MEMORIES: readonly MemorySummary[] = [
     source: { ...USAGE_ALERTS, agentId: MEMORY_AGENT.CODEX, messageId: null },
     recalls30d: 12,
     lastRecalledAt: NOW - 3 * DAY,
+    pinned: true,
   }),
   memory(
     9,
@@ -732,6 +733,7 @@ const MEMORIES: readonly MemorySummary[] = [
   ),
   memory(5, "Staging deploys pause on Fridays after 3 PM Pacific.", ADA, 40, {
     lastRecalledAt: NOW - 36 * DAY,
+    pinned: true,
   }),
   memory(6, "Feature flags live in `src/flags.ts`, one constant per flag.", null, 45),
   memory(

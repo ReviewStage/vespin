@@ -8,10 +8,12 @@ import {
   MEMORY_ACT,
   MEMORY_EDITOR_WORDS,
   MEMORY_PAGE_WORDS,
+  MEMORY_PINNED,
+  MEMORY_PINS_FULL,
   MEMORY_SAVED_WORDS,
   MEMORY_SCOPE,
   MEMORY_UNRECALLED_WORDS,
-  memoriesByUse,
+  memoriesPinnedFirst,
   memorySaveRefusal,
   recallsText,
 } from "@repo/features/memory-settings-words";
@@ -57,6 +59,7 @@ import {
   SettingsEmpty,
   SettingsLine,
   SettingsPageAction,
+  SettingsPinnedMark,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsRowsSkeleton,
@@ -362,6 +365,7 @@ function MemoryRow({
             <MemoryWords text={memory.text} found={found} />
           </ReplayPrivate>
         ),
+        adornment: memory.pinned === true ? <SettingsPinnedMark note={MEMORY_PINNED} /> : undefined,
         description: <SavedLine shown={shown} workspaceStep={workspaceStep} />,
         control: <MemoryUse memory={memory} />,
         controls: SETTINGS_ROW_CONTROLS.BESIDE,
@@ -389,9 +393,25 @@ interface MemoryMenu {
   readonly heading: string | undefined;
 }
 
+function pinAction(memory: MemorySummary, pinsFull: boolean, onPin: () => void): MenuAction {
+  if (memory.pinned === true) {
+    return { label: MEMORY_ACT.UNPIN, icon: <GLYPH.UNPIN />, onSelect: onPin };
+  }
+
+  return {
+    label: MEMORY_ACT.PIN,
+    icon: <GLYPH.PIN />,
+    disabled: pinsFull,
+    detail: pinsFull ? MEMORY_PINS_FULL : undefined,
+    onSelect: onPin,
+  };
+}
+
 function memoryMenu(
   shown: ShownMemory,
+  pinsFull: boolean,
   doors: {
+    readonly onPin: () => void;
     readonly onEdit: () => void;
     readonly onCopy: () => void;
     readonly onForget: () => void;
@@ -401,6 +421,7 @@ function memoryMenu(
 
   return [
     [
+      pinAction(memory, pinsFull, doors.onPin),
       ...(memory.forgettable
         ? [{ label: MEMORY_ACT.EDIT, icon: <GLYPH.RENAME />, onSelect: doors.onEdit }]
         : []),
@@ -511,8 +532,8 @@ function memoriesForgetMutation(place: MemoriesFollowParams) {
   });
 }
 
-function saveAnswered(answer: MemorySaveAnswerView): ActionResult {
-  const refusal = memorySaveRefusal(answer);
+function saveAnswered(answer: MemorySaveAnswerView, pinning = false): ActionResult {
+  const refusal = memorySaveRefusal(answer, pinning);
 
   return refusal === undefined
     ? ANSWER_ACCEPTED
@@ -672,6 +693,25 @@ function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>)
   };
 }
 
+function useMemoryPin(place: MemoriesFollowParams) {
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.MEMORY_SAVE);
+  const { mutateAsync: saveAtOnce } = useMutation(actMutation(ACT_KIND.MEMORIES_SAVE));
+
+  return (memory: MemorySummary) => {
+    void saveAtOnce({
+      ...place,
+      text: memory.text,
+      replaces: memory.id,
+      pinned: memory.pinned !== true,
+    })
+      .then(
+        (answer) => saveAnswered(answer, true),
+        (cause: unknown) => rejectedWith(actFailureWords(cause)),
+      )
+      .then(refusalToast);
+  };
+}
+
 function MemoryRows({
   listed,
   children,
@@ -727,6 +767,10 @@ function MemoryList({
   const [asked, setAsked] = useState<readonly MemorySummary[]>([]);
   const found = searchTokens(query);
   const editor = useMemoryEditor(place, new Set(memories.map((memory) => memory.id)));
+  const pin = useMemoryPin(place);
+
+  const pinsFull =
+    memories.filter((memory) => memory.pinned === true).length >= MEMORY_BOUNDS.MAX_PINNED;
 
   const all = useMemo(
     () =>
@@ -754,7 +798,7 @@ function MemoryList({
 
   const byId = new Map(narrowed.map((each) => [each.memory.id, each]));
 
-  const listed = memoriesByUse(narrowed.map(({ memory }) => memory)).flatMap(
+  const listed = memoriesPinnedFirst(narrowed.map(({ memory }) => memory)).flatMap(
     (memory) => byId.get(memory.id) ?? [],
   );
 
@@ -824,7 +868,8 @@ function MemoryList({
 
     return rowMenuOf(
       several !== undefined && standing.has(memory.id) ? several : undefined,
-      memoryMenu(row, {
+      memoryMenu(row, pinsFull, {
+        onPin: () => pin(memory),
         onEdit: () => editor.edit(memory),
         onCopy: () => copyAll([memory]),
         onForget: () => askForget([memory]),

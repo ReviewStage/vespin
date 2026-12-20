@@ -2236,7 +2236,13 @@ export const MEMORY_SAVE_REFUSED = { failure: MEMORY_SAVE_FAILURE.MEMORY_FULL } 
 
 export const NEW_MEMORY_ID = "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a64";
 
-function savedMemory(text: string, corrected: MemorySummary | undefined): MemorySummary {
+function savedMemory(
+  text: string,
+  corrected: MemorySummary | undefined,
+  pinned?: boolean,
+): MemorySummary {
+  const pin = pinned ?? corrected?.pinned;
+
   return {
     id: corrected?.id ?? NEW_MEMORY_ID,
     text,
@@ -2247,6 +2253,7 @@ function savedMemory(text: string, corrected: MemorySummary | undefined): Memory
     source: null,
     recalls30d: corrected?.recalls30d ?? 0,
     lastRecalledAt: corrected?.lastRecalledAt ?? null,
+    ...(pin === undefined ? undefined : { pinned: pin }),
   };
 }
 
@@ -7483,12 +7490,12 @@ const ANSWERS: StagedAnswers = {
     replaced: Math.max(...INVITES_HISTORY.revisions.map((revision) => revision.seq)),
   }),
   [ACT_KIND.FEEDBACK_SEND]: () => ({ delivered: true }),
-  [ACT_KIND.MEMORIES_SAVE]: ({ text, replaces }) => {
+  [ACT_KIND.MEMORIES_SAVE]: ({ text, replaces, pinned }) => {
     const corrected = MEMORIES.find((memory) => memory.id === replaces);
 
     return {
       outcome: corrected === undefined ? MEMORY_SAVED.KEPT : MEMORY_SAVED.CORRECTED,
-      memory: savedMemory(text, corrected),
+      memory: savedMemory(text, corrected, pinned),
     };
   },
   [ACT_KIND.AGENTS_PICTURE]: ({ pictureId, playable }) => fixtureAgentPicture(pictureId, playable),

@@ -170,6 +170,7 @@ export function memoryDrawn(
     sourceTaskName: null,
     recalls30d: 0,
     lastRecalledAt: null,
+    ...(save.pinned === undefined ? undefined : { pinned: save.pinned }),
   };
 }
 
@@ -191,6 +192,7 @@ function memoryRowOf(memory: MemorySummary): MemoryLiveRow {
     ...(managerSource === undefined ? undefined : { sourceManagerName: managerSource.name }),
     recalls30d: memory.recalls30d,
     lastRecalledAt: memory.lastRecalledAt,
+    ...(memory.pinned === undefined ? undefined : { pinned: memory.pinned }),
   };
 }
 
@@ -239,7 +241,10 @@ export function memorySave(
     change: ({ save, drawn }) =>
       save.replaces === undefined && drawn !== undefined
         ? { made: drawn }
-        : () => ({ text: save.text }),
+        : () => ({
+            text: save.text,
+            ...(save.pinned === undefined ? undefined : { pinned: save.pinned }),
+          }),
     send: ({ save, drawn }) =>
       Effect.suspend(() => {
         const place = drawn === undefined ? undefined : drawing?.made.get(drawn.id);
@@ -278,6 +283,7 @@ export function memorySave(
                 keeperName: memory.keptBy?.name ?? null,
                 forgettable: memory.forgettable,
                 updatedAt: memory.updatedAt,
+                ...(memory.pinned === undefined ? undefined : { pinned: memory.pinned }),
               }),
             });
           },
