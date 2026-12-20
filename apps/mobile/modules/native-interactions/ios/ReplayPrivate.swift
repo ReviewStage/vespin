@@ -1,3 +1,4 @@
+import AVKit
 import ExpoModulesCore
 import ExpoUI
 import SwiftUI
@@ -100,7 +101,7 @@ extension UILabel {
 extension UIViewController {
   @objc func vespinReplayPrivateViewDidLoad() {
     vespinReplayPrivateViewDidLoad()
-    if NSStringFromClass(type(of: self)).hasPrefix(ReplayChrome.playerControllerPrefix) {
+    if self is AVPlayerViewController || NSStringFromClass(type(of: self)).hasPrefix(ReplayChrome.playerControllerPrefix) {
       view.accessibilityIdentifier = ReplayPrivateModifier.noCapture
     }
   }

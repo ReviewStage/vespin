@@ -53,8 +53,6 @@ function replayClient(): PostHog | undefined {
 
 const replay = replayClient();
 
-let identified: string | undefined;
-
 function recordedAccount(state: AppStateSnapshot): string | undefined {
   const bootstrap = sessionReplayBootstrap(state, sharesUsageData(state));
 
@@ -63,20 +61,17 @@ function recordedAccount(state: AppStateSnapshot): string | undefined {
 
 function followReplay(posthog: PostHog, accountId: string | undefined): void {
   if (accountId === undefined) {
-    if (identified !== undefined) posthog.reset();
-    identified = undefined;
+    posthog.reset();
     void posthog.optOut();
 
     return;
   }
 
-  if (identified !== undefined && identified !== accountId) posthog.reset();
+  const switched = posthog.getDistinctId() !== accountId;
+
+  if (switched) posthog.reset();
   void posthog.optIn();
-
-  if (identified === accountId) return;
-
-  identified = accountId;
-  posthog.identify(accountId);
+  if (switched) posthog.identify(accountId);
 }
 
 export function useSessionReplay(): void {
