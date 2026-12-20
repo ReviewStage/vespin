@@ -559,6 +559,13 @@ export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
 
+export {
+  type ReadingColumn,
+  readingSides,
+  useReadingColumn,
+  useReadingSides,
+} from "./reading-width.js";
+
 export { RemindPickSheet } from "./remind-sheet.js";
 
 export { MESSAGE_MARK_LOOK, type MessageReminded } from "./reminder-mark.js";

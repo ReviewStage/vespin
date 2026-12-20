@@ -123,6 +123,7 @@ import { OwnPresses, Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
+import { readingSides } from "./reading-width.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
@@ -137,7 +138,6 @@ import {
   MARK_SIZE,
   RADIUS,
   RADIUS_OFF_GRID,
-  READING_WIDTH,
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
@@ -3040,7 +3040,7 @@ export function AgentTranscript({
   const [away, setAway] = useState(false);
   const [reached, setReached] = useState(false);
   const [width, setWidth] = useState(0);
-  const sides = Math.max(0, (width - READING_WIDTH) / 2);
+  const sides = readingSides(width);
   const column = width - sides * 2;
 
   const calls = useRef(new Map<string, HostInstance>());

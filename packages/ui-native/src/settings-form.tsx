@@ -79,6 +79,7 @@ import {
 import { useServiceReached } from "./offline-read-model.js";
 import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
+import { useReadingColumn } from "./reading-width.js";
 import { FOOTER_TONE, ListSection } from "./row-list.js";
 import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
@@ -244,10 +245,12 @@ export function SettingsForm({
 }) {
   const colors = useColors();
   const sheetFit = useSheetFit();
+  const reading = useReadingColumn();
 
   return (
     <Form
       modifiers={[
+        ...reading.modifiers,
         ...(spacing === FORM_SPACING.COMPACT ? [listSectionSpacing("compact")] : []),
         ...(sheetFit === null ? [] : [sheetFit]),
         scrollContentBackground("hidden"),
