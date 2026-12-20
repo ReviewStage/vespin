@@ -11,6 +11,7 @@ import { Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { AgentSessions } from "../sessions/agent-sessions.js";
+import { payerOpensNow } from "./agent-runtime-choice.js";
 import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { agentLineSender, STEER_OUTCOME, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -59,6 +60,12 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   const turn = yield* hostedStoreOrUnavailable(latestTurnOf(userId, agent.conversationId));
 
   if (turn !== undefined) return false;
+
+  if (!(yield* hostedStoreOrUnavailable(payerOpensNow(userId, agent)))) {
+    yield* Effect.logInfo("a new Manager's introduction waits on a credential that pays for it");
+
+    return false;
+  }
 
   const outcome = yield* Effect.flatMap(agentSessions, (sessions) =>
     steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
