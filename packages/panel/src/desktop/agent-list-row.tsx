@@ -445,8 +445,12 @@ export function AgentListRow({
               <TaskRowGlyph>{glyph}</TaskRowGlyph>
             </ReplayUnmask>
           ),
-          [TASK_ROW_CELL.WAITING]: <ReplayUnmask>{waiting}</ReplayUnmask>,
-          [TASK_ROW_CELL.SUB_TASKS]: <ReplayUnmask>{working}</ReplayUnmask>,
+          [TASK_ROW_CELL.WAITING]:
+            waits + asked === 0 ? null : <ReplayUnmask>{waiting}</ReplayUnmask>,
+          [TASK_ROW_CELL.SUB_TASKS]:
+            started === undefined || started.working === 0 ? null : (
+              <ReplayUnmask>{working}</ReplayUnmask>
+            ),
           [TASK_ROW_CELL.PULL_REQUESTS]: pullRequestChip,
           [TASK_ROW_CELL.AGENTS]: (
             <>
