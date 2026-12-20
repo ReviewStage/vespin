@@ -53,6 +53,18 @@ type VoiceCallEnd = (typeof VOICE_CALL_END)[keyof typeof VOICE_CALL_END];
 interface VoiceCallHeard {
   readonly microphone: boolean;
   readonly voice: boolean;
+  readonly metering: boolean;
+}
+
+interface VoiceCallSent {
+  readonly bytes: number;
+  readonly packets: number;
+  readonly sound: boolean;
+  readonly track: string;
+  readonly enabled: boolean;
+  readonly muted: boolean;
+  readonly metered: boolean;
+  readonly direction: string;
 }
 
 export interface VoiceCallEnded {
@@ -62,6 +74,7 @@ export interface VoiceCallEnded {
   readonly end: VoiceCallEnd;
   readonly failure: VoiceCallFailure | undefined;
   readonly heard: VoiceCallHeard | undefined;
+  readonly sent: VoiceCallSent | undefined;
 }
 
 export interface VoiceCallState {
@@ -95,6 +108,7 @@ export interface VoiceCallPeer {
   readonly silenceMicrophone: (muted: boolean) => void;
   readonly silenceSpeaker: (muted: boolean) => void;
   readonly heard?: () => VoiceCallHeard | undefined;
+  readonly sent?: () => VoiceCallSent | undefined;
   readonly release: () => void;
 }
 
@@ -213,6 +227,7 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
       end,
       failure,
       heard: held.made?.heard?.(),
+      sent: held.made?.sent?.(),
     });
   };
 

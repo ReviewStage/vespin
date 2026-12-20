@@ -84,6 +84,15 @@ export const VOICE_CALL_SPAN_ATTRIBUTE = {
   MICROPHONE_HEARD: "voice_call.microphone_heard",
   VOICE_HEARD: "voice_call.voice_heard",
   SILENT: "voice_call.silent",
+  METERING: "voice_call.metering",
+  SENT_BYTES: "voice_call.sent_bytes",
+  SENT_PACKETS: "voice_call.sent_packets",
+  SENT_SOUND: "voice_call.sent_sound",
+  SENDER_TRACK: "voice_call.sender_track",
+  SENDER_ENABLED: "voice_call.sender_enabled",
+  SENDER_MUTED: "voice_call.sender_muted",
+  SENDER_METERED: "voice_call.sender_metered",
+  AUDIO_DIRECTION: "voice_call.audio_direction",
 } as const;
 
 export type VoiceCallSpanAttribute =
@@ -93,7 +102,7 @@ export type PanelSpanAttributes = Partial<Readonly<Record<PanelSpanAttribute, nu
   Partial<SurfaceOpenAttributes> &
   Partial<Readonly<Record<typeof TRANSCRIPT_PATH_ATTRIBUTE, TranscriptPath>>> &
   Partial<Readonly<Record<typeof LIVE_SEAL_ERROR_ATTRIBUTE, LiveSealError>>> &
-  Partial<Readonly<Record<VoiceCallSpanAttribute, string | boolean>>>;
+  Partial<Readonly<Record<VoiceCallSpanAttribute, string | boolean | number>>>;
 
 export interface PanelSpan {
   readonly name: PanelSpanName;
