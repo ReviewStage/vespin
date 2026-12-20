@@ -8,13 +8,12 @@ import {
   sameRewindPoints,
 } from "@repo/features/agent-rewind-model";
 import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
-import { RESOLVE } from "@repo/features/inbox-ask-words";
-import { INBOX_READ_MARK } from "@repo/features/inbox-list-model";
 import { IOS_NEW_AGENT_ROUTE } from "@repo/features/ios-app-links";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
 import {
+  chatMessageActs,
   GLYPH,
   type HeldAct,
   type MessageItem,
@@ -137,35 +136,38 @@ export function useMessageActs(input: {
         });
 
       const chatActs = (item: SaidItem, held: ReadonlySet<string>): readonly HeldAct[] => {
+        const row = item.place.row;
+        const kept = held.has(row);
         const edit = item.answer?.edit;
+        const sentAt = item.at;
 
         const answer = edit === undefined ? undefined : { edit, title: item.answer?.title ?? "" };
 
-        return standing &&
-          !item.received &&
-          held.has(item.place.row) &&
-          (item.words.trim() !== "" || answer !== undefined)
-          ? [
-              {
-                label: REWIND_WORDS.EDIT,
-                symbol: GLYPH.EDIT_MESSAGE,
-                onPress: () =>
-                  composer.editMessage({
-                    messageId: item.place.row,
-                    words: item.words,
-                    files: saidFileNames(item),
-                    pictures: saidPicturesByName(item),
-                    cuts: false,
-                    takes: undefined,
-                    answer,
-                  }),
-              },
-            ]
-          : [];
+        const edits =
+          standing && !item.received && kept && (item.words.trim() !== "" || answer !== undefined);
+
+        return chatMessageActs({
+          edit: edits
+            ? () =>
+                composer.editMessage({
+                  messageId: row,
+                  words: item.words,
+                  files: saidFileNames(item),
+                  pictures: saidPicturesByName(item),
+                  cuts: false,
+                  takes: undefined,
+                  answer,
+                })
+            : undefined,
+          markUnread:
+            markUnread === undefined || !kept || sentAt === undefined
+              ? undefined
+              : () => markUnread(row, sentAt),
+          resolve: kept ? resolveOf?.(row) : undefined,
+        });
       };
 
       const lineActs = (item: SaidItem): readonly HeldAct[] => {
-        if (chatMessages !== undefined) return chatActs(item, chatMessages);
         const id = item.place.row;
         const line = byId.get(id);
         const { words } = item;
@@ -217,31 +219,11 @@ export function useMessageActs(input: {
         ];
       };
 
-      const readActs = (item: SaidItem): readonly HeldAct[] => {
-        const sentAt = item.at;
-        const kept = chatMessages?.has(item.place.row) === true;
-
-        if (markUnread === undefined || !kept || sentAt === undefined) return [];
-
-        return [
-          {
-            label: INBOX_READ_MARK.UNREAD,
-            symbol: GLYPH.MARK_UNREAD,
-            onPress: () => markUnread(item.place.row, sentAt),
-          },
-        ];
-      };
-
-      const resolveActs = (item: SaidItem): readonly HeldAct[] => {
-        const onPress =
-          chatMessages?.has(item.place.row) === true ? resolveOf?.(item.place.row) : undefined;
-
-        return onPress === undefined ? [] : [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress }];
-      };
-
       return message.kind === TRANSCRIPT_ITEM.FOOT
         ? turnActs(message.place.message, message.copy)
-        : [...lineActs(message), ...readActs(message), ...resolveActs(message)];
+        : chatMessages === undefined
+          ? lineActs(message)
+          : chatActs(message, chatMessages);
     },
     [
       agentId,
