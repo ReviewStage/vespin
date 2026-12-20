@@ -774,6 +774,12 @@ function fakeService() {
 
         return { unsent: true as const };
       }),
+    chatSuggest: (agentId, threadRoot) =>
+      Effect.sync(() => {
+        asked.push(`chatSuggest:${agentId}:${threadRoot}`);
+
+        return { started: false };
+      }),
     messagePreview: (agentId, messageId) =>
       Effect.sync(() => {
         asked.push(`messagePreview:${agentId}:${messageId}`);

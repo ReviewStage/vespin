@@ -320,9 +320,10 @@ export function droppedParts<Part extends string>(
   });
 }
 
-interface LiveAnswer<Part extends string> {
+export interface LiveAnswer<Part extends string> {
   readonly rows: Readonly<Record<Part, readonly unknown[]>>;
   readonly past: boolean;
+  readonly delta: boolean;
 }
 
 interface HandedAnswer<Part extends string> {
@@ -427,7 +428,8 @@ function liveAnswers<Part extends string>(
         Effect.gen(function* () {
           const rows = rowsOf(parts, read);
 
-          if (rows !== undefined) emit({ rows, past: pastOf(read) });
+          if (rows !== undefined)
+            emit({ rows, past: pastOf(read), delta: syncStandingOf(read)?.past !== undefined });
           const snapshots = snapshotsOf(parts, read);
 
           if (snapshots !== undefined) confirmations.see(snapshots);
@@ -508,8 +510,8 @@ function liveAnswers<Part extends string>(
 export function liveRows<Part extends string>(
   dependencies: StreamedFollowDependencies<Part>,
   first: FirstRead<SealedRead<Part>>,
-): Stream.Stream<Readonly<Record<Part, readonly unknown[]>>, LiveBroken> {
-  return Stream.map(liveAnswers(dependencies, first), (answer) => answer.rows);
+): Stream.Stream<LiveAnswer<Part>, LiveBroken> {
+  return liveAnswers(dependencies, first);
 }
 
 export function decodedLiveRows<Part extends string, Rows>(

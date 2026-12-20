@@ -76,6 +76,7 @@ import {
   managerChatPinParamsSchema,
   managerChatReactAnswerViewSchema,
   managerChatReactParamsSchema,
+  managerChatSuggestAnswerViewSchema,
   managerChatThreadDeleteAnswerViewSchema,
   managerChatThreadDeleteParamsSchema,
   managerChatThreadOlderParamsSchema,
@@ -384,6 +385,14 @@ export const AGENT_ACTS = declaredActs({
     refusal: "Could not read what was sent to the agent's model on this system.",
     panelOnly: true,
     door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_CHAT_SUGGEST: hostAct({
+    input: managerChatVersionsParamsSchema,
+    output: managerChatSuggestAnswerViewSchema,
+    refusal: "Could not ask for a suggested reply on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
   }),
   AGENTS_MESSAGE_PREVIEW: hostAct({
@@ -760,6 +769,17 @@ export const AGENT_FOLLOWS = liveFollows({
     retry: {
       name: "AGENTS_ORIGIN_RETRY",
       refusal: "Could not read the run that started the agent again on this system.",
+    },
+  }),
+  AGENTS_SUGGESTION_FOLLOW: liveFollow({
+    slice: LIVE_READ.AGENT_SUGGESTION,
+    hold: HOLD.WINDOW,
+    key: agentPageParamsSchema,
+    refusal: "Could not follow the agent's suggested next message on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_SUGGESTION_RETRY",
+      refusal: "Could not read the agent's suggested next message again on this system.",
     },
   }),
   AGENTS_FOLLOWERS_FOLLOW: liveFollow({

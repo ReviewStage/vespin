@@ -235,6 +235,7 @@ import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selec
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
+import { newestThreadMessage, useThreadSuggestAsk } from "./thread-suggest.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
@@ -1169,6 +1170,15 @@ function useManagerChatBox({
   const { fromDevice, pooled, threadOnDevice, pooledThread, read, threadRead, chat, threadPage } =
     useManagerChatReads(agent.id, true, thread);
 
+  useThreadSuggestAsk(
+    agent.id,
+    thread,
+    thread === undefined
+      ? undefined
+      : newestThreadMessage(thread, threadMessagesOf(threadPage), chat?.messages),
+    shown,
+  );
+
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
   const heldOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
@@ -1443,6 +1453,7 @@ function useManagerChatBox({
     readonly sendable?: boolean | undefined;
     readonly unpaid?: ConnectFailure | undefined;
     readonly takesDrops?: boolean | undefined;
+    readonly suggestsIn?: string | undefined;
   }) => (
     <>
       <AgentComposerDock
@@ -1466,6 +1477,7 @@ function useManagerChatBox({
         sendable={wiring.sendable}
         unpaid={wiring.unpaid}
         takesDrops={wiring.takesDrops}
+        suggestsIn={wiring.suggestsIn}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
@@ -2458,6 +2470,7 @@ function ManagerThreadTabBody({
                     talks: false,
                     replyScope: logDrawn ? list : undefined,
                     takesFocus,
+                    suggestsIn: root,
                   })}
                 />
               </AgentTabFoot>
@@ -2532,6 +2545,7 @@ export function ManagerThreadBox({
               talks: false,
               replyScope,
               takesFocus: false,
+              suggestsIn: root,
             })}
           />
         </div>

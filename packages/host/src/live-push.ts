@@ -27,7 +27,10 @@ export function pushedFailure(
 
 export interface LivePushDependencies<Part extends string, Value> {
   readonly seal: (poll: boolean, after?: string) => Effect.Effect<SealedRead<Part> | LiveFailure>;
-  readonly decode: (rows: Readonly<Record<Part, readonly unknown[]>>) => Option.Option<Value>;
+  readonly decode: (
+    rows: Readonly<Record<Part, readonly unknown[]>>,
+    delta: boolean,
+  ) => Option.Option<Value>;
   readonly publish: (value: Value | undefined, cause?: FailureFacts) => Effect.Effect<void>;
 }
 
@@ -54,7 +57,7 @@ export function pushLive<Part extends string, Value>(
     const rows = liveRows({ poll: (after) => dependencies.seal(true, after) }, sealed);
 
     yield* Stream.runForEach(rows, (read) =>
-      Option.match(dependencies.decode(read), {
+      Option.match(dependencies.decode(read.rows, read.delta), {
         onNone: () => Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
         onSome: (value) => {
           published = true;

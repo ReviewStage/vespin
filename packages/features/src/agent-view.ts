@@ -840,6 +840,10 @@ export const chatSentParamsSchema = EffectSchema.Struct({
 
 export const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
 
+export const managerChatSuggestAnswerViewSchema = answerView(messagesContract.chatSuggest);
+
+export type ManagerChatSuggestAnswerView = typeof managerChatSuggestAnswerViewSchema.Type;
+
 export const messagePreviewParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,

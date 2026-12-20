@@ -1,6 +1,7 @@
 import { fileMarker } from "@repo/features/file-marker";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text, useKeptShown } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   createContext,
   type ReactNode,
@@ -9,6 +10,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -36,13 +38,15 @@ const NO_COMMANDS: ReadonlySet<string> = new Set();
 
 export function ComposerFieldRoom({
   ref,
+  suggesting = false,
   children,
 }: {
   ref?: Ref<HTMLDivElement> | undefined;
+  suggesting?: boolean;
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <div ref={ref} className="agent-composer-field">
+    <div ref={ref} className="agent-composer-field" data-suggesting={suggesting ? "" : undefined}>
       {children}
     </div>
   );
@@ -58,6 +62,20 @@ export function ComposerPlaceholder({ children }: { children: string }): React.J
       aria-hidden="true"
     >
       {children}
+    </Text>
+  );
+}
+
+function ComposerSuggestion({ id, children }: { id: string; children: string }): React.JSX.Element {
+  return (
+    <Text
+      id={id}
+      as={TEXT_ELEMENT.SPAN}
+      variant={TEXT_VARIANT.INHERIT}
+      className="agent-composer-suggestion"
+      aria-hidden="true"
+    >
+      <ReplayPrivate>{children}</ReplayPrivate>
     </Text>
   );
 }
@@ -390,6 +408,7 @@ export function ComposerField({
   words,
   setDraft,
   placeholder,
+  suggestion,
   label,
   input,
   maxLength,
@@ -418,6 +437,7 @@ export function ComposerField({
   words: BoxWords;
   setDraft: (text: string) => void;
   placeholder: string;
+  suggestion?: string | undefined;
   label: string;
   input: ComposerInput;
   maxLength: number;
@@ -618,11 +638,22 @@ export function ComposerField({
   useLayoutEffect(() => editor.current?.setInput(input), [input, editor, module]);
   useLayoutEffect(() => editor.current?.setSkills(skills), [skills, editor, module]);
   useLayoutEffect(() => editor.current?.setCommands(commands), [commands, editor, module]);
-  useLayoutEffect(() => editor.current?.setAria(aria));
+  const suggesting = draft === "" && suggestion !== undefined;
+  const suggestionId = useId();
+
+  useLayoutEffect(() =>
+    editor.current?.setAria(
+      suggesting ? { ...aria, "aria-describedby": suggestionId, "aria-keyshortcuts": "Tab" } : aria,
+    ),
+  );
 
   return (
-    <ComposerFieldRoom ref={roomHost}>
-      {draft === "" ? <ComposerPlaceholder>{placeholder}</ComposerPlaceholder> : null}
+    <ComposerFieldRoom ref={roomHost} suggesting={suggesting}>
+      {suggesting ? (
+        <ComposerSuggestion id={suggestionId}>{suggestion}</ComposerSuggestion>
+      ) : draft === "" ? (
+        <ComposerPlaceholder>{placeholder}</ComposerPlaceholder>
+      ) : null}
       {module === undefined ? <UnloadedComposerField /> : <div ref={host} />}
       {chips.map((each) =>
         createPortal(
