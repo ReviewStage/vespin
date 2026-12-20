@@ -190,6 +190,7 @@ export function choiceSetting<
 >(
   spec: RowSpec<Field, Id> & {
     values: readonly Value[];
+    retired?: readonly Value[];
     token: (value: Value) => string;
     optionLabel?: (value: Value) => string;
     optionHint?: (value: Value) => string;
@@ -232,18 +233,21 @@ export function choiceSetting<
     ...(spec.switch === undefined
       ? undefined
       : { switch: { on: spec.token(spec.switch.on), off: spec.token(spec.switch.off) } }),
-    options: (): readonly SettingOption[] =>
-      spec.values.map((value) => {
+    options: (_view, current): readonly SettingOption[] =>
+      spec.values.flatMap((value) => {
+        if (spec.retired?.includes(value) && spec.token(value) !== current) return [];
         const group = spec.optionGroup?.(value);
         const tag = spec.optionTag?.(value);
 
-        return {
-          value: spec.token(value),
-          label: optionLabel(value),
-          ...(spec.optionHint === undefined ? undefined : { hint: spec.optionHint(value) }),
-          ...(group === undefined ? undefined : { group }),
-          ...(tag === undefined ? undefined : { tag }),
-        };
+        return [
+          {
+            value: spec.token(value),
+            label: optionLabel(value),
+            ...(spec.optionHint === undefined ? undefined : { hint: spec.optionHint(value) }),
+            ...(group === undefined ? undefined : { group }),
+            ...(tag === undefined ? undefined : { tag }),
+          },
+        ];
       }),
     stored: (token) => byToken.get(token),
   };

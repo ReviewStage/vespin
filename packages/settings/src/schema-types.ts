@@ -108,7 +108,7 @@ export interface SettingControl<Value> {
   value: (stored: Value) => string;
   search?: string | undefined;
   switch?: SettingSwitch | undefined;
-  options: (view: SettingsVisibility) => readonly SettingOption[];
+  options: (view: SettingsVisibility, current?: string) => readonly SettingOption[];
   stored: (token: string, view: SettingsVisibility) => Value | undefined;
 }
 
