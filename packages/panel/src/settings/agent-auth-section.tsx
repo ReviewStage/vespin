@@ -260,10 +260,12 @@ function keyRemovalQuestion(provider: SettingsProvider): DialogQuestion {
 function State({
   ok,
   block = false,
+  subject,
   children,
 }: {
   ok: boolean;
   block?: boolean;
+  subject?: string | undefined;
   children: string;
 }): React.JSX.Element {
   useAnnounceShown(ANNOUNCE.ALERT, ok ? "" : children);
@@ -273,6 +275,7 @@ function State({
       state={ok ? SETTINGS_ROW_STATE.PLAIN : SETTINGS_ROW_STATE.ATTENTION}
       block={block}
     >
+      {subject === undefined ? null : <ReplayMask>{`${subject} · `}</ReplayMask>}
       {children}
     </SettingsRowStateLine>
   );
@@ -1395,8 +1398,13 @@ function FoldedLine({
         if (problem === undefined) return null;
 
         return (
-          <State key={credential.id} ok={false} block>
-            {several ? `${credentialName(provider, credential, names)} · ${problem}` : problem}
+          <State
+            key={credential.id}
+            ok={false}
+            block
+            subject={several ? credentialName(provider, credential, names) : undefined}
+          >
+            {problem}
           </State>
         );
       })}
@@ -1630,15 +1638,16 @@ function HarnessCredentials({
   const folded = folds && credentials.length > 0;
   const asks = useRef(new Map<string, () => void>());
 
-  const replacingId =
-    folded && open !== undefined && "subscriptionId" in open ? open.subscriptionId : undefined;
+  const openedId = open !== undefined && "subscriptionId" in open ? open.subscriptionId : undefined;
+  const replacingId = folded ? openedId : undefined;
 
   const replacing =
     replacingId === undefined
       ? undefined
       : credentials.find((credential) => credential.id === replacingId);
 
-  const replacedAway = replacingId !== undefined && replacing === undefined;
+  const replacedAway =
+    folds && openedId !== undefined && !credentials.some((each) => each.id === openedId);
 
   useEffect(() => {
     if (replacedAway) onClose();
