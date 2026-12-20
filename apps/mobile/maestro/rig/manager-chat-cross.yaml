@@ -1,0 +1,55 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-held
+- runFlow:
+    file: ../subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "rig-never-shown"
+    timeout: 4000
+    optional: true
+- runFlow:
+    file: ../subflows/open-row.yaml
+    env:
+      ROW: "Chief of Staff"
+- extendedWaitUntil:
+    visible: "rig-never-shown"
+    timeout: 4000
+    optional: true
+- runFlow: ../subflows/back.yaml
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "rig-never-shown"
+    timeout: 2500
+    optional: true
+- repeat:
+    times: 2
+    commands:
+      - runFlow:
+          file: ../subflows/open-row.yaml
+          env:
+            ROW: "Release manager"
+      - extendedWaitUntil:
+          visible: ".*turn 160 of the rollout.*"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: "rig-never-shown"
+          timeout: 4000
+          optional: true
+      - runFlow: ../subflows/back.yaml
+      - extendedWaitUntil:
+          visible: "Chief of Staff"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: "rig-never-shown"
+          timeout: 2500
+          optional: true

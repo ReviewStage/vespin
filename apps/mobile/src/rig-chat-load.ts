@@ -41,15 +41,80 @@ const held = {
   jsHeapAtEnd: -1,
 };
 
+type Open = {
+  tapToMountMs: number;
+  tapToDrawnMs: number;
+  mountToDrawnMs: number;
+  longTasks: number;
+  longestMs: number;
+};
+
+const opens: Open[] = [];
+
+let openNow: Open | undefined;
+
+let openMountAt = 0;
+
+let openTapAt: number | undefined;
+
+let openWatch: PerformanceObserver | undefined;
+
+const OPENS_FILE = `file://${hostStateRootIn(Paths.document.uri)}/rig/chat-opens.json`;
+
+function writeOpens(): void {
+  const file = new File(OPENS_FILE);
+  file.parentDirectory.create({ intermediates: true, idempotent: true });
+  file.writeSync(JSON.stringify({ opens }));
+}
+
+export function rigChatOpened(): void {
+  if (!MEASURED) return;
+  openWatch?.disconnect();
+  openMountAt = performance.now();
+  openTapAt = lastTapAt();
+  const open: Open = {
+    tapToMountMs: openTapAt === undefined ? -1 : openMountAt - openTapAt,
+    tapToDrawnMs: -1,
+    mountToDrawnMs: -1,
+    longTasks: 0,
+    longestMs: 0,
+  };
+  openNow = open;
+  opens.push(open);
+  openWatch = new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      open.longTasks += 1;
+      open.longestMs = Math.max(open.longestMs, entry.duration);
+    }
+  });
+  openWatch.observe({ type: "longtask" });
+  const watch = openWatch;
+  setTimeout(() => {
+    watch.disconnect();
+    writeOpens();
+  }, OPEN_SETTLE_MS);
+}
+
+export function rigChatOpenDrawn(): void {
+  const open = openNow;
+
+  if (!MEASURED || open === undefined || open.mountToDrawnMs >= 0) return;
+  const at = performance.now();
+  open.mountToDrawnMs = at - openMountAt;
+  open.tapToDrawnMs = openTapAt === undefined ? -1 : at - openTapAt;
+}
+
 let mountAt: number | undefined;
 let drawnAt: number | undefined;
 let tapAt: number | undefined;
 
 function heap(): number {
   // SAFETY: Hermes's own instrumented stats, read only in the probe.
-  const internal = (globalThis as unknown as {
-    HermesInternal?: { getInstrumentedStats?: () => { js_heapSize?: number } };
-  }).HermesInternal;
+  const internal = (
+    globalThis as unknown as {
+      HermesInternal?: { getInstrumentedStats?: () => { js_heapSize?: number } };
+    }
+  ).HermesInternal;
 
   return internal?.getInstrumentedStats?.().js_heapSize ?? -1;
 }

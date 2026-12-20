@@ -246,7 +246,6 @@ import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made
 import { usePlaceAddress } from "../agents/use-place-address.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
-import { rigChatCounts, rigChatDrawn, rigChatMounted } from "../rig-chat-load.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
@@ -269,6 +268,13 @@ import {
 import { useAfterPushTransition } from "../push-stood.js";
 import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
+import {
+  rigChatCounts,
+  rigChatDrawn,
+  rigChatMounted,
+  rigChatOpenDrawn,
+  rigChatOpened,
+} from "../rig-chat-load.js";
 import { notePick } from "../row-picks.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
@@ -931,6 +937,7 @@ const AgentConversation = memo(function AgentConversation({
 
   const transcriptDrawn = useCallback(() => {
     rigChatDrawn();
+    rigChatOpenDrawn();
     splashGo();
     surfaceOpenDrawn();
   }, [splashGo, surfaceOpenDrawn]);
@@ -1683,7 +1690,10 @@ const AgentConversation = memo(function AgentConversation({
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
   useEffect(() => {
-    if (chat) rigChatMounted();
+    if (chat) {
+      rigChatMounted();
+      rigChatOpened();
+    }
   }, [chat]);
 
   useEffect(() => {
