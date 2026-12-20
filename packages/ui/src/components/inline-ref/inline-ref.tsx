@@ -213,7 +213,7 @@ const WORDS_GLYPH = [
   "[&>*]:align-top! [&>*]:mt-[calc(var(--ui-inline-ref-glyph-side)/2-50%)]",
   "[&_svg]:inline-block [&_:is(.ui-status-glyph,.ui-manager-face,.ui-app-icon,.ui-avatar)]:inline-block",
   "[&_:is(.ui-status-glyph,.ui-manager-face)>*]:align-top [&_.ui-app-icon>svg]:align-top",
-  "[&_.ui-avatar]:select-auto [&_.ui-avatar]:[container-type:size]",
+  "[&_.ui-avatar]:select-auto [&_.ui-avatar]:[container-type:size] [&_img::selection]:bg-transparent",
   "[&_.ui-avatar>*]:static [&_.ui-avatar>*]:inline-block [&_.ui-avatar>*]:align-top [&_.ui-avatar>*+*]:-ms-[100%]",
   "[&_[data-slot=avatar-fallback]]:leading-[100cqh] [&_.ui-avatar-glyph]:inline-block [&_.ui-avatar-glyph]:align-top",
   "[&_[data-letter]]:invisible [&_[data-letter]]:before:visible [&_[data-letter]]:before:absolute [&_[data-letter]]:before:inset-0 [&_[data-letter]]:before:content-[attr(data-letter)]",
