@@ -31,7 +31,7 @@ import {
 } from "./agent-runtime-choice.js";
 import { usableApiKey } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
-import { claudeCodeCommandRoute, claudeCodeHeldAsWords } from "./harness-commands.js";
+import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
@@ -211,8 +211,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
           : planCredential(turn.subscriptionId);
       }),
     config,
-    commandRoute: claudeCodeCommandRoute,
-    heldAsWords: claudeCodeHeldAsWords,
+    ...HARNESS_COMMANDS[RUNNER_HARNESS.CLAUDE_CODE],
     ahead,
   };
 }

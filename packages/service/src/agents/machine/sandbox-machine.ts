@@ -236,7 +236,7 @@ const STATE_FOLDERS_MADE = [
   `[ -e ${SHARED_FILES_DIRECTORY} ] || [ -L ${SHARED_FILES_DIRECTORY} ] || ln -s ${STATE_SHARED_FILES} ${SHARED_FILES_DIRECTORY}`,
 ];
 
-const SANDBOX_LAYOUT: MachineLayout = {
+export const SANDBOX_LAYOUT: MachineLayout = {
   checkoutPath: CODER.CHECKOUT_PATH,
   installedSkills: NATIVE_SKILLS_PATH.INSTALLED,
   skillsUpload: NATIVE_SKILLS_PATH.UPLOAD,

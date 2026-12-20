@@ -196,6 +196,7 @@ import {
   type PictureSourceParams,
   type PictureSourceView,
 } from "@repo/features/picture-source-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_OUTCOME,
@@ -203,6 +204,13 @@ import {
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
+import {
+  SENT_BLOCK,
+  SENT_TURN_HARNESS,
+  SENT_TURN_SOURCE,
+  type SentBlock,
+  type SentTurnAnswer,
+} from "@repo/features/sent-turn-wire";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import {
   TASK_SECTION_GLYPH,
@@ -3954,6 +3962,62 @@ const TOP_CHIEF_OF_STAFF_CHAT = fixtureTopChiefOfStaff(
   GRACE,
 );
 
+const FIXTURE_SENT_TIME = [
+  "The time as this turn opens, handed to you as data:",
+  "[task] 2026-12-14T15:02:00.000Z",
+  "[the developer's time] Monday, December 14, 2026, 10:02 AM America/New_York (UTC 15:02), offset -05:00. Today is [@Dec 14, 2026](mention://date/2026-12-14).",
+].join("\n");
+
+const FIXTURE_SENT_INSTRUCTIONS = [
+  `You are Release manager, a Manager in ${PRODUCT_NAME} for Ada Lovelace.`,
+  "Hand each piece of work to a coding agent, follow it through review, and tell Ada in this chat what is left.",
+].join("\n\n");
+
+const FIXTURE_PICTURE_BYTES =
+  (FIXTURE_PICTURE_PNG.length * 3) / 4 - (FIXTURE_PICTURE_PNG.match(/=+$/u)?.[0].length ?? 0);
+
+function fixtureSentBlocks(message: ManagerChatLiveMessage): readonly SentBlock[] {
+  const pictures = message.attachments.flatMap((file, at): SentBlock[] => {
+    const name = file.name ?? `picture-${at + 1}.png`;
+
+    return [
+      {
+        type: SENT_BLOCK.IMAGE,
+        mediaType: file.mediaType,
+        byteCount: FIXTURE_PICTURE_BYTES,
+        width: 320,
+        height: 180,
+        pictureId: FIXTURE_DIALOG_PICTURE_ID,
+      },
+      { type: SENT_BLOCK.TEXT, text: `Image ${name} is attachment ${FIXTURE_DIALOG_PICTURE_ID}` },
+    ];
+  });
+
+  return [
+    { type: SENT_BLOCK.TEXT, text: FIXTURE_SENT_TIME },
+    { type: SENT_BLOCK.TEXT, text: `${message.authorName}, message ${message.id}:` },
+    ...(message.text === "" ? [] : [{ type: SENT_BLOCK.TEXT, text: message.text }]),
+    ...pictures,
+  ];
+}
+
+function fixtureSentTurn(messageId: string): SentTurnAnswer {
+  const message = MANAGER_CHAT.messages.find((each) => each.id === messageId);
+
+  if (message === undefined || message.authorKind !== MANAGER_CHAT_AUTHOR.PERSON) {
+    return { unsent: true };
+  }
+
+  return {
+    turn: {
+      source: SENT_TURN_SOURCE.TRANSCRIPT,
+      harness: SENT_TURN_HARNESS.CLAUDE_CODE,
+      blocks: fixtureSentBlocks(message),
+      instructions: FIXTURE_SENT_INSTRUCTIONS,
+    },
+  };
+}
+
 function managerThreadMessage(id: string): ManagerThreadMessage {
   const message = MANAGER_CHAT.messages.find((each) => each.id === id);
 
@@ -7669,6 +7733,7 @@ const ANSWERS: StagedAnswers = {
         ? [{ text: "Get the invitations work ready to ship.", writtenAt: MANAGER_STARTED }]
         : [],
   }),
+  [ACT_KIND.AGENTS_CHAT_SENT]: ({ messageId }) => fixtureSentTurn(messageId),
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),

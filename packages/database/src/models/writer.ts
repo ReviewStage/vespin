@@ -2435,6 +2435,41 @@ const findOpeningLine = SqlSchema.findOneOption({
     ),
 });
 
+const findSentLine = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...ConversationTargetSchema.fields, id: Schema.String }),
+  Result: LostLineSchema,
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: messages.id,
+          clientId: messages.clientId,
+          parts: messages.parts,
+          sender: messages.sender,
+          senderUserId: messages.senderUserId,
+          metadata: messages.metadata,
+        })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.userId, key.userId),
+            eq(messages.conversationId, key.conversationId),
+            eq(messages.id, key.id),
+            eq(messages.role, MESSAGE_ROLE.USER),
+            isNotNull(messages.turnId),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
+export function readSentLine(
+  target: ConversationTarget,
+  id: string,
+): Effect.Effect<Option.Option<LostLine>, StoreFailure, DatabaseServices> {
+  return findSentLine({ ...target, id });
+}
+
 export function turnOpeningLine(
   target: ConversationTarget,
   turnId: string,

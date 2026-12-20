@@ -768,6 +768,12 @@ function fakeService() {
 
         return { versions: [] };
       }),
+    chatSent: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatSent:${agentId}:${messageId}`);
+
+        return { unsent: true as const };
+      }),
     messagePreview: (agentId, messageId) =>
       Effect.sync(() => {
         asked.push(`messagePreview:${agentId}:${messageId}`);

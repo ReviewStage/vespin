@@ -95,6 +95,7 @@ import {
 } from "./coder-host/manager-chat-line.js";
 import { cutMessage, wholePartOf } from "./coder-host/part-cut.js";
 import { changeAgentQueue } from "./coder-host/queue-change.js";
+import { sentTurn } from "./coder-host/sent-turn.js";
 import { spokenLineMetadata } from "./coder-host/spoken-line.js";
 import { agentStartOf, startedBlank } from "./coder-host/status.js";
 import { STEER_OUTCOME, type SteerWritten, steerMemberWords } from "./coder-host/steer.js";
@@ -728,6 +729,20 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           writtenAt: writtenAt.getTime(),
         })),
       };
+    }),
+
+    chatSent: signedIn.chatSent.effect(function* ({ input, context }) {
+      const { agent } = yield* reachedAgent(context.userId, input.id);
+
+      if (agent.userId !== context.userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      const answer = yield* hostedStoreOrUnavailable(
+        sentTurn(context.userId, agent, input.message),
+      );
+
+      if (Option.isNone(answer)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return answer.value;
     }),
 
     preview: signedIn.preview.effect(function* ({ input, context }) {

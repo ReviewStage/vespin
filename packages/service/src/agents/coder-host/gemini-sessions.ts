@@ -32,7 +32,7 @@ import {
 } from "./agent-runtime-choice.js";
 import { apiKeyLaunchOn } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
-import { geminiCommandRoute } from "./harness-commands.js";
+import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
@@ -192,7 +192,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     config,
     ahead,
     signInFiles,
-    commandRoute: geminiCommandRoute,
+    ...HARNESS_COMMANDS[RUNNER_HARNESS.GEMINI],
   };
 }
 

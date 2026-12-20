@@ -1,6 +1,6 @@
 import { answerEditOf } from "@repo/features/inbox-settled-asks";
 import type { ChatLineAnswer } from "@repo/features/manager-chat-ask";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ReactNode } from "react";
 import {
   type ChatMessageActions,
@@ -85,6 +85,10 @@ export function useChatRowActions({
       pictures: message.attachments,
       askItem,
       versions: message.editedAt === null ? undefined : { agentId, message },
+      sent:
+        message.authorKind === MANAGER_CHAT_AUTHOR.PERSON
+          ? { agentId, messageId: message.id }
+          : undefined,
     },
   });
 

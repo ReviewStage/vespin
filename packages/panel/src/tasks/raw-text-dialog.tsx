@@ -1,4 +1,7 @@
+import type { ShownPicture } from "@repo/features/agent-pictures-model";
+import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import {
   CodeCard,
   DeveloperMark,
@@ -13,11 +16,15 @@ import {
 } from "@repo/ui";
 import { CodeXmlIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
+import { Option, Schema } from "effect";
 import { type ReactNode, useState } from "react";
+import { askAct } from "../act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import type { MenuAction } from "../desktop/action-menu.js";
+import { QUERY_ROOT } from "../query-keys.js";
 import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
+import { KeptPictureRow } from "./agent-pictures.js";
 import { chatVersionsQuery, type EditedMessage } from "./chat-edit-history.js";
 import {
   itemAsk,
@@ -26,12 +33,95 @@ import {
   type RawSource,
   rawTextBlocks,
   rawVersionBlocks,
+  SENT_ROW,
+  type SentRow,
+  sentView,
 } from "./raw-text.js";
 import { useKeptThread } from "./use-inbox-items.js";
+
+interface SentMessage {
+  readonly agentId: string;
+  readonly messageId: string;
+}
 
 export interface RawOffer extends RawSource {
   readonly askItem?: InboxItem | undefined;
   readonly versions?: EditedMessage | undefined;
+  readonly sent?: SentMessage | undefined;
+}
+
+const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
+
+function sentQuery({ agentId, messageId }: SentMessage) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.CHAT_SENT, agentId, messageId],
+    queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_SENT, { agentId, messageId }),
+    retry: false,
+  });
+}
+
+function shownImage(row: Extract<SentRow, { kind: typeof SENT_ROW.IMAGE }>): ShownPicture[] {
+  const { pictureId, mediaType, width, height, byteCount } = row.image;
+
+  if (pictureId === undefined || width === undefined || height === undefined) return [];
+  const picture = keptPictureOf({ id: pictureId, mediaType, width, height, byteCount });
+
+  return Option.isNone(picture)
+    ? []
+    : [{ picture: picture.value, name: row.title, caption: row.caption }];
+}
+
+function SentImage({ row }: { row: Extract<SentRow, { kind: typeof SENT_ROW.IMAGE }> }): ReactNode {
+  const shown = shownImage(row);
+
+  return (
+    <Stack gap={GAP.TIGHT}>
+      <Text variant={TEXT_VARIANT.LABEL}>{row.title}</Text>
+      {shown.length === 0 ? null : <KeptPictureRow shown={shown} />}
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        {shown.length === 0 ? `${row.caption}. ${RAW_TEXT_WORDS.NOT_KEPT}` : row.caption}
+      </Text>
+    </Stack>
+  );
+}
+
+function SentToModel({ sent }: { sent: SentMessage }): ReactNode {
+  const read = useQuery(sentQuery(sent));
+
+  if (read.isPending) return null;
+
+  const muted = (words: string) => (
+    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+      {words}
+    </Text>
+  );
+
+  if (read.isError || "failure" in read.data) return muted(RAW_TEXT_WORDS.SENT_UNREAD);
+
+  if (!("turn" in read.data)) return muted(RAW_TEXT_WORDS.UNSENT);
+  const view = sentView(read.data.turn);
+
+  return (
+    <Stack gap={GAP.FIELD}>
+      <Stack gap={GAP.TIGHT}>
+        <Text variant={TEXT_VARIANT.SECTION}>{RAW_TEXT_WORDS.SENT}</Text>
+        {muted(view.source)}
+      </Stack>
+      {view.rows.map((row) =>
+        row.kind === SENT_ROW.TEXT ? (
+          <RawBlocks key={row.key} blocks={[row.block]} />
+        ) : (
+          <SentImage key={row.key} row={row} />
+        ),
+      )}
+      {view.instructions === undefined ? null : (
+        <Stack gap={GAP.TIGHT}>
+          <RawBlocks blocks={[view.instructions]} />
+          {muted(view.instructionsNote)}
+        </Stack>
+      )}
+    </Stack>
+  );
 }
 
 function RawBlocks({ blocks }: { blocks: readonly RawBlock[] }): ReactNode {
@@ -85,6 +175,7 @@ function RawTextDialog({
         <Stack gap={GAP.FIELD}>
           <RawBlocks blocks={rawTextBlocks({ text: offer.text, pictures: offer.pictures, ask })} />
           {offer.versions === undefined ? null : <EarlierVersions edited={offer.versions} />}
+          {offer.sent === undefined ? null : <SentToModel sent={offer.sent} />}
         </Stack>
       </ReplayPrivate>
     </Dialog>
