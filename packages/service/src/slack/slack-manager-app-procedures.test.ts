@@ -56,6 +56,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   providerKeyEncryptionKeys: Redacted.make(RING),
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
+  suggestionsOpenAiApiKey: undefined,
   previewApiKeys: {},
   onPreview: false,
 };

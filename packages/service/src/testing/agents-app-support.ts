@@ -397,6 +397,7 @@ const NO_KEYS: HostedEnvironmentValues = {
   providerKeyEncryptionKeys: AGENT_KEY_RING,
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
+  suggestionsOpenAiApiKey: undefined,
   previewApiKeys: {},
   onPreview: false,
 };

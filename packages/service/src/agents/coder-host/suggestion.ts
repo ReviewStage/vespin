@@ -1,3 +1,4 @@
+import { createOpenAI } from "@ai-sdk/openai";
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
@@ -9,18 +10,12 @@ import {
 import type { SettledAgentTurn } from "@repo/database/models/writer";
 import { AGENT_SUGGESTION_BOUNDS } from "@repo/features/agent-suggestion-live";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { MODEL_API_PROVIDERS } from "@repo/features/provider-key-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { generateText, type LanguageModel } from "ai";
-import { Clock, Duration, Effect, Option } from "effect";
-import { chaptersModelOf } from "../../chapters/chapters-generator.js";
+import { Clock, Duration, Effect, Option, Redacted } from "effect";
 import { TURN_STATUS } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
-import { providerModelOf } from "../../providers/model-catalog.js";
-import { ownKeyOf } from "./account-keys.js";
 
 const NEXT_REPLY = {
   THREADS: 3,
@@ -28,8 +23,8 @@ const NEXT_REPLY = {
   MESSAGE_CHARS: 700,
   MAX_OUTPUT_TOKENS: 160,
   TIMEOUT: Duration.seconds(20),
-  EFFORT: "low",
-  THINKING: "disabled",
+  MODEL: "gpt-6-luna",
+  EFFORT: "none",
   NOTHING: "NONE",
 } as const;
 
@@ -84,10 +79,7 @@ function generateSuggestion(
       system: INSTRUCTIONS,
       prompt: `<thread>\n${thread}\n</thread>`,
       maxOutputTokens: NEXT_REPLY.MAX_OUTPUT_TOKENS,
-      providerOptions: {
-        anthropic: { effort: NEXT_REPLY.EFFORT, thinking: { type: NEXT_REPLY.THINKING } },
-        openai: { reasoningEffort: NEXT_REPLY.EFFORT },
-      },
+      providerOptions: { openai: { reasoningEffort: NEXT_REPLY.EFFORT } },
     }),
   ).pipe(
     Effect.map((answer) => tidySuggestion(answer.text)),
@@ -135,13 +127,12 @@ function suggestInThread(model: LanguageModel, manager: Agent, turnId: string, r
 }
 
 export function suggestWith(
-  model: LanguageModel | undefined,
+  model: LanguageModel,
   turn: SettledAgentTurn,
   agent: Option.Option<Agent>,
 ): Effect.Effect<void, never, DatabaseServices> {
   return Effect.gen(function* () {
     if (
-      model === undefined ||
       Option.isNone(agent) ||
       agent.value.kind !== AGENT_KIND.MANAGER ||
       turn.status !== TURN_STATUS.SETTLED ||
@@ -166,35 +157,20 @@ export function suggestWith(
   );
 }
 
-function suggestionModelOf(manager: Agent) {
-  return Effect.gen(function* () {
-    const environment = yield* HostedEnvironment;
-    const named = providerModelOf(manager.model);
-
-    const preferred =
-      MODEL_API_PROVIDERS.find((provider) => provider === named?.provider) ??
-      MODEL_PROVIDER.ANTHROPIC;
-
-    const own = yield* ownKeyOf(manager.userId, preferred, environment);
-
-    return own === undefined ? undefined : chaptersModelOf(own, CHAPTERS_MODEL.HAIKU).model;
-  }).pipe(
-    Effect.catch((failure) =>
-      Effect.as(
-        Effect.logWarning(
-          `a thread reply suggestion's key could not be read: ${failureKind(failure)}`,
-        ),
-        undefined,
-      ),
-    ),
-  );
-}
-
 export function suggestNextMessage(
   turn: SettledAgentTurn,
   agent: Option.Option<Agent>,
 ): Effect.Effect<void, never, DatabaseServices | HostedEnvironment> {
-  if (Option.isNone(agent) || agent.value.kind !== AGENT_KIND.MANAGER) return Effect.void;
+  return Effect.gen(function* () {
+    if (Option.isNone(agent) || agent.value.kind !== AGENT_KIND.MANAGER) return;
+    const { suggestionsOpenAiApiKey } = yield* HostedEnvironment;
 
-  return Effect.flatMap(suggestionModelOf(agent.value), (model) => suggestWith(model, turn, agent));
+    if (suggestionsOpenAiApiKey === undefined) return;
+
+    const model = createOpenAI({ apiKey: Redacted.value(suggestionsOpenAiApiKey) }).responses(
+      NEXT_REPLY.MODEL,
+    );
+
+    yield* suggestWith(model, turn, agent);
+  });
 }
