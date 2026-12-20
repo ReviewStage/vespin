@@ -60,6 +60,23 @@ const kept = new Map<string, Kept>();
 
 const closingByHost = new Set<string>();
 
+let dangerDiverted: (() => void) | undefined;
+
+export function divertDangerToasts(divert: () => void): () => void {
+  dangerDiverted = divert;
+
+  return () => {
+    if (dangerDiverted === divert) dangerDiverted = undefined;
+  };
+}
+
+function diverted(notice: ToastNotice): boolean {
+  if (notice.tone !== STATUS_TONE.DANGER || dangerDiverted === undefined) return false;
+  dangerDiverted();
+
+  return true;
+}
+
 function standsOn(notice: ToastNotice): boolean {
   return notice.persists === true || notice.tone === STATUS_TONE.WORKING;
 }
@@ -148,6 +165,7 @@ export function useToastsOwner(account: string | undefined): void {
 }
 
 export function showToast(notice: ToastNotice): void {
+  if (diverted(notice)) return;
   const said = reportSaid(notice);
 
   if (said === undefined) return;
@@ -165,7 +183,7 @@ export function useWorkingToast(): (words: string) => (notice: ToastNotice) => v
 }
 
 function settleWork(subject: string, notice: ToastNotice): void {
-  const said = reportSaid(notice);
+  const said = diverted(notice) ? undefined : reportSaid(notice);
 
   if (said === undefined) {
     closeByHost(subject);
