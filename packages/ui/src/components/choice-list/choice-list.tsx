@@ -88,6 +88,14 @@ const CONTROL_INK = {
   box: { accent: "after:border-on-accent", toned: "after:border-ground" },
 } as const;
 
+const PILL_MARK =
+  "ui-choice-pill-mark inline-grid flex-none place-items-center size-3.5 box-border rounded-ui-full border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
+
+const PILL_MARK_STATE = {
+  rest: "border-muted-foreground",
+  picked: "border-accent-fill bg-accent-fill text-on-accent",
+} as const;
+
 const CARD = "ui-choice-card flex flex-col gap-2 p-3 rounded-control";
 
 const ROWS_ROW = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-settings-row-block";
@@ -165,6 +173,25 @@ function PickedCheck({ className }: { className: string }): React.JSX.Element {
       focusable="false"
     />
   );
+}
+
+function PillMark({ checked }: { checked: boolean }): React.JSX.Element {
+  return (
+    <span
+      className={cn(PILL_MARK, checked ? PILL_MARK_STATE.picked : PILL_MARK_STATE.rest)}
+      aria-hidden="true"
+    >
+      {checked ? (
+        <Check className="size-2.5" strokeWidth={ICON_STROKE_WIDTH} focusable="false" />
+      ) : null}
+    </span>
+  );
+}
+
+function PillLead({ radio, checked }: { radio: boolean; checked: boolean }): React.JSX.Element {
+  if (!radio) return <PillMark checked={checked} />;
+
+  return <PickedCheck className={cn("flex-none m-0", checked ? "block" : "hidden")} />;
 }
 
 function afterPress<Value extends string>(
@@ -316,9 +343,7 @@ function RowInside({
 }): React.JSX.Element {
   return (
     <>
-      {look === CHOICE_LOOK.PILL ? (
-        <PickedCheck className={cn("flex-none m-0", checked ? "block" : "hidden")} />
-      ) : null}
+      {look === CHOICE_LOOK.PILL ? <PillLead radio={radio} checked={checked} /> : null}
       {look === CHOICE_LOOK.MARKED || held(look) ? (
         <ChoiceControl radio={radio} checked={checked} tone={option.tone} inCard={held(look)} />
       ) : null}
