@@ -3,7 +3,6 @@ import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { integrationNamed } from "@repo/features/integration-search";
 import { INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { NO_EXPERIMENTS, SETTINGS_VIEW_COUNTED_AS } from "@repo/settings";
 import {
@@ -49,7 +48,6 @@ import { useBillingShown } from "../billing.js";
 import { CallCardDock } from "../call/standing-call.js";
 import { useListEdge, useScreenRef, useScreenSplit } from "../column-split.js";
 import { LinkWorkspaceProvider, useLinkItems, useOpenInTab } from "../copy-link-item.js";
-import { SettingsPageLink } from "../open-settings.js";
 import type { NavigationHistory, WindowHistory } from "../places/window-history.js";
 import { revealWithin, scrollerOf } from "../scroll-within.js";
 import { settingsPageOf, shownSettingsPageGroups } from "../settings/pages.js";
@@ -96,13 +94,6 @@ function pageDescription(view: SettingsView): ReactNode {
   switch (view) {
     case SETTINGS_VIEW.CONNECTED_ACCOUNTS:
       return <ReplayUnmask>Apps your agents can use.</ReplayUnmask>;
-    case SETTINGS_VIEW.THIS_MAC:
-      return (
-        <ReplayUnmask>
-          How {PRODUCT_NAME} runs on this Mac. What agents may do here is set on{" "}
-          <SettingsPageLink page={SETTINGS_VIEW.HOSTS} />.
-        </ReplayUnmask>
-      );
     default:
       return undefined;
   }
