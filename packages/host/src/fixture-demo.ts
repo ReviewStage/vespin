@@ -210,19 +210,23 @@ function pressed(
 export function demoManagerOpening(
   story: DemoStory,
   speaker: DemoSpeaker,
-  opening: { readonly text: string; readonly at: number },
+  lines: readonly Pick<DemoLine, "ago" | "by" | "text">[],
 ): AppManagerChat {
   return {
-    messages: [
-      message(story.person, speaker, {
-        id: `demo-opening-${speaker.id}`,
-        seq: 1,
-        at: opening.at,
-        by: MANAGER_CHAT_AUTHOR.AGENT,
-        text: opening.text,
-        threadRoot: null,
-      }),
-    ],
+    messages: lines
+      .map((line) => ({ ...line, at: story.landed - line.ago }))
+      .toSorted((one, other) => one.at - other.at)
+      .map((line, index) =>
+        message(story.person, speaker, {
+          id: `demo-opening-${speaker.id}-${String(index + 1)}`,
+          seq: index + 1,
+          at: line.at,
+          by: line.by,
+          text: line.text,
+          threadRoot: null,
+        }),
+      )
+      .toReversed(),
   };
 }
 

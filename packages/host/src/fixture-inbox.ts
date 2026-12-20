@@ -284,6 +284,13 @@ import {
   demoReacted,
 } from "./fixture-demo.js";
 import {
+  DEMO_INVITES_PLAN,
+  DEMO_MANAGED_WORK,
+  DEMO_MANAGER,
+  type DemoManager,
+  demoManagerLines,
+} from "./fixture-demo-managers.js";
+import {
   DEMO_RUN_AGENT,
   DEMO_RUN_TITLE,
   type DemoRunAgent,
@@ -4929,30 +4936,119 @@ function priorityAppState(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
-const DEMO_QUIET_MANAGERS: ReadonlyMap<string, { readonly text: string; readonly at: number }> =
-  new Map([
-    [
-      AGENT.DOCS_MANAGER,
-      {
-        text: "The docs site matches the last release. I'll start an agent when a page falls behind the code.",
-        at: LANDED - DAY,
-      },
-    ],
-    [
-      AGENT.ALERTS_MANAGER,
-      {
-        text: "Usage and error alerts have been quiet all week. I'll tell you here when one needs you.",
-        at: LANDED - 3 * DAY,
-      },
-    ],
-    [
-      AGENT.TRIAGE_MANAGER,
-      {
-        text: "Two issues came in overnight. Both are filed as tasks, and neither needs you.",
-        at: LANDED - 2 * DAY,
-      },
-    ],
-  ]);
+const DEMO_MANAGER_AGENTS: ReadonlyMap<DemoManager, string> = new Map([
+  [DEMO_MANAGER.DOCS, AGENT.DOCS_MANAGER],
+  [DEMO_MANAGER.TRIAGE, AGENT.TRIAGE_MANAGER],
+  [DEMO_MANAGER.ALERTS, AGENT.ALERTS_MANAGER],
+]);
+
+function demoManagedId(n: number): string {
+  return `81e2a425-6d9f-4ab7-92df-de30${n.toString(16).padStart(8, "0")}`;
+}
+
+const DEMO_INVITES_PLAN_AGENT: AgentSummary = {
+  ...agentOn(
+    demoManagedId(50),
+    TASK.INVITES,
+    DEMO_INVITES_PLAN.work.title,
+    DEMO_INVITES_PLAN.work.status,
+    DEMO_INVITES_PLAN.startedAgo,
+  ),
+  startedByAgentId: AGENT.MANAGER,
+};
+
+const DEMO_MANAGED = DEMO_MANAGED_WORK.flatMap(({ manager, startedAgo, work }, index) => {
+  const managerId = DEMO_MANAGER_AGENTS.get(manager);
+  const held = PLACED_MANAGERS.find((each) => each.id === managerId);
+
+  if (managerId === undefined || held?.face === undefined) return [];
+  const running = work.status === AGENT_STATUS.RUNNING;
+  const taskId = demoManagedId(100 + index);
+  const settledAt = LANDED - startedAgo + 7 * MINUTE;
+
+  const task: TaskSummary = {
+    id: taskId,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    name: work.task,
+    createdAt: LANDED - startedAgo - MINUTE,
+    updatedAt: running ? LANDED - startedAgo + MINUTE : settledAt,
+    repository: "ada/relay",
+    status: running ? TASK_STATUS.IN_PROGRESS : TASK_STATUS.DONE,
+    ...(running ? undefined : { completedAt: settledAt }),
+    priority: TASK_PRIORITY.MEDIUM,
+    number: 70 + index,
+    ownerId: ADA.userId,
+    createdBy: ADA,
+    assignee: ADA,
+    manager: { agentId: managerId, name: held.title ?? "", face: held.face },
+    blockedBy: [],
+    blocks: [],
+    agents: {
+      total: 1,
+      working: running ? 1 : 0,
+      activityAt: running ? LANDED - startedAgo + MINUTE : settledAt,
+      pullRequestTotal: 0,
+    },
+  };
+
+  const agent: AgentSummary = {
+    ...agentOn(demoManagedId(index), taskId, work.title, work.status, startedAgo),
+    startedByAgentId: managerId,
+  };
+
+  return [{ manager, work, startedAgo, task, agent, settledAt }];
+});
+
+const DEMO_MANAGED_TASKS: readonly TaskSummary[] = DEMO_MANAGED.map(({ task }) => task);
+
+const DEMO_MANAGED_AGENTS: readonly AgentSummary[] = [
+  DEMO_INVITES_PLAN_AGENT,
+  ...DEMO_MANAGED.map(({ agent }) => agent),
+];
+
+const DEMO_MANAGED_TRANSCRIPTS: ReadonlyMap<string, AppTranscript> = new Map([
+  [
+    DEMO_INVITES_PLAN_AGENT.id,
+    fixtureReleaseTranscript(DEMO_INVITES_PLAN.work, {
+      startedAt: LANDED - DEMO_INVITES_PLAN.startedAgo,
+      reader: ADA,
+    }),
+  ],
+  ...DEMO_MANAGED.map(
+    ({ agent, work, startedAgo }) =>
+      [
+        agent.id,
+        fixtureReleaseTranscript(work, { startedAt: LANDED - startedAgo, reader: ADA }),
+      ] as const,
+  ),
+]);
+
+const DEMO_MANAGED_BRIEFS: ReadonlyMap<string, string> = new Map(
+  DEMO_MANAGED.map(({ task, work }) => [task.id, work.brief]),
+);
+
+function demoManagedListed(agent: AgentSummary) {
+  const running = agent.status === AGENT_STATUS.RUNNING;
+
+  return demoFaced({
+    ...agent,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: "ada/relay",
+    messagedAt: agent.createdAt + MINUTE,
+    ...(running ? undefined : { settledAt: agent.createdAt + 7 * MINUTE }),
+  });
+}
+
+function demoAgentLink(work: { readonly title: string }): string {
+  const agent = DEMO_MANAGED_AGENTS.find((each) => each.title === work.title);
+
+  return agent === undefined
+    ? work.title
+    : mentionMarkdownLink(
+        work.title,
+        linkOf({ kind: LINK_DESTINATION.AGENT, agentId: agent.id }, FIXTURE_WORKSPACE_SLUG),
+      );
+}
 
 const DEMO_OPENED = new WeakMap<AppStateSnapshot, AppStateSnapshot>();
 
@@ -4962,11 +5058,12 @@ function demoOpenedAppState(state: AppStateSnapshot): AppStateSnapshot {
   if (held !== undefined) return held;
   const chats = state[LIVE_READ.MANAGER_CHAT];
 
-  const opened = [...DEMO_QUIET_MANAGERS].flatMap(([agentId, opening]) => {
+  const opened = [...DEMO_MANAGER_AGENTS].flatMap(([manager, agentId]) => {
     if ((chats[agentId]?.rows?.messages.length ?? 0) > 0) return [];
     const speaker = { id: agentId, name: stagedAgent(agentId)?.title ?? "" };
+    const lines = demoManagerLines(manager, demoAgentLink);
 
-    return [[agentId, { rows: demoManagerOpening(DEMO_STORY, speaker, opening) }] as const];
+    return [[agentId, { rows: demoManagerOpening(DEMO_STORY, speaker, lines) }] as const];
   });
 
   const relay =
@@ -4979,9 +5076,33 @@ function demoOpenedAppState(state: AppStateSnapshot): AppStateSnapshot {
   const laid = {
     ...state,
     [LIVE_READ.MANAGER_CHAT]: { ...chats, ...Object.fromEntries([...opened, ...relay]) },
-    [LIVE_READ.HELD_TASK]: Object.fromEntries(
-      Object.entries(documents).map(([taskId, held]) => [taskId, demoFacedDocument(held)]),
-    ),
+    [LIVE_READ.HELD_TASK]: {
+      ...Object.fromEntries(
+        Object.entries(documents).map(([taskId, held]) => [taskId, demoFacedDocument(held)]),
+      ),
+      ...Object.fromEntries(
+        DEMO_MANAGED_TASKS.map((task) => [
+          task.id,
+          {
+            rows: {
+              task: {
+                ...blankDocument(task),
+                description: { body: DEMO_MANAGED_BRIEFS.get(task.id) ?? "", assumptions: [] },
+              },
+            },
+          },
+        ]),
+      ),
+    },
+    [LIVE_READ.TRANSCRIPT]: {
+      ...state[LIVE_READ.TRANSCRIPT],
+      ...Object.fromEntries(
+        [...DEMO_MANAGED_TRANSCRIPTS].map(([agentId, rows]) => [
+          agentId,
+          { ...state[LIVE_READ.TRANSCRIPT][agentId], [OWN_TRANSCRIPT]: { rows } },
+        ]),
+      ),
+    },
   };
 
   DEMO_OPENED.set(state, laid);
@@ -5111,6 +5232,8 @@ function demoFaced<Agent extends { readonly id: string }>(agent: Agent): Agent {
 }
 
 function demoManaged(task: TaskSummary): TaskSummary {
+  if (task.id === TASK.INVITES) return demoFacedManager({ ...task, manager: RELEASE_MANAGER_REF });
+
   if (DEMO_RUN_TASKS.has(task.id)) {
     const face = DEMO_FACES.get(AGENT.CHIEF_OF_STAFF);
 
@@ -5140,7 +5263,10 @@ function demoFacedDocument<Held extends AppStateSnapshot[typeof LIVE_READ.HELD_T
 
   if (rows === undefined || !("task" in rows)) return held;
 
-  return { ...held, rows: { ...rows, task: demoFacedManager(rows.task) } };
+  const task =
+    rows.task.id === TASK.INVITES ? { ...rows.task, manager: RELEASE_MANAGER_REF } : rows.task;
+
+  return { ...held, rows: { ...rows, task: demoFacedManager(task) } };
 }
 
 export function demoRunTasksView(list: ListedTasksView, now: number): ListedTasksView {
@@ -5152,36 +5278,61 @@ export function demoRunTasksView(list: ListedTasksView, now: number): ListedTask
   const checked = <Listed extends { readonly number: number }>(listed: Listed): Listed =>
     listed.number === FIXTURE_PULL_REQUEST.READY ? { ...listed, checks } : listed;
 
+  const taskAgents =
+    list.taskAgents === undefined
+      ? undefined
+      : [
+          ...list.taskAgents.flatMap((agent) => {
+            if (DEMO_LEFT_OUT.has(agent.id)) return [];
+
+            if (!DEMO_RUN_AGENTS.has(agent.id)) return [demoFaced(agent)];
+
+            return shows ? [demoRunListed(agent, moment)] : [];
+          }),
+          ...DEMO_MANAGED_AGENTS.flatMap((agent) =>
+            list.taskAgents?.some(({ id }) => id === agent.id) ? [] : [demoManagedListed(agent)],
+          ),
+          demoFaced({
+            ...RELAY_CHIEF_OF_STAFF,
+            workspaceId: DEMO_TEAM_WORKSPACE_ID,
+            repository: null,
+            settledAt: RELAY_CHIEF_OF_STAFF.createdAt,
+          }),
+        ];
+
+  const invitesAgents = (taskAgents ?? []).filter((agent) => agent.taskId === TASK.INVITES);
+
+  const counted = (task: TaskSummary): TaskSummary =>
+    task.id !== TASK.INVITES || task.agents === undefined
+      ? task
+      : {
+          ...task,
+          agents: {
+            ...task.agents,
+            total: invitesAgents.length,
+            working: invitesAgents.filter((agent) => agent.status === AGENT_STATUS.RUNNING).length,
+          },
+        };
+
   return {
     ...list,
-    tasks: list.tasks.map((task) => {
-      const managed = demoManaged(task);
+    tasks: [
+      ...list.tasks.map((task) => {
+        const managed = counted(demoManaged(task));
 
-      return done && task.id === TASK.INVITES ? { ...managed, status: TASK_STATUS.DONE } : managed;
-    }),
+        return done && task.id === TASK.INVITES
+          ? { ...managed, status: TASK_STATUS.DONE }
+          : managed;
+      }),
+      ...DEMO_MANAGED_TASKS.flatMap((task) =>
+        list.tasks.some(({ id }) => id === task.id) ? [] : [demoFacedManager(task)],
+      ),
+    ],
     taskAgentPins: [],
     ...(list.taskSections === undefined
       ? undefined
       : { taskSections: { sections: [], entries: [], agentEntries: [] } }),
-    ...(list.taskAgents === undefined
-      ? undefined
-      : {
-          taskAgents: [
-            ...list.taskAgents.flatMap((agent) => {
-              if (DEMO_LEFT_OUT.has(agent.id)) return [];
-
-              if (!DEMO_RUN_AGENTS.has(agent.id)) return [demoFaced(agent)];
-
-              return shows ? [demoRunListed(agent, moment)] : [];
-            }),
-            demoFaced({
-              ...RELAY_CHIEF_OF_STAFF,
-              workspaceId: DEMO_TEAM_WORKSPACE_ID,
-              repository: null,
-              settledAt: RELAY_CHIEF_OF_STAFF.createdAt,
-            }),
-          ],
-        }),
+    ...(taskAgents === undefined ? undefined : { taskAgents }),
     ...(list.taskPullRequests === undefined
       ? undefined
       : {
@@ -6561,11 +6712,14 @@ function stagedAgents(): readonly AgentSummary[] {
     FAILED_ALERTS_AGENT,
     FLAKE_CHECK_AGENT,
     ...SWEEP_AGENTS,
+    ...DEMO_MANAGED_AGENTS,
   ];
 }
 
 function stagedAgentPage(held: AgentSummary): AgentPage {
-  const task = [...OWN_TASKS, ...LISTED_TASKS].find((each) => each.id === held.taskId);
+  const task = [...OWN_TASKS, ...LISTED_TASKS, ...DEMO_MANAGED_TASKS, INVITES_TASK].find(
+    (each) => each.id === held.taskId,
+  );
 
   const repositories: readonly string[] =
     held.id === AGENT.MANAGER
