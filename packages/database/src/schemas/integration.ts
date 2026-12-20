@@ -1,13 +1,14 @@
 import type { IntegrationRowStatus } from "@repo/features/integration-row-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
-import { index, jsonb, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { foreignKey, index, jsonb, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
-import { user } from "./auth.js";
+import { member, user } from "./auth.js";
 
 export const integrationConnection = pgTable(
   "integration_connection",
   {
     id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -24,7 +25,16 @@ export const integrationConnection = pgTable(
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("integration_connection_user_name_idx").on(table.userId, table.connectionName),
+    foreignKey({
+      name: "integration_connection_member_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [member.organizationId, member.userId],
+    }).onDelete("cascade"),
+    uniqueIndex("integration_connection_workspace_user_name_idx").on(
+      table.organizationId,
+      table.userId,
+      table.connectionName,
+    ),
     uniqueIndex("integration_connection_provider_subject_idx").on(
       table.provider,
       table.connectSubject,

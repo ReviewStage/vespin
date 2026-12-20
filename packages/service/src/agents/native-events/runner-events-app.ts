@@ -781,7 +781,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       };
 
       if (state.turn === undefined && opening === undefined) {
-        opening = yield* turnAccountNames(applying.target.userId).pipe(
+        opening = yield* turnAccountNames(applying.target).pipe(
           Effect.tapError(logStoreFailure),
           Effect.orElseSucceed(() => ({})),
         );

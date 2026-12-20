@@ -3238,8 +3238,9 @@ it.layer(SUITE)("our Slack route", (it) => {
         );
 
         const account = firstIntegrationAccount(owner, INTEGRATION_PROVIDER.SLACK);
-        yield* beginIntegrationSignIn(owner, account, `s-${owner}`);
-        yield* completeIntegrationSignIn(owner, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
+        const held = { organizationId, userId: owner };
+        yield* beginIntegrationSignIn(held, account, `s-${owner}`);
+        yield* completeIntegrationSignIn(held, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
 
         assert.equal(yield* memberReply("m-borrowed", "Through my agents' Slack"), true);
         assert.deepEqual(

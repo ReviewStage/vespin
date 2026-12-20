@@ -866,9 +866,34 @@ it.layer(getTestDB())(
             });
             yield* (yield* Database).insert(integrationConnection).values({
               id: randomUUID(),
+              organizationId: ours,
               userId: member,
               provider: INTEGRATION_PROVIDER.SLACK,
               connectSubject: member,
+              connectionName: INTEGRATION_PROVIDER.SLACK,
+              status: INTEGRATION_ROW_STATUS.CONNECTED,
+            });
+            const elsewhere = yield* openAccount;
+            yield* (yield* Database).insert(memberTable).values([
+              {
+                id: randomUUID(),
+                organizationId: ours,
+                userId: elsewhere,
+                createdAt: yield* DateTime.nowAsDate,
+              },
+              {
+                id: randomUUID(),
+                organizationId: theirs,
+                userId: elsewhere,
+                createdAt: yield* DateTime.nowAsDate,
+              },
+            ]);
+            yield* (yield* Database).insert(integrationConnection).values({
+              id: randomUUID(),
+              organizationId: theirs,
+              userId: elsewhere,
+              provider: INTEGRATION_PROVIDER.SLACK,
+              connectSubject: elsewhere,
               connectionName: INTEGRATION_PROVIDER.SLACK,
               status: INTEGRATION_ROW_STATUS.CONNECTED,
             });
@@ -882,7 +907,7 @@ it.layer(getTestDB())(
             );
             assert.equal(Option.isNone(yield* workspaceSlackInstallation(theirs)), true);
             assert.deepEqual(unresolved, [{ userId: member, connectSubject: member }]);
-            assert.deepEqual(theirsUnresolved, []);
+            assert.deepEqual(theirsUnresolved, [{ userId: elsewhere, connectSubject: elsewhere }]);
             assert.deepEqual(yield* slackUnresolvedConnections(ours), []);
             assert.deepEqual(
               Option.map(yield* slackMemberLookup(ours, member), (found) => found.slackUserId),

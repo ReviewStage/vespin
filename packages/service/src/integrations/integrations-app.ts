@@ -34,6 +34,7 @@ import {
 import type {
   IntegrationAccountKey,
   IntegrationConnectionRow,
+  IntegrationOwner,
   IntegrationStoreEffect,
 } from "./integration-store.js";
 
@@ -55,30 +56,32 @@ const SEE_OTHER = 303;
 
 export interface IntegrationsAppSeams {
   resolveUserId: UserIdResolver;
-  readConnections: (userId: string) => IntegrationStoreEffect<readonly IntegrationConnectionRow[]>;
+  readConnections: (
+    owner: IntegrationOwner,
+  ) => IntegrationStoreEffect<readonly IntegrationConnectionRow[]>;
   readSignIn: (state: string) => IntegrationStoreEffect<IntegrationConnectionRow | undefined>;
   beginSignIn: (
-    userId: string,
+    owner: IntegrationOwner,
     account: IntegrationAccountKey,
     state: string,
   ) => IntegrationStoreEffect<string | undefined>;
   completeSignIn: (
-    userId: string,
+    owner: IntegrationOwner,
     connectionName: string,
     state: string,
     accountName?: string,
   ) => IntegrationStoreEffect<boolean>;
   endSignIn: (
-    userId: string,
+    owner: IntegrationOwner,
     connectionName: string,
     state: string,
   ) => IntegrationStoreEffect<string | undefined>;
   deleteAccount: (
-    account: Pick<IntegrationConnectionRow, "userId" | "connectionName" | "id">,
+    account: Pick<IntegrationConnectionRow, "organizationId" | "userId" | "connectionName" | "id">,
   ) => IntegrationStoreEffect<string | undefined>;
   fillLabel: (account: IntegrationConnectionRow, label: string) => IntegrationStoreEffect<void>;
   renameConnection: (
-    userId: string,
+    owner: IntegrationOwner,
     connectionName: string,
     label: string,
   ) => IntegrationStoreEffect<string | undefined>;
@@ -193,7 +196,7 @@ const beginTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
       `Vercel Connect could not begin a ${INTEGRATION_NAME[row.provider]} sign-in`,
       authorized.failure.message,
     );
-    yield* hostedStoreOrUnavailable(seams.endSignIn(row.userId, row.connectionName, state));
+    yield* hostedStoreOrUnavailable(seams.endSignIn(row, row.connectionName, state));
 
     return landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE, row.provider);
   }
@@ -270,7 +273,7 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Result.isFailure(issued)) {
     if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
-      yield* hostedStoreOrUnavailable(seams.endSignIn(row.userId, row.connectionName, state));
+      yield* hostedStoreOrUnavailable(seams.endSignIn(row, row.connectionName, state));
 
       return landed(INTEGRATION_LANDING_STATUS.NOT_COMPLETED);
     }
@@ -284,7 +287,7 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const completed = yield* hostedStoreOrUnavailable(
-    seams.completeSignIn(row.userId, row.connectionName, state, issued.success.accountName),
+    seams.completeSignIn(row, row.connectionName, state, issued.success.accountName),
   );
 
   if (completed) {

@@ -307,6 +307,7 @@ import {
   CONNECTOR_ASKED_NOTHING,
   firstIntegrationAccount,
   integrationConnectOf,
+  openIntegrationOwner,
 } from "../testing/integration-connect.js";
 import { LinearApp, linearAppService } from "../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
@@ -2857,13 +2858,58 @@ it.layer(getTestDB())("the account's integrations' live read", (it) => {
         const { LINEAR, NOTION, POSTHOG } = INTEGRATION_PROVIDER;
         const dana = yield* openUser;
         const eli = yield* openUser;
-        yield* beginIntegrationSignIn(dana, firstIntegrationAccount(dana, POSTHOG), "state-lapsed");
+        const danaHome = yield* openIntegrationOwner(dana);
+        const danaOther = yield* openIntegrationOwner(dana);
+        const eliHome = yield* openIntegrationOwner(eli);
+        yield* beginIntegrationSignIn(
+          danaHome,
+          firstIntegrationAccount(dana, POSTHOG),
+          "state-lapsed",
+        );
         yield* TestClock.adjust(Duration.minutes(11));
-        yield* beginIntegrationSignIn(dana, firstIntegrationAccount(dana, LINEAR), "state-linear");
-        yield* completeIntegrationSignIn(dana, LINEAR, "state-linear", "Acme");
-        yield* beginIntegrationSignIn(dana, firstIntegrationAccount(dana, NOTION), "state-notion");
-        yield* beginIntegrationSignIn(eli, firstIntegrationAccount(eli, LINEAR), "state-eli");
+        yield* beginIntegrationSignIn(
+          danaHome,
+          firstIntegrationAccount(dana, LINEAR),
+          "state-linear",
+        );
+        yield* completeIntegrationSignIn(danaHome, LINEAR, "state-linear", "Acme");
+        yield* beginIntegrationSignIn(
+          danaHome,
+          firstIntegrationAccount(dana, NOTION),
+          "state-notion",
+        );
+        yield* beginIntegrationSignIn(
+          danaOther,
+          { provider: LINEAR, connectionName: LINEAR, connectSubject: "subject-other" },
+          "state-other",
+        );
+        yield* beginIntegrationSignIn(eliHome, firstIntegrationAccount(eli, LINEAR), "state-eli");
         yield* TestClock.adjust(Duration.minutes(5));
+
+        const connectionsIn = (workspaceId: string) =>
+          Effect.map(
+            ask({
+              bearer: dana,
+              path: `/api/live/integration-statuses?workspaceId=${workspaceId}`,
+            }),
+            (read) =>
+              integrationLiveRowsOf(
+                Schema.decodeUnknownSync(INTEGRATION_STATUSES_READ.answer)(read.body).queries
+                  .connections.rows ?? [],
+              )
+                .map((row) => [row.connection, row.status])
+                .toSorted((a, b) => a.join().localeCompare(b.join())),
+          );
+
+        assert.deepEqual(yield* connectionsIn(danaHome.organizationId), [
+          [LINEAR, INTEGRATION_STATUS.CONNECTED],
+          [NOTION, INTEGRATION_STATUS.PENDING],
+          [POSTHOG, INTEGRATION_STATUS.DISCONNECTED],
+        ]);
+        assert.deepEqual(yield* connectionsIn(danaOther.organizationId), [
+          [LINEAR, INTEGRATION_STATUS.PENDING],
+        ]);
+        assert.deepEqual(yield* connectionsIn(eliHome.organizationId), []);
 
         const answered = yield* ask({ bearer: dana, path: "/api/live/integration-statuses" });
         assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
@@ -2872,8 +2918,9 @@ it.layer(getTestDB())("the account's integrations' live read", (it) => {
         assert.deepEqual(
           integrationLiveRowsOf(answer.queries.connections.rows ?? [])
             .map((row) => [row.connection, row.label, row.status])
-            .toSorted(([a], [b]) => String(a).localeCompare(String(b))),
+            .toSorted((a, b) => a.join().localeCompare(b.join())),
           [
+            [LINEAR, null, INTEGRATION_STATUS.PENDING],
             [LINEAR, "Acme", INTEGRATION_STATUS.CONNECTED],
             [NOTION, null, INTEGRATION_STATUS.PENDING],
             [POSTHOG, null, INTEGRATION_STATUS.DISCONNECTED],

@@ -30,6 +30,15 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { revokeIntegrationGrant } from "../integrations/integration-connect.js";
+import {
+  purgeConnectionResults,
+  RESULTS_PURGED_ON,
+} from "../integrations/integration-result-purge.js";
+import {
+  type IntegrationConnectionRow,
+  readIntegrationConnections,
+} from "../integrations/integration-store.js";
 import { answeredWorkspace, ownedWorkspace } from "./workspace-access.js";
 import { listMembers } from "./workspace-members.js";
 
@@ -96,13 +105,37 @@ const leaverSettled = (workspaceId: string, leaverId: string) =>
     ),
   );
 
+const leaverGrants = (workspaceId: string, leaverId: string) =>
+  hostedStoreOrUnavailable(
+    readIntegrationConnections({ organizationId: workspaceId, userId: leaverId }),
+  );
+
+const leaverGrantsEnded = (grants: readonly IntegrationConnectionRow[]) =>
+  Effect.forEach(
+    grants,
+    (grant) =>
+      Effect.andThen(
+        revokeIntegrationGrant(grant),
+        purgeConnectionResults(grant, grant.connectionName, RESULTS_PURGED_ON.ACCESS_ENDED).pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(
+              `a removed member's integration results were not deleted: ${failureKind(failure)}`,
+            ),
+          ),
+        ),
+      ),
+    { discard: true },
+  );
+
 const memberDeparted = Effect.fn("web/memberDeparted")(function* (
   workspaceId: string,
   leaverId: string,
 ) {
   yield* leaverAgentsStopped(workspaceId, leaverId);
   yield* ownedManagersLeaving(workspaceId, leaverId);
+  const grants = yield* leaverGrants(workspaceId, leaverId);
   const departures = yield* hostedStoreOrUnavailable(removeWorkspaceMember(workspaceId, leaverId));
+  yield* leaverGrantsEnded(grants);
   yield* Effect.forEach(departures, (departure) => heirTold(leaverId, departure), {
     discard: true,
   });

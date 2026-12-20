@@ -107,12 +107,13 @@ const memberWith = (provider: IntegrationProvider) =>
     const agent = Option.getOrThrow(started).agent;
     const bearer = randomBytes(32).toString("base64url");
     yield* recordAgentRunnerToken(userId, agent.id, runnerTokenDigest(bearer));
+    const owner = { organizationId: agent.organizationId, userId };
     yield* beginIntegrationSignIn(
-      userId,
+      owner,
       firstIntegrationAccount(userId, provider),
       `state-${userId}`,
     );
-    assert.equal(yield* completeIntegrationSignIn(userId, provider, `state-${userId}`), true);
+    assert.equal(yield* completeIntegrationSignIn(owner, provider, `state-${userId}`), true);
     const admitted = Option.getOrThrow(yield* admitRunnerBearer(bearer));
 
     return { userId, agentId: agent.id, workspaceId: agent.organizationId, admitted, bearer };
@@ -150,8 +151,9 @@ const managerAskedByDean = Effect.gen(function* () {
   const agent = Option.getOrThrow(started).agent;
   const bearer = randomBytes(32).toString("base64url");
   yield* recordAgentRunnerToken(owner, agent.id, runnerTokenDigest(bearer));
-  yield* beginIntegrationSignIn(owner, firstIntegrationAccount(owner, LINEAR), `state-${owner}`);
-  assert.equal(yield* completeIntegrationSignIn(owner, LINEAR, `state-${owner}`), true);
+  const held = { organizationId: workspace, userId: owner };
+  yield* beginIntegrationSignIn(held, firstIntegrationAccount(owner, LINEAR), `state-${owner}`);
+  assert.equal(yield* completeIntegrationSignIn(held, LINEAR, `state-${owner}`), true);
   const admitted = Option.getOrThrow(yield* admitRunnerBearer(bearer));
   yield* openRunningTurn(admitted.target, [{ member: dean }]);
 
@@ -548,6 +550,46 @@ it.layer(SUITE)("the integrations' door", (it) => {
   );
 
   it.effect(
+    "an agent in another of the member's workspaces is handed none of this workspace's connections",
+    () =>
+      Effect.gen(function* () {
+        const { userId } = yield* memberWithLinear;
+        const elsewhere = yield* openWorkspace(userId);
+
+        const started = yield* createAgent(userId, {
+          taskId: null,
+          workspaceId: elsewhere,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: null,
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+          kind: AGENT_KIND.MANAGER,
+        });
+
+        const bearer = randomBytes(32).toString("base64url");
+        const agentId = Option.getOrThrow(started).agent.id;
+        yield* recordAgentRunnerToken(userId, agentId, runnerTokenDigest(bearer));
+        const admitted = Option.getOrThrow(yield* admitRunnerBearer(bearer));
+        const heard = hearing();
+        const services = doorServices(linearTokenOf(userId), heard, []);
+
+        const handed = yield* nativeAgentConnections(admitted).pipe(Effect.provide(services));
+
+        const called = yield* callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
+          Effect.provide(services),
+        );
+
+        assert.deepEqual(handed, [INTEGRATION_PROVIDER.GITHUB]);
+        assert.ok(Result.isFailure(called));
+        assert.deepEqual(heard.calls, []);
+      }),
+  );
+
+  it.effect(
     "a Manager's call in a turn a teammate opened runs on its starter's own grant, the teammate connecting nothing",
     () =>
       Effect.gen(function* () {
@@ -683,6 +725,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         {
           holder: INTEGRATION_GRANT_HOLDER.ACCOUNT,
           provider: LINEAR,
+          organizationId: member.workspaceId,
           userId: member.userId,
           connectionName: LINEAR,
           connectSubject: member.userId,

@@ -262,6 +262,7 @@ const integrationStatusSchema = literalsReadingUnknown(
 export const INTEGRATION_QUERY = {
   CONNECTION: "connection",
   ADD: "add",
+  WORKSPACE: "workspaceId",
 } as const;
 
 export const INTEGRATION_ADD_ACCOUNT = "true";
@@ -271,6 +272,7 @@ export const INTEGRATION_ACCOUNTS_MAX = 5;
 export interface IntegrationAccountTarget {
   readonly connection?: string | undefined;
   readonly add?: boolean | undefined;
+  readonly workspaceId?: string | undefined;
 }
 
 function accountQuery(target: IntegrationAccountTarget = {}) {
@@ -279,6 +281,9 @@ function accountQuery(target: IntegrationAccountTarget = {}) {
       ? { [INTEGRATION_QUERY.CONNECTION]: target.connection }
       : undefined),
     ...(target.add === true ? { [INTEGRATION_QUERY.ADD]: INTEGRATION_ADD_ACCOUNT } : undefined),
+    ...(target.workspaceId !== undefined
+      ? { [INTEGRATION_QUERY.WORKSPACE]: target.workspaceId }
+      : undefined),
   };
 }
 

@@ -4,6 +4,7 @@ import { agentToolRejected } from "../agents/agent-tools.js";
 import { ACTION_RESULT_STATUS, HOSTED_API_ERROR } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { integrationAccountSeams } from "../integrations/integration-account-seams.js";
+import type { IntegrationOwner } from "../integrations/integration-store.js";
 import {
   beginConnect,
   disconnectAccount,
@@ -77,12 +78,10 @@ const accepted = <A extends object, R>(
 const namedAccount = (provider: string, connection: string) =>
   requestedAccount({ params: { provider }, query: { connection } });
 
-export const listIntegrationsAsMember = () =>
+export const listIntegrationsAsMember = (owner: IntegrationOwner) =>
   Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-
     return yield* accepted(
-      statusesAnswer(integrationAccountSeams(), UNNAMED, member.userId, true),
+      statusesAnswer(integrationAccountSeams(), UNNAMED, owner, true),
       MEMBER_INTEGRATION_REFUSAL.NO_ACCOUNT,
     );
   });
@@ -92,15 +91,17 @@ export interface IntegrationConnectAsked {
   readonly account: { readonly connection: string } | { readonly add: true };
 }
 
-export const connectIntegrationAsMember = ({ provider, account }: IntegrationConnectAsked) =>
+export const connectIntegrationAsMember = (
+  owner: IntegrationOwner,
+  { provider, account }: IntegrationConnectAsked,
+) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
     const adding = "add" in account;
 
     const work = Effect.flatMap(
       namedAccount(provider, adding ? provider : account.connection),
-      (asked) =>
-        beginConnect(integrationAccountSeams(), member.userId, asked, adding, member.baseURL),
+      (asked) => beginConnect(integrationAccountSeams(), owner, asked, adding, member.baseURL),
     );
 
     return yield* accepted(
@@ -110,12 +111,14 @@ export const connectIntegrationAsMember = ({ provider, account }: IntegrationCon
     );
   });
 
-export const listIntegrationToolsAsMember = (provider: string, connection: string) =>
+export const listIntegrationToolsAsMember = (
+  owner: IntegrationOwner,
+  provider: string,
+  connection: string,
+) =>
   Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-
     const work = Effect.flatMap(namedAccount(provider, connection), (asked) =>
-      toolsAnswer(integrationAccountSeams(), TOOLS, member.userId, asked),
+      toolsAnswer(integrationAccountSeams(), TOOLS, owner, asked),
     );
 
     return yield* accepted(
@@ -125,12 +128,15 @@ export const listIntegrationToolsAsMember = (provider: string, connection: strin
     );
   });
 
-export const renameIntegrationAsMember = (provider: string, connection: string, label: string) =>
+export const renameIntegrationAsMember = (
+  owner: IntegrationOwner,
+  provider: string,
+  connection: string,
+  label: string,
+) =>
   Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-
     const work = Effect.flatMap(namedAccount(provider, connection), (asked) =>
-      renameAccount(integrationAccountSeams(), member.userId, asked, label),
+      renameAccount(integrationAccountSeams(), owner, asked, label),
     );
 
     return yield* accepted(
@@ -139,12 +145,14 @@ export const renameIntegrationAsMember = (provider: string, connection: string, 
     );
   });
 
-export const disconnectIntegrationAsMember = (provider: string, connection: string) =>
+export const disconnectIntegrationAsMember = (
+  owner: IntegrationOwner,
+  provider: string,
+  connection: string,
+) =>
   Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-
     const work = Effect.flatMap(namedAccount(provider, connection), (asked) =>
-      disconnectAccount(integrationAccountSeams(), member.userId, asked),
+      disconnectAccount(integrationAccountSeams(), owner, asked),
     );
 
     return yield* accepted(
