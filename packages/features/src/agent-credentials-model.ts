@@ -5,7 +5,9 @@ import { INTEGRATION_STATUS } from "./integration-wire.js";
 import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
+  apiKeyName,
   type DetectedPastedKey,
+  type NamedPlan,
   PASTED_KEY_REJECTION,
   type PastedKeyKind,
   type PastedKeyRejection,
@@ -18,6 +20,7 @@ import {
   type ProviderKeyStatus,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
+  planNamesOf,
   planStopped,
   planStoppedUntil,
   type SubscriptionKeySummary,
@@ -146,7 +149,7 @@ export const CREDENTIAL_WORDS = {
   API_KEY: "API key",
   ADD_API_KEY: "Add API key",
   CUSTOM_ENDPOINT: "Custom endpoint",
-  MORE_OPTIONS: "More options",
+  ADD_CUSTOM_ENDPOINT: "Add custom endpoint",
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
   SAVING_TOKEN: "Saving the token",
@@ -469,3 +472,32 @@ export const CHATGPT_DEVICE_WORDS = {
   START_FAILED: "Couldn't reach Codex for a code. Try again.",
   WAIT_FAILED: "Couldn't reach Codex to finish connecting. Try again.",
 } as const;
+
+function counted(count: number, one: string, many: string): readonly string[] {
+  if (count === 0) return [];
+
+  return [count === 1 ? one : `${String(count)} ${many}`];
+}
+
+export function credentialsLine(
+  provider: CredentialProvider,
+  plans: readonly NamedPlan[],
+  keys: readonly Pick<ProviderKeySummary, "label" | "hint" | "baseUrl">[],
+): string {
+  const [plan] = plans;
+  const [key] = keys;
+
+  if (plans.length === 1 && key === undefined && plan !== undefined) {
+    return planNamesOf(provider, plans).get(plan.id) ?? PLAN_NAME[provider];
+  }
+
+  if (plans.length === 0 && keys.length === 1 && key !== undefined) return apiKeyName(key);
+  const endpoints = keys.filter((each) => each.baseUrl !== undefined).length;
+  const planName = PLAN_NAME[provider];
+
+  return [
+    ...counted(plans.length, planName, `${planName}s`),
+    ...counted(keys.length - endpoints, CREDENTIAL_WORDS.API_KEY, "API keys"),
+    ...counted(endpoints, CREDENTIAL_WORDS.CUSTOM_ENDPOINT, "custom endpoints"),
+  ].join(" · ");
+}
