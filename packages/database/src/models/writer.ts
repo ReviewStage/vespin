@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { type AutomationFiring, FIRING_HANDS_OUTSIDE_WORDS } from "@repo/features/automation-wire";
-import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import {
   RUN_EVENT,
@@ -142,7 +141,6 @@ import {
   holdTurn,
   pushQueuedPickup,
   queueTurn,
-  recordTurnSnapshot,
   requeueUntaken,
   startTurn,
   stopTurn,
@@ -427,11 +425,7 @@ type LostLinesResent = Result.Result<
 
 type AwaitingLineTake =
   | { readonly text: string; readonly turnId: string }
-  | {
-      readonly clientId: string;
-      readonly turnId: string;
-      readonly snapshot?: CheckoutRestoreSnapshot | undefined;
-    };
+  | { readonly clientId: string; readonly turnId: string };
 
 const AWAITING_LINE_DISPATCH_DEADLINE = Duration.seconds(30);
 
@@ -2758,10 +2752,6 @@ const takeAwaitingLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   take: AwaitingLineTake,
 ): Effect.fn.Return<AwaitingLineTaken, StoreFailure, DatabaseServices> {
   if (Option.isNone(yield* turnRow(context, take.turnId))) return Result.fail(NO_TURN);
-
-  if ("snapshot" in take && take.snapshot !== undefined) {
-    yield* recordTurnSnapshot(context.target, take.turnId, take.snapshot);
-  }
 
   const awaiting = yield* findAwaitingLines({ conversationId: context.target.conversationId });
 

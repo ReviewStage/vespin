@@ -173,7 +173,7 @@ import { PagePane } from "../tasks/page-pane.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
 import type { PullRequestMarked } from "../tasks/pull-request-mark.js";
 import { type RunTabLook, useRunTabLooks } from "../tasks/run-action-shells.js";
-import { DRAWN_KINDS, drawsChanges, drawsSubagent } from "../tasks/side-panel-tab-kinds.js";
+import { DRAWN_KINDS, drawsSubagent } from "../tasks/side-panel-tab-kinds.js";
 import { stripTabTakesFind, stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
 import {
   AgentGlyph,
@@ -207,7 +207,6 @@ import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { OnLeavingHere, PullRequestsOnGitHub } from "../tasks/use-open-link.js";
 import { usePageLines, usePageOpenSpan } from "../tasks/use-page-lines.js";
 import {
-  type ChangesKindTab,
   type DrawnTabs,
   drawsLocal,
   drawsTerminal,
@@ -235,7 +234,6 @@ import {
   agentTabLoaded,
   PULL_REQUEST_TAB,
   pullRequestTabLoaded,
-  TURN_CHANGES_TAB,
 } from "./pages-on-demand.js";
 import { PanelHeadRoomContext } from "./panel-head-room.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneFindGroups } from "./phone-head.js";
@@ -518,11 +516,9 @@ export function listedAgentOf(
 }
 
 function pullRequestTabsKeyed(
-  tabs: readonly (ChangesKindTab | ChangesStripTab)[],
+  tabs: readonly ChangesStripTab[],
 ): readonly (readonly [string, NumberedAddress])[] {
-  return tabs.flatMap((tab) =>
-    tab.kind === STRIP_TAB_KIND.CHANGES ? [[tabKey(tab), tab.changes] as const] : [],
-  );
+  return tabs.map((tab) => [tabKey(tab), tab.changes] as const);
 }
 
 export function changesOffers(
@@ -565,7 +561,7 @@ export function showPullRequest(
 function usePullRequestNames(
   taskId: string,
   workspaceId: string | undefined,
-  tabs: readonly ChangesKindTab[],
+  tabs: readonly ChangesStripTab[],
 ): PullRequestNames {
   const lines = useTaskPullRequests(taskId);
 
@@ -940,14 +936,7 @@ function hungCard(subject: CardSubject): ReactNode {
   return tabCard(subject) ?? undefined;
 }
 
-function changesLook(tab: ChangesKindTab, names: PullRequestNames): KindLook {
-  if (tab.kind === STRIP_TAB_KIND.TURN_CHANGES) {
-    return {
-      ...tabLook({ kind: TAB_KIND.CHANGES, pullRequest: undefined }),
-      label: TAB_WORDS.TURN_CHANGES,
-    };
-  }
-
+function changesLook(tab: ChangesStripTab, names: PullRequestNames): KindLook {
   const named = names(tab.changes);
 
   return named === undefined
@@ -979,7 +968,7 @@ function stripTabs(input: {
   agentsOf: (agentId: string) => AgentsControl;
   subagents: readonly DrawnSubagent[];
   files: readonly OpenFile[];
-  changes: readonly ChangesKindTab[];
+  changes: readonly ChangesStripTab[];
   names: PullRequestNames;
   pages: readonly DrawnPage[];
   terminals: readonly TerminalStripTab[];
@@ -1083,8 +1072,7 @@ function stripTabs(input: {
       tab,
       look: look(tab, {
         ...changesLook(tab, input.names),
-        labelReplayUnmasked:
-          tab.kind === STRIP_TAB_KIND.TURN_CHANGES || input.names(tab.changes) === undefined,
+        labelReplayUnmasked: input.names(tab.changes) === undefined,
         card: changesCard,
       }),
       close: () => panel.onClose(tab),
@@ -1277,7 +1265,7 @@ function PanelTabs({
   agentsOf: (agentId: string) => AgentsControl;
   subagents: readonly DrawnSubagent[];
   files: readonly OpenFile[];
-  changes: readonly ChangesKindTab[];
+  changes: readonly ChangesStripTab[];
   names: PullRequestNames;
   pages: readonly DrawnPage[];
   terminals: readonly TerminalStripTab[];
@@ -2163,21 +2151,6 @@ function TabContent({
       );
     }
 
-    case STRIP_TAB_KIND.TURN_CHANGES:
-      return (
-        <LazyBoundary
-          key={tabKey(tab)}
-          fallback={<SpinnerRegion delay label={loadingWords("the turn's changes")} />}
-          loaded={pullRequestTabLoaded}
-        >
-          <TURN_CHANGES_TAB
-            agentId={tab.turnChanges}
-            messageId={tab.turn}
-            shown={shown}
-            tree={fileTree}
-          />
-        </LazyBoundary>
-      );
     case STRIP_TAB_KIND.CHANGES: {
       if (workspaceId === undefined) {
         return <SpinnerRegion delay label={loadingWords("the pull request")} />;
@@ -2517,9 +2490,7 @@ function SidePanelBody({
 
   const { files } = panel;
 
-  const changes = panel.changes.filter((each) =>
-    drawsChanges(each, { taskAgents: agents.heldIds }),
-  );
+  const changes = panel.changes;
 
   const terminalsOffered = useAppStateSlice(selectCapability(HOST_CAPABILITY.TERMINALS)) === true;
 

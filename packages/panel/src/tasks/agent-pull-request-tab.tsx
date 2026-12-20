@@ -3253,5 +3253,3 @@ function PullRequestTabBody({
 
   return <PendingCommentsProvider value={pendingComments}>{page}</PendingCommentsProvider>;
 }
-
-export { TurnChangesTab } from "./agent-changes-tab.js";

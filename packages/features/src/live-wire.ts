@@ -129,7 +129,6 @@ export const LIVE_READ = {
   COMPOSER_DRAFTS: "composerDrafts",
   ALLOWED_COMMANDS: "allowedCommands",
   AGENT_ORIGINS: "agentOrigins",
-  AGENT_TURN_CHANGES: "agentTurnChanges",
   AGENT_FOLLOWERS: "agentFollowers",
   PERSON_MACHINES: "personMachines",
   PERSON_PAGE: "personPage",

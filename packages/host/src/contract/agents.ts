@@ -53,8 +53,6 @@ import {
   agentTranscriptKeySchema,
   agentTranscriptOlderAnswerSchema,
   agentTranscriptOlderParamsSchema,
-  agentTurnChangesAnswerViewSchema,
-  agentTurnChangesParamsSchema,
   agentUnsendParamsSchema,
   agentWarmAnswerViewSchema,
   agentWarmParamsSchema,
@@ -693,14 +691,6 @@ export const AGENT_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: AGENT_UNANSWERED,
   }),
-  AGENTS_TURN_CHANGES: hostAct({
-    input: agentTurnChangesParamsSchema,
-    output: agentTurnChangesAnswerViewSchema,
-    refusal: "Could not read the turn's changes on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-    unanswered: AGENT_UNANSWERED,
-  }),
   AGENTS_GITHUB_IMAGE: hostAct({
     input: agentGitHubImageParamsSchema,
     output: agentGitHubImageViewSchema,
@@ -760,17 +750,6 @@ export const AGENT_FOLLOWS = liveFollows({
     retry: {
       name: "AGENTS_ORIGIN_RETRY",
       refusal: "Could not read the run that started the agent again on this system.",
-    },
-  }),
-  AGENTS_TURN_CHANGES_FOLLOW: liveFollow({
-    slice: LIVE_READ.AGENT_TURN_CHANGES,
-    hold: HOLD.WINDOW,
-    key: agentTurnChangesParamsSchema,
-    refusal: "Could not follow the turn's changes on this system.",
-    panelOnly: true,
-    retry: {
-      name: "AGENTS_TURN_CHANGES_RETRY",
-      refusal: "Could not read the turn's changes again on this system.",
     },
   }),
   AGENTS_FOLLOWERS_FOLLOW: liveFollow({

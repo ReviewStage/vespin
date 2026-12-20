@@ -143,7 +143,6 @@ import {
   wakeupLineSubject,
   workerLines,
 } from "@repo/features/transcript-lines";
-import { turnLinesOf } from "@repo/features/turn-lines";
 import {
   CALL_KIND,
   CALL_WORDS,
@@ -400,7 +399,6 @@ import {
   TranscriptWords,
 } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
-import { TurnFilesOn, TurnFilesRow } from "./turn-files.js";
 import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
 import {
   UndeliveredLines,
@@ -1578,15 +1576,7 @@ const NO_STANDING_CALLS: readonly AgentStandingCall[] = [];
 
 const NO_CALL_IDS: ReadonlySet<string> = new Set();
 
-function TurnFoot({
-  workedFor,
-  copy,
-  files,
-}: {
-  workedFor: ReactNode;
-  copy: ReactNode;
-  files: ReactNode;
-}): ReactNode {
+function TurnFoot({ workedFor, copy }: { workedFor: ReactNode; copy: ReactNode }): ReactNode {
   if (workedFor === null && copy === null) return null;
 
   return (
@@ -1594,12 +1584,7 @@ function TurnFoot({
       <MessageLine
         align={MESSAGE_LINE_ALIGN.START}
         inset={MESSAGE_LINE_INSET.FLUSH}
-        sender={
-          <span className="flex min-w-0 flex-wrap items-center">
-            {workedFor}
-            {files}
-          </span>
-        }
+        sender={<span className="flex min-w-0 flex-wrap items-center">{workedFor}</span>}
         actions={copy}
       />
     </div>
@@ -1856,7 +1841,6 @@ function AgentMessage({
   const foot = moving ? null : (
     <TurnFoot
       workedFor={workedFor}
-      files={<TurnFilesRow message={message} />}
       copy={
         copyable || (forkable && forkOffered) ? (
           <CopyMessageAction
@@ -3043,12 +3027,6 @@ function AgentTabView({
 
   const going = useKept(composer.going, sameSet);
 
-  const turnChanges = useAppStateSlice(selectExperiment(EXPERIMENT.TURN_CHANGES)) === true;
-
-  const turnLines = useMemo(
-    () => (turnChanges ? turnLinesOf(kept) : undefined),
-    [turnChanges, kept],
-  );
 
   const points = useKept(
     useMemo(() => rewindPoints(kept, pending, readerId, going), [kept, pending, readerId, going]),
@@ -3275,100 +3253,98 @@ function AgentTabView({
               <MentionedServers value={mentioned}>
                 <UndeliveredLines value={marks}>
                   <RewindProvider value={rewind}>
-                    <TurnFilesOn value={turnLines}>
-                      <ReplyDoorProvider value={replies ? replyThroughBox : undefined}>
-                        <AutomationsWanted wanted={automationLines}>
-                          <ApprovalsProvider asks={approvals.asks}>
-                            <GoalConditions value={conditions}>
-                              <MessageReactionsOn value={transcript.reactions}>
-                                <AgentTranscriptView
-                                  messages={lines}
-                                  standingCalls={transcript.calls}
-                                  persistent={agent.effort === PERSISTENT_EFFORT.EFFORT}
-                                  brief={agent.brief}
-                                  briefSender={briefSender}
-                                  briefFor={forWhom}
-                                  origin={origin}
-                                  readerId={readerId}
-                                  agentId={agent.id}
-                                  payerSubscriptionId={transcript.payerSubscriptionId}
-                                  taskId={agent.taskId ?? undefined}
-                                  replay={replay}
-                                  delegation={{
-                                    models,
-                                    own: { model: agent.model, effort: agent.effort },
-                                    starts:
-                                      delegationStarts &&
-                                      workerStarts(delegationStarts, transcript.subagents),
-                                    onOpen: openSubagent,
-                                    onOpenTarget: openTarget,
-                                    cards,
-                                    standings: transcript.subagents,
-                                  }}
-                                  reading={transcript.reading && !firstBoot}
-                                  failed={transcript.failed}
-                                  failedWith={transcript.failedWith}
-                                  working={standing.drawsLine && !booting}
-                                  boot={bootFailed ? bootDrawn : undefined}
-                                  starting={bootFailed ? undefined : bootDrawn}
-                                  phase={standing.phase}
-                                  waitsUntil={standing.waitsUntil}
-                                  turnId={standing.turnId ?? agent.turnId}
-                                  startedAt={
-                                    !counts
-                                      ? undefined
-                                      : composer.rewinding
-                                        ? composer.rewoundAt
-                                        : (agentWorkingSince(lines) ?? startedAt)
-                                  }
-                                  ended={
-                                    transcript.pages === 0 || standing.working || booting
-                                      ? undefined
-                                      : endLineParts(
-                                          standing.status,
-                                          standing.failure,
-                                          starter,
-                                          continuable,
-                                          transcript.hostLost,
-                                          transcript.launchStopped === undefined
-                                            ? undefined
-                                            : {
-                                                step: transcript.launchStopped,
-                                                runtime: agent.runtime,
-                                                unstarted: transcript.launchUnstarted,
-                                              },
-                                          transcript.hostAsleep,
-                                          agent.runtime,
-                                        )
-                                  }
-                                  endReason={endLineReason(standing.failure, starter)}
-                                  keyProvider={keyProvider}
-                                  noticeHarness={noticeHarness}
-                                  onOpenApiKeys={
-                                    onOpenApiKeys === undefined
-                                      ? undefined
-                                      : () => onOpenApiKeys(keyProvider)
-                                  }
-                                  endPress={endPress}
-                                  endTrail={endTrail}
-                                  signIn={signIn}
-                                  onRetry={transcript.onRetry}
-                                  onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
-                                  loadingOlder={transcript.loadingOlder}
-                                  olderFailed={transcript.olderFailed}
-                                  gaps={transcript.gaps}
-                                  onGap={transcript.readGap}
-                                  fromStart={transcript.pages > 0 && !transcript.hasOlder}
-                                  overEnd={appsRoom}
-                                  bringIn={bringIn}
-                                  approvals={mode === undefined || readOnly ? undefined : approvals}
-                                />
-                              </MessageReactionsOn>
-                            </GoalConditions>
-                          </ApprovalsProvider>
-                        </AutomationsWanted>
-                      </ReplyDoorProvider>
-                    </TurnFilesOn>
+                    <ReplyDoorProvider value={replies ? replyThroughBox : undefined}>
+                      <AutomationsWanted wanted={automationLines}>
+                        <ApprovalsProvider asks={approvals.asks}>
+                          <GoalConditions value={conditions}>
+                            <MessageReactionsOn value={transcript.reactions}>
+                              <AgentTranscriptView
+                                messages={lines}
+                                standingCalls={transcript.calls}
+                                persistent={agent.effort === PERSISTENT_EFFORT.EFFORT}
+                                brief={agent.brief}
+                                briefSender={briefSender}
+                                briefFor={forWhom}
+                                origin={origin}
+                                readerId={readerId}
+                                agentId={agent.id}
+                                payerSubscriptionId={transcript.payerSubscriptionId}
+                                taskId={agent.taskId ?? undefined}
+                                replay={replay}
+                                delegation={{
+                                  models,
+                                  own: { model: agent.model, effort: agent.effort },
+                                  starts:
+                                    delegationStarts &&
+                                    workerStarts(delegationStarts, transcript.subagents),
+                                  onOpen: openSubagent,
+                                  onOpenTarget: openTarget,
+                                  cards,
+                                  standings: transcript.subagents,
+                                }}
+                                reading={transcript.reading && !firstBoot}
+                                failed={transcript.failed}
+                                failedWith={transcript.failedWith}
+                                working={standing.drawsLine && !booting}
+                                boot={bootFailed ? bootDrawn : undefined}
+                                starting={bootFailed ? undefined : bootDrawn}
+                                phase={standing.phase}
+                                waitsUntil={standing.waitsUntil}
+                                turnId={standing.turnId ?? agent.turnId}
+                                startedAt={
+                                  !counts
+                                    ? undefined
+                                    : composer.rewinding
+                                      ? composer.rewoundAt
+                                      : (agentWorkingSince(lines) ?? startedAt)
+                                }
+                                ended={
+                                  transcript.pages === 0 || standing.working || booting
+                                    ? undefined
+                                    : endLineParts(
+                                        standing.status,
+                                        standing.failure,
+                                        starter,
+                                        continuable,
+                                        transcript.hostLost,
+                                        transcript.launchStopped === undefined
+                                          ? undefined
+                                          : {
+                                              step: transcript.launchStopped,
+                                              runtime: agent.runtime,
+                                              unstarted: transcript.launchUnstarted,
+                                            },
+                                        transcript.hostAsleep,
+                                        agent.runtime,
+                                      )
+                                }
+                                endReason={endLineReason(standing.failure, starter)}
+                                keyProvider={keyProvider}
+                                noticeHarness={noticeHarness}
+                                onOpenApiKeys={
+                                  onOpenApiKeys === undefined
+                                    ? undefined
+                                    : () => onOpenApiKeys(keyProvider)
+                                }
+                                endPress={endPress}
+                                endTrail={endTrail}
+                                signIn={signIn}
+                                onRetry={transcript.onRetry}
+                                onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
+                                loadingOlder={transcript.loadingOlder}
+                                olderFailed={transcript.olderFailed}
+                                gaps={transcript.gaps}
+                                onGap={transcript.readGap}
+                                fromStart={transcript.pages > 0 && !transcript.hasOlder}
+                                overEnd={appsRoom}
+                                bringIn={bringIn}
+                                approvals={mode === undefined || readOnly ? undefined : approvals}
+                              />
+                            </MessageReactionsOn>
+                          </GoalConditions>
+                        </ApprovalsProvider>
+                      </AutomationsWanted>
+                    </ReplyDoorProvider>
                   </RewindProvider>
                 </UndeliveredLines>
               </MentionedServers>

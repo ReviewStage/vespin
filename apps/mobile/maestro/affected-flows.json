@@ -482,7 +482,6 @@
       ],
       "flows": [
         "agent",
-        "agent-turn-files",
         "agent-description",
         "transcript-open",
         "transcript-switch",
@@ -766,17 +765,7 @@
         "packages/ui-native/src/changed-file-row.tsx",
         "apps/mobile/src/screens/changed-file-screen.tsx"
       ],
-      "flows": ["pull-request", "pull-request-files", "dms-pull-request-file", "agent-turn-files"]
-    },
-    {
-      "paths": [
-        "apps/mobile/src/agents/use-turn-changes.ts",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/agents/[id]/turn/",
-        "apps/mobile/src/screens/turn-changes-screens.tsx",
-        "packages/features/src/turn-lines.ts",
-        "packages/ui-native/src/turn-files-line.tsx"
-      ],
-      "flows": ["agent-turn-files"]
+      "flows": ["pull-request", "pull-request-files", "dms-pull-request-file"]
     },
     {
       "paths": [

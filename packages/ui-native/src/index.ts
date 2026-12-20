@@ -882,7 +882,6 @@ export {
   type TranscriptEnd,
   type TranscriptItem,
   type TranscriptToggles,
-  type TurnFiles,
   toggledAt,
   transcriptGithubWords,
   transcriptItems,

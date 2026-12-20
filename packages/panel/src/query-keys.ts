@@ -46,7 +46,6 @@ export const QUERY_ROOT = {
   AGENT_MESSAGES: "agent-messages",
   REPOSITORY_SKILLS: "repository-skills",
   PULL_REQUEST_CHANGES: "pull-request-changes",
-  AGENT_TURN_CHANGES: "agent-turn-changes",
   AGENT_PORTS: "agent-ports",
   AGENT_SHARED_PORT: "agent-shared-port",
   AGENT_SHELLS: "agent-shells",

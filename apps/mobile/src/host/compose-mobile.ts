@@ -155,7 +155,6 @@ export interface MobileHostOptions {
   readonly fixtureSetupOwed?: boolean | undefined;
   readonly fixtureEmptyTasks?: boolean | undefined;
   readonly fixtureNoChiefOfStaff?: boolean | undefined;
-  readonly fixtureTurnChanges?: boolean | undefined;
   readonly fixtureDueReminder?: boolean | undefined;
   readonly fixturePullRequestChips?: boolean | undefined;
   readonly fixtureLandThreads?: boolean | undefined;
@@ -377,7 +376,6 @@ const stagedFixture = (
   emptyTasks: boolean,
   noChiefOfStaff: boolean,
   flipMarks: boolean,
-  turnChanges: boolean,
   inboxPriority: boolean,
   queuedAnswers: boolean,
   unsentSends: boolean,
@@ -431,7 +429,6 @@ const stagedFixture = (
         pullRequestChips,
         emptyTasks,
         noChiefOfStaff,
-        turnChanges,
         inboxPriority,
         queuedAnswers,
         unsentSends,
@@ -676,7 +673,6 @@ export function composeMobile(
               options.fixtureEmptyTasks === true,
               options.fixtureNoChiefOfStaff === true,
               options.fixtureFlipMarks === true,
-              options.fixtureTurnChanges === true,
               options.fixtureInboxPriority === true,
               options.fixtureQueuedAnswers === true,
               options.fixtureUnsentSends === true,

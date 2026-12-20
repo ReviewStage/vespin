@@ -212,7 +212,6 @@ let stagedSlackManagers: readonly SlackManagerAppRow[] = [
 ];
 
 const STAGED_EXPERIMENTS = {
-  [EXPERIMENT.TURN_CHANGES]: true,
 } as const;
 
 const FIXTURE_HOST = {

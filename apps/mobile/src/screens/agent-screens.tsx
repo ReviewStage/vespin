@@ -82,14 +82,8 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import {
-  selectExperiment,
-  selectInboxReader,
-  selectWorkspaces,
-  shareAppState,
-} from "@repo/host/app-state-reads";
+import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -152,7 +146,6 @@ import {
   type TranscriptItem,
   type TranscriptReveal,
   type TranscriptToggles,
-  type TurnFiles,
   taskLead,
   toggledAt,
   transcriptItems,
@@ -291,7 +284,6 @@ import { answerEditHead } from "./inbox-ask.js";
 import { AgentInboxList } from "./inbox-screens.js";
 import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
-import { TURN_CHANGES_ROUTE } from "./turn-changes-screens.js";
 
 const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
 
@@ -332,7 +324,6 @@ const MENU_WORDS = {
   MORE: "More",
   DETAILS: "Details",
   INBOX: "Inbox",
-  CHANGES: "Changes",
   PULL_REQUESTS: "Pull requests",
   SUB_AGENTS: "Sub-agents",
   MODEL: "Model",
@@ -596,8 +587,6 @@ function AgentComposerBar({
 }
 
 const NONE_SHOWN: readonly TranscriptItem[] = [];
-
-const SELECT_TURN_CHANGES = selectExperiment(EXPERIMENT.TURN_CHANGES);
 
 function AgentComposerArea({
   id,
@@ -909,7 +898,6 @@ const AgentConversation = memo(function AgentConversation({
   const asked = merging === undefined ? undefined : offers(merging);
   const held = useAgentTranscript(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const turnChanges = useQuery({ ...appStateQuery, select: SELECT_TURN_CHANGES }).data === true;
 
   const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
@@ -1182,7 +1170,6 @@ const AgentConversation = memo(function AgentConversation({
             calls,
             memberName,
             gaps: transcript?.gaps,
-            turnChanges,
           }),
     [
       chat,
@@ -1206,7 +1193,6 @@ const AgentConversation = memo(function AgentConversation({
       calls,
       memberName,
       transcript?.gaps,
-      turnChanges,
     ],
   );
 
@@ -1516,14 +1502,6 @@ const AgentConversation = memo(function AgentConversation({
       params: { id, call: callId },
     });
 
-  const openTurnChanges = ({ line, at }: TurnFiles) => {
-    if (line === undefined) return;
-    router.push({
-      pathname: onOwnTab(TURN_CHANGES_ROUTE.LIST),
-      params: { id, line, at: String(at) },
-    });
-  };
-
   const [landed, setLanded] = useState<string | undefined>(undefined);
   const seeking = chat && message !== undefined && landed !== message;
   const heldThreads = managerThreads.page?.threads;
@@ -1802,7 +1780,6 @@ const AgentConversation = memo(function AgentConversation({
             onOpenWorker={chat ? undefined : openWorker}
             onOpenThread={openThread}
             onEndPress={endLine.onPress}
-            onOpenTurnChanges={chat ? undefined : openTurnChanges}
             undelivered={undelivered}
             onOpenPullRequest={(item) => openPullRequest(item.url)}
             pullRequestActs={pullRequestActs}
@@ -1896,16 +1873,6 @@ const AgentConversation = memo(function AgentConversation({
           openOverview?.();
         }
       : undefined;
-
-  const latestTurnFiles = useMemo(() => {
-    for (let at = items.length - 1; at >= 0; at -= 1) {
-      const item = items[at];
-
-      if (item?.kind === TRANSCRIPT_ITEM.FOOT && item.files?.line !== undefined) return item.files;
-    }
-
-    return undefined;
-  }, [items]);
 
   const workerItems = useMemo(
     () =>
@@ -2129,16 +2096,6 @@ const AgentConversation = memo(function AgentConversation({
                     ? undefined
                     : `${AGENT_PORTS_WORDS.SHARING} ${box.ports.shared}`,
                 onPress: box.ports.onOpen,
-              },
-            ]),
-        ...(latestTurnFiles === undefined
-          ? []
-          : [
-              {
-                label: MENU_WORDS.CHANGES,
-                symbol: GLYPH.CHANGES,
-                detail: `${latestTurnFiles.files} ${latestTurnFiles.files === 1 ? "file" : "files"} · +${latestTurnFiles.additions} −${latestTurnFiles.deletions}`,
-                onPress: () => openTurnChanges(latestTurnFiles),
               },
             ]),
       ],

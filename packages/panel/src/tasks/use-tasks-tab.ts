@@ -912,11 +912,6 @@ export function useTasksTab(input: {
         : agents.agentIds,
     input.room,
     cloudBrowsers,
-    ownAgentId !== undefined
-      ? NO_IDS
-      : inboxView !== undefined
-        ? inboxTaskAgents.heldIds
-        : agents.heldIds,
     cloudBrowserAgents,
   );
 

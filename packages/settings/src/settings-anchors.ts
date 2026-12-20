@@ -66,7 +66,6 @@ export const SETTINGS_SEARCH_ROW = {
 } as const;
 
 export const EXPERIMENT_ANCHOR = {
-  [EXPERIMENT.TURN_CHANGES]: "experiment-turn-changes",
   [EXPERIMENT.QUIET_TASK_NUDGES]: "experiment-quiet-task-nudges",
   [EXPERIMENT.INBOX_VIEWS]: "experiment-inbox-views",
   [EXPERIMENT.INBOX_PRIORITY_VIEW]: "experiment-inbox-priority-view",

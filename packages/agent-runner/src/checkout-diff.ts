@@ -18,7 +18,7 @@ export const CHECKOUT_DIFF_EXIT = {
   TOO_LARGE: 4,
 } as const;
 
-export const CHECKOUT_DIFF_BOUNDS = {
+const CHECKOUT_DIFF_BOUNDS = {
   MAX_BYTES: 4 * 1024 * 1024,
 } as const;
 
