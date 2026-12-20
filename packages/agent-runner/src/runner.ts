@@ -36,6 +36,7 @@ import {
   openApprovals,
   settleAsk,
 } from "./approvals.js";
+import { checkoutRefresher } from "./checkout-refresh.js";
 import { CheckoutSnapshots } from "./checkout-snapshot.js";
 import { ClaudeCode, type ClaudeCodeService, type ClaudeCodeSession } from "./claude-code.js";
 import { type GoalAsked, goalClearedBy, goalLineMove, goalSetIn } from "./claude-goals.js";
@@ -1181,10 +1182,22 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     secrets,
   });
 
+  const refreshCheckouts =
+    config.manager === true && !runsOnHost(env)
+      ? yield* checkoutRefresher(env, config.cwd)
+      : Effect.void;
+
   const sink: EventSink = {
     ...posted,
-    emit: (message) => Effect.andThen(trace.observe(message), posted.emit(message)),
+    emit: (message) =>
+      Effect.andThen(trace.observe(message), posted.emit(message)).pipe(
+        Effect.tap(() =>
+          "type" in message && message.type === RUNNER_EVENT.IDLE ? refreshCheckouts : Effect.void,
+        ),
+      ),
   };
+
+  yield* refreshCheckouts;
 
   const cutOff = Effect.race(
     Effect.map(sink.undelivered, (undelivered) => undelivered.detail),
