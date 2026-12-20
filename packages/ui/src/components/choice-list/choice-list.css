@@ -52,8 +52,8 @@
   }
 
   .ui-choice-list[data-look="card"]
-    :is(.ui-choice-card-body, .ui-choice-aside)
-    :is(a[href], button, input, select, textarea, [role="button"], [role="link"]) {
+    .ui-choice-card
+    :is(a[href], button, input, select, textarea, [role="button"], [role="link"]):not(.ui-choice) {
     position: relative;
     z-index: 1;
   }
