@@ -8,6 +8,8 @@ export const REPLAY_PRIVATE = "replay-private";
 
 export const REPLAY_MASKED = { [MASK]: "" } as const;
 
+export const REPLAY_UNMASKED = { [UNMASK]: "" } as const;
+
 const FIELD = `textarea, [contenteditable]:not([contenteditable="false"])`;
 
 const PRIVATE = `.${REPLAY_PRIVATE}, title, pre, code, ${FIELD}`;
@@ -36,7 +38,7 @@ export function opensWithheldSheet(css: string): boolean {
 
 export function ReplayUnmask({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <span className="contents" {...{ [UNMASK]: "" }}>
+    <span className="contents" {...REPLAY_UNMASKED}>
       {children}
     </span>
   );

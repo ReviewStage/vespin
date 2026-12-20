@@ -46,7 +46,7 @@ import {
   useDropTarget,
   WorkingCount,
 } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { REPLAY_UNMASKED, ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
@@ -382,7 +382,7 @@ export function AgentListRow({
           metaPresses
           meta={
             editing ? null : (
-              <span className={SIDEBAR_ROW_TIME}>
+              <span className={SIDEBAR_ROW_TIME} {...REPLAY_UNMASKED}>
                 {waiting}
                 {working}
                 {pullRequestChip}

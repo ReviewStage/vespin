@@ -11,6 +11,7 @@ import {
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { OWN_TRANSCRIPT } from "@repo/host/app-state";
+import { ReplayMask, showsInReplay } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -247,4 +248,53 @@ test("a continued coding agent's row takes no drop, since its tab has no box to 
   };
 
   expect(droppedOnRow(continued)).toEqual({ opened: false, took: [] });
+});
+
+test("a sidebar agent row in a masked run shows its waiting count and time in a replay, never its name or failure", () => {
+  const failed: AgentSummary = {
+    ...coder("6b5a4f3e-2d1c-4b0a-9f8e-7d6c5b4a3f2e", "Fix the flaky login test"),
+    status: AGENT_STATUS.FAILED,
+  };
+
+  writeAppState(stateWith({}, {}));
+  const agents = agentsControl();
+  const container = document.body.appendChild(document.createElement("ul"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(
+          ReplayMask,
+          null,
+          createElement(AgentListRow, {
+            agent: failed,
+            agents,
+            shown: true,
+            subject: listedRowSubject(failed, AT, agents),
+            at: AT,
+            card: undefined,
+            pullRequest: undefined,
+            waits: 2,
+            chosen: undefined,
+            current: false,
+            look: AGENT_ROW_LOOK.SIDEBAR,
+            onPress: () => undefined,
+            onOpenPullRequest: () => undefined,
+          }),
+        ),
+      ),
+    ),
+  );
+
+  const named = [...container.querySelectorAll("span")].find(
+    (each) => each.children.length === 0 && each.textContent === "Fix the flaky login test",
+  );
+
+  expect(showsInReplay(container.querySelector("time"))).toBe(true);
+  expect(showsInReplay(container.querySelector(".ui-row-count"))).toBe(true);
+  expect(named).toBeDefined();
+  expect(showsInReplay(named)).toBe(false);
+  expect(showsInReplay(container.querySelector('[aria-label="Failed"]'))).toBe(false);
 });
