@@ -1344,7 +1344,7 @@ const claimThreadSuggestion = SqlSchema.findAll({
                 .where(
                   and(
                     eq(NEWEST_IN_THREAD.agentId, agentId),
-                    or(eq(NEWEST_IN_THREAD.threadRoot, root), eq(NEWEST_IN_THREAD.chatId, root)),
+                    sql`coalesce(${NEWEST_IN_THREAD.threadRoot}, ${NEWEST_IN_THREAD.chatId}) = ${root}`,
                   ),
                 )
                 .orderBy(desc(NEWEST_IN_THREAD.seq))

@@ -39,15 +39,12 @@ const ECHOED_SPEAKER = /^User:\s*/u;
 
 const SURROUNDING_QUOTES = /^["'“”‘’`]+|["'“”‘’`]+$/gu;
 
-function threadText(thread: readonly ManagerChatMessage[]): string {
-  return thread
-    .flatMap((message) => {
-      const words = message.text.trim();
+function threadLines(thread: readonly ManagerChatMessage[]): string[] {
+  return thread.flatMap((message) => {
+    const words = message.text.trim();
 
-      return words.length === 0 ? [] : [`${SPEAKER[message.authorKind]}: ${words}`];
-    })
-    .concat(`${SPEAKER[MANAGER_CHAT_AUTHOR.PERSON]}:`)
-    .join("\n\n");
+    return words.length === 0 ? [] : [`${SPEAKER[message.authorKind]}: ${words}`];
+  });
 }
 
 function tidySuggestion(answer: string): Option.Option<string> {
@@ -99,16 +96,12 @@ function suggestInThread(
 
   return Effect.gen(function* () {
     const thread = yield* readManagerChatThread(manager.userId, manager.id, root);
-    const text = threadText(thread);
+    const lines = threadLines(thread);
 
-    if (text.length === 0) return yield* release;
+    if (lines.length === 0) return yield* release;
 
-    const suggestion = yield* generateSuggestion(model, text).pipe(
-      Effect.tapError((failure) =>
-        Effect.logWarning(`a thread reply could not be suggested: ${failureKind(failure)}`),
-      ),
-      Effect.onError(() => Effect.ignore(release)),
-    );
+    const text = [...lines, `${SPEAKER[MANAGER_CHAT_AUTHOR.PERSON]}:`].join("\n\n");
+    const suggestion = yield* generateSuggestion(model, text);
 
     if (Option.isNone(suggestion)) return;
     yield* keepThreadReplySuggestion({
@@ -120,6 +113,7 @@ function suggestInThread(
       suggestion: suggestion.value,
     });
   }).pipe(
+    Effect.onError(() => Effect.ignore(release)),
     Effect.catch((failure) =>
       Effect.logWarning(`a thread reply suggestion was not kept: ${failureKind(failure)}`),
     ),

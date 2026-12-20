@@ -1054,6 +1054,9 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
         });
 
+        expect(yield* open(dana, "reply001")).toBe(false);
+        expect(prompts).toHaveLength(0);
+
         const first = yield* claim(dana, manager, "root0001");
         const second = yield* claim(dana, manager, "root0001");
         expect(Option.isSome(first) && Option.isNone(second)).toBe(true);
