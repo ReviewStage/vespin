@@ -367,6 +367,11 @@ import {
   type WithdrawRule,
 } from "./fixture-pull-requests.js";
 import {
+  fixtureReleaseTranscript,
+  RELEASE_FLAKE_CHECK,
+  RELEASE_SWEEP,
+} from "./fixture-release-agents.js";
+import {
   fixtureSetupChat,
   fixtureSetupIntegrations,
   fixtureSetupItems,
@@ -514,6 +519,7 @@ const AGENT = {
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
   CHIEF_OF_STAFF: FIXTURE_IDS.CHIEF_OF_STAFF,
   FLAKE_CHECK: "e8e9ab8c-cdaf-4a6e-b819-5e6f708192a3",
+  RELAY_CHIEF_OF_STAFF: "f9fabc9d-debf-4b7f-8c2a-6f708192a3b4",
 } as const;
 
 const MANAGER_ASKED = {
@@ -744,7 +750,7 @@ const TURN_END_OPTIONS = [
       },
     ],
   },
-  { label: "Leave it as it is", detail: "The transcript ends on Worked for." },
+  { label: "Leave it as it is" },
 ] as const;
 
 function turnEndFile(
@@ -1803,11 +1809,16 @@ const TODOS_AGENT = fixtureTodosAgent(
 
 const MANAGER_REPOSITORIES = ["ada/relay", "ada/ledger"] as const;
 
+const RELEASE_MANAGER_FACE = {
+  character: MANAGER_FACE_CHARACTER.PLANET,
+  color: MANAGER_FACE_COLOR.BLUE,
+} as const;
+
 const MANAGER: AgentSummary = {
   ...agentOn(AGENT.MANAGER, "", "Release manager", AGENT_STATUS.COMPLETED, 2 * HOUR),
   taskId: null,
   kind: AGENT_KIND.MANAGER,
-  face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.BLUE },
+  face: RELEASE_MANAGER_FACE,
   readThrough: MANAGER_STARTED,
   saidAt: MANAGER_STARTED + 4 * MINUTE,
 };
@@ -1849,6 +1860,14 @@ const CHIEF_OF_STAFF: AgentSummary = {
   face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE },
 };
 
+const DEMO_TEAM_WORKSPACE_ID = "workspace-acme";
+
+const RELAY_CHIEF_OF_STAFF: AgentSummary = {
+  ...CHIEF_OF_STAFF,
+  id: AGENT.RELAY_CHIEF_OF_STAFF,
+  turnId: null,
+};
+
 const MANAGER_PINS = [
   { agentId: AGENT.DOCS_MANAGER, taskId: null, pinnedAt: LANDED - DAY },
   { agentId: AGENT.ALERTS_MANAGER, taskId: null, pinnedAt: LANDED - 12 * DAY },
@@ -1856,54 +1875,38 @@ const MANAGER_PINS = [
 
 const ALERTS_FAILED_AGO = 70 * MINUTE;
 
+const FLAKE_CHECK_AGO = 90 * MINUTE;
+
 const FLAKE_CHECK_AGENT: AgentSummary = {
   ...agentOn(
     AGENT.FLAKE_CHECK,
     "",
-    "Find why the rounding test flakes",
-    AGENT_STATUS.RUNNING,
-    90 * MINUTE,
+    RELEASE_FLAKE_CHECK.title,
+    RELEASE_FLAKE_CHECK.status,
+    FLAKE_CHECK_AGO,
   ),
-  taskId: null,
+  taskId: sweepId(100 + RELEASE_SWEEP.length),
   startedByAgentId: AGENT.MANAGER,
   fromMessage: fromManagerChat(MANAGER_ASKED.FLAKE),
 };
-
-const SWEEP_TASK_NAMES = [
-  "Stop unattended Terminals after 5m or 1h",
-  "Audit log export",
-  "Webhook retries",
-] as const;
 
 function sweepId(n: number): string {
   return `81e2a425-6d9f-4ab7-92df-5eee${n.toString(16).padStart(8, "0")}`;
 }
 
-const SWEEP_AGENT_TITLES = [
-  "Stop unattended Terminals after 1h",
-  "Paginate the audit log export",
-  "Retry webhook deliveries on 5xx",
-  "Trim AGENTS.md and PRIVACY.md",
-  "Fix the flaky rounding test",
-  "Drop the legacy invite table",
-  "Cache workspace logos at the edge",
-] as const;
+function sweepAgo(index: number): number {
+  return 40 * MINUTE - index * MINUTE;
+}
 
-const SWEEP_AGENTS: readonly AgentSummary[] = SWEEP_AGENT_TITLES.map((title, index) => ({
-  ...agentOn(
-    sweepId(index),
-    "",
-    title,
-    index < 3 ? AGENT_STATUS.RUNNING : AGENT_STATUS.COMPLETED,
-    40 * MINUTE - index * MINUTE,
-  ),
-  taskId: index < SWEEP_TASK_NAMES.length ? sweepId(100 + index) : null,
+const SWEEP_AGENTS: readonly AgentSummary[] = RELEASE_SWEEP.map(({ title, status }, index) => ({
+  ...agentOn(sweepId(index), "", title, status, sweepAgo(index)),
+  taskId: sweepId(100 + index),
   startedByAgentId: AGENT.MANAGER,
   fromMessage: fromManagerChat(MANAGER_ASKED.SWEEP),
 }));
 
 const SWEEP_PULL_REQUESTS = SWEEP_AGENTS.flatMap((agent, index) =>
-  agent.taskId === null
+  agent.taskId === null || agent.status !== AGENT_STATUS.RUNNING
     ? []
     : [
         {
@@ -1953,6 +1956,12 @@ function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
   };
 }
 
+const RELEASE_MANAGER_REF = {
+  agentId: AGENT.MANAGER,
+  name: "Release manager",
+  face: RELEASE_MANAGER_FACE,
+};
+
 const DIGEST_TASK: TaskSummary = {
   id: TASK.DIGEST,
   workspaceId: FIXTURE_IDS.WORKSPACE,
@@ -1967,6 +1976,7 @@ const DIGEST_TASK: TaskSummary = {
   createdBy: ADA,
   assignee: ADA,
   fromMessage: fromManagerChat(MANAGER_ASKED.DIGEST),
+  manager: RELEASE_MANAGER_REF,
   pinnedAt: LANDED - 9 * DAY,
   blockedBy: [],
   blocks: [],
@@ -1978,24 +1988,51 @@ const DIGEST_TASK: TaskSummary = {
   ...agentsLine(TASK.DIGEST),
 };
 
-const SWEEP_TASKS: readonly TaskSummary[] = SWEEP_TASK_NAMES.map((name, index) => {
-  const { pinnedAt: _pinned, ...digest } = DIGEST_TASK;
+const RELEASE_WORK = [
+  ...RELEASE_SWEEP.map((work, index) => ({
+    work,
+    agentId: sweepId(index),
+    agoMs: sweepAgo(index),
+    asked: MANAGER_ASKED.SWEEP,
+    opened: work.status === AGENT_STATUS.RUNNING,
+  })),
+  {
+    work: RELEASE_FLAKE_CHECK,
+    agentId: AGENT.FLAKE_CHECK,
+    agoMs: FLAKE_CHECK_AGO,
+    asked: MANAGER_ASKED.FLAKE,
+    opened: false,
+  },
+];
 
-  return {
-    ...digest,
-    id: sweepId(100 + index),
-    name,
-    number: 60 + index,
-    agents: {
-      total: 1,
-      working: 1,
-      activityAt: LANDED - 30 * MINUTE,
-      pullRequestTotal: 1,
-    },
-    createdAt: LANDED - 45 * MINUTE + index * MINUTE,
-    fromMessage: fromManagerChat(MANAGER_ASKED.SWEEP),
-  };
-});
+const SWEEP_TASKS: readonly TaskSummary[] = RELEASE_WORK.map(
+  ({ work, agoMs, asked, opened }, index) => {
+    const { pinnedAt: _pinned, ...digest } = DIGEST_TASK;
+    const running = work.status === AGENT_STATUS.RUNNING;
+
+    return {
+      ...digest,
+      id: sweepId(100 + index),
+      name: work.task,
+      number: 60 + index,
+      status: running ? TASK_STATUS.IN_PROGRESS : TASK_STATUS.DONE,
+      agents: {
+        total: 1,
+        working: running ? 1 : 0,
+        activityAt: LANDED - agoMs + MINUTE,
+        pullRequestTotal: opened ? 1 : 0,
+      },
+      createdAt: LANDED - agoMs - MINUTE,
+      updatedAt: LANDED - agoMs + MINUTE,
+      fromMessage: fromManagerChat(asked),
+      manager: RELEASE_MANAGER_REF,
+    };
+  },
+);
+
+const SWEEP_BRIEFS: ReadonlyMap<string, string> = new Map(
+  RELEASE_WORK.map(({ work }, index) => [sweepId(100 + index), work.brief]),
+);
 
 const OWN_TASKS: readonly TaskSummary[] = [
   DIGEST_TASK,
@@ -2330,7 +2367,9 @@ const GRACE_MACHINE: WorkspaceMachine = {
   platform: DEVICE_PLATFORM.DARWIN,
   userId: GRACE.userId,
   online: true,
-  running: [{ id: AGENT.FLAKE_CHECK, name: "Find why the rounding test flakes", taskId: null }],
+  running: [
+    { id: AGENT.FLAKE_CHECK, name: RELEASE_FLAKE_CHECK.title, taskId: FLAKE_CHECK_AGENT.taskId },
+  ],
   usage: { cpu: 93, memory: 58 },
 };
 
@@ -2990,6 +3029,15 @@ function blankDocument(listed: TaskSummary): Task {
   return { ...task, description: { body: "", assumptions: [] } };
 }
 
+function describedDocument(listed: TaskSummary): Task {
+  const blank = blankDocument(listed);
+
+  return {
+    ...blank,
+    description: { ...blank.description, body: SWEEP_BRIEFS.get(listed.id) ?? "" },
+  };
+}
+
 const INVITES_HISTORY: DescriptionRevisionsAnswer = {
   revisions: [
     {
@@ -3084,7 +3132,7 @@ function stagedDocuments(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_
     [TASK.INVITES]: { rows: { task: invitesDocument(ownInvites(INVITES_TASK)) } },
     [TASK.DIGEST]: { rows: { task: blankDocument(DIGEST_TASK) } },
     ...Object.fromEntries(
-      SWEEP_TASKS.map((task) => [task.id, { rows: { task: blankDocument(task) } }]),
+      SWEEP_TASKS.map((task) => [task.id, { rows: { task: describedDocument(task) } }]),
     ),
   };
 
@@ -3437,6 +3485,21 @@ const ENDED_TRANSCRIPTS = new Map(
 
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
+const RELEASE_TRANSCRIPTS: ReadonlyMap<string, AppTranscript> = new Map(
+  RELEASE_WORK.map(({ work, agentId, agoMs }) => {
+    const pullRequest = SWEEP_PULL_REQUESTS.find((each) => each.agentId === agentId)?.pullRequest;
+
+    return [
+      agentId,
+      fixtureReleaseTranscript(work, {
+        startedAt: LANDED - agoMs,
+        reader: ADA,
+        ...(pullRequest === undefined ? undefined : { pullRequest }),
+      }),
+    ];
+  }),
+);
+
 const LONG_MANAGER_STARTED = LANDED - DAY - 12 * HOUR;
 
 const LONG_MANAGER_TRANSCRIPT = fixtureLongManagerTranscript(
@@ -3470,7 +3533,7 @@ const DONE_WORKER_TRANSCRIPT = fixtureDoneWorkerTranscript(LANDED - WORKER_AGENT
 
 const MANAGER_TURN = "fixture-manager-turn";
 
-function chiefIntroMessage(seq: number, id: string, text: string) {
+function chiefIntroMessage(seq: number, id: string, text: string, at = LANDED - 4 * DAY) {
   return {
     id,
     clientKey: `fixture-chief-of-staff-chat-${id}`,
@@ -3484,7 +3547,7 @@ function chiefIntroMessage(seq: number, id: string, text: string) {
     broadcast: false,
     turnId: CHIEF_OF_STAFF_INTRO_TURN,
     lineId: null,
-    createdAt: LANDED - 4 * DAY + MINUTE + seq * 1_000,
+    createdAt: at + MINUTE + seq * 1_000,
     editedAt: null,
   };
 }
@@ -3506,6 +3569,26 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 };
 
 const UNTOUCHED_MANAGER_CHAT: AppManagerChat = { messages: [] };
+
+const RELAY_JOINED = LANDED - 4 * DAY;
+
+const RELAY_CHIEF_OF_STAFF_CHAT: AppManagerChat = {
+  messages: [
+    chiefIntroMessage(
+      3,
+      "f0a2b38c",
+      "Grace set up Relay's Managers in her own chats, so nothing here needs you yet. Ask me to hand work to a Manager, or to check what the team has in flight.",
+      RELAY_JOINED,
+    ),
+    chiefIntroMessage(
+      2,
+      "f0a2b38b",
+      "This is your chat in Relay. I keep track of the team's work for you here, apart from your own workspace.",
+      RELAY_JOINED,
+    ),
+    chiefIntroMessage(1, "f0a2b38a", "Hi Ada, welcome to Relay.", RELAY_JOINED),
+  ],
+};
 
 const DEMO_STORY: DemoStory = {
   landed: LANDED,
@@ -3566,7 +3649,7 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: ADA.userId,
       authorName: ADA.name,
-      text: "And have an agent find out why the rounding test flakes. No task needed for that.",
+      text: "And have an agent find out why the rounding test flakes.",
       attachments: [],
       threadRoot: null,
       broadcast: false,
@@ -4246,6 +4329,12 @@ function stagedTranscripts(
       [FIXTURE_DONE_WORKER_CALL]: { rows: DONE_WORKER_TRANSCRIPT },
     },
     ...Object.fromEntries(
+      [...RELEASE_TRANSCRIPTS].map(([agentId, rows]) => [
+        agentId,
+        { ...held[agentId], [OWN_TRANSCRIPT]: { rows } },
+      ]),
+    ),
+    ...Object.fromEntries(
       [...ENDED_TRANSCRIPTS].map(([agentId, rows]) => [
         agentId,
         { ...held[agentId], [OWN_TRANSCRIPT]: { rows } },
@@ -4897,9 +4986,19 @@ function demoOpenedAppState(state: AppStateSnapshot): AppStateSnapshot {
     return [[agentId, { rows: demoManagerOpening(DEMO_STORY, speaker, opening) }] as const];
   });
 
+  const relay =
+    (chats[AGENT.RELAY_CHIEF_OF_STAFF]?.rows?.messages.length ?? 0) > 0
+      ? []
+      : [[AGENT.RELAY_CHIEF_OF_STAFF, { rows: RELAY_CHIEF_OF_STAFF_CHAT }] as const];
+
+  const documents = state[LIVE_READ.HELD_TASK];
+
   const laid = {
     ...state,
-    [LIVE_READ.MANAGER_CHAT]: { ...chats, ...Object.fromEntries(opened) },
+    [LIVE_READ.MANAGER_CHAT]: { ...chats, ...Object.fromEntries([...opened, ...relay]) },
+    [LIVE_READ.HELD_TASK]: Object.fromEntries(
+      Object.entries(documents).map(([taskId, held]) => [taskId, demoFacedDocument(held)]),
+    ),
   };
 
   DEMO_OPENED.set(state, laid);
@@ -4997,6 +5096,10 @@ const DEMO_FACES: ReadonlyMap<string, ManagerFace> = new Map([
     { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE, emoji: "🧭" },
   ],
   [
+    AGENT.RELAY_CHIEF_OF_STAFF,
+    { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE, emoji: "🧭" },
+  ],
+  [
     AGENT.MANAGER,
     { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.PURPLE, emoji: "🚀" },
   ],
@@ -5036,11 +5139,25 @@ function demoManaged(task: TaskSummary): TaskSummary {
         };
   }
 
+  return demoFacedManager(task);
+}
+
+function demoFacedManager<Held extends Pick<TaskSummary, "manager">>(task: Held): Held {
   const face = task.manager === undefined ? undefined : DEMO_FACES.get(task.manager.agentId);
 
   return task.manager === undefined || face === undefined
     ? task
     : { ...task, manager: { ...task.manager, face } };
+}
+
+function demoFacedDocument<Held extends AppStateSnapshot[typeof LIVE_READ.HELD_TASK][string]>(
+  held: Held,
+): Held {
+  const rows = held.rows;
+
+  if (rows === undefined || !("task" in rows)) return held;
+
+  return { ...held, rows: { ...rows, task: demoFacedManager(rows.task) } };
 }
 
 export function demoRunTasksView(list: ListedTasksView, now: number): ListedTasksView {
@@ -5066,13 +5183,21 @@ export function demoRunTasksView(list: ListedTasksView, now: number): ListedTask
     ...(list.taskAgents === undefined
       ? undefined
       : {
-          taskAgents: list.taskAgents.flatMap((agent) => {
-            if (DEMO_LEFT_OUT.has(agent.id)) return [];
+          taskAgents: [
+            ...list.taskAgents.flatMap((agent) => {
+              if (DEMO_LEFT_OUT.has(agent.id)) return [];
 
-            if (!DEMO_RUN_AGENTS.has(agent.id)) return [demoFaced(agent)];
+              if (!DEMO_RUN_AGENTS.has(agent.id)) return [demoFaced(agent)];
 
-            return shows ? [demoRunListed(agent, moment)] : [];
-          }),
+              return shows ? [demoRunListed(agent, moment)] : [];
+            }),
+            demoFaced({
+              ...RELAY_CHIEF_OF_STAFF,
+              workspaceId: DEMO_TEAM_WORKSPACE_ID,
+              repository: null,
+              settledAt: RELAY_CHIEF_OF_STAFF.createdAt,
+            }),
+          ],
         }),
     ...(list.taskPullRequests === undefined
       ? undefined
@@ -6399,6 +6524,7 @@ function stagedAgents(): readonly AgentSummary[] {
     ...AGENTS.values(),
     MANAGER,
     CHIEF_OF_STAFF,
+    RELAY_CHIEF_OF_STAFF,
     ...PLACED_MANAGERS,
     DESCRIPTION_AGENT,
     STEERED_AGENT,

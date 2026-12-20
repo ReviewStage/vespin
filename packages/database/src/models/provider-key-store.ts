@@ -61,6 +61,7 @@ const SealedRowSchema = Schema.Struct({
   usageHeardAt: Schema.NullOr(InstantColumnSchema),
   usageAskedAt: Schema.NullOr(InstantColumnSchema),
   resetCredits: Schema.NullOr(ResetCreditsSchema),
+  stopAtPercent: Schema.NullOr(Schema.Int),
   position: Schema.Int,
   label: Schema.NullOr(Schema.String),
   accountEmail: Schema.NullOr(Schema.String),
@@ -101,6 +102,7 @@ const ROW_COLUMNS = {
   usageHeardAt: accountProviderKey.usageHeardAt,
   usageAskedAt: accountProviderKey.usageAskedAt,
   resetCredits: accountProviderKey.resetCredits,
+  stopAtPercent: accountProviderKey.stopAtPercent,
   position: accountProviderKey.position,
   label: accountProviderKey.label,
   accountEmail: accountProviderKey.accountEmail,
@@ -549,6 +551,29 @@ const updateLabel = SqlSchema.void({
     ),
 });
 
+const updateStopAt = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    subscriptionId: Schema.String,
+    stopAtPercent: Schema.NullOr(Schema.Int),
+  }),
+  Result: IdSchema,
+  execute: (write) =>
+    Database.use((db) =>
+      db
+        .update(accountProviderKey)
+        .set({ stopAtPercent: write.stopAtPercent })
+        .where(
+          and(
+            eq(accountProviderKey.userId, write.userId),
+            eq(accountProviderKey.id, write.subscriptionId),
+            ne(accountProviderKey.kind, PROVIDER_KEY_KIND.API_KEY),
+          ),
+        )
+        .returning({ id: accountProviderKey.id }),
+    ),
+});
+
 const updatePosition = SqlSchema.void({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String, position: Schema.Int }),
   execute: (write) =>
@@ -757,6 +782,17 @@ export function setSubscriptionLabel(
   label: string | null,
 ): TaskStoreEffect<void> {
   return updateLabel({ userId, provider, kind, subscriptionId, label });
+}
+
+export function setSubscriptionStopAt(
+  userId: string,
+  subscriptionId: string,
+  stopAtPercent: number | null,
+): TaskStoreEffect<boolean> {
+  return Effect.map(
+    updateStopAt({ userId, subscriptionId, stopAtPercent }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function reorderSubscriptions(

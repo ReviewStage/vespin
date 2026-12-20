@@ -1,14 +1,17 @@
+import type { AgentChatSendParams } from "@repo/features/agent-view";
 import { SITE_DOWNLOAD_PATH } from "@repo/features/desktop-download";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { INTEGRATION_STATUS, type IntegrationStatus } from "@repo/features/integration-wire";
 import { LINK_ORIGIN, PANEL_PATH } from "@repo/features/link-home";
 import {
   MANAGER_CHAT_AUTHOR,
+  type ManagerChatAttachment,
   type ManagerChatEditPress,
   type ManagerChatLiveMessage,
   type ManagerChatPinPress,
   type ManagerChatReactionPress,
   type ManagerChatThreadSummary,
+  sendingChatAttachments,
   withEditPress,
   withPinPress,
   withReactionPress,
@@ -113,6 +116,7 @@ interface DemoExchange {
   readonly agentId: string;
   readonly clientKey: string;
   readonly text: string;
+  readonly attachments: readonly ManagerChatAttachment[];
   readonly threadRoot: string | null;
   readonly sentAt: number;
   readonly replied: boolean;
@@ -125,6 +129,7 @@ export function demoChatSent(
     readonly agentId: string;
     readonly clientKey: string;
     readonly text: string;
+    readonly attachments?: AgentChatSendParams["attachments"];
     readonly threadRoot?: string;
   },
   at: number,
@@ -137,6 +142,7 @@ export function demoChatSent(
       agentId: sent.agentId,
       clientKey: sent.clientKey,
       text: sent.text,
+      attachments: sendingChatAttachments(sent.attachments),
       threadRoot: sent.threadRoot ?? null,
       sentAt: at,
       replied: false,
@@ -230,7 +236,10 @@ function message(
   line: { readonly id: string; readonly seq: number; readonly at: number } & Pick<
     DemoLine,
     "by" | "text"
-  > & { readonly threadRoot: string | null },
+  > & {
+      readonly threadRoot: string | null;
+      readonly attachments?: readonly ManagerChatAttachment[];
+    },
 ): ManagerChatLiveMessage {
   const byPerson = line.by === MANAGER_CHAT_AUTHOR.PERSON;
 
@@ -242,7 +251,7 @@ function message(
     authorUserId: byPerson ? person.userId : null,
     authorName: byPerson ? person.name : speaker.name,
     text: line.text,
-    attachments: [],
+    attachments: line.attachments ?? [],
     threadRoot: line.threadRoot,
     broadcast: false,
     turnId: null,
@@ -258,6 +267,7 @@ interface ChatLine {
   readonly by: DemoLine["by"];
   readonly text: string;
   readonly threadRoot: string | null;
+  readonly attachments?: readonly ManagerChatAttachment[];
 }
 
 function replyOf(story: DemoStory, speaker: DemoSpeaker, exchange: DemoExchange): string {
@@ -281,6 +291,7 @@ function exchangeLines(
     by: MANAGER_CHAT_AUTHOR.PERSON,
     text: exchange.text,
     threadRoot: exchange.threadRoot,
+    attachments: exchange.attachments,
   };
 
   if (!exchange.replied) return [sent];

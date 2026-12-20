@@ -148,6 +148,38 @@ export function usePlacesStanding(): boolean {
   return useSyncExternalStore(subscribePlaces, readPlacesStanding);
 }
 
+let sheetCovers = false;
+
+const sheetCoverListeners = new Set<() => void>();
+
+function subscribeSheetCovers(listener: () => void): () => void {
+  sheetCoverListeners.add(listener);
+
+  return () => sheetCoverListeners.delete(listener);
+}
+
+function readSheetCovers(): boolean {
+  return sheetCovers;
+}
+
+function standSheetCovers(covered: boolean): void {
+  sheetCovers = covered;
+
+  for (const listener of sheetCoverListeners) listener();
+}
+
+export function useHoldSheetCovers(covered: boolean): void {
+  useEffect(() => {
+    standSheetCovers(covered);
+
+    return () => standSheetCovers(false);
+  }, [covered]);
+}
+
+export function useSheetCovers(): boolean {
+  return useSyncExternalStore(subscribeSheetCovers, readSheetCovers);
+}
+
 export function showPickedPage(): void {
   if (!APP_SIDEBAR || sidebarBeside()) return;
 

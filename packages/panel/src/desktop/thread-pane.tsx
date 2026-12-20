@@ -71,7 +71,6 @@ export function ThreadPane({
       active={findable}
       subject={{ task: "", tab }}
     >
-      {doneKey}
       <PaneBar
         size={PANE_BAR_SIZE.HEAD}
         start={
@@ -102,6 +101,7 @@ export function ThreadPane({
         }
       />
       {children}
+      {doneKey}
     </FindScope>
   );
 }

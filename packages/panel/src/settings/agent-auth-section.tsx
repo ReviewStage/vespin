@@ -20,9 +20,11 @@ import {
   planDownWords,
   planFixAddsKey,
   planProblemWords,
+  planStopWords,
   plansOf,
   signInFix,
   planStanding as standing,
+  stopAtLabel,
   tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
@@ -36,6 +38,7 @@ import {
   KEY_REJECTION_STAGE,
   type KeyRejectionStage,
   type PastedKeyKind,
+  PLAN_STOP_AT,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
@@ -98,6 +101,7 @@ import {
   SettingsRowUsage,
   SettingsSection,
   SettingsSectionsSkeleton,
+  STATUS_TONE,
   Stack,
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_TYPE,
@@ -115,13 +119,13 @@ import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Option } from "effect";
+import { Option, Struct } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
-import { ActionMenu, type MenuAction, type MenuSubmenu } from "../desktop/action-menu.js";
+import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure, refusalCause, refusedShown } from "../failure-report.js";
 import { providerKeysQuery, providerKeysRetryMutation } from "../live-reads.js";
@@ -129,7 +133,7 @@ import { type PlanUsageMeters, planUsageMeters } from "../plan-usage.js";
 import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
-import { useWorkingToast } from "../toast.js";
+import { type ToastNotice, useToast, useWorkingToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
@@ -248,7 +252,15 @@ function planLine(provider: PlanProvider, plan: SubscriptionKeySummary, now: num
     };
   }
 
-  if (standing(plan)) return usage === undefined ? { ok: true } : { ok: true, usage };
+  if (standing(plan)) {
+    const words = planStopWords(plan, now);
+
+    return {
+      ok: true,
+      ...(words === undefined ? undefined : { words }),
+      ...(usage === undefined ? undefined : { usage }),
+    };
+  }
 
   return { words: planDownWords(provider, plan), ok: false };
 }
@@ -314,7 +326,7 @@ function CredentialMenu({
   door,
 }: {
   thing: string;
-  groups: readonly (readonly (MenuAction | MenuSubmenu)[])[];
+  groups: readonly (readonly MenuEntry[])[];
   door: React.RefObject<HTMLButtonElement | null>;
 }): React.JSX.Element {
   const menu = useMenu(true);
@@ -1005,6 +1017,7 @@ function planFixWords(provider: PlanProvider, plan: SubscriptionKeySummary): str
 }
 
 interface PlanActs {
+  readonly stops: boolean;
   readonly refreshed: boolean;
   readonly renamed: boolean;
   readonly replace: string | undefined;
@@ -1013,18 +1026,21 @@ interface PlanActs {
 
 const PLAN_ACTS = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
+    stops: true,
     refreshed: true,
     renamed: true,
     replace: WORDS.REPLACE_TOKEN,
     chatGpt: false,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
+    stops: false,
     refreshed: true,
     renamed: false,
     replace: undefined,
     chatGpt: true,
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    stops: false,
     refreshed: false,
     renamed: true,
     replace: WORDS.RECONNECT,
@@ -1088,6 +1104,66 @@ function PlanSteps({
   }
 }
 
+function stopAtFailed(cause: unknown): ToastNotice {
+  return {
+    words: WORDS.STOP_AT_FAILED,
+    replayUnmasked: true,
+    tone: STATUS_TONE.DANGER,
+    failure: { surface: FAILURE_SURFACE.ACT, act: ACT_KIND.SUBSCRIPTION_STOP_AT, cause },
+  };
+}
+
+interface StopAt {
+  readonly shown: SubscriptionKeySummary;
+  readonly entry: MenuEntry;
+}
+
+function useStopAt(plan: SubscriptionKeySummary): StopAt {
+  const stopping = useMutation(actMutation(ACT_KIND.SUBSCRIPTION_STOP_AT));
+  const toast = useToast();
+  const sent = stopping.isPending ? stopping.variables.stopAtPercent : undefined;
+
+  const shown: SubscriptionKeySummary =
+    sent === undefined
+      ? plan
+      : sent === null
+        ? Struct.omit(plan, ["stopAtPercent"])
+        : { ...plan, stopAtPercent: sent };
+
+  const stopAt = (stopAtPercent: number | null) => {
+    void stopping.mutateAsync({ subscriptionId: plan.id, stopAtPercent }).then(
+      (answer) => {
+        if ("failure" in answer) toast(stopAtFailed(answer));
+      },
+      (cause: unknown) => toast(stopAtFailed(cause)),
+    );
+  };
+
+  const percents = [...new Set([...PLAN_STOP_AT.CHOICES, shown.stopAtPercent ?? []].flat())];
+
+  const entry = {
+    label: WORDS.STOP_AT,
+    items: [
+      {
+        label: WORDS.STOP_AT_LIMIT,
+        checked: shown.stopAtPercent === undefined,
+        disabled: stopping.isPending,
+        onSelect: () => stopAt(null),
+      },
+      ...percents
+        .toSorted((a, b) => b - a)
+        .map((percent) => ({
+          label: stopAtLabel(percent),
+          checked: shown.stopAtPercent === percent,
+          disabled: stopping.isPending,
+          onSelect: () => stopAt(percent),
+        })),
+    ],
+  };
+
+  return { shown, entry };
+}
+
 function renameIn(rename: InlineRename, onClose: () => void): void {
   onClose();
   rename.begin();
@@ -1120,7 +1196,8 @@ function PlanRow({
   const acts = PLAN_ACTS[provider];
   const removal = usePlanRemoval(provider, plan, onUnconfirmed);
   const door = useRef<HTMLButtonElement | null>(null);
-  const line = planLine(provider, plan, Date.now());
+  const stop = useStopAt(plan);
+  const line = planLine(provider, stop.shown, Date.now());
   const offer = useResetCreditOffer(acts.chatGpt ? plan : undefined);
   const rename = useInlineRename(plan.id, renames);
   const openLink = useOpenLink();
@@ -1136,11 +1213,12 @@ function PlanRow({
     );
   };
 
-  const own = [
+  const own: MenuEntry[] = [
     ...(acts.refreshed
       ? [{ label: WORDS.REFRESH_USAGE, disabled: refresh.isPending, onSelect: refreshUsage }]
       : []),
     ...(acts.renamed ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }] : []),
+    ...(acts.stops ? [stop.entry] : []),
     ...(acts.replace === undefined
       ? []
       : [{ label: acts.replace, onSelect: () => onOpen(STEPS.REPLACE) }]),
@@ -1487,7 +1565,7 @@ function FoldedMenu({
 
   const [only] = credentials;
 
-  const removal: MenuAction | MenuSubmenu | undefined = sending
+  const removal: MenuEntry | undefined = sending
     ? undefined
     : credentials.length === 1 && only !== undefined
       ? {

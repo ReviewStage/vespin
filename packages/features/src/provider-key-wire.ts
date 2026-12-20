@@ -117,6 +117,50 @@ export function planLimitResetsAt(plan: WrittenPlanStatus, now: number): number 
   return LIMITABLE.has(plan.status) ? limitedUntil(plan, now) : undefined;
 }
 
+export const PLAN_STOP_AT = {
+  MIN_PERCENT: 1,
+  MAX_PERCENT: 99,
+  CHOICES: [50, 60, 70, 80, 90],
+} as const;
+
+export interface StoppablePlan extends WrittenPlanStatus {
+  readonly stopAtPercent?: number | null | undefined;
+}
+
+function cappedWindows(plan: StoppablePlan, now: number): readonly PlanWindowReading[] {
+  const stopAt = plan.stopAtPercent;
+
+  if (stopAt === null || stopAt === undefined || !LIMITABLE.has(plan.status)) return [];
+
+  return (plan.usageWindows ?? []).filter(
+    (window) =>
+      window.model === undefined &&
+      window.usedPercent >= stopAt &&
+      (window.resetsAt === undefined || window.resetsAt > now),
+  );
+}
+
+export function planStopped(plan: StoppablePlan, now: number): boolean {
+  return cappedWindows(plan, now).length > 0;
+}
+
+export function planStoppedUntil(plan: StoppablePlan, now: number): number | undefined {
+  const ends = cappedWindows(plan, now).map((window) => window.resetsAt);
+
+  if (ends.length === 0 || ends.includes(undefined)) return undefined;
+
+  return Math.max(...ends.filter((at) => at !== undefined));
+}
+
+export function planRoomResetsAt(plan: StoppablePlan, now: number): number | undefined {
+  const stoppedUntil = planStoppedUntil(plan, now);
+
+  if (stoppedUntil === undefined && planStopped(plan, now)) return undefined;
+  const ends = [planLimitResetsAt(plan, now), stoppedUntil].filter((at) => at !== undefined);
+
+  return ends.length === 0 ? undefined : Math.max(...ends);
+}
+
 export const FAST_ACCESS = {
   ENABLED: "enabled",
   NOT_ENABLED: "not_enabled",
@@ -217,6 +261,7 @@ const subscriptionKeySummarySchema = EffectSchema.Struct({
   label: EffectSchema.optionalKey(EffectSchema.String),
   email: EffectSchema.optionalKey(EffectSchema.String),
   forAgents: EffectSchema.optionalKey(EffectSchema.Boolean),
+  stopAtPercent: EffectSchema.optionalKey(countedNumber),
   usage: EffectSchema.optionalKey(planUsageSchema),
   usageWindows: EffectSchema.optionalKey(EffectSchema.Array(planUsageSchema)),
   usageHeardAt: EffectSchema.optionalKey(countedNumber),
@@ -589,6 +634,18 @@ export const providerKeyResetCreditRequestSchema = EffectSchema.Struct({
 
 export const planUsageRefreshRequestSchema = EffectSchema.Struct({
   subscriptionId: subscriptionIdSchema,
+});
+
+export const subscriptionStopAtRequestSchema = EffectSchema.Struct({
+  subscriptionId: subscriptionIdSchema,
+  stopAtPercent: EffectSchema.NullOr(
+    EffectSchema.Int.check(
+      EffectSchema.isBetween({
+        minimum: PLAN_STOP_AT.MIN_PERCENT,
+        maximum: PLAN_STOP_AT.MAX_PERCENT,
+      }),
+    ),
+  ),
 });
 
 export const subscriptionLabelRequestSchema = EffectSchema.Struct({

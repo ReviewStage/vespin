@@ -9,8 +9,9 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack } from "expo-router";
-import type { ReactElement } from "react";
+import { Stack, useIsFocused } from "expo-router";
+import { type ReactElement, useCallback, useState } from "react";
+import { StyleSheet, View } from "react-native";
 import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
@@ -39,7 +40,7 @@ import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
-import { useHoldPlacesStanding } from "../../split-columns.js";
+import { useHoldPlacesStanding, useHoldSheetCovers } from "../../split-columns.js";
 import { deduplicatePushRouter } from "../../stack-router.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
@@ -69,17 +70,44 @@ const SHEET_ROUTE = {
 
 const LIFTED_SHEETS: ReadonlySet<string> = new Set(Object.values(SHEET_ROUTE));
 
-function screenLayout({
-  route,
-  options,
+const TABS_ROUTE = "(tabs)";
+
+const styles = StyleSheet.create({
+  behindSheets: { flex: 1 },
+});
+
+function BehindSheets({
+  asking,
   children,
 }: {
+  readonly asking: boolean;
+  readonly children: ReactElement;
+}): ReactElement {
+  const inFront = useIsFocused();
+  const covered = asking || !inFront;
+  useHoldSheetCovers(covered);
+
+  return (
+    <View style={styles.behindSheets} collapsable={false} accessibilityElementsHidden={covered}>
+      {children}
+    </View>
+  );
+}
+
+type ScreenLayoutProps = {
   readonly route: { readonly name: string };
   readonly options: {
     readonly sheetAllowedDetents?: unknown;
   };
   readonly children: ReactElement;
-}): ReactElement {
+};
+
+function screenLayout(
+  { route, options, children }: ScreenLayoutProps,
+  asking: boolean,
+): ReactElement {
+  if (route.name === TABS_ROUTE) return <BehindSheets asking={asking}>{children}</BehindSheets>;
+
   const lifted = LIFTED_SHEETS.has(route.name) && options.sheetAllowedDetents === undefined;
 
   return lifted ? <ElevatedGround>{children}</ElevatedGround> : children;
@@ -140,6 +168,13 @@ export default function GuardedScreens() {
   });
 
   const app = signedIn && !updateNeeded;
+  const [asking, setAsking] = useState(false);
+
+  const layoutScreen = useCallback(
+    (props: ScreenLayoutProps) => screenLayout(props, asking),
+    [asking],
+  );
+
   const gate = useSetupGate(app);
   const tabsStand = app && gate === SETUP_GATE.NONE;
   useHoldPlacesStanding(
@@ -164,7 +199,7 @@ export default function GuardedScreens() {
       <MenuCommands signedIn={signedIn && !updateNeeded} />
       <ShareSheetSnapshot />
       <SpotlightIndex signedIn={signedIn} />
-      <MachineAsks signedIn={signedIn && !updateNeeded} />
+      <MachineAsks signedIn={app} onShown={setAsking} />
       <Stack
         UNSTABLE_router={deduplicatePushRouter}
         screenOptions={{
@@ -173,11 +208,11 @@ export default function GuardedScreens() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           headerShadowVisible: false,
         }}
-        screenLayout={screenLayout}
+        screenLayout={layoutScreen}
       >
         <Stack.Protected guard={tabsStand}>
           <Stack.Screen name="index" />
-          <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
+          <Stack.Screen name={TABS_ROUTE} options={{ animation: "none" }} />
           <Stack.Screen
             name={SHEET_ROUTE.SETTINGS}
             options={{ presentation: sheetPresentation, title: "Settings" }}

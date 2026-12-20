@@ -75,9 +75,9 @@ function ItemTitle({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function ItemDescription({ className, ...props }: React.ComponentProps<"p">) {
+function ItemDescription({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <p
+    <div
       data-slot="item-description"
       className={cn(
         "ui-settings-row-description m-0 font-sans text-caption font-caption text-muted-foreground wrap-anywhere",
