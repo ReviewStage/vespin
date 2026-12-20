@@ -99,3 +99,23 @@ test("a recording leaves the attributes it lays out by, a link's address only wh
   assert.equal(masked("id", "glyph", document.createElement("div")), "*****");
   assert.equal(masked("id", "root", document.createElement("div")), "root");
 });
+
+test("a recording shows a field's placeholder where the words around the field show, and masks it where they are private", async () => {
+  const masked = await mask();
+  document.body.innerHTML = `
+    <label>Search <input placeholder="Search tabs"></label>
+    <div><textarea placeholder="Tell us more"></textarea></div>
+    <div><div contenteditable="true"><p class="is-empty" data-placeholder="Write the description"></p></div></div>
+    <span class="contents replay-private"><input placeholder="saved key 4f2a"></span>
+    <span class="contents" data-replay-mask=""><textarea placeholder="Ask Ada"></textarea></span>
+  `;
+
+  const [search, mine, line, secret, draft] = [...document.querySelectorAll("input, textarea, p")];
+
+  expect(masked("placeholder", "Search tabs", search)).toBe("Search tabs");
+  expect(masked("placeholder", "Tell us more", mine)).toBe("Tell us more");
+  expect(masked("data-placeholder", "Write the description", line)).toBe("Write the description");
+  expect(masked("placeholder", "saved key 4f2a", secret)).toBe("**************");
+  expect(masked("placeholder", "Ask Ada", draft)).toBe("*******");
+  expect(masked("value", "hunter2", search)).toBe("*******");
+});
