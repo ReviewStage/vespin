@@ -4,6 +4,7 @@ import { Schema as EffectSchema } from "effect";
 import {
   accountAccessAnswerSchema,
   accountPreferencesAnswerSchema,
+  accountPreferencesReadSchema,
   accountPreferencesWriteSchema,
 } from "../account-wire.js";
 import {
@@ -98,9 +99,12 @@ const GEMINI_PLAN_LOGIN_BODY_BYTES = 4_096 * 6 + 1_024;
 
 export const accountContract = {
   preferences: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.ACCOUNT_PREFERENCES }))
+    .input(accountPreferencesReadSchema)
     .output(EffectSchema.flip(accountPreferencesAnswerSchema)),
   writePreferences: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.ACCOUNT_PREFERENCES }))
     .input(accountPreferencesWriteSchema)
     .output(EffectSchema.flip(accountPreferencesAnswerSchema)),

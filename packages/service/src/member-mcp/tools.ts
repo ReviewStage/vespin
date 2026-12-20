@@ -16,6 +16,7 @@ import {
 } from "@repo/database/models/description-comments";
 import { listRevisions, readRevision } from "@repo/database/models/description-revisions";
 import { githubConnection } from "@repo/database/models/github-connection-store";
+import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { listTaskSections } from "@repo/database/models/task-section-store";
@@ -1198,13 +1199,21 @@ const MEMBER_LIST_MODELS_TOOL = memberMcpTool({
     "whether it is still offered; and chaptersProviders, " +
     "the providers whose API key the member saved, which " +
     `${MEMBER_MCP_TOOL.GENERATE_PULL_REQUEST_CHAPTERS} may run on, none where they saved none. ` +
-    "The models are the member's own, the same in every workspace.",
+    "The models are those of the member's most recently active workspace.",
   input: NoInputSchema,
   annotations: READ_ONLY,
   run: () =>
     Effect.flatMap(AdmittedMember, (member) =>
       Effect.gen(function* () {
-        const listed = yield* runListMemberModels(member.userId);
+        const home = yield* Effect.result(
+          homeWorkspaceOf(member.userId).pipe(Effect.tapError(logStoreFailureAmong)),
+        );
+
+        if (Result.isFailure(home) || home.success === undefined) {
+          return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
+        }
+
+        const listed = yield* runListMemberModels(member.userId, home.success);
 
         if (listed.status !== ACTION_RESULT_STATUS.ACCEPTED) return listed;
         const providers = yield* Effect.result(chaptersProvidersFor(member.userId));
@@ -1348,14 +1357,24 @@ const UPDATE_PREFERENCES_TOOL = memberMcpTool({
     "Change the member's own preferences, as their Settings would: the default model and " +
     "effort their coding agents start on where a start names neither, and its context window, " +
     `as ${MEMBER_MCP_TOOL.LIST_MODELS} lists them: a model it lists contextWindows for takes ` +
-    "one of them, and a model it lists none for takes none. The default is the member's own, " +
-    "the same in every workspace, and agents already started keep the model they run on.",
+    "one of them, and a model it lists none for takes none. The default is set in the member's " +
+    "most recently active workspace, and agents already started keep the model they run on.",
   input: UpdatePreferencesInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: (agent) =>
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
-      const choices = yield* Effect.result(accountModelChoices(member.userId));
+
+      const home = yield* Effect.result(
+        homeWorkspaceOf(member.userId).pipe(Effect.tapError(logStoreFailureAmong)),
+      );
+
+      if (Result.isFailure(home) || home.success === undefined) {
+        return agentToolRejected(UPDATE_PREFERENCES_REFUSAL.UNAVAILABLE);
+      }
+
+      const workspaceId = home.success;
+      const choices = yield* Effect.result(accountModelChoices(member.userId, workspaceId));
 
       if (Result.isFailure(choices)) {
         return agentToolRejected(UPDATE_PREFERENCES_REFUSAL.UNAVAILABLE);
@@ -1365,7 +1384,10 @@ const UPDATE_PREFERENCES_TOOL = memberMcpTool({
 
       if (windowRefusal !== undefined) return agentToolRejected(windowRefusal);
 
-      return yield* writeOwnPreferences(accountProcedureSeams(), member.userId, { agent }).pipe(
+      return yield* writeOwnPreferences(accountProcedureSeams(), member.userId, {
+        workspaceId,
+        agent,
+      }).pipe(
         Effect.map((written) => ({
           status: ACTION_RESULT_STATUS.ACCEPTED,
           default: written.agent,

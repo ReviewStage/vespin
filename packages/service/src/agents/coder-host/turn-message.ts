@@ -1,5 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readAccountPreferences } from "@repo/database/models/account-store";
+import { readMemberPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import {
   type Agent,
@@ -183,7 +183,7 @@ const memoriesOf = (agent: Agent, words: string) =>
 const workingStyleOf = (agent: Agent, handed: TurnHanded) =>
   Effect.gen(function* () {
     if (handed.toldPrompt === true) return { style: undefined, text: undefined };
-    const preferences = yield* readAccountPreferences(agent.userId);
+    const preferences = yield* readMemberPreferences(agent.userId, agent.organizationId);
     const style = workingStyleFrom(preferences?.preferences.workingStyle);
 
     if (handed.workingStyle === style) return { style, text: undefined };

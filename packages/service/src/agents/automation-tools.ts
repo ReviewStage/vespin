@@ -764,12 +764,13 @@ function namedChoice(asked: {
 
 const choiceRefused = (
   userId: string,
+  workspaceId: string,
   choice: ModelChoice | undefined,
   lead: string,
 ): Effect.Effect<string | undefined, never, DatabaseServices | ModelCatalog> =>
   choice === undefined
     ? Effect.succeed(undefined)
-    : acceptedAgentChoice(userId, choice).pipe(
+    : acceptedAgentChoice(userId, workspaceId, choice).pipe(
         Effect.as(undefined),
         Effect.catchTag("ModelChoiceRefused", (refused) =>
           Effect.succeed(modelChoiceRefusalWords(choice, refused, lead)),
@@ -976,7 +977,7 @@ const automationPlanned = Effect.fnUntraced(function* (
 
   if (integration !== undefined) return Result.fail(integration);
   const choice = namedChoice(made) ?? undefined;
-  const model = yield* choiceRefused(userId, choice, "Not made");
+  const model = yield* choiceRefused(userId, workspaceId, choice, "Not made");
 
   if (model !== undefined) return Result.fail(model);
 
@@ -1209,7 +1210,7 @@ function runUpdateAutomation(
         if (integration !== undefined) return agentToolRejected(integration);
       }
 
-      const model = yield* choiceRefused(userId, choice, "Not changed");
+      const model = yield* choiceRefused(userId, workspace.value, choice, "Not changed");
 
       if (model !== undefined) return agentToolRejected(model);
 

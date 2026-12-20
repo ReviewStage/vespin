@@ -3432,7 +3432,9 @@ export function runUpdateAgent(
         return agentToolRejected(UPDATE_AGENT_REFUSAL.NOT_A_MANAGER);
       }
 
-      const choices = yield* Effect.result(accountModelChoices(callerUserId(caller), true));
+      const choices = yield* Effect.result(
+        accountModelChoices(callerUserId(caller), found.value.agent.organizationId, true),
+      );
 
       if (Result.isFailure(choices)) return agentToolRejected(UPDATE_AGENT_REFUSAL.UNAVAILABLE);
       const { offered } = choices.success;
@@ -3645,9 +3647,14 @@ const contextWindowsListed = (windows: ContextWindows | undefined) =>
         },
       ];
 
-const modelsListed = (userId: string, route: NativeRoute | undefined, persistent = false) =>
+const modelsListed = (
+  userId: string,
+  workspaceId: string,
+  route: NativeRoute | undefined,
+  persistent = false,
+) =>
   Effect.gen(function* () {
-    const read = yield* Effect.result(accountModelPayers(userId, persistent));
+    const read = yield* Effect.result(accountModelPayers(userId, workspaceId, persistent));
 
     if (Result.isFailure(read)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
     const { choices, payers } = read.success;
@@ -3712,15 +3719,16 @@ export function runListModels(
         route = yield* agentRouteOf(found.value.agent);
       }
 
-      return yield* modelsListed(callerUserId(caller), route, true);
+      return yield* modelsListed(callerUserId(caller), callerWorkspaceId(caller), route, true);
     }),
   );
 }
 
 export function runListMemberModels(
   userId: string,
+  workspaceId: string,
 ): Effect.Effect<WireRecord, never, AgentToolServices> {
-  return orStoreRefusal(modelsListed(userId, undefined));
+  return orStoreRefusal(modelsListed(userId, workspaceId, undefined));
 }
 
 interface PageCut {

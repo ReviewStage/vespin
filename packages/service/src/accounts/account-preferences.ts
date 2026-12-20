@@ -1,9 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type {
-  AccountPreferencesRow,
-  AccountPreferencesWrite,
-  AccountPreferencesWritten,
-  AccountSeamEffect,
+import {
+  type AccountPreferencesRow,
+  type AccountPreferencesWrite,
+  type AccountPreferencesWritten,
+  type AccountSeamEffect,
+  accountWideWrite,
 } from "@repo/database/models/account-store";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
@@ -55,16 +56,35 @@ import {
 import { onboardingSurveyAnswered } from "./onboarding-survey-response.js";
 
 export interface AccountPreferenceSeams {
-  readPreferences: (userId: string) => AccountSeamEffect<AccountPreferencesRow | undefined>;
+  readPreferences: (
+    userId: string,
+    workspaceId: string | undefined,
+  ) => AccountSeamEffect<AccountPreferencesRow | undefined>;
+  homeWorkspaceOf: (userId: string) => AccountSeamEffect<string | undefined>;
+  isWorkspaceMember: (userId: string, workspaceId: string) => AccountSeamEffect<boolean>;
   readCreatedAt: (userId: string) => AccountSeamEffect<Date | undefined>;
   accountFastOffer: (
     userId: string,
   ) => Effect.Effect<AccountFastOffer, TaskStoreFailure, DatabaseServices | ModelCatalog>;
   writePreferences: (
     userId: string,
+    workspaceId: string | undefined,
     write: AccountPreferencesWrite,
   ) => AccountSeamEffect<AccountPreferencesWritten>;
 }
+
+export const preferenceWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
+  seams: AccountPreferenceSeams,
+  userId: string,
+  asked: string | undefined,
+) {
+  if (asked === undefined) return yield* hostedStoreOrUnavailable(seams.homeWorkspaceOf(userId));
+  const member = yield* hostedStoreOrUnavailable(seams.isWorkspaceMember(userId, asked));
+
+  if (!member) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return asked;
+});
 
 const ModelChoiceSchema = Schema.Struct({
   model: Schema.String,
@@ -76,12 +96,15 @@ const readModelChoice = readEither(ModelChoiceSchema);
 
 const snapshotAgent = (
   userId: string,
+  workspaceId: string | undefined,
   row: AccountPreferencesRow | undefined,
 ): Effect.Effect<ModelChoice, never, DatabaseServices | ModelCatalog> =>
-  accountModelChoices(userId).pipe(
-    Effect.map((choices) => choices.defaultChoice),
-    Effect.catch(() => Effect.succeed(row?.agent ?? AGENT_DEFAULT_CHOICE)),
-  );
+  workspaceId === undefined
+    ? Effect.succeed(row?.agent ?? AGENT_DEFAULT_CHOICE)
+    : accountModelChoices(userId, workspaceId).pipe(
+        Effect.map((choices) => choices.defaultChoice),
+        Effect.catch(() => Effect.succeed(row?.agent ?? AGENT_DEFAULT_CHOICE)),
+      );
 
 function snapshotAnswer(
   row: AccountPreferencesRow | undefined,
@@ -108,6 +131,7 @@ function snapshotAnswer(
 const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountPreferenceSeams,
   userId: string,
+  workspaceId: string,
   value: UnparsedWireValue,
 ): Effect.fn.Return<ModelChoice, HostedRefusal, ModelCatalog | DatabaseServices> {
   const read = readModelChoice(value);
@@ -117,7 +141,7 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const catalog = yield* (yield* ModelCatalog).read;
 
-  const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId));
+  const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId, workspaceId));
 
   const cursorPicked = providerModelOf(read.success.model)?.provider === MODEL_PROVIDER.CURSOR;
 
@@ -132,7 +156,7 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Result.isFailure(validated)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const accepted = validated.success;
-  const standing = yield* snapshotAgent(userId, row);
+  const standing = yield* snapshotAgent(userId, workspaceId, row);
 
   if (accepted.model === standing.model) return accepted;
   const unconnected = yield* hostedStoreOrUnavailable(unconnectedProviders(userId));
@@ -152,11 +176,13 @@ function sameSurvey(one: OnboardingSurvey | undefined, other: OnboardingSurvey):
 export const readOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountPreferenceSeams,
   userId: string,
+  asked: string | undefined,
 ) {
-  const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId));
+  const workspaceId = yield* preferenceWorkspace(seams, userId, asked);
+  const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId, workspaceId));
   const createdAt = yield* hostedStoreOrUnavailable(seams.readCreatedAt(userId));
 
-  return snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt);
+  return snapshotAnswer(row, yield* snapshotAgent(userId, workspaceId, row), createdAt);
 });
 
 export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -164,6 +190,8 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   input: typeof accountPreferencesWriteSchema.Type,
 ) {
+  const workspaceId = yield* preferenceWorkspace(seams, userId, input.workspaceId);
+
   // SAFETY: Request JSON is untrusted boundary data; each part's reader validates it before use.
   const body = input as Readonly<Record<keyof typeof input, UnparsedWireValue>>;
 
@@ -379,7 +407,8 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (body.agent !== undefined) {
-    write.agent = yield* acceptedAgentChoice(seams, userId, body.agent);
+    if (workspaceId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    write.agent = yield* acceptedAgentChoice(seams, userId, workspaceId, body.agent);
   }
 
   if (body.chaptersModel !== undefined) {
@@ -397,17 +426,23 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     write.experiments = experiments;
   }
 
-  if (Object.keys(write).length === 0) return yield* readOwnPreferences(seams, userId);
+  if (Object.keys(write).length === 0) {
+    return yield* readOwnPreferences(seams, userId, workspaceId);
+  }
+
+  if (workspaceId === undefined && accountWideWrite(write) === undefined) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  }
 
   const answeredBefore =
     write.onboardingSurvey === undefined
       ? undefined
-      : (yield* hostedStoreOrUnavailable(seams.readPreferences(userId)))?.preferences
+      : (yield* hostedStoreOrUnavailable(seams.readPreferences(userId, workspaceId)))?.preferences
           .onboardingSurvey;
 
   const keptBefore = onboardingSurveyFrom(answeredBefore);
 
-  const row = yield* hostedStoreOrUnavailable(seams.writePreferences(userId, write));
+  const row = yield* hostedStoreOrUnavailable(seams.writePreferences(userId, workspaceId, write));
   const answered = onboardingSurveyFrom(write.onboardingSurvey);
   yield* Effect.forEach(
     Object.keys(write).filter(isPreferenceSettingKey),
@@ -434,7 +469,7 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   const createdAt = yield* hostedStoreOrUnavailable(seams.readCreatedAt(userId));
 
   return {
-    ...snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt),
+    ...snapshotAnswer(row, yield* snapshotAgent(userId, workspaceId, row), createdAt),
     txid: row.txid,
   };
 });

@@ -24,6 +24,7 @@
     "./models/turn-asker": "./src/models/turn-asker.js",
     "./models/from-message": "./src/models/from-message.js",
     "./models/account-store": "./src/models/account-store.js",
+    "./models/home-workspace": "./src/models/home-workspace.js",
     "./models/chief-of-staff": "./src/models/chief-of-staff.js",
     "./models/chief-of-staff-rounds": "./src/models/chief-of-staff-rounds.js",
     "./models/account-allowed-commands": "./src/models/account-allowed-commands.js",

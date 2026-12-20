@@ -715,7 +715,10 @@ export function agentsProcedures(
         return { ...changed, permissionModeApplies: PERMISSION_MODE_APPLIES.NEXT_TURN };
       }
 
-      const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body, true));
+      const choice = yield* choiceOrInvalid(
+        acceptedAgentChoice(userId, agent.organizationId, body, true),
+      );
+
       const changed = yield* hostedChange(agentChoiceWritten(userId, agent, choice));
 
       return yield* committedAgent(userId, changed);
