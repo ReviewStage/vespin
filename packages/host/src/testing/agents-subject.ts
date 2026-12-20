@@ -29,7 +29,6 @@ import {
   type AgentPage,
   type AgentQueueChange,
   type AgentSummary,
-  CHANGED_FILE_STATUS,
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
@@ -92,7 +91,6 @@ import { noNetwork } from "@repo/wire/testing";
 import { Duration, Effect, Option, Predicate, Schema, type Scope, type Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
-  type AppAgentTurnChanges,
   type AppManagerChats,
   type AppManagerThreads,
   type AppState,
@@ -175,29 +173,6 @@ const PUBLISHED = {
     changedFiles: 6,
   },
 };
-
-const CHANGES = {
-  pullRequest: {
-    url: "https://github.com/acme/relay/pull/123",
-    files: [
-      {
-        path: "src/invite.ts",
-        previousPath: null,
-        status: CHANGED_FILE_STATUS.MODIFIED,
-        additions: 1,
-        deletions: 1,
-        patch: "@@ -1 +1 @@\n-old\n+new",
-        omitted: null,
-      },
-    ],
-    truncated: false,
-  },
-};
-
-const TURN_CHANGES = {
-  files: CHANGES.pullRequest === null ? [] : CHANGES.pullRequest.files.slice(0, 1),
-  truncated: false,
-} as const;
 
 export const PROVIDER_KEY = "sk-ant-api03-synthetic-0000000000000000wxyz";
 
@@ -968,12 +943,6 @@ function fakeService() {
         asked.push(`pull-request:${agentId}`);
 
         return PUBLISHED;
-      }),
-    turnChanges: (agentId, messageId) =>
-      Effect.sync(() => {
-        asked.push(`turn-changes:${agentId}:${messageId}`);
-
-        return TURN_CHANGES;
       }),
     workspaceTools: () => Effect.die("no Vespin tools read in this suite"),
     setDefaultMachine: () => Effect.die("no default machine set in this suite"),
@@ -1974,9 +1943,6 @@ export function subject(
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
-      turnChanges: (): readonly AppAgentTurnChanges[] =>
-        // SAFETY: the held turn changes are the host's own, told as built.
-        toldLive(LIVE_READ.AGENT_TURN_CHANGES).map((held) => held as AppAgentTurnChanges),
       followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.

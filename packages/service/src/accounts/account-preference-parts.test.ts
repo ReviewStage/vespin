@@ -149,7 +149,7 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
   it.effect("answers the bearer's own account's choices and no other's", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openAccounts;
-      yield* ask(request(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: true } }));
+      yield* ask(request(owner, { experiments: { [EXPERIMENT.TIPS]: true } }));
       assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_GRADUATED);
     }),
   );

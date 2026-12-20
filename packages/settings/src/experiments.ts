@@ -3,7 +3,6 @@ import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
 export const EXPERIMENT = {
-  TURN_CHANGES: "turn-changes",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
   INBOX_PRIORITY_VIEW: "inbox-priority-view",
@@ -84,15 +83,6 @@ export const EXPERIMENTS = [
       "Keep tasks, messages, and transcripts on this device so they open instantly. Applies the next time the app starts.",
     owner: "Charles",
     since: "2026-12-08",
-  },
-  {
-    key: EXPERIMENT.TURN_CHANGES,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Turn changes",
-    detail: "Show the files each turn changed under it, and open them in a tab.",
-    owner: "Dean",
-    since: "2026-11-12",
   },
   {
     key: EXPERIMENT.QUIET_TASK_NUDGES,

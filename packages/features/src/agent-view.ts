@@ -1151,11 +1151,6 @@ export const agentPullRequestParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
 });
 
-export const agentTurnChangesParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  messageId: EffectSchema.NonEmptyString,
-});
-
 export const PULL_REQUEST_PART = {
   PULL_REQUEST: "pullRequest",
   CHECKS: "checks",
@@ -1173,10 +1168,6 @@ const agentPullRequestAnswerViewSchema = answerView(agentPullRequestsContract.pu
 });
 
 export type AgentPullRequestAnswerView = typeof agentPullRequestAnswerViewSchema.Type;
-
-export const agentTurnChangesAnswerViewSchema = answerView(agentsContract.turnChanges);
-
-export type AgentTurnChangesAnswerView = typeof agentTurnChangesAnswerViewSchema.Type;
 
 const agentWorkspaceToolsAnswerViewSchema = answerView(agentsContract.workspaceTools);
 

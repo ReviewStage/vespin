@@ -3,11 +3,7 @@ import {
   type AgentPendingApproval,
   APPROVAL_STATUS_OF_ANSWER,
 } from "@repo/features/agent-approval-wire";
-import {
-  AGENT_CALL_FAILURE,
-  type AgentPullRequestAnswerView,
-  type AgentTurnChangesAnswerView,
-} from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type AgentPullRequestAnswerView } from "@repo/features/agent-view";
 import {
   AGENT_AUTHOR,
   AGENT_BRIEF,
@@ -25,7 +21,6 @@ import {
   DEPLOYMENT_STATE,
   DIFF_SIDE,
   type GitHubPerson,
-  LOCAL_AGENT_REFUSAL,
   MERGE_STATE,
   PULL_REQUEST_STATE,
   REVIEW_DECISION,
@@ -1029,20 +1024,6 @@ const CHANGES = {
   },
 };
 
-const INVITE_CHANGES = CHANGED_FILES.filter((file) => file.path === "src/members/invite.ts");
-
-const TURN_CHANGES: ReadonlyMap<string, AgentTurnChangesAnswerView> = new Map([
-  ["fixture-agent-pending-ask", { failure: AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING }],
-  [
-    "fixture-agent-race-ask",
-    {
-      failure: AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED,
-      localAgentRefusal: LOCAL_AGENT_REFUSAL.MAC_AWAY,
-      refusedDevice: { name: "Studio" },
-    },
-  ],
-]);
-
 const CHAPTERS = {
   pullRequest: {
     number: PULL_REQUEST.number,
@@ -1250,8 +1231,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.PULL_REQUESTS_CHANGES]: () => CHANGES,
   [ACT_KIND.PULL_REQUESTS_EDIT_HISTORY]: ({ subject }) =>
     EDIT_HISTORY.get(subject) ?? { edits: [] },
-  [ACT_KIND.AGENTS_TURN_CHANGES]: ({ messageId }) =>
-    TURN_CHANGES.get(messageId) ?? { files: INVITE_CHANGES, truncated: false },
   [ACT_KIND.AGENTS_VIEWERS]: ({ agentId }) => ({
     agentId,
     viewers: [

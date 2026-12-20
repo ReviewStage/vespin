@@ -93,7 +93,6 @@ const IOS_ROUTE = {
   PERSON: "/tasks/person",
   CHAT_THREAD: "thread",
   WORKER: "worker",
-  TURN: "turn",
   AUTOMATION: "/automations",
   AUTOMATION_RUNS: "runs",
   DRAFTS: "/drafts",
@@ -464,8 +463,7 @@ export function iosRouteHidesTabs(pathname: string): boolean {
     second === undefined ||
     second === IOS_ROUTE.PULL_REQUEST ||
     second === IOS_ROUTE.CHAT_THREAD ||
-    second === IOS_ROUTE.WORKER ||
-    second === IOS_ROUTE.TURN
+    second === IOS_ROUTE.WORKER
   );
 }
 

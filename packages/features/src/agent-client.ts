@@ -61,7 +61,6 @@ import {
   type AgentRemindThreadView,
   type AgentRunActionAnswerView,
   type AgentRunActionStopAnswerView,
-  type AgentTurnChangesAnswerView,
   type AgentWarmAnswerView,
   type AgentWorkspaceListParams,
   type AgentWorkspaceToolsAnswerView,
@@ -1765,17 +1764,6 @@ export class HostedAgentClient {
         as: AGENT_NOT_FOUND_RENAMES,
       }),
       unansweredBare,
-    );
-  }
-
-  turnChanges(
-    agentId: string,
-    messageId: string,
-  ): Effect.Effect<AgentTurnChangesAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(
-      this.#hosted.agents.turnChanges,
-      { id: agentId, messageId },
-      { deadline: HOSTED_DEADLINE.TURN_CHANGES },
     );
   }
 

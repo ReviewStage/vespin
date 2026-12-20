@@ -109,7 +109,7 @@ import {
   type PortActPayload,
   type PortActResult,
 } from "@repo/host/contract";
-import { computerUseAppsStored, EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
+import { computerUseAppsStored, HOST_CAPABILITY } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
@@ -210,10 +210,6 @@ let stagedSlackManagers: readonly SlackManagerAppRow[] = [
     state: SLACK_MANAGER_APP_ROW_STATE.NONE,
   },
 ];
-
-const STAGED_EXPERIMENTS = {
-  [EXPERIMENT.TURN_CHANGES]: true,
-} as const;
 
 const FIXTURE_HOST = {
   ONLINE: "7d3c2a10-0000-4000-8000-000000000001",
@@ -2022,7 +2018,6 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
   const held = {
     ...state,
     [LIVE_READ.WORKSPACE_MEMBERS]: HELD_MEMBERS,
-    ...(state.settings === undefined ? undefined : { settings: stagedSettings(state.settings) }),
   };
 
   if (ACCOUNT_PROFILES.has(profile)) return { ...held, account: ACCOUNT };
@@ -2093,23 +2088,6 @@ function thisMacStaged(state: AppStateSnapshot): Partial<AppStateSnapshot> {
           },
         }),
   };
-}
-
-const STAGED_SETTINGS = new WeakMap<
-  NonNullable<AppStateSnapshot["settings"]>,
-  NonNullable<AppStateSnapshot["settings"]>
->();
-
-function stagedSettings(
-  settings: NonNullable<AppStateSnapshot["settings"]>,
-): NonNullable<AppStateSnapshot["settings"]> {
-  const held = STAGED_SETTINGS.get(settings);
-
-  if (held !== undefined) return held;
-  const staged = { ...settings, experiments: { ...settings.experiments, ...STAGED_EXPERIMENTS } };
-  STAGED_SETTINGS.set(settings, staged);
-
-  return staged;
 }
 
 export function settingsActAnswer(

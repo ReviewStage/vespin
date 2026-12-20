@@ -110,7 +110,7 @@ const DEVICE_WAKE = {
   [DEVICE_PLATFORM.LINUX]: "Check that it's on, connected, and running vespin-host",
 } as const satisfies Record<DevicePlatform, string>;
 
-export function localAgentRefusalWords(
+function localAgentRefusalWords(
   refusal: LocalAgentRefusal | undefined,
   device: RefusingDevice | undefined,
 ): string {

@@ -1,8 +1,4 @@
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
-import {
-  type CheckoutRestoreSnapshot,
-  checkoutRestoreSnapshotSchema,
-} from "@repo/features/checkout-restore";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
@@ -341,25 +337,6 @@ const pushDeadlines = SqlSchema.findAll({
         .returning({ id: turns.id }),
     );
   },
-});
-
-const writeSnapshot = SqlSchema.void({
-  Request: Schema.Struct({
-    turnId: Schema.String,
-    conversationId: Schema.String,
-    snapshot: checkoutRestoreSnapshotSchema,
-  }),
-  execute: (row) =>
-    Database.use((db) =>
-      db
-        .update(turns)
-        .set({
-          snapshotCommit: row.snapshot.commit,
-          snapshotHead: row.snapshot.head,
-          snapshotBranch: row.snapshot.branch,
-        })
-        .where(and(eq(turns.id, row.turnId), eq(turns.conversationId, row.conversationId))),
-    ),
 });
 
 const stampStop = SqlSchema.findAll({
@@ -1285,14 +1262,6 @@ export function forgetTurnSnapshotsOfSandbox(sandboxName: string): TurnStateEffe
 
 export function forgetTurnSnapshotsOfAgent(agentId: string): TurnStateEffect<void> {
   return forgetSnapshotsOfAgent({ agentId });
-}
-
-export function recordTurnSnapshot(
-  target: TurnTarget,
-  turnId: string,
-  snapshot: CheckoutRestoreSnapshot,
-): TurnStateEffect<void> {
-  return writeSnapshot({ turnId, conversationId: target.conversationId, snapshot });
 }
 
 export function stopTurn(

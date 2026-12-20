@@ -125,7 +125,6 @@ import {
   topChiefOfStaffAppState,
   topLandingFollowed,
   topThreadGapLanding,
-  turnChangesAppState,
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
@@ -409,8 +408,6 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
 const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
-
-const TURN_CHANGES_ON = new WeakSet<object>();
 
 const INBOX_PRIORITY = new WeakSet<object>();
 
@@ -928,7 +925,6 @@ export function stageFixture(
   pullRequestChips = false,
   emptyTasks = false,
   noChiefOfStaff = false,
-  turnChanges = false,
   inboxPriority = false,
   queuedAnswers = false,
   unsentSends = false,
@@ -943,8 +939,6 @@ export function stageFixture(
   if (emptyTasks) EMPTY_TASKS.add(state);
 
   if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
-
-  if (turnChanges) TURN_CHANGES_ON.add(state);
 
   if (inboxPriority) INBOX_PRIORITY.add(state);
 
@@ -1068,9 +1062,7 @@ export function stageFixture(
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
   };
 
-  const turned = TURN_CHANGES_ON.has(state) ? turnChangesAppState(laid) : laid;
-
-  const withUnsent = withUnsentSends(state, turned);
+  const withUnsent = withUnsentSends(state, laid);
 
   const staged = EMPTY_TASKS.has(state) ? withSetupFinished(withUnsent) : withUnsent;
 
