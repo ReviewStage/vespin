@@ -122,7 +122,7 @@ import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
-import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
+import { ActionMenu, type MenuAction, type MenuSubmenu } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure, refusalCause, refusedShown } from "../failure-report.js";
 import { providerKeysQuery, providerKeysRetryMutation } from "../live-reads.js";
@@ -301,7 +301,7 @@ function CredentialMenu({
   door,
 }: {
   thing: string;
-  groups: readonly (readonly MenuAction[])[];
+  groups: readonly (readonly (MenuAction | MenuSubmenu)[])[];
   door: React.RefObject<HTMLButtonElement | null>;
 }): React.JSX.Element {
   const menu = useMenu(true);
@@ -1669,6 +1669,7 @@ export function AgentConnectSection({
 export const SETUP_LOOK = {
   BEFORE: "before",
   QUIET: "quiet",
+  QUIET_ADD: "quiet-add",
   BADGE: "badge",
   SUMMARY: "summary",
 } as const;
@@ -1733,14 +1734,63 @@ function LookMenu({ thing }: { thing: string }): React.JSX.Element {
   );
 }
 
+function quietLine(provider: SettingsProvider, connected: readonly ConnectedCredential[]): string {
+  if (connected.length === 1) return connected[0]?.name ?? "";
+  const plans = connected.filter((each) => each.kind !== WORDS.API_KEY).length;
+  const keys = connected.length - plans;
+  const planWord = keepsPlan(provider) ? HARNESS_PLAN[provider].planName : WORDS.API_KEY;
+
+  return [
+    ...(plans === 0 ? [] : [plans === 1 ? planWord : `${String(plans)} ${planWord}s`]),
+    ...(keys === 0 ? [] : [keys === 1 ? WORDS.API_KEY : `${String(keys)} ${WORDS.API_KEY}s`]),
+  ].join(" · ");
+}
+
 function QuietHarness({
   provider,
   connected,
+  open,
+  onOpen,
+  onClose,
+  addShown,
 }: {
   provider: SettingsProvider;
   connected: readonly ConnectedCredential[];
+  open: HarnessSteps | undefined;
+  onOpen: (steps: HarnessSteps) => void;
+  onClose: () => void;
+  addShown: boolean;
 }): React.JSX.Element {
   const harness = HARNESS[provider];
+  const door = useRef<HTMLButtonElement | null>(null);
+  const press = useRef<HTMLButtonElement | null>(null);
+  const planProvider = keepsPlan(provider) ? provider : undefined;
+  const adding = open === undefined || open.steps === STEPS.REPLACE ? undefined : open.steps;
+  const openSteps = (steps: AddSteps) => onOpen({ steps });
+
+  const adds: readonly MenuAction[] = [
+    ...(planProvider === undefined
+      ? []
+      : [
+          {
+            label: `${WORDS.ADD} ${HARNESS_PLAN[planProvider].planName}`,
+            onSelect: () => openSteps(STEPS.ADD),
+          },
+        ]),
+    { label: `${WORDS.ADD} ${WORDS.API_KEY}`, onSelect: () => openSteps(STEPS.KEY) },
+  ];
+
+  const disconnect: MenuAction | MenuSubmenu =
+    connected.length === 1
+      ? { label: WORDS.DISCONNECT, danger: true, onSelect: () => undefined }
+      : {
+          label: WORDS.DISCONNECT,
+          items: connected.map((each) => ({
+            label: each.name,
+            danger: true,
+            onSelect: () => undefined,
+          })),
+        };
 
   return (
     <SettingsSection anchor={harness.anchor}>
@@ -1748,10 +1798,51 @@ function QuietHarness({
         leading={<ProviderLead provider={provider} />}
         label={harness.name}
         adornment={<SettingsConnectedMark note={LOOK_WORDS.CONNECTED} />}
-        description={connected.map((each) => each.name).join(", ")}
+        description={quietLine(provider, connected)}
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
-        end={() => <LookMenu thing={harness.name} />}
-      />
+        end={
+          adding === undefined
+            ? () => (
+                <CredentialMenu
+                  thing={harness.name}
+                  door={door}
+                  groups={addShown ? [[disconnect]] : [adds, [disconnect]]}
+                />
+              )
+            : undefined
+        }
+        below={
+          adding === STEPS.ADD && planProvider !== undefined
+            ? () => (
+                <PlanSteps
+                  provider={planProvider}
+                  placement={ADD_PLAN}
+                  held={false}
+                  onDone={onClose}
+                />
+              )
+            : adding === STEPS.KEY
+              ? () => (
+                  <CredentialPasteSteps
+                    kind={keyPaste(provider)}
+                    held={false}
+                    onKept={onClose}
+                    onEscape={onClose}
+                  />
+                )
+              : undefined
+        }
+      >
+        {() =>
+          adding !== undefined ? (
+            <CancelPress onCancel={onClose} />
+          ) : !addShown ? null : planProvider === undefined ? (
+            <AddKeyPress provider={provider} press={press} onOpen={openSteps} />
+          ) : (
+            <AddPress provider={planProvider} press={press} onOpen={openSteps} />
+          )
+        }
+      </SettingsRow>
     </SettingsSection>
   );
 }
@@ -1909,8 +2000,16 @@ export function SetupLookSection({
             );
           }
 
-          return look === SETUP_LOOK.QUIET ? (
-            <QuietHarness key={provider} provider={provider} connected={connected} />
+          return look === SETUP_LOOK.QUIET || look === SETUP_LOOK.QUIET_ADD ? (
+            <QuietHarness
+              key={provider}
+              provider={provider}
+              connected={connected}
+              open={open?.provider === provider ? open : undefined}
+              onOpen={(steps) => setOpen({ ...steps, provider })}
+              onClose={() => setOpen(undefined)}
+              addShown={look === SETUP_LOOK.QUIET_ADD}
+            />
           ) : (
             <BadgeHarness key={provider} provider={provider} connected={connected} />
           );

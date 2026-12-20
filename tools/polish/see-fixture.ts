@@ -76,6 +76,8 @@ export function webFixtureUrl(
 
   if (look !== undefined) params.set("setupLook", look);
 
+  if (process.env.SETUP_MANY !== undefined) params.set("setupMany", "1");
+
   return new URL(`app?${params}`, base).toString();
 }
 

@@ -1694,11 +1694,44 @@ const STAGED_MCP_CLIENTS: AppMcpClients = {
   },
 };
 
+const SETUP_MANY = new URLSearchParams(globalThis.location?.search ?? "").has("setupMany");
+
+const MANY_CLAUDE = SETUP_MANY
+  ? [
+      {
+        provider: MODEL_PROVIDER.ANTHROPIC,
+        kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        hint: "…a7c2",
+        addedAt: NOW - 2 * DAY,
+        status: PROVIDER_KEY_STATUS.VERIFIED,
+        statusAt: NOW - HOUR,
+        forAgents: true,
+        id: "subscription-claude-2",
+        position: 1,
+      },
+    ]
+  : [];
+
+const MANY_KEYS = SETUP_MANY
+  ? [
+      {
+        provider: MODEL_PROVIDER.ANTHROPIC,
+        hint: "…7f2c",
+        addedAt: NOW - DAY,
+        status: PROVIDER_KEY_STATUS.VERIFIED,
+        statusAt: NOW - HOUR,
+        id: "key-anthropic",
+        position: 2,
+      },
+    ]
+  : [];
+
 const STAGED_KEYS: AppProviderKeys = {
   [ACCOUNT_ID]: {
     rows: {
-      keys: [],
+      keys: MANY_KEYS,
       subscriptions: [
+        ...MANY_CLAUDE,
         {
           provider: MODEL_PROVIDER.ANTHROPIC,
           kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
