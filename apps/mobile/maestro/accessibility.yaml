@@ -35,9 +35,17 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
     file: subflows/tab.yaml
     env:
       TAB: Tasks
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://tasks"
 - scrollUntilVisible:
     element: "Weekly digest email"
     direction: DOWN

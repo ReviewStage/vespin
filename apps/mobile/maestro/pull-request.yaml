@@ -117,7 +117,14 @@ env:
           end: "50%, 54%"
           duration: 1500
       - waitForAnimationToEnd
-- tapOn: "Invite a teammate by email"
+      - assertVisible: "Pull request, Open"
+      - tapOn:
+          point: "30%, 15%"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - tapOn: "Invite a teammate by email"
 - assertVisible: "Edit title"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-title-edit
