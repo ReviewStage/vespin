@@ -26,6 +26,7 @@ export const LIVE_INPUT = {
 export const LIVE_INPUT_ROLE = {
   USER: "user",
   ASSISTANT: "assistant",
+  DEVELOPER: "developer",
 } as const;
 
 export type LiveInputRole = (typeof LIVE_INPUT_ROLE)[keyof typeof LIVE_INPUT_ROLE];
@@ -33,6 +34,7 @@ export type LiveInputRole = (typeof LIVE_INPUT_ROLE)[keyof typeof LIVE_INPUT_ROL
 const LIVE_INPUT_CONTENT = {
   [LIVE_INPUT_ROLE.USER]: "input_text",
   [LIVE_INPUT_ROLE.ASSISTANT]: "output_text",
+  [LIVE_INPUT_ROLE.DEVELOPER]: "input_text",
 } as const;
 
 export interface LiveInputMessage {

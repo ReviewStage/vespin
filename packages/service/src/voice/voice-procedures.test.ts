@@ -82,6 +82,26 @@ const CALL_HELD: Said = [
   [MESSAGE_ROLE.ASSISTANT, "Switched the tests to staging.", { author: MESSAGE_AUTHOR.MODEL }],
 ];
 
+const UNANSWERED: Said = [
+  [MESSAGE_ROLE.ASSISTANT, "Switched the tests to staging.", { author: MESSAGE_AUTHOR.MODEL }],
+  [
+    MESSAGE_ROLE.USER,
+    "Where does the migration stand?",
+    { author: MESSAGE_AUTHOR.DEVELOPER, channel: MESSAGE_CHANNEL.VOICE },
+  ],
+  [
+    MESSAGE_ROLE.ASSISTANT,
+    "I'm checking where that stands.",
+    { author: MESSAGE_AUTHOR.VOICE_MODEL, channel: MESSAGE_CHANNEL.VOICE },
+  ],
+];
+
+const inputMessage = (role: string, type: string, text: string) => ({
+  type: "message",
+  role,
+  content: [{ type, text }],
+});
+
 const openAgent = (ownerId: string, workspaceId: string, said = CALL_HELD) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -121,6 +141,7 @@ const LiveRequestSchema = Schema.Struct({
     model: Schema.String,
     delegation: Schema.Unknown,
     client: Schema.Unknown,
+    input: Schema.Unknown,
   }),
 });
 
@@ -340,6 +361,37 @@ it.layer(getTestDB())("the voice routes", (it) => {
               },
             },
           }),
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a call whose history ends on a member's unanswered line closes it with a developer note that nothing there waits for an answer, and one ending on the agent's reply adds nothing",
+    () =>
+      Effect.gen(function* () {
+        const ownerId = yield* openVoiceCaller();
+        const workspaceId = yield* openWorkspace(ownerId);
+        const unanswered = yield* openAgent(ownerId, workspaceId, UNANSWERED);
+        const answered = yield* openAgent(ownerId, workspaceId);
+        const router = openRouter();
+
+        yield* router.open(ownerId, unanswered);
+        yield* router.open(ownerId, answered);
+
+        expect(router.sessions.map((session) => session.input)).toEqual([
+          [
+            inputMessage("assistant", "output_text", "Switched the tests to staging."),
+            inputMessage("user", "input_text", "Where does the migration stand?"),
+            inputMessage(
+              "developer",
+              "input_text",
+              "The messages above are from before this call. Nothing in them is waiting for an answer from you. The call opens with the developer speaking: wait for them, then answer what they say.",
+            ),
+          ],
+          [
+            inputMessage("user", "input_text", "Use the staging database."),
+            inputMessage("assistant", "output_text", "Switched the tests to staging."),
+          ],
         ]);
       }),
   );

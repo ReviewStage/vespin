@@ -19,6 +19,11 @@ const HISTORY_ROLE = {
   [MESSAGE_ROLE.ASSISTANT]: LIVE_INPUT_ROLE.ASSISTANT,
 } as const satisfies Record<string, LiveInputRole>;
 
+const OPENS_LISTENING = {
+  role: LIVE_INPUT_ROLE.DEVELOPER,
+  text: "The messages above are from before this call. Nothing in them is waiting for an answer from you. The call opens with the developer speaking: wait for them, then answer what they say.",
+} as const satisfies LiveInputMessage;
+
 export interface VoiceNames {
   readonly agent: Parameters<typeof agentName>[0];
   readonly taskName: string;
@@ -115,11 +120,15 @@ export function voiceInstructions(names: VoiceNames): string {
 
 export function voiceHistory(messages: readonly StoredUIMessage[]): LiveInputMessage[] {
   const newestFirst = messages.flatMap((message) => historyMessage(message) ?? []).reverse();
+  const opensOnUser = newestFirst[0]?.role === LIVE_INPUT_ROLE.USER;
   const kept: LiveInputMessage[] = [];
-  let tokensLeft = LIVE_INPUT.MAX_TOKENS;
+  const keptMost = opensOnUser ? LIVE_INPUT.MAX_MESSAGES - 1 : LIVE_INPUT.MAX_MESSAGES;
+  let tokensLeft = opensOnUser
+    ? LIVE_INPUT.MAX_TOKENS - LIVE_INPUT.MESSAGE_FRAME_TOKENS - bytesOf(OPENS_LISTENING.text)
+    : LIVE_INPUT.MAX_TOKENS;
 
   for (const message of newestFirst) {
-    if (kept.length === LIVE_INPUT.MAX_MESSAGES) break;
+    if (kept.length === keptMost) break;
     const text = fitted(message.text, tokensLeft - LIVE_INPUT.MESSAGE_FRAME_TOKENS);
 
     if (text.length === 0) break;
@@ -129,5 +138,7 @@ export function voiceHistory(messages: readonly StoredUIMessage[]): LiveInputMes
     if (text !== message.text) break;
   }
 
-  return kept.reverse();
+  const history = kept.reverse();
+
+  return history.at(-1)?.role === LIVE_INPUT_ROLE.USER ? [...history, OPENS_LISTENING] : history;
 }
