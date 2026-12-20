@@ -52,6 +52,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
+import { domMax, LayoutGroup, LazyMotion, MotionConfig } from "motion/react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
@@ -563,6 +564,10 @@ function useFirstUsableSpan(tasks: SidebarTasksControl): void {
   }, [listStanding, collections]);
 }
 
+const GLIDE = { duration: 0.2, ease: "easeOut" } as const;
+
+const STILL = { duration: 0 } as const;
+
 const HeldChiefOfStaff = memo(ChiefOfStaffGroup);
 
 const HeldPinned = memo(PinnedSection);
@@ -706,6 +711,11 @@ function SidebarColumn({
 
   const demo = useAppStateSlice(selectDemoRun) === true;
   const folds = useFoldedGroups(sidebar.staged, demo ? chief?.id : undefined);
+  const settled = useRef({ folds, inSight: overlay.inSight });
+  const still = settled.current.folds !== folds || settled.current.inSight !== overlay.inSight;
+  useEffect(() => {
+    settled.current = { folds, inSight: overlay.inSight };
+  });
   const newSectionButton = useRef<HTMLButtonElement | null>(null);
   const edge = useSidebarEdge(sidebar, sidebar.onToggle);
   const marking = onTasks && !standingIn && placeStands;
@@ -943,63 +953,72 @@ function SidebarColumn({
         <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
           <ScrollArea ref={scroller}>
             <SidebarAgentContexts groups={lists.groups}>
-              <div
-                {...roving}
-                ref={bodyRef}
-                className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
-              >
-                {places}
-                <HeldChiefOfStaff
-                  chief={chief}
-                  tasks={tasks}
-                  drops={drops}
-                  inSight={overlay.inSight}
-                  runs={runsPlace}
-                />
-                {listUnread}
-                {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
-                  <HeldPinned
-                    pinned={pinned}
-                    tasks={tasks}
-                    folds={folds}
-                    inSight={overlay.inSight}
-                    runs={runsPlace}
-                    onDropOut={drops?.onDropOut}
-                    onCarried={setCarrying}
-                    carried={carrying}
-                  />
-                ) : null}
-                <HeldSections
-                  sections={lists.sections}
-                  workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
-                  context={sectionsContext}
-                />
-                <HeldManagers
-                  tasks={tasks}
-                  tops={managerTops}
-                  drops={drops}
-                  folds={folds}
-                  inSight={overlay.inSight}
-                  runs={runsPlace}
-                  newSection={newSection}
-                  foldered={lists.sections.length > 0}
-                  onOpen={onOpenManager}
-                />
-                <HeldOtherAgents
-                  agents={lists.other}
-                  tasks={tasks}
-                  drops={drops}
-                  folds={folds}
-                  inSight={overlay.inSight}
-                  runs={runsPlace}
-                />
-                {tasks.signedIn && tasks.listStanding === HELD_STANDING.NEVER && !tasks.listKept ? (
-                  <AgentRowsSkeleton widths={LIST_SKELETON} />
-                ) : null}
-                {tasks.signedIn ? null : (
-                  <NoteLine look={NOTE_LINE_LOOK.ROWS}>Sign in to start a task.</NoteLine>
-                )}
-              </div>
+              <LazyMotion features={domMax}>
+                <MotionConfig reducedMotion="user" transition={still ? STILL : GLIDE}>
+                  <LayoutGroup>
+                    <div
+                      key={tasks.workspace?.id}
+                      {...roving}
+                      ref={bodyRef}
+                      className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
+                    >
+                      {places}
+                      <HeldChiefOfStaff
+                        chief={chief}
+                        tasks={tasks}
+                        drops={drops}
+                        inSight={overlay.inSight}
+                        runs={runsPlace}
+                      />
+                      {listUnread}
+                      {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
+                        <HeldPinned
+                          pinned={pinned}
+                          tasks={tasks}
+                          folds={folds}
+                          inSight={overlay.inSight}
+                          runs={runsPlace}
+                          onDropOut={drops?.onDropOut}
+                          onCarried={setCarrying}
+                          carried={carrying}
+                        />
+                      ) : null}
+                      <HeldSections
+                        sections={lists.sections}
+                        workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
+                        context={sectionsContext}
+                      />
+                      <HeldManagers
+                        tasks={tasks}
+                        tops={managerTops}
+                        drops={drops}
+                        folds={folds}
+                        inSight={overlay.inSight}
+                        runs={runsPlace}
+                        newSection={newSection}
+                        foldered={lists.sections.length > 0}
+                        onOpen={onOpenManager}
+                      />
+                      <HeldOtherAgents
+                        agents={lists.other}
+                        tasks={tasks}
+                        drops={drops}
+                        folds={folds}
+                        inSight={overlay.inSight}
+                        runs={runsPlace}
+                      />
+                      {tasks.signedIn &&
+                      tasks.listStanding === HELD_STANDING.NEVER &&
+                      !tasks.listKept ? (
+                        <AgentRowsSkeleton widths={LIST_SKELETON} />
+                      ) : null}
+                      {tasks.signedIn ? null : (
+                        <NoteLine look={NOTE_LINE_LOOK.ROWS}>Sign in to start a task.</NoteLine>
+                      )}
+                    </div>
+                  </LayoutGroup>
+                </MotionConfig>
+              </LazyMotion>
             </SidebarAgentContexts>
           </ScrollArea>
         </Fill>

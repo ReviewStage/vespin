@@ -9,7 +9,9 @@ import {
   type Virtualizer,
 } from "@tanstack/react-virtual";
 import { Predicate } from "effect";
+import { AnimatePresence, type HTMLMotionProps, type MotionStyle, m } from "motion/react";
 import {
+  type ComponentPropsWithRef,
   type CSSProperties,
   type FocusEvent,
   type KeyboardEventHandler,
@@ -120,6 +122,17 @@ export interface VirtualRowPlace {
   readonly "data-row-key": string;
   readonly "aria-setsize": number;
   readonly "aria-posinset": number;
+  readonly motion?: HTMLMotionProps<"li"> | undefined;
+}
+
+function glideOf(key: string, entering: boolean): HTMLMotionProps<"li"> {
+  return {
+    layout: "position",
+    layoutId: key,
+    initial: entering ? { opacity: 0 } : false,
+    animate: { opacity: 1 },
+    exit: { opacity: 0 },
+  };
 }
 
 export function sizeWhileShown<Item extends Element>(
@@ -320,6 +333,21 @@ export function useVirtualRuns(): VirtualRuns {
   return runs;
 }
 
+type MotionClash = "onAnimationStart" | "onDrag" | "onDragStart" | "onDragEnd";
+
+export function PlacedItem({
+  motion,
+  style,
+  ...item
+}: Omit<ComponentPropsWithRef<"li">, MotionClash> & {
+  motion: VirtualRowPlace["motion"];
+}): React.JSX.Element {
+  if (motion === undefined) return <li {...item} style={style} />;
+
+  // SAFETY: a placed row's style holds lengths and custom properties, which MotionStyle reads alike.
+  return <m.li {...item} {...motion} style={style as MotionStyle} />;
+}
+
 type DrawRow = (index: number, place: VirtualRowPlace) => ReactNode;
 
 const VirtualRowCell = memo(function VirtualRowCell({
@@ -354,6 +382,7 @@ export function VirtualRows({
   anchor = VIRTUAL_ROWS_ANCHOR.START,
   contain = VIRTUAL_ROW_CONTAIN.NONE,
   listItems = false,
+  glides = false,
   options = false,
   holdsFocus = false,
   paddingEnd = 0,
@@ -379,6 +408,7 @@ export function VirtualRows({
   anchor?: VirtualRowsAnchor;
   contain?: VirtualRowContainOf | undefined;
   listItems?: boolean;
+  glides?: boolean;
   options?: boolean;
   holdsFocus?: boolean;
   paddingEnd?: number;
@@ -849,6 +879,7 @@ export function VirtualRows({
   );
 
   const places = useRef(new Map<VirtualItem["key"], VirtualRowPlace>());
+  const listedBefore = useRef<ReadonlySet<VirtualItem["key"]>>(new Set(steady));
 
   const placeOf = (item: VirtualItem): VirtualRowPlace => {
     const held = places.current.get(item.key);
@@ -868,6 +899,9 @@ export function VirtualRows({
       [VIRTUAL_ROW_KEY_ATTRIBUTE]: String(item.key),
       "aria-setsize": keys.length,
       "aria-posinset": item.index + 1,
+      ...(glides && {
+        motion: glideOf(String(item.key), !listedBefore.current.has(item.key)),
+      }),
     };
 
     places.current.set(item.key, place);
@@ -875,15 +909,18 @@ export function VirtualRows({
     return place;
   };
 
+  const items: VirtualItem[] = virtualizer.getVirtualItems();
   useLayoutEffect(() => {
     const listed = new Set<VirtualItem["key"]>(steady);
+    listedBefore.current = listed;
+    const drawn = new Set(items.map((item) => item.key));
 
-    for (const key of places.current.keys()) if (!listed.has(key)) places.current.delete(key);
-  }, [steady]);
+    for (const key of places.current.keys())
+      if (!listed.has(key) || (glides && !drawn.has(key))) places.current.delete(key);
+  });
   useLayoutEffect(() => {
     inCommit.current = false;
   });
-  const items: VirtualItem[] = virtualizer.getVirtualItems();
   const own = listItems || options ? "ui-virtual-rows ui-virtual-items" : "ui-virtual-rows";
 
   const run = {
@@ -909,12 +946,14 @@ export function VirtualRows({
   };
 
   if (listItems) {
+    const cells = items.map((item) => (
+      <VirtualRowCell key={item.key} draw={children} index={item.index} place={placeOf(item)} />
+    ));
+
     return (
       // biome-ignore lint/a11y/noRedundantRoles: Safari's VoiceOver stops reading a list drawn without its markers as a list unless it says so, as `Stack`'s lists say.
       <ul {...run} role="list">
-        {items.map((item) => (
-          <VirtualRowCell key={item.key} draw={children} index={item.index} place={placeOf(item)} />
-        ))}
+        {glides ? <AnimatePresence initial={false}>{cells}</AnimatePresence> : cells}
       </ul>
     );
   }
