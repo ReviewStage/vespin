@@ -40,7 +40,7 @@ describe("foundDeviceSettingsGroups", () => {
   it("heads the workspace's pages with its name and the device's as App, in the panel's order", () => {
     expect(found([])).toEqual([
       { heading: "Relay", pages: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.MEMORY] },
-      { heading: "Account", pages: [SETTINGS_VIEW.ACCOUNT, SETTINGS_VIEW.AGENTS] },
+      { heading: "Personal", pages: [SETTINGS_VIEW.ACCOUNT, SETTINGS_VIEW.AGENTS] },
       { heading: "App", pages: [SETTINGS_VIEW.ABOUT, SETTINGS_VIEW.THIS_MAC] },
       { heading: undefined, pages: [SETTINGS_VIEW.EXPERIMENTAL] },
     ]);
