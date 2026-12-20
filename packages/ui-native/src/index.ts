@@ -849,7 +849,6 @@ export {
   type TranscriptReveal,
   type TranscriptWriters,
 } from "./transcript.js";
-
 export {
   type ChatCardPicture,
   type ChatInboxReply,
@@ -892,8 +891,8 @@ export {
   withWaitingLine,
   workerTranscriptItems,
 } from "./transcript-model.js";
-
 export type { UsageLimitReset } from "./transcript-notice.js";
+export { TranscriptWarmup } from "./transcript-warmup.js";
 
 export { type UndeliveredLine, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
 
