@@ -76,6 +76,8 @@ const SENT_SAMPLE_MS = 1_000;
 
 const NO_TRACK = "none";
 
+const DEFAULT_DEVICE_ID = "default";
+
 const NO_DIRECTION = "none";
 
 const METER_RUNNING: AudioContextState = "running";
@@ -264,6 +266,7 @@ async function connectWindow(
       sent: () => {
         const track = sender?.track ?? undefined;
         const transceiver = peer.getTransceivers().find((each) => each.sender === sender);
+        const settings = track?.getSettings() ?? {};
 
         return {
           ...sent,
@@ -272,6 +275,12 @@ async function connectWindow(
           muted: track?.muted === true,
           metered: track !== undefined && track === metered,
           direction: transceiver?.currentDirection ?? NO_DIRECTION,
+          echoCancellation: settings.echoCancellation === true,
+          autoGainControl: settings.autoGainControl === true,
+          noiseSuppression: settings.noiseSuppression === true,
+          sampleRate: settings.sampleRate,
+          channelCount: settings.channelCount,
+          defaultDevice: settings.deviceId === DEFAULT_DEVICE_ID,
         };
       },
       release: () => {
@@ -316,6 +325,18 @@ function callEndedAttributes(ended: VoiceCallEnded): PanelSpanAttributes {
     attributes[VOICE_CALL_SPAN_ATTRIBUTE.SENDER_MUTED] = ended.sent.muted;
     attributes[VOICE_CALL_SPAN_ATTRIBUTE.SENDER_METERED] = ended.sent.metered;
     attributes[VOICE_CALL_SPAN_ATTRIBUTE.AUDIO_DIRECTION] = ended.sent.direction;
+    attributes[VOICE_CALL_SPAN_ATTRIBUTE.ECHO_CANCELLATION] = ended.sent.echoCancellation;
+    attributes[VOICE_CALL_SPAN_ATTRIBUTE.AUTO_GAIN_CONTROL] = ended.sent.autoGainControl;
+    attributes[VOICE_CALL_SPAN_ATTRIBUTE.NOISE_SUPPRESSION] = ended.sent.noiseSuppression;
+    attributes[VOICE_CALL_SPAN_ATTRIBUTE.DEFAULT_DEVICE] = ended.sent.defaultDevice;
+
+    if (ended.sent.sampleRate !== undefined) {
+      attributes[VOICE_CALL_SPAN_ATTRIBUTE.SAMPLE_RATE] = ended.sent.sampleRate;
+    }
+
+    if (ended.sent.channelCount !== undefined) {
+      attributes[VOICE_CALL_SPAN_ATTRIBUTE.CHANNEL_COUNT] = ended.sent.channelCount;
+    }
   }
 
   return attributes;

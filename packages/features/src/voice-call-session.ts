@@ -65,6 +65,12 @@ interface VoiceCallSent {
   readonly muted: boolean;
   readonly metered: boolean;
   readonly direction: string;
+  readonly echoCancellation: boolean;
+  readonly autoGainControl: boolean;
+  readonly noiseSuppression: boolean;
+  readonly sampleRate: number | undefined;
+  readonly channelCount: number | undefined;
+  readonly defaultDevice: boolean;
 }
 
 export interface VoiceCallEnded {
