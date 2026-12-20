@@ -379,3 +379,38 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     notVisible: "All caught up"
     timeout: 10000
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-device-messages
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://inbox/catch-up?item=81e2a425-6d9f-4ab7-92df-000000000001"
+- extendedWaitUntil:
+    visible:
+      id: "catch-up-card"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: ".*withdrawing one deletes it.*"
+- longPressOn: ".*withdrawing one deletes it.*"
+- extendedWaitUntil:
+    visible: "Thumbs up"
+    timeout: 10000
+- assertVisible: "Thumbs down"
+- assertVisible:
+    text: "Copy message"
+    below: "Thumbs up"
+- assertVisible:
+    text: "Reply in thread"
+    below: "Copy link"
+- assertVisible:
+    text: "Mark as unread"
+    below: "Reply in thread"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: catch-up-long-press-reactions
