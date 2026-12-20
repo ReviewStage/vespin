@@ -93,6 +93,12 @@ export const VOICE_CALL_SPAN_ATTRIBUTE = {
   SENDER_MUTED: "voice_call.sender_muted",
   SENDER_METERED: "voice_call.sender_metered",
   AUDIO_DIRECTION: "voice_call.audio_direction",
+  ECHO_CANCELLATION: "voice_call.echo_cancellation",
+  AUTO_GAIN_CONTROL: "voice_call.auto_gain_control",
+  NOISE_SUPPRESSION: "voice_call.noise_suppression",
+  SAMPLE_RATE: "voice_call.sample_rate",
+  CHANNEL_COUNT: "voice_call.channel_count",
+  DEFAULT_DEVICE: "voice_call.default_device",
 } as const;
 
 export type VoiceCallSpanAttribute =
