@@ -5,7 +5,10 @@ import {
   type PictureToKeep,
   readConversationPicture,
 } from "@repo/database/models/conversation-pictures";
-import { readManagerChatMessageByKey } from "@repo/database/models/manager-chat-messages";
+import {
+  readManagerChatMessageByKey,
+  readTurnCallThread,
+} from "@repo/database/models/manager-chat-messages";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -82,7 +85,7 @@ import {
 } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { keptAddressesIn } from "./inbox-kept-picture.js";
-import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
+import { MANAGER_SAID, runningTurnOf, writeManagerSaid } from "./manager-chat-row.js";
 import { chatAttachmentOf } from "./show-media.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
@@ -527,6 +530,15 @@ export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask"> & {
   readonly ask?: InboxAskPosted | undefined;
 };
 
+const callThreadOfTurn = (manager: Agent) =>
+  Effect.gen(function* () {
+    const turnId = yield* runningTurnOf(manager);
+
+    if (turnId === null) return undefined;
+
+    return Option.getOrUndefined(yield* readTurnCallThread(manager.userId, manager.id, turnId));
+  });
+
 export function sentToUser(
   call: AgentCall,
   send: ChatSend,
@@ -540,7 +552,7 @@ export function sentToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { thread_ts: threadTs, ask, to, title, replaces, fromMessage } = send;
+  const { ask, to, title, replaces, fromMessage } = send;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -549,15 +561,17 @@ export function sentToUser(
   const intent: ManagerChatIntent | undefined =
     ask === undefined ? send.intent : MANAGER_CHAT_INTENT.ASK;
 
-  const said = {
-    clientKey: call.clientKey,
-    ...(threadTs === undefined ? undefined : { inReplyTo: threadTs }),
-    ...(intent === undefined ? undefined : { intent }),
-  };
-
   const poster = posterOf(manager);
 
   return Effect.gen(function* () {
+    const threadTs = send.thread_ts ?? (yield* callThreadOfTurn(manager));
+
+    const said = {
+      clientKey: call.clientKey,
+      ...(threadTs === undefined ? undefined : { inReplyTo: threadTs }),
+      ...(intent === undefined ? undefined : { intent }),
+    };
+
     const text = yield* managerWordsNamed(manager, send.text);
     const handed = yield* readNativeTurnHanded(target);
 
