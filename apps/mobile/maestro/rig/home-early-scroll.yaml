@@ -1,0 +1,28 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-held
+- runFlow:
+    file: ../subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- repeat:
+    times: 8
+    commands:
+      - swipe:
+          start: "50%, 75%"
+          end: "50%, 35%"
+          duration: 500
+      - swipe:
+          start: "50%, 35%"
+          end: "50%, 75%"
+          duration: 500
+- extendedWaitUntil:
+    visible: "rig-never-shown"
+    timeout: 20000
+    optional: true

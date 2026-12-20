@@ -1,6 +1,7 @@
 import { File, Paths } from "expo-file-system";
 import { hostStateRootIn } from "./host/expo-file-system.js";
 import { launchFixtureProfile } from "./host/launch-arguments.js";
+import { LAUNCH_PHASE, launchPhaseMs, sinceLaunch } from "./launch-phases.js";
 import { lastTapAt } from "./taps.js";
 
 const RIG_FILE = `file://${hostStateRootIn(Paths.document.uri)}/rig/chat-load.json`;
@@ -180,4 +181,60 @@ export function rigChatDrawn(): void {
   held.mountToDrawnMs = drawnAt - mountAt;
   held.tapToMountMs = tapAt === undefined ? -1 : mountAt - tapAt;
   held.tapToDrawnMs = tapAt === undefined ? -1 : drawnAt - tapAt;
+}
+
+const LAUNCH_FILE = `file://${hostStateRootIn(Paths.document.uri)}/rig/launch.json`;
+
+const LAUNCH_WRITTEN_MS = 25_000;
+
+const launchSeen = {
+  firstFrameMs: -1,
+  rowsDrawnMs: -1,
+  warmStartMs: -1,
+  warmDoneMs: -1,
+  warmLongTasks: 0,
+  warmLongestMs: 0,
+  earlyLongTasks: 0,
+  earlyLongestMs: 0,
+  earlyLongTaskMs: 0,
+};
+
+let warmWatch: PerformanceObserver | undefined;
+
+export function rigWarmStarted(): void {
+  if (!MEASURED) return;
+  launchSeen.warmStartMs = sinceLaunch() ?? -1;
+  warmWatch = new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      launchSeen.warmLongTasks += 1;
+      launchSeen.warmLongestMs = Math.max(launchSeen.warmLongestMs, entry.duration);
+    }
+  });
+  warmWatch.observe({ type: "longtask" });
+}
+
+export function rigWarmDone(): void {
+  if (!MEASURED) return;
+  launchSeen.warmDoneMs = sinceLaunch() ?? -1;
+  setTimeout(() => warmWatch?.disconnect(), 500);
+}
+
+if (MEASURED) {
+  const early = new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      launchSeen.earlyLongTasks += 1;
+      launchSeen.earlyLongTaskMs += entry.duration;
+      launchSeen.earlyLongestMs = Math.max(launchSeen.earlyLongestMs, entry.duration);
+    }
+  });
+  early.observe({ type: "longtask" });
+
+  setTimeout(() => {
+    early.disconnect();
+    launchSeen.firstFrameMs = launchPhaseMs(LAUNCH_PHASE.FIRST_FRAME) ?? -1;
+    launchSeen.rowsDrawnMs = launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN) ?? -1;
+    const file = new File(LAUNCH_FILE);
+    file.parentDirectory.create({ intermediates: true, idempotent: true });
+    file.writeSync(JSON.stringify(launchSeen));
+  }, LAUNCH_WRITTEN_MS);
 }
