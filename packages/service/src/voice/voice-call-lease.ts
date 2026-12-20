@@ -225,6 +225,23 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 
       const sideband = attached.success;
       const claimedAt = yield* Clock.currentTimeMillis;
+      const tally = new Map<string, number>();
+
+      const tallied = (type: string) =>
+        Effect.gen(function* () {
+          const count = tally.get(type) ?? 0;
+          tally.set(type, count + 1);
+
+          if (count > 0) return;
+          const now = yield* Clock.currentTimeMillis;
+          yield* Effect.logInfo(`a voice call's first ${type} at ${now - claimedAt} ms`);
+        });
+
+      const tallyLogged = Effect.suspend(() =>
+        Effect.logInfo(
+          `a voice call's sideband events: ${[...tally].map(([type, count]) => `${type}: ${count}`).join(", ")}`,
+        ),
+      );
 
       const standby = yield* SubscriptionRef.make(
         Option.map(Option.fromNullishOr(call.pausedAt), (since) => since.getTime()),
@@ -261,7 +278,8 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 
         yield* Stream.runForEachWhile(sideband.events, (event) => {
           if (event.type !== LIVE_SIDEBAND_EVENT.CLOSED) {
-            return standbyAfter(call, standby, event.type).pipe(
+            return tallied(event.type).pipe(
+              Effect.andThen(standbyAfter(call, standby, event.type)),
               Effect.andThen(observing.observe(event)),
               Effect.map(() => !lost),
             );
@@ -270,7 +288,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
           closed = true;
           seconds = closedSeconds(event);
 
-          return Effect.succeed(false);
+          return Effect.as(tallied(event.type), false);
         });
 
         if (closed) {
@@ -349,7 +367,9 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 
       const beside = Effect.as(observing.beside, VOICE_CALL_HELD.STALE);
 
-      return yield* Effect.raceAllFirst([listened, held, capped, idled, beside]);
+      return yield* Effect.raceAllFirst([listened, held, capped, idled, beside]).pipe(
+        Effect.ensuring(tallyLogged),
+      );
     }),
   );
 });
