@@ -46,6 +46,7 @@ import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+import { useSideRail } from "./use-side-rail.js";
 
 const TOGGLE_TEST_ID = "page-ask-tray-toggle";
 
@@ -95,10 +96,12 @@ export function DockedPane({
   readonly children: ReactNode;
 }) {
   const colors = useColors();
+  const rail = useSideRail();
   const [metrics, setMetrics] = useState<DockedTrayMetrics>(DEFAULT_METRICS);
 
   return (
     <KeyboardDockArea
+      hardTop={rail}
       style={[styles.pane, { backgroundColor: colors.GROUND }]}
       onOverlap={(event) => {
         setMetrics({

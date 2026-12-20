@@ -570,7 +570,6 @@ const HomeBar = memo(function HomeBar({
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const title = homeTitle(useKeptWorkspaceName(switcher?.chosen.name));
-  const barOptions = useMemo(() => ({ title, headerTitle: "" }), [title]);
 
   const trailing = useMemo(
     () => [
@@ -590,7 +589,6 @@ const HomeBar = memo(function HomeBar({
 
   return (
     <>
-      <Stack.Screen options={barOptions} />
       <TitledBarLead title={title} switcher={switcher} />
       <Stack.Toolbar placement="right">{trailing}</Stack.Toolbar>
     </>

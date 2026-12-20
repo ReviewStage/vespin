@@ -106,20 +106,30 @@ export function TitledBarLead({
   readonly switcher: SwitcherProps | undefined;
 }) {
   const lead = useBarLead(switcher);
+  const rail = useSideRail();
+
+  const options = useMemo(() => ({ title, headerTitle: rail ? title : "" }), [title, rail]);
 
   const leading = useMemo(
     () => [
       lead === undefined ? null : (
         <Stack.Toolbar.View key={LEAD_KEY.FACE}>{lead}</Stack.Toolbar.View>
       ),
-      <Stack.Toolbar.View key={LEAD_KEY.TITLE} hidesSharedBackground>
-        <BarLeadTitle title={title} />
-      </Stack.Toolbar.View>,
+      rail ? null : (
+        <Stack.Toolbar.View key={LEAD_KEY.TITLE} hidesSharedBackground>
+          <BarLeadTitle title={title} />
+        </Stack.Toolbar.View>
+      ),
     ],
-    [lead, title],
+    [lead, rail, title],
   );
 
-  return <Stack.Toolbar placement="left">{leading}</Stack.Toolbar>;
+  return (
+    <>
+      <Stack.Screen options={options} />
+      <Stack.Toolbar placement="left">{leading}</Stack.Toolbar>
+    </>
+  );
 }
 
 export function useRailSwitcher(switcher: SwitcherProps | undefined): ReactElement | null {
