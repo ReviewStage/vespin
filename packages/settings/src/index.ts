@@ -175,6 +175,7 @@ export {
   settingRowsForPage,
   settingVisible,
   snapshotAccountPreferences,
+  WORKSPACE_PREFERENCE_FIELDS,
 } from "./schema-access.js";
 
 export {

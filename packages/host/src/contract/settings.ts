@@ -60,6 +60,14 @@ export const SETTINGS_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     byHand: true,
   }),
+  SETTINGS_WORKSPACE_SHOW: hostAct({
+    input: EffectSchema.Struct({ workspaceId: EffectSchema.NonEmptyString }),
+    output: EffectSchema.Void,
+    refusal: "Could not switch settings to that workspace on this system.",
+    panelOnly: false,
+    door: ACT.LOCAL_WRITE,
+    unanswered: undefined,
+  }),
 });
 
 export const settingsActsContract = contractOf(SETTINGS_ACTS);
