@@ -4132,6 +4132,23 @@ test("list_automations, save_automation, and delete_automation keep the automati
     "Changed by a teammate.",
   );
 
+  const teammateProbeRunsOn = await update(
+    { runsOn: { machine: AGENT_MACHINE.DEVICE, device: "probe" } },
+    teammate,
+    "teammate-probe-runs-on",
+  );
+
+  const teammateSetRunsOn = await update(
+    { runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio } },
+    teammate,
+    "teammate-set-runs-on",
+  );
+
+  expect(teammateProbeRunsOn.status).toBe("rejected");
+  expect(String(teammateProbeRunsOn.reason)).not.toContain("Studio");
+  expect(String(teammateProbeRunsOn.reason)).not.toContain(studio);
+  expect(teammateSetRunsOn.status).toBe("rejected");
+
   const teammateRan = await teammate(
     AGENT_TOOL.RUN_AUTOMATION,
     { automationId: id },
