@@ -28,7 +28,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
 });
 
-type FitReport = (routeKey: string, geometry: SheetFitGeometry) => void;
+type FitReport = (routeKey: string, geometry: SheetFitGeometry | undefined) => void;
 
 function FitReporter({
   routeKey,
@@ -40,7 +40,7 @@ function FitReporter({
   readonly children: ReactElement;
 }) {
   const reportHere = useCallback(
-    (geometry: SheetFitGeometry) => report(routeKey, geometry),
+    (geometry: SheetFitGeometry | undefined) => report(routeKey, geometry),
     [report, routeKey],
   );
 
@@ -54,18 +54,22 @@ function useFittedHeight() {
   const needs = useRef(new Map<string, number>());
   const focused = useRef<string | undefined>(undefined);
 
-  const report = useCallback<FitReport>((routeKey, { contentHeight, containerHeight }) => {
-    const need = Math.ceil(laidOut.current - containerHeight + contentHeight);
-    needs.current.set(routeKey, need);
+  const report = useCallback<FitReport>((routeKey, geometry) => {
+    if (geometry === undefined) {
+      needs.current.delete(routeKey);
+    } else {
+      needs.current.set(
+        routeKey,
+        Math.ceil(laidOut.current - geometry.containerHeight + geometry.contentHeight),
+      );
+    }
 
-    if (routeKey === focused.current) setFitted(need);
+    if (routeKey === focused.current) setFitted(needs.current.get(routeKey));
   }, []);
 
   const focus = useCallback((routeKey: string | undefined) => {
     focused.current = routeKey;
-    const need = routeKey === undefined ? undefined : needs.current.get(routeKey);
-
-    if (need !== undefined) setFitted(need);
+    setFitted(routeKey === undefined ? undefined : needs.current.get(routeKey));
   }, []);
 
   const onLayout = useCallback((event: LayoutChangeEvent) => {

@@ -37,10 +37,10 @@ index 620aa5829437750bcb1e2aef89fc991c34f63f6d..268fd6c08ff9b44aa672c1a4956b9bcb
  - (instancetype)initWithFrame:(CGRect)frame;
  
 diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
-index 088fb6882a217ea903f75dfa8347c0e929cbe53d..ec26510788b0195a2c711017226465c8b24f131f 100644
+index 088fb6882a217ea903f75dfa8347c0e929cbe53d..dd46a33413c2ab130cfc8d325f869d23115b52f4 100644
 --- a/ios/RNSScreen.mm
 +++ b/ios/RNSScreen.mm
-@@ -537,11 +537,27 @@ RNS_IGNORE_SUPER_CALL_END
+@@ -537,11 +537,23 @@ RNS_IGNORE_SUPER_CALL_END
        auto detents = [self detentsFromMaxHeights:@[ [NSNumber numberWithFloat:reactFrame.size.height +
                                                                _contentWrapperBox.contentHeightErrata] ]];
        [self setAllowedDetentsForSheet:sheetController to:detents animate:YES];
@@ -50,9 +50,6 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..ec26510788b0195a2c711017226465c8
  #endif // Check for iOS >= 16 && !TARGET_OS_TV && !TARGET_OS_VISION
  }
  
-+// Vespin: a form sheet in a regular-width window takes its height from `preferredContentSize` and ignores its
-+// detents, so `fitToContents` sets it there too, keeping the width UIKit gave the sheet. It waits for the sheet to be
-+// in a window, where its width is known, and runs again as the sheet appears (`viewIsAppearing:`).
 +- (void)vespinFitRegularSheetToContent
 +{
 +  if (_sheetAllowedDetents.count == 0 || _sheetAllowedDetents[0].intValue != SHEET_FIT_TO_CONTENTS ||
@@ -60,15 +57,14 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..ec26510788b0195a2c711017226465c8
 +      _controller.traitCollection.horizontalSizeClass != UIUserInterfaceSizeClassRegular) {
 +    return;
 +  }
-+  CGFloat width = _controller.preferredContentSize.width > 0 ? _controller.preferredContentSize.width
-+                                                             : _controller.view.bounds.size.width;
-+  _controller.preferredContentSize = CGSizeMake(width, _sheetContentHeight + _contentWrapperBox.contentHeightErrata);
++  _controller.preferredContentSize =
++      CGSizeMake(_controller.view.bounds.size.width, _sheetContentHeight + _contentWrapperBox.contentHeightErrata);
 +}
 +
  - (void)notifyDismissedWithCount:(int)dismissCount
  {
    // If screen is already unmounted then there will be no event emitter
-@@ -1416,6 +1432,18 @@ RNS_IGNORE_SUPER_CALL_END
+@@ -1416,6 +1428,18 @@ RNS_IGNORE_SUPER_CALL_END
  
    [self setIosOrientationInheritanceFixEnabled:newScreenProps.iosOrientationInheritanceFixEnabled];
  
@@ -87,7 +83,8 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..ec26510788b0195a2c711017226465c8
  #if !TARGET_OS_TV
    if (newScreenProps.statusBarHidden != oldScreenProps.statusBarHidden) {
      [self setStatusBarHidden:newScreenProps.statusBarHidden];
-@@ -1611,6 +1639,12 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
+@@ -1610,6 +1634,12 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
+   return self;
  }
  
 +- (void)viewIsAppearing:(BOOL)animated
@@ -99,7 +96,6 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..ec26510788b0195a2c711017226465c8
  // TODO: Find out why this is executed when screen is going out
  - (void)viewWillAppear:(BOOL)animated
  {
-   [super viewWillAppear:animated];
 diff --git a/ios/RNSScreenStack.h b/ios/RNSScreenStack.h
 index 9ae11c30f6aecae89b437d475c0d510e6b63b8c6..ee2ce963f90df3fe245a7ed3ec82d06ce8de04b4 100644
 --- a/ios/RNSScreenStack.h
