@@ -1060,7 +1060,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         const system = {
           role: "system",
-          text: "Predict the user's most likely short next reply to this thread (plain text only, no quotes, or NONE if unclear).",
+          text: "Predict the next short message User would send to Manager (never write Manager's reply; plain text only, no quotes, or NONE if unclear).",
         };
 
         expect(prompts).toEqual([
@@ -1150,6 +1150,13 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           text: "Yes, open it as ready for review.",
         });
         expect(yield* open(dana, "root0001")).toBe(false);
+
+        yield* say("reply003", "I'll add a cache layer and a retry queue.", "root0001", false, 7);
+        yield* say("reply004", "Don't overengineer it", "root0001", true, 8);
+        expect(yield* open(dana, "root0001")).toBe(true);
+        expect(prompts.at(-1)?.at(-1)?.text).toMatch(
+          /\n\nManager: I'll add a cache layer and a retry queue\.\n\nUser: Don't overengineer it$/u,
+        );
       }),
   );
 
