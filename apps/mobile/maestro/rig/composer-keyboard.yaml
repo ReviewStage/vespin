@@ -45,6 +45,15 @@ onFlowComplete:
 - takeScreenshot: keyboard-dragged-down
 - assertNotVisible: "space"
 - assertVisible:
+    id: "composer-field"
+- swipe:
+    start: "50%, 60%"
+    end: "50%, 10%"
+    duration: 600
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: keyboard-down-back-at-end
+- assertVisible:
     text: "Please hold the release until.*"
     above:
       id: "composer-field"
