@@ -5,6 +5,19 @@ export type ReplayClient = Pick<
   "ready" | "reset" | "optIn" | "optOut" | "getDistinctId" | "identify"
 >;
 
+export interface ReplayLaunch {
+  readonly projectApiKey: string;
+  readonly development: boolean;
+  readonly released: boolean;
+  readonly stubsServer: boolean;
+}
+
+export function recordsReplay(launch: ReplayLaunch): boolean {
+  return (
+    launch.projectApiKey !== "" && !launch.development && launch.released && !launch.stubsServer
+  );
+}
+
 async function followAccount(
   client: ReplayClient,
   accountId: string | undefined,

@@ -1320,7 +1320,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
     ],
     extra: {
       sentry: { dsn: SENTRY.DSN, released: SENTRY.RELEASED },
-      posthog: { projectApiKey: POSTHOG_PROJECT_API_KEY },
+      posthog: { projectApiKey: POSTHOG_PROJECT_API_KEY, released: SENTRY.RELEASED },
     },
     runtimeVersion: { policy: "fingerprint" },
     updates:

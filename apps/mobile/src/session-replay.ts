@@ -12,8 +12,8 @@ import { useEffect } from "react";
 import { reportReplayFailure } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
-import { launchFixtureProfile } from "./host/launch-arguments.js";
-import { replayFollower } from "./replay-account.js";
+import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
+import { recordsReplay, replayFollower } from "./replay-account.js";
 
 const SESSION_REPLAY_SAMPLE_RATE = {
   TESTFLIGHT: 1,
@@ -28,23 +28,32 @@ const SESSION_REPLAY_CONFIG = {
   captureNetworkTelemetry: false,
 } as const satisfies PostHogSessionReplayConfig;
 
-const PostHogBuildSchema = Schema.Struct({ projectApiKey: Schema.String });
+const PostHogBuildSchema = Schema.Struct({
+  projectApiKey: Schema.String,
+  released: Schema.Boolean,
+});
+
+type PostHogBuild = typeof PostHogBuildSchema.Type;
+
+const UNRELEASED_BUILD: PostHogBuild = { projectApiKey: "", released: false };
 
 const decodePostHogBuild = Schema.decodeUnknownOption(PostHogBuildSchema);
 
-function projectApiKey(): string {
-  return Option.match(decodePostHogBuild(Constants.expoConfig?.extra?.posthog), {
-    onNone: () => "",
-    onSome: (build) => build.projectApiKey,
-  });
-}
-
 function replayClient(): PostHog | undefined {
-  const key = projectApiKey();
+  const build = Option.getOrElse(
+    decodePostHogBuild(Constants.expoConfig?.extra?.posthog),
+    () => UNRELEASED_BUILD,
+  );
 
-  if (key === "" || launchFixtureProfile() !== undefined) return undefined;
+  const records = recordsReplay({
+    ...build,
+    development: __DEV__,
+    stubsServer: launchFixtureProfile() !== undefined || launchStubsAuthServer(),
+  });
 
-  return new PostHog(key, {
+  if (!records) return undefined;
+
+  return new PostHog(build.projectApiKey, {
     host: POSTHOG_PROXY.INGEST_ORIGIN,
     defaultOptIn: false,
     captureAppLifecycleEvents: false,

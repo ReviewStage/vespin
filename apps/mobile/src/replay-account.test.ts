@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type ReplayClient, replayFollower } from "./replay-account.js";
+import { type ReplayClient, recordsReplay, replayFollower } from "./replay-account.js";
 
 function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
   const identifiesSent: string[] = [];
@@ -113,5 +113,27 @@ describe("replayFollower", () => {
 
     expect(reported).toEqual([failure]);
     expect(device).toMatchObject({ distinctId: "account-2", optedOut: false });
+  });
+});
+
+describe("recordsReplay", () => {
+  const releasedLaunch = {
+    projectApiKey: "phc_project",
+    development: false,
+    released: true,
+    stubsServer: false,
+  } as const;
+
+  it("records a released build's live launch", () => {
+    expect(recordsReplay(releasedLaunch)).toBe(true);
+  });
+
+  it.each([
+    ["a build with no project key", { projectApiKey: "" }],
+    ["a development build", { development: true }],
+    ["an unreleased simulator build", { released: false }],
+    ["a launch against the stub account server or a fixture", { stubsServer: true }],
+  ])("records nothing from %s", (_, change) => {
+    expect(recordsReplay({ ...releasedLaunch, ...change })).toBe(false);
   });
 });
