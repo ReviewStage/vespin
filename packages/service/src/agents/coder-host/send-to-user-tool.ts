@@ -7,7 +7,7 @@ import {
 } from "@repo/database/models/conversation-pictures";
 import {
   readManagerChatMessageByKey,
-  readTurnCallThread,
+  readRunningTurnCallThread,
 } from "@repo/database/models/manager-chat-messages";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -85,7 +85,7 @@ import {
 } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { keptAddressesIn } from "./inbox-kept-picture.js";
-import { MANAGER_SAID, runningTurnOf, writeManagerSaid } from "./manager-chat-row.js";
+import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
 import { chatAttachmentOf } from "./show-media.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
@@ -530,13 +530,17 @@ export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask"> & {
   readonly ask?: InboxAskPosted | undefined;
 };
 
-const callThreadOfTurn = (manager: Agent) =>
+const callThreadOf = (manager: Agent, poster: ThreadPoster, asking: boolean) =>
   Effect.gen(function* () {
-    const turnId = yield* runningTurnOf(manager);
+    const root = yield* readRunningTurnCallThread(manager.userId, manager.id);
 
-    if (turnId === null) return undefined;
+    if (Option.isNone(root)) return undefined;
 
-    return Option.getOrUndefined(yield* readTurnCallThread(manager.userId, manager.id, turnId));
+    if (asking && (yield* openAskStanding(poster, root.value, undefined)) !== undefined) {
+      return undefined;
+    }
+
+    return root.value;
   });
 
 export function sentToUser(
@@ -552,7 +556,7 @@ export function sentToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { ask, to, title, replaces, fromMessage } = send;
+  const { thread_ts: threadTs, ask, to, title, replaces, fromMessage } = send;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -564,11 +568,11 @@ export function sentToUser(
   const poster = posterOf(manager);
 
   return Effect.gen(function* () {
-    const threadTs = send.thread_ts ?? (yield* callThreadOfTurn(manager));
+    const placed = threadTs ?? (yield* callThreadOf(manager, poster, ask !== undefined));
 
     const said = {
       clientKey: call.clientKey,
-      ...(threadTs === undefined ? undefined : { inReplyTo: threadTs }),
+      ...(placed === undefined ? undefined : { inReplyTo: placed }),
       ...(intent === undefined ? undefined : { intent }),
     };
 
@@ -663,7 +667,7 @@ export function sentToUser(
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 
     if (written.kind === MANAGER_SAID.NO_THREAD) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.NO_THREAD(threadTs ?? ""));
+      return agentToolRejected(SEND_TO_USER_REFUSAL.NO_THREAD(placed ?? ""));
     }
 
     if (written.kind !== MANAGER_SAID.KEPT) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
