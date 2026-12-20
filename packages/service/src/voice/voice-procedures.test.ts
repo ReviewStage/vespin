@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { recordAgentPayer } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { conversations, messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -10,6 +11,7 @@ import {
   openAgentOnOwnTask,
   openWorkspace,
 } from "@repo/database/testing";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { LIVE_VOICE } from "@repo/features/voices";
 import {
   type AssistantMessageMetadata,
@@ -245,6 +247,25 @@ it.layer(getTestDB())("the voice routes", (it) => {
         expect(yield* router.open(ownerId, agentId)).toEqual(
           refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
         );
+        expect(router.calls).toHaveLength(0);
+        expect(router.published).toHaveLength(0);
+      }),
+  );
+
+  it.effect(
+    "a call to an agent whose starter connected nothing to run it is refused with the agent's missing credential, and OpenAI is never called",
+    () =>
+      Effect.gen(function* () {
+        const ownerId = yield* openVoiceCaller();
+        const workspaceId = yield* openWorkspace(ownerId);
+        const agentId = yield* openAgent(ownerId, workspaceId);
+        yield* recordAgentPayer(ownerId, agentId, AGENT_PAYER.API_KEY, null);
+        const router = openRouter();
+
+        expect(yield* router.open(ownerId, agentId)).toEqual({
+          status: HOSTED_HTTP_STATUS.CONFLICT,
+          body: { error: HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING, provider: "anthropic" },
+        });
         expect(router.calls).toHaveLength(0);
         expect(router.published).toHaveLength(0);
       }),

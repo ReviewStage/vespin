@@ -154,7 +154,11 @@ function deviceAwayWords(device: RefusingDevice | undefined): string {
   return `${device?.name ?? UNNAMED_DEVICE} is offline. Unpushed changes stay on it.`;
 }
 
-const ACTION = { START: "start an agent", MESSAGE: "message this agent" } as const;
+const ACTION = {
+  START: "start an agent",
+  MESSAGE: "message this agent",
+  CALL: "call this agent",
+} as const;
 
 function credentialMissingWords(
   provider: ModelProvider | undefined,
@@ -604,6 +608,12 @@ function starterKeyWords(failure: AgentCallFailure, starter: string): string | u
   }
 
   return undefined;
+}
+
+export function callRefusalWords(refused: RefusedCall): string | undefined {
+  return refused.failure === AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING
+    ? credentialMissingWords(refused.provider, ACTION.CALL)
+    : undefined;
 }
 
 export function messageRefusalNote(
