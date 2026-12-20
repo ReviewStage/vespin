@@ -80,6 +80,8 @@ final class KeyboardDockView: ExpoView {
 
   private var barMoves: NSKeyValueObservation?
 
+  private var sizeMoves: NSKeyValueObservation?
+
   private weak var watchedBar: UIView?
 
   private var lastLift: CGFloat = 0
@@ -162,8 +164,26 @@ final class KeyboardDockView: ExpoView {
   }
 
   func room(_ scroller: UIScrollView?) {
+    if scroller !== roomed {
+      sizeMoves?.invalidate()
+      sizeMoves = scroller?.observe(\.contentSize, options: [.old, .new]) { [weak self] _, change in
+        let old = change.oldValue
+        MainActor.assumeIsolated { self?.contentGrew(from: old) }
+      }
+    }
     roomed = scroller
     roomScroll()
+  }
+
+  private func contentGrew(from old: CGSize?) {
+    guard let scroller = roomed, let old, !scroller.isTracking, !scroller.isDecelerating else { return }
+    guard scroller.contentSize.height - old.height >= overlapStep else { return }
+    let wasEnd = old.height - scroller.bounds.height + scroller.contentInset.bottom
+    guard wasEnd > -scroller.adjustedContentInset.top, scroller.contentOffset.y >= wasEnd - endReach else { return }
+    let end = endOffset(of: scroller)
+    if end - scroller.contentOffset.y >= overlapStep {
+      scroller.contentOffset = CGPoint(x: scroller.contentOffset.x, y: end)
+    }
   }
 
   func isRooming(_ scroller: UIScrollView?) -> Bool {
