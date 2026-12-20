@@ -312,6 +312,13 @@ import {
   demoRunTurn,
 } from "./fixture-demo-run.js";
 import {
+  demoWorkerAgent,
+  demoWorkerEvents,
+  demoWorkerSent,
+  demoWorkerStopped,
+  demoWorkerTranscript,
+} from "./fixture-demo-workers.js";
+import {
   FIXTURE_DESCRIPTION_AGENT_ID,
   fixtureDescriptionAgent,
   fixtureDescriptionTranscript,
@@ -432,6 +439,8 @@ export {
 export { demoPersona, demoPersonaBack } from "./fixture-demo-persona.js";
 
 export { demoRunMoment, demoRunTicking } from "./fixture-demo-run.js";
+
+export { demoWorkerReplyLands } from "./fixture-demo-workers.js";
 
 export {
   FIXTURE_PULL_REQUEST,
@@ -5593,6 +5602,57 @@ function demoRunAppState(state: AppStateSnapshot, now: number): AppStateSnapshot
   return laid;
 }
 
+const DEMO_WORKER_STATES = new WeakMap<
+  AppStateSnapshot,
+  { readonly events: readonly unknown[]; readonly state: AppStateSnapshot }
+>();
+
+function demoWorkersAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const events = demoWorkerEvents();
+
+  if (events.length === 0) return state;
+  const held = DEMO_WORKER_STATES.get(state);
+
+  if (held?.events === events) return held.state;
+  const transcripts = state[LIVE_READ.TRANSCRIPT];
+
+  const laid = Object.fromEntries(
+    Object.entries(transcripts).map(([agentId, read]) => {
+      const rows = read?.[OWN_TRANSCRIPT]?.rows;
+
+      return [
+        agentId,
+        rows === undefined
+          ? read
+          : { ...read, [OWN_TRANSCRIPT]: { rows: demoWorkerTranscript(agentId, rows, ADA) } },
+      ];
+    }),
+  );
+
+  const worked = { ...state, [LIVE_READ.TRANSCRIPT]: laid };
+  DEMO_WORKER_STATES.set(state, { events, state: worked });
+
+  return worked;
+}
+
+const DEMO_WORKER_VIEWS = new WeakMap<
+  ListedTasksView,
+  { readonly events: readonly unknown[]; readonly view: ListedTasksView }
+>();
+
+export function demoWorkersTasksView(view: ListedTasksView): ListedTasksView {
+  const events = demoWorkerEvents();
+
+  if (events.length === 0 || view.taskAgents === undefined) return view;
+  const held = DEMO_WORKER_VIEWS.get(view);
+
+  if (held?.events === events) return held.view;
+  const worked = { ...view, taskAgents: view.taskAgents.map((agent) => demoWorkerAgent(agent)) };
+  DEMO_WORKER_VIEWS.set(view, { events, view: worked });
+
+  return worked;
+}
+
 export function inboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
@@ -5603,7 +5663,9 @@ export function inboxAppState(
   if (state.run.profile === RUN_PROFILE.INBOX_PRIORITY) return priorityAppState(laid);
 
   if (state.run.profile === RUN_PROFILE.DEMO) {
-    return demoRunAppState(demoChatsAppState(demoOpenedAppState(laid)), Date.now());
+    return demoWorkersAppState(
+      demoRunAppState(demoChatsAppState(demoOpenedAppState(laid)), Date.now()),
+    );
   }
 
   return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
@@ -8206,11 +8268,39 @@ export function demoRefuses(kind: PortActKind, payload: PortActPayload<PortActKi
   );
 }
 
+function demoWorkerAnswer(
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+  at: number,
+): PortActResult<PortActKind> | undefined {
+  if (kind !== ACT_KIND.AGENTS_STOP && kind !== ACT_KIND.AGENTS_MESSAGE) return undefined;
+
+  // SAFETY: the kind is a stop's or a message's, and both name the agent they are for.
+  const { agentId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_STOP>;
+  const held = stagedAgent(agentId);
+
+  if (held === undefined || held.kind === AGENT_KIND.MANAGER) return undefined;
+
+  if (kind === ACT_KIND.AGENTS_STOP) {
+    demoWorkerStopped(agentId, at);
+  } else {
+    // SAFETY: as above, the kind is a message's.
+    const { clientKey, text } = payload as PortActPayload<typeof ACT_KIND.AGENTS_MESSAGE>;
+    demoWorkerSent({ agentId, clientKey, text }, at);
+  }
+
+  return { agent: demoWorkerAgent(held) };
+}
+
 function demoChatAnswer(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
   at: number,
 ): PortActResult<PortActKind> | undefined {
+  const worker = demoWorkerAnswer(kind, payload, at);
+
+  if (worker !== undefined) return worker;
+
   if (kind === ACT_KIND.AGENTS_CHAT_SEND) {
     // SAFETY: the act port pairs each kind with its own payload, and the kind is the chat send's.
     const sent = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_SEND>;

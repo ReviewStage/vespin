@@ -73,7 +73,7 @@ function storyLines({ links }: DemoStory): readonly DemoLine[] {
   ];
 }
 
-const DEMO_ONLY_REPLY = `This is just a demo, so I can't respond here. [Continue in web](${LINK_ORIGIN}${PANEL_PATH}) / [Download for Mac](${LINK_ORIGIN}${SITE_DOWNLOAD_PATH})`;
+export const DEMO_ONLY_REPLY = `This is just a demo, so I can't respond here. [Continue in web](${LINK_ORIGIN}${PANEL_PATH}) / [Download for Mac](${LINK_ORIGIN}${SITE_DOWNLOAD_PATH})`;
 
 const DEMO_REPLY = {
   REVIEW: "review",

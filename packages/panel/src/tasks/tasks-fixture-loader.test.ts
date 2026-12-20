@@ -1,4 +1,5 @@
-import { AGENT_KIND, AGENT_STATUS, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { agentAtWork } from "@repo/features/agent-status";
+import { AGENT_KIND, AGENT_STATUS, MANAGER_ROLE, TURN_ENDING } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -6,6 +7,7 @@ import { type AppStateSnapshot, OWN_TRANSCRIPT, RUN_PROFILE } from "@repo/host/a
 import { initialAppState } from "@repo/host/client";
 import { APP_SETTING_SCHEMA, THEME } from "@repo/settings";
 import { appSettingsWire, settingsView } from "@repo/settings/testing";
+import { MESSAGE_ROLE } from "@repo/wire";
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it } from "vitest";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -28,6 +30,18 @@ function demoState(): AppStateSnapshot {
   );
 
   return { ...base, version: 1, window: { fullScreen: false } };
+}
+
+function demoTranscript(agentId: string) {
+  const state = loadedTasksFixture()?.fixtureAppState(demoState());
+
+  return state?.[LIVE_READ.TRANSCRIPT]?.[agentId]?.[OWN_TRANSCRIPT]?.rows?.messages ?? [];
+}
+
+function demoAgent(title: string) {
+  return loadedTasksFixture()
+    ?.fixtureTasksView(DEMO)
+    ?.taskAgents?.find((agent) => agent.title === title);
 }
 
 it("lists an agent the fixture archived as archived", async () => {
@@ -169,4 +183,33 @@ it("shows every agent the demo has running as working, not still starting", asyn
 
   expect(running.length).toBeGreaterThan(0);
   expect(starting).toEqual([]);
+});
+
+it("stops a running demo worker, which then reads idle and its turn stopped", async () => {
+  await loadTasksFixture();
+  const agentId = demoAgent("Retry webhook deliveries on 5xx")?.id ?? "";
+
+  loadedTasksFixture()?.fixtureActAnswer(DEMO, ACT_KIND.AGENTS_STOP, { agentId });
+
+  const stopped = demoAgent("Retry webhook deliveries on 5xx");
+  const turn = demoTranscript(agentId).findLast((line) => line.role === MESSAGE_ROLE.ASSISTANT);
+
+  expect(agentAtWork(stopped?.status ?? AGENT_STATUS.RUNNING)).toBe(false);
+  expect(turn?.ending).toBe(TURN_ENDING.STOPPED);
+});
+
+it("keeps a follow-up sent to a demo worker in its transcript", async () => {
+  await loadTasksFixture();
+  const agentId = demoAgent("Paginate the audit log export")?.id ?? "";
+  const text = "Also cap each page at 1,000 rows.";
+
+  loadedTasksFixture()?.fixtureActAnswer(DEMO, ACT_KIND.AGENTS_MESSAGE, {
+    agentId,
+    text,
+    clientKey: "demo-follow-up",
+  });
+
+  expect(demoTranscript(agentId)).toContainEqual(
+    expect.objectContaining({ role: MESSAGE_ROLE.USER, parts: [{ type: "text", text }] }),
+  );
 });
