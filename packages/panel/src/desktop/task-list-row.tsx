@@ -277,11 +277,13 @@ export function TaskListRow({
               ) : null,
               [TASK_ROW_CELL.SUB_TASKS]:
                 subTasks === undefined ? null : (
-                  <ProgressCount
-                    done={subTasks.finished}
-                    total={subTasks.total}
-                    label={`${subTasks.finished} of ${subTasks.total} sub-tasks finished`}
-                  />
+                  <ReplayUnmask>
+                    <ProgressCount
+                      done={subTasks.finished}
+                      total={subTasks.total}
+                      label={`${subTasks.finished} of ${subTasks.total} sub-tasks finished`}
+                    />
+                  </ReplayUnmask>
                 ),
               [TASK_ROW_CELL.REPOSITORY]: drawn(TASK_ROW_CELL.REPOSITORY) ? (
                 <ReplayWords masked={task.repository !== null}>
@@ -297,7 +299,9 @@ export function TaskListRow({
                   <TaskRowStatus task={task} size={TASK_AGENTS_MARK_SIZE.MEDIUM} />
                 ) : null,
               [TASK_ROW_CELL.UPDATED]: drawn(TASK_ROW_CELL.UPDATED) ? (
-                <Time at={taskTime(task, TASK_ORDER.UPDATED)} hint={false} />
+                <ReplayUnmask>
+                  <Time at={taskTime(task, TASK_ORDER.UPDATED)} hint={false} />
+                </ReplayUnmask>
               ) : null,
               ...content,
             }
