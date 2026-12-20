@@ -29,6 +29,41 @@ export const VOICE_CALL_FAILURE = {
 
 export type VoiceCallFailure = (typeof VOICE_CALL_FAILURE)[keyof typeof VOICE_CALL_FAILURE];
 
+export const VOICE_CALL_REACHED = {
+  CONNECTING: "connecting",
+  ANSWERED: "answered",
+  CHANNEL_OPEN: "channel_open",
+  LIVE: "live",
+} as const;
+
+type VoiceCallReached = (typeof VOICE_CALL_REACHED)[keyof typeof VOICE_CALL_REACHED];
+
+export const VOICE_CALL_END = {
+  MEMBER: "member",
+  HANG_UP: "hang_up",
+  REPLACED: "replaced",
+  NOT_LANDED: "not_landed",
+  CLOSED: "closed",
+  CHANNEL_CLOSED: "channel_closed",
+  FAILED: "failed",
+} as const;
+
+type VoiceCallEnd = (typeof VOICE_CALL_END)[keyof typeof VOICE_CALL_END];
+
+interface VoiceCallHeard {
+  readonly microphone: boolean;
+  readonly voice: boolean;
+}
+
+export interface VoiceCallEnded {
+  readonly agentId: string;
+  readonly callId: string | undefined;
+  readonly reached: VoiceCallReached;
+  readonly end: VoiceCallEnd;
+  readonly failure: VoiceCallFailure | undefined;
+  readonly heard: VoiceCallHeard | undefined;
+}
+
 export interface VoiceCallState {
   readonly stage: VoiceCallStage;
   readonly agentId: string;
@@ -59,6 +94,7 @@ export interface VoiceCallPeer {
   readonly closeChannel: () => void;
   readonly silenceMicrophone: (muted: boolean) => void;
   readonly silenceSpeaker: (muted: boolean) => void;
+  readonly heard?: () => VoiceCallHeard | undefined;
   readonly release: () => void;
 }
 
@@ -88,6 +124,7 @@ export interface VoiceCallSessionSeams {
   readonly now: () => number;
   readonly onChange: (call: VoiceCallState | undefined) => void;
   readonly onFailure: (failure: VoiceCallFailure, cause: unknown, words?: string) => void;
+  readonly onEnded?: (ended: VoiceCallEnded) => void;
 }
 
 export interface VoiceCallSession {
@@ -145,6 +182,8 @@ interface Attempt {
   readonly asked: number;
   made: VoiceCallPeer | undefined;
   abandoned: boolean;
+  reached: VoiceCallReached;
+  reported: boolean;
 }
 
 export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession {
@@ -164,11 +203,25 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
 
   const peerNow = () => attempt?.made;
 
-  const drop = (asked: number, abandon = false) => {
+  const report = (held: Attempt | undefined, end: VoiceCallEnd, failure?: VoiceCallFailure) => {
+    if (held === undefined || held.reported || call === undefined) return;
+    held.reported = true;
+    seams.onEnded?.({
+      agentId: call.agentId,
+      callId: call.callId,
+      reached: held.reached,
+      end,
+      failure,
+      heard: held.made?.heard?.(),
+    });
+  };
+
+  const drop = (asked: number, end: VoiceCallEnd, abandon = false, failure?: VoiceCallFailure) => {
     if (generation !== asked) return;
     generation += 1;
     const held = attempt;
     attempt = undefined;
+    report(held, end, failure);
 
     if (held !== undefined && abandon) {
       held.abandoned = true;
@@ -179,7 +232,7 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
 
   const fail = (asked: number, failure: VoiceCallFailure, cause: unknown, words?: string) => {
     if (generation !== asked) return;
-    drop(asked);
+    drop(asked, VOICE_CALL_END.FAILED, false, failure);
     seams.onFailure(failure, cause, words);
   };
 
@@ -201,13 +254,14 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
       if (type === LIVE_EVENT.CLOSED) {
         releaseAbandoned(held);
 
-        if (!failUnstarted(held.asked, "closed")) drop(held.asked);
+        if (!failUnstarted(held.asked, "closed")) drop(held.asked, VOICE_CALL_END.CLOSED);
 
         return;
       }
 
       if (type !== LIVE_EVENT.STARTED || generation !== held.asked || call === undefined) return;
       sessionStarted = true;
+      held.reached = VOICE_CALL_REACHED.LIVE;
 
       if (held.made !== undefined && call.microphoneMuted) tell(held.made, LIVE_EVENT.MUTE);
 
@@ -216,6 +270,9 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
       }
     },
     onChannelOpen: () => {
+      if (held.reached === VOICE_CALL_REACHED.ANSWERED)
+        held.reached = VOICE_CALL_REACHED.CHANNEL_OPEN;
+
       if (!held.abandoned || held.made === undefined) return;
       tell(held.made, LIVE_EVENT.CLOSE);
       held.made.closeChannel();
@@ -223,7 +280,7 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     onChannelClosed: () => {
       held.made?.release();
 
-      if (!failUnstarted(held.asked, "closed")) drop(held.asked);
+      if (!failUnstarted(held.asked, "closed")) drop(held.asked, VOICE_CALL_END.CHANNEL_CLOSED);
     },
     onFailed: () => {
       releaseAbandoned(held);
@@ -250,7 +307,7 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     const into = await landing;
 
     if (into === undefined || generation !== held.asked) {
-      if (generation === held.asked) drop(held.asked);
+      if (generation === held.asked) drop(held.asked, VOICE_CALL_END.NOT_LANDED);
       void ready.then((got) =>
         got !== undefined && "made" in got ? got.made.release() : undefined,
       );
@@ -276,25 +333,38 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     }
 
     if (generation === held.asked && call !== undefined) change({ ...call, callId: answer.callId });
+    held.reached = VOICE_CALL_REACHED.ANSWERED;
     setTimeout(() => failUnstarted(held.asked, "unstarted"), VOICE_CALL_CONNECT.STARTED_WITHIN_MS);
     await made.answer(answer.sdp);
   };
 
-  const end = () => {
+  const endAs = (end: VoiceCallEnd) => {
     const held = peerNow();
 
-    if (held === undefined || !held.channelOpen()) return drop(generation, true);
+    if (held === undefined || !held.channelOpen()) return drop(generation, end, true);
+
+    report(attempt, end);
     tell(held, LIVE_EVENT.CLOSE);
     held.closeChannel();
 
     if (call !== undefined) change({ ...call, stage: VOICE_CALL_STAGE.ENDING });
   };
 
+  const end = () => endAs(VOICE_CALL_END.MEMBER);
+
   const attemptAfresh = (): Attempt => {
-    if (call !== undefined) end();
-    else if (attempt !== undefined) drop(generation);
+    if (call !== undefined) endAs(VOICE_CALL_END.REPLACED);
+    else if (attempt !== undefined) drop(generation, VOICE_CALL_END.REPLACED);
     generation += 1;
-    const held: Attempt = { asked: generation, made: undefined, abandoned: false };
+
+    const held: Attempt = {
+      asked: generation,
+      made: undefined,
+      abandoned: false,
+      reached: VOICE_CALL_REACHED.CONNECTING,
+      reported: false,
+    };
+
     attempt = held;
     sessionStarted = false;
 
@@ -324,10 +394,10 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     if (held !== undefined && held.channelOpen()) {
       tell(held, LIVE_EVENT.CLOSE);
 
-      return drop(generation);
+      return drop(generation, VOICE_CALL_END.HANG_UP);
     }
 
-    drop(generation, true);
+    drop(generation, VOICE_CALL_END.HANG_UP, true);
   };
 
   const setMicrophoneMuted = (muted: boolean) => {
