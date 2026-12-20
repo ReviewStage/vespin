@@ -5,8 +5,14 @@ export type ReplayClient = Pick<
   "ready" | "reset" | "optIn" | "optOut" | "getDistinctId" | "identify"
 >;
 
-async function followAccount(client: ReplayClient, accountId: string | undefined): Promise<void> {
+async function followAccount(
+  client: ReplayClient,
+  accountId: string | undefined,
+  isLatest: () => boolean,
+): Promise<void> {
   await client.ready();
+
+  if (!isLatest()) return;
 
   if (accountId === undefined) {
     client.reset();
@@ -21,7 +27,7 @@ async function followAccount(client: ReplayClient, accountId: string | undefined
 
   await client.optIn();
 
-  if (switched) client.identify(accountId);
+  if (switched && isLatest()) client.identify(accountId);
 }
 
 export function replayFollower(
@@ -29,9 +35,17 @@ export function replayFollower(
   reportFailure: (cause: unknown) => void,
 ): (accountId: string | undefined) => Promise<void> {
   let following = Promise.resolve();
+  let latest = 0;
 
   return (accountId) => {
-    following = following.then(() => followAccount(client, accountId)).catch(reportFailure);
+    latest += 1;
+
+    const generation = latest;
+    const isLatest = () => generation === latest;
+
+    following = following
+      .then(() => followAccount(client, accountId, isLatest))
+      .catch(reportFailure);
 
     return following;
   };

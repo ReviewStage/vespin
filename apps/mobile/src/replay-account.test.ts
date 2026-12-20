@@ -3,7 +3,7 @@ import { type ReplayClient, replayFollower } from "./replay-account.js";
 
 function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
   const identifiesSent: string[] = [];
-  const device = { loaded: false, ...stored, identifiesSent };
+  const device = { loaded: false, ...stored, identifiesSent, everOptedIn: false };
 
   let load = () => {};
 
@@ -23,6 +23,7 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
     },
     optIn: async () => {
       device.optedOut = false;
+      device.everOptedIn = true;
     },
     optOut: async () => {
       device.optedOut = true;
@@ -77,6 +78,20 @@ describe("replayFollower", () => {
       optedOut: false,
       identifiesSent: ["account-2"],
     });
+  });
+
+  it("never opts in for a sign-in withdrawn before PostHog loaded", async () => {
+    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
+    const follow = replayFollower(client, () => {});
+
+    void follow("account-1");
+    const withdrawn = follow(undefined);
+
+    await letPendingWorkRun();
+    load();
+    await withdrawn;
+
+    expect(device).toMatchObject({ optedOut: true, everOptedIn: false, identifiesSent: [] });
   });
 
   it("reports a failed update and still applies the next one", async () => {
