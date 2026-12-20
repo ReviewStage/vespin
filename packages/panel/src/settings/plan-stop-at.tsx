@@ -22,7 +22,7 @@ import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
-import { confirmFailure } from "../failure-report.js";
+import { failureShown } from "../failure-report.js";
 import { type ToastNotice, useToast } from "../toast.js";
 
 const WORDS = CREDENTIAL_WORDS;
@@ -81,10 +81,12 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     failed: () => STOP_AT_REFUSED,
   });
 
-  const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
-    confirmAct,
-    confirmFailure(FAILURE_SURFACE.AGENT_KEY_SAVE),
+  const confirm = useConfirmDialog({ subject: true, surfaceOpen: true }, confirmAct, (refused) =>
+    failureShown({
+      surface: FAILURE_SURFACE.ACT,
+      act: ACT_KIND.SUBSCRIPTION_STOP_AT,
+      cause: stopping.error ?? stopping.data ?? refused,
+    }),
   );
 
   const form = useFormDialog(confirm, percent !== undefined);
