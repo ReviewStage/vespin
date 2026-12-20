@@ -1,22 +1,26 @@
 appId: dev.vespin.ios
 ---
 - launchApp:
-    appId: com.apple.mobiletimer
-- tapOn:
-    text: "Timers"
-    optional: true
-- tapOn:
-    text: "Start"
-    optional: true
-- waitForAnimationToEnd
-- launchApp:
     clearState: true
     arguments:
       fixture: inbox
-      liveActivity: "working"
+      liveActivity: "working-minimal"
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
+- pressKey: Home
+- swipe:
+    start: "20%,1%"
+    end: "20%,60%"
+- tapOn:
+    text: "Allow"
+    optional: true
+- tapOn:
+    text: "Always Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 15000
 - pressKey: Home
 - waitForAnimationToEnd
 - takeScreenshot: la-working-minimal
@@ -24,10 +28,23 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
-      liveActivity: "working-polished"
+      liveActivity: "working-polished-minimal"
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
+- pressKey: Home
+- swipe:
+    start: "20%,1%"
+    end: "20%,60%"
+- tapOn:
+    text: "Allow"
+    optional: true
+- tapOn:
+    text: "Always Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 15000
 - pressKey: Home
 - waitForAnimationToEnd
 - takeScreenshot: la-working-polished-minimal
@@ -35,10 +52,23 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
-      liveActivity: "one"
+      liveActivity: "one-minimal"
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
+- pressKey: Home
+- swipe:
+    start: "20%,1%"
+    end: "20%,60%"
+- tapOn:
+    text: "Allow"
+    optional: true
+- tapOn:
+    text: "Always Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 15000
 - pressKey: Home
 - waitForAnimationToEnd
 - takeScreenshot: la-one-minimal
@@ -46,10 +76,23 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
-      liveActivity: "one-polished"
+      liveActivity: "one-polished-minimal"
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
+- pressKey: Home
+- swipe:
+    start: "20%,1%"
+    end: "20%,60%"
+- tapOn:
+    text: "Allow"
+    optional: true
+- tapOn:
+    text: "Always Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 15000
 - pressKey: Home
 - waitForAnimationToEnd
 - takeScreenshot: la-one-polished-minimal
@@ -57,10 +100,23 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
-      liveActivity: "done"
+      liveActivity: "done-minimal"
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
+- pressKey: Home
+- swipe:
+    start: "20%,1%"
+    end: "20%,60%"
+- tapOn:
+    text: "Allow"
+    optional: true
+- tapOn:
+    text: "Always Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 15000
 - pressKey: Home
 - waitForAnimationToEnd
 - takeScreenshot: la-done-minimal
@@ -68,18 +124,26 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
-      liveActivity: "done-polished"
+      liveActivity: "done-polished-minimal"
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - pressKey: Home
+- swipe:
+    start: "20%,1%"
+    end: "20%,60%"
+- tapOn:
+    text: "Allow"
+    optional: true
+- tapOn:
+    text: "Always Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 15000
+- pressKey: Home
 - waitForAnimationToEnd
 - takeScreenshot: la-done-polished-minimal
-- launchApp:
-    appId: com.apple.mobiletimer
-- tapOn:
-    text: "Cancel"
-    optional: true
 - launchApp:
     arguments:
       fixture: inbox

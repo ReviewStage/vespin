@@ -97,17 +97,77 @@ function fixtureAgentsState(now: number): LiveActivityContentState {
 
 const FIXTURE_LOOKS: Record<
   LaunchLiveActivity,
-  { readonly state: (now: number) => LiveActivityContentState; readonly polished: boolean }
+  {
+    readonly state: (now: number) => LiveActivityContentState;
+    readonly polished: boolean;
+    readonly call: boolean;
+  }
 > = {
-  [LAUNCH_LIVE_ACTIVITY.WORKING]: { state: fixtureContentState, polished: false },
-  [LAUNCH_LIVE_ACTIVITY.ONE]: { state: fixtureOneState, polished: false },
-  [LAUNCH_LIVE_ACTIVITY.DONE]: { state: () => FIXTURE_DONE_STATE, polished: false },
-  [LAUNCH_LIVE_ACTIVITY.AGENTS]: { state: fixtureAgentsState, polished: false },
-  [LAUNCH_LIVE_ACTIVITY.WORKING_POLISHED]: { state: fixtureContentState, polished: true },
-  [LAUNCH_LIVE_ACTIVITY.ONE_POLISHED]: { state: fixtureOneState, polished: true },
-  [LAUNCH_LIVE_ACTIVITY.DONE_POLISHED]: { state: () => FIXTURE_DONE_STATE, polished: true },
-  [LAUNCH_LIVE_ACTIVITY.AGENTS_POLISHED]: { state: fixtureAgentsState, polished: true },
+  [LAUNCH_LIVE_ACTIVITY.WORKING]: { state: fixtureContentState, polished: false, call: false },
+  [LAUNCH_LIVE_ACTIVITY.ONE]: { state: fixtureOneState, polished: false, call: false },
+  [LAUNCH_LIVE_ACTIVITY.DONE]: { state: () => FIXTURE_DONE_STATE, polished: false, call: false },
+  [LAUNCH_LIVE_ACTIVITY.AGENTS]: { state: fixtureAgentsState, polished: false, call: false },
+  [LAUNCH_LIVE_ACTIVITY.WORKING_POLISHED]: {
+    state: fixtureContentState,
+    polished: true,
+    call: false,
+  },
+  [LAUNCH_LIVE_ACTIVITY.ONE_POLISHED]: { state: fixtureOneState, polished: true, call: false },
+  [LAUNCH_LIVE_ACTIVITY.DONE_POLISHED]: {
+    state: () => FIXTURE_DONE_STATE,
+    polished: true,
+    call: false,
+  },
+  [LAUNCH_LIVE_ACTIVITY.AGENTS_POLISHED]: {
+    state: fixtureAgentsState,
+    polished: true,
+    call: false,
+  },
+  [LAUNCH_LIVE_ACTIVITY.WORKING_MINIMAL]: {
+    state: fixtureContentState,
+    polished: false,
+    call: true,
+  },
+  [LAUNCH_LIVE_ACTIVITY.ONE_MINIMAL]: { state: fixtureOneState, polished: false, call: true },
+  [LAUNCH_LIVE_ACTIVITY.DONE_MINIMAL]: {
+    state: () => FIXTURE_DONE_STATE,
+    polished: false,
+    call: true,
+  },
+  [LAUNCH_LIVE_ACTIVITY.WORKING_POLISHED_MINIMAL]: {
+    state: fixtureContentState,
+    polished: true,
+    call: true,
+  },
+  [LAUNCH_LIVE_ACTIVITY.ONE_POLISHED_MINIMAL]: {
+    state: fixtureOneState,
+    polished: true,
+    call: true,
+  },
+  [LAUNCH_LIVE_ACTIVITY.DONE_POLISHED_MINIMAL]: {
+    state: () => FIXTURE_DONE_STATE,
+    polished: true,
+    call: true,
+  },
 };
+
+const FIXTURE_CALL_AFTER_MS = 3000;
+
+function startFixtureCall(now: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, FIXTURE_CALL_AFTER_MS)).then(() =>
+    liveActivityModule.startCall(
+      JSON.stringify({ agentId: "fixture-live-activity-call" }),
+      JSON.stringify({
+        agentName: "Chief of Staff",
+        stage: "live",
+        startedAt: now,
+        line: "Live",
+        microphoneMuted: false,
+        speakerMuted: false,
+      }),
+    ),
+  );
+}
 
 function fixtureJson(asked: LaunchLiveActivity, now: number): string {
   const { state, polished } = FIXTURE_LOOKS[asked];
@@ -280,7 +340,9 @@ export function useLiveActivity(signedIn: boolean): void {
     const started =
       asked === undefined
         ? liveActivityModule.endAll()
-        : liveActivityModule.startFixture(fixtureJson(asked, Date.now()));
+        : liveActivityModule
+            .startFixture(fixtureJson(asked, Date.now()))
+            .then(() => (FIXTURE_LOOKS[asked].call ? startFixtureCall(Date.now()) : undefined));
 
     started.catch((cause: unknown) =>
       console.error("The fixture's Live Activity was not started or ended.", cause),

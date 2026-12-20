@@ -78,6 +78,12 @@ export const LAUNCH_LIVE_ACTIVITY = {
   ONE_POLISHED: "one-polished",
   DONE_POLISHED: "done-polished",
   AGENTS_POLISHED: "agents-polished",
+  WORKING_MINIMAL: "working-minimal",
+  ONE_MINIMAL: "one-minimal",
+  DONE_MINIMAL: "done-minimal",
+  WORKING_POLISHED_MINIMAL: "working-polished-minimal",
+  ONE_POLISHED_MINIMAL: "one-polished-minimal",
+  DONE_POLISHED_MINIMAL: "done-polished-minimal",
 } as const;
 
 export type LaunchLiveActivity = (typeof LAUNCH_LIVE_ACTIVITY)[keyof typeof LAUNCH_LIVE_ACTIVITY];

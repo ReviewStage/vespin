@@ -10,19 +10,6 @@ extension AgentsActivityAttributes.ContentState {
   var polishedKeyline: Color { Color("TextMuted") }
 
   var polishedRoom: Int { waiting > 0 ? PolishedRows.most - 1 : PolishedRows.most }
-
-  var polishedAgentRoom: Int { waiting > 0 ? PolishedRows.mostAgents - 1 : PolishedRows.mostAgents }
-
-  var polishedMore: Int {
-    if let managers {
-      let shownManagers = Array(managers.prefix(polishedRoom))
-      let room = max(0, polishedRoom - shownManagers.count)
-      let shownLoose = min(room, (unmanaged ?? []).count)
-      let covered = shownManagers.reduce(0) { $0 + $1.working } + shownLoose
-      return max(0, running - covered)
-    }
-    return max(0, running - min(polishedAgentRoom, agents.count))
-  }
 }
 
 enum PolishedMetric {
@@ -124,8 +111,7 @@ struct PolishedInboxMark: View {
 }
 
 struct PolishedRows: View {
-  static let most = 4
-  static let mostAgents = 3
+  static let most = 3
 
   let state: PolishedState
 
@@ -143,17 +129,9 @@ struct PolishedRows: View {
           PolishedAgentRow(agent: agent)
         }
       } else {
-        ForEach(state.agents.prefix(state.polishedAgentRoom)) { agent in
+        ForEach(state.agents.prefix(state.polishedRoom)) { agent in
           PolishedAgentRow(agent: agent)
         }
-      }
-      if state.polishedMore > 0 {
-        Text("\(state.polishedMore) more working")
-          .font(.footnote)
-          .monospacedDigit()
-          .foregroundStyle(Color("TextMuted"))
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.leading, PolishedMetric.mark + PolishedMetric.gap)
       }
       if state.waiting > 0 {
         PolishedRow(trailing: .words("\(state.waiting)")) {
