@@ -1,5 +1,15 @@
 CREATE UNIQUE INDEX IF NOT EXISTS "member_organization_user_unique" ON "member" ("organization_id","user_id");--> statement-breakpoint
-CREATE OR REPLACE FUNCTION home_workspace_of(p_user_id text, p_except text DEFAULT NULL) RETURNS text LANGUAGE sql STABLE AS $$ SELECT m.organization_id FROM member m LEFT JOIN personal_workspace pw ON pw.organization_id = m.organization_id WHERE m.user_id = p_user_id AND (p_except IS NULL OR m.organization_id <> p_except) ORDER BY (SELECT max(a.created_at) FROM agent a WHERE a.organization_id = m.organization_id AND a.user_id = m.user_id) DESC NULLS LAST, (pw.organization_id IS NOT NULL) ASC, m.created_at ASC LIMIT 1 $$;--> statement-breakpoint
+CREATE OR REPLACE FUNCTION home_workspace_of(p_user_id text, p_except text DEFAULT NULL) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT m.organization_id
+  FROM member m
+  LEFT JOIN personal_workspace pw ON pw.organization_id = m.organization_id
+  WHERE m.user_id = p_user_id AND (p_except IS NULL OR m.organization_id <> p_except)
+  ORDER BY
+    (SELECT max(a.created_at) FROM agent a WHERE a.organization_id = m.organization_id AND a.user_id = m.user_id) DESC NULLS LAST,
+    (pw.organization_id IS NOT NULL) ASC,
+    m.created_at ASC
+  LIMIT 1
+$$;--> statement-breakpoint
 ALTER TABLE "custom_mcp_server" ADD COLUMN "organization_id" text;--> statement-breakpoint
 ALTER TABLE "custom_mcp_server" ADD COLUMN "sealed_server_id" uuid;--> statement-breakpoint
 UPDATE "custom_mcp_server" SET "sealed_server_id" = "id";--> statement-breakpoint
