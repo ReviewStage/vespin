@@ -870,27 +870,118 @@ const checkoutProbed = (
   commands: readonly { readonly ask: { readonly args: readonly string[] } }[],
 ) => commands.some((each) => each.ask.args.includes(CHECKOUT_CONFIG));
 
-it.effect(
-  "a resumed box its runner was readied in launches its next agent without probing its checkout",
-  () =>
-    Effect.gen(function* () {
-      const { sandboxes, machine, since, userId, agentId, session } = yield* readiedStanding;
-      const found = Option.getOrThrow(yield* machine.findPlace(userId, session));
-      const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
-      const resumed = yield* machine.resume(found, agent);
+const unfinishedCheckout = Effect.gen(function* () {
+  const id = randomInt(100_000, 1_000_000_000);
 
-      yield* machine.checkOutMissing(
+  const installation: InstallationFixture = {
+    id,
+    login: "Acme",
+    accountId: id + 1,
+    repositories: [{ owner: "Acme", name: "Api" }],
+  };
+
+  const box = { identified: false };
+
+  const sandboxes = memorySandbox({
+    run: ({ ask }) => {
+      if (ask.args.includes(CHECKOUT_CONFIG) && ask.command === "git") {
+        return { exitCode: box.identified ? 0 : 1, stdout: "", stderr: "" };
+      }
+
+      if (ask.args.some((arg) => arg.includes("user.email"))) box.identified = true;
+
+      return undefined;
+    },
+  });
+
+  const userId = yield* openGithubUser();
+  const workspaceId = yield* openWorkspace(userId);
+  yield* connectWorkspaceGitHub(workspaceId, installation);
+  const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
+  const session = `wrun_${randomUUID()}`;
+  const standing = sandboxes.stand({ name: `box_${randomUUID()}` });
+
+  yield* Database.use((db) =>
+    db
+      .update(agentTable)
+      .set({ sandboxProvider: MEMORY_PROVIDER })
+      .where(eq(agentTable.id, agentId)),
+  );
+  yield* settledSessionSandbox(
+    { sessionId: session, agentId, recordedAt: RECORDED_AT },
+    SANDBOX_HOME,
+    Effect.succeed({ ...SANDBOX_HOME, instanceId: standing.name }),
+  );
+
+  const context = Context.add(
+    yield* Effect.context<DatabaseServices>(),
+    SandboxRegistry,
+    sandboxes.registry,
+  );
+
+  const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
+  const github = githubReaching([installation]).layer;
+
+  const relaunched = Effect.gen(function* () {
+    const found = Option.getOrThrow(yield* machine.findPlace(userId, session));
+    const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+    const resumed = yield* machine.resume(found, agent);
+    const since = sandboxes.state.commands.length;
+
+    yield* machine
+      .checkOutMissing(
         resumed.place,
         { userId, conversationId: agent.conversationId },
         agent,
         undefined,
         false,
-      );
+      )
+      .pipe(Effect.provide(github));
 
-      expect({
-        created: resumed.created,
-        probed: checkoutProbed(sandboxes.state.commands.slice(since)),
-      }).toEqual({ created: false, probed: false });
+    return {
+      created: resumed.created,
+      probed: checkoutProbed(sandboxes.state.commands.slice(since)),
+      cloned: sandboxes.state.commands.slice(since).some((each) => each.ask.args.includes("clone")),
+      identified: box.identified,
+    };
+  });
+
+  const readied = machine
+    .launchRunner(
+      {
+        machine: AGENT_MACHINE.VERCEL,
+        session,
+        name: nameOf(standing.name),
+        running: runningOf(standing.running),
+      },
+      {
+        env: {},
+        userId,
+        agentId,
+        name: nameOf(standing.name),
+        ready: Effect.succeed("ready"),
+        mark: { firstSequence: 0 },
+        firstLines: () => Effect.succeed(undefined),
+        abandon: () => Effect.void,
+      },
+    )
+    .pipe(Effect.provideService(AgentImage, fixtureAgentImage(runnerOf("runner one"))));
+
+  return { relaunched, readied };
+});
+
+it.effect(
+  "a resumed box whose checkout an earlier launch finished launches without probing it again",
+  () =>
+    Effect.gen(function* () {
+      const { relaunched } = yield* unfinishedCheckout;
+      const first = yield* relaunched;
+      const second = yield* relaunched;
+
+      expect({ first, second }).toEqual({
+        first: { created: false, probed: true, cloned: false, identified: true },
+        second: { created: false, probed: false, cloned: false, identified: true },
+      });
     }).pipe(
       Effect.provide(
         Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
@@ -899,78 +990,18 @@ it.effect(
 );
 
 it.effect(
-  "a resumed box no runner was readied in finds its unfinished checkout and finishes it",
+  "a resumed box its runner was readied in, with no finished checkout on record, still probes and finishes it",
   () =>
     Effect.gen(function* () {
-      const id = randomInt(100_000, 1_000_000_000);
+      const { relaunched, readied } = yield* unfinishedCheckout;
+      yield* readied;
 
-      const installation: InstallationFixture = {
-        id,
-        login: "Acme",
-        accountId: id + 1,
-        repositories: [{ owner: "Acme", name: "Api" }],
-      };
-
-      let identified = false;
-
-      const sandboxes = memorySandbox({
-        run: ({ ask }) => {
-          if (ask.args.includes(CHECKOUT_CONFIG) && ask.command === "git") {
-            return { exitCode: identified ? 0 : 1, stdout: "", stderr: "" };
-          }
-
-          if (ask.args.some((arg) => arg.includes("user.email"))) identified = true;
-
-          return undefined;
-        },
+      expect(yield* relaunched).toEqual({
+        created: false,
+        probed: true,
+        cloned: false,
+        identified: true,
       });
-
-      const userId = yield* openGithubUser();
-      const workspaceId = yield* openWorkspace(userId);
-      yield* connectWorkspaceGitHub(workspaceId, installation);
-      const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
-      const session = `wrun_${randomUUID()}`;
-      const standing = sandboxes.stand({ name: `box_${randomUUID()}` });
-
-      yield* Database.use((db) =>
-        db
-          .update(agentTable)
-          .set({ sandboxProvider: MEMORY_PROVIDER })
-          .where(eq(agentTable.id, agentId)),
-      );
-      yield* settledSessionSandbox(
-        { sessionId: session, agentId, recordedAt: RECORDED_AT },
-        SANDBOX_HOME,
-        Effect.succeed({ ...SANDBOX_HOME, instanceId: standing.name }),
-      );
-
-      const context = Context.add(
-        yield* Effect.context<DatabaseServices>(),
-        SandboxRegistry,
-        sandboxes.registry,
-      );
-
-      const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
-      const found = Option.getOrThrow(yield* machine.findPlace(userId, session));
-      const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
-      const resumed = yield* machine.resume(found, agent);
-
-      yield* machine
-        .checkOutMissing(
-          resumed.place,
-          { userId, conversationId: agent.conversationId },
-          agent,
-          undefined,
-          false,
-        )
-        .pipe(Effect.provide(githubReaching([installation]).layer));
-
-      expect({
-        created: resumed.created,
-        probed: checkoutProbed(sandboxes.state.commands),
-        cloned: sandboxes.state.commands.some((each) => each.ask.args.includes("clone")),
-        identified,
-      }).toEqual({ created: false, probed: true, cloned: false, identified: true });
     }).pipe(
       Effect.provide(
         Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
