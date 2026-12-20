@@ -2,6 +2,7 @@ import {
   recordAgentSandboxBeat,
   releaseAgentSandboxBeat,
 } from "@repo/database/models/agent-sandbox-holds";
+import { forgetSessionSandboxReadied } from "@repo/database/models/agent-session-sandboxes";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { Sandbox, type SandboxRunning, type SandboxService, UP_STATUSES } from "@repo/sandbox";
@@ -60,18 +61,35 @@ const CHECKOUT_FAILED_SCRIPT = [
   `printf '%s\\n' "$1" > ${SANDBOX_PATH.WORKSPACE}/${SANDBOX_PATH.CHECKOUT_FAILED}`,
 ].join("\n");
 
-const checkoutFailedMarked = (api: SandboxService, place: SandboxRunning, reason: string) =>
-  api
-    .run(
-      place,
-      agentUserCommand({ command: "bash", args: ["-c", CHECKOUT_FAILED_SCRIPT, "failed", reason] }),
-    )
-    .pipe(
-      Effect.asVoid,
+const checkoutFailedMarked = (
+  api: SandboxService,
+  place: SandboxRunning,
+  sessionId: string,
+  reason: string,
+) =>
+  Effect.andThen(
+    forgetSessionSandboxReadied(sessionId, place.name).pipe(
       Effect.catch((failure) =>
-        Effect.logWarning(`an agent's failed checkout copy was not marked: ${failure._tag}`),
+        Effect.logWarning(
+          `an agent's failed checkout copy kept its readied runner: ${failure._tag}`,
+        ),
       ),
-    );
+    ),
+    api
+      .run(
+        place,
+        agentUserCommand({
+          command: "bash",
+          args: ["-c", CHECKOUT_FAILED_SCRIPT, "failed", reason],
+        }),
+      )
+      .pipe(
+        Effect.asVoid,
+        Effect.catch((failure) =>
+          Effect.logWarning(`an agent's failed checkout copy was not marked: ${failure._tag}`),
+        ),
+      ),
+  );
 
 function checkoutFolderOf(path: string): string {
   return path.slice(SANDBOX_PATH.WORKSPACE.length + 1);
@@ -260,6 +278,7 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     yield* checkoutFailedMarked(
       api,
       place,
+      sessionId,
       `the repository could not be reached: ${ownUnreached.why}`,
     );
   }
@@ -279,7 +298,7 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
         ),
         ownEntry === undefined
           ? Effect.void
-          : checkoutFailedMarked(api, place, "the copy could not be started"),
+          : checkoutFailedMarked(api, place, sessionId, "the copy could not be started"),
       ),
     ),
   );
@@ -368,6 +387,7 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
     yield* checkoutFailedMarked(
       api,
       place,
+      copy.sessionId,
       overran || stalled
         ? "the copy was stopped before it landed"
         : "the copy ended before it landed",
