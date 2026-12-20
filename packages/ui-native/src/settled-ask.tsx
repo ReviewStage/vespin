@@ -31,6 +31,8 @@ import {
   type InboxOptionMedia,
   type InboxOptionPage,
   knownOptionMedia,
+  LINKED_MEDIA,
+  linkedMediaOf,
   NONE_OF_THESE,
   optionsCarryMedia,
   recommendedLabels,
@@ -115,12 +117,27 @@ function cardMedia(piece: InboxOptionMedia, doors: OptionMediaDoors): ChoiceMedi
         title: piece.title,
         onOpen: () => doors.openPage(piece),
       };
-    case INBOX_OPTION_MEDIA.LINK:
+    case INBOX_OPTION_MEDIA.LINK: {
+      const linked = linkedMediaOf(piece.url);
+
+      if (linked === undefined) {
+        return {
+          kind: CHOICE_MEDIA.LINK,
+          title: piece.label ?? piece.url,
+          onOpen: () => doors.openLink(piece.url),
+        };
+      }
+
+      const recording = linked === LINKED_MEDIA.RECORDING;
+
       return {
-        kind: CHOICE_MEDIA.LINK,
-        title: piece.label ?? piece.url,
-        onOpen: () => doors.openLink(piece.url),
+        kind: recording ? CHOICE_MEDIA.VIDEO : CHOICE_MEDIA.PICTURE,
+        title: piece.label ?? (recording ? RECORDING_WORD : PICTURE_WORD),
+        caption: piece.label,
+        source: piece.url,
+        onOpen: recording ? () => doors.openLink(piece.url) : undefined,
       };
+    }
   }
 }
 

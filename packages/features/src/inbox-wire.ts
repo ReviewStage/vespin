@@ -352,6 +352,45 @@ export function knownOptionMedia(option: {
   return (option.media ?? []).filter(isKnownOptionMedia);
 }
 
+export const LINKED_MEDIA = {
+  PICTURE: "picture",
+  RECORDING: "recording",
+} as const;
+
+export type LinkedMedia = (typeof LINKED_MEDIA)[keyof typeof LINKED_MEDIA];
+
+const PUBLIC_BLOB_HOST_SUFFIX = ".public.blob.vercel-storage.com";
+
+const LINKED_MEDIA_EXTENSION: ReadonlyMap<string, LinkedMedia> = new Map([
+  ["png", LINKED_MEDIA.PICTURE],
+  ["jpg", LINKED_MEDIA.PICTURE],
+  ["jpeg", LINKED_MEDIA.PICTURE],
+  ["webp", LINKED_MEDIA.PICTURE],
+  ["gif", LINKED_MEDIA.PICTURE],
+  ["webm", LINKED_MEDIA.RECORDING],
+  ["mp4", LINKED_MEDIA.RECORDING],
+]);
+
+function addressOf(url: string): URL | undefined {
+  try {
+    return new URL(url);
+  } catch {
+    return undefined;
+  }
+}
+
+export function linkedMediaOf(url: string): LinkedMedia | undefined {
+  const address = addressOf(url);
+
+  if (address === undefined || address.protocol !== "https:") return undefined;
+
+  if (!address.hostname.endsWith(PUBLIC_BLOB_HOST_SUFFIX)) return undefined;
+  const name = address.pathname.slice(address.pathname.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+
+  return dot < 0 ? undefined : LINKED_MEDIA_EXTENSION.get(name.slice(dot + 1).toLowerCase());
+}
+
 export type InboxOptionFile = Extract<InboxOptionMedia, { type: typeof INBOX_OPTION_MEDIA.FILE }>;
 
 export type InboxOptionPage = Extract<
