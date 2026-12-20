@@ -650,7 +650,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     "a run of the account's own automation that failed to start rides the account's inbox read and moves its cursor, as no item, and another account's read carries none, until a later run starts",
     () =>
       Effect.gen(function* () {
-        const { owner, other, task, agent, waiting } = yield* openInbox();
+        const { owner, other, task, agent, ask, waiting } = yield* openInbox();
 
         const automation = Option.getOrThrow(
           yield* createAutomation(owner, {
@@ -732,8 +732,18 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           "a claimed run that has no agent yet leaves the failure shown",
         );
 
-        assert.equal(yield* attachRunAgent(claimed.id, agent.id), true);
+        const spare = (yield* startedAgent(owner, task.id, ask)).agent;
+        assert.equal(yield* attachRunAgent(claimed.id, spare.id), true);
         assert.deepEqual((yield* waiting()).failedRuns, []);
+
+        const db = yield* Database;
+        yield* db.delete(agentTable).where(eq(agentTable.id, spare.id));
+
+        assert.deepEqual(
+          (yield* waiting()).failedRuns,
+          [],
+          "deleting the later run's agent leaves the failure cleared",
+        );
 
         const again = yield* runSettled({
           status: AUTOMATION_RUN_STATUS.FAILED,
