@@ -185,6 +185,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   startedAt: EffectSchema.NullOr(countedNumber),
   settledAt: EffectSchema.NullOr(countedNumber),
   waitsUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  waitsOnCap: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Boolean)),
   cancelRequestedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   leaseUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   turnSessionEnded: EffectSchema.NullOr(EffectSchema.Boolean),
@@ -413,6 +414,7 @@ function agentTurnOf(row: AgentLiveRow): AgentTurn | undefined {
     ...(row.cancelRequested === true ? { stopAsked: true } : undefined),
     ...(failure === undefined ? undefined : { failure }),
     ...(row.waitsUntil == null ? undefined : { waitsUntil: row.waitsUntil }),
+    ...(row.waitsUntil != null && row.waitsOnCap === true ? { waitsOnCap: true } : undefined),
   };
 }
 

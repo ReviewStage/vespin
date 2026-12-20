@@ -794,6 +794,7 @@ export const taskRestoreAnswerSchema = EffectSchema.Struct({
 const taskAgentRefusalSchema = EffectSchema.Struct({
   error: EffectSchema.String,
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
+  capped: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   provider: optionalReadingUnknown(modelProviderSchema),
   localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
   ...billingRequiredDataSchema.fields,

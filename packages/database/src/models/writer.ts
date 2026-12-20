@@ -495,6 +495,7 @@ export interface StoreWriter {
     target: ConversationTarget,
     until: Date,
     pickupWithinMs: number,
+    onCap?: boolean,
   ): Write<Result.Result<readonly string[], typeof NO_CONVERSATION>>;
   pushQueuedPickup(
     target: ConversationTarget,
@@ -3144,9 +3145,9 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       underConversation(target, (context) =>
         Effect.map(holdTurn(context.target, hold), Result.succeed),
       ),
-    holdQueuedTurns: (target, until, pickupWithinMs) =>
+    holdQueuedTurns: (target, until, pickupWithinMs, onCap) =>
       underConversation(target, (context) =>
-        Effect.map(holdQueuedTurns(context.target, until, pickupWithinMs), Result.succeed),
+        Effect.map(holdQueuedTurns(context.target, until, pickupWithinMs, onCap), Result.succeed),
       ),
     pushQueuedPickup: (target, withinMs) =>
       underConversation(target, (context) =>

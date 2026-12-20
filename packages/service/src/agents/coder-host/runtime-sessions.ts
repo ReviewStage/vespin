@@ -430,6 +430,7 @@ export function failedCallRefusal(failed: {
   readonly runtimeRefusal?: RuntimeRefusal | undefined;
   readonly planRefusal?: PlanRefusal | undefined;
   readonly planResetsAt?: number | undefined;
+  readonly planCapped?: true | undefined;
   readonly keyRefusal?: KeyRefusal | undefined;
 }): HostedRefusal {
   if (failed.keyRefusal === KEY_REFUSAL.UNREADABLE) return HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE;
@@ -441,7 +442,7 @@ export function failedCallRefusal(failed: {
   }
 
   if (failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED) {
-    return planLimitReached(failed.planResetsAt);
+    return planLimitReached(failed.planResetsAt, failed.planCapped === true);
   }
 
   if (failed.planRefusal === PLAN_REFUSAL.INELIGIBLE) return HOSTED_REFUSAL.AGENT_PLAN_INELIGIBLE;

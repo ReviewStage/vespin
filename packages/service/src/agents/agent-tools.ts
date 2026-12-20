@@ -1412,6 +1412,8 @@ function cut(text: string, maximumChars: number): string {
   return cutText(text.replace(/\s+/gu, " ").trim(), maximumChars);
 }
 
+const PLAN_CAPS_HELD_WORDS = "Every plan is at the usage cap its member set";
+
 function usageLimitWords(notice: UsageLimitNotice): string {
   const next =
     notice.moved !== undefined
@@ -1425,6 +1427,11 @@ function usageLimitWords(notice: UsageLimitNotice): string {
 
 function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | undefined {
   if (turn?.waitsUntil == null) return undefined;
+
+  if (turn.waitsOnCap === true) {
+    return `${PLAN_CAPS_HELD_WORDS}; resumes at ${turn.waitsUntil.toISOString()}`;
+  }
+
   const harness = noticeHarnessOf(undefined, agent.model);
 
   if (harness === undefined) return undefined;

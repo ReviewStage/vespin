@@ -335,6 +335,7 @@ type Failed = {
   readonly cause?: FailureFacts;
   readonly unreached?: RepositoryUnreached;
   readonly resetsAt?: number;
+  readonly capped?: true;
   readonly provider?: ModelProvider;
   readonly localAgentRefusal?: LocalAgentRefusal;
   readonly refusedDevice?: RefusedDevice;
