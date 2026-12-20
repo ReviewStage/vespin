@@ -73,6 +73,38 @@ def parse(path):
     return rows
 
 
+def print_tree(run, a):
+    root = {}
+    total = {}
+    under = re.compile(a.under) if a.under else None
+    for r in run:
+        outer = [f"{b}: {n}" for n, b in reversed(r[3])]
+        if under is not None:
+            at = next((i for i, f in enumerate(outer) if under.search(f)), None)
+            if at is None:
+                continue
+            outer = outer[at:]
+        lookup = any(LOOKUP.search(n) for n, _ in r[3])
+        node = root
+        for f in outer[: a.tree_depth]:
+            entry = node.setdefault(f, [0.0, 0.0, {}])
+            entry[0] += r[2]
+            if lookup:
+                entry[1] += r[2]
+            node = entry[2]
+    title = f"under /{a.under}/" if under is not None else "top-down"
+    print(f"  -- call tree {title} (ms total / ms in conformance lookup), >= {a.tree_min} ms, depth {a.tree_depth}")
+
+    def walk(node, depth):
+        for f, (ms, lk, kids) in sorted(node.items(), key=lambda kv: -kv[1][0]):
+            if ms < a.tree_min:
+                continue
+            print(f"    {'  ' * depth}{ms:6.1f} / {lk:5.1f}  {f[:160]}")
+            walk(kids, depth + 1)
+
+    walk(root, 0)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("xml")
@@ -83,6 +115,10 @@ def main():
     ap.add_argument("--to", dest="end", type=float, default=None)
     ap.add_argument("--paths", type=int, default=20)
     ap.add_argument("--depth", type=int, default=30)
+    ap.add_argument("--tree", action="store_true")
+    ap.add_argument("--under", default=None)
+    ap.add_argument("--tree-depth", type=int, default=14)
+    ap.add_argument("--tree-min", type=float, default=2.0)
     a = ap.parse_args()
 
     rows = parse(a.xml)
@@ -112,6 +148,8 @@ def main():
             continue
         print("=" * 100)
         print(f"RUN {run[0][0]:.3f}s..{run[-1][0]:.3f}s  wall {(run[-1][0]-run[0][0])*1000:.0f} ms  sampled {ms:.0f} ms  samples {len(run)}")
+        if a.tree or a.under:
+            print_tree(run, a)
         in_lookup = [r for r in run if any(LOOKUP.search(n) for n, _ in r[3])]
         in_runtime_meta = [r for r in run if any(CONFORMANCE.search(n) for n, _ in r[3])]
         print(f"  in swift_conformsToProtocolMaybeInstantiateSuperclasses: {sum(r[2] for r in in_lookup):.0f} ms ({100*len(in_lookup)/len(run):.0f}%)")
