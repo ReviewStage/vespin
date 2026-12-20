@@ -73,6 +73,11 @@ export const LAUNCH_LIVE_ACTIVITY = {
   WORKING: "working",
   ONE: "one",
   DONE: "done",
+  AGENTS: "agents",
+  WORKING_POLISHED: "working-polished",
+  ONE_POLISHED: "one-polished",
+  DONE_POLISHED: "done-polished",
+  AGENTS_POLISHED: "agents-polished",
 } as const;
 
 export type LaunchLiveActivity = (typeof LAUNCH_LIVE_ACTIVITY)[keyof typeof LAUNCH_LIVE_ACTIVITY];
@@ -166,7 +171,11 @@ function launchSaysTrue(name: LaunchArgument): boolean {
 export function launchLiveActivity(): LaunchLiveActivity | undefined {
   const named: unknown = LAUNCH[LAUNCH_ARGUMENT.LIVE_ACTIVITY];
 
-  if (named === LAUNCH_LIVE_ACTIVITY.ONE || named === LAUNCH_LIVE_ACTIVITY.DONE) return named;
+  const known = Object.values(LAUNCH_LIVE_ACTIVITY).find(
+    (value) => value === named && value !== LAUNCH_LIVE_ACTIVITY.WORKING,
+  );
+
+  if (known !== undefined) return known;
 
   return launchSaysTrue(LAUNCH_ARGUMENT.LIVE_ACTIVITY) ? LAUNCH_LIVE_ACTIVITY.WORKING : undefined;
 }

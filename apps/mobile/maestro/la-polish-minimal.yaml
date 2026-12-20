@@ -1,0 +1,85 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    appId: com.apple.mobiletimer
+- tapOn:
+    text: "Timers"
+    optional: true
+- tapOn:
+    text: "Start"
+    optional: true
+- waitForAnimationToEnd
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      liveActivity: "working"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: la-working-minimal
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      liveActivity: "working-polished"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: la-working-polished-minimal
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      liveActivity: "one"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: la-one-minimal
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      liveActivity: "one-polished"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: la-one-polished-minimal
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      liveActivity: "done"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: la-done-minimal
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      liveActivity: "done-polished"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: la-done-polished-minimal
+- launchApp:
+    appId: com.apple.mobiletimer
+- tapOn:
+    text: "Cancel"
+    optional: true
+- launchApp:
+    arguments:
+      fixture: inbox

@@ -8,6 +8,7 @@ struct AgentsActivityAttributes: ActivityAttributes {
     var agents: [Agent]
     var managers: [Manager]?
     var unmanaged: [Agent]?
+    var look: String?
   }
 
   struct Agent: Codable, Hashable, Identifiable {

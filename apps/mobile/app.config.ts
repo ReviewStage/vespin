@@ -275,6 +275,7 @@ const LIVE_ACTIVITY: AppExtension = {
   BUNDLE_IDENTIFIER: `${BUNDLE_IDENTIFIER}.AgentsLiveActivity`,
   SOURCES: [
     { FROM: "live-activity", NAME: "AgentsLiveActivity.swift" },
+    { FROM: "live-activity", NAME: "PolishedLiveActivity.swift" },
     { FROM: "live-activity", NAME: "CallLiveActivity.swift" },
     ...LIVE_ACTIVITY_INTENTS,
     { FROM: "modules/live-activity/ios", NAME: "AgentsActivityAttributes.swift" },
@@ -301,6 +302,7 @@ const LIVE_ACTIVITY: AppExtension = {
   SYMBOLS: [
     "Inbox",
     "TaskStatusDone",
+    "ProductMark",
     "Orbit",
     "Split",
     "SquareCheck",
@@ -799,9 +801,11 @@ const withExtensionPods = (config: ExpoConfig, extension: AppExtension): ExpoCon
 const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConfig => {
   const colors = Object.entries(extension.COLORS ?? {});
 
-  const symbols = [...LUCIDE_SYMBOL_TEMPLATES, ...TASK_STATUS_SYMBOL_TEMPLATES].filter(({ name }) =>
-    (extension.SYMBOLS ?? []).includes(name),
-  );
+  const symbols = [
+    ...LUCIDE_SYMBOL_TEMPLATES,
+    ...TASK_STATUS_SYMBOL_TEMPLATES,
+    PRODUCT_MARK_SYMBOL_TEMPLATE,
+  ].filter(({ name }) => (extension.SYMBOLS ?? []).includes(name));
 
   const missing = (extension.SYMBOLS ?? []).filter(
     (name) => !symbols.some((symbol) => symbol.name === name),

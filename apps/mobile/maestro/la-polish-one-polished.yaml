@@ -1,0 +1,38 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      liveActivity: "one-polished"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- pressKey: Home
+- waitForAnimationToEnd
+- swipe:
+    start: "20%,1%"
+    end: "20%,60%"
+- tapOn:
+    text: "Allow"
+    optional: true
+- tapOn:
+    text: "Always Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "Resend expired invites"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: la-one-polished-lock-screen
+- pressKey: Home
+- waitForAnimationToEnd
+- takeScreenshot: la-one-polished-compact
+- swipe:
+    start: "50%,4%"
+    end: "50%,4%"
+    duration: 1000
+- extendedWaitUntil:
+    visible: "Resend expired invites"
+    timeout: 5000
+- takeScreenshot: la-one-polished-expanded
+- pressKey: Home

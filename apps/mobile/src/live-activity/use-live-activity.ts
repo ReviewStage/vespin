@@ -91,11 +91,30 @@ function fixtureOneState(now: number): LiveActivityContentState {
   return { running: 1, waiting: 0, agents: fixtureAgents(now).slice(0, 1) };
 }
 
-const FIXTURE_STATES: Record<LaunchLiveActivity, (now: number) => LiveActivityContentState> = {
-  [LAUNCH_LIVE_ACTIVITY.WORKING]: fixtureContentState,
-  [LAUNCH_LIVE_ACTIVITY.ONE]: fixtureOneState,
-  [LAUNCH_LIVE_ACTIVITY.DONE]: () => FIXTURE_DONE_STATE,
+function fixtureAgentsState(now: number): LiveActivityContentState {
+  return { running: 5, waiting: 0, agents: fixtureAgents(now) };
+}
+
+const FIXTURE_LOOKS: Record<
+  LaunchLiveActivity,
+  { readonly state: (now: number) => LiveActivityContentState; readonly polished: boolean }
+> = {
+  [LAUNCH_LIVE_ACTIVITY.WORKING]: { state: fixtureContentState, polished: false },
+  [LAUNCH_LIVE_ACTIVITY.ONE]: { state: fixtureOneState, polished: false },
+  [LAUNCH_LIVE_ACTIVITY.DONE]: { state: () => FIXTURE_DONE_STATE, polished: false },
+  [LAUNCH_LIVE_ACTIVITY.AGENTS]: { state: fixtureAgentsState, polished: false },
+  [LAUNCH_LIVE_ACTIVITY.WORKING_POLISHED]: { state: fixtureContentState, polished: true },
+  [LAUNCH_LIVE_ACTIVITY.ONE_POLISHED]: { state: fixtureOneState, polished: true },
+  [LAUNCH_LIVE_ACTIVITY.DONE_POLISHED]: { state: () => FIXTURE_DONE_STATE, polished: true },
+  [LAUNCH_LIVE_ACTIVITY.AGENTS_POLISHED]: { state: fixtureAgentsState, polished: true },
 };
+
+function fixtureJson(asked: LaunchLiveActivity, now: number): string {
+  const { state, polished } = FIXTURE_LOOKS[asked];
+  const encoded = Schema.encodeSync(liveActivityContentStateSchema)(state(now));
+
+  return JSON.stringify(polished ? { ...encoded, look: "polished" } : encoded);
+}
 
 function logRefusal(answer: { readonly failure: string } | { readonly done: true }): void {
   if ("failure" in answer)
@@ -261,11 +280,7 @@ export function useLiveActivity(signedIn: boolean): void {
     const started =
       asked === undefined
         ? liveActivityModule.endAll()
-        : liveActivityModule.startFixture(
-            JSON.stringify(
-              Schema.encodeSync(liveActivityContentStateSchema)(FIXTURE_STATES[asked](Date.now())),
-            ),
-          );
+        : liveActivityModule.startFixture(fixtureJson(asked, Date.now()));
 
     started.catch((cause: unknown) =>
       console.error("The fixture's Live Activity was not started or ended.", cause),
