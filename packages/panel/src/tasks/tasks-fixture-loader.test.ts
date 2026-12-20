@@ -2,6 +2,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND, AGENT_STATUS, MANAGER_ROLE, TURN_ENDING } from "@repo/features/agent-wire";
 import { billingTokensAnswerSchema } from "@repo/features/billing-wire";
+import { FEEDBACK_KIND } from "@repo/features/feedback";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -273,4 +274,18 @@ it("opens every agent the demo's usage breakdown names", async () => {
 
   expect(agentIds.length).toBeGreaterThan(3);
   expect(opened).toEqual(agentIds.map(() => expect.objectContaining({ agent: expect.anything() })));
+});
+
+it("says in the demo that it can't send feedback, where other fixtures report it sent", async () => {
+  await loadTasksFixture();
+  const fixture = loadedTasksFixture();
+  const inbox = { fixtureMode: true, profile: RUN_PROFILE.INBOX };
+  const sent = { submission: { kind: FEEDBACK_KIND.FEEDBACK, message: "Love it.", images: [] } };
+
+  expect(fixture?.fixtureActAnswer(inbox, ACT_KIND.FEEDBACK_SEND, sent)).toEqual({
+    answer: { delivered: true },
+  });
+  expect(fixture?.fixtureActAnswer(DEMO, ACT_KIND.FEEDBACK_SEND, sent)).toMatchObject({
+    answer: { delivered: false, reason: expect.stringContaining("demo can't send feedback") },
+  });
 });
