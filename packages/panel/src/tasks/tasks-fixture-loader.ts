@@ -10,6 +10,7 @@ import type {
 } from "@repo/host/fixture-inbox";
 import { applyFixtureStage } from "@repo/host/fixture-stage";
 import type { QueryClient } from "@tanstack/react-query";
+import { Predicate } from "effect";
 import { useEffect, useState } from "react";
 import { QUERY_ROOT } from "../query-keys.js";
 import { fixtureMoved } from "./fixture-moves.js";
@@ -252,12 +253,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
       if (staged !== undefined && keepReadMarks(kind, payload)) fixtureMoved();
 
       const accepted =
-        staged !== undefined &&
-        !(
-          typeof staged.answer === "object" &&
-          staged.answer !== null &&
-          "failure" in staged.answer
-        );
+        staged !== undefined && !(Predicate.isObject(staged.answer) && "failure" in staged.answer);
 
       if (accepted && keepAgentChoice(inbox, kind, payload)) fixtureMoved();
 
