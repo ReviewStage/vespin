@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND, AGENT_STATUS, MANAGER_ROLE, TURN_ENDING } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -212,4 +213,42 @@ it("keeps a follow-up sent to a demo worker in its transcript", async () => {
   expect(demoTranscript(agentId)).toContainEqual(
     expect.objectContaining({ role: MESSAGE_ROLE.USER, parts: [{ type: "text", text }] }),
   );
+});
+
+it("answers the reads behind the demo's Usage, Providers, profile, and personal Notion screens", async () => {
+  await loadTasksFixture();
+  const fixture = loadedTasksFixture();
+
+  const base = initialAppState(
+    {
+      launch: { profile: RUN_PROFILE.DEMO, captureMode: false, fixtureMode: true },
+      runMode: { requiresAccount: false, sendsNetwork: false },
+      appVersion: "0.0.0",
+      packaged: false,
+      platform: "web",
+    },
+    false,
+    [],
+  );
+
+  const state = fixture?.fixtureAppState({ ...base, version: 1, window: { fullScreen: false } });
+  const accountId = signedInAccountId(state?.account) ?? "";
+
+  const tokens = fixture?.fixtureActAnswer(DEMO, ACT_KIND.WORKSPACE_BILLING_TOKENS, {
+    workspaceId: "workspace-personal",
+    userId: accountId,
+  });
+
+  const activity = fixture?.fixtureActAnswer(DEMO, ACT_KIND.WORKSPACE_BILLING_ACTIVITY, {
+    workspaceId: "workspace-personal",
+  });
+
+  expect(tokens?.answer).toMatchObject({ rows: expect.arrayContaining([expect.anything()]) });
+  expect(activity?.answer).toMatchObject({ members: expect.arrayContaining([expect.anything()]) });
+  expect(state?.[LIVE_READ.PROVIDER_KEYS][accountId]?.rows?.subscriptions?.length).toBeGreaterThan(
+    0,
+  );
+  expect(state?.[LIVE_READ.INTEGRATION_TOOLS]["notion-2"]?.rows).toMatchObject({
+    tools: expect.arrayContaining([expect.anything()]),
+  });
 });
