@@ -89,7 +89,7 @@ const CONTROL_INK = {
 } as const;
 
 const PILL_MARK =
-  "ui-choice-pill-mark inline-grid flex-none place-items-center size-3.5 box-border rounded-[50%] border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
+  "ui-choice-pill-mark inline-grid flex-none place-items-center size-3.5 box-border rounded-ui-full border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
 
 const PILL_MARK_STATE = {
   rest: "border-muted-foreground",
