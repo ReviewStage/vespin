@@ -1,26 +1,11 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { CardPress, motionHeld, SocialSignInCard, tokenTiming } from "@repo/ui";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { amber, ease, mark, mix } from "./art";
-import { currents } from "./currents";
-import { eclipse } from "./eclipse";
-import { imprint } from "./imprint";
-import { gathering, horizon, press, sound } from "./sound";
-
-const STUDIES = {
-  eclipse: { paint: eclipse, cue: horizon, hold: 1.97, size: 168 },
-  currents: { paint: currents, cue: gathering, hold: 2.36, size: 168 },
-  imprint: { paint: imprint, cue: press, hold: 1.96, size: 168 },
-} as const;
-
-export const study =
-  Object.entries(STUDIES).find(
-    ([name]) => name === new URLSearchParams(location.search).get("kinetic"),
-  )?.[1] ?? STUDIES.eclipse;
+import { ease, eclipse, HOLD, mark, SIZE } from "./eclipse";
+import { sound } from "./sound";
 
 export default function Study({ children }: { children: ReactNode }) {
   const skip = useRef<HTMLButtonElement>(null);
-  const label = useRef<HTMLSpanElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(true);
@@ -69,14 +54,14 @@ export default function Study({ children }: { children: ReactNode }) {
         start = now;
 
         try {
-          stop = sound(study.cue);
+          stop = sound();
         } catch {}
       }
 
       const t = (now - start) / Number(timing.duration);
-      const end = t - study.hold;
+      const end = t - HOLD;
 
-      if (end >= 0.72) {
+      if (end >= 0.6) {
         finish();
 
         return;
@@ -93,40 +78,34 @@ export default function Study({ children }: { children: ReactNode }) {
 
       const scale = Math.min(h, w) / 900;
       const target = logo.getBoundingClientRect();
-      const dock = 1 - (1 - ease(0, 0.66, end)) ** 3;
+      const dock = 1 - (1 - ease(0, 0.58, end)) ** 2;
       c.resetTransform();
       c.clearRect(0, 0, w, h);
       c.setTransform(scale, 0, 0, scale, w / 2, h / 2);
 
-      const fade = ease(0.12, 0.62, end);
-      c.globalAlpha = 0.64 * ease(0, 0.45, t) * (1 - fade);
+      const fade = ease(0.1, 0.59, end);
+      c.globalAlpha = 0.71 * ease(0, 0.55, t) * (1 - fade);
       c.fillStyle = "#030407";
       c.fillRect(-w / (2 * scale), -h / (2 * scale), w / scale, h / scale);
       c.globalAlpha = 1;
 
-      if (label.current)
-        label.current.style.opacity = String(ease(0.12, 0.4, t) * (1 - ease(-0.12, 0.12, end)));
-
       if (end <= 0) {
-        study.paint({ c, t, path, width: w / scale, size: study.size });
+        eclipse(c, path, t);
       } else {
         c.save();
         c.translate(
           (((target.x + target.width / 2 - innerWidth / 2) * dpr) / scale) * dock,
           (((target.y + target.height / 2 - innerHeight / 2) * dpr) / scale) * dock,
         );
-        const size = mix(study.size, (target.width * dpr) / scale, dock);
-
+        const size = SIZE + ((target.width * dpr) / scale - SIZE) * dock;
         c.globalAlpha = 1 - ease(0.32, 0.42, end);
-
-        if (study === STUDIES.imprint) mark(c, path, size, "#ff992e");
-        else amber(c, path, size);
+        mark(c, path, size);
         c.globalAlpha = ease(0.04, 0.42, end);
         mark(c, path, size, ink);
         c.restore();
       }
 
-      auth.style.opacity = String(ease(0.37, 0.64, end));
+      auth.style.opacity = String(ease(0.33, 0.58, end));
       ticket = requestAnimationFrame(paint);
     };
 
@@ -163,12 +142,6 @@ export default function Study({ children }: { children: ReactNode }) {
             onPress={() => setPlaying(false)}
           >
             <canvas ref={canvas} className="block h-dvh w-screen" />
-            <span
-              ref={label}
-              className="absolute bottom-ui-24 end-ui-24 rounded-control bg-surface px-ui-12 py-ui-6 text-label text-foreground opacity-0"
-            >
-              Skip
-            </span>
           </CardPress>
         </div>
       )}
