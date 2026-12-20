@@ -1,6 +1,7 @@
 import { DemoInviteDialog } from "@repo/ui";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { DEMO_WEB_PATH, selectDemoRun } from "./demo-run.js";
+import { divertDangerToasts } from "./toast.js";
 import { useAppStateSlice } from "./use-app-state.js";
 
 const readers = new Set<() => void>();
@@ -31,6 +32,7 @@ export function useInDemo(): boolean {
 export function DemoInvite(): React.JSX.Element | null {
   const demo = useInDemo();
   const open = useSyncExternalStore(subscribe, () => invited);
+  useEffect(() => (demo ? divertDangerToasts(inviteFromDemo) : undefined), [demo]);
 
   if (!demo) return null;
 
