@@ -28,6 +28,17 @@ onFlowComplete:
             id: "place-row"
             text: "Tasks"
           timeout: 30000
+      - runFlow:
+          file: subflows/sidebar-top.yaml
+      - assertVisible:
+          id: "place-row"
+          text: "Inbox.*"
+      - assertVisible:
+          id: "place-row"
+          text: "Catch up.*"
+      - assertVisible:
+          id: "place-row"
+          text: "Drafts & sent.*"
       - assertVisible:
           id: "place-row"
           text: "Search"
@@ -46,6 +57,14 @@ onFlowComplete:
       - assertVisible: "Pinned(, [0-9]+)?"
       - waitForAnimationToEnd
       - takeScreenshot: sidebar-landscape
+      - tapOn:
+          id: "place-row"
+          text: "Inbox.*"
+      - extendedWaitUntil:
+          visible: "Needs your call.*"
+          timeout: 20000
+      - waitForAnimationToEnd
+      - takeScreenshot: sidebar-inbox
       - runFlow:
           file: subflows/tree-row.yaml
           env:

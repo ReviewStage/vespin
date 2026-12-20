@@ -11,7 +11,7 @@ env:
           while:
             notVisible:
               id: "place-row"
-              text: "Search"
+              text: "Inbox.*"
           commands:
             - swipe:
                 start: "15%, 35%"
