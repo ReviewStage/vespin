@@ -9,6 +9,7 @@ import {
   MANAGER_CHAT_OUTCOME,
   readManagerChatMessageByKey,
   readManagerChatPage,
+  readRunningTurnCallThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { recordOrigin } from "@repo/database/models/origins";
@@ -53,10 +54,10 @@ import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
-import { sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
+import { MESSAGE_CHANNEL, sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { m4aBytes, mp4Bytes, mp4Padded, pngBytes, webmBytes } from "@repo/wire/testing";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
@@ -1525,16 +1526,67 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
         );
 
         const reply = yield* sentWith(manager, "It ships once CI is green.");
+        const firstAsk = yield* asked(manager, { text: "Which queue?", ask: QUEUE_ASK });
+        const secondAsk = yield* asked(manager, { text: "Which region?", ask: REGION_ASK });
+        const stranger = yield* openGithubUser();
+        const strangerReads = yield* readRunningTurnCallThread(stranger, manager.id);
 
-        yield* openRunningTurn(target, []);
+        const typedTurn = yield* openRunningTurn(target, []);
+        yield* Database.use((db) =>
+          db.insert(messages).values({
+            ...target,
+            seq: sql<number>`(select coalesce(max(${messages.seq}), 0) + 1 from ${messages} where ${messages.conversationId} = ${manager.conversationId})`,
+            turnId: typedTurn,
+            clientId: randomUUID(),
+            role: "user",
+            parts: [{ type: "text", text: "Post the release notes." }],
+            metadata: { channel: MESSAGE_CHANNEL.TYPED },
+            placedAt: new Date(),
+            finishedAt: new Date(),
+            sender: MESSAGE_SENDER.MEMBER,
+            senderUserId: manager.userId,
+          }),
+        );
+        const joining = randomUUID();
+        yield* write.recordVoiceLine(target, {
+          key: joining,
+          callId,
+          speaker: VOICE_SPEAKER.CALLER,
+          text: "And tag the release.",
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId: manager.userId },
+        });
+        yield* Database.use((db) =>
+          db
+            .update(messages)
+            .set({ awaitsTurnId: typedTurn })
+            .where(
+              and(
+                eq(messages.conversationId, manager.conversationId),
+                eq(messages.clientId, sentLineId(joining)),
+              ),
+            ),
+        );
+
         const elsewhere = yield* sentWith(manager, "The release notes are up.");
 
         expect({
           lines: lines.map((line) => line.threadRoot),
           request: request?.threadRoot,
           reply: reply.thread_ts,
+          asks: [firstAsk, secondAsk].map((each) => [each.status, each.thread_ts]),
+          strangerReads: Option.isNone(strangerReads),
           elsewhere: elsewhere.thread_ts,
-        }).toEqual({ lines: [null, root, root], request: root, reply: root, elsewhere: null });
+        }).toEqual({
+          lines: [null, root, root],
+          request: root,
+          reply: root,
+          asks: [
+            [ACTION_RESULT_STATUS.ACCEPTED, root],
+            [ACTION_RESULT_STATUS.ACCEPTED, null],
+          ],
+          strangerReads: true,
+          elsewhere: null,
+        });
       }),
   );
 });
