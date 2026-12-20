@@ -1253,13 +1253,6 @@ export function fakeService(tasks: Task[]): FakeService {
           return Effect.as(service.integrationsGate, service.slackBotAnswer);
         }),
       slackBotNotifications: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      slackBotRepository: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      slackBotChannel: (channel) =>
-        Effect.suspend(() => {
-          service.reads.push(`slack-bot-channel:${channel.workspaceId}:${channel.channelId}`);
-
-          return Effect.as(service.integrationsGate, service.slackBotAnswer);
-        }),
       photo: (workspaceId) =>
         Effect.sync(() => {
           service.reads.push(`photo:${workspaceId}`);

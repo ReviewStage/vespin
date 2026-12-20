@@ -13,7 +13,6 @@ import { integrationConnection } from "../schemas/integration.js";
 import { accountPreference } from "../schemas/preferences.js";
 import {
   slackAgentThread,
-  slackChannelRepository,
   slackChatMessage,
   slackHeardMessage,
   slackInstallation,
@@ -802,104 +801,6 @@ const setChatRoot = SqlSchema.findOneOption({
     ),
 });
 
-const findDefaultRepository = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ repository: Schema.NullOr(Schema.String) }),
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({ repository: slackInstallation.defaultRepository })
-        .from(slackInstallation)
-        .where(eq(slackInstallation.organizationId, organizationId)),
-    ),
-});
-
-const updateDefaultRepository = SqlSchema.findAll({
-  Request: Schema.Struct({
-    organizationId: Schema.String,
-    repository: Schema.NullOr(Schema.String),
-    now: Schema.Date,
-  }),
-  Result: TxidRowSchema,
-  execute: ({ organizationId, repository, now }) =>
-    Database.use((db) =>
-      db
-        .update(slackInstallation)
-        .set({ defaultRepository: repository, updatedAt: now })
-        .where(eq(slackInstallation.organizationId, organizationId))
-        .returning(TXID_RETURNING),
-    ),
-});
-
-const ChannelRepositorySchema = Schema.Struct({
-  channelId: Schema.String,
-  repository: Schema.String,
-});
-
-export type SlackChannelRepository = typeof ChannelRepositorySchema.Type;
-
-const findChannelRepositories = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: ChannelRepositorySchema,
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({
-          channelId: slackChannelRepository.channelId,
-          repository: slackChannelRepository.repository,
-        })
-        .from(slackChannelRepository)
-        .where(eq(slackChannelRepository.organizationId, organizationId))
-        .orderBy(asc(slackChannelRepository.channelId)),
-    ),
-});
-
-const upsertChannelRepository = SqlSchema.findAll({
-  Request: Schema.Struct({
-    organizationId: Schema.String,
-    channelId: Schema.String,
-    repository: Schema.String,
-    now: Schema.Date,
-  }),
-  Result: TxidRowSchema,
-  execute: (row) =>
-    Database.use((db) =>
-      db
-        .insert(slackChannelRepository)
-        .values({
-          organizationId: row.organizationId,
-          channelId: row.channelId,
-          repository: row.repository,
-          updatedAt: row.now,
-        })
-        .onConflictDoUpdate({
-          target: [slackChannelRepository.organizationId, slackChannelRepository.channelId],
-          set: {
-            repository: sql`excluded.repository`,
-            updatedAt: sql`excluded.updated_at`,
-          },
-        })
-        .returning(TXID_RETURNING),
-    ),
-});
-
-const deleteChannelRepository = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, channelId: Schema.String }),
-  Result: TxidRowSchema,
-  execute: ({ organizationId, channelId }) =>
-    Database.use((db) =>
-      db
-        .delete(slackChannelRepository)
-        .where(
-          and(
-            eq(slackChannelRepository.organizationId, organizationId),
-            eq(slackChannelRepository.channelId, channelId),
-          ),
-        )
-        .returning(TXID_RETURNING),
-    ),
-});
-
 const upsertMember = SqlSchema.void({
   Request: Schema.Struct({
     organizationId: Schema.String,
@@ -1547,41 +1448,3 @@ export function claimSlackThreadChatRoot(
   });
 }
 
-export function slackStartRepositories(organizationId: string): TaskStoreEffect<{
-  readonly defaultRepository: string | null;
-  readonly channels: readonly SlackChannelRepository[];
-}> {
-  return Effect.gen(function* () {
-    const found = yield* findDefaultRepository(organizationId);
-    const channels = yield* findChannelRepositories(organizationId);
-
-    const defaultRepository = Option.getOrNull(
-      Option.flatMapNullishOr(found, (row) => row.repository),
-    );
-
-    return { defaultRepository, channels };
-  });
-}
-
-export function writeSlackDefaultRepository(
-  organizationId: string,
-  repository: string | null,
-): TaskStoreEffect<Option.Option<string>> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(updateDefaultRepository({ organizationId, repository, now }), txidOf),
-  );
-}
-
-export function writeSlackChannelRepository(
-  organizationId: string,
-  channelId: string,
-  repository: string | null,
-): TaskStoreEffect<Option.Option<string>> {
-  if (repository === null) {
-    return Effect.map(deleteChannelRepository({ organizationId, channelId }), txidOf);
-  }
-
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(upsertChannelRepository({ organizationId, channelId, repository, now }), txidOf),
-  );
-}
