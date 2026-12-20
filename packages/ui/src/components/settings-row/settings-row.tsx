@@ -403,6 +403,15 @@ export function SettingsSavedMark(): React.JSX.Element {
   );
 }
 
+export function SettingsConnectedMark({ note }: { note: string }): React.JSX.Element {
+  return (
+    <span className="ui-settings-connected-mark inline-flex flex-none text-complete">
+      <CheckIcon />
+      <VisuallyHidden>({note})</VisuallyHidden>
+    </span>
+  );
+}
+
 export function SettingsAttentionMark({ note }: { note: string }): React.JSX.Element {
   return (
     <Tooltip label={note}>
