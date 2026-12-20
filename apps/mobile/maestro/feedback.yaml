@@ -54,9 +54,6 @@ env:
 - tapOn:
     text: "Send"
     enabled: true
-    width: 37
-    height: 37
-    tolerance: 4
 - waitForAnimationToEnd
 - assertVisible: "Feedback sent. Thank you."
 - takeScreenshot: feedback-sent
