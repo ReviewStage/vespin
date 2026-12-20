@@ -23,7 +23,7 @@ import {
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { Duration, Effect, Option, Redacted, Schema } from "effect";
+import { Array as Arr, Duration, Effect, Option, Redacted, Schema } from "effect";
 import type { McpServer } from "./mcp-servers.js";
 import { AGY_EAGER_TOOL, type AgyToolListing, MCP_SERVER } from "./protocol.js";
 
@@ -185,6 +185,12 @@ function standingServers(path: string): Readonly<Record<string, Schema.Json>> | 
   }
 }
 
+function isRelayEntry(entry: Schema.Json): boolean {
+  const args = Option.getOrUndefined(decodeFields(entry))?.["args"];
+
+  return Arr.isArray(args) && args[1] === AGY_MCP_RELAY_ARG;
+}
+
 function withoutRelayAccess(entry: Schema.Json): Schema.Json {
   const fields = Option.getOrUndefined(decodeFields(entry));
   const env = Option.getOrUndefined(decodeFields(fields?.env));
@@ -226,10 +232,9 @@ export function writeAgyMcpConfig(
     plan.servers.map((each) => [each.server.name, entryOf(each, relay, access)]),
   );
 
-  const kept = Object.entries(standingServers(path) ?? {}).map(([name, entry]) => [
-    name,
-    withoutRelayAccess(entry),
-  ]);
+  const kept = Object.entries(standingServers(path) ?? {}).flatMap(([name, entry]) =>
+    isRelayEntry(entry) ? [] : [[name, withoutRelayAccess(entry)]],
+  );
 
   replaceConfig(path, { ...Object.fromEntries(kept), ...ours });
 }
