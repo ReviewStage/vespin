@@ -21,7 +21,7 @@ const REFRESH_SCRIPT = [
   '  [ "$(git symbolic-ref --quiet --short HEAD)" = "$default" ] || exit 0',
   '  for state in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do [ -e "$git_dir/$state" ] && exit 0; done',
   '  [ -z "$(git status --porcelain)" ] || exit 0',
-  '  git fetch --quiet origin "$default" && git merge --ff-only --quiet "origin/$default"',
+  '  git fetch --quiet origin "$default" && git merge --ff-only --no-overwrite-ignore --quiet "origin/$default"',
   ")",
   'refresh "$1"',
   'for git in "$2"/*/*/.git; do [ -d "$git" ] && refresh "$(dirname "$git")"; done',
@@ -33,11 +33,21 @@ export function refreshCheckouts(
   cwd: string,
 ): Effect.Effect<void> {
   return Effect.tryPromise(() =>
-    execFileAsync("sh", ["-c", REFRESH_SCRIPT, "sh", cwd, dirname(cwd)], {
-      env: { ...env, GIT_TERMINAL_PROMPT: "0" },
-      timeout: Duration.toMillis(CHECKOUT_REFRESH.TIMEOUT),
-      killSignal: "SIGKILL",
-    }),
+    execFileAsync(
+      "timeout",
+      [
+        "-s",
+        "KILL",
+        String(Duration.toSeconds(CHECKOUT_REFRESH.TIMEOUT)),
+        "sh",
+        "-c",
+        REFRESH_SCRIPT,
+        "sh",
+        cwd,
+        dirname(cwd),
+      ],
+      { env: { ...env, GIT_TERMINAL_PROMPT: "0" } },
+    ),
   ).pipe(Effect.ignore);
 }
 
