@@ -1688,18 +1688,6 @@ body,
   padding-inline: calc(var(--conversation-column-inset) - var(--row-inset));
 }
 
-.chief-setup {
-  max-width: var(--ui-page-measure);
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  .desktop-agent
-  .chief-setup {
-  margin-inline: calc(-1 * var(--row-inset));
-}
-
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
