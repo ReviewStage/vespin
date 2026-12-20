@@ -1,13 +1,22 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { it as effectIt } from "@effect/vitest";
 import { AGY_EAGER_TOOL } from "@repo/agent-runner/protocol";
+import { Database } from "@repo/database/core/query";
+import { createAgent } from "@repo/database/models/agent-store";
+import { user } from "@repo/database/schemas/auth";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { getTestDB, startTask } from "@repo/database/testing";
 import { TOOL_GATEWAY } from "@repo/features/agent-tools";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { isRecord, isWireArray, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { emitJsonSchema } from "@repo/wire/effect";
-import { Option, Predicate, Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { describe, expect, it } from "vitest";
 import { loadsFirst, offeredTools, offers, TOOL_CATALOG } from "./catalog.js";
-import { type AgentStanding, TOOL_GATE, type ToolGate } from "./gates.js";
+import { type AgentStanding, standingOfAgent, TOOL_GATE, type ToolGate } from "./gates.js";
 
 const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
 
@@ -215,4 +224,41 @@ describe("offeredTools", () => {
     expect(offers(managedCoder, INBOX_TOOL.POST)).toBe(false);
     expect(offeredTools(managedCoder).map((tool) => tool.name)).not.toContain(INBOX_TOOL.POST);
   });
+});
+
+effectIt.layer(getTestDB(), { timeout: 30_000 })("standingOfAgent", (it) => {
+  it.effect(
+    "keeps UNMANAGED and SETUP_MANAGER closed when the database fails while checking standing",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const userId = `user-${randomUUID()}`;
+        yield* db.insert(user).values({ id: userId, name: "User", email: `${userId}@gate.test` });
+        const task = yield* startTask(userId, { name: "Gate standing" });
+
+        const started = yield* createAgent(userId, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Gate standing\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+        });
+
+        const agent = { ...Option.getOrThrow(started).agent, startedByAgentId: randomUUID() };
+        const sql = yield* SqlClient.SqlClient;
+
+        const standing = yield* Effect.acquireUseRelease(
+          sql`set search_path = pg_temp`,
+          () => standingOfAgent(Option.some(agent)),
+          () => Effect.ignore(sql`reset search_path`),
+        );
+
+        expect(standing.open.has(TOOL_GATE.UNMANAGED)).toBe(false);
+        expect(standing.open.has(TOOL_GATE.SETUP_MANAGER)).toBe(false);
+      }),
+  );
 });

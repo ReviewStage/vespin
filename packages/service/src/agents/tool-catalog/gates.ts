@@ -111,7 +111,7 @@ function startedByManager(agent: Agent): Effect.Effect<boolean, never, DatabaseS
       ),
     ),
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => false),
+    Effect.orElseSucceed(() => true),
   );
 }
 
@@ -126,7 +126,7 @@ function ownerManagesWorkspace(agent: Agent): Effect.Effect<boolean, never, Data
   return workspaceOf(agent.userId, agent.organizationId).pipe(
     Effect.map(Option.exists(managesWorkspace)),
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => true),
+    Effect.orElseSucceed(() => false),
   );
 }
 
