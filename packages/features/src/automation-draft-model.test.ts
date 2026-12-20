@@ -116,6 +116,16 @@ test("a schedule that runs more than once a day says about how many times", () =
   expect(cron("*/5 9-16 * * 1-5")).toBe(69);
   expect(cron("0 9 * * *")).toBeUndefined();
   expect(cron("0 9 * * 1")).toBeUndefined();
+  expect(
+    draftDailyRuns(
+      {
+        ...blank,
+        timezone: "UTC",
+        schedule: { ...blank.schedule, kind: SCHEDULE_KIND.CUSTOM, cron: "*/15 * 1,15 * *" },
+      },
+      new Date("2027-01-15T23:30:00Z"),
+    ),
+  ).toBe(3);
   expect(nextRunWords("Dec 15, 12:01 PM", 1440)).toBe(
     "Next: Dec 15, 12:01 PM · Runs about 1,440 times a day",
   );

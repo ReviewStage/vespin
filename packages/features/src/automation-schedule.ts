@@ -132,7 +132,7 @@ export function scheduleRunsPerDay(
   });
   let days = 0;
 
-  for (let day = 0; day < RUNS_PER_DAY.WINDOW_DAYS; day += 1) {
+  for (let day = 1; day <= RUNS_PER_DAY.WINDOW_DAYS; day += 1) {
     if (Cron.match(anyTimeOfDay, from.getTime() + day * RUNS_PER_DAY.DAY_MS)) days += 1;
   }
 
