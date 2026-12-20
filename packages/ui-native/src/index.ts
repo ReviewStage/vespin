@@ -623,8 +623,11 @@ export {
 } from "./row-preview-model.js";
 
 export { NO_GROUND, SCREEN_GROUND, Screen, type ScreenGround, Spacer } from "./screen.js";
+
 export { ScreenFailure } from "./screen-failure.js";
+
 export { SealedPage } from "./sealed-page.js";
+
 export {
   type HeldSearchField,
   heldSearchField,
@@ -632,9 +635,13 @@ export {
   type SearchFieldCommands,
   type SearchFieldStands,
 } from "./search-field-model.js";
+
 export { SectionIconSheet } from "./section-icon-picker.js";
+
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
+
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
+
 export {
   AccountHead,
   AccountRow,
@@ -672,6 +679,7 @@ export {
   WorkspacePickRows,
   WorkspaceRow,
 } from "./settings-form.js";
+
 export {
   cardChoice,
   cardFields,
@@ -681,11 +689,13 @@ export {
   SettledAskCard,
   stepOf,
 } from "./settled-ask.js";
+
 export {
   SetupCard,
   type SetupCardAct,
   type SetupCardMark,
 } from "./setup-card.js";
+
 export {
   createShakeUndoRegistry,
   SHAKE_UNDO_ACTION,
@@ -693,6 +703,7 @@ export {
   type ShakeUndoBridge,
   type ShakeUndoRegistry,
 } from "./shake-undo-model.js";
+
 export { SheetFitContext, type SheetFitGeometry } from "./sheet-fit.js";
 
 export {
