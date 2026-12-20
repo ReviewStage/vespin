@@ -322,7 +322,7 @@ function SearchedRows({
       <FilterField filter={shown} />
       <IntegrationRows filter={shown} onOpen={onOpen} />
       <ConnectionRequestLine workspace={workspace} />
-      <CustomMcpServersSection workspaceId={workspace?.id} />
+      <CustomMcpServersSection key={workspace?.id} workspaceId={workspace?.id} />
     </>
   );
 }

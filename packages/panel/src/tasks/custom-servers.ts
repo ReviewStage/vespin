@@ -28,7 +28,7 @@ export function useCustomServers(
 
   const read = useQuery({
     ...customMcpServersQuery(accountId, workspaceId),
-    enabled: accountId !== undefined,
+    enabled: accountId !== undefined && workspaceId !== undefined,
     staleTime: SERVERS_FRESH_MS,
     refetchOnWindowFocus: "always",
   });

@@ -10,7 +10,7 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { settleSetupAsks } from "../inbox/setup-asks.js";
+import { settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
 import {
   addCustomMcpServer,
@@ -57,7 +57,13 @@ export function customMcpProcedures(seams: CustomMcpProcedureSeams) {
       const owner = yield* customMcpOwnerOf(userId, workspaceId);
       const answer = yield* onPublicFetch(addCustomMcpServer(ring, owner, added, request.url));
 
-      if (answer.added) yield* settleSetupAsks(userId, SETTINGS_PAGE.CONNECTED_ACCOUNTS);
+      if (answer.added) {
+        yield* settleWorkspaceSetupAsks(
+          userId,
+          owner.organizationId,
+          SETTINGS_PAGE.CONNECTED_ACCOUNTS,
+        );
+      }
 
       return answer;
     }),
