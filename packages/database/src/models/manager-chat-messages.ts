@@ -467,11 +467,14 @@ const findRunningTurnOpener = SqlSchema.findAll({
 
 const findCallRoot = SqlSchema.findAll({
   Request: Schema.Struct({ ...ChatKeySchema.fields, callId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    authorKind: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
+  }),
   execute: ({ userId, agentId, callId }) =>
     Database.use((db) =>
       db
-        .select({ id: sql<string>`${chatColumns.id}` })
+        .select({ id: sql<string>`${chatColumns.id}`, authorKind: chatColumns.authorKind })
         .from(inboxMessage)
         .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
         .innerJoin(
@@ -495,8 +498,27 @@ const findCallRoot = SqlSchema.findAll({
     ),
 });
 
+const callRootRowOf = (userId: string, agentId: string, callId: string) =>
+  Effect.map(findCallRoot({ userId, agentId, callId }), ([root]) => root);
+
 const callRootOf = (userId: string, agentId: string, callId: string) =>
-  Effect.map(findCallRoot({ userId, agentId, callId }), ([root]) => root?.id ?? null);
+  Effect.map(callRootRowOf(userId, agentId, callId), (root) => root?.id ?? null);
+
+const movedUnder = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String, from: Schema.String, to: Schema.String }),
+  execute: ({ agentId, from, to }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ threadRoot: to })
+        .where(
+          and(
+            eq(chatColumns.agentId, agentId),
+            or(eq(chatColumns.id, from), eq(chatColumns.threadRoot, from)),
+          ),
+        ),
+    ),
+});
 
 const saidSpokenSql = exists(
   queryBuilder
@@ -890,7 +912,9 @@ const insertedLine = Effect.fnUntraced(function* (
   line: ManagerChatLineWrite,
 ) {
   const { clientKey, callerId, text, now } = line;
-  const threadRoot = yield* callRootOf(userId, manager.id, line.callId);
+  const root = yield* callRootRowOf(userId, manager.id, line.callId);
+  const leads = callerId !== null && root?.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
+  const threadRoot = leads ? null : (root?.id ?? null);
 
   const authorName =
     callerId === null
@@ -921,6 +945,10 @@ const insertedLine = Effect.fnUntraced(function* (
     });
 
     if (inserted !== undefined) {
+      if (leads && root !== undefined) {
+        yield* movedUnder({ agentId: manager.id, from: root.id, to: inserted.id });
+      }
+
       return { status: MANAGER_CHAT_OUTCOME.DONE, message: inserted } as const;
     }
   }

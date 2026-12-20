@@ -1480,7 +1480,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (it) => {
   it.effect(
-    "a call's lines, its request and the Manager's reply share one thread, while a turn the call did not cause answers at the top",
+    "a call's lines share one thread rooted at the member's first line even when the voice's answer is written first, with its request and the Manager's reply in it, while a turn the call did not cause answers at the top",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
@@ -1489,26 +1489,26 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
         const callId = randomUUID();
 
         const spoken = [
-          { key: randomUUID(), speaker: VOICE_SPEAKER.CALLER, text: "How is the invite flow?" },
-          { key: randomUUID(), speaker: VOICE_SPEAKER.VOICE, text: "Let me ask." },
+          { key: randomUUID(), speaker: VOICE_SPEAKER.VOICE, text: "Doing well, what's up?" },
+          { key: randomUUID(), speaker: VOICE_SPEAKER.CALLER, text: "Hey, how's it going?" },
           { key: randomUUID(), speaker: VOICE_SPEAKER.CALLER, text: "Ship it once it's green." },
         ];
 
-        const lines = yield* Effect.forEach(spoken, (line) =>
-          Effect.gen(function* () {
-            yield* write.recordVoiceLine(target, {
-              ...line,
-              callId,
-              sender: { kind: MESSAGE_SENDER.MEMBER, userId: manager.userId },
-            });
-
-            return Option.getOrThrow(
-              yield* readManagerChatMessageByKey(manager.userId, manager.id, line.key),
-            );
+        yield* Effect.forEach(spoken, (line) =>
+          write.recordVoiceLine(target, {
+            ...line,
+            callId,
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: manager.userId },
           }),
         );
 
-        const root = lines[0]?.id;
+        const lines = yield* Effect.forEach(spoken, (line) =>
+          Effect.map(readManagerChatMessageByKey(manager.userId, manager.id, line.key), (read) =>
+            Option.getOrThrow(read),
+          ),
+        );
+
+        const root = lines[1]?.id;
         const asking = spoken[2]?.key ?? "";
         const request = yield* spokenLineChat(manager.userId, manager, asking);
 
@@ -1577,7 +1577,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
           strangerReads: Option.isNone(strangerReads),
           elsewhere: elsewhere.thread_ts,
         }).toEqual({
-          lines: [null, root, root],
+          lines: [root, null, root],
           request: root,
           reply: root,
           asks: [
