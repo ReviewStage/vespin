@@ -48,11 +48,7 @@ import { accountPreference, workspaceMemberPreference } from "../schemas/prefere
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { runnerLine } from "../schemas/runner-line.js";
-import {
-  slackAgentThread,
-  slackChannelRepository,
-  slackInstallation,
-} from "../schemas/slack-installation.js";
+import { slackAgentThread, slackInstallation } from "../schemas/slack-installation.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
@@ -896,10 +892,6 @@ export const slackAgentThreadSync = defineSyncTable(slackAgentThread, {
   logKey: [slackAgentThread.agentId, slackAgentThread.chatRoot],
 });
 
-const slackChannelRepositorySync = defineSyncTable(slackChannelRepository, {
-  topics: [{ kind: TOPIC.WORKSPACE_INTEGRATIONS, column: slackChannelRepository.organizationId }],
-});
-
 export const installedSkillSync = defineSyncTable(installedSkill, {
   topics: [
     { kind: TOPIC.WORKSPACE_SKILLS, column: installedSkill.organizationId },
@@ -1071,7 +1063,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   workspaceEnvironmentVariableSync,
   integrationInstallationSync,
   slackInstallationSync,
-  slackChannelRepositorySync,
   slackAgentThreadSync,
   messagesSync,
   conversationsSync,
