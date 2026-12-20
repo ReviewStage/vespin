@@ -2456,6 +2456,7 @@ const findSentLine = SqlSchema.findOneOption({
             eq(messages.conversationId, key.conversationId),
             eq(messages.id, key.id),
             eq(messages.role, MESSAGE_ROLE.USER),
+            isNotNull(messages.turnId),
           ),
         )
         .limit(1),

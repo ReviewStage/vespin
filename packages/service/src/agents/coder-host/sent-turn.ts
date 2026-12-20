@@ -25,6 +25,12 @@ import { logStoreFailure } from "../../http/store-failure.js";
 import { restoredSessionEntries } from "../../storage/session-entry-blobs.js";
 import { standingContext } from "../agent-runtime/standing-context.js";
 import { SANDBOX_LAYOUT } from "../machine/sandbox-machine.js";
+import {
+  COMMAND_ROUTE,
+  type CommandRoute,
+  commandRouteOf,
+  HARNESS_COMMANDS,
+} from "./harness-commands.js";
 import { coderInstructionsWith } from "./native-agent-sessions.js";
 import { harnessOf } from "./native-runtime.js";
 import { runnerContent } from "./runner-sessions.js";
@@ -35,7 +41,16 @@ const UNSENT: SentTurnAnswer = { unsent: true };
 
 const KEPT_PICTURE = /^Image .* is attachment (\S+)$/su;
 
-const TRANSCRIPT_HARNESSES: ReadonlySet<SentTurnHarness> = new Set([SENT_TURN_HARNESS.CLAUDE_CODE]);
+const AHEAD_PLACE = {
+  [COMMAND_ROUTE.WORDS]: (ahead, content) => [ahead, ...content],
+  [COMMAND_ROUTE.ESCAPED]: (ahead, content) => [...content, ahead],
+  [COMMAND_ROUTE.BARE]: (_ahead, content) => content,
+  [COMMAND_ROUTE.COMPACT]: (_ahead, content) => content,
+  [COMMAND_ROUTE.GOAL]: (_ahead, content) => content,
+} as const satisfies Record<
+  CommandRoute,
+  (ahead: ContentBlock, content: readonly ContentBlock[]) => readonly ContentBlock[]
+>;
 
 const FLATTENING_HARNESSES: ReadonlySet<SentTurnHarness> = new Set([
   SENT_TURN_HARNESS.CURSOR,
@@ -137,14 +152,22 @@ const rebuiltContent = (
 
     const { content } = runnerContent(message.message, {
       harness: harness === SENT_TURN_HARNESS.UNKNOWN ? "" : HARNESS_SPEC[harness].name,
-      lineId: line.clientId ?? line.id,
+      lineId: line.clientId,
       attachments: SANDBOX_LAYOUT.attachments,
       fetches: SANDBOX_LAYOUT.fetchesFiles,
     });
 
-    const time = timeWithLead(standingContext(undefined, { now, timeZone }));
+    const time: ContentBlock = {
+      type: "text",
+      text: timeWithLead(standingContext(undefined, { now, timeZone })),
+    };
 
-    return [{ type: "text", text: time } as const, ...content];
+    const route =
+      harness === SENT_TURN_HARNESS.UNKNOWN
+        ? COMMAND_ROUTE.WORDS
+        : commandRouteOf(HARNESS_COMMANDS[harness], content, false);
+
+    return AHEAD_PLACE[route](time, content);
   });
 
 const rebuiltInstructions = (userId: string, agent: Agent, harness: SentTurnHarness) =>
@@ -175,13 +198,12 @@ export const sentTurn = (userId: string, agent: Agent, messageId: string) =>
     if (Option.isNone(line)) return Option.some(UNSENT);
     const routing = yield* readAgentRouting(userId, agent.id);
 
-    const harness: SentTurnHarness =
-      harnessOf(Option.getOrUndefined(routing)?.runtime) ?? SENT_TURN_HARNESS.UNKNOWN;
+    const read = yield* transcriptTurn(userId, agent, line.value.clientId);
 
-    const read =
-      TRANSCRIPT_HARNESSES.has(harness) && line.value.clientId !== null
-        ? yield* transcriptTurn(userId, agent, line.value.clientId)
-        : undefined;
+    const harness: SentTurnHarness =
+      read === undefined
+        ? (harnessOf(Option.getOrUndefined(routing)?.runtime) ?? SENT_TURN_HARNESS.UNKNOWN)
+        : SENT_TURN_HARNESS.CLAUDE_CODE;
 
     const source: SentTurnSource =
       read === undefined ? SENT_TURN_SOURCE.REBUILT : SENT_TURN_SOURCE.TRANSCRIPT;

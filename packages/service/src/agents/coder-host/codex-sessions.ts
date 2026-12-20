@@ -36,7 +36,7 @@ import {
 } from "./agent-runtime-choice.js";
 import { usableApiKey } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
-import { codexCommandRoute } from "./harness-commands.js";
+import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
@@ -270,7 +270,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     launch,
     config,
     ahead,
-    commandRoute: codexCommandRoute,
+    ...HARNESS_COMMANDS[RUNNER_HARNESS.CODEX],
   };
 }
 

@@ -425,35 +425,50 @@ it.layer(getTestDB())(
         }),
       );
 
-      it.effect("an account reads a line sent to its own agent, and never another's", () =>
-        Effect.gen(function* () {
-          const owner = yield* openAgent;
-          const other = yield* openAgent;
-          const clientId = randomUUID();
+      it.effect(
+        "an account reads a line its own agent's turn took, and never a queued line or another's",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAgent;
+            const other = yield* openAgent;
+            const db = yield* Database;
+            const clientId = randomUUID();
+            const turnId = randomUUID();
 
-          const [line] = yield* (yield* Database)
-            .insert(messages)
-            .values({
+            const [line] = yield* db
+              .insert(messages)
+              .values({
+                userId: owner.userId,
+                conversationId: owner.conversationId,
+                seq: 1,
+                clientId,
+                role: MESSAGE_ROLE.USER,
+                parts: [{ type: "text", text: "Ship it" }],
+                placedAt: new Date(0),
+              })
+              .returning({ id: messages.id });
+
+            const id = line?.id ?? "";
+            const read = (target: ConversationTarget) => readSentLine(target, id);
+
+            expect(yield* read(owner)).toStrictEqual(Option.none());
+
+            yield* db.insert(turns).values({
+              id: turnId,
               userId: owner.userId,
               conversationId: owner.conversationId,
-              seq: 1,
-              clientId,
-              role: MESSAGE_ROLE.USER,
-              parts: [{ type: "text", text: "Ship it" }],
-              placedAt: new Date(0),
-            })
-            .returning({ id: messages.id });
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.SETTLED,
+            });
+            yield* db.update(messages).set({ turnId }).where(eq(messages.id, id));
 
-          const id = line?.id ?? "";
-          const read = (target: ConversationTarget) => readSentLine(target, id);
-
-          expect(
-            yield* read({ userId: other.userId, conversationId: owner.conversationId }),
-          ).toStrictEqual(Option.none());
-          expect(Option.map(yield* read(owner), (sent) => sent.clientId)).toStrictEqual(
-            Option.some(clientId),
-          );
-        }),
+            expect(
+              yield* read({ userId: other.userId, conversationId: owner.conversationId }),
+            ).toStrictEqual(Option.none());
+            expect(Option.map(yield* read(owner), (sent) => sent.clientId)).toStrictEqual(
+              Option.some(clientId),
+            );
+          }),
       );
 
       it.effect("an account reads and writes its own agent's transcript, and never another's", () =>

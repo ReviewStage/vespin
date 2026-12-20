@@ -20,7 +20,7 @@ import {
 import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { apiKeyLaunch } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
-import { cursorCommandRoute } from "./harness-commands.js";
+import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchModeOn } from "./permission-mode.js";
 import {
   type LaunchConfig,
@@ -111,7 +111,7 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     launch,
     config,
     ahead,
-    commandRoute: cursorCommandRoute,
+    ...HARNESS_COMMANDS[RUNNER_HARNESS.CURSOR],
   };
 }
 
