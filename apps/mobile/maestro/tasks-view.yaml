@@ -47,6 +47,12 @@ env:
       ROW: "ledger"
 - takeScreenshot: tasks-view-repository
 - runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- runFlow:
     file: subflows/switcher-shown.yaml
 - takeScreenshot: tasks-view-switcher
 - runFlow:
