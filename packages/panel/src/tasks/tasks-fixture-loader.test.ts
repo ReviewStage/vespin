@@ -82,3 +82,15 @@ it("gives every workspace the demo lists a Chief of Staff to open on", async () 
   expect(view?.workspaces.length).toBeGreaterThan(1);
   expect(chiefless).toEqual([]);
 });
+
+it("refuses in the demo a memory save or a task start, which the demo has nowhere to show", async () => {
+  await loadTasksFixture();
+  const fixture = loadedTasksFixture();
+  const inbox = { fixtureMode: true, profile: RUN_PROFILE.INBOX };
+  const memory = { text: "Deploys happen on Tuesdays." };
+  const task = { name: "Resend button" };
+
+  expect(fixture?.fixtureActAnswer(inbox, ACT_KIND.MEMORIES_SAVE, memory)).toBeDefined();
+  expect(fixture?.fixtureActAnswer(DEMO, ACT_KIND.MEMORIES_SAVE, memory)).toBeUndefined();
+  expect(fixture?.fixtureActAnswer(DEMO, ACT_KIND.TASKS_START, task)).toBeUndefined();
+});

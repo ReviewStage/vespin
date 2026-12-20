@@ -8023,7 +8023,15 @@ function deviceAnswer(
   return devicePinPressed(DEVICE_ITEMS, agentId, pressed) ? { changed: true } : undefined;
 }
 
+const DEMO_UNSHOWN_WRITES: ReadonlySet<PortActKind> = new Set([
+  ACT_KIND.AGENTS_START,
+  ACT_KIND.TASKS_START,
+  ACT_KIND.MEMORIES_SAVE,
+]);
+
 export function demoRefuses(kind: PortActKind, payload: PortActPayload<PortActKind>): boolean {
+  if (DEMO_UNSHOWN_WRITES.has(kind)) return true;
+
   if (kind !== ACT_KIND.PULL_REQUESTS_ACTION) return false;
 
   // SAFETY: the kind is the pull request action's, so its payload is the action's.
