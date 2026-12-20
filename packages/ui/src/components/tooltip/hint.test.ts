@@ -33,6 +33,14 @@ function mount(element: React.ReactElement): void {
   act(() => root.render(element));
 }
 
+function onlyButton(): HTMLElement {
+  const found = document.querySelector<HTMLElement>("button");
+
+  if (found === null) throw new Error("no button drawn");
+
+  return found;
+}
+
 function hover(control: HTMLElement): HTMLElement {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   act(() => {
@@ -57,7 +65,7 @@ test("a hint of fixed product copy shows its words and shortcut in a replay", ()
       children: createElement(IconButton, { icon: null, label: "New task" }),
     }),
   );
-  const pill = hover(document.querySelector<HTMLElement>("button")!);
+  const pill = hover(onlyButton());
 
   expect(pill.textContent).toContain("New task");
   expect(showsInReplay(pill)).toBe(true);
@@ -70,7 +78,7 @@ test("a hint that is not marked fixed copy keeps its words masked in a replay, o
       children: createElement("button", { type: "button" }, "Open"),
     }),
   );
-  const control = document.querySelector<HTMLElement>("button")!;
+  const control = onlyButton();
   const pill = hover(control);
   const spoken = document.getElementById(control.getAttribute("aria-describedby") ?? "");
 
