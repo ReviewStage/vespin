@@ -712,9 +712,17 @@ export class HostedTaskClient {
     );
   }
 
-  linkPreview(url: string): Effect.Effect<LinkPreviewView, never, HttpClient.HttpClient> {
+  linkPreview(
+    url: string,
+    workspaceId?: string,
+  ): Effect.Effect<LinkPreviewView, never, HttpClient.HttpClient> {
     return Effect.map(
-      hostedCall(this.#hosted.linkPreviews.read, { [LINK_PREVIEW_QUERY.URL]: url }),
+      hostedCall(this.#hosted.linkPreviews.read, {
+        [LINK_PREVIEW_QUERY.URL]: url,
+        ...(workspaceId === undefined
+          ? undefined
+          : { [LINK_PREVIEW_QUERY.WORKSPACE]: workspaceId }),
+      }),
       (answer): LinkPreviewView =>
         "failure" in answer ? { ...answer, failure: HOSTED_CALL_FAILURE.UNANSWERED } : answer,
     );

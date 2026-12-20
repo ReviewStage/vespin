@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollows } from "../host/live-follow.js";
+import { useSignedInWorkspaceId } from "./signed-in-workspace.js";
 
 type IntegrationServer = Pick<IntegrationProviderParams, "provider" | "connection">;
 
@@ -37,19 +38,28 @@ export interface IntegrationToolReads {
 
 export function useIntegrationTools(connected: readonly string[]): IntegrationToolReads {
   const acts = useHostActs();
-  const names = connected.filter((name) => serverOf(name) !== undefined);
-  useLiveFollows(names, (name) => {
-    const server = serverOf(name);
+  const workspaceId = useSignedInWorkspaceId();
 
-    return server === undefined
-      ? Promise.reject(new Error(`No integration server is named ${name}.`))
-      : acts[ACT_KIND.INTEGRATIONS_TOOLS_FOLLOW](server);
-  });
+  const names =
+    workspaceId === undefined ? [] : connected.filter((name) => serverOf(name) !== undefined);
+
+  useLiveFollows(
+    names,
+    (name) => {
+      const server = serverOf(name);
+
+      return server === undefined || workspaceId === undefined
+        ? Promise.reject(new Error(`No integration server is named ${name}.`))
+        : acts[ACT_KIND.INTEGRATIONS_TOOLS_FOLLOW]({ ...server, workspaceId });
+    },
+    workspaceId,
+  );
   const held = useQuery({ ...appStateQuery, select: selectTools }).data;
+  const inWorkspace = workspaceId === undefined ? undefined : held?.[workspaceId];
 
   return {
     readOf: (server) => {
-      const read = held?.[server];
+      const read = inWorkspace?.[server];
 
       if (read?.rows !== undefined) return read.rows;
 
@@ -58,10 +68,10 @@ export function useIntegrationTools(connected: readonly string[]): IntegrationTo
     retry: (server) => {
       const asked = serverOf(server);
 
-      if (asked === undefined) return;
+      if (asked === undefined || workspaceId === undefined) return;
 
-      void acts[ACT_KIND.INTEGRATIONS_TOOLS_RETRY](asked).catch((cause: unknown) =>
-        console.error("Failed to refetch the integration's tools.", cause),
+      void acts[ACT_KIND.INTEGRATIONS_TOOLS_RETRY]({ ...asked, workspaceId }).catch(
+        (cause: unknown) => console.error("Failed to refetch the integration's tools.", cause),
       );
     },
   };

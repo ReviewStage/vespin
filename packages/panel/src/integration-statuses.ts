@@ -27,10 +27,12 @@ import { createStore, type Store, useSelector } from "@tanstack/react-store";
 import { Clock, Context, Duration, Effect } from "effect";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { actMutation } from "./act-mutations.js";
+import { useCurrentWorkspaceId } from "./current-workspace.js";
 import { integrationsQuery, integrationsRetryMutation } from "./live-reads.js";
 import { useAppStateSlice } from "./use-app-state.js";
 
 export interface IntegrationStatuses {
+  readonly workspaceId: string | undefined;
   readonly loaded: boolean;
   readonly statusOf: (server: string) => IntegrationStatus | undefined;
   readonly accountsOf: (provider: IntegrationProvider) => readonly IntegrationAccount[];
@@ -75,18 +77,26 @@ interface Ledger {
 
 interface Shared {
   readonly owner: string | null;
+  readonly workspaceId: string | undefined;
   readonly book: Store<Book>;
   readonly ledger: Ledger;
 }
 
-function freshShared(owner: string | null): Shared {
-  return { owner, book: createStore(NO_BOOK), ledger: { marks: 0, told: undefined } };
+function freshShared(owner: string | null, workspaceId: string | undefined): Shared {
+  return {
+    owner,
+    workspaceId,
+    book: createStore(NO_BOOK),
+    ledger: { marks: 0, told: undefined },
+  };
 }
 
-let shared = freshShared(null);
+let shared = freshShared(null, undefined);
 
-function sharedOf(owner: string | null): Shared {
-  if (shared.owner !== owner) shared = freshShared(owner);
+function sharedOf(owner: string | null, workspaceId: string | undefined): Shared {
+  if (shared.owner !== owner || shared.workspaceId !== workspaceId) {
+    shared = freshShared(owner, workspaceId);
+  }
 
   return shared;
 }
@@ -105,10 +115,12 @@ function withSignIns(book: Book, change: (signIns: SignIns) => SignIns): Book {
 export function useIntegrationStatuses(): IntegrationStatuses {
   const { mutateAsync: cancelIntegration } = useMutation(actMutation(ACT_KIND.INTEGRATIONS_CANCEL));
   const owner = useAppStateSlice(selectOwner) ?? null;
-  const held = useQuery(integrationsQuery(owner ?? undefined));
+  const currentWorkspace = useCurrentWorkspaceId();
+  const workspaceId = owner === null ? undefined : currentWorkspace;
+  const held = useQuery(integrationsQuery(workspaceId));
   const { mutateAsync: retryIntegrations } = useMutation(integrationsRetryMutation());
   const answer = held.data;
-  const { book, ledger } = sharedOf(owner);
+  const { book, ledger } = sharedOf(owner, workspaceId);
   const { signIns } = useSelector(book);
   const wait = useWait();
   const [passed, setPassed] = useState(0);
@@ -181,7 +193,12 @@ export function useIntegrationStatuses(): IntegrationStatuses {
         }),
       );
 
-      const canceled = await signInCanceled(server, cancelIntegration);
+      const canceled = await signInCanceled(server, (params) =>
+        cancelIntegration({
+          ...params,
+          ...(workspaceId === undefined ? undefined : { workspaceId }),
+        }),
+      );
 
       if (canceled === undefined) {
         if (waited !== undefined) {
@@ -203,7 +220,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
 
       return true;
     },
-    [cancelIntegration, book, change, ledger],
+    [cancelIntegration, book, change, ledger, workspaceId],
   );
 
   const accounts = answer?.accounts ?? NO_ACCOUNTS;
@@ -215,6 +232,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
     const statusOf = (server: string) => serverStatus(standing, signIns, server);
 
     return {
+      workspaceId,
       loaded: standing !== undefined,
       statusOf,
       listed: (server) => accounts.some((account) => account.connection === server),
@@ -224,7 +242,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
       readFailed,
       readError,
       read: () =>
-        retryIntegrations().then(
+        (workspaceId === undefined ? Promise.resolve() : retryIntegrations({ workspaceId })).then(
           () => undefined,
           () => undefined,
         ),
@@ -232,6 +250,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
       cancelSignIn,
     };
   }, [
+    workspaceId,
     standing,
     signIns,
     accounts,

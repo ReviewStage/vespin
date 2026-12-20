@@ -529,7 +529,7 @@ export type AppIntegrations = Readonly<Record<string, AppHostRead<IntegrationSta
 
 export type AppMcpClients = Readonly<Record<string, AppHostRead<McpClientsAnswer>>>;
 
-export type AppIntegrationTools = Readonly<Record<string, AppHostRead<IntegrationToolsAnswer>>>;
+export type AppIntegrationTools = Readonly<Record<string, AppHeldById<IntegrationToolsAnswer>>>;
 
 export type AppSending<Row> = Row & { readonly sending?: true };
 
@@ -1036,7 +1036,7 @@ export const HOST_READ_SLICE = {
     rowId: "id" satisfies keyof InstalledSkillSummary,
   },
   [LIVE_READ.INTEGRATIONS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.INTEGRATION_TOOLS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.INTEGRATION_TOOLS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.MEMORIES]: {
     keys: READ_KEYS.TWO,
     on: KEYS_ON.SLICE,

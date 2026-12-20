@@ -546,20 +546,24 @@ export interface IntegrationsHeld {
   readonly retries: () => number;
 }
 
-function heldForAccount<Rows>(
+function heldForWorkspaces<Rows>(
   sliceOf: (held: Readonly<Record<string, AppHostRead<Rows>>>) => Partial<ListedAppState>,
   readOf: () => AppHostRead<Rows> | undefined,
 ): () => void {
   const handed = fakeAppBridgeCalls().requestAppState;
   const listening = fakeAppBridgeCalls().onAppState;
   const listeners = new Set<(delivery: AppStateDelivery) => void>();
-  let accountId = HELD_FOR_ACCOUNT_ID;
+  let workspaceIds: readonly string[] = [];
   let version = 0;
 
   const laid = () => {
     const read = readOf();
 
-    return sliceOf(read === undefined ? NO_KEYS_HELD : { [accountId]: read });
+    return sliceOf(
+      read === undefined
+        ? NO_KEYS_HELD
+        : Object.fromEntries(workspaceIds.map((workspaceId) => [workspaceId, read])),
+    );
   };
 
   fakeAppBridge({
@@ -570,9 +574,15 @@ function heldForAccount<Rows>(
       const { account } = snapshot;
 
       if (account.status !== ACCOUNT_STATUS.SIGNED_IN) return snapshot;
-      accountId = account.id ?? HELD_FOR_ACCOUNT_ID;
+      const tasks = withWorkspaceExperiments(snapshot.tasks, {}, true);
+      workspaceIds = tasks.workspaces.map(({ id }) => id);
 
-      return { ...snapshot, account: { ...account, id: accountId }, ...laid() };
+      return {
+        ...snapshot,
+        tasks,
+        account: { ...account, id: account.id ?? HELD_FOR_ACCOUNT_ID },
+        ...laid(),
+      };
     },
     onAppState: (listener: (delivery: AppStateDelivery) => void) => {
       listeners.add(listener);
@@ -599,7 +609,7 @@ export function holdIntegrations(
 ): IntegrationsHeld {
   let holds = 0;
   let retries = 0;
-  const lay = heldForAccount((held) => ({ [LIVE_READ.INTEGRATIONS]: held }), readOf);
+  const lay = heldForWorkspaces((held) => ({ [LIVE_READ.INTEGRATIONS]: held }), readOf);
   fakeActPort({
     ...fakeActPortCalls(),
     [INTEGRATION_ACT_KIND.INTEGRATIONS_FOLLOW]: () => {

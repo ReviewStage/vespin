@@ -421,7 +421,22 @@ describe("the account's local database", () => {
     });
 
   const toolsTold = (told: readonly WireValue[]) =>
-    heldTold(told, LIVE_READ.INTEGRATION_TOOLS, INTEGRATION_PROVIDER.LINEAR);
+    told.flatMap((payload) => {
+      // SAFETY: the host tells each live read's slice whole, under its name, as built.
+      const said = payload as {
+        readonly read?: string;
+        readonly held?: Readonly<
+          Record<
+            string,
+            Readonly<Record<string, { readonly rows?: unknown; readonly kept?: boolean }>>
+          >
+        >;
+      };
+
+      const rows = said.held?.[ACME_ID]?.[INTEGRATION_PROVIDER.LINEAR];
+
+      return said.read === LIVE_READ.INTEGRATION_TOOLS && rows !== undefined ? [rows] : [];
+    });
 
   const tab = <Standing>(
     stateRoot: string,
@@ -724,7 +739,7 @@ describe("the account's local database", () => {
   it.effect("draws a read held before a tab's kept workspaces stood from its kept copy", () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-      const linear = { provider: INTEGRATION_PROVIDER.LINEAR };
+      const linear = { provider: INTEGRATION_PROVIDER.LINEAR, workspaceId: ACME_ID };
 
       yield* Effect.scoped(
         Effect.gen(function* () {

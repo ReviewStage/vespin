@@ -21,6 +21,7 @@ import {
   repliedNow,
   takenBackNow,
 } from "@repo/features/inbox-writes";
+import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -28,6 +29,7 @@ import { type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  type AppHostRead,
   type AppManagerChatThread,
   type AppStateSnapshot,
   OWN_TRANSCRIPT,
@@ -185,34 +187,33 @@ function ownModels(
 function healthyIntegrations(
   held: AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS],
 ): AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS] {
-  return Object.fromEntries(
-    Object.entries(held).map(([userId, read]) => {
-      const rows = read?.rows;
+  const read = Object.values(held).find((each) => each?.rows !== undefined);
+  const rows = read?.rows;
 
-      if (rows === undefined) return [userId, read];
+  if (read === undefined || rows === undefined) return held;
 
-      const integrations = Object.fromEntries(
-        Object.entries(rows.integrations).map(([provider, status]) => [
-          provider,
-          status === INTEGRATION_STATUS.EXPIRED ? INTEGRATION_STATUS.CONNECTED : status,
-        ]),
-      );
+  const integrations = {
+    ...rows.integrations,
+    ...Object.fromEntries(
+      Object.entries(rows.integrations).map(([provider, status]) => [
+        provider,
+        status === INTEGRATION_STATUS.EXPIRED ? INTEGRATION_STATUS.CONNECTED : status,
+      ]),
+    ),
+  };
 
-      const accounts = rows.accounts?.map((account) =>
-        account.status === INTEGRATION_STATUS.EXPIRED
-          ? { ...account, status: INTEGRATION_STATUS.CONNECTED }
-          : account,
-      );
-
-      return [
-        userId,
-        {
-          ...read,
-          rows: { ...rows, integrations, ...(accounts === undefined ? undefined : { accounts }) },
-        },
-      ];
-    }),
+  const accounts = rows.accounts?.map((account) =>
+    account.status === INTEGRATION_STATUS.EXPIRED
+      ? { ...account, status: INTEGRATION_STATUS.CONNECTED }
+      : account,
   );
+
+  const healthy: AppHostRead<IntegrationStatusesAnswer> = {
+    ...read,
+    rows: { ...rows, integrations, ...(accounts === undefined ? undefined : { accounts }) },
+  };
+
+  return Object.fromEntries(LIVED_IN_WORKSPACES.map((workspace) => [workspace.id, healthy]));
 }
 
 const REPOSITORIES = {

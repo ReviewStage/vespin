@@ -4727,14 +4727,23 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
   ],
 };
 
-const INTEGRATION_TOOLS: AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] = {
+const WORKSPACE_INTEGRATION_TOOLS = {
   github: {
     rows: { tools: [{ name: "search_code", description: "Search code across repositories" }] },
   },
   linear: { rows: { tools: [{ name: "list_issues", description: "List the team's issues" }] } },
   notion: { rows: { tools: [{ name: "search", description: "Search the workspace's pages" }] } },
   "notion-2": { failed: true },
-};
+} as const;
+
+function inFixtureWorkspaces<Held>(held: Held): Readonly<Record<string, Held>> {
+  return Object.fromEntries(
+    [FIXTURE_WORKSPACE, TEAM_WORKSPACE, ATLAS_WORKSPACE, BRAMBLE_WORKSPACE].map((workspace) => [
+      workspace.id,
+      held,
+    ]),
+  );
+}
 
 const INVITES_TREE = {
   path: "",
@@ -5031,15 +5040,13 @@ function stagedInboxAppState(
     [LIVE_READ.SHOWN_AGENTS]: Object.fromEntries(
       stagedAgents().map((agent) => [agent.id, { rows: stagedAgentPage(agent) }]),
     ),
-    [LIVE_READ.INTEGRATIONS]: {
-      [DEAN.userId]: {
-        rows:
-          state.run.profile === RUN_PROFILE.INBOX_ASKS
-            ? fixtureSetupIntegrations(INTEGRATIONS)
-            : INTEGRATIONS,
-      },
-    },
-    [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
+    [LIVE_READ.INTEGRATIONS]: inFixtureWorkspaces({
+      rows:
+        state.run.profile === RUN_PROFILE.INBOX_ASKS
+          ? fixtureSetupIntegrations(INTEGRATIONS)
+          : INTEGRATIONS,
+    }),
+    [LIVE_READ.INTEGRATION_TOOLS]: inFixtureWorkspaces(WORKSPACE_INTEGRATION_TOOLS),
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
     [LIVE_READ.PERSON_MACHINES]: {
       [FIXTURE_IDS.WORKSPACE]: {

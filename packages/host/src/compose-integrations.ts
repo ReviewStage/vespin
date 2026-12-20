@@ -20,11 +20,11 @@ import {
   integrationConnectionOf,
   integrationToolsAnswerSchema,
 } from "@repo/features/integration-wire";
-import type { LIVE_READ } from "@repo/features/live-wire";
+import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MCP_CLIENTS_CALL_FAILURE, type McpClientsView } from "@repo/features/mcp-client-view";
 import { type McpClientsAnswer, mcpClientsAnswerSchema } from "@repo/features/mcp-client-wire";
 import { declaredWrite, type EntityPool } from "@repo/sync";
-import { Effect, Option, type Scope } from "effect";
+import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { NO_KEYS_HELD } from "./app-state.js";
 import type { AccountComposer } from "./compose-account.js";
@@ -98,12 +98,17 @@ function keptMcpClients(store: HeldKeptStore): HeldKept<string, McpClientsAnswer
 
 const KEPT_TOOL_SERVERS = 32;
 
-function keptIntegrationTools(store: HeldKeptStore): HeldKept<string, IntegrationToolsAnswer> {
+class ToolsKey extends Data.Class<{
+  readonly workspaceId: string;
+  readonly server: string;
+}> {}
+
+function keptIntegrationTools(store: HeldKeptStore): HeldKept<ToolsKey, IntegrationToolsAnswer> {
   return keptHeld(store, {
     read: "integrationTools",
-    version: 1,
+    version: 2,
     entries: KEPT_TOOL_SERVERS,
-    keyOf: (server: string) => server,
+    keyOf: (key: ToolsKey) => JSON.stringify([key.workspaceId, key.server]),
     schema: integrationToolsAnswerSchema,
     keptOf: (answer: IntegrationToolsAnswer) => answer,
     rowsOf: (kept): IntegrationToolsAnswer => kept,
@@ -121,8 +126,7 @@ interface HeldMcpClients {
 
 interface Held {
   readonly integrations: HeldIntegrations;
-  readonly integrationsHold: AccountHeld;
-  readonly tools: HeldFetch<string, IntegrationToolsAnswer>;
+  readonly tools: HeldFetch<ToolsKey, IntegrationToolsAnswer>;
   readonly clients: HeldMcpClients;
 }
 
@@ -140,6 +144,12 @@ function serverName({ provider, connection }: IntegrationProviderParams): string
   return connection ?? provider;
 }
 
+function toolsKeyOf(params: IntegrationProviderParams): ToolsKey | undefined {
+  return params.workspaceId === undefined
+    ? undefined
+    : new ToolsKey({ workspaceId: params.workspaceId, server: serverName(params) });
+}
+
 export function composeIntegrations(
   dependencies: IntegrationsDependencies,
 ): Effect.Effect<IntegrationsComposer, never, Scope.Scope | HttpClient.HttpClient> {
@@ -154,10 +164,23 @@ export function composeIntegrations(
         : Effect.succeed(UNANSWERED);
 
     const integrations = yield* heldIntegrations({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(INTEGRATION_STATUSES_READ, { userId }, poll ? { after } : undefined)),
+      seal: (workspaceId, poll, after) =>
+        Effect.suspend(() => {
+          const userId = accountId();
+
+          return userId === undefined
+            ? Effect.succeed(LIVE_SIGNED_OUT)
+            : asked(
+                client.liveRead(
+                  INTEGRATION_STATUSES_READ,
+                  { userId, workspaceId },
+                  poll ? { after } : undefined,
+                ),
+              );
+        }),
       github: Effect.suspend(() => asked(client.github())),
-      settle: Effect.suspend(() => Effect.asVoid(asked(client.settle()))),
+      settle: (workspaceId) =>
+        Effect.suspend(() => Effect.asVoid(asked(client.settle(workspaceId)))),
       gate,
       focus,
       pool: dependencies.pool,
@@ -165,17 +188,21 @@ export function composeIntegrations(
       held: dependencies.held,
     });
 
-    const tools = yield* heldFetch<typeof LIVE_READ.INTEGRATION_TOOLS, string>({
+    const tools = yield* heldFetch<typeof LIVE_READ.INTEGRATION_TOOLS, ToolsKey>({
       kept: dependencies.held === undefined ? NOT_STORED : keptIntegrationTools(dependencies.held),
       empty: NO_KEYS_HELD,
-      path: (server) => [server],
+      path: ({ workspaceId, server }) => [workspaceId, server],
       gate,
       focus,
-      fetch: (server) => {
+      fetch: ({ workspaceId, server }) => {
         const target = serverOf(server);
 
         if (target === undefined) return Effect.succeed(Option.none());
-        const read = client.tools(target.provider, { connection: target.connection });
+
+        const read = client.tools(target.provider, {
+          connection: target.connection,
+          workspaceId,
+        });
 
         return Effect.map(asked(read), (answer) =>
           "failure" in answer ? Option.none() : Option.some(answer),
@@ -207,7 +234,6 @@ export function composeIntegrations(
 
     return composed(dependencies, asked, {
       integrations,
-      integrationsHold: yield* accountHeld(integrations, accountId),
       tools,
       clients: { read: clients, hold: yield* accountHeld(clients, accountId) },
     });
@@ -217,36 +243,35 @@ export function composeIntegrations(
 function composed(
   dependencies: IntegrationsDependencies,
   asked: Asked,
-  { integrations, integrationsHold, tools, clients }: Held,
+  { integrations, tools, clients }: Held,
 ): IntegrationsComposer {
   const { client, mcpClients, customMcp, accountId, openExternal, pool } = dependencies;
 
   const confirmed = (
+    workspaceId: string | undefined,
     connection: string,
     txid: string | undefined,
     moves: (row: IntegrationLiveRow | undefined) => boolean,
   ) =>
-    Effect.suspend(() => {
-      const userId = dependencies.accountId();
-
-      return userId === undefined
-        ? Effect.void
-        : integrations.confirmed(userId, connection, txid, moves);
-    });
+    workspaceId === undefined
+      ? Effect.void
+      : integrations.confirmed(workspaceId, connection, txid, moves);
 
   const connect = ({
     provider,
     connection,
     add,
+    workspaceId,
   }: IntegrationProviderParams): Effect.Effect<IntegrationConnectView> =>
     Effect.gen(function* () {
-      const answer = yield* asked(client.connect(provider, { connection, add }));
+      const answer = yield* asked(client.connect(provider, { connection, add, workspaceId }));
 
       if ("failure" in answer) return answer;
       const opened = yield* openExternal(answer.url);
 
       if (!opened) return { failure: INTEGRATION_CALL_FAILURE.NOT_OPENED };
       yield* confirmed(
+        workspaceId,
         answer.connection ?? connection ?? provider,
         answer.txid,
         (row) => row?.status !== INTEGRATION_STATUS.CONNECTED,
@@ -258,10 +283,11 @@ function composed(
     });
 
   const rename = integrationRename(
-    ({ provider, connection, label }) => asked(client.rename(provider, connection, label)),
-    ({ connection }, label) => {
-      const userId = accountId();
-      const synced = userId === undefined ? undefined : integrations.synced(userId, connection);
+    ({ provider, connection, label, workspaceId }) =>
+      asked(client.rename(provider, connection, label, workspaceId)),
+    ({ connection, workspaceId }, label) => {
+      const synced =
+        workspaceId === undefined ? undefined : integrations.synced(workspaceId, connection);
 
       return (
         synced !== undefined && (synced.label === "" ? null : synced.label) === (label ?? null)
@@ -294,12 +320,13 @@ function composed(
 
   const acts: IntegrationsComposer["acts"] = {
     INTEGRATIONS_CONNECT: connect,
-    INTEGRATIONS_CANCEL: ({ provider, connection }) =>
+    INTEGRATIONS_CANCEL: ({ provider, connection, workspaceId }) =>
       Effect.gen(function* () {
-        const answer = yield* asked(client.cancel(provider, { connection }));
+        const answer = yield* asked(client.cancel(provider, { connection, workspaceId }));
 
         if (!("failure" in answer)) {
           yield* confirmed(
+            workspaceId,
             connection ?? provider,
             answer.txid,
             (row) => (row?.status ?? INTEGRATION_STATUS.DISCONNECTED) !== answer.status,
@@ -308,12 +335,17 @@ function composed(
 
         return answer;
       }),
-    INTEGRATIONS_DISCONNECT: ({ provider, connection }) =>
+    INTEGRATIONS_DISCONNECT: ({ provider, connection, workspaceId }) =>
       Effect.gen(function* () {
-        const answer = yield* asked(client.disconnect(provider, { connection }));
+        const answer = yield* asked(client.disconnect(provider, { connection, workspaceId }));
 
         if (!("failure" in answer)) {
-          yield* confirmed(connection ?? provider, answer.txid, (row) => row !== undefined);
+          yield* confirmed(
+            workspaceId,
+            connection ?? provider,
+            answer.txid,
+            (row) => row !== undefined,
+          );
         }
 
         return answer;
@@ -321,10 +353,10 @@ function composed(
     INTEGRATIONS_RENAME: declaredWrite(pool, rename, {
       read: (asked: IntegrationRenameParams) =>
         Effect.sync((): IntegrationRename => {
-          const userId = accountId();
-
           const held =
-            userId === undefined ? undefined : integrations.synced(userId, asked.connection);
+            asked.workspaceId === undefined
+              ? undefined
+              : integrations.synced(asked.workspaceId, asked.connection);
 
           return { ...asked, id: held?.id };
         }),
@@ -364,12 +396,20 @@ function composed(
     MCP_CLIENTS_REVOKE: ({ clientId }) =>
       Effect.suspend(() => pool.write(revoked, { input: clientId, accountId: accountId() })),
     INTEGRATIONS_FOLLOW: {
-      hold: () => integrationsHold.hold,
-      retry: () => retried(integrations),
+      hold: ({ workspaceId }) => integrations.hold(workspaceId),
+      retry: ({ workspaceId }) => integrations.retry(workspaceId),
     },
     INTEGRATIONS_TOOLS_FOLLOW: {
-      hold: (server) => tools.hold(serverName(server)),
-      retry: (server) => tools.retry(serverName(server)),
+      hold: (server) => {
+        const key = toolsKeyOf(server);
+
+        return key === undefined ? Effect.void : tools.hold(key);
+      },
+      retry: (server) => {
+        const key = toolsKeyOf(server);
+
+        return key === undefined ? Effect.void : tools.retry(key);
+      },
     },
     MCP_CLIENTS_FOLLOW: {
       hold: () => clients.hold.hold,
@@ -384,7 +424,6 @@ function composed(
     open: Effect.gen(function* () {
       yield* tools.open;
       yield* clients.hold.open;
-      yield* integrationsHold.open;
     }),
     reset: Effect.gen(function* () {
       yield* tools.end;

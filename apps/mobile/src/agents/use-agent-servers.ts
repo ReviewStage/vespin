@@ -1,17 +1,14 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   type HandedServer,
   handedServers,
   switchedServers,
 } from "@repo/features/agent-servers-model";
 import { ACT_KIND } from "@repo/host/acts";
-import { type FollowedAgent, selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
+import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { BUZZ, buzz } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
+import { useIntegrationsRead } from "../integrations/signed-in-workspace.js";
 import { useWrite } from "../use-write.js";
 import { useFollowedAgent } from "./use-agent.js";
 
@@ -31,9 +28,7 @@ export function useAgentServers(agentId: string, shown?: FollowedAgent | undefin
   const send = useWrite();
   const followed = useFollowedAgent(agentId);
   const agent = followed ?? shown;
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.INTEGRATIONS_FOLLOW]());
-  const answer = useQuery({ ...appStateQuery, select: selectIntegrations }).data?.rows;
+  const answer = useIntegrationsRead().held?.rows;
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
   const disabled = agent?.disabledServers ?? NONE_OFF;

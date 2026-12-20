@@ -44,12 +44,12 @@ const INTEGRATION = fieldKind((row: IntegrationLiveRow) => row.id);
 
 export interface IntegrationsFollowDependencies {
   readonly seal: (
-    userId: string,
+    workspaceId: string,
     poll: boolean,
     after?: string,
   ) => Effect.Effect<IntegrationStatusesLiveAnswer | LiveReadUnanswered>;
   readonly github: Effect.Effect<IntegrationStatusView>;
-  readonly settle: Effect.Effect<void>;
+  readonly settle: (workspaceId: string) => Effect.Effect<void>;
   readonly gate: () => boolean;
   readonly focus: WindowFocus;
   readonly pool: EntityPool;
@@ -57,12 +57,14 @@ export interface IntegrationsFollowDependencies {
   readonly held?: HeldKeptStore | undefined;
 }
 
+const KEPT_WORKSPACES = 8;
+
 function keptIntegrations(store: HeldKeptStore): HeldKept<string, IntegrationStatusesAnswer> {
   return keptHeld(store, {
     read: "integrations",
-    version: 1,
-    entries: 1,
-    keyOf: (userId: string) => userId,
+    version: 2,
+    entries: KEPT_WORKSPACES,
+    keyOf: (workspaceId: string) => workspaceId,
     schema: integrationStatusesAnswerSchema,
     keptOf: (answer: IntegrationStatusesAnswer) => answer,
     rowsOf: (kept): IntegrationStatusesAnswer => kept,
@@ -72,12 +74,12 @@ function keptIntegrations(store: HeldKeptStore): HeldKept<string, IntegrationSta
 export interface HeldIntegrations extends HeldSlice<string> {
   readonly githubMoved: Effect.Effect<void>;
   readonly confirmed: (
-    userId: string,
+    workspaceId: string,
     connection: string,
     txid: string | undefined,
     moves: (row: IntegrationLiveRow | undefined) => boolean,
   ) => Effect.Effect<void>;
-  readonly synced: (userId: string, connection: string) => IntegrationLiveRow | undefined;
+  readonly synced: (workspaceId: string, connection: string) => IntegrationLiveRow | undefined;
 }
 
 interface Followed {
@@ -104,7 +106,7 @@ const LiveRowsSchema = Schema.Struct({ connections: Schema.Array(Schema.Unknown)
 
 function followIntegrations(
   dependencies: IntegrationsFollowDependencies,
-  userId: string,
+  workspaceId: string,
   answers: HeldAnswers<IntegrationStatusesAnswer>,
   followed: (follow: Followed) => void,
 ): Effect.Effect<void, never, Scope.Scope> {
@@ -197,13 +199,13 @@ function followIntegrations(
       ),
     );
     yield* Effect.forkScoped(
-      Stream.fromQueue(settleAsked).pipe(Stream.runForEach(() => dependencies.settle)),
+      Stream.fromQueue(settleAsked).pipe(Stream.runForEach(() => dependencies.settle(workspaceId))),
     );
     let gone = false;
 
     const sealed = (poll: boolean, after?: string) =>
       dependencies.gate()
-        ? Effect.map(dependencies.seal(userId, poll, after), (answer) => {
+        ? Effect.map(dependencies.seal(workspaceId, poll, after), (answer) => {
             if ("failure" in answer) {
               gone ||= answer.failure === LIVE_SIGNED_OUT.failure;
 
@@ -272,20 +274,20 @@ export function heldIntegrations(
 
     const slice = yield* heldSlice<typeof LIVE_READ.INTEGRATIONS, string>({
       empty: NO_KEYS_HELD,
-      path: (userId) => [userId],
+      path: (workspaceId) => [workspaceId],
       gate: dependencies.gate,
-      follow: (userId, answers) =>
+      follow: (workspaceId, answers) =>
         Effect.scoped(
           Effect.gen(function* () {
             let standing: Followed | undefined;
             yield* Effect.addFinalizer(() =>
               Effect.sync(() => {
-                if (follows.get(userId) === standing) follows.delete(userId);
+                if (follows.get(workspaceId) === standing) follows.delete(workspaceId);
               }),
             );
-            yield* followIntegrations(dependencies, userId, answers, (follow) => {
+            yield* followIntegrations(dependencies, workspaceId, answers, (follow) => {
               standing = follow;
-              follows.set(userId, follow);
+              follows.set(workspaceId, follow);
             });
           }),
         ),
@@ -301,18 +303,18 @@ export function heldIntegrations(
           discard: true,
         }),
       ),
-      confirmed: (userId, connection, txid, moves) =>
+      confirmed: (workspaceId, connection, txid, moves) =>
         Effect.suspend(() => {
-          const follow = follows.get(userId);
+          const follow = follows.get(workspaceId);
 
           if (follow === undefined || txid === undefined) return Effect.void;
           const row = follow.rows().find((each) => each.connection === connection);
 
           return moves(row) ? confirmWrite(follow.txWait(), txid) : Effect.void;
         }),
-      synced: (userId, connection) =>
+      synced: (workspaceId, connection) =>
         follows
-          .get(userId)
+          .get(workspaceId)
           ?.synced()
           .find((each) => each.connection === connection),
     };
