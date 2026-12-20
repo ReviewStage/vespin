@@ -13,6 +13,7 @@ import {
   setProviderKeyFastAccess,
   setProviderKeyForAgents,
   setSubscriptionLabel,
+  setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import {
@@ -178,6 +179,7 @@ const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
         id: row.id,
         position: row.position,
         forAgents: row.forAgents,
+        ...(row.stopAtPercent === null ? undefined : { stopAtPercent: row.stopAtPercent }),
         ...(row.accountEmail === null ? undefined : { email: row.accountEmail }),
         ...(usage.length === 0 ? undefined : { usage: usage[0], usageWindows: usage }),
         ...(row.usageHeardAt === null ? undefined : { usageHeardAt: row.usageHeardAt.getTime() }),
@@ -498,6 +500,14 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
           input.subscriptionId,
           label === "" ? null : label,
         ),
+      );
+
+      return yield* keysAnswer(context);
+    }),
+
+    setSubscriptionStopAt: keyed.setSubscriptionStopAt.effect(function* ({ context, input }) {
+      yield* hostedStoreOrUnavailable(
+        setSubscriptionStopAt(context.userId, input.subscriptionId, input.stopAtPercent),
       );
 
       return yield* keysAnswer(context);

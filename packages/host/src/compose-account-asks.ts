@@ -139,6 +139,7 @@ export type AccountAsksClient = Pick<
   | "useResetCredit"
   | "refreshPlanUsage"
   | "renameSubscription"
+  | "setSubscriptionStopAt"
   | "reorderSubscriptions"
   | "startChatGptDeviceLogin"
   | "pollChatGptDeviceLogin"
@@ -757,6 +758,8 @@ function actsOf(
     PROVIDER_KEYS_REFRESH_USAGE: (refresh) =>
       Effect.flatMap(asked(client.refreshPlanUsage(refresh)), keysWritten),
     SUBSCRIPTION_RENAME: instantly(subscriptionRenamed(rename), SIGNED_OUT_SINCE),
+    SUBSCRIPTION_STOP_AT: (stopAt) =>
+      Effect.flatMap(asked(client.setSubscriptionStopAt(stopAt)), keysWritten),
     SUBSCRIPTIONS_REORDER: instantly(subscriptionsReordered(reorder), SIGNED_OUT_SINCE),
     CHATGPT_DEVICE_START: (start) => asked(client.startChatGptDeviceLogin(start)),
     CHATGPT_DEVICE_WAIT: ({ loginId, intervalSeconds }) => {

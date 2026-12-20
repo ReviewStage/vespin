@@ -140,6 +140,7 @@ import {
   type SoundStateView,
   type SubscriptionLabelParams,
   type SubscriptionOrderParams,
+  type SubscriptionStopAtParams,
   type ViewChoiceWriteParams,
   type ViewChoiceWrittenView,
   type VoiceSessionAnswerView,
@@ -285,6 +286,7 @@ import {
   providerKeySaveRequestSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
+  subscriptionStopAtRequestSchema,
 } from "./provider-key-wire.js";
 import {
   pushDeviceNotifyRequestSchema,
@@ -853,6 +855,16 @@ export class HostedAgentClient {
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
     return hostedCall(this.#hosted.account.renameSubscription, admitted);
+  }
+
+  setSubscriptionStopAt(
+    params: SubscriptionStopAtParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(subscriptionStopAtRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.setSubscriptionStopAt, admitted);
   }
 
   reorderSubscriptions(

@@ -101,6 +101,7 @@ import {
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
+  subscriptionStopAtRequestSchema,
 } from "./provider-key-wire.js";
 import {
   pushDeviceNotifyRequestSchema,
@@ -154,6 +155,7 @@ const AGENT_ACCOUNT_CALLS = {
     useResetCredit: accountContract.useResetCredit,
     refreshPlanUsage: accountContract.refreshPlanUsage,
     renameSubscription: accountContract.renameSubscription,
+    setSubscriptionStopAt: accountContract.setSubscriptionStopAt,
     reorderSubscriptions: accountContract.reorderSubscriptions,
     removeProviderKey: accountContract.removeProviderKey,
     memories: accountContract.memories,
@@ -511,6 +513,10 @@ export type PlanUsageRefreshParams = typeof planUsageRefreshParamsSchema.Type;
 export const subscriptionLabelParamsSchema = subscriptionLabelRequestSchema;
 
 export type SubscriptionLabelParams = typeof subscriptionLabelParamsSchema.Type;
+
+export const subscriptionStopAtParamsSchema = subscriptionStopAtRequestSchema;
+
+export type SubscriptionStopAtParams = typeof subscriptionStopAtParamsSchema.Type;
 
 export const subscriptionOrderParamsSchema = subscriptionOrderRequestSchema;
 

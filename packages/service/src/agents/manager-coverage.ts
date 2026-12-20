@@ -193,6 +193,7 @@ export const MANAGER_EXCLUSIONS = {
     useResetCredit: SECRET,
     refreshPlanUsage: SECRET,
     renameSubscription: SECRET,
+    setSubscriptionStopAt: SECRET,
     reorderSubscriptions: SECRET,
     removeProviderKey: SECRET,
     sound: SCREEN_ONLY,

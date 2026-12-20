@@ -1015,6 +1015,7 @@ function fakeService() {
 
         return { keys: [] };
       }),
+    setSubscriptionStopAt: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     reorderSubscriptions: (order) =>
       Effect.sync(() => {
         asked.push(`reorder:${order.subscriptionIds.join(",")}`);
