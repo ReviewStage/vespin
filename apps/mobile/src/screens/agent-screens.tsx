@@ -1031,6 +1031,7 @@ const AgentConversation = memo(function AgentConversation({
   const askDrawing = useChatAskDrawing({
     agentId: id,
     thread: undefined,
+    pageAsks: chat ? chatPage?.asks : undefined,
     readerId,
     managerName: chatFaces?.managerName ?? "",
     links: askLinks,
