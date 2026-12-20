@@ -46,7 +46,7 @@ env:
     timeout: 5000
 - tapOn: "Task Weekly digest email"
 - extendedWaitUntil:
-    visible: "From"
+    visible: "Chat with"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000

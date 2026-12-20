@@ -52,18 +52,26 @@ export function MessageQuoteCard({
   const colors = useColors();
   const card = useCardStyle(true);
   const now = useMinute();
+  const time = callHeading(at, now);
 
   return (
     <ReplayPrivate style={[...card, styles.card]}>
       <View style={styles.head}>
         {face}
         <View style={styles.heading}>
-          <View style={styles.writer}>
+          <Press
+            onPress={onOpen}
+            disabled={onOpen === undefined}
+            accessibilityRole={onOpen === undefined ? "text" : "link"}
+            accessibilityLabel={`${name}, ${time}`}
+            accessibilityHint={onOpen === undefined ? undefined : openHint}
+            style={styles.writer}
+          >
             <Text numberOfLines={1} style={[styles.name, { color: colors.TEXT }]}>
               {name}
             </Text>
-            <Text style={[styles.time, { color: colors.TEXT_MUTED }]}>{callHeading(at, now)}</Text>
-          </View>
+            <Text style={[styles.time, { color: colors.TEXT_MUTED }]}>{time}</Text>
+          </Press>
           <View style={styles.source}>
             <Text style={[styles.sourceWords, { color: colors.TEXT_MUTED }]}>{sourceWords}</Text>
             {source}

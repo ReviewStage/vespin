@@ -305,7 +305,7 @@ env:
     env:
       ROW: "Teammate invitations"
 - assertVisible: "Created"
-- assertVisible: "From"
+- assertVisible: "Chat with"
 - waitForAnimationToEnd
 - takeScreenshot: task-overview
 - runFlow:
