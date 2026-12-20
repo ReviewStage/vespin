@@ -62,7 +62,7 @@ import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
-import { isWorkspaceMember, managingRole } from "./workspace-store.js";
+import { agentVisibleTo, isWorkspaceMember, managingRole } from "./workspace-store.js";
 
 const MAX_RUNS_READ = AUTOMATION_BOUNDS.MAX_RUNS_READ;
 
@@ -568,7 +568,7 @@ const findRuns = SqlSchema.findAll({
       db
         .select(HISTORY_COLUMNS)
         .from(automationRun)
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(historyOf(userId, automationId))
         .orderBy(desc(automationRun.firedAt), desc(automationRun.id))
         .limit(limit),
@@ -594,7 +594,7 @@ const findRunsBefore = SqlSchema.findAll({
           cursorRun,
           and(eq(cursorRun.id, before), eq(cursorRun.automationId, automationRun.automationId)),
         )
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(
           and(
             historyOf(userId, automationId),
@@ -638,7 +638,7 @@ const findWorkspaceRunsBefore = SqlSchema.findAll({
         .from(automationRun)
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
         .innerJoin(cursorRun, and(eq(cursorRun.id, before), cursorReadable))
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(
           and(
             readable,
@@ -662,7 +662,7 @@ const findRunByKey = SqlSchema.findOneOption({
       db
         .select(HISTORY_COLUMNS)
         .from(automationRun)
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(and(historyOf(userId, automationId), eq(automationRun.dedupeKey, dedupeKey))),
     ),
 });
