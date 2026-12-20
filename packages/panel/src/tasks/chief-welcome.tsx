@@ -228,6 +228,7 @@ function Checklist({
           leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
           title={<ReplayUnmask>{mend.state.label}</ReplayUnmask>}
           description={<RepositoryMendDetail mend={mend} />}
+          descriptionWraps
           chevron
           onPress={mend.open}
         />
