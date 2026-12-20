@@ -1003,18 +1003,21 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         yield* say("reply001", "The fix is pushed. Open the pull request?", "root0001", false, 1);
         yield* say("top00001", "I also started a coding agent on the docs.", null, false, 2);
 
-        const prompts: string[] = [];
+        const prompts: { readonly role: string; readonly text: string }[][] = [];
 
         const model = new MockLanguageModelV4({
           doGenerate: async (options) => {
             prompts.push(
-              options.prompt
-                .flatMap((message) =>
-                  message.role === "user"
-                    ? message.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
-                    : [],
-                )
-                .join("\n"),
+              options.prompt.map((message) =>
+                message.role === "system"
+                  ? { role: message.role, text: message.content }
+                  : {
+                      role: message.role,
+                      text: message.content
+                        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                        .join(""),
+                    },
+              ),
             );
 
             return {
@@ -1055,8 +1058,19 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         expect(Option.isSome(first) && Option.isNone(second)).toBe(true);
         yield* Option.getOrThrow(first);
 
+        const system = {
+          role: "system",
+          text: "Suggest the next short message the user is most likely to send to Manager in this thread (never write as Manager). Plain text only, no quotes, or NONE if the thread is done or no follow-up makes sense.",
+        };
+
         expect(prompts).toEqual([
-          "Dana: Ship the invitations fix tonight.\n\nManager: The fix is pushed. Open the pull request?",
+          [
+            system,
+            {
+              role: "user",
+              text: "User: Ship the invitations fix tonight.\n\nManager: The fix is pushed. Open the pull request?",
+            },
+          ],
         ]);
 
         expect(yield* open(dana, "root0001")).toBe(false);
@@ -1120,11 +1134,17 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           text: "Yes, open it as ready for review.",
         });
 
-        yield* say("reply002", "Wait, one more test first.", "root0001", true, 6);
+        yield* say("reply002", "Ok nice thank you", "root0001", true, 6);
         expect(yield* suggestionFor(dana, "root0001")).toBeNull();
 
         expect(yield* open(dana, "root0001")).toBe(true);
-        expect(prompts.at(-1)).toContain("Dana: Wait, one more test first.");
+        expect(prompts.at(-1)).toEqual([
+          system,
+          {
+            role: "user",
+            text: "User: Ship the invitations fix tonight.\n\nManager: The fix is pushed and the pull request is merged.\n\nUser: Ok nice thank you",
+          },
+        ]);
         expect(yield* suggestionFor(dana, "root0001")).toEqual({
           threadRoot: "root0001",
           text: "Yes, open it as ready for review.",

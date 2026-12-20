@@ -28,9 +28,12 @@ const NEXT_REPLY = {
 } as const;
 
 const INSTRUCTIONS =
-  "Predict the user's most likely short next reply to this thread (plain text only, no quotes, or NONE if unclear).";
+  "Suggest the next short message the user is most likely to send to Manager in this thread (never write as Manager). Plain text only, no quotes, or NONE if the thread is done or no follow-up makes sense.";
 
-const MANAGER_SPEAKER = "Manager";
+const SPEAKER = {
+  [MANAGER_CHAT_AUTHOR.AGENT]: "Manager",
+  [MANAGER_CHAT_AUTHOR.PERSON]: "User",
+} as const;
 
 const SURROUNDING_QUOTES = /^["'“”‘’`]+|["'“”‘’`]+$/gu;
 
@@ -39,10 +42,7 @@ function threadText(thread: readonly ManagerChatMessage[]): string {
     .flatMap((message) => {
       const words = message.text.trim();
 
-      const speaker =
-        message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? MANAGER_SPEAKER : message.authorName;
-
-      return words.length === 0 ? [] : [`${speaker}: ${words}`];
+      return words.length === 0 ? [] : [`${SPEAKER[message.authorKind]}: ${words}`];
     })
     .join("\n\n");
 }
