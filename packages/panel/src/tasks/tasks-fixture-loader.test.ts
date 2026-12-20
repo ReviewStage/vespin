@@ -1,6 +1,7 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND, AGENT_STATUS, MANAGER_ROLE, TURN_ENDING } from "@repo/features/agent-wire";
+import { billingTokensAnswerSchema } from "@repo/features/billing-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -10,6 +11,7 @@ import { APP_SETTING_SCHEMA, THEME } from "@repo/settings";
 import { appSettingsWire, settingsView } from "@repo/settings/testing";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { QueryClient } from "@tanstack/react-query";
+import { Schema } from "effect";
 import { expect, it } from "vitest";
 import { QUERY_ROOT } from "../query-keys.js";
 import { tabTurnOf, WORKING_PHASE } from "./agent-model.js";
@@ -251,4 +253,24 @@ it("answers the reads behind the demo's Usage, Providers, profile, and personal 
   expect(state?.[LIVE_READ.INTEGRATION_TOOLS]["notion-2"]?.rows).toMatchObject({
     tools: expect.arrayContaining([expect.anything()]),
   });
+});
+
+it("opens every agent the demo's usage breakdown names", async () => {
+  await loadTasksFixture();
+  const fixture = loadedTasksFixture();
+
+  const tokens = Schema.decodeUnknownSync(billingTokensAnswerSchema)(
+    fixture?.fixtureActAnswer(DEMO, ACT_KIND.WORKSPACE_BILLING_TOKENS, {
+      workspaceId: "workspace-personal",
+    })?.answer,
+  );
+
+  const agentIds = tokens.agents.map(({ agentId }) => agentId);
+
+  const opened = agentIds.map(
+    (agentId) => fixture?.fixtureActAnswer(DEMO, ACT_KIND.AGENTS_PAGE, { agentId })?.answer,
+  );
+
+  expect(agentIds.length).toBeGreaterThan(3);
+  expect(opened).toEqual(agentIds.map(() => expect.objectContaining({ agent: expect.anything() })));
 });
