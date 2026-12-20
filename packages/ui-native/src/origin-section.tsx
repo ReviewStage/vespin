@@ -30,7 +30,14 @@ import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { ListSection } from "./row-list.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  PRESS_SIZE,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({
@@ -113,6 +120,8 @@ const styles = StyleSheet.create({
     marginStart: -SPACE.S2,
   },
   sectionStrip: {
+    minHeight: PRESS_SIZE,
+    justifyContent: "center",
     paddingTop: SPACE.S1,
     paddingBottom: SPACE.S2,
   },
