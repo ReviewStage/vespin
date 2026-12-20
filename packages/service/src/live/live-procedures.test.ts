@@ -1061,7 +1061,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         const system = {
           role: "system",
-          text: "Predict the next short follow-up the User would send to the Manager (never write the Manager's reply; plain text only, no quotes).",
+          text: "Predict the next short one sentence follow-up the User would send to the Manager based on the conversation in this thread (plain text only, no quotes).",
         };
 
         expect(prompts).toEqual([
