@@ -235,6 +235,7 @@ import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selec
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
+import { newestManagerReply, useThreadSuggestAsk } from "./thread-suggest.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
@@ -1168,6 +1169,15 @@ function useManagerChatBox({
 
   const { fromDevice, pooled, threadOnDevice, pooledThread, read, threadRead, chat, threadPage } =
     useManagerChatReads(agent.id, true, thread);
+
+  useThreadSuggestAsk(
+    agent.id,
+    thread,
+    thread === undefined
+      ? undefined
+      : newestManagerReply(thread, threadMessagesOf(threadPage), chat?.messages),
+    shown,
+  );
 
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));

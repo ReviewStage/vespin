@@ -96,6 +96,7 @@ import {
   type ManagerChatEditAnswerView,
   type ManagerChatPinAnswerView,
   type ManagerChatReactAnswerView,
+  type ManagerChatSuggestAnswerView,
   type ManagerChatThreadDeleteAnswerView,
   type ManagerChatVersionsAnswerView,
   type MemoriesAnswerView,
@@ -1374,6 +1375,17 @@ export class HostedAgentClient {
     messageId: string,
   ): Effect.Effect<ChatSentAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.messages.chatSent, { id: agentId, message: messageId });
+  }
+
+  chatSuggest(
+    agentId: string,
+    threadRoot: string,
+  ): Effect.Effect<ManagerChatSuggestAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(
+      this.#hosted.messages.chatSuggest,
+      { params: { id: agentId, message: threadRoot }, body: {} },
+      { deadline: HOSTED_DEADLINE.STEER },
+    );
   }
 
   messagePreview(

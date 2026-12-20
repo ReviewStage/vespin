@@ -76,6 +76,7 @@ import {
   managerChatPinParamsSchema,
   managerChatReactAnswerViewSchema,
   managerChatReactParamsSchema,
+  managerChatSuggestAnswerViewSchema,
   managerChatThreadDeleteAnswerViewSchema,
   managerChatThreadDeleteParamsSchema,
   managerChatThreadOlderParamsSchema,
@@ -384,6 +385,14 @@ export const AGENT_ACTS = declaredActs({
     refusal: "Could not read what was sent to the agent's model on this system.",
     panelOnly: true,
     door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_CHAT_SUGGEST: hostAct({
+    input: managerChatVersionsParamsSchema,
+    output: managerChatSuggestAnswerViewSchema,
+    refusal: "Could not ask for a suggested reply on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
   }),
   AGENTS_MESSAGE_PREVIEW: hostAct({
