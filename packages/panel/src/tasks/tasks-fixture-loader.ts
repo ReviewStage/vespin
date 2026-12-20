@@ -1,7 +1,8 @@
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE } from "@repo/host/app-state";
-import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
+import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import type {
+  AgentChoices,
   PostedComments,
   PullRequestMoves,
   ThreadResolves,
@@ -9,6 +10,7 @@ import type {
 } from "@repo/host/fixture-inbox";
 import { applyFixtureStage } from "@repo/host/fixture-stage";
 import type { QueryClient } from "@tanstack/react-query";
+import { Predicate } from "effect";
 import { useEffect, useState } from "react";
 import { QUERY_ROOT } from "../query-keys.js";
 import { fixtureMoved } from "./fixture-moves.js";
@@ -33,6 +35,23 @@ type TasksFixture = {
 >;
 
 const readMarks = new Map<string, boolean>();
+
+let agentChoices: AgentChoices = new Map();
+
+function keepAgentChoice(
+  inbox: InboxModule,
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+): boolean {
+  // SAFETY: the act port pairs each kind with its own payload, so the pair is one act call.
+  const changed = inbox.agentChangeOf({ kind, payload } as PortActCall);
+
+  if (changed === undefined) return false;
+  const change = { ...agentChoices.get(changed.agentId), ...changed.change };
+  agentChoices = new Map(agentChoices).set(changed.agentId, change);
+
+  return true;
+}
 
 const NO_LANDINGS: ReadonlySet<TopLanding> = new Set();
 
@@ -161,6 +180,21 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     }
   >();
 
+  const chosen = new WeakMap<
+    StagedList,
+    { readonly choices: AgentChoices; readonly view: StagedList }
+  >();
+
+  const chosenView = (view: StagedList): StagedList => {
+    const kept = chosen.get(view);
+
+    if (kept?.choices === agentChoices) return kept.view;
+    const next = inbox.chosenTasksView(view, agentChoices);
+    chosen.set(view, { choices: agentChoices, view: next });
+
+    return next;
+  };
+
   const fixtureTasksView: TasksFixture["fixtureTasksView"] = (run) => {
     const view = tasks.fixtureTasksView(run);
 
@@ -178,7 +212,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
       kept.moment === moment &&
       kept.opened === opened
     ) {
-      return livedIn.livedInTasksView(run.profile, kept.view);
+      return chosenView(livedIn.livedInTasksView(run.profile, kept.view));
     }
 
     const staged = inbox.inboxTasksView(run.profile, view);
@@ -192,7 +226,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
 
     laid.set(view, { profile: run.profile, moves, moment, opened, view: laidView });
 
-    return livedIn.livedInTasksView(run.profile, laidView);
+    return chosenView(livedIn.livedInTasksView(run.profile, laidView));
   };
 
   const fixture: TasksFixture = {
@@ -217,6 +251,11 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
         inbox.inboxActAnswer(run.profile, kind, payload);
 
       if (staged !== undefined && keepReadMarks(kind, payload)) fixtureMoved();
+
+      const accepted =
+        staged !== undefined && !(Predicate.isObject(staged.answer) && "failure" in staged.answer);
+
+      if (accepted && keepAgentChoice(inbox, kind, payload)) fixtureMoved();
 
       if (
         staged !== undefined &&
