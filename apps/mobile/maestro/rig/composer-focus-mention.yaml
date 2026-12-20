@@ -50,6 +50,10 @@ env:
           visible: "Thirty seconds pass with the mention menu open"
           timeout: 30000
           optional: true
+      - eraseText: 1
+      - extendedWaitUntil:
+          notVisible: "(Suggested|Browse)"
+          timeout: 10000
       - runFlow:
           file: ../subflows/back.yaml
       - extendedWaitUntil:
