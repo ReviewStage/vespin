@@ -5,7 +5,7 @@ import { integrationConnectionOf } from "./integration-wire.js";
 import { countedNumber } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
-export const CUSTOM_MCP_QUERY = {
+const CUSTOM_MCP_QUERY = {
   WORKSPACE_ID: "workspaceId",
 } as const;
 
