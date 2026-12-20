@@ -296,14 +296,10 @@ export function GlassBar({
         ignoreSafeArea="all"
         style={styles.content}
       >
-        {above === undefined ? (
-          bar
-        ) : (
-          <VStack alignment="leading" spacing={ABOVE_GAP}>
-            {above}
-            {bar}
-          </VStack>
-        )}
+        <VStack alignment="leading" spacing={ABOVE_GAP}>
+          {above ?? null}
+          {bar}
+        </VStack>
       </Host>
     </DockedFoot>
   );
