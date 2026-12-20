@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/node";
-import { Context, Effect, Schema, type Scope } from "effect";
+import { Effect, Schema, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { toolNameOf } from "./gemini-permissions.js";
@@ -167,18 +167,13 @@ function keptAttributes<Attributes extends Record<string, unknown>>(
   ) as Attributes;
 }
 
-function sentryOptions(
-  trace: RunnerTrace,
-  profiling: ProfilingNode | undefined,
-): Sentry.NodeOptions {
+function sentryOptions(trace: RunnerTrace): Sentry.NodeOptions {
   return {
     dsn: trace.dsn,
     environment: trace.environment,
     ...(trace.release === undefined ? undefined : { release: trace.release }),
     defaultIntegrations: false,
-    integrations: profiling === undefined ? [] : [profiling.nodeProfilingIntegration()],
-    profileSessionSampleRate: 1,
-    profileLifecycle: "trace",
+    integrations: [],
     enableRuntimeChannelInjection: false,
     sendClientReports: false,
     tracesSampler: ({ inheritOrSampleWith }) => inheritOrSampleWith(0),
@@ -186,29 +181,6 @@ function sentryOptions(
     beforeSendSpan: (span) => ({ ...span, attributes: keptAttributes(span.attributes) }),
   };
 }
-
-type ProfilingNode = typeof import("@sentry/profiling-node");
-
-const ProfilerImport = Context.Reference<() => Promise<ProfilingNode>>(
-  "@repo/agent-runner/ProfilerImport",
-  { defaultValue: () => () => import("@sentry/profiling-node") },
-);
-
-const loadedProfiler: Effect.Effect<ProfilingNode | undefined> = Effect.flatMap(
-  ProfilerImport,
-  (importProfiler) =>
-    Effect.tryPromise({
-      try: importProfiler,
-      catch: (cause) => (cause instanceof Error ? cause.message.split("\n", 1)[0] : String(cause)),
-    }),
-).pipe(
-  Effect.catch((why) =>
-    Effect.as(
-      Effect.logWarning(`agent-runner: the startup is traced without a profile: ${why}`),
-      undefined,
-    ),
-  ),
-);
 
 function isGeminiNotification(message: RunnerMessage): message is GeminiNotification {
   return "method" in message && message.method === GEMINI_SESSION_UPDATE;
@@ -421,12 +393,8 @@ function observed(startup: Startup, message: RunnerMessage): boolean {
   return startedRequest(startup, message) || ended;
 }
 
-function begunStartup(
-  trace: RunnerTrace,
-  harness: Harness,
-  profiling: ProfilingNode | undefined,
-): Startup {
-  Sentry.init(sentryOptions(trace, profiling));
+function begunStartup(trace: RunnerTrace, harness: Harness): Startup {
+  Sentry.init(sentryOptions(trace));
 
   const attributes = {
     [ATTRIBUTE.HARNESS]: harness,
@@ -532,7 +500,7 @@ export const launchTrace = (
     ? Effect.succeed(UNTRACED)
     : Effect.map(
         Effect.acquireRelease(
-          Effect.map(loadedProfiler, (profiling) => begunStartup(trace, harness, profiling)),
+          Effect.sync(() => begunStartup(trace, harness)),
           (startup) =>
             Effect.andThen(
               Effect.sync(() => {

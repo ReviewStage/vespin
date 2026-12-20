@@ -1098,9 +1098,6 @@ importers:
       '@sentry/node':
         specifier: 'catalog:'
         version: 11.9.0(rollup@4.62.4)
-      '@sentry/profiling-node':
-        specifier: 'catalog:'
-        version: 11.9.0(rollup@4.62.4)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -1770,7 +1767,7 @@ importers:
         version: 11.9.0(effect@4.0.4)
       '@sentry/profiling-node':
         specifier: 'catalog:'
-        version: 11.9.0(rollup@4.62.4)
+        version: 11.9.0
       '@vercel/blob':
         specifier: 'catalog:'
         version: 2.9.0
@@ -15736,7 +15733,7 @@ snapshots:
       '@sentry/conventions': 0.27.0
       '@sentry/core': 11.9.0
 
-  '@sentry/profiling-node@11.9.0(rollup@4.62.4)':
+  '@sentry/profiling-node@11.9.0':
     dependencies:
       '@sentry/core': 11.9.0
       '@sentry/node': 11.9.0(rollup@4.62.4)
