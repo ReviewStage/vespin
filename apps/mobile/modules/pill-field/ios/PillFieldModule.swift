@@ -890,7 +890,6 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     placeholderLabel.font = bodyFont()
     placeholderLabel.adjustsFontForContentSizeCategory = true
     placeholderLabel.isAccessibilityElement = false
-    textView.accessibilityIdentifier = ReplayMark.noCapture
     addSubview(textView)
     addSubview(placeholderLabel)
     drawLook()
@@ -1296,21 +1295,29 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       textView.selectedRange = NSRange(location: start, length: end - start)
     }
     textView.typingAttributes = baseAttributes()
-    placeholderLabel.isHidden = textView.textStorage.length > 0
+    showHeld()
     setNeedsLayout()
   }
 
   private func changed(typedAt: TimeInterval? = nil) {
     changes += 1
     textView.typingAttributes = baseAttributes()
-    let hasText = textView.textStorage.length > 0
-    if placeholderLabel.isHidden != hasText {
-      placeholderLabel.isHidden = hasText
-    }
+    showHeld()
     if !atMaxHeight {
       setNeedsLayout()
     }
     tell(typedAt: typedAt, textChanged: true)
+  }
+
+  private func showHeld() {
+    let hasText = textView.textStorage.length > 0
+    if placeholderLabel.isHidden != hasText {
+      placeholderLabel.isHidden = hasText
+    }
+    let replayMark = hasText ? ReplayMark.noCapture : nil
+    if textView.accessibilityIdentifier != replayMark {
+      textView.accessibilityIdentifier = replayMark
+    }
   }
 
   private func tell(typedAt: TimeInterval? = nil, textChanged: Bool = true) {
