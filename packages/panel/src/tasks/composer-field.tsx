@@ -10,6 +10,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -65,9 +66,10 @@ export function ComposerPlaceholder({ children }: { children: string }): React.J
   );
 }
 
-function ComposerSuggestion({ children }: { children: string }): React.JSX.Element {
+function ComposerSuggestion({ id, children }: { id: string; children: string }): React.JSX.Element {
   return (
     <Text
+      id={id}
       as={TEXT_ELEMENT.SPAN}
       variant={TEXT_VARIANT.INHERIT}
       className="agent-composer-suggestion"
@@ -636,14 +638,19 @@ export function ComposerField({
   useLayoutEffect(() => editor.current?.setInput(input), [input, editor, module]);
   useLayoutEffect(() => editor.current?.setSkills(skills), [skills, editor, module]);
   useLayoutEffect(() => editor.current?.setCommands(commands), [commands, editor, module]);
-  useLayoutEffect(() => editor.current?.setAria(aria));
-
   const suggesting = draft === "" && suggestion !== undefined;
+  const suggestionId = useId();
+
+  useLayoutEffect(() =>
+    editor.current?.setAria(
+      suggesting ? { ...aria, "aria-describedby": suggestionId, "aria-keyshortcuts": "Tab" } : aria,
+    ),
+  );
 
   return (
     <ComposerFieldRoom ref={roomHost} suggesting={suggesting}>
       {suggesting ? (
-        <ComposerSuggestion>{suggestion}</ComposerSuggestion>
+        <ComposerSuggestion id={suggestionId}>{suggestion}</ComposerSuggestion>
       ) : draft === "" ? (
         <ComposerPlaceholder>{placeholder}</ComposerPlaceholder>
       ) : null}
