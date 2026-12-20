@@ -934,7 +934,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
   );
 
   it.effect(
-    "opening a Manager's thread with the experiment on suggests the next reply once, which members read for that thread until someone answers or the reply is edited",
+    "opening a Manager's thread with the experiment on suggests the next reply to its newest message once, whoever wrote it, which members read until a newer message lands or that one is edited",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -1122,6 +1122,13 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         yield* say("reply002", "Wait, one more test first.", "root0001", true, 6);
         expect(yield* suggestionFor(dana, "root0001")).toBeNull();
+
+        expect(yield* open(dana, "root0001")).toBe(true);
+        expect(prompts.at(-1)).toContain("Dana: Wait, one more test first.");
+        expect(yield* suggestionFor(dana, "root0001")).toEqual({
+          threadRoot: "root0001",
+          text: "Yes, open it as ready for review.",
+        });
         expect(yield* open(dana, "root0001")).toBe(false);
       }),
   );

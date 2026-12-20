@@ -1,9 +1,8 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { CHAT_AUTHOR_STORED, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { AGENT_SUGGESTION_READ } from "@repo/features/agent-suggestion-live";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { and, eq, isNotNull, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
@@ -45,7 +44,6 @@ function suggestionStatement(userId: string, id: string) {
             agentReachableBy(userId),
             isNotNull(inboxMessage.suggestion),
             ne(inboxMessage.suggestion, ""),
-            eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
             notExists(laterReply),
           ),
         ),
