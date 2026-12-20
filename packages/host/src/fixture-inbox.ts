@@ -744,7 +744,7 @@ const TURN_END_OPTIONS = [
       },
     ],
   },
-  { label: "Leave it as it is", detail: "The transcript ends on Worked for." },
+  { label: "Leave it as it is" },
 ] as const;
 
 function turnEndFile(

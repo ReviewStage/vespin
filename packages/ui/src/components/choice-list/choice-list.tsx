@@ -65,7 +65,7 @@ const ROW_LOOK = {
   plain: "",
   marked: "",
   pill: "gap-icon-gap min-h-control py-1 px-3 rounded-[calc(var(--ui-control-height)/2)] text-caption leading-body",
-  card: "p-0 flex-auto",
+  card: "p-0 flex-auto after:absolute after:inset-0 after:rounded-control after:content-['']",
   rows: "p-0 flex-auto",
 } as const satisfies Record<ChoiceLook, string>;
 
@@ -96,7 +96,7 @@ const PILL_MARK_STATE = {
   picked: "border-accent-fill bg-accent-fill text-on-accent",
 } as const;
 
-const CARD = "ui-choice-card flex flex-col gap-2 p-3 rounded-control";
+const CARD = "ui-choice-card relative isolate flex flex-col gap-2 p-3 rounded-control";
 
 const ROWS_ROW = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-settings-row-block";
 
