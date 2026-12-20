@@ -80,7 +80,6 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate,
     _ interaction: UIContextMenuInteraction,
     configurationForMenuAtLocation location: CGPoint
   ) -> UIContextMenuConfiguration? {
-    lift()
     let built = treeUIMenu(menu) { [weak self] place in self?.onPressPlace(["path": place]) }
     guard let built else { return nil }
     InputWatch.menuBuilt()
@@ -95,7 +94,8 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate,
     configuration: UIContextMenuConfiguration,
     highlightPreviewForItemWithIdentifier identifier: any NSCopying
   ) -> UITargetedPreview? {
-    rounded()
+    lift()
+    return rounded()
   }
 
   func contextMenuInteraction(
