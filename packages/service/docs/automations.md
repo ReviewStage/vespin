@@ -18,9 +18,9 @@ there, unread, and their runs fail as they fire.
 
 A schedule is five-field cron read in an IANA zone
 (`@repo/features/automation-schedule`), so nine o'clock stays nine o'clock
-in that zone across a daylight-saving change; one that would fire more
-often than every fifteen minutes is refused. On production each scheduled
-automation is one Vercel schedule (`src/automations/automation-cadence.ts`),
+in that zone across a daylight-saving change, and may fire as often as
+every minute. On production each scheduled automation is one Vercel
+schedule (`src/automations/automation-cadence.ts`),
 named by the automation's id in its workspace's namespace, on its own cron
 and zone, kept as the automation is saved, paused, and deleted; it
 publishes to the `automation-runs` queue topic, as a webhook's call, a
@@ -95,9 +95,8 @@ account's personal automation, or one in a workspace the account left, is
   `POST /api/automations` makes one (`201`) in the workspace its
   `workspaceId` names, on its `repositories`, each reached through the
   workspace's installation (`standingOf`). A schedule that does not
-  read (five-field cron, a known zone, no more often than every fifteen
-  minutes), a model the catalog does not offer the account, a key the
-  frame does not name, a `taskId`, no workspace or no repositories, or the
+  read (five-field cron, a known zone), a model the catalog does not offer
+  the account, a key the frame does not name, a `taskId`, no workspace or no repositories, or the
   `workspace` scope in the account's personal workspace is
   `invalid-request`, a workspace the account is not in is `not-found`, and
   a GitHub trigger with no repository is `no-repository`

@@ -4,9 +4,11 @@ import {
   createRequestOf,
   DRAFT_FIELD,
   defaultTargetForTrigger,
+  draftNextRuns,
   draftProblems,
   proposedCreateRequestOf,
   proposedDraft,
+  SCHEDULE_KIND,
   sameDraft,
   TRIGGER_CHOICE,
   withIntegrationFilters,
@@ -79,6 +81,23 @@ test("a Linear draft counts its team, label, and status filters as changes and s
 
     expect(draftProblems(oversized, false, now)[DRAFT_FIELD.FILTERS]).toBeDefined();
   }
+});
+
+test("a custom cron may fire every minute", () => {
+  const blank = automationDraft(undefined, DEFAULTS);
+  const now = new Date("2026-12-15T12:00:30Z");
+
+  const everyMinute = {
+    ...blank,
+    schedule: { ...blank.schedule, kind: SCHEDULE_KIND.CUSTOM, cron: "* * * * *" },
+  };
+
+  expect(draftProblems(everyMinute, false, now)[DRAFT_FIELD.SCHEDULE]).toBeUndefined();
+  expect(draftNextRuns(everyMinute, now, 3)).toEqual([
+    Date.parse("2026-12-15T12:01:00Z"),
+    Date.parse("2026-12-15T12:02:00Z"),
+    Date.parse("2026-12-15T12:03:00Z"),
+  ]);
 });
 
 test("a proposed automation opens as a draft that creates what was proposed", () => {

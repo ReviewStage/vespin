@@ -151,7 +151,6 @@ export const AUTOMATION_TOOL_REFUSAL = {
   CRON: "Not run: the schedule's cron is not five-field cron, such as 0 9 * * 1 for nine on Mondays.",
   TIMEZONE:
     "Not run: the schedule's time zone is not one the IANA database names, such as Europe/London.",
-  TOO_FREQUENT: "Not run: a schedule may fire at most once every fifteen minutes.",
   AT: "Not run: a one-time schedule's at is not a date and time as YYYY-MM-DDTHH:mm, such as 2026-11-27T09:00.",
   PAST: "Not run: a one-time schedule's at is in the past; give a time in the future.",
   SENTRY_UNCONFIGURED:
@@ -261,7 +260,7 @@ const TRIGGER = describeWire(
     sentryTriggerSchema,
     slackTriggerSchema,
   ]),
-  "cron: five fields in an IANA timezone, at most every fifteen minutes; at: once, on that " +
+  "cron: five fields in an IANA timezone, as often as every minute; at: once, on that " +
     "zone's clock, then paused. GitHub: senders (people, app-agents for our agents, other-bots) " +
     "and drafts, forks, and prereleases are required on the events they apply to, and a refusal " +
     "names any missing; moments left out is every moment. Sentry: prefer alert-triggered, from " +
@@ -699,8 +698,6 @@ const scheduleRefused = (
     switch (read.failure) {
       case SCHEDULE_REFUSAL.TIMEZONE:
         return AUTOMATION_TOOL_REFUSAL.TIMEZONE;
-      case SCHEDULE_REFUSAL.TOO_FREQUENT:
-        return AUTOMATION_TOOL_REFUSAL.TOO_FREQUENT;
       case SCHEDULE_REFUSAL.AT:
         return AUTOMATION_TOOL_REFUSAL.AT;
       case SCHEDULE_REFUSAL.PAST:
