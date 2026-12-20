@@ -120,7 +120,7 @@ export function planLimitResetsAt(plan: WrittenPlanStatus, now: number): number 
 export const PLAN_STOP_AT = {
   MIN_PERCENT: 1,
   MAX_PERCENT: 100,
-  CHOICES: [50, 60, 70, 80, 90, 100],
+  SUGGESTED_PERCENT: 80,
 } as const;
 
 export interface StoppablePlan extends WrittenPlanStatus {
