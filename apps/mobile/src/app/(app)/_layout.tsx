@@ -255,11 +255,11 @@ export default function GuardedScreens() {
           />
           <Stack.Screen
             name={SHEET_ROUTE.NEW_MANAGER}
-            options={{ presentation: sheetPresentation, title: "New Manager" }}
+            options={{ presentation: "modal", title: "New Manager" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.MANAGER_SETTINGS}
-            options={{ presentation: sheetPresentation, title: "Manager settings" }}
+            options={{ presentation: "modal", title: "Manager settings" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.AUTOMATION_EDITOR}
