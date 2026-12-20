@@ -298,7 +298,30 @@ export function mentionSubject(row: MentionOfferRow): SearchSubject {
 }
 
 function scoreOf(row: MentionOfferRow, query: string): number {
-  return searchHit(mentionSubject(row), query)?.score ?? 0;
+  const subject = mentionSubject(row);
+  const written = isKindChoice(row) ? undefined : row.written;
+  const named = searchHit(subject, query)?.score ?? 0;
+
+  if (written === undefined || written === row.name) return named;
+
+  return Math.max(named, searchHit({ ...subject, label: written }, query)?.score ?? 0);
+}
+
+function bestScore(group: MentionGroup<MentionCandidate>, query: string): number {
+  return Math.max(
+    0,
+    ...group.rows.flatMap((row) => (isKindChoice(row) ? [] : [scoreOf(row, query)])),
+  );
+}
+
+function byBestMatch<Row extends MentionCandidate>(
+  groups: readonly MentionGroup<Row>[],
+  query: string,
+): readonly MentionGroup<Row>[] {
+  return groups
+    .map((group) => ({ group, score: bestScore(group, query) }))
+    .toSorted((one, other) => other.score - one.score)
+    .map(({ group }) => group);
 }
 
 function matching<Row extends MentionOfferRow>(
@@ -1322,11 +1345,16 @@ export function mentionGroups<Row extends MentionCandidate>(
     { title: MENTION_BROWSE, rows: matching(browsed, term) },
     { title: MENTION_OFFER_GROUP.DATES, rows: sources.dates(term) },
     ...(keyedGroup === undefined ? [] : [keyedGroup]),
-    ...ranked,
-    listed(MENTION_FROM.SKILLS),
-    listed(MENTION_FROM.MACHINES),
-    listed(MENTION_FROM.APPS),
-    group(MENTION_FROM.SERVERS, matching(sources.servers?.(undefined, true) ?? [], term)),
+    ...byBestMatch(
+      [
+        ...ranked,
+        listed(MENTION_FROM.SKILLS),
+        listed(MENTION_FROM.MACHINES),
+        listed(MENTION_FROM.APPS),
+        group(MENTION_FROM.SERVERS, matching(sources.servers?.(undefined, true) ?? [], term)),
+      ],
+      term,
+    ),
   ]);
 }
 
