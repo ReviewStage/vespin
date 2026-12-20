@@ -203,7 +203,7 @@ export function settingsPageInWorkspace(page: SettingsView): boolean {
 
 export const SETTINGS_PAGE_GROUP_HEADING = {
   [SETTINGS_PAGE_GROUP.WORKSPACE]: "Workspace",
-  [SETTINGS_PAGE_GROUP.ACCOUNT]: "Account",
+  [SETTINGS_PAGE_GROUP.ACCOUNT]: "Personal",
   [SETTINGS_PAGE_GROUP.THIS_MAC]: "App",
   [SETTINGS_PAGE_GROUP.UNHEADED]: undefined,
 } as const satisfies Record<SettingsPageGroup, string | undefined>;

@@ -48,7 +48,7 @@ appId: dev.vespin.ios
 - takeScreenshot: settings
 - tapOn:
     text: "Ada Lovelace"
-    below: "Account"
+    below: "Personal"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Sign out"

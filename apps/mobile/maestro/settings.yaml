@@ -17,7 +17,7 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - assertVisible: "Ada Lovelace"
-- assertVisible: "Account"
+- assertVisible: "Personal"
 - takeScreenshot: settings
 - runFlow:
     when:
