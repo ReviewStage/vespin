@@ -306,7 +306,7 @@ export default function AgentsScreen() {
           {managerRows.length === 0 ? null : (
             <ListSection
               title={DEFAULT_WORDS.MANAGERS}
-              footer={refusalOf(managerRows) ?? managerRows[0]?.entry.detail}
+              footer={refusalOf(managerRows)}
               footerTone={footerToneOf(refusalOf(managerRows))}
             >
               {managerRows.map(pickRow)}

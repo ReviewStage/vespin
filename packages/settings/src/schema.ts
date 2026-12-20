@@ -106,7 +106,6 @@ import {
 import {
   isWorkingStyle,
   WORKING_STYLE_DEFAULT,
-  WORKING_STYLE_DETAIL,
   WORKING_STYLE_HINT,
   WORKING_STYLE_LABEL,
   WORKING_STYLE_LIST,
@@ -418,7 +417,6 @@ export const APP_SETTING_SCHEMA = {
     field: "workingStyle",
     id: APP_SETTING_ID.WORKING_STYLE,
     label: "Working style",
-    detail: WORKING_STYLE_DETAIL,
     values: WORKING_STYLE_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => WORKING_STYLE_LABEL[choice],
