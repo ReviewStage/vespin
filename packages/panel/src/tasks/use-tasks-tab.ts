@@ -644,6 +644,16 @@ export function useTasksTab(input: {
   );
 
   const listedWorkspace = workspace.chosen;
+  const listedId = listedWorkspace?.id;
+  const tellsShown = accountSignedIn && fixture === undefined;
+
+  const { mutate: tellWorkspaceShown } = useMutationCalls(
+    actMutation(ACT_KIND.SETTINGS_WORKSPACE_SHOW),
+  );
+
+  useEffect(() => {
+    if (tellsShown && listedId !== undefined) tellWorkspaceShown({ workspaceId: listedId });
+  }, [tellsShown, listedId, tellWorkspaceShown]);
 
   const routedAdmin = useAdminRoute({
     listedSlug: () => (listedWorkspace === undefined ? undefined : stepOf(listedWorkspace)),
@@ -1201,7 +1211,6 @@ export function useTasksTab(input: {
     showMissingTask.current(routedStep);
   }, [numberMissing, routedStep]);
 
-  const listedId = listedWorkspace?.id;
   const workspacesNow = viewed.workspaces;
   const lastOpenIn = useRef(new Map<string, string>());
 

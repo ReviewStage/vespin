@@ -782,6 +782,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxKeeping: () => inboxKeeping,
         inboxKeepingKnown: keeping.known,
         accountSettingsMoved: Effect.suspend(() => settings.reconcileAccountPreferences()),
+        preferenceWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
         retryInboxRows: Effect.suspend(() => {
           const value = accountId();
 
