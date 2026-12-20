@@ -143,7 +143,6 @@ export const CREDENTIAL_WORDS = {
   ADD_API_KEY: "Add API key",
   CUSTOM_ENDPOINT: "Custom endpoint",
   ADD_CUSTOM_ENDPOINT: "Add custom endpoint",
-  MORE_OPTIONS: "More options",
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
   SAVING_TOKEN: "Saving the token",
