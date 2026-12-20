@@ -111,6 +111,7 @@ export function fixtureNewestPage(pageId: string): TasksPageAnswer {
 export const FIXTURE_STAGE = {
   THREAD_DRAFT: "thread-draft",
   TIPS: "tips",
+  OFFLINE: "offline",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
@@ -194,6 +195,10 @@ function applyTips(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
+function applyOffline(state: AppStateSnapshot): AppStateSnapshot {
+  return { ...state, network: { ...state.network, online: false } };
+}
+
 export const FIXTURE_STAGES = {
   [FIXTURE_STAGE.THREAD_DRAFT]: {
     name: FIXTURE_STAGE.THREAD_DRAFT,
@@ -206,6 +211,12 @@ export const FIXTURE_STAGES = {
     profiles: [RUN_PROFILE.TASKS, RUN_PROFILE.PERSON, RUN_PROFILE.INBOX],
     description: "Show the sidebar's tip card at once, from the first tip in the list",
     apply: applyTips,
+  },
+  [FIXTURE_STAGE.OFFLINE]: {
+    name: FIXTURE_STAGE.OFFLINE,
+    profiles: [RUN_PROFILE.SETTINGS_INTEGRATIONS, RUN_PROFILE.TASKS],
+    description: "Draw the window as if the service can't be reached",
+    apply: applyOffline,
   },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 
