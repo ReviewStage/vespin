@@ -268,7 +268,7 @@
   --spacing-control-gap: var(--ui-control-gap);
   --spacing-list-row-nest: calc(
     var(--ui-list-row-depth, 0) *
-    (var(--ui-control-icon) + var(--ui-icon-gap))
+    var(--ui-list-row-nest-step, (var(--ui-control-icon) + var(--ui-icon-gap)))
   );
   --spacing-task-row-nest: calc(
     var(--ui-list-row-depth, 0) *
