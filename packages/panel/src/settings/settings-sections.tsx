@@ -141,7 +141,6 @@ export const SECTION = {
   AGENT_PREFERENCES: "agent-preferences",
   PROVIDERS: "providers",
   VOICE: "voice",
-  ALWAYS_ALLOWED: SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
   PERMISSIONS: "permissions",
   NOTIFICATIONS: "notifications",
   YOUR_SOUNDS: "your-sounds",
@@ -347,14 +346,6 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.SCHEMA,
     head: "Voice",
-  },
-  [SECTION.ALWAYS_ALLOWED]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.AGENTS,
-    head: "Always allowed",
-    words:
-      "always allow allowlist allowed commands permissions approval ask run without asking shell bash claude code",
-    drawn: accountDrawn,
   },
   [SECTION.PERMISSIONS]: {
     found: SECTION_FOUND.PAGE,
