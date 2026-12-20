@@ -77,6 +77,13 @@ const ROUTE_HOME_PLACE: ReadonlyMap<string, string> = new Map(
   [...HOME_PLACE_ROUTES].map(([place, route]) => [route, place]),
 );
 
+function homePlaceOf(pathname: string): string | undefined {
+  return (
+    ROUTE_HOME_PLACE.get(pathname) ??
+    (pathname.startsWith(`${IOS_INBOX_ROUTE}/`) ? SIDEBAR_PLACE.INBOX : undefined)
+  );
+}
+
 const TAB_PLACE = {
   [IOS_TAB.TASKS]: SIDEBAR_PLACE.TASKS,
   [IOS_TAB.AUTOMATIONS]: SIDEBAR_PLACE.AUTOMATIONS,
@@ -94,7 +101,7 @@ function useSidebarHere(): string | undefined {
   const segments: readonly string[] = useSegments();
   const tab = iosTabOfGroup(tabGroupOf(segments));
   const agent = useShownAgent();
-  const home = ROUTE_HOME_PLACE.get(usePathname());
+  const home = homePlaceOf(usePathname());
   const here = tab === undefined ? undefined : (home ?? agent ?? TAB_PLACE[tab]);
   const [kept, keep] = useState(here);
 
@@ -146,7 +153,7 @@ export function AppSidebarPane() {
   const [opened, echoOpened] = useOpenedEcho();
   const catchUp = useCatchUpCount();
   const drafts = useWorkspaceDraftsCount(useTasksWorkspace()?.id);
-  const onHomePlace = ROUTE_HOME_PLACE.has(usePathname());
+  const onHomePlace = homePlaceOf(usePathname()) !== undefined;
 
   const go = (id: string) => {
     const place = PLACE_ROUTES.get(id);
