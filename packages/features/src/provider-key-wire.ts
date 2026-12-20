@@ -127,27 +127,36 @@ export interface StoppablePlan extends WrittenPlanStatus {
   readonly stopAtPercent?: number | null | undefined;
 }
 
-export function planStoppedUntil(plan: StoppablePlan, now: number): number | undefined {
+function cappedWindows(plan: StoppablePlan, now: number): readonly PlanWindowReading[] {
   const stopAt = plan.stopAtPercent;
 
-  if (stopAt === null || stopAt === undefined || !LIMITABLE.has(plan.status)) return undefined;
+  if (stopAt === null || stopAt === undefined || !LIMITABLE.has(plan.status)) return [];
 
-  const ends = (plan.usageWindows ?? []).flatMap((window) =>
-    window.model === undefined &&
-    window.usedPercent >= stopAt &&
-    window.resetsAt !== undefined &&
-    window.resetsAt > now
-      ? [window.resetsAt]
-      : [],
+  return (plan.usageWindows ?? []).filter(
+    (window) =>
+      window.model === undefined &&
+      window.usedPercent >= stopAt &&
+      (window.resetsAt === undefined || window.resetsAt > now),
   );
+}
 
-  return ends.length === 0 ? undefined : Math.max(...ends);
+export function planStopped(plan: StoppablePlan, now: number): boolean {
+  return cappedWindows(plan, now).length > 0;
+}
+
+export function planStoppedUntil(plan: StoppablePlan, now: number): number | undefined {
+  const ends = cappedWindows(plan, now).map((window) => window.resetsAt);
+
+  if (ends.length === 0 || ends.includes(undefined)) return undefined;
+
+  return Math.max(...ends.filter((at) => at !== undefined));
 }
 
 export function planRoomResetsAt(plan: StoppablePlan, now: number): number | undefined {
-  const ends = [planLimitResetsAt(plan, now), planStoppedUntil(plan, now)].filter(
-    (at) => at !== undefined,
-  );
+  const stoppedUntil = planStoppedUntil(plan, now);
+
+  if (stoppedUntil === undefined && planStopped(plan, now)) return undefined;
+  const ends = [planLimitResetsAt(plan, now), stoppedUntil].filter((at) => at !== undefined);
 
   return ends.length === 0 ? undefined : Math.max(...ends);
 }

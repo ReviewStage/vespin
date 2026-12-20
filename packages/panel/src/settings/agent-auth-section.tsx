@@ -1139,6 +1139,7 @@ function useStopAt(plan: SubscriptionKeySummary): StopAt {
       {
         label: WORDS.STOP_AT_LIMIT,
         checked: shown.stopAtPercent === undefined,
+        disabled: stopping.isPending,
         onSelect: () => stopAt(null),
       },
       ...percents
@@ -1146,6 +1147,7 @@ function useStopAt(plan: SubscriptionKeySummary): StopAt {
         .map((percent) => ({
           label: stopAtLabel(percent),
           checked: shown.stopAtPercent === percent,
+          disabled: stopping.isPending,
           onSelect: () => stopAt(percent),
         })),
     ],

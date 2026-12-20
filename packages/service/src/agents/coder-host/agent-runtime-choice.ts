@@ -59,7 +59,7 @@ import {
   planNamesOf,
   planRoomResetsAt,
   planStanding,
-  planStoppedUntil,
+  planStopped,
   SUBSCRIPTION_KIND_PROVIDER,
 } from "@repo/features/provider-key-wire";
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
@@ -192,7 +192,7 @@ function keptPlans(
 const hasRoom = (row: ProviderKeyRow, now: number): boolean =>
   !UNUSABLE_STATUS.has(row.status) &&
   planStanding(row, now) !== PROVIDER_KEY_STATUS.LIMIT_REACHED &&
-  planStoppedUntil(row, now) === undefined &&
+  !planStopped(row, now) &&
   (row.kind !== PROVIDER_KEY_KIND.API_KEY || row.status !== PROVIDER_KEY_STATUS.QUOTA_EXCEEDED);
 
 function soonestReset(plans: readonly ProviderKeyRow[], now: number): ProviderKeyRow | undefined {
@@ -934,9 +934,10 @@ export const subscriptionStanding = /* @__PURE__ */ Effect.fnUntraced(function* 
     return yield* new LaunchRefused({ reason: `subscription ${row.status}`, planRefusal: refusal });
   }
 
-  const planResetsAt = planRoomResetsAt(row, yield* Clock.currentTimeMillis);
+  const now = yield* Clock.currentTimeMillis;
+  const planResetsAt = planRoomResetsAt(row, now);
 
-  if (planResetsAt !== undefined) {
+  if (planResetsAt !== undefined || planStopped(row, now)) {
     return yield* new LaunchRefused({
       reason: "plan limit reached",
       planRefusal: PLAN_REFUSAL.LIMIT_REACHED,

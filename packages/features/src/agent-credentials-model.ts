@@ -18,6 +18,7 @@ import {
   type ProviderKeyStatus,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
+  planStopped,
   planStoppedUntil,
   type SubscriptionKeySummary,
 } from "./provider-key-wire.js";
@@ -321,11 +322,14 @@ export function stopAtLabel(percent: number): string {
 export function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
   if (plan.stopAtPercent === undefined) return undefined;
   const at = stopAtLabel(plan.stopAtPercent);
+
+  if (!planStopped(plan, now)) return `${CREDENTIAL_WORDS.STOPS_AT} ${at}`;
   const until = planStoppedUntil(plan, now);
+  const stopped = `${CREDENTIAL_WORDS.STOPPED_AT} ${at}`;
 
   return until === undefined
-    ? `${CREDENTIAL_WORDS.STOPS_AT} ${at}`
-    : `${CREDENTIAL_WORDS.STOPPED_AT} ${at}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(until, now)}`;
+    ? stopped
+    : `${stopped}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(until, now)}`;
 }
 
 export function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {

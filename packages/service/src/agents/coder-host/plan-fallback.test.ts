@@ -826,7 +826,7 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
 
 it.layer(SUITE)("a Claude plan's stop-at cap", (it) => {
   it.effect(
-    "passes over a plan whose 5-hour or weekly usage reached its cap, and waits for the soonest reset once every plan is capped",
+    "passes over a plan whose 5-hour or weekly usage reached its cap, with or without a named reset, and waits for the soonest reset once every plan is capped",
     () =>
       Effect.gen(function* () {
         const userId = `user-${randomUUID()}`;
@@ -840,7 +840,13 @@ it.layer(SUITE)("a Claude plan's stop-at cap", (it) => {
         const now = yield* Clock.currentTimeMillis;
         const inHours = (hours: number) => now + Duration.toMillis(Duration.hours(hours));
 
-        const used = (id: string, fiveHour: number, weekly: number, fiveHourResets: number) =>
+        const used = (
+          id: string,
+          fiveHour: number,
+          weekly: number,
+          fiveHourResets: number,
+          weeklyResets?: number,
+        ) =>
           Effect.flatMap(Database, (db) =>
             db
               .update(accountProviderKey)
@@ -848,7 +854,11 @@ it.layer(SUITE)("a Claude plan's stop-at cap", (it) => {
                 status: PROVIDER_KEY_STATUS.VERIFIED,
                 usageWindows: [
                   { usedPercent: fiveHour, windowMins: 300, resetsAt: fiveHourResets },
-                  { usedPercent: weekly, windowMins: 10080, resetsAt: inHours(72) },
+                  {
+                    usedPercent: weekly,
+                    windowMins: 10080,
+                    ...(weeklyResets === undefined ? undefined : { resetsAt: weeklyResets }),
+                  },
                 ],
                 usageHeardAt: new Date(now - 1000),
               })
@@ -856,7 +866,7 @@ it.layer(SUITE)("a Claude plan's stop-at cap", (it) => {
           );
 
         yield* used(shared, 20, 75, inHours(2));
-        yield* used(own, 55, 10, inHours(1));
+        yield* used(own, 55, 10, inHours(1), inHours(72));
         yield* setSubscriptionStopAt(userId, shared, 70);
 
         const next = nextTurnPayerOf(userId, MODEL_PROVIDER.ANTHROPIC).pipe(
