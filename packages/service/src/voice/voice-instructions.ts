@@ -112,6 +112,7 @@ export function voiceHistory(messages: readonly StoredUIMessage[]): LiveInputMes
   const opensOnUser = newestFirst[0]?.role === LIVE_INPUT_ROLE.USER;
   const kept: LiveInputMessage[] = [];
   const keptMost = opensOnUser ? LIVE_INPUT.MAX_MESSAGES - 1 : LIVE_INPUT.MAX_MESSAGES;
+
   let tokensLeft = opensOnUser
     ? LIVE_INPUT.MAX_TOKENS - LIVE_INPUT.MESSAGE_FRAME_TOKENS - bytesOf(OPENS_LISTENING.text)
     : LIVE_INPUT.MAX_TOKENS;
