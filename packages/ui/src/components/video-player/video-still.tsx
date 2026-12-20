@@ -2,7 +2,12 @@ import { useBlobUrl } from "./video-player.js";
 
 const DATA_SCHEME = "data:";
 
-function Still({ url, className }: { url: string; className: string }): React.JSX.Element {
+interface StillProps {
+  className: string;
+  onError?: (() => void) | undefined;
+}
+
+function Still({ url, className, onError }: StillProps & { url: string }): React.JSX.Element {
   return (
     <video
       className={`pointer-events-none ${className}`}
@@ -12,34 +17,29 @@ function Still({ url, className }: { url: string; className: string }): React.JS
       preload="metadata"
       tabIndex={-1}
       aria-hidden="true"
+      onError={onError}
     />
   );
 }
 
 function HeldStill({
   dataUrl,
-  className,
-}: {
-  dataUrl: string;
-  className: string;
-}): React.JSX.Element | null {
+  ...props
+}: StillProps & { dataUrl: string }): React.JSX.Element | null {
   const url = useBlobUrl(dataUrl);
 
   if (url === undefined) return null;
 
-  return <Still url={url} className={className} />;
+  return <Still url={url} {...props} />;
 }
 
 export function VideoStill({
   dataUrl,
-  className,
-}: {
-  dataUrl: string;
-  className: string;
-}): React.JSX.Element | null {
+  ...props
+}: StillProps & { dataUrl: string }): React.JSX.Element | null {
   return dataUrl.startsWith(DATA_SCHEME) ? (
-    <HeldStill dataUrl={dataUrl} className={className} />
+    <HeldStill dataUrl={dataUrl} {...props} />
   ) : (
-    <Still url={dataUrl} className={className} />
+    <Still url={dataUrl} {...props} />
   );
 }

@@ -21,7 +21,7 @@ import {
 } from "@repo/ui";
 import { GLYPH, ImageOffIcon } from "@repo/ui/icons";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { appPlatform } from "../app-platform.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useInboxPictureThumb } from "./inbox-pictures.js";
@@ -90,14 +90,23 @@ const LINKED_KIND: Record<
 };
 
 function LinkThumb({ url }: { url: string }) {
-  const linked = linkedMediaOf(url);
+  const [failedAt, setFailedAt] = useState<string | undefined>(undefined);
+  const linked = failedAt === url ? undefined : linkedMediaOf(url);
+
+  const glyph =
+    failedAt === url ? (
+      <ImageOffIcon />
+    ) : linked === undefined ? (
+      <GLYPH.OPEN_EXTERNALLY />
+    ) : undefined;
 
   return (
     <PageThumb
       fit={PAGE_THUMB_FIT.CONTAIN}
       image={linked === LINKED_MEDIA.PICTURE ? url : undefined}
       video={linked === LINKED_MEDIA.RECORDING ? url : undefined}
-      glyph={linked === undefined ? <GLYPH.OPEN_EXTERNALLY /> : undefined}
+      glyph={glyph}
+      onMediaError={() => setFailedAt(url)}
     />
   );
 }
