@@ -70,7 +70,9 @@ function followReplay(posthog: PostHog, accountId: string | undefined): void {
   const switched = posthog.getDistinctId() !== accountId;
 
   if (switched) posthog.reset();
+
   void posthog.optIn();
+
   if (switched) posthog.identify(accountId);
 }
 
