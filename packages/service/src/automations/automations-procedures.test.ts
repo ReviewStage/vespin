@@ -16,6 +16,7 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openChiefOfStaff,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -791,6 +792,66 @@ it.layer(getTestDB())("the automation routes", (it) => {
         );
 
         assert.deepEqual(yield* run(outsiders.runs), []);
+
+        yield* joinWorkspace(plan.workspaceId, other, WORKSPACE_ROLE.MEMBER);
+        const chief = yield* openChiefOfStaff(owner, plan.workspaceId);
+        const privateAutomation = yield* made("Private brief");
+
+        yield* Database.use((db) =>
+          db.insert(automationRunTable).values({
+            automationId: privateAutomation.id,
+            userId: owner,
+            dedupeKey: randomUUID(),
+            firing: { kind: AUTOMATION_FIRING.MANUAL },
+            status: AUTOMATION_RUN_STATUS.STARTED,
+            agentId: chief.id,
+            firedAt: new Date(now),
+          }),
+        );
+
+        const teammateLiveList = Option.getOrThrow(
+          automationsRead.statements({ userId: other, workspaceId: plan.workspaceId }),
+        );
+
+        const teammateListRows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
+          automations: yield* run(teammateLiveList.automations),
+        });
+
+        const teammateHttpList = readAnswer(
+          automationListAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(`${HOSTED_SERVICE_PATH.AUTOMATIONS}?workspaceId=${plan.workspaceId}`, other),
+        );
+
+        const teammateLiveRuns = Option.getOrThrow(
+          automationRunsRead.statements({
+            userId: other,
+            id: privateAutomation.id,
+            workspaceId: plan.workspaceId,
+          }),
+        );
+
+        const teammateRunsRows = yield* Schema.decodeUnknownEffect(AUTOMATION_RUNS_READ.rows)({
+          runs: yield* run(teammateLiveRuns.runs),
+        });
+
+        const teammateHttpRuns = readAnswer(
+          automationRunsAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(automationRunsPath(privateAutomation.id), other),
+        );
+
+        assert.deepEqual(
+          automationsOfLiveRows(teammateListRows, now, ORIGIN),
+          teammateHttpList.automations,
+        );
+        assert.deepEqual(automationRunsOfLiveRows(teammateRunsRows, now), teammateHttpRuns.runs);
+        assert.equal(
+          teammateHttpList.automations.find((item) => item.id === privateAutomation.id)?.lastRun
+            ?.agent ?? null,
+          null,
+        );
+        assert.equal(teammateHttpRuns.runs[0]?.agent ?? null, null);
       }),
   );
 

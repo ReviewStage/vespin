@@ -576,7 +576,9 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
             });
 
             return {
-              listAgent: automationsOfLiveRows(listRows, 5_000)[0]?.lastRun?.agent ?? null,
+              listAgent:
+                automationsOfLiveRows(listRows, 5_000, "https://vespin.test")[0]?.lastRun?.agent ??
+                null,
               workspaceRunAgent:
                 automationWorkspaceRunsOfLiveRows(wsRunsRows, 5_000)[0]?.agent ?? null,
               runAgent: automationRunsOfLiveRows(runsRows, 5_000)[0]?.agent ?? null,
