@@ -1,5 +1,4 @@
 import type { FromMessage } from "@repo/features/agent-wire";
-import { markersAsNames } from "@repo/features/file-marker";
 import {
   LINK_DESTINATION,
   type LinkDestination,
@@ -20,15 +19,12 @@ import {
   slackOriginOf,
   taskOriginTrailOf,
 } from "@repo/features/origin-trail-model";
-import { plainWords } from "@repo/features/plain-words";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
-  CommentQuote,
   FACTS_LOOK,
   Fact,
   Facts,
-  MESSAGE_QUOTE_WORDS,
   MessageQuoteCard,
   SlackThreadMark,
   TIME_LOOK,
@@ -266,72 +262,109 @@ export function TaskOrigin({
   readerId?: string | undefined;
 }): ReactNode {
   const held = useTaskOriginTrail(task);
+  const root = held?.trail.root;
+  const created = <CreatedFact task={task} readerId={readerId} />;
+
+  if (held === undefined || root === undefined) return <OriginFacts>{created}</OriginFacts>;
+
+  if (root.kind === ORIGIN_ROOT.MESSAGE)
+    return <MessageTaskOrigin created={created} from={root.from} workspaceId={held.workspaceId} />;
+
+  return (
+    <OriginFacts>
+      {created}
+      <FromFact>
+        <RootFrom root={root} workspaceId={held.workspaceId} />
+      </FromFact>
+    </OriginFacts>
+  );
+}
+
+function OriginFacts({ card, children }: { card?: ReactNode; children: ReactNode }): ReactNode {
+  return (
+    <div className="task-origin mb-block-gap" data-task-origin="">
+      <div className="text-caption">
+        <Facts look={FACTS_LOOK.LEADING}>{children}</Facts>
+      </div>
+      {card}
+    </div>
+  );
+}
+
+function CreatedFact({
+  task,
+  readerId,
+}: {
+  task: OriginTaskRead;
+  readerId: string | undefined;
+}): ReactNode {
   const creator = useCreator(task, readerId);
   const maker = useTaskCreatorAgent(task);
   const now = useMinute();
-  const root = held?.trail.root;
 
   return (
-    <div className="task-origin mb-block-gap text-caption" data-task-origin="">
-      <Facts look={FACTS_LOOK.LEADING}>
-        <Fact label={<ReplayUnmask>{ORIGIN_WORDS.CREATED}</ReplayUnmask>}>
-          <ReplayMask>
-            <ActorRef actor={maker ?? creator} />
-          </ReplayMask>
-          <ReplayUnmask>
-            <span className="text-muted-foreground">
-              {"· "}
-              <Time at={task.createdAt} now={now} look={TIME_LOOK.AGO} />
-            </span>
-          </ReplayUnmask>
-        </Fact>
-        {held === undefined || root === undefined ? null : (
-          <Fact label={<ReplayUnmask>{ORIGIN_WORDS.FROM_LABEL}</ReplayUnmask>}>
-            <OriginFrom root={root} workspaceId={held.workspaceId} />
-          </Fact>
-        )}
-      </Facts>
-      {held === undefined || root?.kind !== ORIGIN_ROOT.MESSAGE ? null : (
-        <OriginQuote from={root.from} workspaceId={held.workspaceId} />
-      )}
-    </div>
+    <Fact label={<ReplayUnmask>{ORIGIN_WORDS.CREATED}</ReplayUnmask>}>
+      <ReplayMask>
+        <ActorRef actor={maker ?? creator} />
+      </ReplayMask>
+      <ReplayUnmask>
+        <span className="text-muted-foreground">
+          {"· "}
+          <Time at={task.createdAt} now={now} look={TIME_LOOK.AGO} />
+        </span>
+      </ReplayUnmask>
+    </Fact>
   );
 }
 
-function OriginFrom({ root, workspaceId }: { root: OriginRoot; workspaceId: string }): ReactNode {
+function FromFact({ children }: { children: ReactNode }): ReactNode {
+  return <Fact label={<ReplayUnmask>{ORIGIN_WORDS.FROM_LABEL}</ReplayUnmask>}>{children}</Fact>;
+}
+
+function MessageTaskOrigin({
+  created,
+  from,
+  workspaceId,
+}: {
+  created: ReactNode;
+  from: FromMessage;
+  workspaceId: string;
+}): ReactNode {
+  const message = useChatMessage(from)?.message;
+  const chips = useChips(workspaceId);
+
+  if (message !== undefined)
+    return (
+      <OriginFacts card={<OriginMessageCard from={from} message={message} chips={chips} />}>
+        {created}
+      </OriginFacts>
+    );
+
+  return (
+    <OriginFacts>
+      {created}
+      <FromFact>
+        <ReplayPrivate>
+          <span className="contents">
+            {chips.chip(messagePlace(from))}
+            <SlackOriginMark from={from} />
+          </span>
+        </ReplayPrivate>
+      </FromFact>
+    </OriginFacts>
+  );
+}
+
+function RootFrom({
+  root,
+  workspaceId,
+}: {
+  root: Exclude<OriginRoot, { kind: typeof ORIGIN_ROOT.MESSAGE }>;
+  workspaceId: string;
+}): ReactNode {
   const { chip } = useChips(workspaceId);
 
-  return root.kind === ORIGIN_ROOT.MESSAGE ? (
-    <ReplayPrivate>
-      <span className="contents">
-        {chip(messagePlace(root.from))}
-        <SlackOriginMark from={root.from} />
-      </span>
-    </ReplayPrivate>
-  ) : (
-    <ReplayMask>{rootPerson(root, chip)}</ReplayMask>
-  );
-}
-
-function OriginQuote({ from, workspaceId }: { from: FromMessage; workspaceId: string }): ReactNode {
-  const message = useChatMessage(from)?.message;
-  const { hrefOf } = useChips(workspaceId);
-  const openLink = useOpenLink();
-
-  if (message === undefined) return null;
-  const words = plainWords(markersAsNames(message.text));
-
-  return words === "" ? null : (
-    <div className="task-origin-quote mt-tight-gap text-body">
-      <CommentQuote
-        words={words}
-        show={{
-          label: MESSAGE_QUOTE_WORDS.OPEN,
-          onShow: () => openLink(hrefOf(messagePlace(from))),
-        }}
-      />
-    </div>
-  );
+  return <ReplayMask>{rootPerson(root, chip)}</ReplayMask>;
 }
 
 function messagePlace(from: FromMessage): LinkDestination {

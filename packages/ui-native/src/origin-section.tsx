@@ -20,6 +20,8 @@ import { PlaceLinkChip, SlackGuestChip } from "./entity-link-chip.js";
 import { GLYPH } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { useRowInset } from "./layout-margin.js";
+import { MessageQuoteCard } from "./message-quote-card.js";
+import { AgentFace, NativeAvatar } from "./message-row.js";
 import { useMinute } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
@@ -121,6 +123,7 @@ export type OriginMessageRead = Pick<
   | "authorName"
   | "authorUserId"
   | "slackWritten"
+  | "slackAuthorPicture"
   | "slackMessageUrl"
   | "slackThreadUrl"
 >;
@@ -516,14 +519,66 @@ function OriginFact({
   );
 }
 
-function messagePlaceOf(root: OriginRoot | undefined) {
-  return root?.kind === ORIGIN_ROOT.MESSAGE
-    ? ({
-        kind: LINK_DESTINATION.MESSAGE,
-        agentId: root.from.agentId,
-        messageId: root.from.chatId,
-      } as const)
-    : undefined;
+function OriginMessageQuote({
+  from,
+  message,
+  workspace,
+  picture,
+  onOpenLink,
+}: {
+  readonly from: FromMessage;
+  readonly message: OriginMessageRead;
+  readonly workspace: string;
+  readonly picture: ((userId: string | undefined) => string | undefined) | undefined;
+  readonly onOpenLink: (href: string) => void;
+}) {
+  const { slackAuthor } = from;
+  const name = slackAuthor?.name ?? message.authorName;
+  const userId = slackAuthor === undefined ? (message.authorUserId ?? undefined) : undefined;
+
+  const face =
+    message.authorKind === MANAGER_CHAT_AUTHOR.PERSON || slackAuthor !== undefined ? (
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <NativeAvatar
+          name={name}
+          picture={slackAuthor?.picture ?? message.slackAuthorPicture ?? picture?.(userId)}
+          id={userId ?? name}
+          size={MARK_SIZE.AVATAR}
+        />
+      </View>
+    ) : (
+      <AgentFace size={MARK_SIZE.AVATAR} />
+    );
+
+  const place = {
+    kind: LINK_DESTINATION.MESSAGE,
+    agentId: from.agentId,
+    messageId: from.chatId,
+  } as const;
+
+  return (
+    <MessageQuoteCard
+      face={face}
+      name={name}
+      at={message.createdAt}
+      sourceWords={
+        from.threadRoot === undefined ? ORIGIN_WORDS.CHAT_WITH : ORIGIN_WORDS.THREAD_WITH
+      }
+      source={
+        <>
+          <PlaceLinkChip
+            place={{ kind: LINK_DESTINATION.AGENT, agentId: from.agentId }}
+            workspace={workspace}
+            onOpenLink={onOpenLink}
+          />
+          <SlackMark from={from} message={message} onOpenLink={onOpenLink} />
+        </>
+      }
+      words={message.text.trim()}
+      openHint={ORIGIN_WORDS.OPEN_MESSAGE}
+      onOpen={() => onOpenLink(linkOf(place, workspace))}
+    />
+  );
 }
 
 function OriginFrom({
@@ -564,6 +619,7 @@ export function TaskOriginSection({
   requester,
   createdAt,
   message,
+  picture,
   onOpenLink,
 }: {
   readonly trail: OriginTrail | undefined;
@@ -571,15 +627,22 @@ export function TaskOriginSection({
   readonly requester: string | undefined;
   readonly createdAt: number;
   readonly message?: OriginMessageRead | undefined;
+  readonly picture?: ((userId: string | undefined) => string | undefined) | undefined;
   readonly onOpenLink: (href: string) => void;
 }) {
   const inset = useRowInset();
   const colors = useColors();
   const now = useMinute();
   const root = trail?.root;
-  const place = messagePlaceOf(root);
-  const words = place === undefined ? undefined : message?.text.trim();
   const ago = sinceText(createdAt, now);
+
+  const quoted =
+    root?.kind === ORIGIN_ROOT.MESSAGE &&
+    workspace !== undefined &&
+    message !== undefined &&
+    message.text.trim() !== ""
+      ? root.from
+      : undefined;
 
   return (
     <ListSection>
@@ -613,7 +676,7 @@ export function TaskOriginSection({
                 )}
                 <Text style={[styles.caption, { color: colors.TEXT_MUTED }]}>{`· ${ago}`}</Text>
               </OriginFact>
-              {root === undefined || workspace === undefined ? null : (
+              {root === undefined || workspace === undefined || quoted !== undefined ? null : (
                 <OriginFact label={ORIGIN_WORDS.FROM_LABEL}>
                   <OriginFrom
                     root={root}
@@ -624,21 +687,14 @@ export function TaskOriginSection({
                 </OriginFact>
               )}
             </View>
-            {place === undefined ||
-            workspace === undefined ||
-            words === undefined ||
-            words === "" ? null : (
-              <Press
-                accessibilityRole="link"
-                accessibilityLabel={words}
-                accessibilityHint={ORIGIN_WORDS.OPEN_MESSAGE}
-                onPress={() => onOpenLink(linkOf(place, workspace))}
-                style={[styles.quote, { borderColor: colors.CHIP_EDGE_STRONG }]}
-              >
-                <Text numberOfLines={3} style={[styles.quoteText, { color: colors.TEXT }]}>
-                  {words}
-                </Text>
-              </Press>
+            {quoted === undefined || message === undefined || workspace === undefined ? null : (
+              <OriginMessageQuote
+                from={quoted}
+                message={message}
+                workspace={workspace}
+                picture={picture}
+                onOpenLink={onOpenLink}
+              />
             )}
           </View>
         </HostedViews>

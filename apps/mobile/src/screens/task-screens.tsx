@@ -2064,6 +2064,7 @@ function OverviewOrigin({ overview }: { readonly overview: TaskOverview }) {
   const from = held?.trail.root?.kind === ORIGIN_ROOT.MESSAGE ? held.trail.root.from : undefined;
   const message = useOriginMessage(from);
   const members = useListedMembers(task.workspaceId);
+  const pictureOf = useMemberPictures();
 
   const requester = taskRequesterOf(
     task,
@@ -2077,6 +2078,7 @@ function OverviewOrigin({ overview }: { readonly overview: TaskOverview }) {
       requester={requester?.name}
       createdAt={task.createdAt}
       message={message}
+      picture={pictureOf}
       onOpenLink={openLink}
     />
   );
