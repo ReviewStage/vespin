@@ -57,8 +57,13 @@ public final class PillFieldModule: Module {
         view.rewriteWord(text, over: word.map(Word.init))
       }
 
-      AsyncFunction("take") { (view: PillFieldView) -> [String: Any] in
-        view.takeWords()
+      AsyncFunction("take") { (view: PillFieldView, promise: Promise) in
+        let words = view.takeWords()
+        MotionProbe.say("take cleared delay=\(MotionProbe.takeDelayFrames)")
+        MotionProbe.after(frames: MotionProbe.takeDelayFrames) {
+          MotionProbe.say("take resolve")
+          promise.resolve(words)
+        }
       }
 
       AsyncFunction("putBack") { (view: PillFieldView, runs: [RunRecord]) in
@@ -814,7 +819,13 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   private var changes = 0
 
   private lazy var heightMotion = HeightMotion(
-    step: { [weak self] height in self?.setViewSize(CGSize(width: CGFloat.nan, height: height)) },
+    step: { [weak self] height in
+      guard let self else { return }
+      let before = self.frame.height
+      let budget = MotionProbe.budget(self)
+      self.setViewSize(CGSize(width: CGFloat.nan, height: height))
+      MotionProbe.say("step ask=\(String(format: "%.2f", height)) frameBefore=\(String(format: "%.2f", before)) frameAfter=\(String(format: "%.2f", self.frame.height)) \(budget)")
+    },
     settle: { [weak self] height in self?.onHeight(["height": height]) }
   )
 
@@ -1675,6 +1686,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       updateBareOfferBar()
       return
     }
+    MotionProbe.say("layout bounds=\(String(format: "%.2f", bounds.height)) want=\(String(format: "%.2f", height)) widthMoved=\(widthMoved)")
     if widthMoved || window == nil {
       heightMotion.jump(to: height)
     } else {

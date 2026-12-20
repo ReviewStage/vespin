@@ -36,6 +36,7 @@ final class HeightMotion: NSObject {
     from = shown
     began = now
     target = height
+    MotionProbe.say("move from=\(String(format: "%.2f", from)) to=\(String(format: "%.2f", height)) running=\(link != nil)")
     guard link == nil else { return }
     let link = CADisplayLink(target: WeakTick(self), selector: #selector(WeakTick.tick))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -73,6 +74,7 @@ final class HeightMotion: NSObject {
   fileprivate func tick(_ link: CADisplayLink) {
     guard let target else { return stop() }
     let time = link.targetTimestamp - began
+    MotionProbe.say("tick ts=\(String(format: "%.4f", link.timestamp)) target=\(String(format: "%.4f", link.targetTimestamp)) t=\(String(format: "%.4f", time))")
     let away = offset(at: time)
     if abs(away) < settleReach, abs(velocity(at: time)) < settleSpeed {
       stop()

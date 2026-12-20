@@ -1,5 +1,13 @@
 import ExpoModulesCore
 import UIKit
+import os
+
+private let dockProbe = Logger(subsystem: "dev.vespin.probe", category: "motion")
+
+private func dockSay(_ words: String) {
+  let at = String(format: "%.4f", CACurrentMediaTime())
+  dockProbe.notice("PROBE \(at, privacy: .public) \(words, privacy: .public)")
+}
 
 public final class KeyboardDockModule: Module {
   public func definition() -> ModuleDefinition {
@@ -176,6 +184,7 @@ final class KeyboardDockView: ExpoView {
   }
 
   private func contentGrew(from old: CGSize?) {
+    dockSay("content old=\(String(format: "%.2f", old?.height ?? -1)) new=\(String(format: "%.2f", roomed?.contentSize.height ?? -1)) offset=\(String(format: "%.2f", roomed?.contentOffset.y ?? -1))")
     guard let scroller = roomed, let old, !scroller.isTracking, !scroller.isDecelerating else { return }
     guard scroller.contentSize.height - old.height >= overlapStep else { return }
     let wasEnd = old.height - scroller.bounds.height + scroller.contentInset.bottom
@@ -196,7 +205,8 @@ final class KeyboardDockView: ExpoView {
     barMoves?.invalidate()
     barMoves = nil
     watchedBar = bar
-    barMoves = bar?.observe(\.bounds, options: [.new]) { [weak self] _, _ in
+    barMoves = bar?.observe(\.bounds, options: [.new]) { [weak self] seen, _ in
+      dockSay("bar h=\(String(format: "%.2f", seen.bounds.height))")
       MainActor.assumeIsolated { self?.roomScroll() }
     }
   }
@@ -211,6 +221,7 @@ final class KeyboardDockView: ExpoView {
     let reading = scroller.isTracking || scroller.isDecelerating
     let atEnd = !reading && scroller.contentOffset.y >= endOffset(of: scroller) - endReach
     inset.bottom = room
+    dockSay("inset room=\(String(format: "%.2f", room)) atEnd=\(atEnd)")
     scroller.contentInset = inset
     var indicator = scroller.verticalScrollIndicatorInsets
     indicator.bottom = room
