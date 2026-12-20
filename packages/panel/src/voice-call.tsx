@@ -1,3 +1,4 @@
+import { callRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -269,11 +270,13 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
             answer.failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING
               ? VOICE_CALL_FAILURE.OPENAI_KEY_MISSING
               : VOICE_CALL_FAILURE.NOT_STARTED,
+          words: callRefusalWords(answer),
         };
       },
       now: () => Date.now(),
       onChange: setCall,
-      onFailure: (failure, cause) => toastCallFailure(VOICE_CALL_NOTE[failure], cause),
+      onFailure: (failure, cause, words) =>
+        toastCallFailure(words ?? VOICE_CALL_NOTE[failure], cause),
     }),
   );
 

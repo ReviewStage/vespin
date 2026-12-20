@@ -1,4 +1,5 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { callRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE, TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { type CallAgentLine, callAgentLine } from "@repo/features/call-agent-line";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -222,14 +223,15 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
             answer.failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING
               ? VOICE_CALL_FAILURE.OPENAI_KEY_MISSING
               : VOICE_CALL_FAILURE.NOT_STARTED,
+          words: callRefusalWords(answer),
         };
       },
       now: () => Date.now(),
       onChange: setCall,
-      onFailure: (failure, cause) => {
+      onFailure: (failure, cause, words) => {
         console.warn(`The voice call stopped short: ${failure}`, cause);
         buzz(BUZZ.ERROR);
-        alertFailure({ message: VOICE_CALL_NOTE[failure] });
+        alertFailure({ message: words ?? VOICE_CALL_NOTE[failure] });
       },
     }),
   );

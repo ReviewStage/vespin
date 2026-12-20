@@ -15,6 +15,10 @@ const LIVE_EVENT = {
 
 type LiveClientEvent = (typeof LIVE_EVENT)["MUTE" | "UNMUTE" | "CLOSE"];
 
+export const VOICE_CALL_CONNECT = {
+  STARTED_WITHIN_MS: 20_000,
+} as const;
+
 export const VOICE_CALL_FAILURE = {
   MICROPHONE_DENIED: "microphone-denied",
   MICROPHONE_FAILED: "microphone-failed",
@@ -72,6 +76,7 @@ type VoiceCallOpened =
       readonly failure:
         | typeof VOICE_CALL_FAILURE.OPENAI_KEY_MISSING
         | typeof VOICE_CALL_FAILURE.NOT_STARTED;
+      readonly words?: string | undefined;
     };
 
 export interface VoiceCallSessionSeams {
@@ -82,7 +87,7 @@ export interface VoiceCallSessionSeams {
   }) => Promise<VoiceCallOpened>;
   readonly now: () => number;
   readonly onChange: (call: VoiceCallState | undefined) => void;
-  readonly onFailure: (failure: VoiceCallFailure, cause: unknown) => void;
+  readonly onFailure: (failure: VoiceCallFailure, cause: unknown, words?: string) => void;
 }
 
 export interface VoiceCallSession {
@@ -172,10 +177,17 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     change(undefined);
   };
 
-  const fail = (asked: number, failure: VoiceCallFailure, cause: unknown) => {
+  const fail = (asked: number, failure: VoiceCallFailure, cause: unknown, words?: string) => {
     if (generation !== asked) return;
     drop(asked);
-    seams.onFailure(failure, cause);
+    seams.onFailure(failure, cause, words);
+  };
+
+  const failUnstarted = (asked: number, cause: string) => {
+    if (generation !== asked || call?.stage !== VOICE_CALL_STAGE.CONNECTING) return false;
+    fail(asked, VOICE_CALL_FAILURE.NOT_STARTED, cause);
+
+    return true;
   };
 
   const releaseAbandoned = (held: Attempt) => {
@@ -189,7 +201,9 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
       if (type === LIVE_EVENT.CLOSED) {
         releaseAbandoned(held);
 
-        return drop(held.asked);
+        if (!failUnstarted(held.asked, "closed")) drop(held.asked);
+
+        return;
       }
 
       if (type !== LIVE_EVENT.STARTED || generation !== held.asked || call === undefined) return;
@@ -208,7 +222,8 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     },
     onChannelClosed: () => {
       held.made?.release();
-      drop(held.asked);
+
+      if (!failUnstarted(held.asked, "closed")) drop(held.asked);
     },
     onFailed: () => {
       releaseAbandoned(held);
@@ -257,10 +272,11 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     if ("failure" in answer) {
       releaseAbandoned(held);
 
-      return fail(held.asked, answer.failure, answer.failure);
+      return fail(held.asked, answer.failure, answer.failure, answer.words);
     }
 
     if (generation === held.asked && call !== undefined) change({ ...call, callId: answer.callId });
+    setTimeout(() => failUnstarted(held.asked, "unstarted"), VOICE_CALL_CONNECT.STARTED_WITHIN_MS);
     await made.answer(answer.sdp);
   };
 
