@@ -747,7 +747,6 @@ export interface SendingMessage {
   readonly sentAt: number;
   readonly steers: boolean;
   readonly rewinds?: string;
-  readonly restoresFiles?: boolean;
   readonly taskId?: string;
   readonly sentBy?: string;
   readonly comment?: MessageComment;

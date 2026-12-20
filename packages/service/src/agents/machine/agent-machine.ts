@@ -6,7 +6,6 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import type { StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
-import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
 import type { RecordingMark } from "@repo/features/recording-wire";
 import type { CommandExit, SandboxError, SandboxFile } from "@repo/sandbox";
 import type { SandboxProviderKey } from "@repo/wire";
@@ -107,15 +106,6 @@ export interface RunnerCredential {
   readonly variable: string;
   readonly value: Redacted.Redacted<string>;
 }
-
-export const RESTORE_OUTCOME = {
-  RESTORED: "restored",
-  MISSING: "missing",
-  FAILED: "failed",
-  UNSUPPORTED: "unsupported",
-} as const;
-
-export type RestoreOutcome = (typeof RESTORE_OUTCOME)[keyof typeof RESTORE_OUTCOME];
 
 export const CHECKOUT_DIFF_OUTCOME = {
   DIFFED: "diffed",
@@ -273,10 +263,6 @@ export interface AgentMachineService {
     text: string,
   ) => Effect.Effect<void, SandboxError | LaunchRefused>;
   readonly wrote: (handle: RunnerHandle, text: string) => Effect.Effect<boolean, SandboxError>;
-  readonly restoreCheckout: (
-    session: string,
-    snapshot: CheckoutRestoreSnapshot,
-  ) => Effect.Effect<RestoreOutcome, SandboxError | LaunchRefused, DatabaseServices | AgentSandbox>;
   readonly diffCheckout: (
     session: string,
     range: CheckoutDiffRange,

@@ -37,8 +37,6 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
       bySession(session, (machine) => machine.readFile(session, path, bound)),
     checkoutPath: (session) => bySession(session, (machine) => machine.checkoutPath(session)),
     writeFile: (session, file) => bySession(session, (machine) => machine.writeFile(session, file)),
-    restoreCheckout: (session, snapshot) =>
-      bySession(session, (machine) => machine.restoreCheckout(session, snapshot)),
     diffCheckout: (session, range) =>
       bySession(session, (machine) => machine.diffCheckout(session, range)),
     phoneVideo: (session, path) =>

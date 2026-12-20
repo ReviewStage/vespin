@@ -3043,8 +3043,6 @@ function AgentTabView({
 
   const going = useKept(composer.going, sameSet);
 
-  const restores = useAppStateSlice(selectExperiment(EXPERIMENT.REWIND_FILES)) === true;
-
   const turnChanges = useAppStateSlice(selectExperiment(EXPERIMENT.TURN_CHANGES)) === true;
 
   const turnLines = useMemo(
@@ -3053,17 +3051,13 @@ function AgentTabView({
   );
 
   const points = useKept(
-    useMemo(
-      () => rewindPoints(kept, pending, readerId, going, restores),
-      [kept, pending, readerId, going, restores],
-    ),
+    useMemo(() => rewindPoints(kept, pending, readerId, going), [kept, pending, readerId, going]),
     (a, b) =>
       sameSet(a.editable, b.editable) &&
       sameEntries(a.revertsAt, b.revertsAt) &&
       sameSet(a.followed, b.followed) &&
       sameEntries(a.revertTakes, b.revertTakes) &&
-      sameEntries(a.editTakes, b.editTakes) &&
-      sameSet(a.restorable, b.restorable),
+      sameEntries(a.editTakes, b.editTakes),
   );
 
   const editorNow = { agentId: agent.id, keywords, skills };

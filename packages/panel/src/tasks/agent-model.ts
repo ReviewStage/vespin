@@ -698,7 +698,6 @@ export interface SentLine {
   readonly state: SentLineState;
   readonly rewinds?: string | undefined;
   readonly rewound?: boolean | undefined;
-  readonly restoresFiles?: boolean | undefined;
   readonly comment?: MessageComment | undefined;
   readonly clearsDraft?: ComposerDraftClear | undefined;
 }

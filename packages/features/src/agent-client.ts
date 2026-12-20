@@ -1744,18 +1744,11 @@ export class HostedAgentClient {
   rewind(
     agentId: string,
     messageId: string,
-    restoreFiles = false,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
     return hostedCall(
       this.#hosted.agents.rewind,
-      {
-        params: { id: agentId },
-        body: { messageId, ...(restoreFiles ? { restoreFiles: true } : undefined) },
-      },
-      {
-        as: AGENT_REWIND_RENAMES,
-        deadline: restoreFiles ? HOSTED_DEADLINE.REWIND_FILES : HOSTED_DEADLINE.STEER,
-      },
+      { params: { id: agentId }, body: { messageId } },
+      { as: AGENT_REWIND_RENAMES, deadline: HOSTED_DEADLINE.STEER },
     );
   }
 

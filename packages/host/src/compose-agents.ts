@@ -1909,8 +1909,7 @@ function composed(
   const outboxSends: OutboxSends = {
     queue: (agentId, change) => asked(client.changeQueue(agentId, change)),
     message: (agentId, request) => asked(client.message(agentId, request)),
-    rewind: (agentId, messageId, restoreFiles) =>
-      asked(client.rewind(agentId, messageId, restoreFiles)),
+    rewind: (agentId, messageId) => asked(client.rewind(agentId, messageId)),
   };
 
   const queued = queues.queue(outboxSends);

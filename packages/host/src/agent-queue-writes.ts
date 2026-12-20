@@ -272,7 +272,6 @@ function sendingOf({
     sentAt,
     steers: steers === true,
     ...(rewinds === undefined ? undefined : { rewinds: rewinds.messageId }),
-    ...(rewinds?.restoreFiles === true ? { restoresFiles: true } : undefined),
     ...(taskId === undefined ? undefined : { taskId }),
     ...(sentBy === undefined ? undefined : { sentBy }),
     ...(comment === undefined ? undefined : { comment }),
@@ -350,11 +349,7 @@ export interface OutboxSends {
     agentId: string,
     request: AgentMessageRequest,
   ) => Effect.Effect<AgentMessageAnswerView>;
-  readonly rewind: (
-    agentId: string,
-    messageId: string,
-    restoreFiles: boolean,
-  ) => Effect.Effect<AgentAgentAnswer>;
+  readonly rewind: (agentId: string, messageId: string) => Effect.Effect<AgentAgentAnswer>;
 }
 
 export interface AgentQueues {
@@ -422,7 +417,6 @@ function keptOf(
     sentAt: message.sentAt,
     steers: message.steers,
     ...(message.rewinds === undefined ? undefined : { rewinds: message.rewinds }),
-    ...(message.restoresFiles === undefined ? undefined : { restoresFiles: message.restoresFiles }),
     ...(message.taskId === undefined ? undefined : { taskId: message.taskId }),
     ...(message.comment === undefined ? undefined : { comment: message.comment }),
     ...(message.clearsDraft === undefined ? undefined : { clearsDraft: message.clearsDraft }),
@@ -742,11 +736,7 @@ export function agentQueues(
             }
 
             if (rewinds !== undefined) {
-              const rewound = yield* sends.rewind(
-                agentId,
-                rewinds.messageId,
-                rewinds.restoreFiles === true,
-              );
+              const rewound = yield* sends.rewind(agentId, rewinds.messageId);
 
               if ("failure" in rewound) {
                 yield* refusedChanged(sender, agentId, (was) => [
@@ -832,9 +822,9 @@ export function agentQueues(
         kind: AGENT_OUTBOX,
         keys: ({ agentId }) => [agentId],
         change: ({ agentId }) => ({ agentId, step: unchanged }),
-        send: ({ agentId, messageId, restoreFiles }) =>
+        send: ({ agentId, messageId }) =>
           Effect.map(
-            sends.rewind(agentId, messageId, restoreFiles === true),
+            sends.rewind(agentId, messageId),
             (answer): Written<OutboxChange, AgentAgentAnswer> | Refused<AgentAgentAnswer> =>
               "failure" in answer
                 ? { refused: answer }

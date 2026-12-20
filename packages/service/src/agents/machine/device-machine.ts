@@ -20,7 +20,6 @@ import { hostRemoved } from "@repo/database/models/host-store";
 import { sealMacLaunchSecrets } from "@repo/database/models/provider-key-seal";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
-import { CHECKOUT_RESTORE_EXIT } from "@repo/features/checkout-restore";
 import {
   DEVICE_AGENT_BOUNDS,
   DEVICE_AGENT_LINE_KIND,
@@ -36,7 +35,6 @@ import {
   deviceAgentLaunchPayloadSchema,
   deviceAgentLaunchSecretsSchema,
   deviceAgentLayoutIn,
-  deviceAgentRestorePayloadSchema,
   deviceAgentsFolder,
 } from "@repo/features/device-agent-wire";
 import {
@@ -77,7 +75,6 @@ import {
   type MachinePlace,
   type MachineRunning,
   type OpenedPlace,
-  RESTORE_OUTCOME,
   RUNNER_RECORD,
   type RunnerHandle,
   type RunnerLaunch,
@@ -90,9 +87,6 @@ const MAC_MACHINE = {
   ANSWER_WAIT: Duration.seconds(30),
   POLL: Duration.millis(250),
   EXIT_WAIT: Duration.seconds(2),
-  RESTORE_WAIT: Duration.millis(
-    DEVICE_AGENT_BOUNDS.RESTORE_MS + DEVICE_AGENT_BOUNDS.RESTORE_CLAIM_MS,
-  ),
   DIFF_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS),
   UPLOAD_WAIT: Duration.seconds(SANDBOX_UPLOAD_SECONDS + 10),
   FETCH_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.FETCH_WAIT_MS + 10_000),
@@ -119,7 +113,6 @@ const nameOfAgent = Brand.nominal<MachineName>();
 
 const encodeFilesPayload = Schema.encodeSync(deviceAgentFilesPayloadSchema);
 const encodeLaunchPayload = Schema.encodeSync(deviceAgentLaunchPayloadSchema);
-const encodeRestorePayload = Schema.encodeSync(deviceAgentRestorePayloadSchema);
 const encodeSecrets = Schema.encodeSync(Schema.fromJsonString(deviceAgentLaunchSecretsSchema));
 
 function macFolders(
@@ -341,9 +334,6 @@ function deviceMachineOver(
       : Effect.map(stored(deviceLayout(pin.userId, pin.deviceId)), (standing) =>
           Option.exists(standing, (device) => device.capabilities.includes(capability)),
         );
-
-  const restoresCheckout = (pin: DeviceAgentPin) =>
-    registered(pin, DEVICE_CAPABILITY.RESTORE_CHECKOUT);
 
   const signsInOwnGithub = (pin: DeviceAgentPin) =>
     registered(pin, DEVICE_CAPABILITY.GITHUB_SIGN_IN);
@@ -669,44 +659,6 @@ function deviceMachineOver(
         if (exit !== 0 && exit !== COMMAND_GONE) return yield* unavailable();
 
         return path;
-      }),
-
-    restoreCheckout: (session, snapshot) =>
-      Effect.gen(function* () {
-        const pin = yield* pinOfSession(session);
-
-        if (Option.isNone(pin)) return RESTORE_OUTCOME.MISSING;
-        yield* refuseAway(pin.value);
-
-        if (!(yield* restoresCheckout(pin.value))) return RESTORE_OUTCOME.UNSUPPORTED;
-        const id = randomUUID();
-        yield* queued(pin.value, {
-          id,
-          kind: DEVICE_AGENT_LINE_KIND.RESTORE,
-          payload: encodeRestorePayload(snapshot),
-        });
-
-        const settled = yield* heldUntil(
-          exitOfLine(pin.value, id),
-          (exit) => exit !== null,
-          deviceTopics(pin.value.userId),
-          MAC_MACHINE.POLL,
-          MAC_MACHINE.RESTORE_WAIT,
-        ).pipe(
-          Effect.ensuring(
-            Effect.ignore(stored(withdrawUnclaimedDeviceAgentLine(pin.value.userId, id))),
-          ),
-        );
-
-        const exit = Option.match(settled, { onNone: () => null, onSome: ({ read }) => read });
-
-        if (exit === 0) return RESTORE_OUTCOME.RESTORED;
-
-        if (exit === CHECKOUT_RESTORE_EXIT.MISSING) return RESTORE_OUTCOME.MISSING;
-
-        if (exit === COMMAND_GONE) return RESTORE_OUTCOME.UNSUPPORTED;
-
-        return RESTORE_OUTCOME.FAILED;
       }),
 
     diffCheckout: (session, range) =>

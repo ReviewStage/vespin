@@ -1,4 +1,3 @@
-import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
 import { MESSAGE_ROLE } from "@repo/wire";
 import {
   and,
@@ -591,19 +590,6 @@ export function readRewoundRevision(
   return Effect.map(findRewoundRevision(target), (row) =>
     Option.getOrUndefined(
       Option.flatMap(row, ({ rewoundRevision }) => Option.fromNullishOr(rewoundRevision)),
-    ),
-  );
-}
-
-export function readRewindSnapshot(
-  target: ConversationTarget,
-  messageId: string,
-): Effect.Effect<Option.Option<CheckoutRestoreSnapshot>, StoreFailure, DatabaseServices> {
-  return Effect.map(findLineSnapshot({ ...target, messageId }), (found) =>
-    Option.flatMap(found, (row) =>
-      row.commit === null
-        ? Option.none()
-        : Option.some({ commit: row.commit, head: row.head, branch: row.branch }),
     ),
   );
 }

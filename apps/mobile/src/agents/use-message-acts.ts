@@ -260,10 +260,7 @@ export function useMessageActs(input: {
     ],
   );
 
-  const ask = revertAsk(
-    asked === undefined ? undefined : points.revertTakes.get(asked.reply),
-    false,
-  );
+  const ask = revertAsk(asked === undefined ? undefined : points.revertTakes.get(asked.reply));
 
   const stands = asked !== undefined && points.revertsAt.get(asked.reply) === asked.line;
 

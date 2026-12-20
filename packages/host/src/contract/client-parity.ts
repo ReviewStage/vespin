@@ -737,11 +737,6 @@ const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.SANDBOX_INSTABOX]: EVERYWHERE,
   [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: EVERYWHERE,
   ...bySyncSwitch(() => EVERYWHERE),
-  [EXPERIMENT.REWIND_FILES]: panel(
-    byDesign(
-      "iOS rewinds the conversation alone; putting the agent's files back is the desktop's and the web's",
-    ),
-  ),
 } as const satisfies Record<Experiment, ClientParityRow>;
 
 export function iosExperimentGap(experiment: Experiment): ClientGap | undefined {

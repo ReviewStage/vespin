@@ -1,21 +1,16 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { accountExperimentOn } from "@repo/database/models/account-store";
 import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
 import { cancelAgentWakeup } from "@repo/database/models/agent-wakeups";
 import {
   REWIND_REFUSAL,
   readRewindable,
-  readRewindSnapshot,
   rewindConversation,
 } from "@repo/database/models/conversation-rewind";
 import { standsBeforeSwitch } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
-import type { ConversationTarget } from "@repo/database/models/writer";
 import { LOCAL_AGENT_REFUSAL } from "@repo/features/agent-wire";
-import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { EXPERIMENT } from "@repo/settings";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -25,8 +20,7 @@ import {
   hostedStoreOrUnavailable,
   localAgentRefused,
 } from "../../http/http-effect.js";
-import { LaunchRefused, RESTORE_OUTCOME } from "../machine/agent-machine.js";
-import { deploymentLifecycle } from "../machine/agent-machines.js";
+import { LaunchRefused } from "../machine/agent-machine.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import { harnessOf } from "./native-runtime.js";
 import { runnerHalted } from "./runtime-sessions.js";
@@ -55,17 +49,6 @@ const stoppedForRewind = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 });
 
-const restorePointOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  target: ConversationTarget,
-  messageId: string,
-): Effect.fn.Return<CheckoutRestoreSnapshot, HostedRefusal, DatabaseServices> {
-  const snapshot = yield* hostedStoreOrUnavailable(readRewindSnapshot(target, messageId));
-
-  if (Option.isNone(snapshot)) return yield* Effect.fail(HOSTED_REFUSAL.CHECKOUT_SNAPSHOT_MISSING);
-
-  return snapshot.value;
-});
-
 export function refusedByMachine(cause: unknown): HostedRefusal {
   if (cause instanceof LaunchRefused && cause.deviceRemoved === true) return HOST_REMOVED_REFUSAL;
 
@@ -75,34 +58,6 @@ export function refusedByMachine(cause: unknown): HostedRefusal {
 
   return HOSTED_REFUSAL.UNAVAILABLE;
 }
-
-const restoredForRewind = /* @__PURE__ */ Effect.fnUntraced(function* (
-  target: ConversationTarget,
-  snapshot: CheckoutRestoreSnapshot,
-): Effect.fn.Return<
-  void,
-  HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | SandboxRegistry | AgentSandbox
-> {
-  const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
-
-  if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.CHECKOUT_SNAPSHOT_MISSING);
-  const machines = yield* deploymentLifecycle;
-
-  const outcome = yield* machines
-    .restoreCheckout(sessionId, snapshot)
-    .pipe(Effect.mapError(refusedByMachine));
-
-  if (outcome === RESTORE_OUTCOME.MISSING) {
-    return yield* Effect.fail(HOSTED_REFUSAL.CHECKOUT_SNAPSHOT_MISSING);
-  }
-
-  if (outcome === RESTORE_OUTCOME.UNSUPPORTED) {
-    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  }
-
-  if (outcome === RESTORE_OUTCOME.FAILED) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-});
 
 export const rewoundAgent = /* @__PURE__ */ Effect.fn("web/rewoundAgent")(function* (
   account: string,
@@ -120,12 +75,7 @@ export const rewoundAgent = /* @__PURE__ */ Effect.fn("web/rewoundAgent")(functi
 
   if (calls.length > 0) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
-  if (
-    restoreFiles &&
-    !(yield* hostedStoreOrUnavailable(accountExperimentOn(account, EXPERIMENT.REWIND_FILES)))
-  ) {
-    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  }
+  if (restoreFiles) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   const rewindable = yield* hostedStoreOrUnavailable(readRewindable(target, messageId));
@@ -138,10 +88,7 @@ export const rewoundAgent = /* @__PURE__ */ Effect.fn("web/rewoundAgent")(functi
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  const snapshot = restoreFiles ? yield* restorePointOf(target, messageId) : undefined;
   yield* stoppedForRewind(agent);
-
-  if (snapshot !== undefined) yield* restoredForRewind(target, snapshot);
   const cut = yield* hostedStoreOrUnavailable(rewindConversation(target, messageId));
 
   if (Result.isFailure(cut)) return yield* Effect.fail(REFUSAL_OF_REWIND[cut.failure]);
