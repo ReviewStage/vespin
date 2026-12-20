@@ -115,6 +115,30 @@ describe("demoChiefChat", () => {
     );
   });
 
+  test("keeps a picture the visitor sent to a Manager on their message", () => {
+    const docsManager = { id: "agent-docs", name: "Docs manager" };
+
+    demoChatSent(
+      {
+        agentId: docsManager.id,
+        clientKey: "visitor-7",
+        text: "Here is the screenshot",
+        attachments: [{ name: "invite-flow.png", mediaType: "image/png", data: "iVBORw0KGgo=" }],
+      },
+      SENT_AT,
+    );
+
+    const [mine] = demoManagerChat(STORY, docsManager, { messages: [] }).messages;
+
+    expect(mine?.attachments).toEqual([
+      {
+        name: "invite-flow.png",
+        mediaType: "image/png",
+        url: "data:image/png;base64,iVBORw0KGgo=",
+      },
+    ]);
+  });
+
   test("keeps a reaction, a pin, and an edit on the demo's own messages", () => {
     demoChatSent({ agentId: "agent-chief", clientKey: "visitor-6", text: "Merge it" }, SENT_AT);
     demoReacted("agent-chief", { messageId: "demo-welcome", kind: "thumbsup", reacted: true });
