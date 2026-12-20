@@ -9,7 +9,13 @@ import {
   type Virtualizer,
 } from "@tanstack/react-virtual";
 import { Predicate } from "effect";
-import { AnimatePresence, type HTMLMotionProps, type MotionStyle, m } from "motion/react";
+import {
+  AnimatePresence,
+  type HTMLMotionProps,
+  type MotionStyle,
+  m,
+  useIsPresent,
+} from "motion/react";
 import {
   type ComponentPropsWithRef,
   type CSSProperties,
@@ -342,10 +348,19 @@ export function PlacedItem({
 }: Omit<ComponentPropsWithRef<"li">, MotionClash> & {
   motion: VirtualRowPlace["motion"];
 }): React.JSX.Element {
+  const present = useIsPresent();
+
   if (motion === undefined) return <li {...item} style={style} />;
 
-  // SAFETY: a placed row's style holds lengths and custom properties, which MotionStyle reads alike.
-  return <m.li {...item} {...motion} style={style as MotionStyle} />;
+  return (
+    <m.li
+      {...item}
+      {...motion}
+      inert={!present || item.inert}
+      // SAFETY: a placed row's style holds lengths and custom properties, which MotionStyle reads alike.
+      style={style as MotionStyle}
+    />
+  );
 }
 
 type DrawRow = (index: number, place: VirtualRowPlace) => ReactNode;

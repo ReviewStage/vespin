@@ -711,10 +711,16 @@ function SidebarColumn({
 
   const demo = useAppStateSlice(selectDemoRun) === true;
   const folds = useFoldedGroups(sidebar.staged, demo ? chief?.id : undefined);
-  const settled = useRef({ folds, inSight: overlay.inSight });
-  const still = settled.current.folds !== folds || settled.current.inSight !== overlay.inSight;
+  const workspaceId = tasks.workspace?.id;
+  const settled = useRef({ folds, inSight: overlay.inSight, workspaceId });
+
+  const still =
+    settled.current.folds !== folds ||
+    settled.current.inSight !== overlay.inSight ||
+    settled.current.workspaceId !== workspaceId;
+
   useEffect(() => {
-    settled.current = { folds, inSight: overlay.inSight };
+    settled.current = { folds, inSight: overlay.inSight, workspaceId };
   });
   const newSectionButton = useRef<HTMLButtonElement | null>(null);
   const edge = useSidebarEdge(sidebar, sidebar.onToggle);
@@ -957,7 +963,6 @@ function SidebarColumn({
                 <MotionConfig reducedMotion="user" transition={still ? STILL : GLIDE}>
                   <LayoutGroup>
                     <div
-                      key={tasks.workspace?.id}
                       {...roving}
                       ref={bodyRef}
                       className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
