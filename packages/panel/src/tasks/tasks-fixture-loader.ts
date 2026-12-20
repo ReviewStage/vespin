@@ -332,6 +332,28 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
 
       if (
         staged !== undefined &&
+        (kind === ACT_KIND.AGENTS_STOP || kind === ACT_KIND.AGENTS_MESSAGE) &&
+        run.profile === RUN_PROFILE.DEMO
+      ) {
+        fixtureMoved();
+      }
+
+      if (
+        staged !== undefined &&
+        kind === ACT_KIND.AGENTS_MESSAGE &&
+        run.profile === RUN_PROFILE.DEMO
+      ) {
+        // SAFETY: the kind is the message's, so its payload is the message's.
+        const { clientKey } = payload as PortActPayload<typeof ACT_KIND.AGENTS_MESSAGE>;
+
+        setTimeout(() => {
+          inbox.demoWorkerReplyLands(clientKey);
+          fixtureMoved();
+        }, inbox.DEMO_REPLY_AFTER_MS);
+      }
+
+      if (
+        staged !== undefined &&
         kind === ACT_KIND.AGENTS_CHAT_SEND &&
         run.profile === RUN_PROFILE.DEMO
       ) {
@@ -384,7 +406,9 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     fixtureTasksView: (run) => {
       const view = fixture.fixtureTasksView(run);
 
-      return run.profile === RUN_PROFILE.DEMO ? inbox.demoPersona(view) : view;
+      if (run.profile !== RUN_PROFILE.DEMO || view === undefined) return view;
+
+      return inbox.demoPersona(inbox.demoWorkersTasksView(view));
     },
     fixtureActAnswer: (run, kind, payload) =>
       run.profile === RUN_PROFILE.DEMO

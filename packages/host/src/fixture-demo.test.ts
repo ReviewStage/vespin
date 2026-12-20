@@ -1,3 +1,4 @@
+import { AGENT_STATUS } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { describe, expect, test } from "vitest";
 import {
@@ -11,6 +12,12 @@ import {
   demoReplyLands,
 } from "./fixture-demo.js";
 import { demoPersona, demoPersonaBack } from "./fixture-demo-persona.js";
+import {
+  demoWorkerReplyLands,
+  demoWorkerSent,
+  demoWorkerStopped,
+  demoWorkerTranscript,
+} from "./fixture-demo-workers.js";
 import {
   FIXTURE_PULL_REQUEST,
   fixtureChanges,
@@ -207,5 +214,27 @@ describe("demoPersona", () => {
       owner: "ada",
       text: "Thanks Daniel",
     });
+  });
+});
+
+describe("demoWorkerTranscript", () => {
+  test("answers a follow-up sent right after a stop, in the same millisecond", () => {
+    demoWorkerStopped("agent-worker", SENT_AT);
+    demoWorkerSent({ agentId: "agent-worker", clientKey: "after-stop", text: "Go on." }, SENT_AT);
+    demoWorkerReplyLands("after-stop");
+
+    const rows = demoWorkerTranscript(
+      "agent-worker",
+      {
+        messages: [],
+        cursor: "0:0",
+        pages: 1,
+        word: { status: AGENT_STATUS.RUNNING, title: "Worker", caughtUp: true },
+      },
+      STORY.person,
+    );
+
+    expect(rows.messages.map((line) => line.id)).toEqual(["after-stop", "after-stop-reply"]);
+    expect(rows.word?.status).toBe(AGENT_STATUS.COMPLETED);
   });
 });
