@@ -16,7 +16,7 @@ import {
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { Effect, type Redacted, Result } from "effect";
 import {
-  bearerMatchesSecret,
+  cronCallRefusal,
   errorResponse,
   HOSTED_API_ERROR,
   HOSTED_HTTP_STATUS,
@@ -84,20 +84,9 @@ export const handleProviderKeyRewrap = /* @__PURE__ */ Effect.fn("web/handleProv
   ): Effect.fn.Return<Response, unknown, DatabaseServices> {
     const { request } = options;
 
-    if (request.method !== "POST") {
-      return errorResponse(
-        HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED,
-        HOSTED_API_ERROR.METHOD_NOT_ALLOWED,
-      );
-    }
+    const refused = cronCallRefusal(request, "POST", options.cronSecret);
 
-    if (options.cronSecret === undefined) {
-      return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
-    }
-
-    if (!bearerMatchesSecret(request, options.cronSecret)) {
-      return errorResponse(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN);
-    }
+    if (refused !== undefined) return refused;
 
     const ring = options.keys === undefined ? undefined : parseKeyRing(options.keys);
 

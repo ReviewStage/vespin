@@ -3,6 +3,7 @@ import {
   type LinkDestination,
   type NumberedAddress,
   openableLinkOf,
+  pageOfPlace,
   pageOnAgentTask,
   type ReadLink,
   taskNumberOf,
@@ -167,10 +168,11 @@ function pageBeside(at: LinkDestination, here: PagesHere): Route {
 
 const PAGE_BESIDE: Readonly<Partial<Record<LinkDestinationName, PagePlaceBeside>>> = {
   PAGE: pageBeside,
-  COMMENT: (at, here) =>
-    at.kind !== LINK_DESTINATION.COMMENT || at.pageId === undefined
-      ? NOTHING
-      : pageBeside({ kind: LINK_DESTINATION.PAGE, taskId: at.taskId, pageId: at.pageId }, here),
+  COMMENT: (at, here) => {
+    const page = at.kind === LINK_DESTINATION.COMMENT ? pageOfPlace(at) : undefined;
+
+    return page === undefined ? NOTHING : pageBeside(page, here);
+  },
 };
 
 function routedPlaceOf(address: Address): LinkDestination | undefined {
@@ -222,7 +224,6 @@ export function openPullRequestsHere(
   openFile?: (path: string, lines: MentionLines | undefined, repository: string) => void,
 ): OpenAddressHere {
   return (address) => {
-    if (address.href === undefined) return false;
     const routed = besidePages(address, here);
 
     if (routed.kind !== ROUTE.BESIDE) return false;

@@ -1,6 +1,6 @@
 ---
 title: "Tasks"
-description: "A task's Overview, description, sub-tasks, agents, pages, and each agent's browser and desktop"
+description: "Start work, follow its agents, and drive their browser and desktop"
 ---
 
 A task is one piece of work, from the request that starts it to its merged pull requests. It holds the work's agents and their pull requests, its sub-tasks, its pages, and its Inbox threads.
@@ -9,7 +9,7 @@ To start one, ask your Chief of Staff or another [Manager](/managers). It create
 
 ## The Overview
 
-Click the task's name at the top to open its **Overview**: status, priority, assignee, sub-tasks, agents, and pages.
+Click the task's name at the top to open its **Overview**: its description, status, priority, assignee, sub-tasks, agents, and pages.
 
 <Frame>
   <img src="/images/tasks-overview.png" alt="A task's Overview: Teammate invitations with its status, priority, and assignee, five sub-tasks two of them done, two agents, the start of the description, and its sections listed beside it" />
@@ -17,17 +17,15 @@ Click the task's name at the top to open its **Overview**: status, priority, ass
 
 ## Description
 
-The **Overview** opens with the task's description. You and the task's agents keep it up to date as the work moves.
+An agent you start on a task gets its description as the prompt, unless you write your own. You and the task's agents edit it as the work moves.
 
 Select text and press <kbd>⇧⌘M</kbd> to **Comment** on it. A comment goes to the agents already in its thread and to any agent you `@`-mention.
 
-**Version history** (<kbd>⌥⇧⌘H</kbd>) lists every saved version and who wrote it. **Restore this version** brings an older one back.
-
-An agent you start on a task gets its description as the prompt, unless you write your own instead. For every key, see [Keyboard shortcuts](/shortcuts).
+**Version history** (<kbd>⌥⇧⌘H</kbd>) lists every saved version and who wrote it. **Restore this version** brings an older one back. For every key, see [Keyboard shortcuts](/shortcuts).
 
 ## Sub-tasks and relations
 
-A sub-task is a full task that works in its parent's repository. A task can also be blocked by another task. Blocks are advisory: agents on a blocked task can still start.
+A sub-task is a full task that works in its parent's repository. A task can be blocked by another, but agents on a blocked task can still start.
 
 ## Agents
 
@@ -39,7 +37,7 @@ An agent can show you an interactive page, such as a chart, a table, or a mockup
 
 ## The agent's browser {#the-agents-browser}
 
-Each cloud agent has its own Chromium browser in its sandbox. It uses it to check pages it built or to reach sites you sign in to. Open its tabs from **+** in the task's side panel. Tabs the agent opens stay out of your panel until you open them.
+Each cloud agent has a Chromium browser in its sandbox, to check pages it built or reach sites you sign in to. Open its tabs from **+** in the task's side panel. Tabs the agent opens stay out of your panel until you open them.
 
 <Frame>
   <img src="/images/tasks-browser.png" alt="An agent's Browser tab beside its conversation: Relay's accept page live, the bar beneath it saying You're in control with Hand back, and the agent asking you to sign in for it" />
@@ -53,6 +51,6 @@ Screenshots and recordings the agent takes appear in its conversation, which eve
 
 ## The agent's desktop {#the-agents-desktop}
 
-Each cloud agent also has a Linux desktop in its sandbox. It uses it to test apps a browser can't reach, such as an Electron app it built. Open it as **Desktop** from **+** in the task's side panel.
+Each cloud agent also has a Linux desktop in its sandbox, to test apps a browser can't reach, such as an Electron app. Open it as **Desktop** from **+** in the task's side panel.
 
 Click **Take control** to use it yourself, and open a terminal or a browser from the taskbar. While you're in control, the agent can't click or type on the desktop. It gets control back when you click **Hand back**, or 60 seconds after your last input. Only one member can be in control at a time.

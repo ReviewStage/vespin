@@ -422,7 +422,7 @@ test("filters Overview, caption, and Breakdown by provider and resets empty filt
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("10K");
-    expect(container.textContent).toContain("· OpenAI");
+    expect(container.querySelector('button[aria-label="Provider: OpenAI"]')).not.toBeNull();
     expect(container.textContent).toContain("· all providers");
     expect(container.textContent).toContain("GPT 6 Astra");
     expect(container.textContent).not.toContain("Opus 5.5");
@@ -537,7 +537,9 @@ test("shows Est. API value in Overview, Daily usage toggle, and Breakdown rows",
   await vi.waitFor(() => {
     expect(container.textContent).toContain("Est. API value");
     expect(container.textContent).toContain("~$1.20");
-    expect(container.textContent).toContain("Public API list rates · not billed by Vespin");
+    expect(
+      container.querySelector('[title="Public API list rates · not billed by Vespin"]'),
+    ).not.toBeNull();
     expect(container.textContent).toContain("Daily usage");
     expect(container.textContent).toContain("Breakdown");
     expect(container.textContent).toContain("10 turns · 50% cached");
@@ -551,12 +553,6 @@ test("shows Est. API value in Overview, Daily usage toggle, and Breakdown rows",
 
   expect(apiValueToggle).toBeDefined();
   act(() => apiValueToggle?.click());
-
-  await vi.waitFor(() => {
-    expect(container.textContent).toContain(
-      "Estimated API list-price value allocated by daily tokens (UTC) · not billed by Vespin.",
-    );
-  });
 
   const memberTab = Array.from(container.querySelectorAll("button")).find(
     (button) => button.textContent === "Member",
@@ -778,7 +774,6 @@ test("shows Cloud sandbox hours in Overview and Sandbox hrs in Daily usage, resp
   await vi.waitFor(() => {
     expect(container.textContent).toContain("Cloud sandbox hours");
     expect(container.textContent).toContain("5 h");
-    expect(container.textContent).toContain("Settings › Billing");
     expect(
       container.querySelector('[title="Billed at cost in Settings › Billing"]'),
     ).not.toBeNull();
@@ -790,10 +785,6 @@ test("shows Cloud sandbox hours in Overview and Sandbox hrs in Daily usage, resp
 
   expect(sandboxToggle).toBeDefined();
   act(() => sandboxToggle?.click());
-
-  await vi.waitFor(() => {
-    expect(container.textContent).toContain("Cloud sandbox compute hours by source per day (UTC).");
-  });
 
   const picker = container.querySelector<HTMLButtonElement>(
     'button[aria-label="Person: All members"]',

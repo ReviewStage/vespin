@@ -6,7 +6,6 @@ import {
   BUTTON_VARIANT,
   ButtonLink,
   type ButtonVariant,
-  DownloadIcon,
   IconButtonLink,
   MARK_PROVIDER,
   ProductMark,
@@ -113,7 +112,7 @@ export function SiteDownload({
     <ButtonLink
       variant={variant}
       href={DESKTOP_DOWNLOAD_URL}
-      endIcon={<DownloadIcon />}
+      icon={<ProviderMark provider={MARK_PROVIDER.APPLE} />}
       onClick={() => captureSiteEvent(SITE_EVENT.DOWNLOAD_PRESS)}
     >
       Download for Mac

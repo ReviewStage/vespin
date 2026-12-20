@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { askHeadWords, askSummaryWords, stepsDoneWords } from "./inbox-ask-words.js";
+import {
+  askHeadWords,
+  askSummaryWords,
+  stepsDoneWords,
+  stepsTallyWords,
+} from "./inbox-ask-words.js";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_FIELD } from "./inbox-wire.js";
 
 describe("askSummaryWords", () => {
@@ -19,6 +24,14 @@ describe("stepsDoneWords", () => {
     expect(stepsDoneWords([2, 0, 2], 3)).toBe("2 of 3 done");
     expect(stepsDoneWords([0, 1, 2, 3], 3)).toBe("3 of 3 done");
     expect(stepsDoneWords(new Set([1]), 3)).toBe("1 of 3 done");
+  });
+});
+
+describe("stepsTallyWords", () => {
+  it("tallies an answered to-do as ticked over total, never None or All", () => {
+    expect(stepsTallyWords([], 3)).toBe("0/3 done");
+    expect(stepsTallyWords([2, 0, 2], 3)).toBe("2/3 done");
+    expect(stepsTallyWords([0, 1, 2, 3], 3)).toBe("3/3 done");
   });
 });
 

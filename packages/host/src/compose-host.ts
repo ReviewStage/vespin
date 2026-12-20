@@ -76,6 +76,7 @@ import {
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
+import type { PlatformError } from "effect/PlatformError";
 import type { ChildProcessSpawner } from "effect/process";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
@@ -118,6 +119,7 @@ import {
 } from "./effect/seams.js";
 import { FirstDrawn } from "./first-drawn.js";
 import { firstOpenedWarmed } from "./first-opened.js";
+import { fixtureInboxStore } from "./fixture-inbox-stored.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import {
@@ -246,7 +248,7 @@ function machineCommandsDevice(
 ): MachineCommandsDevice {
   const stored = Effect.map(Effect.orDie(settings.store.snapshot()), (snapshot) => snapshot.stored);
 
-  const written = (write: Effect.Effect<SettingsUpdateResult, unknown>) =>
+  const written = (write: Effect.Effect<SettingsUpdateResult, PlatformError>) =>
     Effect.map(
       settings.settingsWrite(
         () => write,
@@ -1386,6 +1388,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
       inboxRows: inboxRowsSource(pool, keptWords),
+      ...(kernel.runMode.requiresAccount
+        ? undefined
+        : { fixtureInbox: fixtureInboxStore(pool, keptWords) }),
       armed: Effect.gen(function* () {
         if (account.capabilitiesActive()) yield* openCapabilities;
         yield* Effect.forkScoped(account.session.refreshOnce());

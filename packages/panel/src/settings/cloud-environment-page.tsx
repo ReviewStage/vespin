@@ -1,9 +1,17 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, readFailedWords } from "@repo/features/words";
+import {
+  isRepositorySubPage,
+  type RepositorySubPage,
+  type SettingsSubPage,
+} from "@repo/settings/settings-views";
 import { SettingsRowsSkeleton, SettingsSection } from "@repo/ui";
 import { Fragment } from "react";
-import type { SettingsSearchInput } from "../settings-search.js";
-import { CloudSetupSections, SetUpWithAgentButton } from "./cloud-setup-sections.js";
+import {
+  CloudRepositoryPage,
+  CloudSetupSections,
+  SetUpWithAgentButton,
+} from "./cloud-setup-sections.js";
 import {
   EnvironmentVariablesSection,
   VARIABLE_ROW_SKELETON,
@@ -15,12 +23,14 @@ import type { WorkspaceSettingsControl } from "./workspace-page.js";
 
 export function CloudEnvironmentPage({
   control,
-  view,
   readerId,
+  sub,
+  onSubChange,
 }: {
   control: WorkspaceSettingsControl | undefined;
-  view: SettingsSearchInput | undefined;
   readerId: string | undefined;
+  sub?: SettingsSubPage | undefined;
+  onSubChange?: ((sub: SettingsSubPage | undefined) => void) | undefined;
 }): React.JSX.Element | null {
   if (control === undefined) return null;
   const workspace = shownWorkspace(control);
@@ -43,12 +53,25 @@ export function CloudEnvironmentPage({
     );
   }
 
+  if (sub !== undefined && isRepositorySubPage(sub)) {
+    return (
+      <Fragment key={workspace.id}>
+        <CloudRepositoryPage key={sub.toLowerCase()} workspace={workspace} repository={sub} />
+      </Fragment>
+    );
+  }
+
+  const openRepository =
+    onSubChange === undefined
+      ? undefined
+      : (repository: RepositorySubPage) => onSubChange(repository);
+
   return (
     <Fragment key={workspace.id}>
       <SetUpWithAgentButton workspace={workspace} />
       <SandboxSizeSection workspace={workspace} />
       <EnvironmentVariablesSection workspace={workspace} readerId={readerId} />
-      <CloudSetupSections workspace={workspace} view={view} />
+      <CloudSetupSections workspace={workspace} onOpenRepository={openRepository} />
     </Fragment>
   );
 }

@@ -90,7 +90,21 @@ function attachmentOf(
   );
 }
 
-function pictureOf(userId: string, home: CommentThreadHome, id: string, room: number) {
+const PICTURE_NAME = "picture";
+
+function pictureLabel(threads: readonly DescriptionCommentThread[], id: string): string {
+  const named = threads.find((thread) => thread.media?.id === id && thread.quote !== "");
+
+  return named?.quote ?? PICTURE_NAME;
+}
+
+function pictureOf(
+  userId: string,
+  home: CommentThreadHome,
+  id: string,
+  label: string,
+  room: number,
+) {
   return Effect.gen(function* () {
     const found = yield* readCommentedPicture(userId, id, home.workspaceId);
 
@@ -104,7 +118,7 @@ function pictureOf(userId: string, home: CommentThreadHome, id: string, room: nu
       return Option.none<AgentAttachment>();
     }
 
-    return yield* handedFile(found.value.name ?? `media ${id}`, mediaType, found.value.body);
+    return yield* handedFile(found.value.name ?? label, mediaType, found.value.body);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(Option.none<AgentAttachment>())),
@@ -120,7 +134,9 @@ export const memberCommentFiles = /* @__PURE__ */ Effect.fnUntraced(function* (
   const named = threads.flatMap((thread) => heldFilesOf(thread, userId));
 
   const wanted = [
-    ...pictured.map((id) => (room: number) => pictureOf(userId, home, id, room)),
+    ...pictured.map(
+      (id) => (room: number) => pictureOf(userId, home, id, pictureLabel(threads, id), room),
+    ),
     ...named.map((file) => (room: number) => attachmentOf(userId, home, file, room)),
   ];
 

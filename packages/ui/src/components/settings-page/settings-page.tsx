@@ -1,4 +1,5 @@
-import { type ReactNode, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { said } from "../../said.js";
 import { KEPT_SCROLL, usePlaceKept } from "../../scroll-kept.js";
 import { type PageScroll, PageScrollContext } from "../page-frame/page-scroll.js";
@@ -20,6 +21,14 @@ export const SETTINGS_PAGE_WIDTH = {
 } as const;
 
 export type SettingsPageWidth = (typeof SETTINGS_PAGE_WIDTH)[keyof typeof SETTINGS_PAGE_WIDTH];
+
+const SettingsPageActionSlot = createContext<HTMLElement | null>(null);
+
+export function SettingsPageAction({ children }: { children: ReactNode }): React.ReactNode {
+  const slot = use(SettingsPageActionSlot);
+
+  return slot === null ? null : createPortal(children, slot);
+}
 
 export function SettingsPageColumn({
   title,
@@ -47,6 +56,7 @@ export function SettingsPageColumn({
   children: ReactNode;
 }): React.JSX.Element {
   const own = useRef<HTMLDivElement>(null);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const page = scroller ?? own;
   const sections = useRef<HTMLDivElement>(null);
   const [scroll] = useState((): PageScroll => ({ scroller: page, shiftedBy: sections }));
@@ -68,11 +78,17 @@ export function SettingsPageColumn({
         }
       >
         {titled ? (
-          said(description) ? (
-            <div className="ui-settings-page-head mb-ui-24">
-              <Text tone={TEXT_TONE.MUTED}>{description}</Text>
-            </div>
-          ) : null
+          <>
+            {said(description) ? (
+              <div className="ui-settings-page-head mb-ui-24">
+                <Text tone={TEXT_TONE.MUTED}>{description}</Text>
+              </div>
+            ) : null}
+            <div
+              ref={setSlot}
+              className="ui-settings-page-actions mb-ui-24 flex flex-wrap items-center gap-control-gap empty:hidden"
+            />
+          </>
         ) : (
           <div
             ref={head}
@@ -87,6 +103,7 @@ export function SettingsPageColumn({
               titleId={titleId}
               description={description}
               actions={actions}
+              actionsSlot={setSlot}
               end={PAGE_HEADER_END.WORDS}
               look={
                 look === SETTINGS_PAGE_LOOK.DIALOG ? PAGE_HEADER_LOOK.DIALOG : PAGE_HEADER_LOOK.PAGE
@@ -98,7 +115,9 @@ export function SettingsPageColumn({
           ref={sections}
           className="ui-settings-page-sections flex min-w-0 flex-col gap-page-section-gap"
         >
-          <PageScrollContext value={scroll}>{children}</PageScrollContext>
+          <PageScrollContext value={scroll}>
+            <SettingsPageActionSlot value={slot}>{children}</SettingsPageActionSlot>
+          </PageScrollContext>
         </div>
       </div>
     </div>

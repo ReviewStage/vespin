@@ -8,8 +8,6 @@ import type {
   TasksWorkspaceSentryAnswer,
   TasksWorkspaceSentryDisconnectParams,
   TasksWorkspaceSlackBotAnswer,
-  TasksWorkspaceSlackBotChannelParams,
-  TasksWorkspaceSlackBotRepositoryParams,
 } from "@repo/features/tasks-view";
 import {
   type IntegrationsConfigured,
@@ -50,9 +48,7 @@ const LINEAR_ORGANIZATION = fieldKind((row: LinearOrganizationLiveRow) => row.or
 
 const SENTRY_INSTALLATION = fieldKind((row: SentryInstallationLiveRow) => row.installationId);
 
-interface SlackBotRow extends SlackInstallationLiveRow {
-  readonly channelRepositories: Readonly<Record<string, string>>;
-}
+type SlackBotRow = SlackInstallationLiveRow;
 
 const SLACK_BOT = fieldKind((row: SlackBotRow) => row.workspaceId);
 
@@ -66,7 +62,6 @@ export interface WorkspaceIntegrationsDependencies {
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly pool: EntityPool;
-  readonly slackMoved: (workspaceId: string) => Effect.Effect<void>;
   readonly tell: (held: AppWorkspaceIntegrations) => void;
   readonly held?: HeldKeptStore | undefined;
   readonly reachesWorkspace: (workspaceId: string) => boolean;
@@ -80,8 +75,6 @@ const keptWorkspaceIntegrationsSchema = Schema.Struct({
   slack: Schema.Struct({
     configured: Schema.Boolean,
     team: Schema.optionalKey(Schema.Struct({ id: Schema.String, name: Schema.String })),
-    defaultRepository: Schema.optionalKey(Schema.String),
-    channelRepositories: Schema.Record(Schema.String, Schema.String),
   }),
 });
 
@@ -96,7 +89,7 @@ function configuredOf(read: IntegrationsConfigured): IntegrationsConfigured {
 function keptWorkspaceIntegrations(store: HeldKeptStore): HeldKept<string, WorkspaceIntegrations> {
   return keptHeld(store, {
     read: "workspaceIntegrations",
-    version: 2,
+    version: 4,
     entries: KEPT_WORKSPACES,
     keyOf: (workspaceId: string) => workspaceId,
     schema: keptWorkspaceIntegrationsSchema,
@@ -110,15 +103,7 @@ export interface HeldWorkspaceIntegrations extends HeldSlice<string> {
 }
 
 function slackBotRowOf(rows: WorkspaceIntegrationsLiveRows): readonly SlackBotRow[] {
-  const [installation] = rows.slackInstallation;
-
-  if (installation === undefined) return [];
-
-  const channelRepositories = Object.fromEntries(
-    rows.slackChannelRepositories.map((channel) => [channel.channelId, channel.repository]),
-  );
-
-  return [{ ...installation, channelRepositories }];
+  return rows.slackInstallation.slice(0, 1);
 }
 
 function integrationsOf(
@@ -134,12 +119,6 @@ function integrationsOf(
     linearOrganizations: confirmed ? linear.synced() : linear.rows(),
     sentryInstallations: confirmed ? sentry.synced() : sentry.rows(),
     slackInstallation: bots,
-    slackChannelRepositories: bots.flatMap((bot) =>
-      Object.entries(bot.channelRepositories).map(([channelId, repository]) => ({
-        channelId,
-        repository,
-      })),
-    ),
   });
 }
 
@@ -173,7 +152,6 @@ function followIntegrations(
       let configured = configuredOf(first.peek());
       let wait: TxWait | undefined;
       let answered = false;
-      let team: string | null | undefined;
       let refused = false;
 
       const drawn: Effect.Effect<void> = Effect.sync(() => {
@@ -224,13 +202,8 @@ function followIntegrations(
             yield* linear.answer(rows.linearOrganizations);
             yield* sentry.answer(rows.sentryInstallations);
             yield* slack.answer(slackBotRowOf(rows));
-            const now = rows.slackInstallation[0]?.teamId ?? null;
-            const moved = team !== undefined && team !== now;
-            team = now;
             answered = true;
             yield* drawn;
-
-            if (moved) yield* dependencies.slackMoved(workspaceId);
           }),
       ).pipe(
         Effect.as(false),
@@ -360,58 +333,5 @@ export function slackBotDisconnect(
     keys: (params) => [params.workspaceId],
     change: () => () => ROW_GONE,
     send: (params) => Effect.map(send(params), slackBotWritten),
-  };
-}
-
-export function slackBotRepository(
-  send: (
-    params: TasksWorkspaceSlackBotRepositoryParams,
-  ) => Effect.Effect<TasksWorkspaceSlackBotAnswer>,
-): WriteDeclaration<
-  SlackBotRow,
-  FieldChange<SlackBotRow>,
-  TasksWorkspaceSlackBotRepositoryParams,
-  TasksWorkspaceSlackBotAnswer
-> {
-  return {
-    kind: SLACK_BOT,
-    keys: (params) => [params.workspaceId],
-    change: (params) => () => ({ defaultRepository: params.repository }),
-    send: (params) => Effect.map(send(params), slackBotWritten),
-  };
-}
-
-export function slackBotChannel(
-  send: (
-    params: TasksWorkspaceSlackBotChannelParams,
-  ) => Effect.Effect<TasksWorkspaceSlackBotAnswer>,
-  answered: (
-    params: TasksWorkspaceSlackBotChannelParams,
-    answer: TasksWorkspaceSlackBotAnswer,
-  ) => Effect.Effect<void>,
-): WriteDeclaration<
-  SlackBotRow,
-  FieldChange<SlackBotRow>,
-  TasksWorkspaceSlackBotChannelParams,
-  TasksWorkspaceSlackBotAnswer
-> {
-  return {
-    kind: SLACK_BOT,
-    keys: (params) => [params.workspaceId],
-    change: (params) => (row) => {
-      const repository = params.member === false ? null : params.repository;
-
-      if (repository === undefined) return {};
-      const { [params.channelId]: _left, ...others } = row.channelRepositories;
-
-      return {
-        channelRepositories:
-          repository === null ? others : { ...others, [params.channelId]: repository },
-      };
-    },
-    send: (params) =>
-      Effect.flatMap(send(params), (answer) =>
-        Effect.as(answered(params, answer), slackBotWritten(answer)),
-      ),
   };
 }

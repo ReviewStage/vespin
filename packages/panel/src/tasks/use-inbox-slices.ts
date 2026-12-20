@@ -1,21 +1,13 @@
-import type { AccountFailedRun } from "@repo/features/account-inbox-wire";
 import type { AppInboxTask, AppInboxTaskHolding } from "@repo/host/app-state";
 
 import { useMemo } from "react";
 import { type TaskListRows, useTaskListRows } from "../task-list-collections.js";
-import {
-  selectFailedRuns,
-  selectInboxTasks,
-  selectInboxWaiting,
-  useAppStateSlice,
-} from "../use-app-state.js";
+import { selectInboxTasks, selectInboxWaiting, useAppStateSlice } from "../use-app-state.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
 const NOTHING_WAITING: readonly AppInboxTask[] = [];
 
 const NO_TASKS_HOLDING: readonly AppInboxTaskHolding[] = [];
-
-const NO_FAILED_RUNS: readonly AccountFailedRun[] = [];
 
 function inWorkspace<Entry extends { readonly taskId: string }>(
   entries: readonly Entry[],
@@ -51,8 +43,4 @@ export function useListedInbox(control: Pick<TasksControl, "workspace">): {
     }),
     [waiting, holdings, rows, workspaceId],
   );
-}
-
-export function useFailedRuns(): readonly AccountFailedRun[] {
-  return useAppStateSlice(selectFailedRuns) ?? NO_FAILED_RUNS;
 }

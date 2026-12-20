@@ -1,5 +1,6 @@
 import { pageFrameUrl } from "@repo/features/page-frame";
 import { ACT_KIND } from "@repo/host/acts";
+import { DROPPED_FILES_GLOBAL, type DroppedFiles } from "@repo/host/dropped-files";
 import { askAct, pressAct, tellAct } from "@repo/panel/act";
 import { appBridge } from "@repo/panel/app-bridge";
 import type { AppPlatform } from "@repo/panel/app-platform";
@@ -10,6 +11,23 @@ const unsaved = { page: false, descriptionWords: false };
 
 const tellUnsavedWork = (): void =>
   tellAct(ACT_KIND.WINDOW_UNSAVED_WORK, { holding: unsaved.page || unsaved.descriptionWords });
+
+function droppedFiles(): DroppedFiles | undefined {
+  const preloadWindow: Window & { readonly [DROPPED_FILES_GLOBAL]?: DroppedFiles } = window;
+
+  return preloadWindow[DROPPED_FILES_GLOBAL];
+}
+
+async function readDroppedFile(file: File): Promise<File | undefined> {
+  const bytes = await droppedFiles()?.read(file);
+
+  if (bytes === undefined) return undefined;
+
+  return new File([new Uint8Array(bytes)], file.name, {
+    type: file.type,
+    lastModified: file.lastModified,
+  });
+}
 
 export const DESKTOP_PLATFORM: AppPlatform = {
   copyText: (words) => askAct(ACT_KIND.WINDOW_COPY_TEXT, { words }),
@@ -33,6 +51,7 @@ export const DESKTOP_PLATFORM: AppPlatform = {
   adminDashboard: () => ({ open: () => pressAct(ACT_KIND.ADMIN_OPEN) }),
   openBrowserLive: openBrowserLiveOverPort,
   applySessionReplay,
+  readDroppedFile,
   unsavedWork: (ask) => {
     unsaved.page = ask !== undefined;
     tellUnsavedWork();

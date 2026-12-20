@@ -65,6 +65,7 @@ export {
 export {
   GITHUB_WAKE,
   GITHUB_WAKE_LIST,
+  GITHUB_WAKES_LABEL,
   type GitHubWake,
   githubWakesOffFrom,
   githubWakesOffWith,
@@ -140,6 +141,7 @@ export {
   SETTINGS_RESET_SCOPE,
   type SettingSection,
   type SettingSideEffectId,
+  type SettingSwitch,
   type SettingsPage,
   type SettingTier,
 } from "./schema.js";

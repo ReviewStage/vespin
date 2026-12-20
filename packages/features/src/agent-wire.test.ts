@@ -11,8 +11,6 @@ import {
   agentMessagesAnswerSchema,
   applyMessagesPage,
   base64Bytes,
-  DEVICE_STANDING,
-  deviceStanding,
 } from "./agent-wire.js";
 
 function message(id: string, text: string): AgentTranscriptMessage {
@@ -75,27 +73,6 @@ test("a page naming a failure this build does not know decodes, the failure read
   });
 
   assert.equal(page.failureReason, AGENT_FAILURE.OTHER);
-});
-
-test("a device reads as there until it has missed four beats, as offline only once a read that landed lately found it so, and as unknown where the read failed or is late", () => {
-  assert.deepEqual(
-    [
-      deviceStanding({ sinceBeatMs: 50_000, sinceReadMs: 5_000 }, false),
-      deviceStanding({ sinceBeatMs: 66_000, sinceReadMs: 5_000 }, false),
-      deviceStanding({ sinceBeatMs: 66_000, sinceReadMs: 5_000 }, true),
-      deviceStanding({ sinceBeatMs: 50_000 + 31_000, sinceReadMs: 31_000 }, false),
-      deviceStanding({ sinceBeatMs: 50_000 + 600_000, sinceReadMs: 600_000 }, false),
-      deviceStanding({ sinceBeatMs: 66_000 + 40_000, sinceReadMs: 40_000 }, false),
-    ],
-    [
-      DEVICE_STANDING.ONLINE,
-      DEVICE_STANDING.OFFLINE,
-      DEVICE_STANDING.UNKNOWN,
-      DEVICE_STANDING.UNKNOWN,
-      DEVICE_STANDING.UNKNOWN,
-      DEVICE_STANDING.UNKNOWN,
-    ],
-  );
 });
 
 const GIF_HEAD = [

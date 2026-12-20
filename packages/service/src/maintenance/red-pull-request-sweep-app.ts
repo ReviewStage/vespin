@@ -30,6 +30,7 @@ import {
   redPullRequestsText,
 } from "../github/red-pull-requests.js";
 import type { WebRoutes } from "../route.js";
+import { sweptConflictingPullRequests } from "./conflicting-pull-request-sweep.js";
 import {
   MAINTENANCE_RED_PULL_REQUESTS_PATH,
   RED_PULL_REQUEST_SWEEP,
@@ -218,7 +219,21 @@ const sweptRedPullRequests = /* @__PURE__ */ Effect.fn("web/sweptRedPullRequests
     `red pull requests: ${candidates.length} read, ${pullRequestsTold} told to ${batches.length} Managers`,
   );
 
-  return { read: candidates.length, managers: batches.length, told: pullRequestsTold };
+  const conflicting = yield* sweptConflictingPullRequests().pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`conflicting pull requests were not swept: ${failureKind(failure)}`),
+        undefined,
+      ),
+    ),
+  );
+
+  return {
+    read: candidates.length,
+    managers: batches.length,
+    told: pullRequestsTold,
+    ...(conflicting === undefined ? undefined : { conflicting }),
+  };
 });
 
 export function redPullRequestSweepApp(): WebRoutes<

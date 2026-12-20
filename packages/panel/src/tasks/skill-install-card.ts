@@ -7,17 +7,12 @@ import {
 } from "@repo/features/installed-skill-wire";
 import { type SkillInstall, skillInstallOf } from "@repo/features/skill-install";
 import type { SkillOption } from "@repo/features/skill-mention";
-import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
+import { TASK_SKILL_SOURCE_OF_SCOPE } from "@repo/features/task-wire";
 
 const SCOPE_WORDS = {
   [INSTALLED_SKILL_SCOPE.PERSONAL]: "For you",
   [INSTALLED_SKILL_SCOPE.WORKSPACE]: "For everyone in the workspace",
 } as const satisfies Record<InstalledSkillScope, string>;
-
-const SOURCE_OF_SCOPE = {
-  [INSTALLED_SKILL_SCOPE.PERSONAL]: TASK_SKILL_SOURCE.PERSONAL,
-  [INSTALLED_SKILL_SCOPE.WORKSPACE]: TASK_SKILL_SOURCE.WORKSPACE,
-} as const satisfies Record<InstalledSkillScope, SkillOption["source"]>;
 
 const LEAD_VERB = { OPEN: "Install", DONE: "Installed" } as const;
 
@@ -108,7 +103,7 @@ export function installedSkillChips(
           : {
               name: installed.name,
               description: installed.description,
-              source: SOURCE_OF_SCOPE[installed.scope],
+              source: TASK_SKILL_SOURCE_OF_SCOPE[installed.scope],
             },
     };
   });

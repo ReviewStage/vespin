@@ -1682,8 +1682,10 @@ it.effect(
             { agentId, change: { change: QUEUE_CHANGE.RESUME } },
           ],
           [MEMBER_MCP_TOOL.STOP_AGENT, { agentId }],
-          [MEMBER_MCP_TOOL.ARCHIVE_AGENT, { agentId, reason: "Planted." }],
-          [MEMBER_MCP_TOOL.UNARCHIVE_AGENT, { agentId }],
+          [MEMBER_MCP_TOOL.UPDATE_AGENT, { agentId, archived: true, reason: "Planted." }],
+          [MEMBER_MCP_TOOL.UPDATE_AGENT, { agentId, archived: false }],
+          [AGENT_TOOL.ARCHIVE_AGENT, { agentId, reason: "Planted." }],
+          [AGENT_TOOL.UNARCHIVE_AGENT, { agentId }],
           [MEMBER_MCP_TOOL.WAKE_AGENT, { agentId }],
           [MEMBER_MCP_TOOL.LIST_AGENT_PORTS, { agentId }],
           [MEMBER_MCP_TOOL.SHARE_AGENT_PORT, { agentId, port: 3000 }],
@@ -2584,5 +2586,231 @@ it.effect(
         outcome: AGENT_WAIT_OUTCOME.ENDED,
         latest: "Said: Seated them by the window.",
       });
+    }),
+);
+
+const RELAY_FILE = "export const seats = 3;\nexport const sent = 0;";
+
+const STRANGER_FILE = "export const strangerSecret = 1;";
+
+function repositoryFiles(sent: { readonly url: string }): Response | undefined {
+  const path = new URL(sent.url).pathname;
+  const [, owner, name, ...rest] = path.split("/").slice(1);
+  const at = rest.join("/");
+  const text = owner === "acme" && name === "relay" ? RELAY_FILE : STRANGER_FILE;
+
+  if (at === "git/ref/heads%2Fmain") {
+    return Response.json({ object: { type: "commit", sha: "c".repeat(40) } });
+  }
+
+  if (at.startsWith("git/trees/")) {
+    return Response.json({ tree: [{ path: `${owner}.ts`, type: "blob" }], truncated: false });
+  }
+
+  if (!at.startsWith("contents/")) return undefined;
+
+  return Response.json({
+    type: "file",
+    size: text.length,
+    encoding: "base64",
+    content: Buffer.from(text).toString("base64"),
+  });
+}
+
+it.effect(
+  "read_repository_file and list_repository_folder read a task's repository by taskId and never a stranger's task's, and read_task_file and list_task_folder, unlisted, still read it",
+  () =>
+    Effect.gen(function* () {
+      const github = githubReaching(
+        [RELAY_INSTALLATION, STRANGER_ZEPH_INSTALLATION],
+        undefined,
+        {},
+        repositoryFiles,
+      );
+
+      const { auth, fetch, services } = yield* memberMcpStanding({ github: github.layer });
+      const member = yield* Effect.promise(() => signUp(auth));
+      const stranger = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const installed = (ownerId: string, installation: InstallationFixture) =>
+          Effect.tap(openWorkspace(ownerId), (id) => connectWorkspaceGitHub(id, installation));
+
+        const own = yield* installed(member.userId, RELAY_INSTALLATION);
+        const elsewhere = yield* installed(stranger.userId, STRANGER_ZEPH_INSTALLATION);
+
+        const task = yield* createTask(member.userId, {
+          organizationId: own,
+          name: "Seats",
+          repository: "acme/relay",
+        });
+
+        const strangerTask = yield* createTask(stranger.userId, {
+          organizationId: elsewhere,
+          name: "Ledger",
+          repository: "zeph/ledger",
+        });
+
+        return { own, taskId: task.id, strangerTaskId: strangerTask.id };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return { refused: answer.isError === true, text: answer.content[0].text };
+        });
+
+      const file = { path: "src/invite.ts", ref: "main" };
+      const folder = { path: "src", ref: "main" };
+      const { taskId, strangerTaskId } = rows;
+
+      const read = yield* call(MEMBER_MCP_TOOL.READ_REPOSITORY_FILE, { taskId, ...file });
+      const listed = yield* call(MEMBER_MCP_TOOL.LIST_REPOSITORY_FOLDER, { taskId, ...folder });
+
+      const byRepository = yield* call(MEMBER_MCP_TOOL.READ_REPOSITORY_FILE, {
+        workspace: `workspace-${rows.own}`,
+        repository: "acme/relay",
+        ...file,
+      });
+
+      const both = yield* call(MEMBER_MCP_TOOL.READ_REPOSITORY_FILE, {
+        taskId,
+        repository: "acme/relay",
+        ...file,
+      });
+
+      const strangerRead = yield* call(MEMBER_MCP_TOOL.READ_REPOSITORY_FILE, {
+        taskId: strangerTaskId,
+        ...file,
+      });
+
+      const strangerListed = yield* call(MEMBER_MCP_TOOL.LIST_REPOSITORY_FOLDER, {
+        taskId: strangerTaskId,
+        ...folder,
+      });
+
+      const oldRead = yield* call("read_task_file", { taskId, ...file });
+      const oldListed = yield* call("list_task_folder", { taskId, ...folder });
+
+      const oldStrangerRead = yield* call("read_task_file", {
+        taskId: strangerTaskId,
+        ...file,
+      });
+
+      const { tools } = yield* Effect.promise(() => client.listTools());
+
+      yield* Effect.promise(() => client.close());
+
+      expect(read.refused, read.text).toBe(false);
+      expect(read.text).toContain("export const seats = 3;");
+      expect(listed.refused, listed.text).toBe(false);
+      expect(listed.text).toContain("acme.ts");
+      expect(byRepository.refused, byRepository.text).toBe(false);
+      expect(byRepository.text).toContain("export const seats = 3;");
+      expect(both.refused).toBe(true);
+
+      for (const answer of [strangerRead, strangerListed, oldStrangerRead]) {
+        expect(answer.refused).toBe(true);
+        expect(answer.text).not.toContain("strangerSecret");
+        expect(answer.text).not.toContain("zeph");
+        expect(answer.text).not.toContain(strangerTaskId);
+      }
+
+      expect(oldRead).toEqual(read);
+      expect(oldListed).toEqual(listed);
+
+      expect(tools.map((tool) => tool.name)).not.toContain("read_task_file");
+      expect(tools.map((tool) => tool.name)).not.toContain("list_task_folder");
+    }),
+);
+
+it.effect(
+  "update_agent archives an agent with archived: true and a reason and brings it back with archived: false, each alone, and archive_agent and unarchive_agent, unlisted, still do the same",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const agentId = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+
+        return yield* openTaskAgent(member.userId, workspace, task.id);
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const call = (name: string, args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(await client.callTool({ name, arguments: args }));
+
+          return { refused: answer.isError === true, text: answer.content[0].text };
+        });
+
+      const archivedAt = Effect.map(
+        Effect.provide(readAgent(member.userId, agentId), services),
+        (agent) => Option.getOrThrow(agent).archivedAt,
+      );
+
+      const reason = "Its pull request merged.";
+      const update = MEMBER_MCP_TOOL.UPDATE_AGENT;
+
+      const withTitle = yield* call(update, { agentId, archived: true, reason, title: "Seats" });
+      const reasonless = yield* call(update, { agentId, archived: true });
+      const reasonOnUnarchive = yield* call(update, { agentId, archived: false, reason });
+      const beforeArchive = yield* archivedAt;
+      const archive = yield* call(update, { agentId, archived: true, reason });
+      const whileArchived = yield* archivedAt;
+      const unarchive = yield* call(update, { agentId, archived: false });
+      const afterUnarchive = yield* archivedAt;
+      const oldArchive = yield* call(AGENT_TOOL.ARCHIVE_AGENT, { agentId, reason });
+      const whileOldArchived = yield* archivedAt;
+      const oldUnarchive = yield* call(AGENT_TOOL.UNARCHIVE_AGENT, { agentId });
+      const afterOldUnarchive = yield* archivedAt;
+      const renamed = yield* call(update, { agentId, title: "Seats" });
+      const { tools } = yield* Effect.promise(() => client.listTools());
+
+      yield* Effect.promise(() => client.close());
+
+      expect(tools.map((tool) => tool.name)).not.toContain(AGENT_TOOL.ARCHIVE_AGENT);
+      expect(tools.map((tool) => tool.name)).not.toContain(AGENT_TOOL.UNARCHIVE_AGENT);
+      expect(withTitle.refused).toBe(true);
+      expect(reasonless.refused).toBe(true);
+      expect(reasonOnUnarchive.refused).toBe(true);
+      expect(beforeArchive).toBeNull();
+      expect(archive.refused, archive.text).toBe(false);
+      expect(archive.text).toContain('"archived":true');
+      expect(whileArchived).not.toBeNull();
+      expect(unarchive.refused, unarchive.text).toBe(false);
+      expect(unarchive.text).toContain('"archived":false');
+      expect(afterUnarchive).toBeNull();
+      expect(renamed.refused, renamed.text).toBe(false);
+      expect(renamed.text).toContain('"title":"Seats"');
+
+      expect(oldArchive.refused, oldArchive.text).toBe(false);
+      expect(oldArchive.text).toContain('"archived":true');
+      expect(whileOldArchived).not.toBeNull();
+      expect(oldUnarchive.refused, oldUnarchive.text).toBe(false);
+      expect(oldUnarchive.text).toContain('"archived":false');
+      expect(afterOldUnarchive).toBeNull();
     }),
 );

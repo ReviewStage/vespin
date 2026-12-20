@@ -118,7 +118,7 @@ export const hostVmsReported = (
     const listed = yield* smolvmMachinesListed(socket);
 
     if (machines !== undefined) {
-      yield* Effect.ignore(pruneSmolvmImageSeeds(machines));
+      yield* pruneSmolvmImageSeeds(machines);
     }
 
     const kept = yield* unknownSeenRead(unknownFile, deviceId);

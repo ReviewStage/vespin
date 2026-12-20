@@ -33,6 +33,7 @@ import type { UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
+import { chiefOfStaffRoundsArmed } from "../agents/chief-of-staff-round-clock.js";
 import { markedRunnable, unconnectedProviders } from "../agents/coder-host/agent-runtime-choice.js";
 import { accountModelChoices } from "../agents/coder-host/start.js";
 import { afterResponse } from "../http/after-response.js";
@@ -93,7 +94,9 @@ function snapshotAnswer(
 
   return {
     ...accountPreferencesParts(
-      introsSeen === undefined ? preferences : { ...preferences, introsSeen },
+      introsSeen === undefined
+        ? { ...preferences, inbox: true }
+        : { ...preferences, introsSeen, inbox: true },
     ),
     agent,
     chaptersModel: row?.chaptersModel ?? CHAPTERS_MODEL_DEFAULT,
@@ -414,6 +417,10 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (write.setupFinished === true) {
     yield* afterResponse("Chiefs of Staff at setup's finish", chiefsOfStaffEnsured(userId));
+  }
+
+  if (write.experiments !== undefined) {
+    yield* afterResponse("Chief of Staff rounds", chiefOfStaffRoundsArmed(userId));
   }
 
   if (

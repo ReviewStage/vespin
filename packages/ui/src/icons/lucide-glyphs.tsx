@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  ArrowUpLeft,
   ArrowUpRight,
   AudioLines,
   Bell,
@@ -36,6 +35,7 @@ import {
   Heading3,
   Image,
   Inbox,
+  Info,
   Italic,
   Keyboard,
   Laptop,
@@ -64,7 +64,6 @@ import {
   PenLine,
   PersonStanding,
   Pin,
-  PinOff,
   Play,
   Plug,
   Plus,
@@ -85,7 +84,6 @@ import {
   SquareTerminal,
   Strikethrough,
   Table,
-  TableOfContents,
   TextQuote,
   Trash2,
   Type,
@@ -108,8 +106,6 @@ export const PlugIcon = lucideGlyph(Plug, "settings-icon");
 
 export const PinIcon = lucideGlyph(Pin, "icon-button-glyph");
 
-export const UnpinIcon = lucideGlyph(PinOff, "icon-button-glyph");
-
 export const SidePanelIcon = lucideGlyph(PanelRight, "icon-button-glyph");
 
 export const SidebarIcon = lucideGlyph(PanelLeft, "icon-button-glyph");
@@ -123,6 +119,8 @@ export const MinimizeIcon = lucideGlyph(Minus, "icon-button-glyph");
 export const RetryIcon = lucideGlyph(RotateCw, "icon-button-glyph");
 
 export const AlertIcon = lucideGlyph(CircleAlert, "ui-glyph");
+
+export const InfoIcon = lucideGlyph(Info, "ui-glyph");
 
 export const NotFoundIcon = lucideGlyph(SearchX, "ui-glyph");
 
@@ -182,8 +180,6 @@ export const DividerIcon = lucideGlyph(Minus, "icon-button-glyph");
 
 export const TableIcon = lucideGlyph(Table, "icon-button-glyph");
 
-export const OutlineIcon = lucideGlyph(TableOfContents, "icon-button-glyph");
-
 export const CommentAddIcon = lucideGlyph(MessageSquarePlus, "icon-button-glyph");
 
 export const ShowSecretIcon = lucideGlyph(Eye, "icon-button-glyph");
@@ -239,8 +235,6 @@ export const MicrophoneOffIcon = lucideGlyph(MicOff, "settings-icon");
 export const SpeakerIcon = lucideGlyph(Volume2, "icon-button-glyph");
 
 export const SpeakerOffIcon = lucideGlyph(VolumeOff, "icon-button-glyph");
-
-export const ReturnIcon = lucideGlyph(ArrowUpLeft, "icon-button-glyph");
 
 export const ImageIcon = lucideGlyph(Image, "icon-button-glyph");
 

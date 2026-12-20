@@ -17,7 +17,6 @@ import {
   CLOUD_SETUP_SCRIPT,
   REPOSITORY_SCRIPT_KIND,
 } from "@repo/features/workspace-sandbox-setup-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
@@ -118,11 +117,8 @@ import {
   slackMemberByEmail,
   slackMemberLookup,
   slackMemberOf,
-  slackStartRepositories,
   slackUnresolvedConnections,
   workspaceSlackInstallation,
-  writeSlackChannelRepository,
-  writeSlackDefaultRepository,
 } from "../slack-installation-store.js";
 import { createTask } from "../task-store.js";
 import {
@@ -136,10 +132,6 @@ import {
   removeWorkspaceVariable,
   setWorkspaceVariables,
 } from "../workspace-environment-store.js";
-import {
-  experimentOnInAnyWorkspaceOf,
-  setWorkspaceExperiment,
-} from "../workspace-experiment-store.js";
 import { listScriptRuns, recordScriptRun } from "../workspace-sandbox-script-run-store.js";
 import {
   listRepositorySetups,
@@ -374,42 +366,6 @@ it.layer(getTestDB())(
             yield* set(mine, "KEPT", "kept", AT);
 
             assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine), { KEPT: "kept" });
-          }),
-      );
-    });
-
-    describe("a workspace's experiments", () => {
-      it.effect(
-        "read as on for a member of a workspace that turned one on, and for no one outside it",
-        () =>
-          Effect.gen(function* () {
-            const [ada, bob] = [yield* openAccount, yield* openAccount];
-            const acme = yield* openWorkspace(ada);
-            yield* openWorkspace(bob);
-            const before = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
-            yield* setWorkspaceExperiment({
-              organizationId: acme,
-              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
-              on: true,
-              by: ada,
-            });
-
-            const read = {
-              ada: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES),
-              bob: yield* experimentOnInAnyWorkspaceOf(bob, EXPERIMENT.QUIET_TASK_NUDGES),
-            };
-
-            yield* setWorkspaceExperiment({
-              organizationId: acme,
-              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
-              on: false,
-              by: ada,
-            });
-            const after = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
-
-            assert.equal(before, false);
-            assert.deepEqual(read, { ada: true, bob: false });
-            assert.equal(after, false);
           }),
       );
     });
@@ -976,39 +932,6 @@ it.layer(getTestDB())(
               Option.some({ ...bot, token: "xoxb-ours" }),
             );
             assert.equal(Option.isNone(yield* openSlackBot(ring, theirs)), true);
-          }),
-      );
-
-      it.effect(
-        "a workspace reads only its own Slack repositories, and a channel's cleared one is gone",
-        () =>
-          Effect.gen(function* () {
-            const member = yield* openAccount;
-            const ours = yield* openWorkspace;
-            const theirs = yield* openWorkspace;
-
-            for (const organizationId of [ours, theirs]) {
-              yield* linkSlackInstallation({
-                organizationId,
-                teamId: "T0001",
-                teamName: "Team",
-                userId: member,
-              });
-            }
-
-            yield* writeSlackDefaultRepository(ours, "Acme/Relay");
-            yield* writeSlackChannelRepository(ours, "C0001", "Acme/Api");
-            yield* writeSlackChannelRepository(ours, "C0002", "Acme/Web");
-            yield* writeSlackChannelRepository(ours, "C0002", null);
-
-            assert.deepEqual(yield* slackStartRepositories(ours), {
-              defaultRepository: "Acme/Relay",
-              channels: [{ channelId: "C0001", repository: "Acme/Api" }],
-            });
-            assert.deepEqual(yield* slackStartRepositories(theirs), {
-              defaultRepository: null,
-              channels: [],
-            });
           }),
       );
     });

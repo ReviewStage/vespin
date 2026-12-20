@@ -14,7 +14,11 @@ const TITLE_MODEL_ENVIRONMENT = {
   ANTHROPIC_API_KEY: "TITLE_ANTHROPIC_API_KEY",
 } as const;
 
-const PREVIEW_API_KEY_ENVIRONMENT = {
+const VOICE_ENVIRONMENT = {
+  OPENAI_API_KEY: "VOICE_OPENAI_API_KEY",
+} as const;
+
+export const PREVIEW_API_KEY_ENVIRONMENT = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "PREVIEW_ANTHROPIC_API_KEY",
   [PROVIDER_KEY_PROVIDER.OPENAI]: "PREVIEW_OPENAI_API_KEY",
   [PROVIDER_KEY_PROVIDER.CURSOR]: "PREVIEW_CURSOR_API_KEY",
@@ -33,7 +37,9 @@ export interface HostedEnvironmentValues {
   readonly githubWebhookSecret: Redacted.Redacted | undefined;
   readonly providerKeyEncryptionKeys: Redacted.Redacted | undefined;
   readonly titleAnthropicApiKey: Redacted.Redacted | undefined;
+  readonly voiceOpenAiApiKey: Redacted.Redacted | undefined;
   readonly previewApiKeys: PreviewApiKeys;
+  readonly onPreview: boolean;
 }
 
 export class HostedEnvironment extends Context.Service<
@@ -88,6 +94,7 @@ export const hostedEnvironment = Layer.effect(
       titleAnthropicApiKey: Config.option(
         Config.Redacted(TITLE_MODEL_ENVIRONMENT.ANTHROPIC_API_KEY),
       ),
+      voiceOpenAiApiKey: Config.option(Config.Redacted(VOICE_ENVIRONMENT.OPENAI_API_KEY)),
       deployment: Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
       previewApiKeys: Config.all({
         [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Config.option(
@@ -106,6 +113,7 @@ export const hostedEnvironment = Layer.effect(
     }),
     (read) => {
       const cronSecret = presentSecret(read.cronSecret);
+      const deployment = present(read.deployment);
 
       const values: HostedEnvironmentValues = {
         posthogPersonalApiKey: presentSecret(read.posthogPersonalApiKey),
@@ -117,7 +125,9 @@ export const hostedEnvironment = Layer.effect(
         githubWebhookSecret: presentSecret(read.githubWebhookSecret),
         providerKeyEncryptionKeys: presentSecret(read.providerKeyEncryptionKeys),
         titleAnthropicApiKey: presentSecret(read.titleAnthropicApiKey),
-        previewApiKeys: previewApiKeysOf(present(read.deployment), read.previewApiKeys),
+        voiceOpenAiApiKey: presentSecret(read.voiceOpenAiApiKey),
+        previewApiKeys: previewApiKeysOf(deployment, read.previewApiKeys),
+        onPreview: deployment === DEPLOYMENT_ENVIRONMENT.PREVIEW,
       };
 
       return Effect.succeed(values);

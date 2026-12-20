@@ -1,6 +1,5 @@
 import { type PagePlace, pagePlaceId, pagePlaceSchema } from "@repo/features/page-wire";
 import type { CodeRef } from "@repo/features/task-wire";
-import { CommentsIcon, DocumentIcon } from "@repo/ui";
 import {
   type ChangesStripTab,
   type CloudBrowserStripTab,
@@ -20,7 +19,6 @@ import {
   sameTab,
   stampedViewed,
   storedStripTab,
-  TAB_WORDS,
   type TerminalStripTab,
   type ThreadStripTab,
   type TranscriptStripTab,
@@ -30,7 +28,6 @@ import {
   withoutViewedAt,
 } from "@repo/ui/tab-strip-model";
 import { absurd, Option, Predicate, Schema, SchemaTransformation } from "effect";
-import { InboxIcon } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useWindowStore } from "../window-store.js";
@@ -41,6 +38,7 @@ import {
   withPullRequest,
 } from "./by-pull-request.js";
 import { readSidePanelSession, writeSidePanelSession } from "./side-panel-session.js";
+import { DRAWN_KINDS, drawsChanges, drawsSubagent, RETIRED_KINDS } from "./side-panel-tab-kinds.js";
 import {
   stripTabExpands,
   stripTabKept,
@@ -116,24 +114,7 @@ export const FILE_HISTORY_STEP = {
 
 export type FileHistoryStep = (typeof FILE_HISTORY_STEP)[keyof typeof FILE_HISTORY_STEP];
 
-interface SidePanelTabKind {
-  label: string;
-  icon: React.ComponentType;
-}
-
-export const SIDE_PANEL_TAB_KIND = {
-  [SIDE_PANEL_TAB.DESCRIPTION]: { label: "Description", icon: DocumentIcon },
-  [SIDE_PANEL_TAB.INBOX]: { label: TAB_WORDS.INBOX, icon: InboxIcon },
-  [SIDE_PANEL_TAB.COMMENTS]: { label: "Comments", icon: CommentsIcon },
-} as const satisfies Record<FixedSidePanelTab, SidePanelTabKind>;
-
 const FIXED_TABS: ReadonlySet<StripTab> = new Set(SIDE_PANEL_TABS);
-
-const RETIRED_KINDS: readonly FixedSidePanelTab[] = [SIDE_PANEL_TAB.INBOX, SIDE_PANEL_TAB.COMMENTS];
-
-export const DRAWN_KINDS: readonly FixedSidePanelTab[] = SIDE_PANEL_TABS.filter(
-  (kind) => kind !== SIDE_PANEL_TAB.DESCRIPTION && !RETIRED_KINDS.includes(kind),
-);
 
 function retiredKind(tab: SidePanelTab): boolean {
   return RETIRED_KINDS.some((kind) => kind === tab);
@@ -1015,25 +996,6 @@ function withFileBrowsed(
   const placed = from === undefined ? held : withFileInPlace(held, taskId, from.path, to);
 
   return { ...placed, files, tab: fileTab(to), open: true };
-}
-
-export function drawsSubagent(
-  tab: SubagentStripTab,
-  drawn: Pick<DrawnTabs, "agents" | "subagents">,
-): boolean {
-  if (tab.delegation === undefined) return drawn.subagents.includes(tab.subagent);
-
-  return drawn.agents === undefined || drawn.agents.includes(tab.delegation.agent);
-}
-
-export function drawsChanges(
-  tab: ChangesKindTab,
-  drawn: Pick<DrawnTabs, "taskAgents" | "heldAgents">,
-): boolean {
-  if (tab.kind === STRIP_TAB_KIND.CHANGES) return true;
-  const held = drawn.heldAgents ?? drawn.taskAgents;
-
-  return held === undefined || held.includes(tab.turnChanges);
 }
 
 function drawsTranscript(

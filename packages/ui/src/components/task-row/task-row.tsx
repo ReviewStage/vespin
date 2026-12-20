@@ -34,6 +34,7 @@ import type { ListSelection } from "../selection/list-selection.js";
 import { SelectionRegion } from "../selection/selection-region.js";
 import { Skeleton } from "../skeleton/skeleton.js";
 import {
+  PlacedItem,
   reachInRun,
   VIRTUAL_ROWS_ANCHOR,
   type VirtualRowPlace,
@@ -375,12 +376,16 @@ function RowCells({
 function RowItem({
   edges,
   placed = false,
+  motion,
   ...item
 }: Omit<ComponentPropsWithRef<"li">, "className"> & {
   edges: TaskRowEdges;
   placed?: boolean;
+  motion?: VirtualRowPlace["motion"];
 }): React.JSX.Element {
-  return <li {...item} className={placed ? PLACED_ROW[edges] : ROW[edges]} />;
+  return (
+    <PlacedItem {...item} motion={motion} className={placed ? PLACED_ROW[edges] : ROW[edges]} />
+  );
 }
 
 function rowStyle(depth: number, place: VirtualRowPlace | undefined): CSSProperties | undefined {

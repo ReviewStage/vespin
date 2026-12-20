@@ -24,6 +24,7 @@ export const agentSessionSandboxTable = pgTable(
     snapshotExpiresAt: timestamptz("snapshot_expires_at"),
     readiedRunning: text("readied_running"),
     readiedRunner: text("readied_runner"),
+    checkoutRunning: text("checkout_running"),
     recordedAt: timestamptz("recorded_at").notNull(),
   },
   (table) => [

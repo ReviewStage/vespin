@@ -27,7 +27,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import type { DescriptionSection } from "@repo/features/description-sections";
 import { fileMarkers } from "@repo/features/file-marker";
-import { commentPlace } from "@repo/features/link-grammar";
+import { type CommentHolder, commentPlace, commentSubjectOf } from "@repo/features/link-grammar";
 import type { FrameBox, PagePicked } from "@repo/features/page-pick";
 import { readMarkStay } from "@repo/features/read-mark-stay";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
@@ -635,6 +635,10 @@ function CommentEdited({
   );
 }
 
+function taskHolderOf(taskId: string | undefined): CommentHolder | undefined {
+  return taskId === undefined ? undefined : { taskId };
+}
+
 function CommentEntry({
   thread,
   entry,
@@ -679,12 +683,12 @@ function CommentEntry({
   );
 
   const linkItems = useLinkItems();
-  const linkedTaskId = doors.control.taskId;
+  const { holder = taskHolderOf(doors.control.taskId) } = doors.control;
 
-  const copies =
-    linkedTaskId === undefined
-      ? []
-      : keyedLinks(linkItems(commentPlace(linkedTaskId, thread.id, thread.page?.id)));
+  const linked =
+    holder === undefined ? undefined : commentPlace(holder, thread.id, commentSubjectOf(thread));
+
+  const copies = linked === undefined ? [] : keyedLinks(linkItems(linked));
 
   const mine = writtenByReader(entry, doors.me);
   const shown = first ? ownWordsOf(thread, entry.words ?? "") : (entry.words ?? "");

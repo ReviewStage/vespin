@@ -8,6 +8,7 @@ import {
   LINK_DESTINATION,
   type LinkDestination,
   type NumberedAddress,
+  pageOfPlace,
   type ReadLink,
   taskLinkStep,
   taskNumberOf,
@@ -126,7 +127,8 @@ import {
 import type { SectionReveal } from "./description-body.js";
 import type { RevisionSource } from "./description-history-model.js";
 import type { ItemMessagePlace, MessageReveal } from "./message-links.js";
-import { askPageComment, askPageSection } from "./page-section-ask.js";
+import { askPageComment, askPageSection, askPictureComment } from "./page-section-ask.js";
+import { DRAWN_KINDS } from "./side-panel-tab-kinds.js";
 import {
   stripTabClosesIdle,
   stripTabDrawsAgain,
@@ -149,7 +151,7 @@ import {
   type RepositoryMenuAsk,
   useTaskMenus,
 } from "./task-repository-menus.js";
-import { MAIN_TAB, SIDE_PANEL_TAB } from "./task-tab-model.js";
+import { isOverviewTab, MAIN_TAB, SIDE_PANEL_TAB } from "./task-tab-model.js";
 import { loadedTasksFixture } from "./tasks-fixture-loader.js";
 import type { ThreadAsked, ThreadReveal } from "./thread-reveal.js";
 import { useAgentPullRequestAddress } from "./use-agent-pull-request.js";
@@ -164,13 +166,12 @@ import { useHistoryOpenSpan, useHistoryRows } from "./use-history-rows.js";
 import { useIdleTabs } from "./use-idle-tabs.js";
 import { useInboxWaitingTasks } from "./use-inbox-slices.js";
 import { useInboxTaskAgents } from "./use-inbox-task-agents.js";
-import { isOverviewTab, type MainTab, type MainTabsControl, useMainTabs } from "./use-main-tabs.js";
+import { type MainTab, type MainTabsControl, useMainTabs } from "./use-main-tabs.js";
 import { type NewTask, type NewTaskShown, useNewTask } from "./use-new-task.js";
 import { usePageLines } from "./use-page-lines.js";
 import { usePinWrites } from "./use-pin-writes.js";
 import { usePinnedTabTasks } from "./use-pinned-tab-tasks.js";
 import {
-  DRAWN_KINDS,
   type SidePanelControl,
   type SidePanelTab,
   type TaskHolds,
@@ -189,7 +190,7 @@ export type InboxChoice = (
   readonly opened?: true;
 };
 
-export interface InboxViewControl {
+interface InboxViewControl {
   readonly onClear: () => void;
   readonly single?: boolean;
   readonly onSingle?: (single: boolean) => void;
@@ -236,6 +237,7 @@ type OverviewPlace = Extract<
       | typeof LINK_DESTINATION.TASK
       | typeof LINK_DESTINATION.SECTION
       | typeof LINK_DESTINATION.COMMENT;
+    readonly taskId: string;
   }
 >;
 
@@ -2302,19 +2304,35 @@ export function useTasksTab(input: {
     switch (declared) {
       case LINK_ROUTED_PLACE.COMMENT: {
         if (place.kind !== LINK_DESTINATION.COMMENT) return;
-        const { taskId, pageId, threadId } = place;
+        const { threadId } = place;
+        const page = pageOfPlace(place);
 
-        if (pageId !== undefined) {
-          askPageComment(pageId, threadId);
-          openTaskPage({ kind: LINK_DESTINATION.PAGE, taskId, pageId });
+        if (page !== undefined) {
+          askPageComment(page.pageId, threadId);
+
+          if ("agentId" in page) openAgentsPage(page.agentId, page.pageId, workspace);
+          else openTaskPage(page);
 
           return;
         }
 
+        if ("mediaId" in place) askPictureComment(place.mediaId, threadId);
+
+        if (!("taskId" in place)) {
+          openAgentPlace({ kind: LINK_DESTINATION.AGENT, agentId: place.agentId }, workspace);
+
+          return;
+        }
+
+        const { taskId } = place;
+        const described = !("mediaId" in place);
+
         linkOnTask({ taskId: taskId, column: MAIN_TAB.OVERVIEW }, () => {
           showOverview(place);
+
+          if (!described) return;
           commentAsks.current += 1;
-          setCommentReveal({ taskId, thread: place.threadId, ask: commentAsks.current });
+          setCommentReveal({ taskId, thread: threadId, ask: commentAsks.current });
         });
 
         return;

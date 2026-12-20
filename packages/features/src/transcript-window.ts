@@ -16,7 +16,7 @@ import { withVia, writeViaRowFields } from "./write-via.js";
 
 export const TRANSCRIPT_WINDOW = 100;
 
-const SENDER_NAME = {
+export const SENDER_NAME = {
   APP: PRODUCT_NAME,
   FORMER_MEMBER: "Former member",
 } as const;

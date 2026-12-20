@@ -153,18 +153,25 @@ const servedRequest = /* @__PURE__ */ Effect.fn("web/memberMcpAliasedTool")(func
   const call = Schema.decodeUnknownOption(aliasedCallSchema)(body);
 
   if (Option.isNone(call) || !isRecord(body) || !isRecord(body.params)) return request;
-  const served = ALIASED_MEMBER_MCP_TOOL.get(call.value.params.name);
+  const aliased = ALIASED_MEMBER_MCP_TOOL.get(call.value.params.name);
 
-  if (served === undefined) return request;
+  if (aliased === undefined) return request;
+  const { tool: served } = aliased;
   const headers = new Headers(request.headers);
   headers.delete("content-length");
 
   if (headers.has(MCP_NAME_HEADER)) headers.set(MCP_NAME_HEADER, served);
+  const given = isRecord(body.params.arguments) ? body.params.arguments : {};
+
+  const params =
+    aliased.arguments === undefined
+      ? { ...body.params, name: served }
+      : { ...body.params, name: served, arguments: { ...given, ...aliased.arguments } };
 
   return new Request(request.url, {
     method: request.method,
     headers,
-    body: JSON.stringify({ ...body, params: { ...body.params, name: served } }),
+    body: JSON.stringify({ ...body, params }),
   });
 });
 

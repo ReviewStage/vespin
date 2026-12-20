@@ -25,6 +25,7 @@ import {
   openWorkspace,
   storedAttachmentOf,
 } from "@repo/database/testing";
+import { AGENT_PART } from "@repo/features/agent-parts";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
@@ -36,13 +37,19 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
+import { sentMessageWords } from "@repo/features/transcript-copy";
 import { SandboxRegistry } from "@repo/sandbox";
-import { SANDBOX_PROVIDER, unparsedWire } from "@repo/wire";
+import { MESSAGE_ROLE, SANDBOX_PROVIDER, unparsedWire, valueFromJsonText } from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
-import { askableAgent, commentAskMessage, reviewAskMessage } from "./comment-ask.js";
+import {
+  askableAgent,
+  commentAskMessage,
+  commentLineMetadata,
+  reviewAskMessage,
+} from "./comment-ask.js";
 import { memberCommentFiles } from "./comment-files.js";
 import { COMMENT_TOOL_REFUSAL, runCommentTool } from "./comment-tools.js";
 import { memberCommentAnswer } from "./description-comments-procedures.js";
@@ -109,6 +116,8 @@ const UNREACHED = Layer.mergeAll(
 
 const PICTURE_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
+const PICTURE_NAME = "Logo draft.png";
+
 function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread {
   if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE || !("thread" in outcome.answer)) {
     throw new Error(`no thread: ${JSON.stringify(outcome)}`);
@@ -149,6 +158,7 @@ const openManagerPictureThread = Effect.gen(function* () {
       {
         clientKey: randomUUID(),
         media: { id: picture, region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } },
+        quote: PICTURE_NAME,
         words: "Can we crop the header?",
       },
     ),
@@ -606,11 +616,28 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
 
         expect(files).toEqual([
           {
-            name: `media ${picture}`,
+            name: PICTURE_NAME,
             mediaType: AGENT_ATTACHMENT_TYPE.PNG,
             data: Buffer.from(PICTURE_BYTES).toString("base64"),
           },
         ]);
+
+        const echo = sentMessageWords({
+          id: randomUUID(),
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: AGENT_PART.TEXT, text: "Can we crop the header?" }],
+          metadata: valueFromJsonText(
+            JSON.stringify(
+              commentLineMetadata({
+                threadId: thread.id,
+                mediaId: picture,
+                words: "Can we crop the header?",
+              }),
+            ),
+          ),
+        });
+
+        expect(echo).toBe("Commented on a picture\n\nCan we crop the header?");
 
         const text = commentAskMessage({ thread, sender: "Charles Pan" });
 

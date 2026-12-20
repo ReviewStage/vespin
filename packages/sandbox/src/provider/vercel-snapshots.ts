@@ -1,4 +1,3 @@
-import { cutText } from "@repo/wire";
 import {
   APIError,
   Drive,
@@ -8,6 +7,7 @@ import {
 } from "@vercel/sandbox";
 import { Effect, Layer } from "effect";
 import { errorWords, REFUSAL, sandboxRefusal } from "../refusal.js";
+import { redactedDetail } from "../scrubbed-output.js";
 import {
   VERCEL_SNAPSHOT_STATUS,
   type VercelListedDrive,
@@ -23,14 +23,6 @@ const PAGE = { LIMIT: 50 } as const;
 const ANSWERED_SETTLED: ReadonlySet<number> = new Set([400, 409]);
 
 const SETTLED_SAID = /expired|deleted/iu;
-
-const DETAIL_CHARS = 300;
-
-const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
-
-function said(text: string): string {
-  return cutText(text.replace(TOKEN_LIKE, "[redacted]").replace(/\s+/gu, " ").trim(), DETAIL_CHARS);
-}
 
 function isGoneRefusal(cause: unknown): boolean {
   const { code } = sandboxRefusal(cause);
@@ -49,7 +41,7 @@ function isAlreadyDeleted(cause: unknown): boolean {
 }
 
 function unavailableOf(call: SandboxCall, cause: unknown): SandboxUnavailable {
-  return new SandboxUnavailable({ call, detail: said(errorWords(cause)) });
+  return new SandboxUnavailable({ call, detail: redactedDetail(errorWords(cause)) });
 }
 
 function listSandboxes(

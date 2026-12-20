@@ -127,6 +127,9 @@ import {
   type SlackManagerAppListParams,
   type SlackManagerAppRenameAnswerView,
   type SlackManagerAppRenameParams,
+  type SlackMemberTokenAnswerView,
+  type SlackMemberTokenConnectAnswerView,
+  type SlackMemberTokenParams,
   type SoundAddAnswerView,
   type SoundAddParams,
   type SoundChoiceAnswerView,
@@ -142,6 +145,7 @@ import {
   type VoiceSessionAnswerView,
   type VoiceSessionParams,
 } from "./agent-view.js";
+import type { AgentViewersAnswerView } from "./agent-viewers-view.js";
 import {
   AGENT_LIST_ARCHIVED,
   AGENT_LIST_QUERY,
@@ -310,6 +314,10 @@ import {
   slackManagerAppListRequestSchema,
   slackManagerAppRenameRequestSchema,
 } from "./slack-manager-app-wire.js";
+import {
+  SLACK_MEMBER_TOKEN_QUERY,
+  slackMemberTokenRequestSchema,
+} from "./slack-member-token-wire.js";
 import {
   SOUND_CLIP_QUERY,
   soundAddRequestSchema,
@@ -1024,6 +1032,42 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.slackConfigToken.remove, admitted);
   }
 
+  readSlackMemberToken(
+    params: SlackMemberTokenParams,
+  ): Effect.Effect<SlackMemberTokenAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackMemberTokenRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackMemberToken.read, {
+      [SLACK_MEMBER_TOKEN_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+    });
+  }
+
+  connectSlackMemberToken(
+    params: SlackMemberTokenParams,
+  ): Effect.Effect<SlackMemberTokenConnectAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackMemberTokenRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackMemberToken.connect, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
+  }
+
+  disconnectSlackMemberToken(
+    params: SlackMemberTokenParams,
+  ): Effect.Effect<SlackMemberTokenAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackMemberTokenRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackMemberToken.disconnect, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
+  }
+
   listSlackManagerApps(
     params: SlackManagerAppListParams,
   ): Effect.Effect<SlackManagerAppListAnswerView, never, HttpClient.HttpClient> {
@@ -1597,6 +1641,10 @@ export class HostedAgentClient {
     agentId: string,
   ): Effect.Effect<AgentFollowersAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agentFollowers.list, { id: agentId });
+  }
+
+  viewers(agentId: string): Effect.Effect<AgentViewersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.agentViewers.view, { id: agentId });
   }
 
   follow(

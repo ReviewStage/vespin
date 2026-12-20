@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+
+import type { MemorySummary } from "@repo/features/memory-wire";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { PageScrollContext } from "@repo/ui";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test } from "vitest";
+import { memoriesQuery } from "../live-reads.js";
+import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { MemorySection, WORKSPACE_MEMORY_SCOPE } from "./memory-page.js";
+
+const WORKSPACE: Workspace = {
+  id: "workspace-1",
+  name: "Acme",
+  role: WORKSPACE_ROLE.OWNER,
+  github: null,
+};
+
+const MEMORY_COUNT = 500;
+
+const MEMORIES: readonly MemorySummary[] = Array.from({ length: MEMORY_COUNT }, (_, index) => ({
+  id: `memory-${index}`,
+  text: `Fact **${index}** about the \`build\` and [docs](https://example.com/${index}).`,
+  keptBy: null,
+  forgettable: true,
+  createdAt: 1,
+  updatedAt: 1,
+  source: null,
+  recalls30d: 0,
+  lastRecalledAt: null,
+}));
+
+const roots: Root[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.replaceChildren();
+});
+
+function laidOutScroller(): HTMLElement {
+  const box = document.createElement("div");
+  Object.defineProperty(box, "clientHeight", { get: () => 600 });
+  Object.defineProperty(box, "clientWidth", { get: () => 600 });
+  box.getBoundingClientRect = () => new DOMRect(0, 0, 600, 600);
+  document.body.append(box);
+
+  return box;
+}
+
+function mountMemories(): HTMLElement {
+  const scroller = laidOutScroller();
+  const container = document.createElement("div");
+  scroller.append(container);
+  testQueryClientNow().setQueryData(memoriesQuery(WORKSPACE.id, undefined).queryKey, MEMORIES);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(
+          PageScrollContext,
+          { value: { scroller: { current: scroller }, shiftedBy: { current: null } } },
+          createElement(MemorySection, {
+            signedIn: true,
+            scope: WORKSPACE_MEMORY_SCOPE,
+            workspace: WORKSPACE,
+            readerId: "user-ada",
+            workspacesFailed: false,
+            onRetryWorkspaces: undefined,
+          }),
+        ),
+      ),
+    ),
+  );
+
+  return container;
+}
+
+const rowBoxes = (within: ParentNode) =>
+  within.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+
+function search(page: HTMLElement, words: string): void {
+  const field = page.querySelector<HTMLInputElement>('input[placeholder="Search memories"]');
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  act(() => {
+    setValue?.call(field, words);
+    field?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+test("a long memory list mounts only the rows in view, and search still finds one off screen", () => {
+  const page = mountMemories();
+
+  expect(rowBoxes(page).length).toBeGreaterThan(0);
+  expect(rowBoxes(page).length).toBeLessThan(MEMORY_COUNT / 10);
+  expect(page.textContent).not.toContain("Fact 499 ");
+
+  search(page, "499");
+
+  expect(rowBoxes(page).length).toBe(1);
+  expect(page.textContent).toContain("499");
+});

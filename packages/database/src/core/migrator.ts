@@ -1,12 +1,9 @@
 import { fileURLToPath } from "node:url";
-import type { EffectDrizzleQueryError, MigratorInitError } from "drizzle-orm/effect-core/errors";
-import { migrate } from "drizzle-orm/effect-postgres/migrator";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import { Data, Effect } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { EFFECT_MIGRATION_FOLDERS } from "./effect-migration-folders.js";
-import { Database } from "./query.js";
 
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL("../../migrations", import.meta.url));
 
@@ -34,12 +31,7 @@ class MigrationHistoryUnmapped extends Data.TaggedError("MigrationHistoryUnmappe
   readonly message: string;
 }> {}
 
-export type MigrationError =
-  | MigrationFolderUnreadable
-  | MigrationHistoryUnmapped
-  | MigratorInitError
-  | EffectDrizzleQueryError
-  | SqlError;
+export type MigrationError = MigrationFolderUnreadable | MigrationHistoryUnmapped | SqlError;
 
 interface RecordedRow {
   readonly name: string | null;
@@ -70,6 +62,26 @@ const tableExists = (schema: string | undefined, table: string) =>
 
     return rows.length > 0;
   });
+
+const historyTable = Effect.map(
+  SqlClient.SqlClient,
+  (sql) => sql`${sql(DRIZZLE_MIGRATIONS.SCHEMA)}.${sql(DRIZZLE_MIGRATIONS.TABLE)}`,
+);
+
+const createHistoryTable = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const table = yield* historyTable;
+
+  yield* sql`
+    create table if not exists ${table} (
+      id serial primary key,
+      hash text not null,
+      created_at bigint,
+      name text,
+      applied_at timestamp with time zone default now()
+    )
+  `;
+});
 
 const recordedNames = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -112,17 +124,8 @@ const transferHistory = Effect.fn("web/transferHistory")(
       });
     }
 
-    const table = sql`${sql(DRIZZLE_MIGRATIONS.SCHEMA)}.${sql(DRIZZLE_MIGRATIONS.TABLE)}`;
-    yield* sql`create schema if not exists ${sql(DRIZZLE_MIGRATIONS.SCHEMA)}`;
-    yield* sql`
-      create table ${table} (
-        id serial primary key,
-        hash text not null,
-        created_at bigint,
-        name text,
-        applied_at timestamp with time zone default now()
-      )
-    `;
+    const table = yield* historyTable;
+    yield* createHistoryTable;
     yield* Effect.forEach(
       transfers.flatMap(({ tag, migration }) => (migration ? [{ tag, migration }] : [])),
       ({ tag, migration }) => sql`
@@ -136,23 +139,30 @@ const transferHistory = Effect.fn("web/transferHistory")(
   (transfer) => Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(transfer)),
 );
 
+const applyMigration = Effect.fn("web/applyMigration")(
+  function* (migration: MigrationMeta) {
+    const sql = yield* SqlClient.SqlClient;
+    const table = yield* historyTable;
+
+    yield* sql`select set_config('lock_timeout', ${MIGRATION_LOCK_TIMEOUT}, true)`;
+    yield* Effect.forEach(migration.sql, (statement) => sql.unsafe(statement), { discard: true });
+    yield* sql`
+      insert into ${table} (hash, created_at, name)
+      values (${migration.hash}, ${migration.folderMillis}, ${migration.name})
+    `;
+  },
+  (apply) => Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(apply)),
+);
+
 export const runWebMigrations = /* @__PURE__ */ Effect.fn("web/runWebMigrations")(function* (
   folder: string = MIGRATIONS_FOLDER,
-): Effect.fn.Return<ReadonlyArray<string>, MigrationError, Database | SqlClient.SqlClient> {
+): Effect.fn.Return<ReadonlyArray<string>, MigrationError, SqlClient.SqlClient> {
   const local = yield* readFolder(folder);
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`select set_config('lock_timeout', ${MIGRATION_LOCK_TIMEOUT}, false)`;
   yield* transferHistory(local);
-  const before = yield* recordedNames;
-  const db = yield* Database;
-  yield* migrate(db, {
-    migrationsFolder: folder,
-    migrationsSchema: DRIZZLE_MIGRATIONS.SCHEMA,
-    migrationsTable: DRIZZLE_MIGRATIONS.TABLE,
-  });
-  const after = yield* recordedNames;
+  yield* createHistoryTable;
+  const recorded = yield* recordedNames;
+  const pending = local.filter((migration) => !recorded.has(migration.name));
+  yield* Effect.forEach(pending, applyMigration, { discard: true });
 
-  return local
-    .map((migration) => migration.name)
-    .filter((name) => after.has(name) && !before.has(name));
+  return pending.map((migration) => migration.name);
 });

@@ -173,6 +173,7 @@ import { PagePane } from "../tasks/page-pane.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
 import type { PullRequestMarked } from "../tasks/pull-request-mark.js";
 import { type RunTabLook, useRunTabLooks } from "../tasks/run-action-shells.js";
+import { DRAWN_KINDS, drawsChanges, drawsSubagent } from "../tasks/side-panel-tab-kinds.js";
 import { stripTabTakesFind, stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
 import {
   AgentGlyph,
@@ -207,11 +208,8 @@ import { OnLeavingHere, PullRequestsOnGitHub } from "../tasks/use-open-link.js";
 import { usePageLines, usePageOpenSpan } from "../tasks/use-page-lines.js";
 import {
   type ChangesKindTab,
-  DRAWN_KINDS,
   type DrawnTabs,
-  drawsChanges,
   drawsLocal,
-  drawsSubagent,
   drawsTerminal,
   type FileHistoryStep,
   type FileReadPlace,
@@ -1900,11 +1898,15 @@ function TaskPagePane({
   agents: AgentsControl;
 }): React.JSX.Element {
   const taskId = "taskId" in pane.place ? pane.place.taskId : undefined;
+  const agentId = "agentId" in pane.place ? pane.place.agentId : undefined;
   const pageId = pane.page.id;
+
+  const holder = useMemo(() => (agentId === undefined ? undefined : { agentId }), [agentId]);
 
   const control = useDescriptionComments(
     useMemo(() => (taskId === undefined ? { pageId } : { taskId, pageId }), [taskId, pageId]),
     true,
+    holder,
   );
 
   return (

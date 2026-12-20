@@ -13,7 +13,6 @@ import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const WORDS = {
-  CALENDAR_CAPTION: "Coding agents started each day over the past year.",
   WORKSPACE_WHOSE: "The workspace's",
   OWN_WHOSE: "Your",
   MEMBER_WHOSE: "This member's",
@@ -35,6 +34,7 @@ function AgentsCalendar({
         whose={whose}
         measure={CALENDAR_MEASURE.AGENTS_STARTED}
         generatedAt={answer.generatedAt}
+        plain
       />
     </ReplayMask>
   );
@@ -50,7 +50,6 @@ function CalendarSection({
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_ACTIVITY)}
-      caption={WORDS.CALENDAR_CAPTION}
       frame={SETTINGS_SECTION_FRAME.NONE}
     >
       <AgentsCalendar answer={answer} whose={manages ? WORDS.WORKSPACE_WHOSE : WORDS.OWN_WHOSE} />
@@ -62,10 +61,9 @@ function ActivitySkeleton(): React.JSX.Element {
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_ACTIVITY)}
-      caption={WORDS.CALENDAR_CAPTION}
       frame={SETTINGS_SECTION_FRAME.NONE}
     >
-      <ActivityCalendarSkeleton measure={CALENDAR_MEASURE.AGENTS_STARTED} />
+      <ActivityCalendarSkeleton measure={CALENDAR_MEASURE.AGENTS_STARTED} plain />
     </SettingsSection>
   );
 }
@@ -95,7 +93,7 @@ export function MemberActivity({
   }
 
   if (activity.data === undefined) {
-    return <ActivityCalendarSkeleton measure={CALENDAR_MEASURE.AGENTS_STARTED} />;
+    return <ActivityCalendarSkeleton measure={CALENDAR_MEASURE.AGENTS_STARTED} plain />;
   }
 
   return <AgentsCalendar answer={activity.data} whose={whose} />;
@@ -121,7 +119,6 @@ export function UsageActivitySection({
     return (
       <SettingsSection
         {...settingsSectionHead(SECTION.USAGE_ACTIVITY)}
-        caption={WORDS.CALENDAR_CAPTION}
         frame={SETTINGS_SECTION_FRAME.NONE}
       >
         <MemberActivity

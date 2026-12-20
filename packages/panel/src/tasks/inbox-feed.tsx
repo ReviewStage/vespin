@@ -34,6 +34,7 @@ import {
   feedReminderMark,
   INBOX_FEED_WORDS,
   inboxFeedEntries,
+  inboxLineMessage,
   limitGroupedEntries,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -53,7 +54,6 @@ import {
 import { inboxSetAsideAsks } from "@repo/features/inbox-settled-asks";
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
-  INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
   type InboxItem,
   type InboxMessage,
@@ -76,13 +76,11 @@ import {
   chatThreadAsk,
   feedThreadLines,
 } from "@repo/features/manager-chat-ask";
-import {
-  isChatPinned,
-  MANAGER_CHAT_AUTHOR,
-  type ManagerChatLiveMessage,
-} from "@repo/features/manager-chat-live";
+import { isChatPinned, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   cardThreadOf,
+  openedEarlierOf,
+  threadLineMessage,
   threadMessagesOf,
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
@@ -105,7 +103,6 @@ import {
   landedBelowWrote,
   type NewLine,
   type NewLineHolds,
-  type NewLineMessage,
   type NewLineThread,
   newLineAt,
   newLineBelowWrote,
@@ -645,21 +642,6 @@ function NewRule({
   return lands ? <ConversationLanding>{rule}</ConversationLanding> : rule;
 }
 
-function othersItemMessage(message: InboxMessage, readerId: string | undefined): boolean {
-  return message.author === INBOX_MESSAGE_AUTHOR.AGENT || message.member?.userId !== readerId;
-}
-
-function itemLineMessage(message: InboxMessage, readerId: string | undefined): NewLineMessage {
-  return { id: message.id, at: message.createdAt, own: !othersItemMessage(message, readerId) };
-}
-
-function threadLineMessage(
-  message: ManagerThreadMessage,
-  readerId: string | undefined,
-): NewLineMessage {
-  return { id: message.id, at: message.createdAt, own: message.authorUserId === readerId };
-}
-
 function threadWroteAt(
   messages: readonly ManagerThreadMessage[],
   asks: ManagerAsks | undefined,
@@ -669,7 +651,7 @@ function threadWroteAt(
     messages.flatMap((message) => [
       threadLineMessage(message, readerId),
       ...(asks?.byMessage.get(message.id)?.thread ?? []).map((each) =>
-        itemLineMessage(each, readerId),
+        inboxLineMessage(each, readerId),
       ),
     ]),
   );
@@ -1381,8 +1363,8 @@ function TaskThreadBody({
   }, [quiet, drawnThread, withdrawNotes]);
 
   const [root, ...replies] = drawnThread;
-  const lineRoot = root === undefined ? undefined : itemLineMessage(root, readerId);
-  const lineReplies = replies.map((each) => itemLineMessage(each, readerId));
+  const lineRoot = root === undefined ? undefined : inboxLineMessage(root, readerId);
+  const lineReplies = replies.map((each) => inboxLineMessage(each, readerId));
 
   const {
     line,
@@ -1457,7 +1439,7 @@ function TaskThreadBody({
     newFrom === undefined || newFrom === 0
       ? undefined
       : newLineAt(
-          shown.map((each) => itemLineMessage(each, readerId)),
+          shown.map((each) => inboxLineMessage(each, readerId)),
           lineNow,
         );
 
@@ -2033,24 +2015,6 @@ export function FeedManagerThreadTab({
       </AgentPlaceMentions>
     </ManagerAsksProvider>
   );
-}
-
-function openedEarlierOf(
-  held: readonly ManagerChatLiveMessage[],
-  thread: ManagerThreadView,
-  recent: readonly ManagerThreadMessage[],
-  latest: readonly ManagerThreadMessage[],
-): readonly ManagerThreadMessage[] {
-  const drawn = new Set(latest.map((reply) => reply.id));
-  const oldest = Math.min(...recent.map((reply) => reply.seq));
-
-  return held
-    .filter(
-      (message) =>
-        message.threadRoot === thread.rootId && message.seq < oldest && !drawn.has(message.id),
-    )
-    .toSorted((one, other) => one.seq - other.seq)
-    .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));
 }
 
 function heldRepliesOf(thread: ManagerThreadView): readonly ManagerThreadMessage[] {
@@ -2723,6 +2687,23 @@ function inReach(element: HTMLElement | null): boolean {
 
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';
 
+export function focusReplyIn(card: HTMLElement | null): boolean {
+  const field = card?.querySelector<HTMLElement>(REPLY_EDITOR);
+
+  if (field === null || field === undefined || field.closest("[hidden]") !== null) return false;
+  field.focus();
+
+  return true;
+}
+
+export function toggleEntryRead(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  acts: FeedActs,
+): void {
+  if (entry.unread) readEntry(entry, acts);
+  else unreadEntry(entry, acts);
+}
+
 type ViewedEntries = ReadonlyMap<string, FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>>;
 
 export function useEntryViewReads(
@@ -3174,7 +3155,7 @@ function feedHoldsKeys(frame: HTMLElement | null): boolean {
   return focused === null || focused === document.body || (frame?.contains(focused) ?? false);
 }
 
-function wordsSelected(): boolean {
+export function wordsSelected(): boolean {
   const selection = window.getSelection();
 
   return selection !== null && !selection.isCollapsed;

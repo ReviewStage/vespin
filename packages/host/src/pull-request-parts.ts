@@ -1,10 +1,10 @@
-import type { ConversationPaging } from "@repo/features";
 import {
   AGENT_CALL_FAILURE,
   type AgentPullRequestAnswerView,
   PULL_REQUEST_PART,
   type PullRequestPart,
 } from "@repo/features/agent-view";
+import type { ConversationPaging } from "@repo/features/agent-wire";
 import {
   type AgentPullRequest,
   agentChangesAnswerSchema,

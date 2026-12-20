@@ -101,6 +101,35 @@ function newestMovedFirst(a: GroupedAgent, b: GroupedAgent): number {
   return agentLastMovedAt(b) - agentLastMovedAt(a) || a.id.localeCompare(b.id);
 }
 
+function sameGroupedCoder(was: GroupedAgent, now: GroupedAgent): boolean {
+  return (
+    was.id === now.id &&
+    !isManager(was) &&
+    !isManager(now) &&
+    was.taskId === now.taskId &&
+    was.startedByAgentId === now.startedByAgentId &&
+    was.startedBy?.userId === now.startedBy?.userId &&
+    was.archivedAt === now.archivedAt &&
+    agentLastMovedAt(was) === agentLastMovedAt(now)
+  );
+}
+
+export function sameSidebarAgents<Agent extends GroupedAgent>(
+  was: readonly Agent[] | undefined,
+  now: readonly Agent[] | undefined,
+): boolean {
+  if (was === undefined || now === undefined) return was === now;
+
+  return (
+    was.length === now.length &&
+    was.every((agent, at) => {
+      const other = now[at];
+
+      return other !== undefined && (agent === other || sameGroupedCoder(agent, other));
+    })
+  );
+}
+
 function agentIsReaders(
   agent: GroupedAgent,
   taskById: ReadonlyMap<string, GroupedTask>,

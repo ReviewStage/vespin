@@ -15,7 +15,6 @@ import {
   useListedDrafts,
   withoutPicks,
 } from "../composer-drafts.js";
-import { useInboxOn } from "../inbox-on.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "../tasks/use-inbox-items.js";
 import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 
@@ -109,16 +108,12 @@ export function useWorkspaceDrafts(
 ): readonly KeptDraft<ListedDraftPlace>[] {
   const drafts = useListedDrafts();
   const agents = useUnarchivedAgents(workspaceId);
-  const inboxOn = useInboxOn();
 
   const eligible = useMemo(() => {
     const here = new Set((agents ?? []).map((agent) => agent.id));
 
-    return drafts.filter(
-      (draft) =>
-        here.has(draft.place.agentId) && (inboxOn || draft.place.kind !== DRAFT_PLACE.INBOX),
-    );
-  }, [drafts, agents, inboxOn]);
+    return drafts.filter((draft) => here.has(draft.place.agentId));
+  }, [drafts, agents]);
 
   const readsItems = eligible.some(
     (draft) => draft.place.kind === DRAFT_PLACE.INBOX || holdsPicks(draft),

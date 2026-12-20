@@ -661,7 +661,13 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         if (outcome.changed && agent.kind === AGENT_KIND.MANAGER) {
           yield* afterResponse(
             "a chat reaction's Slack mirror",
-            mirrorChatReactionToSlack(agent, named, reaction.name, input.body.reacted),
+            mirrorChatReactionToSlack(
+              agent,
+              named,
+              reaction.name,
+              input.body.reacted,
+              context.userId,
+            ),
           );
         }
 

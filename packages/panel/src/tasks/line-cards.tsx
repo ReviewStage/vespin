@@ -1,6 +1,6 @@
 import { CHECK_STATE, type CheckState, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { threadLineTitle } from "@repo/features/inbox-wire";
-import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import { commentPlace, LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { SUGGESTION_LEAD } from "@repo/features/reply-button-wire";
 import {
   COMMENT_LINE_LEAD,
@@ -116,6 +116,14 @@ export function SuggestionLineHead({
 
 function commentLink(line: CommentLineMetadata, doors: MentionDoors): string | undefined {
   if (line.task_id === undefined || doors.place.workspace === "") return undefined;
+
+  if (line.media_id !== undefined) {
+    const place = commentPlace({ taskId: line.task_id }, line.thread_id, {
+      mediaId: line.media_id,
+    });
+
+    return place === undefined ? undefined : linkOf(place, doors.place.workspace);
+  }
 
   return line.page_id === undefined
     ? linkOf({ kind: LINK_DESTINATION.TASK, taskId: line.task_id }, doors.place.workspace)

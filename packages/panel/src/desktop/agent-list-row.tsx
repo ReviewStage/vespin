@@ -79,7 +79,7 @@ import { type MenuEntry, rowMenu } from "./action-menu.js";
 import { agentRowMenuGroups, FACE_IN, rowDoors, useAgentActions } from "./agent-actions.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
-import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./sidebar-sections.js";
+import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./section-dialogs.js";
 import { useFocusedRowKeys } from "./task-actions.js";
 import { SIDEBAR_ROW_TIME } from "./task-card.js";
 import { WaitingCount } from "./task-row-parts.js";

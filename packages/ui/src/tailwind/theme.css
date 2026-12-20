@@ -478,6 +478,9 @@
   --color-banner-strip-edge: color-mix(in srgb, var(--ui-tone-ink) 30%, var(--ui-color-border));
   --color-tone-tint: var(--ui-tone-tint);
   --spacing-banner-strip-block: var(--ui-space-2);
+  --spacing-button-prominent: calc(var(--ui-space-32) + var(--ui-space-4));
+  --spacing-button-prominent-inset: var(--ui-space-16);
+  --spacing-demo-bar-inset: var(--ui-space-8);
   --spacing-banner-strip-end: var(--ui-space-12);
   --spacing-banner-strip-start: var(--ui-space-20);
   --spacing-banner-card: var(--ui-space-12);
@@ -959,7 +962,6 @@
   --spacing-picture-chat-tall: 300px;
   --spacing-picture-chat-wide: 480px;
   --spacing-picture-pair: min(720px, 100%);
-  --spacing-picture-pair-least: 160px;
   --spacing-picture-stand-in: 480px;
   --spacing-picture-failed-w: 240px;
   --spacing-picture-failed-h: 136px;
@@ -971,6 +973,7 @@
   --spacing-page-embed-stand-in: 240px;
   --spacing-page-embed: min(var(--page-embed-height), 20000px);
   --spacing-page-embed-fill: 640px;
+  --grid-template-columns-picture-row: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
   --grid-template-columns-option-media: repeat(auto-fill, minmax(max(min(112px, 100%), 22%), 1fr));
   --spacing-comment-margin: calc(100% + var(--comment-margin-gap));
   --spacing-comment-card: var(--comment-card-width);

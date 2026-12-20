@@ -1,61 +1,46 @@
 import { SITE_DOWNLOAD_PATH } from "@repo/features/desktop-download";
-import { DownloadIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
+import { PRODUCT_NAME } from "@repo/features/product-name";
+import { DownloadIcon } from "../../icons/lucide-glyphs.js";
 import { ProductMark } from "../../marks/product-mark.js";
-import { BUTTON_SIZE, BUTTON_VARIANT, Button, ButtonLink } from "../button/button.js";
-import { TEXT_VARIANT } from "../text/text-role.js";
-import { TEXT_LINK_HEIGHT, TextLink } from "../text-link/text-link.js";
-import { BANNER_GLYPH, BANNER_LOOK, Banner } from "./banner.js";
+import { STATUS_TONE } from "../../status-tone.js";
+import { BackLink } from "../back-button/back-button.js";
+import { BUTTON_SIZE, BUTTON_VARIANT, ButtonLink } from "../button/button.js";
 
 const DEMO_WORDS = "Demo workspace";
 
-export function DemoBanner({
-  signInHref,
-  webHref,
-  onReset,
-}: {
-  signInHref: string;
-  webHref: string;
-  onReset: () => void;
-}): React.JSX.Element {
+const BACK_WORD = "Back";
+
+const SITE_HOME_PATH = "/";
+
+export function DemoBanner({ webHref }: { webHref: string }): React.JSX.Element {
   return (
-    <Banner
-      look={BANNER_LOOK.STRIP}
-      glyph={<ProductMark inherit />}
-      glyphLook={BANNER_GLYPH.MARK}
-      actions={
-        <>
-          <TextLink
-            href={signInHref}
-            variant={TEXT_VARIANT.LABEL}
-            height={TEXT_LINK_HEIGHT.CONTROL}
-          >
-            Sign in
-          </TextLink>
-          <ButtonLink variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.COMPACT} href={webHref}>
-            Continue in web
-          </ButtonLink>
-          <ButtonLink
-            variant={BUTTON_VARIANT.INK}
-            size={BUTTON_SIZE.COMPACT}
-            icon={<DownloadIcon />}
-            href={SITE_DOWNLOAD_PATH}
-          >
-            Download for Mac
-          </ButtonLink>
-        </>
-      }
+    <nav
+      aria-label={`${PRODUCT_NAME} demo`}
+      data-tone={STATUS_TONE.NEUTRAL}
+      className="box-border flex flex-wrap items-center justify-between gap-control-gap border-b border-banner-strip-edge bg-banner-strip p-demo-bar-inset"
     >
-      <span className="inline-flex items-center gap-control-gap">
+      <ButtonLink
+        variant={BUTTON_VARIANT.QUIET}
+        size={BUTTON_SIZE.PROMINENT}
+        icon={<ProductMark inherit />}
+        href={SITE_HOME_PATH}
+      >
         {DEMO_WORDS}
-        <Button
-          variant={BUTTON_VARIANT.QUIET}
-          size={BUTTON_SIZE.COMPACT}
-          icon={<RetryIcon />}
-          onClick={onReset}
+      </ButtonLink>
+      <span className="ml-auto inline-flex min-w-0 flex-wrap items-center justify-end gap-control-gap">
+        <BackLink label={BACK_WORD} href={SITE_HOME_PATH} size={BUTTON_SIZE.PROMINENT} />
+        <ButtonLink variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.PROMINENT} href={webHref}>
+          Continue in web
+        </ButtonLink>
+        <ButtonLink
+          variant={BUTTON_VARIANT.INK}
+          size={BUTTON_SIZE.PROMINENT}
+          icon={<DownloadIcon />}
+          href={SITE_DOWNLOAD_PATH}
         >
-          Reset
-        </Button>
+          Download for Mac
+        </ButtonLink>
       </span>
-    </Banner>
+    </nav>
   );
 }

@@ -21,7 +21,13 @@ import {
 import { listRevisions } from "@repo/database/models/description-revisions";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
-import { listMemories } from "@repo/database/models/memory-store";
+import {
+  listMemories,
+  listPinnedMemories,
+  rememberMemory,
+  WORKSPACE_MEMORIES,
+} from "@repo/database/models/memory-store";
+import { removeWorkspaceMember } from "@repo/database/models/organization-store";
 import { linkOrigins, readSubjectOrigins } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { readRunsOnPick } from "@repo/database/models/runs-on-pick";
@@ -85,6 +91,7 @@ import {
   chiefOfStaffStarterInstructions,
   MANAGER_TEMPLATE_DRAFT,
 } from "@repo/features/manager-templates";
+import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { MODEL_PROVIDER, PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
@@ -1134,6 +1141,81 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   );
 
   expect(slackGuestFollowers).toEqual([]);
+});
+
+test("save_memory pins, or rewrites a pinned memory's words, only on a turn opened by the words of a member still in the workspace, and refuses a pin past the cap", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+
+  const pinned = async () =>
+    (await database.run(listPinnedMemories(workspaceId))).map((memory) => memory.text);
+
+  const pin = (text: string, key: string) =>
+    call(AGENT_TOOL.SAVE_MEMORY, { text, replaces: NEW_MEMORY.NEW, pinned: true }, key);
+
+  await database.run(openRunningTurn(manager, [{ automation: "Nightly triage" }]));
+  const byAutomation = await pin("Never force-push to main.", "automation");
+
+  await database.run(openRunningTurn(manager, []));
+  const unopened = await pin("Never force-push to main.", "unopened");
+
+  await database.run(openRunningTurn(manager, [{ member: agents.teammates.userId }]));
+  await database.run(removeWorkspaceMember(workspaceId, agents.teammates.userId));
+  const byFormerMember = await pin("Never force-push to main.", "left");
+
+  expect([byAutomation.status, unopened.status, byFormerMember.status]).toEqual([
+    ACTION_RESULT_STATUS.REJECTED,
+    ACTION_RESULT_STATUS.REJECTED,
+    ACTION_RESULT_STATUS.REJECTED,
+  ]);
+  expect(String(byAutomation.reason)).toContain("Pin this?");
+  expect(await database.run(listMemories(workspaceId))).toEqual([]);
+
+  await database.run(openRunningTurn(manager, [{ member: owner }]));
+  const byMember = await pin("Never force-push to main.", "member");
+
+  expect(byMember).toMatchObject({
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    memory: { text: "Never force-push to main.", pinned: true },
+  });
+  expect(await pinned()).toEqual(["Never force-push to main."]);
+
+  await database.run(openRunningTurn(manager, []));
+
+  const rewritten = await call(
+    AGENT_TOOL.SAVE_MEMORY,
+    { text: "never force-push to main", replaces: NEW_MEMORY.NEW },
+    "rewrite",
+  );
+
+  expect(rewritten.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+  expect(await pinned()).toEqual(["Never force-push to main."]);
+
+  await database.run(openRunningTurn(manager, [{ member: owner }]));
+
+  for (let at = 1; at < MEMORY_BOUNDS.MAX_PINNED; at += 1) {
+    await database.run(
+      rememberMemory(
+        workspaceId,
+        owner,
+        `Pinned memory number ${at}.`,
+        undefined,
+        undefined,
+        WORKSPACE_MEMORIES,
+        undefined,
+        true,
+      ),
+    );
+  }
+
+  const full = await pin("One more pinned memory.", "full");
+
+  expect(full.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+  expect(String(full.reason)).toContain("unpin one first");
+  expect(await pinned()).toHaveLength(MEMORY_BOUNDS.MAX_PINNED);
 });
 
 test("a worker a Manager starts naming no permission mode inherits the Manager's own permission mode", async () => {

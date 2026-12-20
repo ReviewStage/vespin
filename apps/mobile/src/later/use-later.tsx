@@ -2,7 +2,11 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { isDue, type LaterThread, laterItemMessage } from "@repo/features/later-model";
-import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
+import {
+  LATER_SUBJECT,
+  type LaterKnownSubject,
+  type LaterSubject,
+} from "@repo/features/later-wire";
 import { LATER_WORDS, laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { VERB } from "@repo/features/words";
@@ -12,7 +16,6 @@ import { selectAccount } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
 import {
   GLYPH,
-  type LaterKnownSubject,
   type LongPressGroup,
   MESSAGE_MARK_LOOK,
   type MessageReminded,

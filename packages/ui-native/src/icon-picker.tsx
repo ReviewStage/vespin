@@ -51,6 +51,7 @@ import { GlyphImage } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { headerMenu } from "./interactions.js";
 import { MANAGER_FACE_EDGE_WIDTH, MANAGER_FACE_EMOJI_SCALE } from "./manager-face-look.js";
+import { replayPrivate } from "./replay-private.js";
 import { MENU_ICON, MENU_NODE, type MenuNode } from "./row-menu-model.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
@@ -480,6 +481,7 @@ function FilterRow({
           placeholder={prompt}
           onTextChange={onQuery}
           modifiers={[
+            replayPrivate(),
             accessibilityLabel(prompt),
             autocorrectionDisabled(),
             textInputAutocapitalization("never"),

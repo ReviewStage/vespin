@@ -384,7 +384,7 @@ subagent's tab stays in the side panel.
   Sounds): once as a turn of an agent they started ends, never on a Stop, in
   the background only while the window is behind, and once for a burst of
   ends. A notification is posted only where they turned that on beside it
-  (Show a notification), and only while the window is behind (the Mac app's
+  (Desktop notifications), and only while the window is behind (the Mac app's
   panel, or the web app's tab hidden): silent, titled by the agent or its
   task and saying it finished or failed, or, for an item asking them
   something, titled by the task with the question as its body; a click opens

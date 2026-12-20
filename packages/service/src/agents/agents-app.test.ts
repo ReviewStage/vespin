@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { createAgent, readAgent, updateAgentBranch } from "@repo/database/models/agent-store";
 import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -13,7 +14,7 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { MESSAGE_ROLE } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -336,5 +337,26 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
 
         assert.equal(retried.id, continued.id);
       }),
+  );
+});
+
+it.layer(getTestDB())("a new agent's servers", (it) => {
+  it.effect("a member's stored new-agent servers pick no longer turns any server off", () =>
+    Effect.gen(function* () {
+      const { owner, task, ask } = yield* openTask();
+      yield* writeAccountPreferences(owner, {
+        newAgentServersOff: JSON.stringify([INTEGRATION_PROVIDER.LINEAR]),
+      });
+
+      const started = readAnswer(
+        agentAnswerSchema,
+        HOSTED_HTTP_STATUS.CREATED,
+        yield* ask(
+          startAs(owner, task.id, { idempotencyKey: randomUUID(), model: SOL, effort: "low" }),
+        ),
+      ).agent;
+
+      expect(Option.getOrThrow(yield* readAgent(owner, started.id)).disabledServers).toEqual([]);
+    }),
   );
 });

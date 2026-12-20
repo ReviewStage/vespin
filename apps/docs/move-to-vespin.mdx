@@ -1,6 +1,6 @@
 ---
 title: "Move to Vespin"
-description: "Carry the rules, skills, and setup of your current coding agents into Vespin"
+description: "One prompt that ports your agent rules, skills, and setup"
 ---
 
 Your coding agents' rules and workflows already live in your repository, so moving is mostly putting them where Vespin's agents read them. The prompt below has an agent do that and list what's left to set up by hand.
@@ -24,7 +24,7 @@ Then list what I still need to set up in Vespin:
 - Each environment variable and secret the agents, tests, or dev server need, by name only, never its value. These go in Settings › Cloud environment.
 - The commands that install dependencies after a fresh clone. These go in the repository's setup script in Settings › Cloud environment.
 - Dev servers and test commands I run often, with their ports. These go in the repository's run actions.
-- Each MCP server or service the agents use. These connect in Settings › Connected accounts.
+- Each MCP server or service the agents use. These connect in Settings › Integrations.
 - Work in progress: open branches and unfinished sessions, one line each, so I can start a task for each.
 ```
 
@@ -32,4 +32,4 @@ Vespin's agents read skills from `.agents/skills/` and `.claude/skills/` in the 
 
 ## Finish the setup
 
-Work through the agent's list. For variables, setup scripts, and run actions, see [Cloud environment](/cloud-environment). For services, see [Connected accounts](/integrations). Paste secrets into **Settings › Cloud environment** yourself, never into the task.
+Work through the agent's list. For variables, setup scripts, and run actions, see [Cloud environment](/cloud-environment). For services, see [Integrations](/integrations). Paste secrets into **Settings › Cloud environment** yourself, never into the task.

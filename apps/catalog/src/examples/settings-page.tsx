@@ -10,6 +10,7 @@ import {
   SETTINGS_PAGE_WIDTH,
   SETTINGS_SECTION_FRAME,
   SettingsPage,
+  SettingsPageAction,
   SettingsPageColumn,
   SettingsRow,
   SettingsSection,
@@ -91,6 +92,19 @@ function Page({ title, look }: { title: string; look?: ToolbarLook }): React.JSX
   );
 }
 
+function ActionPage(): React.JSX.Element {
+  return (
+    <SettingsPage title="Cloud environment">
+      <SettingsPageAction>
+        <Button variant={BUTTON_VARIANT.PRIMARY}>Set up with agent</Button>
+      </SettingsPageAction>
+      <SettingsSection title="Sandbox">
+        <SwitchRow label="Keep sandboxes warm" description="Agents start sooner." />
+      </SettingsSection>
+    </SettingsPage>
+  );
+}
+
 interface Note {
   readonly id: string;
   readonly words: string;
@@ -156,6 +170,16 @@ function SettingsPages(): React.JSX.Element {
       <CatalogSection id="settings-page-phone" title="On a phone, its actions ending the bar">
         <div className="catalog-settings-frame catalog-settings-frame-narrow">
           <Page title="General" look={TOOLBAR_LOOK.PHONE} />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="settings-page-action" title="A page's own action in its header">
+        <div className="catalog-settings-frame">
+          <ActionPage />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="settings-page-action-narrow" title="Its action wrapping under the title">
+        <div className="catalog-settings-frame catalog-settings-frame-narrow">
+          <ActionPage />
         </div>
       </CatalogSection>
       <CatalogSection id="settings-page-empty" title="An empty state filling the page">

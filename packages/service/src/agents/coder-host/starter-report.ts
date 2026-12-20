@@ -98,7 +98,10 @@ function ended(turn: SettledAgentTurn): string {
 }
 
 function reasonOf(turn: SettledAgentTurn): string | undefined {
-  if (turn.failure !== TURN_FAILURE.MODEL) return undefined;
+  if (turn.failure !== TURN_FAILURE.MODEL && turn.failure !== TURN_FAILURE.SANDBOX) {
+    return undefined;
+  }
+
   const reason = redactCredentials(turn.failureDetail ?? "").trim();
 
   if (reason.length === 0) return undefined;

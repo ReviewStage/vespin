@@ -68,7 +68,6 @@ import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { selectDemoRun } from "../demo-run.js";
 import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
-import { useInboxOn } from "../inbox-on.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
@@ -79,6 +78,7 @@ import {
   useBoardDoor,
   useDraftsDoor,
   useInboxDoor,
+  useSearchDoor,
   useVersionHistoryDoor,
 } from "../places/routed-doors.js";
 import { ROUTED_PLACE, type RoutedPlace, useRoutesLeft } from "../places/routed-places.js";
@@ -93,7 +93,7 @@ import { askChiefComposer } from "../tasks/chief-composer.js";
 import { ChipCards, type TaskFocus } from "../tasks/chip-cards-place.js";
 import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { MentionedAgents } from "../tasks/mentioned-place.js";
-import { isOverviewTab } from "../tasks/use-main-tabs.js";
+import { isOverviewTab } from "../tasks/task-tab-model.js";
 import { useTaskLooks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
@@ -472,6 +472,7 @@ function usePlaceCommands(
   const automations = useAutomationsDoor(tasks);
   const drafts = useDraftsDoor(tasks);
   const inbox = useInboxDoor(tasks);
+  const search = useSearchDoor(tasks);
 
   const overTasks = (door: () => void) =>
     tasks.placeLeave.arrive(door, () => onTabChange(APP_PANEL_TAB.TASKS));
@@ -510,15 +511,20 @@ function usePlaceCommands(
     APP_COMMAND.HOME,
     pastGate && tasks.signedIn ? () => overTasks(openChief) : undefined,
   );
-  const inboxOn = useInboxOn();
   useAppCommand(
     APP_COMMAND.INBOX,
-    pastGate && tasks.signedIn && inboxOn ? () => overTasks(inbox.open) : undefined,
+    pastGate && tasks.signedIn ? () => overTasks(inbox.open) : undefined,
   );
   useAppCommand(
     APP_COMMAND.DRAFTS,
     pastGate && tasks.signedIn && tasks.workspace !== undefined
       ? () => overTasks(drafts.open)
+      : undefined,
+  );
+  useAppCommand(
+    APP_COMMAND.SEARCH,
+    pastGate && tasks.signedIn && tasks.workspace !== undefined
+      ? () => overTasks(search.reopen)
       : undefined,
   );
   useAppCommand(

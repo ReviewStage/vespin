@@ -19,7 +19,6 @@
   "repositoryPullRequestPublished": "GitHub-sourced, so never synced: its last answers are kept as a capped held copy on a device with a local store, drawn first and read again live, per D9",
   "repositoryPullRequestViewed": "GitHub-sourced, so never synced: its last answers are kept as a capped held copy on a device with a local store, drawn first and read again live, per D9",
   "repositoryReviewOptions": "GitHub-sourced, so never synced: its last answers are kept as a capped held copy on a device with a local store, drawn first and read again live, per D9",
-  "slackChannels": "A provider's list, which no stored kind holds: its last answer is kept as a capped held copy, drawn first and read again live",
   "thisMacHost": "Live sandbox or Mac state, drawn as it stands with no device copy",
   "tokenRepositories": "GitHub-sourced, so never synced: its last answers are kept as a capped held copy on a device with a local store, drawn first and read again live, per D9"
 }

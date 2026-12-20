@@ -76,7 +76,6 @@ import type {
   RepositoryPullRequestViewedAnswerView,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
-import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
 import type { SyncSwitch } from "@repo/features/sync-families";
 import type { SettledPageCursor } from "@repo/features/task-list-live";
 import type {
@@ -124,12 +123,7 @@ import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
 import type { PoolRow } from "./pool-rows.js";
 
-export {
-  isMachineShellAsk,
-  type MacAppAsk,
-  type MachineCommandAsk,
-  type MachineShellAsk,
-} from "./machine-command-ask.js";
+export { isMachineShellAsk, type MachineCommandAsk } from "./machine-command-ask.js";
 
 export const RUN_PROFILE = {
   IDLE: "idle",
@@ -143,6 +137,7 @@ export const RUN_PROFILE = {
   INBOX_MANAGER_GAP: "inbox-manager-gap",
   INBOX_MANAGER_APART: "inbox-manager-apart",
   INBOX_MANAGER_TOP: "inbox-manager-top",
+  INBOX_MANAGER_ASKED: "inbox-manager-asked",
   INBOX_ASKS: "inbox-asks",
   INBOX_DEVICE_MESSAGES: "inbox-device-messages",
   INBOX_PRIORITY: "inbox-priority",
@@ -162,6 +157,7 @@ export const RUN_PROFILE = {
   AGENT_PAGE: "agent-page",
   SETTINGS_ACCOUNT: "settings-account",
   SETTINGS_PREFERENCES: "settings-preferences",
+  SETTINGS_GIT: "settings-git",
   SETTINGS_WORKSPACE: "settings-workspace",
   SETTINGS_AGENTS: "settings-agents",
   SETTINGS_HOSTS: "settings-hosts",
@@ -181,6 +177,7 @@ export const RUN_PROFILE = {
 
 export type RunProfile = (typeof RUN_PROFILE)[keyof typeof RUN_PROFILE];
 
+/** @public */
 export interface AppRunFacts {
   profile: string;
   fixtureStage?: string;
@@ -207,6 +204,7 @@ export interface SessionReplayState {
   email?: string;
 }
 
+/** @public */
 export interface AppSessionReplaySlice extends SessionReplayState {
   halted: boolean;
 }
@@ -512,8 +510,6 @@ export type AppWorkspaceVariable = AppSending<WorkspaceVariable>;
 
 export type AppWorkspaceEnvironment = AppHeldById<readonly AppWorkspaceVariable[]>;
 
-export type AppSlackChannels = AppHeldById<readonly SlackListedChannel[]>;
-
 export interface AppWorkspacePhoto {
   version: string;
   url: string;
@@ -784,7 +780,6 @@ export interface AppHostReads {
   [LIVE_READ.WORKSPACE_MEMBERS]: WorkspaceMembersAnswer;
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: WorkspaceIntegrations;
   [LIVE_READ.WORKSPACE_ENVIRONMENT]: readonly AppWorkspaceVariable[];
-  [LIVE_READ.SLACK_CHANNELS]: readonly SlackListedChannel[];
   [LIVE_READ.TOKEN_REPOSITORIES]: readonly WorkspaceTokenRepository[];
   [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: WorkspaceSandboxSetupAnswer;
   [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: WorkspaceSandboxSizeAnswer;
@@ -804,11 +799,13 @@ export interface AppHostReads {
   [LIVE_READ.HELD_TASK]: HeldTask;
 }
 
+/** @public */
 export interface AppMachineCommandsSlice {
   asks: readonly MachineCommandAsk[];
   deviceId?: string;
 }
 
+/** @public */
 export interface AppNotificationsSlice {
   status: NotificationsStatus;
 }
@@ -901,7 +898,6 @@ export interface AppState {
   [LIVE_READ.WORKSPACE_MEMBERS]: AppWorkspaceMembers;
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: AppWorkspaceIntegrations;
   [LIVE_READ.WORKSPACE_ENVIRONMENT]: AppWorkspaceEnvironment;
-  [LIVE_READ.SLACK_CHANNELS]: AppSlackChannels;
   [LIVE_READ.TOKEN_REPOSITORIES]: AppTokenRepositories;
   [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: AppSandboxSetups;
   [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: AppSandboxSizes;
@@ -1105,7 +1101,6 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.WORKSPACE_MEMBERS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_ENVIRONMENT]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.SLACK_CHANNELS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.TOKEN_REPOSITORIES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
@@ -1682,7 +1677,6 @@ export const NO_LIVE_READS = {
   [LIVE_READ.WORKSPACE_MEMBERS]: NO_KEYS_HELD,
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: NO_KEYS_HELD,
   [LIVE_READ.WORKSPACE_ENVIRONMENT]: NO_KEYS_HELD,
-  [LIVE_READ.SLACK_CHANNELS]: NO_KEYS_HELD,
   [LIVE_READ.TOKEN_REPOSITORIES]: NO_KEYS_HELD,
   [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: NO_KEYS_HELD,
   [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: NO_KEYS_HELD,

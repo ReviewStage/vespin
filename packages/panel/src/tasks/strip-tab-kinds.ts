@@ -15,17 +15,21 @@ import {
   TAB_WORDS,
   tabKey,
 } from "@repo/ui/tab-strip-model";
-import { type PlanStanding, TAB_KIND, type TabSubject } from "./tab-look.js";
-import { type FixedSidePanelTab, SIDE_PANEL_TAB, SIDE_PANEL_TABS } from "./task-tab-model.js";
-import { isOverviewTab, type MainTab } from "./use-main-tabs.js";
 import {
   DRAWN_KINDS,
-  type DrawnTabs,
   drawsChanges,
   drawsSubagent,
   SIDE_PANEL_TAB_KIND,
-  type SidePanelTab,
-} from "./use-side-panel.js";
+} from "./side-panel-tab-kinds.js";
+import { type PlanStanding, TAB_KIND, type TabSubject } from "./tab-look.js";
+import {
+  type FixedSidePanelTab,
+  isOverviewTab,
+  SIDE_PANEL_TAB,
+  SIDE_PANEL_TABS,
+} from "./task-tab-model.js";
+import type { MainTab } from "./use-main-tabs.js";
+import type { DrawnTabs, SidePanelTab } from "./use-side-panel.js";
 import type { ShellTab } from "./use-terminal-session.js";
 
 type WordTab = Extract<MainTab, string> | FixedSidePanelTab;

@@ -1,9 +1,6 @@
 import { open } from "node:fs/promises";
-import { Data, Effect } from "effect";
-
-export class FreshFileFailed extends Data.TaggedError("FreshFileFailed")<{
-  readonly cause: unknown;
-}> {}
+import { Effect } from "effect";
+import { FreshFileFailed } from "../fresh-file-failed.js";
 
 export const freshFileWritten = (
   path: string,

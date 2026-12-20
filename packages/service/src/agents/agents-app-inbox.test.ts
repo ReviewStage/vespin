@@ -990,6 +990,47 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
+    "approving a change card for a setting Vespin no longer has is refused and leaves the card open",
+    () =>
+      Effect.gen(function* () {
+        const { owner, post, read, message } = yield* openInbox();
+
+        const asked = yield* post({
+          key: "pull-request-footer",
+          title: "Turn off the pull request footer",
+          body: "Stop adding the Vespin footer to pull requests.",
+          ask: {
+            type: INBOX_ASK.SETUP,
+            card: SETUP_CARD.CONFIRM,
+            key: "workspace-pull-requests",
+            title: "Say where an agent's work started",
+            change: { from: "on", to: "off" },
+          },
+          needsReply: false,
+        });
+
+        assert.ok(Result.isSuccess(asked));
+        const itemId = asked.success.id;
+
+        const approved = yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: {
+            ask: Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id,
+            reply: INBOX_REPLY.APPROVED,
+          },
+        });
+
+        const page = yield* read();
+
+        expect([approved.status, page.items.find((each) => each.id === itemId)?.status]).toEqual([
+          HOSTED_HTTP_STATUS.BAD_REQUEST,
+          INBOX_STATUS.OPEN,
+        ]);
+      }),
+  );
+
+  it.effect(
     "a proposal card's Create makes the automation it proposes but refuses a webhook's, and a Manager created from the editor settles its card",
     () =>
       Effect.gen(function* () {
@@ -1791,7 +1832,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       assert.deepEqual(readSetup(set).setup, {
         kind: SETUP_RESULT.DONE,
         key: "soundWhen",
-        title: "Play a sound",
+        title: "Sounds",
         change: { from: SOUND_WHEN.OFF, to: SOUND_WHEN.ALWAYS },
       });
       assert.equal(yield* settingNow("soundWhen"), SOUND_WHEN.ALWAYS);

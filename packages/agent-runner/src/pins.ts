@@ -29,7 +29,6 @@ export const RUNNER_DIRECTORY = `${SANDBOX_TOOLS_DIRECTORY}/agent-runner`;
 
 export const RUNNER_UNIT = {
   BUNDLE: "agent-runner.mjs",
-  PROFILER: "sentry_cpu_profiler-linux-x64-glibc-137.node",
 } as const;
 
 export const LINUX_ARCH = {
@@ -43,16 +42,6 @@ export const DEBIAN_ARCH = {
   [LINUX_ARCH.X64]: "amd64",
   [LINUX_ARCH.ARM64]: "arm64",
 } as const;
-
-export const HOST_RUNNER_PROFILER = {
-  [LINUX_ARCH.X64]: RUNNER_UNIT.PROFILER,
-  [LINUX_ARCH.ARM64]: "sentry_cpu_profiler-linux-arm64-glibc-137.node",
-} as const;
-
-export const hostRunnerUnitFiles = (arch: LinuxArch): readonly string[] => [
-  RUNNER_UNIT.BUNDLE,
-  HOST_RUNNER_PROFILER[arch],
-];
 
 export const CLAUDE_CODE_PIN = {
   SDK_VERSION: "0.3.345",

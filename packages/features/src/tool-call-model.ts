@@ -101,13 +101,13 @@ const PATCH_FILE_HEADER = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/u;
 
 const PATCH_MOVE_HEADER = /^\*\*\* Move to: (.+)$/u;
 
-export interface PatchFile {
+interface PatchFile {
   readonly path: string;
   readonly added: number;
   readonly removed: number;
 }
 
-export function patchFiles(patchText: string): readonly PatchFile[] {
+function patchFiles(patchText: string): readonly PatchFile[] {
   const files: { path: string; added: number; removed: number }[] = [];
 
   for (const raw of patchText.split("\n")) {
@@ -207,7 +207,7 @@ export type MachineNotRun =
 
 const isMachineRefusal = Schema.is(machineRefusalSchema);
 
-export function machineNotRunOf(output: WireValue | undefined): MachineNotRun | undefined {
+function machineNotRunOf(output: WireValue | undefined): MachineNotRun | undefined {
   if (stringAt(output, "status") !== MACHINE_COMMAND_NOT_RUN || !isRecord(output)) return undefined;
   const reason = stringAt(output, "reason") ?? "";
   const { why, outcome } = output;
@@ -1772,8 +1772,12 @@ export function placeOfCommentTarget(
   target: Extract<ToolTarget, { readonly kind: typeof TOOL_TARGET.COMMENT }>,
 ): LinkDestination {
   const taskId = target.task;
+  const on = target.page === undefined ? undefined : { pageId: target.page };
 
-  if (target.thread !== undefined) return commentPlace(taskId, target.thread, target.page);
+  const thread =
+    target.thread === undefined ? undefined : commentPlace({ taskId }, target.thread, on);
+
+  if (thread !== undefined) return thread;
 
   return target.page === undefined
     ? { kind: LINK_DESTINATION.TASK, taskId }

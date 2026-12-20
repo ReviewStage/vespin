@@ -799,7 +799,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "on a Preview, an admin's Start on a Mac's VM is refused when only the deployment's stand-in key or a key sealed under production's ring would pay, since neither reaches the Mac, while the same Start in the cloud goes on the stand-in",
+    "on a Preview, an admin's Start on a Mac's VM is refused as missing a credential whether its saved key or only the deployment's stand-in key would pay, since the stand-in never reaches the Mac and a Preview never falls back to a saved key, while the same Start in the cloud goes on the stand-in",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -824,9 +824,11 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           githubWebhookSecret: undefined,
           providerKeyEncryptionKeys: Redacted.make(`1:${Buffer.alloc(32, 9).toString("base64")}`),
           titleAnthropicApiKey: undefined,
+          voiceOpenAiApiKey: undefined,
           previewApiKeys: {
             [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make("sk-ant-preview-stand-in-1111"),
           },
+          onPreview: true,
         });
 
         const startedOn = (runsOn: StartAsk["runsOn"]) =>
@@ -840,17 +842,13 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
 
         const inCloud = yield* startedOn({ machine: AGENT_MACHINE.VERCEL });
         const openedBefore = opened.length;
-        const unreadable = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
+        const keySaved = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
         yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_KIND.API_KEY);
         const standInOnly = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
 
         assert.ok(Result.isSuccess(inCloud), "the cloud agent goes on the stand-in");
-        assert.ok(Result.isFailure(unreadable));
-        assert.deepEqual(unreadable.failure, HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE);
-        assert.equal(
-          startRefusalWords(unreadable.failure),
-          "Not started: the API key that would pay for it is saved but cannot be read here; its starter saves it again in Settings › Agents.",
-        );
+        assert.ok(Result.isFailure(keySaved));
+        assert.deepEqual(keySaved.failure, credentialMissing(MODEL_PROVIDER.ANTHROPIC));
         assert.ok(Result.isFailure(standInOnly));
         assert.deepEqual(standInOnly.failure, credentialMissing(MODEL_PROVIDER.ANTHROPIC));
         assert.equal(opened.length, openedBefore, "neither refused Start opens a session");
@@ -891,7 +889,9 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           githubWebhookSecret: undefined,
           providerKeyEncryptionKeys: AGENT_KEY_RING,
           titleAnthropicApiKey: undefined,
+          voiceOpenAiApiKey: undefined,
           previewApiKeys: {},
+          onPreview: false,
         });
 
         const started = yield* Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>

@@ -257,30 +257,6 @@ Reads a page an agent showed on a task: its title, version, and HTML.
 | `pageId` | string, required | The page's id, as a mention of it or a link to it names. (1 to 36 characters) |
 | `version` | integer or `newest`, required | The version to read: its number, as show_page's answer or a mention of the page names it, or "newest" for the newest there is. (a number at least 1) |
 
-### read_task_file
-
-Reads a file of the task's repository on GitHub, up to 500 lines at a time. Never reads the agent's sandbox.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
-| `taskId` | string, required | The task whose repository to read, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
-| `path` | string, required | The file's path from the repository's root, such as src/index.ts. (1 to 1024 characters) |
-| `firstLine` | integer | The first line to read, from 1; 1 where left out. (at least 1) |
-| `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1 to 255 characters) |
-
-### list_task_folder
-
-Lists a folder of the task's repository on GitHub.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
-| `taskId` | string, required | The task whose repository to read, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
-| `path` | string | The folder's path from the repository's root, such as src; the root where left out. (up to 1024 characters) |
-| `recursive` | boolean | true to list everything under the folder, each entry by its path from the folder; false or left out for the folder's own entries. |
-| `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1 to 255 characters) |
-
 ## Agents
 
 ### list_agents
@@ -431,23 +407,8 @@ Changes an agent's title, model, effort, context window, pin, or MCP servers, or
 | `disabledServers` | array of string | The MCP servers switched off for the agent, by connection name, the whole list, which replaces the one standing; empty switches every server back on. Its next turn reads it. (up to 32 items) |
 | `face` | object | A Manager's face, the whole of it, as its Settings pick it: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, worn in the character's place, or neither. Refused for a coding agent. |
 | `instructions` | string | A Manager's instructions, the whole text, which replaces what stands and which it follows from its next turn; read what stands first with read_agent (includeInstructions: true) before editing another Manager's instructions, and pass empty to clear them. Refused for a coding agent. (up to 20000 characters) |
-
-### archive_agent
-
-Archives an agent: it is stopped first and its open asks are withdrawn, then it leaves every list but the archived ones and takes no message. Its transcript, branch, and pull request stay, but an agent on a device has its folder removed there, so work it never pushed is lost. An agent still starting is refused.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
-| `reason` | string, required | Why it is archived, in a short sentence its archived banner shows beside the member's name, such as its pull request having merged. (1 to 500 characters) |
-
-### unarchive_agent
-
-Brings an archived agent back. It starts no turn, its withdrawn asks stay withdrawn, and its paused queue stays paused until `change_agent_queue` resumes it.
-
-| Input | Type | Description |
-| --- | --- | --- |
-| `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
+| `archived` | boolean | true to archive it, with reason; false to bring it back; named with no other change. |
+| `reason` | string | Why it is archived, in a short sentence its archived banner shows beside the member's name, such as its pull request having merged; required with archived: true, and refused otherwise. (1 to 500 characters) |
 
 ### rewind_agent
 
@@ -820,8 +781,9 @@ Reads a file of a repository on GitHub.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
-| `repository` | string, required | The repository, by its full name (owner/name), as list_repositories lists it. (up to 140 characters) |
+| `workspace` | string | The workspace's slug: required with repository; with taskId, optional, the workspace that must hold the task. (1 to 48 characters) |
+| `repository` | string | The repository, by its full name (owner/name), as list_repositories lists it; or name taskId instead. (up to 140 characters) |
+| `taskId` | string | A task the member can open, whose repository to read, in place of repository, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
 | `path` | string, required | The file's path from the repository's root, such as src/index.ts. (1 to 1024 characters) |
 | `firstLine` | integer | The first line to read, from 1; 1 where left out. (at least 1) |
 | `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1 to 255 characters) |
@@ -832,8 +794,9 @@ Lists a folder of a repository on GitHub.
 
 | Input | Type | Description |
 | --- | --- | --- |
-| `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
-| `repository` | string, required | The repository, by its full name (owner/name), as list_repositories lists it. (up to 140 characters) |
+| `workspace` | string | The workspace's slug: required with repository; with taskId, optional, the workspace that must hold the task. (1 to 48 characters) |
+| `repository` | string | The repository, by its full name (owner/name), as list_repositories lists it; or name taskId instead. (up to 140 characters) |
+| `taskId` | string | A task the member can open, whose repository to read, in place of repository, by the id list_tasks answered, or by its key, such as ACME-42, whose prefix names its workspace. (1 to 64 characters) |
 | `path` | string | The folder's path from the repository's root, such as src; the root where left out. (up to 1024 characters) |
 | `recursive` | boolean | true to list everything under the folder, each entry by its path from the folder; false or left out for the folder's own entries. |
 | `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1 to 255 characters) |
@@ -1111,7 +1074,7 @@ Disconnects an integration.
 
 ### read_slack_bot
 
-The workspace's Slack bot: its default repository, channels, and your notifications.
+The workspace's Slack bot: its team and your notifications.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -1119,14 +1082,12 @@ The workspace's Slack bot: its default repository, channels, and your notificati
 
 ### update_slack_bot
 
-Changes your Slack notifications, or the bot's repository and channels (owners and admins).
+Changes your Slack notifications.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `notifications` | boolean | Whether the bot writes the member, in Slack, the threads that wait on them; the member's own switch, which holds in every workspace. |
-| `defaultRepository` | string or null | The repository an agent started from Slack works in where its message names none, as owner/name, one the workspace's GitHub reaches; null clears it. |
-| `channel` | object | One channel of the team to change. |
 
 ### disconnect_slack_bot
 
