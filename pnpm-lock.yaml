@@ -7,6 +7,9 @@ settings:
 
 catalogs:
   default:
+    '@anthropic-ai/sdk':
+      specifier: 0.136.0
+      version: 0.136.0
     '@better-auth/oauth-provider':
       specifier: 1.7.30
       version: 1.7.30
@@ -2201,6 +2204,40 @@ importers:
       '@embedded-postgres/linux-x64':
         specifier: 18.7.0-beta.19
         version: 18.7.0-beta.19
+
+  tools/manager-message-eval:
+    dependencies:
+      '@anthropic-ai/sdk':
+        specifier: 'catalog:'
+        version: 0.136.0(zod@4.6.7)
+      '@repo/agent-runner':
+        specifier: workspace:*
+        version: link:../../packages/agent-runner
+      '@repo/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@repo/features':
+        specifier: workspace:*
+        version: link:../../packages/features
+      '@repo/service':
+        specifier: workspace:*
+        version: link:../../packages/service
+      '@repo/settings':
+        specifier: workspace:*
+        version: link:../../packages/settings
+      effect:
+        specifier: 'catalog:'
+        version: 4.0.4
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.16
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   tools/manager-switch-check:
     dependencies:
