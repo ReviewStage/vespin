@@ -1001,6 +1001,10 @@ const AgentConversation = memo(function AgentConversation({
   const chatHeld = useManagerChat(id, chat);
   const chatPage = heldValue(chatHeld);
 
+  const readyShown = chat
+    ? standingHolds(chatHeld.standing)
+    : shown !== undefined && transcript !== undefined;
+
   const readyLanding =
     shown === undefined
       ? undefined
@@ -1032,10 +1036,6 @@ const AgentConversation = memo(function AgentConversation({
     links: askLinks,
     workspaceId: shown?.workspaceId,
   });
-
-  const readyShown = chat
-    ? standingHolds(chatHeld.standing) && askDrawing.read
-    : shown !== undefined && transcript !== undefined;
 
   const pending = agent?.pendingApprovals;
 
@@ -1082,7 +1082,7 @@ const AgentConversation = memo(function AgentConversation({
 
   const chatItems = useMemo(
     () =>
-      chatView !== undefined && chatPage !== undefined && askDrawing.read
+      chatView !== undefined && chatPage !== undefined
         ? managerChatItems(chatView, messages ?? [], {
             writing,
             readerId,
@@ -1111,7 +1111,6 @@ const AgentConversation = memo(function AgentConversation({
     [
       chatView,
       chatPage,
-      askDrawing.read,
       messages,
       writing,
       readerId,
@@ -1346,7 +1345,7 @@ const AgentConversation = memo(function AgentConversation({
     ? chatHeld.standing === HELD_STANDING.NEVER_FAILED
     : held?.failed === true || transcript?.failure !== undefined;
 
-  const read = chat ? chatPage !== undefined && askDrawing.read : messages !== undefined;
+  const read = chat ? chatPage !== undefined : messages !== undefined;
 
   const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(() =>
     shownSettled ? { agentId: id, chat } : undefined,

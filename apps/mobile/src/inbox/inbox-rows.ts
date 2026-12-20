@@ -1,5 +1,4 @@
 import type { InboxMessage } from "@repo/features/inbox-wire";
-import { selectInboxHoldings } from "@repo/host/app-state-reads";
 import {
   INBOX_REACH,
   type InboxReach,
@@ -15,9 +14,7 @@ import {
 } from "@repo/host/inbox-rows";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import type { Collection, InitialQueryBuilder } from "@tanstack/react-db";
-import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxRowsSource } from "../host/host-provider.js";
 import { useWindow } from "../host/use-window.js";
 import { noteInboxKeptStore, noteInboxThreadsKept } from "./inbox-threads-kept.js";
@@ -174,30 +171,15 @@ export function useThreadMessages(
 
 const NO_THREADS_MESSAGES: ReadonlyMap<string, readonly InboxMessage[]> = new Map();
 
-interface ThreadsMessagesRead {
-  readonly byThread: ReadonlyMap<string, readonly InboxMessage[]>;
-  readonly read: boolean;
-}
-
-const NO_THREADS_READ: ThreadsMessagesRead = { byThread: NO_THREADS_MESSAGES, read: true };
-
-const THREADS_READING: ThreadsMessagesRead = { byThread: NO_THREADS_MESSAGES, read: false };
-
 export function useThreadsMessages(
   threadIds: readonly string[],
 ): ReadonlyMap<string, readonly InboxMessage[]> {
-  return useThreadsMessagesRead(threadIds).byThread;
-}
-
-export function useThreadsMessagesRead(threadIds: readonly string[]): ThreadsMessagesRead {
   const source = useInboxRowsSource();
   const standing = useStanding(source);
   const messages = standing === undefined ? undefined : source.messages();
-  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
-  const asked = threadIds.length > 0 && told?.stored === true;
 
   const kept = useWindow((q) =>
-    !asked || messages === undefined
+    threadIds.length === 0 || messages === undefined
       ? undefined
       : q
           .from({ message: messages })
@@ -205,24 +187,18 @@ export function useThreadsMessagesRead(threadIds: readonly string[]): ThreadsMes
   );
 
   const rows = kept.status === WINDOW_READ.ROWS && kept.settled ? kept.rows : undefined;
-  const failed = kept.status === WINDOW_READ.FAILED;
 
   return useMemo(() => {
-    if (!asked || failed) return NO_THREADS_READ;
-
-    if (rows === undefined) return THREADS_READING;
+    if (rows === undefined) return NO_THREADS_MESSAGES;
     const byThread = new Map<string, ThreadMessage[]>();
 
     for (const row of rows)
       byThread.set(row.threadId, [...(byThread.get(row.threadId) ?? []), row]);
 
-    return {
-      byThread: new Map(
-        [...byThread].map(([threadId, held]) => [threadId, threadOfRows(held)] as const),
-      ),
-      read: true,
-    };
-  }, [asked, failed, rows]);
+    return new Map(
+      [...byThread].map(([threadId, held]) => [threadId, threadOfRows(held)] as const),
+    );
+  }, [rows]);
 }
 
 const NONE_SEARCHED: ReadonlyMap<string, readonly string[]> = new Map();
