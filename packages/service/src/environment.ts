@@ -122,7 +122,6 @@ export const hostedEnvironment = Layer.effect(
     (read) => {
       const cronSecret = presentSecret(read.cronSecret);
       const deployment = present(read.deployment);
-      const voiceOpenAiApiKey = presentSecret(read.voiceOpenAiApiKey);
 
       const values: HostedEnvironmentValues = {
         posthogPersonalApiKey: presentSecret(read.posthogPersonalApiKey),
@@ -134,8 +133,8 @@ export const hostedEnvironment = Layer.effect(
         githubWebhookSecret: presentSecret(read.githubWebhookSecret),
         providerKeyEncryptionKeys: presentSecret(read.providerKeyEncryptionKeys),
         titleAnthropicApiKey: presentSecret(read.titleAnthropicApiKey),
-        voiceOpenAiApiKey,
-        suggestionsOpenAiApiKey: presentSecret(read.suggestionsOpenAiApiKey) ?? voiceOpenAiApiKey,
+        voiceOpenAiApiKey: presentSecret(read.voiceOpenAiApiKey),
+        suggestionsOpenAiApiKey: presentSecret(read.suggestionsOpenAiApiKey),
         previewApiKeys: previewApiKeysOf(deployment, read.previewApiKeys),
         onPreview: deployment === DEPLOYMENT_ENVIRONMENT.PREVIEW,
       };
