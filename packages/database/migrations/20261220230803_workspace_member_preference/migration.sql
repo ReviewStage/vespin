@@ -41,6 +41,10 @@ BEGIN
   SELECT NEW."organization_id", NEW."user_id", p."agent_model", p."agent_effort", p."agent_context_window", p."agent_permission_mode", p."working_style", p."voice", p."updated_at"
   FROM "workspace_member_preference" p
   WHERE p."user_id" = NEW."user_id" AND p."organization_id" = home_workspace_of(NEW."user_id", NEW."organization_id")
+  UNION ALL
+  SELECT NEW."organization_id", NEW."user_id", a."agent_model", a."agent_effort", a."agent_context_window", a."agent_permission_mode", a."working_style", a."voice", a."updated_at"
+  FROM "account_preference" a
+  WHERE a."user_id" = NEW."user_id" AND home_workspace_of(NEW."user_id", NEW."organization_id") IS NULL
   ON CONFLICT DO NOTHING;
   RETURN NULL;
 END

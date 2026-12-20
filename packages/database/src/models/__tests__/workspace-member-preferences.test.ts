@@ -2,6 +2,8 @@ import { expect, it } from "@effect/vitest";
 import { WORKING_STYLE } from "@repo/settings";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
+import { Database } from "../../core/query.js";
+import { accountPreference } from "../../schemas/preferences.js";
 import {
   getTestDB,
   joinWorkspace,
@@ -34,19 +36,36 @@ it.layer(getTestDB())("a member's agent preferences across their workspaces", (i
     }),
   );
 
-  it.effect(
-    "are gone once the member leaves that workspace, and start empty if they rejoin it",
-    () =>
-      Effect.gen(function* () {
-        const member = yield* openAccount;
-        const team = yield* openWorkspace(yield* openAccount);
-        yield* joinWorkspace(team, member);
-        yield* writeMemberPreferences(member, team, { agent: OPUS });
+  it.effect("are taken from the account's own row when it is the member's first workspace", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+      yield* Database.use((db) =>
+        db.insert(accountPreference).values({
+          userId: member,
+          agentModel: OPUS.model,
+          agentEffort: OPUS.effort,
+          workingStyle: WORKING_STYLE.BALANCED,
+        }),
+      );
 
-        yield* leaveWorkspace(team, member);
-        yield* joinWorkspace(team, member);
+      const first = yield* openWorkspace(member);
+      const joined = yield* readMemberPreferences(member, first);
 
-        expect((yield* readMemberPreferences(member, team))?.agent).toBeUndefined();
-      }),
+      expect(joined?.agent).toEqual(OPUS);
+      expect(joined?.preferences.workingStyle).toBe(WORKING_STYLE.BALANCED);
+    }),
+  );
+
+  it.effect("are gone once the member leaves that workspace", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+      const team = yield* openWorkspace(yield* openAccount);
+      yield* joinWorkspace(team, member);
+      yield* writeMemberPreferences(member, team, { agent: OPUS });
+
+      yield* leaveWorkspace(team, member);
+
+      expect((yield* readMemberPreferences(member, team))?.agent).toBeUndefined();
+    }),
   );
 });
