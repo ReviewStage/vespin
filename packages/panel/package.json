@@ -31,6 +31,7 @@
     "./settings/permission-coach-overlay": "./src/settings/permission-coach-overlay.js",
     "./settings/permission-guide-card": "./src/settings/permission-guide-card.js",
     "./composer-drafts": "./src/composer-drafts.js",
+    "./demo-invite": "./src/demo-invite.js",
     "./entities/entity-glyph": "./src/entities/entity-glyph.js",
     "./failure-report": "./src/failure-report.js",
     "./keyboard-modality": "./src/keyboard-modality.js",
