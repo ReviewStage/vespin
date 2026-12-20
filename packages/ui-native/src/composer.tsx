@@ -70,6 +70,7 @@ import { dictationWave, dropPictures } from "./interactions.js";
 import type { BareMentionOffer, FieldOffer } from "./offer-tree.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
 import type { NativeBareHighlight } from "./pill-field-native.js";
+import { replayPrivate } from "./replay-private.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { useColors } from "./tokens/colors.js";
 import { COMPOSER_SIZE, MARK_SIZE, PRESS_SIZE, ROUND_EDGE, SPACE } from "./tokens/space.js";
@@ -913,7 +914,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   );
 
   const field = (
-    <VStack alignment="leading" modifiers={[room, span]}>
+    <VStack alignment="leading" modifiers={[room, span, replayPrivate()]}>
       <HostedViews matchContents={{ vertical: true }}>
         <PillField
           ref={door}

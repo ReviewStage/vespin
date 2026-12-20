@@ -98,6 +98,7 @@ import {
   withFaceColor,
 } from "./manager-face-picker-model.js";
 import { MANAGER_FACE_SEAT, ManagerFace as ManagerFaceMark } from "./marks.js";
+import { replayPrivate } from "./replay-private.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { PictureRow } from "./settings-form.js";
 import { Text } from "./text.js";
@@ -321,6 +322,7 @@ function NameEditor({
           if (fieldRef.current !== null) noteFieldFocus(fieldRef.current, holds);
         }}
         modifiers={[
+          replayPrivate(),
           font({ textStyle: TYPE_ROLE.PAGE_HEADING, weight: "semibold" }),
           foregroundStyle(colors.TEXT),
           multilineTextAlignment("center"),
@@ -519,6 +521,7 @@ function SearchBar({
           if (fieldRef.current !== null) noteFieldFocus(fieldRef.current, holds);
         }}
         modifiers={[
+          replayPrivate(),
           font({ textStyle: TYPE_ROLE.ROW_TITLE }),
           foregroundStyle(colors.TEXT),
           tint(colors.ACCENT),

@@ -107,9 +107,12 @@ import {
   usePictureRef,
 } from "./picture-source.js";
 import { nativePillLook } from "./pill-look.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { askForWords, WORDS_KIND, type WordsAct } from "./system-asks.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import { PRESS_SIZE } from "./tokens/space.js";
+
+const REPLAY_FILL = { flex: 1 } as const;
 
 const CARD_TITLE: Readonly<Record<LockedKind, string>> = {
   [LOCKED_KIND.TABLE]: "Table",
@@ -1002,47 +1005,49 @@ function FieldWords({
 
   return (
     <>
-      <NativeDocumentField
-        ref={native}
-        style={fitsWords ? [style, { height: height ?? FIT_LEAST }] : style}
-        fitsWords={fitsWords}
-        keepClear={keepClear}
-        onHeight={fitsWords ? ({ nativeEvent }) => setHeight(nativeEvent.height) : undefined}
-        value={handed.value}
-        media={shelf?.held}
-        comments={threaded?.marks}
-        onCommentOpen={({ nativeEvent }) => threaded?.opens.get(nativeEvent.block)?.()}
-        blockComment={anchored === undefined ? undefined : COMMENT_ACT}
-        commentableBlocks={commentable}
-        marked={marked}
-        onOpenMarked={({ nativeEvent }) => comments?.onOpenMarked?.(nativeEvent.id)}
-        onBlockComment={({ nativeEvent }) => {
-          const span = anchored?.find((each) => each.block === nativeEvent.block);
+      <ReplayPrivate style={fitsWords ? [style, { height: height ?? FIT_LEAST }] : style}>
+        <NativeDocumentField
+          ref={native}
+          style={REPLAY_FILL}
+          fitsWords={fitsWords}
+          keepClear={keepClear}
+          onHeight={fitsWords ? ({ nativeEvent }) => setHeight(nativeEvent.height) : undefined}
+          value={handed.value}
+          media={shelf?.held}
+          comments={threaded?.marks}
+          onCommentOpen={({ nativeEvent }) => threaded?.opens.get(nativeEvent.block)?.()}
+          blockComment={anchored === undefined ? undefined : COMMENT_ACT}
+          commentableBlocks={commentable}
+          marked={marked}
+          onOpenMarked={({ nativeEvent }) => comments?.onOpenMarked?.(nativeEvent.id)}
+          onBlockComment={({ nativeEvent }) => {
+            const span = anchored?.find((each) => each.block === nativeEvent.block);
 
-          const place =
-            span === undefined || comments === undefined
-              ? undefined
-              : commentPlace(comments.markdown, span);
+            const place =
+              span === undefined || comments === undefined
+                ? undefined
+                : commentPlace(comments.markdown, span);
 
-          if (place !== undefined) comments?.onBlockComment(place);
-        }}
-        look={look}
-        placeholder={placeholder}
-        editable={editable}
-        formats={FORMATS}
-        comment={onComment === undefined ? undefined : COMMENT_ACT}
-        onComment={onComment === undefined ? undefined : commented}
-        testID={testID}
-        onLinkAsk={onLinkAsk}
-        onCaret={onCaret}
-        onLines={onLines}
-        onFocusChange={focusChanged}
-        tapsToEdit={tapsToEdit}
-        onOpenLink={({ nativeEvent }) => onOpenLink?.(nativeEvent.address)}
-        onOpenMedia={({ nativeEvent }) => openMedia(nativeEvent.address, nativeEvent.alt)}
-        onMediaElsewhere={onMediaElsewhere}
-        onMediaFailed={onMediaFailed}
-      />
+            if (place !== undefined) comments?.onBlockComment(place);
+          }}
+          look={look}
+          placeholder={placeholder}
+          editable={editable}
+          formats={FORMATS}
+          comment={onComment === undefined ? undefined : COMMENT_ACT}
+          onComment={onComment === undefined ? undefined : commented}
+          testID={testID}
+          onLinkAsk={onLinkAsk}
+          onCaret={onCaret}
+          onLines={onLines}
+          onFocusChange={focusChanged}
+          tapsToEdit={tapsToEdit}
+          onOpenLink={({ nativeEvent }) => onOpenLink?.(nativeEvent.address)}
+          onOpenMedia={({ nativeEvent }) => openMedia(nativeEvent.address, nativeEvent.alt)}
+          onMediaElsewhere={onMediaElsewhere}
+          onMediaFailed={onMediaFailed}
+        />
+      </ReplayPrivate>
       {shelf?.reads.map((each) => (
         <SourceReader key={each.address} read={each} onLanded={onLanded} />
       ))}

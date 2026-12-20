@@ -91,8 +91,8 @@ including what you type, titles, file paths, or prompts. Session replays
 record app UI and navigation to help us diagnose bugs. Text you type, secrets,
 and your workspace content (tasks, messages, transcripts, code, terminal
 output, and connected tool data) are masked before a recording leaves your
-device. Mac and web replays go to PostHog under your account's id, name, and
-email; iOS replays go to Sentry under your account's id. Turning off Settings ›
+device. Replays go to PostHog, from Mac and web under your account's id, name,
+and email, and from iOS under your account's id. Turning off Settings ›
 Account › "Share usage data" stops that device's counts, replays, and error
 reports.
 
@@ -163,9 +163,9 @@ data with:
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail
-  and Instabox (sandboxes), Neon (database), PostHog (usage data and Mac and
-  web session replays), Sentry (error monitoring and iOS session replays),
-  Resend (email), Metronome and Stripe (billing), and Slack.
+  and Instabox (sandboxes), Neon (database), PostHog (usage data and session
+  replays), Sentry (error monitoring), Resend (email), Metronome and Stripe
+  (billing), and Slack.
 - **Integrations you connect:** they receive what your agents send them.
 - **Workspace members:** content in a workspace is visible to its members.
 - **Legal requirements:** where required by law, regulation, or legal process.

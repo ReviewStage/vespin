@@ -21,6 +21,7 @@ import { font } from "./font.js";
 import { BAR_GLASS } from "./glass-bar.js";
 import { AGENT_TILE_LOOK } from "./mark-look.js";
 import { AgentTile } from "./marks.js";
+import { replayPrivate } from "./replay-private.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { LAYOUT_SIZE, MARK_SIZE, SPACE } from "./tokens/space.js";
@@ -130,6 +131,7 @@ export function RecipientField(props: RecipientFieldProps) {
               if (field.current !== null) noteFieldFocus(field.current, holds);
             }}
             modifiers={[
+              replayPrivate(),
               type,
               layoutPriority(-1),
               textFieldStyle("plain"),
