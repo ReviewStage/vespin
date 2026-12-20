@@ -169,16 +169,6 @@ const MESSAGES_SEARCHED: ReadonlySet<SearchScope> = new Set([
   SEARCH_SCOPE.MESSAGES,
 ]);
 
-const DETAIL_BEFORE_TYPED = {
-  TITLE: "Search",
-  DESCRIPTION: "Tasks, threads, messages, agents, people, and automations you find open here.",
-} as const;
-
-const DETAIL_NONE_PICKED = {
-  TITLE: "No result selected",
-  DESCRIPTION: "Pick a result to open it here, beside the results.",
-} as const;
-
 const SEARCH_ROOT_ROUTE = iosRouteOnTab("/search", IOS_TAB.SEARCH);
 
 const SEARCH_STAGE = {
@@ -305,6 +295,19 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
     pendingPick = { root, stop, route, kept };
     router.dismissTo(SEARCH_ROOT_ROUTE);
   }
+}
+
+function closeBeside(router: ReturnType<typeof useRouter>, pick: SearchPicked["pick"]): void {
+  const root = searchRoot;
+
+  if (pendingPick !== null) {
+    pendingPick.stop();
+    pendingPick = null;
+  }
+
+  pick(undefined);
+
+  if (root !== null && root.getState().routes.length > 1) router.dismissTo(SEARCH_ROOT_ROUTE);
 }
 
 type SearchOpens = {
@@ -1104,7 +1107,26 @@ export function SearchListColumn() {
   return <SearchColumnRows {...held} />;
 }
 
-function SearchColumnRows({ picked, pick, ...words }: SearchHeld) {
+function SearchColumnRows({ picked, pick, ...held }: SearchHeld) {
+  const router = useRouter();
+  const close = () => closeBeside(router, pick);
+
+  const words: SearchWords = {
+    ...held,
+    setQuery: (typed) => {
+      close();
+      held.setQuery(typed);
+    },
+    show: (each) => {
+      close();
+      held.show(each);
+    },
+    retype: (typed) => {
+      close();
+      held.retype(typed);
+    },
+  };
+
   const { query, setQuery, scope } = words;
   const opens = { beside: { picked, pick } };
   const found = useSearchScreen(words, opens);
@@ -1133,11 +1155,10 @@ function SearchColumnRows({ picked, pick, ...words }: SearchHeld) {
   );
 }
 
-function SearchPageScreen({ query, pick }: SearchHeld) {
+function SearchPageScreen({ pick }: SearchHeld) {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
   const navigation = useNavigation<SearchRootNavigation>();
-  const words = query.trim() === "" ? DETAIL_BEFORE_TYPED : DETAIL_NONE_PICKED;
 
   useFocusEffect(useCallback(() => pick(undefined), [pick]));
 
@@ -1148,16 +1169,7 @@ function SearchPageScreen({ query, pick }: SearchHeld) {
 
   useListOverEmptyPage(true);
 
-  return (
-    <TabColumns
-      build={build}
-      sidebar={null}
-      detail={
-        <EmptyState title={words.TITLE} symbol={GLYPH.SEARCH} description={words.DESCRIPTION} />
-      }
-      detailBar={detailBar}
-    />
-  );
+  return <TabColumns build={build} sidebar={null} detail={null} detailBar={detailBar} />;
 }
 
 type SearchHeld = SearchWords & SearchPicked;
