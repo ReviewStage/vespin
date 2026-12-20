@@ -623,6 +623,7 @@ const holdRunning = SqlSchema.findAll({
         .update(turns)
         .set({
           waitsUntil: row.until,
+          waitsOnCap: false,
           capFrom: row.until,
           leaseUntil: new Date(row.until.getTime() + TURN_DEADLINE.PROGRESS_MS),
         })
@@ -643,6 +644,7 @@ const holdQueued = SqlSchema.findAll({
     conversationId: Schema.String,
     until: Schema.Date,
     pickupWithinMs: Schema.Number,
+    onCap: Schema.Boolean,
   }),
   Result: IdSchema,
   execute: (row) =>
@@ -651,6 +653,7 @@ const holdQueued = SqlSchema.findAll({
         .update(turns)
         .set({
           waitsUntil: row.until,
+          waitsOnCap: row.onCap,
           leaseUntil: new Date(row.until.getTime() + row.pickupWithinMs),
         })
         .where(
@@ -1390,9 +1393,10 @@ export function holdQueuedTurns(
   target: TurnTarget,
   until: Date,
   pickupWithinMs: number,
+  onCap = false,
 ): TurnStateEffect<readonly string[]> {
   return Effect.flatMap(
-    holdQueued({ conversationId: target.conversationId, until, pickupWithinMs }),
+    holdQueued({ conversationId: target.conversationId, until, pickupWithinMs, onCap }),
     (held) => waitsArmed(held, until),
   );
 }

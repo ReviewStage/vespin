@@ -152,6 +152,7 @@ function runTurnOf(userId: string, runId: SQLWrapper, name: string) {
       settledAt: turns.settledAt,
       leaseUntil: turns.leaseUntil,
       waitsUntil: turns.waitsUntil,
+      waitsOnCap: turns.waitsOnCap,
     })
     .from(turns)
     .where(

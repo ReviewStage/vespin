@@ -941,6 +941,7 @@ function launchRefusalsOf(failure: { readonly _tag: string }) {
   return {
     ...(failure.planRefusal !== undefined ? { planRefusal: failure.planRefusal } : undefined),
     ...(failure.planResetsAt !== undefined ? { planResetsAt: failure.planResetsAt } : undefined),
+    ...(failure.planCapped === true ? { planCapped: failure.planCapped } : undefined),
     ...(failure.keyRefusal !== undefined ? { keyRefusal: failure.keyRefusal } : undefined),
     ...(failure.deviceRemoved === true
       ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
@@ -2677,6 +2678,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           { userId, conversationId: agent.conversationId },
           new Date(failure.planResetsAt),
           Duration.toMillis(TURN_DELIVERY.WAITED_PICKUP_WITHIN),
+          failure.planCapped === true,
         );
 
         return Result.isSuccess(held) && held.success.length > 0;

@@ -56,6 +56,7 @@ import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
   type ProviderKeyKind,
+  planLimitResetsAt,
   planNamesOf,
   planRoomResetsAt,
   planStanding,
@@ -938,10 +939,13 @@ export const subscriptionStanding = /* @__PURE__ */ Effect.fnUntraced(function* 
   const planResetsAt = planRoomResetsAt(row, now);
 
   if (planResetsAt !== undefined || planStopped(row, now)) {
+    const capped = planLimitResetsAt(row, now) === undefined;
+
     return yield* new LaunchRefused({
-      reason: "plan limit reached",
+      reason: capped ? "plan stopped at its cap" : "plan limit reached",
       planRefusal: PLAN_REFUSAL.LIMIT_REACHED,
       planResetsAt,
+      ...(capped ? { planCapped: true } : undefined),
     });
   }
 

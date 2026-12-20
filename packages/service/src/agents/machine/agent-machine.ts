@@ -134,6 +134,7 @@ export class LaunchRefused extends Data.TaggedError("LaunchRefused")<{
   readonly planRefusal?: PlanRefusal | undefined;
   readonly keyRefusal?: KeyRefusal | undefined;
   readonly planResetsAt?: number | undefined;
+  readonly planCapped?: true | undefined;
   readonly deviceRemoved?: true | undefined;
   readonly deviceAway?: true | undefined;
   readonly modesUnsupported?: true | undefined;

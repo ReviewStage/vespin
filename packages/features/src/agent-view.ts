@@ -322,6 +322,7 @@ const failedReaching = EffectSchema.Struct({
   ...failed.fields,
   unreached: EffectSchema.optionalKey(repositoryUnreachedSchema),
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
+  capped: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   provider: EffectSchema.optionalKey(modelProviderSchema),
   localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
   refusedDevice: EffectSchema.optionalKey(refusedDeviceSchema),

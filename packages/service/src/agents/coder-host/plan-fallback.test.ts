@@ -22,6 +22,7 @@ import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
+import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
@@ -98,7 +99,7 @@ import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
 import { geminiSessions } from "./gemini-sessions.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
-import { NativeAgentSessions } from "./runtime-sessions.js";
+import { failedCallRefusal, NativeAgentSessions } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -897,6 +898,44 @@ it.layer(SUITE)("a Claude plan's stop-at cap", (it) => {
           passedOver: own,
           waitsOn: own,
           refused: { refusal: PLAN_REFUSAL.LIMIT_REACHED, resetsAt: inHours(1) },
+        });
+      }),
+  );
+
+  it.effect(
+    "refuses a first launch whose every plan is capped until the soonest reset, named as the member's caps rather than a usage limit",
+    () =>
+      Effect.gen(function* () {
+        const run = yield* accountWith(CONVERSATION_RUNTIME.CLAUDE_CODE, false, FALLBACK.NONE);
+        const now = yield* Clock.currentTimeMillis;
+        const resetsAt = now + Duration.toMillis(Duration.hours(2));
+        const [plan] = yield* listProviderKeyRows(run.userId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN);
+        assert.ok(plan !== undefined);
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({
+              status: PROVIDER_KEY_STATUS.VERIFIED,
+              usageWindows: [{ usedPercent: 72, windowMins: 300, resetsAt }],
+              usageHeardAt: new Date(now - 1000),
+            })
+            .where(eq(accountProviderKey.id, plan.id)),
+        );
+        yield* setSubscriptionStopAt(run.userId, plan.id, 70);
+
+        const sent = yield* writtenLine(run.agent, "Fix the invitations.");
+        const opened = yield* run.sessions.open(sent);
+
+        expect({
+          launches: (yield* run.launches).length,
+          refused:
+            opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED
+              ? undefined
+              : failedCallRefusal(opened),
+        }).toEqual({
+          launches: 0,
+          refused: { error: HOSTED_API_ERROR.AGENT_PLAN_LIMIT_REACHED, resetsAt, capped: true },
         });
       }),
   );

@@ -1824,7 +1824,7 @@ function ManagerChatTabBody({
   const phase =
     standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
       ? undefined
-      : workingLineWords(standing.phase, standing.waitsUntil);
+      : workingLineWords(standing.phase, standing.waitsUntil, standing.waitsOnCap);
 
   const turnLine = managerWorkingLine(view, {
     working: standing.working,

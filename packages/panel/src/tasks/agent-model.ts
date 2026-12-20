@@ -60,6 +60,7 @@ import { inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
 import { dueText } from "@repo/features/time-format";
 import { githubLineOf, slackLineOf } from "@repo/features/transcript-lines";
+import { planCapsWaitWords } from "@repo/features/usage-limit-words";
 import { isAgentTurn, opensTurn } from "@repo/features/voice-call-lines";
 import { andList, countWords, readFailedWords, TERM } from "@repo/features/words";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
@@ -573,10 +574,13 @@ const WORKING_PHASE_WORDS = {
 export function workingLineWords(
   phase: WorkingPhase,
   waitsUntil?: number,
+  waitsOnCap = false,
   now: number = Date.now(),
 ): string {
   if (phase !== WORKING_PHASE.WAITING || waitsUntil === undefined)
     return WORKING_PHASE_WORDS[phase];
+
+  if (waitsOnCap) return planCapsWaitWords(waitsUntil, now);
 
   return `Waiting for your usage limit to reset at ${dueText(waitsUntil, now)}`;
 }
@@ -587,6 +591,7 @@ export interface TabTurn {
   readonly drawsLine: boolean;
   readonly phase: WorkingPhase;
   readonly waitsUntil: number | undefined;
+  readonly waitsOnCap: boolean;
   readonly status: AgentStatus;
   readonly failure: AgentFailure | undefined;
 }
@@ -612,6 +617,7 @@ export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: T
     drawsLine: open || sends.rewinding,
     phase: workingPhaseOf(turn, open, sends.rewinding),
     waitsUntil: open ? turn?.waitsUntil : undefined,
+    waitsOnCap: open && turn?.waitsOnCap === true,
     status,
     failure: settledFailure({ status, turn }),
   };

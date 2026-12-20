@@ -2384,6 +2384,7 @@ function AgentTranscriptView({
   working,
   phase = WORKING_PHASE.WORKING,
   waitsUntil,
+  waitsOnCap = false,
   approvals,
   turnId,
   startedAt,
@@ -2434,6 +2435,7 @@ function AgentTranscriptView({
   working: boolean;
   phase?: WorkingPhase;
   waitsUntil?: number | undefined;
+  waitsOnCap?: boolean | undefined;
   approvals?: AgentApprovalsControl | undefined;
   turnId?: string | null | undefined;
   startedAt?: number | undefined;
@@ -2647,7 +2649,7 @@ function AgentTranscriptView({
 
     const workingWords = waitsOnYou
       ? waitingOnYouWords(approvals.waiting)
-      : workingLineWords(phase, waitsUntil);
+      : workingLineWords(phase, waitsUntil, waitsOnCap);
 
     const persists = persistent && !waitsOnYou && phase === WORKING_PHASE.WORKING;
 
@@ -3287,6 +3289,7 @@ function AgentTabView({
                                 starting={bootFailed ? undefined : bootDrawn}
                                 phase={standing.phase}
                                 waitsUntil={standing.waitsUntil}
+                                waitsOnCap={standing.waitsOnCap}
                                 turnId={standing.turnId ?? agent.turnId}
                                 startedAt={
                                   !counts
