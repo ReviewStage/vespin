@@ -206,8 +206,10 @@ final class KeyboardDockView: ExpoView {
     barMoves = nil
     watchedBar = bar
     barMoves = bar?.observe(\.bounds, options: [.new]) { [weak self] seen, _ in
-      dockSay("bar h=\(String(format: "%.2f", seen.bounds.height))")
-      MainActor.assumeIsolated { self?.roomScroll() }
+      MainActor.assumeIsolated {
+        dockSay("bar h=\(String(format: "%.2f", seen.bounds.height))")
+        self?.roomScroll()
+      }
     }
   }
 
