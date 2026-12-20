@@ -37,7 +37,6 @@ export const SETTING_SECTION = {
   GENERAL: "general",
   PRIVACY: "privacy",
   VOICE: "voice",
-  AGENTS: "agents",
   MANAGERS: "managers",
   AGENT_PREFERENCES: "agent-preferences",
   NOTIFICATIONS: "notifications",

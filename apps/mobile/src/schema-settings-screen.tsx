@@ -4,11 +4,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectAppSettingsView } from "@repo/host/app-state-reads";
 import {
-  AGENT_ENTER,
-  AGENT_ENTER_TOUCH_DETAIL,
-  APP_SETTING_ID,
   type AppSettingField,
-  isAgentEnter,
   type SettingSection,
   type SettingsPage,
   type SettingsRowsInput,
@@ -54,12 +50,6 @@ export interface SchemaScreenSection {
 }
 
 const selectCapabilities = (state: AppStateSnapshot) => state.run.capabilities;
-
-function detailOf({ entry, control }: SchemaRow): string | undefined {
-  return entry.id !== APP_SETTING_ID.AGENT_ENTER || control === undefined
-    ? entry.detail
-    : AGENT_ENTER_TOUCH_DETAIL[isAgentEnter(control.value) ? control.value : AGENT_ENTER.STEER];
-}
 
 function rowsOf(section: SchemaScreenSection, view: SettingsRowsInput): readonly SchemaRow[] {
   return settingRowsDrawnForPage(section.page, section.section, view).filter((row) =>
@@ -158,7 +148,7 @@ export function SchemaSettingsScreen({
       <ListSection
         key={row.entry.id}
         title={index === 0 ? section.title : undefined}
-        footer={refusalOf([row]) ?? detailOf(row)}
+        footer={refusalOf([row]) ?? row.entry.detail}
         footerTone={footerToneOf(refusalOf([row]))}
       >
         {control(row)}

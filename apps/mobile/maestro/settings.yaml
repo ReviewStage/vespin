@@ -236,27 +236,21 @@ env:
     env:
       ELEMENT: "Default permissions"
 - assertVisible: "Default permissions"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Follow-up behavior"
+- assertVisible: "Follow-up behavior"
 - takeScreenshot: settings-agents
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
-      id: "settings-preferences"
-    direction: UP
-- tapOn:
-    id: "settings-preferences"
-- waitForAnimationToEnd
-- assertVisible: "Follow-up behavior"
-- assertNotVisible: "Commit author"
-- takeScreenshot: settings-preferences
-- assertNotVisible: "Open a task once it starts"
-- tapOn:
-    id: "BackButton"
-- waitForAnimationToEnd
-- scrollUntilVisible:
-    element:
       id: "settings-git"
+    direction: UP
+- assertNotVisible:
+    id: "settings-preferences"
 - tapOn:
     id: "settings-git"
 - waitForAnimationToEnd

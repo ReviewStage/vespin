@@ -13,7 +13,6 @@ import {
   SETTINGS_VIEW,
   type SettingsView,
   TOUCH_GIT_FIELDS,
-  TOUCH_PREFERENCE_FIELDS,
 } from "@repo/settings/settings-views";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -27,7 +26,6 @@ import { phonePage } from "../settings-pages.js";
 const NO_WORKSPACES: readonly Workspace[] = [];
 
 const PHONE_ROWS: Partial<Record<SettingsView, ReadonlySet<string>>> = {
-  [SETTINGS_VIEW.PREFERENCES]: new Set(Object.values(TOUCH_PREFERENCE_FIELDS).flat()),
   [SETTINGS_VIEW.GIT]: new Set(TOUCH_GIT_FIELDS),
 };
 
