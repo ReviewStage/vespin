@@ -66,6 +66,17 @@ env:
     direction: UP
     centerElement: true
     timeout: 60000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "thread-writer"
+            text: "Build teammate invitations, .*"
+          direction: DOWN
+          centerElement: true
+          timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: sender-thread
 - tapOn:

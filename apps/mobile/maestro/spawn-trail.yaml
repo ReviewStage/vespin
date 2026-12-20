@@ -37,6 +37,17 @@ env:
     env:
       ELEMENT: "Next, someone should write the weekly digest email.*"
       DIRECTION: UP
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Next, someone should write the weekly digest email.*"
+          direction: DOWN
+          centerElement: true
+          timeout: 10000
+      - waitForAnimationToEnd:
+          timeout: 5000
 - tapOn:
     text: "Started 1 task"
     below: "Next, someone should write the weekly digest email.*"
