@@ -10,8 +10,11 @@ import {
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
   type AutomationRunOutcome,
+  attachRunAgent,
   automationRunsOn,
+  claimAutomationRun,
   createAutomation,
+  failStartedRun,
   listAutomations,
   readAutomation,
   recordAutomationRun,
@@ -647,7 +650,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     "a run of the account's own automation that failed to start rides the account's inbox read and moves its cursor, as no item, and another account's read carries none, until a later run starts",
     () =>
       Effect.gen(function* () {
-        const { owner, other, task, agent, waiting } = yield* openInbox();
+        const { owner, other, task, agent, ask, waiting } = yield* openInbox();
 
         const automation = Option.getOrThrow(
           yield* createAutomation(owner, {
@@ -721,8 +724,26 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             return next;
           });
 
-        yield* runSettled({ status: AUTOMATION_RUN_STATUS.STARTED, agentId: agent.id });
+        const claimed = yield* fired;
+        assert.equal(yield* claimAutomationRun(claimed.id), true);
+        assert.deepEqual(
+          (yield* waiting()).failedRuns?.map((each) => each.id),
+          [run.id],
+          "a claimed run that has no agent yet leaves the failure shown",
+        );
+
+        const spare = (yield* startedAgent(owner, task.id, ask)).agent;
+        assert.equal(yield* attachRunAgent(claimed.id, spare.id), true);
         assert.deepEqual((yield* waiting()).failedRuns, []);
+
+        const db = yield* Database;
+        yield* db.delete(agentTable).where(eq(agentTable.id, spare.id));
+
+        assert.deepEqual(
+          (yield* waiting()).failedRuns,
+          [],
+          "deleting the later run's agent leaves the failure cleared",
+        );
 
         const again = yield* runSettled({
           status: AUTOMATION_RUN_STATUS.FAILED,
@@ -735,8 +756,18 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
 
         const overtaken = yield* fired;
-        yield* runSettled({ status: AUTOMATION_RUN_STATUS.STARTED, agentId: agent.id });
+
+        const newer = yield* runSettled({
+          status: AUTOMATION_RUN_STATUS.STARTED,
+          agentId: agent.id,
+        });
+
         yield* TestClock.adjust("1 minute");
+
+        assert.equal(
+          yield* failStartedRun(newer.id, agent.id, AUTOMATION_RUN_REASON.REPOSITORY_UNREACHABLE),
+          true,
+        );
 
         yield* settleAutomationRun(overtaken.id, {
           status: AUTOMATION_RUN_STATUS.FAILED,
@@ -744,9 +775,9 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         });
 
         assert.deepEqual(
-          (yield* waiting()).failedRuns,
-          [],
-          "a run that fails after a newer run started stays cleared",
+          (yield* waiting()).failedRuns?.map((each) => each.id),
+          [newer.id],
+          "a run that fails after a newer run started stays cleared, even once that newer run fails",
         );
       }),
   );
