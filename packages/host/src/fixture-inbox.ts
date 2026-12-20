@@ -367,6 +367,11 @@ import {
   type WithdrawRule,
 } from "./fixture-pull-requests.js";
 import {
+  fixtureReleaseTranscript,
+  RELEASE_FLAKE_CHECK,
+  RELEASE_SWEEP,
+} from "./fixture-release-agents.js";
+import {
   fixtureSetupChat,
   fixtureSetupIntegrations,
   fixtureSetupItems,
@@ -1856,13 +1861,15 @@ const MANAGER_PINS = [
 
 const ALERTS_FAILED_AGO = 70 * MINUTE;
 
+const FLAKE_CHECK_AGO = 90 * MINUTE;
+
 const FLAKE_CHECK_AGENT: AgentSummary = {
   ...agentOn(
     AGENT.FLAKE_CHECK,
     "",
-    "Find why the rounding test flakes",
-    AGENT_STATUS.RUNNING,
-    90 * MINUTE,
+    RELEASE_FLAKE_CHECK.title,
+    RELEASE_FLAKE_CHECK.status,
+    FLAKE_CHECK_AGO,
   ),
   taskId: null,
   startedByAgentId: AGENT.MANAGER,
@@ -1879,24 +1886,12 @@ function sweepId(n: number): string {
   return `81e2a425-6d9f-4ab7-92df-5eee${n.toString(16).padStart(8, "0")}`;
 }
 
-const SWEEP_AGENT_TITLES = [
-  "Stop unattended Terminals after 1h",
-  "Paginate the audit log export",
-  "Retry webhook deliveries on 5xx",
-  "Trim AGENTS.md and PRIVACY.md",
-  "Fix the flaky rounding test",
-  "Drop the legacy invite table",
-  "Cache workspace logos at the edge",
-] as const;
+function sweepAgo(index: number): number {
+  return 40 * MINUTE - index * MINUTE;
+}
 
-const SWEEP_AGENTS: readonly AgentSummary[] = SWEEP_AGENT_TITLES.map((title, index) => ({
-  ...agentOn(
-    sweepId(index),
-    "",
-    title,
-    index < 3 ? AGENT_STATUS.RUNNING : AGENT_STATUS.COMPLETED,
-    40 * MINUTE - index * MINUTE,
-  ),
+const SWEEP_AGENTS: readonly AgentSummary[] = RELEASE_SWEEP.map(({ title, status }, index) => ({
+  ...agentOn(sweepId(index), "", title, status, sweepAgo(index)),
   taskId: index < SWEEP_TASK_NAMES.length ? sweepId(100 + index) : null,
   startedByAgentId: AGENT.MANAGER,
   fromMessage: fromManagerChat(MANAGER_ASKED.SWEEP),
@@ -3437,6 +3432,31 @@ const ENDED_TRANSCRIPTS = new Map(
 
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
+const RELEASE_MANAGER = { id: AGENT.MANAGER, name: "Release manager" } as const;
+
+const RELEASE_TRANSCRIPTS: ReadonlyMap<string, AppTranscript> = new Map([
+  [
+    AGENT.FLAKE_CHECK,
+    fixtureReleaseTranscript(RELEASE_FLAKE_CHECK, {
+      startedAt: LANDED - FLAKE_CHECK_AGO,
+      manager: RELEASE_MANAGER,
+    }),
+  ],
+  ...RELEASE_SWEEP.map((work, index): readonly [string, AppTranscript] => {
+    const agentId = sweepId(index);
+    const pullRequest = SWEEP_PULL_REQUESTS.find((each) => each.agentId === agentId)?.pullRequest;
+
+    return [
+      agentId,
+      fixtureReleaseTranscript(work, {
+        startedAt: LANDED - sweepAgo(index),
+        manager: RELEASE_MANAGER,
+        ...(pullRequest === undefined ? undefined : { pullRequest }),
+      }),
+    ];
+  }),
+]);
+
 const LONG_MANAGER_STARTED = LANDED - DAY - 12 * HOUR;
 
 const LONG_MANAGER_TRANSCRIPT = fixtureLongManagerTranscript(
@@ -4245,6 +4265,12 @@ function stagedTranscripts(
       [OWN_TRANSCRIPT]: { rows: WORKER_AGENT_TRANSCRIPT },
       [FIXTURE_DONE_WORKER_CALL]: { rows: DONE_WORKER_TRANSCRIPT },
     },
+    ...Object.fromEntries(
+      [...RELEASE_TRANSCRIPTS].map(([agentId, rows]) => [
+        agentId,
+        { ...held[agentId], [OWN_TRANSCRIPT]: { rows } },
+      ]),
+    ),
     ...Object.fromEntries(
       [...ENDED_TRANSCRIPTS].map(([agentId, rows]) => [
         agentId,
