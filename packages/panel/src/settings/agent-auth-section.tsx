@@ -1491,6 +1491,7 @@ function FoldedMenu({
           label: WORDS.DISCONNECT,
           items: credentials.map((credential) => ({
             label: credentialName(provider, credential, names),
+            replayMasked: true,
             danger: true,
             onSelect: ask(credential),
           })),
@@ -1629,10 +1630,19 @@ function HarnessCredentials({
   const folded = folds && credentials.length > 0;
   const asks = useRef(new Map<string, () => void>());
 
+  const replacingId =
+    folded && open !== undefined && "subscriptionId" in open ? open.subscriptionId : undefined;
+
   const replacing =
-    folded && open !== undefined && "subscriptionId" in open
-      ? credentials.find((credential) => credential.id === open.subscriptionId)
-      : undefined;
+    replacingId === undefined
+      ? undefined
+      : credentials.find((credential) => credential.id === replacingId);
+
+  const replacedAway = replacingId !== undefined && replacing === undefined;
+
+  useEffect(() => {
+    if (replacedAway) onClose();
+  }, [replacedAway, onClose]);
 
   useEffect(() => {
     const back = handBack.current;
