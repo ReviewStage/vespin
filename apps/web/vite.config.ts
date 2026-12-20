@@ -4,6 +4,7 @@ import { PAGE_IN_MAC_APP_PATH } from "@repo/features/page-frame";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { demoPages } from "./scripts/demo-pages";
 import { inlineBootScripts } from "./scripts/inline-boot-scripts";
 import { panelBuild } from "./scripts/panel-build";
 import { panelPreload } from "./scripts/panel-preload";
@@ -47,6 +48,7 @@ export default defineConfig({
     ...panelBuild(PANEL_ASSET_BASE),
     siteMarkdown(),
     pageInMacAppAtCleanPath(),
+    demoPages(),
     inlineBootScripts(),
     vendorChunks(),
     panelPreload(),

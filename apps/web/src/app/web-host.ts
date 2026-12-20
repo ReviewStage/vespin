@@ -78,6 +78,7 @@ import {
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { type ConnectTabs, connectTabs, tabBrowser } from "./connect-tab";
+import { demoPageFrameUrl } from "./demo-page-frames";
 import {
   FILES_KEY,
   localStorageFileSystem,
@@ -552,7 +553,10 @@ const composedWeb = (
             : {
                 ...platform,
                 applySessionReplay: () => undefined,
-                pageFrameUrl: () => new URL(PAGE_IN_MAC_APP_PATH, location.origin).href,
+                pageFrameUrl:
+                  fixture === RUN_PROFILE.DEMO
+                    ? demoPageFrameUrl
+                    : () => new URL(PAGE_IN_MAC_APP_PATH, location.origin).href,
               },
         operator,
       };

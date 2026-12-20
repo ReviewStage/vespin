@@ -89,7 +89,7 @@ export const FIXTURE_MANAGER_PAGE: PageVersion = {
   ].join(""),
 };
 
-const FIXTURE_PAGE_VERSIONS: readonly PageVersion[] = [
+export const FIXTURE_PAGE_VERSIONS: readonly PageVersion[] = [
   FIXTURE_PAGE_FIRST,
   FIXTURE_PAGE,
   FIXTURE_FALLBACKS_PAGE,
