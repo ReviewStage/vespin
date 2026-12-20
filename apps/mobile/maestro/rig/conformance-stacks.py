@@ -52,9 +52,10 @@ def parse(path):
                 thread = c.get("fmt", "")
             elif child.tag == "weight":
                 weight = int(c.text)
-            elif child.tag == "backtrace":
+            elif child.tag in ("backtrace", "tagged-backtrace"):
+                inner = next((resolve(sub) for sub in c if sub.tag == "backtrace"), c)
                 frames = []
-                for f in c:
+                for f in inner:
                     if f.tag != "frame":
                         continue
                     fr = resolve(f)
