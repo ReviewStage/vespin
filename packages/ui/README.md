@@ -46,18 +46,18 @@ Every token is a `--ui-*` custom property under `src/tokens/`.
 
   | Role | Desktop | Web | Web, compact |
   | --- | ---: | ---: | ---: |
-  | `--ui-control-height` | 30px | 44px | 32px |
+  | `--ui-control-height` | 32px | 44px | 32px |
   | `--ui-control-radius` | 10px | 10px | 10px |
-  | `--ui-pane-bar-height` (`PaneBar`) | 39px | 53px | 41px |
+  | `--ui-pane-bar-height` (`PaneBar`) | 41px | 53px | 41px |
   | `--ui-control-icon` | 16px | 16px | 16px |
-  | `--ui-type-body-*` (size / leading) | 13 / 20 | 16 / 24 | 14 / 20 |
-  | `--ui-type-label-*` | 13 / 18 | 14 / 20 | 13 / 18 |
-  | `--ui-type-caption-*` | 12 / 16 | 12 / 16 | 12 / 16 |
-  | `--ui-type-section-*` | 13 / 18 | 16 / 24 | 16 / 24 |
-  | `--ui-type-dialog-*` | 15 / 20 | 20 / 28 | 20 / 28 |
-  | `--ui-type-title-*` | 26 / 34 | 28 / 36 | 22 / 30 |
-  | `--ui-type-group-*`, `--ui-type-tag-*` | 12 / 16 | 12 / 16 | 12 / 16 |
-  | `--ui-type-toolbar-title-*` | 15 / 20 | 15 / 20 | 15 / 20 |
+  | `--ui-type-body-*` (size / leading) | 15 / 22 | 16 / 24 | 15 / 22 |
+  | `--ui-type-label-*` | 15 / 20 | 14 / 20 | 15 / 20 |
+  | `--ui-type-caption-*` | 13 / 18 | 12 / 16 | 13 / 18 |
+  | `--ui-type-section-*` | 15 / 20 | 16 / 24 | 15 / 20 |
+  | `--ui-type-dialog-*` | 18 / 24 | 20 / 28 | 18 / 24 |
+  | `--ui-type-title-*` | 28 / 36 | 28 / 36 | 28 / 36 |
+  | `--ui-type-group-*`, `--ui-type-tag-*` | 13 / 18 | 12 / 16 | 13 / 18 |
+  | `--ui-type-toolbar-title-*` | 17 / 22 | 15 / 20 | 17 / 22 |
   | `--ui-page-inset` | 48px (24px under 480px of content) | 24px | 24px |
   | `--ui-control-gap`, `--ui-icon-gap` | 8px | 8px | 8px |
   | `--ui-icon-gap-compact`, `--ui-icon-gap-regular` (with `--ui-icon-gap` the row step) | 4 / 6px | 4 / 6px | 4 / 6px |
@@ -65,7 +65,7 @@ Every token is a `--ui-*` custom property under `src/tokens/`.
   | `--ui-page-section-gap` | 32px | 32px | 32px |
   | `--ui-tight-gap`, `--ui-item-gap`, `--ui-block-gap` | 4 / 6 / 12px | 4 / 6 / 12px | 4 / 6 / 12px |
   | `--ui-row-inset`, `--ui-list-inset` | 8 / 12px | 8 / 12px | 8 / 12px |
-  | `--ui-menu-row-height` | 32px | 44px | 32px |
+  | `--ui-menu-row-height` | 34px | 44px | 34px |
   | `--ui-touch-target` | 44px | 44px | 44px |
   | `--ui-scroll-band` | 32px | 32px | 32px |
 
