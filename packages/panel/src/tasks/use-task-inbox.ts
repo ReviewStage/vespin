@@ -10,12 +10,7 @@ import {
   type AgentInboxMessageParams,
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
-import {
-  type AgentAttachment,
-  inlineAttachmentsOf,
-  isUploadedAttachment,
-  type MessageAttachment,
-} from "@repo/features/agent-wire";
+import { type AgentAttachment, inlineAttachmentsOf } from "@repo/features/agent-wire";
 import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import {
   type InboxFields,
@@ -72,7 +67,6 @@ import {
   type Draft,
   type DraftPlace,
   draftOfItem,
-  EMPTY_DRAFT,
   foldAskDrafts,
   holdsPicks,
   inboxItemPlace,
@@ -333,13 +327,6 @@ function notTakenNote(item: InboxItem): string {
   }
 }
 
-interface Restored {
-  readonly itemId: string;
-  readonly said: InboxNote;
-  readonly place: DraftPlace;
-  readonly draft: Draft;
-}
-
 interface Attempt {
   readonly key: string;
   readonly words: string;
@@ -427,6 +414,24 @@ function undeliveredOf(
   };
 }
 
+function undeliveredWhy(
+  failed: UndeliveredFailure & { readonly failure: AgentCallFailure },
+): Undelivered {
+  const why =
+    failed.failure === AGENT_CALL_FAILURE.UNANSWERED
+      ? UNHEARD_UNDELIVERED
+      : messageFailureWords(failed.failure);
+
+  return { why, failed };
+}
+
+function holdUndelivered(lines: readonly UndeliveredReply[]): void {
+  undeliveredReplies.set((now) => [
+    ...now.filter((line) => !lines.some((each) => each.key === line.key)),
+    ...lines,
+  ]);
+}
+
 interface Held {
   readonly taskId: string | undefined;
   readonly agentId: string | undefined;
@@ -496,37 +501,6 @@ function withTakenBack(now: Draft, went: Draft): Draft {
 
 function draftOfUndelivered(item: InboxItem, reply: UndeliveredReply): Draft {
   return keptDraft(undeliveredDraft(item.thread ?? [], reply), item.revision);
-}
-
-function heldLength(file: MessageAttachment): number {
-  return isUploadedAttachment(file) ? file.byteCount : file.data.length;
-}
-
-function sameFiles(now: Draft["attachments"], back: Draft["attachments"]): boolean {
-  return (
-    now === back ||
-    (now.length === back.length &&
-      now.every((file, at) => {
-        const other = back[at];
-
-        return (
-          other !== undefined &&
-          file.name === other.name &&
-          file.mediaType === other.mediaType &&
-          heldLength(file) === heldLength(other)
-        );
-      }))
-  );
-}
-
-function holdsOnly(now: Draft, back: Draft): boolean {
-  return (
-    now.text === back.text &&
-    now.press === back.press &&
-    sameFiles(now.attachments, back.attachments) &&
-    JSON.stringify([now.choices, now.values, now.steps ?? []]) ===
-      JSON.stringify([back.choices, back.values, back.steps ?? []])
-  );
 }
 
 function holdsNothing(draft: Draft): boolean {
@@ -666,7 +640,6 @@ export function useHeldTaskInbox(input: {
   const queued = useRef(new Map<string, readonly QueuedReply[]>());
   const { mutate: unsendInbox } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_UNSEND));
   const answered = useRef(new Map<string, InboxItem>());
-  const restored = useRef(new Map<string, Restored>());
   const synced = useRef(syncedRows(pushed));
   const latest = useRef({ ...agents, taskId });
   latest.current = { ...agents, taskId };
@@ -709,17 +682,6 @@ export function useHeldTaskInbox(input: {
       return next;
     });
   }, []);
-
-  useEffect(() => {
-    for (const row of unsent) {
-      const back = restored.current.get(keyOf(row));
-
-      if (back === undefined) continue;
-      restored.current.delete(keyOf(row));
-      onDropNote(back.itemId, back.said);
-      writer.update(back.place, (now) => (holdsOnly(now, back.draft) ? EMPTY_DRAFT : now));
-    }
-  }, [unsent, writer, onDropNote]);
 
   const refused = useCallback(
     (itemId: string, failure: AgentCallFailure): InboxNote => {
@@ -864,36 +826,12 @@ export function useHeldTaskInbox(input: {
 
           if ("failure" in answer) {
             settled?.(false);
-            const kept = unsentNow.current.some((row) => keyOf(row) === reply.params.clientKey);
+            const unheard = answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
 
-            if (kept) {
-              if (answer.failure !== AGENT_CALL_FAILURE.UNANSWERED)
-                refused(item.id, answer.failure);
+            if (!unheard) refused(item.id, answer.failure);
 
-              return;
-            }
-
-            const went = undeliveredOf(reply, keptOn, {
-              why: UNHEARD_UNDELIVERED,
-              failed: answer,
-            });
-
-            const back = draftOfUndelivered(item, went);
-            const place = draftPlace(item, keptOn);
-
-            attempts.current.set(item.id, {
-              key: reply.params.clientKey,
-              words: sentWords(went),
-            });
-            writer.update(place, (now) => withTakenBack(now, back));
-
-            const said = refused(item.id, answer.failure);
-            restored.current.set(reply.params.clientKey, {
-              itemId: item.id,
-              said,
-              place,
-              draft: back,
-            });
+            if (unsentNow.current.some((row) => keyOf(row) === reply.params.clientKey)) return;
+            holdUndelivered([undeliveredOf(reply, keptOn, undeliveredWhy(answer))]);
 
             return;
           }
@@ -908,7 +846,7 @@ export function useHeldTaskInbox(input: {
           settled?.(true, answer.item);
         });
     },
-    [refused, taskId, draftsOn, writer, requeue],
+    [refused, taskId, draftsOn, requeue],
   );
 
   const sendHeld = useCallback(
@@ -938,22 +876,14 @@ export function useHeldTaskInbox(input: {
           requeue(item.id, (was) => was.filter((each) => !ours(each) && !behind.includes(each)));
           const keys = [reply, ...behind].map((each) => each.params.clientKey);
           setReplies(takeOverlay(REPLY_OVERLAY, item.id, new Set(keys)));
-          const unheard = answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
-          const why = unheard ? UNHEARD_UNDELIVERED : messageFailureWords(answer.failure);
-
-          const lines = [
-            undeliveredOf(reply, keptOn, { why, failed: answer }),
+          holdUndelivered([
+            undeliveredOf(reply, keptOn, undeliveredWhy(answer)),
             ...behind.map((each) =>
               undeliveredOf(each, keptOn, { why: BEHIND_UNDELIVERED, failed: answer }),
             ),
-          ];
-
-          undeliveredReplies.set((now) => [
-            ...now.filter((line) => !lines.some((each) => each.key === line.key)),
-            ...lines,
           ]);
 
-          if (!unheard) refused(item.id, answer.failure);
+          if (answer.failure !== AGENT_CALL_FAILURE.UNANSWERED) refused(item.id, answer.failure);
 
           return;
         }
