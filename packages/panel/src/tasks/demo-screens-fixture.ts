@@ -24,7 +24,7 @@ import {
   RUN_PROFILE,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
-import { FIXTURE_AGENT_IDS } from "@repo/host/fixture-inbox";
+import { FIXTURE_AGENT_IDS, FIXTURE_DEMO_MANAGED_AGENTS } from "@repo/host/fixture-inbox";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -132,7 +132,7 @@ const SOURCE_SHARES = [
   { source: BILLING_TOKEN_SOURCE.AUTOMATION, share: 0.12, agentsPerDay: 0.35 },
 ] as const;
 
-const MEMBER_AGENTS = [
+const DANIEL_AGENTS = [
   {
     agentId: FIXTURE_AGENT_IDS.INVITES,
     title: "Build teammate invitations",
@@ -154,28 +154,32 @@ const MEMBER_AGENTS = [
     userId: DEMO_MEMBER.DANIEL,
     share: 0.12,
   },
-  {
-    agentId: "3b5d7f91-2c4e-4a68-8b0d-1e3f5a7c9b21",
-    title: "Move billing alerts to the queue",
-    repository: DEMO_REPOSITORY.RELAY,
-    userId: DEMO_MEMBER.GRACE,
-    share: 0.34,
-  },
-  {
-    agentId: "3b5d7f91-2c4e-4a68-8b0d-1e3f5a7c9b22",
-    title: "Group crash reports by build",
-    repository: DEMO_REPOSITORY.RELAY,
-    userId: DEMO_MEMBER.GRACE,
-    share: 0.21,
-  },
-  {
-    agentId: "3b5d7f91-2c4e-4a68-8b0d-1e3f5a7c9b23",
-    title: "Speed up the ledger export",
-    repository: DEMO_REPOSITORY.LEDGER,
-    userId: DEMO_MEMBER.ALAN,
-    share: 0.45,
-  },
 ] as const;
+
+const TEAMMATE_SHARES = [
+  { userId: DEMO_MEMBER.ALAN, share: 0.45 },
+  { userId: DEMO_MEMBER.GRACE, share: 0.34 },
+  { userId: DEMO_MEMBER.GRACE, share: 0.21 },
+] as const;
+
+const TEAMMATE_AGENTS = FIXTURE_DEMO_MANAGED_AGENTS.slice(-TEAMMATE_SHARES.length).flatMap(
+  (agent, index) => {
+    const held = TEAMMATE_SHARES[index];
+
+    return held === undefined
+      ? []
+      : [
+          {
+            agentId: agent.id,
+            title: agent.title,
+            repository: DEMO_REPOSITORY.RELAY,
+            ...held,
+          },
+        ];
+  },
+);
+
+const MEMBER_AGENTS = [...DANIEL_AGENTS, ...TEAMMATE_AGENTS];
 
 const MANAGED_WORKSPACE = "workspace-personal";
 
