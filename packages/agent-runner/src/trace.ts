@@ -242,8 +242,6 @@ function isClaudeResult(message: RunnerMessage): boolean {
 }
 
 function isModelRequest(message: RunnerMessage): boolean {
-  if (isGeminiNotification(message)) return isGeminiModelOutput(message.params.update);
-
   if ("method" in message) return message.method === CODEX_TURN_STARTED;
 
   return (
@@ -260,6 +258,7 @@ interface ToolWait {
 
 interface Startup {
   readonly span: Sentry.Span;
+  readonly harness: Harness;
   readonly attributes: Readonly<Record<string, string>>;
   firstRequest: Sentry.Span | undefined;
   requested: boolean;
@@ -318,13 +317,16 @@ function unansweredLaunch(startup: Startup): void {
   endStartup(startup);
 }
 
-function startedRequest(startup: Startup, message: RunnerMessage): boolean {
-  if (startup.firstRequest === undefined || startup.requested || !isModelRequest(message))
-    return false;
+function requestedFirst(startup: Startup): boolean {
+  if (startup.firstRequest === undefined || startup.requested) return false;
   startup.requested = true;
   endStartup(startup);
 
   return true;
+}
+
+function startedRequest(startup: Startup, message: RunnerMessage): boolean {
+  return isModelRequest(message) && requestedFirst(startup);
 }
 
 function nowMillis(): number {
@@ -448,6 +450,7 @@ function begunStartup(
 
   const startup: Startup = {
     span,
+    harness,
     attributes,
     firstRequest: undefined,
     requested: false,
@@ -496,7 +499,7 @@ function tracedLaunch(startup: Startup): LaunchTrace {
       if (startup.firstRequest !== undefined) return;
       startup.firstRequest = childSpan(startup, RUNNER_SPAN.FIRST_REQUEST);
     }),
-    prompted: Effect.sync(() => {
+    prompted: Effect.suspend(() => {
       settledPrompt(startup);
       startup.prompt = Sentry.startInactiveSpan({
         name: RUNNER_SPAN.FIRST_CHUNK,
@@ -504,6 +507,10 @@ function tracedLaunch(startup: Startup): LaunchTrace {
         attributes: startup.attributes,
         forceTransaction: true,
       });
+
+      return startup.harness === RUNNER_HARNESS.GEMINI && requestedFirst(startup)
+        ? Effect.asVoid(Effect.forkDetach(flushed))
+        : Effect.void;
     }),
     settled: Effect.suspend(() => {
       unansweredLaunch(startup);
