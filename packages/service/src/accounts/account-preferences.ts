@@ -73,7 +73,7 @@ export interface AccountPreferenceSeams {
   ) => AccountSeamEffect<AccountPreferencesWritten>;
 }
 
-export const preferenceWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
+const preferenceWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountPreferenceSeams,
   userId: string,
   asked: string | undefined,

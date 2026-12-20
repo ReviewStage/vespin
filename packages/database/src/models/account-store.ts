@@ -52,11 +52,11 @@ import { user } from "../schemas/auth.js";
 import { accountPreference, workspaceMemberPreference } from "../schemas/preferences.js";
 import { InstantColumnSchema } from "./columns.js";
 
-export const WORKSPACE_PREFERENCE_KEYS = ["agentPermissionMode", "workingStyle", "voice"] as const;
+const WORKSPACE_PREFERENCE_KEYS = ["agentPermissionMode", "workingStyle", "voice"] as const;
 
 type WorkspacePreferenceKey = (typeof WORKSPACE_PREFERENCE_KEYS)[number];
 
-export type AccountWidePreferences = Omit<AccountPreferences, WorkspacePreferenceKey>;
+type AccountWidePreferences = Omit<AccountPreferences, WorkspacePreferenceKey>;
 
 export interface AccountWidePreferencesRow {
   preferences: AccountWidePreferences;
