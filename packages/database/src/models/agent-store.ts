@@ -129,6 +129,7 @@ import {
   latestTurnsOfReached,
   type TurnUsageRow,
 } from "./message-reads.js";
+import { deleteAgentOwnedPages } from "./task-pages.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import {
   agentMessageableBy,
@@ -2784,6 +2785,11 @@ export function deleteAgent<R = never>(
 
       if (!(yield* guard.standsStopped(agent.value))) return yield* new TaskAgentUnstopped();
       yield* guard.beforeDelete([agent.value.conversationId]);
+
+      if (agent.value.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
+        yield* deleteAgentOwnedPages(agentId);
+      }
+
       const [deleted] = yield* deletingAttachments(deleteAgentRow({ userId, agentId }));
 
       if (deleted === undefined) return Option.none();

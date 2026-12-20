@@ -1,6 +1,7 @@
 import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { accountScheduledAutomations } from "@repo/database/models/automation-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
+import { deleteAccountChiefOfStaffPages } from "@repo/database/models/task-pages";
 import { Effect, Redacted } from "effect";
 import type { HttpClient } from "effect/http";
 import { accountHostVmsDeleted } from "../agents/device-discard.js";
@@ -56,6 +57,7 @@ export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccoun
     const signIns = yield* (yield* SignInRevocation).grantsOf(userId);
     const schedules = yield* accountScheduledAutomations(userId);
     const email = (yield* readAccountPerson(userId))?.email;
+    yield* deleteAccountChiefOfStaffPages(userId);
 
     return { grants, signIns, schedules, email } satisfies AccountDeletionPending;
   },

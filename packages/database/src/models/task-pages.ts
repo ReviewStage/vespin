@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import {
   PAGE_OWNER,
   PAGE_SHOWER,
@@ -10,7 +11,7 @@ import {
   pageShowerSchema,
   pageWriteSchema,
 } from "@repo/features/page-wire";
-import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
@@ -420,4 +421,38 @@ export function readPageById(
       }),
     });
   });
+}
+
+export function deleteAgentOwnedPages(agentId: string): TaskStoreEffect<void> {
+  return Effect.asVoid(
+    Database.use((db) =>
+      db
+        .delete(taskPageVersion)
+        .where(and(isNull(taskPageVersion.taskId), eq(taskPageVersion.agentId, agentId))),
+    ),
+  );
+}
+
+export function deleteAccountChiefOfStaffPages(userId: string): TaskStoreEffect<void> {
+  return Effect.asVoid(
+    Database.use((db) =>
+      db.delete(taskPageVersion).where(
+        and(
+          isNull(taskPageVersion.taskId),
+          inArray(
+            taskPageVersion.agentId,
+            queryBuilder
+              .select({ id: agentTable.id })
+              .from(agentTable)
+              .where(
+                and(
+                  eq(agentTable.userId, userId),
+                  eq(agentTable.managerRole, MANAGER_ROLE.CHIEF_OF_STAFF),
+                ),
+              ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

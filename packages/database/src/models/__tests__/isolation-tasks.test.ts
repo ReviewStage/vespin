@@ -32,7 +32,7 @@ import {
   openChiefOfStaff,
   openWorkspace,
 } from "../../testing/index.js";
-import { createAgent, listWorkspaceAgents, readAgent } from "../agent-store.js";
+import { createAgent, deleteAgent, listWorkspaceAgents, readAgent } from "../agent-store.js";
 import { recordRepositoryReads } from "../github-repository-reads.js";
 import {
   readGitHubTokenRow,
@@ -42,7 +42,12 @@ import {
 import { addTaskBlock, readTaskBlocks, removeTaskBlock } from "../task-block-store.js";
 import { followTask, listTaskFollowers, setFollowerMachines } from "../task-follower-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
-import { listPages, readPageById, writePage } from "../task-pages.js";
+import {
+  deleteAccountChiefOfStaffPages,
+  listPages,
+  readPageById,
+  writePage,
+} from "../task-pages.js";
 import { deleteTaskSectionIn, listTaskSections, writeTaskSections } from "../task-section-store.js";
 import {
   beginTaskWork,
@@ -875,6 +880,40 @@ it.layer(getTestDB())(
             expect(
               Option.getOrThrow(yield* readPageById(owner, shown.id, undefined)).newestVersion,
             ).toBe(1);
+
+            const deleted = yield* deleteAgent(owner, chief.id, {
+              standsStopped: () => Effect.succeed(true),
+              beforeDelete: () => Effect.void,
+            });
+
+            expect(Option.isSome(deleted)).toBe(true);
+            expect(Option.isNone(yield* readPageById(teammate, shown.id, undefined))).toBe(true);
+            expect(
+              Option.isNone(
+                yield* writePage(
+                  teammate,
+                  { kind: PAGE_OWNER.AGENT, agentId: teammatesAgent },
+                  { pageId: shown.id, title: "After delete", html: "<p>Nope</p>" },
+                  shownByAgent(teammatesAgent),
+                ),
+              ),
+            ).toBe(true);
+
+            const secondChief = yield* openChiefOfStaff(owner, workspace);
+
+            const secondShown = Option.getOrThrow(
+              yield* writePage(
+                owner,
+                { kind: PAGE_OWNER.AGENT, agentId: secondChief.id },
+                { title: "Account delete brief", html: "<h1>Private 2</h1>" },
+                shownByAgent(secondChief.id),
+              ),
+            );
+
+            yield* deleteAccountChiefOfStaffPages(owner);
+            expect(Option.isNone(yield* readPageById(teammate, secondShown.id, undefined))).toBe(
+              true,
+            );
           }),
       );
 
