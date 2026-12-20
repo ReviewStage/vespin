@@ -158,6 +158,7 @@
     "./models/transcript-secret-scrub-store": "./src/models/transcript-secret-scrub-store.js",
     "./models/workspace-environment-store": "./src/models/workspace-environment-store.js",
     "./models/custom-mcp-server-store": "./src/models/custom-mcp-server-store.js",
+    "./models/home-workspace": "./src/models/home-workspace.js",
     "./models/workspace-sandbox-script-store": "./src/models/workspace-sandbox-script-store.js",
     "./models/workspace-sandbox-script-run-store": "./src/models/workspace-sandbox-script-run-store.js",
     "./models/workspace-sandbox-provider-store": "./src/models/workspace-sandbox-provider-store.js",

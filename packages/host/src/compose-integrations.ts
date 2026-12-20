@@ -329,7 +329,7 @@ function composed(
           return { ...asked, id: held?.id };
         }),
     }),
-    CUSTOM_MCP_SERVERS_READ: () => asked(customMcp.list()),
+    CUSTOM_MCP_SERVERS_READ: (params) => asked(customMcp.list(params)),
     CUSTOM_MCP_SERVERS_ADD: (params) =>
       Effect.gen(function* () {
         const answer = yield* asked(customMcp.add(params));

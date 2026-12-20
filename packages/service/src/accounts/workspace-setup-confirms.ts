@@ -93,8 +93,10 @@ const variableDeleted: SetupConfirm = ({ userId, workspaceId }, ask) =>
     Effect.asVoid(deleteWorkspaceVariable(undefined, userId, { workspaceId, name })),
   );
 
-const serverDeleted: SetupConfirm = ({ userId }, ask) =>
-  Effect.map(subjectOf(ask), (name) => Effect.asVoid(deleteCustomMcpServer(userId, name)));
+const serverDeleted: SetupConfirm = ({ userId, workspaceId }, ask) =>
+  Effect.map(subjectOf(ask), (name) =>
+    Effect.asVoid(deleteCustomMcpServer({ organizationId: workspaceId, userId }, name)),
+  );
 
 const clientRevoked: SetupConfirm = ({ userId }, ask) =>
   Effect.gen(function* () {

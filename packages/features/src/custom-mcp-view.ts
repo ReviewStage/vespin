@@ -4,6 +4,7 @@ import {
   customMcpAddAnswerSchema,
   customMcpAddRequestSchema,
   customMcpDeleteRequestSchema,
+  customMcpListRequestSchema,
   customMcpServersAnswerSchema,
   customMcpSignInAnswerSchema,
   customMcpSignInRequestSchema,
@@ -35,6 +36,10 @@ export const customMcpAddViewSchema = EffectSchema.Union([
 ]);
 
 export type CustomMcpAddView = typeof customMcpAddViewSchema.Type;
+
+export const customMcpListParamsSchema = customMcpListRequestSchema;
+
+export type CustomMcpListParams = typeof customMcpListParamsSchema.Type;
 
 export const customMcpAddParamsSchema = customMcpAddRequestSchema;
 

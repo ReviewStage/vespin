@@ -123,7 +123,12 @@ function fieldError(
   return inputProblem(problem);
 }
 
+function inWorkspace(workspaceId: string | undefined) {
+  return workspaceId === undefined ? {} : { workspaceId };
+}
+
 function AddMcpServerDialog({
+  workspaceId,
   open,
   drafted,
   onAdded,
@@ -131,6 +136,7 @@ function AddMcpServerDialog({
   onClose,
   onExited,
 }: {
+  workspaceId: string | undefined;
   open: boolean;
   drafted: CustomMcpServer | undefined;
   onAdded: (servers: CustomMcpServersAnswer) => void;
@@ -171,7 +177,7 @@ function AddMcpServerDialog({
     sending.current = true;
     setRefusal(undefined);
 
-    const sent = adding.mutateAsync(request).finally(() => {
+    const sent = adding.mutateAsync({ ...request, ...inWorkspace(workspaceId) }).finally(() => {
       sending.current = false;
     });
 
@@ -386,7 +392,7 @@ interface SignIn {
   readonly error: ShownError | undefined;
 }
 
-function useSignIn(server: CustomMcpServer): SignIn {
+function useSignIn(server: CustomMcpServer, workspaceId: string | undefined): SignIn {
   const signing = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN));
   const [error, setError] = useState<ShownError | undefined>(undefined);
 
@@ -398,7 +404,7 @@ function useSignIn(server: CustomMcpServer): SignIn {
 
   const signIn = () => {
     setError(undefined);
-    signing.mutateAsync({ name: server.name }).then(
+    signing.mutateAsync({ name: server.name, ...inWorkspace(workspaceId) }).then(
       (answer) => {
         if (!("failure" in answer) && answer.started) return;
 
@@ -460,16 +466,18 @@ function rowControl(
 }
 
 function ServerRow({
+  workspaceId,
   server,
   onSetUp,
   onRemoved,
 }: {
+  workspaceId: string | undefined;
   server: CustomMcpServer;
   onSetUp: (server: CustomMcpServer) => void;
   onRemoved: (servers: CustomMcpServersAnswer) => void;
 }): React.JSX.Element {
   const removal = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE));
-  const signIn = useSignIn(server);
+  const signIn = useSignIn(server, workspaceId);
   const control = rowControl(server, signIn, () => onSetUp(server));
 
   const refused: ActionResult = {
@@ -479,7 +487,7 @@ function ServerRow({
 
   const confirmAct = useConfirmAct(removal, {
     send: () =>
-      removal.mutateAsync({ name: server.name }).then((answer) => {
+      removal.mutateAsync({ name: server.name, ...inWorkspace(workspaceId) }).then((answer) => {
         if (!("failure" in answer)) onRemoved(answer);
       }),
     answered: (answer: CustomMcpServersView): ActionResult =>
@@ -536,9 +544,13 @@ function ServerRow({
   );
 }
 
-export function CustomMcpServersSection(): React.JSX.Element {
+export function CustomMcpServersSection({
+  workspaceId,
+}: {
+  workspaceId: string | undefined;
+}): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const query = customMcpServersQuery(accountId);
+  const query = customMcpServersQuery(accountId, workspaceId);
   const read = useQuery(query);
   const client = useQueryClient();
   const [adding, setAdding] = useState(false);
@@ -594,11 +606,18 @@ export function CustomMcpServersSection(): React.JSX.Element {
         />
       ) : (
         servers.map((server) => (
-          <ServerRow key={server.name} server={server} onSetUp={open} onRemoved={stand} />
+          <ServerRow
+            key={server.name}
+            workspaceId={workspaceId}
+            server={server}
+            onSetUp={open}
+            onRemoved={stand}
+          />
         ))
       )}
       {drawn ? (
         <AddMcpServerDialog
+          workspaceId={workspaceId}
           key={drafted?.name ?? ""}
           open={adding}
           drafted={drafted}

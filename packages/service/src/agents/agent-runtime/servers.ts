@@ -5,7 +5,10 @@ import {
   readAgentOfConversation,
   takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
-import { listConnectedCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
+import {
+  type CustomMcpOwner,
+  listConnectedCustomMcpServers,
+} from "@repo/database/models/custom-mcp-server-store";
 import {
   type ManagerServers,
   readManagerServers,
@@ -49,6 +52,7 @@ export interface HandedConnection {
 export interface HandedCustomServer {
   readonly connectionName: string;
   readonly url: string;
+  readonly owner: CustomMcpOwner;
 }
 
 export type ServerStanding =
@@ -220,7 +224,8 @@ export function turnServers(
     const switchedOn = ({ connectionName }: { readonly connectionName: string }) =>
       !disabledServers.includes(connectionName) || mentioned.includes(connectionName);
 
-    const custom = yield* listConnectedCustomMcpServers(caller);
+    const owner = { organizationId: agent.value.organizationId, userId: caller };
+    const custom = yield* listConnectedCustomMcpServers(owner);
 
     return {
       on: true,
@@ -229,7 +234,7 @@ export function turnServers(
         (each) => switchedOn(each) && allowed(each.connectionName, each.provider),
       ),
       customServers: custom
-        .map((row) => ({ connectionName: row.name, url: row.url }))
+        .map((row) => ({ connectionName: row.name, url: row.url, owner }))
         .filter((each) => switchedOn(each) && allowed(each.connectionName)),
       unconnected: unconnected.filter((provider) => allowed(provider, provider)),
     } as const;

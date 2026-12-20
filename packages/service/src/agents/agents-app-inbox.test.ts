@@ -2298,6 +2298,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       yield* addCustomMcpServer({
         id: randomUUID(),
         userId: owner,
+        organizationId: manager.organizationId,
         name: "Docs",
         url: "https://mcp.example.com/sse?key=held-in-the-address",
         auth: CUSTOM_MCP_AUTH.NONE,
