@@ -20,24 +20,12 @@ export function randomSource(seed: number) {
   };
 }
 
-export function mark(
-  c: Ink,
-  path: Path2D,
-  size: number,
-  fill: string | CanvasGradient,
-  rim?: CanvasGradient,
-) {
+export function mark(c: Ink, path: Path2D, size: number, fill: string | CanvasGradient) {
   c.save();
   c.scale(size / 100, size / 100);
   c.translate(-50, -50);
   c.fillStyle = fill;
   c.fill(path);
-
-  if (rim) {
-    c.strokeStyle = rim;
-    c.lineWidth = 0.82;
-    c.stroke(path);
-  }
 
   c.restore();
 }
@@ -66,62 +54,31 @@ export function glow(
   c.restore();
 }
 
-export function grain() {
-  const tile = document.createElement("canvas");
-  tile.width = tile.height = 384;
-  const c = tile.getContext("2d");
-
-  if (!c) return null;
-  const pixels = c.createImageData(tile.width, tile.height);
-  const random = randomSource(44);
-
-  for (let i = 0; i < pixels.data.length; i += 4) {
-    const value = random() > 0.5 ? 255 : 0;
-    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = value;
-    pixels.data[i + 3] = random() ** 2 * 17;
-  }
-
-  c.putImageData(pixels, 0, 0);
-
-  return c.createPattern(tile, "repeat");
-}
-
 export interface Frame {
   c: Ink;
   t: number;
+  size: number;
   width: number;
-  height: number;
-  paper: CanvasPattern | null;
-  docking: boolean;
   path: Path2D;
 }
 
-export function texture({ c, width, height, paper }: Frame, opacity: number) {
-  if (!paper) return;
-  c.save();
-  c.globalAlpha *= opacity;
-  c.fillStyle = paper;
-  c.fillRect(-width / 2, -height / 2, width, height);
-  c.restore();
-}
+export function amber(c: Ink, path: Path2D, size: number, shadow = 1) {
+  const metal = c.createLinearGradient(34, -8, 64, 104);
+  metal.addColorStop(0, "#ffdfa1");
+  metal.addColorStop(0.28, "#ffba5f");
+  metal.addColorStop(0.82, "#d7802d");
+  metal.addColorStop(1, "#c36a21");
+  mark(c, path, size, metal);
 
-export function gilt(c: Ink, path: Path2D, size: number, light: number) {
-  const g = c.createLinearGradient(18, 0, 77, 100);
-  g.addColorStop(0, "#ffecb8");
-  g.addColorStop(0.25, "#ffb14a");
-  g.addColorStop(0.68, "#ee7920");
-  g.addColorStop(1, "#b44212");
-  const edge = c.createLinearGradient(10, 0, 90, 80);
-  edge.addColorStop(0, "#fff7de");
-  edge.addColorStop(0.5, "#ffa629");
-  edge.addColorStop(1, "#ffda8c");
-  mark(c, path, size, g, edge);
-  c.save();
-  c.scale(size / 100, size / 100);
-  c.translate(-50, -50);
-  c.clip(path);
-  c.globalCompositeOperation = "lighter";
-  c.rotate(-0.5);
-  glow(c, light * 210 - 80, 70, 38, 160, "#ffe9bc", 0.58);
-  c.restore();
+  if (shadow < 1) {
+    const x = 50 + 52 * shadow;
+    const y = 50 + 89 * shadow;
+    const falloff = c.createRadialGradient(x, y, 42, x, y, 53);
+    falloff.addColorStop(0, "#0c0c0e");
+    falloff.addColorStop(0.54, "#1d120ded");
+    falloff.addColorStop(0.73, "#562809bb");
+    falloff.addColorStop(0.87, "#ffde99ca");
+    falloff.addColorStop(1, "#ffcc8100");
+    mark(c, path, size, falloff);
+  }
 }

@@ -1,16 +1,16 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { CardPress, motionHeld, SocialSignInCard, tokenTiming } from "@repo/ui";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { ease, gilt, grain, mark, mix } from "./art";
+import { amber, ease, mark, mix } from "./art";
 import { currents } from "./currents";
 import { eclipse } from "./eclipse";
 import { imprint } from "./imprint";
 import { gathering, horizon, press, sound } from "./sound";
 
 const STUDIES = {
-  eclipse: { paint: eclipse, cue: horizon, hold: 2.32, size: 220 },
-  currents: { paint: currents, cue: gathering, hold: 2.66, size: 204 },
-  imprint: { paint: imprint, cue: press, hold: 1.96, size: 229 },
+  eclipse: { paint: eclipse, cue: horizon, hold: 1.97, size: 168 },
+  currents: { paint: currents, cue: gathering, hold: 2.36, size: 168 },
+  imprint: { paint: imprint, cue: press, hold: 1.96, size: 168 },
 } as const;
 
 export const study =
@@ -19,6 +19,8 @@ export const study =
   )?.[1] ?? STUDIES.eclipse;
 
 export default function Study({ children }: { children: ReactNode }) {
+  const skip = useRef<HTMLButtonElement>(null);
+  const label = useRef<HTMLSpanElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(true);
@@ -47,7 +49,7 @@ export default function Study({ children }: { children: ReactNode }) {
       return;
     }
 
-    const paper = grain();
+    skip.current?.focus({ preventScroll: true });
     const ink = getComputedStyle(logo).color;
     logo.style.visibility = "hidden";
     let start: number | undefined;
@@ -96,17 +98,18 @@ export default function Study({ children }: { children: ReactNode }) {
       c.clearRect(0, 0, w, h);
       c.setTransform(scale, 0, 0, scale, w / 2, h / 2);
 
-      if (end < 0.47) {
-        study.paint({ c, t, path, width: w / scale, height: h / scale, paper, docking: end > 0 });
-      }
+      const fade = ease(0.12, 0.62, end);
+      c.globalAlpha = 0.64 * ease(0, 0.45, t) * (1 - fade);
+      c.fillStyle = "#030407";
+      c.fillRect(-w / (2 * scale), -h / (2 * scale), w / scale, h / scale);
+      c.globalAlpha = 1;
 
-      if (end > 0) {
-        c.save();
-        c.globalCompositeOperation = "destination-out";
-        c.globalAlpha = ease(0, 0.47, end);
-        c.fillStyle = ink;
-        c.fillRect(-w / scale, -h / scale, (2 * w) / scale, (2 * h) / scale);
-        c.restore();
+      if (label.current)
+        label.current.style.opacity = String(ease(0.12, 0.4, t) * (1 - ease(-0.12, 0.12, end)));
+
+      if (end <= 0) {
+        study.paint({ c, t, path, width: w / scale, size: study.size });
+      } else {
         c.save();
         c.translate(
           (((target.x + target.width / 2 - innerWidth / 2) * dpr) / scale) * dock,
@@ -114,14 +117,16 @@ export default function Study({ children }: { children: ReactNode }) {
         );
         const size = mix(study.size, (target.width * dpr) / scale, dock);
 
-        if (study === STUDIES.imprint) mark(c, path, size, "#ed6816");
-        else gilt(c, path, size, 1);
+        c.globalAlpha = 1 - ease(0.32, 0.42, end);
+
+        if (study === STUDIES.imprint) mark(c, path, size, "#ff992e");
+        else amber(c, path, size);
         c.globalAlpha = ease(0.04, 0.42, end);
         mark(c, path, size, ink);
         c.restore();
       }
 
-      auth.style.opacity = String(ease(0.27, 0.61, end));
+      auth.style.opacity = String(ease(0.37, 0.64, end));
       ticket = requestAnimationFrame(paint);
     };
 
@@ -151,8 +156,19 @@ export default function Study({ children }: { children: ReactNode }) {
       </div>
       {playing && (
         <div className="fixed inset-0">
-          <CardPress label="Skip introduction" onPress={() => setPlaying(false)}>
+          <CardPress
+            ref={skip}
+            label="Skip introduction"
+            aria-keyshortcuts="Escape"
+            onPress={() => setPlaying(false)}
+          >
             <canvas ref={canvas} className="block h-dvh w-screen" />
+            <span
+              ref={label}
+              className="absolute bottom-ui-24 end-ui-24 rounded-control bg-surface px-ui-12 py-ui-6 text-label text-foreground opacity-0"
+            >
+              Skip
+            </span>
           </CardPress>
         </div>
       )}

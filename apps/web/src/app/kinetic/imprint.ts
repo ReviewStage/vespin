@@ -1,48 +1,44 @@
-import { ease, type Frame, mark, mix, TAU, texture } from "./art";
+import { ease, type Frame, mark, mix, TAU } from "./art";
 
-export function imprint(frame: Frame) {
-  const { c, width, height, t } = frame;
-  c.fillStyle = "#fff4de";
-  c.fillRect(-width / 2, -height / 2, width, height);
-  const pull = 1 - (1 - ease(-0.04, 1.36, t)) ** 2;
-  const size = mix(1260, 229, pull);
-  const press = ease(0.79, 1.58, t);
+const INKS = ["#ffb044", "#ffa32f", "#f7862e", "#f56528", "#f34722"];
+
+export function imprint({ c, t, path, size }: Frame) {
+  const press = ease(0.58, 1.54, t);
+  const pull = mix(502, size, 1 - (1 - ease(0.09, 1.56, t)) ** 2);
+  const wave = mix(150, 586, ease(0.98, 1.91, t));
   c.save();
-  c.rotate(-0.31 * (1 - press));
-  c.fillStyle = "#cf6918";
-  const wave = 1120 * ease(0.2, 2.24, t);
+  c.rotate(-0.25 * (1 - press));
+  c.fillStyle = "#ffb969";
+  c.globalAlpha = 0.49 * ease(1.05, 1.31, t) * (1 - ease(1.35, 1.87, t));
+  c.beginPath();
 
-  for (let j = -49; j <= 49 && t < 1.96; j++) {
-    for (let i = -76; i <= 76; i++) {
-      const x = i * 17;
-      const y = j * 17;
-      const radius = Math.hypot(x, y);
-      const peak = Math.exp(-(((radius - wave) / 127) ** 2));
-      const r = (0.94 + 6.1 * peak) * ease(1.96, 1.47, t);
+  for (let j = -36; j <= 36; j++) {
+    for (let i = -44; i <= 44; i++) {
+      const x = i * 16;
+      const y = j * 16;
+      const distance = Math.hypot(x, y);
+      const peak = Math.exp(-(((distance - wave) / 85) ** 2));
+      const radius = 3.2 * peak * ease(pull / 2 + 27, pull / 2 + 91, distance);
 
-      if (r < 0.08) continue;
-      c.beginPath();
-      c.arc(x, y, r, 0, TAU);
-      c.fill();
+      if (radius < 0.28) continue;
+      c.moveTo(x + radius, y);
+      c.arc(x, y, radius, 0, TAU);
     }
   }
 
-  c.globalCompositeOperation = "multiply";
+  c.fill();
 
-  for (let i = 8; i >= 0; i--) {
-    const offset = 1 - ease(0.54 + i * 0.058, 1.14 + i * 0.058, t);
+  c.globalCompositeOperation = "screen";
+  INKS.forEach((ink, i) => {
+    const offset = (i - 2) * (1 - ease(0.47 + i * 0.08, 1.19 + i * 0.08, t));
     c.save();
-    c.translate(offset * (i - 4) * 103, offset * (i - 4) * -28);
-    c.scale(1 - 0.038 * i * offset, 1 - 0.038 * i * offset);
-    c.globalAlpha = (0.29 + 0.05 * i) * (1 - ease(1.45, 1.69, t));
-    mark(c, frame.path, size, i < 4 ? "#ffad25" : "#ff4822");
+    c.translate(offset * 142, offset * -24);
+    c.globalAlpha = ease(0.09 + i * 0.085, 0.39 + i * 0.085, t) * (1 - ease(1.12, 1.54, t)) * 0.76;
+    mark(c, path, pull, ink);
     c.restore();
-  }
-
+  });
   c.globalCompositeOperation = "source-over";
-  c.globalAlpha = ease(0.77, 1.47, t);
-
-  if (!frame.docking) mark(c, frame.path, size, "#ed6816");
+  c.globalAlpha = ease(1.03, 1.49, t);
+  mark(c, path, pull, "#ff992e");
   c.restore();
-  texture(frame, 0.93);
 }
