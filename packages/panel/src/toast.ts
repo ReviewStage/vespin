@@ -165,10 +165,9 @@ export function useToastsOwner(account: string | undefined): void {
 }
 
 export function showToast(notice: ToastNotice): void {
-  if (diverted(notice)) return;
   const said = reportSaid(notice);
 
-  if (said === undefined) return;
+  if (said === undefined || diverted(said)) return;
   const id = said.subject ?? crypto.randomUUID();
   replace(id, said);
   toastManager.add({ id, ...toastOptions(id, said) });
@@ -183,9 +182,9 @@ export function useWorkingToast(): (words: string) => (notice: ToastNotice) => v
 }
 
 function settleWork(subject: string, notice: ToastNotice): void {
-  const said = diverted(notice) ? undefined : reportSaid(notice);
+  const said = reportSaid(notice);
 
-  if (said === undefined) {
+  if (said === undefined || diverted(said)) {
     closeByHost(subject);
 
     return;
