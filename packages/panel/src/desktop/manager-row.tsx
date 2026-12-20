@@ -5,6 +5,7 @@ import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { memo } from "react";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
+import type { MenuEntry } from "./action-menu.js";
 import { AgentListRow, type AgentRowLook } from "./agent-list-row.js";
 import type { ChosenRows } from "./tasks-selection.js";
 
@@ -20,8 +21,10 @@ export const ManagerRow = memo(function ManagerRow({
   chosen,
   place,
   nest,
+  depth,
   fold,
   look,
+  work,
   shortcut,
   onOpen,
 }: {
@@ -34,8 +37,10 @@ export const ManagerRow = memo(function ManagerRow({
   chosen: ChosenRows | undefined;
   place?: VirtualRowPlace | undefined;
   nest?: ListRowNest | undefined;
+  depth?: number | undefined;
   fold?: ListRowFold | undefined;
   look: AgentRowLook;
+  work?: readonly MenuEntry[] | undefined;
   shortcut?: ListRowShortcut | undefined;
   onOpen: (agentId: string) => void;
 }): React.JSX.Element {
@@ -59,7 +64,9 @@ export const ManagerRow = memo(function ManagerRow({
       chosen={chosen}
       place={place}
       nest={nest}
+      depth={depth}
       fold={fold}
+      work={work}
       more={more}
       current={current}
       runsOn={false}

@@ -19,8 +19,10 @@ export function PendingManagerRow({
   agent,
   place,
   nest,
+  depth,
 }: {
   agent: ListedAgent;
+  depth?: number | undefined;
   place?: VirtualRowPlace | undefined;
   nest?: ListRowNest | undefined;
 }): React.JSX.Element {
@@ -44,6 +46,8 @@ export function PendingManagerRow({
       muted
       place={place}
       nest={nest}
+      depth={depth}
+      lineage
     />
   );
 }

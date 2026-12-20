@@ -150,6 +150,7 @@ export function AgentListRow({
   depth,
   nest,
   fold,
+  work,
   started,
   look = AGENT_ROW_LOOK.LIST,
   shortcut,
@@ -173,6 +174,7 @@ export function AgentListRow({
   depth?: number | undefined;
   nest?: ListRowNest | undefined;
   fold?: ListRowFold | undefined;
+  work?: readonly MenuEntry[] | undefined;
   started?: StartedAgentsStanding | undefined;
   look?: AgentRowLook | undefined;
   shortcut?: ListRowShortcut | undefined;
@@ -351,6 +353,7 @@ export function AgentListRow({
               subject: menuSubject,
               pin: pinEntries(agent, pinned, onPin, menuSubject),
               section: sectionEntry(agent, pinned, { dialogs: sections, name }),
+              work,
             }),
             rowPlace,
           ),
@@ -419,6 +422,7 @@ export function AgentListRow({
           place={place}
           depth={depth}
           nest={nest}
+          lineage
           fold={fold}
           drop={drop}
         />
