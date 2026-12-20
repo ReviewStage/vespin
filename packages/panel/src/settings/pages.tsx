@@ -6,7 +6,7 @@ import {
   type SettingsPageGroup,
   type SettingsView,
 } from "@repo/settings/settings-views";
-import { DisplayIcon, KeyboardIcon, LaptopIcon, PlugIcon, ProductMark } from "@repo/ui";
+import { DisplayIcon, KeyboardIcon, LaptopIcon, PlugIcon } from "@repo/ui";
 import {
   ChartColumnIcon,
   CloudCogIcon,
@@ -34,7 +34,7 @@ const SETTINGS_PAGE_ICON = {
   [SETTINGS_VIEW.AGENTS]: <GLYPH.AGENT />,
   [SETTINGS_VIEW.HOSTS]: <GLYPH.HOST />,
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: <PlugIcon />,
-  [SETTINGS_VIEW.MCP]: <ProductMark small glyph />,
+  [SETTINGS_VIEW.MCP]: <GLYPH.TERMINAL />,
   [SETTINGS_VIEW.SKILLS]: <GLYPH.SKILL />,
   [SETTINGS_VIEW.MEMORY]: <GLYPH.MEMORY />,
   [SETTINGS_VIEW.APPEARANCE]: <DisplayIcon />,
