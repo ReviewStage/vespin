@@ -10,6 +10,7 @@ export const MEMORY_PAGE_WORDS = {
   FORGET_FAILED: "The memory could not be deleted. Try again.",
   NO_MATCH: "No memories match",
   SEARCH: "Search memories",
+  LIST: "Memories",
 } as const;
 
 export const MEMORY_SCOPE = {
@@ -32,7 +33,15 @@ export const MEMORY_ACT = {
   UNPIN: "Unpin",
 } as const;
 
-export const MEMORY_PINNED = "Pinned";
+export const MEMORY_GROUP = {
+  PINNED: "Pinned",
+  OTHER: "Other memories",
+} as const;
+
+export const MEMORY_PINNED_CAPTION = {
+  [MEMORY_SCOPE.WORKSPACE]: `In every agent's prompt. Up to ${MEMORY_BOUNDS.MAX_PINNED}.`,
+  [MEMORY_SCOPE.MANAGER]: "In this Manager's prompt.",
+} as const satisfies Record<MemoryScopeKind, string>;
 
 export const MEMORY_PINS_FULL = `This workspace already has ${MEMORY_BOUNDS.MAX_PINNED} pinned memories. Unpin one first.`;
 
@@ -97,13 +106,13 @@ export function memoriesByUse(memories: readonly MemorySummary[]): readonly Memo
   );
 }
 
-export function memoriesPinnedFirst(memories: readonly MemorySummary[]): readonly MemorySummary[] {
+export function memoriesByPin(memories: readonly MemorySummary[]) {
   const byUse = memoriesByUse(memories);
 
-  return [
-    ...byUse.filter((memory) => memory.pinned === true),
-    ...byUse.filter((memory) => memory.pinned !== true),
-  ];
+  return {
+    pinned: byUse.filter((memory) => memory.pinned === true),
+    other: byUse.filter((memory) => memory.pinned !== true),
+  };
 }
 
 export function forgetQuestion(
