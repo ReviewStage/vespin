@@ -46,6 +46,7 @@ import {
   providerKeyResetCreditRequestSchema,
   providerKeySaveRequestSchema,
   providerKeysAnswerSchema,
+  providerKeysRequestSchema,
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
@@ -117,6 +118,7 @@ export const accountContract = {
     .output(EffectSchema.flip(timeZoneDoneAnswerSchema)),
   providerKeys: declaredProcedure
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS }))
+    .input(EffectSchema.UndefinedOr(providerKeysRequestSchema))
     .output(EffectSchema.flip(providerKeysAnswerSchema)),
   saveProviderKey: declaredProcedure
     .meta(bodyCap(PROVIDER_KEY_BODY_BYTES))
@@ -171,6 +173,7 @@ export const accountContract = {
           ),
           [PROVIDER_KEY_QUERY.KIND]: EffectSchema.optionalKey(providerKeyKindSchema),
           [PROVIDER_KEY_QUERY.SUBSCRIPTION_ID]: EffectSchema.optionalKey(subscriptionIdSchema),
+          [PROVIDER_KEY_QUERY.WORKSPACE_ID]: EffectSchema.optionalKey(workspaceIdSchema),
         }),
       }),
     )

@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDevicePollAnswer,
@@ -158,6 +158,7 @@ const openAccounts = (
 
     for (const id of [owner, other]) {
       yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
+      yield* openWorkspace(id);
     }
 
     const bearers = new Map([

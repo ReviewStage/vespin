@@ -23,6 +23,7 @@ const SettledSchema = Schema.Literals([
 const OwnerSchema = Schema.Struct({ userId: Schema.String, loginId: Schema.String });
 
 const LoginRowSchema = Schema.Struct({
+  organizationId: Schema.String,
   sandboxName: Schema.String,
   adds: Schema.Boolean,
   replaces: Schema.NullOr(Schema.String),
@@ -43,6 +44,7 @@ const ownLogin = (owner: GeminiPlanLoginOwner) =>
 const insertLogin = SqlSchema.void({
   Request: Schema.Struct({
     ...OwnerSchema.fields,
+    workspaceId: Schema.String,
     sandboxName: Schema.String,
     adds: Schema.Boolean,
     replaces: Schema.NullOr(Schema.String),
@@ -53,6 +55,7 @@ const insertLogin = SqlSchema.void({
     Database.use((db) =>
       db.insert(accountGeminiPlanLogin).values({
         loginId: write.loginId,
+        organizationId: write.workspaceId,
         userId: write.userId,
         sandboxName: write.sandboxName,
         adds: write.adds,
@@ -90,6 +93,7 @@ const lockLogin = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({
+          organizationId: accountGeminiPlanLogin.organizationId,
           sandboxName: accountGeminiPlanLogin.sandboxName,
           adds: accountGeminiPlanLogin.adds,
           replaces: accountGeminiPlanLogin.replaces,
@@ -193,6 +197,7 @@ export interface GeminiPlanLanding {
 
 export function beginGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
+  workspaceId: string,
   sandboxName: string,
   landing: GeminiPlanLanding,
   expiresAt: Date,
@@ -204,6 +209,7 @@ export function beginGeminiPlanLogin(
         yield* client`select pg_advisory_xact_lock(hashtextextended(${owner.userId}, ${LOGIN_LOCK}))`;
         yield* insertLogin({
           ...owner,
+          workspaceId,
           sandboxName,
           adds: landing.add === true,
           replaces: landing.subscriptionId ?? null,

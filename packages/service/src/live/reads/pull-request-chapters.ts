@@ -95,7 +95,7 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
 
     return { workspaceId: agent.organizationId };
   }),
-  beside: ({ params }) => generatorFor(params.userId),
+  beside: ({ params }) => generatorFor(params.userId, params.workspaceId),
 });
 
 export const repositoryPullRequestChaptersRead = bindLiveRead(
@@ -142,6 +142,6 @@ export const repositoryPullRequestChaptersRead = bindLiveRead(
 
       return { fullName: subject.repository };
     }),
-    beside: ({ params }) => generatorFor(params.userId),
+    beside: ({ params }) => generatorFor(params.userId, params.workspaceId),
   },
 );

@@ -169,14 +169,14 @@ const agentOn = (
     const bearer = randomBytes(32).toString("base64url");
     yield* recordAgentRunnerToken(userId, agent.id, runnerTokenDigest(bearer));
 
-    return { userId, agentId: agent.id, bearer };
+    return { userId, workspaceId: task.workspaceId, agentId: agent.id, bearer };
   });
 
 const codexOnPlan = agentOn(CONVERSATION_RUNTIME.CODEX, AGENT_PAYER.CHATGPT_SUBSCRIPTION);
 
 const WORKSPACE = "chatgpt-workspace-fixture";
 
-const signIn = (userId: string, minutesLeft: number) =>
+const signIn = (userId: string, workspaceId: string, minutesLeft: number) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const accessExpiresAt = new Date(now.getTime() + minutesLeft * 60_000);
@@ -192,6 +192,7 @@ const signIn = (userId: string, minutesLeft: number) =>
 
     yield* saveProviderKey(
       userId,
+      workspaceId,
       PROVIDER_KEY_PROVIDER.OPENAI,
       PROVIDER_KEY_KIND.CHATGPT_OAUTH,
       sealed,
@@ -209,7 +210,7 @@ it.layer(getTestDB())("the runner's token route", (it) => {
       Effect.gen(function* () {
         const { ask, openai, logged } = yield* standing;
         const agent = yield* codexOnPlan;
-        yield* signIn(agent.userId, 60);
+        yield* signIn(agent.userId, agent.workspaceId, 60);
 
         const fresh = yield* ask(agent.bearer);
         assert.deepEqual(fresh, {
@@ -223,7 +224,13 @@ it.layer(getTestDB())("the runner's token route", (it) => {
         const renewed = yield* ask(agent.bearer);
         assert.deepEqual(renewed.body, { accessToken: "access-1", chatgptAccountId: WORKSPACE });
         assert.equal(openai.state.renewals, 1);
-        const [row] = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+
+        const [row] = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+        );
+
         const now = (yield* DateTime.nowAsDate).getTime();
         assert.equal(row?.accessExpiresAt?.getTime(), now + 60 * MINUTE);
 
@@ -242,7 +249,7 @@ it.layer(getTestDB())("the runner's token route", (it) => {
           SANDBOX_PROVIDER.HOST,
         );
 
-        yield* signIn(inHostVm.userId, 60);
+        yield* signIn(inHostVm.userId, inHostVm.workspaceId, 60);
         assert.equal((yield* ask(inHostVm.bearer)).status, HOSTED_HTTP_STATUS.OK);
 
         const log = logged.join("\n");
@@ -259,7 +266,7 @@ it.layer(getTestDB())("the runner's token route", (it) => {
       Effect.gen(function* () {
         const { ask, openai } = yield* standing;
         const agent = yield* codexOnPlan;
-        yield* signIn(agent.userId, 60);
+        yield* signIn(agent.userId, agent.workspaceId, 60);
         const invalid = { error: HOSTED_API_ERROR.INVALID_TOKEN };
 
         assert.deepEqual((yield* ask(undefined)).body, invalid);
@@ -287,8 +294,8 @@ it.layer(getTestDB())("the runner's token route", (it) => {
         ];
 
         for (const other of others) {
-          const { userId, bearer } = yield* other;
-          yield* signIn(userId, 60);
+          const { userId, workspaceId, bearer } = yield* other;
+          yield* signIn(userId, workspaceId, 60);
           const refused = yield* ask(bearer);
           assert.equal(refused.status, HOSTED_HTTP_STATUS.FORBIDDEN);
           assert.deepEqual(refused.body, { error: HOSTED_API_ERROR.NOT_PERMITTED });

@@ -46,7 +46,7 @@ export const apiKeyLaunchOn = (
   turn: TurnPayer,
   provider: ModelProvider,
   wire: (key: Redacted.Redacted<string>) => RunnerCredential,
-  agent: SandboxedAgent,
+  agent: Pick<Agent, "organizationId"> & SandboxedAgent,
 ) =>
   Effect.gen(function* () {
     if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) {
@@ -58,7 +58,7 @@ export const apiKeyLaunchOn = (
     const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
 
     const key = yield* usableApiKey(
-      yield* ownApiKeyOf(userId, provider, environment, turn.subscriptionId),
+      yield* ownApiKeyOf(userId, agent.organizationId, provider, environment, turn.subscriptionId),
     );
 
     const launched: HarnessLaunch = { env: {}, credentials: [wire(key)] };

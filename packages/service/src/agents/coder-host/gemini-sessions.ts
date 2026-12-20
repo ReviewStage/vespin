@@ -64,9 +64,19 @@ function effortOf(model: string | undefined, effort: string): GeminiEffort {
 export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId } = options;
 
-  const planSignIn = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
+  const planSignIn = Effect.fnUntraced(function* (
+    workspaceId: string,
+    subscriptionId: string | undefined,
+  ) {
     const ring = yield* deploymentKeyRing;
-    const row = yield* subscriptionStanding(userId, RUNNER_HARNESS.GEMINI, subscriptionId);
+
+    const row = yield* subscriptionStanding(
+      userId,
+      workspaceId,
+      RUNNER_HARNESS.GEMINI,
+      subscriptionId,
+    );
+
     const files = openGeminiPlan(ring, userId, row);
 
     if (Option.isNone(files)) {
@@ -79,8 +89,8 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     return files.value;
   });
 
-  const planCredentials = (subscriptionId: string | undefined) =>
-    Effect.map(planSignIn(subscriptionId), ({ token, authState }) => {
+  const planCredentials = (workspaceId: string, subscriptionId: string | undefined) =>
+    Effect.map(planSignIn(workspaceId, subscriptionId), ({ token, authState }) => {
       const launched: HarnessLaunch = {
         env: {},
         credentials: [
@@ -99,7 +109,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return Effect.succeed(ON_MACHINE_LOGIN);
 
       return turn.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
-        ? planCredentials(turn.subscriptionId)
+        ? planCredentials(agent.organizationId, turn.subscriptionId)
         : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent);
     });
 
@@ -164,7 +174,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     };
 
     const asked = planStandsAhead(userId, agent, MODEL_PROVIDER.GOOGLE, (subscriptionId) =>
-      subscriptionStanding(userId, RUNNER_HARNESS.GEMINI, subscriptionId),
+      subscriptionStanding(userId, agent.organizationId, RUNNER_HARNESS.GEMINI, subscriptionId),
     );
 
     return Effect.as(asked, { lines: [choice] });
@@ -174,7 +184,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     Effect.flatMap(recordedPayer(userId, agent.id), (recorded) =>
       recorded.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
         ? Effect.map(
-            planSignIn(recorded.subscriptionId),
+            planSignIn(agent.organizationId, recorded.subscriptionId),
             ({ token, authState }): readonly HomeFile[] => [
               { path: AGY_SIGN_IN.TOKEN, contents: token },
               { path: AGY_SIGN_IN.AUTH_STATE, contents: authState },

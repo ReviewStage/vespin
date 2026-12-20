@@ -1,5 +1,7 @@
+import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
+import { memberWorkspaceIds } from "@repo/database/models/workspace-store";
 import {
   type FastAccess,
   PROVIDER_KEY_KIND,
@@ -14,6 +16,13 @@ export const AGENT_KEY_RING = Redacted.make(FIXTURE_RING);
 
 const agentKeyFixture = (provider: ProviderKeyProvider) => `${provider}-agent-key-fixture`;
 
+export const homeWorkspaceIdOf = (userId: string) =>
+  Effect.flatMap(homeWorkspaceOf(userId), (workspaceId) =>
+    workspaceId === undefined
+      ? Effect.die(new Error("the account belongs to no workspace"))
+      : Effect.succeed(workspaceId),
+  );
+
 interface AgentKeysSaved {
   readonly providers?: readonly ProviderKeyProvider[];
   readonly anthropicFast?: FastAccess | null;
@@ -25,17 +34,25 @@ export const connectAgentApiKeys = (userId: string, saved: AgentKeysSaved = {}) 
 
     if (Result.isFailure(ring)) return yield* Effect.die(new Error("the fixture ring is no ring"));
     const providers = saved.providers ?? Object.values(PROVIDER_KEY_PROVIDER);
+    const workspaces = yield* memberWorkspaceIds(userId);
 
-    for (const provider of providers) {
-      const owner = { userId, provider, kind: PROVIDER_KEY_KIND.API_KEY };
-      yield* saveProviderKey(
-        userId,
-        provider,
-        owner.kind,
-        sealProviderKey(ring.success, owner, Redacted.make(agentKeyFixture(provider))),
-        "sk-…ture",
-        provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (saved.anthropicFast ?? null) : null,
-        new Date(0),
-      );
+    if (workspaces.length === 0) {
+      return yield* Effect.die(new Error("the account belongs to no workspace to save keys in"));
+    }
+
+    for (const workspaceId of workspaces) {
+      for (const provider of providers) {
+        const owner = { userId, provider, kind: PROVIDER_KEY_KIND.API_KEY };
+        yield* saveProviderKey(
+          userId,
+          workspaceId,
+          provider,
+          owner.kind,
+          sealProviderKey(ring.success, owner, Redacted.make(agentKeyFixture(provider))),
+          "sk-…ture",
+          provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? (saved.anthropicFast ?? null) : null,
+          new Date(0),
+        );
+      }
     }
   });

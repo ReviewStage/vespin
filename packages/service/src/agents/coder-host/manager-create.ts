@@ -23,6 +23,7 @@ import {
   callerAgent,
   callerUserId,
   callerWorkspace,
+  callerWorkspaceId,
   FROM_MESSAGE_INPUT,
   modelChoiceRefusalWords,
   orStoreRefusal,
@@ -105,8 +106,12 @@ export const CREATE_MANAGER_TOOL = {
   inputSchema: CREATE_MANAGER_INPUT,
 } as const;
 
-const acceptedAgentChoiceOf = (userId: string, named: ModelChoice | undefined) =>
-  acceptedAgentChoice(userId, named, true).pipe(
+const acceptedAgentChoiceOf = (
+  userId: string,
+  workspaceId: string,
+  named: ModelChoice | undefined,
+) =>
+  acceptedAgentChoice(userId, workspaceId, named, true).pipe(
     Effect.map((choice) => Result.succeed(choice)),
     Effect.catch((refusal) =>
       Effect.succeed(
@@ -166,9 +171,10 @@ function managerAskedOf(
     : Result.succeed(made);
 }
 
-const managerChoiceOf = (userId: string, made: ManagerMade) =>
+const managerChoiceOf = (userId: string, workspaceId: string, made: ManagerMade) =>
   acceptedAgentChoiceOf(
     userId,
+    workspaceId,
     made.model === undefined || made.effort === undefined
       ? undefined
       : { model: made.model, effort: made.effort },
@@ -191,7 +197,7 @@ export function runCreateManager(
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
 
       const userId = callerUserId(call.caller);
-      const choice = yield* managerChoiceOf(userId, made);
+      const choice = yield* managerChoiceOf(userId, callerWorkspaceId(call.caller), made);
 
       if (Result.isFailure(choice)) return agentToolRejected(choice.failure);
       const cause = yield* causeOfCall(calling, made.fromMessage);
@@ -243,7 +249,7 @@ export function runCreateOrProposeManager(
   return orStoreRefusal(
     Effect.gen(function* () {
       const userId = callerUserId(call.caller);
-      const choice = yield* managerChoiceOf(userId, made);
+      const choice = yield* managerChoiceOf(userId, callerWorkspaceId(call.caller), made);
 
       if (Result.isFailure(choice)) return agentToolRejected(choice.failure);
       const cause = yield* causeOfCall(callerAgent(call.caller), made.fromMessage);

@@ -181,6 +181,7 @@ const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =
 
       yield* saveProviderKey(
         userId,
+        started.value.agent.organizationId,
         PROVIDER_KEY_PROVIDER.GOOGLE,
         PROVIDER_KEY_KIND.GEMINI_PLAN,
         sealed,
@@ -192,6 +193,7 @@ const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =
       if (credentials.plan === "refused") {
         yield* setProviderKeyStatus(
           userId,
+          started.value.agent.organizationId,
           PROVIDER_KEY_PROVIDER.GOOGLE,
           sealed.sealedKey,
           PROVIDER_KEY_STATUS.INVALID,
@@ -209,6 +211,7 @@ const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =
     if (credentials.key === true) {
       yield* saveProviderKey(
         userId,
+        started.value.agent.organizationId,
         owner.provider,
         owner.kind,
         sealProviderKey(ring(), owner, Redacted.make(API_KEY)),
@@ -605,10 +608,16 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         yield* runnerTook(agent.id);
 
-        const [plan] = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.GEMINI_PLAN);
+        const [plan] = yield* listProviderKeyRows(
+          userId,
+          agent.organizationId,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
+
         assert.ok(plan !== undefined);
         yield* setProviderKeyStatus(
           userId,
+          agent.organizationId,
           PROVIDER_KEY_PROVIDER.GOOGLE,
           plan.sealedKey,
           PROVIDER_KEY_STATUS.INELIGIBLE,

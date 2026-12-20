@@ -38,8 +38,8 @@ const openStarted = () =>
     const db = yield* Database;
     const member = `user-${randomUUID()}`;
     yield* db.insert(user).values({ id: member, name: "Test User", email: `${member}@app.test` });
-    yield* connectAgentApiKeys(member);
     const organizationId = yield* openWorkspace(member);
+    yield* connectAgentApiKeys(member);
     const task = yield* createTask(member, { organizationId });
     const start = { taskId: task.id, descriptionSnapshot: null, repository: null };
 
@@ -89,10 +89,10 @@ const openStartedByChiefOfStaff = () =>
       { id: member, name: "Test User", email: `${member}@app.test` },
       { id: teammate, name: "Teammate", email: `${teammate}@app.test` },
     ]);
-    yield* connectAgentApiKeys(member);
-    yield* connectAgentApiKeys(teammate);
     const organizationId = yield* openWorkspace(member);
     yield* joinWorkspace(organizationId, teammate);
+    yield* connectAgentApiKeys(member);
+    yield* connectAgentApiKeys(teammate);
     const chief = yield* openChiefOfStaff(member, organizationId);
     const task = yield* createTask(teammate, { organizationId });
 

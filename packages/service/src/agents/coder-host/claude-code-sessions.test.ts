@@ -150,6 +150,7 @@ import {
   BlobStore,
   BlobStoreFailure,
 } from "../../storage/blob-store.js";
+import { homeWorkspaceIdOf } from "../../testing/agent-credentials.js";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
@@ -350,6 +351,7 @@ const savePlanSealedWith = (userId: string, sealedWith: string, token = PLAN_TOK
 
     return yield* saveProviderKey(
       userId,
+      yield* homeWorkspaceIdOf(userId),
       owner.provider,
       owner.kind,
       sealProviderKey(ring.success, owner, Redacted.make(token)),
@@ -531,6 +533,7 @@ const saveGatewayKey = (
 
     return yield* saveProviderKey(
       userId,
+      yield* homeWorkspaceIdOf(userId),
       owner.provider,
       owner.kind,
       sealProviderKey(ring.success, owner, Redacted.make(gateway.token)),
@@ -1612,6 +1615,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         ] as const) {
           yield* saveProviderKey(
             userId,
+            yield* homeWorkspaceIdOf(userId),
             owner.provider,
             owner.kind,
             sealProviderKey(ring.success, owner, Redacted.make(gateway.token)),
@@ -1649,6 +1653,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         yield* saveProviderKey(
           userId,
+          yield* homeWorkspaceIdOf(userId),
           owner.provider,
           owner.kind,
           sealProviderKey(ring.success, owner, Redacted.make("plain-key-after-the-gateways")),

@@ -199,7 +199,7 @@ const openAccounts = (writesLogin = true, installs = true, agentBase = baseGiven
         return { status: response.status, body: answered, text };
       });
 
-    return { owner, other, sandbox, ask, logged, deferred };
+    return { owner, other, workspace, sandbox, ask, logged, deferred };
   });
 
 const PATH = {
@@ -214,7 +214,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
     "connects a plan from agy's files, sealed, never answered or logged, reachable by no other account, and removed on disconnect",
     () =>
       Effect.gen(function* () {
-        const { owner, other, sandbox, ask, logged } = yield* openAccounts();
+        const { owner, other, workspace, sandbox, ask, logged } = yield* openAccounts();
         const started = yield* ask(owner, PATH.START);
         assert.equal(started.status, 200);
         const loginId = String(started.body.loginId);
@@ -272,7 +272,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(sandbox.state.deleted.length, 1);
         assert.equal(sandbox.state.sandboxes.size, 0);
 
-        const [row] = yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.GEMINI_PLAN);
+        const [row] = yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN);
 
         const opened = openProviderKey(
           { current: 1, keys: new Map([[1, Redacted.make(Buffer.alloc(32, 3))]]) },
@@ -287,7 +287,10 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         const sealed = JSON.parse(Redacted.value(Result.getOrThrow(opened)));
         assert.equal(sealed.token, TOKEN_FILE);
         assert.equal(sealed.authState, AUTH_STATE_FILE);
-        assert.deepEqual(yield* listProviderKeyRows(other, PROVIDER_KEY_KIND.GEMINI_PLAN), []);
+        assert.deepEqual(
+          yield* listProviderKeyRows(other, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN),
+          [],
+        );
 
         for (const secret of ["ya29.test-access", "1//test-refresh", CODE]) {
           assert.ok(![coded.text, connected.text].some((text) => text.includes(secret)));
@@ -303,7 +306,10 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         );
 
         assert.equal(removed.status, 200);
-        assert.deepEqual(yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.GEMINI_PLAN), []);
+        assert.deepEqual(
+          yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN),
+          [],
+        );
       }),
   );
   it.effect.each([

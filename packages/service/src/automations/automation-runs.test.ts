@@ -170,12 +170,13 @@ const openAutomation = (
 ) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
-    yield* connectAgentApiKeys(owner);
 
     const task = yield* startTask(owner, {
       name: "Flaky tests",
       repository: options.repository === undefined ? `${RELAY.owner}/${RELAY.name}` : null,
     });
+
+    yield* connectAgentApiKeys(owner);
 
     const installation = INSTALLATIONS[installationsConnected++];
     assert.ok(installation);

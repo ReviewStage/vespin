@@ -780,7 +780,12 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [owner],
         );
 
-        yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.API_KEY);
+        yield* removeProviderKey(
+          owner,
+          task.workspaceId,
+          PROVIDER_KEY_PROVIDER.OPENAI,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
 
         const read = readAnswer(
           agentMessagesAnswerSchema,
@@ -817,7 +822,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     "an agent in a VM on its starter's Mac is offered the harnesses its payer reaches, as a cloud agent is",
     () =>
       Effect.gen(function* () {
-        const { owner, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
+        const { owner, task, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
           running: false,
         });
 
@@ -827,7 +832,12 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
             .where(eq(agentTable.id, agent.id)),
         );
-        yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.API_KEY);
+        yield* removeProviderKey(
+          owner,
+          task.workspaceId,
+          PROVIDER_KEY_PROVIDER.OPENAI,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
 
         const read = readAnswer(
           agentMessagesAnswerSchema,

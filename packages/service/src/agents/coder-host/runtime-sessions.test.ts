@@ -289,9 +289,9 @@ function environment(): Layer.Layer<HostedEnvironment> {
 const openTeam = Effect.gen(function* () {
   const owner = yield* openGithubUser();
   const teammate = yield* openGithubUser();
-  yield* saveApiKey(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC);
-  yield* saveApiKey(owner, PROVIDER_KEY_PROVIDER.OPENAI);
   const workspaceId = yield* openWorkspace(owner);
+  yield* saveApiKey(owner, workspaceId, PROVIDER_KEY_PROVIDER.ANTHROPIC);
+  yield* saveApiKey(owner, workspaceId, PROVIDER_KEY_PROVIDER.OPENAI);
   yield* joinWorkspace(workspaceId, teammate);
   const task = yield* createTask(owner, { organizationId: workspaceId, name: "Invitations" });
 
@@ -670,6 +670,7 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
 
       yield* saveProviderKey(
         owner,
+        workspaceId,
         kind.provider,
         kind.kind,
         sealProviderKey(ring.success, kind, Redacted.make("sk-ant-oat01-fixture")),
@@ -700,6 +701,7 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
 
       yield* saveProviderKey(
         owner,
+        workspaceId,
         PROVIDER_KEY_PROVIDER.OPENAI,
         PROVIDER_KEY_KIND.CHATGPT_OAUTH,
         sealed,
@@ -710,10 +712,16 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
       );
 
       if (chatGpt === "signed_out") {
-        const [row] = yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+        const [row] = yield* listProviderKeyRows(
+          owner,
+          workspaceId,
+          PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+        );
+
         assert.ok(row);
         yield* setProviderKeyStatus(
           owner,
+          workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           row.sealedKey,
           PROVIDER_KEY_STATUS.INVALID,
@@ -727,11 +735,13 @@ const openStarter = (setupToken: boolean, chatGpt: SignIn = "none") =>
 
 const saveApiKey = (
   owner: string,
+  workspaceId: string,
   provider: typeof PROVIDER_KEY_PROVIDER.ANTHROPIC | typeof PROVIDER_KEY_PROVIDER.OPENAI,
-) => saveCredential(owner, provider, PROVIDER_KEY_KIND.API_KEY);
+) => saveCredential(owner, workspaceId, provider, PROVIDER_KEY_KIND.API_KEY);
 
 const saveCredential = (
   owner: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   credential: ProviderKeyKind,
 ) =>
@@ -741,6 +751,7 @@ const saveCredential = (
     const kind = { userId: owner, provider, kind: credential };
     yield* saveProviderKey(
       owner,
+      workspaceId,
       kind.provider,
       kind.kind,
       sealProviderKey(ring.success, kind, Redacted.make(`${provider}-api-key-fixture`)),
@@ -787,7 +798,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           yield* registerDevice(owner, { id: deviceId, name: "Studio", ...HOST_LAYOUT });
           const teammate = yield* openGithubUser();
           yield* joinWorkspace(workspaceId, teammate);
-          yield* saveApiKey(teammate, PROVIDER_KEY_PROVIDER.ANTHROPIC);
+          yield* saveApiKey(teammate, workspaceId, PROVIDER_KEY_PROVIDER.ANTHROPIC);
           const onDevice = { machine: AGENT_MACHINE.DEVICE, deviceId } as const;
 
           const task = yield* createTask(owner, {
@@ -899,7 +910,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           yield* registerDevice(owner, { id: studio, name: "Studio", ...HOST_LAYOUT });
           const teammate = yield* openGithubUser();
           yield* joinWorkspace(workspaceId, teammate);
-          yield* saveApiKey(teammate, PROVIDER_KEY_PROVIDER.ANTHROPIC);
+          yield* saveApiKey(teammate, workspaceId, PROVIDER_KEY_PROVIDER.ANTHROPIC);
           const den = randomUUID();
           const outsider = yield* openGithubUser();
           yield* registerDevice(outsider, { id: den, name: "Den", ...HOST_LAYOUT });
@@ -1168,7 +1179,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           for (const each of cases) {
             const { owner, workspaceId } = yield* openStarter(each.plan);
 
-            if (each.apiKey) yield* saveApiKey(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC);
+            if (each.apiKey) yield* saveApiKey(owner, workspaceId, PROVIDER_KEY_PROVIDER.ANTHROPIC);
             const { agentSessions, claudeCode, native } = runtimes();
 
             const layers = Layer.mergeAll(
