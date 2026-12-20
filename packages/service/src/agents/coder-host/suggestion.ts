@@ -28,7 +28,7 @@ const NEXT_REPLY = {
 } as const;
 
 const INSTRUCTIONS =
-  "Suggest the next short message the user is most likely to send to Manager in this thread (never write as Manager). Plain text only, no quotes, or NONE if the thread is done or no follow-up makes sense.";
+  "Predict the user's most likely short next reply to this thread (plain text only, no quotes, or NONE if unclear).";
 
 const SPEAKER = {
   [MANAGER_CHAT_AUTHOR.AGENT]: "Manager",

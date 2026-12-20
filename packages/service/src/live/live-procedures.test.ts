@@ -1060,7 +1060,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         const system = {
           role: "system",
-          text: "Suggest the next short message the user is most likely to send to Manager in this thread (never write as Manager). Plain text only, no quotes, or NONE if the thread is done or no follow-up makes sense.",
+          text: "Predict the user's most likely short next reply to this thread (plain text only, no quotes, or NONE if unclear).",
         };
 
         expect(prompts).toEqual([
