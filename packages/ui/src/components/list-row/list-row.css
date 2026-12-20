@@ -430,14 +430,14 @@
       var(--ui-list-row-lineage-back) *
       (var(--ui-control-icon) + var(--ui-icon-gap))
     );
-    border-inline-start: 1px solid var(--ui-color-border);
+    border-inline-start: 1px solid var(--ui-color-border-strong);
     pointer-events: none;
   }
 
   .ui-list-row-lineage[data-lineage="elbow"] {
     inset-block-end: 50%;
     inset-inline-end: calc(100% + var(--ui-space-2));
-    border-block-end: 1px solid var(--ui-color-border);
+    border-block-end: 1px solid var(--ui-color-border-strong);
     border-end-start-radius: var(--ui-radius-6);
   }
 
