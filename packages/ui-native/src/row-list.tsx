@@ -1446,6 +1446,11 @@ export function ListSection({
       <HStack modifiers={[edges, ...outsideRows]}>{header}</HStack>
     );
 
+  const footerWords =
+    footer === undefined ? undefined : (
+      <SectionFooter words={footer} tone={footerTone} link={footerLink} />
+    );
+
   const expansion =
     sidebar && folds && !ownCaret
       ? { isExpanded: !folded, onIsExpandedChange: (expanded: boolean) => setFolded(!expanded) }
@@ -1458,7 +1463,16 @@ export function ListSection({
       {...(grounded === undefined ? {} : { header: grounded })}
       {...(footer === undefined
         ? {}
-        : { footer: <SectionFooter words={footer} tone={footerTone} link={footerLink} /> })}
+        : {
+            footer:
+              sides > 0 ? (
+                <VStack alignment="leading" modifiers={[padding({ horizontal: sides })]}>
+                  {footerWords}
+                </VStack>
+              ) : (
+                footerWords
+              ),
+          })}
     >
       {headRow}
       {folds && folded ? [] : children}
