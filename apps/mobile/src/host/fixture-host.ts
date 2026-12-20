@@ -420,6 +420,8 @@ const STORED_LAID = new WeakSet<object>();
 
 const STORED_ROWS = new WeakMap<object, AppInboxItems>();
 
+const STORED_MOVED = new WeakMap<object, () => void>();
+
 const STORED_INBOX_READ: AppInboxRead = { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true };
 
 const UNSENT_SENDS = new WeakSet<object>();
@@ -1097,7 +1099,12 @@ function storedInbox(
 
   if (rows === undefined) return staged;
   const kept = STORED_ROWS.get(state);
-  STORED_ROWS.set(state, kept === undefined ? rows : keepIdentity(kept, rows));
+  const next = kept === undefined ? rows : keepIdentity(kept, rows);
+
+  if (next !== kept) {
+    STORED_ROWS.set(state, next);
+    STORED_MOVED.get(state)?.();
+  }
 
   return {
     ...staged,
@@ -1111,6 +1118,17 @@ export function storedInboxRows(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
 ): AppInboxItems | undefined {
   return STORED_ROWS.get(state);
+}
+
+export function onStoredInboxMoved(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  heard: () => void,
+): () => void {
+  STORED_MOVED.set(state, heard);
+
+  return () => {
+    STORED_MOVED.delete(state);
+  };
 }
 
 export function storedInboxLaid(

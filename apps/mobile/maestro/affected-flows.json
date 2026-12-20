@@ -776,7 +776,10 @@
       "flows": ["agent-turn-files"]
     },
     {
-      "paths": ["apps/mobile/src/host/fixture-host.ts"],
+      "paths": [
+        "apps/mobile/src/host/fixture-host.ts",
+        "packages/host/src/fixture-inbox-stored.ts"
+      ],
       "flows": [
         "home-first-read",
         "lists-new-above",

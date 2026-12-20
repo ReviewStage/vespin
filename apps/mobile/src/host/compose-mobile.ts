@@ -356,6 +356,7 @@ const stagedFixture = (
     | "landTasksRead"
     | "storedInboxRows"
     | "storedInboxLaid"
+    | "onStoredInboxMoved"
   >,
   state: AppStateStore,
   updateNeeded: boolean,
@@ -390,13 +391,28 @@ const stagedFixture = (
         const rows = fixtureHost.storedInboxRows(state);
 
         if (inboxStored === undefined || rows === undefined || rows === laid) return Effect.void;
-        laid = rows;
 
         return Effect.andThen(
           inboxStored.lay(rows),
-          Effect.sync(() => fixtureHost.storedInboxLaid(state)),
+          Effect.sync(() => {
+            laid = rows;
+            fixtureHost.storedInboxLaid(state);
+          }),
         );
       });
+
+      const storedMoved = yield* Queue.unbounded<void>();
+
+      if (inboxStored !== undefined) {
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            fixtureHost.onStoredInboxMoved(state, () => {
+              Queue.offerUnsafe(storedMoved, undefined);
+            }),
+          ),
+          (stop) => Effect.sync(stop),
+        );
+      }
 
       if (holdTasksRead) fixtureHost.holdTasksRead(state);
       stageFixture(
@@ -420,13 +436,24 @@ const stagedFixture = (
       yield* layStored;
       yield* publishAppStateChanges(
         state,
-        () =>
-          Effect.andThen(
-            Effect.sync(() => stageFixture(state, updateNeeded)),
-            layStored,
-          ),
+        () => Effect.sync(() => stageFixture(state, updateNeeded)),
         report,
       );
+
+      if (inboxStored !== undefined) {
+        yield* Effect.forkScoped(
+          Effect.forever(
+            Effect.andThen(
+              Queue.take(storedMoved),
+              Effect.catchCause(layStored, (cause) =>
+                Effect.sync(() =>
+                  report(`The fixture's stored Inbox was not laid: ${Cause.pretty(cause)}`),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
 
       if (landThreads) {
         yield* Effect.forkScoped(

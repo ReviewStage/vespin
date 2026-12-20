@@ -84,6 +84,16 @@ const standsStillWithin = (turns: number, versionNow: Effect.Effect<number>) =>
     return false;
   });
 
+const markedWithin = (turns: number, marked: () => boolean) =>
+  Effect.gen(function* () {
+    for (let turn = 0; turn < turns; turn += 1) {
+      if (marked()) return true;
+      yield* Effect.yieldNow;
+    }
+
+    return marked();
+  });
+
 it.effect(
   "stages the Inbox fixture's empty-tasks and no-Chief-of-Staff switches once, then stands still",
   () =>
@@ -106,15 +116,20 @@ it.effect(
 );
 
 it.effect(
-  "lays the Inbox fixture's threads and their messages into the stored Inbox under the stored switch, reading none from app state",
+  "lays the Inbox fixture's threads and their messages into the stored Inbox under the stored switch, reading none from app state, and lays a later mark there too",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
         const root = yield* ownFolder;
 
-        const { bridge, inboxRows } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
-          fixtureInboxStored: true,
-        });
+        const { acts, bridge, inboxRows } = yield* standingHost(
+          root,
+          RUN_PROFILE.INBOX,
+          testDevice,
+          {
+            fixtureInboxStored: true,
+          },
+        );
 
         const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
           Effect.map((state) => state.version),
@@ -139,9 +154,20 @@ it.effect(
         const options = inboxRows
           .messages()
           ?.toArray.filter((message) => message.threadId === asked?.id)
-          .flatMap((message) => message.ask?.options?.map((option) => option.label) ?? []);
+          .flatMap(({ ask }) =>
+            ask !== undefined && "options" in ask ? ask.options.map((option) => option.label) : [],
+          );
 
         expect(options).toEqual(["Ship without it", "Hold for the audit log"]);
+
+        const itemId = asked?.id ?? "";
+        const unread = asked?.unread !== true;
+
+        yield* Effect.promise(() => acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread }));
+
+        expect(
+          yield* markedWithin(STAGE_TURNS, () => inboxRows.row(itemId)?.unread === unread),
+        ).toBe(true);
       }),
     ),
 );
