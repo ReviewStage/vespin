@@ -1,24 +1,10 @@
 import { LID_STATE, MICROPHONE_TRANSPORT, type MicrophoneRoute } from "@repo/settings/microphone";
 
-export const MICROPHONE_USE = {
-  DICTATION: "dictation",
-  CALL: "call",
-} as const;
-
-export type MicrophoneUse = (typeof MICROPHONE_USE)[keyof typeof MICROPHONE_USE];
-
 const MICROPHONE_PROCESSING = {
-  [MICROPHONE_USE.DICTATION]: {
-    autoGainControl: true,
-    echoCancellation: false,
-    noiseSuppression: true,
-  },
-  [MICROPHONE_USE.CALL]: {
-    autoGainControl: true,
-    echoCancellation: true,
-    noiseSuppression: true,
-  },
-} as const satisfies Record<MicrophoneUse, MediaTrackConstraints>;
+  autoGainControl: true,
+  echoCancellation: false,
+  noiseSuppression: true,
+} as const;
 
 interface EnumeratedMicrophone {
   kind: string;
@@ -39,11 +25,10 @@ function preferredBuiltInLabel(route: MicrophoneRoute | undefined): string | und
 function microphoneConstraints(
   route: MicrophoneRoute | undefined,
   devices: readonly EnumeratedMicrophone[],
-  processing: MediaTrackConstraints,
 ): MediaTrackConstraints {
   const label = preferredBuiltInLabel(route);
 
-  if (!label) return { ...processing };
+  if (!label) return { ...MICROPHONE_PROCESSING };
 
   const device = devices.find(
     (candidate) =>
@@ -52,9 +37,9 @@ function microphoneConstraints(
       candidate.label.includes(label),
   );
 
-  if (!device) return { ...processing };
+  if (!device) return { ...MICROPHONE_PROCESSING };
 
-  return { ...processing, deviceId: { exact: device.deviceId } };
+  return { ...MICROPHONE_PROCESSING, deviceId: { exact: device.deviceId } };
 }
 
 export interface MicrophoneOpener {
@@ -63,21 +48,17 @@ export interface MicrophoneOpener {
   open(audio: MediaTrackConstraints): Promise<MediaStream>;
 }
 
-export async function openPreferredMicrophone(
-  opener: MicrophoneOpener,
-  use: MicrophoneUse,
-): Promise<MediaStream> {
-  const processing = MICROPHONE_PROCESSING[use];
-  let audio: MediaTrackConstraints = { ...processing };
+export async function openPreferredMicrophone(opener: MicrophoneOpener): Promise<MediaStream> {
+  let audio: MediaTrackConstraints = { ...MICROPHONE_PROCESSING };
 
   try {
     const route = await opener.route();
 
     if (preferredBuiltInLabel(route)) {
-      audio = microphoneConstraints(route, await opener.enumerate(), processing);
+      audio = microphoneConstraints(route, await opener.enumerate());
     }
   } catch {
-    audio = { ...processing };
+    audio = { ...MICROPHONE_PROCESSING };
   }
 
   if (audio.deviceId === undefined) return opener.open(audio);
@@ -85,6 +66,6 @@ export async function openPreferredMicrophone(
   try {
     return await opener.open(audio);
   } catch {
-    return opener.open({ ...processing });
+    return opener.open({ ...MICROPHONE_PROCESSING });
   }
 }
