@@ -54,12 +54,10 @@ const STANDING: AgentStanding = {
   open: new Set([
     TOOL_GATE.REPOSITORY,
     TOOL_GATE.SANDBOX,
-    TOOL_GATE.INBOX,
     TOOL_GATE.MANAGER,
     TOOL_GATE.UNMANAGED,
     TOOL_GATE.PREVIEW_LINKS,
   ]),
-  experiments: { inboxOn: true },
 };
 
 export function managerPrompt(workingStyle: WorkingStyle): string {
