@@ -251,7 +251,15 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
 
       if (staged !== undefined && keepReadMarks(kind, payload)) fixtureMoved();
 
-      if (staged !== undefined && keepAgentChoice(inbox, kind, payload)) fixtureMoved();
+      const accepted =
+        staged !== undefined &&
+        !(
+          typeof staged.answer === "object" &&
+          staged.answer !== null &&
+          "failure" in staged.answer
+        );
+
+      if (accepted && keepAgentChoice(inbox, kind, payload)) fixtureMoved();
 
       if (
         staged !== undefined &&
