@@ -75,7 +75,7 @@ test("a hint that is not marked fixed copy keeps its words masked in a replay, o
   mount(
     createElement(Tooltip, {
       label: "Ada Lovelace's launch plan",
-      children: createElement("button", { type: "button" }, "Open"),
+      children: createElement(IconButton, { icon: null, label: "Open" }),
     }),
   );
   const control = onlyButton();
