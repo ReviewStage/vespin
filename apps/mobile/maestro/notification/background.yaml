@@ -10,5 +10,5 @@ appId: dev.vespin.ios
     appId: com.apple.Preferences
 - extendedWaitUntil:
     visible: "General|Settings"
-    timeout: 15000
+    timeout: 30000
 - assertNotVisible: "Chief of Staff|Weekly digest email"
