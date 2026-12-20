@@ -59,10 +59,12 @@ function recordedAccount(state: AppStateSnapshot): string | undefined {
   return bootstrap.permitted ? bootstrap.accountId : undefined;
 }
 
-function followReplay(posthog: PostHog, accountId: string | undefined): void {
+async function followReplay(posthog: PostHog, accountId: string | undefined): Promise<void> {
+  await posthog.ready();
+
   if (accountId === undefined) {
     posthog.reset();
-    void posthog.optOut();
+    await posthog.optOut();
 
     return;
   }
@@ -71,15 +73,21 @@ function followReplay(posthog: PostHog, accountId: string | undefined): void {
 
   if (switched) posthog.reset();
 
-  void posthog.optIn();
+  await posthog.optIn();
 
   if (switched) posthog.identify(accountId);
+}
+
+let following = Promise.resolve();
+
+function followInTurn(posthog: PostHog, accountId: string | undefined): void {
+  following = following.then(() => followReplay(posthog, accountId)).catch(() => undefined);
 }
 
 export function useSessionReplay(): void {
   const { data: accountId, isSuccess } = useQuery({ ...appStateQuery, select: recordedAccount });
 
   useEffect(() => {
-    if (replay !== undefined && isSuccess) followReplay(replay, accountId);
+    if (replay !== undefined && isSuccess) followInTurn(replay, accountId);
   }, [accountId, isSuccess]);
 }
