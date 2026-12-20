@@ -18,6 +18,7 @@ import {
   type ProviderKeyStatus,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
+  planStoppedUntil,
   type SubscriptionKeySummary,
 } from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
@@ -135,6 +136,11 @@ export const CREDENTIAL_WORDS = {
   RECONNECT: VERB.RECONNECT,
   SIGN_IN_AGAIN: "Sign in again",
   MANAGE_USAGE: "Manage usage in ChatGPT",
+  STOP_AT: "Stop at",
+  STOP_AT_LIMIT: "Its limit",
+  STOPS_AT: "Stops at",
+  STOPPED_AT: "Stopped at",
+  STOP_AT_FAILED: "Couldn't change where this plan stops. Try again.",
   USING_RESET: "Using reset",
   API_KEY: "API key",
   ADD_API_KEY: "Add API key",
@@ -306,6 +312,20 @@ export function signInFix(plan: SubscriptionKeySummary): string {
   return plan.status === PROVIDER_KEY_STATUS.INELIGIBLE
     ? CREDENTIAL_WORDS.SIGN_IN_AGAIN
     : CREDENTIAL_WORDS.RECONNECT;
+}
+
+export function stopAtLabel(percent: number): string {
+  return `${String(percent)}%`;
+}
+
+export function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
+  if (plan.stopAtPercent === undefined) return undefined;
+  const at = stopAtLabel(plan.stopAtPercent);
+  const until = planStoppedUntil(plan, now);
+
+  return until === undefined
+    ? `${CREDENTIAL_WORDS.STOPS_AT} ${at}`
+    : `${CREDENTIAL_WORDS.STOPPED_AT} ${at}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(until, now)}`;
 }
 
 export function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {

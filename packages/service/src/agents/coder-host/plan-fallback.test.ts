@@ -12,7 +12,11 @@ import {
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { sealProviderKey } from "@repo/database/models/provider-key-seal";
-import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
+import {
+  listProviderKeyRows,
+  saveProviderKey,
+  setSubscriptionStopAt,
+} from "@repo/database/models/provider-key-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
@@ -79,7 +83,7 @@ import {
 } from "../../testing/runner-sandbox-fake.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
-import { KEY_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import { KEY_REFUSAL, PLAN_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
 import {
   AgentCredentialMissing,
@@ -87,6 +91,7 @@ import {
   launchPayerOf,
   nextTurnPayerOf,
   roomAfterLimit,
+  subscriptionStanding,
   unconnectedProviders,
 } from "./agent-runtime-choice.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
@@ -815,6 +820,74 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
           [onFreshReading, onReadAfresh],
           [AGENT_PAYER.CLAUDE_SUBSCRIPTION, AGENT_PAYER.API_KEY],
         );
+      }),
+  );
+});
+
+it.layer(SUITE)("a Claude plan's stop-at cap", (it) => {
+  it.effect(
+    "passes over a plan whose 5-hour or weekly usage reached its cap, and waits for the soonest reset once every plan is capped",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Fixture", email: `${userId}@app.test` }),
+        );
+        const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+        const shared = yield* spec.savePlan(userId, false);
+        const own = yield* spec.savePlan(userId, true);
+        yield* TestClock.adjust(Duration.hours(1));
+        const now = yield* Clock.currentTimeMillis;
+        const inHours = (hours: number) => now + Duration.toMillis(Duration.hours(hours));
+
+        const used = (id: string, fiveHour: number, weekly: number, fiveHourResets: number) =>
+          Effect.flatMap(Database, (db) =>
+            db
+              .update(accountProviderKey)
+              .set({
+                status: PROVIDER_KEY_STATUS.VERIFIED,
+                usageWindows: [
+                  { usedPercent: fiveHour, windowMins: 300, resetsAt: fiveHourResets },
+                  { usedPercent: weekly, windowMins: 10080, resetsAt: inHours(72) },
+                ],
+                usageHeardAt: new Date(now - 1000),
+              })
+              .where(eq(accountProviderKey.id, id)),
+          );
+
+        yield* used(shared, 20, 75, inHours(2));
+        yield* used(own, 55, 10, inHours(1));
+        yield* setSubscriptionStopAt(userId, shared, 70);
+
+        const next = nextTurnPayerOf(userId, MODEL_PROVIDER.ANTHROPIC).pipe(
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(noNetwork),
+        );
+
+        const passedOver = yield* next;
+        yield* setSubscriptionStopAt(userId, own, 50);
+        const everyCapped = yield* next;
+
+        const standing = yield* Effect.result(
+          subscriptionStanding(
+            userId,
+            CONVERSATION_RUNTIME.CLAUDE_CODE,
+            everyCapped.subscriptionId,
+          ),
+        );
+
+        expect({
+          passedOver: passedOver.subscriptionId,
+          waitsOn: everyCapped.subscriptionId,
+          refused:
+            Result.isFailure(standing) && Predicate.isTagged(standing.failure, "LaunchRefused")
+              ? { refusal: standing.failure.planRefusal, resetsAt: standing.failure.planResetsAt }
+              : undefined,
+        }).toEqual({
+          passedOver: own,
+          waitsOn: own,
+          refused: { refusal: PLAN_REFUSAL.LIMIT_REACHED, resetsAt: inHours(1) },
+        });
       }),
   );
 });

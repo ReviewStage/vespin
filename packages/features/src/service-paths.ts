@@ -12,6 +12,7 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_RESET_CREDIT: "/api/account/provider-keys/reset-credit",
   ACCOUNT_PLAN_USAGE: "/api/account/provider-keys/usage",
   ACCOUNT_SUBSCRIPTION_ORDER: "/api/account/provider-keys/order",
+  ACCOUNT_SUBSCRIPTION_STOP_AT: "/api/account/provider-keys/stop-at",
   ACCOUNT_CHATGPT_DEVICE: "/api/account/chatgpt/device",
   ACCOUNT_CHATGPT_DEVICE_POLL: "/api/account/chatgpt/device/poll",
   ACCOUNT_CHATGPT_DEVICE_CANCEL: "/api/account/chatgpt/device/cancel",

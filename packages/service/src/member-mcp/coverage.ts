@@ -236,6 +236,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     useResetCredit: SECRET,
     refreshPlanUsage: SECRET,
     renameSubscription: SECRET,
+    setSubscriptionStopAt: SECRET,
     reorderSubscriptions: SECRET,
     removeProviderKey: SECRET,
     startChatGptDeviceLogin: NEEDS_BROWSER,
