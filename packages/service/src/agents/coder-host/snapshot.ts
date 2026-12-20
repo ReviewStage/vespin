@@ -17,7 +17,7 @@ import { githubCommandEnv, type RepositoryCredential } from "../github-credentia
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { CODER } from "./bounds.js";
-import { agentRepositoryToken, repositoryCredentialOf } from "./checkout.js";
+import { agentRepositoryToken, type CheckoutRefused, repositoryCredentialOf } from "./checkout.js";
 
 export const SNAPSHOT = {
   TIMEOUT: Duration.seconds(30),
@@ -49,7 +49,7 @@ export interface SnapshotAsk<R> {
   readonly sessionId: string;
   readonly branch: string;
   readonly message: string;
-  readonly credential: Effect.Effect<RepositoryCredential, unknown, R>;
+  readonly credential: Effect.Effect<RepositoryCredential, CheckoutRefused, R>;
 }
 
 const UNCOPIED_PATHS: readonly string[] = [

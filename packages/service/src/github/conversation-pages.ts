@@ -1,15 +1,10 @@
 import { createHash } from "node:crypto";
 import {
   CONVERSATION_PAGE,
-  type ConversationPage,
+  type ConversationPaging,
   OVERVIEW_BOUNDS,
 } from "@repo/features/agent-wire";
 import { Option, Schema } from "effect";
-
-export interface ConversationPaging {
-  readonly page: ConversationPage;
-  readonly cursor?: string | undefined;
-}
 
 interface PagedEntry {
   readonly subject: string | undefined;

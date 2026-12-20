@@ -1,4 +1,5 @@
 import {
+  INTEGRATION_NAME,
   INTEGRATION_PROVIDER,
   INTEGRATION_PROVIDER_LIST,
   type IntegrationProvider,
@@ -19,6 +20,7 @@ import {
   type SettingsPage as SettingsView,
 } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { isGithubRepositoryName } from "@repo/wire";
 
 export type { SettingsView };
 
@@ -27,20 +29,21 @@ export { SETTINGS_VIEW };
 export const SETTINGS_PAGE_LIST = [
   SETTINGS_VIEW.ACCOUNT,
   SETTINGS_VIEW.PREFERENCES,
+  SETTINGS_VIEW.GIT,
   SETTINGS_VIEW.WORKSPACE,
+  SETTINGS_VIEW.ENVIRONMENT,
+  SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.USAGE,
   SETTINGS_VIEW.BILLING,
-  SETTINGS_VIEW.ENVIRONMENT,
   SETTINGS_VIEW.MACHINES,
-  SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.AGENTS,
   SETTINGS_VIEW.HOSTS,
   SETTINGS_VIEW.CONNECTED_ACCOUNTS,
   SETTINGS_VIEW.MCP,
   SETTINGS_VIEW.SKILLS,
+  SETTINGS_VIEW.ABOUT,
   SETTINGS_VIEW.APPEARANCE,
   SETTINGS_VIEW.THIS_MAC,
-  SETTINGS_VIEW.ABOUT,
   SETTINGS_VIEW.SHORTCUTS,
   SETTINGS_VIEW.EXPERIMENTAL,
 ] as const satisfies readonly SettingsView[];
@@ -48,6 +51,7 @@ export const SETTINGS_PAGE_LIST = [
 export const SETTINGS_PAGE_TITLE = {
   [SETTINGS_VIEW.ACCOUNT]: "Account",
   [SETTINGS_VIEW.PREFERENCES]: "Preferences",
+  [SETTINGS_VIEW.GIT]: "Git",
   [SETTINGS_VIEW.WORKSPACE]: "Workspace",
   [SETTINGS_VIEW.USAGE]: "Usage",
   [SETTINGS_VIEW.BILLING]: "Billing",
@@ -55,8 +59,8 @@ export const SETTINGS_PAGE_TITLE = {
   [SETTINGS_VIEW.AGENTS]: "Agents",
   [SETTINGS_VIEW.HOSTS]: "Your machines",
   [SETTINGS_VIEW.MACHINES]: "Workspace machines",
-  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Connected accounts",
-  [SETTINGS_VIEW.MCP]: `${PRODUCT_NAME} MCP & CLI`,
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Integrations",
+  [SETTINGS_VIEW.MCP]: "MCP and CLI",
   [SETTINGS_VIEW.SKILLS]: "Skills",
   [SETTINGS_VIEW.MEMORY]: "Memory",
   [SETTINGS_VIEW.APPEARANCE]: "Appearance",
@@ -67,7 +71,8 @@ export const SETTINGS_PAGE_TITLE = {
 } as const satisfies Record<SettingsView, string>;
 
 const FORMER_TITLE: Partial<Record<SettingsView, string>> = {
-  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Integrations",
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Connected accounts",
+  [SETTINGS_VIEW.MCP]: `${PRODUCT_NAME} MCP & CLI`,
 };
 
 export function settingsPageFormerTitles(view: SettingsView): readonly string[] {
@@ -78,16 +83,11 @@ export function settingsPageFormerTitles(view: SettingsView): readonly string[] 
 
 export const PREFERENCES_SECTION_HEAD = {
   [SETTING_SECTION.GENERAL]: "General",
-  [SETTING_SECTION.AGENTS]: "Agents",
 } as const satisfies Partial<Record<SettingSection, string>>;
 
-export const TOUCH_PREFERENCE_FIELDS = {
-  [SETTING_SECTION.GENERAL]: [APP_SETTING_SCHEMA.inbox.field],
-  [SETTING_SECTION.AGENTS]: [
-    APP_SETTING_SCHEMA.agentEnter.field,
-    APP_SETTING_SCHEMA.commitAuthor.field,
-  ],
-} as const satisfies Record<keyof typeof PREFERENCES_SECTION_HEAD, readonly AppSettingField[]>;
+export const TOUCH_GIT_FIELDS = [
+  APP_SETTING_SCHEMA.commitAuthor.field,
+] as const satisfies readonly AppSettingField[];
 
 const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {};
 
@@ -132,7 +132,19 @@ export function settingsViewNamed(page: string | undefined): SettingsView | unde
   return SETTINGS_PAGE_LIST.find((view) => view === page) ?? FOLDED_INTO.get(page);
 }
 
-export type SettingsSubPage = IntegrationProvider;
+declare const REPOSITORY_SUB_PAGE: unique symbol;
+
+export type RepositorySubPage = string & { readonly [REPOSITORY_SUB_PAGE]: true };
+
+export type SettingsSubPage = IntegrationProvider | RepositorySubPage;
+
+export function isRepositorySubPage(sub: string): sub is RepositorySubPage {
+  return isGithubRepositoryName(sub);
+}
+
+export function settingsSubTitle(sub: SettingsSubPage): string {
+  return isRepositorySubPage(sub) ? sub : INTEGRATION_NAME[sub];
+}
 
 const SETTINGS_SUB_PAGES: Partial<Record<SettingsView, readonly SettingsSubPage[]>> = {
   [SETTINGS_VIEW.WORKSPACE]: [
@@ -150,6 +162,8 @@ export function settingsSubNamed(
 ): SettingsSubPage | undefined {
   if (sub === undefined) return undefined;
 
+  if (page === SETTINGS_VIEW.ENVIRONMENT) return isRepositorySubPage(sub) ? sub : undefined;
+
   return SETTINGS_SUB_PAGES[page]?.find((each) => each === sub);
 }
 
@@ -165,6 +179,7 @@ export type SettingsPageGroup = (typeof SETTINGS_PAGE_GROUP)[keyof typeof SETTIN
 const GROUP_OF_PAGE = {
   [SETTINGS_VIEW.ACCOUNT]: SETTINGS_PAGE_GROUP.ACCOUNT,
   [SETTINGS_VIEW.PREFERENCES]: SETTINGS_PAGE_GROUP.ACCOUNT,
+  [SETTINGS_VIEW.GIT]: SETTINGS_PAGE_GROUP.ACCOUNT,
   [SETTINGS_VIEW.WORKSPACE]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.USAGE]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.BILLING]: SETTINGS_PAGE_GROUP.WORKSPACE,
@@ -190,13 +205,11 @@ export function settingsPageInWorkspace(page: SettingsView): boolean {
 export const SETTINGS_PAGE_GROUP_HEADING = {
   [SETTINGS_PAGE_GROUP.WORKSPACE]: "Workspace",
   [SETTINGS_PAGE_GROUP.ACCOUNT]: "Account",
-  [SETTINGS_PAGE_GROUP.THIS_MAC]: "This Mac",
+  [SETTINGS_PAGE_GROUP.THIS_MAC]: "App",
   [SETTINGS_PAGE_GROUP.UNHEADED]: undefined,
 } as const satisfies Record<SettingsPageGroup, string | undefined>;
 
-export const SETTINGS_DEVICE_GROUP_HEADING = "This device";
-
-export const WORKSPACE_CONNECTIONS_HEADING = "Workspace connections";
+export const WORKSPACE_CONNECTIONS_HEADING = "Connections";
 
 export const SETTINGS_PAGE_GROUPS: readonly {
   readonly group: SettingsPageGroup;
@@ -217,8 +230,6 @@ function deviceGroupHeading(
   workspaceName: string | undefined,
 ): string | undefined {
   if (group === SETTINGS_PAGE_GROUP.WORKSPACE) return workspaceName;
-
-  if (group === SETTINGS_PAGE_GROUP.THIS_MAC) return SETTINGS_DEVICE_GROUP_HEADING;
 
   return SETTINGS_PAGE_GROUP_HEADING[group];
 }
@@ -258,8 +269,7 @@ export const SETTINGS_SECTION = {
   GEMINI: SETTINGS_SEARCH_ROW.API_KEY_GOOGLE,
   GITHUB_TOKEN: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
   ENVIRONMENT_INSTALL: SETTINGS_SEARCH_ROW.ENVIRONMENT_INSTALL,
-  ENVIRONMENT_SETUP: SETTINGS_SEARCH_ROW.ENVIRONMENT_SETUP,
-  ENVIRONMENT_RUN_ACTIONS: SETTINGS_SEARCH_ROW.ENVIRONMENT_RUN_ACTIONS,
+  ENVIRONMENT_REPOSITORIES: "environment-repositories",
 } as const;
 
 type SettingsSection = (typeof SETTINGS_SECTION)[keyof typeof SETTINGS_SECTION];

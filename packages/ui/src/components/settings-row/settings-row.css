@@ -252,4 +252,9 @@
     width: 14px;
     height: 14px;
   }
+
+  .ui-settings-info-mark > svg {
+    width: var(--ui-icon-16);
+    height: var(--ui-icon-16);
+  }
 }

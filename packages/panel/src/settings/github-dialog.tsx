@@ -23,6 +23,7 @@ import {
   SETTINGS_ROW_STATE,
   SettingsRowStateLine,
   useConfirmDialog,
+  useMinute,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -83,21 +84,28 @@ function Problem({ children }: { children: string }): React.JSX.Element {
   );
 }
 
+function expiryLine(expiresAt: number | null, now: number): string {
+  if (expiresAt === null) return "No expiry";
+
+  return `${expiresAt <= now ? "Expired" : "Expires"} ${dayText(expiresAt)}`;
+}
+
 export function TokenFacts({
   token,
 }: {
   token: GitHubTokenSummary & { readonly sending?: true };
 }): React.JSX.Element {
+  const now = useMinute();
+
   if (token.sending === true) {
     return <ReplayMask>{`${PASTE_WORDS.RUNNING} ending ${token.hint}`}</ReplayMask>;
   }
 
   const status = statusLabel(token.status);
-  const expiry = token.expiresAt === null ? "" : `, expires ${dayText(token.expiresAt)}`;
 
   return (
     <>
-      <ReplayMask>{`${token.login}'s token ending ${token.hint}${expiry}`}</ReplayMask>
+      <ReplayMask>{expiryLine(token.expiresAt, now)}</ReplayMask>
       {status === undefined ? null : <Problem>{status}</Problem>}
     </>
   );

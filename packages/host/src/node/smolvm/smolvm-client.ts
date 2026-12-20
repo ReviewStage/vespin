@@ -294,7 +294,7 @@ const okBody = (socket: string, call: SmolvmCall) =>
   );
 
 const read =
-  <A>(decode: (body: string) => Effect.Effect<A, unknown>) =>
+  <A>(decode: (body: string) => Effect.Effect<A, Schema.SchemaError>) =>
   (body: string) =>
     Effect.mapError(decode(body), (cause) => new SmolvmUnanswered({ cause }));
 

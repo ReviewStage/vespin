@@ -7,7 +7,7 @@ import {
   foregroundStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import { unnamedStep, unpickedAskWords } from "@repo/features/inbox-ask-words";
+import { stepsTallyWords, unnamedStep, unpickedAskWords } from "@repo/features/inbox-ask-words";
 import {
   allStepsTicked,
   fieldValueOf,
@@ -22,8 +22,6 @@ import {
 } from "@repo/features/inbox-list-model";
 import { stepParts } from "@repo/features/inbox-step-parts";
 import {
-  answeredAsk,
-  answerWords,
   INBOX_ASK,
   INBOX_BOUNDS,
   INBOX_FIELD,
@@ -157,18 +155,8 @@ export function cardFields(
   });
 }
 
-function doOutcome(
-  ask: InboxDoAsk,
-  draft: Pick<InboxDraft, "steps" | "press">,
-): string | undefined {
-  return draft.press === undefined
-    ? undefined
-    : answerWords(
-        answeredAsk(ask, {
-          reply: draft.press,
-          steps: ask.steps.length === 0 ? [] : draft.steps,
-        }),
-      );
+function doSteps(ask: InboxDoAsk, title: string): readonly AskStep[] {
+  return ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf);
 }
 
 export function decideActs(
@@ -194,16 +182,15 @@ export function decideActs(
 const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
 
 function FoldedAskCard({
-  ask,
+  label,
   children,
 }: {
-  readonly ask: InboxKnownAsk;
+  readonly label: string;
   readonly children: ReactNode;
 }): ReactNode {
   const [open, setOpen] = useRecycledRowState(false);
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.SMALL_GLYPH);
-  const label = unpickedAskWords(ask);
 
   return (
     <VStack alignment="leading" spacing={SPACE.S2}>
@@ -280,10 +267,10 @@ function SettledAskBody({
   if (ask.type === INBOX_ASK.DO) {
     return (
       <StepList
-        steps={ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf)}
+        steps={doSteps(ask, title)}
         ticked={draft.steps ?? []}
         all={allStepsTicked(ask, draft)}
-        outcome={doOutcome(ask, draft)}
+        selectAll={draft.press === undefined}
         {...linked}
       />
     );
@@ -306,9 +293,20 @@ export function SettledAskCard({
   readonly look?: ChoiceListLook | undefined;
   readonly folded?: boolean | undefined;
 }): ReactNode {
+  const { ask, draft, title } = props;
   const body = <SettledAskBody {...props} />;
 
-  return folded ? <FoldedAskCard ask={props.ask}>{body}</FoldedAskCard> : body;
+  if (folded) return <FoldedAskCard label={unpickedAskWords(ask)}>{body}</FoldedAskCard>;
+
+  if (ask.type === INBOX_ASK.DO && draft.press !== undefined) {
+    return (
+      <FoldedAskCard label={stepsTallyWords(draft.steps ?? [], doSteps(ask, title).length)}>
+        {body}
+      </FoldedAskCard>
+    );
+  }
+
+  return body;
 }
 
 export function chatAnswerParts(

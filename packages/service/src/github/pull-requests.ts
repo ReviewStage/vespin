@@ -10,6 +10,7 @@ import {
   type CheckSummary,
   CONVERSATION_ENTRY,
   type ContentEdit,
+  type ConversationPaging,
   DEPLOYMENT_STATE,
   type DeploymentState,
   DIFF_SIDE,
@@ -39,7 +40,7 @@ import {
 } from "@repo/wire";
 import { Duration, Effect, Fiber, Option, Result, Schema } from "effect";
 import { parse as parseYaml } from "yaml";
-import { type ConversationPaging, conversationPage } from "./conversation-pages.js";
+import { conversationPage } from "./conversation-pages.js";
 import { type GitHubBearer, githubRead, PAGING, readOptional } from "./github-app.js";
 import { MERGING_FIELDS, MergingFieldsSchema, mergingOf } from "./pull-request-merging.js";
 import { type StackCandidate, type StackEntry, stackOf } from "./pull-request-stack.js";

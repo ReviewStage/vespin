@@ -17,8 +17,6 @@ export const WORKING_STYLE_LIST: readonly WorkingStyle[] = [
 
 export const WORKING_STYLE_DEFAULT = WORKING_STYLE.CHECK_WITH_ME;
 
-export const WORKING_STYLE_DETAIL = "How much Managers decide and merge on their own.";
-
 export const WORKING_STYLE_LABEL = {
   [WORKING_STYLE.CHECK_WITH_ME]: "Check with me",
   [WORKING_STYLE.BALANCED]: "Balanced",

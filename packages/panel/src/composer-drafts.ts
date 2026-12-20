@@ -8,6 +8,11 @@ import {
 } from "@repo/features/agent-wire";
 import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
+import {
+  COMPOSER_DRAFT_PUT_REFUSAL,
+  type ComposerDraftPutAnswer,
+  type ComposerDraftPutOutcome,
+} from "@repo/features/composer-draft-sync";
 import type {
   ComposerDraftFileParams,
   ComposerDraftPutParams,
@@ -16,7 +21,6 @@ import type {
 import {
   COMPOSER_DRAFT_BOUNDS,
   COMPOSER_DRAFT_PLACE,
-  type ComposerDraftFile,
   type ComposerDraftFilePut,
   type ComposerDraftPlace,
   composerDraftPlaceKey,
@@ -599,22 +603,9 @@ function sameCloudFields(one: Draft, other: Draft): boolean {
   );
 }
 
-interface CloudDraftPut {
-  readonly files: readonly ComposerDraftFile[];
-  readonly updatedAt: number;
-}
-
-const CLOUD_PUT_REFUSAL = {
-  FILES_GONE: "files-gone",
-} as const;
-
-type CloudPutRefusal = (typeof CLOUD_PUT_REFUSAL)[keyof typeof CLOUD_PUT_REFUSAL];
-
 interface CloudDraftSink {
   readonly workspaceOf: (place: ComposerDraftPlace) => string | undefined;
-  readonly put: (
-    params: ComposerDraftPutParams,
-  ) => Promise<CloudDraftPut | CloudPutRefusal | undefined>;
+  readonly put: (params: ComposerDraftPutParams) => Promise<ComposerDraftPutOutcome>;
   readonly remove: (params: ComposerDraftRemoveParams) => Promise<void>;
   readonly file: (params: ComposerDraftFileParams) => Promise<AgentAttachment | undefined>;
 }
@@ -671,7 +662,7 @@ function noteCloudFiles(
   owner: Owner,
   placeKey: string,
   sent: readonly ComposerDraftFilePut[],
-  written: CloudDraftPut,
+  written: ComposerDraftPutAnswer,
   updatedAt: number,
 ): void {
   const was = cloudFilesAt(owner, placeKey);
@@ -846,7 +837,7 @@ function flushCloudDrafts(owner: Owner): void {
       .then((written) => {
         if (written === undefined) return;
 
-        if (written === CLOUD_PUT_REFUSAL.FILES_GONE) {
+        if (written === COMPOSER_DRAFT_PUT_REFUSAL.FILES_GONE) {
           forgetCloudFiles(owner, placeKey, sent);
           queueCloudPut(owner, place);
 
@@ -1704,7 +1695,7 @@ export function useDraftsCloudSync(
             }
 
             return answer.failure === AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT
-              ? CLOUD_PUT_REFUSAL.FILES_GONE
+              ? COMPOSER_DRAFT_PUT_REFUSAL.FILES_GONE
               : undefined;
           },
           () => undefined,

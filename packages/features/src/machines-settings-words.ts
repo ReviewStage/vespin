@@ -2,7 +2,7 @@ import { DEVICE_STANDING, type DeviceStanding } from "./agent-wire.js";
 import { DEVICE_SETUP, HOST_UPDATE } from "./device-agent-wire.js";
 import type { HostLine } from "./host-live.js";
 import { PRODUCT_NAME } from "./product-name.js";
-import { countWords, type Noun, noneYetWords } from "./words.js";
+import { type Noun, noneYetWords } from "./words.js";
 
 const MACHINE: Noun = { one: "machine", many: "machines" };
 
@@ -25,20 +25,12 @@ export const MACHINE_SETTINGS_WORDS = {
   CAPTION:
     "Each machine's own settings for agents' terminal commands and apps. A machine takes a change as soon as it's online.",
   NONE: `No machine has joined yet. Sign in to ${PRODUCT_NAME} on a Mac to add it here.`,
-  RUNS_AGENTS: "Can run agents",
   RUNS_AGENTS_SWITCH: "Run agents here when picked",
-  AGENTS_PAUSED: "Paused for new agents",
   COMMANDS: "Terminal commands",
-  commandsFact: (mode: string) => `Commands: ${mode}`,
   APPS: "Computer use",
   ALLOWED_APPS: "Always-allowed apps",
-  APPS_OFF: "Computer use off",
-  APPS_ON: "Computer use on",
-  appsAllowed: (count: number) =>
-    `${countWords(count, { one: "app", many: "apps" })} always allowed`,
   CHANGE_FAILED: "Could not change this machine. Try again.",
   DEFAULT: "Commands run on",
-  DEFAULT_DETAIL: "Where cloud agents run commands and use apps by default.",
   DEFAULT_FAILED: "Could not change your default machine. Try again.",
 } as const;
 

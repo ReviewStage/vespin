@@ -113,6 +113,22 @@ function answeredAskOf(
   return { ask, draft: answeredDraft(ask, answers) };
 }
 
+function inWordsOf(
+  asked: InboxReadAsk | undefined,
+  answers: InboxAnswers,
+): InboxAnsweredAsk | undefined {
+  if (
+    asked === undefined ||
+    !knownAsk(asked) ||
+    !askHasControls(asked) ||
+    !answerPicksNothing(answers)
+  ) {
+    return undefined;
+  }
+
+  return { ask: asked, draft: EMPTY_INBOX_DRAFT };
+}
+
 export function digestAskedBefore(
   digest: Pick<InboxDigest, "tail" | "answeredAsk"> | undefined,
 ): ReadonlyMap<string, InboxReadAsk> | undefined {
@@ -124,15 +140,20 @@ export function digestAskedBefore(
     : new Map([[askedId, answeredAsk]]);
 }
 
+function threadAskedOf(
+  thread: readonly InboxMessage[],
+  answers: InboxAnswers,
+  askedBefore: ReadonlyMap<string, InboxReadAsk> | undefined,
+): InboxReadAsk | undefined {
+  return thread.find((message) => message.id === answers.ask)?.ask ?? askedBefore?.get(answers.ask);
+}
+
 export function threadAnsweredAsk(
   thread: readonly InboxMessage[],
   answers: InboxAnswers,
   askedBefore?: ReadonlyMap<string, InboxReadAsk>,
 ): InboxAnsweredAsk | undefined {
-  return answeredAskOf(
-    thread.find((message) => message.id === answers.ask)?.ask ?? askedBefore?.get(answers.ask),
-    answers,
-  );
+  return answeredAskOf(threadAskedOf(thread, answers, askedBefore), answers);
 }
 
 export function threadAnsweredInWords(
@@ -140,19 +161,13 @@ export function threadAnsweredInWords(
   answers: InboxAnswers,
   askedBefore?: ReadonlyMap<string, InboxReadAsk>,
 ): InboxAnsweredAsk | undefined {
-  const ask =
-    thread.find((message) => message.id === answers.ask)?.ask ?? askedBefore?.get(answers.ask);
-
-  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || !answerPicksNothing(answers)) {
-    return undefined;
-  }
-
-  return { ask, draft: EMPTY_INBOX_DRAFT };
+  return inWordsOf(threadAskedOf(thread, answers, askedBefore), answers);
 }
 
-export function inboxAnsweredAsks(
+function answeredAsksBy(
   thread: readonly InboxMessage[],
-  askedBefore: ReadonlyMap<string, InboxReadAsk> = new Map(),
+  askedBefore: ReadonlyMap<string, InboxReadAsk>,
+  settled: (asked: InboxReadAsk | undefined, answers: InboxAnswers) => InboxAnsweredAsk | undefined,
 ): ReadonlyMap<string, InboxAnsweredAsk> {
   const byId = new Map(thread.map((message) => [message.id, message]));
 
@@ -162,35 +177,25 @@ export function inboxAnsweredAsks(
 
       if (answers === undefined) return [];
 
-      const answered = answeredAskOf(
-        byId.get(answers.ask)?.ask ?? askedBefore.get(answers.ask),
-        answers,
-      );
+      const answered = settled(byId.get(answers.ask)?.ask ?? askedBefore.get(answers.ask), answers);
 
       return answered === undefined ? [] : [[message.id, answered]];
     }),
   );
 }
 
+export function inboxAnsweredAsks(
+  thread: readonly InboxMessage[],
+  askedBefore: ReadonlyMap<string, InboxReadAsk> = new Map(),
+): ReadonlyMap<string, InboxAnsweredAsk> {
+  return answeredAsksBy(thread, askedBefore, answeredAskOf);
+}
+
 export function inboxAnsweredInWords(
   thread: readonly InboxMessage[],
   askedBefore: ReadonlyMap<string, InboxReadAsk> = new Map(),
 ): ReadonlyMap<string, InboxAnsweredAsk> {
-  const byId = new Map(thread.map((message) => [message.id, message]));
-
-  return new Map(
-    thread.flatMap((message): (readonly [string, InboxAnsweredAsk])[] => {
-      const answers = message.answers;
-
-      if (answers === undefined || !answerPicksNothing(answers)) return [];
-
-      const ask = byId.get(answers.ask)?.ask ?? askedBefore.get(answers.ask);
-
-      if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return [];
-
-      return [[message.id, { ask, draft: EMPTY_INBOX_DRAFT }]];
-    }),
-  );
+  return answeredAsksBy(thread, askedBefore, inWordsOf);
 }
 
 export function inboxAnsweredMarks(thread: readonly InboxMessage[]): ReadonlySet<string> {

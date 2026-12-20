@@ -4,6 +4,7 @@ import { HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   INTEGRATION_LANDING_STATUS,
   INTEGRATION_NAME,
+  type IntegrationLanding,
   type IntegrationLandingStatus,
   type IntegrationProvider,
   integrationLandingPath,
@@ -127,12 +128,7 @@ export function integrationBeginUrl(serviceUrl: string, state: string, adding: b
   return url.toString();
 }
 
-interface Landing {
-  readonly provider: IntegrationProvider | undefined;
-  readonly status: IntegrationLandingStatus;
-}
-
-function landing({ provider, status }: Landing): HttpServerResponse.HttpServerResponse {
+function landing({ provider, status }: IntegrationLanding): HttpServerResponse.HttpServerResponse {
   return HttpServerResponse.redirect(integrationLandingPath(provider, status), {
     status: SEE_OTHER,
   });
@@ -147,7 +143,7 @@ const BEGIN_TO = {
 type BeginTarget =
   | { readonly to: typeof BEGIN_TO.AUTHORIZATION; readonly url: string }
   | { readonly to: typeof BEGIN_TO.SIGN_IN }
-  | ({ readonly to: typeof BEGIN_TO.LANDING } & Landing);
+  | ({ readonly to: typeof BEGIN_TO.LANDING } & IntegrationLanding);
 
 const beginTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationsRouteSeams,
@@ -246,7 +242,7 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationsRouteSeams,
   request: Request,
   state: string | null,
-): Effect.fn.Return<Landing, HostedRefusal, SetupSettleServices | IntegrationConnect> {
+): Effect.fn.Return<IntegrationLanding, HostedRefusal, SetupSettleServices | IntegrationConnect> {
   const expired = { provider: undefined, status: INTEGRATION_LANDING_STATUS.EXPIRED } as const;
 
   if (state === null || !STATE_PATTERN.test(state)) return expired;
@@ -254,7 +250,7 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (row === undefined) return expired;
 
-  const landed = (status: IntegrationLandingStatus): Landing => ({
+  const landed = (status: IntegrationLandingStatus): IntegrationLanding => ({
     provider: row.provider,
     status,
   });

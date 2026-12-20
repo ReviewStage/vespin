@@ -54,7 +54,7 @@ import {
   type ManagerSettingsSubject,
   useManagerSettingsDialog,
 } from "./manager-settings-dialog.js";
-import { MOVE_TO } from "./sidebar-sections.js";
+import { MOVE_TO } from "./section-dialogs.js";
 import { type TranscriptRead, useTranscriptCopier } from "./transcript-copier.js";
 
 const CHANGE_FACE = "Change face";
@@ -238,7 +238,7 @@ export interface ShownShell {
   readonly kind?: TerminalKind | undefined;
 }
 
-export interface AgentFaceEdit {
+interface AgentFaceEdit {
   readonly picking: boolean;
   readonly onPicking: (open: boolean) => void;
   readonly onPick: (face: ManagerFace) => void;

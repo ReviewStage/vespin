@@ -33,7 +33,7 @@ import {
   WindowPushes,
 } from "@repo/host/act-port";
 import { AgentNoticeDoors } from "@repo/host/agent-notices";
-import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
+import { type AppInboxItems, RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import type { AppBridge } from "@repo/host/bridge";
 import {
   AppStateStore,
@@ -53,6 +53,7 @@ import {
   type DuplicateHostAct,
   Environment,
   HOST_PLATFORM_CONCERN,
+  type HostAssembly,
   HostAssemblyTag,
   HostOpeningTag,
   type HostTag,
@@ -93,6 +94,8 @@ const LANDED_THREAD_EVERY = "8 seconds";
 const LANDED_THREADS = 12;
 
 const LANDED_CHAT_EVERY = "10 seconds";
+
+const LATE_INBOX_AFTER = "1500 millis";
 
 const LANDED_CHAT_MESSAGES = 4;
 
@@ -150,7 +153,6 @@ export interface MobileHostOptions {
   readonly fixtureUpdateNeeded?: boolean | undefined;
   readonly fixtureMachineAsk?: boolean | undefined;
   readonly fixtureSetupOwed?: boolean | undefined;
-  readonly fixtureInboxOff?: boolean | undefined;
   readonly fixtureEmptyTasks?: boolean | undefined;
   readonly fixtureNoChiefOfStaff?: boolean | undefined;
   readonly fixtureTurnChanges?: boolean | undefined;
@@ -162,6 +164,8 @@ export interface MobileHostOptions {
   readonly fixtureLandRows?: boolean | undefined;
   readonly fixtureFlipMarks?: boolean | undefined;
   readonly fixtureInboxPriority?: boolean | undefined;
+  readonly fixtureInboxStored?: boolean | undefined;
+  readonly fixtureInboxLate?: boolean | undefined;
   readonly fixtureQueuedAnswers?: boolean | undefined;
   readonly fixtureUnsentSends?: boolean | undefined;
   readonly fixtureHoldTasksRead?: boolean | undefined;
@@ -353,12 +357,14 @@ const stagedFixture = (
     | "flipMarks"
     | "holdTasksRead"
     | "landTasksRead"
+    | "storedInboxRows"
+    | "storedInboxLaid"
+    | "onStoredInboxMoved"
   >,
   state: AppStateStore,
   updateNeeded: boolean,
   machineAsk: boolean,
   setupOwed: boolean,
-  inboxOff: boolean,
   resetCredits: boolean,
   landThreads: boolean,
   landManagerChat: boolean,
@@ -375,11 +381,42 @@ const stagedFixture = (
   inboxPriority: boolean,
   queuedAnswers: boolean,
   unsentSends: boolean,
+  standsInbox: HostAssembly["fixtureInbox"],
+  inboxLate: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const { stageFixture, landThread, landManagerMessage } = fixtureHost;
       const landRow = fixtureHost.landRows;
+      const inboxStored = standsInbox === undefined ? undefined : yield* standsInbox;
+      let laid: AppInboxItems | undefined;
+
+      const layStored = Effect.suspend(() => {
+        const rows = fixtureHost.storedInboxRows(state);
+
+        if (inboxStored === undefined || rows === undefined || rows === laid) return Effect.void;
+
+        return Effect.andThen(
+          inboxStored.lay(rows),
+          Effect.sync(() => {
+            laid = rows;
+            fixtureHost.storedInboxLaid(state);
+          }),
+        );
+      });
+
+      const storedMoved = yield* Queue.unbounded<void>();
+
+      if (inboxStored !== undefined) {
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            fixtureHost.onStoredInboxMoved(state, () => {
+              Queue.offerUnsafe(storedMoved, undefined);
+            }),
+          ),
+          (stop) => Effect.sync(stop),
+        );
+      }
 
       if (holdTasksRead) fixtureHost.holdTasksRead(state);
       stageFixture(
@@ -387,7 +424,6 @@ const stagedFixture = (
         updateNeeded,
         machineAsk,
         setupOwed,
-        inboxOff,
         resetCredits,
         dueReminder,
         longLists,
@@ -399,12 +435,31 @@ const stagedFixture = (
         inboxPriority,
         queuedAnswers,
         unsentSends,
+        inboxStored !== undefined,
       );
+
+      if (!inboxLate) yield* layStored;
       yield* publishAppStateChanges(
         state,
         () => Effect.sync(() => stageFixture(state, updateNeeded)),
         report,
       );
+
+      if (inboxStored !== undefined) {
+        const layReported = Effect.catchCause(layStored, (cause) =>
+          Effect.sync(() =>
+            report(`The fixture's stored Inbox was not laid: ${Cause.pretty(cause)}`),
+          ),
+        );
+
+        const followed = Effect.forever(Effect.andThen(Queue.take(storedMoved), layReported));
+
+        yield* Effect.forkScoped(
+          inboxLate
+            ? Effect.andThen(Effect.delay(layReported, LATE_INBOX_AFTER), followed)
+            : followed,
+        );
+      }
 
       if (landThreads) {
         yield* Effect.forkScoped(
@@ -598,6 +653,8 @@ export function composeMobile(
         effectServiceLayer(mobile.operator, report),
       ).pipe(Layer.provideMerge(hostStandingBesideOpeningLayer));
 
+      const { fixtureInbox } = yield* HostAssemblyTag;
+
       const staged =
         fixtureHost === undefined
           ? Layer.empty
@@ -607,7 +664,6 @@ export function composeMobile(
               options.fixtureUpdateNeeded === true,
               options.fixtureMachineAsk === true,
               options.fixtureSetupOwed === true,
-              options.fixtureInboxOff === true,
               options.fixtureResetCredits === true,
               options.fixtureLandThreads === true,
               options.fixtureLandManagerChat === true,
@@ -624,6 +680,8 @@ export function composeMobile(
               options.fixtureInboxPriority === true,
               options.fixtureQueuedAnswers === true,
               options.fixtureUnsentSends === true,
+              options.fixtureInboxStored === true ? fixtureInbox : undefined,
+              options.fixtureInboxLate === true,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));

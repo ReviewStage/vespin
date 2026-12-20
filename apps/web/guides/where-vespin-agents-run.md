@@ -36,7 +36,7 @@ Choose **Move to** in the agent's menu. We stop the agent and continue it in the
 
 Turn on **Run agents on this Mac** in **Settings › Your machines**. If macOS asks, allow Vespin in **System Settings › General › Login Items**.
 
-To keep the Mac from sleeping while agents work, set **Keep this Mac awake** in **Settings › This Mac**. Closing the lid still puts it to sleep.
+To keep the Mac from sleeping while agents work, turn on **Keep this Mac awake while agents are running** in **Settings › This Mac**. Closing the lid still puts it to sleep.
 
 ## Add a machine
 

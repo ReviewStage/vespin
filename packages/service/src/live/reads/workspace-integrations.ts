@@ -2,20 +2,16 @@ import { queryBuilder } from "@repo/database/core/query";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
 import { workspaceReachableBy } from "@repo/database/models/workspace-store";
 import { integrationInstallation } from "@repo/database/schemas/integration-installation";
-import {
-  slackChannelRepository,
-  slackInstallation,
-} from "@repo/database/schemas/slack-installation";
+import { slackInstallation } from "@repo/database/schemas/slack-installation";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   integrationInstallationSync,
   memberSync,
-  slackChannelRepositorySync,
   slackInstallationSync,
 } from "@repo/database/sync/tables";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { slackBotConfigured } from "../../slack/slack-bot.js";
 import { LinearApp } from "../../triggers/linear/linear-app-config.js";
@@ -24,12 +20,7 @@ import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { admitWorkspaceMember } from "./workspace-member.js";
 
 export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_READ, {
-  reads: [
-    integrationInstallationSync,
-    slackInstallationSync,
-    slackChannelRepositorySync,
-    memberSync,
-  ],
+  reads: [integrationInstallationSync, slackInstallationSync, memberSync],
   topics: ({ userId, workspaceId }) => [
     [TOPIC.WORKSPACE_INTEGRATIONS, workspaceId],
     [TOPIC.ACCOUNT, userId],
@@ -92,7 +83,7 @@ export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_REA
             workspaceId: slackInstallation.organizationId,
             teamId: slackInstallation.teamId,
             teamName: slackInstallation.teamName,
-            defaultRepository: slackInstallation.defaultRepository,
+            defaultRepository: sql<string | null>`null`,
           },
         },
         (selection) =>
@@ -106,15 +97,11 @@ export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_REA
         {
           ordered: false,
           columns: {
-            channelId: slackChannelRepository.channelId,
-            repository: slackChannelRepository.repository,
+            channelId: sql<string>`''`,
+            repository: sql<string>`''`,
           },
         },
-        (selection) =>
-          queryBuilder
-            .select(selection)
-            .from(slackChannelRepository)
-            .where(and(eq(slackChannelRepository.organizationId, workspaceId), reached)),
+        (selection) => queryBuilder.select(selection).from(slackInstallation).where(sql`false`),
       ),
     };
   },

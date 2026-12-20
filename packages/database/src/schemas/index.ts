@@ -40,6 +40,8 @@ export * from "./agent-sandbox.js";
 
 export * from "./agent-session-sandbox.js";
 
+export * from "./agent-viewer.js";
+
 export * from "./agent-wakeup.js";
 
 export * from "./attachment.js";
@@ -147,6 +149,10 @@ export * from "./personal-workspace.js";
 export * from "./preferences.js";
 
 export * from "./presence.js";
+
+export * from "./preview-fork-scrub.js";
+
+export * from "./production-database.js";
 
 export * from "./pull-request-chapters.js";
 

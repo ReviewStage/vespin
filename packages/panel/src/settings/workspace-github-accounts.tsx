@@ -1,6 +1,5 @@
 import {
   GITHUB_ACCESS,
-  GITHUB_REPOSITORY_SELECTION,
   type GitHubRepositoriesAnswer,
   type GitHubRepository,
 } from "@repo/features/github-repositories-wire";
@@ -35,10 +34,8 @@ const NO_LINES: readonly RepositoryLineEntry[] = [];
 export type ShownConnection = Pick<WorkspaceGithubInstallation, "login" | "active"> &
   Partial<Pick<WorkspaceGithubInstallation, "installationId">>;
 
-export function repositoryCount(count: number, all = false): string {
-  const counted = countWords(count, TERM.REPOSITORY);
-
-  return all ? `All ${counted}` : counted;
+export function repositoryCount(count: number): string {
+  return countWords(count, TERM.REPOSITORY);
 }
 
 function repositoriesByOwner(
@@ -62,14 +59,13 @@ function listedOf(answer: GitHubRepositoriesAnswer, connection: ShownConnection)
   return answer.installations?.find((one) => one.installationId === connection.installationId);
 }
 
-export interface ListedAccount {
+interface ListedAccount {
   readonly key: string | number;
   readonly login: string;
   readonly repositories: readonly GitHubRepository[];
-  readonly all: boolean;
 }
 
-export function listedAccounts(
+function listedAccounts(
   answer: GitHubRepositoriesAnswer,
   connections: readonly ShownConnection[],
 ): readonly ListedAccount[] {
@@ -83,12 +79,11 @@ export function listedAccounts(
       key: connection.installationId ?? connection.login,
       login,
       repositories: byOwner.get(login.toLowerCase()) ?? NONE,
-      all: listed?.repositorySelection === GITHUB_REPOSITORY_SELECTION.ALL,
     };
   });
 }
 
-function AccountMark({ login }: { login: string }): React.JSX.Element {
+export function AccountMark({ login }: { login: string }): React.JSX.Element {
   return (
     <SettingsRowMark>
       <WorkspaceTile
@@ -178,7 +173,7 @@ function ListedAccountRows({
             <GitHubOwnerRow
               key={account.key}
               login={account.login}
-              line={repositoryCount(account.repositories.length, account.all)}
+              line={repositoryCount(account.repositories.length)}
               repositories={account.repositories.map(({ fullName }) => ({ repository: fullName }))}
             />
           ))}

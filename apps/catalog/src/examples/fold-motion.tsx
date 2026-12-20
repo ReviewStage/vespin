@@ -37,7 +37,7 @@ function Connected({
 function FoldingPage(): React.JSX.Element {
   return (
     <SettingsPage title="Workspace">
-      <SettingsSection title="Workspace connections">
+      <SettingsSection title="Connections">
         <SettingsRowsFold
           label="GitHub accounts"
           opened={1}
@@ -53,7 +53,7 @@ function FoldingPage(): React.JSX.Element {
             <SettingsFoldRow
               indent={SETTINGS_ROW_INDENT.MARK}
               label="analytical-engine"
-              description="All 6 repositories"
+              description="6 repositories"
               leading={<Mark provider={MARK_PROVIDER.GITHUB} />}
               foldLabel="analytical-engine's repositories"
             >

@@ -37,8 +37,6 @@ import {
   type ListedAgent,
   MANAGER_ROLE,
   NATIVE_AGENT_RUNTIMES,
-  PULL_REQUEST_STATE,
-  pullRequestAuthorOf,
   turnStatusOfWord,
 } from "./agent-wire.js";
 import { agentServerNamed } from "./integration-wire.js";
@@ -56,7 +54,12 @@ import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber } from "./service-wire.js";
-import { agentMarkedPullRequest, newestStarted, standingFailures } from "./task-agents-model.js";
+import {
+  agentMarkedPullRequest,
+  newestStarted,
+  standingFailures,
+  taskPullRequestLines,
+} from "./task-agents-model.js";
 import {
   DESCRIPTION_ACTOR,
   isTaskSettled,
@@ -384,13 +387,6 @@ export interface GracedAgent {
   readonly pastGrace: boolean;
 }
 
-const PULL_REQUEST_RANK = {
-  [PULL_REQUEST_STATE.OPEN]: 0,
-  [PULL_REQUEST_STATE.DRAFT]: 0,
-  [PULL_REQUEST_STATE.MERGED]: 1,
-  [PULL_REQUEST_STATE.CLOSED]: 2,
-} as const satisfies Record<TaskPullRequestLine["state"], number>;
-
 function newestFirst<Row extends { readonly id: string; readonly createdAt: number }>(
   a: Row,
   b: Row,
@@ -447,29 +443,11 @@ function markedOfRow(row: AgentLiveRow): AgentPullRequest | null {
 }
 
 export function pullRequestLinesOf(rows: readonly AgentLiveRow[]): readonly TaskPullRequestLine[] {
-  const pullRequests = new Map<string, TaskPullRequestLine>();
-
-  for (const row of rows.filter((each) => each.archivedAt === null).toSorted(newestStarted)) {
-    for (const published of pullRequestsOfRow(row)) {
-      if (pullRequests.has(published.url)) continue;
-      const { number, title, state, checks, additions, deletions, url } = published;
-      pullRequests.set(url, {
-        number,
-        title,
-        state,
-        checks,
-        additions,
-        deletions,
-        url,
-        agentId: row.id,
-        ...(published.queued === true ? { queued: true } : undefined),
-        ...pullRequestAuthorOf(published),
-      });
-    }
-  }
-
-  return [...pullRequests.values()].toSorted(
-    (a, b) => PULL_REQUEST_RANK[a.state] - PULL_REQUEST_RANK[b.state],
+  return taskPullRequestLines(
+    rows
+      .filter((each) => each.archivedAt === null)
+      .toSorted(newestStarted)
+      .map((row) => ({ agentId: row.id, pullRequests: pullRequestsOfRow(row) })),
   );
 }
 
@@ -549,7 +527,7 @@ export function summaryOfTally(
   };
 }
 
-export function agentsSummaryOf(
+function agentsSummaryOf(
   agents: readonly GracedAgent[],
   pullRequestTotal: number,
 ): TaskAgentsSummary | undefined {

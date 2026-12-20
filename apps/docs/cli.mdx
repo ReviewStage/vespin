@@ -1,13 +1,13 @@
 ---
 title: "CLI"
-description: "Work with tasks, agents, and your Inbox from a terminal"
+description: "Install, sign in, and script Vespin from any shell"
 ---
 
-`vespin` is Vespin's command-line tool. From a shell, you create tasks, start and follow agents, check out their branches, and answer your Inbox. It prints JSON for scripts and for the coding agents that call it.
+`vespin` is Vespin's command-line tool. From a shell, you create tasks, start and follow agents, check out their branches, and answer your Inbox, with JSON output for scripts and coding agents.
 
 ## Install
 
-On a Mac with the app, open **Settings › Vespin MCP & CLI** and click **Install**. Anywhere else, pick one:
+On a Mac with the app, open **Settings › MCP and CLI** and click **Install**. Anywhere else, pick one:
 
 <CodeGroup>
 
@@ -38,7 +38,7 @@ vespin login
 
 It opens your browser. On a machine with no browser, such as one you reach over SSH, run `vespin login --no-browser` and paste back the address your browser lands on. `vespin whoami` shows your account and its workspaces.
 
-On a Mac, the sign-in lives in the login Keychain. Elsewhere it lives in `~/.config/vespin/credentials.json`, readable only by you. `vespin logout` signs this machine out. **Sign out everywhere**, in the **CLI** section of **Settings › Vespin MCP & CLI**, signs out every machine.
+On a Mac, the sign-in lives in the login Keychain. Elsewhere it lives in `~/.config/vespin/credentials.json`, readable only by you. `vespin logout` signs this machine out. **Sign out everywhere**, in the **CLI** section of **Settings › MCP and CLI**, signs out every machine.
 
 ## Choose a workspace
 

@@ -1,6 +1,6 @@
 import { type MouseEvent, type ReactNode, useContext, useId } from "react";
 import { cn } from "../../cn.js";
-import { AlertIcon, CheckIcon, PinIcon } from "../../icons/lucide-glyphs.js";
+import { AlertIcon, CheckIcon, InfoIcon, PinIcon } from "../../icons/lucide-glyphs.js";
 import type { ShownError } from "../../reported-failure.js";
 import { said } from "../../said.js";
 import {
@@ -419,6 +419,17 @@ export function SettingsPinnedMark({ note }: { note: string }): React.JSX.Elemen
     <Tooltip label={note}>
       <span className="ui-settings-pinned-mark inline-flex flex-none text-attention">
         <PinIcon />
+        <VisuallyHidden>({note})</VisuallyHidden>
+      </span>
+    </Tooltip>
+  );
+}
+
+export function SettingsInfoMark({ note }: { note: string }): React.JSX.Element {
+  return (
+    <Tooltip label={note}>
+      <span className="ui-settings-info-mark inline-flex flex-none text-muted-foreground">
+        <InfoIcon />
         <VisuallyHidden>({note})</VisuallyHidden>
       </span>
     </Tooltip>

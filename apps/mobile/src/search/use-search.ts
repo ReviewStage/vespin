@@ -27,7 +27,6 @@ import { useDeferredValue, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxListing } from "../inbox/use-inbox.js";
 import { useHeldMembers } from "../member-pictures.js";
 import {
@@ -93,7 +92,6 @@ export function useSearchFound(
     searchPlace: INBOX_SEARCH_PLACE.EVERYTHING,
   });
 
-  const inboxShown = useInboxShown();
   const reading = useWholeListRead();
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectListStatus });
   const workspace = listing.workspace;
@@ -152,10 +150,8 @@ export function useSearchFound(
 
   const inboxFound = useMemo(
     () =>
-      inboxShown
-        ? rankedBySearch(inbox.listed, query, (listed) => inboxSearchSubject(listed, inbox.wordsOf))
-        : [],
-    [inboxShown, inbox.listed, inbox.wordsOf, query],
+      rankedBySearch(inbox.listed, query, (listed) => inboxSearchSubject(listed, inbox.wordsOf)),
+    [inbox.listed, inbox.wordsOf, query],
   );
 
   const people = useMemo(
@@ -168,8 +164,8 @@ export function useSearchFound(
     [automations.rows, query],
   );
 
-  const inboxReading = inboxShown && inbox.held === HELD_STANDING.NEVER;
-  const inboxSearching = inboxShown && inbox.searching;
+  const inboxReading = inbox.held === HELD_STANDING.NEVER;
+  const inboxSearching = inbox.searching;
   const peopleReading = members.members === undefined && !members.failed;
   const automationsReading = automations.rows === undefined && !automations.failed;
   const peopleUnread = members.members === undefined && members.failed ? members.retry : undefined;
@@ -239,7 +235,6 @@ export interface SearchRecent {
 export function useSearchRecent(): SearchRecent {
   const kept = useRecentOpened();
   const inbox = useInboxListing({ show: INBOX_SHOW.ALL, search: "" });
-  const inboxShown = useInboxShown();
   const reading = useWholeListRead();
 
   const recentIds = useMemo(() => {
@@ -282,7 +277,7 @@ export function useSearchRecent(): SearchRecent {
 
     const rows = recentRows(kept, workspace?.id, {
       task: (id) => tasksById.get(id),
-      thread: (id) => (inboxShown ? threadsById.get(id) : undefined),
+      thread: (id) => threadsById.get(id),
       agent: (id) => {
         const agent = agentsById.get(id);
 
@@ -293,7 +288,7 @@ export function useSearchRecent(): SearchRecent {
     });
 
     return { rows, tasksById };
-  }, [kept, workspace, listedTasks, inbox.listed, inboxShown, listedAgents, waiting, pullRequests]);
+  }, [kept, workspace, listedTasks, inbox.listed, listedAgents, waiting, pullRequests]);
 
   return useMemo(
     () => ({ ...found, listing, readerId: inbox.readerId }),

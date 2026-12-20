@@ -94,7 +94,6 @@ import {
   type AppModels,
   type AppProviderKeys,
   type AppRepositoryLists,
-  type AppSlackChannels,
   type AppStateSnapshot,
   type AppTokenRepositories,
   type AppWorkspaceIntegrations,
@@ -243,6 +242,7 @@ const STAGED_INSTALL_SCRIPT = "https://app.test/install.sh";
 const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, SettingsLink>([
   [RUN_PROFILE.SETTINGS_ACCOUNT, { page: SETTINGS_VIEW.ACCOUNT }],
   [RUN_PROFILE.SETTINGS_PREFERENCES, { page: SETTINGS_VIEW.PREFERENCES }],
+  [RUN_PROFILE.SETTINGS_GIT, { page: SETTINGS_VIEW.GIT }],
   [RUN_PROFILE.SETTINGS_WORKSPACE, { page: SETTINGS_VIEW.WORKSPACE, workspaceId: WORKSPACE.ACME }],
   [RUN_PROFILE.SETTINGS_USAGE, { page: SETTINGS_VIEW.USAGE, workspaceId: WORKSPACE.ACME }],
   [RUN_PROFILE.SETTINGS_BILLING, { page: SETTINGS_VIEW.BILLING, workspaceId: WORKSPACE.ACME }],
@@ -761,14 +761,6 @@ let acmeSlackBot: WorkspaceSlackBot = {
   configured: true,
   team: { id: "T0ACME", name: "Acme" },
   notifications: true,
-  defaultRepository: "acme/relay",
-  channels: [
-    { id: "C0ENG", name: "eng", private: false, member: true, repository: "acme/api" },
-    { id: "C0BUGS", name: "bugs", private: false, member: true },
-    { id: "G0INCIDENTS", name: "incidents", private: true, member: true },
-    { id: "C0DESIGN", name: "design", private: false, member: false },
-    { id: "C0GENERAL", name: "general", private: false, member: false },
-  ],
 };
 
 let acmeVariables: readonly WorkspaceVariable[] = [
@@ -1537,28 +1529,6 @@ const ANSWERS: StagedAnswers = {
 
     return acmeSlackBot;
   },
-  [ACT_KIND.WORKSPACE_SLACK_BOT_REPOSITORY]: ({ repository }) => {
-    const { defaultRepository: _cleared, ...rest } = acmeSlackBot;
-    acmeSlackBot = repository === null ? rest : { ...rest, defaultRepository: repository };
-
-    return acmeSlackBot;
-  },
-  [ACT_KIND.WORKSPACE_SLACK_BOT_CHANNEL]: ({ channelId, member, repository }) => {
-    const channels = (acmeSlackBot.channels ?? []).map((channel) => {
-      if (channel.id !== channelId) return channel;
-      const { repository: _named, ...plain } = channel;
-      const joined = member ?? channel.member;
-      const kept = !joined || repository === null ? undefined : (repository ?? channel.repository);
-
-      return kept === undefined
-        ? { ...plain, member: joined }
-        : { ...plain, member: joined, repository: kept };
-    });
-
-    acmeSlackBot = { ...acmeSlackBot, channels };
-
-    return acmeSlackBot;
-  },
   [ACT_KIND.ALLOWED_COMMANDS_WRITE]: (write) => allowedCommandWritten(write),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => ({ variables: acmeVariables }),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_PUT]: ({ name, value }) =>
@@ -2013,14 +1983,6 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
       slack: {
         configured: acmeSlackBot.configured,
         ...(acmeSlackBot.team === undefined ? undefined : { team: acmeSlackBot.team }),
-        ...(acmeSlackBot.defaultRepository === undefined
-          ? undefined
-          : { defaultRepository: acmeSlackBot.defaultRepository }),
-        channelRepositories: Object.fromEntries(
-          (acmeSlackBot.channels ?? []).flatMap((channel) =>
-            channel.repository === undefined ? [] : [[channel.id, channel.repository]],
-          ),
-        ),
       },
     },
   },
@@ -2031,15 +1993,8 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
       slack: {
         configured: true,
         team: { id: "T0LABS", name: "Lovelace Labs" },
-        channelRepositories: {},
       },
     },
-  },
-};
-
-const STAGED_SLACK_CHANNELS: AppSlackChannels = {
-  [WORKSPACE.ACME]: {
-    rows: (acmeSlackBot.channels ?? []).map(({ repository: _repository, ...channel }) => channel),
   },
 };
 
@@ -2094,7 +2049,6 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
     [LIVE_READ.MEMORIES]: memoriesStaged(),
     [LIVE_READ.MODELS]: STAGED_MODELS,
     [LIVE_READ.WORKSPACE_INTEGRATIONS]: STAGED_WORKSPACE_INTEGRATIONS,
-    [LIVE_READ.SLACK_CHANNELS]: STAGED_SLACK_CHANNELS,
     [LIVE_READ.PROVIDER_KEYS]: STAGED_KEYS,
     [LIVE_READ.GITHUB_TOKEN]: STAGED_GITHUB_TOKEN,
     [LIVE_READ.ALLOWED_COMMANDS]: stagedAllowedCommands,
@@ -2102,6 +2056,9 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
     [LIVE_READ.MCP_CLIENTS]: STAGED_MCP_CLIENTS,
     [LIVE_READ.REPOSITORY_LISTS]: STAGED_REPOSITORIES,
     [LIVE_READ.WORKSPACE_BILLING]: { [WORKSPACE.ACME]: { rows: STAGED_BILLING_STATUS } },
+    [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: { [WORKSPACE.ACME]: { rows: acmeSandboxSize } },
+    [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { [WORKSPACE.ACME]: { rows: acmeSandboxSetup } },
+    [LIVE_READ.WORKSPACE_ENVIRONMENT]: { [WORKSPACE.ACME]: { rows: acmeVariables } },
     [LIVE_READ.WORKSPACE_BILLING_USAGE]: {
       [WORKSPACE.ACME]: { rows: stagedBillingDaily("2026-10") },
     },

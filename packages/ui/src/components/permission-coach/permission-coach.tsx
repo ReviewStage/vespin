@@ -1,11 +1,5 @@
+import type { CoachRect } from "@repo/settings/mac-permissions";
 import { cssCustomProperties } from "../../css.js";
-
-interface CoachRect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
 
 const COACH_SIDE = {
   TOP: "top",

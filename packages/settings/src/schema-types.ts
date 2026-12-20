@@ -8,6 +8,7 @@ import type { SoundWhen } from "./sound-when.js";
 export const SETTINGS_PAGE = {
   ACCOUNT: "account",
   PREFERENCES: "preferences",
+  GIT: "git",
   APPEARANCE: "appearance",
   SHORTCUTS: "shortcuts",
   MEMORY: "memory",
@@ -36,9 +37,8 @@ export const SETTING_SECTION = {
   GENERAL: "general",
   PRIVACY: "privacy",
   VOICE: "voice",
-  AGENTS: "agents",
   MANAGERS: "managers",
-  NEW_AGENTS: "new-agents",
+  AGENT_PREFERENCES: "agent-preferences",
   NOTIFICATIONS: "notifications",
   DEVELOPER: "developer",
 } as const;
@@ -98,10 +98,16 @@ export interface SettingOption {
   tag?: string | undefined;
 }
 
+export interface SettingSwitch {
+  readonly on: string;
+  readonly off: string;
+}
+
 export interface SettingControl<Value> {
   value: (stored: Value) => string;
   search?: string | undefined;
-  options: (view: SettingsVisibility) => readonly SettingOption[];
+  switch?: SettingSwitch | undefined;
+  options: (view: SettingsVisibility, current?: string) => readonly SettingOption[];
   stored: (token: string, view: SettingsVisibility) => Value | undefined;
 }
 

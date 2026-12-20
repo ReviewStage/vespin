@@ -1,7 +1,7 @@
-import { cutText } from "@repo/wire";
 import { Sandbox } from "@vercel/sandbox";
 import { Data, Duration, Effect, Layer, Schedule } from "effect";
 import { errorWords, REFUSAL, sandboxRefusal } from "../refusal.js";
+import { redactedDetail } from "../scrubbed-output.js";
 import { SANDBOX_CALL, type SandboxError, SandboxGone, SandboxUnavailable } from "../vocabulary.js";
 import {
   type EndedSessions,
@@ -20,10 +20,6 @@ const STOP_WAIT = {
   DEADLINE: Duration.seconds(10),
 } as const;
 
-const DETAIL_CHARS = 300;
-
-const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
-
 const SESSION_END_OF_VERCEL: ReadonlyMap<string, SessionEnd> = new Map([
   ["stopped", SESSION_END.STOPPED],
   ["failed", SESSION_END.FAILED],
@@ -37,14 +33,10 @@ class SessionsUnread extends Data.TaggedError("SessionsUnread")<{
   readonly detail: string;
 }> {}
 
-function said(text: string): string {
-  return cutText(text.replace(TOKEN_LIKE, "[redacted]").replace(/\s+/gu, " ").trim(), DETAIL_CHARS);
-}
-
 function unreadOf(cause: unknown): SessionsUnread {
   return new SessionsUnread({
     gone: sandboxRefusal(cause).code === REFUSAL.GONE,
-    detail: said(errorWords(cause)),
+    detail: redactedDetail(errorWords(cause)),
   });
 }
 

@@ -4,10 +4,12 @@ import {
   AGENT_MACHINE,
   AGENT_STATUS,
   type AgentFailure,
+  type AgentPullRequest,
   type AgentStatus,
   type AgentSummary,
   type ListedAgent,
   PULL_REQUEST_STATE,
+  pullRequestAuthorOf,
 } from "./agent-wire.js";
 import type { TaskAgentsSummary, TaskPullRequestLine, TaskPullRequests } from "./task-wire.js";
 import { countWords, TERM } from "./words.js";
@@ -335,4 +337,45 @@ export function agentRunsOnWords(
   if (agent.machine !== AGENT_MACHINE.DEVICE) return RUNS_ON_WORDS.CLOUD;
 
   return agent.mac === undefined ? RUNS_ON_WORDS.REMOVED : deviceName(agent.mac);
+}
+
+const PULL_REQUEST_RANK = {
+  [PULL_REQUEST_STATE.OPEN]: 0,
+  [PULL_REQUEST_STATE.DRAFT]: 0,
+  [PULL_REQUEST_STATE.MERGED]: 1,
+  [PULL_REQUEST_STATE.CLOSED]: 2,
+} as const satisfies Record<TaskPullRequestLine["state"], number>;
+
+export interface AgentPullRequests {
+  readonly agentId: string;
+  readonly pullRequests: readonly AgentPullRequest[];
+}
+
+export function taskPullRequestLines(
+  newestFirst: readonly AgentPullRequests[],
+): readonly TaskPullRequestLine[] {
+  const lines = new Map<string, TaskPullRequestLine>();
+
+  for (const { agentId, pullRequests } of newestFirst) {
+    for (const published of pullRequests) {
+      if (lines.has(published.url)) continue;
+      const { number, title, state, checks, additions, deletions, url } = published;
+      lines.set(url, {
+        number,
+        title,
+        state,
+        checks,
+        additions,
+        deletions,
+        url,
+        agentId,
+        ...(published.queued === true ? { queued: true } : undefined),
+        ...pullRequestAuthorOf(published),
+      });
+    }
+  }
+
+  return [...lines.values()].toSorted(
+    (a, b) => PULL_REQUEST_RANK[a.state] - PULL_REQUEST_RANK[b.state],
+  );
 }

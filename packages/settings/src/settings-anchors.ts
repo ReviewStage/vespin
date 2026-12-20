@@ -1,9 +1,6 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { bySyncSwitch } from "@repo/features/sync-families";
-import {
-  NEW_WORKSPACE_WORDS,
-  PULL_REQUEST_FOOTER_WORDS,
-} from "@repo/features/workspace-settings-words";
+import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { EXPERIMENT, type Experiment } from "./experiments.js";
 import {
@@ -24,13 +21,13 @@ export const SETTINGS_SEARCH_ROW = {
   CHANGELOG: "changelog",
   SIGN_OUT: "sign-out",
   GITHUB_ACCESS: "github-access",
+  GITHUB_WAKES: "github-wakes",
   DELETE_ACCOUNT: "delete-account",
   MICROPHONE: "microphone",
   MEMORY: "memory",
   AGENT_MODEL: "agent-model",
   AGENT_EFFORT: "agent-effort",
   AGENT_FAST: "agent-fast",
-  ALWAYS_ALLOWED: "always-allowed",
   API_KEY_ANTHROPIC: "api-key-anthropic",
   API_KEY_OPENAI: "api-key-openai",
   API_KEY_CURSOR: "api-key-cursor",
@@ -46,7 +43,6 @@ export const SETTINGS_SEARCH_ROW = {
   SKILLS_PERSONAL: "skills-personal",
   WORKSPACE_RENAME: "workspace-rename",
   WORKSPACE_SLUG: "workspace-slug",
-  WORKSPACE_PULL_REQUESTS: "workspace-pull-requests",
   EXPERIMENTS_WORKSPACE: "experiments-workspace",
   EXPERIMENTS_ACCOUNT: "experiments-account",
   BILLING_USAGE: "billing-usage",
@@ -75,9 +71,7 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.QUIET_TASK_NUDGES]: "experiment-quiet-task-nudges",
   [EXPERIMENT.INBOX_VIEWS]: "experiment-inbox-views",
   [EXPERIMENT.INBOX_PRIORITY_VIEW]: "experiment-inbox-priority-view",
-  [EXPERIMENT.INBOX_FOCUS_VIEW]: "experiment-inbox-focus-view",
   [EXPERIMENT.SANDBOX_INSTABOX]: "experiment-sandbox-instabox",
-  [EXPERIMENT.INBOX_MAIL_VIEW]: "experiment-inbox-mail-view",
   [EXPERIMENT.TIPS]: "experiment-tips",
   [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: "experiment-chief-of-staff-rounds",
   ...bySyncSwitch((family) => family.anchor),
@@ -109,12 +103,6 @@ export const ANCHORED_SETTING = {
     tier: SETTING_TIER.ASK,
     role: WORKSPACE_ROLE.OWNER,
   },
-  [SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS]: {
-    label: PULL_REQUEST_FOOTER_WORDS.LABEL,
-    page: SETTINGS_PAGE.WORKSPACE,
-    tier: SETTING_TIER.ASK,
-    role: WORKSPACE_ROLE.ADMIN,
-  },
   [SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX]: {
     label: `${CLOUD_ENVIRONMENT_HEAD.SANDBOX} size`,
     page: SETTINGS_PAGE.ENVIRONMENT,
@@ -135,12 +123,6 @@ export const ANCHORED_SETTING = {
     label: "Fast mode",
     page: SETTINGS_PAGE.AGENTS,
     tier: SETTING_TIER.ASK,
-  },
-  [SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED]: {
-    label: "Always-allowed commands",
-    page: SETTINGS_PAGE.AGENTS,
-    tier: SETTING_TIER.CLICK_ELSEWHERE,
-    handOff: "Choose always-allowed commands",
   },
   [SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES]: {
     label: "Cloud environment variables",

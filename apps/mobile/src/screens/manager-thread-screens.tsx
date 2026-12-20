@@ -1,4 +1,8 @@
-import { messageRefusalWords } from "@repo/features/agent-refusal-words";
+import {
+  keptRefusedAgent,
+  messageRefusalWords,
+  type RefusedAgent,
+} from "@repo/features/agent-refusal-words";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
@@ -16,7 +20,7 @@ import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import type { AppManagerChat } from "@repo/host/app-state";
-import { selectInboxReader } from "@repo/host/app-state-reads";
+import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AgentTranscript,
@@ -33,6 +37,7 @@ import {
   type GapReads,
   GLYPH,
   GlassDock,
+  keptMembers,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
@@ -51,6 +56,7 @@ import {
   type UndeliveredLine,
   UndeliveredReply,
   useColors,
+  useKept,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -575,7 +581,7 @@ export function ManagerThread({
     ],
   );
 
-  const rows = items ?? NO_ROWS;
+  const rows = useKept(items ?? NO_ROWS, shareAppState);
   const [reveal, setReveal] = useState<TranscriptReveal | undefined>(undefined);
 
   useEffect(() => {
@@ -600,7 +606,11 @@ export function ManagerThread({
   const cuts = useMemo(() => openCuts(rows), [rows]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
   const pictureIds = useMemo(() => shownPictureIds(rows), [rows]);
-  const pictureSet = useMemo(() => new Set(pictureIds), [pictureIds]);
+
+  const pictureSet = useKept(
+    useMemo((): ReadonlySet<string> => new Set(pictureIds), [pictureIds]),
+    keptMembers,
+  );
 
   const mediaIds = useMemo(
     () => shownMediaIds(rows).filter((each) => !pictureSet.has(each)),
@@ -610,10 +620,21 @@ export function ManagerThread({
   const pictures = usePictures(PICTURE_OWNER.AGENT, id, pictureIds);
   const media = useAgentMedia(id, mediaIds);
   const sentFiles = useSentFiles(useMemo(() => shownFiles(rows), [rows]));
+  const mediaSources = media.sources;
+  const pictureRef = pictures.refOf;
 
-  const chatMessages = useMemo(
-    () => new Set((chatPage?.messages ?? []).map((message) => message.id)),
-    [chatPage?.messages],
+  const mediaSource = useCallback(
+    (mediaId: string) =>
+      pictureSet.has(mediaId) ? pictureRef(mediaId) : mediaSources.get(mediaId),
+    [pictureSet, pictureRef, mediaSources],
+  );
+
+  const chatMessages = useKept(
+    useMemo(
+      (): ReadonlySet<string> => new Set((chatPage?.messages ?? []).map((message) => message.id)),
+      [chatPage?.messages],
+    ),
+    keptMembers,
   );
 
   const resolveOf = useChatMessageResolve(id);
@@ -649,6 +670,7 @@ export function ManagerThread({
   );
 
   const messageLink = useMessageLink(id, shown?.workspaceId, inFlight);
+  const refusedAgent = useKept<RefusedAgent | undefined>(agent, keptRefusedAgent);
 
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
@@ -657,14 +679,14 @@ export function ManagerThread({
       return sent?.refused === undefined
         ? undefined
         : {
-            why: messageRefusalWords(sent.refused, agent, readerId),
+            why: messageRefusalWords(sent.refused, refusedAgent, readerId),
             newThread: false,
             onRetry: () => undeliveredActs.current?.retry(lineId),
             onEdit: () => undeliveredActs.current?.edit(lineId),
             onDelete: () => undeliveredActs.current?.drop(lineId),
           };
     },
-    [sending, agent, readerId],
+    [sending, refusedAgent, readerId],
   );
 
   const { threadMessages, drawnMessages } = useMemo(() => {
@@ -711,6 +733,13 @@ export function ManagerThread({
     [drawnChatAsk, composedAskId],
   );
 
+  const managerFace = chatFaces?.faces.manager;
+
+  const pictureOrigin = useMemo(
+    () => ({ mark: agentTitleMark({ face: managerFace, working: false }) }),
+    [managerFace],
+  );
+
   const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
 
   const failed = threadFailed && !ready;
@@ -752,9 +781,7 @@ export function ManagerThread({
       }
     >
       <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
-        <PictureOriginProvider
-          origin={{ mark: agentTitleMark({ face: chatFaces?.faces.manager, working: false }) }}
-        >
+        <PictureOriginProvider origin={pictureOrigin}>
           <AgentTranscript
             items={rows}
             bar={barRoom}
@@ -772,9 +799,7 @@ export function ManagerThread({
                 params: { id, page: item.page, version: String(item.version), title: item.title },
               })
             }
-            mediaSource={(mediaId) =>
-              pictureSet.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
-            }
+            mediaSource={mediaSource}
             fileSource={sentFiles.source}
             onRetryFile={sentFiles.retry}
             onRetryMedia={(mediaId) =>

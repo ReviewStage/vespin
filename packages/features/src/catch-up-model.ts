@@ -388,10 +388,6 @@ export function catchUpLeftWords(remaining: number): string {
   return `${remaining} left`;
 }
 
-export function catchUpOnWords(count: number): string {
-  return `Catch up on ${count}`;
-}
-
 export interface CatchUpDelivery {
   readonly queued: number;
   readonly failed: number;
