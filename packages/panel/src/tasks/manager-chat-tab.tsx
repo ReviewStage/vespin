@@ -71,6 +71,7 @@ import {
   wroteThroughOf,
 } from "@repo/features/new-line-model";
 import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
+import { unreadThroughOf } from "@repo/features/read-mark";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { dayText, sameDay } from "@repo/features/time-format";
@@ -200,7 +201,11 @@ import {
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
 import { ChatDayRule, ManagerChatIntro } from "./manager-chat-intro.js";
-import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
+import {
+  useManagerChatLooks,
+  useManagerThreadLooks,
+  useManagerThreadMarkUnread,
+} from "./manager-chat-looks.js";
 import { type ChatPin, chatPinnedBy, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import {
@@ -2066,6 +2071,7 @@ interface ThreadNewLooking {
 interface ThreadNewLine {
   readonly id: string | undefined;
   readonly unread: boolean;
+  readonly markedFrom: (sentAt: number) => () => void;
 }
 
 function useThreadNewLine({
@@ -2116,9 +2122,20 @@ function useThreadNewLine({
 
   const at = newLineAt(lines, line);
 
+  const markedFrom = (sentAt: number) => {
+    const before = stay;
+    const marked = { unread: true, readThrough: unreadThroughOf(sentAt) };
+    const holds = newLineHolds();
+    holds.move(root, paneNewLineOf([lines, delivered], marked));
+    setStay((standing) => ({ ...standing, holds, opened: marked }));
+
+    return () => setStay((standing) => (standing.holds === holds ? before : standing));
+  };
+
   return {
     id: at === undefined ? undefined : replies[at]?.message.id,
     unread: held?.mark.unread ?? false,
+    markedFrom,
   };
 }
 
@@ -2257,7 +2274,11 @@ function ManagerThreadTabBody({
     [root, replies],
   );
 
-  const { id: newId, unread } = useThreadNewLine({
+  const {
+    id: newId,
+    unread,
+    markedFrom,
+  } = useThreadNewLine({
     agentId: agent.id,
     root,
     readerId: control.me,
@@ -2266,6 +2287,13 @@ function ManagerThreadTabBody({
     replies: replies ?? NO_LINES,
     opened,
   });
+
+  const markThreadUnread = useManagerThreadMarkUnread(agent.id, root);
+
+  const threadDoors: ChatDoors = {
+    ...doors,
+    markUnread: (message) => markThreadUnread(message, markedFrom(message.createdAt)),
+  };
 
   const newKey =
     newId === undefined
@@ -2351,10 +2379,10 @@ function ManagerThreadTabBody({
     return row.key === newKey ? (
       <>
         <NewMessagesRule standing={newMessagesStandingOf(unread)} />
-        {drawLine({ ...row.line, place: { ...row.line.place, opens: true } }, doors)}
+        {drawLine({ ...row.line, place: { ...row.line.place, opens: true } }, threadDoors)}
       </>
     ) : (
-      drawLine(row.line, doors)
+      drawLine(row.line, threadDoors)
     );
   };
 

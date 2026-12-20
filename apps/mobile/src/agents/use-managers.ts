@@ -18,7 +18,7 @@ import {
   paneNewLineOf,
   wroteThroughOf,
 } from "@repo/features/new-line-model";
-import { READ_MARK } from "@repo/features/read-mark";
+import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import {
   openedChatStay,
   readMarkStay,
@@ -227,12 +227,17 @@ export function useManagerChatLooks(
   };
 }
 
+export interface ThreadNewLine {
+  readonly id: string | undefined;
+  readonly markedFrom: (sentAt: number) => () => void;
+}
+
 export function useThreadNewLine(
   agentId: string,
   root: string,
   view: ManagerChatView | undefined,
   readerId: string | undefined,
-): string | undefined {
+): ThreadNewLine {
   const { page, standing } = useManagerThreads(view !== undefined);
 
   const rootLine = view?.top.find(
@@ -257,12 +262,12 @@ export function useThreadNewLine(
       })
     : null;
 
-  const latest = useRef({ ready, fresh, wrote });
   const [holds, setHolds] = useState(newLineHolds);
+  const latest = useRef({ ready, fresh, wrote, lines, delivered, holds });
   const left = useRef(false);
 
   useEffect(() => {
-    latest.current = { ready, fresh, wrote };
+    latest.current = { ready, fresh, wrote, lines, delivered, holds };
   });
 
   useFocusEffect(
@@ -282,15 +287,29 @@ export function useThreadNewLine(
 
   const at = newLineAt(lines, holds.line(root, ready, fresh, wrote));
 
-  return at === undefined ? undefined : replies[at]?.message.id;
+  const markedFrom = useCallback(
+    (sentAt: number) => {
+      const marked = { unread: true, readThrough: unreadThroughOf(sentAt) };
+      const before = latest.current.holds;
+      const moved = newLineHolds();
+      moved.move(root, paneNewLineOf([latest.current.lines, latest.current.delivered], marked));
+      setHolds(moved);
+
+      return () => setHolds((standing) => (standing === moved ? before : standing));
+    },
+    [root],
+  );
+
+  return { id: at === undefined ? undefined : replies[at]?.message.id, markedFrom };
 }
 
 export function useManagerThreadLooks(
   agentId: string | undefined,
   root: string,
   newestAt: number | undefined,
-): void {
+): ((messageId: string, sentAt: number, refused: () => void) => void) | undefined {
   const acts = useHostActs();
+  const write = useWrite();
   const onScreen = useOnScreen();
 
   const looks = useMemo(
@@ -320,6 +339,36 @@ export function useManagerThreadLooks(
   useEffect(() => {
     looks?.moved(root, newestAt);
   }, [looks, root, newestAt]);
+
+  const markUnread = useCallback(
+    (messageId: string, sentAt: number, refused: () => void) => {
+      if (agentId === undefined || looks === undefined) return;
+      const letGo = looks.holdUnread(root);
+
+      void write(
+        () =>
+          acts[ACT_KIND.AGENTS_MARK_READ]({
+            agentId,
+            thread: root,
+            readMark: READ_MARK.UNREAD,
+            unreadFrom: { messageId, sentAt },
+          }),
+        {
+          refused: (answer) =>
+            "failure" in answer ? messageFailureWords(answer.failure) : undefined,
+          unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          subject: { kind: WRITE_SUBJECT.AGENT_READ, id: agentId },
+        },
+      ).then((went) => {
+        if (went) return;
+        refused();
+        letGo();
+      });
+    },
+    [acts, agentId, root, looks, write],
+  );
+
+  return looks === undefined ? undefined : markUnread;
 }
 
 export interface ManagerAsk {
