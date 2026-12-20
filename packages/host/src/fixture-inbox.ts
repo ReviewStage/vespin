@@ -5081,6 +5081,8 @@ const DEMO_MANAGED_AGENTS: readonly AgentSummary[] = [
   ...DEMO_MANAGED.map(({ agent }) => agent),
 ];
 
+export const FIXTURE_DEMO_MANAGED_AGENTS = DEMO_MANAGED_AGENTS;
+
 const DEMO_MANAGED_TRANSCRIPTS: ReadonlyMap<string, AppTranscript> = new Map([
   [
     DEMO_INVITES_PLAN_AGENT.id,
