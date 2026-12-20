@@ -815,7 +815,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private lazy var heightMotion = HeightMotion(
     step: { [weak self] height in self?.setViewSize(CGSize(width: CGFloat.nan, height: height)) },
-    settle: { [weak self] height in self?.onHeight(["height": height]) }
+    settle: { [weak self] height in self?.onHeight(["height": height]) },
+    seen: { [weak self] in self?.frame.height ?? 0 }
   )
 
   private var toldWidth: CGFloat?

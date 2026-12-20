@@ -3,20 +3,27 @@ import UIKit
 private let settleResponse: CFTimeInterval = 0.3
 private let settleReach: CGFloat = 0.25
 private let settleSpeed: CGFloat = 2
+private let landingCap: CFTimeInterval = 0.2
 
 final class HeightMotion: NSObject {
   private let step: (CGFloat) -> Void
   private let settle: (CGFloat) -> Void
+  private let seen: () -> CGFloat
   private var link: CADisplayLink?
   private var from: CGFloat = 0
   private var speed: CGFloat = 0
   private var began: CFTimeInterval = 0
+  private var rest: CGFloat = 0
+  private var landing = false
+  private var heldTime: CFTimeInterval?
+  private var heldSince: CFTimeInterval = 0
   private(set) var shown: CGFloat?
   private(set) var target: CGFloat?
 
-  init(step: @escaping (CGFloat) -> Void, settle: @escaping (CGFloat) -> Void) {
+  init(step: @escaping (CGFloat) -> Void, settle: @escaping (CGFloat) -> Void, seen: @escaping () -> CGFloat) {
     self.step = step
     self.settle = settle
+    self.seen = seen
   }
 
   var moving: Bool { link != nil }
@@ -36,7 +43,10 @@ final class HeightMotion: NSObject {
     from = shown
     began = now
     target = height
+    heldTime = nil
     guard link == nil else { return }
+    rest = seen()
+    landing = true
     let link = CADisplayLink(target: WeakTick(self), selector: #selector(WeakTick.tick))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
     link.add(to: .main, forMode: .common)
@@ -46,6 +56,8 @@ final class HeightMotion: NSObject {
   func stop() {
     link?.invalidate()
     link = nil
+    landing = false
+    heldTime = nil
   }
 
   deinit {
@@ -70,9 +82,27 @@ final class HeightMotion: NSObject {
     return (lean - omega * (start + lean * t)) * exp(-omega * t)
   }
 
+  private func springTime(at moment: CFTimeInterval) -> CFTimeInterval {
+    let time = moment - began
+    guard landing else { return time }
+    guard let held = heldTime else {
+      heldTime = time
+      heldSince = moment
+      return time
+    }
+    let firstStep = abs((target ?? rest) + offset(at: held) - rest)
+    if firstStep < settleReach || abs(seen() - rest) >= settleReach || moment - heldSince >= landingCap {
+      landing = false
+      heldTime = nil
+      return time
+    }
+    began = moment - held
+    return held
+  }
+
   fileprivate func tick(_ link: CADisplayLink) {
     guard let target else { return stop() }
-    let time = link.targetTimestamp - began
+    let time = springTime(at: link.targetTimestamp)
     let away = offset(at: time)
     if abs(away) < settleReach, abs(velocity(at: time)) < settleSpeed {
       stop()
@@ -82,6 +112,7 @@ final class HeightMotion: NSObject {
       return
     }
     let height = target + away
+    guard height != shown else { return }
     shown = height
     step(height)
   }
