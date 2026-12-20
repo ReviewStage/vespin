@@ -179,6 +179,7 @@ export {
   settingsScopeChanged,
   settingVisible,
   snapshotAccountPreferences,
+  WORKSPACE_PREFERENCE_FIELDS,
 } from "./schema-access.js";
 
 export {

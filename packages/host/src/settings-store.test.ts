@@ -40,7 +40,7 @@ import { Context, Effect } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { systemError } from "effect/PlatformError";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import {
   EncryptedStorageUnavailable,
   type KeptProductEventDay,
@@ -93,6 +93,11 @@ interface PromisedSettingsStore {
     accountEmail: string,
     preferences: AccountPreferences,
   ): Promise<boolean>;
+  showWorkspace(
+    accountEmail: string,
+    workspaceId: string,
+  ): Promise<{ moved: boolean; changed: readonly AccountPreferenceField[] }>;
+  shownWorkspace(): Promise<string | undefined>;
   retireStoredApiKeys(): Promise<void>;
   cacheExperiments(accountEmail: string, choices: ExperimentChoices): Promise<boolean>;
   keptModels(userId: string): Promise<ModelsAnswer | undefined>;
@@ -128,6 +133,9 @@ function awaitedStoreOf(
       awaited(store.accountPreferencesSyncBaseline(accountEmail)),
     setAccountPreferencesSyncBaseline: (accountEmail, preferences) =>
       awaited(store.setAccountPreferencesSyncBaseline(accountEmail, preferences)),
+    showWorkspace: (accountEmail, workspaceId) =>
+      awaited(store.showWorkspace(accountEmail, workspaceId)),
+    shownWorkspace: () => awaited(store.shownWorkspace()),
     retireStoredApiKeys: () => awaited(store.retireStoredApiKeys()),
     cacheExperiments: (accountEmail, choices) =>
       awaited(store.cacheExperiments(accountEmail, choices)),
@@ -198,7 +206,7 @@ const SAMPLE_VALUE = {
   soundWhen: SOUND_WHEN.BACKGROUND,
   completionSound: COMPLETION_SOUND.QUACK,
   askSound: COMPLETION_SOUND.QUESTION,
-  voice: LIVE_VOICE.CEDAR,
+  voice: LIVE_VOICE.ASH,
   turnNotifications: true,
   onboardingSurvey: '{"referral":"other","referralOther":"A meetup","role":"founder"}',
   introsSeen: '["inbox"]',
@@ -241,6 +249,45 @@ test("a stored account and a chosen preference survive each other's writes", asy
     assert.deepEqual(await reopened.readAccount(), replacement, `${field} disturbed the account`);
     assert.deepEqual(await reopened.get(field), SAMPLE_VALUE[field], `${field} did not survive`);
   }
+});
+
+test("mode, working style and voice stay with the workspace they were chosen in, and the first switch keeps what the file held", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  const store = storeIn(directory);
+  await store.setAccount(TEST_ACCOUNT);
+  await store.set("agentPermissionMode", AGENT_PERMISSION_MODE.ASK);
+  await store.set("theme", THEME.DARK);
+  await store.setAccountPreferencesSyncBaseline(
+    TEST_ACCOUNT.email,
+    await store.accountPreferences(),
+  );
+
+  expect(await store.showWorkspace(TEST_ACCOUNT.email, "workspace-a")).toEqual(
+    expect.objectContaining({ moved: true, changed: [] }),
+  );
+  expect(await store.get("agentPermissionMode")).toBe(AGENT_PERMISSION_MODE.ASK);
+  await store.set("workingStyle", WORKING_STYLE.BALANCED);
+
+  const toB = await store.showWorkspace(TEST_ACCOUNT.email, "workspace-b");
+  expect(toB.changed).toEqual(["agentPermissionMode", "workingStyle"]);
+  expect(await store.get("agentPermissionMode")).toBeUndefined();
+  expect(await store.get("workingStyle")).toBeUndefined();
+  expect(await store.get("theme")).toBe(THEME.DARK);
+  expect(await store.accountPreferencesSyncBaseline(TEST_ACCOUNT.email)).not.toHaveProperty(
+    "agentPermissionMode",
+  );
+  await store.set("voice", LIVE_VOICE.ASH);
+
+  const reopened = storeIn(directory);
+  expect(await reopened.shownWorkspace()).toBe("workspace-b");
+  await reopened.showWorkspace(TEST_ACCOUNT.email, "workspace-a");
+  expect(await reopened.get("agentPermissionMode")).toBe(AGENT_PERMISSION_MODE.ASK);
+  expect(await reopened.get("workingStyle")).toBe(WORKING_STYLE.BALANCED);
+  expect(await reopened.get("voice")).toBeUndefined();
+
+  await reopened.showWorkspace(TEST_ACCOUNT.email, "workspace-b");
+  expect(await reopened.get("voice")).toBe(LIVE_VOICE.ASH);
+  expect((await reopened.showWorkspace(TEST_ACCOUNT.email, "workspace-b")).moved).toBe(false);
 });
 
 test("round-trips an encrypted account without exposing either token in snapshots", async (t) => {

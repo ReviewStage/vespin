@@ -74,8 +74,13 @@ export class AccountPreferencesClient {
     this.#client = options.httpClient ?? FetchHttpClient.layer;
   }
 
-  readPreferences(): Effect.Effect<AccountPreferencesAnswer | undefined> {
-    return hostedCall(this.#hosted.account.preferences, undefined).pipe(
+  readPreferences(
+    workspaceId: string | undefined,
+  ): Effect.Effect<AccountPreferencesAnswer | undefined> {
+    return hostedCall(
+      this.#hosted.account.preferences,
+      workspaceId === undefined ? undefined : { workspaceId },
+    ).pipe(
       Effect.map((answer) => ("failure" in answer ? undefined : answerOf(answer))),
       Effect.provide(this.#client),
     );
@@ -83,9 +88,13 @@ export class AccountPreferencesClient {
 
   writePreferences(
     preferences: AccountPreferences,
+    workspaceId: string | undefined,
   ): Effect.Effect<AccountPreferencesAnswer | undefined> {
     return this.#over(
-      askHosted(this.#hosted.account.writePreferences, accountPreferencesParts(preferences)),
+      askHosted(this.#hosted.account.writePreferences, {
+        ...(workspaceId === undefined ? undefined : { workspaceId }),
+        ...accountPreferencesParts(preferences),
+      }),
     );
   }
 
