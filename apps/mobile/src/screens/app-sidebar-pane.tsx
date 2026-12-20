@@ -1,5 +1,6 @@
 import { CATCH_UP_WORDS } from "@repo/features/catch-up-model";
 import { DRAFTS_AND_SENT_WORDS } from "@repo/features/drafts-sent-model";
+import { HOME_TILE } from "@repo/features/home-groups-model";
 import {
   IOS_CATCH_UP_ROUTE,
   IOS_DRAFTS_ROUTE,
@@ -26,14 +27,13 @@ import { type Href, usePathname, useRouter, useSegments } from "expo-router";
 import { useEffect, useState } from "react";
 import { useDms } from "../agents/use-dms.js";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
-import { useWorkspaceDraftsCount } from "../drafts/use-drafts-sent.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
-import { useCatchUpCount } from "../inbox/use-inbox-feed.js";
 import { listStandsAside } from "../place-standing.js";
 import { SETTINGS_ROUTE, useOpenSettings, useSettingsAccount } from "../settings-button.js";
 import { SIDEBAR_STEP, type SidebarStep, stepSidebarAside } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
 import { tabGroupOf } from "../tab-route.js";
+import { useHomeTiles } from "../tasks/use-home-tiles.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
@@ -101,7 +101,8 @@ function useSidebarHere(): string | undefined {
   const segments: readonly string[] = useSegments();
   const tab = iosTabOfGroup(tabGroupOf(segments));
   const agent = useShownAgent();
-  const home = homePlaceOf(usePathname());
+  const pathname = usePathname();
+  const home = tab === IOS_TAB.AGENTS ? homePlaceOf(pathname) : undefined;
   const here = tab === undefined ? undefined : (home ?? agent ?? TAB_PLACE[tab]);
   const [kept, keep] = useState(here);
 
@@ -151,8 +152,9 @@ export function AppSidebarPane() {
   const { refreshTasks } = useInboxActs();
   const standing = iosTabOfGroup(tabGroupOf(useSegments()));
   const [opened, echoOpened] = useOpenedEcho();
-  const catchUp = useCatchUpCount();
-  const drafts = useWorkspaceDraftsCount(useTasksWorkspace()?.id);
+  const tiles = useHomeTiles(useTasksWorkspace()?.id);
+  const catchUp = tiles.find((tile) => tile.key === HOME_TILE.CATCH_UP)?.count;
+  const drafts = tiles.find((tile) => tile.key === HOME_TILE.DRAFTS)?.count;
   const onHomePlace = homePlaceOf(usePathname()) !== undefined;
 
   const go = (id: string) => {
