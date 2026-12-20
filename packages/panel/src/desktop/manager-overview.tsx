@@ -115,11 +115,13 @@ function useCapped<Row>(rows: readonly Row[], cap: number): Capped<Row> {
   return {
     shown: lifted ? rows : rows.slice(0, cap),
     foot: (
-      <ShowMoreRow
-        more={rows.length - cap}
-        shown={lifted}
-        onToggle={() => setLifted((was) => !was)}
-      />
+      <ReplayUnmask>
+        <ShowMoreRow
+          more={rows.length - cap}
+          shown={lifted}
+          onToggle={() => setLifted((was) => !was)}
+        />
+      </ReplayUnmask>
     ),
   };
 }
@@ -314,14 +316,22 @@ function ManagerPullRequests({
               name={pullRequest.title}
               cells={PULL_REQUEST_ROW_CELLS}
               content={{
-                [TASK_ROW_CELL.KEY]: <PullRequestKey number={pullRequest.number} />,
+                [TASK_ROW_CELL.KEY]: (
+                  <ReplayUnmask>
+                    <PullRequestKey number={pullRequest.number} />
+                  </ReplayUnmask>
+                ),
                 [TASK_ROW_CELL.STATUS]: (
-                  <TaskRowGlyph>
-                    <PullRequestMark pullRequest={pullRequest} />
-                  </TaskRowGlyph>
+                  <ReplayUnmask>
+                    <TaskRowGlyph>
+                      <PullRequestMark pullRequest={pullRequest} />
+                    </TaskRowGlyph>
+                  </ReplayUnmask>
                 ),
                 [TASK_ROW_CELL.SUB_TASKS]: (
-                  <CountParts parts={linesCount(pullRequest.additions, pullRequest.deletions)} />
+                  <ReplayUnmask>
+                    <CountParts parts={linesCount(pullRequest.additions, pullRequest.deletions)} />
+                  </ReplayUnmask>
                 ),
               }}
               more={false}

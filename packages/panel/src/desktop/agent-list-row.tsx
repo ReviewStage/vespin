@@ -46,7 +46,7 @@ import {
   useDropTarget,
   WorkingCount,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
@@ -440,9 +440,17 @@ export function AgentListRow({
         name={name}
         cells={AGENT_ROW_CELLS}
         content={{
-          [TASK_ROW_CELL.STATUS]: <TaskRowGlyph>{glyph}</TaskRowGlyph>,
-          [TASK_ROW_CELL.WAITING]: waiting,
-          [TASK_ROW_CELL.SUB_TASKS]: working,
+          [TASK_ROW_CELL.STATUS]: (
+            <ReplayUnmask>
+              <TaskRowGlyph>{glyph}</TaskRowGlyph>
+            </ReplayUnmask>
+          ),
+          [TASK_ROW_CELL.WAITING]:
+            waits + asked === 0 ? null : <ReplayUnmask>{waiting}</ReplayUnmask>,
+          [TASK_ROW_CELL.SUB_TASKS]:
+            started === undefined || started.working === 0 ? null : (
+              <ReplayUnmask>{working}</ReplayUnmask>
+            ),
           [TASK_ROW_CELL.PULL_REQUESTS]: pullRequestChip,
           [TASK_ROW_CELL.AGENTS]: (
             <>
@@ -453,7 +461,11 @@ export function AgentListRow({
               </ReplayMask>
             </>
           ),
-          [TASK_ROW_CELL.UPDATED]: <Time at={at} hint={false} />,
+          [TASK_ROW_CELL.UPDATED]: (
+            <ReplayUnmask>
+              <Time at={at} hint={false} />
+            </ReplayUnmask>
+          ),
         }}
         editor={editor}
         note={note}
