@@ -3,7 +3,6 @@ import type { McpClient } from "@repo/features/mcp-client-wire";
 import {
   listedMcpClients,
   MCP_CLIENTS_WORDS,
-  mcpClientDestinations,
   mcpClientName,
   mcpClientRevokeQuestion,
   mcpClientRevokeRefused,
@@ -22,6 +21,7 @@ import { CONNECT_AGENT, type ConnectAgent } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
+  Badge,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
@@ -47,11 +47,9 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   useConfirmDialog,
 } from "@repo/ui";
-import { ReplayMask, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -68,10 +66,6 @@ import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 
-const SECTION = {
-  CAPTION: MCP_CLIENTS_WORDS.CAPTION,
-} as const;
-
 const SERVER_NAME = MCP_SERVER_NAME;
 
 const PAGE_LINE = {
@@ -82,7 +76,7 @@ const PAGE_LINE = {
   CONNECT: "Connect an app",
   SERVER: "Server URL",
   DISCONNECT: MCP_CLIENTS_WORDS.DISCONNECT,
-  REVOKED: MCP_CLIENTS_WORDS.REVOKED,
+  DISCONNECTED: MCP_CLIENTS_WORDS.DISCONNECTED,
 } as const;
 
 interface ConnectStep extends ConnectApp {
@@ -151,7 +145,7 @@ const SECTIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
     headed: true,
     rows: [
       ...Array.from({ length: CLIENT_SKELETON_ROWS }, () => ({
-        described: true,
+        described: false,
         controls: [],
         end: [SETTINGS_SKELETON_CONTROL.MORE],
       })),
@@ -160,26 +154,6 @@ const SECTIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
     ],
   },
 ];
-
-function ClientLine({ client }: { client: McpClient }): React.JSX.Element {
-  return (
-    <>
-      <ReplayMask>{mcpClientDestinations(client)}</ReplayMask>
-      {client.allowedAt === null ? null : (
-        <>
-          {", allowed "}
-          <Time at={client.allowedAt} look={TIME_LOOK.PROVENANCE} />
-        </>
-      )}
-      {client.lastRefreshedAt === null ? null : (
-        <>
-          {", active "}
-          <Time at={client.lastRefreshedAt} look={TIME_LOOK.AGO} />
-        </>
-      )}
-    </>
-  );
-}
 
 export function useMcpClientRevoke(
   clientId: string,
@@ -267,7 +241,7 @@ function ClientRow({
         row={{
           leading: <SettingsRowMark>{appMark(client.name)}</SettingsRowMark>,
           label: <ReplayWords masked={named}>{name}</ReplayWords>,
-          description: revoked ? PAGE_LINE.REVOKED : <ClientLine client={client} />,
+          adornment: revoked ? <Badge>{PAGE_LINE.DISCONNECTED}</Badge> : undefined,
           landed: arrived,
         }}
       />
@@ -422,7 +396,7 @@ export function McpSection(): React.JSX.Element {
     known !== undefined && !known.has(client.clientId) && !revoked.has(client.clientId);
 
   return (
-    <SettingsSection {...settingsSectionHead(SECTION_HEAD.MCP_CLIENTS)} caption={SECTION.CAPTION}>
+    <SettingsSection {...settingsSectionHead(SECTION_HEAD.MCP_CLIENTS)}>
       {rows === undefined ? (
         <ReadFailed
           line={PAGE_LINE.READ_FAILED}

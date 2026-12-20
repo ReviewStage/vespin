@@ -87,7 +87,11 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
     symbol: GLYPH.PLUG,
     words: settingsPageFormerTitles(SETTINGS_VIEW.CONNECTED_ACCOUNTS),
   },
-  [SETTINGS_VIEW.MCP]: { route: SETTINGS_ROUTE.MCP, symbol: GLYPH.PRODUCT, words: ["CLI"] },
+  [SETTINGS_VIEW.MCP]: {
+    route: SETTINGS_ROUTE.MCP,
+    symbol: GLYPH.PRODUCT,
+    words: settingsPageFormerTitles(SETTINGS_VIEW.MCP),
+  },
   [SETTINGS_VIEW.SKILLS]: { route: SETTINGS_ROUTE.SKILLS, symbol: GLYPH.SKILL, words: [] },
   [SETTINGS_VIEW.THIS_MAC]: {
     route: SETTINGS_ROUTE.NOTIFICATIONS,
