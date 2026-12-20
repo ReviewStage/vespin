@@ -4115,14 +4115,19 @@ function askedLastManagerChat(chat: AppManagerChat): AppManagerChat {
   const newest = Math.max(...chat.messages.map((message) => message.seq));
   const latest = Math.max(...chat.messages.map((message) => message.createdAt));
 
+  const messages = chat.messages
+    .map((message) =>
+      message.id === MANAGER_ASK_ROOT
+        ? { ...message, seq: newest + 1, createdAt: latest + MINUTE }
+        : message,
+    )
+    .toSorted((one, other) => other.seq - one.seq);
+
+  const shown = new Set(messages.map((message) => message.id));
+
   return {
-    messages: chat.messages
-      .map((message) =>
-        message.id === MANAGER_ASK_ROOT
-          ? { ...message, seq: newest + 1, createdAt: latest + MINUTE }
-          : message,
-      )
-      .toSorted((one, other) => other.seq - one.seq),
+    messages,
+    asks: AGENT_INBOXES[AGENT.MANAGER].filter((asked) => shown.has(asked.key)),
   };
 }
 

@@ -9,6 +9,7 @@ import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { noNetwork } from "@repo/wire/testing";
 import { Context, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 import {
   composeMobile,
@@ -42,7 +43,7 @@ const standingHost = (
   device: DeviceSeams = testDevice,
   switches: Pick<
     MobileHostOptions,
-    "fixtureEmptyTasks" | "fixtureNoChiefOfStaff" | "fixtureInboxStored"
+    "fixtureEmptyTasks" | "fixtureNoChiefOfStaff" | "fixtureInboxStored" | "fixtureInboxLate"
   > = {},
 ) =>
   Effect.gen(function* () {
@@ -168,6 +169,39 @@ it.effect(
         expect(
           yield* markedWithin(STAGE_TURNS, () => inboxRows.row(itemId)?.unread === unread),
         ).toBe(true);
+      }),
+    ),
+);
+
+it.effect(
+  "holds the stored Inbox back for a second and a half under the late switch, then lays it",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+
+        const { bridge, inboxRows } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
+          fixtureInboxStored: true,
+          fixtureInboxLate: true,
+        });
+
+        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) => state.version),
+        );
+
+        const storedNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) => state[LIVE_READ.INBOX_ITEMS].stored === true),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect(yield* storedNow).toBe(false);
+        expect(inboxRows.standing()?.collection.toArray ?? []).toEqual([]);
+
+        yield* TestClock.adjust("1500 millis");
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect(yield* storedNow).toBe(true);
+        expect(inboxRows.standing()?.collection.toArray.length).toBeGreaterThan(0);
       }),
     ),
 );
