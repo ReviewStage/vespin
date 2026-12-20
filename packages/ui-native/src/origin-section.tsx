@@ -23,7 +23,7 @@ import { SlackThreadMark } from "./channel-row.js";
 import { ChipSymbol } from "./chip-mark.js";
 import { PlaceLinkChip, SlackGuestChip } from "./entity-link-chip.js";
 import { GLYPH } from "./glyph.js";
-import { HostedViews } from "./hosted-views.js";
+import { HostedRoom, HostedViews } from "./hosted-views.js";
 import { useRowInset } from "./layout-margin.js";
 import { useMinute } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
@@ -104,14 +104,19 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
     paddingTop: SPACE_OFF_GRID.S0_5,
   },
+  togglePress: {
+    paddingVertical: LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    paddingEnd: LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    paddingStart: SPACE.S2,
+    marginVertical: -LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    marginEnd: -LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    marginStart: -SPACE.S2,
+  },
+  sectionStrip: {
+    paddingTop: SPACE.S1,
+    paddingBottom: SPACE.S2,
+  },
 });
-
-const TOGGLE_SLOP = {
-  top: LAYOUT_SIZE.INLINE_GLYPH_REACH,
-  bottom: LAYOUT_SIZE.INLINE_GLYPH_REACH,
-  right: LAYOUT_SIZE.INLINE_GLYPH_REACH,
-  left: SPACE.S2,
-} as const;
 
 export type OriginMessageRead = Pick<
   ManagerChatLiveMessage,
@@ -251,7 +256,6 @@ export function OriginTrailStrip({
   message,
   onOpenLink,
   padded = true,
-  room,
 }: {
   readonly trail: OriginTrail;
   readonly workspace: string | undefined;
@@ -260,7 +264,6 @@ export function OriginTrailStrip({
   readonly message?: OriginMessageRead | undefined;
   readonly onOpenLink: (href: string) => void;
   readonly padded?: boolean | undefined;
-  readonly room?: number | undefined;
 }) {
   const colors = useColors();
   const now = useMinute();
@@ -271,12 +274,7 @@ export function OriginTrailStrip({
   const { root } = trail;
 
   return (
-    <View
-      style={[
-        padded ? styles.container : styles.unpaddedContainer,
-        room === undefined ? undefined : { maxWidth: room },
-      ]}
-    >
+    <View style={padded ? styles.container : styles.unpaddedContainer}>
       {!open ? (
         <View style={styles.collapsedRow}>
           <View style={styles.inlineWrap}>
@@ -314,8 +312,8 @@ export function OriginTrailStrip({
             accessibilityRole="button"
             accessibilityLabel={ORIGIN_WORDS.TITLE}
             accessibilityState={{ expanded: false }}
-            hitSlop={TOGGLE_SLOP}
             onPress={() => setOpen(true)}
+            style={styles.togglePress}
           >
             <ChipSymbol
               glyph={GLYPH.FOLDED}
@@ -484,27 +482,26 @@ export function OriginSection({
         modifiers={[
           listRowBackground("clear"),
           listRowSeparator("hidden"),
-          listRowInsets({
-            leading: inset.lead,
-            trailing: inset.margin,
-            top: SPACE.S1,
-            bottom: SPACE.S2,
-          }),
-          onGeometryChange(({ width }) => setRoom(width)),
+          listRowInsets({ leading: inset.lead, trailing: 0, top: 0, bottom: 0 }),
         ]}
       >
-        <HostedViews matchContents={{ vertical: true }}>
-          <OriginTrailStrip
-            trail={trail}
-            workspace={workspace}
-            endedAt={endedAt}
-            endedWords={endedWords}
-            message={message}
-            onOpenLink={onOpenLink}
-            padded={false}
-            room={room}
-          />
-        </HostedViews>
+        <VStack alignment="leading" modifiers={[onGeometryChange(({ width }) => setRoom(width))]}>
+          <HostedRoom width={room}>
+            <HostedViews matchContents={{ vertical: true }}>
+              <View style={[styles.sectionStrip, { paddingEnd: inset.margin }]}>
+                <OriginTrailStrip
+                  trail={trail}
+                  workspace={workspace}
+                  endedAt={endedAt}
+                  endedWords={endedWords}
+                  message={message}
+                  onOpenLink={onOpenLink}
+                  padded={false}
+                />
+              </View>
+            </HostedViews>
+          </HostedRoom>
+        </VStack>
       </VStack>
     </ListSection>
   );
