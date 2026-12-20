@@ -9,8 +9,10 @@ import { Option, Schema } from "effect";
 import Constants from "expo-constants";
 import PostHog, { type PostHogSessionReplayConfig } from "posthog-react-native";
 import { useEffect } from "react";
+import { reportReplayFailure } from "./crash-reports.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { launchFixtureProfile } from "./host/launch-arguments.js";
+import { replayFollower } from "./replay-account.js";
 
 const SESSION_REPLAY_SAMPLE_RATE = 0.1;
 
@@ -59,27 +61,12 @@ function recordedAccount(state: AppStateSnapshot): string | undefined {
   return bootstrap.permitted ? bootstrap.accountId : undefined;
 }
 
-function followReplay(posthog: PostHog, accountId: string | undefined): void {
-  if (accountId === undefined) {
-    posthog.reset();
-    void posthog.optOut();
-
-    return;
-  }
-
-  const switched = posthog.getDistinctId() !== accountId;
-
-  if (switched) posthog.reset();
-
-  void posthog.optIn();
-
-  if (switched) posthog.identify(accountId);
-}
+const followReplay = replay === undefined ? undefined : replayFollower(replay, reportReplayFailure);
 
 export function useSessionReplay(): void {
   const { data: accountId, isSuccess } = useQuery({ ...appStateQuery, select: recordedAccount });
 
   useEffect(() => {
-    if (replay !== undefined && isSuccess) followReplay(replay, accountId);
+    if (followReplay !== undefined && isSuccess) void followReplay(accountId);
   }, [accountId, isSuccess]);
 }

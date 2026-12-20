@@ -67,6 +67,7 @@ const MECHANISM = {
   HOST: { type: "auto.ios.host_start", handled: false },
   SIGN_IN: { type: "auto.ios.sign_in", handled: true },
   RENEWAL: { type: "auto.ios.renewal", handled: true },
+  REPLAY: { type: "auto.ios.session_replay", handled: true },
 } as const;
 
 export const SIGN_IN_END = { CLOSED: "closed" } as const;
@@ -340,6 +341,10 @@ export function useScreenFailureReport(error: Error): void {
 
 export function reportHostFailure(cause: unknown): void {
   captureException(cause, { mechanism: MECHANISM.HOST });
+}
+
+export function reportReplayFailure(cause: unknown): void {
+  captureException(cause, { mechanism: MECHANISM.REPLAY });
 }
 
 export function keepHostLine(message: string): void {
