@@ -88,6 +88,7 @@ export type HostedRefusal = {
   readonly unreached?: RepositoryUnreached;
   readonly upstreamStatus?: number;
   readonly resetsAt?: number;
+  readonly capped?: true;
   readonly provider?: ModelProvider;
   readonly skillName?: string;
   readonly skillRefusal?: InstalledSkillRefusal;
