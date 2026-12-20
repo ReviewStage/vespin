@@ -317,7 +317,11 @@ export function ForkChip({
           ) : (
             <OneLine
               end={ONE_LINE_END.ELLIPSIS}
-              hint={(line) => <Tooltip label={FORK_WORDS.OPEN_SOURCE}>{line}</Tooltip>}
+              hint={(line) => (
+                <Tooltip label={FORK_WORDS.OPEN_SOURCE} fixedCopy>
+                  {line}
+                </Tooltip>
+              )}
               className="draft-fork-quote"
             >
               <TextButton onClick={open}>{quote}</TextButton>

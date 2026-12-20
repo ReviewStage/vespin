@@ -133,7 +133,7 @@ function PlayerButton({
   onPress: () => void;
 }): React.JSX.Element {
   return (
-    <Tooltip label={label}>
+    <Tooltip label={label} fixedCopy>
       <IconButton icon={icon} label={label} variant={BUTTON_VARIANT.QUIET} onClick={onPress} />
     </Tooltip>
   );
@@ -149,7 +149,7 @@ function PlayButton({
   const label = playing ? AUDIO_LABEL.PAUSE : AUDIO_LABEL.PLAY;
 
   return (
-    <Tooltip label={label}>
+    <Tooltip label={label} fixedCopy>
       <IconButton
         icon={playing ? <PauseIcon /> : <PlayIcon />}
         label={label}

@@ -28,6 +28,7 @@ import {
   useState,
 } from "react";
 import { isComposingKey } from "../../composing-key.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { useDisclosure } from "../../use-disclosure.js";
 import { useStateWithRef } from "../../use-state-with-ref.js";
 import { createRest, useWait, type Wait } from "../../wait.js";
@@ -303,19 +304,26 @@ function wordsHomeNow(): HTMLElement {
   return wordsHome;
 }
 
-function useHintWords(id: string, words: string | undefined, spoken: boolean): void {
+function useHintWords(
+  id: string,
+  words: string | undefined,
+  spoken: boolean,
+  fixedCopy: boolean,
+): void {
   useInsertionEffect(() => {
     if (words === undefined) return undefined;
     const element = document.createElement("span");
     element.id = id;
     element.textContent = words;
 
-    if (spoken) element.className = VISUALLY_HIDDEN_CLASS;
+    if (!fixedCopy) element.classList.add(REPLAY_PRIVATE);
+
+    if (spoken) element.classList.add(VISUALLY_HIDDEN_CLASS);
     else element.hidden = true;
     wordsHomeNow().append(element);
 
     return () => element.remove();
-  }, [id, words, spoken]);
+  }, [id, words, spoken, fixedCopy]);
 }
 
 function handRef<T>(ref: Ref<T> | undefined, node: T | null): void {
@@ -327,6 +335,7 @@ function Hint({
   id,
   drawn,
   chord,
+  fixedCopy,
   card,
   cardBeside,
   cardAt,
@@ -339,6 +348,7 @@ function Hint({
   id: string;
   drawn: Drawn;
   chord: ShortcutChord | undefined;
+  fixedCopy: boolean;
   card: ReactNode;
   cardBeside: boolean;
   cardAt: (() => CardBox | undefined) | undefined;
@@ -371,6 +381,7 @@ function Hint({
     <TooltipPill
       {...placed}
       label={drawn.label}
+      fixedCopy={fixedCopy}
       shortcut={
         chord === undefined ? undefined : <Shortcut chord={chord} className={TOOLTIP_CHORD} />
       }
@@ -382,6 +393,7 @@ export function Tooltip({
   label,
   command,
   chord: ownChord,
+  fixedCopy = false,
   card,
   cardBeside = false,
   cardRegion,
@@ -391,6 +403,7 @@ export function Tooltip({
   label: string | undefined;
   command?: KeyedCommand | undefined;
   chord?: ShortcutChord | undefined;
+  fixedCopy?: boolean | undefined;
   card?: ReactNode;
   cardBeside?: boolean | undefined;
   cardRegion?: RefObject<HTMLElement | null> | undefined;
@@ -703,7 +716,7 @@ export function Tooltip({
     .filter((each) => each !== undefined && each !== "")
     .join(" ");
 
-  useHintWords(wordsId, described || spoken ? label : undefined, spoken);
+  useHintWords(wordsId, described || spoken ? label : undefined, spoken, fixedCopy);
 
   const anchor = cloneElement(children, {
     ...(describedBy === "" ? undefined : { "aria-describedby": describedBy }),
@@ -779,6 +792,7 @@ export function Tooltip({
           id={id}
           drawn={drawn}
           chord={chord}
+          fixedCopy={fixedCopy}
           card={card}
           cardBeside={cardBeside}
           cardAt={cardAt}

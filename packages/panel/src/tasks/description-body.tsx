@@ -662,7 +662,7 @@ function UnitLinkButton({
 
   return (
     <span className={UNIT_MORE_CLASS}>
-      <Tooltip label={LINK_COPY.LABEL}>
+      <Tooltip label={LINK_COPY.LABEL} fixedCopy>
         <IconButton
           icon={<GLYPH.LINK />}
           label={label}

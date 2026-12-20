@@ -410,7 +410,7 @@ function OwnAgentHead({
 
   const settings =
     onSettings === undefined ? null : (
-      <Tooltip label={SETTINGS}>
+      <Tooltip label={SETTINGS} fixedCopy>
         <IconButton icon={<GLYPH.SETTINGS />} label={SETTINGS} onClick={onSettings} />
       </Tooltip>
     );

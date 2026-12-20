@@ -172,7 +172,10 @@ theme adds that tailwind-merge cannot read as a size is listed in `cn.ts`, or
 
 The overlays: `Dialog` and `ConfirmDialog` stand on shadcn's dialog, and
 `TooltipPill` and `TooltipCard` on its tooltip and hover card, placed by
-Base UI. When a hint shows and goes stays `Tooltip`'s own (`hint.tsx`), and
+Base UI. A tooltip is masked in a session replay unless `Tooltip`'s
+`fixedCopy` marks its label as fixed product copy, never one carrying a name,
+title, path, or row text; a hover card always stays masked.
+When a hint shows and goes stays `Tooltip`'s own (`hint.tsx`), and
 `AnchoredPopover` keeps its own placement (`popover-place.ts`), which holds
 an open menu by the edge of the button it hangs from as that button grows;
 it, `PopoverPanel`, the hover card's parts, `DrawerScrim`, and `PortalFence`

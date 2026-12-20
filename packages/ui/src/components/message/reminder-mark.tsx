@@ -66,7 +66,7 @@ export function ReminderMark({
       )}
       {onRemove === undefined ? null : (
         <span className="-my-ui-4 inline-flex">
-          <Tooltip label={REMIND_WORDS.REMOVE}>
+          <Tooltip label={REMIND_WORDS.REMOVE} fixedCopy>
             <IconButton
               icon={<GLYPH.CLOSE />}
               label={REMIND_WORDS.REMOVE}
@@ -101,7 +101,7 @@ export function LaterMarkShown({ mark }: { mark: LaterMark }): React.JSX.Element
       )}
       {onRemove === undefined ? null : (
         <span className="-my-ui-4 inline-flex">
-          <Tooltip label={LATER_WORDS.REMOVE}>
+          <Tooltip label={LATER_WORDS.REMOVE} fixedCopy>
             <IconButton
               icon={<GLYPH.CLOSE />}
               label={LATER_WORDS.REMOVE}

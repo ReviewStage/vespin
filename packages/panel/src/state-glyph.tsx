@@ -36,7 +36,7 @@ export function StateGlyph({
 
 function FailedMark({ hinted }: { hinted: boolean }): React.JSX.Element {
   return hinted ? (
-    <Tooltip label={glyphStateWords(GLYPH_STATE.FAILED, false)}>
+    <Tooltip label={glyphStateWords(GLYPH_STATE.FAILED, false)} fixedCopy>
       <FailedRowMark />
     </Tooltip>
   ) : (

@@ -21,7 +21,7 @@ function OpenInBrowser(): React.JSX.Element {
   const way = appPlatform().adminDashboard();
 
   return (
-    <Tooltip label={OPEN_IN_BROWSER}>
+    <Tooltip label={OPEN_IN_BROWSER} fixedCopy>
       {"href" in way ? (
         <IconButtonLink
           href={way.href}

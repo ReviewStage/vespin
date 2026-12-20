@@ -271,7 +271,7 @@ export function Calendar({
           {caption}
         </span>
         <span className={cn("ui-calendar-steps", CALENDAR_NAV)}>
-          <Tooltip label="Previous month">
+          <Tooltip label="Previous month" fixedCopy>
             <IconButton
               icon={<BackIcon />}
               label="Previous month"
@@ -280,7 +280,7 @@ export function Calendar({
               onClick={() => showMonth(-1)}
             />
           </Tooltip>
-          <Tooltip label="Next month">
+          <Tooltip label="Next month" fixedCopy>
             <IconButton
               icon={<ForwardIcon />}
               label="Next month"

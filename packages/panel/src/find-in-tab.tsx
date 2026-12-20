@@ -262,7 +262,7 @@ function BarButton({
   icon: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <Tooltip label={label} {...(command === undefined ? {} : { command })}>
+    <Tooltip label={label} {...(command === undefined ? {} : { command })} fixedCopy>
       <IconButton icon={icon} label={label} disabled={disabled} onClick={onPress} />
     </Tooltip>
   );
@@ -352,7 +352,7 @@ function FindBar({
         </ReplayUnmask>
       </div>
       {details === undefined ? null : (
-        <Tooltip label={DETAILS_LABEL}>
+        <Tooltip label={DETAILS_LABEL} fixedCopy>
           <IconButton
             icon={<WrenchIcon aria-hidden="true" />}
             label={DETAILS_LABEL}

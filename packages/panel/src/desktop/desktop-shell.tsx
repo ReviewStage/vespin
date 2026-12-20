@@ -350,7 +350,7 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
   useAppCommand(APP_COMMAND.TOGGLE_SIDEBAR, sidebar.onToggle);
 
   return (
-    <Tooltip label={label} command={APP_COMMAND.TOGGLE_SIDEBAR}>
+    <Tooltip label={label} command={APP_COMMAND.TOGGLE_SIDEBAR} fixedCopy>
       <IconButton
         icon={<SidebarIcon />}
         label={label}

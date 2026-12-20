@@ -226,7 +226,7 @@ function useSlot(
       error: refusedShown(refusal, FAILURE_SURFACE.SOUND_CLIP_WRITE),
     },
     upload: (
-      <Tooltip label={SOUND_WORDS.ADD_HINT}>
+      <Tooltip label={SOUND_WORDS.ADD_HINT} fixedCopy>
         <IconButton icon={<PlusIcon />} label={SOUND_WORDS.ADD_HINT} onClick={() => add(slot)} />
       </Tooltip>
     ),

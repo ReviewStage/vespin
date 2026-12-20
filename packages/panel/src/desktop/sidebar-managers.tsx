@@ -119,7 +119,7 @@ function ManagerViewOptions({
 
   return (
     <GroupAction state={GROUP_ACTION_STATE.IDLE}>
-      <Tooltip label={VIEW_OPTIONS}>
+      <Tooltip label={VIEW_OPTIONS} fixedCopy>
         <IconButton
           icon={<SlidersHorizontalIcon />}
           label={VIEW_OPTIONS}
@@ -279,7 +279,7 @@ export function SidebarManagers({
         standing={standing.length === 0 ? undefined : rows(standing, true)}
         actions={
           <>
-            <Tooltip label={NEW_MANAGER}>
+            <Tooltip label={NEW_MANAGER} fixedCopy>
               <IconButton
                 icon={<PlusIcon />}
                 label={NEW_MANAGER}
@@ -288,7 +288,7 @@ export function SidebarManagers({
               />
             </Tooltip>
             {newSection === undefined ? null : (
-              <Tooltip label={NEW_SECTION}>
+              <Tooltip label={NEW_SECTION} fixedCopy>
                 <IconButton
                   ref={newSection.ref}
                   icon={<FolderPlusIcon />}

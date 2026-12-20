@@ -99,7 +99,7 @@ export function PeopleFilter({
   return (
     <>
       <CornerDot shown={kept.size > 0}>
-        <Tooltip label={FILTER}>
+        <Tooltip label={FILTER} fixedCopy>
           <IconButton icon={<ListFilterIcon />} label={FILTER} {...menu.trigger()} />
         </Tooltip>
       </CornerDot>

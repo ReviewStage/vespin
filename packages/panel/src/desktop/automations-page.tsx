@@ -409,7 +409,7 @@ function AutomationsHead({
   ) : (
     <AutomationsToolbar>
       {options}
-      <Tooltip label={workspace === undefined ? NO_WORKSPACE_HINT : undefined}>
+      <Tooltip label={workspace === undefined ? NO_WORKSPACE_HINT : undefined} fixedCopy>
         <Button
           variant={BUTTON_VARIANT.PRIMARY}
           disabled={askChief === undefined}
@@ -419,7 +419,7 @@ function AutomationsHead({
           {CREATE_WITH_AGENT}
         </Button>
       </Tooltip>
-      <Tooltip label={workspace === undefined ? NO_WORKSPACE_HINT : undefined}>
+      <Tooltip label={workspace === undefined ? NO_WORKSPACE_HINT : undefined} fixedCopy>
         <Button
           variant={BUTTON_VARIANT.OUTLINE}
           icon={<PlusIcon />}

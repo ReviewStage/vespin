@@ -862,6 +862,7 @@ function ChaptersReading({
                   <Tooltip
                     label={done ? CHAPTERS_WORDS.UNMARK_VIEWED : CHAPTERS_WORDS.MARK_VIEWED}
                     chord={CHAPTERS_SHORTCUTS[CHAPTERS_KEY.MARK_CHAPTER_VIEWED].chord}
+                    fixedCopy
                   >
                     <span className="chapter-viewed me-control-gap flex items-center whitespace-nowrap text-caption-inline text-muted-foreground tabular-nums">
                       <Checkbox checked={done} mixed={seen > 0 && !done} onChange={markChapter}>

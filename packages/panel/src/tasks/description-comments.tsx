@@ -837,7 +837,7 @@ function CommentEntry({
             )}
             <CommentTools>
               {first ? (
-                <Tooltip label={settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN}>
+                <Tooltip label={settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN} fixedCopy>
                   <IconButton
                     size={BUTTON_SIZE.COMPACT}
                     icon={settle ? <CheckIcon /> : <RotateCcwIcon />}
@@ -2643,7 +2643,7 @@ export function DescriptionCommentLayer({
         data-beside-cards={wide ? "" : undefined}
         style={{ top: wide ? hovered.top : hovered.middle }}
       >
-        <Tooltip label={COMMENT_WORDS.COMMENT} command={APP_COMMAND.COMMENT_ON_SELECTION}>
+        <Tooltip label={COMMENT_WORDS.COMMENT} command={APP_COMMAND.COMMENT_ON_SELECTION} fixedCopy>
           <IconButton
             keepFocus
             icon={<MessageSquarePlusIcon />}
@@ -2673,7 +2673,11 @@ export function DescriptionCommentLayer({
         side={bubble.coarse ? POPOVER_SIDE.BELOW : POPOVER_SIDE.ABOVE}
       >
         <MenuSurface flow={MENU_SURFACE_FLOW.TOOLBAR} className="comment-bubble">
-          <Tooltip label={COMMENT_WORDS.COMMENT} command={APP_COMMAND.COMMENT_ON_SELECTION}>
+          <Tooltip
+            label={COMMENT_WORDS.COMMENT}
+            command={APP_COMMAND.COMMENT_ON_SELECTION}
+            fixedCopy
+          >
             <Button keepFocus icon={<MessageSquarePlusIcon />} onClick={bubble.start}>
               <ReplayUnmask>{COMMENT_WORDS.COMMENT}</ReplayUnmask>
             </Button>
@@ -2859,7 +2863,7 @@ function ResolvedOnly({
   onShown: (shown: boolean) => void;
 }): React.JSX.Element {
   return (
-    <Tooltip label={shown ? RESOLVED_PRESS.HIDE : RESOLVED_PRESS.SHOW}>
+    <Tooltip label={shown ? RESOLVED_PRESS.HIDE : RESOLVED_PRESS.SHOW} fixedCopy>
       <IconButton
         icon={<CircleCheckIcon />}
         label={COMMENTS_FILTER_WORDS[COMMENTS_FILTER.RESOLVED]}
@@ -4193,7 +4197,7 @@ function ThreadSheet({
         title={countWords(threads.length, TERM.COMMENT)}
         titleReplayUnmasked
         actions={
-          <Tooltip label={COMMENT_WORDS.CLOSE_THREAD}>
+          <Tooltip label={COMMENT_WORDS.CLOSE_THREAD} fixedCopy>
             <IconButton
               size={BUTTON_SIZE.COMPACT}
               icon={<GLYPH.CLOSE />}
@@ -4286,7 +4290,7 @@ function MediaTimestampHead({
   }
 
   return (
-    <Tooltip label={MEDIA_COMMENT_WORDS.JUMP_TIMESTAMP}>
+    <Tooltip label={MEDIA_COMMENT_WORDS.JUMP_TIMESTAMP} fixedCopy>
       <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={onJump}>
         <span className="tabular-nums">{label}</span>
       </TextButton>

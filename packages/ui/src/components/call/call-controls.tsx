@@ -106,7 +106,7 @@ export function TalkButton({
   const refused = keyMissing && !disabled;
 
   return (
-    <Tooltip label={label}>
+    <Tooltip label={label} fixedCopy>
       <IconButton
         icon={<WaveformIcon />}
         variant={BUTTON_VARIANT.INK}
@@ -141,7 +141,7 @@ export function CallMute({
 
   return (
     <span className="ui-call-mute flex flex-none" ref={ring}>
-      <Tooltip label={label}>
+      <Tooltip label={label} fixedCopy>
         <IconButton
           variant={BUTTON_VARIANT.QUIET}
           corners={corners}
@@ -157,7 +157,7 @@ export function CallMute({
 
 export function EndCallButton({ onPress }: { onPress: () => void }): React.JSX.Element {
   return (
-    <Tooltip label={CALL_CONTROL_LABEL.END_CALL}>
+    <Tooltip label={CALL_CONTROL_LABEL.END_CALL} fixedCopy>
       <IconButton
         variant={BUTTON_VARIANT.DANGER}
         corners={BUTTON_CORNERS.ROUND}

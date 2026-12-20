@@ -2256,7 +2256,7 @@ function ConversationViewOptions({
   return (
     <>
       <CornerDot shown={filtered}>
-        <Tooltip label={PULL_REQUEST_WORDS.VIEW_OPTIONS}>
+        <Tooltip label={PULL_REQUEST_WORDS.VIEW_OPTIONS} fixedCopy>
           <IconButton
             icon={<SlidersHorizontalIcon />}
             label={PULL_REQUEST_WORDS.VIEW_OPTIONS}

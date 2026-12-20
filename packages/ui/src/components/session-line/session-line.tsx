@@ -56,7 +56,7 @@ function CarryOnSummary({ line }: { line: string }): React.JSX.Element {
   const { open } = useDisclosureState();
 
   return (
-    <Tooltip label={open ? CARRY_ON_HINT.HIDE : CARRY_ON_HINT.SHOW}>
+    <Tooltip label={open ? CARRY_ON_HINT.HIDE : CARRY_ON_HINT.SHOW} fixedCopy>
       <LineSummary brightens>
         <GlyphSlot size={ICON_SIZE.MEDIUM} ink={GLYPH_INK.INHERIT}>
           <GLYPH.CARRY_ON />

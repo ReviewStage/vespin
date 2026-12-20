@@ -1104,7 +1104,7 @@ function PagePaneBody({
   const tools = (
     <>
       {showingSource || pageZoom.zoom === PAGE_ZOOM_ACTUAL ? null : (
-        <Tooltip label="Actual size">
+        <Tooltip label="Actual size" fixedCopy>
           <Button
             variant={BUTTON_VARIANT.QUIET}
             onClick={() => pageZoom.zoomBy(PAGE_ZOOM_KEY.ACTUAL)}
@@ -1116,7 +1116,7 @@ function PagePaneBody({
       {showingSource ? <ViewSettingsButton scope={{ kind: VIEW_SETTINGS_SCOPE.LINES }} /> : null}
       {comments === undefined ? null : (
         <>
-          <Tooltip label={PAGE_COMMENT_WORDS.COMMENT}>
+          <Tooltip label={PAGE_COMMENT_WORDS.COMMENT} fixedCopy>
             <IconButton
               icon={<MessageSquarePlusIcon aria-hidden="true" />}
               label={PAGE_COMMENT_WORDS.COMMENT}
@@ -1142,7 +1142,7 @@ function PagePaneBody({
               )}
             />
           ) : null}
-          <Tooltip label={unreadLabel(commentsLabel, unreadThreads)}>
+          <Tooltip label={unreadLabel(commentsLabel, unreadThreads)} fixedCopy>
             <IconButton
               icon={
                 <CornerCount count={unreadThreads}>

@@ -469,7 +469,7 @@ export function ViewSettingsButton({ scope }: { scope: ViewSettingsScope }): Rea
 
   return (
     <div className="view-settings relative flex" ref={root}>
-      <Tooltip label={VIEW_SETTINGS_LABEL}>
+      <Tooltip label={VIEW_SETTINGS_LABEL} fixedCopy>
         <IconButton
           ref={trigger}
           icon={<SlidersHorizontalIcon aria-hidden="true" />}

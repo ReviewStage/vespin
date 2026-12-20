@@ -230,7 +230,10 @@ export function CommentsToggle({
 
   return (
     <span className={`${COMMENTS_TOGGLE_CLASS} actor-line`}>
-      <Tooltip label={unreadLabel(listed ? TOGGLE_WORDS.MARGIN : TOGGLE_WORDS.LIST, unread)}>
+      <Tooltip
+        label={unreadLabel(listed ? TOGGLE_WORDS.MARGIN : TOGGLE_WORDS.LIST, unread)}
+        fixedCopy
+      >
         <TextButton
           aria-expanded={listed}
           onClick={() => onListing(listed ? undefined : COMMENTS_FILTER.OPEN)}
