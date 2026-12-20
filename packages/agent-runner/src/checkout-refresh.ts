@@ -5,7 +5,7 @@ import { Clock, Duration, Effect, Ref } from "effect";
 
 const execFileAsync = promisify(execFile);
 
-export const CHECKOUT_REFRESH = {
+const CHECKOUT_REFRESH = {
   EVERY: Duration.minutes(10),
   TIMEOUT: Duration.seconds(60),
 } as const;
