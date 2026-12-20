@@ -28,12 +28,14 @@ const NEXT_REPLY = {
 } as const;
 
 const INSTRUCTIONS =
-  "Predict the next short message User would send to Manager (never write Manager's reply; plain text only, no quotes, or NONE if unclear).";
+  "Predict the next short follow-up the User would send to the Manager (never write the Manager's reply; plain text only, no quotes).";
 
 const SPEAKER = {
   [MANAGER_CHAT_AUTHOR.AGENT]: "Manager",
   [MANAGER_CHAT_AUTHOR.PERSON]: "User",
 } as const;
+
+const ECHOED_SPEAKER = /^User:\s*/u;
 
 const SURROUNDING_QUOTES = /^["'“”‘’`]+|["'“”‘’`]+$/gu;
 
@@ -44,11 +46,12 @@ function threadText(thread: readonly ManagerChatMessage[]): string {
 
       return words.length === 0 ? [] : [`${SPEAKER[message.authorKind]}: ${words}`];
     })
+    .concat(`${SPEAKER[MANAGER_CHAT_AUTHOR.PERSON]}:`)
     .join("\n\n");
 }
 
 function tidySuggestion(answer: string): Option.Option<string> {
-  const text = answer.trim().replaceAll(SURROUNDING_QUOTES, "").trim();
+  const text = answer.trim().replace(ECHOED_SPEAKER, "").replaceAll(SURROUNDING_QUOTES, "").trim();
 
   if (
     text.length === 0 ||
