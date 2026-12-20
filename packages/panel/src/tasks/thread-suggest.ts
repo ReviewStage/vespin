@@ -1,4 +1,4 @@
-import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT } from "@repo/settings";
 import { useMutation } from "@tanstack/react-query";
@@ -8,7 +8,7 @@ import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
 
 const SELECT_SUGGESTED_REPLIES = selectExperiment(EXPERIMENT.SUGGESTED_REPLIES);
 
-export function newestManagerReply(
+export function newestThreadMessage(
   root: string,
   replies: readonly ManagerChatLiveMessage[] | undefined,
   chat: readonly ManagerChatLiveMessage[] | undefined,
@@ -21,7 +21,7 @@ export function newestManagerReply(
     undefined,
   );
 
-  return newest?.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? newest.id : undefined;
+  return newest?.id;
 }
 
 export function useThreadSuggestAsk(

@@ -235,7 +235,7 @@ import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selec
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
-import { newestManagerReply, useThreadSuggestAsk } from "./thread-suggest.js";
+import { newestThreadMessage, useThreadSuggestAsk } from "./thread-suggest.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
@@ -1175,7 +1175,7 @@ function useManagerChatBox({
     thread,
     thread === undefined
       ? undefined
-      : newestManagerReply(thread, threadMessagesOf(threadPage), chat?.messages),
+      : newestThreadMessage(thread, threadMessagesOf(threadPage), chat?.messages),
     shown,
   );
 
