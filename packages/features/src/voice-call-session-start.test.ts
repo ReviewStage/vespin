@@ -16,6 +16,19 @@ const CALL_ID = "0b6f3c2a-7d4e-4f1a-9c8b-2e3d4f5a6b7c";
 
 const AGENT = { agentId: "agent-1", taskId: null } as const;
 
+const SILENT = { microphone: false, voice: false, metering: true };
+
+const SENDING = {
+  bytes: 48_000,
+  packets: 750,
+  sound: false,
+  track: "live",
+  enabled: true,
+  muted: true,
+  metered: true,
+  direction: "sendrecv",
+};
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -48,7 +61,8 @@ function call() {
           closeChannel: () => undefined,
           silenceMicrophone: () => undefined,
           silenceSpeaker: () => undefined,
-          heard: () => ({ microphone: false, voice: false }),
+          heard: () => SILENT,
+          sent: () => SENDING,
           release: () => undefined,
         },
       };
@@ -110,7 +124,7 @@ test("a live call that closes ends quietly, and its connect deadline passing lat
   expect(live.failures).toEqual([]);
 });
 
-test("each call that ends says once how far it got, why it ended, and whether any audio was heard", async () => {
+test("each call that ends says once how far it got, why it ended, and what audio it heard and sent", async () => {
   const unstarted = call();
   await unstarted.connected;
   unstarted.hear("session.closed");
@@ -121,8 +135,6 @@ test("each call that ends says once how far it got, why it ended, and whether an
   live.session.end();
   live.hear("session.closed");
 
-  const silent = { microphone: false, voice: false };
-
   expect([...unstarted.ended, ...live.ended]).toEqual([
     {
       agentId: AGENT.agentId,
@@ -130,7 +142,8 @@ test("each call that ends says once how far it got, why it ended, and whether an
       reached: VOICE_CALL_REACHED.ANSWERED,
       end: VOICE_CALL_END.FAILED,
       failure: VOICE_CALL_FAILURE.NOT_STARTED,
-      heard: silent,
+      heard: SILENT,
+      sent: SENDING,
     },
     {
       agentId: AGENT.agentId,
@@ -138,7 +151,8 @@ test("each call that ends says once how far it got, why it ended, and whether an
       reached: VOICE_CALL_REACHED.LIVE,
       end: VOICE_CALL_END.MEMBER,
       failure: undefined,
-      heard: silent,
+      heard: SILENT,
+      sent: SENDING,
     },
   ]);
 });
