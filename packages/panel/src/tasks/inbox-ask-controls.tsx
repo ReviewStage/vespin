@@ -51,6 +51,7 @@ import {
   type InboxMessage,
   type InboxPerson,
   type InboxReadAsk,
+  knownOptionMedia,
   NONE_OF_THESE,
   optionsCarryMedia,
   recommendedLabels,
@@ -137,7 +138,8 @@ function choiceOptions(
     ...(cards
       ? {
           state: option.detail === undefined ? undefined : words(option.detail),
-          below: <OptionCardMedia option={option} />,
+          below:
+            knownOptionMedia(option).length === 0 ? undefined : <OptionCardMedia option={option} />,
         }
       : { detail: option.detail }),
     badge: option.recommended ? RECOMMENDED : undefined,
