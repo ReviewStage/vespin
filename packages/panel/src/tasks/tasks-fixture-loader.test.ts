@@ -1,9 +1,10 @@
-import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { OWN_TRANSCRIPT, RUN_PROFILE } from "@repo/host/app-state";
 import { initialAppState } from "@repo/host/client";
 import { expect, it } from "vitest";
+import { tabTurnOf, WORKING_PHASE } from "./agent-model.js";
 import { loadedTasksFixture, loadTasksFixture } from "./tasks-fixture-loader.js";
 
 const DEMO = { fixtureMode: true, profile: RUN_PROFILE.DEMO };
@@ -93,4 +94,23 @@ it("refuses in the demo a memory save or a task start, which the demo has nowher
   expect(fixture?.fixtureActAnswer(inbox, ACT_KIND.MEMORIES_SAVE, memory)).toBeDefined();
   expect(fixture?.fixtureActAnswer(DEMO, ACT_KIND.MEMORIES_SAVE, memory)).toBeUndefined();
   expect(fixture?.fixtureActAnswer(DEMO, ACT_KIND.TASKS_START, task)).toBeUndefined();
+});
+
+it("shows every agent the demo has running as working, not still starting", async () => {
+  await loadTasksFixture();
+
+  const running = (loadedTasksFixture()?.fixtureTasksView(DEMO)?.taskAgents ?? []).filter(
+    (agent) => agent.status === AGENT_STATUS.RUNNING,
+  );
+
+  const starting = running
+    .filter(
+      (agent) =>
+        tabTurnOf(agent, { turn: undefined, unanswered: false, rewinding: false }).phase !==
+        WORKING_PHASE.WORKING,
+    )
+    .map((agent) => agent.title);
+
+  expect(running.length).toBeGreaterThan(0);
+  expect(starting).toEqual([]);
 });
