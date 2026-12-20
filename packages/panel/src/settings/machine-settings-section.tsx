@@ -47,7 +47,7 @@ import { MachineGlyph } from "../tasks/workspace-machines.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { type AllowedApp, AllowedAppList } from "./allowed-app-row.js";
 import { useRefusalToast } from "./instant-writes.js";
-import { type MachineAgentFacts, MachineMark, MachineStandingLine } from "./machine-standing.js";
+import { MachineMark, MachineStandingLine } from "./machine-standing.js";
 import { MenuRow } from "./menu-row.js";
 import { rowWrite, type SettingRefusal } from "./row-write.js";
 import { SelectRow } from "./select-row.js";
@@ -85,32 +85,6 @@ function appsOnMachine(
   const platform = machine.platform ?? DEVICE_PLATFORM.DARWIN;
 
   return platform === DEVICE_PLATFORM.DARWIN ? apps : undefined;
-}
-
-export function machineAgentFacts(
-  machine: MachineLine,
-  apps: ReadonlyMap<string, AllowedApp>,
-): MachineAgentFacts | undefined {
-  const settings = machine.settings;
-
-  if (settings === undefined) return undefined;
-
-  const commands = MACHINE_SETTINGS_WORDS.commandsFact(
-    MACHINE_COMMAND_MODE_LABEL[settings.commandMode],
-  );
-
-  if (appsOnMachine(machine, apps) === undefined) return { commands };
-  const count = settings.alwaysAllowedApps.length;
-
-  return {
-    commands,
-    apps:
-      settings.computerUse === false
-        ? MACHINE_SETTINGS_WORDS.APPS_OFF
-        : count === 0
-          ? MACHINE_SETTINGS_WORDS.APPS_ON
-          : MACHINE_SETTINGS_WORDS.appsAllowed(count),
-  };
 }
 
 export function machineListedOf(machine: MachineLine): ListedMachine {
@@ -262,7 +236,6 @@ export function DefaultMachineRow({
       <SelectRow
         label={MACHINE_SETTINGS_WORDS.DEFAULT}
         labelReplayUnmasked
-        detail={MACHINE_SETTINGS_WORDS.DEFAULT_DETAIL}
         anchor={SETTINGS_SEARCH_ROW.MACHINE_DEFAULT}
         value={chosen.id}
         options={offered.map((machine) => ({
@@ -293,12 +266,10 @@ export function DefaultMachineRow({
 export function CommandMachineRow({
   machine,
   label,
-  facts,
   chevron,
 }: {
   machine: MachineLine;
   label: string;
-  facts: MachineAgentFacts | undefined;
   chevron: React.ReactNode;
 }): React.JSX.Element {
   const standing = machine.listening ? DEVICE_STANDING.ONLINE : DEVICE_STANDING.OFFLINE;
@@ -311,7 +282,7 @@ export function CommandMachineRow({
       row={{
         leading: <MachineMark platform={platform} standing={standing} />,
         label: <ReplayMask>{label}</ReplayMask>,
-        description: <MachineStandingLine standing={standing} platform={platform} facts={facts} />,
+        description: <MachineStandingLine standing={standing} platform={platform} />,
         end: chevron,
       }}
     />

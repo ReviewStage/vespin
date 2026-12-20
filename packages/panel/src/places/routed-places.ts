@@ -40,7 +40,6 @@ import {
 } from "../links-at-hand-model.js";
 import {
   adminRouteStands,
-  inboxRouteStands,
   type RouteAccess,
   settingsPageRouteStands,
   settingsSubRouteStands,
@@ -532,8 +531,7 @@ export const ROUTED_PLACE = {
   INBOX: {
     routes: ["/places/$workspace/inbox"],
     claims: everyAddress,
-    gate: (params, access) =>
-      params.workspace === undefined ? access.inbox : inboxRouteStands(params.workspace, access),
+    gate: workspaceGate,
     stillThere: () => true,
     binding: PLACE_BINDING.KEPT,
     overThePlan: true,

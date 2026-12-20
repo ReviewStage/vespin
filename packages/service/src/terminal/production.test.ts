@@ -41,7 +41,9 @@ const SUITE = Layer.mergeAll(
     githubWebhookSecret: undefined,
     providerKeyEncryptionKeys: undefined,
     titleAnthropicApiKey: undefined,
+    voiceOpenAiApiKey: undefined,
     previewApiKeys: {},
+    onPreview: false,
   }),
 );
 

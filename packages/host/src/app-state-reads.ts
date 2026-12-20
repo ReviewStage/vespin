@@ -39,7 +39,6 @@ import {
   type HostCapability,
   NO_EXPERIMENTS,
   NO_WORKSPACE_EXPERIMENTS,
-  newAgentServersOffFrom,
   type WorkspaceExperiment,
   type WorkspaceExperimentChoices,
   workspaceExperimentChoicesFrom,
@@ -204,7 +203,6 @@ export const selectTasks = (state: AppStateSnapshot) => state.tasks;
 export const selectInbox = (state: AppStateSnapshot) => state.inbox;
 export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiting;
 export const selectInboxTasks = (state: AppStateSnapshot) => state.inbox.tasks;
-export const selectFailedRuns = (state: AppStateSnapshot) => state.inbox.failedRuns;
 
 export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
   state.inboxStarts ?? NO_INBOX_STARTS;
@@ -290,13 +288,8 @@ export const selectAppSettingsView = (state: AppStateSnapshot): AppSettingsView 
 export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefined =>
   sharesUsageData(state);
 
-export const selectInboxOn = (state: AppState): boolean => state.settings?.stored.inbox !== false;
-
 export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
   state.settings?.stored.developerMode === true;
-
-export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>
-  newAgentServersOffFrom(state.settings?.stored.newAgentServersOff);
 
 export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
   state.settings?.stored.workspaceOrder;
@@ -317,7 +310,7 @@ export const selectAdminAccessPending = (state: AppStateSnapshot): boolean =>
 export interface SupportAccessStanding {
   readonly granted: boolean;
   readonly grantable: boolean;
-  readonly words: string;
+  readonly words: string | undefined;
 }
 
 export function supportAccessStanding(
@@ -335,7 +328,7 @@ export function supportAccessStanding(
     grantable: !granted && !impersonated && state.access.pending !== true,
     words: granted
       ? `The ${PRODUCT_NAME} team can sign in as you until ${formatInstant(until)}.`
-      : `Let the ${PRODUCT_NAME} team sign in as you to help.`,
+      : undefined,
   };
 }
 

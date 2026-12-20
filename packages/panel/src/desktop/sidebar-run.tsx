@@ -54,6 +54,7 @@ export function SidebarRun({
       overscan={place.finding ? keys.length : undefined}
       anchor={VIRTUAL_ROWS_ANCHOR.START}
       listItems
+      glides
       holdsFocus
       className="sidebar-tasks"
       data-row-drop-rows={drops ? "" : undefined}

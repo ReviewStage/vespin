@@ -17,7 +17,6 @@ import {
   type ShortcutChord,
   shortcutAccelerator,
   shortcutLabel,
-  shortcutOfInbox,
   shortcutShown,
   shortcutWorkspaceExperiment,
 } from "@repo/settings/shortcuts";
@@ -369,8 +368,7 @@ function menuGate(
   return {
     shown: (command) =>
       shortcutShown(command, choices, capabilities) &&
-      ((shortcutWorkspaceExperiment(command) === undefined && !shortcutOfInbox(command)) ||
-        offered?.includes(command) === true),
+      (shortcutWorkspaceExperiment(command) === undefined || offered?.includes(command) === true),
     named: (command) => shortcutLabel(command),
   };
 }

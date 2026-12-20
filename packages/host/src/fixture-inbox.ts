@@ -462,6 +462,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_MANAGER_TOP,
+  RUN_PROFILE.INBOX_MANAGER_ASKED,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
   RUN_PROFILE.INBOX_PRIORITY,
@@ -4115,6 +4116,26 @@ function reactedManagerChat(): AppManagerChat {
   return { messages: managerChatPins.reduce(withPinPress, reacted) };
 }
 
+function askedLastManagerChat(chat: AppManagerChat): AppManagerChat {
+  const newest = Math.max(...chat.messages.map((message) => message.seq));
+  const latest = Math.max(...chat.messages.map((message) => message.createdAt));
+
+  const messages = chat.messages
+    .map((message) =>
+      message.id === MANAGER_ASK_ROOT
+        ? { ...message, seq: newest + 1, createdAt: latest + MINUTE }
+        : message,
+    )
+    .toSorted((one, other) => other.seq - one.seq);
+
+  const shown = new Set(messages.map((message) => message.id));
+
+  return {
+    messages,
+    asks: AGENT_INBOXES[AGENT.MANAGER].filter((asked) => shown.has(asked.key)),
+  };
+}
+
 function withQueued(transcript: AppTranscript): AppTranscript {
   const queued = [
     {
@@ -5499,7 +5520,9 @@ function stagedInboxAppState(
                   ? HELD_MANAGER_CHAT
                   : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
                     ? TOP_RELEASE_MANAGER.chat
-                    : reactedManagerChat(),
+                    : state.run.profile === RUN_PROFILE.INBOX_MANAGER_ASKED
+                      ? askedLastManagerChat(reactedManagerChat())
+                      : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: {
         rows:

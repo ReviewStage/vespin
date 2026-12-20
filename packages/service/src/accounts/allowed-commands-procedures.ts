@@ -10,7 +10,6 @@ import {
   ALLOWED_COMMAND_QUERY,
   type AllowedCommandsAnswer,
 } from "@repo/features/allowed-command-wire";
-import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { DateTime, Effect } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -19,6 +18,8 @@ import {
 } from "../http/http-effect.js";
 import { settleSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+
+const RETIRED_SETUP_KEY = "always-allowed";
 
 export interface AllowedCommandsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -42,7 +43,7 @@ export function allowedCommandsProcedures(seams: AllowedCommandsProcedureSeams) 
     Effect.map(hostedStoreOrUnavailable(listAllowedCommands(userId)), answerOf);
 
   const changed = (userId: string) =>
-    Effect.andThen(settleSetupAsks(userId, SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED), listed(userId));
+    Effect.andThen(settleSetupAsks(userId, RETIRED_SETUP_KEY), listed(userId));
 
   return {
     allowedCommands: signedIn.allowedCommands.effect(function* ({ context }) {

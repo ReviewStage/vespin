@@ -13,7 +13,7 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
-    "@repomix/tree-sitter-wasms": "0.1.17",
+    "@repomix/tree-sitter-wasms": "0.1.18",
     "@vscode/tree-sitter-wasm": "0.3.1",
     "jsonc-parser": "3.3.1",
     "oxc-parser": "0.152.0",

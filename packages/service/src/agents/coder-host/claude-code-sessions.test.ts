@@ -8,6 +8,7 @@ import {
   INPUT_LINE,
   type InputLine,
   PERMISSION_MODE,
+  RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
   RUNNER_GATEWAY,
@@ -30,6 +31,7 @@ import {
   latestTurnsOfReached,
   readAgent,
   readAgentRouting,
+  runnerLaunchOf,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
@@ -51,6 +53,7 @@ import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { runnerLine } from "@repo/database/schemas/runner-line";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -61,6 +64,7 @@ import {
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
+  type AgentKind,
   DEVICE_LEASE,
   MAC_PRESENCE,
 } from "@repo/features/agent-wire";
@@ -71,6 +75,7 @@ import {
   type DeviceCapability,
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import {
@@ -202,7 +207,9 @@ import { AgentImage } from "./agent-image.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import {
+  RUNNER_ENDED,
   type RunnerSessionsOptions,
+  runnerEnded,
   runnerIdled,
   sandboxStoppedIfUnheld,
 } from "./runner-sessions.js";
@@ -222,7 +229,6 @@ const HOST_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"ab".repeat(32)}`;
 
 const RUNNER_FILES = [
   { name: RUNNER_UNIT.BUNDLE, contents: new TextEncoder().encode("// the deploy's runner") },
-  { name: RUNNER_UNIT.PROFILER, contents: new TextEncoder().encode("the deploy's profiler") },
 ];
 
 const EVENTS_URL = "https://app.test/api/agents/runner/events";
@@ -254,7 +260,9 @@ const NO_KEYS: HostedEnvironmentValues = {
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: Redacted.make(RING),
   titleAnthropicApiKey: undefined,
+  voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 const rootRunner: SandboxRunner = (effect) => Effect.runPromise(effect);
@@ -740,6 +748,63 @@ const openedIdleOn = (plan?: Parameters<typeof runnerSandboxApi>[0]) =>
 
 const openedIdle = openedIdleOn();
 
+const idledAs = (kind: AgentKind, fromMember: boolean) =>
+  Effect.gen(function* () {
+    const api = runnerSandboxApi();
+    const { userId, agent } = yield* openAgent;
+    yield* Database.use((db) =>
+      db.update(agentTable).set({ kind }).where(eq(agentTable.id, agent.id)),
+    );
+    const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+    const sent = yield* writtenLine(agent, "Look over what changed today.");
+    const opened = yield* deliveredOpen(sessions, sent);
+
+    assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+    yield* runnerTook(agent.id);
+    yield* openTurnsEnded(agent);
+    const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
+    assert.ok(turn !== undefined);
+
+    const [line] = yield* Database.use((db) =>
+      db
+        .update(messages)
+        .set({ turnId: turn.id })
+        .where(eq(messages.conversationId, agent.conversationId))
+        .returning({ id: messages.id }),
+    );
+
+    assert.ok(line !== undefined);
+
+    if (fromMember) {
+      const createdAt = new Date(yield* Clock.currentTimeMillis);
+      yield* Database.use((db) =>
+        db.insert(inboxMessage).values({
+          agentId: agent.id,
+          chatId: randomUUID(),
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          userId,
+          authorName: "Test User",
+          text: sent.message,
+          clientKey: randomUUID(),
+          turnId: turn.id,
+          lineId: line.id,
+          createdAt,
+        }),
+      );
+    }
+
+    const runner = api.commands.find((command) => command.command === "node");
+    assert.ok(runner !== undefined);
+    const { config } = yield* launchRead(runner, readClaudeCodeConfig);
+    const target = { userId, conversationId: agent.conversationId };
+
+    const idled = yield* runnerIdled({ target, sessionId: opened.sessionId, sequence: 1 }).pipe(
+      Effect.provide(services(api)),
+    );
+
+    return { api, target, agent, sessionId: opened.sessionId, idled, warmForMs: config.warmForMs };
+  });
+
 const turnOpenBehindEnded = (agent: Agent, status: TurnOpenStatus) =>
   Effect.gen(function* () {
     const at = yield* Clock.currentTimeMillis;
@@ -1164,7 +1229,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
         assert.equal(routing.runnerTokenHash, runnerTokenDigest(bearer));
         const record = Option.getOrThrow(yield* readAgentRunnerRecord(userId, opened.sessionId));
-        assert.equal(record.fingerprint, "565ebd8a60dabac3ccb0d19bbc700e07");
+        assert.equal(record.fingerprint, "eb836d5b1565d162cfb987b96598dff8");
 
         const {
           config,
@@ -1296,7 +1361,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const { env } = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(claimed.secrets);
         assert.equal(env[RUNNER_ENV.API_KEY], undefined);
         assert.equal(env[RUNNER_ENV.CLAUDE_TOKEN], undefined);
-        assert.equal(launch.payload.fingerprint, "bd55028e0351bd98a7a597177af52640");
+        assert.equal(launch.payload.fingerprint, "5848af67a1abf5b30a6027d72819f54c");
 
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
 
@@ -2527,6 +2592,53 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           }
         }
       }),
+  );
+
+  it.effect(
+    "a Manager's runner gone idle after a member's message stays warm for five minutes, and its sandbox stops once the runner ends",
+    () =>
+      Effect.gen(function* () {
+        const { api, target, agent, sessionId, idled, warmForMs } = yield* idledAs(
+          AGENT_KIND.MANAGER,
+          true,
+        );
+
+        const stoppedAtIdle = api.memory.state.stopped.length;
+
+        const ended = yield* runnerEnded({
+          target,
+          sessionId,
+          sequence: 2,
+          reason: RUNNER_END.IDLED,
+          launch: yield* runnerLaunchOf(agent.id),
+        }).pipe(Effect.provide(services(api)));
+
+        assert.equal(warmForMs, Duration.toMillis(Duration.minutes(5)));
+        assert.equal(idled, false);
+        assert.equal(stoppedAtIdle, 0);
+        assert.equal(ended, RUNNER_ENDED.LEFT);
+        assert.equal(api.memory.state.stopped.length, 1);
+      }),
+  );
+
+  it.effect.each([
+    {
+      name: "a Manager's turn no member's message opened",
+      kind: AGENT_KIND.MANAGER,
+      fromMember: false,
+    },
+    {
+      name: "a coding agent's turn a member's message opened",
+      kind: AGENT_KIND.CODER,
+      fromMember: true,
+    },
+  ])("a runner gone idle after $name stops its sandbox at once", (row) =>
+    Effect.gen(function* () {
+      const { api, idled } = yield* idledAs(row.kind, row.fromMember);
+
+      assert.equal(idled, true);
+      assert.equal(api.memory.state.stopped.length, 1);
+    }),
   );
 
   it.effect("a host VM agent's runner gone idle stops its VM at once, with no sweep run", () =>

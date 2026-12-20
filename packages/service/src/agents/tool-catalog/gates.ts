@@ -19,18 +19,11 @@ import { SLACK_REACH_REFUSAL } from "../../slack/slack-reach.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { runsInSandbox, sandboxLacks } from "../machine/in-sandbox.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
-import {
-  EXPERIMENT_OFF_REFUSAL,
-  type ExperimentsOn,
-  experimentsOnIn,
-  NO_EXPERIMENT_ON,
-} from "../workspace-experiment-on.js";
 
 export const TOOL_GATE = {
   TASK: "task",
   REPOSITORY: "repository",
   SANDBOX: "sandbox",
-  INBOX: "inbox",
   MANAGER: "manager",
   CHIEF_OF_STAFF: "chief-of-staff",
   UNMANAGED: "unmanaged",
@@ -45,14 +38,13 @@ export const SETUP_NOT_PERMITTED =
 
 export type ToolGate = (typeof TOOL_GATE)[keyof typeof TOOL_GATE];
 
-export const OWN_THREAD_GATES = [TOOL_GATE.INBOX, TOOL_GATE.UNMANAGED] as const;
+export const OWN_THREAD_GATES = [TOOL_GATE.UNMANAGED] as const;
 
 export function postsThreads(standing: AgentStanding): boolean {
   return OWN_THREAD_GATES.every((gate) => standing.open.has(gate));
 }
 
 interface GateFacts {
-  readonly experiments: ExperimentsOn;
   readonly startedByManager: boolean;
   readonly slackBotHeld: boolean;
   readonly managesWorkspace: boolean;
@@ -77,10 +69,6 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
     opens: (agent) => runsInSandbox(agent),
     refusal:
       "Not run: you run on the developer's own machine, where this tool is not offered; do it from your shell instead.",
-  },
-  [TOOL_GATE.INBOX]: {
-    opens: (_agent, { experiments }) => experiments.inboxOn,
-    refusal: EXPERIMENT_OFF_REFUSAL,
   },
   [TOOL_GATE.MANAGER]: {
     opens: (agent) => agent.kind === AGENT_KIND.MANAGER,
@@ -123,7 +111,7 @@ function startedByManager(agent: Agent): Effect.Effect<boolean, never, DatabaseS
       ),
     ),
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => false),
+    Effect.orElseSucceed(() => true),
   );
 }
 
@@ -138,27 +126,25 @@ function ownerManagesWorkspace(agent: Agent): Effect.Effect<boolean, never, Data
   return workspaceOf(agent.userId, agent.organizationId).pipe(
     Effect.map(Option.exists(managesWorkspace)),
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => true),
+    Effect.orElseSucceed(() => false),
   );
 }
 
 export interface AgentStanding {
   readonly agent: Option.Option<Agent>;
   readonly open: ReadonlySet<ToolGate>;
-  readonly experiments: ExperimentsOn;
 }
 
 export function standingOfAgent(
   agent: Option.Option<Agent>,
 ): Effect.Effect<AgentStanding, never, DatabaseServices> {
   if (Option.isNone(agent)) {
-    return Effect.succeed({ agent, open: new Set(), experiments: NO_EXPERIMENT_ON });
+    return Effect.succeed({ agent, open: new Set() });
   }
 
   return Effect.map(
     Effect.all(
       [
-        experimentsOnIn(agent.value),
         startedByManager(agent.value),
         workspaceSlackBotHeld(agent.value),
         ownerManagesWorkspace(agent.value),
@@ -166,12 +152,11 @@ export function standingOfAgent(
       ],
       { concurrency: "unbounded" },
     ),
-    ([experiments, managed, slack, manages, links]) => ({
+    ([managed, slack, manages, links]) => ({
       agent,
       open: new Set(
         Object.values(TOOL_GATE).filter((gate) =>
           GATES[gate].opens(agent.value, {
-            experiments,
             startedByManager: managed,
             slackBotHeld: slack,
             managesWorkspace: manages,
@@ -179,7 +164,6 @@ export function standingOfAgent(
           }),
         ),
       ),
-      experiments,
     }),
   );
 }

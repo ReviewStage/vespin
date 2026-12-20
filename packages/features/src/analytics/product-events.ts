@@ -303,6 +303,7 @@ export const PRODUCT_SETTINGS_VIEW = {
   CLOUD_SETUP: "cloud_setup",
   ACCOUNT: "account",
   PREFERENCES: "preferences",
+  GIT: "git",
   NOTIFICATIONS: "notifications",
   THIS_MAC: "this_mac",
   EXPERIMENTAL: "experimental",

@@ -41,7 +41,7 @@ const WEB = {
     "A tab cannot float a window over other apps; its call card docks inside the tab",
   ),
   CLI: byDesign(
-    "A tab cannot run the install script; the MCP & CLI page shows the command to paste",
+    "A tab cannot run the install script; the MCP and CLI page shows the command to paste",
   ),
   HANDOFF: byDesign(
     "A browser tab cannot advertise a Handoff activity; Safari hands off its own page",
@@ -149,6 +149,9 @@ const IOS = {
   MACHINE_COMMAND: byDesign("run_on_mac asks the Mac the command runs on, which is the desktop"),
   FOLLOWERS: notYet(
     "iOS's Following sheet adds a follower but leaves taking one away to the desktop and the web for now",
+  ),
+  AGENT_VIEWERS: notYet(
+    "Who else is viewing an agent shows on the desktop and the web first; iOS follows as its own task",
   ),
   MANAGER_PEOPLE: notYet(
     "iOS's Manager Settings has no People section yet, so a Manager's followers are listed and changed on the desktop and the web",
@@ -368,6 +371,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_FACE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INSTRUCTIONS]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_FOLLOWERS]: panel(IOS.MANAGER_PEOPLE),
+  [PORT_ACT_KIND.AGENTS_VIEWERS]: panel(IOS.AGENT_VIEWERS),
   [PORT_ACT_KIND.AGENTS_FOLLOW]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_UNFOLLOW]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_SET_FOLLOWER_MACHINES]: panel(IOS.MANAGER_PEOPLE),
@@ -673,16 +677,12 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_SLACK_BOT_DISCONNECT]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_SLACK_BOT_NOTIFICATIONS]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.WORKSPACE_SLACK_BOT_REPOSITORY]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.WORKSPACE_SLACK_BOT_CHANNEL]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_MEMBERS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_SLACK_CHANNELS_FOLLOW]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.WORKSPACE_SLACK_CHANNELS_RETRY]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_INVITATIONS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INVITATIONS_RETRY]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_MEMBER_REMOVE]: EVERYWHERE,
@@ -731,8 +731,6 @@ const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.TURN_CHANGES]: EVERYWHERE,
   [EXPERIMENT.QUIET_TASK_NUDGES]: EVERYWHERE,
   [EXPERIMENT.INBOX_VIEWS]: panel(IOS.INBOX_VIEWS),
-  [EXPERIMENT.INBOX_FOCUS_VIEW]: panel(IOS.INBOX_VIEWS),
-  [EXPERIMENT.INBOX_MAIL_VIEW]: panel(IOS.INBOX_VIEWS),
   [EXPERIMENT.TIPS]: panel(IOS.TIPS),
   [EXPERIMENT.INBOX_PRIORITY_VIEW]: EVERYWHERE,
   [EXPERIMENT.SANDBOX_INSTABOX]: EVERYWHERE,

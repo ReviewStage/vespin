@@ -190,6 +190,7 @@ export function choiceSetting<
 >(
   spec: RowSpec<Field, Id> & {
     values: readonly Value[];
+    retired?: readonly Value[];
     token: (value: Value) => string;
     optionLabel?: (value: Value) => string;
     optionHint?: (value: Value) => string;
@@ -200,6 +201,7 @@ export function choiceSetting<
     guard: (value: UnparsedWireValue) => SettingGuardResult<Value | undefined>;
     control?: SettingControl<Value | undefined>;
     search?: string;
+    switch?: { readonly on: Value; readonly off: Value };
   },
 ): AppSettingSchemaEntry<Field, Value | undefined, Id, Default> {
   const optionLabel = spec.optionLabel ?? spec.token;
@@ -228,18 +230,24 @@ export function choiceSetting<
   const control: SettingControl<Value | undefined> = spec.control ?? {
     value: (stored) => tokenOf(stored),
     search: spec.search,
-    options: (): readonly SettingOption[] =>
-      spec.values.map((value) => {
+    ...(spec.switch === undefined
+      ? undefined
+      : { switch: { on: spec.token(spec.switch.on), off: spec.token(spec.switch.off) } }),
+    options: (_view, current): readonly SettingOption[] =>
+      spec.values.flatMap((value) => {
+        if (spec.retired?.includes(value) && spec.token(value) !== current) return [];
         const group = spec.optionGroup?.(value);
         const tag = spec.optionTag?.(value);
 
-        return {
-          value: spec.token(value),
-          label: optionLabel(value),
-          ...(spec.optionHint === undefined ? undefined : { hint: spec.optionHint(value) }),
-          ...(group === undefined ? undefined : { group }),
-          ...(tag === undefined ? undefined : { tag }),
-        };
+        return [
+          {
+            value: spec.token(value),
+            label: optionLabel(value),
+            ...(spec.optionHint === undefined ? undefined : { hint: spec.optionHint(value) }),
+            ...(group === undefined ? undefined : { group }),
+            ...(tag === undefined ? undefined : { tag }),
+          },
+        ];
       }),
     stored: (token) => byToken.get(token),
   };
@@ -250,5 +258,50 @@ export function choiceSetting<
     guard: spec.guard,
     control,
     analytics: { value: choiceAnalytics },
+  };
+}
+
+interface BooleanChoiceOption {
+  readonly label: string;
+  readonly hint?: string | undefined;
+}
+
+export function booleanChoiceSetting<Field extends string, Id extends AppSettingId>(
+  spec: ToggleSpec<Field, Id> & {
+    on: BooleanChoiceOption;
+    off: BooleanChoiceOption;
+  },
+): AppSettingSchemaEntry<Field, boolean, Id, boolean> {
+  const tokenOf = (value: boolean | undefined): string => String(value ?? spec.default);
+
+  const optionOf = (value: boolean): SettingOption => {
+    const option = value ? spec.on : spec.off;
+
+    return {
+      value: tokenOf(value),
+      label: option.label,
+      ...(option.hint === undefined ? undefined : { hint: option.hint }),
+    };
+  };
+
+  const byToken: Map<string, boolean> = new Map([
+    [tokenOf(true), true],
+    [tokenOf(false), false],
+  ]);
+
+  return {
+    ...rowEntry(spec, APP_SETTING_KIND.CHOICE, (settings) => {
+      const stored = settings(spec.field);
+
+      return tokenOf(Predicate.isBoolean(stored) ? stored : undefined);
+    }),
+    default: spec.default,
+    guard: boolean(spec.default),
+    control: {
+      value: tokenOf,
+      options: () => [optionOf(true), optionOf(false)],
+      stored: (token) => byToken.get(token),
+    },
+    analytics: { value: toggleAnalytics },
   };
 }

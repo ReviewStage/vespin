@@ -35,6 +35,7 @@ import {
   Heading3,
   Image,
   Inbox,
+  Info,
   Italic,
   Keyboard,
   Laptop,
@@ -118,6 +119,8 @@ export const MinimizeIcon = lucideGlyph(Minus, "icon-button-glyph");
 export const RetryIcon = lucideGlyph(RotateCw, "icon-button-glyph");
 
 export const AlertIcon = lucideGlyph(CircleAlert, "ui-glyph");
+
+export const InfoIcon = lucideGlyph(Info, "ui-glyph");
 
 export const NotFoundIcon = lucideGlyph(SearchX, "ui-glyph");
 

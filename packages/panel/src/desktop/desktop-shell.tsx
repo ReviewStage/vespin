@@ -68,7 +68,6 @@ import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { selectDemoRun } from "../demo-run.js";
 import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
-import { useInboxOn } from "../inbox-on.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
@@ -512,10 +511,9 @@ function usePlaceCommands(
     APP_COMMAND.HOME,
     pastGate && tasks.signedIn ? () => overTasks(openChief) : undefined,
   );
-  const inboxOn = useInboxOn();
   useAppCommand(
     APP_COMMAND.INBOX,
-    pastGate && tasks.signedIn && inboxOn ? () => overTasks(inbox.open) : undefined,
+    pastGate && tasks.signedIn ? () => overTasks(inbox.open) : undefined,
   );
   useAppCommand(
     APP_COMMAND.DRAFTS,

@@ -29,6 +29,7 @@ import {
   usePictureRef,
 } from "./picture-source.js";
 import { Press } from "./press.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -490,21 +491,19 @@ function PlayingVideo({
     </HeldMenu>
   );
 
-  if (!hasMarks) {
-    return <MediaBox frame={frame}>{playerBlock}</MediaBox>;
-  }
-
   return (
     <MediaBox frame={frame}>
-      <View style={styles.stack}>
+      <ReplayPrivate style={styles.stack}>
         {playerBlock}
-        <VideoStepList
-          marks={marks}
-          currentTimeMs={currentTime * MS_PER_SECOND}
-          ready={ready}
-          onSeek={seekTo}
-        />
-      </View>
+        {hasMarks ? (
+          <VideoStepList
+            marks={marks}
+            currentTimeMs={currentTime * MS_PER_SECOND}
+            ready={ready}
+            onSeek={seekTo}
+          />
+        ) : null}
+      </ReplayPrivate>
     </MediaBox>
   );
 }

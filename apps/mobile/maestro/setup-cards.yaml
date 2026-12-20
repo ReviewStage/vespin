@@ -47,7 +47,7 @@ appId: dev.vespin.ios
     env:
       ELEMENT: "Turned on a sound for when something needs you.*"
       DIRECTION: UP
-- assertVisible: ".*Play a sound.*"
+- assertVisible: ".*Sounds.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: setup-chat-results

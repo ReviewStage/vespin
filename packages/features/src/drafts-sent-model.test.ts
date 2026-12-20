@@ -70,7 +70,7 @@ function cloudRow(overrides: Partial<ComposerDraftRow> = {}): ComposerDraftRow {
 
 describe("sentDestination", () => {
   it("routes transcript messages to the message id on the agent or task", () => {
-    expect(sentDestination(sentRow({ id: "msg-1", taskId: "task-1" }), true)).toEqual({
+    expect(sentDestination(sentRow({ id: "msg-1", taskId: "task-1" }))).toEqual({
       kind: LINK_DESTINATION.MESSAGE,
       taskId: "task-1",
       agentId: AGENT_1,
@@ -80,10 +80,7 @@ describe("sentDestination", () => {
 
   it("routes chat messages to threadRoot when present, otherwise chatId, otherwise agent", () => {
     expect(
-      sentDestination(
-        sentRow({ place: SENT_PLACE.CHAT, chatId: "chat-1", threadRoot: "root-1" }),
-        true,
-      ),
+      sentDestination(sentRow({ place: SENT_PLACE.CHAT, chatId: "chat-1", threadRoot: "root-1" })),
     ).toEqual({
       kind: LINK_DESTINATION.MESSAGE,
       agentId: AGENT_1,
@@ -91,10 +88,7 @@ describe("sentDestination", () => {
     });
 
     expect(
-      sentDestination(
-        sentRow({ place: SENT_PLACE.CHAT, chatId: "chat-1", threadRoot: null }),
-        true,
-      ),
+      sentDestination(sentRow({ place: SENT_PLACE.CHAT, chatId: "chat-1", threadRoot: null })),
     ).toEqual({
       kind: LINK_DESTINATION.MESSAGE,
       agentId: AGENT_1,
@@ -102,28 +96,23 @@ describe("sentDestination", () => {
     });
 
     expect(
-      sentDestination(sentRow({ place: SENT_PLACE.CHAT, chatId: null, threadRoot: null }), true),
+      sentDestination(sentRow({ place: SENT_PLACE.CHAT, chatId: null, threadRoot: null })),
     ).toEqual({
       kind: LINK_DESTINATION.AGENT,
       agentId: AGENT_1,
     });
   });
 
-  it("routes inbox item replies to threadRoot, manager agent, inbox item, or agent when inbox is off", () => {
+  it("routes inbox item replies to threadRoot, manager agent, or inbox item", () => {
     expect(
-      sentDestination(
-        sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1", threadRoot: "root-1" }),
-        true,
-      ),
+      sentDestination(sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1", threadRoot: "root-1" })),
     ).toEqual({
       kind: LINK_DESTINATION.MESSAGE,
       agentId: AGENT_1,
       messageId: "root-1",
     });
 
-    expect(
-      sentDestination(sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1" }), true, true),
-    ).toEqual({
+    expect(sentDestination(sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1" }), true)).toEqual({
       kind: LINK_DESTINATION.AGENT,
       agentId: AGENT_1,
     });
@@ -131,20 +120,12 @@ describe("sentDestination", () => {
     expect(
       sentDestination(
         sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1", taskId: "task-1" }),
-        true,
         false,
       ),
     ).toEqual({
       kind: LINK_DESTINATION.INBOX_ITEM,
       taskId: "task-1",
       itemId: "item-1",
-    });
-
-    expect(
-      sentDestination(sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1" }), false, false),
-    ).toEqual({
-      kind: LINK_DESTINATION.AGENT,
-      agentId: AGENT_1,
     });
   });
 });
@@ -340,25 +321,11 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       local,
       clearedLocal: new Map([[`agent:${AGENT_2}:thread-1`, 2500]]),
       agentIds: new Set([AGENT_1, AGENT_2]),
-      inboxOn: true,
     });
 
     expect(merged.map((d) => [d.placeKey, d.text, d.attachmentCount])).toEqual([
       [`agent:${AGENT_1}`, "Newer local text", 1],
       ["inbox:item-1", "Inbox reply draft", 0],
-    ]);
-
-    const withoutInbox = mergeWorkspaceDrafts({
-      workspaceId: WORKSPACE_1,
-      cloud,
-      local,
-      agentIds: new Set([AGENT_1, AGENT_2]),
-      inboxOn: false,
-    });
-
-    expect(withoutInbox.map((d) => d.placeKey)).toEqual([
-      `agent:${AGENT_1}`,
-      `agent:${AGENT_2}:thread-1`,
     ]);
   });
 
@@ -502,7 +469,6 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       ],
       local: [],
       agentIds: new Set([AGENT_1]),
-      inboxOn: true,
       inboxItemOf: (place) => items.get(place.itemId),
     });
 
@@ -562,7 +528,6 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       cloud: [missingAsk, settledThread, openThread],
       local: [],
       agentIds: new Set([AGENT_1]),
-      inboxOn: true,
       inboxItemOf: () => undefined,
       threadAskOf: (place) => (place.thread === undefined ? undefined : asks.get(place.thread)),
     });

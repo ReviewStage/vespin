@@ -53,7 +53,6 @@ import {
   STEP_STATE,
   Step,
   TEXT_TONE,
-  TEXT_VARIANT,
   Text,
   useAnnounce,
   useConfirmDialog,
@@ -83,12 +82,11 @@ import {
   MachineAgentRows,
   MachineRemoveRow,
   MachineRunsAgentsRow,
-  machineAgentFacts,
   machineListedOf,
   useMachineRemove,
   useMachineSettings,
 } from "./machine-settings-section.js";
-import { type MachineAgentFacts, MachineMark, MachineStandingLine } from "./machine-standing.js";
+import { MachineMark, MachineStandingLine } from "./machine-standing.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -98,7 +96,6 @@ const WORDS = {
   NONE: MACHINES_WORDS.NONE,
   INSTALL_LABEL: "Run this on a Mac or Linux server",
   APPROVE: "Open the link it prints, and approve its code",
-  LOGGED_IN: "A Mac runs your agents only while its user is logged in.",
   INSTALL_FIELD: "Install command",
   WAITING: "Waiting for a machine to connect",
   CONNECTED: "is connected.",
@@ -150,26 +147,12 @@ function StandingLine({
   host,
   book,
   joined,
-  runsAgents,
-  agentsPaused,
-  facts,
 }: {
   host: HostLine;
   book: PresenceBook;
   joined: boolean;
-  runsAgents: boolean;
-  agentsPaused: boolean;
-  facts: MachineAgentFacts | undefined;
 }): React.JSX.Element {
-  return (
-    <MachineStandingLine
-      standing={standingOf(host, book, joined)}
-      platform={host.platform}
-      runsAgents={runsAgents}
-      agentsPaused={agentsPaused}
-      facts={facts}
-    />
-  );
+  return <MachineStandingLine standing={standingOf(host, book, joined)} platform={host.platform} />;
 }
 
 const THIS_MAC_WORDS = {
@@ -233,17 +216,13 @@ function HostRow({
   label,
   book,
   joined,
-  agentsPaused,
-  facts,
   chevron,
 }: {
   host: HostLine;
   label: string;
   book: PresenceBook;
-  facts: MachineAgentFacts | undefined;
   chevron: React.ReactNode;
   joined: boolean;
-  agentsPaused: boolean;
 }): React.JSX.Element {
   return (
     <MenuRow
@@ -252,16 +231,7 @@ function HostRow({
       row={{
         leading: <MachineMark platform={host.platform} standing={standingOf(host, book, joined)} />,
         label: <ReplayMask>{label}</ReplayMask>,
-        description: (
-          <StandingLine
-            host={host}
-            book={book}
-            joined={joined}
-            runsAgents
-            agentsPaused={agentsPaused}
-            facts={facts}
-          />
-        ),
+        description: <StandingLine host={host} book={book} joined={joined} />,
         landed: joined,
         end: chevron,
       }}
@@ -277,12 +247,8 @@ function ThisMacRow({
   needsApproval,
   setupFailed,
   wontStart,
-  agentsPaused,
-  facts,
   chevron,
 }: {
-  agentsPaused: boolean;
-  facts: MachineAgentFacts | undefined;
   chevron: React.ReactNode;
   host: HostLine | undefined;
   machine: MachineLine | undefined;
@@ -312,7 +278,7 @@ function ThisMacRow({
         : DEVICE_STANDING.OFFLINE;
 
   const description = !on ? (
-    <MachineStandingLine standing={undefined} platform={DEVICE_PLATFORM.DARWIN} facts={facts} />
+    <MachineStandingLine standing={undefined} platform={DEVICE_PLATFORM.DARWIN} />
   ) : setupFailed ? (
     <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION}>
       {MACHINE_STANDING_WORDS[DEVICE_STANDING.FAILED]}
@@ -326,14 +292,7 @@ function ThisMacRow({
       {MACHINE_STANDING_WORDS[DEVICE_STANDING.SETTING_UP]}
     </SettingsRowStateLine>
   ) : (
-    <StandingLine
-      host={host}
-      book={book}
-      joined={true}
-      runsAgents
-      agentsPaused={agentsPaused}
-      facts={facts}
-    />
+    <StandingLine host={host} book={book} joined={true} />
   );
 
   const standing = !on
@@ -476,11 +435,7 @@ function AddHostSection({
               prompt={COPY_FIELD_PROMPT.SHELL}
             />
           </Step>
-          <Step number={2} title={WORDS.APPROVE} state={STEP_STATE.CURRENT}>
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {WORDS.LOGGED_IN}
-            </Text>
-          </Step>
+          <Step number={2} title={WORDS.APPROVE} state={STEP_STATE.CURRENT} />
         </OutsideSteps>
       </SettingsBlock>
       {joined === undefined ? null : (
@@ -732,16 +687,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     return machine === undefined ? null : <MachineRunsAgentsRow machine={machine} />;
   };
 
-  const pausedOf = (id: string | undefined) => machineOfId(id)?.agentsPaused === true;
-
-  const agentFacts = (id: string | undefined) => {
-    const machine = machineOfId(id);
-
-    return machine === undefined
-      ? undefined
-      : machineAgentFacts(machine, machineSettings.appsOf(machine.id));
-  };
-
   const thisMacId = thisMac?.deviceId ?? listedMac?.id ?? thisMacMachine?.id;
 
   const thisMacHosts =
@@ -794,8 +739,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                     needsApproval={thisMac.needsApproval === true}
                     setupFailed={thisMac.setupFailed === true}
                     wontStart={thisMac.wontStart === true}
-                    agentsPaused={thisMacHosts && pausedOf(thisMacMachine?.id)}
-                    facts={agentFacts(thisMacMachine?.id)}
                     chevron={chevron}
                   />
                 )}
@@ -826,8 +769,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                       label={label}
                       book={book}
                       joined={joinedNow(host)}
-                      agentsPaused={pausedOf(host.id)}
-                      facts={agentFacts(host.id)}
                       chevron={chevron}
                     />
                   )}
@@ -853,12 +794,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                     </>
                   }
                   head={(chevron) => (
-                    <CommandMachineRow
-                      machine={machine}
-                      label={label}
-                      facts={agentFacts(machine.id)}
-                      chevron={chevron}
-                    />
+                    <CommandMachineRow machine={machine} label={label} chevron={chevron} />
                   )}
                 />
               </div>

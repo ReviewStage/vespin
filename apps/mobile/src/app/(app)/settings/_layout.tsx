@@ -35,10 +35,7 @@ export default function SettingsLayout() {
           name="account"
           options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ACCOUNT] }}
         />
-        <Stack.Screen
-          name="preferences"
-          options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.PREFERENCES] }}
-        />
+        <Stack.Screen name="git" options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.GIT] }} />
         <Stack.Screen
           name="workspace"
           options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.WORKSPACE] }}

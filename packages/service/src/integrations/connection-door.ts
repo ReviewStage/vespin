@@ -302,6 +302,26 @@ export function nativeAgentConnections(
   ]);
 }
 
+export interface HandedServerNote {
+  readonly name: string;
+  readonly instructions: string;
+}
+
+export function handedServerNotes(
+  admitted: AdmittedConversation,
+): Effect.Effect<readonly HandedServerNote[], never, ConnectionDoorServices> {
+  return Effect.map(handedServers(admitted), ({ connections, customServers }) => [
+    ...connections.map((each) => ({
+      name: each.connectionName,
+      instructions: integrationInstructions(each.provider, each.accountNote),
+    })),
+    ...customServers.map((each) => ({
+      name: each.connectionName,
+      instructions: customServerInstructions(each.connectionName, each.url),
+    })),
+  ]);
+}
+
 export function nativeAgentUnconnected(
   admitted: AdmittedConversation,
 ): Effect.Effect<readonly IntegrationProvider[], never, ConnectionDoorServices> {

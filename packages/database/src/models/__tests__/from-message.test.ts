@@ -23,7 +23,7 @@ import {
   takeRelayedLine,
 } from "../../testing/index.js";
 import { createAutomation, recordAutomationRun } from "../automation-store.js";
-import { findTurnCause, TURN_CAUSE, type TurnCause } from "../from-message.js";
+import { findTurnCause, TURN_CAUSE, type TurnCause, turnTookMemberLine } from "../from-message.js";
 import { writeManagerChatMessage } from "../manager-chat-messages.js";
 import { recordOrigin } from "../origins.js";
 
@@ -388,6 +388,41 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
             ? duplicateRelayCause.origins.map((each) => each.originId)
             : [],
         ).toEqual([sharedOrigin]);
+      }),
+  );
+
+  it.effect(
+    "a turn took a member's line only where a member's own chat line went into it, never a relayed or automation line, and never as another account reads it",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const stranger = yield* openAccount;
+        const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+        const asked = yield* openRunningTurn(targetOf(manager), []);
+        const relayed = yield* openRunningTurn(targetOf(manager), []);
+        const automated = yield* openRunningTurn(targetOf(manager), []);
+
+        yield* takeChatLine(manager, { member: owner, chatId: "e5e5e5e5", turnId: asked });
+        yield* takeRelayedLine(targetOf(manager), {
+          sender: manager.id,
+          turnId: relayed,
+          origins: [],
+        });
+        yield* takeAutomationLine(targetOf(manager), {
+          automation: "Nightly triage",
+          turnId: automated,
+          origins: [],
+        });
+
+        const took = (userId: string, turnId: string) =>
+          turnTookMemberLine({ ...callerOf(manager), userId }, turnId);
+
+        expect([
+          yield* took(owner, asked),
+          yield* took(owner, relayed),
+          yield* took(owner, automated),
+          yield* took(stranger, asked),
+        ]).toEqual([true, false, false, false]);
       }),
   );
 });

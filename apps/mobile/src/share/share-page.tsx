@@ -105,9 +105,11 @@ export function SharePage(props: SharePageProps) {
   const [opensEmpty] = useState(() => (props.initialPicks ?? []).length === 0);
 
   const pick = (id: string | undefined) => {
-    if (props.held === true) return;
+    if (props.held === true) return false;
     setChosen({ id });
     setTyped("");
+
+    return true;
   };
 
   const rows = useMemo(() => (destinations?.rows ?? NO_ROWS).filter(isRecipient), [destinations]);

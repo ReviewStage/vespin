@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { agyInstallScript } from "@repo/agent-runner/agy-install";
-import { DEBIAN_ARCH, hostRunnerUnitFiles, LINUX_ARCH, RUNNER_UNIT } from "@repo/agent-runner/pins";
+import { DEBIAN_ARCH, LINUX_ARCH, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import { RECORDING_CURSOR_SOURCE } from "@repo/service/agents/browser/recording-cursor";
 import {
   AGENT_HOST_IMAGE_FILE,
@@ -36,7 +36,7 @@ const RUNNER_FILES = Object.values(RUNNER_UNIT).map((name) => ({
 }));
 
 const HOST_RUNNER_FILES = Object.values(LINUX_ARCH).flatMap((arch) =>
-  hostRunnerUnitFiles(arch).map((name) => ({
+  Object.values(RUNNER_UNIT).map((name) => ({
     name,
     inContext: posix.join(AGENT_RUNNER_FOLDER, DEBIAN_ARCH[arch], name),
   })),

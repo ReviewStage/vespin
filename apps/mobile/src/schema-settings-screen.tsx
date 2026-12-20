@@ -4,18 +4,13 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectAppSettingsView } from "@repo/host/app-state-reads";
 import {
-  AGENT_ENTER,
-  AGENT_ENTER_TOUCH_DETAIL,
-  APP_SETTING_ID,
   type AppSettingField,
-  isAgentEnter,
-  SETTING_SECTION,
-  SETTINGS_PAGE,
+  type SettingSection,
+  type SettingsPage,
   type SettingsRowsInput,
   settingFromOption,
   settingRowsDrawnForPage,
 } from "@repo/settings";
-import { PREFERENCES_SECTION_HEAD, TOUCH_PREFERENCE_FIELDS } from "@repo/settings/settings-views";
 import {
   footerToneOf,
   ListSection,
@@ -31,35 +26,42 @@ import { actionRefused, type WireValue } from "@repo/wire";
 import { APP_SETTING_KIND, APP_TOGGLE_VALUE } from "@repo/wire/app-settings";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
-import { appStateQuery } from "../../../host/app-state-query.js";
-import { useHostActs } from "../../../host/host-provider.js";
-import { useLatestWrites } from "../../../use-write.js";
-
-export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
+import { appStateQuery } from "./host/app-state-query.js";
+import { useHostActs } from "./host/host-provider.js";
+import { useLatestWrites } from "./use-write.js";
 
 const NO_ROUNDS: ReadonlyMap<AppSettingField, number> = new Map();
 
 type SchemaRow = ReturnType<typeof settingRowsDrawnForPage>[number];
 
-type PreferencesSection = keyof typeof TOUCH_PREFERENCE_FIELDS;
+export const SCHEMA_SECTION_LOOK = {
+  GROUPED: "grouped",
+  ROW_EACH: "row-each",
+} as const;
+
+type SchemaSectionLook = (typeof SCHEMA_SECTION_LOOK)[keyof typeof SCHEMA_SECTION_LOOK];
+
+export interface SchemaScreenSection {
+  readonly page: SettingsPage;
+  readonly section: SettingSection;
+  readonly title: string | undefined;
+  readonly fields: readonly AppSettingField[];
+  readonly look: SchemaSectionLook;
+}
 
 const selectCapabilities = (state: AppStateSnapshot) => state.run.capabilities;
 
-function detailOf({ entry, control }: SchemaRow): string | undefined {
-  return entry.id !== APP_SETTING_ID.AGENT_ENTER || control === undefined
-    ? entry.detail
-    : AGENT_ENTER_TOUCH_DETAIL[isAgentEnter(control.value) ? control.value : AGENT_ENTER.STEER];
-}
-
-function rowsOf(section: PreferencesSection, view: SettingsRowsInput): readonly SchemaRow[] {
-  const fields: readonly AppSettingField[] = TOUCH_PREFERENCE_FIELDS[section];
-
-  return settingRowsDrawnForPage(SETTINGS_PAGE.PREFERENCES, section, view).filter((row) =>
-    fields.includes(row.field),
+function rowsOf(section: SchemaScreenSection, view: SettingsRowsInput): readonly SchemaRow[] {
+  return settingRowsDrawnForPage(section.page, section.section, view).filter((row) =>
+    section.fields.includes(row.field),
   );
 }
 
-export default function PreferencesScreen() {
+export function SchemaSettingsScreen({
+  sections,
+}: {
+  sections: readonly SchemaScreenSection[];
+}): React.JSX.Element {
   const acts = useHostActs();
   const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
@@ -126,32 +128,41 @@ export default function PreferencesScreen() {
     </Fragment>
   );
 
-  const general = rowsOf(SETTING_SECTION.GENERAL, view);
-  const agents = rowsOf(SETTING_SECTION.AGENTS, view);
-  const generalRefusal = refusalOf(general);
+  const grouped = (section: SchemaScreenSection, rows: readonly SchemaRow[]) => {
+    const refusal = refusalOf(rows);
+
+    return rows.length === 0 ? null : (
+      <ListSection
+        key={section.section}
+        title={section.title}
+        footer={refusal}
+        footerTone={footerToneOf(refusal)}
+      >
+        {rows.map(control)}
+      </ListSection>
+    );
+  };
+
+  const rowEach = (section: SchemaScreenSection, rows: readonly SchemaRow[]) =>
+    rows.map((row, index) => (
+      <ListSection
+        key={row.entry.id}
+        title={index === 0 ? section.title : undefined}
+        footer={refusalOf([row]) ?? row.entry.detail}
+        footerTone={footerToneOf(refusalOf([row]))}
+      >
+        {control(row)}
+      </ListSection>
+    ));
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
       <SettingsForm>
-        {general.length === 0 ? null : (
-          <ListSection
-            title={PREFERENCES_SECTION_HEAD[SETTING_SECTION.GENERAL]}
-            footer={generalRefusal}
-            footerTone={footerToneOf(generalRefusal)}
-          >
-            {general.map(control)}
-          </ListSection>
+        {sections.map((section) =>
+          section.look === SCHEMA_SECTION_LOOK.GROUPED
+            ? grouped(section, rowsOf(section, view))
+            : rowEach(section, rowsOf(section, view)),
         )}
-        {agents.map((row, index) => (
-          <ListSection
-            key={row.entry.id}
-            title={index === 0 ? PREFERENCES_SECTION_HEAD[SETTING_SECTION.AGENTS] : undefined}
-            footer={refusalOf([row]) ?? detailOf(row)}
-            footerTone={footerToneOf(refusalOf([row]))}
-          >
-            {control(row)}
-          </ListSection>
-        ))}
       </SettingsForm>
     </Screen>
   );

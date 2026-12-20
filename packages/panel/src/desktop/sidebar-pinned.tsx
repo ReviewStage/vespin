@@ -9,6 +9,7 @@ import { TERM } from "@repo/features/words";
 import { DropSlot, GroupHeader } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { m } from "motion/react";
 import { useContext } from "react";
 import { usePhoneRoom } from "../stage-room.js";
 import type { Pins } from "../tasks/use-pin-writes.js";
@@ -90,7 +91,8 @@ export function PinnedSection({
   );
 
   return (
-    <nav
+    <m.nav
+      layout="position"
       className="sidebar-group"
       aria-label={SIDEBAR_AGENT_HEAD.PINNED}
       data-row-drop={onDropOut === undefined ? undefined : PINNED_DROP_ZONE}
@@ -113,6 +115,6 @@ export function PinnedSection({
       >
         {empty ? carried && <DropSlot /> : rows(tops, true)}
       </GroupHeader>
-    </nav>
+    </m.nav>
   );
 }
