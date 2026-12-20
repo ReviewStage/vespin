@@ -382,12 +382,13 @@ function MentionChip({
         title={preview === undefined || closed ? name : undefined}
         preview={closed ? undefined : preview}
         corner={RADIUS.S}
+        onPress={onPress}
       >
-        <Press
-          onPress={onPress}
-          disabled={onPress === undefined}
+        <View
+          accessible
           accessibilityRole={onPress === undefined ? "text" : "link"}
           accessibilityLabel={heard}
+          onAccessibilityTap={onPress}
           style={[
             styles.chip,
             {
@@ -416,7 +417,7 @@ function MentionChip({
           >
             {name}
           </Text>
-        </Press>
+        </View>
       </ContextMenu>
     </View>
   );
@@ -451,6 +452,7 @@ function MentionCard({
       title={preview === undefined || closed ? name : undefined}
       preview={closed ? undefined : preview}
       corner={CARD_SIZE.RADIUS}
+      onPress={onPress}
     >
       <LinkCard
         tile={
@@ -467,7 +469,7 @@ function MentionCard({
         title={name}
         line={linkCardLine(chip)}
         heard={standing?.heard ?? named.heard}
-        onPress={onPress}
+        onOpen={onPress}
       />
     </ContextMenu>
   );
