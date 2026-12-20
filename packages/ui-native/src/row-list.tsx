@@ -1271,8 +1271,7 @@ export function ListSection({
   const dark = useColorScheme() === "dark";
   const sides = useReadingSides();
 
-  const headerLead =
-    sides + (leadColumn === undefined ? inset.lead : inset.margin + leadColumn.gutter);
+  const headerLead = leadColumn === undefined ? inset.lead : inset.margin + leadColumn.gutter;
 
   const setFolded = (next: boolean) => {
     setOwn(next);
@@ -1404,14 +1403,17 @@ export function ListSection({
 
   const edges = listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 });
 
-  const padded = [
+  const paddedBeside = (beside: number) => [
     padding({
-      leading: headerLead,
-      trailing: sides + inset.margin,
+      leading: beside + headerLead,
+      trailing: beside + inset.margin,
       vertical: HEADER_VERTICAL[sectionLook],
     }),
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" as const }),
   ];
+
+  const padded = paddedBeside(0);
+  const outsideRows = paddedBeside(sides);
 
   const plainList = look !== LIST_LOOK.DETAIL && !sidebar;
 
@@ -1438,10 +1440,10 @@ export function ListSection({
     ) : sectionLook !== SECTION_LOOK.CAPTION && parted ? (
       <VStack spacing={0} modifiers={[edges, padding({ top: SPACE_OFF_GRID.S5_5 })]}>
         <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
-        <HStack modifiers={padded}>{header}</HStack>
+        <HStack modifiers={outsideRows}>{header}</HStack>
       </VStack>
     ) : (
-      <HStack modifiers={[edges, ...padded]}>{header}</HStack>
+      <HStack modifiers={[edges, ...outsideRows]}>{header}</HStack>
     );
 
   const expansion =
