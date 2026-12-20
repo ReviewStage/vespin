@@ -454,7 +454,19 @@ export const voiceCallDelegations: VoiceCallObserver<
 
     const carried = Stream.runForEachWhile(
       voiceDelegations(Stream.fromQueue(inputs), start),
-      (output) => carriedOut(holder, agent, target, output, naming),
+      (output) =>
+        carriedOut(holder, agent, target, output, naming).pipe(
+          Effect.tap((holds) =>
+            holds
+              ? Effect.void
+              : Effect.logWarning(
+                  `a voice call's lease was lost at a ${output.kind}; nothing more is recorded`,
+                ),
+          ),
+          Effect.onInterrupt(() =>
+            Effect.logWarning(`a voice call's ${output.kind} was cut off unfinished`),
+          ),
+        ),
     );
 
     return {
