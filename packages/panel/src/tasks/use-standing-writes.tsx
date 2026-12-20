@@ -24,7 +24,7 @@ import type { ConfirmAct } from "@repo/ui/confirm-state";
 
 import { useState } from "react";
 import { askKept, firstNotKept, KEPT, type Kept, notKept } from "../act.js";
-import { useStagedSkip } from "../demo-invite.js";
+import { useInDemo, useStagedSkip } from "../demo-invite.js";
 import { TaskStatusGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure } from "../failure-report.js";
 import { useTaskListCollections } from "../task-list-collections.js";
@@ -118,6 +118,7 @@ export interface StandingWrites {
 export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const toast = useToast();
   const skipped = useStagedSkip();
+  const demo = useInDemo();
   const standingDoors = useTaskRowDoors(ROW_WRITE.TASK_STANDING.kind, typedNames);
   const sendStandingRow = standingDoors.send;
   const collections = useTaskListCollections();
@@ -289,7 +290,9 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     standing: TaskStanding,
     names?: StandingNames,
   ): Promise<Kept> => {
-    if (skipped()) return Promise.resolve(notKept(FAILURE_CONDITION.NOT_KEPT));
+    if (skipped()) {
+      return Promise.resolve(notKept(demo ? STANDING_WITHDRAWN : FAILURE_CONDITION.NOT_KEPT));
+    }
 
     if (standing.status !== undefined) {
       const tasks = standingTasksOf(standingDoors.rows(), [taskId]);
