@@ -8361,11 +8361,18 @@ function demoWorkerAnswer(
   return { agent: demoWorkerAgent(held) };
 }
 
+const DEMO_FEEDBACK_REFUSED = {
+  delivered: false,
+  reason: "The demo can't send feedback. Sign in to send it to us.",
+} as const;
+
 function demoChatAnswer(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
   at: number,
 ): PortActResult<PortActKind> | undefined {
+  if (kind === ACT_KIND.FEEDBACK_SEND) return DEMO_FEEDBACK_REFUSED;
+
   const worker = demoWorkerAnswer(kind, payload, at);
 
   if (worker !== undefined) return worker;
