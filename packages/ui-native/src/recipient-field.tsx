@@ -39,7 +39,7 @@ export interface RecipientFieldProps {
   readonly picked: RecipientFieldPick | undefined;
   readonly typed: string;
   readonly onTyped: (typed: string) => void;
-  readonly onUnpick: () => void;
+  readonly onUnpick: () => boolean;
   readonly autoFocus: boolean;
   readonly barRoom?: number | undefined;
   readonly onRoom?: ((room: number) => void) | undefined;
@@ -54,8 +54,9 @@ const styles = StyleSheet.create({
 export function RecipientField(props: RecipientFieldProps) {
   const { lead, picked, typed, onTyped, onUnpick, autoFocus, barRoom, onRoom, testId } = props;
   const colors = useColors();
-  const held = picked === undefined ? typed : HOLD;
-  const text = useNativeState(held);
+  const holding = picked !== undefined;
+  const text = useNativeState(holding ? HOLD : typed);
+  const holds = useRef(holding);
   const field = useRef<TextFieldRef>(null);
   const type = font({ textStyle: TYPE_ROLE.ROW_TITLE });
 
@@ -68,8 +69,10 @@ export function RecipientField(props: RecipientFieldProps) {
   }, []);
 
   useEffect(() => {
-    text.set(held);
-  }, [held, text]);
+    if (holds.current === holding) return;
+    holds.current = holding;
+    text.set(holding ? HOLD : "");
+  }, [holding, text]);
 
   const pickedName = picked?.name;
 
@@ -78,9 +81,9 @@ export function RecipientField(props: RecipientFieldProps) {
   }, [pickedName]);
 
   const onText = (next: string) => {
-    if (picked === undefined) onTyped(next);
-    else if (next === "") onUnpick();
-    else text.set(HOLD);
+    if (!holds.current) onTyped(next);
+    else if (next !== "" || !onUnpick()) text.set(HOLD);
+    else holds.current = false;
   };
 
   return (
