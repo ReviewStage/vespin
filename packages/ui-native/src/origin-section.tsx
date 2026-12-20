@@ -1,5 +1,10 @@
 import { VStack } from "@expo/ui/swift-ui";
-import { listRowBackground, listRowInsets, listRowSeparator } from "@expo/ui/swift-ui/modifiers";
+import {
+  listRowBackground,
+  listRowInsets,
+  listRowSeparator,
+  onGeometryChange,
+} from "@expo/ui/swift-ui/modifiers";
 import type { FromMessage } from "@repo/features/agent-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -25,7 +30,7 @@ import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { ListSection } from "./row-list.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({
@@ -100,6 +105,13 @@ const styles = StyleSheet.create({
     paddingTop: SPACE_OFF_GRID.S0_5,
   },
 });
+
+const TOGGLE_SLOP = {
+  top: LAYOUT_SIZE.INLINE_GLYPH_REACH,
+  bottom: LAYOUT_SIZE.INLINE_GLYPH_REACH,
+  right: LAYOUT_SIZE.INLINE_GLYPH_REACH,
+  left: SPACE.S2,
+} as const;
 
 export type OriginMessageRead = Pick<
   ManagerChatLiveMessage,
@@ -239,6 +251,7 @@ export function OriginTrailStrip({
   message,
   onOpenLink,
   padded = true,
+  room,
 }: {
   readonly trail: OriginTrail;
   readonly workspace: string | undefined;
@@ -247,6 +260,7 @@ export function OriginTrailStrip({
   readonly message?: OriginMessageRead | undefined;
   readonly onOpenLink: (href: string) => void;
   readonly padded?: boolean | undefined;
+  readonly room?: number | undefined;
 }) {
   const colors = useColors();
   const now = useMinute();
@@ -257,7 +271,12 @@ export function OriginTrailStrip({
   const { root } = trail;
 
   return (
-    <View style={padded ? styles.container : styles.unpaddedContainer}>
+    <View
+      style={[
+        padded ? styles.container : styles.unpaddedContainer,
+        room === undefined ? undefined : { maxWidth: room },
+      ]}
+    >
       {!open ? (
         <View style={styles.collapsedRow}>
           <View style={styles.inlineWrap}>
@@ -295,6 +314,7 @@ export function OriginTrailStrip({
             accessibilityRole="button"
             accessibilityLabel={ORIGIN_WORDS.TITLE}
             accessibilityState={{ expanded: false }}
+            hitSlop={TOGGLE_SLOP}
             onPress={() => setOpen(true)}
           >
             <ChipSymbol
@@ -453,6 +473,7 @@ export function OriginSection({
   readonly onOpenLink: (href: string) => void;
 }) {
   const inset = useRowInset();
+  const [room, setRoom] = useState<number | undefined>(undefined);
 
   if (workspace === undefined) return null;
 
@@ -469,6 +490,7 @@ export function OriginSection({
             top: SPACE.S1,
             bottom: SPACE.S2,
           }),
+          onGeometryChange(({ width }) => setRoom(width)),
         ]}
       >
         <HostedViews matchContents={{ vertical: true }}>
@@ -480,6 +502,7 @@ export function OriginSection({
             message={message}
             onOpenLink={onOpenLink}
             padded={false}
+            room={room}
           />
         </HostedViews>
       </VStack>
