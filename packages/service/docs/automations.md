@@ -96,8 +96,9 @@ account's personal automation, or one in a workspace the account left, is
   `workspaceId` names, on its `repositories`, each reached through the
   workspace's installation (`standingOf`). A schedule that does not
   read (five-field cron, a known zone), a model the catalog does not offer
-  the account, a key the frame does not name, a `taskId`, no workspace or no repositories, or the
-  `workspace` scope in the account's personal workspace is
+  the account, a key the frame does not name, a `taskId`, no workspace or
+  no repositories, or the `workspace` scope in the account's personal
+  workspace is
   `invalid-request`, a workspace the account is not in is `not-found`, and
   a GitHub trigger with no repository is `no-repository`
   (`checkTriggerRepositories`). A webhook trigger's secret is minted here, answered
