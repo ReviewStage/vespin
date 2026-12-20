@@ -280,7 +280,7 @@ export function ReplyPress({
         data-below={place.below ? "" : undefined}
         style={{ left: place.left, top: place.top - room.top }}
       >
-        <Tooltip label={REPLY_WORDS.REPLY} command={APP_COMMAND.REPLY_TO_SELECTION}>
+        <Tooltip label={REPLY_WORDS.REPLY} command={APP_COMMAND.REPLY_TO_SELECTION} fixedCopy>
           <Button
             icon={<ReplyIcon aria-hidden="true" />}
             keepFocus

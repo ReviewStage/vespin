@@ -73,7 +73,7 @@ const KEPT_UNFOLDED = keptKey("app.taskArchivedUnfolded", Schema.fromJsonString(
 function NewAgentAction({ start }: { start: MenuAction }): React.JSX.Element {
   return (
     <GroupAction>
-      <Tooltip label={start.detail ?? start.label} command={APP_COMMAND.NEW_TAB}>
+      <Tooltip label={start.detail ?? start.label} command={APP_COMMAND.NEW_TAB} fixedCopy>
         <IconButton
           icon={start.icon ?? <PlusIcon />}
           label={start.label}

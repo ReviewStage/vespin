@@ -1112,6 +1112,7 @@ function ViewedBox({
     <Tooltip
       label={viewed ? LIST_WORDS.UNMARK_VIEWED : LIST_WORDS.MARK_VIEWED}
       chord={VIEWED_CHORD}
+      fixedCopy
     >
       <span className="diff-list-viewed ml-auto flex flex-none items-center text-caption-inline text-muted-foreground">
         <Checkbox checked={viewed} onChange={onToggle}>

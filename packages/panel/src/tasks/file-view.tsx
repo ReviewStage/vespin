@@ -387,7 +387,7 @@ export interface FileHistory {
 function HistoryButtons({ history }: { history: FileHistory }): React.JSX.Element {
   return (
     <div className={FILE_VIEW_HISTORY_CLASS}>
-      <Tooltip label="Back">
+      <Tooltip label="Back" fixedCopy>
         <IconButton
           icon={<ArrowLeftIcon />}
           label="Back"
@@ -395,7 +395,7 @@ function HistoryButtons({ history }: { history: FileHistory }): React.JSX.Elemen
           onClick={() => history.onStep(FILE_HISTORY_STEP.BACK)}
         />
       </Tooltip>
-      <Tooltip label="Forward">
+      <Tooltip label="Forward" fixedCopy>
         <IconButton
           icon={<ArrowRightIcon />}
           label="Forward"
@@ -536,7 +536,7 @@ function FileGitHubButton({
   github: { readonly href: string; readonly open: (url: string) => void } | undefined;
 }): React.JSX.Element {
   return (
-    <Tooltip label="Open on GitHub">
+    <Tooltip label="Open on GitHub" fixedCopy>
       {github === undefined ? (
         <IconButton
           icon={<ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} />}

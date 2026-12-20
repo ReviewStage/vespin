@@ -554,7 +554,7 @@ function OwnerLeave({
                 {TRANSFER_WORDS.VERB}
               </Button>
             )}
-            <Tooltip label={LEAVE_WORDS.OWNER_HINT}>
+            <Tooltip label={LEAVE_WORDS.OWNER_HINT} fixedCopy>
               <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} disabled focusableWhenDisabled>
                 {LEAVE_WORDS.PRESS}
               </Button>

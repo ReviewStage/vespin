@@ -132,7 +132,7 @@ export function PhoneFindButton(): React.JSX.Element {
   const { label } = APP_SHORTCUTS[APP_COMMAND.FIND];
 
   return (
-    <Tooltip label={label} command={APP_COMMAND.FIND}>
+    <Tooltip label={label} command={APP_COMMAND.FIND} fixedCopy>
       <IconButton
         icon={<SearchIcon />}
         label={label}

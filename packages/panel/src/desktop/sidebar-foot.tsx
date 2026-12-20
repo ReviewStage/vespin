@@ -342,7 +342,7 @@ export function SidebarFoot({
         <OfflineMark />
         {pill === undefined ? null : <UpdatePill {...pill} />}
         <span className="sidebar-foot-end flex flex-none">
-          <Tooltip label="Send feedback">
+          <Tooltip label="Send feedback" fixedCopy>
             <IconButton
               icon={<MessageSquareIcon />}
               label="Send feedback"
@@ -350,7 +350,7 @@ export function SidebarFoot({
             />
           </Tooltip>
           {onSettings === undefined ? null : (
-            <Tooltip label="Settings" command={APP_COMMAND.SETTINGS}>
+            <Tooltip label="Settings" command={APP_COMMAND.SETTINGS} fixedCopy>
               <IconButton
                 icon={<GearIcon />}
                 label="Settings"

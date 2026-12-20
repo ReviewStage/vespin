@@ -1072,7 +1072,7 @@ function EditorToolbar({
         </>
       )}
       {runs.screen === undefined ? (
-        <Tooltip label={runsLabel} command={APP_COMMAND.TOGGLE_SIDE_PANEL}>
+        <Tooltip label={runsLabel} command={APP_COMMAND.TOGGLE_SIDE_PANEL} fixedCopy>
           <IconButton
             icon={<SidePanelIcon />}
             label={runsLabel}
@@ -1081,7 +1081,7 @@ function EditorToolbar({
           />
         </Tooltip>
       ) : (
-        <Tooltip label={RUNS_LABEL}>
+        <Tooltip label={RUNS_LABEL} fixedCopy>
           <IconButton
             icon={<HistoryIcon />}
             label={RUNS_LABEL}

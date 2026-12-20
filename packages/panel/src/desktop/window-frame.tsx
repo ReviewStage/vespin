@@ -139,7 +139,7 @@ export const WorkspaceColumn = memo(function WorkspaceColumn({
             );
           })}
         </TileColumnList>
-        <Tooltip label={WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE}>
+        <Tooltip label={WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE} fixedCopy>
           <TileColumnAction
             label={WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE}
             icon={<PlusIcon />}

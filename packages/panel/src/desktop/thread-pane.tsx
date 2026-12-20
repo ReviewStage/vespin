@@ -33,7 +33,7 @@ function ExpandToggle({ expand }: { expand: ThreadPaneExpand }): React.JSX.Eleme
   const label = expand.expanded ? THREAD_PANE_WORDS.COLLAPSE : THREAD_PANE_WORDS.EXPAND;
 
   return (
-    <Tooltip label={label}>
+    <Tooltip label={label} fixedCopy>
       <IconButton
         icon={expand.expanded ? <CollapseIcon /> : <ExpandIcon />}
         label={label}
@@ -90,7 +90,7 @@ export function ThreadPane({
         end={
           <>
             {expand === undefined ? undefined : <ExpandToggle expand={expand} />}
-            <Tooltip label={THREAD_PANE_WORDS.CLOSE} command={APP_COMMAND.CLOSE_THREAD}>
+            <Tooltip label={THREAD_PANE_WORDS.CLOSE} command={APP_COMMAND.CLOSE_THREAD} fixedCopy>
               <IconButton
                 icon={<GLYPH.CLOSE />}
                 label={THREAD_PANE_WORDS.CLOSE}

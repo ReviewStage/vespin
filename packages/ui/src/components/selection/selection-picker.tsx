@@ -61,7 +61,7 @@ export function SelectionPicker({
         mixed={any && count < total}
         onChange={() => (any ? none() : onAll())}
       />
-      <Tooltip label={SELECTION_WORDS.SELECT}>
+      <Tooltip label={SELECTION_WORDS.SELECT} fixedCopy>
         <IconButton
           size={BUTTON_SIZE.COMPACT}
           icon={<ChevronDownIcon />}

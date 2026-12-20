@@ -2418,7 +2418,7 @@ function ManagerThreadCard({
       fold={head.fold}
       actions={
         pinned === undefined ? undefined : (
-          <Tooltip label={CHAT_PINS_TAB_WORDS.UNPIN}>
+          <Tooltip label={CHAT_PINS_TAB_WORDS.UNPIN} fixedCopy>
             <IconButton
               icon={<GLYPH.UNPIN />}
               label={CHAT_PINS_TAB_WORDS.UNPIN}

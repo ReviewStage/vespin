@@ -143,7 +143,7 @@ function TaskHeadPath({ path }: { path: string }): React.JSX.Element {
 
 function TaskHeadNewAgent({ start }: { start: MenuAction }): React.JSX.Element {
   return (
-    <Tooltip label={start.detail ?? start.label}>
+    <Tooltip label={start.detail ?? start.label} fixedCopy>
       <IconButton
         icon={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
         label={start.label}

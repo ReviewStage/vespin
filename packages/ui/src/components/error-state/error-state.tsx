@@ -168,7 +168,7 @@ export function ErrorState(
           </Button>
         )}
         {onDismiss === undefined ? null : (
-          <Tooltip label={WORDS.DISMISS}>
+          <Tooltip label={WORDS.DISMISS} fixedCopy>
             <IconButton icon={<CloseIcon />} label={WORDS.DISMISS} onClick={onDismiss} />
           </Tooltip>
         )}

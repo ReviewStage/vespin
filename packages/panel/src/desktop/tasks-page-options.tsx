@@ -534,7 +534,7 @@ export function TasksFilterButton({
     <>
       {asked === undefined ? (
         <CornerDot shown={filtered}>
-          <Tooltip label={FILTER}>
+          <Tooltip label={FILTER} fixedCopy>
             <IconButton
               icon={<ListFilterIcon />}
               label={FILTER}

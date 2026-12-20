@@ -274,7 +274,7 @@ function HistoryButton({
         if (menu.open === undefined) openList();
       }}
     >
-      <Tooltip label={label} command={command}>
+      <Tooltip label={label} command={command} fixedCopy>
         <IconButton
           ref={button}
           icon={icon}

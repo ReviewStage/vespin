@@ -56,7 +56,7 @@ function TurnIntoPress({ turnInto }: { turnInto: FormatToolbarTurnInto }): React
 
   return (
     <>
-      <Tooltip label={FORMAT_TOOLBAR_WORDS.TURN_INTO}>
+      <Tooltip label={FORMAT_TOOLBAR_WORDS.TURN_INTO} fixedCopy>
         <Button
           roving
           keepFocus
@@ -107,6 +107,7 @@ function pressGroups(props: {
               <Tooltip
                 label={FORMAT_TOOLBAR_WORDS.COMMENT}
                 command={APP_COMMAND.COMMENT_ON_SELECTION}
+                fixedCopy
               >
                 <Button roving keepFocus icon={<CommentAddIcon />} onClick={onComment}>
                   {FORMAT_TOOLBAR_WORDS.COMMENT}
@@ -121,7 +122,7 @@ function pressGroups(props: {
       (mark): Press => ({
         key: mark,
         draw: () => (
-          <Tooltip label={WRITING_SHORTCUTS[mark].label} chord={markChord(mark)}>
+          <Tooltip label={WRITING_SHORTCUTS[mark].label} chord={markChord(mark)} fixedCopy>
             <IconButton
               roving
               keepFocus

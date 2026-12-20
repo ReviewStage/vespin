@@ -2293,7 +2293,7 @@ export const SidePanelToggle = memo(function SidePanelToggle({
   return (
     <>
       <div ref={setFullScreenRoom} className="contents" />
-      <Tooltip label={label} command={APP_COMMAND.TOGGLE_SIDE_PANEL}>
+      <Tooltip label={label} command={APP_COMMAND.TOGGLE_SIDE_PANEL} fixedCopy>
         <IconButton
           icon={closes || (open && inStrip) ? <CloseIcon /> : <SidePanelIcon />}
           label={label}
@@ -2317,7 +2317,7 @@ function FullScreenToggle({
   useAppCommand(APP_COMMAND.TOGGLE_FULL_SCREEN, onToggle);
 
   return (
-    <Tooltip label={label} command={APP_COMMAND.TOGGLE_FULL_SCREEN}>
+    <Tooltip label={label} command={APP_COMMAND.TOGGLE_FULL_SCREEN} fixedCopy>
       <IconButton
         icon={fullScreen ? <CollapseIcon /> : <ExpandIcon />}
         label={label}
@@ -2721,7 +2721,7 @@ function SidePanelBody({
       switched={switched}
       close={
         !single || listing || tab === undefined ? undefined : (
-          <Tooltip label="Close" command={APP_COMMAND.CLOSE_TAB}>
+          <Tooltip label="Close" command={APP_COMMAND.CLOSE_TAB} fixedCopy>
             <IconButton
               icon={<CloseIcon />}
               label="Close"

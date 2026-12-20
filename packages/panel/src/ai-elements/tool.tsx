@@ -181,7 +181,7 @@ export function ToolSummary({
   const { open } = useDisclosureState();
 
   return (
-    <Tooltip label={open ? FOLD_HINT.HIDE : FOLD_HINT.SHOW}>
+    <Tooltip label={open ? FOLD_HINT.HIDE : FOLD_HINT.SHOW} fixedCopy>
       <LineSummary {...marks}>{children}</LineSummary>
     </Tooltip>
   );
