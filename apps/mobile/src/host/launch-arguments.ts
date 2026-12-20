@@ -13,6 +13,7 @@ const LAUNCH_ARGUMENT = {
   MACHINE_ASK: "machineAsk",
   SETUP_OWED: "setupOwed",
   INBOX_VIEW: "inboxView",
+  INBOX_STORED: "inboxStored",
   UNSENT_SENDS: "unsentSends",
   DUE_REMINDER: "dueReminder",
   LAND_THREADS: "landThreads",
@@ -185,6 +186,10 @@ export function launchInboxPriority(): boolean {
     launchFixtureProfile() !== undefined &&
     LAUNCH[LAUNCH_ARGUMENT.INBOX_VIEW] === PRIORITY_INBOX_VIEW
   );
+}
+
+export function launchInboxStored(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.INBOX_STORED);
 }
 
 export function launchUnsentSends(): boolean {

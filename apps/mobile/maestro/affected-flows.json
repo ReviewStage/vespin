@@ -487,6 +487,7 @@
         "transcript-open",
         "transcript-switch",
         "manager-chat-gap",
+        "manager-chat-stored",
         "manager-thread-apart",
         "link-same-route"
       ]
@@ -776,7 +777,12 @@
     },
     {
       "paths": ["apps/mobile/src/host/fixture-host.ts"],
-      "flows": ["home-first-read", "lists-new-above", "manager-chat-new-below"]
+      "flows": [
+        "home-first-read",
+        "lists-new-above",
+        "manager-chat-new-below",
+        "manager-chat-stored"
+      ]
     },
     {
       "paths": [

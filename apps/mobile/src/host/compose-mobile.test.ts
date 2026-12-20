@@ -2,6 +2,8 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { AUTH_SESSION_END } from "@repo/credentials";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -38,7 +40,10 @@ const standingHost = (
   stateRoot: string,
   fixture: RunProfile | undefined,
   device: DeviceSeams = testDevice,
-  switches: Pick<MobileHostOptions, "fixtureEmptyTasks" | "fixtureNoChiefOfStaff"> = {},
+  switches: Pick<
+    MobileHostOptions,
+    "fixtureEmptyTasks" | "fixtureNoChiefOfStaff" | "fixtureInboxStored"
+  > = {},
 ) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
@@ -96,6 +101,47 @@ it.effect(
         );
 
         expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+      }),
+    ),
+);
+
+it.effect(
+  "lays the Inbox fixture's threads and their messages into the stored Inbox under the stored switch, reading none from app state",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+
+        const { bridge, inboxRows } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
+          fixtureInboxStored: true,
+        });
+
+        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) => state.version),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        const state = yield* Effect.promise(() => bridge.requestAppState());
+
+        expect(state[LIVE_READ.INBOX_ITEMS]).toEqual({
+          rows: { [INBOX_SCOPE_KIND.TASK]: {} },
+          stored: true,
+        });
+
+        const asked = inboxRows
+          .standing()
+          ?.collection.toArray.find(
+            (row) => row.title === "Ship invites without the audit log line?",
+          );
+
+        expect(asked?.taskId).toBeNull();
+
+        const options = inboxRows
+          .messages()
+          ?.toArray.filter((message) => message.threadId === asked?.id)
+          .flatMap((message) => message.ask?.options?.map((option) => option.label) ?? []);
+
+        expect(options).toEqual(["Ship without it", "Hold for the audit log"]);
       }),
     ),
 );

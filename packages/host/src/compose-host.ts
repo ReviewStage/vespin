@@ -119,6 +119,7 @@ import {
 } from "./effect/seams.js";
 import { FirstDrawn } from "./first-drawn.js";
 import { firstOpenedWarmed } from "./first-opened.js";
+import { fixtureInboxStore } from "./fixture-inbox-stored.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import {
@@ -1387,6 +1388,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
       inboxRows: inboxRowsSource(pool, keptWords),
+      ...(kernel.runMode.requiresAccount
+        ? undefined
+        : { fixtureInbox: fixtureInboxStore(pool, keptWords) }),
       armed: Effect.gen(function* () {
         if (account.capabilitiesActive()) yield* openCapabilities;
         yield* Effect.forkScoped(account.session.refreshOnce());
