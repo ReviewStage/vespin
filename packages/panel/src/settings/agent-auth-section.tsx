@@ -24,7 +24,6 @@ import {
   plansOf,
   signInFix,
   planStanding as standing,
-  stopAtLabel,
   tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
@@ -38,7 +37,6 @@ import {
   KEY_REJECTION_STAGE,
   type KeyRejectionStage,
   type PastedKeyKind,
-  PLAN_STOP_AT,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
@@ -101,7 +99,6 @@ import {
   SettingsRowUsage,
   SettingsSection,
   SettingsSectionsSkeleton,
-  STATUS_TONE,
   Stack,
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_TYPE,
@@ -119,7 +116,7 @@ import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Option, Struct } from "effect";
+import { Option } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
@@ -133,13 +130,14 @@ import { type PlanUsageMeters, planUsageMeters } from "../plan-usage.js";
 import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
-import { type ToastNotice, useToast, useWorkingToast } from "../toast.js";
+import { useWorkingToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
+import { useStopAt } from "./plan-stop-at.js";
 import { usageRefreshAnswered, usageRefreshFailed } from "./usage-refresh-outcome.js";
 
 const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
@@ -1104,66 +1102,6 @@ function PlanSteps({
   }
 }
 
-function stopAtFailed(cause: unknown): ToastNotice {
-  return {
-    words: WORDS.STOP_AT_FAILED,
-    replayUnmasked: true,
-    tone: STATUS_TONE.DANGER,
-    failure: { surface: FAILURE_SURFACE.ACT, act: ACT_KIND.SUBSCRIPTION_STOP_AT, cause },
-  };
-}
-
-interface StopAt {
-  readonly shown: SubscriptionKeySummary;
-  readonly entry: MenuEntry;
-}
-
-function useStopAt(plan: SubscriptionKeySummary): StopAt {
-  const stopping = useMutation(actMutation(ACT_KIND.SUBSCRIPTION_STOP_AT));
-  const toast = useToast();
-  const sent = stopping.isPending ? stopping.variables.stopAtPercent : undefined;
-
-  const shown: SubscriptionKeySummary =
-    sent === undefined
-      ? plan
-      : sent === null
-        ? Struct.omit(plan, ["stopAtPercent"])
-        : { ...plan, stopAtPercent: sent };
-
-  const stopAt = (stopAtPercent: number | null) => {
-    void stopping.mutateAsync({ subscriptionId: plan.id, stopAtPercent }).then(
-      (answer) => {
-        if ("failure" in answer) toast(stopAtFailed(answer));
-      },
-      (cause: unknown) => toast(stopAtFailed(cause)),
-    );
-  };
-
-  const percents = [...new Set([...PLAN_STOP_AT.CHOICES, shown.stopAtPercent ?? []].flat())];
-
-  const entry = {
-    label: WORDS.STOP_AT,
-    items: [
-      {
-        label: WORDS.STOP_AT_LIMIT,
-        checked: shown.stopAtPercent === undefined,
-        disabled: stopping.isPending,
-        onSelect: () => stopAt(null),
-      },
-      ...percents
-        .toSorted((a, b) => b - a)
-        .map((percent) => ({
-          label: stopAtLabel(percent),
-          checked: shown.stopAtPercent === percent,
-          disabled: stopping.isPending,
-          onSelect: () => stopAt(percent),
-        })),
-    ],
-  };
-
-  return { shown, entry };
-}
-
 function renameIn(rename: InlineRename, onClose: () => void): void {
   onClose();
   rename.begin();
@@ -1316,6 +1254,7 @@ function PlanRow({
       </SettingsRow>
       <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT[provider]} />
       {offer?.dialog}
+      {acts.stops ? stop.dialog : null}
     </>
   );
 }

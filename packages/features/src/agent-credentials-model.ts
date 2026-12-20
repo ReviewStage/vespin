@@ -12,6 +12,7 @@ import {
   type PastedKeyKind,
   type PastedKeyRejection,
   PLAN_NAME,
+  PLAN_STOP_AT,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -141,7 +142,15 @@ export const CREDENTIAL_WORDS = {
   SIGN_IN_AGAIN: "Sign in again",
   MANAGE_USAGE: "Manage usage in ChatGPT",
   STOP_AT: "Stop at",
-  STOP_AT_LIMIT: "Its limit",
+  STOP_AT_CUSTOM: "Custom…",
+  STOP_AT_REMOVE: "Remove cap",
+  STOP_AT_TITLE: "Stop this plan at",
+  STOP_AT_SUBTITLE:
+    "Agents move on to your next plan once its 5-hour or weekly usage reaches this percent.",
+  STOP_AT_FIELD: "Percent of usage",
+  STOP_AT_INVALID: "Enter a whole number from 1 to 100.",
+  SAVE: "Save",
+  SAVING: "Saving",
   STOPS_AT: "Stops at",
   STOPPED_AT: "Stopped at",
   STOP_AT_FAILED: "Couldn't change where this plan stops. Try again.",
@@ -320,6 +329,17 @@ export function signInFix(plan: SubscriptionKeySummary): string {
 
 export function stopAtLabel(percent: number): string {
   return `${String(percent)}%`;
+}
+
+export function stopAtTyped(typed: string): number | undefined {
+  const trimmed = typed.trim().replace(/%$/u, "").trim();
+
+  if (!/^\d+$/u.test(trimmed)) return undefined;
+  const percent = Number(trimmed);
+
+  return percent >= PLAN_STOP_AT.MIN_PERCENT && percent <= PLAN_STOP_AT.MAX_PERCENT
+    ? percent
+    : undefined;
 }
 
 export function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
