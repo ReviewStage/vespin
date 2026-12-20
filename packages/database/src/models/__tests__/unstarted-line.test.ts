@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -44,7 +43,9 @@ const failUnstarted = ({ userId, conversationId }: Greeted) =>
       })
       .returning({ id: turns.id });
 
-    return turn?.id ?? assert.fail("the turn was not written");
+    expect(turn).toBeDefined();
+
+    return turn?.id ?? "";
   });
 
 const writeLine = (greeted: Greeted, awaitsTurnId: string, fromMember = false) =>
@@ -107,9 +108,14 @@ const stateOf = ({ conversationId, agentId }: Greeted) =>
       .from(runnerLine)
       .where(eq(runnerLine.agentId, agentId));
 
+    expect(line).toBeDefined();
+    expect(conversation).toBeDefined();
+
     return {
-      line: line ?? assert.fail("the line is gone"),
-      conversation: conversation ?? assert.fail("the conversation is gone"),
+      withdrawnAt: line?.withdrawnAt,
+      awaitsTurnId: line?.awaitsTurnId,
+      journal: conversation?.journal,
+      rewound: conversation?.rewound,
       queued: queued.length,
     };
   });
@@ -122,12 +128,12 @@ it.layer(getTestDB())("a Manager's line whose turn never started", (it) => {
         const greeted = yield* lostGreeting;
         const before = yield* stateOf(greeted);
 
-        assert.equal(yield* freed(greeted), true);
+        expect(yield* freed(greeted)).toBe(true);
         const after = yield* stateOf(greeted);
-        assert.notEqual(after.line.withdrawnAt, null);
-        assert.equal(after.line.awaitsTurnId, null);
-        assert.equal(after.conversation.rewound, before.conversation.journal + 1);
-        assert.equal(after.queued, 0);
+        expect(after.withdrawnAt).not.toBeNull();
+        expect(after.awaitsTurnId).toBeNull();
+        expect(after.rewound).toBe((before.journal ?? 0) + 1);
+        expect(after.queued).toBe(0);
       }),
   );
 
@@ -136,8 +142,8 @@ it.layer(getTestDB())("a Manager's line whose turn never started", (it) => {
       const greeted = yield* openManager;
       yield* writeLine(greeted, randomUUID());
 
-      assert.equal(yield* freed(greeted), false);
-      assert.equal((yield* stateOf(greeted)).line.withdrawnAt, null);
+      expect(yield* freed(greeted)).toBe(false);
+      expect((yield* stateOf(greeted)).withdrawnAt).toBeNull();
     }),
   );
 
@@ -148,7 +154,7 @@ it.layer(getTestDB())("a Manager's line whose turn never started", (it) => {
       yield* writeLine(greeted, turnId, true);
 
       yield* freed(greeted);
-      assert.equal((yield* stateOf(greeted)).line.withdrawnAt, null);
+      expect((yield* stateOf(greeted)).withdrawnAt).toBeNull();
     }),
   );
 
@@ -157,10 +163,10 @@ it.layer(getTestDB())("a Manager's line whose turn never started", (it) => {
       const greeted = yield* lostGreeting;
       const stranger = yield* openAccount;
 
-      assert.equal(yield* freed(greeted, stranger), false);
+      expect(yield* freed(greeted, stranger)).toBe(false);
       const state = yield* stateOf(greeted);
-      assert.equal(state.line.withdrawnAt, null);
-      assert.equal(state.queued, 1);
+      expect(state.withdrawnAt).toBeNull();
+      expect(state.queued).toBe(1);
     }),
   );
 });
