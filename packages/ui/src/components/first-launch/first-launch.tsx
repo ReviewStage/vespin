@@ -23,9 +23,15 @@ const LEAVE_ANIMATIONS: readonly string[] = Object.values(LEAVE_ANIMATION);
 const SKIP_WORDS = "Skip";
 
 const MOTE_COUNT: Readonly<Record<FirstLaunchLook, number>> = {
-  [FIRST_LAUNCH_LOOK.BEAM]: 160,
-  [FIRST_LAUNCH_LOOK.BLOOM]: 110,
-  [FIRST_LAUNCH_LOOK.RISE]: 120,
+  [FIRST_LAUNCH_LOOK.BEAM]: 120,
+  [FIRST_LAUNCH_LOOK.BLOOM]: 90,
+  [FIRST_LAUNCH_LOOK.RISE]: 100,
+};
+
+const TRAVEL_UNIT: Readonly<Record<FirstLaunchLook, { across: string; down: string }>> = {
+  [FIRST_LAUNCH_LOOK.BEAM]: { across: "vw", down: "vh" },
+  [FIRST_LAUNCH_LOOK.BLOOM]: { across: "vmin", down: "vmin" },
+  [FIRST_LAUNCH_LOOK.RISE]: { across: "vw", down: "vh" },
 };
 
 interface Mote {
@@ -75,16 +81,16 @@ function beamMote(random: () => number): Mote {
 
 function bloomMote(random: () => number): Mote {
   const angle = random() * Math.PI * 2;
-  const reach = between(random, 12, 46);
+  const reach = between(random, 30, 38);
 
   return {
     x: 50 + Math.cos(angle) * between(random, 2, 6),
     y: 50 + Math.sin(angle) * between(random, 2, 6),
     dx: Math.cos(angle) * reach,
-    dy: Math.sin(angle) * reach * 0.75,
+    dy: Math.sin(angle) * reach,
     size: between(random, 0.8, 2.8),
-    delay: between(random, 0.45, 0.9),
-    life: between(random, 1.2, 1.9),
+    delay: between(random, 0.45, 0.55),
+    life: between(random, 1.2, 1.7),
     glow: between(random, 0.55, 1),
     hot: random() < 0.3,
   };
@@ -131,6 +137,11 @@ export function FirstLaunch({ look, profile, onDone }: FirstLaunchProps): React.
   const motes = useMemo(() => motesOf(look), [look]);
   const root = useRef<HTMLDivElement>(null);
   const sound = useRef<FirstLaunchSound | undefined>(undefined);
+  const leaving = useRef(false);
+
+  const skip = () => {
+    if (!leaving.current) setSkipped(true);
+  };
 
   useEffect(() => {
     const element = root.current;
@@ -158,10 +169,13 @@ export function FirstLaunch({ look, profile, onDone }: FirstLaunchProps): React.
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      setSkipped(true);
+
+      if (!leaving.current) setSkipped(true);
     };
 
-    const skipOnPress = () => setSkipped(true);
+    const skipOnPress = () => {
+      if (!leaving.current) setSkipped(true);
+    };
 
     window.addEventListener("keydown", skipOnEscape, true);
     window.addEventListener("pointerdown", skipOnPress, true);
@@ -171,6 +185,12 @@ export function FirstLaunch({ look, profile, onDone }: FirstLaunchProps): React.
       window.removeEventListener("pointerdown", skipOnPress, true);
     };
   }, []);
+
+  const leaves = (event: AnimationEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+
+    if (event.animationName === LEAVE_ANIMATION.ENDED) leaving.current = true;
+  };
 
   const left = (event: AnimationEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -186,6 +206,7 @@ export function FirstLaunch({ look, profile, onDone }: FirstLaunchProps): React.
       data-look={look}
       data-still={still || undefined}
       data-skipped={skipped || undefined}
+      onAnimationStart={leaves}
       onAnimationEnd={left}
     >
       <div className="ui-first-launch-light" aria-hidden="true" />
@@ -198,8 +219,8 @@ export function FirstLaunch({ look, profile, onDone }: FirstLaunchProps): React.
             style={cssCustomProperties({
               "--mote-x": `${mote.x}%`,
               "--mote-y": `${mote.y}%`,
-              "--mote-dx": `${mote.dx}vw`,
-              "--mote-dy": `${mote.dy}vh`,
+              "--mote-dx": `${mote.dx}${TRAVEL_UNIT[look].across}`,
+              "--mote-dy": `${mote.dy}${TRAVEL_UNIT[look].down}`,
               "--mote-size": mote.size,
               "--mote-delay": mote.delay,
               "--mote-life": mote.life,
@@ -218,7 +239,7 @@ export function FirstLaunch({ look, profile, onDone }: FirstLaunchProps): React.
         </div>
       </div>
       <div className="ui-first-launch-skip">
-        <Button variant={BUTTON_VARIANT.QUIET} onClick={() => setSkipped(true)}>
+        <Button variant={BUTTON_VARIANT.QUIET} onClick={skip}>
           {SKIP_WORDS}
         </Button>
       </div>

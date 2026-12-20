@@ -2,7 +2,7 @@ import { FIRST_LAUNCH_LOOK, type FirstLaunchLook } from "./first-launch-look.js"
 
 const SILENCE = 0.0001;
 
-const MASTER_LEVEL = 0.9;
+const MASTER_LEVEL = 0.7;
 
 const HALL_SECONDS = 2.4;
 
@@ -223,6 +223,7 @@ const SCORES: Readonly<Record<FirstLaunchLook, (score: Score) => void>> = {
     bell(score, 0.6 * beat, 587.3, 2, 0.09);
     bell(score, 0.68 * beat, 880, 1.9, 0.07);
     bell(score, 0.76 * beat, 1174.7, 1.7, 0.05);
+    bell(score, 1.45 * beat, 1760, 1.2, 0.025);
     glints(score, 16, 0.2, 2.2, D_PENTATONIC_HIGH, 0.03);
   },
   [FIRST_LAUNCH_LOOK.BLOOM]: (score) => {
@@ -236,22 +237,22 @@ const SCORES: Readonly<Record<FirstLaunchLook, (score: Score) => void>> = {
       filterTo: 4200,
       cut: true,
     });
-    thump(score, 0.45 * beat, 0.3);
-    bell(score, 0.45 * beat, 440, 2.2, 0.08);
-    bell(score, 0.45 * beat, 554.4, 2.1, 0.06);
-    bell(score, 0.45 * beat, 659.3, 2, 0.06);
-    bell(score, 0.5 * beat, 880, 1.8, 0.05);
+    thump(score, 0.45 * beat, 0.12);
+    bell(score, 0.45 * beat, 440, 2.2, 0.04);
+    bell(score, 0.45 * beat, 554.4, 2.1, 0.03);
+    bell(score, 0.45 * beat, 659.3, 2, 0.03);
+    bell(score, 0.5 * beat, 880, 1.8, 0.025);
     pad(score, {
       when: 0.45 * beat,
       length: 2.3 * beat,
       hz: [110, 164.8],
-      gain: 0.1,
+      gain: 0.07,
       rise: 0.3 * beat,
       filterFrom: 300,
       filterTo: 900,
       wave: "sine",
     });
-    glints(score, 22, 0.5, 1.2, A_PENTATONIC_HIGH, 0.03);
+    glints(score, 22, 0.45, 0.9, A_PENTATONIC_HIGH, 0.025);
   },
   [FIRST_LAUNCH_LOOK.RISE]: (score) => {
     const { beat, random } = score;
@@ -260,7 +261,7 @@ const SCORES: Readonly<Record<FirstLaunchLook, (score: Score) => void>> = {
       length: 2.8 * beat,
       hz: [196, 293.7, 392],
       gain: 0.11,
-      rise: 1.3 * beat,
+      rise: 1.1 * beat,
       filterFrom: 160,
       filterTo: 2000,
       wave: "sawtooth",
@@ -279,9 +280,9 @@ const SCORES: Readonly<Record<FirstLaunchLook, (score: Score) => void>> = {
       tick(score, (0.1 + 1.7 * random()) * beat, 2500 + 3500 * random(), 0.05 + 0.06 * random());
     }
 
-    bell(score, 1.45 * beat, 783.99, 1.6, 0.1);
-    bell(score, 1.5 * beat, 1568, 1.3, 0.06);
-    bell(score, 1.55 * beat, 2349.3, 1, 0.03);
+    bell(score, 1.1 * beat, 783.99, 1.6, 0.1);
+    bell(score, 1.15 * beat, 1568, 1.3, 0.06);
+    bell(score, 1.2 * beat, 2349.3, 1, 0.03);
   },
 };
 
