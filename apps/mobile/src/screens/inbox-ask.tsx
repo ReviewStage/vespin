@@ -17,7 +17,6 @@ import {
 import { waitingOnWords } from "@repo/features/inbox-feed-model";
 import {
   ANSWER_TONE,
-  decideButtons,
   INBOX_MEDIA,
   INBOX_READ_MARK,
   type InboxKnownAsk,
@@ -85,7 +84,6 @@ import {
   composerHead,
   DICTATION_PHASE,
   DockChips,
-  decideActs,
   GLYPH,
   HeadedAsk,
   HeldAsk,
@@ -330,7 +328,7 @@ function AskControls({
 
     const picks = sends ? [] : draft.choices;
 
-    const rows = (
+    return (
       <ChoiceList
         choices={ask.options.map((option) =>
           "source" in doors
@@ -356,10 +354,6 @@ function AskControls({
         }
       />
     );
-
-    if (inPlace !== undefined || !decideButtons(ask)) return rows;
-
-    return <AskActs rows={rows} acts={decideActs(ask, picks, pick)} />;
   }
 
   if (ask.type === INBOX_ASK.DO) {

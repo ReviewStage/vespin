@@ -14,12 +14,7 @@ import {
   type InboxDraft,
   picksNone,
 } from "@repo/features/inbox-draft";
-import {
-  decideButtons,
-  type InboxDecideAsk,
-  type InboxDoAsk,
-  type InboxKnownAsk,
-} from "@repo/features/inbox-list-model";
+import type { InboxDoAsk, InboxKnownAsk } from "@repo/features/inbox-list-model";
 import { stepParts } from "@repo/features/inbox-step-parts";
 import {
   INBOX_ASK,
@@ -47,8 +42,6 @@ import {
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
-  type AskAct,
-  AskActs,
   type AskStep,
   StepList,
 } from "./ask-card.js";
@@ -176,26 +169,6 @@ function doSteps(ask: InboxDoAsk, title: string): readonly AskStep[] {
   return ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf);
 }
 
-export function decideActs(
-  ask: Pick<InboxDecideAsk, "options"> & Parameters<typeof recommendedLabels>[0],
-  picks: readonly string[],
-  pick?: ((labels: readonly string[]) => void) | undefined,
-): readonly AskAct[] {
-  const recommended = recommendedLabels(ask);
-
-  return ask.options.map((option, at) => {
-    const picked = picks.includes(option.label);
-
-    return {
-      label: option.label,
-      symbol: at === 0 ? GLYPH.CHECK : GLYPH.UNDO,
-      pressed: picked,
-      recommended: recommended.includes(option.label),
-      onPress: pick === undefined ? undefined : () => pick(picked ? [] : [option.label]),
-    };
-  });
-}
-
 const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
 
 function FoldedAskCard({
@@ -256,7 +229,7 @@ function SettledAskBody({
   const linked = { repository: links.repository, onOpenLink: links.openLink };
 
   if (ask.type === INBOX_ASK.DECIDE) {
-    const rows = (
+    return (
       <ChoiceList
         choices={ask.options.map((option) =>
           doors === undefined
@@ -272,12 +245,6 @@ function SettledAskBody({
         }
         {...linked}
       />
-    );
-
-    return look === CHOICE_LIST_LOOK.ROWS && decideButtons(ask) ? (
-      <AskActs rows={rows} acts={decideActs(ask, draft.choices)} />
-    ) : (
-      rows
     );
   }
 
