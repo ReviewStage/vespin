@@ -31,6 +31,8 @@
           "apps/mobile/src/sidebar-",
           "apps/mobile/src/split-",
           "apps/mobile/src/stack-column-bar.tsx",
+          "apps/mobile/src/app/(app)/settings/_layout.tsx",
+          "packages/ui-native/src/sheet-fit.tsx",
           "packages/ui-native/src/split-view.tsx",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"
