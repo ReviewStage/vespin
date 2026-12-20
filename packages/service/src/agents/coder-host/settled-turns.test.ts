@@ -34,7 +34,6 @@ const failedTurnOfAwayMember = Effect.gen(function* () {
   const db = yield* Database;
   const member = `user-${randomUUID()}`;
   yield* db.insert(user).values({ id: member, name: "Test User", email: `${member}@app.test` });
-  yield* connectAgentApiKeys(member);
 
   const phone = {
     token: randomUUID().replaceAll("-", "").repeat(2),
@@ -44,6 +43,7 @@ const failedTurnOfAwayMember = Effect.gen(function* () {
   yield* registerPushDevice(member, { ...phone, bundleId: "dev.vespin.ios" });
   yield* setPushDeviceNotify(member, phone, PUSH_NOTIFY.AWAY);
   const organizationId = yield* openWorkspace(member);
+  yield* connectAgentApiKeys(member);
   const task = yield* createTask(member, { organizationId });
 
   const created = yield* createAgent(member, {

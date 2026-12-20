@@ -156,7 +156,14 @@ const askUsage = /* @__PURE__ */ Effect.fnUntraced(function* (
   ring: KeyRing,
   row: ProviderKeyRow,
 ) {
-  const access = yield* refreshChatGptAccess(userId, ring, undefined, row.id, true);
+  const access = yield* refreshChatGptAccess(
+    userId,
+    row.organizationId,
+    ring,
+    undefined,
+    row.id,
+    true,
+  );
 
   if (access.outcome !== CHATGPT_ACCESS.READY) return Option.none<PlanUsageRead>();
   const usage = yield* askPlan(CHATGPT_USAGE_URL, access, UsageAnswerSchema);
@@ -212,8 +219,12 @@ const askAndKeep = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
-const askDue = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, ring: KeyRing) {
-  const rows = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+const askDue = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspaceId: string,
+  ring: KeyRing,
+) {
+  const rows = yield* listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
   const now = yield* DateTime.nowAsDate;
   const since = new Date(now.getTime() - Duration.toMillis(FRESH_FOR));
   yield* Effect.forEach(
@@ -227,8 +238,8 @@ const askDue = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, ring
   );
 });
 
-export function readChatGptUsage(userId: string, ring: KeyRing) {
-  return Effect.ignore(Effect.tapError(askDue(userId, ring), logStoreFailure));
+export function readChatGptUsage(userId: string, workspaceId: string, ring: KeyRing) {
+  return Effect.ignore(Effect.tapError(askDue(userId, workspaceId, ring), logStoreFailure));
 }
 
 export function rereadPlanUsage(userId: string, ring: KeyRing, row: ProviderKeyRow) {

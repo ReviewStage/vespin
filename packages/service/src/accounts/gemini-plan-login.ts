@@ -97,6 +97,7 @@ export interface GeminiPlanPoll {
   readonly outcome: GeminiPlanLoginOutcome;
   readonly loginUrl?: string;
   readonly connectedNow: boolean;
+  readonly workspaceId?: string;
 }
 
 const planLoginRejected = (
@@ -260,6 +261,7 @@ const loginProvisioned = (
 
 export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   fromBase: AgentBaseSeam,
   landing: GeminiPlanLanding = {},
 ) {
@@ -280,7 +282,16 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
   const sandboxName = sandboxNameOf(owner.loginId);
   const now = yield* DateTime.nowAsDate;
   const expiresAt = new Date(now.getTime() + Duration.toMillis(LOGIN_LIFETIME));
-  const dropped = yield* beginGeminiPlanLogin(owner, sandboxName, landing, expiresAt, now);
+
+  const dropped = yield* beginGeminiPlanLogin(
+    owner,
+    workspaceId,
+    sandboxName,
+    landing,
+    expiresAt,
+    now,
+  );
+
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
   yield* afterResponse(
     "A Google AI plan login's sandbox",
@@ -314,6 +325,7 @@ const signInKept = (
 
     yield* saveProviderKey(
       owner.userId,
+      landing.organizationId,
       PROVIDER_KEY_PROVIDER.GOOGLE,
       PROVIDER_KEY_KIND.GEMINI_PLAN,
       sealed,
@@ -338,7 +350,12 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
     owner,
     Effect.fnUntraced(function* (locked) {
       const answer = (outcome: GeminiPlanLoginOutcome, more?: Partial<GeminiPlanPoll>) =>
-        ({ outcome, connectedNow: false, ...more }) satisfies GeminiPlanPoll;
+        ({
+          outcome,
+          connectedNow: false,
+          ...(Option.isSome(locked) && { workspaceId: locked.value.organizationId }),
+          ...more,
+        }) satisfies GeminiPlanPoll;
 
       if (Option.isNone(locked)) return answer(GEMINI_PLAN_LOGIN.CANCELED);
       const row = locked.value;

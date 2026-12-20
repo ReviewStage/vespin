@@ -5,7 +5,7 @@ import { MODEL_SPEED, type ModelChoice } from "@repo/features/models-wire";
 import type { SettingValue } from "@repo/settings/setting-tiers";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { Effect, Schema } from "effect";
-import { accountModelChoices } from "../agents/coder-host/start.js";
+import { homeModelChoices } from "../agents/coder-host/start.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import type { OfferedModel } from "../providers/model-catalog.js";
 import { writeOwnPreferences } from "./account-preferences.js";
@@ -29,7 +29,7 @@ interface StandingDefault {
 }
 
 function standingDefault(userId: string) {
-  return Effect.map(accountModelChoices(userId), (choices) => ({
+  return Effect.map(homeModelChoices(userId), (choices) => ({
     offered: choices.offered,
     choice: choices.defaultChoice,
   }));

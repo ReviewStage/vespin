@@ -144,14 +144,20 @@ export const updateSlackBot = Effect.fn("web/updateSlackBot")(function* (
   userId: string,
   workspaceId: string,
   update: SlackBotUpdate,
-): Effect.fn.Return<WorkspaceSlackBot, HostedRefusal | SlackBotUpdateUnconfirmed, SlackBotServices> {
+): Effect.fn.Return<
+  WorkspaceSlackBot,
+  HostedRefusal | SlackBotUpdateUnconfirmed,
+  SlackBotServices
+> {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
   const { notifications } = update;
 
   const txid =
     notifications === undefined
       ? Option.none<string>()
-      : Option.some(yield* hostedStoreOrUnavailable(writeSlackNotifications(userId, notifications)));
+      : Option.some(
+          yield* hostedStoreOrUnavailable(writeSlackNotifications(userId, notifications)),
+        );
 
   const answered = yield* workspaceSlackBot(workspace).pipe(
     Effect.mapError(() => new SlackBotUpdateUnconfirmed()),

@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
@@ -86,6 +86,7 @@ const saveOwnKey = (userId: string, key: string) =>
 
     yield* saveProviderKey(
       userId,
+      yield* openWorkspace(userId),
       owner.provider,
       owner.kind,
       sealProviderKey(ring.success, owner, Redacted.make(key)),

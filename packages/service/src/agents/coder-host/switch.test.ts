@@ -17,7 +17,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
@@ -91,11 +91,12 @@ const GOAL_SET = {
   },
 };
 
-const savedKey = (userId: string, provider: ProviderKeyProvider) => {
+const savedKey = (userId: string, workspaceId: string, provider: ProviderKeyProvider) => {
   const owner = { userId, provider, kind: PROVIDER_KEY_KIND.API_KEY };
 
   return saveProviderKey(
     userId,
+    workspaceId,
     provider,
     owner.kind,
     sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-fixture-${randomUUID()}`)),
@@ -127,7 +128,9 @@ const accountWith = (asked: AccountAsked) =>
       }),
     );
 
-    for (const provider of asked.keys) yield* savedKey(userId, provider);
+    const workspaceId = yield* openWorkspace(userId);
+
+    for (const provider of asked.keys) yield* savedKey(userId, workspaceId, provider);
     const deviceId = randomUUID();
 
     if (asked.onMac === true) {

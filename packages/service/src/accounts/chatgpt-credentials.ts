@@ -293,16 +293,24 @@ export function retiredChatGptRow(ring: KeyRing, userId: string, row: ProviderKe
 
 export const dropRetiredChatGptCredentials = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   ring: KeyRing,
 ) {
   return yield* withProviderKeyLocked(
     userId,
+    workspaceId,
     OWNER_KIND.provider,
     OWNER_KIND.kind,
     undefined,
     Effect.fnUntraced(function* (locked) {
       if (Option.isNone(locked) || !retiredChatGptRow(ring, userId, locked.value)) return false;
-      yield* removeProviderKey(userId, OWNER_KIND.provider, OWNER_KIND.kind, locked.value.id);
+      yield* removeProviderKey(
+        userId,
+        workspaceId,
+        OWNER_KIND.provider,
+        OWNER_KIND.kind,
+        locked.value.id,
+      );
 
       return true;
     }),
@@ -557,6 +565,7 @@ function renewedFrom(
 
 export const refreshChatGptAccess = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   ring: KeyRing,
   margin: Duration.Duration = REFRESH_MARGIN,
   subscriptionId?: string,
@@ -564,6 +573,7 @@ export const refreshChatGptAccess = /* @__PURE__ */ Effect.fnUntraced(function* 
 ) {
   const access: ChatGptAccess = yield* withProviderKeyLocked(
     userId,
+    workspaceId,
     OWNER_KIND.provider,
     OWNER_KIND.kind,
     subscriptionId,
@@ -580,7 +590,7 @@ export const refreshChatGptAccess = /* @__PURE__ */ Effect.fnUntraced(function* 
       if (credentials === undefined) return { outcome: CHATGPT_ACCESS.UNREADABLE };
 
       if (credentials === RETIRED) {
-        yield* removeProviderKey(userId, OWNER_KIND.provider, OWNER_KIND.kind, row.id);
+        yield* removeProviderKey(userId, workspaceId, OWNER_KIND.provider, OWNER_KIND.kind, row.id);
 
         return { outcome: CHATGPT_ACCESS.NONE };
       }
@@ -620,6 +630,7 @@ export const refreshChatGptAccess = /* @__PURE__ */ Effect.fnUntraced(function* 
         if (refreshTokenIsDead(status, codes)) {
           yield* setProviderKeyStatus(
             userId,
+            workspaceId,
             OWNER_KIND.provider,
             row.sealedKey,
             PROVIDER_KEY_STATUS.INVALID,
@@ -701,11 +712,13 @@ const revokeSession = (credentials: SealedCredentials) =>
 
 export const removeChatGptCredentials = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   ring: KeyRing,
   subscriptionId?: string,
 ) {
   return yield* withProviderKeyLocked(
     userId,
+    workspaceId,
     OWNER_KIND.provider,
     OWNER_KIND.kind,
     subscriptionId,
@@ -718,7 +731,13 @@ export const removeChatGptCredentials = /* @__PURE__ */ Effect.fnUntraced(functi
           ? false
           : credentials === RETIRED || (yield* revokeSession(credentials));
 
-      yield* removeProviderKey(userId, OWNER_KIND.provider, OWNER_KIND.kind, locked.value.id);
+      yield* removeProviderKey(
+        userId,
+        workspaceId,
+        OWNER_KIND.provider,
+        OWNER_KIND.kind,
+        locked.value.id,
+      );
 
       return confirmed;
     }),

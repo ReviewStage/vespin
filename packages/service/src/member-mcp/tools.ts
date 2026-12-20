@@ -16,6 +16,7 @@ import {
 } from "@repo/database/models/description-comments";
 import { listRevisions, readRevision } from "@repo/database/models/description-revisions";
 import { githubConnection } from "@repo/database/models/github-connection-store";
+import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { listTaskSections } from "@repo/database/models/task-section-store";
@@ -275,7 +276,7 @@ import { instancePublishedCache } from "../agents/coder-host/published.js";
 import { changedAgentQueue } from "../agents/coder-host/queue-change.js";
 import { productionSummaryModel } from "../agents/coder-host/replay-summary.js";
 import { sessionsRouter } from "../agents/coder-host/runtime-sessions.js";
-import { accountModelChoices } from "../agents/coder-host/start.js";
+import { homeModelChoices } from "../agents/coder-host/start.js";
 import { STEER_OUTCOME, steerMemberWords } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import {
@@ -1221,7 +1222,7 @@ const MEMBER_LIST_MODELS_TOOL = memberMcpTool({
         const listed = yield* runListMemberModels(member.userId);
 
         if (listed.status !== ACTION_RESULT_STATUS.ACCEPTED) return listed;
-        const providers = yield* Effect.result(chaptersProvidersFor(member.userId));
+        const providers = yield* Effect.result(homeChaptersProvidersOf(member.userId));
 
         if (Result.isFailure(providers)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
 
@@ -1369,7 +1370,7 @@ const UPDATE_PREFERENCES_TOOL = memberMcpTool({
   run: (agent) =>
     Effect.gen(function* () {
       const member = yield* AdmittedMember;
-      const choices = yield* Effect.result(accountModelChoices(member.userId));
+      const choices = yield* Effect.result(homeModelChoices(member.userId));
 
       if (Result.isFailure(choices)) {
         return agentToolRejected(UPDATE_PREFERENCES_REFUSAL.UNAVAILABLE);
@@ -1416,8 +1417,8 @@ const memberWriteCall = (read: AgentReadCall) =>
       agentSessionsAs,
       writer: MEMBER_WRITER,
       clientKey: randomUUID(),
-      summaryModel: (owner, chosen, effort) =>
-        productionSummaryModel(owner, chosen, effort).pipe(
+      summaryModel: (owner, workspaceId, chosen, effort) =>
+        productionSummaryModel(owner, workspaceId, chosen, effort).pipe(
           Effect.provideService(HostedEnvironment, environment),
         ),
     };
@@ -4259,6 +4260,13 @@ const GeneratePullRequestChaptersInputSchema = Schema.Struct({
   ),
 });
 
+const homeChaptersProvidersOf = (userId: string) =>
+  Effect.flatMap(homeWorkspaceOf(userId), (home) =>
+    home === undefined
+      ? Effect.succeed<readonly ModelProvider[]>([])
+      : chaptersProvidersFor(userId, home),
+  );
+
 function chaptersProviderRefusal(providers: readonly ModelProvider[]): string {
   return providers.length === 0
     ? CHAPTERS_REFUSAL.NO_KEY
@@ -4342,7 +4350,7 @@ const GENERATE_PULL_REQUEST_CHAPTERS_TOOL = memberMcpTool({
   run: ({ provider, ...asked }) =>
     Effect.flatMap(AdmittedMember, (member) =>
       Effect.gen(function* () {
-        const saved = yield* Effect.result(chaptersProvidersFor(member.userId));
+        const saved = yield* Effect.result(homeChaptersProvidersOf(member.userId));
 
         if (Result.isFailure(saved)) return agentToolRejected(CHAPTERS_REFUSAL.UNANSWERED);
 

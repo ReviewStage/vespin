@@ -3,7 +3,7 @@ import { Database } from "@repo/database/core/query";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
-import { openHostedStoreTestDatabase } from "@repo/database/testing";
+import { openHostedStoreTestDatabase, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   type ModelApiProvider,
@@ -34,11 +34,17 @@ const ACCOUNT_KEY = {
   OPENAI: "sk-proj-account-own-key-1111",
 } as const;
 
+interface Account {
+  readonly userId: string;
+  readonly workspaceId: string;
+}
+
 async function accountWithKeys(
   saved: Partial<Record<ProviderKeyProvider, string>>,
   role: string = USER_ROLE.USER,
-) {
+): Promise<Account> {
   const userId = await database.createUser();
+  const workspaceId = await database.run(openWorkspace(userId));
   await database.run(
     Database.use((db) => db.update(user).set({ role }).where(eq(user.id, userId))),
   );
@@ -59,6 +65,7 @@ async function accountWithKeys(
     await database.run(
       saveProviderKey(
         userId,
+        workspaceId,
         providerId,
         PROVIDER_KEY_KIND.API_KEY,
         sealed,
@@ -69,11 +76,11 @@ async function accountWithKeys(
     );
   }
 
-  return userId;
+  return { userId, workspaceId };
 }
 
 async function ownKey(
-  userId: string,
+  { userId, workspaceId }: Account,
   preferred: ModelApiProvider,
   ring: string | null = RING.HELD,
   standIns: Partial<Record<ProviderKeyProvider, string>> = {},
@@ -86,6 +93,7 @@ async function ownKey(
   const own = await database.run(
     ownKeyOf(
       userId,
+      workspaceId,
       preferred,
       keyEnvironmentOn(on, {
         providerKeyEncryptionKeys: ring === null ? undefined : Redacted.make(ring),
@@ -97,8 +105,9 @@ async function ownKey(
   return own === undefined ? undefined : { provider: own.provider, key: Redacted.value(own.key) };
 }
 
-async function accountWithSetupToken() {
+async function accountWithSetupToken(): Promise<Account> {
   const userId = await database.createUser();
+  const workspaceId = await database.run(openWorkspace(userId));
   const ring = parseKeyRing(Redacted.make(RING.HELD));
 
   if (Result.isFailure(ring)) return assert.fail("not a ring");
@@ -113,6 +122,7 @@ async function accountWithSetupToken() {
   await database.run(
     saveProviderKey(
       userId,
+      workspaceId,
       owner.provider,
       owner.kind,
       sealProviderKey(ring.success, owner, Redacted.make(token)),
@@ -122,7 +132,7 @@ async function accountWithSetupToken() {
     ),
   );
 
-  return userId;
+  return { userId, workspaceId };
 }
 
 test("a call beside an account's agents, such as chapters or a replay's summary, spends the account's own key for the provider it prefers, the other provider's where it saved only that, and nothing where it saved none, holds only a Claude setup-token, or none opens, never Vespin's", async () => {
@@ -178,7 +188,7 @@ test("a Preview's stand-in key reaches an admin's cloud agent ahead of any key o
   });
 
   const ahead = await database.run(
-    ownApiKeyOf(keyed, PROVIDER_KEY_PROVIDER.ANTHROPIC, {
+    ownApiKeyOf(keyed.userId, keyed.workspaceId, PROVIDER_KEY_PROVIDER.ANTHROPIC, {
       providerKeyEncryptionKeys: Redacted.make(RING.HELD),
       previewApiKeys: {
         [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make("sk-ant-preview-stand-in-1111"),
@@ -194,6 +204,7 @@ test("a Preview's stand-in key reaches an admin's cloud agent ahead of any key o
 
 test("a call straight to a provider, such as dictation, a chapter, or a replay's summary, never spends a key saved for a gateway, and takes the account's plain key past it", async () => {
   const userId = await database.createUser();
+  const workspaceId = await database.run(openWorkspace(userId));
   const ring = parseKeyRing(Redacted.make(RING.HELD));
 
   if (Result.isFailure(ring)) return assert.fail("not a ring");
@@ -210,6 +221,7 @@ test("a call straight to a provider, such as dictation, a chapter, or a replay's
     await database.run(
       saveProviderKey(
         userId,
+        workspaceId,
         provider,
         owner.kind,
         sealProviderKey(ring.success, owner, Redacted.make(key)),
@@ -223,14 +235,14 @@ test("a call straight to a provider, such as dictation, a chapter, or a replay's
   }
 
   const dictation = await database.run(
-    ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.OPENAI, {
+    ownApiKeyOf(userId, workspaceId, PROVIDER_KEY_PROVIDER.OPENAI, {
       providerKeyEncryptionKeys: Redacted.make(RING.HELD),
       previewApiKeys: {},
     }),
   );
 
   assert.equal(dictation, undefined);
-  assert.deepEqual(await ownKey(userId, PROVIDER_KEY_PROVIDER.OPENAI), {
+  assert.deepEqual(await ownKey({ userId, workspaceId }, PROVIDER_KEY_PROVIDER.OPENAI), {
     provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
     key: ACCOUNT_KEY.ANTHROPIC,
   });

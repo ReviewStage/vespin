@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -109,10 +109,15 @@ const openAccounts = Effect.gen(function* () {
     yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
   }
 
-  return { owner, other };
+  return {
+    owner,
+    other,
+    ownerWorkspace: yield* openWorkspace(owner),
+    otherWorkspace: yield* openWorkspace(other),
+  };
 });
 
-const signIn = (userId: string, overrides: { refreshToken?: string } = {}) =>
+const signIn = (userId: string, workspaceId: string, overrides: { refreshToken?: string } = {}) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const accessExpiresAt = new Date(now.getTime() + 3_600_000);
@@ -128,6 +133,7 @@ const signIn = (userId: string, overrides: { refreshToken?: string } = {}) =>
 
     yield* saveProviderKey(
       userId,
+      workspaceId,
       PROVIDER_KEY_PROVIDER.OPENAI,
       PROVIDER_KEY_KIND.CHATGPT_OAUTH,
       sealed,
@@ -141,22 +147,28 @@ const signIn = (userId: string, overrides: { refreshToken?: string } = {}) =>
 const tokenOf = (access: ChatGptAccess) =>
   access.outcome === CHATGPT_ACCESS.READY ? Redacted.value(access.accessToken) : access.outcome;
 
-const rowOf = (userId: string) =>
-  Effect.map(listProviderKeyRows(userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH), (rows) => rows[0]);
+const rowOf = (userId: string, workspaceId: string) =>
+  Effect.map(
+    listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
+    (rows) => rows[0],
+  );
 
 it.layer(getTestDB())("a ChatGPT plan's renewal and revocation", (it) => {
   it.effect("a renewal reads and writes the caller's own plan alone", () => {
     const server = fakeAuthorizationServer("refresh-0");
 
     return Effect.gen(function* () {
-      const { owner, other } = yield* openAccounts;
-      yield* signIn(owner);
+      const { owner, other, ownerWorkspace, otherWorkspace } = yield* openAccounts;
+      yield* signIn(owner, ownerWorkspace);
       yield* TestClock.adjust("2 hours");
 
-      assert.equal(tokenOf(yield* refreshChatGptAccess(other, ring())), CHATGPT_ACCESS.NONE);
+      assert.equal(
+        tokenOf(yield* refreshChatGptAccess(other, otherWorkspace, ring())),
+        CHATGPT_ACCESS.NONE,
+      );
       assert.equal(server.current(), "refresh-0");
-      assert.equal(tokenOf(yield* refreshChatGptAccess(owner, ring())), "access-1");
-      assert.equal(yield* rowOf(other), undefined);
+      assert.equal(tokenOf(yield* refreshChatGptAccess(owner, ownerWorkspace, ring())), "access-1");
+      assert.equal(yield* rowOf(other, otherWorkspace), undefined);
     }).pipe(Effect.provide(server.http.layer));
   });
 
@@ -186,13 +198,16 @@ it.layer(getTestDB())("a ChatGPT plan's renewal and revocation", (it) => {
     const server = fakeAuthorizationServer("refresh-0");
 
     return Effect.gen(function* () {
-      const { owner } = yield* openAccounts;
-      yield* signIn(owner);
+      const { owner, ownerWorkspace } = yield* openAccounts;
+      yield* signIn(owner, ownerWorkspace);
       yield* TestClock.adjust("2 hours");
       server.state.tokenRejection = { status, body };
 
-      assert.equal(tokenOf(yield* refreshChatGptAccess(owner, ring())), CHATGPT_ACCESS.SIGNED_OUT);
-      assert.equal((yield* rowOf(owner))?.status, PROVIDER_KEY_STATUS.INVALID);
+      assert.equal(
+        tokenOf(yield* refreshChatGptAccess(owner, ownerWorkspace, ring())),
+        CHATGPT_ACCESS.SIGNED_OUT,
+      );
+      assert.equal((yield* rowOf(owner, ownerWorkspace))?.status, PROVIDER_KEY_STATUS.INVALID);
     }).pipe(Effect.provide(server.http.layer));
   });
 
@@ -202,17 +217,17 @@ it.layer(getTestDB())("a ChatGPT plan's renewal and revocation", (it) => {
       const server = fakeAuthorizationServer("refresh-0");
 
       return Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        yield* signIn(owner);
+        const { owner, ownerWorkspace } = yield* openAccounts;
+        yield* signIn(owner, ownerWorkspace);
         server.state.revocationEndpoint = "https://attacker.test/revoke";
 
-        assert.equal(yield* removeChatGptCredentials(owner, ring()), false);
+        assert.equal(yield* removeChatGptCredentials(owner, ownerWorkspace, ring()), false);
         assert.ok(
           server.http.requests.every(
             (request) => new URL(request.url).origin !== "https://attacker.test",
           ),
         );
-        assert.equal(yield* rowOf(owner), undefined);
+        assert.equal(yield* rowOf(owner, ownerWorkspace), undefined);
       }).pipe(Effect.provide(server.http.layer));
     },
   );

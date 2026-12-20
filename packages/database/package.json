@@ -99,6 +99,7 @@
     "./models/task-stalls": "./src/models/task-stalls.js",
     "./models/provider-key-seal": "./src/models/provider-key-seal.js",
     "./models/provider-key-store": "./src/models/provider-key-store.js",
+    "./models/home-workspace": "./src/models/home-workspace.js",
     "./models/github-pull-request-moves": "./src/models/github-pull-request-moves.js",
     "./models/github-rate-holds": "./src/models/github-rate-holds.js",
     "./models/github-repositories": "./src/models/github-repositories.js",

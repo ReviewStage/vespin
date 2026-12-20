@@ -183,6 +183,7 @@ function harnessReadAs(runtime: ConversationRuntime | undefined): PostingHarness
 interface Posting {
   readonly target: ConversationTarget;
   readonly agentId: string;
+  readonly workspaceId: string;
   readonly model: string;
   readonly harness: PostingHarness;
   readonly reasoningEffort: string;
@@ -705,6 +706,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
 
       return yield* machineRoomAfterLimit(
         applying.target.userId,
+        applying.workspaceId,
         applying.deviceId,
         provider,
         cutShort,
@@ -725,12 +727,18 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
     }
 
     const { userId } = applying.target;
-    const moved = yield* roomAfterLimit(userId, provider, applying.subscriptionId);
+    const { workspaceId } = applying;
+    const moved = yield* roomAfterLimit(userId, workspaceId, provider, applying.subscriptionId);
 
     if (moved !== undefined) return { moved } satisfies AfterLimit;
 
     return {
-      resetsBeside: yield* soonestResetBeside(userId, provider, applying.subscriptionId),
+      resetsBeside: yield* soonestResetBeside(
+        userId,
+        workspaceId,
+        provider,
+        applying.subscriptionId,
+      ),
     } satisfies AfterLimit;
   });
 }
@@ -1172,6 +1180,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   const posting: Posting = {
     target,
     agentId: agent.value.id,
+    workspaceId: agent.value.organizationId,
     model: agent.value.model,
     harness,
     reasoningEffort: agent.value.effort,

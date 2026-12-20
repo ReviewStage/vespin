@@ -19,6 +19,7 @@ import {
 } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { devicesNamed } from "@repo/database/models/device-store";
+import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import { hostMachineOf } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -27,6 +28,7 @@ import {
   assignUnassignedTaskCommitted,
   beginTaskWorkCommitted,
   readTask,
+  readTaskWorkspace,
   type StoredTask,
 } from "@repo/database/models/task-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
@@ -255,11 +257,23 @@ export interface AccountModelChoices {
   readonly defaultChoice: ModelChoice;
 }
 
-export const accountModelChoices = (userId: string, persistent = false) =>
-  Effect.map(modelChoicesRead(userId, undefined, persistent), (read) => read.choices);
+export const accountModelChoices = (userId: string, workspaceId: string, persistent = false) =>
+  Effect.map(modelChoicesRead(userId, workspaceId, undefined, persistent), (read) => read.choices);
+
+export const homeModelChoices = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  persistent = false,
+) {
+  const home = yield* hostedStoreOrUnavailable(homeWorkspaceOf(userId));
+
+  if (home === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return yield* accountModelChoices(userId, home, persistent);
+});
 
 export const accountModelPayers = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   persistent = false,
 ): Effect.fn.Return<
   {
@@ -269,14 +283,15 @@ export const accountModelPayers = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | ModelCatalog
 > {
-  const { choices, keys } = yield* modelChoicesRead(userId, undefined, persistent);
-  const payers = yield* hostedStoreOrUnavailable(providerPayerKinds(userId, keys));
+  const { choices, keys } = yield* modelChoicesRead(userId, workspaceId, undefined, persistent);
+  const payers = yield* hostedStoreOrUnavailable(providerPayerKinds(userId, workspaceId, keys));
 
   return { choices, payers };
 });
 
 const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   cursorWanted: (stored: ModelChoice | undefined) => boolean = () => true,
   persistent = false,
 ): Effect.fn.Return<
@@ -295,21 +310,26 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { preferences, keys, read } = yield* Effect.all(
     {
       preferences: hostedStoreOrUnavailable(readAccountPreferences(userId)),
-      keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId)),
+      keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId, workspaceId)),
       read: catalog.read,
     },
     { concurrency: READ_CONCURRENCY },
   );
 
-  const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, keys));
+  const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, workspaceId, keys));
 
   const cursorRead = cursorWanted(preferences?.agent);
 
-  const cursorModels = cursorRead ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
+  const cursorModels = cursorRead
+    ? yield* (yield* CursorModelCatalog).forAccount(userId, workspaceId)
+    : [];
 
   const accountListed = withCursorModels(offeredToAccount(read, fastOffer), cursorModels);
   const listed = persistent ? accountListed : withoutPersistent(accountListed);
-  const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, listed, keys));
+
+  const offered = yield* hostedStoreOrUnavailable(
+    markedRunnable(userId, workspaceId, listed, keys),
+  );
 
   const stored = preferences?.agent;
 
@@ -330,12 +350,18 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const acceptedAgentChoice = (
   userId: string,
+  workspaceId: string,
   named: ModelChoice | undefined,
   persistent = false,
-) => Effect.map(acceptedChoiceRead(userId, named, persistent), (accepted) => accepted.choice);
+) =>
+  Effect.map(
+    acceptedChoiceRead(userId, workspaceId, named, persistent),
+    (accepted) => accepted.choice,
+  );
 
 const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   named: ModelChoice | undefined,
   persistent = false,
 ): Effect.fn.Return<
@@ -352,6 +378,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const first = yield* modelChoicesRead(
     userId,
+    workspaceId,
     (stored) => runsOnCursor(named ?? stored),
     persistent,
   );
@@ -363,7 +390,9 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
       (model) => model.id !== first.choices.defaultChoice.model || model.credentialMissing === true,
     );
 
-  const read = unpaidDefault ? yield* modelChoicesRead(userId, undefined, persistent) : first;
+  const read = unpaidDefault
+    ? yield* modelChoicesRead(userId, workspaceId, undefined, persistent)
+    : first;
 
   const { choices, keys, permissionMode } = read;
   const { offered, defaultChoice } = choices;
@@ -378,7 +407,9 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     return { choice: validated.success, keys, permissionMode };
   }
 
-  const whole = read.complete ? read : yield* modelChoicesRead(userId, undefined, persistent);
+  const whole = read.complete
+    ? read
+    : yield* modelChoicesRead(userId, workspaceId, undefined, persistent);
 
   return yield* Effect.fail(
     choiceRefusedFor(whole.listed, whole.choices.offered, choice, validated.failure),
@@ -625,15 +656,28 @@ const starterOf = (ask: Pick<StartAsk, "startedBy" | "automationOrigin">) =>
       ? SERVER_AGENT_STARTER.AUTOMATION
       : SERVER_AGENT_STARTER.MEMBER;
 
+const startWorkspaceOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  where: StartWhere,
+) {
+  if (where.taskId === null) return where.workspaceId;
+  const found = yield* hostedStoreOrUnavailable(readTaskWorkspace(userId, where.taskId));
+
+  if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return found.value;
+});
+
 function startRuntimeOf(
   userId: string,
+  workspaceId: string,
   model: string,
   keys: AccountKeyRows,
   asked: SandboxedAgent & { readonly deviceId?: string | undefined },
 ) {
   if (!runsInSandbox(asked)) return localAgentRuntimeChoice(model);
 
-  return Effect.catch(placedRuntimeChoice(userId, model, keys, asked), (failure) => {
+  return Effect.catch(placedRuntimeChoice(userId, workspaceId, model, keys, asked), (failure) => {
     if (failure instanceof AgentCredentialMissing)
       return Effect.fail(credentialMissing(failure.provider));
 
@@ -1022,12 +1066,13 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   const rules = takeoverRules(taken.from, ask);
   const inherited: Inherited = { from: taken.from, rules };
+  const workspaceId = yield* startWorkspaceOf(userId, ask);
 
   const { read, landing } = yield* landedInheriting(
     userId,
     ask,
     inherited,
-    acceptedChoiceRead(userId, rules.choice, true),
+    acceptedChoiceRead(userId, workspaceId, rules.choice, true),
     modelRuntimeOf,
     (fitter, noteFiles) => landingOf(userId, ask, fitter, noteFiles, ask.landed),
   );
@@ -1078,7 +1123,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       ? yield* macDefaultChoice(userId, where.asked.deviceId, read.choice)
       : read.choice;
 
-  const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked);
+  const runtime = yield* startRuntimeOf(userId, workspaceId, choice.model, keys, where.asked);
 
   const startingMode = startingPermissionMode(
     runtime.runtime,

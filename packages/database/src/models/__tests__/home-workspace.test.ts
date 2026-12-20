@@ -1,0 +1,143 @@
+import { it } from "@effect/vitest";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { eq } from "drizzle-orm";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { expect } from "vitest";
+import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
+import { personalWorkspace } from "../../schemas/personal-workspace.js";
+import {
+  getTestDB,
+  migrationStatements,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "../../testing/index.js";
+import { homeWorkspaceOf } from "../home-workspace.js";
+import { listProviderKeyRows, saveProviderKey } from "../provider-key-store.js";
+
+const MIGRATION = "20261220230727_workspace_provider_keys";
+
+const COPIES = [
+  'INSERT INTO "account_provider_key"',
+  'UPDATE "agent" a SET "subscription_id" = twin."id"',
+  'UPDATE "agent" a SET "subscription_id" = NULL',
+];
+
+const sealed = (sealedKey: string) => ({ keyVersion: 1, sealedDataKey: "wrap", sealedKey });
+
+const agentAt = (userId: string, workspaceId: string, createdAt: Date) =>
+  Effect.gen(function* () {
+    const id = yield* openAgentOnOwnTask(userId, workspaceId);
+    yield* Database.use((db) =>
+      db.update(agentTable).set({ createdAt }).where(eq(agentTable.id, id)),
+    );
+
+    return id;
+  });
+
+const subscriptionOf = (agentId: string) =>
+  Effect.map(
+    Database.use((db) =>
+      db
+        .select({ subscriptionId: agentTable.subscriptionId })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId)),
+    ),
+    ([row]) => row?.subscriptionId,
+  );
+
+const pointAt = (agentId: string, subscriptionId: string) =>
+  Database.use((db) =>
+    db.update(agentTable).set({ subscriptionId }).where(eq(agentTable.id, agentId)),
+  );
+
+it.layer(getTestDB())("a member's home workspace", (it) => {
+  it.effect("is the workspace where they last started an agent", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const [earlier, latest] = [yield* openWorkspace(userId), yield* openWorkspace(userId)];
+      yield* openWorkspace(userId);
+      yield* agentAt(userId, latest, new Date(2_000));
+      yield* agentAt(userId, earlier, new Date(1_000));
+
+      expect(yield* homeWorkspaceOf(userId)).toBe(latest);
+    }),
+  );
+
+  it.effect("without agents, is a shared workspace before their personal one", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const personal = yield* openWorkspace(userId);
+      yield* Database.use((db) =>
+        db
+          .insert(personalWorkspace)
+          .values({ userId, organizationId: personal, createdAt: new Date(0) }),
+      );
+      const shared = yield* openWorkspace(userId);
+
+      expect(yield* homeWorkspaceOf(userId)).toBe(shared);
+      expect(yield* homeWorkspaceOf(yield* openAccount)).toBeUndefined();
+    }),
+  );
+
+  it.effect(
+    "the migration copies an API key to the member's other workspaces and repoints their agents to the copy, and clears agents there that used a plan login it keeps home",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient;
+        const statements = yield* migrationStatements(MIGRATION);
+
+        const copying = COPIES.map((start) =>
+          statements.filter((statement) => statement.startsWith(start)),
+        );
+
+        expect(copying.map((found) => found.length)).toEqual([1, 1, 1]);
+
+        const userId = yield* openAccount;
+        const home = yield* openWorkspace(userId);
+        const other = yield* openWorkspace(userId);
+        const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
+        const { API_KEY, CLAUDE_SETUP_TOKEN } = PROVIDER_KEY_KIND;
+
+        const key = yield* saveProviderKey(
+          userId,
+          home,
+          ANTHROPIC,
+          API_KEY,
+          sealed("key"),
+          "…k",
+          null,
+          new Date(1),
+        );
+
+        const plan = yield* saveProviderKey(
+          userId,
+          home,
+          ANTHROPIC,
+          CLAUDE_SETUP_TOKEN,
+          sealed("plan"),
+          "…p",
+          null,
+          new Date(1),
+        );
+
+        const onKeyElsewhere = yield* agentAt(userId, other, new Date(1_000));
+        const onPlanElsewhere = yield* agentAt(userId, other, new Date(1_000));
+        const onPlanHome = yield* agentAt(userId, home, new Date(2_000));
+        yield* pointAt(onKeyElsewhere, key);
+        yield* pointAt(onPlanElsewhere, plan);
+        yield* pointAt(onPlanHome, plan);
+
+        yield* Effect.forEach(copying.flat(), (statement) => client.unsafe(statement));
+
+        const copies = yield* listProviderKeyRows(userId, other, API_KEY);
+        expect(copies.map((row) => row.sealedKey)).toEqual(["key"]);
+        expect(yield* listProviderKeyRows(userId, other, CLAUDE_SETUP_TOKEN)).toEqual([]);
+        expect(yield* subscriptionOf(onKeyElsewhere)).toBe(copies[0]?.id);
+        expect(yield* subscriptionOf(onPlanElsewhere)).toBeNull();
+        expect(yield* subscriptionOf(onPlanHome)).toBe(plan);
+      }),
+  );
+});

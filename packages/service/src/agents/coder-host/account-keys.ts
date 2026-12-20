@@ -26,11 +26,12 @@ function openedRow(
 
 export function ownKeysOf(
   userId: string,
+  workspaceId: string,
   preferred: ModelApiProvider,
   environment: AccountKeyEnvironment,
 ): TaskStoreEffect<readonly OwnKey[]> {
   return Effect.gen(function* () {
-    const rows = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.API_KEY);
+    const rows = yield* listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.API_KEY);
 
     const order = [preferred, ...MODEL_API_PROVIDERS.filter((other) => other !== preferred)];
 
@@ -58,8 +59,9 @@ export function ownKeysOf(
 
 export function ownKeyOf(
   userId: string,
+  workspaceId: string,
   preferred: ModelApiProvider,
   environment: AccountKeyEnvironment,
 ): TaskStoreEffect<OwnKey | undefined> {
-  return Effect.map(ownKeysOf(userId, preferred, environment), (keys) => keys[0]);
+  return Effect.map(ownKeysOf(userId, workspaceId, preferred, environment), (keys) => keys[0]);
 }
