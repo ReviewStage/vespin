@@ -35,7 +35,14 @@ import { recordServerEventIn, SERVER_EVENT, voiceCallDurationOf } from "../event
 import type { GitHubApp } from "../github/github-app.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
-import { closedSeconds, LIVE_SIDEBAND_EVENT, LiveSidebands, sessionGone } from "./live-sideband.js";
+import {
+  closedSeconds,
+  LIVE_SIDEBAND_EVENT,
+  type LiveEvent,
+  LiveSidebands,
+  sessionGone,
+  startedConfig,
+} from "./live-sideband.js";
 import { VOICE_CALL_LEASE, VOICE_CALL_LIMIT } from "./voice-call-bounds.js";
 import { voiceCallDelegations } from "./voice-call-delegations.js";
 import type { VoiceCallHolder, VoiceCallObserver } from "./voice-call-holder.js";
@@ -227,14 +234,20 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
       const claimedAt = yield* Clock.currentTimeMillis;
       const tally = new Map<string, number>();
 
-      const tallied = (type: string) =>
+      const tallied = (event: LiveEvent) =>
         Effect.gen(function* () {
-          const count = tally.get(type) ?? 0;
-          tally.set(type, count + 1);
+          const count = tally.get(event.type) ?? 0;
+          tally.set(event.type, count + 1);
 
           if (count > 0) return;
           const now = yield* Clock.currentTimeMillis;
-          yield* Effect.logInfo(`a voice call's first ${type} at ${now - claimedAt} ms`);
+          const first = `a voice call's first ${event.type} at ${now - claimedAt} ms`;
+
+          yield* Effect.logInfo(
+            event.type === LIVE_SIDEBAND_EVENT.STARTED
+              ? `${first}: ${startedConfig(event)}`
+              : first,
+          );
         });
 
       const tallyLogged = Effect.suspend(() =>
@@ -278,7 +291,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 
         yield* Stream.runForEachWhile(sideband.events, (event) => {
           if (event.type !== LIVE_SIDEBAND_EVENT.CLOSED) {
-            return tallied(event.type).pipe(
+            return tallied(event).pipe(
               Effect.andThen(standbyAfter(call, standby, event.type)),
               Effect.andThen(observing.observe(event)),
               Effect.map(() => !lost),
@@ -288,7 +301,7 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
           closed = true;
           seconds = closedSeconds(event);
 
-          return Effect.as(tallied(event.type), false);
+          return Effect.as(tallied(event), false);
         });
 
         if (closed) {
