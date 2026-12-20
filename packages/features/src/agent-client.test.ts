@@ -31,7 +31,7 @@ it.effect(
       });
 
       const answer = yield* Effect.provide(
-        client.rewind("agent-1", "00000000-0000-4000-8000-000000000001", true),
+        client.rewind("agent-1", "00000000-0000-4000-8000-000000000001"),
         recording.layer,
       );
 

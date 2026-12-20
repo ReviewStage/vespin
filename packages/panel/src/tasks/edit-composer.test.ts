@@ -107,7 +107,6 @@ test("Edit on a sent message whose video was kept by upload sends it as an uploa
               agentId: AGENT,
               skills: undefined,
               cuts: false,
-              restorable: false,
               onCancel: () => undefined,
               onSend: (_words, attachments) => sent.push(attachments),
             },

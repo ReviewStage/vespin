@@ -3,7 +3,6 @@ import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
 export const EXPERIMENT = {
-  REWIND_FILES: "rewind-files",
   TURN_CHANGES: "turn-changes",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
@@ -152,16 +151,6 @@ export const EXPERIMENTS = [
       "Your Chief of Staff looks over your work on its own through the day, from an 8 AM morning round, and speaks only when something is worth your time.",
     owner: "Dean",
     since: "2026-12-18",
-  },
-  {
-    key: EXPERIMENT.REWIND_FILES,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Rewind restores files",
-    detail:
-      "Rewinding or editing a message can also put the agent's files back to how they stood before it.",
-    owner: "Dean",
-    since: "2026-11-10",
   },
 ] as const satisfies readonly ExperimentEntry[];
 

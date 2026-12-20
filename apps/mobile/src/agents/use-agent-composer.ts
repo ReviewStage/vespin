@@ -852,14 +852,7 @@ export function useAgentComposer(
           clientKey: line.clientKey,
           ...(files.length === 0 ? undefined : { attachments: files }),
           steers: line.rewinds === undefined && steers,
-          ...(line.rewinds === undefined
-            ? undefined
-            : {
-                rewinds: {
-                  messageId: line.rewinds,
-                  ...(line.restoresFiles === true ? { restoreFiles: true } : undefined),
-                },
-              }),
+          ...(line.rewinds === undefined ? undefined : { rewinds: { messageId: line.rewinds } }),
           ...(taskId === undefined ? undefined : { taskId }),
           ...(line.clearsDraft === undefined ? undefined : { clearsDraft: line.clearsDraft }),
         }),
@@ -925,7 +918,7 @@ export function useAgentComposer(
     setFocusAsk((count) => count + 1);
   };
 
-  const editAsk = editSendAsk(rewriting?.line.takes, false, rewriting?.line.cuts ?? true);
+  const editAsk = editSendAsk(rewriting?.line.takes, rewriting?.line.cuts ?? true);
 
   const stop = () => {
     setStopping(true);
