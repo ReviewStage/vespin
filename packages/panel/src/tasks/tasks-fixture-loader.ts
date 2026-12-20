@@ -30,6 +30,8 @@ type InboxModule = typeof import("@repo/host/fixture-inbox");
 
 type LivedInModule = typeof import("./lived-in-fixture.js");
 
+type DemoScreensModule = typeof import("./demo-screens-fixture.js");
+
 type TasksFixture = {
   readonly fixtureReader: (run: { readonly profile: string }) => string | undefined;
 } & Pick<
@@ -207,7 +209,12 @@ let loading: Promise<void> | undefined;
 
 let documentClient: QueryClient | undefined;
 
-function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule): TasksFixture {
+function laidOver(
+  tasks: TasksModule,
+  inbox: InboxModule,
+  livedIn: LivedInModule,
+  demoScreens: DemoScreensModule,
+): TasksFixture {
   const laid = new WeakMap<
     StagedList,
     {
@@ -367,7 +374,11 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
         }, inbox.DEMO_REPLY_AFTER_MS);
       }
 
-      return staged ?? tasks.fixtureActAnswer(run, kind, payload);
+      return (
+        staged ??
+        demoScreens.demoScreensActAnswer(run.profile, kind, payload) ??
+        tasks.fixtureActAnswer(run, kind, payload)
+      );
     },
     fixtureAppState: (state) => {
       const staged = applyFixtureStage(
@@ -384,15 +395,17 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
 
       return staged.run.profile === RUN_PROFILE.DEMO
         ? chosenDemoAppState(
-            inbox.managerChatThreadsAppState(
-              inbox.pullRequestPartsAppState(
-                staged,
-                pullRequestWork.moves,
-                pullRequestWork.resolves,
-                pullRequestWork.comments,
-                inbox.demoRunStanding(Date.now()),
+            demoScreens.demoScreensAppState(
+              inbox.managerChatThreadsAppState(
+                inbox.pullRequestPartsAppState(
+                  staged,
+                  pullRequestWork.moves,
+                  pullRequestWork.resolves,
+                  pullRequestWork.comments,
+                  inbox.demoRunStanding(Date.now()),
+                ),
+                NO_LANDINGS,
               ),
-              NO_LANDINGS,
             ),
             demoChoices,
           )
@@ -427,9 +440,10 @@ export function loadTasksFixture(): Promise<void> {
     import("./tasks-fixture.js"),
     import("@repo/host/fixture-inbox"),
     import("./lived-in-fixture.js"),
+    import("./demo-screens-fixture.js"),
   ]).then(
-    ([tasks, inbox, livedIn]) => {
-      landed = laidOver(tasks, inbox, livedIn);
+    ([tasks, inbox, livedIn, demoScreens]) => {
+      landed = laidOver(tasks, inbox, livedIn, demoScreens);
     },
     () => undefined,
   );

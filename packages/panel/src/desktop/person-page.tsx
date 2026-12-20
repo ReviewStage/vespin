@@ -563,15 +563,9 @@ function PersonUsage({
         </Button>
       }
     >
-      <Stack gap={GAP.BLOCK}>
-        <MemberUsage
-          key={workspace.id}
-          workspaceId={workspace.id}
-          userId={userId}
-          manages={manages}
-        />
+      <Stack key={workspace.id} gap={GAP.BLOCK}>
+        <MemberUsage workspaceId={workspace.id} userId={userId} manages={manages} />
         <MemberActivity
-          key={workspace.id}
           workspaceId={workspace.id}
           userId={userId}
           manages={manages}

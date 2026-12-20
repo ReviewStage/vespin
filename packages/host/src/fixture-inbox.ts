@@ -548,6 +548,8 @@ const AGENT = {
   RELAY_CHIEF_OF_STAFF: "f9fabc9d-debf-4b7f-8c2a-6f708192a3b4",
 } as const;
 
+export const FIXTURE_AGENT_IDS = AGENT;
+
 const MANAGER_ASKED = {
   INVITES: "e0f5a612",
   DIGEST: "3f6a1c84",
