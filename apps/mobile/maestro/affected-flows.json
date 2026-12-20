@@ -490,7 +490,8 @@
         "manager-chat-stored",
         "manager-chat-asked",
         "manager-thread-apart",
-        "link-same-route"
+        "link-same-route",
+        "manager-chat-older"
       ]
     },
     {
@@ -994,6 +995,13 @@
         "pull-request",
         "pull-request-chip"
       ]
+    },
+    {
+      "paths": [
+        "packages/features/src/manager-chat-window.ts",
+        "packages/host/src/fixture-long-manager.ts"
+      ],
+      "flows": ["manager-chat-older", "manager-chat-new-below", "manager-chat-gap"]
     }
   ]
 }

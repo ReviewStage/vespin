@@ -134,6 +134,7 @@ export const RUN_PROFILE = {
   INBOX: "inbox",
   INBOX_LARGE: "inbox-large",
   INBOX_MANAGER_LONG: "inbox-manager-long",
+  INBOX_MANAGER_HELD: "inbox-manager-held",
   INBOX_MANAGER_GAP: "inbox-manager-gap",
   INBOX_MANAGER_APART: "inbox-manager-apart",
   INBOX_MANAGER_TOP: "inbox-manager-top",
