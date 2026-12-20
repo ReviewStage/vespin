@@ -1,4 +1,3 @@
-import AVKit
 import ExpoModulesCore
 import ExpoUI
 import SwiftUI
@@ -28,6 +27,7 @@ private struct ReplayPrivateMark: UIViewRepresentable {
 internal enum ReplayChrome {
   static let noMask = "ph-no-mask"
   static let menuClass = "ContextMenu"
+  static let playerControllerPrefix = "AV"
   nonisolated(unsafe) private static var started = false
 
   static func start() {
@@ -35,9 +35,9 @@ internal enum ReplayChrome {
     started = true
     exchange(UILabel.self, #selector(UIView.didMoveToWindow), #selector(UILabel.vespinReplayChromeDidMoveToWindow))
     exchange(
-      AVPlayerViewController.self,
+      UIViewController.self,
       #selector(UIViewController.viewDidLoad),
-      #selector(AVPlayerViewController.vespinReplayPrivateViewDidLoad)
+      #selector(UIViewController.vespinReplayPrivateViewDidLoad)
     )
   }
 
@@ -97,9 +97,11 @@ extension UILabel {
   }
 }
 
-extension AVPlayerViewController {
+extension UIViewController {
   @objc func vespinReplayPrivateViewDidLoad() {
     vespinReplayPrivateViewDidLoad()
-    view.accessibilityIdentifier = ReplayPrivateModifier.noCapture
+    if NSStringFromClass(type(of: self)).hasPrefix(ReplayChrome.playerControllerPrefix) {
+      view.accessibilityIdentifier = ReplayPrivateModifier.noCapture
+    }
   }
 }
