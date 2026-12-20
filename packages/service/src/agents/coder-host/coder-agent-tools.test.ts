@@ -3943,10 +3943,6 @@ test("list_automations, save_automation, and delete_automation keep the automati
     rejected(AUTOMATION_TOOL_REFUSAL.CRON),
   );
   assert.deepEqual(
-    await make({ trigger: { ...weekly, cron: "* * * * *" } }, "often"),
-    rejected(AUTOMATION_TOOL_REFUSAL.TOO_FREQUENT),
-  );
-  assert.deepEqual(
     await make({ trigger: { ...weekly, timezone: "Mars/Olympus" } }, "zone"),
     rejected(AUTOMATION_TOOL_REFUSAL.TIMEZONE),
   );
