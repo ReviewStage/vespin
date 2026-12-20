@@ -999,7 +999,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       landingWatch = NotificationCenter.default.addObserver(forName: MotionProbe.landed, object: nil, queue: nil) { [weak self] _ in
         MainActor.assumeIsolated { self?.landed(from: "transcript") }
       }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.landed(from: "timeout") }
+      DispatchQueue.main.asyncAfter(deadline: .now() + MotionProbe.landingCap) { [weak self] in self?.landed(from: "timeout") }
     }
 
     if !held.isEmpty {

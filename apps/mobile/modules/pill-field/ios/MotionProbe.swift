@@ -15,6 +15,11 @@ enum MotionProbe {
 
   static var awaitLanding: Bool { UserDefaults.standard.bool(forKey: "probeAwaitLanding") }
 
+  static var landingCap: Double {
+    let ms = UserDefaults.standard.integer(forKey: "probeLandingCapMs")
+    return Double(ms > 0 ? ms : 50) / 1000
+  }
+
   static var stepNow: Bool { UserDefaults.standard.bool(forKey: "probeStepNow") }
 
   static let landed = Notification.Name("VespinProbeTranscriptGrew")
