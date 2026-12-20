@@ -138,6 +138,8 @@ function MenuedMessage(): React.JSX.Element {
         "See ",
         createElement("a", { href: "https://example.com/plan" }, "the plan"),
         " and ",
+        createElement("a", { href: "mention://file/notes.md" }, "notes.md"),
+        " and ",
         createElement("img", { alt: "Shot", src: "data:image/png;base64,AA==" }),
       ),
     }),
@@ -177,6 +179,11 @@ test("right-clicking a message's words opens the message's menu", () => {
 test("right-clicking a link in a message leaves the click to the link's own menu", () => {
   expect(rightClick(menuedMessagePart("a"))).toBe(true);
   expect(messageMenuOpen()).toBe(false);
+});
+
+test("right-clicking a link the link menu cannot open in a message opens the message's menu", () => {
+  expect(rightClick(menuedMessagePart('a[href^="mention:"]'))).toBe(false);
+  expect(messageMenuOpen()).toBe(true);
 });
 
 test("right-clicking a picture in a message leaves the click to the system's menu", () => {

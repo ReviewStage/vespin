@@ -1,3 +1,4 @@
+import { openableLinkOf } from "@repo/features/link-grammar";
 import { linkAddressOf } from "./link-address.js";
 
 export interface ContextMenuProps {
@@ -58,9 +59,10 @@ const PRESSED_AT = new WeakMap<Element, PressedPoint>();
 
 function linkInside(target: EventTarget, carrier: Element): boolean {
   for (let at = target instanceof Element ? target : null; at !== null && at !== carrier; ) {
-    if (at instanceof HTMLAnchorElement && at.hasAttribute("href")) return true;
+    const href =
+      at instanceof HTMLAnchorElement && at.hasAttribute("href") ? at.href : linkAddressOf(at);
 
-    if (linkAddressOf(at) !== undefined) return true;
+    if (href !== undefined) return openableLinkOf(href) !== undefined;
     at = at.parentElement;
   }
 
