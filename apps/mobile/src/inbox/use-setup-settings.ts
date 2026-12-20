@@ -9,9 +9,10 @@ import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { setupPlaceOf } from "@repo/settings/setting-tiers";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
+  isRepositorySubPage,
   SETTINGS_VIEW,
   type SettingsView,
-  TOUCH_PREFERENCE_FIELDS,
+  TOUCH_GIT_FIELDS,
 } from "@repo/settings/settings-views";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -24,12 +25,11 @@ import { phonePage } from "../settings-pages.js";
 
 const NO_WORKSPACES: readonly Workspace[] = [];
 
-const PHONE_PREFERENCES: ReadonlySet<string> = new Set(
-  Object.values(TOUCH_PREFERENCE_FIELDS).flat(),
-);
+const PHONE_ROWS: Partial<Record<SettingsView, ReadonlySet<string>>> = {
+  [SETTINGS_VIEW.GIT]: new Set(TOUCH_GIT_FIELDS),
+};
 
 const WEB_ONLY_ROWS: ReadonlySet<string> = new Set([
-  SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
   SETTINGS_SEARCH_ROW.MACHINE_DEFAULT,
   SETTINGS_SEARCH_ROW.MACHINE_COMMANDS,
   SETTINGS_SEARCH_ROW.MACHINE_APPS,
@@ -39,11 +39,9 @@ const WEB_ONLY_ROWS: ReadonlySet<string> = new Set([
 function drawnOnPhone(page: SettingsView, key: string, anchor: string | undefined): boolean {
   if (WEB_ONLY_ROWS.has(key) || (anchor !== undefined && WEB_ONLY_ROWS.has(anchor))) return false;
 
-  return (
-    page !== SETTINGS_VIEW.PREFERENCES ||
-    PHONE_PREFERENCES.has(key) ||
-    (anchor !== undefined && PHONE_PREFERENCES.has(anchor))
-  );
+  const rows = PHONE_ROWS[page];
+
+  return rows === undefined || rows.has(key) || (anchor !== undefined && rows.has(anchor));
 }
 
 interface SetupDestined {
@@ -73,7 +71,11 @@ export function useSetupSettings(
       if (link.workspaceId !== undefined && destined === undefined) return undefined;
 
       const workspace = destined ?? chosen;
-      const provider = link.sub ?? integrationProviderFromWire(key);
+
+      const provider =
+        link.sub !== undefined && !isRepositorySubPage(link.sub)
+          ? link.sub
+          : integrationProviderFromWire(key);
 
       if (link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider !== undefined) {
         const connection = connectionOf(provider);

@@ -64,7 +64,7 @@ import {
 } from "@repo/features/agent-wire";
 import { DEVICE_LAUNCH_STEPS, type DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
+import { SENDER_NAME } from "@repo/features/transcript-window";
 import { turnRecordOf } from "@repo/features/turn-record";
 import type { ToolSet } from "ai";
 import { Clock, Duration, Effect, Option, Semaphore } from "effect";
@@ -293,11 +293,6 @@ const journalTurnsOf = (userId: string, records: readonly StoredMessageRecord[])
       ),
   );
 };
-
-const SENDER_NAME = {
-  APP: PRODUCT_NAME,
-  FORMER_MEMBER: "Former member",
-} as const;
 
 function senderOf(sent: LineSent): AgentSender {
   switch (sent.kind) {

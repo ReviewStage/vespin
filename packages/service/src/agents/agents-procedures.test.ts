@@ -143,7 +143,9 @@ const NO_KEYS: HostedEnvironmentValues = {
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: undefined,
   titleAnthropicApiKey: undefined,
+  voiceOpenAiApiKey: undefined,
   previewApiKeys: {},
+  onPreview: false,
 };
 
 const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<AgentSandbox>) =>

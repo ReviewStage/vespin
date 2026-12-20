@@ -16,8 +16,8 @@ import {
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { updateTask } from "@repo/database/models/task-store";
-import { setWorkspacePullRequestFooter } from "@repo/database/models/workspace-preference-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { workspacePreference } from "@repo/database/schemas";
 import { organization, user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, startTask, takeChatLine } from "@repo/database/testing";
@@ -221,21 +221,25 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
       }),
   );
 
-  it.effect("a workspace that turned the footer off gets the description as written", () =>
+  it.effect("a workspace that had turned the footer off still gets the footer", () =>
     Effect.gen(function* () {
       const managers = yield* openManagersAgent(53);
       const now = yield* Clock.currentTimeMillis;
+      const db = yield* Database;
 
-      yield* setWorkspacePullRequestFooter({
+      yield* db.insert(workspacePreference).values({
         organizationId: managers.agent.organizationId,
-        on: false,
+        pullRequestFooter: false,
         changedBy: managers.target.userId,
-        now: new Date(now),
+        updatedAt: new Date(now),
       });
 
       const { openings } = yield* open(managers, managers.target, opened);
 
-      assert.equal(JSON.parse(openings[0]?.body ?? "{}").body, INPUT.body);
+      const body: string = JSON.parse(openings[0]?.body ?? "{}").body;
+
+      expect(body.startsWith(`${INPUT.body}\n\n`)).toBe(true);
+      expect(body.length).toBeGreaterThan(`${INPUT.body}\n\n`.length);
     }),
   );
 

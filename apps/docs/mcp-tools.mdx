@@ -1074,7 +1074,7 @@ Disconnects an integration.
 
 ### read_slack_bot
 
-The workspace's Slack bot: its default repository, channels, and your notifications.
+The workspace's Slack bot: its team and your notifications.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -1082,14 +1082,12 @@ The workspace's Slack bot: its default repository, channels, and your notificati
 
 ### update_slack_bot
 
-Changes your Slack notifications, or the bot's repository and channels (owners and admins).
+Changes your Slack notifications.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `notifications` | boolean | Whether the bot writes the member, in Slack, the threads that wait on them; the member's own switch, which holds in every workspace. |
-| `defaultRepository` | string or null | The repository an agent started from Slack works in where its message names none, as owner/name, one the workspace's GitHub reaches; null clears it. |
-| `channel` | object | One channel of the team to change. |
 
 ### disconnect_slack_bot
 

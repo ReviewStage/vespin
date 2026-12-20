@@ -353,7 +353,7 @@ export const RULE_LOOK = {
   DAY: "day",
 } as const;
 
-export type RuleLook = (typeof RULE_LOOK)[keyof typeof RULE_LOOK];
+type RuleLook = (typeof RULE_LOOK)[keyof typeof RULE_LOOK];
 
 export interface TranscriptPlace {
   readonly message: string;

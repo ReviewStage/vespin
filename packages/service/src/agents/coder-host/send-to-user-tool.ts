@@ -67,7 +67,6 @@ import {
   callerAgent,
   FROM_MESSAGE_INPUT,
 } from "../agent-tools.js";
-import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
 import { causeOfChatAsk } from "./from-message.js";
 import {
@@ -102,8 +101,6 @@ const SEND_TO_USER_REFUSAL = {
   NO_THREAD: (id: string) =>
     `Not sent: No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
   UNASKED: "Not sent: to and title name an ask's; add the ask, or leave them out.",
-  NO_INBOX:
-    "Not sent: the member your asks would wait on keeps no Inbox, so a message takes no ask; ask in its words instead.",
   ASK_REFUSED: (reason: string) => `Not sent: its ask was refused. ${reason}`,
 } as const;
 
@@ -173,12 +170,6 @@ export const SEND_TO_USER_TOOL = {
   description: `${SEND_TO_USER_WORDS} ${CHAT_ASK_WORDS}`,
   inputSchema: SEND_TO_USER_INPUT,
 } as const;
-
-export function sendToUserToolOf(on: { readonly inboxOn: boolean }) {
-  if (on.inboxOn) return SEND_TO_USER_TOOL;
-
-  return { ...SEND_TO_USER_TOOL, description: SEND_TO_USER_WORDS };
-}
 
 function readSend(input: UnparsedWireValue): Result.Result<typeof SEND_TO_USER_INPUT.Type, string> {
   const read = readInput(input);
@@ -572,10 +563,6 @@ export function sentToUser(
 
     if (handed.spoken === true && ask === undefined) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.SPOKEN);
-    }
-
-    if (ask !== undefined && !(yield* experimentsOnIn(manager)).inboxOn) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.NO_INBOX);
     }
 
     const sentBefore = yield* readManagerChatMessageByKey(

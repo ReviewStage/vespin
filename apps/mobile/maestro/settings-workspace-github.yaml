@@ -42,9 +42,3 @@ env:
 - runFlow:
     file: subflows/back.yaml
 - waitForAnimationToEnd
-- runFlow:
-    file: subflows/scroll-to.yaml
-    env:
-      ELEMENT: "Say where an agent.s work started.*"
-- assertVisible: "Pull requests"
-- takeScreenshot: settings-workspace-pull-requests

@@ -46,6 +46,7 @@ export type Merged<Union> = (Union extends unknown ? (record: Union) => void : n
   ? Record
   : never;
 
+/** @public */
 export interface HostedUnansweredFailure {
   readonly failure: typeof HOSTED_CALL_FAILURE.UNANSWERED;
   readonly cause?: FailureFacts;

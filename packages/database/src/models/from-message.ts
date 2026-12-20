@@ -401,6 +401,27 @@ export function findTurnCause(
   });
 }
 
+const findTurnMemberLine = SqlSchema.findOneOption({
+  Request: TurnRequestSchema,
+  Result: Schema.Struct({ lineId: Schema.String }),
+  execute: (request) =>
+    Database.use((db) =>
+      db
+        .select({ lineId: messages.id })
+        .from(inboxMessage)
+        .innerJoin(messages, eq(messages.id, inboxMessage.lineId))
+        .where(and(memberLineOfCaller(request), eq(messages.turnId, request.turnId)))
+        .limit(1),
+    ),
+});
+
+export function turnTookMemberLine(
+  caller: FromMessageCaller,
+  turnId: string,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  return Effect.map(findTurnMemberLine({ ...caller, turnId }), Option.isSome);
+}
+
 export function findTurnCarriedOrigins(
   caller: FromMessageCaller,
   turnId: string,

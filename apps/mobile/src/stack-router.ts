@@ -105,7 +105,7 @@ function sameRouteTarget(current: ShallowRoute, target: ShallowRoute): boolean {
 
   if (!paramMapsEqual(current.params, target.params)) return false;
 
-  if (target.state === undefined) return true;
+  if (target.state === undefined) return current.state === undefined;
 
   const currentChild = focusedChild(current.state);
   const targetChild = focusedChild(target.state);

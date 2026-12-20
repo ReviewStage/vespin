@@ -19,6 +19,7 @@ import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import type { PlaceLeave } from "../places/place-leave.js";
 import type { RepositoryChooser } from "../tasks/repository-chip.js";
+import { DRAWN_KINDS } from "../tasks/side-panel-tab-kinds.js";
 import { MAIN_TAB, SIDE_PANEL_WIDTH } from "../tasks/task-tab-model.js";
 import {
   AGENT_RENAME_TERMS,
@@ -30,7 +31,6 @@ import {
   type TaskAgentsControl,
 } from "../tasks/use-agents.js";
 import type { NewTask } from "../tasks/use-new-task.js";
-import { DRAWN_KINDS } from "../tasks/use-side-panel.js";
 import {
   type TasksControl,
   taskMoveMutation,

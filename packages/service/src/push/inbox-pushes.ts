@@ -1,6 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
-import { readAccountPreferences } from "@repo/database/models/account-store";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -26,11 +25,7 @@ import {
   readOverdueLaterReminders,
   takeDueLaterItems,
 } from "@repo/database/models/later-items";
-import {
-  latestTurnsOf,
-  readMessageByClientId,
-  turnSendersOf,
-} from "@repo/database/models/message-reads";
+import { latestTurnsOf, turnSendersOf } from "@repo/database/models/message-reads";
 import { readLastActive } from "@repo/database/models/presence-store";
 import { listPushDevices, type PushDevice } from "@repo/database/models/push-device-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
@@ -42,7 +37,6 @@ import {
   LIMIT_REACHED_WORDS,
   launchStoppedWords,
 } from "@repo/features/agent-failure-words";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_FAILURE, AGENT_KIND, type AgentFailure } from "@repo/features/agent-wire";
 import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import { inboxAgentsTurn, inboxRowOf } from "@repo/features/inbox-digest";
@@ -64,15 +58,8 @@ import { PRESENCE } from "@repo/features/presence-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { TURN_STATUS } from "@repo/wire";
-import {
-  isStoredToolPart,
-  type StoredUIMessage,
-  storedToolName,
-  TOOL_PART_STATE,
-} from "@repo/wire/ui-messages";
-import { Clock, Duration, Effect, Option, Predicate, Schema } from "effect";
+import { Clock, Duration, Effect, Option } from "effect";
 import { CARRY_ON_OUTCOME, decidedCarryOn } from "../agents/coder-host/carry-on.js";
-import { lastSaid } from "../agents/coder-host/starter-report.js";
 import {
   agentFailureOf,
   hostLostOf,
@@ -80,8 +67,7 @@ import {
   launchStoppedOf,
   launchUnstartedOf,
 } from "../agents/coder-host/status.js";
-import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import { ACTION_RESULT_STATUS, TURN_FAILURE } from "../core.js";
+import { TURN_FAILURE } from "../core.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -170,10 +156,6 @@ const EXTRA_TURN_FAILURE_COPY = new Map<
     },
   ],
 ]);
-
-const TURN_FINISHED_BODY = "Your agent finished.";
-
-const BARE_DONE = /^done\.?$/i;
 
 const HELD_PUSH_SWEEP = { BATCH: 100, CONCURRENCY: 8 } as const;
 
@@ -617,47 +599,6 @@ function agentTurnNotification(agent: Agent, turnId: string, body: string, subti
   });
 }
 
-function inboxOff(userId: string) {
-  return Effect.map(readAccountPreferences(userId), (row) => row?.preferences.inbox === false);
-}
-
-const isSentInput = Schema.is(Schema.Struct({ text: Schema.String }));
-
-function lastSent(journal: StoredUIMessage): string | undefined {
-  return journal.parts
-    .flatMap((part) =>
-      isStoredToolPart(part) &&
-      storedToolName(part) === AGENT_TOOL.SEND_TO_USER &&
-      part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE &&
-      Predicate.hasProperty(part.output, "status") &&
-      part.output.status === ACTION_RESULT_STATUS.ACCEPTED &&
-      isSentInput(part.input)
-        ? [part.input.text]
-        : [],
-    )
-    .at(-1);
-}
-
-function replyWords(agent: Agent, turnId: string) {
-  return Effect.map(
-    readMessageByClientId(agent.userId, agent.conversationId, CODER_TOOL_SET, turnId),
-    (journal) => {
-      const [newest] = journal.ok ? journal.value : [];
-
-      const sent =
-        newest === undefined || agent.kind !== AGENT_KIND.MANAGER
-          ? undefined
-          : lastSent(newest.message);
-
-      const closing = newest === undefined ? undefined : lastSaid(newest.message);
-      const said = sent ?? (closing !== undefined && BARE_DONE.test(closing) ? undefined : closing);
-      const words = said === undefined ? "" : bodyWords(said);
-
-      return words === "" ? TURN_FINISHED_BODY : words;
-    },
-  );
-}
-
 function turnRecipient(agent: Agent) {
   return agent.kind === AGENT_KIND.MANAGER
     ? turnAsker({ userId: agent.userId, conversationId: agent.conversationId })
@@ -721,30 +662,17 @@ function turnNotification(
   standing?: AgentLatestTurn,
 ) {
   return Effect.gen(function* () {
-    if (turn.status === TURN_STATUS.FAILED) {
-      if (yield* suppressFailedTurn(agent, turn.id, standing)) {
-        return Option.none<(badge: number) => MemberNotification>();
-      }
-
-      const taskName = yield* readTaskName(recipient, agent.taskId);
-      const { subtitle, body } = failedTurnCopy(turn, agentName(agent), taskName);
-
-      return Option.some(agentTurnNotification(agent, turn.id, body, subtitle));
-    }
-
-    if (turn.status !== TURN_STATUS.SETTLED || !(yield* inboxOff(recipient))) {
+    if (
+      turn.status !== TURN_STATUS.FAILED ||
+      (yield* suppressFailedTurn(agent, turn.id, standing))
+    ) {
       return Option.none<(badge: number) => MemberNotification>();
     }
 
     const taskName = yield* readTaskName(recipient, agent.taskId);
-    const cleanTask = taskName === undefined ? "" : titleWords(taskName);
+    const { subtitle, body } = failedTurnCopy(turn, agentName(agent), taskName);
 
-    const subtitle =
-      cleanTask === "" || cleanTask === titleWords(agentName(agent)) ? undefined : cleanTask;
-
-    return Option.some(
-      agentTurnNotification(agent, turn.id, yield* replyWords(agent, turn.id), subtitle),
-    );
+    return Option.some(agentTurnNotification(agent, turn.id, body, subtitle));
   });
 }
 
@@ -789,9 +717,7 @@ export function pushSettledTurn(
   turn: SettledAgentTurn,
   found: Option.Option<Agent>,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  if (turn.status !== TURN_STATUS.FAILED && turn.status !== TURN_STATUS.SETTLED) {
-    return Effect.void;
-  }
+  if (turn.status !== TURN_STATUS.FAILED) return Effect.void;
 
   if (turn.handOverRefused === true) return Effect.void;
 

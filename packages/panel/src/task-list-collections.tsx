@@ -1,4 +1,5 @@
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { sameSidebarAgents } from "@repo/features/sidebar-agents-model";
 import { TASK_SETTLED, type TaskSummary } from "@repo/features/task-wire";
 import {
   renamedTask,
@@ -371,28 +372,70 @@ function useAgentsDerived<Value>(
   same: (a: Value, b: Value) => boolean,
 ): Value {
   const { agents } = useTaskListCollections();
-  const kept = useRef<{ from: object; value: Value } | undefined>(undefined);
+
+  const kept = useRef<{ from: object; derive: object; moved: number; value: Value } | undefined>(
+    undefined,
+  );
+
+  const moved = useRef(0);
+  const heard = useRef(false);
 
   const subscribe = useCallback(
-    (heard: RowHeard) => {
-      const subscription = agents.subscribeChanges(heard, { includeInitialState: false });
+    (changed: RowHeard) => {
+      const subscription = agents.subscribeChanges(
+        () => {
+          moved.current += 1;
+          changed();
+        },
+        { includeInitialState: false },
+      );
 
-      return () => subscription.unsubscribe();
+      moved.current += 1;
+      heard.current = true;
+
+      return () => {
+        heard.current = false;
+        subscription.unsubscribe();
+      };
     },
     [agents],
   );
 
   const read = useCallback(() => {
     const held = kept.current;
+    const fresh = held !== undefined && held.from === agents && held.derive === derive;
+
+    if (fresh && heard.current && held.moved === moved.current) return held.value;
     const now = derive(agents.values());
+    const value = fresh && same(held.value, now) ? held.value : now;
+    kept.current = { from: agents, derive, moved: moved.current, value };
 
-    if (held !== undefined && held.from === agents && same(held.value, now)) return held.value;
-    kept.current = { from: agents, value: now };
-
-    return now;
+    return value;
   }, [agents, derive, same]);
 
   return useSyncExternalStore(subscribe, read, read);
+}
+
+function unarchivedIn(agents: Iterable<ListedAgent>, workspaceId: string): readonly ListedAgent[] {
+  const unarchived: ListedAgent[] = [];
+
+  for (const agent of agents) {
+    if (agent.workspaceId === workspaceId && agent.archivedAt === undefined) unarchived.push(agent);
+  }
+
+  return unarchived;
+}
+
+export function useSidebarAgentsOf(
+  workspaceId: string | undefined,
+): readonly ListedAgent[] | undefined {
+  const derive = useCallback(
+    (agents: Iterable<ListedAgent>) =>
+      workspaceId === undefined ? undefined : unarchivedIn(agents, workspaceId),
+    [workspaceId],
+  );
+
+  return useAgentsDerived(derive, sameSidebarAgents);
 }
 
 function firstStartedAt(agents: Iterable<ListedAgent>, userId: string): number | undefined {

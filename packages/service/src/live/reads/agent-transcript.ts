@@ -661,7 +661,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
                 );
 
           return yield* head.pipe(
-            Effect.map((answered) => (answered === undefined ? {} : { head: answered })),
+            Effect.map((answered) => ({ head: answered })),
             Effect.catch((failure) =>
               Effect.as(
                 Effect.logWarning(`an agent's transcript head could not be read: ${failure.error}`),

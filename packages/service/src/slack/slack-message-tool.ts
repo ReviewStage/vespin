@@ -11,7 +11,6 @@ import {
   recordSlackAgentThread,
   recordSlackChatMessage,
   type SlackThread,
-  slackNotificationsOn,
 } from "@repo/database/models/slack-installation-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
@@ -90,8 +89,6 @@ const SLACK_MESSAGE_FILES = 10;
 
 const SLACK_MESSAGE_REFUSAL = {
   UNREADABLE: `Not sent: pass text, one short message of at most ${SLACK_MESSAGE_CHARS} characters, at most one of channel and member, and at most ${SLACK_MESSAGE_FILES} files.`,
-  NOTIFICATIONS_OFF:
-    "Not sent: that member turned their Slack notifications off, so don't DM them; your inbox threads still reach them.",
   NO_THREAD:
     "Not sent: no Slack thread speaks for you, so name a channel or a member, or answer in your final message as you would anywhere else.",
   NOT_MEMBER: "Not sent: that member is no member of your workspace.",
@@ -185,8 +182,8 @@ export const SEND_SLACK_MESSAGE_TOOL = {
     "as a DM, at the top level or under `thread`, with any `files` you made shared under it. " +
     "Nothing reaches Slack unless you send it: not your inbox threads, and not what you show " +
     `with ${AGENT_TOOL.SHOW_MEDIA}. DM a member yourself only where a ping is worth it, such ` +
-    "as an ask that blocks your work, in your own words; a member who turned Slack " +
-    "notifications off is not DMed. A reply in the thread your message stands in reaches you. " +
+    "as an ask that blocks your work, in your own words. A reply in the thread your message " +
+    "stands in reaches you. " +
     `${SLACK_MANNERS} Where the work opened a pull request, your closing message carries your ` +
     `own ${PRODUCT_NAME} link, your agent's page, beside the pull request's, since nothing ` +
     "else posts it. Answers `accepted` with the " +
@@ -323,10 +320,6 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
 
     if (!(yield* isWorkspaceMember(userId, agent.organizationId))) {
       return Result.fail<string>(SLACK_MESSAGE_REFUSAL.NOT_MEMBER);
-    }
-
-    if (!(yield* slackNotificationsOn(userId))) {
-      return Result.fail<string>(SLACK_MESSAGE_REFUSAL.NOTIFICATIONS_OFF);
     }
 
     keptFor = userId;
@@ -520,21 +513,21 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_VIDEO_PAIR} ${pair.after}`);
     }
 
-    const beforeMarks =
-      beforePicture === undefined
-        ? []
-        : yield* readConversationPictureMarks(agent.conversationId, beforePicture.sha256).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.orElseSucceed((): readonly RecordingMark[] => []),
-          );
+    const beforeMarks = yield* readConversationPictureMarks(
+      agent.conversationId,
+      beforePicture.sha256,
+    ).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed((): readonly RecordingMark[] => []),
+    );
 
-    const afterMarks =
-      afterPicture === undefined
-        ? []
-        : yield* readConversationPictureMarks(agent.conversationId, afterPicture.sha256).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.orElseSucceed((): readonly RecordingMark[] => []),
-          );
+    const afterMarks = yield* readConversationPictureMarks(
+      agent.conversationId,
+      afterPicture.sha256,
+    ).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed((): readonly RecordingMark[] => []),
+    );
 
     const burned = yield* storeBurnedComparisonSlackVideo(sandbox, {
       beforePath: pair.before,
@@ -556,7 +549,7 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
     }
 
     if (
-      afterPicture?.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
+      afterPicture.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
       afterSaved.phone !== undefined
     ) {
       files.push({

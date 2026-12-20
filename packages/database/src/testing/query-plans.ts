@@ -1,12 +1,7 @@
 import { Effect } from "effect";
-import { SqlClient, type SqlError, Statement } from "effect/sql";
+import { SqlClient, type SqlError } from "effect/sql";
 
 const PLANNED = "planned_statement";
-
-export interface PlannedStatement {
-  readonly sql: string;
-  readonly plan: string;
-}
 
 export function planOf(
   statement: string,
@@ -35,24 +30,4 @@ export function planOf(
       }).pipe(Effect.ensuring(Effect.ignore(client.unsafe(`deallocate ${PLANNED}`)))),
     ),
   );
-}
-
-export function plansOf<A, E, R>(
-  call: Effect.Effect<A, E, R>,
-): Effect.Effect<readonly PlannedStatement[], E | SqlError.SqlError, R | SqlClient.SqlClient> {
-  return Effect.gen(function* () {
-    const ran: string[] = [];
-    yield* Effect.provideService(call, Statement.CurrentTransformer, (statement) =>
-      Effect.sync(() => {
-        ran.push(statement.compile()[0]);
-
-        return statement;
-      }),
-    );
-    const planned: PlannedStatement[] = [];
-
-    for (const sql of ran) planned.push({ sql, plan: yield* planOf(sql) });
-
-    return planned;
-  });
 }

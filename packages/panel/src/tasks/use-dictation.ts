@@ -1,17 +1,14 @@
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { base64Of } from "@repo/features/attached-files";
 import { DICTATION_AUDIO_TYPE, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import { useKeptShown, useWait, whileKeptShown } from "@repo/ui";
-import { OPENAI_KEY_MISSING_NOTE } from "@repo/ui/microphone-access";
 import { useMutation } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect } from "effect";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import type { ComposerEditorHandle, ComposerMark } from "../description-editor/contract.js";
-import { useOpenAiKeyMissing, useOpenApiKeys } from "../openai-key.js";
 import { MICROPHONE_REFUSAL, useOpenMicrophone } from "./use-open-microphone.js";
 
 export const DICTATION_PHASE = {
@@ -28,7 +25,6 @@ const DICTATION_NOTE = {
   BOX_FULL: "There is no room for the dictated words.",
   NO_WORDS: "No words were heard.",
   FAILED: "The recording could not be transcribed. Try again.",
-  OPENAI_KEY_MISSING: OPENAI_KEY_MISSING_NOTE,
 } as const;
 
 const RECORDING_TYPE = `${DICTATION_AUDIO_TYPE};codecs=opus`;
@@ -50,7 +46,6 @@ interface Recording {
 
 export interface DictationControl {
   phase: DictationPhase;
-  keyMissing: boolean;
   analyzer: AnalyserNode | undefined;
   startedAt: number | undefined;
   start: () => void;
@@ -82,8 +77,6 @@ export function useDictation(input: {
 }): DictationControl {
   const { mutateAsync: sendClip } = useMutation(actMutation(ACT_KIND.DICTATION_TRANSCRIBE));
   const openMicrophone = useOpenMicrophone();
-  const keyMissing = useOpenAiKeyMissing();
-  const openApiKeys = useOpenApiKeys();
   const [phase, setPhase] = useState<DictationPhase>(DICTATION_PHASE.IDLE);
   const [analyzer, setAnalyzer] = useState<AnalyserNode | undefined>(undefined);
   const [startedAt, setStartedAt] = useState<number | undefined>(undefined);
@@ -155,14 +148,6 @@ export function useDictation(input: {
     }).catch(() => undefined);
 
     if (generation.current !== clip.generation) return;
-
-    if (
-      answer !== undefined &&
-      "failure" in answer &&
-      answer.failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING
-    ) {
-      return settle(DICTATION_NOTE.OPENAI_KEY_MISSING);
-    }
 
     if (answer === undefined || "failure" in answer) return settle(DICTATION_NOTE.FAILED);
     const words = answer.text.trim();
@@ -275,7 +260,6 @@ export function useDictation(input: {
   }, [deadlinePassed]);
 
   const start = () => {
-    if (keyMissing) return openApiKeys();
     const box = input.editor.current;
 
     if (phase !== DICTATION_PHASE.IDLE || box === undefined) return;
@@ -317,5 +301,5 @@ export function useDictation(input: {
     return false;
   };
 
-  return { phase, keyMissing, analyzer, startedAt, start, finish, cancel, onFieldKey };
+  return { phase, analyzer, startedAt, start, finish, cancel, onFieldKey };
 }

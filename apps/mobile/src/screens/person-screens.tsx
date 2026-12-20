@@ -71,7 +71,6 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow, useLiveFollowsOf } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
 import { PLATFORM_SYMBOL } from "../machine-symbol.js";
@@ -319,7 +318,6 @@ function PersonPage({
 
   const name = (member ?? personRef(userId, tasks, listedAgents) ?? left)?.name;
 
-  const inboxShown = useInboxShown();
   const groups = useInboxGroupsIn(workspaceId);
 
   const { data: feed = INBOX_FEED.READING } = useQuery({
@@ -327,9 +325,9 @@ function PersonPage({
     select: selectInboxFeed,
   });
 
-  const inboxRead = !inboxShown || feed !== INBOX_FEED.READING;
+  const inboxRead = feed !== INBOX_FEED.READING;
 
-  const openThreads = useMemo(() => (inboxShown ? openItems(groups) : []), [inboxShown, groups]);
+  const openThreads = useMemo(() => openItems(groups), [groups]);
 
   const startersOf = useAgentWindow(
     useMemo(() => {

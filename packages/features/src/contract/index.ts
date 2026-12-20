@@ -5,6 +5,7 @@ import { agentFollowersContract } from "./agent-followers.js";
 import { agentPagesContract } from "./agent-pages.js";
 import { agentPortsContract } from "./agent-ports.js";
 import { agentPullRequestsContract } from "./agent-pull-requests.js";
+import { agentViewersContract } from "./agent-viewers.js";
 import { agentsContract } from "./agents.js";
 import { automationsContract } from "./automations.js";
 import { billingContract } from "./billing.js";
@@ -78,6 +79,7 @@ export type HostedContract = {
   agentPages: typeof agentPagesContract;
   agentPorts: typeof agentPortsContract;
   agentPullRequests: typeof agentPullRequestsContract;
+  agentViewers: typeof agentViewersContract;
   agents: typeof agentsContract;
   automations: typeof automationsContract;
   billing: typeof billingContract;
@@ -136,6 +138,7 @@ export const hostedContract: HostedContract = {
   agentPages: agentPagesContract,
   agentPorts: agentPortsContract,
   agentPullRequests: agentPullRequestsContract,
+  agentViewers: agentViewersContract,
   agents: agentsContract,
   automations: automationsContract,
   billing: billingContract,

@@ -10,7 +10,6 @@ import { type AdminView, adminSection } from "../admin/routing.js";
 import { runAppCommand } from "../app-commands.js";
 import { useAutomationsPlace } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { useAutomationsDoor, useBoardDoor, useInboxDoor } from "../places/routed-doors.js";
 import { ROUTED_PLACE, type RoutedPlace, useWindowPlace } from "../places/routed-places.js";
@@ -95,7 +94,6 @@ export function MobileBar({
   const inTasks = among && !inInbox && boardOpen;
   const inAutomations = among && !inInbox && automationsOpen;
   const inboxCount = useInboxViewCount(tasks);
-  const inboxOn = useInboxOn();
 
   const chief = useChiefOfStaff(
     tasks.workspace?.id,
@@ -130,16 +128,14 @@ export function MobileBar({
           >
             {CHIEF_OF_STAFF.SHORT}
           </BarItem>
-          {inboxOn ? (
-            <BarItem
-              icon={<InboxIcon />}
-              current={inInbox}
-              count={inboxCount.count}
-              onPress={go(inbox.open)}
-            >
-              Inbox
-            </BarItem>
-          ) : null}
+          <BarItem
+            icon={<InboxIcon />}
+            current={inInbox}
+            count={inboxCount.count}
+            onPress={go(inbox.open)}
+          >
+            Inbox
+          </BarItem>
           <BarItem icon={<ListTodoIcon />} current={inTasks} onPress={go(board.open)}>
             Tasks
           </BarItem>

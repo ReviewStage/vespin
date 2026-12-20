@@ -885,7 +885,7 @@ function tracedConfig(dsn: string): GeminiConfig {
 }
 
 it.effect(
-  "times agy's first streamed chunk: the launch's first request and the prompt's own first-chunk span both end there, before the turn does, the span carrying the session's input tokens",
+  "times agy's first streamed chunk on the prompt's own first-chunk span, before the turn ends, the span carrying the session's input tokens",
   () =>
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
@@ -917,7 +917,6 @@ it.effect(
 
       const endOf = (name: string) => sentSpan(sentry.spans, name)?.end ?? Number.POSITIVE_INFINITY;
 
-      assert.ok(endOf(RUNNER_SPAN.FIRST_REQUEST) <= stoppedAt);
       assert.ok(endOf(RUNNER_SPAN.FIRST_CHUNK) <= stoppedAt);
       assert.equal(
         sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.attributes.input_tokens,
@@ -927,7 +926,7 @@ it.effect(
 );
 
 it.effect(
-  "marks a prompt agy refuses before streaming as unanswered on the launch's first request and the prompt's first chunk",
+  "ends the launch's first request and startup once the prompt is handed to agy, leaving a prompt agy refuses before streaming unanswered on its first chunk alone",
   () =>
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
@@ -945,9 +944,10 @@ it.effect(
       assert.deepEqual(
         [
           sentSpan(sentry.spans, RUNNER_SPAN.FIRST_REQUEST)?.status,
+          sentSpan(sentry.spans, RUNNER_SPAN.STARTUP)?.status,
           sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.status,
         ],
-        ["error", "error"],
+        ["ok", "ok", "error"],
       );
     }),
 );

@@ -204,6 +204,10 @@
           "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp"
         },
         {
+          "src": "/api/agents/mcp/connections",
+          "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp/connections"
+        },
+        {
           "src": "/api/agents/mcp/integrations/([^/]+)",
           "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp/integrations/$1"
         },
@@ -551,7 +555,7 @@
           }
         },
         {
-          "src": "/(?!api/)[^/]+/(?:plan|tasks?|agent|inbox|channel|automations?|settings|person|admin)(?:/[^/]+)*/?",
+          "src": "/(?!api/)[^/]+/(?:plan|tasks?|agent|inbox|drafts|search|machines|channel|automations?|settings|person|admin)(?:/[^/]+)*/?",
           "dest": "/app.html",
           "headers": {
             "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-ZR9TdSzwT79fdZSbP6SnZrwGzl9sScjCO0dM2Nu/Gls=' 'sha256-CVUfye640lNLPaIab92wg/Mrb15fSNpSO4h+zC3ffwc=' 'sha256-yQtHUIYbp/7uEpk4etoMHUf+ncQvch1kK7cF33ZOT24='; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://github.com https://avatars.githubusercontent.com https://avatars.slack-edge.com https://*.public.blob.vercel-storage.com; font-src 'self' data:; media-src 'self' blob: https://*.public.blob.vercel-storage.com; manifest-src 'self'; connect-src 'self' https://*.ingest.us.sentry.io https://vercel.com/api/blob/; worker-src 'self' blob:; frame-src 'self' https://vespin.page; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",

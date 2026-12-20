@@ -102,7 +102,7 @@ function itemPlace(agentId: string, taskId: string | null, itemId: string): Link
     : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
 }
 
-export function sentDestination(sent: SentRow, inboxOn: boolean, manager = false): LinkDestination {
+export function sentDestination(sent: SentRow, manager = false): LinkDestination {
   if (sent.place === SENT_PLACE.ITEM && sent.itemId !== null) {
     if (sent.threadRoot !== null) {
       return messagePlace(sent.agentId, sent.taskId, sent.threadRoot);
@@ -110,9 +110,7 @@ export function sentDestination(sent: SentRow, inboxOn: boolean, manager = false
 
     if (manager) return agentPlace(sent.agentId, sent.taskId);
 
-    return inboxOn
-      ? itemPlace(sent.agentId, sent.taskId, sent.itemId)
-      : agentPlace(sent.agentId, sent.taskId);
+    return itemPlace(sent.agentId, sent.taskId, sent.itemId);
   }
 
   const messageId =
@@ -377,7 +375,6 @@ export function mergeWorkspaceDrafts(input: {
   readonly local: readonly ListedComposerDraft[];
   readonly clearedLocal?: ReadonlyMap<string, number> | undefined;
   readonly agentIds: ReadonlySet<string>;
-  readonly inboxOn: boolean;
   readonly inboxItemOf?: ((place: InboxDraftPlace) => AskStanding | undefined) | undefined;
   readonly threadAskOf?: ((place: AgentDraftPlace) => AskStanding | undefined) | undefined;
 }): readonly ListedComposerDraft[] {
@@ -414,11 +411,7 @@ export function mergeWorkspaceDrafts(input: {
           : draftWithoutLapsedPicks(raw, input.inboxItemOf(raw.place))
         : draftWithoutLapsedPicks(raw, input.threadAskOf?.(raw.place));
 
-    if (
-      draftHasContent(draft) &&
-      input.agentIds.has(draft.place.agentId) &&
-      (input.inboxOn || draft.place.kind !== COMPOSER_DRAFT_PLACE.INBOX)
-    ) {
+    if (draftHasContent(draft) && input.agentIds.has(draft.place.agentId)) {
       kept.push(draft);
     }
   }

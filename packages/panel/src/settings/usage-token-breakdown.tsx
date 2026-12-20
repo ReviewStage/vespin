@@ -80,8 +80,6 @@ const SOURCE_NOUN = {
 
 const WORDS = {
   SWITCH: "Break tokens down by",
-  CAPTION: "Includes tokens used by workers.",
-  AGENTS_CAPTION: "Agents that used the most tokens.",
   UNKNOWN_MODEL: "Unknown model",
   NO_REPOSITORY: "No repository",
   UNTITLED: "Untitled agent",
@@ -509,7 +507,6 @@ export function UsageTokenBreakdown({
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_BREAKDOWN)}
-      caption={breakdown === BREAKDOWN.AGENT ? WORDS.AGENTS_CAPTION : WORDS.CAPTION}
       action={
         <ChoiceBar
           label={WORDS.SWITCH}

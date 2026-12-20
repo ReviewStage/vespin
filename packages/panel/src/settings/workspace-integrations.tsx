@@ -1,5 +1,4 @@
 import { activeGitHubAccounts } from "@repo/features/github-held-elsewhere";
-import { githubHoldsWords } from "@repo/features/github-holds-words";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type {
   WorkspaceLinear,
@@ -11,19 +10,12 @@ import type {
   WorkspaceSentryInstallation,
 } from "@repo/features/sentry-install-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
-import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
-import { andList, countWords, noneYetWords, TERM } from "@repo/features/words";
+import { noneYetWords, TERM } from "@repo/features/words";
 import { linearReachable, type WorkspaceSlack } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import {
-  LINEAR_STARTS,
-  slackChannelsFailedWords,
-  unconnectedServiceWords,
-  WORKSPACE_READ_FAILED,
-} from "@repo/features/workspace-settings-words";
+import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { HELD_STANDING } from "@repo/host/held-read";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
@@ -46,28 +38,18 @@ import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import {
-  repositoryListsQuery,
-  slackChannelsQuery,
-  slackChannelsRetryMutation,
-  useHeld,
   workspaceIntegrationsQuery,
   workspaceIntegrationsRetryMutation,
 } from "../live-reads.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
-import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
 import { SlackConfigTokensSection } from "./slack-config-token.js";
-import {
-  GitHubAccountRows,
-  listedAccounts,
-  type ShownConnection,
-} from "./workspace-github-accounts.js";
+import { GitHubAccountRows } from "./workspace-github-accounts.js";
 import {
   AddTokenRepository,
   TOKEN_REPOSITORIES_READ,
   TokenOwnerRows,
-  type TokenRepositories,
   useTokenRepositories,
 } from "./workspace-token-repositories.js";
 
@@ -155,42 +137,6 @@ function useGitHubConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-function useGitHubLine(
-  workspace: Workspace,
-  connections: readonly ShownConnection[],
-  repositories: TokenRepositories,
-): string {
-  const listing = useQuery(
-    repositoryListsQuery(connections.length > 0 ? workspace.id : undefined),
-  ).data;
-
-  const accounts = listing === undefined ? undefined : listedAccounts(listing, connections);
-  const tokenListed = repositories.read === TOKEN_REPOSITORIES_READ.READY;
-  const logins = new Map<string, string>();
-
-  for (const login of accounts?.map((each) => each.login) ?? connections.map((each) => each.login))
-    logins.set(login.toLowerCase(), login);
-
-  const owners = (tokenListed ? repositories.listed : [])
-    .map((repository) => repository.fullName.slice(0, repository.fullName.indexOf("/")))
-    .sort((one, other) => one.localeCompare(other, undefined, { sensitivity: "base" }));
-
-  for (const login of owners) {
-    if (!logins.has(login.toLowerCase())) logins.set(login.toLowerCase(), login);
-  }
-
-  const counted = !((connections.length > 0 && accounts === undefined) || !tokenListed);
-
-  const count =
-    (accounts ?? []).reduce((sum, each) => sum + each.repositories.length, 0) +
-    repositories.listed.length;
-
-  return (
-    githubHoldsWords([...logins.values()], counted ? count : undefined) ??
-    unconnectedServiceWords(INTEGRATION_PROVIDER.GITHUB, managesWorkspace(workspace))
-  );
-}
-
 function GitHubLinkRow({
   workspace,
   onOpen,
@@ -199,8 +145,6 @@ function GitHubLinkRow({
   onOpen: () => void;
 }): React.JSX.Element {
   const connections = activeGitHubAccounts(workspace);
-  const repositories = useTokenRepositories(workspace.id);
-  const line = useGitHubLine(workspace, connections, repositories);
   const opening = useGitHubConnect(workspace.id);
   const offered = managesWorkspace(workspace) && connections.length === 0;
 
@@ -208,7 +152,6 @@ function GitHubLinkRow({
     <SettingsLinkRow
       leading={MARK[INTEGRATION_PROVIDER.GITHUB]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.GITHUB]}
-      description={<ReplayMask>{line}</ReplayMask>}
       error={replayMaskedError(refusedShown(opening.refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))}
       onOpen={onOpen}
       control={
@@ -229,7 +172,6 @@ function GitHubLinkRow({
 function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const connections = activeGitHubAccounts(workspace);
   const repositories = useTokenRepositories(workspace.id);
-  const line = useGitHubLine(workspace, connections, repositories);
   const opening = useGitHubConnect(workspace.id);
   const [addRefusal, setAddRefusal] = useState<string>();
   const connected = connections.length > 0;
@@ -245,7 +187,6 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
         <SettingsRow
           leading={MARK[INTEGRATION_PROVIDER.GITHUB]}
           label={INTEGRATION_NAME[INTEGRATION_PROVIDER.GITHUB]}
-          description={<ReplayMask>{line}</ReplayMask>}
           error={replayMaskedError(
             refusedShown(opening.refusal ?? addRefusal, FAILURE_SURFACE.WORKSPACE_GITHUB),
           )}
@@ -311,46 +252,6 @@ export function useSlackConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-function useSlackChannels(
-  workspace: Workspace,
-  slack: WorkspaceSlack,
-): readonly SlackListedChannel[] | undefined {
-  const listed = managesWorkspace(workspace) && slack.team !== undefined;
-
-  return useQuery(slackChannelsQuery(listed ? workspace.id : undefined)).data;
-}
-
-function SlackChannelsFailed({ workspace }: { workspace: Workspace }): React.JSX.Element | null {
-  const held = useHeld(slackChannelsQuery(workspace.id));
-  const { mutate: retry } = useMutation(slackChannelsRetryMutation());
-
-  if (held.standing !== HELD_STANDING.NEVER_FAILED) return null;
-
-  return (
-    <ReadFailed
-      line={slackChannelsFailedWords(held.cause?.refusal)}
-      surface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
-      about={{ workspaceId: workspace.id }}
-      error={{ cause: held.cause }}
-      onRetry={() => retry({ workspaceId: workspace.id })}
-    />
-  );
-}
-
-function slackLine(
-  team: NonNullable<WorkspaceSlack["team"]>,
-  channels: readonly SlackListedChannel[] | undefined,
-): ReactNode {
-  const joined = channels?.filter((channel) => channel.member).length;
-
-  return (
-    <>
-      The <ReplayMask>{team.name}</ReplayMask> workspace
-      {joined === undefined ? null : `, ${countWords(joined, TERM.CHANNEL)}`}
-    </>
-  );
-}
-
 function SlackConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const installing = useSlackConnect(workspace.id);
   const manages = managesWorkspace(workspace);
@@ -359,7 +260,6 @@ function SlackConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Ele
     <SettingsRow
       leading={MARK[INTEGRATION_PROVIDER.SLACK]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-      description={unconnectedServiceWords(INTEGRATION_PROVIDER.SLACK, manages)}
       error={replayMaskedError(
         refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
       )}
@@ -386,15 +286,12 @@ function SlackLinkRow({
   slack: WorkspaceSlack;
   onOpen: () => void;
 }): React.JSX.Element {
-  const channels = useSlackChannels(workspace, slack);
-
   if (slack.team === undefined) return <SlackConnectRow workspace={workspace} />;
 
   return (
     <SettingsLinkRow
       leading={MARK[INTEGRATION_PROVIDER.SLACK]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-      description={slackLine(slack.team, channels)}
       onOpen={onOpen}
     />
   );
@@ -426,22 +323,15 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
   );
 
   return (
-    <SettingsSection>
-      <SettingsRow
-        label="Disconnect Slack"
-        description={`${PRODUCT_NAME} stops messaging this workspace's members in Slack. The bot stays installed until a Slack admin removes it.`}
+    <>
+      <Button
+        variant={BUTTON_VARIANT.DANGER_OUTLINE}
+        busy={disconnect.busy}
+        busyLabel={DISCONNECT.RUNNING}
+        onClick={disconnect.ask}
       >
-        {() => (
-          <Button
-            variant={BUTTON_VARIANT.DANGER_OUTLINE}
-            busy={disconnect.busy}
-            busyLabel={DISCONNECT.RUNNING}
-            onClick={disconnect.ask}
-          >
-            {DISCONNECT.PRESS}
-          </Button>
-        )}
-      </SettingsRow>
+        {DISCONNECT.PRESS}
+      </Button>
       <ConfirmDialog
         open
         confirm={disconnect}
@@ -455,7 +345,7 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
       />
-    </SettingsSection>
+    </>
   );
 }
 
@@ -466,8 +356,6 @@ function SlackPage({
   workspace: Workspace;
   slack: WorkspaceSlack;
 }): React.JSX.Element {
-  const channels = useSlackChannels(workspace, slack);
-  const [addRefusal, setAddRefusal] = useState<string>();
   const { team } = slack;
 
   if (team === undefined) {
@@ -486,35 +374,11 @@ function SlackPage({
         <SettingsRow
           leading={MARK[INTEGRATION_PROVIDER.SLACK]}
           label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-          description={slackLine(team, channels)}
-          error={replayMaskedError(
-            refusedShown(addRefusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT_CHANNEL),
-          )}
-        />
+        >
+          {() => (manages ? <SlackDisconnect workspace={workspace} /> : null)}
+        </SettingsRow>
       </SettingsSection>
-      {manages ? (
-        <>
-          <SettingsSection
-            {...settingsSectionHead(SECTION_HEAD.SLACK_CHANNELS)}
-            action={
-              channels === undefined ? undefined : (
-                <AddSlackChannel
-                  workspaceId={workspace.id}
-                  channels={channels}
-                  onRefused={setAddRefusal}
-                />
-              )
-            }
-          >
-            <SlackChannelsFailed workspace={workspace} />
-            <SlackBotChannelRows workspace={workspace} slack={slack} channels={channels} />
-          </SettingsSection>
-          <SlackConfigTokensSection workspace={workspace} />
-          <SlackDisconnect workspace={workspace} />
-        </>
-      ) : (
-        <SlackConfigTokensSection workspace={workspace} />
-      )}
+      <SlackConfigTokensSection workspace={workspace} />
     </>
   );
 }
@@ -525,20 +389,6 @@ function useSentryConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-function sentryLine(sentry: WorkspaceSentry): ReactNode {
-  const accounts = sentry.installations.flatMap((one) =>
-    one.account === undefined ? [] : [one.account],
-  );
-
-  if (accounts.length === 0) return "Its alerts and new issues start automations";
-
-  return (
-    <>
-      <ReplayMask>{andList(accounts)}</ReplayMask>'s alerts and new issues start automations
-    </>
-  );
-}
-
 function SentryConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const installing = useSentryConnect(workspace.id);
   const manages = managesWorkspace(workspace);
@@ -547,7 +397,6 @@ function SentryConnectRow({ workspace }: { workspace: Workspace }): React.JSX.El
     <SettingsRow
       leading={MARK[INTEGRATION_PROVIDER.SENTRY]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]}
-      description={unconnectedServiceWords(INTEGRATION_PROVIDER.SENTRY, manages)}
       error={replayMaskedError(refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SENTRY))}
     >
       {() =>
@@ -578,29 +427,23 @@ function SentryLinkRow({
     <SettingsLinkRow
       leading={MARK[INTEGRATION_PROVIDER.SENTRY]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]}
-      description={sentryLine(sentry)}
       onOpen={onOpen}
     />
   );
 }
 
-function SentryDisconnects({
+function SentryDisconnect({
   workspace,
-  sentry,
+  installation,
 }: {
   workspace: Workspace;
-  sentry: WorkspaceSentry;
+  installation: WorkspaceSentryInstallation;
 }): React.JSX.Element {
   const { mutateAsync: sendWorkspaceSentryDisconnect, ...sentryLeaving } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_SENTRY_DISCONNECT),
   );
 
   const workspaceId = workspace.id;
-  const [leaving, setLeaving] = useState<WorkspaceSentryInstallation>();
-
-  const stillListed =
-    leaving !== undefined &&
-    sentry.installations.some((one) => one.installationId === leaving.installationId);
 
   const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT);
 
@@ -608,9 +451,7 @@ function SentryDisconnects({
     sentryLeaving,
     {
       send: () =>
-        leaving === undefined
-          ? Promise.resolve()
-          : sendWorkspaceSentryDisconnect({ workspaceId, installationId: leaving.installationId }),
+        sendWorkspaceSentryDisconnect({ workspaceId, installationId: installation.installationId }),
       answered: () => ANSWER_ACCEPTED,
       failed: refusedWith,
     },
@@ -618,44 +459,21 @@ function SentryDisconnects({
   );
 
   const disconnect = useConfirmDialog(
-    { subject: stillListed, surfaceOpen: true },
+    { subject: true, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT),
   );
 
-  const lone = sentry.installations.length === 1;
-
   return (
-    <SettingsSection>
-      {sentry.installations.map((installation) => (
-        <SettingsRow
-          key={installation.installationId}
-          label={
-            lone || installation.account === undefined ? (
-              "Disconnect Sentry"
-            ) : (
-              <>
-                Disconnect <ReplayMask>{installation.account}</ReplayMask>
-              </>
-            )
-          }
-          description="Its alerts and new issues stop triggering this workspace's automations."
-        >
-          {() => (
-            <Button
-              variant={BUTTON_VARIANT.DANGER_OUTLINE}
-              busy={disconnect.busy && leaving?.installationId === installation.installationId}
-              busyLabel={DISCONNECT.RUNNING}
-              onClick={() => {
-                setLeaving(installation);
-                disconnect.ask();
-              }}
-            >
-              {DISCONNECT.PRESS}
-            </Button>
-          )}
-        </SettingsRow>
-      ))}
+    <>
+      <Button
+        variant={BUTTON_VARIANT.DANGER_OUTLINE}
+        busy={disconnect.busy}
+        busyLabel={DISCONNECT.RUNNING}
+        onClick={disconnect.ask}
+      >
+        {DISCONNECT.PRESS}
+      </Button>
       <ConfirmDialog
         open
         confirm={disconnect}
@@ -669,7 +487,7 @@ function SentryDisconnects({
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
       />
-    </SettingsSection>
+    </>
   );
 }
 
@@ -688,28 +506,28 @@ function SentryPage({
     );
   }
 
+  const manages = managesWorkspace(workspace);
+
   return (
-    <>
-      <SettingsSection>
-        {sentry.installations.map((installation) => (
-          <SettingsRow
-            key={installation.installationId}
-            leading={MARK[INTEGRATION_PROVIDER.SENTRY]}
-            label={
-              installation.account === undefined ? (
-                INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]
-              ) : (
-                <ReplayMask>{installation.account}</ReplayMask>
-              )
-            }
-            description="Its alerts and new issues start this workspace's automations"
-          />
-        ))}
-      </SettingsSection>
-      {managesWorkspace(workspace) ? (
-        <SentryDisconnects workspace={workspace} sentry={sentry} />
-      ) : null}
-    </>
+    <SettingsSection>
+      {sentry.installations.map((installation) => (
+        <SettingsRow
+          key={installation.installationId}
+          leading={MARK[INTEGRATION_PROVIDER.SENTRY]}
+          label={
+            installation.account === undefined ? (
+              INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]
+            ) : (
+              <ReplayMask>{installation.account}</ReplayMask>
+            )
+          }
+        >
+          {() =>
+            manages ? <SentryDisconnect workspace={workspace} installation={installation} /> : null
+          }
+        </SettingsRow>
+      ))}
+    </SettingsSection>
   );
 }
 
@@ -717,18 +535,6 @@ function useLinearConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_LINEAR_INSTALL));
 
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
-}
-
-function linearLine(linear: WorkspaceLinear): ReactNode {
-  const names = linear.organizations.flatMap((one) => (one.name === undefined ? [] : [one.name]));
-
-  if (names.length === 0) return `Its ${LINEAR_STARTS}`;
-
-  return (
-    <>
-      <ReplayMask>{andList(names)}</ReplayMask>'s {LINEAR_STARTS}
-    </>
-  );
 }
 
 function LinearConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
@@ -739,7 +545,6 @@ function LinearConnectRow({ workspace }: { workspace: Workspace }): React.JSX.El
     <SettingsRow
       leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]}
-      description={unconnectedServiceWords(INTEGRATION_PROVIDER.LINEAR, manages)}
       error={replayMaskedError(refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_LINEAR))}
     >
       {() =>
@@ -770,7 +575,6 @@ function LinearLinkRow({
     <SettingsLinkRow
       leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]}
-      description={linearLine(linear)}
       onOpen={onOpen}
     />
   );

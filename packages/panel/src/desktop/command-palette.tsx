@@ -13,7 +13,6 @@ import { fileName } from "@repo/features/code-ref-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { holderName, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import {
-  MESSAGE_HIT_OPENING,
   MESSAGE_HIT_WORDS,
   type MessageHitOpening,
   messageHitMarks,
@@ -166,7 +165,6 @@ import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { MessageHitAuthorIcon, MessageHitIcon } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
-import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { type CopyLink, inSidePanel } from "../links-at-hand.js";
 import type { LinkAtHand } from "../links-at-hand-model.js";
@@ -212,9 +210,11 @@ import { InboxItemCard, InboxItemEnd, inboxItemGlyph } from "../tasks/inbox-item
 import { useOpenMessageHit } from "../tasks/message-hit-open.js";
 import { MESSAGE_SEARCH_VIEW_WORDS } from "../tasks/message-search-view-model.js";
 import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actions-button.js";
+import { DRAWN_KINDS, SIDE_PANEL_TAB_KIND } from "../tasks/side-panel-tab-kinds.js";
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
 import { ManagerMark, TaskKey } from "../tasks/task-standing.js";
+import { isOverviewTab } from "../tasks/task-tab-model.js";
 import {
   type AgentsControl,
   type HeldPeople,
@@ -225,14 +225,9 @@ import { anyChoiceOf } from "../tasks/use-inbox-listing.js";
 import { type InboxSearch, useInboxSearch } from "../tasks/use-inbox-search.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
-import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { type MessageSearchRead, useMessageSearch } from "../tasks/use-message-search.js";
 import { useServiceTaskSearch } from "../tasks/use-service-task-search.js";
-import {
-  DRAWN_KINDS,
-  SIDE_PANEL_TAB_KIND,
-  type SidePanelControl,
-} from "../tasks/use-side-panel.js";
+import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
 import { type ReadMarks, useReadMarks } from "../tasks/use-task-looks.js";
 import { useTaskOrigin } from "../tasks/use-task-origin.js";
@@ -945,7 +940,6 @@ function agentRows(
   rows: TaskListRows,
   inboxWaiting: readonly AppInboxTask[],
   inboxStanding: InboxStanding,
-  inboxOn: boolean,
   doors: PanelOfferDoors,
   show: (pick: () => void) => void,
   changes: {
@@ -960,9 +954,7 @@ function agentRows(
   const taskName = rows.task(taskId)?.name;
   const waiting = inboxWaiting.find((each) => each.taskId === taskId)?.items.length ?? 0;
 
-  const inbox = inboxOn
-    ? inboxEntries(taskAgents, waiting, () => tasks.onShowInbox({ taskId }))
-    : [];
+  const inbox = inboxEntries(taskAgents, waiting, () => tasks.onShowInbox({ taskId }));
 
   const agents = agentEntries(tasks.mainTabs, taskAgents, directory).map((entry) => ({
     ...entry,
@@ -1914,16 +1906,11 @@ const PaletteBody = memo(function PaletteBody({
   );
 
   const offered = tasks.activeTaskId === undefined ? TASKLESS_FILTERS : PALETTE_FILTERS;
-  const inboxOn = useInboxOn();
   const demo = useAppStateSlice(selectDemoRun) === true;
 
   const filters = useMemo(
-    () =>
-      offered.filter(
-        (each) =>
-          (inboxOn || each !== PALETTE_FILTER.INBOX) && !(demo && each === PALETTE_FILTER.SETTINGS),
-      ),
-    [offered, inboxOn, demo],
+    () => offered.filter((each) => !(demo && each === PALETTE_FILTER.SETTINGS)),
+    [offered, demo],
   );
 
   if (!filters.includes(filter)) setFilter(PALETTE_FILTER.ALL);
@@ -2124,7 +2111,6 @@ const PaletteBody = memo(function PaletteBody({
   const inboxAsked =
     open &&
     tasks.signedIn &&
-    inboxOn &&
     (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.INBOX || tokens.length > 0);
 
   const inboxSearch = useInboxSearch(tasks, inboxAsked, sought);
@@ -2146,13 +2132,7 @@ const PaletteBody = memo(function PaletteBody({
 
   const messageSearch = useMessageSearch(sought, tasks.workspace?.id, messagesAsked);
 
-  const messageHits = useMemo(
-    () =>
-      openedMessageHits(messageSearch.hits).filter(
-        ({ opening }) => inboxOn || opening.kind !== MESSAGE_HIT_OPENING.INBOX,
-      ),
-    [messageSearch.hits, inboxOn],
-  );
+  const messageHits = useMemo(() => openedMessageHits(messageSearch.hits), [messageSearch.hits]);
 
   const automationsAsked =
     open && tasks.signedIn && (filter === PALETTE_FILTER.AUTOMATIONS || tokens.length > 0);
@@ -2241,7 +2221,6 @@ const PaletteBody = memo(function PaletteBody({
           rows,
           inboxWaiting,
           inboxStanding,
-          inboxOn,
           offerDoors,
           onTasks,
           changes,
@@ -2398,7 +2377,7 @@ const PaletteBody = memo(function PaletteBody({
       tasks.workspace?.id,
       {
         task: (id) => tasksById.get(id),
-        thread: (id) => (inboxOn ? inboxById.get(id) : undefined),
+        thread: (id) => inboxById.get(id),
         agent: (id) => {
           const listed = collections.agents.get(id);
 

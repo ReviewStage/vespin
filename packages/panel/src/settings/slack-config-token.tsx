@@ -19,6 +19,7 @@ import {
   OutsideLink,
   ProviderMark,
   SecretField,
+  SettingsInfoMark,
   SettingsRow,
   SettingsRowMark,
   SettingsSection,
@@ -44,8 +45,8 @@ const SLACK_CONFIG_TOKEN_WORDS = {
 } as const;
 
 const WORDS = {
-  LABEL: "Your tokens",
-  SAVED: "Saved for your Managers' Slack apps.",
+  LABEL: "App configuration tokens",
+  NEEDED: "Needed for adding your Managers to Slack.",
   ACCESS: "Access token",
   REFRESH: "Refresh token",
   SAVE: "Save tokens",
@@ -61,6 +62,8 @@ export const SLACK_MARK = (
     <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />
   </SettingsRowMark>
 );
+
+const NEEDED_MARK = <SettingsInfoMark note={WORDS.NEEDED} />;
 
 type TokenAnswer = SlackConfigTokenAnswer | { readonly failure: string };
 
@@ -234,7 +237,7 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
   return (
     <>
       {saved ? (
-        <SettingsRow leading={SLACK_MARK} label={WORDS.LABEL} description={WORDS.SAVED}>
+        <SettingsRow leading={SLACK_MARK} label={WORDS.LABEL} adornment={NEEDED_MARK}>
           {() => (
             <Button
               variant={BUTTON_VARIANT.DANGER_OUTLINE}
@@ -250,6 +253,7 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
         <SettingsRow
           leading={SLACK_MARK}
           label={WORDS.LABEL}
+          adornment={NEEDED_MARK}
           description={form.description}
           error={form.error}
           below={form.below}

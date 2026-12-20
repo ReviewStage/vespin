@@ -23,7 +23,7 @@ import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
 const NO_GROUPS: readonly InboxGroup<InboxAgentHolder>[] = [];
 
-const NO_AGENTS: Readonly<Record<string, readonly unknown[]>> = {};
+const NO_AGENTS: Readonly<Record<string, readonly InboxItem[]>> = {};
 
 type NamedSource = Pick<ListedAgent, "id" | "workspaceId" | "repository" | "face"> &
   Parameters<typeof agentName>[0];

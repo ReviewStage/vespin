@@ -18,7 +18,6 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { formatCompact, formatCount, formatPercent, formatUsd } from "@repo/features/number-format";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { formatDayRange } from "@repo/features/time-format";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -74,11 +73,7 @@ const SOURCE_LABEL = {
 } as const satisfies Record<BillingTokenSource, string>;
 
 const WORDS = {
-  caption: (range: DayRange) => `${formatDayRange(range.from, range.to)} (UTC)`,
   DAILY_METRIC: "Daily usage metric",
-  DAILY_TOKENS_CAPTION: "Tokens by model per day (UTC).",
-  DAILY_API_VALUE_CAPTION: `Estimated API list-price value allocated by daily tokens (UTC) · not billed by ${PRODUCT_NAME}.`,
-  DAILY_SANDBOX_HOURS_CAPTION: "Cloud sandbox compute hours by source per day (UTC).",
   UNKNOWN_MODEL: "Unknown model",
   OTHER_MODELS: "Other models",
   OTHER_SOURCES: "Other",
@@ -104,10 +99,6 @@ const WORDS = {
   NO_INPUT: "No input tokens",
   UNKNOWN: "—",
   against: (move: string, days: number) => `${move} against the ${days} days before`,
-  apiValueTrend: (move: string, days: number) =>
-    `${move} against the ${days} days before · API list rates, not billed`,
-  sandboxHoursTrend: (move: string, days: number) =>
-    `${move} against the ${days} days before · billed in Settings › Billing`,
   cached: (cached: number, input: number) =>
     `${formatCompact(cached)} of ${formatCompact(input)} input tokens`,
 } as const;
@@ -204,25 +195,25 @@ function againstPrior(
   return WORDS.against(formatTrendMove({ recent, prior }), rangeLength(range));
 }
 
-function apiValueHint(overview: Overview): string {
+function apiValueHint(overview: Overview): string | undefined {
   const recent = overview.shown.listPriceMicroUsd;
 
-  if (recent === null) return WORDS.API_VALUE_HINT;
+  if (recent === null) return undefined;
 
   const { range, figures } = overview.prior;
   const prior = figures?.listPriceMicroUsd ?? undefined;
 
-  if (range === undefined || prior === undefined) return WORDS.API_VALUE_HINT;
+  if (range === undefined || prior === undefined) return undefined;
 
-  if (recent === 0 && prior === 0) return WORDS.API_VALUE_HINT;
+  if (recent === 0 && prior === 0) return undefined;
 
   const move =
     prior === 0 ? `+${formatUsd(recent / MICRO_USD_PER_USD)}` : formatTrendMove({ recent, prior });
 
-  return WORDS.apiValueTrend(move, rangeLength(range));
+  return WORDS.against(move, rangeLength(range));
 }
 
-function sandboxHoursHint(overview: Overview): string {
+function sandboxHoursHint(overview: Overview): string | undefined {
   const recent = overview.shown.sandboxMinutes;
 
   if (recent === undefined) return WORDS.UNREAD;
@@ -230,13 +221,13 @@ function sandboxHoursHint(overview: Overview): string {
   const { range, figures } = overview.prior;
   const prior = figures?.sandboxMinutes;
 
-  if (range === undefined || prior === undefined) return WORDS.SANDBOX_HOURS_HINT;
+  if (range === undefined || prior === undefined) return undefined;
 
-  if (recent === 0 && prior === 0) return WORDS.SANDBOX_HOURS_HINT;
+  if (recent === 0 && prior === 0) return undefined;
 
   const move = prior === 0 ? `+${formatSandboxHours(recent)}` : formatTrendMove({ recent, prior });
 
-  return WORDS.sandboxHoursTrend(move, rangeLength(range));
+  return WORDS.against(move, rangeLength(range));
 }
 
 function shownCount(value: number | undefined): string {
@@ -297,42 +288,15 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
   },
 ];
 
-function overviewCaption(
-  range: DayRange,
-  memberName: string | undefined,
-  providerName: string | undefined,
-): ReactNode {
-  if (memberName === undefined && providerName === undefined) return WORDS.caption(range);
-
-  return (
-    <>
-      {WORDS.caption(range)}
-      {memberName === undefined ? null : (
-        <>
-          {" · "}
-          <ReplayMask>{memberName}</ReplayMask>
-        </>
-      )}
-      {providerName === undefined ? null : ` · ${providerName}`}
-    </>
-  );
-}
-
 function OverviewTiles({
   overview,
-  caption,
   action,
 }: {
   overview: Overview | undefined;
-  caption: ReactNode;
   action: ReactNode;
 }): React.JSX.Element {
   return (
-    <AdminSection
-      {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}
-      caption={caption}
-      action={action}
-    >
+    <AdminSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)} action={action}>
       <ReplayMask>
         <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={overview} />
       </ReplayMask>
@@ -538,17 +502,9 @@ function TokensByDay({
       </Button>
     ) : undefined;
 
-  const caption =
-    activeMetric === DAILY_METRIC.SANDBOX_HOURS
-      ? WORDS.DAILY_SANDBOX_HOURS_CAPTION
-      : activeMetric === DAILY_METRIC.API_VALUE
-        ? WORDS.DAILY_API_VALUE_CAPTION
-        : WORDS.DAILY_TOKENS_CAPTION;
-
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_DAILY)}
-      caption={caption}
       action={
         <ChoiceBar
           label={WORDS.DAILY_METRIC}
@@ -710,11 +666,6 @@ export function UsageOverview({
     <>
       <OverviewTiles
         overview={overview}
-        caption={overviewCaption(
-          answer === undefined ? range : answerRange(answer),
-          memberName,
-          providerName,
-        )}
         action={<OverviewControls range={range} today={today} filter={filter} onRange={onRange} />}
       />
       <TokensByDay

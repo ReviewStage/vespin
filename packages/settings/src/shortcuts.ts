@@ -282,7 +282,6 @@ export interface AppShortcut {
   chord: ShortcutChord;
   experiment?: Experiment;
   capability?: HostCapability;
-  inbox?: true;
 }
 
 export const APP_SHORTCUTS = {
@@ -471,7 +470,7 @@ export const APP_SHORTCUTS = {
     chord: { key: SHORTCUT_KEY.ESCAPE, bare: true },
   },
   [APP_COMMAND.HOME]: { label: "Chief of Staff", chord: { key: SHORTCUT_KEY.H, shift: true } },
-  [APP_COMMAND.INBOX]: { label: "Inbox", chord: { key: SHORTCUT_KEY.I, shift: true }, inbox: true },
+  [APP_COMMAND.INBOX]: { label: "Inbox", chord: { key: SHORTCUT_KEY.I, shift: true } },
   [APP_COMMAND.DRAFTS]: {
     label: "Drafts & sent",
     chord: {
@@ -493,12 +492,10 @@ export const APP_SHORTCUTS = {
   [APP_COMMAND.PREVIOUS_INBOX_ITEM]: {
     label: "Previous inbox item",
     chord: { key: SHORTCUT_KEY.K, plain: true },
-    inbox: true,
   },
   [APP_COMMAND.NEXT_INBOX_ITEM]: {
     label: "Next inbox item",
     chord: { key: SHORTCUT_KEY.J, plain: true },
-    inbox: true,
   },
   [APP_COMMAND.REPLY_TO_SELECTION]: {
     label: "Reply to selection",
@@ -507,7 +504,6 @@ export const APP_SHORTCUTS = {
   [APP_COMMAND.INBOX_SHORTCUTS]: {
     label: "Inbox shortcuts",
     chord: { key: SHORTCUT_KEY.SLASH, plain: true, shift: true },
-    inbox: true,
   },
   [APP_COMMAND.SET_STATUS]: {
     label: "Set status",
@@ -1196,12 +1192,6 @@ export function shortcutShown(
   return experimentStands && capabilityStands;
 }
 
-export function shortcutOfInbox(command: KeyedCommand): boolean {
-  const shortcut: AppShortcut = APP_SHORTCUTS[command];
-
-  return shortcut.inbox === true;
-}
-
 export function shortcutWorkspaceExperiment(
   command: KeyedCommand,
 ): WorkspaceExperiment | undefined {
@@ -1238,7 +1228,6 @@ export function inContextShown(
 export function shownShortcutGroups(
   experiments: ExperimentChoices,
   capabilities: readonly HostCapability[],
-  inbox: boolean,
 ): readonly {
   readonly title: string;
   readonly commands: readonly KeyedCommand[];
@@ -1250,8 +1239,7 @@ export function shownShortcutGroups(
       commands: group.commands.filter(
         (command) =>
           !shortcutLayered(APP_SHORTCUTS[command].chord) &&
-          shortcutShown(command, experiments, capabilities) &&
-          (inbox || !shortcutOfInbox(command)),
+          shortcutShown(command, experiments, capabilities),
       ),
       keys: group.keys.filter((key) => inContextShown(key, capabilities)),
     };

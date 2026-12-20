@@ -14,7 +14,6 @@ import {
   Tooltip,
   useMotionHeld,
 } from "@repo/ui";
-import { OPENAI_KEY_MISSING_NOTE } from "@repo/ui/microphone-access";
 import { CheckIcon } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { frameLevel } from "./frame-level.js";
@@ -38,22 +37,18 @@ const BAR_INDEXES = Array.from({ length: BAR_COUNT }, (_, index) => index);
 const MS_PER_SECOND = 1_000;
 
 export const DictateButton = memo(function DictateButton({
-  keyMissing,
   onStart,
   disabled,
 }: {
-  keyMissing: boolean;
   onStart: () => void;
   disabled: boolean;
 }): React.JSX.Element {
-  const label = keyMissing ? OPENAI_KEY_MISSING_NOTE : LABEL.DICTATE;
-
   return (
     <span className="dictate-button flex">
-      <Tooltip label={label}>
+      <Tooltip label={LABEL.DICTATE}>
         <IconButton
           icon={<MicrophoneIcon />}
-          label={label}
+          label={LABEL.DICTATE}
           disabled={disabled}
           keepFocus
           onClick={onStart}

@@ -24,7 +24,7 @@ export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
           agentEffort: accountPreference.agentEffort,
           agentContextWindow: accountPreference.agentContextWindow,
           chaptersModel: accountPreference.chaptersModel,
-          slackNotifications: accountPreference.slackNotifications,
+          slackNotifications: sql<boolean | null>`true`,
           runsOnMachine: accountPreference.runsOnMachine,
           runsOnDeviceId: accountPreference.runsOnDeviceId,
           storedDigest: sql<string>`md5((to_jsonb(${accountPreference}) - 'updated_at')::text)`,

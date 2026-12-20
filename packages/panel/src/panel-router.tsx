@@ -81,6 +81,7 @@ function writeSearch(search: Readonly<Record<string, WireBoundaryInput>>): strin
   return written === "" ? "" : `?${written}`;
 }
 
+/** @public */
 export interface PanelRouterContext {
   readonly queryClient: QueryClient;
   readonly access: RouteAccess;
@@ -319,10 +320,6 @@ const inboxRoute = createRoute({
   path: "inbox",
   beforeLoad: ({ context, params, location }) => {
     const { listed } = context.access;
-
-    if (!context.access.inbox) {
-      throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
-    }
 
     if (workspaceRouteStands(params.workspace, context.access) || listed === undefined) return;
     throw redirect({

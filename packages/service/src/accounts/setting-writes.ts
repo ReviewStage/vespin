@@ -33,11 +33,7 @@ import {
 } from "./agent-default-setting.js";
 import { experimentRead, experimentWrite } from "./experiment-setting.js";
 import { answeredWorkspace } from "./workspace-access.js";
-import {
-  workspacePullRequestFooterSet,
-  workspaceRename,
-  workspaceSlugSet,
-} from "./workspace-operations.js";
+import { workspaceRename, workspaceSlugSet } from "./workspace-operations.js";
 
 export interface SettingReach {
   readonly userId: string;
@@ -84,8 +80,6 @@ export function settingRead(reach: SettingReach, setting: TieredSetting) {
       return workspaceRead(reach, (workspace) => workspace.name);
     case SETTINGS_SEARCH_ROW.WORKSPACE_SLUG:
       return workspaceRead(reach, (workspace) => workspace.slug ?? "");
-    case SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS:
-      return workspaceRead(reach, (workspace) => workspace.pullRequestFooter === true);
     case SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX:
       return Effect.map(readSandboxSize(reach.userId, reach.workspaceId), (size) => size.vcpus);
     default:
@@ -100,7 +94,6 @@ export function settingWritable(setting: TieredSetting): boolean {
     isAgentDefaultKey(setting.key) ||
     setting.key === SETTINGS_SEARCH_ROW.WORKSPACE_RENAME ||
     setting.key === SETTINGS_SEARCH_ROW.WORKSPACE_SLUG ||
-    setting.key === SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS ||
     setting.key === SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX
   );
 }
@@ -165,8 +158,6 @@ export function settingWrite(reach: SettingReach, setting: TieredSetting, value:
       return Effect.asVoid(workspaceRename(userId, workspaceId, String(value)));
     case SETTINGS_SEARCH_ROW.WORKSPACE_SLUG:
       return Effect.asVoid(workspaceSlugSet(userId, workspaceId, String(value)));
-    case SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS:
-      return Effect.asVoid(workspacePullRequestFooterSet(userId, workspaceId, value === true));
     case SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX:
       return vcpus === undefined
         ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
@@ -200,9 +191,10 @@ export const confirmedSettingWrite = /* @__PURE__ */ Effect.fnUntraced(function*
   reach: SettingReach,
   ask: InboxSetupAsk,
 ) {
+  if (ask.change === undefined) return Effect.void;
   const setting = tieredSettingOf(ask.key);
 
-  if (setting === undefined || ask.change === undefined) return Effect.void;
+  if (setting === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const to = ask.change.to;
 
   if (!(yield* settingAccepts(reach, setting, to))) {

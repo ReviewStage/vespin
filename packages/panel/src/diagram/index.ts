@@ -30,7 +30,7 @@ function configIn(appearance: DiagramAppearance): MermaidConfig {
   };
 }
 
-let drawing: Promise<unknown> = Promise.resolve();
+let drawing: Promise<DiagramDrawing | undefined> = Promise.resolve(undefined);
 
 let laidOut = 0;
 

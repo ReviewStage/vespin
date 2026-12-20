@@ -62,8 +62,8 @@ export interface SettingsComposer extends Composer {
   readonly told: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
   refusedSettings: (reason: string) => Effect.Effect<SettingsUpdateResult>;
   settingsWrite: (
-    save: () => Effect.Effect<SettingsUpdateResult, unknown>,
-    apply: (result: SettingsUpdateResult) => Effect.Effect<void, unknown>,
+    save: () => Effect.Effect<SettingsUpdateResult, PlatformError>,
+    apply: (result: SettingsUpdateResult) => Effect.Effect<void>,
     refusal: string,
     reporter: string | undefined,
   ) => Effect.Effect<SettingsUpdateResult>;
@@ -158,14 +158,14 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
 
     interface AccountPreferencesAction {
       readonly label: string;
-      readonly work: Effect.Effect<void, unknown>;
+      readonly work: Effect.Effect<void, PlatformError>;
     }
 
     const accountPreferencesActions = yield* Queue.unbounded<AccountPreferencesAction>();
 
     const queueAccountPreferencesSync = (
       label: string,
-      work: Effect.Effect<void, unknown>,
+      work: Effect.Effect<void, PlatformError>,
     ): void => {
       Queue.offerUnsafe(accountPreferencesActions, { label, work });
     };
@@ -435,8 +435,8 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       }));
 
     function settingsWrite(
-      save: () => Effect.Effect<SettingsUpdateResult, unknown>,
-      apply: (result: SettingsUpdateResult) => Effect.Effect<void, unknown>,
+      save: () => Effect.Effect<SettingsUpdateResult, PlatformError>,
+      apply: (result: SettingsUpdateResult) => Effect.Effect<void>,
       refusal: string,
       reporter: string | undefined,
     ): Effect.Effect<SettingsUpdateResult> {

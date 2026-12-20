@@ -94,7 +94,9 @@ function snapshotAnswer(
 
   return {
     ...accountPreferencesParts(
-      introsSeen === undefined ? preferences : { ...preferences, introsSeen },
+      introsSeen === undefined
+        ? { ...preferences, inbox: true }
+        : { ...preferences, introsSeen, inbox: true },
     ),
     agent,
     chaptersModel: row?.chaptersModel ?? CHAPTERS_MODEL_DEFAULT,

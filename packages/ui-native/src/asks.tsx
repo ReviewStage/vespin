@@ -22,6 +22,7 @@ import {
   useState,
 } from "react";
 import { ActionSheetIOS, type ActionSheetIOSOptions, Alert as SystemAlert } from "react-native";
+import { replayPrivate } from "./replay-private.js";
 import { WORDS_KIND, type WordsKind } from "./system-asks.js";
 import { Text } from "./text.js";
 import { useWindowSizeClass } from "./use-window-size-class.js";
@@ -90,6 +91,7 @@ function GatedConfirm({
               placeholder={gate}
               onTextChange={setWords}
               modifiers={[
+                replayPrivate(),
                 ...(gateKind === WORDS_KIND.EMAIL ? [keyboardType("email-address")] : []),
                 autocorrectionDisabled(),
                 textInputAutocapitalization("never"),

@@ -19,7 +19,7 @@ test("settings navigates across account, preferences, and connected accounts", a
   await nav.getByRole("button", { name: "Preferences" }).click();
   await expect(page.getByRole("heading", { name: "Preferences" })).toBeVisible();
 
-  await nav.getByRole("button", { name: "Connected accounts" }).click();
-  await expect(page.getByRole("heading", { name: "Connected accounts" })).toBeVisible();
+  await nav.getByRole("button", { name: "Integrations" }).click();
+  await expect(page.getByRole("heading", { name: "Integrations" })).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -6,7 +6,6 @@ import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
-import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
@@ -16,7 +15,6 @@ import {
   FailedReadRow,
   FOOTER_TONE,
   GLYPH,
-  glyphSymbol,
   ListSection,
   LoadingRow,
   ManagerFaceRow,
@@ -25,11 +23,13 @@ import {
   PickRows,
   PUSH_ROW_GOES,
   PushRow,
+  SCREEN_GROUND,
   Screen,
   SettingsForm,
   TRY_AGAIN_WORDS,
   useAsyncAction,
   useColors,
+  useManagerFaceDraft,
   ValueRow,
   WORDS_LOOK,
   WordsField,
@@ -39,6 +39,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
+import { useRecentFaces } from "../agents/recent-faces.js";
 import {
   useAgentInstructions,
   useAgentRepositories,
@@ -53,6 +54,7 @@ import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
+import { SheetBar } from "../sheet-bar.js";
 import {
   CLOUD,
   runsOnOptions,
@@ -78,7 +80,6 @@ const WORDS = {
   CREATE: "Create",
   CREATING: "Creating",
   DONE: "Done",
-  CANCEL: "Cancel",
   FIXED_AFTER_CREATE: "Fixed once the Manager is made.",
   NO_REPOSITORIES: "This workspace reaches no repositories yet.",
   ASK_FOR_GITHUB:
@@ -96,24 +97,26 @@ const NO_REPOSITORY_OPTION = { id: NO_REPOSITORY_ID, label: NO_REPOSITORY } as c
 
 const REPOSITORIES_ROUTE = "/manager-settings/repositories";
 
+const FACE_ROUTE = "/manager-settings/face";
+
 const REPOSITORIES_ROW_ID = "manager-repositories";
 
 const NAME_FIELD_ID = "manager-name";
 
 const INSTRUCTIONS_FIELD_ID = "manager-instructions";
 
-function SheetBar({
+function PushedBar({
   title,
   act,
-  onCancel,
 }: {
   readonly title: string;
-  readonly act: {
-    readonly words: string;
-    readonly disabled: boolean;
-    readonly onPress: () => void;
-  };
-  readonly onCancel: () => void;
+  readonly act?:
+    | {
+        readonly words: string;
+        readonly disabled: boolean;
+        readonly onPress: () => void;
+      }
+    | undefined;
 }) {
   const colors = useColors();
 
@@ -129,43 +132,19 @@ function SheetBar({
           contentStyle: { backgroundColor: colors.GROUPED },
         }}
       />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.CLOSE)}
-          accessibilityLabel={WORDS.CANCEL}
-          onPress={onCancel}
-        >
-          {WORDS.CANCEL}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          variant="prominent"
-          tintColor={colors.ACCENT}
-          disabled={act.disabled}
-          onPress={act.onPress}
-        >
-          {act.words}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      {act === undefined ? null : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            variant="prominent"
+            tintColor={colors.ACCENT}
+            disabled={act.disabled}
+            onPress={act.onPress}
+          >
+            {act.words}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      )}
     </>
-  );
-}
-
-function PushedBar({ title }: { readonly title: string }) {
-  const colors = useColors();
-
-  return (
-    <Stack.Screen
-      options={{
-        headerShown: true,
-        title,
-        headerTintColor: colors.TEXT,
-        headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-        headerShadowVisible: false,
-        contentStyle: { backgroundColor: colors.GROUPED },
-      }}
-    />
   );
 }
 
@@ -459,7 +438,7 @@ export function ManagerSettingsScreen() {
   const instructions = useAgentInstructions(agentId);
   const [name, setName] = useState<string | undefined>(undefined);
   const [instructing, setInstructing] = useState<string | undefined>(undefined);
-  const [facePicking, setFacePicking] = useState(false);
+  const router = useRouter();
   const named = agent === undefined ? "" : agentName(agent);
   const typed = (name ?? named).trim();
   const kept = instructions.instructions;
@@ -513,7 +492,7 @@ export function ManagerSettingsScreen() {
               <ListSection footer={actions.note} footerTone={FOOTER_TONE.FAILURE}>
                 <FaceRow
                   face={agent.face}
-                  onPress={() => setFacePicking(true)}
+                  onPress={() => router.push({ pathname: FACE_ROUTE, params: { agent: agentId } })}
                   disabled={!settled}
                 />
               </ListSection>
@@ -562,21 +541,42 @@ export function ManagerSettingsScreen() {
           )}
         </SettingsForm>
       </Screen>
-      <FaceSheet
-        face={agent?.face}
-        name={agent !== undefined && !isChiefOfStaff(agent) ? typed : undefined}
-        presented={facePicking}
-        onDismiss={() => setFacePicking(false)}
-        onPick={actions.changeFace}
-        onRename={
-          agent !== undefined && !isChiefOfStaff(agent)
-            ? (next) => {
-                setName(next);
-                actions.rename(next);
-              }
-            : undefined
-        }
+    </>
+  );
+}
+
+export function ManagerFaceScreen() {
+  const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
+  const router = useRouter();
+  const read = useShownAgentRead(agentId);
+  const handed = useHandedAgent(agentId);
+  const agent = read.agent ?? (read.settled ? undefined : handed);
+  const actions = useAgentActions(agentId, undefined);
+  const { recent, keep } = useRecentFaces();
+
+  const draft = useManagerFaceDraft({
+    face: agent?.face,
+    recent,
+    presented: agent !== undefined,
+    onDismiss: () => router.back(),
+    onPick: (picked) => {
+      keep(picked);
+      actions.leaving();
+      actions.changeFace(picked);
+    },
+  });
+
+  return (
+    <>
+      <PushedBar
+        title={draft.title}
+        act={{
+          words: WORDS.DONE,
+          disabled: agent === undefined || !draft.canSave,
+          onPress: draft.save,
+        }}
       />
+      <Screen ground={SCREEN_GROUND.GROUPED}>{draft.body}</Screen>
     </>
   );
 }

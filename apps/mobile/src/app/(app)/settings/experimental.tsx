@@ -172,10 +172,7 @@ export default function ExperimentalScreen() {
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
           {chosen === undefined || GROUPS.workspace.length === 0 ? null : (
-            <ListSection
-              title={`${EXPERIMENTAL_WORDS.WORKSPACE_TITLE}${chosen.name}`}
-              footer={EXPERIMENTAL_WORDS.WORKSPACE_CAPTION}
-            >
+            <ListSection title={`${EXPERIMENTAL_WORDS.WORKSPACE_TITLE}${chosen.name}`}>
               {GROUPS.workspace.map((entry) => (
                 <WorkspaceExperimentRow
                   key={entry.key}

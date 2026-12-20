@@ -16,7 +16,6 @@ import {
   slackAgentThreadAt,
   slackMemberByEmail,
   slackMessagePostedAs,
-  slackStartRepositories,
   slackStartRepository,
   slackTeamWorkspaces,
   touchSlackAgentThread,
@@ -172,7 +171,7 @@ const CUT_MARK = "\n… (cut to fit; read the rest in Slack)";
 const HEARD_EMOJI = "eyes";
 
 const SLACK_REPLY = {
-  NO_MEMBER: `I couldn't find you in a ${PRODUCT_NAME} workspace connected to this Slack. Connect your Slack account in ${PRODUCT_NAME}'s Settings › Connected accounts, then write to me again.`,
+  NO_MEMBER: `I couldn't find you in a ${PRODUCT_NAME} workspace connected to this Slack. Connect your Slack account in ${PRODUCT_NAME}'s Settings › Integrations, then write to me again.`,
   UNREAD_TEAMMATE: `I couldn't reach Slack to check who you are, so I didn't act on that. Please write to me again in a minute.`,
   NOT_TEAMMATE: `I only take work from full members of this Slack workspace, so I didn't act on that.`,
 } as const;
@@ -769,14 +768,7 @@ const startRepository = Effect.fnUntraced(function* (
     if (Result.isSuccess(reached)) return reached.success.repository.fullName;
   }
 
-  const { defaultRepository, channels } = yield* slackStartRepositories(organizationId);
-  const channel = channels.find((each) => each.channelId === addressed.channel)?.repository;
-
-  return (
-    channel ??
-    defaultRepository ??
-    Option.getOrNull(yield* slackStartRepository(organizationId, userId))
-  );
+  return Option.getOrNull(yield* slackStartRepository(organizationId, userId));
 });
 
 function messageAt(addressed: SlackAddressed): string {

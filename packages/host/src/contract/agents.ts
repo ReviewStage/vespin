@@ -89,6 +89,10 @@ import {
   thisMacHostSetAnswerViewSchema,
   thisMacHostSetParamsSchema,
 } from "@repo/features/agent-view";
+import {
+  agentViewersAnswerViewSchema,
+  agentViewersParamsSchema,
+} from "@repo/features/agent-viewers-view";
 import { attachmentUploadRequestSchema } from "@repo/features/agent-wire";
 import {
   HOST_PAIRING_CALL_FAILURE,
@@ -448,6 +452,14 @@ export const AGENT_ACTS = declaredActs({
     input: agentFollowersParamsSchema,
     output: agentFollowersAnswerViewSchema,
     refusal: "Could not read the Manager's followers on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_VIEWERS: hostAct({
+    input: agentViewersParamsSchema,
+    output: agentViewersAnswerViewSchema,
+    refusal: "Could not read who else is viewing this agent on this system.",
     panelOnly: true,
     door: ACT.READ,
     unanswered: AGENT_UNANSWERED,

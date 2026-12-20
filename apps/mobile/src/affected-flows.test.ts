@@ -74,3 +74,15 @@ describe("affected-flows.sh --simulators", () => {
     expect(simulatorsFor(paths)).toEqual(expected);
   });
 });
+
+describe("affected-flows.sh", () => {
+  it("runs the notification flow for a subflow only its rounds use", () => {
+    const run = spawnSync("bash", [SCRIPT], {
+      input: "apps/mobile/maestro/subflows/notification-center.yaml\n",
+      encoding: "utf8",
+    });
+
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout.trim().split(",")).toEqual(["notification"]);
+  });
+});

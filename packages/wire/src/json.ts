@@ -43,22 +43,10 @@ export function isWireString(value: UnparsedWireValue): value is string {
   return readsWireString(value);
 }
 
-const readsOptionalWireString = Schema.is(Schema.Union([Schema.String, Schema.Undefined]));
-
-export function isOptionalWireString(value: UnparsedWireValue): value is string | undefined {
-  return readsOptionalWireString(value);
-}
-
 const readsWireNumber = Schema.is(Schema.Number);
 
 export function isWireNumber(value: UnparsedWireValue): value is number {
   return readsWireNumber(value);
-}
-
-const readsUnitLevel = Schema.is(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })));
-
-export function isUnitLevel(value: UnparsedWireValue): value is number {
-  return readsUnitLevel(value);
 }
 
 const readsWireBoolean = Schema.is(Schema.Boolean);
@@ -90,26 +78,10 @@ export function text(value: UnparsedWireValue): string | undefined {
   return normalized || undefined;
 }
 
-const readsInstant = Schema.is(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)));
-
-export function isInstant(value: UnparsedWireValue): value is number {
-  return readsInstant(value);
-}
-
 export function wholeNumber(value: UnparsedWireValue): number | undefined {
   if (!isWireNumber(value) || !Number.isFinite(value)) return undefined;
 
   return value;
-}
-
-export function wholeText(value: string | undefined): string | undefined {
-  const normalized = value
-    ?.replace(/\r\n?/gu, "\n")
-    .replace(/[^\S\n]+$/gmu, "")
-    .replace(/\n{3,}/gu, "\n\n")
-    .replace(/^\n+|\n+$/gu, "");
-
-  return normalized || undefined;
 }
 
 export function valueFromJsonText(text: string): WireValue {
@@ -128,45 +100,10 @@ export function jsonRoundTrip<Value>(value: Value): UnparsedWireValue {
   return JSON.parse(JSON.stringify(value)) as UnparsedWireValue;
 }
 
-export function recordFromJsonLine(line: string): WireRecord | undefined {
-  const parsed = valueFromJsonText(line);
-
-  return isRecord(parsed) ? parsed : undefined;
-}
-
 export function positiveInteger(value: number | undefined, fallback: number): number {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return fallback;
 
   return Math.floor(value);
-}
-
-export function nonNegativeNumber(value: number | undefined, fallback: number): number {
-  if (value === undefined || !Number.isFinite(value) || value < 0) return fallback;
-
-  return value;
-}
-
-type ResolvedNumericOptions<K extends string> = { readonly [P in K]: number };
-
-export function resolveOptions<K extends string>(
-  options: { readonly [P in K]?: number },
-  defaults: { readonly [P in K]: number },
-  bounds: {
-    readonly positive?: readonly K[];
-    readonly nonNegative?: readonly K[];
-  },
-): ResolvedNumericOptions<K> {
-  const resolved: Record<K, number> = { ...defaults };
-
-  for (const key of bounds.positive ?? []) {
-    resolved[key] = positiveInteger(options[key], defaults[key]);
-  }
-
-  for (const key of bounds.nonNegative ?? []) {
-    resolved[key] = nonNegativeNumber(options[key], defaults[key]);
-  }
-
-  return resolved;
 }
 
 export type WireBoundaryInput =

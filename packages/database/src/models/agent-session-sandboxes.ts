@@ -232,6 +232,49 @@ const findReadied = SqlSchema.findOneOption({
     ),
 });
 
+const markCheckedOut = SqlSchema.void({
+  Request: Schema.Struct({
+    sessionId: Schema.String,
+    instanceId: Schema.String,
+    running: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ sessionId, instanceId, running }) =>
+    Database.use((db) =>
+      db
+        .update(agentSessionSandboxTable)
+        .set({ checkoutRunning: running })
+        .where(
+          and(
+            eq(agentSessionSandboxTable.sessionId, sessionId),
+            eq(agentSessionSandboxTable.instanceId, instanceId),
+          ),
+        ),
+    ),
+});
+
+const findCheckedOut = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    sessionId: Schema.String,
+    instanceId: Schema.String,
+    running: Schema.String,
+  }),
+  Result: Schema.Struct({ sessionId: Schema.String }),
+  execute: ({ sessionId, instanceId, running }) =>
+    Database.use((db) =>
+      db
+        .select({ sessionId: agentSessionSandboxTable.sessionId })
+        .from(agentSessionSandboxTable)
+        .where(
+          and(
+            eq(agentSessionSandboxTable.sessionId, sessionId),
+            eq(agentSessionSandboxTable.instanceId, instanceId),
+            eq(agentSessionSandboxTable.checkoutRunning, running),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
 const SandboxHomeSchema = Schema.Struct({
   provider: Schema.String,
   namespace: Schema.String,
@@ -1148,6 +1191,25 @@ export function sessionSandboxReadiedRunner(
     findReadied(running),
     Option.map((found) => found.runner),
   );
+}
+
+export function recordSessionSandboxCheckedOut(
+  running: SessionSandboxRunning,
+): SessionSandboxEffect<void> {
+  return markCheckedOut(running);
+}
+
+export function forgetSessionSandboxCheckedOut(
+  sessionId: string,
+  instanceId: string,
+): SessionSandboxEffect<void> {
+  return markCheckedOut({ sessionId, instanceId, running: null });
+}
+
+export function sessionSandboxCheckedOut(
+  running: SessionSandboxRunning,
+): SessionSandboxEffect<boolean> {
+  return Effect.map(findCheckedOut(running), Option.isSome);
 }
 
 export function forgetSessionSandbox(

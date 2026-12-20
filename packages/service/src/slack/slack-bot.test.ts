@@ -41,7 +41,12 @@ import {
   slackBotFromEnvironment,
   slackBotOver,
 } from "./slack-bot.js";
-import { disconnectSlackBot, readSlackBot, updateSlackBot } from "./slack-bot-operations.js";
+import {
+  changeSlackChannel,
+  disconnectSlackBot,
+  readSlackBot,
+  setSlackDefaultRepository,
+} from "./slack-bot-operations.js";
 
 const KNOWN_EMAIL = "known@app.test";
 const POSTED = { channel: "D0001", ts: "1700000000.000100" };
@@ -334,7 +339,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
     },
   );
 
-  it.effect("moves or disconnects the bot for an owner alone, never a member or a stranger", () =>
+  it.effect("disconnects the bot for an owner alone, never a member or a stranger", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount(`${randomUUID()}@app.test`);
       const teammate = yield* openAccount(`${randomUUID()}@app.test`);
@@ -348,13 +353,11 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         userId: owner,
       });
       const before = yield* readSlackBot(owner, workspace);
-      const moved = { channel: { channelId: "C0001", member: true } };
 
       for (const [userId, error] of [
         [teammate, HOSTED_API_ERROR.NOT_PERMITTED],
         [stranger, HOSTED_API_ERROR.NOT_FOUND],
       ] as const) {
-        assert.deepEqual(yield* Effect.flip(updateSlackBot(userId, workspace, moved)), { error });
         assert.deepEqual(yield* Effect.flip(disconnectSlackBot(userId, workspace)), { error });
       }
 
@@ -364,6 +367,31 @@ it.layer(getTestDB())("the Slack bot", (it) => {
       Effect.provideService(SlackApp, slackAppService(undefined, [])),
       Effect.provide(NO_GITHUB),
     ),
+  );
+
+  it.effect(
+    "answers an owner an empty channel list and takes a released client's channel or default repository change as no change",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount(`${randomUUID()}@app.test`);
+        const workspace = yield* openWorkspace(owner);
+        yield* linkSlackInstallation({
+          organizationId: workspace,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+        const before = yield* readSlackBot(owner, workspace);
+
+        assert.deepEqual(before.channels, []);
+        assert.deepEqual(yield* changeSlackChannel(owner, workspace), before);
+        assert.deepEqual(yield* setSlackDefaultRepository(owner, workspace), before);
+        assert.deepEqual(yield* readSlackBot(owner, workspace), before);
+      }).pipe(
+        Effect.provideService(SlackBot, slackBotOver(fakeSlack)),
+        Effect.provideService(SlackApp, slackAppService(undefined, [])),
+        Effect.provide(NO_GITHUB),
+      ),
   );
 
   it.effect(

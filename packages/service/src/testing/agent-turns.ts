@@ -33,7 +33,7 @@ export const endedAt = (
     failureDetail,
   );
 
-export const endedSaying = (
+const endedSaying = (
   agent: Agent,
   status: RunStatus,
   at: number,

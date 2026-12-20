@@ -14,6 +14,8 @@ export type GitHubWake = (typeof GITHUB_WAKE)[keyof typeof GITHUB_WAKE];
 
 export const GITHUB_WAKE_LIST: readonly GitHubWake[] = Object.values(GITHUB_WAKE);
 
+export const GITHUB_WAKES_LABEL = "Wake agents on GitHub activity";
+
 const GITHUB_WAKES_OFF_MAX = 32;
 
 const GITHUB_WAKE_ID_MAX_CHARS = 64;

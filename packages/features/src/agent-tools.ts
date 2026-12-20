@@ -105,6 +105,12 @@ export const CONNECTION_TOOL = {
   EXECUTE: "connection_execute",
 } as const;
 
+export const TOOL_GATEWAY = {
+  SERVER: "connections",
+  SEARCH: "search_tools",
+  CALL: "call_tool",
+} as const;
+
 export const RETIRED_TOOL = {
   WEB_FETCH: "web_fetch",
   SEARCH_WEB: "search_web",

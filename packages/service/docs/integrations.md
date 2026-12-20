@@ -52,7 +52,7 @@ deployment without the App, and a turn is handed GitHub's server wherever the
 App is configured. The token is read afresh at every call, through
 `userToken`, which refreshes it if need be before it lapses. What the agents reach is what the App reaches
 for the account, under the App's permissions, on the repositories it is
-installed on. Settings › Connected accounts' GitHub row is where an account links its own GitHub, through the connect
+installed on. Settings › Integrations' GitHub row is where an account links its own GitHub, through the connect
 page, or disconnects it, under the Mac's session; that link reaches no
 repository of a workspace's, which comes from the workspace's installation
 alone. The grant ends with the account's GitHub, when the developer

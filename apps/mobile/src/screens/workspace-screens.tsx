@@ -3,25 +3,21 @@ import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
-  BAR_TITLE,
   FOOTER_TONE,
-  GLYPH,
-  glyphSymbol,
   ListSection,
   Screen,
   SettingsForm,
   useAsyncAction,
-  useColors,
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { SheetBar } from "../sheet-bar.js";
 import { useWrite } from "../use-write.js";
 
 export const NEW_WORKSPACE_FORM_WORDS = {
@@ -31,8 +27,6 @@ export const NEW_WORKSPACE_FORM_WORDS = {
   CREATE: "Create",
   CREATING: "Creating",
 } as const;
-
-const CANCEL = "Cancel";
 
 const NAME_FIELD_ID = "new-workspace-name";
 
@@ -109,7 +103,6 @@ export function NewWorkspaceSection({
 }
 
 export function NewWorkspaceScreen() {
-  const colors = useColors();
   const leave = useCloseSheet();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { choose } = useChosenWorkspace(workspaces);
@@ -139,35 +132,15 @@ export function NewWorkspaceScreen() {
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          headerShown: true,
-          title: NEW_WORKSPACE_FORM_WORDS.TITLE,
-          headerTintColor: colors.TEXT,
-          headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-          headerShadowVisible: false,
-          contentStyle: { backgroundColor: colors.GROUPED },
+      <SheetBar
+        title={NEW_WORKSPACE_FORM_WORDS.TITLE}
+        act={{
+          words: form.createLabel,
+          disabled: !form.creatable || closing,
+          onPress: form.create,
         }}
+        onCancel={close}
       />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.CLOSE)}
-          accessibilityLabel={CANCEL}
-          onPress={close}
-        >
-          {CANCEL}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          variant="prominent"
-          tintColor={colors.ACCENT}
-          disabled={!form.creatable || closing}
-          onPress={form.create}
-        >
-          {form.createLabel}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
       <Screen>
         <SettingsForm>
           <NewWorkspaceSection form={form} autoFocus />

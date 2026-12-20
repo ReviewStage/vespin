@@ -129,7 +129,6 @@ const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 const WORDS = {
   NAMED_TWICE: "This name is used twice.",
-  CAPTION: VARIABLE_WORDS.CAPTION,
   ADD: "Add variables",
   ADD_ANOTHER: "Add another",
   IMPORT: "Import .env",
@@ -971,7 +970,6 @@ export function EnvironmentVariablesSection({
     <>
       <SettingsSection
         {...settingsSectionHead(SECTION.ENVIRONMENT_VARIABLES)}
-        caption={WORDS.CAPTION}
         frame={SETTINGS_SECTION_FRAME.NONE}
         action={
           manages ? (

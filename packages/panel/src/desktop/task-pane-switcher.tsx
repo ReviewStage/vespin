@@ -18,7 +18,8 @@ import {
 } from "@repo/ui";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import type { AwayStep } from "../places/window-steps.js";
-import { isOverviewTab, type MainTab } from "../tasks/use-main-tabs.js";
+import { isOverviewTab } from "../tasks/task-tab-model.js";
+import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { MenuAction } from "./action-menu.js";
 import { PhoneHead, type TaskHeadBack } from "./phone-head.js";
 

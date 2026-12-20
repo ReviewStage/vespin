@@ -308,7 +308,7 @@ const RESULTS: readonly SetupResult[] = [
   {
     kind: SETUP_RESULT.DONE,
     key: "soundWhen",
-    title: "Play a sound",
+    title: "Sounds",
     change: { from: SOUND_WHEN.OFF, to: SOUND_WHEN.ALWAYS },
   },
   {

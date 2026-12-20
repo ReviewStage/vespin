@@ -106,10 +106,7 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import { workspaceSentryDisconnectRequestSchema } from "@repo/features/sentry-install-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
-import {
-  type WorkspaceSlackBot,
-  workspaceSlackBotChannelRequestSchema,
-} from "@repo/features/slack-bot-wire";
+import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   CODE_PATH_MAX_CHARS,
   codeLineSchema,
@@ -569,9 +566,9 @@ const listedWorkspace = (userId: string, slug: string) =>
       : Result.succeed(named.id);
   });
 
-const listAsMember = <R>(
+const inListedWorkspace = <A, E, R>(
   slug: string,
-  read: (call: AgentReadCall) => Effect.Effect<WireRecord, never, R>,
+  run: (member: AdmittedMemberValues, workspaceId: string) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
@@ -579,21 +576,18 @@ const listAsMember = <R>(
 
     if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
 
-    return yield* read(memberCaller(member, workspace.success));
+    return yield* run(member, workspace.success);
   });
+
+const listAsMember = <R>(
+  slug: string,
+  read: (call: AgentReadCall) => Effect.Effect<WireRecord, never, R>,
+) => inListedWorkspace(slug, (member, workspaceId) => read(memberCaller(member, workspaceId)));
 
 const asMemberInWorkspace = (
   slug: string,
   run: (userId: string, workspaceId: string) => Effect.Effect<object, never, MemberMcpServices>,
-) =>
-  Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-    const workspace = yield* listedWorkspace(member.userId, slug);
-
-    if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
-
-    return yield* run(member.userId, workspace.success);
-  });
+) => inListedWorkspace(slug, (member, workspaceId) => run(member.userId, workspaceId));
 
 const readAsMember = <R, RRead, A extends object = WireRecord>(
   workspaceOf: (userId: string) => Effect.Effect<Option.Option<string>, StoreFailure, R>,
@@ -2436,21 +2430,16 @@ const workspaceAsMember = <A extends WireRecord, R>(
     workspaceId: string,
   ) => Effect.Effect<A, HostedRefusal, R>,
 ) =>
-  Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-    const workspace = yield* listedWorkspace(member.userId, slug);
-
-    if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
-
-    return yield* operation(member, workspace.success).pipe(
+  inListedWorkspace(slug, (member, workspaceId) =>
+    operation(member, workspaceId).pipe(
       Effect.map(
         (answered): WireRecord => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...answered }),
       ),
       Effect.catch((refusal) =>
         Effect.succeed(agentToolRejected(refusalWords[refusal.error] ?? WORKSPACE_UNANSWERED)),
       ),
-    );
-  });
+    ),
+  );
 
 function membersAnswered(
   members: readonly {
@@ -3468,45 +3457,42 @@ const READ_INBOX_TOOL = memberMcpTool({
   input: ReadInboxInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace, threadId, before, ...asked }) =>
-    Effect.gen(function* () {
-      const member = yield* AdmittedMember;
+    workspace === undefined
+      ? Effect.gen(function* () {
+          const member = yield* AdmittedMember;
+          const workspaces = yield* listWorkspaces(member.userId);
 
-      if (workspace === undefined) {
-        const workspaces = yield* listWorkspaces(member.userId);
+          if (threadId !== undefined) {
+            return yield* readMemberThread(
+              member.userId,
+              workspaces.map(({ id }) => id),
+              { threadId, before },
+            );
+          }
 
-        if (threadId !== undefined) {
-          return yield* readMemberThread(
-            member.userId,
-            workspaces.map(({ id }) => id),
-            { threadId, before },
+          if (before !== undefined) {
+            return agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD);
+          }
+
+          if (asked.offset !== undefined) {
+            return agentToolRejected(ACROSS_WORKSPACES_REFUSAL.OFFSET);
+          }
+
+          return yield* readAcrossWorkspaces(workspaces, "threads", (workspaceId) =>
+            readMemberInbox(member.userId, workspaceId, asked),
           );
-        }
+        })
+      : inListedWorkspace(workspace, (member, workspaceId) => {
+          if (threadId !== undefined) {
+            return readMemberThread(member.userId, [workspaceId], { threadId, before });
+          }
 
-        if (before !== undefined) {
-          return agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD);
-        }
+          if (before !== undefined) {
+            return Effect.succeed(agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD));
+          }
 
-        if (asked.offset !== undefined) {
-          return agentToolRejected(ACROSS_WORKSPACES_REFUSAL.OFFSET);
-        }
-
-        return yield* readAcrossWorkspaces(workspaces, "threads", (workspaceId) =>
-          readMemberInbox(member.userId, workspaceId, asked),
-        );
-      }
-
-      const listed = yield* listedWorkspace(member.userId, workspace);
-
-      if (Result.isFailure(listed)) return agentToolRejected(listed.failure);
-
-      if (threadId !== undefined) {
-        return yield* readMemberThread(member.userId, [listed.success], { threadId, before });
-      }
-
-      if (before !== undefined) return agentToolRejected(READ_INBOX_REFUSAL.BEFORE_WITHOUT_THREAD);
-
-      return yield* readMemberInbox(member.userId, listed.success, asked);
-    }),
+          return readMemberInbox(member.userId, workspaceId, asked);
+        }),
 });
 
 const ANSWER_FIELD_MISSING =
@@ -3697,15 +3683,7 @@ const MARK_INBOX_READ_TOOL = memberMcpTool({
     "hears of it.",
   input: MarkInboxReadInputSchema,
   annotations: IDEMPOTENT_CHANGE,
-  run: ({ workspace }) =>
-    Effect.gen(function* () {
-      const member = yield* AdmittedMember;
-      const listed = yield* listedWorkspace(member.userId, workspace);
-
-      if (Result.isFailure(listed)) return agentToolRejected(listed.failure);
-
-      return yield* markInboxReadAsMember(member.userId, listed.success);
-    }),
+  run: ({ workspace }) => asMemberInWorkspace(workspace, markInboxReadAsMember),
 });
 
 const RemindThreadInputSchema = Schema.Struct({
@@ -4299,17 +4277,16 @@ const commentAnywhereAsMember = <R>(
     );
   }
 
-  return Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-    const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: member.userId } as const;
+  const writerOf = (member: AdmittedMemberValues) =>
+    ({ actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: member.userId }) as const;
 
-    if (workspace === undefined) return yield* act(writer, {});
-    const listed = yield* listedWorkspace(member.userId, workspace);
+  if (workspace === undefined) {
+    return Effect.flatMap(AdmittedMember, (member) => act(writerOf(member), {}));
+  }
 
-    if (Result.isFailure(listed)) return agentToolRejected(listed.failure);
-
-    return yield* act(writer, { workspaceId: listed.success });
-  });
+  return inListedWorkspace(workspace, (member, workspaceId) =>
+    act(writerOf(member), { workspaceId }),
+  );
 };
 
 const commentInputOn = <Asked extends MemberCommentNamed>(
@@ -4566,15 +4543,7 @@ const MEMBER_UPDATE_COMMENT_TOOL = memberMcpTool({
 const memoryAsMember = <R>(
   slug: string,
   run: (memory: MemoryCall) => Effect.Effect<WireRecord, StoreFailure, R>,
-) =>
-  Effect.gen(function* () {
-    const member = yield* AdmittedMember;
-    const workspace = yield* listedWorkspace(member.userId, slug);
-
-    if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
-
-    return yield* run({ workspaceId: workspace.success, userId: member.userId });
-  });
+) => inListedWorkspace(slug, (member, workspaceId) => run({ workspaceId, userId: member.userId }));
 
 const SearchMemoryInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
@@ -4877,7 +4846,7 @@ const connectionProvider = (connection: string): string =>
 const LIST_INTEGRATIONS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_INTEGRATIONS,
   description:
-    "List the member's own integrations, as Settings › Connected accounts shows them: where each " +
+    "List the member's own integrations, as Settings › Integrations shows them: where each " +
     "provider stands for them (connected, pending, expired, disconnected, or unavailable on " +
     "this deployment), every account they hold, each by its connection name, its provider, " +
     "its label, and where it stands, the providers they may add another account at, and any " +
@@ -4914,7 +4883,7 @@ const CONNECT_INTEGRATION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.CONNECT_INTEGRATION,
   description:
     "Begin connecting one of the member's integrations, as their Connect in Settings › " +
-    "Connected accounts does, and answer the link they open in their own browser to sign in to the " +
+    "Integrations does, and answer the link they open in their own browser to sign in to the " +
     "provider: nothing is connected until they finish it there, so hand them the link, and " +
     `read where it stands afterwards with ${MEMBER_MCP_TOOL.LIST_INTEGRATIONS}.`,
   input: ConnectIntegrationInputSchema,
@@ -4930,7 +4899,7 @@ const LIST_INTEGRATION_TOOLS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_INTEGRATION_TOOLS,
   description:
     "List the tools one of the member's connected integration accounts offers their agents, " +
-    "by its connection name, as Settings › Connected accounts lists them: each tool's name, which " +
+    "by its connection name, as Settings › Integrations lists them: each tool's name, which " +
     "an agent calls it by, and what it does as the provider's server describes it. Where the " +
     "server listed none, such as a grant the provider no longer honors, it answers why " +
     `instead, which ${MEMBER_MCP_TOOL.CONNECT_INTEGRATION} may mend.`,
@@ -4951,7 +4920,7 @@ const RENAME_INTEGRATION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.RENAME_INTEGRATION,
   description:
     "Rename one of the member's integration accounts, by its connection name, as their " +
-    "Rename in Settings › Connected accounts does: the label they know it by.",
+    "Rename in Settings › Integrations does: the label they know it by.",
   input: RenameIntegrationInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ connection, label }) =>
@@ -4966,7 +4935,7 @@ const DISCONNECT_INTEGRATION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DISCONNECT_INTEGRATION,
   description:
     "Disconnect one of the member's integration accounts, by its connection name, as their " +
-    "Disconnect in Settings › Connected accounts does: their agents lose its tools from their next " +
+    "Disconnect in Settings › Integrations does: their agents lose its tools from their next " +
     "step, and the provider's grant is revoked; every other account stands. GitHub, whose " +
     `grant is the member's own GitHub sign-in, is refused. Connecting it again takes ` +
     `${MEMBER_MCP_TOOL.CONNECT_INTEGRATION} and the member's browser.`,
@@ -5566,9 +5535,12 @@ const SETTINGS_REFUSAL = {
   NO_BOT:
     "Not made: the workspace's Slack bot is not connected; an owner or admin connects it in " +
     `${PRODUCT_NAME}'s Settings.`,
+  UNCONFIRMED:
+    "Not confirmed: the change may have been made, and the bot could not be read back; read " +
+    `it with ${MEMBER_MCP_TOOL.READ_SLACK_BOT} before trying again.`,
   NOT_PERMITTED:
-    "Not made: only an owner or admin of the workspace may set its Slack bot's repository or " +
-    "channels, or disconnect it.",
+    "Not made: only an owner or admin of the workspace may set its Slack bot's repository, " +
+    "or disconnect it.",
   NOT_REACHABLE:
     "Not made: the GitHub installation connected to the workspace reaches no repository of " +
     "that name.",
@@ -5577,9 +5549,6 @@ const SETTINGS_REFUSAL = {
   UNAVAILABLE:
     "Not made: Slack, or this deployment's Slack bot, could not be reached just now. The call " +
     "may be made again.",
-  UNCONFIRMED:
-    "Not confirmed: the change may have been made, in part or whole, and the bot could not be " +
-    `read back; read it with ${MEMBER_MCP_TOOL.READ_SLACK_BOT} before trying again.`,
 } as const;
 
 function settingsRefusalWords(refusal: HostedRefusal): string {
@@ -5603,14 +5572,6 @@ function slackBotRecord({ txid: _txid, ...slackBot }: WorkspaceSlackBot): WireRe
   return slackBot;
 }
 
-const slackRepositoryInput = (words: string) =>
-  Schema.optionalKey(
-    describeWire(
-      Schema.NullOr(githubRepositoryFullNameSchema),
-      `${words}, as owner/name, one the workspace's GitHub reaches; null clears it.`,
-    ),
-  );
-
 const ReadSlackBotInputSchema = Schema.Struct({ workspace: WORKSPACE_INPUT });
 
 const READ_SLACK_BOT_TOOL = memberMcpTool({
@@ -5618,10 +5579,7 @@ const READ_SLACK_BOT_TOOL = memberMcpTool({
   description:
     "Read the workspace's own Slack bot as its Settings show it: whether this deployment holds " +
     "the bot (configured), the Slack team it is connected to (absent while it is not), whether " +
-    "it writes the member the threads that wait on them (notifications), the repository an " +
-    "agent started from Slack works in where its message names none (defaultRepository), and, " +
-    "to an owner or admin, the team's channels, each with its id, name, whether it is private, " +
-    "whether the bot is in it, and its own default repository where one is named. " +
+    "it writes the member the threads that wait on them (notifications). " +
     `${MEMBER_MCP_TOOL.UPDATE_SLACK_BOT} sets them.`,
   input: ReadSlackBotInputSchema,
   annotations: READ_ONLY,
@@ -5643,41 +5601,16 @@ const UpdateSlackBotInputSchema = Schema.Struct({
         "own switch, which holds in every workspace.",
     ),
   ),
-  defaultRepository: slackRepositoryInput(
-    "The repository an agent started from Slack works in where its message names none",
-  ),
-  channel: Schema.optionalKey(
-    describeWire(
-      Schema.Struct({
-        channelId: describeWire(
-          workspaceSlackBotChannelRequestSchema.fields.channelId,
-          `The channel, by the id ${MEMBER_MCP_TOOL.READ_SLACK_BOT} lists it by.`,
-        ),
-        member: Schema.optionalKey(
-          describeWire(
-            Schema.Boolean,
-            "true to put the bot in the channel, a public one alone; false to take it out, " +
-              "which forgets the channel's repository.",
-          ),
-        ),
-        repository: slackRepositoryInput(
-          "The repository an agent started from this channel works in where its message names none",
-        ),
-      }),
-      "One channel of the team to change.",
-    ),
-  ),
 });
 
 const UPDATE_SLACK_BOT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_SLACK_BOT,
   description:
-    "Set the workspace's own Slack bot as its Settings do, each change optional and all made " +
-    "together or none: the member's own notifications from it (any member), the workspace's " +
-    "default repository for Slack starts, and one channel, putting the bot in a public channel " +
-    "or taking it out and naming or clearing its default repository (an owner or admin alone, " +
-    "and only once the bot is connected). Connecting and disconnecting the bot is not done " +
-    "here. A refusal changes nothing unless it says the change is not confirmed.",
+    "Set the member's own notifications from the workspace's own Slack bot, as its Settings do. " +
+    "An agent started from Slack works in the repository its message names, else the member's " +
+    "last one. Connecting and disconnecting the bot is not done here, and the bot is added " +
+    "to a channel from Slack with /invite. A refusal changes nothing unless it says the change " +
+    "is not confirmed.",
   input: UpdateSlackBotInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ workspace, ...update }) =>
@@ -5705,7 +5638,7 @@ const DISCONNECT_SLACK_BOT_TOOL = memberMcpTool({
   description:
     "Disconnect the workspace's own Slack bot, as its Disconnect in Settings does: the bot " +
     "starts no agent from Slack and writes no member of the workspace from then on, and every " +
-    "member's Slack id it kept is forgotten, with its default repositories, though the bot " +
+    "member's Slack id it kept is forgotten, though the bot " +
     "stays installed in the Slack team until its admins remove it there. Connecting it again " +
     "is done in the app. Only an owner or an admin of the workspace may; disconnecting one not " +
     "connected changes nothing. Disconnect it only when the member asks for it.",

@@ -19,6 +19,7 @@ import {
   type Stream,
 } from "effect";
 import type { Composer } from "../composer.js";
+import type { FixtureInboxStore } from "../fixture-inbox-stored.js";
 import type { HostActTable } from "../host-acts.js";
 import type { HostConcern } from "../host-concerns.js";
 import type { InboxRowsSource } from "../inbox-rows.js";
@@ -78,6 +79,7 @@ export interface HostAssembly {
   readonly taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   readonly agentsListed: () => readonly ListedAgent[] | undefined;
   readonly inboxRows: InboxRowsSource;
+  readonly fixtureInbox?: Effect.Effect<FixtureInboxStore, never, Scope.Scope>;
 }
 
 export class HostAssemblyTag extends Context.Service<HostAssemblyTag, HostAssembly>()(

@@ -572,6 +572,7 @@ function surveyResponseItem(
   };
 }
 
+/** @public */
 export interface ProductAnalyticsValues {
   readonly capture: (event: ServerEvent) => Effect.Effect<void>;
   readonly respond: (response: SurveyResponse) => Effect.Effect<void>;

@@ -1,0 +1,18 @@
+appId: dev.vespin.ios
+---
+- repeat:
+    times: 4
+    while:
+      notVisible: "${PUSH}"
+    commands:
+      - swipe:
+          start: 30%, 0%
+          end: 30%, 70%
+      - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible: "${PUSH}"
+          timeout: 5000
+          optional: true
+- extendedWaitUntil:
+    visible: "${PUSH}"
+    timeout: 15000

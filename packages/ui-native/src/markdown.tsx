@@ -1705,7 +1705,7 @@ function Blocks({
   ));
 }
 
-export { MARKDOWN_LOOK, type MarkdownLook } from "./markdown-model.js";
+export { MARKDOWN_LOOK } from "./markdown-model.js";
 
 function lineLeading(prose: TextStyle, style: TextStyle | undefined): TextStyle | undefined {
   const size = style?.fontSize;

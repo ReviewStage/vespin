@@ -4,6 +4,7 @@ import {
   type MacShellResult,
 } from "@repo/features/machine-command-wire";
 import { Duration, Effect, Fiber, Option, Ref, Stream } from "effect";
+import type { PlatformError } from "effect/PlatformError";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 
 const MACHINE_COMMAND_RUN = {
@@ -71,7 +72,7 @@ function drainInto<E>(stream: Stream.Stream<Uint8Array, E>, into: Ref.Ref<Captur
 function runned(
   command: MacShellCommand,
   shell: MacShell,
-): Effect.Effect<MacShellResult, unknown, ChildProcessSpawner.ChildProcessSpawner> {
+): Effect.Effect<MacShellResult, PlatformError, ChildProcessSpawner.ChildProcessSpawner> {
   return Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* ChildProcess.make(shell.path, ["-l", "-c", command.command], {
@@ -121,11 +122,10 @@ export function runMachineCommand(
     Effect.succeed({
       exitCode: null,
       stdout: "",
-      stderr:
-        `Could not start the command: ${error instanceof Error ? error.message : String(error)}`.slice(
-          0,
-          MACHINE_COMMAND_BOUNDS.MAX_OUTPUT_CHARS,
-        ),
+      stderr: `Could not start the command: ${error.message}`.slice(
+        0,
+        MACHINE_COMMAND_BOUNDS.MAX_OUTPUT_CHARS,
+      ),
       truncated: false,
       timedOut: false,
     }),
