@@ -22,6 +22,7 @@ import {
   eq,
   exists,
   inArray,
+  isNotNull,
   isNull,
   ne,
   notExists,
@@ -808,7 +809,14 @@ export function taskReachedByJoin(userId: string): SQL {
 }
 
 export function pageReadableBy(userId: string): SQL {
-  return memberOfWorkspace(userId, taskPageVersion.workspaceId);
+  const agentReached = exists(
+    queryBuilder
+      .select({ one: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, taskPageVersion.agentId), agentVisibleTo(userId))),
+  );
+
+  return sql`(${memberOfWorkspace(userId, taskPageVersion.workspaceId)} and (${isNotNull(taskPageVersion.taskId)} or ${isNull(taskPageVersion.agentId)} or ${agentReached}))`;
 }
 
 export function pageRevisableIn(userId: string, workspaceId: string): SQL {
@@ -816,10 +824,7 @@ export function pageRevisableIn(userId: string, workspaceId: string): SQL {
 }
 
 export function agentOfMemberWorkspace(userId: string, agentId: string): SQL {
-  return (
-    and(eq(agentTable.id, agentId), memberOfWorkspace(userId, agentTable.organizationId)) ??
-    sql`false`
-  );
+  return and(eq(agentTable.id, agentId), agentVisibleTo(userId)) ?? sql`false`;
 }
 
 export function reachableTask(userId: string, taskId: string): SQL | undefined {

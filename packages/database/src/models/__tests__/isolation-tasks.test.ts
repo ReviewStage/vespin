@@ -29,6 +29,7 @@ import {
   joinWorkspace,
   leaveWorkspace,
   openAccount,
+  openChiefOfStaff,
   openWorkspace,
 } from "../../testing/index.js";
 import { createAgent, listWorkspaceAgents, readAgent } from "../agent-store.js";
@@ -826,6 +827,54 @@ it.layer(getTestDB())(
               Option.getOrThrow(yield* readPageById(owner, shown.id, undefined)).newestVersion,
               2,
             );
+          }),
+      );
+
+      it.effect(
+        "a page owned by a member's Chief of Staff cannot be read, listed, or revised by a teammate",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+
+            const chief = yield* openChiefOfStaff(owner, workspace);
+            const teammatesAgent = yield* openAgent(teammate, workspace, null);
+            const atChief: PageOwner = { kind: PAGE_OWNER.AGENT, agentId: chief.id };
+
+            const shown = Option.getOrThrow(
+              yield* writePage(
+                owner,
+                atChief,
+                { title: "Inbox brief", html: "<h1>Private</h1>" },
+                shownByAgent(chief.id),
+              ),
+            );
+
+            expect(Option.isSome(yield* readPageById(owner, shown.id, undefined))).toBe(true);
+            expect(Option.isNone(yield* readPageById(teammate, shown.id, undefined))).toBe(true);
+            expect(yield* listPages(teammate, atChief)).toEqual([]);
+
+            const teammateWrite = yield* writePage(
+              teammate,
+              atChief,
+              { title: "Injected", html: "<p>Nope</p>" },
+              shownByAgent(teammatesAgent),
+            );
+
+            const teammateRevision = yield* writePage(
+              teammate,
+              { kind: PAGE_OWNER.AGENT, agentId: teammatesAgent },
+              { pageId: shown.id, title: "Revised", html: "<p>Nope</p>" },
+              shownByAgent(teammatesAgent),
+            );
+
+            expect(Option.isNone(teammateWrite)).toBe(true);
+            expect(Option.isNone(teammateRevision)).toBe(true);
+            expect(
+              Option.getOrThrow(yield* readPageById(owner, shown.id, undefined)).newestVersion,
+            ).toBe(1);
           }),
       );
 
