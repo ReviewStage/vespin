@@ -1,13 +1,34 @@
 import { AGENT_KIND, AGENT_STATUS, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { OWN_TRANSCRIPT, RUN_PROFILE } from "@repo/host/app-state";
+import { type AppStateSnapshot, OWN_TRANSCRIPT, RUN_PROFILE } from "@repo/host/app-state";
 import { initialAppState } from "@repo/host/client";
+import { APP_SETTING_SCHEMA, THEME } from "@repo/settings";
+import { appSettingsWire, settingsView } from "@repo/settings/testing";
+import { QueryClient } from "@tanstack/react-query";
 import { expect, it } from "vitest";
+import { QUERY_ROOT } from "../query-keys.js";
 import { tabTurnOf, WORKING_PHASE } from "./agent-model.js";
-import { loadedTasksFixture, loadTasksFixture } from "./tasks-fixture-loader.js";
+import { handFixtureClient, loadedTasksFixture, loadTasksFixture } from "./tasks-fixture-loader.js";
 
 const DEMO = { fixtureMode: true, profile: RUN_PROFILE.DEMO };
+
+function demoState(): AppStateSnapshot {
+  const base = initialAppState(
+    {
+      launch: { profile: RUN_PROFILE.DEMO, captureMode: false, fixtureMode: true },
+      runMode: { requiresAccount: false, sendsNetwork: false },
+      appVersion: "0.0.0",
+      packaged: false,
+      platform: "web",
+    },
+    false,
+    [],
+  );
+
+  return { ...base, version: 1, window: { fullScreen: false } };
+}
 
 it("lists an agent the fixture archived as archived", async () => {
   await loadTasksFixture();
@@ -29,23 +50,58 @@ it("lists an agent the fixture archived as archived", async () => {
   expect(listed?.archivedAt).toBeDefined();
 });
 
+it("lists a task at the status and priority the demo set on it", async () => {
+  await loadTasksFixture();
+  const fixture = loadedTasksFixture();
+
+  const task = fixture
+    ?.fixtureTasksView(DEMO)
+    ?.tasks?.find(
+      (each) => each.status !== TASK_STATUS.DONE && each.priority !== TASK_PRIORITY.URGENT,
+    );
+
+  expect(task).toBeDefined();
+
+  fixture?.fixtureActAnswer(DEMO, ACT_KIND.TASKS_SET_STANDING, {
+    taskId: task?.id ?? "",
+    status: TASK_STATUS.DONE,
+  });
+
+  fixture?.fixtureActAnswer(DEMO, ACT_KIND.TASKS_SET_STANDING, {
+    taskId: task?.id ?? "",
+    priority: TASK_PRIORITY.URGENT,
+  });
+
+  const listed = fixture?.fixtureTasksView(DEMO)?.tasks?.find((each) => each.id === task?.id);
+
+  expect({ status: listed?.status, priority: listed?.priority }).toEqual({
+    status: TASK_STATUS.DONE,
+    priority: TASK_PRIORITY.URGENT,
+  });
+});
+
+it("wears the theme the demo chose", async () => {
+  await loadTasksFixture();
+  const fixture = loadedTasksFixture();
+  const client = new QueryClient();
+  const state = { ...demoState(), settings: appSettingsWire(settingsView({ theme: THEME.LIGHT })) };
+  client.setQueryData([QUERY_ROOT.APP_STATE], state);
+  const takeBack = handFixtureClient(client);
+
+  fixture?.fixtureActAnswer(DEMO, ACT_KIND.SETTING_UPDATE, {
+    field: APP_SETTING_SCHEMA.theme.field,
+    value: THEME.DARK,
+  });
+  takeBack();
+
+  expect(fixture?.fixtureAppState(state).settings?.stored.theme).toBe(THEME.DARK);
+});
+
 it("opens every agent the demo lists, a Manager aside, inside a task on a transcript", async () => {
   await loadTasksFixture();
   const fixture = loadedTasksFixture();
 
-  const base = initialAppState(
-    {
-      launch: { profile: RUN_PROFILE.DEMO, captureMode: false, fixtureMode: true },
-      runMode: { requiresAccount: false, sendsNetwork: false },
-      appVersion: "0.0.0",
-      packaged: false,
-      platform: "web",
-    },
-    false,
-    [],
-  );
-
-  const state = fixture?.fixtureAppState({ ...base, version: 1, window: { fullScreen: false } });
+  const state = fixture?.fixtureAppState(demoState());
 
   const workers = (fixture?.fixtureTasksView(DEMO)?.taskAgents ?? []).filter(
     (agent) => agent.kind !== AGENT_KIND.MANAGER,

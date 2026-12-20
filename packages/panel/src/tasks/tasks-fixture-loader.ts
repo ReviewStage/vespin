@@ -1,4 +1,5 @@
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { RUN_PROFILE } from "@repo/host/app-state";
 import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import type {
@@ -14,6 +15,13 @@ import type { QueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { useEffect, useState } from "react";
 import { QUERY_ROOT } from "../query-keys.js";
+import {
+  chosenDemoAppState,
+  chosenDemoTasks,
+  type DemoChoices,
+  demoChoiceOf,
+  NO_DEMO_CHOICES,
+} from "./demo-choices.js";
 import { fixtureMoved } from "./fixture-moves.js";
 
 type TasksModule = typeof import("./tasks-fixture.js");
@@ -127,6 +135,22 @@ function keepReadMarks(kind: PortActKind, payload: PortActPayload<PortActKind>):
 
 let demoOpened: string | undefined;
 
+let demoChoices: DemoChoices = NO_DEMO_CHOICES;
+
+function demoChoiceAnswer(
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+): { readonly answer: PortActResult<PortActKind> } | undefined {
+  const settings = documentClient?.getQueryData<AppStateSnapshot>([QUERY_ROOT.APP_STATE])?.settings;
+  const chosen = demoChoiceOf(kind, payload, demoChoices, settings);
+
+  if (chosen === undefined) return undefined;
+  demoChoices = chosen.choices;
+  fixtureMoved();
+
+  return { answer: chosen.answer };
+}
+
 function demoSelectAnswer(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
@@ -197,15 +221,20 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
 
   const chosen = new WeakMap<
     StagedList,
-    { readonly choices: AgentChoices; readonly view: StagedList }
+    {
+      readonly choices: AgentChoices;
+      readonly demo: DemoChoices | undefined;
+      readonly view: StagedList;
+    }
   >();
 
-  const chosenView = (view: StagedList): StagedList => {
+  const chosenView = (view: StagedList, demo: DemoChoices | undefined): StagedList => {
     const kept = chosen.get(view);
 
-    if (kept?.choices === agentChoices) return kept.view;
-    const next = inbox.chosenTasksView(view, agentChoices);
-    chosen.set(view, { choices: agentChoices, view: next });
+    if (kept?.choices === agentChoices && kept.demo === demo) return kept.view;
+    const agents = inbox.chosenTasksView(view, agentChoices);
+    const next = demo === undefined ? agents : chosenDemoTasks(agents, demo);
+    chosen.set(view, { choices: agentChoices, demo, view: next });
 
     return next;
   };
@@ -220,6 +249,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     const kept = laid.get(view);
 
     const opened = run.profile === RUN_PROFILE.DEMO ? demoOpened : undefined;
+    const demo = run.profile === RUN_PROFILE.DEMO ? demoChoices : undefined;
 
     if (
       kept?.profile === run.profile &&
@@ -227,7 +257,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
       kept.moment === moment &&
       kept.opened === opened
     ) {
-      return chosenView(livedIn.livedInTasksView(run.profile, kept.view));
+      return chosenView(livedIn.livedInTasksView(run.profile, kept.view), demo);
     }
 
     const staged = inbox.inboxTasksView(run.profile, view);
@@ -241,7 +271,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
 
     laid.set(view, { profile: run.profile, moves, moment, opened, view: laidView });
 
-    return chosenView(livedIn.livedInTasksView(run.profile, laidView));
+    return chosenView(livedIn.livedInTasksView(run.profile, laidView), demo);
   };
 
   const fixture: TasksFixture = {
@@ -255,7 +285,9 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     fixtureTasksView,
     fixtureActAnswer: (run, kind, payload) => {
       const selected =
-        run.profile === RUN_PROFILE.DEMO ? demoSelectAnswer(kind, payload) : undefined;
+        run.profile === RUN_PROFILE.DEMO
+          ? (demoSelectAnswer(kind, payload) ?? demoChoiceAnswer(kind, payload))
+          : undefined;
 
       if (selected !== undefined) return selected;
 
@@ -329,15 +361,18 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
       );
 
       return staged.run.profile === RUN_PROFILE.DEMO
-        ? inbox.managerChatThreadsAppState(
-            inbox.pullRequestPartsAppState(
-              staged,
-              pullRequestWork.moves,
-              pullRequestWork.resolves,
-              pullRequestWork.comments,
-              inbox.demoRunStanding(Date.now()),
+        ? chosenDemoAppState(
+            inbox.managerChatThreadsAppState(
+              inbox.pullRequestPartsAppState(
+                staged,
+                pullRequestWork.moves,
+                pullRequestWork.resolves,
+                pullRequestWork.comments,
+                inbox.demoRunStanding(Date.now()),
+              ),
+              NO_LANDINGS,
             ),
-            NO_LANDINGS,
+            demoChoices,
           )
         : staged;
     },

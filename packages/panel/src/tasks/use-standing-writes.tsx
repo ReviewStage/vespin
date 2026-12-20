@@ -31,6 +31,7 @@ import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { toastChip } from "../toast-chip.js";
 import { heldTask, pressRows, ROW_WRITE, type TaskRows } from "../undo-stack.js";
+import { demoKeeps } from "./demo-choices.js";
 import { useTaskRowDoors } from "./task-row-doors.js";
 
 const PRIORITY_CHANGED_NOTE = "Priority changed";
@@ -117,8 +118,9 @@ export interface StandingWrites {
 
 export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const toast = useToast();
-  const skipped = useStagedSkip();
+  const staged = useStagedSkip();
   const demo = useInDemo();
+  const skipped = (standing: TaskStanding) => !(demo && demoKeeps(standing)) && staged();
   const standingDoors = useTaskRowDoors(ROW_WRITE.TASK_STANDING.kind, typedNames);
   const sendStandingRow = standingDoors.send;
   const collections = useTaskListCollections();
@@ -277,7 +279,7 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   };
 
   const settleTasks = (taskIds: readonly string[], status: TaskStatus) => {
-    if (skipped()) return;
+    if (skipped({ status })) return;
     const tasks = standingTasksOf(standingDoors.rows(), taskIds);
     const asked = settleChanges(tasks, status);
 
@@ -290,7 +292,7 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     standing: TaskStanding,
     names?: StandingNames,
   ): Promise<Kept> => {
-    if (skipped()) {
+    if (skipped(standing)) {
       return Promise.resolve(notKept(demo ? STANDING_WITHDRAWN : FAILURE_CONDITION.NOT_KEPT));
     }
 
