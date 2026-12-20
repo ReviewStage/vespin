@@ -404,7 +404,7 @@ test("a custom endpoint asks for its base URL first and saves the auth token thr
   const sent: AnyAct[] = [];
   const container = drawConnect(sent);
 
-  await chooseAdd(container, "Claude", "More options", "Custom endpoint");
+  await chooseAdd(container, "Claude", "Custom endpoint");
 
   const baseUrl = await vi.waitFor(() =>
     requireElement(
