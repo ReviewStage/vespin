@@ -73,6 +73,7 @@ import { accountInboxRead } from "./reads/account-inbox.js";
 import { accountPreferencesRead } from "./reads/account-preferences.js";
 import { agentFollowersRead } from "./reads/agent-followers.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
+import { agentSuggestionRead } from "./reads/agent-suggestion.js";
 import { agentTranscriptRead } from "./reads/agent-transcript.js";
 import {
   automationRunsRead,
@@ -1016,6 +1017,7 @@ export function liveProcedures(
     taskPages: signedIn.taskPages.effect(answerBoundRead(taskPagesRead)),
     agentPages: signedIn.agentPages.effect(answerBoundRead(agentPagesRead)),
     agentOrigin: signedIn.agentOrigin.effect(answerBoundRead(agentOriginRead)),
+    agentSuggestion: signedIn.agentSuggestion.effect(answerBoundRead(agentSuggestionRead)),
     taskHistory: signedIn.taskHistory.effect(answerBoundRead(taskHistoryRead)),
     taskComments: signedIn.taskComments.effect(answerBoundRead(taskCommentsRead)),
     mediaComments: signedIn.mediaComments.effect(answerBoundRead(mediaCommentsRead)),

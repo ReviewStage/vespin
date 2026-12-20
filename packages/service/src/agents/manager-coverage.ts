@@ -357,6 +357,7 @@ export const MANAGER_EXCLUSIONS = {
     taskPages: SCREEN_ONLY,
     agentPages: SCREEN_ONLY,
     agentOrigin: SCREEN_ONLY,
+    agentSuggestion: SCREEN_ONLY,
     taskHistory: SCREEN_ONLY,
     taskComments: SCREEN_ONLY,
     mediaComments: SCREEN_ONLY,
