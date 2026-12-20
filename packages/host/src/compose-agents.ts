@@ -479,7 +479,7 @@ export type PullRequestClient = Pick<
 
 export type KeptModels = HeldKept<string, ModelsAnswer>;
 
-export interface PreferenceWorkspace {
+interface PreferenceWorkspace {
   readonly shown: () => Effect.Effect<string | undefined>;
   readonly moved: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
 }
