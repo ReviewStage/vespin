@@ -56,28 +56,43 @@ export function useIntegrationStatuses(active = true): IntegrationStatuses {
   const acts = useHostActs();
   const { workspaceId, held } = useIntegrationsRead(active);
   const answer = held?.rows;
-  const [signIns, setSignIns] = useState<SignIns>(NO_SIGN_INS);
+  const [kept, setHeld] = useState({ workspaceId, signIns: NO_SIGN_INS });
   const marks = useRef(0);
 
   const told = useRef<{ answer: IntegrationStatusesAnswer; standing: ServerStanding } | undefined>(
     undefined,
   );
 
-  const tell = useCallback((latest: IntegrationStatusesAnswer, deadline: boolean) => {
-    const before = told.current?.standing;
+  if (kept.workspaceId !== workspaceId) {
+    setHeld({ workspaceId, signIns: NO_SIGN_INS });
+  }
 
-    const standing =
-      told.current?.answer === latest && before !== undefined ? before : serverStandings(latest);
+  const signIns = kept.signIns;
 
-    told.current = { answer: latest, standing };
-    marks.current += 1;
+  const setSignIns = useCallback(
+    (change: (now: SignIns) => SignIns) =>
+      setHeld((now) => ({ workspaceId: now.workspaceId, signIns: change(now.signIns) })),
+    [],
+  );
 
-    const read = { mark: marks.current, at: Date.now() };
-    const failures = deadline ? [] : (latest.signInFailures ?? []);
-    setSignIns((now) =>
-      signInsAfterRead(now, standing, failures, deadline ? undefined : before, read),
-    );
-  }, []);
+  const tell = useCallback(
+    (latest: IntegrationStatusesAnswer, deadline: boolean) => {
+      const before = told.current?.standing;
+
+      const standing =
+        told.current?.answer === latest && before !== undefined ? before : serverStandings(latest);
+
+      told.current = { answer: latest, standing };
+      marks.current += 1;
+
+      const read = { mark: marks.current, at: Date.now() };
+      const failures = deadline ? [] : (latest.signInFailures ?? []);
+      setSignIns((now) =>
+        signInsAfterRead(now, standing, failures, deadline ? undefined : before, read),
+      );
+    },
+    [setSignIns],
+  );
 
   useEffect(() => {
     if (answer !== undefined && told.current?.answer !== answer) tell(answer, false);

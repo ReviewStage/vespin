@@ -5,7 +5,7 @@ import { TOPIC } from "@repo/database/sync/notification";
 import { integrationConnectionSync } from "@repo/database/sync/tables";
 import { INTEGRATION_STATUSES_READ } from "@repo/features/integration-live";
 import { INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Clock, Effect } from "effect";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { accountIntegrationConnect } from "../../integrations/integration-connect.js";
@@ -36,7 +36,10 @@ export const integrationStatusesRead = bindLiveRead(INTEGRATION_STATUSES_READ, {
           .from(integrationConnection)
           .where(
             workspaceId === ""
-              ? eq(integrationConnection.userId, userId)
+              ? and(
+                  eq(integrationConnection.userId, userId),
+                  sql`${integrationConnection.organizationId} = home_workspace_of(${userId})`,
+                )
               : and(
                   eq(integrationConnection.organizationId, workspaceId),
                   eq(integrationConnection.userId, userId),

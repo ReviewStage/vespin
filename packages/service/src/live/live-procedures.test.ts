@@ -2859,6 +2859,7 @@ it.layer(getTestDB())("the account's integrations' live read", (it) => {
         const dana = yield* openUser;
         const eli = yield* openUser;
         const danaHome = yield* openIntegrationOwner(dana);
+        yield* TestClock.adjust(Duration.seconds(1));
         const danaOther = yield* openIntegrationOwner(dana);
         const eliHome = yield* openIntegrationOwner(eli);
         yield* beginIntegrationSignIn(
@@ -2920,7 +2921,6 @@ it.layer(getTestDB())("the account's integrations' live read", (it) => {
             .map((row) => [row.connection, row.label, row.status])
             .toSorted((a, b) => a.join().localeCompare(b.join())),
           [
-            [LINEAR, null, INTEGRATION_STATUS.PENDING],
             [LINEAR, "Acme", INTEGRATION_STATUS.CONNECTED],
             [NOTION, null, INTEGRATION_STATUS.PENDING],
             [POSTHOG, null, INTEGRATION_STATUS.DISCONNECTED],

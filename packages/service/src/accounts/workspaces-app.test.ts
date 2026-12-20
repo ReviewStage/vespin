@@ -12,6 +12,7 @@ import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment
 import { DEVICE_LAYOUT, openAgentOnOwnTask } from "@repo/database/testing";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
   invitationOfferAnswerSchema,
@@ -59,6 +60,10 @@ import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events
 import { GitHubApp } from "../github/github-app.js";
 import { githubInstallApp } from "../github/github-install-app.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import {
+  beginIntegrationSignIn,
+  completeIntegrationSignIn,
+} from "../integrations/integration-store.js";
 import { workspaceInvitationsRead } from "../live/reads/workspace-invitations.js";
 import type { WebServices } from "../runtime.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
@@ -71,6 +76,7 @@ import {
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 import { INVITATION_MAIL_ENVIRONMENT, invitationMailFromEnvironment } from "./invitation-mail.js";
 import { workspaceGithubProcedures } from "./workspace-github-procedures.js";
@@ -127,6 +133,13 @@ const RECORDED_RESETS = Layer.succeed(NativeAgentSessions, {
       ),
     ),
 });
+
+const REVOKED: string[] = [];
+
+const RECORDED_REVOKES = integrationConnectOf(() => ({
+  ...CONNECTOR_ASKED_NOTHING,
+  revoke: (subject: string) => Effect.sync(() => void REVOKED.push(subject)),
+}));
 
 const RESEND = recordingHttpClient(() => jsonResponse({ id: "email-1" }));
 
@@ -232,6 +245,7 @@ const answered = <A>(
       INVITATION_MAIL,
       RECORDED_RESETS,
       RECORDED_SEED_BUILDS,
+      RECORDED_REVOKES,
       LOG_RECORDER,
     );
 
@@ -811,6 +825,9 @@ const removing = (plugin: WorkspacePlugin, userId: string, workspaceId: string, 
 const deleting = (plugin: WorkspacePlugin, userId: string, workspaceId: string) =>
   postedAs(plugin, userId, HOSTED_SERVICE_PATH.WORKSPACES_DELETE, { workspaceId });
 
+const leaving = (plugin: WorkspacePlugin, userId: string, workspaceId: string) =>
+  postedAs(plugin, userId, HOSTED_SERVICE_PATH.WORKSPACES_LEAVE, { workspaceId });
+
 const renaming = (plugin: WorkspacePlugin, userId: string, workspaceId: string, name: string) =>
   postedAs(plugin, userId, HOSTED_SERVICE_PATH.WORKSPACES_RENAME, { workspaceId, name });
 
@@ -1182,6 +1199,46 @@ it.effect(
           },
           before,
         );
+      }).pipe(Effect.provide(plugin.database));
+    }),
+);
+
+it.effect(
+  "leaving a workspace revokes the leaver's grants in it, while another member's and another workspace's grants stand",
+  () =>
+    Effect.gen(function* () {
+      const plugin = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const grace = yield* openGithubAccount("Grace Hopper");
+        const acme = yield* openTeam(plugin.api, ada, [{ userId: grace, role: "member" }]);
+        const other = Option.getOrThrow(yield* ensurePersonalWorkspace(grace, plugin.seams));
+
+        const granted = (organizationId: string, userId: string, subject: string) =>
+          Effect.andThen(
+            beginIntegrationSignIn(
+              { organizationId, userId },
+              {
+                provider: INTEGRATION_PROVIDER.LINEAR,
+                connectionName: INTEGRATION_PROVIDER.LINEAR,
+                connectSubject: subject,
+              },
+              `state-${subject}`,
+            ),
+            completeIntegrationSignIn(
+              { organizationId, userId },
+              INTEGRATION_PROVIDER.LINEAR,
+              `state-${subject}`,
+            ),
+          );
+
+        yield* granted(acme, ada, "ada-acme");
+        yield* granted(other, grace, "grace-other");
+        yield* granted(acme, grace, "grace-acme");
+        REVOKED.length = 0;
+
+        assert.equal((yield* leaving(plugin, grace, acme)).status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(REVOKED, ["grace-acme"]);
       }).pipe(Effect.provide(plugin.database));
     }),
 );

@@ -230,7 +230,7 @@ function orUnreachable<A>(
   );
 }
 
-export function admittedIntegrationOwner(
+function admittedIntegrationOwner(
   admitted: AdmittedConversation,
 ): Effect.Effect<Option.Option<IntegrationOwner>, unknown, DatabaseServices> {
   const { userId, conversationId } = admitted.target;

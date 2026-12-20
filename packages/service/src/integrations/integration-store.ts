@@ -169,6 +169,23 @@ const findAllByUser = SqlSchema.findAll({
     ),
 });
 
+const findAllInWorkspace = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: IntegrationRowSchema,
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select(ROW_COLUMNS)
+        .from(integrationConnection)
+        .where(
+          and(
+            eq(integrationConnection.organizationId, organizationId),
+            inArray(integrationConnection.provider, INTEGRATION_PROVIDER_LIST),
+          ),
+        ),
+    ),
+});
+
 const findByState = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: IntegrationRowSchema,
@@ -219,6 +236,12 @@ export function readEveryWorkspaceIntegrationConnection(
   userId: string,
 ): IntegrationStoreEffect<readonly IntegrationConnectionRow[]> {
   return Effect.map(findAllByUser(userId), (rows) => rows.map(rowOf));
+}
+
+export function readWorkspaceIntegrationConnections(
+  organizationId: string,
+): IntegrationStoreEffect<readonly IntegrationConnectionRow[]> {
+  return Effect.map(findAllInWorkspace(organizationId), (rows) => rows.map(rowOf));
 }
 
 export function readIntegrationSignIn(

@@ -9,6 +9,8 @@ import { everyTurnStoppedByStarter } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { SERVER_WORKSPACE_MEMBER_ACTION } from "../events/server-events.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { revokeIntegrationGrant } from "../integrations/integration-connect.js";
+import { readWorkspaceIntegrationConnections } from "../integrations/integration-store.js";
 import { ownedWorkspace } from "./workspace-access.js";
 import { afterWorkspaceDeletion, beforeWorkspaceDeletion } from "./workspace-deletion.js";
 import { memberChanged } from "./workspace-member-operations.js";
@@ -87,6 +89,7 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
 
   yield* everyTurnStoppedByStarter(STOPPER, agents);
   const pending = yield* hostedStoreOrUnavailable(beforeWorkspaceDeletion(workspace.id));
+  const grants = yield* hostedStoreOrUnavailable(readWorkspaceIntegrationConnections(workspace.id));
   const deleted = yield* hostedStoreOrUnavailable(deleteWorkspaceRows(workspace.id, ifAlone));
 
   if (!deleted) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
@@ -95,6 +98,7 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
       Effect.logError("A deletion's settling failed after its row was deleted", cause),
     ),
   );
+  yield* Effect.forEach(grants, revokeIntegrationGrant, { discard: true });
   yield* memberChanged(userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.DELETE);
 
   return { workspaceId: workspace.id };
