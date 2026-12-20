@@ -132,26 +132,68 @@ const SOURCE_SHARES = [
   { source: BILLING_TOKEN_SOURCE.AUTOMATION, share: 0.12, agentsPerDay: 0.35 },
 ] as const;
 
-const DANIEL_AGENTS = [
+const MEMBER_AGENTS = [
   {
     agentId: FIXTURE_AGENT_IDS.INVITES,
     title: "Build teammate invitations",
     repository: DEMO_REPOSITORY.RELAY,
+    userId: DEMO_MEMBER.DANIEL,
     share: 0.3,
   },
   {
     agentId: FIXTURE_AGENT_IDS.ROUNDING,
     title: "Fix ledger rounding",
     repository: DEMO_REPOSITORY.LEDGER,
+    userId: DEMO_MEMBER.DANIEL,
     share: 0.18,
   },
   {
     agentId: FIXTURE_AGENT_IDS.DIGEST,
     title: "Send the weekly digest",
     repository: DEMO_REPOSITORY.RELAY,
+    userId: DEMO_MEMBER.DANIEL,
     share: 0.12,
   },
+  {
+    agentId: "3b5d7f91-2c4e-4a68-8b0d-1e3f5a7c9b21",
+    title: "Move billing alerts to the queue",
+    repository: DEMO_REPOSITORY.RELAY,
+    userId: DEMO_MEMBER.GRACE,
+    share: 0.34,
+  },
+  {
+    agentId: "3b5d7f91-2c4e-4a68-8b0d-1e3f5a7c9b22",
+    title: "Group crash reports by build",
+    repository: DEMO_REPOSITORY.RELAY,
+    userId: DEMO_MEMBER.GRACE,
+    share: 0.21,
+  },
+  {
+    agentId: "3b5d7f91-2c4e-4a68-8b0d-1e3f5a7c9b23",
+    title: "Speed up the ledger export",
+    repository: DEMO_REPOSITORY.LEDGER,
+    userId: DEMO_MEMBER.ALAN,
+    share: 0.45,
+  },
 ] as const;
+
+const MANAGED_WORKSPACE = "workspace-personal";
+
+interface Scope {
+  readonly member: string | undefined;
+  readonly ownOnly: boolean;
+}
+
+function inScope(userId: string, scope: Scope): boolean {
+  return (
+    (scope.member === undefined || userId === scope.member) &&
+    (!scope.ownOnly || userId === DEMO_MEMBER.DANIEL)
+  );
+}
+
+function scopeOf(asked: { readonly workspaceId: string; readonly userId?: string }): Scope {
+  return { member: asked.userId, ownOnly: asked.workspaceId !== MANAGED_WORKSPACE };
+}
 
 function today(): string {
   return dayOf(new Date());
@@ -215,7 +257,7 @@ function summed(
 
 function demoTokensAnswer(
   range: DayRange,
-  member: string | undefined,
+  scope: Scope,
   provider: ModelProvider | undefined,
 ): BillingTokensAnswer {
   const last = today();
@@ -225,7 +267,7 @@ function demoTokensAnswer(
 
   const picked = DAILY_TOKENS.filter(
     (row) =>
-      (member === undefined || row.userId === member) &&
+      inScope(row.userId, scope) &&
       (provider === undefined || providerOf(catalogIdOf(row.model)) === provider),
   );
 
@@ -243,8 +285,6 @@ function demoTokensAnswer(
   const turns = rows.reduce((sum, row) => sum + row.turns, 0);
   const allTurns = DAILY_TOKENS.reduce((sum, row) => sum + row.turns, 0) * scale;
   const turnShare = turns / Math.max(1, allTurns);
-  const daniel = rows.filter((row) => row.userId === DEMO_MEMBER.DANIEL);
-  const danielTotal = summed(daniel);
   const shown = total.inputTokens + total.outputTokens > 0;
 
   return {
@@ -260,9 +300,7 @@ function demoTokensAnswer(
         return tokens === 0 ? [] : [{ day, userId: row.userId, model: row.model, tokens }];
       }),
     ),
-    sandboxDays: DAILY_SANDBOX_MINUTES.filter(
-      (row) => member === undefined || row.userId === member,
-    ).flatMap((row) =>
+    sandboxDays: DAILY_SANDBOX_MINUTES.filter((row) => inScope(row.userId, scope)).flatMap((row) =>
       SOURCE_SHARES.flatMap(({ source, share }) =>
         days.flatMap((day, at) => {
           const billedMinutes = Math.round(row.minutes * share * (weights[at] ?? 0));
@@ -285,14 +323,11 @@ function demoTokensAnswer(
           ...counted(total, share),
         }))
       : [],
-    agents:
-      daniel.length === 0
-        ? []
-        : DANIEL_AGENTS.map(({ share, ...agent }) => ({
-            ...agent,
-            userId: DEMO_MEMBER.DANIEL,
-            ...counted(danielTotal, share),
-          })),
+    agents: MEMBER_AGENTS.flatMap(({ share, ...agent }) => {
+      const theirs = summed(rows.filter((row) => row.userId === agent.userId));
+
+      return theirs.inputTokens === 0 ? [] : [{ ...agent, ...counted(theirs, share) }];
+    }),
     rows,
   };
 }
@@ -307,11 +342,11 @@ function demoCalendar(rate: number): BillingActivityAnswer["calendar"] {
   });
 }
 
-function demoActivityAnswer(range: DayRange, member: string | undefined): BillingActivityAnswer {
+function demoActivityAnswer(range: DayRange, scope: Scope): BillingActivityAnswer {
   const last = today();
   const scale = rangeDays(range).reduce((sum, day) => sum + dayWeight(day, last), 0);
 
-  const picked = DAILY_ACTIVITY.filter((row) => member === undefined || row.userId === member);
+  const picked = DAILY_ACTIVITY.filter((row) => inScope(row.userId, scope));
 
   const members = picked.map((row) => ({
     userId: row.userId,
@@ -354,14 +389,14 @@ export function demoScreensActAnswer(
     // SAFETY: the act port pairs each kind with its own payload, and the kind is the tokens read's.
     const asked = payload as PortActPayload<typeof ACT_KIND.WORKSPACE_BILLING_TOKENS>;
 
-    return { answer: demoTokensAnswer(rangeAsked(asked), asked.userId, asked.provider) };
+    return { answer: demoTokensAnswer(rangeAsked(asked), scopeOf(asked), asked.provider) };
   }
 
   if (kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
     // SAFETY: as above, the kind is the activity read's.
     const asked = payload as PortActPayload<typeof ACT_KIND.WORKSPACE_BILLING_ACTIVITY>;
 
-    return { answer: demoActivityAnswer(rangeAsked(asked), asked.userId) };
+    return { answer: demoActivityAnswer(rangeAsked(asked), scopeOf(asked)) };
   }
 
   return undefined;
