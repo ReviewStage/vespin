@@ -252,7 +252,11 @@ function planLine(provider: PlanProvider, plan: SubscriptionKeySummary, now: num
   if (standing(plan)) {
     const words = planStopWords(plan, now);
 
-    return { ok: true, ...(words === undefined ? undefined : { words }), ...(usage && { usage }) };
+    return {
+      ok: true,
+      ...(words === undefined ? undefined : { words }),
+      ...(usage === undefined ? undefined : { usage }),
+    };
   }
 
   return { words: planDownWords(provider, plan), ok: false };
@@ -1101,13 +1105,16 @@ function stopAtFailed(cause: unknown): ToastNotice {
   };
 }
 
-function useStopAt(plan: SubscriptionKeySummary): {
+interface StopAt {
   readonly shown: SubscriptionKeySummary;
   readonly entry: MenuEntry;
-} {
+}
+
+function useStopAt(plan: SubscriptionKeySummary): StopAt {
   const stopping = useMutation(actMutation(ACT_KIND.SUBSCRIPTION_STOP_AT));
   const toast = useToast();
   const sent = stopping.isPending ? stopping.variables.stopAtPercent : undefined;
+
   const shown: SubscriptionKeySummary =
     sent === undefined
       ? plan
