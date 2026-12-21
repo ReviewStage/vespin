@@ -118,7 +118,7 @@ export const accountContract = {
     .output(EffectSchema.flip(timeZoneDoneAnswerSchema)),
   providerKeys: declaredProcedure
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS }))
-    .input(EffectSchema.UndefinedOr(providerKeysRequestSchema))
+    .input(exactInput(EffectSchema.UndefinedOr(providerKeysRequestSchema)))
     .output(EffectSchema.flip(providerKeysAnswerSchema)),
   saveProviderKey: declaredProcedure
     .meta(bodyCap(PROVIDER_KEY_BODY_BYTES))

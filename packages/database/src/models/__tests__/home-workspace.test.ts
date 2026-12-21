@@ -20,6 +20,7 @@ import {
 } from "../../testing/index.js";
 import { homeWorkspaceOf } from "../home-workspace.js";
 import { listProviderKeyRows, saveProviderKey } from "../provider-key-store.js";
+import { updateTask } from "../task-store.js";
 
 const MIGRATION = "20261220230727_workspace_provider_keys";
 
@@ -157,6 +158,39 @@ it.layer(getTestDB())("a member's home workspace", (it) => {
 
         const rows = yield* listProviderKeyRows(userId, home, API_KEY);
         expect(rows.map((row) => row.sealedKey)).toEqual(["legacy"]);
+      }),
+  );
+  it.effect(
+    "an agent whose task moves to another workspace drops the login it used in the one it left",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openAccount;
+        const [from, to] = [yield* openWorkspace(userId), yield* openWorkspace(userId)];
+        const agentId = yield* agentAt(userId, from, new Date(1_000));
+
+        const plan = yield* saveProviderKey(
+          userId,
+          from,
+          PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+          sealed("plan"),
+          "…p",
+          null,
+          new Date(1),
+        );
+
+        yield* pointAt(agentId, plan);
+
+        const [placed] = yield* Database.use((db) =>
+          db
+            .select({ taskId: agentTable.taskId })
+            .from(agentTable)
+            .where(eq(agentTable.id, agentId)),
+        );
+
+        yield* updateTask(userId, placed?.taskId ?? "", { organizationId: to });
+
+        expect(yield* subscriptionOf(agentId)).toBeNull();
       }),
   );
 });
