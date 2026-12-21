@@ -327,12 +327,14 @@ export function voiceCallSession<Screen = never>(
     if (call !== undefined) end();
     else if (attempt !== undefined) drop(generation);
     generation += 1;
+
     const held: Attempt<Screen> = {
       asked: generation,
       made: undefined,
       abandoned: false,
       video: false,
     };
+
     attempt = held;
     sessionStarted = false;
 
