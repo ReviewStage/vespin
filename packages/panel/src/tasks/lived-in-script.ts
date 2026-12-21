@@ -45,6 +45,7 @@ interface ChatTrigger {
   readonly kind: typeof BEAT_TRIGGER.CHAT;
   readonly agent: string;
   readonly gist: readonly string[];
+  readonly anyMessage?: true;
 }
 
 interface InboxAnswerTrigger {
@@ -494,8 +495,6 @@ const STANDING_BEATS: readonly Beat[] = [
   },
 ];
 
-export const SETUP_CARDS_ASK = "Watch Sentry every morning and fix regressions";
-
 const NEW_MANAGER = LIVED_IN_MANAGERS.find(
   (manager) => manager.key === LIVED_IN_MANAGER_KEY.BUG_FIXER,
 );
@@ -575,6 +574,7 @@ const SETUP_CARDS_BEATS: readonly Beat[] = [
       kind: BEAT_TRIGGER.CHAT,
       agent: SCRIPTED_AGENT.CHIEF_OF_STAFF,
       gist: ["watch sentry", "sentry every morning", "fix regressions", "sentry"],
+      anyMessage: true,
     },
     plays: SETUP_CARD_STEPS,
   },
@@ -589,7 +589,6 @@ export interface LivedInScenario {
   readonly variant: number;
   readonly storyClock: StoryClock;
   readonly beats: readonly Beat[];
-  readonly opening?: string;
   readonly withheld?: (typeof LIVED_IN_MANAGER_KEY)[keyof typeof LIVED_IN_MANAGER_KEY];
 }
 
@@ -610,16 +609,7 @@ export const LIVED_IN_SCENARIOS: Readonly<Record<LivedInScenarioName, LivedInSce
   },
   [LIVED_IN_SCENARIO.SETUP_CARDS]: {
     purpose:
-      "Setup cards: the Chief of Staff has proposed connecting Sentry and creating Bug Fixer, which joins the sidebar once created.",
-    variant: 0,
-    storyClock: STORY_CLOCK.REAL,
-    beats: [...SETUP_CARDS_BEATS, ...STANDING_BEATS_WITHOUT_BUG_FIXER],
-    opening: SETUP_CARDS_ASK,
-    withheld: LIVED_IN_MANAGER_KEY.BUG_FIXER,
-  },
-  [LIVED_IN_SCENARIO.SETUP_CARDS_LIVE]: {
-    purpose:
-      "Setup cards, typed live: ask the Chief of Staff to watch Sentry every morning and it answers with the two cards.",
+      'Setup cards: any message to the Chief of Staff, such as "Watch Sentry every morning and fix regressions", gets the Connect Sentry and Create Bug Fixer cards; Bug Fixer joins the sidebar once created.',
     variant: 0,
     storyClock: STORY_CLOCK.REAL,
     beats: [...SETUP_CARDS_BEATS, ...STANDING_BEATS_WITHOUT_BUG_FIXER],

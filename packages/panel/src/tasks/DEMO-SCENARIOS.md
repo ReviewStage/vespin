@@ -51,8 +51,7 @@ a11y snapshot, and `run.webm` under `artifacts/see/lived-in-tip-clips/`.
 | --- | --- |
 | `launch-reorder` (default) | The launch video: the Chief of Staff hands workspace reordering to Product, whose two agents bring #15241 and #15242 back together for approval, plus the standing Inbox answers. |
 | `tip-clips` | The sidebar tip clips (`pnpm tips:clips` uses it): only the standing Inbox answers and Chief of Staff replies, on a clock that never jumps. |
-| `setup-cards` | The Chief of Staff's chat opens on two setup cards: Connect Sentry, and Create the Manager Bug Fixer. Bug Fixer is not in the sidebar until Create is pressed. |
-| `setup-cards-live` | The same two cards, played when you tell the Chief of Staff to watch Sentry every morning. |
+| `setup-cards` | Send the Chief of Staff any message, such as "Watch Sentry every morning and fix regressions", and it answers with two setup cards: Connect Sentry, and Create the Manager Bug Fixer. Bug Fixer is not in the sidebar until Create is pressed. |
 
 ## Add a scenario
 

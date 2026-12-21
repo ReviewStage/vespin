@@ -8,7 +8,6 @@ export const LIVED_IN_SCENARIO = {
   LAUNCH_REORDER: "launch-reorder",
   TIP_CLIPS: "tip-clips",
   SETUP_CARDS: "setup-cards",
-  SETUP_CARDS_LIVE: "setup-cards-live",
 } as const;
 
 export type LivedInScenarioName = (typeof LIVED_IN_SCENARIO)[keyof typeof LIVED_IN_SCENARIO];

@@ -26,7 +26,6 @@ import {
   LIVED_IN_OFF_SCRIPT_INBOX,
   LIVED_IN_PLAYING,
   offScriptChat,
-  SCRIPTED_AGENT,
   type ScriptedPicture,
   STORY_CLOCK,
 } from "./lived-in-script.js";
@@ -431,7 +430,7 @@ function chatBeat(agentId: string, text: string): Beat | undefined {
     ({ when }) =>
       when.kind === BEAT_TRIGGER.CHAT &&
       livedInChatAgentId(when.agent) === agentId &&
-      saysGist(text, when.gist),
+      (when.anyMessage === true || saysGist(text, when.gist)),
   );
 }
 
@@ -446,24 +445,12 @@ function offScriptReply(agentId: string, text: string): string {
   return picked;
 }
 
-function instantly(steps: readonly BeatStep[]): readonly BeatStep[] {
-  return steps.flatMap((step) => (step.kind === BEAT_STEP.WORK ? [] : [{ ...step, after: 0 }]));
-}
-
-export function playChat(agentId: string, text: string, clientKey: string, now = false): void {
+export function playChat(agentId: string, text: string, clientKey: string): void {
   const line: LivedInChatLine = { ago: 0, at: storyNow(), text, from: "DEAN", clientKey };
   addLine(agentId, line);
   const beat = chatBeat(agentId, text);
   const steps = beat?.plays ?? offScriptChat(offScriptReply(agentId, text));
-  play(now ? instantly(steps) : steps, { agentId, root: line });
-}
-
-const opening = LIVED_IN_PLAYING.opening;
-
-if (opening !== undefined) {
-  const chiefId = livedInChatAgentId(SCRIPTED_AGENT.CHIEF_OF_STAFF);
-
-  if (chiefId !== undefined) playChat(chiefId, opening, madeId("d"), true);
+  play(steps, { agentId, root: line });
 }
 
 export function playInboxAnswer(item: InboxItem, chose: readonly string[]): void {
