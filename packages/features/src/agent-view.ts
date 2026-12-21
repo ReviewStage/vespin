@@ -128,6 +128,7 @@ import {
   soundIdSchema,
   soundRenameRequestSchema,
 } from "./sound-clip-wire.js";
+import { workspaceIdSchema } from "./task-wire.js";
 import { playableVideoTypeSchema } from "./video-signature.js";
 import { viewChoiceWriteSchema } from "./view-choice-wire.js";
 import { voiceSessionRequestSchema } from "./voice-wire.js";
@@ -495,6 +496,7 @@ export const providerKeyRemoveParamsSchema = EffectSchema.Struct({
   provider: EffectSchema.Literals(Object.values(PROVIDER_KEY_PROVIDER)),
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
+  workspaceId: EffectSchema.optionalKey(workspaceIdSchema),
 });
 
 export type ProviderKeyRemoveParams = typeof providerKeyRemoveParamsSchema.Type;

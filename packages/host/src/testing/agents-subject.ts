@@ -104,6 +104,7 @@ import {
 import {
   type AccountAsksClient,
   type AccountAsksComposer,
+  type AccountAsksDependencies,
   composeAccountAsks,
 } from "../compose-account-asks.js";
 import {
@@ -1742,6 +1743,7 @@ export function subject(
     pullRequests?: Partial<PullRequestClient>;
     agentClient?: Partial<AgentClient>;
     keptPullRequests?: HeldKeptStore;
+    keysWorkspace?: AccountAsksDependencies["keysWorkspace"];
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1832,6 +1834,7 @@ export function subject(
       client: service.client,
       pool,
       held: options.held,
+      keysWorkspace: options.keysWorkspace,
       modelsMoved: composer.modelsMoved,
       member: () => ({ userId: accountId() ?? "user-dana", name: "Dana" }),
       ...(options.repositoriesMoved === undefined
