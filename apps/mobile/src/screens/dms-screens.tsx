@@ -67,7 +67,12 @@ import { useKeptWorkspaceName } from "../kept-workspace-name.js";
 import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
-import { SPLIT_TAB, useShownAgent, useSplitSelection } from "../split-route.js";
+import {
+  SPLIT_TAB,
+  type UseSplitSelectionResult,
+  useShownAgent,
+  useSplitSelection,
+} from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackBarLead } from "../stack-column-bar.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
@@ -618,8 +623,8 @@ function DmsStackScreen() {
   );
 }
 
-function DmsPageScreen() {
-  const { selected, unselect } = useSplitSelection(SPLIT_TAB.AGENTS);
+function DmsPageScreen({ selection }: { readonly selection: UseSplitSelectionResult }) {
+  const { selected, unselect } = selection;
 
   return selected === undefined ? (
     <NoAgentPage />
@@ -675,7 +680,9 @@ function NoAgentPage() {
 }
 
 export function DmsListScreen() {
-  return useAppSidebar() ? <DmsPageScreen /> : <DmsStackScreen />;
+  const selection = useSplitSelection(SPLIT_TAB.AGENTS);
+
+  return useAppSidebar() ? <DmsPageScreen selection={selection} /> : <DmsStackScreen />;
 }
 
 export function AgentListProvider({ children }: { readonly children: ReactNode }) {

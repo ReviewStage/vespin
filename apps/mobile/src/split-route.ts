@@ -93,7 +93,7 @@ type RootNavigation = NativeStackNavigationProp<Record<string, { selected?: stri
 
 type HeldPick = { readonly id: string; readonly over: string | undefined };
 
-type UseSplitSelectionResult = {
+export type UseSplitSelectionResult = {
   readonly selected: string | undefined;
   readonly select: (id: string) => void;
   readonly unselect: (id: string) => void;
