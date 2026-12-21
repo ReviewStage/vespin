@@ -15,6 +15,7 @@ import { LAUNCH_PATH, type LaunchPath } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type AgentRunnerRecord,
+  type AgentRunnerRecordWrite,
   forgetAgentRunnerRecord,
   readAgentRunnerRecord,
   writeAgentRunnerRecord,
@@ -614,7 +615,7 @@ function storedRecord(
   name: string,
   agentId: string,
   record: RunnerRecord,
-): AgentRunnerRecord | undefined {
+): AgentRunnerRecordWrite | undefined {
   if (record.kind === RUNNER_RECORD.NONE) return undefined;
   const mark = record.kind === RUNNER_RECORD.LAUNCHED ? record.mark : record.runner.mark;
   const runner = record.kind === RUNNER_RECORD.RUNNING ? record.runner.handle : undefined;
@@ -626,7 +627,7 @@ function storedRecord(
     fingerprint: mark.fingerprint ?? null,
     permissionMode: mark.permissionMode ?? null,
     sandboxSessionId: runner?.running ?? null,
-    commandId: runner?.command ?? null,
+    ...(runner !== undefined && { commandId: runner.command }),
   };
 }
 
@@ -1888,6 +1889,10 @@ function machineOver(
 
     launchRunner: (place, launch) =>
       Effect.gen(function* () {
+        const earlier = Option.getOrUndefined(
+          yield* readAgentRunnerRecord(launch.userId, place.session),
+        );
+
         const runner = yield* Effect.flatMap(AgentImage, (agentImage) => agentImage.runner);
         const digest = runnerDigestOf(runner);
         const readied = yield* readiedRunnerIn(place);
@@ -1952,7 +1957,12 @@ function machineOver(
           yield* readiedRecorded(place, digest);
         });
 
-        const [readyExit] = yield* Effect.all([Effect.exit(launch.ready), started], {
+        const earlierEnded =
+          earlier?.sandboxName === launch.name && earlier.commandId !== null
+            ? api.kill(place, earlier.commandId)
+            : Effect.void;
+
+        const [readyExit] = yield* Effect.all([Effect.exit(launch.ready), started, earlierEnded], {
           concurrency: "unbounded",
         });
 

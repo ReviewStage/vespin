@@ -206,6 +206,7 @@ import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
+import { reconciledBeforeWrite } from "./reconcile.js";
 import {
   RUNNER_ENDED,
   type RunnerSessionsOptions,
@@ -3599,6 +3600,38 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         expect(stopped).toBe(true);
         expect(running.length).toBeGreaterThan(0);
         expect(running.filter((command) => command.exitCode === null)).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "a turn lost while its sandbox was paused in place leaves no runner beside the one its next turn launches",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi({ pauses: true });
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+
+        for (const { name } of api.sandboxes) yield* api.memory.service.pause(name);
+
+        yield* TestClock.adjust(Duration.hours(1));
+        const lost = yield* reconciledBeforeWrite(agent).pipe(Effect.provide(services(api)));
+        expect(lost.length).toBe(1);
+
+        yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Carry on."));
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        expect(api.commands.map((command) => command.exitCode === null)).toEqual([false, true]);
       }),
   );
 
