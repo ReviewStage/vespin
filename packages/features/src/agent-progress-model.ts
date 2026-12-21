@@ -139,7 +139,9 @@ export function agentProgress(
           mark?.kind === PROGRESS_MARK.CHECKS &&
           mark.state === CHECK_STATE.PENDING
         ) {
-          checks.set(number, moved(checked, { title: "Checks rerun" }, checked.at));
+          const rerun = { title: "Checks rerun", at: checked.at, retries: checked.retries };
+          steps = steps.map((each) => (each === checked ? rerun : each));
+          checks.set(number, rerun);
         }
 
         moved(undefined, pullRequestLook(kind, number), at);

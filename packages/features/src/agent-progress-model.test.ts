@@ -77,11 +77,14 @@ describe("agentProgress", () => {
     ).toEqual(["Merged #7"]);
   });
 
-  it("stops telling checks as running once their pull request merged", () => {
-    expect(titles([on(AGENT_MILESTONE.CHECKS_RERUN, 1), on(AGENT_MILESTONE.MERGED, 2)])).toEqual([
-      "Checks rerun",
-      "Merged #7",
-    ]);
+  it("stops telling checks as running, in their place, once their pull request merged", () => {
+    expect(
+      titles([
+        on(AGENT_MILESTONE.CHECKS_RERUN, 1),
+        { ...on(AGENT_MILESTONE.REVIEWED, 2), by: "Sam", review: REVIEW_STATE.APPROVED },
+        on(AGENT_MILESTONE.MERGED, 3),
+      ]),
+    ).toEqual(["Checks rerun", "Approved by Sam", "Merged #7"]);
   });
 
   it("keeps the same review of two pull requests apart", () => {
