@@ -34,7 +34,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { askAct } from "../act.js";
 import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -52,6 +52,7 @@ import { usePlaceSkills } from "../tasks/repository-skills.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "../tasks/use-inbox-items.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useDraftsTab } from "../workspace-routes.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { DraftCard, SentCard } from "./draft-cards.js";
 import { PhoneHead } from "./phone-head.js";
@@ -388,7 +389,7 @@ export function DraftsPage({
   room: ShellRoom;
   phoneStart: React.ReactNode;
 }): React.JSX.Element {
-  const [tab, setTab] = useState<DraftsTab>(DRAFTS_TAB.DRAFTS);
+  const { tab, onTab } = useDraftsTab();
   const workspaceId = tasks.workspace?.id;
   const skills = usePlaceSkills(workspaceId, null);
   const sent = useSentRead(workspaceId, tab === DRAFTS_TAB.SENT);
@@ -406,7 +407,7 @@ export function DraftsPage({
             toolbar={<DraftsHead room={room} phoneStart={phoneStart} />}
             filters={
               <ReplayUnmask>
-                <DraftsTabs tab={tab} drafts={drafts} onTab={setTab} />
+                <DraftsTabs tab={tab} drafts={drafts} onTab={onTab} />
               </ReplayUnmask>
             }
             state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent)}
