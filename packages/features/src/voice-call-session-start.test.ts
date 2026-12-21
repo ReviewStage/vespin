@@ -27,12 +27,6 @@ const SENDING = {
   muted: true,
   metered: true,
   direction: "sendrecv",
-  echoCancellation: true,
-  autoGainControl: true,
-  noiseSuppression: true,
-  sampleRate: 48_000,
-  channelCount: 1,
-  defaultDevice: true,
 };
 
 beforeEach(() => {
