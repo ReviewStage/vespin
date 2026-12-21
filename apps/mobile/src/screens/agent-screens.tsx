@@ -626,7 +626,7 @@ function AgentComposerArea({
   readonly otherCall: ReturnType<typeof useStandingCallCard>;
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
-  readonly onOpenInbox: (() => void) | undefined;
+  readonly onOpenInbox: () => void;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
@@ -671,11 +671,7 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={
-          threadsLine === undefined || onOpenInbox === undefined
-            ? undefined
-            : { line: threadsLine, onOpenInbox }
-        }
+        threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
         archived={archived}
         onUnarchive={onUnarchive}
         firstAsk={firstAsk}
@@ -1703,18 +1699,20 @@ const AgentConversation = memo(function AgentConversation({
       undeliveredActs={undeliveredActs}
       approvals={approvals}
       onShowWaiting={showWaiting}
-      onOpenInbox={
-        views === undefined
-          ? () => {
-              notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-              router.push(
-                chat
-                  ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
-                  : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
-              );
-            }
-          : undefined
-      }
+      onOpenInbox={() => {
+        if (views !== undefined) {
+          views.choose(MANAGER_VIEW.INBOX);
+
+          return;
+        }
+
+        notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+        router.push(
+          chat
+            ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
+            : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
+        );
+      }}
       note={note}
       call={talk.call}
       otherCall={otherCall}
