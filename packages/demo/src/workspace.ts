@@ -1,8 +1,5 @@
-import {
-  WORKSPACE_ROLE,
-  type Workspace,
-  type WorkspaceMember,
-} from "@repo/features/workspace-wire";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { LIVED_IN_ME, LIVED_IN_MEMBERS } from "./people.js";
 
 export const LIVED_IN_WORKSPACE_ID = "workspace-stage";
 
@@ -39,50 +36,6 @@ const LIVED_IN_LOGO =
   "ttpeX/5z8BCaZdieI0PCbWtOVRcsG/JKphiIPsXYx9bzcldSEtTbgu25aT4aC0bCY4wWSpn129TuqP6aUaRv72FDrN" +
   "ya2puRRs3k+YUBN/CwE+fz2j9AS8mv7qa7RjV5shVz7ZYIekR8Xkk9dYhTSofNVSHY9tOdrm1COf+tGy13DgLEtgox" +
   "MzhgxO/UgQUP9OAAHZDWjSKuGjS8RtcU1gAAAAAAAAAA";
-
-function githubAvatar(githubId: number): string {
-  return `https://avatars.githubusercontent.com/u/${githubId}?v=4`;
-}
-
-interface LivedInPerson {
-  readonly userId: string;
-  readonly name: string;
-  readonly email: string;
-  readonly role: WorkspaceMember["role"];
-  readonly pictureUrl: string;
-}
-
-const LIVED_IN_PEOPLE = {
-  DEAN: {
-    userId: "user-ada",
-    name: "Dean Stratakos",
-    email: "",
-    role: WORKSPACE_ROLE.ADMIN,
-    pictureUrl: githubAvatar(29_683_763),
-  },
-  CHARLES: {
-    userId: "user-charles",
-    name: "Charles Pan",
-    email: "",
-    role: WORKSPACE_ROLE.OWNER,
-    pictureUrl: githubAvatar(30_245_070),
-  },
-} as const satisfies Record<string, LivedInPerson>;
-
-export type LivedInPersonKey = keyof typeof LIVED_IN_PEOPLE;
-
-export function refOf(key: LivedInPersonKey) {
-  const { userId, name } = LIVED_IN_PEOPLE[key];
-
-  return { userId, name };
-}
-
-export const LIVED_IN_ME = LIVED_IN_PEOPLE.DEAN;
-
-export const LIVED_IN_MEMBERS: readonly WorkspaceMember[] = [
-  LIVED_IN_PEOPLE.CHARLES,
-  LIVED_IN_PEOPLE.DEAN,
-].map(({ userId, name, email, role, pictureUrl }) => ({ userId, name, email, role, pictureUrl }));
 
 const LIVED_IN_WORKSPACE: Workspace = {
   id: LIVED_IN_WORKSPACE_ID,

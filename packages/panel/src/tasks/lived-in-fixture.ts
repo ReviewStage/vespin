@@ -1,4 +1,10 @@
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { LIVED_IN_ME, LIVED_IN_MEMBERS } from "@repo/demo/people";
+import {
+  LIVED_IN_REPOSITORY,
+  LIVED_IN_WORKSPACE_ID,
+  LIVED_IN_WORKSPACES,
+} from "@repo/demo/workspace";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   INBOX_MESSAGE_AUTHOR,
@@ -29,13 +35,6 @@ import {
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { fixtureMoved } from "./fixture-moves.js";
-import {
-  LIVED_IN_ME,
-  LIVED_IN_MEMBERS,
-  LIVED_IN_REPOSITORY,
-  LIVED_IN_WORKSPACE_ID,
-  LIVED_IN_WORKSPACES,
-} from "./lived-in-people.js";
 import {
   playChat,
   playedAgentInboxes,

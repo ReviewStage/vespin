@@ -94,7 +94,7 @@ A beat is one trigger and the steps it plays, in order:
   "reorder workspace" also matches "Reorder my workspaces". Links and chips are
   ignored. Messages that match no beat get a stock reply.
 - `INBOX_ANSWER`: answering the Inbox card titled `title` with the option
-  `chose`. The card can come from the cast (`lived-in-stories.ts`) or from an
+  `chose`. The card can come from the cast (`@repo/demo`'s `stories.ts`) or from an
   earlier `SAY`/`ASK` step in the same scenario.
 
 **Steps.** `after` is how many milliseconds to wait after the previous step.
@@ -117,7 +117,7 @@ never interrupts a reply.
 ## Media
 
 Add the file to `LIVED_IN_PICTURE` and `LIVED_IN_MEDIA` in
-`lived-in-pictures.ts` (base64, with media type and size), then refer to it by
+`packages/demo/src/pictures.ts` (base64, with media type and size), then refer to it by
 id from a `SAY` step's `pictures` or an Inbox line's `files`. Use only fixture
 data: never a real screen, transcript, customer, or credential.
 

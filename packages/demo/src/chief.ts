@@ -1,4 +1,4 @@
-import { type InboxSpec, LIVED_IN_MANAGER_KEY } from "./lived-in-stories.js";
+import { type InboxSpec, LIVED_IN_MANAGER_KEY } from "./stories.js";
 
 export interface ChiefExchange {
   readonly key: string;

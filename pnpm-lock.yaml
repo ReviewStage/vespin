@@ -1234,6 +1234,19 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
+  packages/demo:
+    dependencies:
+      '@repo/features':
+        specifier: workspace:*
+        version: link:../features
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/features:
     dependencies:
       '@orpc/client':
@@ -1471,6 +1484,9 @@ importers:
       '@repo/credentials':
         specifier: workspace:*
         version: link:../credentials
+      '@repo/demo':
+        specifier: workspace:*
+        version: link:../demo
       '@repo/features':
         specifier: workspace:*
         version: link:../features
