@@ -766,6 +766,8 @@
   --spacing-attachment-chip-check: 10px;
   --spacing-attachment-chip-meter: 2px;
   --spacing-attachment-ref-thumb: 1.25em;
+  --spacing-attachment-ref-play: 0.75em;
+  --spacing-attachment-ref-play-glyph: 0.5em;
   --spacing-attachment-ref-preview: 240px;
   --radius-attachment-chip-face: calc(var(--ui-radius-8) - 1px);
   --shadow-attachment-chip-disc: inset 0 0 0 1px var(--ui-color-border-strong);
