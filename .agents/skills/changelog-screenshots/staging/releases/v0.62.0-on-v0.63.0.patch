@@ -86,7 +86,7 @@ index 0000000000..a76f7f4027
 @@ -0,0 +1,21 @@
 +import { readFileSync } from "node:fs";
 +export default async (page) => {
-+  const frame = readFileSync("/tmp/frame.b64", "utf8");
++  const frame = readFileSync("/tmp/frame.jpg").toString("base64");
 +  await page.evaluate((f) => { globalThis.__shotFrame = f; }, frame);
 +  await page.getByRole("button", { name: "Open a tab" }).click();
 +  await page.waitForTimeout(1500);
