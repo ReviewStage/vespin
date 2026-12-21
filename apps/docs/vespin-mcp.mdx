@@ -50,7 +50,7 @@ Any other agent that supports remote MCP servers connects the same way: give it 
 
 ## Install the Vespin plugin
 
-For Claude Code, Codex, and GitHub Copilot CLI, the CLI installs the Vespin plugin instead. It's an [Agent Plugin](https://agent-plugins.org/specification) that adds the server and a `vespin` skill. The skill teaches the agent the server's tools and how to link the tasks, agents, and pages it names.
+For Claude Code, Codex, and GitHub Copilot CLI, the CLI installs the Vespin plugin instead. It's an [Agent Plugin](https://agent-plugins.org/specification) that adds the server and a `vespin` skill. The skill tells the agent how to sign in and to start with `list_workspaces`; the server describes its own tools.
 
 <CodeGroup>
 
