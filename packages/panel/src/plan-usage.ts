@@ -38,12 +38,16 @@ function resetOf(window: PlanUsage): number | undefined {
     : resetsAt;
 }
 
-function windowRow(window: PlanUsage): UsageMeterRow {
+function windowRow(window: PlanUsage, stopAtPercent: number | undefined): UsageMeterRow {
+  const stopsAt = window.model === undefined ? stopAtPercent : undefined;
+  const full = Math.min(stopsAt ?? FULL_PERCENT, FULL_PERCENT);
+
   return {
     label: windowLabel(window),
     usedPercent: window.usedPercent,
     resetsAt: resetOf(window),
-    tone: window.usedPercent >= FULL_PERCENT ? PROGRESS_TONE.ATTENTION : PROGRESS_TONE.WORKING,
+    tone: window.usedPercent >= full ? PROGRESS_TONE.ATTENTION : PROGRESS_TONE.WORKING,
+    stopAtPercent: stopsAt,
   };
 }
 
@@ -64,7 +68,8 @@ export function planUsageMeters(
   const windows = plan.usageWindows ?? (plan.usage === undefined ? [] : [plan.usage]);
 
   if (windows.length === 0) return undefined;
-  const rows = windows.map(windowRow);
+  const stopAt = plan.stopAtPercent ?? undefined;
+  const rows = windows.map((window) => windowRow(window, stopAt));
   const heardAt = plan.usageHeardAt;
 
   if (heardAt === undefined) return { rows };

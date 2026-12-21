@@ -15,6 +15,7 @@ export interface UsageMeterRow {
   readonly usedPercent: number;
   readonly resetsAt?: number | undefined;
   readonly tone?: ProgressTone | undefined;
+  readonly stopAtPercent?: number | undefined;
 }
 
 export const USAGE_METERS_WIDTH = {
@@ -102,6 +103,7 @@ export function UsageMeters({
               tone={row.tone ?? PROGRESS_TONE.WORKING}
               width={bar}
               size={PROGRESS_SIZE.THIN}
+              mark={row.stopAtPercent}
             />
             <Cell
               words={percentWords(row.usedPercent)}

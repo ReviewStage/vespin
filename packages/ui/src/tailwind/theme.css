@@ -501,6 +501,8 @@
   --spacing-spinner-region-inset: var(--ui-space-24);
   --spacing-progress-height: 3px;
   --spacing-progress-thin-height: var(--ui-space-2);
+  --spacing-progress-mark: var(--ui-space-8);
+  --spacing-progress-mark-width: var(--ui-space-2);
   --container-progress: 160px;
   --grid-template-columns-usage-meters: auto minmax(0, var(--container-progress)) auto auto;
   --grid-template-columns-usage-meters-fill: auto minmax(0, 1fr) auto auto;
