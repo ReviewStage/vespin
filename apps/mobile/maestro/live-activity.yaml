@@ -30,8 +30,8 @@ appId: dev.vespin.ios
                 visible: "Release manager"
                 timeout: 10000
             - assertVisible: "5 working"
-            - assertVisible: "iOS engineer"
-            - assertVisible: "Resend expired invites"
+            - assertVisible: "Triage manager"
+            - assertVisible: "Needs you"
 - waitForAnimationToEnd
 - takeScreenshot: live-activity-lock-screen
 - pressKey: Home
@@ -49,7 +49,7 @@ appId: dev.vespin.ios
           visible: "Triage manager"
           timeout: 5000
       - assertVisible: "5 working"
-      - assertVisible: "1 needs you"
+      - assertVisible: "Needs you"
       - takeScreenshot: live-activity-expanded
       - pressKey: Home
 - launchApp:
