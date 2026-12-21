@@ -35,7 +35,6 @@ import {
 import { VERSION_CHANGE } from "@repo/features/description-version-change";
 import type { VersionUnit } from "@repo/features/description-version-diff";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { needsYouWords } from "@repo/features/inbox-list-model";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -316,7 +315,6 @@ type AgentRowProps = {
   readonly state: AgentRowState;
   readonly runsOn?: string | undefined;
   readonly runsOnGlyph?: Glyph | undefined;
-  readonly waiting: number;
   readonly task?: string | undefined;
   readonly pullRequest?:
     | {
@@ -350,7 +348,7 @@ function startedFold(name: string): FoldWords {
 }
 
 function agentHeard(props: AgentRowProps) {
-  const { name, state, runsOn, task, started, pullRequest, waiting, fold, unread } = props;
+  const { name, state, runsOn, task, started, pullRequest, fold, unread } = props;
 
   return {
     label: name,
@@ -364,7 +362,6 @@ function agentHeard(props: AgentRowProps) {
       (started?.failed ?? 0) > 0 && startedHeard(started?.failed ?? 0, STARTED_STANDING.FAILED),
       pullRequest !== undefined &&
         `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}, ${lineCountsHeard(pullRequest.additions, pullRequest.deletions)}`,
-      waiting > 0 && needsYouWords(waiting),
       fold !== undefined && (fold.open ? STARTED_SHOWN : STARTED_HIDDEN),
     ],
   };
@@ -441,7 +438,7 @@ function AgentStateWords({
 }
 
 export function AgentRow(props: AgentRowProps) {
-  const { id, name, harness, state, runsOn, waiting, pullRequest, task, fold, started } = props;
+  const { id, name, harness, state, runsOn, pullRequest, task, fold, started } = props;
   const depth = props.depth ?? 0;
   const colors = useColors();
   const grouped = useContext(RowGroupedContext);
@@ -486,7 +483,7 @@ export function AgentRow(props: AgentRowProps) {
           </HStack>
         }
       />
-      {!told && waiting === 0 && task === undefined ? null : (
+      {!told && task === undefined ? null : (
         <RowLine past={fold === undefined ? 0 : column}>
           {task === undefined ? null : (
             <Text
@@ -499,7 +496,7 @@ export function AgentRow(props: AgentRowProps) {
               {task}
             </Text>
           )}
-          {task === undefined || (!told && waiting === 0) || stacked ? null : (
+          {task === undefined || !told || stacked ? null : (
             <Text
               modifiers={[
                 font({ textStyle: TYPE_ROLE.ROW_LINE }),
@@ -532,17 +529,6 @@ export function AgentRow(props: AgentRowProps) {
             />
           )}
           {pullRequest === undefined ? null : <PullRequestMark pullRequest={pullRequest} />}
-          {waiting === 0 ? null : (
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                foregroundStyle(colors.ACCENT_TEXT),
-                layoutPriority(1),
-              ]}
-            >
-              {`${told && !stacked ? LINE_PART : ""}${needsYouWords(waiting)}`}
-            </Text>
-          )}
         </RowLine>
       )}
     </VStack>

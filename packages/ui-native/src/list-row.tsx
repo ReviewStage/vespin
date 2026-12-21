@@ -50,7 +50,7 @@ import {
   zIndex,
 } from "@expo/ui/swift-ui/modifiers";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { type InboxLineKind, NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
+import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -99,7 +99,6 @@ import {
   type Face,
   FailedMark,
   ManagerFace,
-  NeedsYouDot,
   SubTaskProgress,
   subTasksHeard,
   TaskStatusMark,
@@ -395,7 +394,6 @@ type TaskRowProps = RowActs &
     readonly name: string;
     readonly unread?: boolean | undefined;
     readonly finished?: boolean | undefined;
-    readonly needsYou?: number | undefined;
     readonly agents?: TaskAgentsStatus | undefined;
     readonly pullRequest?: TaskRowPullRequest | undefined;
     readonly blocked?: boolean | undefined;
@@ -1605,7 +1603,6 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
     agent,
     agentsFold,
     unread = false,
-    needsYou = 0,
     blocked = false,
     agents,
     pullRequest,
@@ -1625,7 +1622,6 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
       status === undefined ? undefined : TASK_STATUS_WORDS[status],
       agent?.working === true && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
       blocked && BLOCKED_WORDS,
-      needsYou > 0 && needsYouWords(needsYou),
       subTasks === undefined ? undefined : subTasksHeard(subTasks.finished, subTasks.total),
       ...taskRowAgentsHeard(agents, pullRequest),
       assignee?.name,
@@ -1645,7 +1641,6 @@ const BLOCKED_WORDS = "Blocked";
 const SPARED_PIECE = {
   BADGE: "badge",
   BLOCKED: "blocked",
-  NEEDS_YOU: "needs-you",
   SUB_TASKS: "sub-tasks",
   PULL_REQUEST: "pull-request",
   AGENTS: "agents",
@@ -1656,7 +1651,6 @@ type SparedPiece = (typeof SPARED_PIECE)[keyof typeof SPARED_PIECE];
 const SPARED_DROPS: Readonly<Record<SparedPiece, number | undefined>> = {
   [SPARED_PIECE.BADGE]: 1,
   [SPARED_PIECE.BLOCKED]: undefined,
-  [SPARED_PIECE.NEEDS_YOU]: undefined,
   [SPARED_PIECE.SUB_TASKS]: undefined,
   [SPARED_PIECE.PULL_REQUEST]: 2,
   [SPARED_PIECE.AGENTS]: 3,
@@ -1890,7 +1884,6 @@ export function TaskRow(props: TaskRowProps) {
   const look = useContext(TaskRowLookContext);
   const lead = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : look.column.width);
   const column = useNestColumn(look);
-  const needsYou = props.needsYou ?? 0;
   const folds = [...foldActions(fold, SUB_TASK_FOLD), ...foldActions(agentsFold, AGENTS_FOLD)];
 
   const caret =
@@ -1917,8 +1910,6 @@ export function TaskRow(props: TaskRowProps) {
       <ToneGlyph glyph={GLYPH.BLOCKED_BY} tone={STATUS_TONE.NEUTRAL} hidden />
     ) : null;
 
-  const needsYouMark = needsYou > 0 ? <NeedsYouDot count={needsYou} /> : null;
-
   const subTasksMark =
     props.subTasks === undefined ? null : (
       <SubTaskProgress done={props.subTasks.finished} total={props.subTasks.total} />
@@ -1941,7 +1932,6 @@ export function TaskRow(props: TaskRowProps) {
     ],
     end: [
       ...pieceOf(SPARED_PIECE.BLOCKED, blockedMark),
-      ...pieceOf(SPARED_PIECE.NEEDS_YOU, needsYouMark),
       ...pieceOf(SPARED_PIECE.SUB_TASKS, subTasksMark),
       ...pieceOf(
         SPARED_PIECE.PULL_REQUEST,

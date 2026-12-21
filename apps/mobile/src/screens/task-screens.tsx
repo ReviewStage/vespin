@@ -906,7 +906,6 @@ export function TaskListRow({
       status={task.status ?? TASK_STATUS.TODO}
       unread={look.unread}
       finished={taskFinished(task)}
-      needsYou={look.waiting}
       agents={look.agents}
       blocked={task.blocked === true}
       subTasks={listing.subTasksOf(task.id)}
@@ -2936,7 +2935,6 @@ export function TaskAgentRow({
       state={agentState(agent.status)}
       runsOn={runsOn}
       runsOnGlyph={placeGlyph}
-      waiting={waiting}
       depth={nest?.depth}
       fold={nest?.fold}
       started={nest?.started}
