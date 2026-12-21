@@ -505,7 +505,7 @@ function callView(step: ReplayStep, todos: Todos | undefined): StepView {
       output: drawn === undefined ? said : drawn.view.output,
     },
     errorText: read.errorText,
-    agent: undefined,
+    agent: drawn?.agent,
   };
 }
 

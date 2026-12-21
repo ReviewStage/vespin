@@ -1,7 +1,7 @@
 import { cutMiddle } from "@repo/wire";
 import { expect, test } from "vitest";
 import { REPLAY_TOOL_STATE, REPLAY_VALUE_FORM, toolStep } from "./agent-replay.js";
-import { CLAUDE_CODE_TOOL, CODEX_TOOL } from "./agent-tools.js";
+import { AGENT_TOOL, CLAUDE_CODE_TOOL, CODEX_TOOL } from "./agent-tools.js";
 import { AGENT_TODO_STATUS } from "./agent-wire.js";
 import { replayTaskTodos, STEP_VIEW, stepView } from "./replay-card-model.js";
 import { TOOL_BLOCK } from "./tool-call-block.js";
@@ -29,6 +29,20 @@ test("a call whose input was cut to text keeps its summary's files, shows the te
       output: { text: "completed" },
     },
   });
+});
+
+test("a call that started an agent still names it when its input was cut to text", () => {
+  const step = toolStep({
+    summary: "Used: start_agent",
+    state: REPLAY_TOOL_STATE.DONE,
+    tool: AGENT_TOOL.START_AGENT,
+    input: '{"images":["a"…[9000 characters omitted]…"b"]}',
+    inputForm: REPLAY_VALUE_FORM.TEXT,
+    output: '{"agent":{"id":"agent-1","title":"Mic fix"}}',
+    outputForm: REPLAY_VALUE_FORM.JSON,
+  });
+
+  expect(stepView(step)).toMatchObject({ agent: { id: "agent-1", title: "Mic fix" } });
 });
 
 test("a task list cut in its middle moves the tasks it still shows and drops none", () => {
