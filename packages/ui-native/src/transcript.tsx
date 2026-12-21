@@ -126,6 +126,7 @@ import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row
 import type { MessageReminded } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
+import { useStackSideInset } from "./stack-side-inset.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
@@ -188,6 +189,7 @@ const HOLDING_PLACE = { disabled: false } as const;
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
 
 const SIDE_EDGES = ["left", "right"] as const;
+const NO_EDGES = [] as const;
 
 const LIST_HOLDS = { ROWS: "rows", EMPTY: "empty" } as const;
 
@@ -2975,6 +2977,7 @@ export function AgentTranscript({
   }, [askingId]);
   const [askShown, setAskShown] = useState(true);
   const colors = useColors();
+  const sidesInset = useStackSideInset();
   const shownTold = useRef(onRowsShown);
   useEffect(() => {
     shownTold.current = onRowsShown;
@@ -3384,7 +3387,10 @@ export function AgentTranscript({
   }, [dock, holdEnd]);
 
   return (
-    <SafeAreaView edges={SIDE_EDGES} style={[styles.list, { backgroundColor: colors.GROUND }]}>
+    <SafeAreaView
+      edges={sidesInset ? NO_EDGES : SIDE_EDGES}
+      style={[styles.list, { backgroundColor: colors.GROUND }]}
+    >
       <View
         style={styles.list}
         onLayout={(event) => {

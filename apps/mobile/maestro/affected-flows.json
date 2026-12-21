@@ -13,6 +13,7 @@
         "flows": ["duo-"],
         "paths": [
           "apps/mobile/src/tab-stack.tsx",
+          "packages/ui-native/src/stack-side-inset.tsx",
           "packages/ui-native/src/use-side-rail.ts",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"

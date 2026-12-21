@@ -4,6 +4,7 @@ import {
   BAR_TITLE,
   type BarAction,
   glyphSymbol,
+  StackSideInset,
   StackSubtitle,
   useBarScheme,
   useColors,
@@ -78,18 +79,21 @@ function leadingItem(act: BarAction, tint: string) {
   return { ...item, icon: { type: "sfSymbol" as const, name: glyphSymbol(act.symbol) } };
 }
 
-function leadingTitleLayout({
-  options,
-  children,
-}: {
+type ScreenLayoutProps = {
   readonly options: { readonly headerLargeTitleEnabled?: boolean | undefined };
   readonly children: ReactElement;
-}): ReactElement {
+};
+
+function insetLayout({ children }: ScreenLayoutProps): ReactElement {
+  return <StackSideInset>{children}</StackSideInset>;
+}
+
+function leadingTitleLayout({ options, children }: ScreenLayoutProps): ReactElement {
   return (
-    <>
+    <StackSideInset>
       {options.headerLargeTitleEnabled === true ? null : <StackSubtitle words="" leading />}
       {children}
-    </>
+    </StackSideInset>
   );
 }
 
@@ -107,7 +111,7 @@ export function TabStack() {
     <Stack
       UNSTABLE_router={deduplicatePushRouter}
       activityEnabled={COVERED_SCREENS_REST}
-      {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
+      screenLayout={APP_SIDEBAR ? leadingTitleLayout : insetLayout}
       screenOptions={({ route }) => ({
         title: rootTitle(route.name, regular),
         headerUserInterfaceStyle: scheme,
