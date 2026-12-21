@@ -22,8 +22,7 @@ Take screenshots the way the changelog's are
 `vespin-public-assets` Vercel Blob store with
 `pnpm assets:upload --prefix docs <files...>` (pull
 `PUBLIC_ASSETS_READ_WRITE_TOKEN` with `vercel env pull --environment=development`)
-instead of committing new PNGs under `images/`. Leave existing historical files
-in `images/` in place.
+and link their printed public CDN URLs; nothing is committed under `images/`.
 
 ## Style
 
