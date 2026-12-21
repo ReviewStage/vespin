@@ -42,6 +42,12 @@ const RUN_ACTION_ASKED = {
   [RUN_ACTION_CHANGE.REMOVED]: "Asked to remove a run action",
 } as const satisfies Record<RunActionChange, string>;
 
+const RUN_ACTION_PROPOSED = {
+  [RUN_ACTION_CHANGE.ADDED]: "Add a run action",
+  [RUN_ACTION_CHANGE.CHANGED]: "Change a run action",
+  [RUN_ACTION_CHANGE.REMOVED]: "Remove a run action",
+} as const satisfies Record<RunActionChange, string>;
+
 const DIFF_CLASS =
   "diff-view setup-call-diff flex-none overflow-y-visible bg-card-code select-text";
 
@@ -67,9 +73,11 @@ function SetupCallDiff({ diff }: { diff: SetupDiff }): ReactNode {
 
 function ScriptCard({
   card,
+  lead,
   onSettings,
 }: {
   card: SetupScriptCard;
+  lead?: ReactNode;
   onSettings: () => void;
 }): ReactNode {
   const pictures = useRepositoryPictures();
@@ -86,6 +94,7 @@ function ScriptCard({
       body={<SetupCallDiff diff={card.diff} />}
       copied={card.script === "" ? undefined : card.script}
       refusal={card.refusal}
+      lead={lead}
       onSettings={onSettings}
       copy={copyThroughShell}
     />
@@ -94,15 +103,25 @@ function ScriptCard({
 
 function RunActionCard({
   card,
+  asked = false,
+  lead,
   onSettings,
 }: {
   card: SetupRunActionCard;
+  asked?: boolean;
+  lead?: ReactNode;
   onSettings: () => void;
 }): ReactNode {
   return (
     <SetupChangeCard
       glyph={<PlayIcon />}
-      title={(card.refusal === undefined ? RUN_ACTION_TITLE : RUN_ACTION_ASKED)[card.change]}
+      title={
+        (asked
+          ? RUN_ACTION_PROPOSED
+          : card.refusal === undefined
+            ? RUN_ACTION_TITLE
+            : RUN_ACTION_ASKED)[card.change]
+      }
       chip={
         <SetupChangeChip glyph={runActionGlyph(card.icon)}>
           {card.label ?? SETUP_CALL_CARD_WORDS.UNNAMED_ACTION}
@@ -111,6 +130,7 @@ function RunActionCard({
       body={<SetupCallDiff diff={card.diff} />}
       copied={card.command}
       refusal={card.refusal}
+      lead={lead}
       onSettings={onSettings}
       copy={copyThroughShell}
     />
@@ -151,6 +171,37 @@ export function SetupCallCard({
         <ScriptCard card={card} onSettings={onSettings} />
       ) : (
         <RunActionCard card={card} onSettings={onSettings} />
+      )}
+    </div>
+  );
+}
+
+export function SetupProposalCard({
+  tool,
+  input,
+  output,
+  asked,
+  lead,
+}: {
+  tool: string;
+  input: UnparsedWireValue | undefined;
+  output: UnparsedWireValue | undefined;
+  asked: boolean;
+  lead: ReactNode;
+}): ReactNode {
+  const openSettings = useOpenSettings();
+  const card = setupCallCard({ tool, input, output });
+
+  if (card === undefined) return null;
+
+  const onSettings = () => openSettings(setupSettingsLink(card));
+
+  return (
+    <div className="min-w-0 pt-tight-gap">
+      {card.kind === SETUP_CARD_KIND.SCRIPT ? (
+        <ScriptCard card={card} lead={lead} onSettings={onSettings} />
+      ) : (
+        <RunActionCard card={card} asked={asked} lead={lead} onSettings={onSettings} />
       )}
     </div>
   );

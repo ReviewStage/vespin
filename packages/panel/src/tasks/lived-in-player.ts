@@ -26,6 +26,7 @@ import {
   LIVED_IN_OFF_SCRIPT_INBOX,
   LIVED_IN_PLAYING,
   offScriptChat,
+  SCRIPTED_AGENT,
   type ScriptedPicture,
   STORY_CLOCK,
 } from "./lived-in-script.js";
@@ -210,6 +211,16 @@ function askMessage(line: InboxSpec["thread"][number], now: number): InboxMessag
     };
   }
 
+  if (line.setup !== undefined) {
+    return {
+      id,
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: line.text,
+      ask: { type: INBOX_ASK.SETUP, ...line.setup, status: INBOX_ASK_STATUS.OPEN },
+      createdAt: now - line.ago,
+    };
+  }
+
   return {
     id,
     author: INBOX_MESSAGE_AUTHOR.AGENT,
@@ -286,7 +297,7 @@ interface Stage {
 
 function say(stage: Stage, step: Extract<BeatStep, { readonly kind: typeof BEAT_STEP.SAY }>): void {
   const clientKey = madeId("d");
-  const { root } = stage;
+  const root = step.apart === true ? undefined : stage.root;
 
   addLine(stage.agentId, {
     ago: 0,
@@ -435,11 +446,24 @@ function offScriptReply(agentId: string, text: string): string {
   return picked;
 }
 
-export function playChat(agentId: string, text: string, clientKey: string): void {
+function instantly(steps: readonly BeatStep[]): readonly BeatStep[] {
+  return steps.flatMap((step) => (step.kind === BEAT_STEP.WORK ? [] : [{ ...step, after: 0 }]));
+}
+
+export function playChat(agentId: string, text: string, clientKey: string, now = false): void {
   const line: LivedInChatLine = { ago: 0, at: storyNow(), text, from: "DEAN", clientKey };
   addLine(agentId, line);
   const beat = chatBeat(agentId, text);
-  play(beat?.plays ?? offScriptChat(offScriptReply(agentId, text)), { agentId, root: line });
+  const steps = beat?.plays ?? offScriptChat(offScriptReply(agentId, text));
+  play(now ? instantly(steps) : steps, { agentId, root: line });
+}
+
+const opening = LIVED_IN_PLAYING.opening;
+
+if (opening !== undefined) {
+  const chiefId = livedInChatAgentId(SCRIPTED_AGENT.CHIEF_OF_STAFF);
+
+  if (chiefId !== undefined) playChat(chiefId, opening, madeId("d"), true);
 }
 
 export function playInboxAnswer(item: InboxItem, chose: readonly string[]): void {
@@ -451,6 +475,9 @@ export function playInboxAnswer(item: InboxItem, chose: readonly string[]): void
   );
 
   const root = played.askRoots.get(item.id);
+  const setup = item.thread?.some((message) => message.ask?.type === INBOX_ASK.SETUP) === true;
+
+  if (beat === undefined && setup) return;
 
   play(beat?.plays ?? LIVED_IN_OFF_SCRIPT_INBOX, {
     agentId: item.agentId,

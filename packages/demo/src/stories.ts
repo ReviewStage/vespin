@@ -4,6 +4,7 @@ import {
   CHECK_SUMMARY,
   type CheckSummary,
 } from "@repo/features/agent-wire";
+import type { InboxSetupAsk } from "@repo/features/inbox-wire";
 import {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
@@ -25,6 +26,7 @@ interface ThreadLine {
   readonly options?: readonly string[];
   readonly recommended?: string;
   readonly files?: readonly { readonly id: string; readonly name: string }[];
+  readonly setup?: Omit<InboxSetupAsk, "type">;
 }
 
 export interface InboxSpec {

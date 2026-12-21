@@ -89,6 +89,7 @@ export function SetupChangeCard({
   body,
   copied,
   refusal,
+  lead,
   onSettings,
   copy,
 }: {
@@ -98,6 +99,7 @@ export function SetupChangeCard({
   body: ReactNode;
   copied: string | undefined;
   refusal?: SetupChangeRefusal | undefined;
+  lead?: ReactNode;
   onSettings: () => void;
   copy: (text: string) => Promise<void>;
 }): React.JSX.Element {
@@ -120,7 +122,7 @@ export function SetupChangeCard({
       }}
       foot={
         <>
-          {refusal === undefined ? <span /> : <RefusalLine refusal={refusal} />}
+          {refusal !== undefined ? <RefusalLine refusal={refusal} /> : (lead ?? <span />)}
           <Button
             variant={BUTTON_VARIANT.QUIET}
             size={BUTTON_SIZE.COMPACT}

@@ -64,6 +64,11 @@ export const SETUP_SCRIPT_TARGET = {
 
 export type SetupScriptTarget = (typeof SETUP_SCRIPT_TARGET)[keyof typeof SETUP_SCRIPT_TARGET];
 
+export const SANDBOX_SETUP_ASK_KEY = {
+  SCRIPT: "sandbox-setup-script",
+  RUN_ACTION: "sandbox-run-action",
+} as const;
+
 export const RUN_ACTION_PLACE = {
   CLOUD: "cloud",
   LOCAL: "local",

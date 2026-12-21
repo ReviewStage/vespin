@@ -234,6 +234,7 @@ export function SetupAskCard({
       case SETUP_ACT.INVITE:
       case SETUP_ACT.CANCEL:
       case SETUP_ACT.CREATE:
+      case SETUP_ACT.APPROVE:
         return reply(INBOX_REPLY.APPROVED);
       case SETUP_ACT.OPEN_SETTINGS:
         return settings;
