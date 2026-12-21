@@ -12,11 +12,15 @@ declare global {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-function listed(id: string, status: ListedAgent["status"]): ListedAgent {
+function listed(
+  id: string,
+  status: ListedAgent["status"],
+  taskId: string | null = null,
+): ListedAgent {
   return {
     id,
     title: id,
-    taskId: null,
+    taskId,
     workspaceId: "workspace-1",
     repository: null,
     model: "claude-opus-5-5",
@@ -48,7 +52,7 @@ function Sidebar({
   );
 }
 
-test("an agent that settles, asks, or arrives under the pointer keeps its section until the pointer leaves the sidebar", () => {
+test("an agent that settles, asks, or joins a task under the pointer moves no row until the pointer leaves the sidebar", () => {
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   onTestFinished(() => act(() => root.unmount()));
 
@@ -66,8 +70,13 @@ test("an agent that settles, asks, or arrives under the pointer keeps its sectio
         );
     });
 
-  draw([listed("one", AGENT_STATUS.RUNNING)]);
+  const resting = listed("resting", AGENT_STATUS.COMPLETED, "task");
+  const joined = listed("joined", AGENT_STATUS.RUNNING, "task");
+
+  draw([listed("one", AGENT_STATUS.RUNNING), resting]);
   cross("pointerover");
+  draw([listed("one", AGENT_STATUS.RUNNING), resting, joined]);
+  expect(shown()).toBe("one");
   draw([listed("one", AGENT_STATUS.COMPLETED), listed("two", AGENT_STATUS.RUNNING)]);
   expect(shown()).toBe("one two");
   draw(
@@ -76,6 +85,9 @@ test("an agent that settles, asks, or arrives under the pointer keeps its sectio
   );
   expect(shown()).toBe("one two");
 
+  draw([listed("one", AGENT_STATUS.COMPLETED), resting, joined]);
+  expect(shown()).toBe("one");
+
   cross("pointerout");
-  expect(shown()).toBe("");
+  expect(shown()).toBe("joined");
 });

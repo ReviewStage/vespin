@@ -110,6 +110,7 @@ export function sidebarWork<Agent extends WorkAgent>(input: {
   readonly managers: readonly Agent[];
   readonly byManager: ReadonlyMap<string, readonly Agent[]>;
   readonly other: readonly Agent[];
+  readonly everyone: readonly Agent[];
   readonly taskListed: (taskId: string) => boolean;
   readonly workOf: (agent: Agent) => AgentWork;
 }): SidebarWork<Agent> {
@@ -124,12 +125,16 @@ export function sidebarWork<Agent extends WorkAgent>(input: {
     input.taskListed,
   );
 
+  const askingTasks = new Set(
+    input.everyone.filter((agent) => workOf(agent).asking).map(({ taskId }) => taskId),
+  );
+
   const atWork = new Map<string | undefined, WorkTask<Agent>[]>();
   const resting = new Map<string | undefined, WorkTask<Agent>[]>();
 
   for (const { managerId, taskId, agents } of gathered) {
     const busy = agents.find((agent) => workOf(agent).working);
-    const asks = agents.some((agent) => workOf(agent).asking);
+    const asks = taskId === undefined ? workOf(agents[0]).asking : askingTasks.has(taskId);
     const side = busy === undefined || asks ? resting : atWork;
     const task = { taskId, lead: busy ?? agents[0], agents };
     const held = side.get(managerId);
@@ -271,13 +276,25 @@ export function workRows<Agent extends WorkAgent>(
 export function workAgentsDrawn<Agent extends WorkAgent>(
   rows: readonly WorkRow<Agent>[],
 ): readonly Agent[] {
-  return rows.flatMap((row) => {
-    if (row.kind === WORK_ROW.TASK && row.open) return [];
+  return rows.flatMap((row) => (row.kind === WORK_ROW.TASK && row.open ? [] : [row.agent]));
+}
 
-    if (row.kind === WORK_ROW.MANAGER && row.repeats) return [];
+export function walkedOnce<Agent extends Pick<WorkAgent, "id">>(
+  agents: readonly Agent[],
+): readonly Agent[] {
+  return [...new Map(agents.map((agent) => [agent.id, agent])).values()];
+}
 
-    return [row.agent];
-  });
+export function foldedTaskLeads<Agent extends WorkAgent>(
+  rows: readonly WorkRow<Agent>[],
+): ReadonlyMap<string, string> {
+  return new Map(
+    rows.flatMap((row) =>
+      row.kind === WORK_ROW.TASK && !row.open
+        ? row.agents.map(({ id }) => [id, row.agent.id] as const)
+        : [],
+    ),
+  );
 }
 
 export function workAgentIds<Agent extends WorkAgent>(

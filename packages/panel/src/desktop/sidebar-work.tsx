@@ -4,6 +4,7 @@ import { isPendingManager } from "@repo/features/pending-managers-model";
 import { SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import {
   type AgentWork,
+  foldedTaskLeads,
   type SidebarWork,
   sidebarWork,
   WORK_ROW,
@@ -97,12 +98,12 @@ export function useSidebarWork(
   workOf: (agent: ListedAgent) => AgentWork,
   foldedGroups: FoldedGroups,
 ): SidebarWorkDrawn {
-  const { groups, other, taskListed } = lists;
+  const { agents, groups, other, taskListed } = lists;
   const { byManager } = groups;
 
   const work = useMemo(
-    () => sidebarWork({ chief, managers, byManager, other, taskListed, workOf }),
-    [chief, managers, byManager, other, taskListed, workOf],
+    () => sidebarWork({ chief, managers, byManager, other, everyone: agents, taskListed, workOf }),
+    [chief, managers, byManager, other, agents, taskListed, workOf],
   );
 
   const folds = useMemo(
@@ -191,6 +192,10 @@ export function useSidebarWork(
     }),
     [work, folds, rows, drawnGroups, foldedGroups],
   );
+}
+
+export function workStandIns(drawn: SidebarWorkDrawn): ReadonlyMap<string, string> {
+  return foldedTaskLeads(Object.values(drawn.rows).flat());
 }
 
 export function workWalked(drawn: SidebarWorkDrawn): readonly ListedAgent[] {
@@ -355,6 +360,7 @@ function WorkRun({
             drops.onDropOut(row.agent, zone, at);
           },
     onCarried: drops?.onCarried,
+    carries: (at) => rows[at]?.kind !== WORK_ROW.TASK,
   });
 
   return (

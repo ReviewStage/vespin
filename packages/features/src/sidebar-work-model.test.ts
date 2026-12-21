@@ -2,12 +2,14 @@ import { expect, it } from "vitest";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
 import {
   agentWork,
+  foldedTaskLeads,
   sidebarWork,
   WORK_ROW,
   WORK_SECTION,
   type WorkFolds,
   type WorkRow,
   type WorkSectionKind,
+  walkedOnce,
   workAgentsDrawn,
   workRows,
 } from "./sidebar-work-model.js";
@@ -50,24 +52,29 @@ const RELEASES = manager("releases", RUNNING);
 
 const DOCS = manager("docs");
 
+const BY_MANAGER = new Map([
+  [CHIEF.id, [listed("chief-done", { taskId: "chief-task" })]],
+  [
+    PRODUCT.id,
+    [
+      listed("split-done", { taskId: "split" }),
+      listed("split-busy", { taskId: "split", ...RUNNING }),
+      listed("asking", { taskId: "asks", pendingApprovals: [APPROVAL], ...RUNNING }),
+      listed("asked-done", { taskId: "asked" }),
+      listed("asked-busy", { taskId: "asked", ...RUNNING }),
+      listed("solo", { taskId: "solo-task", status: AGENT_STATUS.STARTING }),
+    ],
+  ],
+]);
+
+const OTHER = [listed("loose", RUNNING), listed("loose-done")];
+
 const WORK = sidebarWork({
   chief: CHIEF,
   managers: [PRODUCT, RELEASES, DOCS],
-  byManager: new Map([
-    [CHIEF.id, [listed("chief-done", { taskId: "chief-task" })]],
-    [
-      PRODUCT.id,
-      [
-        listed("split-done", { taskId: "split" }),
-        listed("split-busy", { taskId: "split", ...RUNNING }),
-        listed("asking", { taskId: "asks", pendingApprovals: [APPROVAL], ...RUNNING }),
-        listed("asked-done", { taskId: "asked" }),
-        listed("asked-busy", { taskId: "asked", ...RUNNING }),
-        listed("solo", { taskId: "solo-task", status: AGENT_STATUS.STARTING }),
-      ],
-    ],
-  ]),
-  other: [listed("loose", RUNNING), listed("loose-done")],
+  byManager: BY_MANAGER,
+  other: OTHER,
+  everyone: [...[...BY_MANAGER.values()].flat(), ...OTHER],
   taskListed: () => true,
   workOf: (agent) => agentWork(agent, new Set(["asked-done"])),
 });
@@ -138,21 +145,49 @@ it("draws nothing under a closed section but the open agent, under its Manager",
   ]);
 });
 
-it("walks a Manager standing in both sections once, at its first row", () => {
-  const walked = [WORK.inProgress, WORK.waiting].flatMap((section) =>
-    workAgentsDrawn(workRows(section, OPEN, undefined)).map(({ id }) => id),
+it("walks a Manager standing in both sections once, at the first row drawn for it", () => {
+  const walk = (folds: WorkFolds) =>
+    walkedOnce(
+      [WORK.inProgress, WORK.waiting].flatMap((section) =>
+        workAgentsDrawn(workRows(section, folds, undefined)),
+      ),
+    ).map(({ id }) => id);
+
+  const inProgressClosed: WorkFolds = {
+    ...OPEN,
+    sectionOpen: (section) => section !== WORK_SECTION.IN_PROGRESS,
+  };
+
+  expect(walk(OPEN).slice(0, 5)).toEqual(["product", "split-busy", "solo", "releases", "loose"]);
+  expect(walk(OPEN).filter((id) => id === "product")).toHaveLength(1);
+  expect(walk(inProgressClosed)).toContain("product");
+});
+
+it("stands a folded task's lead in for each of its agents, and an open task's for none", () => {
+  expect(foldedTaskLeads(workRows(WORK.inProgress, OPEN, undefined))).toEqual(
+    new Map([
+      ["split-done", "split-busy"],
+      ["split-busy", "split-busy"],
+    ]),
   );
 
-  expect(walked).toEqual([
-    "product",
-    "split-busy",
-    "solo",
-    "releases",
-    "loose",
-    "chief-done",
-    "asking",
-    "asked-busy",
-    "docs",
-    "loose-done",
-  ]);
+  expect(
+    foldedTaskLeads(workRows(WORK.inProgress, { ...OPEN, taskOpen: () => true }, undefined)).size,
+  ).toBe(0);
+});
+
+it("puts a task in Waiting for the ask of an agent the sections do not draw", () => {
+  const busy = listed("busy", { taskId: "shared", ...RUNNING });
+
+  const work = sidebarWork({
+    chief: undefined,
+    managers: [],
+    byManager: new Map(),
+    other: [busy],
+    everyone: [busy, listed("pinned", { taskId: "shared" })],
+    taskListed: () => true,
+    workOf: (agent) => agentWork(agent, new Set(["pinned"])),
+  });
+
+  expect([work.inProgress.count, work.waiting.count]).toEqual([0, 1]);
 });

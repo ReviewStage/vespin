@@ -8,26 +8,48 @@ export interface HeldWork {
   readonly onPointerLeave: () => void;
 }
 
+interface Held {
+  readonly work: ReadonlyMap<string, AgentWork>;
+  readonly taskIds: ReadonlySet<string | null>;
+}
+
+const JOINED: AgentWork = { working: false, asking: false };
+
+function joining(agents: readonly ListedAgent[], live: Held, held: Held): Held {
+  const added = agents.filter(({ id }) => !held.work.has(id));
+
+  if (added.length === 0) return held;
+
+  const work = added.map(({ id, taskId }) => {
+    const joins = taskId !== null && held.taskIds.has(taskId);
+
+    return [id, joins ? JOINED : (live.work.get(id) ?? JOINED)] as const;
+  });
+
+  return { work: new Map([...held.work, ...work]), taskIds: held.taskIds };
+}
+
 export function useHeldWork(agents: readonly ListedAgent[], asks: ReadonlySet<string>): HeldWork {
   const live = useMemo(
-    () => new Map(agents.map((agent) => [agent.id, agentWork(agent, asks)])),
+    (): Held => ({
+      work: new Map(agents.map((agent) => [agent.id, agentWork(agent, asks)])),
+      taskIds: new Set(agents.map(({ taskId }) => taskId)),
+    }),
     [agents, asks],
   );
 
   const over = useRef(false);
   const latest = useRef(live);
   latest.current = live;
-  const held = useRef<ReadonlyMap<string, AgentWork>>(live);
+  const held = useRef<Held>(live);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
 
-  if (!over.current) held.current = live;
-  else if ([...live.keys()].some((id) => !held.current.has(id)))
-    held.current = new Map([...live, ...held.current]);
+  held.current = over.current ? joining(agents, live, held.current) : live;
 
   const standing = held.current;
 
   const workOf = useCallback(
-    (agent: ListedAgent) => standing.get(agent.id) ?? agentWork(agent, asks),
+    (agent: ListedAgent) => standing.work.get(agent.id) ?? agentWork(agent, asks),
     [standing, asks],
   );
 

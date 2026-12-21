@@ -4,6 +4,7 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { walkedOnce } from "@repo/features/sidebar-work-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import {
   type DrawnSection,
@@ -143,6 +144,7 @@ import {
   type SidebarWorkDrawn,
   SidebarWorkSections,
   useSidebarWork,
+  workStandIns,
   workWalked,
 } from "./sidebar-work.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
@@ -471,7 +473,7 @@ function walkedAgents(
       folded,
     ).map(({ agent }) => agent);
 
-  return [
+  const walked = [
     ...drawn(
       lists.pinned.map(({ agent }) => agent),
       folds.pinnedFolded,
@@ -485,13 +487,17 @@ function walkedAgents(
     ),
     ...workWalked(work),
   ].filter((agent) => !isPendingManager(agent));
+
+  return walkedOnce(walked);
 }
 
 function SidebarWalk({
   walked,
+  standIns,
   onOpen,
 }: {
   walked: readonly ListedAgent[];
+  standIns: ReadonlyMap<string, string>;
   onOpen: (agent: ListedAgent) => void;
 }): null {
   const shown = useShownAgent();
@@ -516,7 +522,8 @@ function SidebarWalk({
       ? pending.id
       : shown;
 
-  const at = walked.findIndex((agent) => agent.id === from);
+  const standing = from === undefined ? undefined : (standIns.get(from) ?? from);
+  const at = walked.findIndex((agent) => agent.id === standing);
 
   const step = (by: number) => {
     const agent = walked[at + by];
@@ -741,6 +748,8 @@ function SidebarColumn({
   const { groups } = work;
   const { pinned: pinnedAgents, sections: sectionsDrawn } = lists;
 
+  const standIns = useMemo(() => workStandIns(work), [work]);
+
   const walked = useMemo(
     () => walkedAgents({ chief, pinned: pinnedAgents, sections: sectionsDrawn }, work, folds),
     [chief, pinnedAgents, sectionsDrawn, work, folds],
@@ -933,7 +942,7 @@ function SidebarColumn({
       }}
       onKeyDown={overlay.onKeyDown}
     >
-      <SidebarWalk walked={walked} onOpen={openAgent} />
+      <SidebarWalk walked={walked} standIns={standIns} onOpen={openAgent} />
       <SidebarDoors tasks={tasks} keep={keepDoors} />
       {phone ? (
         <PhoneHead
