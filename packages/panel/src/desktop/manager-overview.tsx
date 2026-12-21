@@ -1,4 +1,10 @@
-import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
+import {
+  agentProgress,
+  PROGRESS_MARK,
+  type ProgressMark,
+  type ProgressStep,
+} from "@repo/features/agent-progress-model";
+import { type AgentPullRequest, CHECK_SUMMARY, type ListedAgent } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { inboxLineKind, inboxPreview } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
@@ -7,54 +13,55 @@ import {
   MANAGER_OVERVIEW_ROWS,
   MANAGER_OVERVIEW_SECTION,
   MANAGER_OVERVIEW_WORDS,
-  type ManagerPullRequest,
   managerOverview,
   managerOverviewHolds,
+  pullRequestOpen,
 } from "@repo/features/manager-overview-model";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { TERM } from "@repo/features/words";
+import { countWords, type Noun, TERM } from "@repo/features/words";
 import {
   CARD_LOOK,
   CARD_PADDING,
   Card,
-  CountParts,
+  CheckGlyph,
   DETAIL_PAGE_INSET,
   DetailPage,
+  FailedMark,
   GAP,
+  GlyphSlot,
   LIST_INSET,
   List,
   ListRow,
-  linesCount,
+  OneLine,
   PAGE_FRAME,
   PAGE_WIDTH,
+  RetryIcon,
   ShowMoreRow,
   STATUS_TONE,
   Stack,
   TASK_ROW_CELL,
   TASK_ROW_EDGES,
-  TaskRow,
-  type TaskRowCell,
   TaskRowGlyph,
+  TaskRowLine,
   TaskRows,
-  TEXT_ELEMENT,
-  TEXT_FONT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
+  Time,
   useMinute,
+  VisuallyHidden,
 } from "@repo/ui";
 import { actorName, personActor } from "@repo/ui/actor-model";
+import { ICON_SIZE } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ComponentProps, useMemo, useState } from "react";
+import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections, useTaskListRow, useTasksAbout } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { inboxLineGlyph } from "../tasks/inbox-item-parts.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
+import { ReviewBadge } from "../tasks/pull-request-people.js";
 import type { AgentThreads } from "../tasks/threads-dock.js";
 import { type AgentsControl, placeAgents, readAgentById } from "../tasks/use-agents.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
@@ -66,7 +73,6 @@ import {
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
 import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
-import { usePullRequestTabAsked } from "./pages-on-demand.js";
 import { PersonSectionFrame } from "./person-frame.js";
 import { RecentTasks } from "./recent-tasks.js";
 
@@ -75,7 +81,6 @@ const OVERVIEW = "Overview";
 const OVERVIEW_WORDS = {
   WAITING: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.WAITING],
   AGENTS: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.AGENTS],
-  PULL_REQUESTS: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.PULL_REQUESTS],
   OPEN_TASKS: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.OPEN_TASKS],
   DONE: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.DONE],
 } as const;
@@ -84,17 +89,9 @@ const WAITING_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.WAITING];
 
 const AGENT_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.AGENTS];
 
-const PULL_REQUEST_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.PULL_REQUESTS];
-
 const OPEN_TASK_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.OPEN_TASKS];
 
 const DONE_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.DONE];
-
-const PULL_REQUEST_ROW_CELLS = [
-  TASK_ROW_CELL.KEY,
-  TASK_ROW_CELL.STATUS,
-  TASK_ROW_CELL.SUB_TASKS,
-] as const satisfies readonly TaskRowCell[];
 
 function OverviewSection(props: ComponentProps<typeof PersonSectionFrame>): React.JSX.Element {
   return (
@@ -183,6 +180,90 @@ function openPullRequest(tasks: TasksControl, taskId: string, url: string | unde
   if (address !== undefined) tasks.onShowPanelTab(taskId, changesTab(address));
 }
 
+const STEPS_SHOWN = 3;
+
+const RETRY_NOUN: Noun = { one: "retry", many: "retries" };
+
+function StepMark({ mark }: { mark: ProgressMark | undefined }): ReactNode {
+  switch (mark?.kind) {
+    case PROGRESS_MARK.CHECKS:
+      return <CheckGlyph state={mark.state} />;
+    case PROGRESS_MARK.PULL_REQUEST:
+      return (
+        <PullRequestMark
+          pullRequest={{ number: mark.number, state: mark.state, checks: CHECK_SUMMARY.NONE }}
+        />
+      );
+    case PROGRESS_MARK.REVIEW:
+      return <ReviewBadge state={mark.state} />;
+    case PROGRESS_MARK.FAILED:
+      return <FailedMark />;
+    case undefined:
+      return null;
+  }
+}
+
+function StepLine({ step, last }: { step: ProgressStep; last: boolean }): React.JSX.Element {
+  const { mark, title, at, retries } = step;
+
+  return (
+    <TaskRowLine
+      cells={AGENT_ROW_CELLS}
+      depth={1}
+      content={{
+        [TASK_ROW_CELL.STATUS]: (
+          <TaskRowGlyph>
+            <StepMark mark={mark} />
+          </TaskRowGlyph>
+        ),
+        [TASK_ROW_CELL.UPDATED]: last ? (
+          <ReplayUnmask>
+            <Time at={at} hint={false} />
+          </ReplayUnmask>
+        ) : null,
+      }}
+      aside={
+        retries === 0 ? null : (
+          <ReplayUnmask>
+            <GlyphSlot size={ICON_SIZE.SMALL}>
+              <RetryIcon />
+            </GlyphSlot>
+            <span aria-hidden="true">{retries}</span>
+            <VisuallyHidden>{countWords(retries, RETRY_NOUN)}</VisuallyHidden>
+          </ReplayUnmask>
+        )
+      }
+    >
+      <OneLine words={title}>{title}</OneLine>
+    </TaskRowLine>
+  );
+}
+
+function StepLines({ steps }: { steps: readonly ProgressStep[] }): React.JSX.Element {
+  const [all, setAll] = useState(false);
+  const earlier = steps.length - STEPS_SHOWN;
+  const shown = all ? steps : steps.slice(-STEPS_SHOWN);
+
+  return (
+    <>
+      {earlier <= 0 ? null : (
+        <TaskRowLine
+          cells={AGENT_ROW_CELLS}
+          depth={1}
+          content={{ [TASK_ROW_CELL.STATUS]: <TaskRowGlyph>{null}</TaskRowGlyph> }}
+        >
+          <ReplayUnmask>
+            <ShowMoreRow more={earlier} shown={all} onToggle={() => setAll((was) => !was)} />
+          </ReplayUnmask>
+        </TaskRowLine>
+      )}
+      {shown.map((step, index) => (
+        <StepLine key={index} step={step} last={index === shown.length - 1} />
+      ))}
+    </>
+  );
+}
+
 function ManagerAgentRow({
   each,
   tasks,
@@ -200,21 +281,37 @@ function ManagerAgentRow({
   const agent = useTaskListRow(useTaskListCollections().agents, handed.id) ?? handed;
   const { models } = agents;
   const subject = listedRowSubject(agent, at, { models, me: tasks.me, pullRequests });
+  const pullRequest = pullRequests.get(agent.id);
+  const [open, setOpen] = useState(false);
+  const steps = useMemo(() => agentProgress(agent.milestones), [agent.milestones]);
+
+  const fold =
+    steps.length === 0
+      ? undefined
+      : { open, label: `${subject.name} steps`, onOpenChange: setOpen };
 
   return (
-    <AgentListRow
-      agent={agent}
-      agents={agents}
-      shown={tasks.shown}
-      subject={subject}
-      at={at}
-      card={<AgentCard subject={subject} models={models} />}
-      pullRequest={pullRequests.get(agent.id)}
-      chosen={undefined}
-      more={more}
-      onPress={() => tasks.onShowAgent(task.id, agent.id)}
-      onOpenPullRequest={() => openPullRequest(tasks, task.id, pullRequests.get(agent.id)?.url)}
-    />
+    <>
+      <AgentListRow
+        agent={agent}
+        agents={agents}
+        shown={tasks.shown}
+        subject={subject}
+        at={at}
+        card={<AgentCard subject={subject} models={models} />}
+        pullRequest={
+          pullRequest !== undefined && pullRequestOpen(pullRequest.state) ? pullRequest : undefined
+        }
+        pullRequestUnmasked
+        runsOn={false}
+        fold={fold}
+        chosen={undefined}
+        more={more}
+        onPress={() => tasks.onShowAgent(task.id, agent.id)}
+        onOpenPullRequest={() => openPullRequest(tasks, task.id, pullRequest?.url)}
+      />
+      {open ? <StepLines steps={steps} /> : null}
+    </>
   );
 }
 
@@ -260,82 +357,6 @@ function ManagerAgents({
               agents={control}
               pullRequests={pullRequests}
               more={more}
-            />
-          ))}
-        </TaskRows>
-        {foot}
-      </ReplayMask>
-    </OverviewSection>
-  );
-}
-
-function PullRequestKey({ number }: { number: number }): React.JSX.Element {
-  return (
-    <Text
-      as={TEXT_ELEMENT.SPAN}
-      variant={TEXT_VARIANT.CAPTION}
-      tone={TEXT_TONE.MUTED}
-      font={TEXT_FONT.MONO}
-      aria-hidden
-    >
-      {`#${number}`}
-    </Text>
-  );
-}
-
-function ManagerPullRequests({
-  tasks,
-  pullRequests,
-}: {
-  tasks: TasksControl;
-  pullRequests: readonly ManagerPullRequest[];
-}): React.JSX.Element | null {
-  const { shown, foot } = useCapped(pullRequests, PULL_REQUEST_ROWS);
-  usePullRequestTabAsked(pullRequests.length > 0);
-
-  if (pullRequests.length === 0) return null;
-
-  return (
-    <OverviewSection
-      label={OVERVIEW_WORDS.PULL_REQUESTS}
-      title={OVERVIEW_WORDS.PULL_REQUESTS}
-      count={pullRequests.length}
-      noun={TERM.PULL_REQUEST}
-    >
-      <ReplayMask>
-        <TaskRows
-          label={OVERVIEW_WORDS.PULL_REQUESTS}
-          cells={PULL_REQUEST_ROW_CELLS}
-          more={false}
-          edges={TASK_ROW_EDGES.UNCHOSEN}
-        >
-          {shown.map(({ pullRequest, task }) => (
-            <TaskRow
-              key={pullRequest.url}
-              taskId={pullRequest.url}
-              name={pullRequest.title}
-              cells={PULL_REQUEST_ROW_CELLS}
-              content={{
-                [TASK_ROW_CELL.KEY]: (
-                  <ReplayUnmask>
-                    <PullRequestKey number={pullRequest.number} />
-                  </ReplayUnmask>
-                ),
-                [TASK_ROW_CELL.STATUS]: (
-                  <ReplayUnmask>
-                    <TaskRowGlyph>
-                      <PullRequestMark pullRequest={pullRequest} />
-                    </TaskRowGlyph>
-                  </ReplayUnmask>
-                ),
-                [TASK_ROW_CELL.SUB_TASKS]: (
-                  <ReplayUnmask>
-                    <CountParts parts={linesCount(pullRequest.additions, pullRequest.deletions)} />
-                  </ReplayUnmask>
-                ),
-              }}
-              more={false}
-              onOpen={() => openPullRequest(tasks, task.id, pullRequest.url)}
             />
           ))}
         </TaskRows>
@@ -462,7 +483,6 @@ export function ManagerOverview({
             <div className="manager-overview-columns">
               <div className="manager-overview-column">
                 <ManagerAgents tasks={tasks} agents={overview.agents} pullRequests={byAgent} />
-                <ManagerPullRequests tasks={tasks} pullRequests={overview.pullRequests} />
               </div>
               <div className="manager-overview-column">
                 <ManagerTasks

@@ -154,6 +154,7 @@ export function AgentListRow({
   started,
   look = AGENT_ROW_LOOK.LIST,
   shortcut,
+  pullRequestUnmasked,
   onPress,
   onOpenPullRequest,
 }: {
@@ -178,6 +179,7 @@ export function AgentListRow({
   started?: StartedAgentsStanding | undefined;
   look?: AgentRowLook | undefined;
   shortcut?: ListRowShortcut | undefined;
+  pullRequestUnmasked?: boolean | undefined;
   onPress: () => void;
   onOpenPullRequest: () => void;
 }): React.JSX.Element {
@@ -299,6 +301,7 @@ export function AgentListRow({
         <PullRequestChip
           pullRequest={pullRequest}
           numbered={look !== AGENT_ROW_LOOK.SIDEBAR}
+          unmasked={pullRequestUnmasked}
           card={
             <PullRequestCard
               pullRequest={pullRequest}

@@ -2,6 +2,7 @@
 
 import {
   AGENT_KIND,
+  AGENT_MILESTONE,
   AGENT_STATUS,
   CHECK_SUMMARY,
   type ListedAgent,
@@ -59,6 +60,12 @@ const PULL_REQUEST_TITLE = "Rotate the launch codes";
 
 const PULL_REQUEST_NUMBER = 4242;
 
+const PULL_REQUEST_URL = `https://github.com/acme/launch/pull/${PULL_REQUEST_NUMBER}`;
+
+const CHECK_NAME = "vault rotation";
+
+const CHEVRON = "button[aria-label$=' steps']";
+
 function taskOf(at: number): TaskSummary {
   return {
     id: `task-${at}`,
@@ -80,6 +87,17 @@ function coderOf(task: TaskSummary, at: number): ListedAgent {
     taskId: task.id,
     title: `${AGENT_NAME} ${at}`,
     startedByAgentId: MANAGER.id,
+    runStartedAt: NOW - 60_000,
+    settledAt: NOW - 30_000,
+    milestones: [
+      { kind: AGENT_MILESTONE.STARTED, at: NOW - 60_000 },
+      {
+        kind: AGENT_MILESTONE.CHECKS_FAILED,
+        at: NOW - 50_000,
+        number: PULL_REQUEST_NUMBER,
+        failedChecks: [CHECK_NAME],
+      },
+    ],
   };
 }
 
@@ -103,7 +121,7 @@ const LISTED: ListedTasksView = {
       pullRequest: {
         number: PULL_REQUEST_NUMBER,
         title: PULL_REQUEST_TITLE,
-        url: `https://github.com/acme/launch/pull/${PULL_REQUEST_NUMBER}`,
+        url: PULL_REQUEST_URL,
         state: PULL_REQUEST_STATE.OPEN,
         checks: CHECK_SUMMARY.NONE,
         additions: 12,
@@ -133,11 +151,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function drawOverview(): Promise<HTMLElement> {
+async function drawOverview(listed = LISTED): Promise<HTMLElement> {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
   });
-  handState({}, { tasks: LISTED });
+  handState({}, { tasks: listed });
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
 
@@ -175,10 +193,17 @@ function wordsIn(within: HTMLElement, words: string): readonly Element[] {
   return found;
 }
 
+function pullRequestIn(agents: HTMLElement): HTMLElement {
+  const link = agents.querySelector<HTMLElement>(`a[href="${PULL_REQUEST_URL}"]`);
+
+  if (link === null) throw new Error("No pull request is drawn on an agent's card.");
+
+  return link;
+}
+
 test("a Manager's overview shows its lists' fixed cells in a replay and masks every name", async () => {
   const page = await drawOverview();
   const agents = sectionOf(page, "Agents");
-  const pullRequests = sectionOf(page, "Pull requests");
   const openTasks = sectionOf(page, "Open tasks");
 
   for (const each of [agents, openTasks]) {
@@ -188,9 +213,10 @@ test("a Manager's overview shows its lists' fixed cells in a replay and masks ev
     expect(times.map(showsInReplay)).not.toContain(false);
   }
 
-  expect(wordsIn(pullRequests, `#${PULL_REQUEST_NUMBER}`).map(showsInReplay)).toEqual([true]);
-  expect(wordsIn(pullRequests, "12").map(showsInReplay)).not.toContain(false);
-  expect(wordsIn(pullRequests, PULL_REQUEST_TITLE).map(showsInReplay)).not.toContain(true);
+  const pullRequest = pullRequestIn(agents);
+
+  expect(wordsIn(pullRequest, `#${PULL_REQUEST_NUMBER}`).map(showsInReplay)).toEqual([true]);
+  expect(showsInReplay(pullRequest.querySelector("[data-pull-request-mark]"))).toBe(true);
   expect(wordsIn(agents, AGENT_NAME).map(showsInReplay)).not.toContain(true);
   expect(wordsIn(openTasks, TASK_NAME).map(showsInReplay)).not.toContain(true);
 
@@ -200,4 +226,27 @@ test("a Manager's overview shows its lists' fixed cells in a replay and masks ev
 
   expect(more.length).toBeGreaterThan(0);
   expect(more.map(showsInReplay)).not.toContain(false);
+});
+
+test("an agent's chevron opens and closes its steps, whose check names a replay masks", async () => {
+  const page = await drawOverview();
+  const agents = sectionOf(page, "Agents");
+  const chevron = agents.querySelector<HTMLElement>(CHEVRON);
+
+  if (chevron === null) throw new Error("No chevron is drawn on an agent's row.");
+  expect(agents.textContent).not.toContain(CHECK_NAME);
+
+  act(() => chevron.click());
+  expect(wordsIn(agents, CHECK_NAME).map(showsInReplay)).not.toContain(true);
+  expect([...agents.querySelectorAll("time")].map(showsInReplay)).not.toContain(false);
+
+  act(() => chevron.click());
+  expect(agents.textContent).not.toContain(CHECK_NAME);
+});
+
+test("an agent with no steps has no chevron", async () => {
+  const bare = CODERS.map(({ milestones: _milestones, ...coder }) => coder);
+  const page = await drawOverview({ ...LISTED, taskAgents: [MANAGER, ...bare] });
+
+  expect(sectionOf(page, "Agents").querySelector(CHEVRON)).toBeNull();
 });

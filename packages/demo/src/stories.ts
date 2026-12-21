@@ -1,5 +1,7 @@
 import {
+  AGENT_MILESTONE,
   AGENT_STATUS,
+  type AgentMilestone,
   type AgentStatus,
   CHECK_SUMMARY,
   type CheckSummary,
@@ -67,6 +69,7 @@ export interface StorySpec {
       readonly deletions: number;
       readonly changedFiles: number;
     };
+    readonly milestones?: readonly (Omit<AgentMilestone, "at"> & { readonly ago: number })[];
     readonly transcript: TranscriptSpec;
   };
   readonly inbox?: readonly InboxSpec[];
@@ -323,6 +326,30 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
             deletions: 12,
             changedFiles: 4,
           },
+          milestones: [
+            { kind: AGENT_MILESTONE.STARTED, ago: 4 * HOUR },
+            { kind: AGENT_MILESTONE.PULL_REQUEST_OPENED, ago: 200 * MINUTE, number: 15191 },
+            {
+              kind: AGENT_MILESTONE.CHECKS_FAILED,
+              ago: 190 * MINUTE,
+              number: 15191,
+              failedChecks: ["test"],
+            },
+            { kind: AGENT_MILESTONE.CHECKS_RERUN, ago: 160 * MINUTE, number: 15191 },
+            {
+              kind: AGENT_MILESTONE.CHECKS_FAILED,
+              ago: 150 * MINUTE,
+              number: 15191,
+              failedChecks: ["test"],
+            },
+            { kind: AGENT_MILESTONE.CHECKS_RERUN, ago: 40 * MINUTE, number: 15191 },
+            {
+              kind: AGENT_MILESTONE.CHECKS_FAILED,
+              ago: 30 * MINUTE,
+              number: 15191,
+              failedChecks: ["test"],
+            },
+          ],
           transcript: {
             brief:
               "Sentry shows `ResumeExecRefused` on 41 sandboxes overnight. Find out why and fix it.",
@@ -390,6 +417,17 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
             deletions: 41,
             changedFiles: 5,
           },
+          milestones: [
+            { kind: AGENT_MILESTONE.STARTED, ago: 45 * MINUTE },
+            { kind: AGENT_MILESTONE.PULL_REQUEST_OPENED, ago: 20 * MINUTE, number: 15198 },
+            {
+              kind: AGENT_MILESTONE.CHECKS_FAILED,
+              ago: 12 * MINUTE,
+              number: 15198,
+              failedChecks: ["lint"],
+            },
+            { kind: AGENT_MILESTONE.CHECKS_RERUN, ago: 6 * MINUTE, number: 15198 },
+          ],
           transcript: {
             brief:
               "Search's rows show initials where everywhere else shows faces. Draw the author's face, and band the filter row.",
