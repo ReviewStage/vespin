@@ -11,9 +11,15 @@ import {
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
-import { Stack } from "expo-router";
-import { type ReactElement, useCallback, useRef, useState } from "react";
-import { type LayoutChangeEvent, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Stack, useNavigation } from "expo-router";
+import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Keyboard,
+  type LayoutChangeEvent,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { GITHUB_WORDS } from "../../../github/github-connection.js";
 import { IntegrationsProvider } from "../../../integrations/use-integrations-page.js";
 import { deduplicatePushRouter } from "../../../stack-router.js";
@@ -47,8 +53,9 @@ function FitReporter({
   return <SheetFitContext.Provider value={reportHere}>{children}</SheetFitContext.Provider>;
 }
 
-function useFittedHeight() {
+function useFittedHeight(regular: boolean) {
   const tallest = Math.round(useWindowDimensions().height * TALLEST_SHEET_SHARE);
+  const navigation = useNavigation();
   const [fitted, setFitted] = useState<number | undefined>(undefined);
   const laidOut = useRef(0);
   const needs = useRef(new Map<string, number>());
@@ -57,7 +64,7 @@ function useFittedHeight() {
   const report = useCallback<FitReport>((routeKey, geometry) => {
     if (geometry === undefined) {
       needs.current.delete(routeKey);
-    } else {
+    } else if (!Keyboard.isVisible()) {
       needs.current.set(
         routeKey,
         Math.ceil(laidOut.current - geometry.containerHeight + geometry.contentHeight),
@@ -76,14 +83,20 @@ function useFittedHeight() {
     laidOut.current = event.nativeEvent.layout.height;
   }, []);
 
-  return { height: Math.min(tallest, fitted ?? tallest), report, focus, onLayout };
+  const height = regular ? Math.min(tallest, fitted ?? tallest) : 0;
+
+  useEffect(() => {
+    navigation.setOptions({ unstable_nativeProps: { sheetPreferredContentHeight: height } });
+  }, [navigation, height]);
+
+  return { report, focus, onLayout };
 }
 
 export default function SettingsLayout() {
   const colors = useColors();
   const scheme = useBarScheme();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
-  const { height, report, focus, onLayout } = useFittedHeight();
+  const { report, focus, onLayout } = useFittedHeight(regular);
 
   const screenLayout = useCallback(
     ({
@@ -102,7 +115,7 @@ export default function SettingsLayout() {
 
   return (
     <IntegrationsProvider>
-      <View style={regular ? { height } : styles.fill} onLayout={onLayout}>
+      <View style={styles.fill} onLayout={onLayout}>
         <Stack
           UNSTABLE_router={deduplicatePushRouter}
           {...(regular ? { screenLayout } : {})}

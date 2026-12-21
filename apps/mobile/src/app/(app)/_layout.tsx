@@ -70,8 +70,6 @@ const SHEET_ROUTE = {
 
 const LIFTED_SHEETS: ReadonlySet<string> = new Set(Object.values(SHEET_ROUTE));
 
-const FITTED_SHEET = { presentation: "formSheet", sheetAllowedDetents: "fitToContents" } as const;
-
 const TABS_ROUTE = "(tabs)";
 
 const styles = StyleSheet.create({
@@ -110,10 +108,7 @@ function screenLayout(
 ): ReactElement {
   if (route.name === TABS_ROUTE) return <BehindSheets asking={asking}>{children}</BehindSheets>;
 
-  const lifted =
-    LIFTED_SHEETS.has(route.name) &&
-    (options.sheetAllowedDetents === undefined ||
-      options.sheetAllowedDetents === FITTED_SHEET.sheetAllowedDetents);
+  const lifted = LIFTED_SHEETS.has(route.name) && options.sheetAllowedDetents === undefined;
 
   return lifted ? <ElevatedGround>{children}</ElevatedGround> : children;
 }
@@ -220,7 +215,7 @@ export default function GuardedScreens() {
           <Stack.Screen name={TABS_ROUTE} options={{ animation: "none" }} />
           <Stack.Screen
             name={SHEET_ROUTE.SETTINGS}
-            options={{ ...(regular ? FITTED_SHEET : { presentation: "modal" }), title: "Settings" }}
+            options={{ presentation: sheetPresentation, title: "Settings" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.SHARE}
