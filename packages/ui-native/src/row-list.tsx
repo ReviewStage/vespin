@@ -1465,7 +1465,7 @@ export function ListSection({
         ? {}
         : {
             footer:
-              sides > 0 ? (
+              plainList && sides > 0 ? (
                 <VStack alignment="leading" modifiers={[padding({ horizontal: sides })]}>
                   {footerWords}
                 </VStack>
