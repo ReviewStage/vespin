@@ -29,10 +29,10 @@ export const TIP_CLIP: Readonly<Partial<Record<Tip, ThemedTipClip>>> = {
   },
   [TIP.CHIEF_OF_STAFF]: {
     light: cdnClip(
-      "chief-of-staff.light.328ecd8b7f8f.mp4",
-      "chief-of-staff.light.a29705901c45.webp",
+      "chief-of-staff.light.952f0878f3f4.mp4",
+      "chief-of-staff.light.6911f463a253.webp",
     ),
-    dark: cdnClip("chief-of-staff.dark.4c97f0a5ec53.mp4", "chief-of-staff.dark.d3ebbde14784.webp"),
+    dark: cdnClip("chief-of-staff.dark.4f9914b482b0.mp4", "chief-of-staff.dark.c13815603f6b.webp"),
   },
   [TIP.INBOX_KEYS]: {
     light: cdnClip("inbox-keys.light.21993284b937.mp4", "inbox-keys.light.340896e3c80d.webp"),
