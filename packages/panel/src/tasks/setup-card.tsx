@@ -66,7 +66,6 @@ import {
   SetupCard,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace as ManagerFaceMark } from "@repo/ui/manager-face";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
@@ -97,6 +96,7 @@ import {
   skillInstallCard,
 } from "./skill-install-card.js";
 import { SkillRef } from "./skill-ref.js";
+import { ManagerGlyph } from "./tab-look.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useAgentFace } from "./use-known-names.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
@@ -218,11 +218,7 @@ function leadingOf(
   if (card.key === PROPOSAL_SETUP_KEY.MANAGER) {
     const face = setupManagerFace(card, managerFace);
 
-    return face === undefined ? (
-      <GLYPH.MANAGER />
-    ) : (
-      <ManagerFaceMark face={face} size={MANAGER_FACE_SIZE.ROW} />
-    );
+    return face === undefined ? <GLYPH.MANAGER /> : <ManagerGlyph face={face} status={undefined} />;
   }
 
   if (card.key === APP_SETTING_SCHEMA.workingStyle.field) return <GLYPH.MANAGER />;
