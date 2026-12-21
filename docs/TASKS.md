@@ -415,7 +415,7 @@ after the effort only where it is the opted-in smaller one ("GPT-5.5 High
 reads the default as it opens, and it is the one place the default changes:
 a model chosen from New task's chip, an agent's chip, a draft, a fork, or by
 another agent runs that agent alone. A first-time
-account starts on Claude Opus 5.5 at high.
+account starts on Claude Opus 5.6 at medium.
 
 ### Settings › Skills
 

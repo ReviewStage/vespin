@@ -55,7 +55,7 @@ refuses the snapshot nor clears them by writing `preferences` back whole.
 what a click on Start runs on — as `{ model, effort }` in AI Gateway's catalog
 spelling, and until the account chooses, the fallback a Start naming no
 model runs on (`accountModelChoices`), which follows the provider whose
-credential pays: `anthropic/claude-opus-5.5` at `high` for Anthropic's,
+credential pays: `anthropic/claude-opus-5.6` at `medium` for Anthropic's,
 with `contextWindow: "standard"` beside them where the smaller context window
 of a model offering two was chosen (absent is the model's whole window).
 Settings › Agents and the Start menu's chevron both write it, as one
@@ -382,7 +382,7 @@ offered model at an effort it lists, keeping the standard window only for a
 model that offers two, and `providerModelOf`, which turns a
 catalog id into the id the provider's own API takes — model calls go to
 Anthropic and OpenAI directly on the account's own keys, or Vespin's for a title, never through the gateway — so
-`anthropic/claude-opus-5.5` is `claude-opus-5-5` and an OpenAI id is the
+`anthropic/claude-opus-5.6` is `claude-opus-5-6` and an OpenAI id is the
 catalog's after its prefix. `src/providers/model-catalog.test.ts` reads the catalog
 through a scripted gateway and the test clock.
 

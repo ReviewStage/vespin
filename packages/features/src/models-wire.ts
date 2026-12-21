@@ -30,7 +30,7 @@ export const PERSISTENT_EFFORT = { EFFORT: "persistent", API_VERSION: 29 } as co
 const DEFAULT_EFFORT = "medium";
 
 export const AGENT_FALLBACK_CHOICE = {
-  [MODEL_PROVIDER.ANTHROPIC]: { model: "anthropic/claude-opus-5.5", effort: DEFAULT_EFFORT },
+  [MODEL_PROVIDER.ANTHROPIC]: { model: "anthropic/claude-opus-5.6", effort: DEFAULT_EFFORT },
   [MODEL_PROVIDER.OPENAI]: { model: "openai/gpt-6.2-sol", effort: DEFAULT_EFFORT },
   [MODEL_PROVIDER.CURSOR]: { model: "cursor/composer-2.5", effort: NO_EFFORT },
   [MODEL_PROVIDER.GOOGLE]: { model: "google/gemini-4-neon", effort: DEFAULT_EFFORT },

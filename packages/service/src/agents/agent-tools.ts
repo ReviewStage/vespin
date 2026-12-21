@@ -773,7 +773,7 @@ const START_MODE_WORDS =
   "on it is refused. ";
 
 const START_MODEL_WORDS =
-  "The model to run on, by its catalog id (such as anthropic/claude-opus-5.5), as " +
+  "The model to run on, by its catalog id (such as anthropic/claude-opus-5.6), as " +
   `${AGENT_TOOL.LIST_MODELS} lists it. `;
 
 const START_CHOICE_FIELDS = {
