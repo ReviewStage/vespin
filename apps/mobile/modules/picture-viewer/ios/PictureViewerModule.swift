@@ -307,6 +307,7 @@ final class VideoPage: UIViewController, ViewerPage {
   private let muted: () -> Bool
   private var ended: NSObjectProtocol?
   private var statusObservation: NSKeyValueObservation?
+  private var playsOnAppear = true
 
   init(entry: PictureEntry, index: Int, initial: UIImage?, muted: @escaping () -> Bool, onTap: @escaping () -> Void, onDecoded: ((UIImage) -> Void)?) {
     self.entry = entry
@@ -406,12 +407,14 @@ final class VideoPage: UIViewController, ViewerPage {
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     player.isMuted = muted()
+    guard playsOnAppear else { return }
     playsAloud()
     player.play()
   }
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    playsOnAppear = player.timeControlStatus != .paused
     player.pause()
   }
 
