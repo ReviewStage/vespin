@@ -37,7 +37,7 @@ index 620aa5829437750bcb1e2aef89fc991c34f63f6d..87f51d316d23540c34a7fb1a662ee104
  - (instancetype)initWithFrame:(CGRect)frame;
  
 diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
-index 088fb6882a217ea903f75dfa8347c0e929cbe53d..c2cfd8db4d58345c2657d34149f824f754aa91e7 100644
+index 088fb6882a217ea903f75dfa8347c0e929cbe53d..46588a8b867db35b91cd58d047b14b2515334723 100644
 --- a/ios/RNSScreen.mm
 +++ b/ios/RNSScreen.mm
 @@ -59,6 +59,7 @@ struct ContentWrapperBox {
@@ -69,14 +69,14 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..c2cfd8db4d58345c2657d34149f824f7
  
    [self setIosOrientationInheritanceFixEnabled:newScreenProps.iosOrientationInheritanceFixEnabled];
  
-+  // Vespin: the stack reads this as it shows the screen and moves its tab's bar with the transition (RNSScreenStack.mm).
-+  // Note that a change on the screen already in front, such as a fold or a resize changing whether the window is
-+  // compact, stands the bar again at once, since no transition will read it.
 +  if (newScreenProps.sheetPreferredContentHeight != oldScreenProps.sheetPreferredContentHeight) {
 +    _sheetPreferredContentHeight = newScreenProps.sheetPreferredContentHeight;
 +    [self vespinApplySheetPreferredContentHeight];
 +  }
 +
++  // Vespin: the stack reads this as it shows the screen and moves its tab's bar with the transition (RNSScreenStack.mm).
++  // Note that a change on the screen already in front, such as a fold or a resize changing whether the window is
++  // compact, stands the bar again at once, since no transition will read it.
 +  if (newScreenProps.hidesBottomBarWhenPushed != oldScreenProps.hidesBottomBarWhenPushed) {
 +    _controller.hidesBottomBarWhenPushed = newScreenProps.hidesBottomBarWhenPushed;
 +    UINavigationController *navigationController = _controller.navigationController;
