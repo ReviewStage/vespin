@@ -49,10 +49,6 @@ export const SENTRY_SURFACE_SPAN = {
   OPEN: "surface.open",
 } as const;
 
-export const SENTRY_CALL_SPAN = {
-  ENDED: "voice_call.ended",
-} as const;
-
 export const SENTRY_WINDOW_SPAN = {
   FIRST_PAINT: "window.first_paint",
   FIRST_USABLE: "window.first_usable",
@@ -64,7 +60,6 @@ const KEPT_SPAN_NAMES: ReadonlySet<string> = new Set([
   SENTRY_MIRROR_SPAN.PREFETCH,
   SENTRY_LAUNCH_SPAN.FIRST_PAINT,
   SENTRY_SURFACE_SPAN.OPEN,
-  SENTRY_CALL_SPAN.ENDED,
   ...Object.values(SENTRY_WINDOW_SPAN),
 ]);
 
