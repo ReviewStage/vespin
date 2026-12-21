@@ -8,7 +8,7 @@ import {
   readAgentRepositories,
 } from "@repo/database/models/agent-repositories";
 import type { Agent, WithRepository } from "@repo/database/models/agent-store";
-import { readShownConversationPicture } from "@repo/database/models/conversation-pictures";
+import { readShownWorkspacePicture } from "@repo/database/models/conversation-pictures";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -113,7 +113,7 @@ const evidenceInputSchema = Schema.Struct({
           ),
         }),
       ).check(Schema.isMaxLength(EVIDENCE_BOUNDS.MAX_MEDIA)),
-      `Pictures and recordings you showed with ${AGENT_TOOL.SHOW_MEDIA} in this transcript, by the ids it answered, in the order they are drawn.`,
+      `Pictures and recordings shown with ${AGENT_TOOL.SHOW_MEDIA}, by you or another agent of your workspace, by the ids it answered, in the order they are drawn.`,
     ),
   ),
 });
@@ -125,7 +125,7 @@ export const PULL_REQUEST_EVIDENCE_TOOL = {
   description:
     "Write the How I checked this section of your pull request's description, so a reviewer on GitHub sees how you checked it: " +
     "a few short lines of what ran and what you clicked or reproduced, and the pictures and recordings you showed with " +
-    `${AGENT_TOOL.SHOW_MEDIA}, by the ids it answered. Call it once the pull request is open, and again after a push that changes what you checked: ` +
+    `${AGENT_TOOL.SHOW_MEDIA}, by the ids it answered, yours or another agent's of your workspace. Call it once the pull request is open, and again after a push that changes what you checked: ` +
     "each call replaces the section and leaves the rest of the description alone. Pictures on a public repository go to a public file host where one is set up, " +
     `and otherwise only where the repository has a \`${ASSETS_BRANCH}\` branch; whoever can read the repository reads them, the whole world on a public one, and they stay: ` +
     "post only pictures of the change itself on fixture or test data, never a transcript, a Slack message, a customer's or production data, " +
@@ -141,7 +141,7 @@ export const EVIDENCE_WORDS = {
   NO_PULL_REQUEST: "Not written: GitHub has no such pull request in that repository.",
   NOT_YOURS:
     "Not written: that pull request is not yours. Write only on a pull request opened from the branch you work on, in that repository.",
-  NOT_SHOWN: `Not written: this id names no picture or recording you showed with ${AGENT_TOOL.SHOW_MEDIA} in this transcript:`,
+  NOT_SHOWN: `Not written: this id names no picture or recording an agent of your workspace you can read showed with ${AGENT_TOOL.SHOW_MEDIA}:`,
   SOUND: "Not written: a pull request plays no sound clip:",
   NOT_VIDEO_PAIR:
     "Not written: before_id pairs two WebM or MP4 recordings, so both it and id must be one. Post pictures as separate items; two pictures are drawn side by side:",
@@ -217,10 +217,15 @@ interface PostedMedia {
   readonly blobName: string;
 }
 
+interface RecordingPlace {
+  readonly shownBy: Pick<Agent, "id" | "taskId">;
+  readonly messageId: string | undefined;
+}
+
 interface PostedFile extends PostedMedia {
   readonly drawn: Drawn;
   readonly caption: string;
-  readonly messageId: string | undefined;
+  readonly place: RecordingPlace;
   readonly marks?: readonly RecordingMark[] | undefined;
   readonly comparison?: {
     readonly beforeMarks: readonly RecordingMark[];
@@ -306,7 +311,7 @@ function evidenceSection(
   lines: readonly string[],
   files: readonly PostedFile[],
   address: (name: string) => string,
-  vespinUrl: (messageId: string | undefined) => string | undefined,
+  vespinUrl: (place: RecordingPlace) => string | undefined,
 ): string {
   const stills = files.flatMap((each) =>
     each.drawn === DRAWN.STILL
@@ -323,7 +328,7 @@ function evidenceSection(
             ? formatRecordingEvidenceBlock({
                 caption: unmarked(each.caption),
                 mediaUrl: address(each.name),
-                vespinUrl: vespinUrl(each.messageId),
+                vespinUrl: vespinUrl(each.place),
                 marks: each.marks,
                 asGif: each.drawn === DRAWN.RECORDING_GIF,
               })
@@ -331,7 +336,7 @@ function evidenceSection(
                 caption: unmarked(each.caption),
                 videoUrl: address(each.name),
                 previewUrl: each.preview === undefined ? undefined : address(each.preview.name),
-                vespinUrl: vespinUrl(each.messageId),
+                vespinUrl: vespinUrl(each.place),
                 beforeMarks: each.comparison.beforeMarks,
                 afterMarks: each.marks ?? [],
                 beforeLabel: each.comparison.beforeLabel,
@@ -432,7 +437,7 @@ const renderedComparisonOf = (
 };
 
 const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(function* (
-  target: ConversationTarget,
+  reader: { readonly userId: string; readonly organizationId: string },
   input: EvidenceInput,
   sandbox: InboxSandboxDoor | undefined,
 ): Effect.fn.Return<
@@ -443,10 +448,11 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
   const files: PostedFile[] = [];
 
   for (const [index, each] of (input.media ?? []).entries()) {
-    const shown = yield* readShownConversationPicture(target.conversationId, each.id);
+    const shown = yield* readShownWorkspacePicture(reader, each.id);
 
     if (Option.isNone(shown)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
-    const { contentType, body, phone, marks, messageId } = shown.value;
+    const { contentType, body, phone, marks, shownBy, messageId } = shown.value;
+    const place = { shownBy, messageId };
     const recording = contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined;
     const type: ConversationMediaType = recording ? CONVERSATION_MEDIA_TYPE.MP4 : contentType;
 
@@ -462,10 +468,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     }
 
     if (isVideo && each.before_id !== undefined) {
-      const shownBefore = yield* readShownConversationPicture(
-        target.conversationId,
-        each.before_id,
-      );
+      const shownBefore = yield* readShownWorkspacePicture(reader, each.before_id);
 
       if (Option.isNone(shownBefore))
         return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.before_id}`);
@@ -532,7 +535,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
           blobName: `${slug}.${videoHash}.mp4`,
           drawn: DRAWN.RECORDING,
           caption: each.caption,
-          messageId,
+          place,
           marks,
           comparison,
           preview:
@@ -558,7 +561,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
         blobName: `${fallbackSlug}.${fallbackHash}.${extension}`,
         drawn: DRAWN.RECORDING,
         caption: each.caption,
-        messageId,
+        place,
         marks,
         comparison,
       });
@@ -579,7 +582,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
           blobName: `${slug}.${hash}.gif`,
           drawn: DRAWN.RECORDING_GIF,
           caption: each.caption,
-          messageId,
+          place,
           marks,
         });
         continue;
@@ -596,7 +599,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
       blobName: `${slug}.${hash}.${extension}`,
       drawn: isVideo ? DRAWN.RECORDING : DRAWN.STILL,
       caption: each.caption,
-      messageId,
+      place,
       ...(isVideo && marks !== undefined ? { marks } : undefined),
     });
   }
@@ -879,7 +882,9 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
     return evidenceRejected(EVIDENCE_WORDS.NOT_YOURS);
   }
 
-  const files = yield* Effect.result(postedFiles(target, input, sandbox));
+  const files = yield* Effect.result(
+    postedFiles({ userId: target.userId, organizationId: agent.organizationId }, input, sandbox),
+  );
 
   if (Result.isFailure(files)) {
     yield* logStoreFailure(files.failure);
@@ -896,8 +901,8 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
     Effect.orElseSucceed(() => undefined),
   );
 
-  const vespinUrl = (messageId: string | undefined) =>
-    step === undefined ? undefined : linkOf(recordingPlaceOf(agent, messageId), step);
+  const vespinUrl = (place: RecordingPlace) =>
+    step === undefined ? undefined : linkOf(recordingPlaceOf(place.shownBy, place.messageId), step);
 
   const sectionWith = (
     posted: readonly PostedFile[],
