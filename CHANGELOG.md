@@ -16,7 +16,7 @@ the soonest reset and say so.
 [#15674](https://github.com/ReviewStage/vespin/pull/15674)
 [#15659](https://github.com/ReviewStage/vespin/pull/15659)
 
-![The Usage cap dialog for a Claude plan: Cap this plan switched on, saying agents move on to your next plan once its 5-hour or weekly usage reaches this, and Stop at set to 80%, above Cancel and Save](apps/web/public/changelog/0.67.0/usage-caps-for-claude-plans.png)
+![The Usage cap dialog for a Claude plan: Cap this plan switched on, saying agents move on to your next plan once its 5-hour or weekly usage reaches this, and Stop at set to 80%, above Cancel and Save](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.67.0/usage-caps-for-claude-plans.png)
 
 ### Automations every minute
 
@@ -484,7 +484,7 @@ Search messages across chats, threads, and tasks from the new Search page or the
 [#15169](https://github.com/ReviewStage/vespin/pull/15169)
 [#15173](https://github.com/ReviewStage/vespin/pull/15173)
 
-![The Search page with invite link typed and Best match chosen: under Manager chat · Release manager, Dean Stratakos's own message comes first, then the Release manager's reply; under Inbox · Who may withdraw a pending invite?, Dean's answer comes before the Add teammate invitations agent's; then the task ACME-46 Expire invite links after 7 days, each match highlighted in its snippet](apps/web/public/changelog/0.64.0/message-search.png)
+![The Search page with invite link typed and Best match chosen: under Manager chat · Release manager, Dean Stratakos's own message comes first, then the Release manager's reply; under Inbox · Who may withdraw a pending invite?, Dean's answer comes before the Add teammate invitations agent's; then the task ACME-46 Expire invite links after 7 days, each match highlighted in its snippet](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.64.0/message-search.png)
 
 ### Comment reviews, unread tracking, and edit history
 
@@ -644,7 +644,7 @@ through handled cards with ⌘[ and ⌘].
 [#14613](https://github.com/ReviewStage/vespin/pull/14613)
 [#14846](https://github.com/ReviewStage/vespin/pull/14846)
 
-![The Inbox in Focus view showing one thread, an ask about who can withdraw an invite, with the Focus and Feed switcher in the header and Skip and Done beneath](apps/web/public/changelog/0.63.0/inbox-focus-view.png)
+![The Inbox in Focus view showing one thread, an ask about who can withdraw an invite, with the Focus and Feed switcher in the header and Skip and Done beneath](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.63.0/inbox-focus-view.png)
 
 ### Persistent reasoning for GPT-6.3 Astra
 
@@ -656,7 +656,7 @@ when it is running or sleeping.
 [#15004](https://github.com/ReviewStage/vespin/pull/15004)
 [#15006](https://github.com/ReviewStage/vespin/pull/15006)
 
-![GPT-6.3 Astra's effort menu open with Persistent above Max, under the agent's ∞ Persistent status line counting past 26 hours](apps/web/public/changelog/0.63.0/persistent-reasoning-for-gpt-6-3-astra.png)
+![GPT-6.3 Astra's effort menu open with Persistent above Max, under the agent's ∞ Persistent status line counting past 26 hours](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.63.0/persistent-reasoning-for-gpt-6-3-astra.png)
 
 ### Linear integration and automation triggers
 
@@ -681,7 +681,7 @@ synced before-and-after player.
 [#14625](https://github.com/ReviewStage/vespin/pull/14625)
 [#14819](https://github.com/ReviewStage/vespin/pull/14819)
 
-![The media viewer in Comment mode over an Invite settings screenshot, a comment pinned to the Link expires row, and its thread open in the comments column](apps/web/public/changelog/0.63.0/comment-on-images-and-recordings.png)
+![The media viewer in Comment mode over an Invite settings screenshot, a comment pinned to the Link expires row, and its thread open in the comments column](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.63.0/comment-on-images-and-recordings.png)
 
 ### Docked ask tray under Pages
 
@@ -889,7 +889,7 @@ your preference during weekday check-ins.
 [#14405](https://github.com/ReviewStage/vespin/pull/14405)
 [#14450](https://github.com/ReviewStage/vespin/pull/14450)
 
-![Working style setting in Settings › Agents under Managers, its menu open to show Check with me, Balanced, and Autonomous with their descriptions](apps/web/public/changelog/0.62.0/working-style-for-managers.png)
+![Working style setting in Settings › Agents under Managers, its menu open to show Check with me, Balanced, and Autonomous with their descriptions](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.62.0/working-style-for-managers.png)
 
 ### Usage spend, compute hours, and filters
 
@@ -903,7 +903,7 @@ lets you filter by person or provider.
 [#14479](https://github.com/ReviewStage/vespin/pull/14479)
 [#14480](https://github.com/ReviewStage/vespin/pull/14480)
 
-![Settings › Usage showing Person, Provider, and date range filters over Overview stats including Est. API value and Cloud sandbox hours, with the Source breakdown splitting usage across Interactive, Managers, and Automations](apps/web/public/changelog/0.62.0/usage-spend-compute-hours-and-filters.png)
+![Settings › Usage showing Person, Provider, and date range filters over Overview stats including Est. API value and Cloud sandbox hours, with the Source breakdown splitting usage across Interactive, Managers, and Automations](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.62.0/usage-spend-compute-hours-and-filters.png)
 
 ### Docked cloud browser controls
 
@@ -913,7 +913,7 @@ desktop, while recordings now skip idle gaps automatically.
 [#14382](https://github.com/ReviewStage/vespin/pull/14382)
 [#14496](https://github.com/ReviewStage/vespin/pull/14496)
 
-![A cloud agent's browser pane open to Relay's Members page with the docked control bar along the bottom showing Watching Add teammate invitations and Take control](apps/web/public/changelog/0.62.0/docked-cloud-browser-controls.png)
+![A cloud agent's browser pane open to Relay's Members page with the docked control bar along the bottom showing Watching Add teammate invitations and Take control](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.62.0/docked-cloud-browser-controls.png)
 
 ### Inbox side panel
 
@@ -1030,7 +1030,7 @@ sidebar, and edit or send a draft right from its card.
 
 [#14314](https://github.com/ReviewStage/vespin/pull/14314)
 
-![The Drafts & sent view showing the Drafts and Sent tabs with two unsent draft cards for Release manager](apps/web/public/changelog/0.61.1/drafts-and-sent.png)
+![The Drafts & sent view showing the Drafts and Sent tabs with two unsent draft cards for Release manager](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.1/drafts-and-sent.png)
 
 ### Quote cards for message links
 
@@ -1039,7 +1039,7 @@ card underneath, showing the author, time, source, and message.
 
 [#14298](https://github.com/ReviewStage/vespin/pull/14298)
 
-![A Release manager chat message linking Dana's note with a bordered quote card underneath showing Dana Moreno's message from Thread: Invite link expiry](apps/web/public/changelog/0.61.1/chat-quote-card.png)
+![A Release manager chat message linking Dana's note with a bordered quote card underneath showing Dana Moreno's message from Thread: Invite link expiry](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.1/chat-quote-card.png)
 
 ### Pull request edit history
 
@@ -1048,7 +1048,7 @@ earlier versions and see what changed.
 
 [#14342](https://github.com/ReviewStage/vespin/pull/14342)
 
-![The Edit history dialog opened from a pull request description, listing four versions on the left and highlighting the added text in green on the right](apps/web/public/changelog/0.61.1/pr-edit-history.png)
+![The Edit history dialog opened from a pull request description, listing four versions on the left and highlighting the added text in green on the right](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.1/pr-edit-history.png)
 
 ### Improvements
 
@@ -1141,7 +1141,7 @@ can't run VMs, the agent runs in a folder as before, and Vespin says why.
 [#14206](https://github.com/ReviewStage/vespin/pull/14206),
 [#14212](https://github.com/ReviewStage/vespin/pull/14212)
 
-![Two machine cards on Settings › Workspace machines: a MacBook Pro running two acme agents in their own VMs, at 46% CPU and 58% memory, and fra-01, a Linux server running one](apps/web/public/changelog/0.61.0/agents-run-in-their-own-vm.png)
+![Two machine cards on Settings › Workspace machines: a MacBook Pro running two acme agents in their own VMs, at 46% CPU and 58% memory, and fra-01, a Linux server running one](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.0/agents-run-in-their-own-vm.png)
 
 ### Your own LLM gateway
 
@@ -1154,7 +1154,7 @@ proxy, in the cloud and on your own machines.
 [#14220](https://github.com/ReviewStage/vespin/pull/14220),
 [#14230](https://github.com/ReviewStage/vespin/pull/14230)
 
-![Claude's API key card in Settings › Agents, its Custom base URL set to https://llm.acme.dev/anthropic and its Auth token masked](apps/web/public/changelog/0.61.0/your-own-llm-gateway.png)
+![Claude's API key card in Settings › Agents, its Custom base URL set to https://llm.acme.dev/anthropic and its Auth token masked](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.0/your-own-llm-gateway.png)
 
 ### Setup cards in chat
 
@@ -1172,7 +1172,7 @@ it matters.
 [#14318](https://github.com/ReviewStage/vespin/pull/14318),
 [#14312](https://github.com/ReviewStage/vespin/pull/14312)
 
-![Dean Stratakos asks the Chief of Staff to put Thursday's release review on everyone's calendar, and its reply asks for Google Calendar with a Connect Google Calendar card right in the chat](apps/web/public/changelog/0.61.0/setup-cards-in-chat.png)
+![Dean Stratakos asks the Chief of Staff to put Thursday's release review on everyone's calendar, and its reply asks for Google Calendar with a Connect Google Calendar card right in the chat](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.0/setup-cards-in-chat.png)
 
 ### Improvements
 
@@ -1407,7 +1407,7 @@ Create.
 
 [#13895](https://github.com/ReviewStage/vespin/pull/13895)
 
-![The Review manager's settings, where the Slack app row's handle field reads Review manager, filled in from its name, beside a Create button](apps/web/public/changelog/0.60.0/pick-a-managers-slack-handle.png)
+![The Review manager's settings, where the Slack app row's handle field reads Review manager, filled in from its name, beside a Create button](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.60.0/pick-a-managers-slack-handle.png)
 
 ### Improvements
 
@@ -1460,7 +1460,7 @@ mentions.
 [#13367](https://github.com/ReviewStage/vespin/pull/13367),
 [#13365](https://github.com/ReviewStage/vespin/pull/13365)
 
-![A mockup of acme's Slack with a DM to the Release manager, which posts as its own app under its own name and face: Dean asks it to cut Relay's release, and it answers in short messages, links the version pull request with checks passing, and says when v2.4.0 is out](apps/web/public/changelog/0.59.0/managers-in-slack.png)
+![A mockup of acme's Slack with a DM to the Release manager, which posts as its own app under its own name and face: Dean asks it to cut Relay's release, and it answers in short messages, links the version pull request with checks passing, and says when v2.4.0 is out](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.59.0/managers-in-slack.png)
 
 ### Improvements
 
@@ -1513,7 +1513,7 @@ picker.
 [#13745](https://github.com/ReviewStage/vespin/pull/13745),
 [#13749](https://github.com/ReviewStage/vespin/pull/13749)
 
-![Cursor's mark, large and centered on a plain dark background](apps/web/public/changelog/0.58.0/cursor.png)
+![Cursor's mark, large and centered on a plain dark background](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.58.0/cursor.png)
 
 ### Change your answer
 
@@ -1524,7 +1524,7 @@ your words. The agent hears what you changed.
 [#13636](https://github.com/ReviewStage/vespin/pull/13636),
 [#13729](https://github.com/ReviewStage/vespin/pull/13729)
 
-![A Release manager thread about #128. Dean Stratakos's answer is open in place for editing: the question's choices, Merge now and Wait, stand above his words, with Wait now picked and the words changed to Hold it until the audit log line lands., above Cancel and Save](apps/web/public/changelog/0.58.0/change-your-answer.png)
+![A Release manager thread about #128. Dean Stratakos's answer is open in place for editing: the question's choices, Merge now and Wait, stand above his words, with Wait now picked and the words changed to Hold it until the audit log line lands., above Cancel and Save](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.58.0/change-your-answer.png)
 
 ### See what a message started
 
@@ -1536,7 +1536,7 @@ requests it started right under it, after a ↳ Started label.
 [#13465](https://github.com/ReviewStage/vespin/pull/13465),
 [#13730](https://github.com/ReviewStage/vespin/pull/13730)
 
-![Dean Stratakos's message in the Release manager's chat. Under each of its three lines a muted ↳ Started label leads what that line started: the Weekly digest email task, the Docs manager, and the agent Find why the rounding test flakes](apps/web/public/changelog/0.58.0/see-what-a-message-started.png)
+![Dean Stratakos's message in the Release manager's chat. Under each of its three lines a muted ↳ Started label leads what that line started: the Weekly digest email task, the Docs manager, and the agent Find why the rounding test flakes](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.58.0/see-what-a-message-started.png)
 
 ### Improvements
 
@@ -1580,7 +1580,7 @@ the desktop notifies you when a reminder comes due.
 [#13470](https://github.com/ReviewStage/vespin/pull/13470),
 [#13681](https://github.com/ReviewStage/vespin/pull/13681)
 
-![A conversation in acme with the hover toolbar showing on the message "Left before it ships: the Resend button and the audit log line." Its More menu is open beside the message with Later highlighted, and Later's choices are open beside it: Just set aside, In 1 hour, Tomorrow, Next week, and Pick a time](apps/web/public/changelog/0.57.0/later.png)
+![A conversation in acme with the hover toolbar showing on the message "Left before it ships: the Resend button and the audit log line." Its More menu is open beside the message with Later highlighted, and Later's choices are open beside it: Just set aside, In 1 hour, Tomorrow, Next week, and Pick a time](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.57.0/later.png)
 
 ### Improvements
 
@@ -1717,7 +1717,7 @@ what still needs you stands out. Press a folded card's head to open it again.
 [#13150](https://github.com/ReviewStage/vespin/pull/13150),
 [#13214](https://github.com/ReviewStage/vespin/pull/13214)
 
-![acme's Inbox in the Vespin window. Under Needs you, two cards still ask Dean, each starting with an empty status ring: the Release manager asking whether to ship invites without the audit log line, and Weekly digest email asking about the digest's subject line. Below them the Handled group is open, its seven cards folded to one line each with a green ring, such as Teammate invitations, Answered, and Ledger rounding, Answered](apps/web/public/changelog/0.56.0/mark-inbox-cards-handled.png)
+![acme's Inbox in the Vespin window. Under Needs you, two cards still ask Dean, each starting with an empty status ring: the Release manager asking whether to ship invites without the audit log line, and Weekly digest email asking about the digest's subject line. Below them the Handled group is open, its seven cards folded to one line each with a green ring, such as Teammate invitations, Answered, and Ledger rounding, Answered](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.56.0/mark-inbox-cards-handled.png)
 
 ### Pin messages in a Manager's chat
 
@@ -1730,7 +1730,7 @@ and a click opens the message in its thread.
 [#13230](https://github.com/ReviewStage/vespin/pull/13230),
 [#13237](https://github.com/ReviewStage/vespin/pull/13237)
 
-![The Release manager's page with the sidebar folded and the Pinned tab open after Inbox. A pinned thread lists the Release manager's message about #128 marked Pinned by Dean Stratakos, with Dean's replies below it and a Reply box](apps/web/public/changelog/0.56.0/pin-messages-in-a-managers-chat.png)
+![The Release manager's page with the sidebar folded and the Pinned tab open after Inbox. A pinned thread lists the Release manager's message about #128 marked Pinned by Dean Stratakos, with Dean's replies below it and a Reply box](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.56.0/pin-messages-in-a-managers-chat.png)
 
 ### See your token usage
 
@@ -1742,7 +1742,7 @@ picture.
 [#13223](https://github.com/ReviewStage/vespin/pull/13223),
 [#13233](https://github.com/ReviewStage/vespin/pull/13233)
 
-![Settings, Usage for acme: a daily bar chart of tokens over the last 30 days by model, then Where tokens went by model, with Opus 5.5 and Sonnet 5.5 marked with Anthropic's mark, GPT 6 Astra with OpenAI's, and Composer 2.5 with Cursor's, each with its input, output, cached tokens, turns, and share, above the Activity calendar](apps/web/public/changelog/0.56.0/see-your-token-usage.png)
+![Settings, Usage for acme: a daily bar chart of tokens over the last 30 days by model, then Where tokens went by model, with Opus 5.5 and Sonnet 5.5 marked with Anthropic's mark, GPT 6 Astra with OpenAI's, and Composer 2.5 with Cursor's, each with its input, output, cached tokens, turns, and share, above the Activity calendar](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.56.0/see-your-token-usage.png)
 
 ### Improvements
 
@@ -1837,7 +1837,7 @@ window the outline moves into a Sections button in the toolbar.
 [#13141](https://github.com/ReviewStage/vespin/pull/13141),
 [#13145](https://github.com/ReviewStage/vespin/pull/13145)
 
-![The Teammate invitations task's description, scrolled to its Approach section. In the margin beside it, the outline lists Context, Goal, Approach, Interfaces, Alternatives, Hard parts, Not doing, Testing, Open questions, and Assumptions. Approach is unfolded, and Sending an invite is marked as the section being read, above Accepting an invite](apps/web/public/changelog/0.55.0/an-outline-for-every-task-description.png)
+![The Teammate invitations task's description, scrolled to its Approach section. In the margin beside it, the outline lists Context, Goal, Approach, Interfaces, Alternatives, Hard parts, Not doing, Testing, Open questions, and Assumptions. Approach is unfolded, and Sending an invite is marked as the section being read, above Accepting an invite](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.55.0/an-outline-for-every-task-description.png)
 
 ### Improvements
 
@@ -2003,7 +2003,7 @@ experiment.
 [#12867](https://github.com/ReviewStage/vespin/pull/12867),
 [#12841](https://github.com/ReviewStage/vespin/pull/12841)
 
-![Gemini's spark in its blue-to-violet gradient, large and centered on a plain dark background](apps/web/public/changelog/0.53.0/gemini-for-everyone.png)
+![Gemini's spark in its blue-to-violet gradient, large and centered on a plain dark background](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.53.0/gemini-for-everyone.png)
 
 ### Switch providers mid-chat
 
@@ -2052,7 +2052,7 @@ mention one with @ to point an agent at it. It's no longer an experiment.
 
 [#12721](https://github.com/ReviewStage/vespin/pull/12721)
 
-![A Relay window on a Mac, its Members page open, with an agent's copper cursor labeled Test invites pressing Send invite, and a Vespin chip below it reading Computer use, Relay always allowed](apps/web/public/changelog/0.37.0/computer-use.png)
+![A Relay window on a Mac, its Members page open, with an agent's copper cursor labeled Test invites pressing Send invite, and a Vespin chip below it reading Computer use, Relay always allowed](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.37.0/computer-use.png)
 
 ### Your own MCP servers
 
@@ -2260,7 +2260,7 @@ it, and it starts and follows the agents for you.
 [#12248](https://github.com/ReviewStage/vespin/pull/12248),
 [#12135](https://github.com/ReviewStage/vespin/pull/12135)
 
-![Vespin open on Dean's Chief of Staff at the top of the sidebar: Dean asks to ship teammate invitations this week, and the Chief of Staff hands it to the Release manager, who started Build teammate invitations, then reports that #128 waits on his review](apps/web/public/changelog/0.48.0/chief-of-staff.png)
+![Vespin open on Dean's Chief of Staff at the top of the sidebar: Dean asks to ship teammate invitations this week, and the Chief of Staff hands it to the Release manager, who started Build teammate invitations, then reports that #128 waits on his review](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.48.0/chief-of-staff.png)
 
 ### Work organized by Manager
 
@@ -2350,7 +2350,7 @@ in every workspace, and one can start with no repository.
 [#11742](https://github.com/ReviewStage/vespin/pull/11742),
 [#11773](https://github.com/ReviewStage/vespin/pull/11773)
 
-![The sidebar's Chief of Staff at the top, then the Managers section: Backend Engineer with its agents Invoices page, a pull request open, and Billing webhooks, its pull request merged; Design with Pricing table; and Releases with Cut v0.55 release, each Manager and agent showing how long ago it last moved](apps/web/public/changelog/0.47.0/managers.png)
+![The sidebar's Chief of Staff at the top, then the Managers section: Backend Engineer with its agents Invoices page, a pull request open, and Billing webhooks, its pull request merged; Design with Pricing table; and Releases with Cut v0.55 release, each Manager and agent showing how long ago it last moved](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.47.0/managers.png)
 
 ### Memory
 
@@ -2380,7 +2380,7 @@ plain words.
 [#11737](https://github.com/ReviewStage/vespin/pull/11737),
 [#11741](https://github.com/ReviewStage/vespin/pull/11741)
 
-![A Codex agent working toward the goal the members page loads in under 200 ms with 5,000 pending invites: its /goal line, a Goal not met yet note at 420 ms, and the goal's row over the message box](apps/web/public/changelog/0.47.0/goals.png)
+![A Codex agent working toward the goal the members page loads in under 200 ms with 5,000 pending invites: its /goal line, a Goal not met yet note at 420 ms, and the goal's row over the message box](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.47.0/goals.png)
 
 ### Improvements
 
@@ -2441,7 +2441,7 @@ message.
 [#11314](https://github.com/ReviewStage/vespin/pull/11314),
 [#11423](https://github.com/ReviewStage/vespin/pull/11423)
 
-![An agent's Browser tab on Relay's Members page beside its transcript: comment pins held on Pending invites and a Resend button, Review showing 2, and a comment being written on Invite teammates](apps/web/public/changelog/0.46.0/comment-on-your-agents-browser.png)
+![An agent's Browser tab on Relay's Members page beside its transcript: comment pins held on Pending invites and a Resend button, Review showing 2, and a comment being written on Invite teammates](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.46.0/comment-on-your-agents-browser.png)
 
 ### Improvements
 
@@ -2837,7 +2837,7 @@ the Vespin bot is in, and DM you unless you turned Slack notifications off.
 [#10176](https://github.com/ReviewStage/vespin/pull/10176),
 [#10182](https://github.com/ReviewStage/vespin/pull/10182)
 
-![A mockup of acme's Slack, its #relay-eng thread open: Dana asks Vespin to name the workspace in the invite email, and the agent answers in short messages, shares a picture of the new email, links the pull request with checks passing, then takes Dana's plain reply about the button's color, reacting 👍 and pushing the change, with 👀 and ✅ on her first message](apps/web/public/changelog/0.40.0/vespin-in-slack.png)
+![A mockup of acme's Slack, its #relay-eng thread open: Dana asks Vespin to name the workspace in the invite email, and the agent answers in short messages, shares a picture of the new email, links the pull request with checks passing, then takes Dana's plain reply about the button's color, reacting 👍 and pushing the change, with 👀 and ✅ on her first message](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.40.0/vespin-in-slack.png)
 
 ### A Settings page for everything
 
@@ -3012,7 +3012,7 @@ your first words. It uses your OpenAI API key.
 [#9693](https://github.com/ReviewStage/vespin/pull/9693),
 [#9696](https://github.com/ReviewStage/vespin/pull/9696)
 
-![A voice's waveform drawn in copper dots across a dark card, swelling and fading like a spoken phrase](apps/web/public/changelog/0.38.0/talk-to-your-agents.png)
+![A voice's waveform drawn in copper dots across a dark card, swelling and fading like a spoken phrase](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.38.0/talk-to-your-agents.png)
 
 ### Improvements
 
@@ -3095,7 +3095,7 @@ on screen, each one is labeled with its agent's name.
 [#9530](https://github.com/ReviewStage/vespin/pull/9530),
 [#9533](https://github.com/ReviewStage/vespin/pull/9533)
 
-![A Relay window on a Mac, its Members page open, with an agent's copper cursor labeled Test invites pressing Send invite, and a Vespin chip below it reading Computer use, Relay always allowed](apps/web/public/changelog/0.37.0/computer-use.png)
+![A Relay window on a Mac, its Members page open, with an agent's copper cursor labeled Test invites pressing Send invite, and a Vespin chip below it reading Computer use, Relay always allowed](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.37.0/computer-use.png)
 
 ### Improvements
 
@@ -3146,7 +3146,7 @@ offers a one-click upgrade.
 [#9488](https://github.com/ReviewStage/vespin/pull/9488),
 [#9489](https://github.com/ReviewStage/vespin/pull/9489)
 
-![Settings › Cloud environment in acme, its Sandbox section's Size menu open on 2 vCPUs · 4 GB marked Default, 4 vCPUs · 8 GB checked, and 8 vCPUs · 16 GB, over the Size row and the section's caption](apps/web/public/changelog/0.36.0/cloud-sandbox-size.png)
+![Settings › Cloud environment in acme, its Sandbox section's Size menu open on 2 vCPUs · 4 GB marked Default, 4 vCPUs · 8 GB checked, and 8 vCPUs · 16 GB, over the Size row and the section's caption](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.36.0/cloud-sandbox-size.png)
 
 ### Improvements
 
@@ -3195,7 +3195,7 @@ find it in the sidebar's Following group.
 [#9160](https://github.com/ReviewStage/vespin/pull/9160),
 [#9184](https://github.com/ReviewStage/vespin/pull/9184)
 
-![Usage-based billing, Theo Walsh's task, open on its Overview with its Following chip's popover open: You, with the laptop mark for letting agents use your machines, Theo Walsh marked Assignee, and Dana Moreno, each checked, above Let agents here use my machines switched on; beside it the sidebar's Following group lists Usage-based billing, Rotate webhook signing secrets, and Onboarding checklist above My tasks](apps/web/public/changelog/0.35.0/following.png)
+![Usage-based billing, Theo Walsh's task, open on its Overview with its Following chip's popover open: You, with the laptop mark for letting agents use your machines, Theo Walsh marked Assignee, and Dana Moreno, each checked, above Let agents here use my machines switched on; beside it the sidebar's Following group lists Usage-based billing, Rotate webhook signing secrets, and Onboarding checklist above My tasks](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.35.0/following.png)
 
 ### Find and jump to any message sent to an agent
 
@@ -3205,7 +3205,7 @@ Click one to jump to it.
 
 [#9162](https://github.com/ReviewStage/vespin/pull/9162)
 
-![The Add teammate invitations agent's transcript with the rail down its side pointed at: beside it a stack of the messages sent to the agent, Update docs after a merge in front, with Theo Walsh's, Jordan Lee's, and your own above it, and Handle Postmark bounces, your own, and Dana Moreno's GitHub comment below](apps/web/public/changelog/0.35.0/find-and-jump-to-any-message.png)
+![The Add teammate invitations agent's transcript with the rail down its side pointed at: beside it a stack of the messages sent to the agent, Update docs after a merge in front, with Theo Walsh's, Jordan Lee's, and your own above it, and Handle Postmark bounces, your own, and Dana Moreno's GitHub comment below](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.35.0/find-and-jump-to-any-message.png)
 
 ### Improvements
 
@@ -3331,7 +3331,7 @@ Run each repository's commands, like a dev server or tests, from the Run button,
 
 [#8962](https://github.com/ReviewStage/vespin/pull/8962)
 
-![The Run button over an agent's tabs reads Dev server, and its menu is open on acme/relay's run actions: Dev server, pnpm dev, marked Default with ⌥⌘R; Members tests, pnpm test src/members; Seed pending invites, pnpm db:seed --invites; Email previews, pnpm email:dev; and Edit run actions…](apps/web/public/changelog/0.34.0/run-actions.png)
+![The Run button over an agent's tabs reads Dev server, and its menu is open on acme/relay's run actions: Dev server, pnpm dev, marked Default with ⌥⌘R; Members tests, pnpm test src/members; Seed pending invites, pnpm db:seed --invites; Email previews, pnpm email:dev; and Edit run actions…](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.34.0/run-actions.png)
 
 ### Automations once, and on merges and releases
 
@@ -3348,7 +3348,7 @@ already on that pull request. Vespin posts the agent's first answer there.
 
 [#8898](https://github.com/ReviewStage/vespin/pull/8898)
 
-![Two GitHub comments: danamoreno, a member, asks the vespin-agent bot to make an expired invite link read “This invite is no longer valid” and offer a new invite, her comment wearing a 👀 reaction; the vespin-agent bot answers that it opened #232 with Ask for a new invite and a passing test, ending in Open in Vespin](apps/web/public/changelog/0.34.0/mention-vespin-on-github.png)
+![Two GitHub comments: danamoreno, a member, asks the vespin-agent bot to make an expired invite link read “This invite is no longer valid” and offer a new invite, her comment wearing a 👀 reaction; the vespin-agent bot answers that it opened #232 with Ask for a new invite and a passing test, ending in Open in Vespin](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.34.0/mention-vespin-on-github.png)
 
 ### Copy and paste pictures and files
 
@@ -3465,7 +3465,7 @@ cloud. Set them up in Settings › Machines.
 [#8511](https://github.com/ReviewStage/vespin/pull/8511),
 [#8615](https://github.com/ReviewStage/vespin/pull/8615))
 
-![Settings › Machines lists four machines, each Online: This Mac with Run agents on this Mac switched on, Dean's Mac mini, and the Linux servers acme-build and relay-staging; under them, Add a machine shows the install command to run on a Mac or Linux server](apps/web/public/changelog/0.33.0/bring-your-own-machine.png)
+![Settings › Machines lists four machines, each Online: This Mac with Run agents on this Mac switched on, Dean's Mac mini, and the Linux servers acme-build and relay-staging; under them, Add a machine shows the install command to run on a Mac or Linux server](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.33.0/bring-your-own-machine.png)
 
 ### Always allowed commands
 
@@ -3477,7 +3477,7 @@ sessions. Manage the list in Settings › Agents › Always allowed.
 [#8662](https://github.com/ReviewStage/vespin/pull/8662),
 [#8559](https://github.com/ReviewStage/vespin/pull/8559))
 
-![The Add teammate invitations agent, asked to test an expired invite link, waits for approval to run pnpm test src/members; under the command stand Allow, Always allow pnpm test *, and Deny](apps/web/public/changelog/0.33.0/always-allowed-commands.png)
+![The Add teammate invitations agent, asked to test an expired invite link, waits for approval to run pnpm test src/members; under the command stand Allow, Always allow pnpm test *, and Deny](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.33.0/always-allowed-commands.png)
 
 ### PDFs and HEIC photos
 
@@ -3489,7 +3489,7 @@ photos are converted to JPEG automatically.
 [#8530](https://github.com/ReviewStage/vespin/pull/8530),
 [#8534](https://github.com/ReviewStage/vespin/pull/8534))
 
-![member-roles.pdf open over the window in the file viewer, its pages one under another: the Invitations and Members tables of who may invite, withdraw, resend, and remove, then the start of page 2, Seats and billing](apps/web/public/changelog/0.33.0/pdfs.png)
+![member-roles.pdf open over the window in the file viewer, its pages one under another: the Invitations and Members tables of who may invite, withdraw, resend, and remove, then the start of page 2, Seats and billing](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.33.0/pdfs.png)
 
 ### Zoom a page
 
@@ -3498,7 +3498,7 @@ Zoom pages that agents show with ⌘+, ⌘−, ⌘0, a pinch, or the tab's menu.
 [#8606](https://github.com/ReviewStage/vespin/pull/8606),
 [#8595](https://github.com/ReviewStage/vespin/pull/8595))
 
-![Relay's Invite teammates page in its tab at 125%, the tab's bar reading 125%, and the tab's menu open with Zoom, its minus and plus around 125%, between Open in browser and Reload page](apps/web/public/changelog/0.33.0/zoom-a-page.png)
+![Relay's Invite teammates page in its tab at 125%, the tab's bar reading 125%, and the tab's menu open with Zoom, its minus and plus around 125%, between Open in browser and Reload page](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.33.0/zoom-a-page.png)
 
 ### Improvements
 
@@ -3634,7 +3634,7 @@ Settings › Agents.
 [#8282](https://github.com/ReviewStage/vespin/pull/8282),
 [#8350](https://github.com/ReviewStage/vespin/pull/8350))
 
-![The Add teammate invitations agent, asked to migrate the local database, stops on pnpm drizzle-kit migrate with Waiting for approval, and Allow, Always allow, and Deny under the command; the line beneath reads Waiting on you · 1 approval, and the model chip wears Ask for approval's hand](apps/web/public/changelog/0.32.0/permissions-and-approvals.png)
+![The Add teammate invitations agent, asked to migrate the local database, stops on pnpm drizzle-kit migrate with Waiting for approval, and Allow, Always allow, and Deny under the command; the line beneath reads Waiting on you · 1 approval, and the model chip wears Ask for approval's hand](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.32.0/permissions-and-approvals.png)
 
 ### /model, /compact, and /clear
 
@@ -3643,7 +3643,7 @@ start fresh, on Claude Code and Codex alike.
 ([#8217](https://github.com/ReviewStage/vespin/pull/8217),
 [#8225](https://github.com/ReviewStage/vespin/pull/8225))
 
-![A / typed in an agent's message box opens Commands: /model, Change the model; /compact, Summarize to free up context; and /clear, Start a fresh session](apps/web/public/changelog/0.32.0/slash-commands.png)
+![A / typed in an agent's message box opens Commands: /model, Change the model; /compact, Summarize to free up context; and /clear, Start a fresh session](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.32.0/slash-commands.png)
 
 ### Sounds of your own
 
@@ -3662,7 +3662,7 @@ blocked by a usage limit send automatically when it resets.
 [#8284](https://github.com/ReviewStage/vespin/pull/8284),
 [#8314](https://github.com/ReviewStage/vespin/pull/8314))
 
-![The model chip's menu with Opus 5.5 checked, then Effort, Fast, and Permissions, and at its foot Your Claude plan (Claude Max) with its 5-hour window 38% used, resetting in 2h, and its weekly window 61% used, resetting Monday](apps/web/public/changelog/0.32.0/plan-usage-at-a-glance.png)
+![The model chip's menu with Opus 5.5 checked, then Effort, Fast, and Permissions, and at its foot Your Claude plan (Claude Max) with its 5-hour window 38% used, resetting in 2h, and its weekly window 61% used, resetting Monday](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.32.0/plan-usage-at-a-glance.png)
 
 ### Agents carry on by themselves
 
@@ -3836,7 +3836,7 @@ order. When one hits its limit, Vespin switches to the next automatically.
 [#7990](https://github.com/ReviewStage/vespin/pull/7990),
 [#7995](https://github.com/ReviewStage/vespin/pull/7995))
 
-![Settings › Agents, Plans and API keys are used in the order listed: under Claude, Claude Max at its limit until 11:28 PM, Claude Pro with 23% of its 5-hour limit used, the acme team key, and a second API key, each with a drag handle; under Codex, the dean@acme.dev ChatGPT plan with 41% of its weekly limit used and an OpenAI API key](apps/web/public/changelog/0.31.0/several-plans-and-keys.png)
+![Settings › Agents, Plans and API keys are used in the order listed: under Claude, Claude Max at its limit until 11:28 PM, Claude Pro with 23% of its 5-hour limit used, the acme team key, and a second API key, each with a drag handle; under Codex, the dean@acme.dev ChatGPT plan with 41% of its weekly limit used and an OpenAI API key](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.31.0/several-plans-and-keys.png)
 
 ### Shared previews wake their agent
 
@@ -4044,7 +4044,7 @@ optionally show a notification. Pick from fourteen sounds in Settings › Accoun
 [#7541](https://github.com/ReviewStage/vespin/pull/7541),
 [#7542](https://github.com/ReviewStage/vespin/pull/7542)
 
-![Settings › Account › Sounds with Play a sound set to Always, Marimba chosen as the sound, and Show a notification switched on; the Sound picker is open on its list of sounds, Chime, Ping, Marimba (checked), Pop, Bell, Glass, Droplet, and Soft, with more below.](apps/web/public/changelog/0.29.0/sounds-when-an-agent-needs-you.png)
+![Settings › Account › Sounds with Play a sound set to Always, Marimba chosen as the sound, and Show a notification switched on; the Sound picker is open on its list of sounds, Chime, Ping, Marimba (checked), Pop, Bell, Glass, Droplet, and Soft, with more below.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.29.0/sounds-when-an-agent-needs-you.png)
 
 ### Share a cloud agent's port
 
@@ -4065,7 +4065,7 @@ on.
 [#7676](https://github.com/ReviewStage/vespin/pull/7676),
 [#7704](https://github.com/ReviewStage/vespin/pull/7704)
 
-![The Add teammate invitations agent has started relay's dev server on port 3000 and the invite email's preview on port 3001; its box's plug menu shows Forward to localhost switched on with localhost:3000 and localhost:3001, and localhost:3000's own menu, shared by a public link, offers Open, Open link, Copy link, and Stop sharing.](apps/web/public/changelog/0.29.0/share-a-cloud-agents-port.png)
+![The Add teammate invitations agent has started relay's dev server on port 3000 and the invite email's preview on port 3001; its box's plug menu shows Forward to localhost switched on with localhost:3000 and localhost:3001, and localhost:3000's own menu, shared by a public link, offers Open, Open link, Copy link, and Stop sharing.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.29.0/share-a-cloud-agents-port.png)
 
 ### Set up cloud agents' sandboxes
 
@@ -4079,7 +4079,7 @@ scripts in Settings. New cloud agents run them before they start working.
 [#7710](https://github.com/ReviewStage/vespin/pull/7710),
 [#7725](https://github.com/ReviewStage/vespin/pull/7725)
 
-![Settings › Cloud setup in the acme workspace: an install script that installs the Postgres client, redis-tools, the Stripe CLI, and pnpm, and setup scripts that install each repository's dependencies and start its database, then migrate acme/ledger and load its Stripe fixtures, and migrate and seed acme/relay.](apps/web/public/changelog/0.29.0/set-up-cloud-agents-sandboxes.png)
+![Settings › Cloud setup in the acme workspace: an install script that installs the Postgres client, redis-tools, the Stripe CLI, and pnpm, and setup scripts that install each repository's dependencies and start its database, then migrate acme/ledger and load its Stripe fixtures, and migrate and seed acme/relay.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.29.0/set-up-cloud-agents-sandboxes.png)
 
 ### Delete a workspace
 
@@ -4344,7 +4344,7 @@ them. Its ports forward to your localhost while its tab is open.
 [#7216](https://github.com/ReviewStage/vespin/pull/7216),
 [#7292](https://github.com/ReviewStage/vespin/pull/7292)
 
-![Vespin's window on the Add teammate invitations agent, which ran in the cloud and says relay's dev server is up on port 3000; its box's plug menu shows Forward to localhost switched on with localhost:3000, and the side panel's Local 1 terminal is a shell on the Mac in the agent's mirror, its curl of localhost:3000/invites listing three pending invites.](apps/web/public/changelog/0.28.0/cloud-agents-on-your-mac.png)
+![Vespin's window on the Add teammate invitations agent, which ran in the cloud and says relay's dev server is up on port 3000; its box's plug menu shows Forward to localhost switched on with localhost:3000, and the side panel's Local 1 terminal is a shell on the Mac in the agent's mirror, its curl of localhost:3000/invites listing three pending invites.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.28.0/cloud-agents-on-your-mac.png)
 
 ### Review a page in one message
 
@@ -4356,7 +4356,7 @@ message.
 [#7265](https://github.com/ReviewStage/vespin/pull/7265),
 [#7307](https://github.com/ReviewStage/vespin/pull/7307)
 
-![Relay's Invite teammates page with three of Dean's comments pinned on it, and the Finish your review panel listing them as pending above a summary box, Discard, Cancel, and Send review.](apps/web/public/changelog/0.28.0/review-a-page-in-one-message.png)
+![Relay's Invite teammates page with three of Dean's comments pinned on it, and the Finish your review panel listing them as pending above a summary box, Discard, Cancel, and Send review.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.28.0/review-a-page-in-one-message.png)
 
 ### The Vespin CLI
 
@@ -4371,7 +4371,7 @@ from Settings › Vespin CLI.
 [#6983](https://github.com/ReviewStage/vespin/pull/6983),
 [#7168](https://github.com/ReviewStage/vespin/pull/7168)
 
-![vespin cli in light monospace, its cli in copper, on Vespin's graphite, with the landing page's gray square dots gathering softly in the top-left and bottom-right corners.](apps/web/public/changelog/0.28.0/the-vespin-cli.png)
+![vespin cli in light monospace, its cli in copper, on Vespin's graphite, with the landing page's gray square dots gathering softly in the top-left and bottom-right corners.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.28.0/the-vespin-cli.png)
 
 ### Several repositories
 
@@ -4380,7 +4380,7 @@ together in New task's repository chip.
 
 [#7117](https://github.com/ReviewStage/vespin/pull/7117)
 
-![New task's repository chip reading relay, web, its menu open over the composer with relay ticked as Primary and web ticked beside it.](apps/web/public/changelog/0.28.0/several-repositories.png)
+![New task's repository chip reading relay, web, its menu open over the composer with relay ticked as Primary and web ticked beside it.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.28.0/several-repositories.png)
 
 ### Improvements
 
@@ -4627,7 +4627,7 @@ Integrations.
 [#6632](https://github.com/ReviewStage/vespin/pull/6632),
 [#6690](https://github.com/ReviewStage/vespin/pull/6690))
 
-![vespin.dev/api/mcp in light monospace, its mcp in copper, on Vespin's graphite, with the landing page's gray square dots gathering softly in the top-left and bottom-right corners.](apps/web/public/changelog/0.26.0/your-agents-can-work-vespin.png)
+![vespin.dev/api/mcp in light monospace, its mcp in copper, on Vespin's graphite, with the landing page's gray square dots gathering softly in the top-left and bottom-right corners.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.26.0/your-agents-can-work-vespin.png)
 
 ### Places and things
 
@@ -4637,7 +4637,7 @@ requests open beside you with Back and Forward.
 ([#6584](https://github.com/ReviewStage/vespin/pull/6584),
 [#6612](https://github.com/ReviewStage/vespin/pull/6612))
 
-![Vespin's whole window on the Teammate invitations task: its Overview and two agents' tabs on the top row, the Add teammate invitations agent's conversation in the middle, and Usage this month, a page from the Usage-based billing task, open on the right under a line naming that task with Open task.](apps/web/public/changelog/0.26.0/places-and-things.png)
+![Vespin's whole window on the Teammate invitations task: its Overview and two agents' tabs on the top row, the Add teammate invitations agent's conversation in the middle, and Usage this month, a page from the Usage-based billing task, open on the right under a line naming that task with Open task.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.26.0/places-and-things.png)
 
 ### Pages in the conversation
 
@@ -4649,7 +4649,7 @@ Vespin's own look, with Full screen and Open in panel. Pages can be up to 1 MB.
 [#6677](https://github.com/ReviewStage/vespin/pull/6677),
 [#6679](https://github.com/ReviewStage/vespin/pull/6679))
 
-![An agent's transcript where Showed a page draws the Invite funnel, beta week dashboard inline at its whole height in Vespin's dark theme: four stat tiles, a stacked bar chart of invites by day, and a table of where the rest stand, then the agent's answer.](apps/web/public/changelog/0.26.0/pages-in-the-conversation.png)
+![An agent's transcript where Showed a page draws the Invite funnel, beta week dashboard inline at its whole height in Vespin's dark theme: four stat tiles, a stacked bar chart of invites by day, and a table of where the rest stand, then the agent's answer.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.26.0/pages-in-the-conversation.png)
 
 ### Snooze
 
@@ -4657,7 +4657,7 @@ Press H on an Inbox thread to snooze it for an hour, a day, a week, or until a
 time you pick. It comes back unread, or sooner if someone replies.
 ([#6686](https://github.com/ReviewStage/vespin/pull/6686))
 
-![The Inbox with the Teammate invitations question chosen and its Snooze menu open over the list: In 1 hour, Tomorrow, and Next week, each with its time, then Pick a date and time….](apps/web/public/changelog/0.26.0/snooze.png)
+![The Inbox with the Teammate invitations question chosen and its Snooze menu open over the list: In 1 hour, Tomorrow, and Next week, each with its time, then Pick a date and time….](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.26.0/snooze.png)
 
 ### Every agent works on a task
 
@@ -4882,7 +4882,7 @@ links still work.
 [#6407](https://github.com/ReviewStage/vespin/pull/6407),
 [#6458](https://github.com/ReviewStage/vespin/pull/6458))
 
-![Vespin's Keel mark from the landing page at vespin.dev: a copper disc cut by a V that cradles an island, drawn in metal on the site's near-black ground.](apps/web/public/changelog/0.25.0/luke-is-now-vespin.png)
+![Vespin's Keel mark from the landing page at vespin.dev: a copper disc cut by a V that cradles an island, drawn in metal on the site's near-black ground.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.25.0/luke-is-now-vespin.png)
 
 ### Home is back
 
@@ -4891,7 +4891,7 @@ your recent tasks. Get there from the sidebar, ⇧⌘H, or ⌘K.
 ([#6424](https://github.com/ReviewStage/vespin/pull/6424),
 [#6439](https://github.com/ReviewStage/vespin/pull/6439))
 
-![Vespin's whole window in Copper with the sidebar open on Home: "Welcome back, Dean" over New task on acme/relay, an Inbox of three items waiting on Dean across Teammate invitations, Usage-based billing, and Webhook retries, and acme's six most recent tasks.](apps/web/public/changelog/0.25.0/home-is-back.png)
+![Vespin's whole window in Copper with the sidebar open on Home: "Welcome back, Dean" over New task on acme/relay, an Inbox of three items waiting on Dean across Teammate invitations, Usage-based billing, and Webhook retries, and acme's six most recent tasks.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.25.0/home-is-back.png)
 
 ### Cleaner links
 
@@ -4919,7 +4919,7 @@ replies. Mention another agent to bring it in.
 [#6375](https://github.com/ReviewStage/vespin/pull/6375),
 [#6378](https://github.com/ReviewStage/vespin/pull/6378))
 
-![Relay's Invite teammates page full screen in the side panel, a comment pin on Send invite and another on Pending invites, and the comment column open on Dean's question about the button, answered by the Add teammate invitations agent, above Dana's comment on the pending list.](apps/web/public/changelog/0.25.0/comments-on-pages.png)
+![Relay's Invite teammates page full screen in the side panel, a comment pin on Send invite and another on Pending invites, and the comment column open on Dean's question about the button, answered by the Add teammate invitations agent, above Dana's comment on the pending list.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.25.0/comments-on-pages.png)
 
 ### Improvements
 
@@ -5133,7 +5133,7 @@ sub-tasks and set blocks too.
 [#6163](https://github.com/ReviewStage/luke/pull/6163),
 [#6164](https://github.com/ReviewStage/luke/pull/6164))
 
-![Luke's whole window with the sidebar open on Teammate invitations, unfolded over its sub-tasks Invite emails through Postmark, wearing the stop sign, Accept page, and Expire invite links after 7 days, its ring reading 2/5; beside it the task's head groups five sub-tasks, ACME-54 to ACME-57 and ACME-46, under Sub-tasks 2/5, and Members page empty state, Resend an expired invite, and Handle Postmark bounces under Relations.](apps/web/public/changelog/0.24.0/sub-tasks-and-blocked-tasks.png)
+![Luke's whole window with the sidebar open on Teammate invitations, unfolded over its sub-tasks Invite emails through Postmark, wearing the stop sign, Accept page, and Expire invite links after 7 days, its ring reading 2/5; beside it the task's head groups five sub-tasks, ACME-54 to ACME-57 and ACME-46, under Sub-tasks 2/5, and Members page empty state, Resend an expired invite, and Handle Postmark bounces under Relations.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.24.0/sub-tasks-and-blocked-tasks.png)
 
 ### Queue a message behind a turn
 
@@ -5149,7 +5149,7 @@ other way.
 [#6121](https://github.com/ReviewStage/luke/pull/6121),
 [#6124](https://github.com/ReviewStage/luke/pull/6124))
 
-![The Invite emails agent close up, Working… 20s into a turn after Dean asked for a plain-text fallback, with three messages queued over its message box below #216, the second under the pointer offering Steer, Edit, and Delete.](apps/web/public/changelog/0.24.0/queue-a-message-behind-a-turn.png)
+![The Invite emails agent close up, Working… 20s into a turn after Dean asked for a plain-text fallback, with three messages queued over its message box below #216, the second under the pointer offering Steer, Edit, and Delete.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.24.0/queue-a-message-behind-a-turn.png)
 
 ### Tool calls in plain words
 
@@ -5492,7 +5492,7 @@ address in an agent's browser for you.
 ([#5695](https://github.com/ReviewStage/luke/pull/5695),
 [#5794](https://github.com/ReviewStage/luke/pull/5794))
 
-![The side panel filling the window on a Browser tab beside the plan's, the Invite emails agent's cloud browser showing Relay's Join acme on Relay page at acme.relay.dev with the agent's pointer on Accept invite, under the address bar, Invite emails is using this tab, and Take over.](apps/web/public/changelog/0.23.0/the-browser-tab.png)
+![The side panel filling the window on a Browser tab beside the plan's, the Invite emails agent's cloud browser showing Relay's Join acme on Relay page at acme.relay.dev with the agent's pointer on Accept invite, under the address bar, Invite emails is using this tab, and Take over.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.23.0/the-browser-tab.png)
 
 ### One mark for how a task stands
 
@@ -5829,7 +5829,7 @@ a long press, and a right-click open their menu as a sheet from the bottom of
 the screen, every item in reach, rather than a menu floating over the page.
 ([#5552](https://github.com/ReviewStage/luke/pull/5552))
 
-![Luke's web app in Safari on an iPhone, its Tasks page dimmed under a sheet risen from the bottom for Rotate webhook signing secrets: Copy link, Mark as unread, Rename, Version history, Pin, Mark done, Cancel task, Move to section, Change repository, Open on GitHub, and Permanently delete, each a full-width row.](apps/web/public/changelog/0.22.0/menus-rise-from-the-bottom-on-a-phone.png)
+![Luke's web app in Safari on an iPhone, its Tasks page dimmed under a sheet risen from the bottom for Rotate webhook signing secrets: Copy link, Mark as unread, Rename, Version history, Pin, Mark done, Cancel task, Move to section, Change repository, Open on GitHub, and Permanently delete, each a full-width row.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.22.0/menus-rise-from-the-bottom-on-a-phone.png)
 
 ### Long transcripts stay fast
 
@@ -5933,7 +5933,7 @@ and the Inbox marks its chosen items read or resolves them together.
 [#5092](https://github.com/ReviewStage/luke/pull/5092),
 [#5124](https://github.com/ReviewStage/luke/pull/5124))
 
-![The Tasks page's List, close up, with four Todo tasks chosen and the bar at its foot reading 4 selected, Mark done, Set status, Move to section, and Clear.](apps/web/public/changelog/0.21.0/select-several-at-once.png)
+![The Tasks page's List, close up, with four Todo tasks chosen and the bar at its foot reading 4 selected, Mark done, Set status, Move to section, and Clear.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.21.0/select-several-at-once.png)
 
 ### Nothing you write is lost
 
@@ -6004,7 +6004,7 @@ and its arrows step through that automation's runs.
 [#5450](https://github.com/ReviewStage/luke/pull/5450),
 [#5459](https://github.com/ReviewStage/luke/pull/5459))
 
-![Automations on its Runs tab over the whole window: acme's runs newest first, three working and two failed, fired by Sentry issues and alerts, schedules, GitHub, and a webhook, with Running 3 and Failed 2 beside All and the sidebar's Automations row counting 3.](apps/web/public/changelog/0.21.0/automation-runs.png)
+![Automations on its Runs tab over the whole window: acme's runs newest first, three working and two failed, fired by Sentry issues and alerts, schedules, GitHub, and a webhook, with Running 3 and Failed 2 beside All and the sidebar's Automations row counting 3.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.21.0/automation-runs.png)
 
 ### Write on pull requests as you write plans
 
@@ -6023,7 +6023,7 @@ as the sidebar's open place is.
 ([#5324](https://github.com/ReviewStage/luke/pull/5324),
 [#4938](https://github.com/ReviewStage/luke/pull/4938))
 
-![Teammate invitations on its Add teammate invitations agent, its tab row level with the traffic lights, beside #214's Files changed in the side panel, the page and the panel each in a sheet of its own.](apps/web/public/changelog/0.21.0/tabs-on-the-windows-frame.png)
+![Teammate invitations on its Add teammate invitations agent, its tab row level with the traffic lights, beside #214's Files changed in the side panel, the page and the panel each in a sheet of its own.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.21.0/tabs-on-the-windows-frame.png)
 
 ### Menus and arrow keys on every row
 
@@ -6047,7 +6047,7 @@ icon, and shortcut everywhere.
 [#5111](https://github.com/ReviewStage/luke/pull/5111),
 [#5115](https://github.com/ReviewStage/luke/pull/5115))
 
-![The sidebar, close up, with the pinned Teammate invitations row's menu open: Move up and Move down with ⇧⌘↑ and ⇧⌘↓, then Copy plan, Copy link, Unpin, Mark done, Move to section, and the rest with their shortcuts.](apps/web/public/changelog/0.21.0/menus-and-arrow-keys-on-every-row.png)
+![The sidebar, close up, with the pinned Teammate invitations row's menu open: Move up and Move down with ⇧⌘↑ and ⇧⌘↓, then Copy plan, Copy link, Unpin, Mark done, Move to section, and the rest with their shortcuts.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.21.0/menus-and-arrow-keys-on-every-row.png)
 
 ### Luke with a screen reader
 
@@ -6593,7 +6593,7 @@ titles among them, now runs on your own subscription or key, never Luke's.
 [#4661](https://github.com/ReviewStage/luke/pull/4661),
 [#4803](https://github.com/ReviewStage/luke/pull/4803))
 
-![Settings › Agents over the whole window: Claude and Codex each Connected via subscription, the default model Opus 5.5 at High effort, and Chapters on Sonnet 5.5.](apps/web/public/changelog/0.20.0/coding-agents-on-your-plan.png)
+![Settings › Agents over the whole window: Claude and Codex each Connected via subscription, the default model Opus 5.5 at High effort, and Chapters on Sonnet 5.5.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.20.0/coding-agents-on-your-plan.png)
 
 ### Installed skills
 
@@ -6616,7 +6616,7 @@ Workspace, or Personal badge.
 [#4830](https://github.com/ReviewStage/luke/pull/4830),
 [#4901](https://github.com/ReviewStage/luke/pull/4901))
 
-![A coding agent's message box with / typed, close up: its picker lists db-migration and members-tests marked Repo, acme-style, postmortem, and email-preview marked Workspace, and pr-description marked Personal.](apps/web/public/changelog/0.20.0/installed-skills.png)
+![A coding agent's message box with / typed, close up: its picker lists db-migration and members-tests marked Repo, acme-style, postmortem, and email-preview marked Workspace, and pr-description marked Personal.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.20.0/installed-skills.png)
 
 ### A new look, in motion
 
@@ -6672,7 +6672,7 @@ itself once its pull request merges and nothing waits on you.
 [#4816](https://github.com/ReviewStage/luke/pull/4816),
 [#4886](https://github.com/ReviewStage/luke/pull/4886))
 
-![The Tasks page's List beside the sidebar: acme's tasks grouped In progress, Todo, Backlog, and Done, each row with its priority, key such as ACME-42, repository, its assignee's face, and its creator's face.](apps/web/public/changelog/0.20.0/the-tasks-page.png)
+![The Tasks page's List beside the sidebar: acme's tasks grouped In progress, Todo, Backlog, and Done, each row with its priority, key such as ACME-42, repository, its assignee's face, and its creator's face.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.20.0/the-tasks-page.png)
 
 ### Sections
 
@@ -6729,7 +6729,7 @@ over the agent's work, and a line you type while the call is up goes to it.
 [#4467](https://github.com/ReviewStage/luke/pull/4467),
 [#4495](https://github.com/ReviewStage/luke/pull/4495))
 
-![Add teammate invitations on a call: an earlier call between its Call started and Call ended markers, the standing one marked Live, each spoken answer over its folded tool calls, and the call's mute and end controls in the message box.](apps/web/public/changelog/0.20.0/calls-on-agents.png)
+![Add teammate invitations on a call: an earlier call between its Call started and Call ended markers, the standing one marked Live, each spoken answer over its folded tool calls, and the call's mute and end controls in the message box.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.20.0/calls-on-agents.png)
 
 ### Formatting in plans and messages
 
@@ -6746,7 +6746,7 @@ Markdown, by shortcut, or from the toolbar.
 [#4841](https://github.com/ReviewStage/luke/pull/4841),
 [#4844](https://github.com/ReviewStage/luke/pull/4844))
 
-![The Teammate invitations plan open to edit, close up, with / typed under its Context and the insert menu showing Quote, Code block, Diagram, Table, Divider, Picture, and Mention.](apps/web/public/changelog/0.20.0/formatting-in-plans-and-messages.png)
+![The Teammate invitations plan open to edit, close up, with / typed under its Context and the insert menu showing Quote, Code block, Diagram, Table, Divider, Picture, and Mention.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.20.0/formatting-in-plans-and-messages.png)
 
 ### Preview tabs
 
@@ -7026,7 +7026,7 @@ picks the model chapters run on.
 [#3998](https://github.com/ReviewStage/luke/pull/3998),
 [#4088](https://github.com/ReviewStage/luke/pull/4088))
 
-![#214's Chapters tab over the whole window: four chapters in the rail with their risk and lines, the first viewed, beside "Invite, withdraw, accept", high risk, with its summary, what to review, and its own hunks.](apps/web/public/changelog/0.19.0/pull-request-chapters.png)
+![#214's Chapters tab over the whole window: four chapters in the rail with their risk and lines, the first viewed, beside "Invite, withdraw, accept", high risk, with its summary, what to review, and its own hunks.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.19.0/pull-request-chapters.png)
 
 ### Task status, priority, and the Board
 
@@ -7042,7 +7042,7 @@ and agents link them too.
 [#3979](https://github.com/ReviewStage/luke/pull/3979),
 [#3995](https://github.com/ReviewStage/luke/pull/3995))
 
-![The Board beside the sidebar: acme's tasks in Backlog, Todo, In progress, and Done, each card with its key such as ACME-42, its creator, priority, status, and repository, and the sidebar's rows wearing their status marks.](apps/web/public/changelog/0.19.0/task-status-priority-and-the-board.png)
+![The Board beside the sidebar: acme's tasks in Backlog, Todo, In progress, and Done, each card with its key such as ACME-42, its creator, priority, status, and repository, and the sidebar's rows wearing their status marks.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.19.0/task-status-priority-and-the-board.png)
 
 ### Inbox asks
 
@@ -7064,7 +7064,7 @@ message itself.
 [#3969](https://github.com/ReviewStage/luke/pull/3969),
 [#3865](https://github.com/ReviewStage/luke/pull/3865))
 
-![An agent's Inbox message asking which invite email should ship: the two emails side by side, #216's card, and a Pick one of three options with The card, plain text as its fallback recommended, waiting on you.](apps/web/public/changelog/0.19.0/inbox-asks.png)
+![An agent's Inbox message asking which invite email should ship: the two emails side by side, #216's card, and a Pick one of three options with The card, plain text as its fallback recommended, waiting on you.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.19.0/inbox-asks.png)
 
 ### Files changed, reworked
 
@@ -7248,7 +7248,7 @@ Continue opens as a draft you can edit before it starts.
 [#3519](https://github.com/ReviewStage/luke/pull/3519),
 [#3635](https://github.com/ReviewStage/luke/pull/3635))
 
-![The end of Add teammate invitations' last reply, close up: its actions drawn, Copy, Copy link, and Fork to new agent with its tooltip.](apps/web/public/changelog/0.18.0/continue-and-fork-an-agent.png)
+![The end of Add teammate invitations' last reply, close up: its actions drawn, Copy, Copy link, and Fork to new agent with its tooltip.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.18.0/continue-and-fork-an-agent.png)
 
 ### Review in the Pull request tab
 
@@ -7277,7 +7277,7 @@ and every pull request chip opens its agent's tab.
 [#3645](https://github.com/ReviewStage/luke/pull/3645),
 [#3646](https://github.com/ReviewStage/luke/pull/3646))
 
-![#214's Pull request tab over the whole window on its Conversation: Ready to merge with Squash and merge, two labels and the reviewers in its head, the description with its reactions, and Dana's approving review with her thread on invite.ts.](apps/web/public/changelog/0.18.0/review-in-the-pull-request-tab.png)
+![#214's Pull request tab over the whole window on its Conversation: Ready to merge with Squash and merge, two labels and the reviewers in its head, the description with its reactions, and Dana's approving review with her thread on invite.ts.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.18.0/review-in-the-pull-request-tab.png)
 
 ### Inbox threads
 
@@ -7304,7 +7304,7 @@ and you mark it read or unread, or swipe it right to do so.
 [#3662](https://github.com/ReviewStage/luke/pull/3662),
 [#3665](https://github.com/ReviewStage/luke/pull/3665))
 
-![The Inbox over the whole window with "Who may withdraw a pending invite?" as a thread: Dean's answer quoting the agent with member-roles.pdf attached, the agent's reply naming #214, Dana's follow-up, and the agent's last word, beside rows of two lines with unread dots.](apps/web/public/changelog/0.18.0/inbox-threads.png)
+![The Inbox over the whole window with "Who may withdraw a pending invite?" as a thread: Dean's answer quoting the agent with member-roles.pdf attached, the agent's reply naming #214, Dana's follow-up, and the agent's last word, beside rows of two lines with unread dots.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.18.0/inbox-threads.png)
 
 ### Improvements
 
@@ -7446,7 +7446,7 @@ pull request reaches the agent with what it says.
 [#3292](https://github.com/ReviewStage/luke/pull/3292),
 [#3308](https://github.com/ReviewStage/luke/pull/3308))
 
-![#214's Pull request tab in a wide side panel on its Conversation: open and ready to merge, Dana's approving review with her thread on src/members/invite.ts previewed with its diff and your reply, and Vercel's bot comment with its badge.](apps/web/public/changelog/0.17.0/pull-request-tab.png)
+![#214's Pull request tab in a wide side panel on its Conversation: open and ready to merge, Dana's approving review with her thread on src/members/invite.ts previewed with its diff and your reply, and Vercel's bot comment with its badge.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.17.0/pull-request-tab.png)
 
 ### Cards on every chip
 
@@ -7465,7 +7465,7 @@ issue's card names its assignee.
 [#3191](https://github.com/ReviewStage/luke/pull/3191),
 [#3234](https://github.com/ReviewStage/luke/pull/3234))
 
-![A coding agent's closing words with its relay#214 chip's card open: Open, +412 −38 in 9 files, opened by dastratakos 31 minutes ago, main ← luke/teammate-invitations, three labels, and its comment and commit counts.](apps/web/public/changelog/0.17.0/cards-on-every-chip.png)
+![A coding agent's closing words with its relay#214 chip's card open: Open, +412 −38 in 9 files, opened by dastratakos 31 minutes ago, main ← luke/teammate-invitations, three labels, and its comment and commit counts.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.17.0/cards-on-every-chip.png)
 
 ### Improvements
 
@@ -7589,7 +7589,7 @@ card.
 [#3074](https://github.com/ReviewStage/luke/pull/3074),
 [#3098](https://github.com/ReviewStage/luke/pull/3098))
 
-![An Inbox item whose words carry chips: relay#217 Open, the Linear issue REL-142 In Progress, the Teammate invitations task, relay#209 Merged, relay#214 and #216 with their states, and Dana Moreno, around the lines of code it changes.](apps/web/public/changelog/0.16.0/links.png)
+![An Inbox item whose words carry chips: relay#217 Open, the Linear issue REL-142 In Progress, the Teammate invitations task, relay#209 Merged, relay#214 and #216 with their states, and Dana Moreno, around the lines of code it changes.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.16.0/links.png)
 
 ### Agents that start, mention, and archive agents
 
@@ -7611,7 +7611,7 @@ coding agent is drawn under that agent's mark.
 [#3088](https://github.com/ReviewStage/luke/pull/3088),
 [#3093](https://github.com/ReviewStage/luke/pull/3093))
 
-![A coding agent's transcript: asked to hand the invite email on, it starts a coding agent; Invite emails reports back under its own name; the agent mentions it as a chip and archives the Postmark spike.](apps/web/public/changelog/0.16.0/agents-that-start-agents.png)
+![A coding agent's transcript: asked to hand the invite email on, it starts a coding agent; Invite emails reports back under its own name; the agent mentions it as a chip and archives the Postmark spike.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.16.0/agents-that-start-agents.png)
 
 ### Start a task without planning
 
@@ -7642,7 +7642,7 @@ short window.
 [#3051](https://github.com/ReviewStage/luke/pull/3051),
 [#3059](https://github.com/ReviewStage/luke/pull/3059))
 
-![A side panel 340 points wide: its tab strip folded to glyphs beside the chosen invite.ts, and the file tree floating over the code.](apps/web/public/changelog/0.16.0/luke-at-any-width.png)
+![A side panel 340 points wide: its tab strip folded to glyphs beside the chosen invite.ts, and the file tree floating over the code.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.16.0/luke-at-any-width.png)
 
 ### Improvements
 
@@ -7704,7 +7704,7 @@ enough.
 [#2991](https://github.com/ReviewStage/luke/pull/2991),
 [#3008](https://github.com/ReviewStage/luke/pull/3008))
 
-![The Teammate invitations plan over the whole window, its Goal holding Dana's design of the invite dialog as a picture with its caption under it.](apps/web/public/changelog/0.15.0/pictures-in-plans.png)
+![The Teammate invitations plan over the whole window, its Goal holding Dana's design of the invite dialog as a picture with its caption under it.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.15.0/pictures-in-plans.png)
 
 ### Pictures from coding agents
 
@@ -7722,7 +7722,7 @@ with Undo.
 [#2979](https://github.com/ReviewStage/luke/pull/2979),
 [#3004](https://github.com/ReviewStage/luke/pull/3004))
 
-![The picture viewer open over a coding agent's transcript on the second of three screenshots it took of Relay's members page, with Add to plan in its head.](apps/web/public/changelog/0.15.0/pictures-from-coding-agents.png)
+![The picture viewer open over a coding agent's transcript on the second of three screenshots it took of Relay's members page, with Add to plan in its head.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.15.0/pictures-from-coding-agents.png)
 
 ### A person's page
 
@@ -7741,7 +7741,7 @@ keeps their picture, grayed, and their name says they left.
 [#3001](https://github.com/ReviewStage/luke/pull/3001),
 [#3015](https://github.com/ReviewStage/luke/pull/3015))
 
-![Dana Moreno's page in acme: what she has working now, two questions waiting on her answer, the tasks she created, and her other agents, its ⋯ menu open on Copy link.](apps/web/public/changelog/0.15.0/a-persons-page.png)
+![Dana Moreno's page in acme: what she has working now, two questions waiting on her answer, the tasks she created, and her other agents, its ⋯ menu open on Copy link.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.15.0/a-persons-page.png)
 
 ### Copy link to anything
 
@@ -7777,7 +7777,7 @@ Linear issues, and picking one starts the task with that issue as Luke's
 context. Agents in the workspace use its Linear connection.
 ([#2859](https://github.com/ReviewStage/luke/pull/2859))
 
-![The sidebar with New task's picker open on acme's Linear issues, each with its key and state, a search field above them and Blank task below.](apps/web/public/changelog/0.15.0/start-a-task-from-linear.png)
+![The sidebar with New task's picker open on acme's Linear issues, each with its key and state, a search field above them and Blank task below.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.15.0/start-a-task-from-linear.png)
 
 ### Several accounts at one integration
 
@@ -7914,7 +7914,7 @@ after.
 [#2814](https://github.com/ReviewStage/luke/pull/2814),
 [#2817](https://github.com/ReviewStage/luke/pull/2817))
 
-![A coding agent's Terminal tab full screen: pnpm test src/members has just passed 54 tests in the agent's sandbox, beside its shells, tests, a running dev server, and psql.](apps/web/public/changelog/0.14.0/the-terminal-tab.png)
+![A coding agent's Terminal tab full screen: pnpm test src/members has just passed 54 tests in the agent's sandbox, beside its shells, tests, a running dev server, and psql.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.14.0/the-terminal-tab.png)
 
 ### @-mentions
 
@@ -7939,7 +7939,7 @@ pasted link to an integration's page is a chip that brings its server along.
 [#2792](https://github.com/ReviewStage/luke/pull/2792),
 [#2795](https://github.com/ReviewStage/luke/pull/2795))
 
-![An agent's message box with a memberships.ts chip and @migr typed, its @ list offering the migrations folder and a migration file, the plan's Migration section, the db-migrations skill, and Neon's migration tools.](apps/web/public/changelog/0.14.0/at-mentions.png)
+![An agent's message box with a memberships.ts chip and @migr typed, its @ list offering the migrations folder and a migration file, the plan's Migration section, the db-migrations skill, and Neon's migration tools.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.14.0/at-mentions.png)
 
 ### Who did what
 
@@ -7970,7 +7970,7 @@ its card, crumb, Home, and ⌘K name who created it.
 [#2875](https://github.com/ReviewStage/luke/pull/2875),
 [#2877](https://github.com/ReviewStage/luke/pull/2877))
 
-![The Teammate invitations plan, edited by Dana Moreno on her face under its acme › relay crumb and the five who can edit it, its sections signed by Dana, Luke during your call, a coding agent, and Jordan Lee.](apps/web/public/changelog/0.14.0/who-did-what.png)
+![The Teammate invitations plan, edited by Dana Moreno on her face under its acme › relay crumb and the five who can edit it, its sections signed by Dana, Luke during your call, a coding agent, and Jordan Lee.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.14.0/who-did-what.png)
 
 ### Workspaces, clearer
 
@@ -8011,7 +8011,7 @@ tab and offers Move to workspace, which says who loses and gains it.
 [#2804](https://github.com/ReviewStage/luke/pull/2804),
 [#2870](https://github.com/ReviewStage/luke/pull/2870))
 
-![The sidebar headed by acme's mark and its five members, its switcher open on Dean's personal workspace, acme, and Harbor Labs, over acme's tasks.](apps/web/public/changelog/0.14.0/workspaces-clearer.png)
+![The sidebar headed by acme's mark and its five members, its switcher open on Dean's personal workspace, acme, and Harbor Labs, over acme's tasks.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.14.0/workspaces-clearer.png)
 
 ### Tasks
 
@@ -8211,7 +8211,7 @@ the Mac signs in once and holds a session of its own.
 [#2539](https://github.com/ReviewStage/luke/pull/2539),
 [#2566](https://github.com/ReviewStage/luke/pull/2566))
 
-![Settings › Workspace on acme: Dean is its owner, five members and a pending invite to sam@acme.dev with its link to copy, and acme's GitHub organization connected for its repositories.](apps/web/public/changelog/0.13.0/workspaces.png)
+![Settings › Workspace on acme: Dean is its owner, five members and a pending invite to sam@acme.dev with its link to copy, and acme's GitHub organization connected for its repositories.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.13.0/workspaces.png)
 
 ### Eight more integrations
 
@@ -8227,7 +8227,7 @@ own reason when it does not.
 [#2490](https://github.com/ReviewStage/luke/pull/2490),
 [#2532](https://github.com/ReviewStage/luke/pull/2532))
 
-![Settings › Integrations with all twelve integrations connected, from GitHub to Y Combinator, each saying how many tools its server offers.](apps/web/public/changelog/0.13.0/eight-more-integrations.png)
+![Settings › Integrations with all twelve integrations connected, from GitHub to Y Combinator, each saying how many tools its server offers.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.13.0/eight-more-integrations.png)
 
 ### The MCP popover
 
@@ -8240,7 +8240,7 @@ searches the same way, and a connected row opens onto its tools.
 [#2542](https://github.com/ReviewStage/luke/pull/2542),
 [#2554](https://github.com/ReviewStage/luke/pull/2554))
 
-![The MCP popover open over a coding agent's message box: its servers under Connected with their tool counts and this agent's switches, PostHog's off, and Mercury and Y Combinator under Not connected with Connect.](apps/web/public/changelog/0.13.0/the-mcp-popover.png)
+![The MCP popover open over a coding agent's message box: its servers under Connected with their tool counts and this agent's switches, PostHog's off, and Mercury and Y Combinator under Not connected with Connect.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.13.0/the-mcp-popover.png)
 
 ### Home
 
@@ -8256,7 +8256,7 @@ window with the plan's name and a repository chip.
 [#2550](https://github.com/ReviewStage/luke/pull/2550),
 [#2562](https://github.com/ReviewStage/luke/pull/2562))
 
-![The home page with no plan open: Welcome back, Dean, with New plan, five Inbox items waiting with their plans, and six recent plans with their repositories, beside the sidebar's acme workspace.](apps/web/public/changelog/0.13.0/home.png)
+![The home page with no plan open: Welcome back, Dean, with New plan, five Inbox items waiting with their plans, and six recent plans with their repositories, beside the sidebar's acme workspace.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.13.0/home.png)
 
 ### The Inbox, one item at a time
 
@@ -8269,7 +8269,7 @@ marked, and the list resizes.
 [#2497](https://github.com/ReviewStage/luke/pull/2497),
 [#2551](https://github.com/ReviewStage/luke/pull/2551))
 
-![The Inbox with the sidebar folded: items grouped by plan, three needing you marked with a dot, and a settled decision read beside them with 7 days marked as your pick and your reply under it.](apps/web/public/changelog/0.13.0/the-inbox-one-item-at-a-time.png)
+![The Inbox with the sidebar folded: items grouped by plan, three needing you marked with a dot, and a settled decision read beside them with 7 days marked as your pick and your reply under it.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.13.0/the-inbox-one-item-at-a-time.png)
 
 ### Fast on your own key
 
@@ -8418,7 +8418,7 @@ long it ran, and its card says why it ended and the model it ran on.
 [#2410](https://github.com/ReviewStage/luke/pull/2410),
 [#2417](https://github.com/ReviewStage/luke/pull/2417))
 
-![The Call tab over the whole window: yesterday's call closing on how long it ran, with Luke's reading, a subagent, and a command On your Mac folded under the question that asked for them, then today's call live.](apps/web/public/changelog/0.12.0/the-call-tab.png)
+![The Call tab over the whole window: yesterday's call closing on how long it ran, with Luke's reading, a subagent, and a command On your Mac folded under the question that asked for them, then today's call live.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.12.0/the-call-tab.png)
 
 ### The plan is one document
 
@@ -8444,7 +8444,7 @@ headings it belongs to, and plans from earlier releases carry over as documents.
 [#2320](https://github.com/ReviewStage/luke/pull/2320),
 [#2331](https://github.com/ReviewStage/luke/pull/2331))
 
-![A plan as one document, its title inline and the default template's headings filled in, with the plan's coding agents as tabs beside it.](apps/web/public/changelog/0.12.0/the-plan-is-one-document.png)
+![A plan as one document, its title inline and the default template's headings filled in, with the plan's coding agents as tabs beside it.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.12.0/the-plan-is-one-document.png)
 
 ### Version history
 
@@ -8465,7 +8465,7 @@ version.
 [#2272](https://github.com/ReviewStage/luke/pull/2272),
 [#2292](https://github.com/ReviewStage/luke/pull/2292))
 
-![Version history over the whole window: versions under you, Luke, and a coding agent, one of them restored, and the agent's version open with its changes marked.](apps/web/public/changelog/0.12.0/version-history.png)
+![Version history over the whole window: versions under you, Luke, and a coding agent, one of them restored, and the agent's version open with its changes marked.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.12.0/version-history.png)
 
 ### The Inbox
 
@@ -8488,7 +8488,7 @@ a notification and a badge on Luke's Dock icon.
 [#2327](https://github.com/ReviewStage/luke/pull/2327),
 [#2392](https://github.com/ReviewStage/luke/pull/2392))
 
-![A plan's Inbox tab with a coding agent's decision over the lines of code it is about, and a question carrying a picture the agent took, while the sidebar's Inbox counts three.](apps/web/public/changelog/0.12.0/the-inbox.png)
+![A plan's Inbox tab with a coding agent's decision over the lines of code it is about, and a question carrying a picture the agent took, while the sidebar's Inbox counts three.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.12.0/the-inbox.png)
 
 ### The Changes tab
 
@@ -8499,7 +8499,7 @@ agent's Changes chip, the side panel's +, the summary, or ⌘K.
 ([#2307](https://github.com/ReviewStage/luke/pull/2307),
 [#2395](https://github.com/ReviewStage/luke/pull/2395))
 
-![A finished coding agent beside its Changes tab: a migration's diff and the file tree narrowed to the pull request's nine changed files.](apps/web/public/changelog/0.12.0/the-changes-tab.png)
+![A finished coding agent beside its Changes tab: a migration's diff and the file tree narrowed to the pull request's nine changed files.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.12.0/the-changes-tab.png)
 
 ### Skills
 
@@ -8514,7 +8514,7 @@ too, and load one when it fits.
 [#2375](https://github.com/ReviewStage/luke/pull/2375),
 [#2394](https://github.com/ReviewStage/luke/pull/2394))
 
-![A coding agent's message box with / typed and the repository's skills listed above it.](apps/web/public/changelog/0.12.0/skills.png)
+![A coding agent's message box with / typed and the repository's skills listed above it.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.12.0/skills.png)
 
 ### Commands on your Mac
 
@@ -8559,7 +8559,7 @@ page keeps its versions, and the side panel's + lists the plan's pages.
 [#2364](https://github.com/ReviewStage/luke/pull/2364),
 [#2370](https://github.com/ReviewStage/luke/pull/2370))
 
-![A Page tab beside the plan showing version 2 of an interactive mockup of the invite flow.](apps/web/public/changelog/0.12.0/pages.png)
+![A Page tab beside the plan showing version 2 of an interactive mockup of the invite flow.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.12.0/pages.png)
 
 ### Integrations
 
@@ -8575,7 +8575,7 @@ server off for that chat, and connects one in place.
 [#2336](https://github.com/ReviewStage/luke/pull/2336),
 [#2358](https://github.com/ReviewStage/luke/pull/2358))
 
-![Settings › Integrations with every integration connected.](apps/web/public/changelog/0.12.0/integrations.png)
+![Settings › Integrations with every integration connected.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.12.0/integrations.png)
 
 ### The call follows you
 
@@ -8609,7 +8609,7 @@ repository, its coding agents, and their pull requests.
 [#2074](https://github.com/ReviewStage/luke/pull/2074),
 [#2120](https://github.com/ReviewStage/luke/pull/2120))
 
-![The sidebar with a pinned plan and a pinned repository, plans grouped by repository with when each last changed, and a pinned plan's card listing its coding agents and their pull requests.](apps/web/public/changelog/0.12.0/pin-archive-and-group-plans.png)
+![The sidebar with a pinned plan and a pinned repository, plans grouped by repository with when each last changed, and a pinned plan's card listing its coding agents and their pull requests.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.12.0/pin-archive-and-group-plans.png)
 
 ### A command palette
 
@@ -8620,7 +8620,7 @@ the open plan's repository, with a filter for each kind.
 [#2212](https://github.com/ReviewStage/luke/pull/2212),
 [#2399](https://github.com/ReviewStage/luke/pull/2399))
 
-![The ⌘K command palette open over a plan, searching "invite" across plans, coding agents, and files.](apps/web/public/changelog/0.12.0/a-command-palette.png)
+![The ⌘K command palette open over a plan, searching "invite" across plans, coding agents, and files.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.12.0/a-command-palette.png)
 
 ### Improvements
 
@@ -8807,7 +8807,7 @@ right-click menu.
 [#1962](https://github.com/ReviewStage/luke/pull/1962),
 [#1964](https://github.com/ReviewStage/luke/pull/1964))
 
-![A coding agent's tab, titled for its work beside a second agent's, over its transcript where it updated the plan and opened #214.](apps/web/public/changelog/0.11.0/coding-agents-work-alongside-you.png)
+![A coding agent's tab, titled for its work beside a second agent's, over its transcript where it updated the plan and opened #214.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.11.0/coding-agents-work-alongside-you.png)
 
 ### Subagents
 
@@ -8817,7 +8817,7 @@ transcript, and the row opens the worker's own tab in the side panel.
 ([#1954](https://github.com/ReviewStage/luke/pull/1954),
 [#1961](https://github.com/ReviewStage/luke/pull/1961))
 
-![A coding agent's transcript with two subagent rows, each naming its model and effort, and one worker open in a tab of its own beside the plan.](apps/web/public/changelog/0.11.0/subagents.png)
+![A coding agent's transcript with two subagent rows, each naming its model and effort, and one worker open in a tab of its own beside the plan.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.11.0/subagents.png)
 
 ### Improvements
 
@@ -8896,7 +8896,7 @@ and effort.
 [#1907](https://github.com/ReviewStage/luke/pull/1907),
 [#1919](https://github.com/ReviewStage/luke/pull/1919))
 
-![A coding agent's tab full screen, mid-run, with what it read, edited, and tested, a steer from the developer, its pull request in the head, and the message box with Stop.](apps/web/public/changelog/0.10.0/coding-agents.png)
+![A coding agent's tab full screen, mid-run, with what it read, edited, and tested, a steer from the developer, its pull request in the head, and the message box with Stop.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.10.0/coding-agents.png)
 
 ### Planning on a GitHub repository
 
@@ -8915,7 +8915,7 @@ goes through the Luke GitHub App too.
 [#1877](https://github.com/ReviewStage/luke/pull/1877),
 [#1885](https://github.com/ReviewStage/luke/pull/1885))
 
-![The new-plan composer with its repository picker open on acme's repositories, a search field, and a link to GitHub.](apps/web/public/changelog/0.10.0/planning-on-a-github-repository.png)
+![The new-plan composer with its repository picker open on acme's repositories, a search field, and a link to GitHub.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.10.0/planning-on-a-github-repository.png)
 
 ### Improvements
 
@@ -8977,7 +8977,7 @@ it wrote. A background worker's whole session opens from its call in the tab.
 [#1904](https://github.com/ReviewStage/luke/pull/1904),
 [#1905](https://github.com/ReviewStage/luke/pull/1905))
 
-![The Work tab with a finished planning turn above the current one: Luke's thought, his background worker, and the commands he is running.](apps/web/public/changelog/0.9.0/a-work-tab.png)
+![The Work tab with a finished planning turn above the current one: Luke's thought, his background worker, and the commands he is running.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.9.0/a-work-tab.png)
 
 ### Improvements
 
@@ -9027,7 +9027,7 @@ in the sidebar.
 [#1847](https://github.com/ReviewStage/luke/pull/1847),
 [#1856](https://github.com/ReviewStage/luke/pull/1856))
 
-![The new-plan composer beside the sidebar of plans, one plan's right-click menu open on Rename, Reveal in Finder, Change folder, and Delete plan.](apps/web/public/changelog/0.8.0/a-new-home-for-your-plans.png)
+![The new-plan composer beside the sidebar of plans, one plan's right-click menu open on Rename, Reveal in Finder, Change folder, and Delete plan.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.8.0/a-new-home-for-your-plans.png)
 
 ### A side panel for the board, the code, and the transcript
 
@@ -9047,7 +9047,7 @@ then looks at what he drew and fixes what he sees.
 [#1864](https://github.com/ReviewStage/luke/pull/1864),
 [#1878](https://github.com/ReviewStage/luke/pull/1878))
 
-![The side panel full screen on the whiteboard Luke drew for a plan: the flow from a member's invite to the teammate joining or the link being refused.](apps/web/public/changelog/0.8.0/a-side-panel-for-the-board-the-code-and-the-transcript.png)
+![The side panel full screen on the whiteboard Luke drew for a plan: the flow from a member's invite to the teammate joining or the link being refused.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.8.0/a-side-panel-for-the-board-the-code-and-the-transcript.png)
 
 ### Luke as a planning teammate
 
@@ -9063,7 +9063,7 @@ tells you its result at a natural pause, and Stop cancels that work too.
 [#1824](https://github.com/ReviewStage/luke/pull/1824),
 [#1825](https://github.com/ReviewStage/luke/pull/1825))
 
-![The Transcript tab, where today's call opens on what was settled yesterday and Luke reports a background worker's finding at a pause.](apps/web/public/changelog/0.8.0/luke-as-a-planning-teammate.png)
+![The Transcript tab, where today's call opens on what was settled yesterday and Luke reports a background worker's finding at a pause.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.8.0/luke-as-a-planning-teammate.png)
 
 ### Improvements
 
@@ -9166,7 +9166,7 @@ read public pages, and with GitHub connected he reads your repositories.
 [#1777](https://github.com/ReviewStage/luke/pull/1777),
 [#1779](https://github.com/ReviewStage/luke/pull/1779))
 
-![A plan on its fixed template mid-call, the notetaker writing its change map while Luke asks one question about what he read in the code.](apps/web/public/changelog/0.7.0/plan-a-feature-with-luke.png)
+![A plan on its fixed template mid-call, the notetaker writing its change map while Luke asks one question about what he read in the code.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.7.0/plan-a-feature-with-luke.png)
 
 ### Luke opens as a Mac app
 
@@ -9265,7 +9265,7 @@ quoted, and nothing leaves your Mac until you press Send.
 [#1029](https://github.com/ReviewStage/luke/pull/1029),
 [#1462](https://github.com/ReviewStage/luke/pull/1462))
 
-![The Conversation tab: you ask what needs you, Luke answers about two agents, searches his notebook for what was said about invite expiry, and messages the Add teammate invitations agent to finish #214.](apps/web/public/changelog/0.6.0/the-conversation-tab.png)
+![The Conversation tab: you ask what needs you, Luke answers about two agents, searches his notebook for what was said about invite expiry, and messages the Add teammate invitations agent to finish #214.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.6.0/the-conversation-tab.png)
 
 ### Luke's notebook
 
@@ -9281,7 +9281,7 @@ he wrote it.
 [#1478](https://github.com/ReviewStage/luke/pull/1478),
 [#1479](https://github.com/ReviewStage/luke/pull/1479))
 
-![Settings › Memory: the notebook Luke keeps, read-only, with who's who, what was settled on Teammate invitations, and which agent runs where.](apps/web/public/changelog/0.6.0/lukes-notebook.png)
+![Settings › Memory: the notebook Luke keeps, read-only, with who's who, what was settled on Teammate invitations, and which agent runs where.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.6.0/lukes-notebook.png)
 
 ### Your Conductor key lives in the vault
 
@@ -9432,7 +9432,7 @@ meeting quiet can hold announcements from your first sign-in. Skip it and Luke
 carries on without one.
 ([#561](https://github.com/ReviewStage/luke/pull/561))
 
-![The panel at the end of onboarding offering Apple Calendar or Google Calendar, or to set it up later, while Luke says he will keep quiet during your meetings.](apps/web/public/changelog/0.5.0/onboarding-ends-at-a-calendar.png)
+![The panel at the end of onboarding offering Apple Calendar or Google Calendar, or to set it up later, while Luke says he will keep quiet during your meetings.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.5.0/onboarding-ends-at-a-calendar.png)
 
 ### Improvements
 
@@ -9689,7 +9689,7 @@ Luke introduces himself to new users.
 ([#497](https://github.com/ReviewStage/luke/pull/497),
 [#508](https://github.com/ReviewStage/luke/pull/508))
 
-![Luke's introduction over the dimmed desktop: his face awake in the middle and his first words, "Hi! I'm Luke.", beneath it.](apps/web/public/changelog/0.3.10/onboarding.png)
+![Luke's introduction over the dimmed desktop: his face awake in the middle and his first words, "Hi! I'm Luke.", beneath it.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.3.10/onboarding.png)
 
 ### Improvements
 
@@ -10081,7 +10081,7 @@ OpenAI key.
 [#204](https://github.com/ReviewStage/luke/pull/204),
 [#216](https://github.com/ReviewStage/luke/pull/216))
 
-!["What Luke runs on" in Settings: the included daily allowance chosen over an OpenAI key, its talking and session-check meters with plenty left.](apps/web/public/changelog/0.1.1/free-daily-allowance.png)
+!["What Luke runs on" in Settings: the included daily allowance chosen over an OpenAI key, its talking and session-check meters with plenty left.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.1.1/free-daily-allowance.png)
 
 ### Google Calendar
 
@@ -10089,7 +10089,7 @@ Luke reads when your meetings start and end, and holds his updates until the
 meeting is over.
 ([#195](https://github.com/ReviewStage/luke/pull/195))
 
-![The Google Calendar card in Settings: connected, two calendars chosen, and "Quiet during meetings" on.](apps/web/public/changelog/0.1.1/google-calendar.png)
+![The Google Calendar card in Settings: connected, two calendars chosen, and "Quiet during meetings" on.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.1.1/google-calendar.png)
 
 ### Improvements
 
@@ -10151,7 +10151,7 @@ session to open it where it runs.
 [#59](https://github.com/ReviewStage/luke/pull/59),
 [#166](https://github.com/ReviewStage/luke/pull/166))
 
-![The panel hanging from the top of the screen, listing acme's agent sessions across Claude Code, Codex, Cursor, and more, two needing you, beside the Ask Luke composer.](apps/web/public/changelog/0.1.0/one-panel-for-every-agent.png)
+![The panel hanging from the top of the screen, listing acme's agent sessions across Claude Code, Codex, Cursor, and more, two needing you, beside the Ask Luke composer.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.1.0/one-panel-for-every-agent.png)
 
 ### Talk to Luke
 
@@ -10164,7 +10164,7 @@ workspaces and spawns agents, and reads and acts on Linear issues.
 [#70](https://github.com/ReviewStage/luke/pull/70),
 [#89](https://github.com/ReviewStage/luke/pull/89))
 
-![The capsule beside the notch with Luke's voice meter lit and his words beneath it: Claude Code opened #214 and has one question about how long invite links last.](apps/web/public/changelog/0.1.0/talk-to-luke.png)
+![The capsule beside the notch with Luke's voice meter lit and his words beneath it: Claude Code opened #214 and has one question about how long invite links last.](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.1.0/talk-to-luke.png)
 
 ### Announcements
 
