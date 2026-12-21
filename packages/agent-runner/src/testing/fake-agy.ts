@@ -48,6 +48,7 @@ interface FakePrompt {
   readonly usage?: Schema.Json;
   readonly usageWhenSteered?: Schema.Json;
   readonly asksAsSteered?: FakePermission;
+  readonly endsAsSteered?: boolean;
 }
 
 interface Playing {
@@ -618,6 +619,26 @@ export function fakeAgy(
               return;
             case "session/prompt": {
               const running = playing;
+
+              if (running?.prompt.endsAsSteered === true) {
+                if (running.fiber !== undefined) yield* Fiber.interrupt(running.fiber);
+                playing = undefined;
+                yield* write({
+                  jsonrpc: "2.0",
+                  id: running.id,
+                  result: { stopReason: "end_turn" },
+                });
+
+                return yield* write({
+                  jsonrpc: "2.0",
+                  id: id ?? 0,
+                  error: {
+                    code: -32603,
+                    message: `Can't add this prompt to session ${sessionId}: ${REFUSED_STEER.CANCELING}`,
+                  },
+                });
+              }
+
               const crossing = running?.prompt.asksAsSteered;
 
               if (running !== undefined && crossing !== undefined && !running.asking) {

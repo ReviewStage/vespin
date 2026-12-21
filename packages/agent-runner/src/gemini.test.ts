@@ -1191,3 +1191,29 @@ it.effect.each([
     assert.deepEqual(postedOf(service.applied, GEMINI_EVENT.PROMPT_ENDED).length, 2);
   }),
 );
+
+it.effect(
+  "a steer agy refuses as the turn it steered ends on its own is not lost: the turn ends once and the message opens a turn of its own",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const { agy, write, run } = yield* launch(
+        [{ prompts: [{ hang: true, endsAsSteered: true }, { updates: RECORDED_TURN.slice(3) }] }],
+        service,
+      );
+
+      yield* write(CONFIG);
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* until(() => receivedParams(agy.spawned[0], "session/prompt").length === 1);
+      yield* write(message("Skip the tests.", LINE.SECOND));
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      const words = promptWords(receivedParams(agy.spawned[0], "session/prompt"));
+      assert.deepEqual(
+        words.map((each) => each.includes("Skip the tests.")),
+        [false, true, true],
+      );
+      assert.equal(postedOf(service.applied, GEMINI_EVENT.PROMPT_ENDED).length, 2);
+    }),
+);

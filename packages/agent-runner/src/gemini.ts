@@ -356,6 +356,11 @@ interface Steered {
   readonly outgoing: Outgoing;
 }
 
+interface Superseded {
+  readonly stopReason: string | undefined;
+  readonly usage: Usage | undefined;
+}
+
 const SIGNAL = {
   ...LOOP_SIGNAL,
   PROMPT_ENDED: "prompt_ended",
@@ -419,7 +424,7 @@ interface GeminiLaunch {
   state: LaunchState;
   waiting: Outgoing[];
   compactNext: Outgoing | undefined;
-  supersededUsage: Usage | undefined;
+  superseded: Superseded | undefined;
   inputClosed: boolean;
   model: string;
   effort: GeminiEffort;
@@ -872,7 +877,7 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   const content = yield* contentOf(launch, outgoing, text);
   launch.instructionsDue = compact;
   launch.conversed = true;
-  launch.supersededUsage = undefined;
+  launch.superseded = undefined;
 
   const heard: Heard = {
     at: yield* monotonicMillis,
@@ -914,6 +919,7 @@ const steer = Effect.fn("agent-runner/gemini/steer")(function* (
 ) {
   yield* accepted(launch, outgoing.lines, undefined);
   const content = yield* contentOf(launch, outgoing, outgoing.text);
+  running.heard.said = "";
 
   const prompt: Prompt = {
     heard: running.heard,
@@ -929,7 +935,11 @@ const steer = Effect.fn("agent-runner/gemini/steer")(function* (
 function steerable(launch: GeminiLaunch, running: Prompt, asked: boolean): boolean {
   const unsettledSteer = running.steered !== undefined && !running.steered.prompt.answered;
 
-  return !asked && !running.compact && !unsettledSteer && launch.waiting.length === 0;
+  const modelStands = modelIdOf(launch.model, launch.effort) === launch.modelId;
+
+  return (
+    !asked && !running.compact && !unsettledSteer && modelStands && launch.waiting.length === 0
+  );
 }
 
 const startCompact = Effect.fn("agent-runner/gemini/startCompact")(function* (
@@ -1140,6 +1150,28 @@ const sayQuota = Effect.fn("agent-runner/gemini/sayQuota")(function* (
   });
 });
 
+const announceEnded = Effect.fn("agent-runner/gemini/announceEnded")(function* (
+  launch: GeminiLaunch,
+  prompt: Prompt,
+  stopReason: string | undefined,
+  usage: Usage | undefined,
+) {
+  const superseded = launch.superseded;
+  launch.superseded = undefined;
+  const reason = stopReason ?? superseded?.stopReason;
+  const total = usageAdded(superseded?.usage, usage);
+
+  if (reason === undefined) return;
+
+  yield* launch.context.sink.emit({
+    type: GEMINI_EVENT.PROMPT_ENDED,
+    sessionId: launch.sessionId,
+    stopReason: reason,
+    ...(total === undefined ? undefined : { usage: total }),
+    ...(prompt.compact ? { compact: true } : undefined),
+  });
+});
+
 const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(function* (
   launch: GeminiLaunch,
   signal: Extract<Signal, { kind: typeof SIGNAL.PROMPT_ENDED }>,
@@ -1149,15 +1181,18 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
   prompt.answered = true;
 
   if (state.kind !== LAUNCH_STATE.PROMPT || state.prompt !== prompt) {
-    launch.supersededUsage = usageAdded(launch.supersededUsage, signal.usage);
+    launch.superseded = {
+      stopReason: signal.stopReason,
+      usage: usageAdded(launch.superseded?.usage, signal.usage),
+    };
 
     return undefined;
   }
 
   const { steered } = prompt;
+  const refusedSteer = signal.refused && steered !== undefined;
 
-  if (signal.refused && steered !== undefined && !steered.prompt.answered) {
-    launch.state = { ...state, prompt: steered.prompt };
+  if (refusedSteer) {
     launch.waiting.unshift(steered.outgoing);
     yield* denyWaiting(
       launch.approvals,
@@ -1165,24 +1200,29 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
       steered.outgoing.text === "" ? undefined : steered.outgoing.text,
     );
 
-    return undefined;
+    if (!steered.prompt.answered) {
+      launch.state = { ...state, prompt: steered.prompt };
+
+      if (state.stopping) {
+        yield* awaitCancel(launch.signals, {
+          kind: SIGNAL.CANCEL_UNANSWERED,
+          prompt: steered.prompt,
+        });
+      }
+
+      return undefined;
+    }
   }
 
   launch.state = IDLE;
   launch.seen.heard = undefined;
-
-  if (signal.stopReason !== undefined) {
-    const usage = usageAdded(launch.supersededUsage, signal.usage);
-    launch.supersededUsage = undefined;
-
-    yield* launch.context.sink.emit({
-      type: GEMINI_EVENT.PROMPT_ENDED,
-      sessionId: launch.sessionId,
-      stopReason: signal.stopReason,
-      ...(usage === undefined ? undefined : { usage }),
-      ...(prompt.compact ? { compact: true } : undefined),
-    });
-  }
+  const stopReason = refusedSteer ? launch.superseded?.stopReason : signal.stopReason;
+  yield* announceEnded(
+    launch,
+    prompt,
+    refusedSteer ? undefined : signal.stopReason,
+    refusedSteer ? undefined : signal.usage,
+  );
 
   if (state.stopping) {
     const waiting = launch.waiting;
@@ -1194,15 +1234,15 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
     return undefined;
   }
 
-  const error =
-    signal.error ??
-    (signal.stopReason === STOP_CANCELED ? undefined : agyErrorOf(prompt.heard.said));
+  const error = refusedSteer
+    ? undefined
+    : (signal.error ?? (stopReason === STOP_CANCELED ? undefined : agyErrorOf(prompt.heard.said)));
 
   yield* sayQuota(launch, error !== undefined);
 
   if (error !== undefined) return ended(RUNNER_END.FAILED, error);
 
-  if (signal.stopReason === STOP_CANCELED) {
+  if (stopReason === STOP_CANCELED) {
     return ended(RUNNER_END.FAILED, "agy canceled the turn");
   }
 
@@ -1580,7 +1620,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
     waiting: [],
     compactNext: undefined,
-    supersededUsage: undefined,
+    superseded: undefined,
     inputClosed: false,
     model: config.model,
     effort: config.effort,
@@ -1641,7 +1681,11 @@ function promptAnswered(launch: GeminiLaunch, prompt: Prompt): Effect.Effect<voi
         (signal.kind === SIGNAL.PROMPT_ENDED && signal.prompt === prompt) ||
         signal.kind === SIGNAL.EXITED,
     }),
-    Effect.asVoid,
+    Effect.flatMap((signal) =>
+      signal.kind === SIGNAL.PROMPT_ENDED
+        ? announceEnded(launch, prompt, signal.stopReason, signal.usage)
+        : Effect.void,
+    ),
   );
 }
 
