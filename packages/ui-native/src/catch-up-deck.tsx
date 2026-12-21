@@ -10,6 +10,7 @@ import { EmptyState, type EmptyStateProps } from "./empty-state.js";
 import type { Glyph } from "./glyph.js";
 import { MessageWashProvider } from "./held-menu.js";
 import { KeyboardDeckArea } from "./keyboard-dock.js";
+import { readingSides } from "./reading-width.js";
 import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, PRESS_SIZE, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
 
@@ -32,8 +33,8 @@ const styles = StyleSheet.create({
     borderWidth: CARD_SIZE.EDGE,
     overflow: "hidden",
   },
-  deck: { position: "absolute", left: SPACE.S3, right: SPACE.S3 },
-  footWrap: { position: "absolute", left: SPACE.S3, right: SPACE.S3 },
+  deck: { position: "absolute" },
+  footWrap: { position: "absolute" },
   foot: { alignSelf: "stretch" },
 });
 
@@ -173,6 +174,9 @@ export function CatchUpDeck({
   const [footHeight, setFootHeight] = useState(footSeen);
   const [overlap, setOverlap] = useState(0);
   const [progress, setProgress] = useState(0);
+  const [width, setWidth] = useState(0);
+
+  const side = Math.max(SPACE.S3, readingSides(width));
 
   const restingTop = (barRoom ?? insets.top) + SPACE.S3;
   const raisedTop = insets.top + SPACE.S2;
@@ -191,35 +195,37 @@ export function CatchUpDeck({
   };
 
   return (
-    <KeyboardDeckArea
-      active={active}
-      restingTop={restingTop}
-      raisedTop={raisedTop}
-      sideInset={SPACE.S3}
-      deckGap={SPACE.S3}
-      keyboardGap={SPACE.S2}
-      style={[styles.page, { backgroundColor: colors.DECK_GROUND }]}
-      onOverlap={({ nativeEvent }) => {
-        setOverlap(nativeEvent.overlap);
-        setProgress(nativeEvent.progress);
-        onKeyboardChange?.(nativeEvent.overlap > 0);
-      }}
-    >
-      <View
-        style={[styles.footWrap, { bottom: bottomInset }]}
-        onLayout={onFootLayout}
-        collapsable={false}
+    <View style={styles.page} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <KeyboardDeckArea
+        active={active}
+        restingTop={restingTop}
+        raisedTop={raisedTop}
+        sideInset={side}
+        deckGap={SPACE.S3}
+        keyboardGap={SPACE.S2}
+        style={[styles.page, { backgroundColor: colors.DECK_GROUND }]}
+        onOverlap={({ nativeEvent }) => {
+          setOverlap(nativeEvent.overlap);
+          setProgress(nativeEvent.progress);
+          onKeyboardChange?.(nativeEvent.overlap > 0);
+        }}
       >
-        <CatchUpFoot acts={acts} />
-      </View>
-      <View
-        style={[styles.deck, { top: deckTop, bottom: deckBottom }]}
-        collapsable={false}
-        testID={testID}
-      >
-        {end}
-        {children}
-      </View>
-    </KeyboardDeckArea>
+        <View
+          style={[styles.footWrap, { left: side, right: side, bottom: bottomInset }]}
+          onLayout={onFootLayout}
+          collapsable={false}
+        >
+          <CatchUpFoot acts={acts} />
+        </View>
+        <View
+          style={[styles.deck, { left: side, right: side, top: deckTop, bottom: deckBottom }]}
+          collapsable={false}
+          testID={testID}
+        >
+          {end}
+          {children}
+        </View>
+      </KeyboardDeckArea>
+    </View>
   );
 }
