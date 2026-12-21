@@ -179,8 +179,8 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.125",
-    "@ai-sdk/openai": "4.0.141",
+    "@ai-sdk/anthropic": "4.0.126",
+    "@ai-sdk/openai": "4.0.142",
     "@better-auth/cimd": "1.7.30",
     "@better-auth/drizzle-adapter": "1.7.30",
     "@better-auth/electron": "1.7.30",
