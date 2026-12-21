@@ -934,7 +934,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
   );
 
   it.effect(
-    "opening a Manager's thread with the experiment on suggests the next reply to its newest message once, whoever wrote it, which members read until a newer message lands or that one is edited",
+    "opening a Manager's thread with the experiment on suggests the next reply to the Manager's newest message once, and never after the User's, which members read until a newer message lands or that one is edited",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -1141,26 +1141,15 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         yield* say("reply002", "Ok nice thank you", "root0001", true, 6);
         expect(yield* suggestionFor(dana, "root0001")).toBeNull();
 
-        expect(yield* open(dana, "root0001")).toBe(true);
-        expect(prompts.at(-1)).toEqual([
-          system,
-          {
-            role: "user",
-            text: "User: Ship the invitations fix tonight.\n\nManager: The fix is pushed and the pull request is merged.\n\nUser: Ok nice thank you\n\nUser:",
-          },
-        ]);
-        expect(yield* suggestionFor(dana, "root0001")).toEqual({
-          threadRoot: "root0001",
-          text: "Yes, open it as ready for review.",
-        });
+        const asked = prompts.length;
         expect(yield* open(dana, "root0001")).toBe(false);
+        expect(prompts).toHaveLength(asked);
+        expect(yield* suggestionFor(dana, "root0001")).toBeNull();
 
         yield* say("reply003", "I'll add a cache layer and a retry queue.", "root0001", false, 7);
         yield* say("reply004", "Don't overengineer it", "root0001", true, 8);
-        expect(yield* open(dana, "root0001")).toBe(true);
-        expect(prompts.at(-1)?.at(-1)?.text).toMatch(
-          /\n\nManager: I'll add a cache layer and a retry queue\.\n\nUser: Don't overengineer it\n\nUser:$/u,
-        );
+        expect(yield* open(dana, "root0001")).toBe(false);
+        expect(prompts).toHaveLength(asked);
 
         answer = "User: Keep it to the one fix.";
         yield* say("reply005", "Understood, dropping the retry queue.", "root0001", false, 9);

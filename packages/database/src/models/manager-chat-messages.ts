@@ -1350,6 +1350,7 @@ const claimThreadSuggestion = SqlSchema.findAll({
                 .orderBy(desc(NEWEST_IN_THREAD.seq))
                 .limit(1),
             ),
+            eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
             eq(inboxMessage.growing, false),
             isNull(inboxMessage.suggestion),
           ),
