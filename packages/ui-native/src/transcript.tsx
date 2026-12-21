@@ -50,7 +50,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { agentTitleMark } from "./bar-title-model.js";
@@ -72,7 +72,7 @@ import {
 import { EmptyState, type EmptyStateProps, TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
-import { useDockRoomKnown } from "./glass-bar.js";
+import { useDockKeyboard, useDockRoom, useDockRoomKnown } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { type HeldCall, HeldCallBody } from "./held-call.js";
@@ -3027,6 +3027,7 @@ export function AgentTranscript({
   );
 
   const reduceMotion = useReduceMotion();
+  const { bottom } = useSafeAreaInsets();
   const list = useRef<FlashListRef<TranscriptItem>>(null);
   const itemsNow = useRef(items);
   useEffect(() => {
@@ -3140,7 +3141,13 @@ export function AgentTranscript({
     if (drawn) tellDrawn();
   }, [drawn, tellDrawn]);
 
-  const footNow = useRef(0);
+  const keyboard = useDockKeyboard();
+  const dock = useDockRoom();
+  const foot = Math.max(0, bottom - keyboard) + dock;
+  const footNow = useRef(foot);
+  useEffect(() => {
+    footNow.current = foot;
+  }, [foot]);
 
   const askBounds = useCallback(() => {
     if (askingNow.current === undefined) return undefined;
@@ -3290,7 +3297,6 @@ export function AgentTranscript({
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       scrolledTo.current = event.nativeEvent.contentOffset.y;
-      footNow.current = event.nativeEvent.contentInset.bottom;
       endsAt.current = fromEnd(event.nativeEvent);
       setAway(endsAt.current > LATEST_REACH);
       lookForAsk();
