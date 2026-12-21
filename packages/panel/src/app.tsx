@@ -467,6 +467,22 @@ function DrawnTask({
   });
 
   settingsRoute.current = settingsPlace;
+  const shownWorkspaceId = settingsPlace.workspaceId;
+
+  const tellsShownFor =
+    run?.fixtureMode === true || account?.status !== ACCOUNT_STATUS.SIGNED_IN
+      ? undefined
+      : account.email;
+
+  const { mutate: tellWorkspaceShown } = useMutationCalls(
+    actMutation(ACT_KIND.SETTINGS_WORKSPACE_SHOW),
+  );
+
+  useEffect(() => {
+    if (tellsShownFor !== undefined && shownWorkspaceId !== undefined) {
+      tellWorkspaceShown({ workspaceId: shownWorkspaceId });
+    }
+  }, [tellsShownFor, shownWorkspaceId, tellWorkspaceShown]);
   const experiments = useExperimentsIn(settingsPlace.workspaceId);
 
   const billing = useBillingShown(
