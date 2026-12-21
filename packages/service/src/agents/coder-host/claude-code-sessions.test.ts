@@ -3622,9 +3622,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(agent.id);
 
-        for (const record of api.memory.state.sandboxes.values()) {
-          record.status = SANDBOX_STATUS.STOPPED;
-        }
+        for (const { name } of api.sandboxes) yield* api.memory.service.pause(name);
 
         yield* TestClock.adjust(Duration.hours(1));
         const lost = yield* reconciledBeforeWrite(agent).pipe(Effect.provide(services(api)));
