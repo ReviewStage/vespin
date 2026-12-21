@@ -416,7 +416,6 @@ export {
   type FaceKind,
   FacesAtRest,
   FailedMark,
-  NeedsYouDot,
   TaskStatusMark,
   ToneGlyph,
   UnreadDot,

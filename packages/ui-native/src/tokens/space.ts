@@ -55,7 +55,6 @@ export const READING_WIDTH = 720;
 export const MARK_SIZE = {
   UNREAD: 9,
   DOT: 6,
-  COUNT: 22,
   GLYPH: 16,
   INLINE_GLYPH: 14,
   CHEVRON: 13,
@@ -174,8 +173,6 @@ export const LAYOUT_SIZE = {
     COLUMN_MAX: READING_WIDTH + SPACE.S4 * 2,
   },
 } as const;
-
-export const COUNT_INSET = SPACE_OFF_GRID.S1_5;
 
 export const BADGE_INSET = {
   HORIZONTAL: SPACE_OFF_GRID.S1_5,

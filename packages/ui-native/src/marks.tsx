@@ -7,11 +7,9 @@ import {
   RoundedRectangle,
   ZStack,
 } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHidden,
   accessibilityLabel,
-  background,
   fixedSize,
   foregroundStyle,
   frame,
@@ -20,7 +18,6 @@ import {
   monospacedDigit,
   offset,
   opacity,
-  padding,
   resizable,
   scaleEffect,
   strokeBorder,
@@ -28,7 +25,6 @@ import {
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -47,7 +43,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
-import { fillOffProminence, prominentInk, workingBreath } from "./interactions.js";
+import { workingBreath } from "./interactions.js";
 import {
   MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
@@ -69,7 +65,7 @@ import {
   TILE_ROUNDING,
   WORKING_SIDE,
 } from "./mark-look.js";
-import { RowOnSelectionContext, useImageInk, useRowInk, useRowTint } from "./selection-ink.js";
+import { useImageInk, useRowInk, useRowTint } from "./selection-ink.js";
 import {
   PRIORITY_MARK_SYMBOL,
   PRIORITY_MARK_TONE,
@@ -79,7 +75,7 @@ import {
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { COUNT_INSET, GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 import { tileHue } from "./workspace-tile-model.js";
 
@@ -541,47 +537,6 @@ export function IntegrationMark({
         accessibilityHidden(),
       ]}
     />
-  );
-}
-
-export function NeedsYouDot({ count }: { readonly count?: number | undefined } = {}) {
-  const colors = useColors();
-  const onSelection = useContext(RowOnSelectionContext);
-  const dot = useScaledSize(MARK_SIZE.DOT);
-  const side = useScaledSize(MARK_SIZE.COUNT);
-
-  if (count === undefined) {
-    return (
-      <Circle
-        modifiers={[
-          frame({ width: dot, height: dot }),
-          onSelection
-            ? prominentInk({ color: colors.ATTENTION })
-            : foregroundStyle(colors.ATTENTION),
-          accessibilityLabel(NEEDS_YOU.LABEL),
-        ]}
-      />
-    );
-  }
-
-  return (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.COUNT, weight: "semibold" }),
-        monospacedDigit(),
-        onSelection ? prominentInk({ color: colors.ON_ACCENT }) : foregroundStyle(colors.ON_ACCENT),
-        lineLimit(1),
-        fixedSize(),
-        padding({ horizontal: COUNT_INSET }),
-        frame({ minWidth: side, minHeight: side }),
-        onSelection
-          ? fillOffProminence(colors.ATTENTION_FILL)
-          : background(colors.ATTENTION_FILL, SwiftModifiers.shapes.capsule()),
-        accessibilityLabel(needsYouWords(count)),
-      ]}
-    >
-      {String(count)}
-    </Text>
   );
 }
 
