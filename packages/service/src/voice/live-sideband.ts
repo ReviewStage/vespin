@@ -18,7 +18,6 @@ import { LIVE_SESSION } from "./live-session.js";
 import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
 
 export const LIVE_SIDEBAND_EVENT = {
-  STARTED: "session.started",
   CLOSED: "session.closed",
   CLOSE: "session.close",
   PAUSED: "session.paused",
@@ -46,26 +45,6 @@ const LiveEventHeadSchema = Schema.Struct({ type: Schema.String, event_id: Schem
 const SessionClosedSchema = Schema.Struct({
   type: Schema.Literal(LIVE_SIDEBAND_EVENT.CLOSED),
   usage: Schema.Struct({ seconds: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)) }),
-});
-
-const optionalString = Schema.optionalKey(Schema.String);
-
-const SessionStartedSchema = Schema.Struct({
-  session: Schema.Struct({
-    model: optionalString,
-    delegation: Schema.optionalKey(Schema.Struct({ type: optionalString })),
-    audio: Schema.optionalKey(
-      Schema.Struct({
-        input: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-        output: Schema.optionalKey(Schema.Struct({ voice: optionalString })),
-      }),
-    ),
-    wake_policy: Schema.optionalKey(
-      Schema.Struct({ type: optionalString, vad_threshold: Schema.optionalKey(Schema.Number) }),
-    ),
-    idle_timeout_s: Schema.optionalKey(Schema.Number),
-    speech_eagerness: optionalString,
-  }),
 });
 
 export interface LiveEvent {
@@ -104,27 +83,6 @@ export function closedSeconds(event: LiveEvent): Option.Option<number> {
   );
 
   return Result.isSuccess(read) ? Option.some(read.success.usage.seconds) : Option.none();
-}
-
-export function startedConfig(event: LiveEvent): string {
-  const read = readEither(SessionStartedSchema, { excess: EXCESS_KEYS.DROP })(
-    unparsedWire(event.body),
-  );
-
-  if (Result.isFailure(read)) return "unread";
-  const { session } = read.success;
-  const input = session.audio?.input;
-
-  return [
-    `model ${session.model ?? "none"}`,
-    `delegation ${session.delegation?.type ?? "none"}`,
-    `voice ${session.audio?.output?.voice ?? "none"}`,
-    `wake_policy ${session.wake_policy?.type ?? "none"}`,
-    `vad_threshold ${session.wake_policy?.vad_threshold ?? "none"}`,
-    `idle_timeout_s ${session.idle_timeout_s ?? "none"}`,
-    `speech_eagerness ${session.speech_eagerness ?? "none"}`,
-    `audio.input ${input === undefined ? "absent" : `[${Object.keys(input).join(", ")}]`}`,
-  ].join(", ");
 }
 
 function stringEnd(text: string, start: number): number {

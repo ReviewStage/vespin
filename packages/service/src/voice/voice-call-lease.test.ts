@@ -210,62 +210,6 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
   );
 
   it.effect(
-    "a session's start is logged with its allowlisted startup settings and never its instructions",
-    () =>
-      Effect.gen(function* () {
-        const { call, callerId } = yield* openVoiceCall;
-        const session = fakeLiveSession(3);
-        const leases = yield* recordingLeases(true);
-        const { heard, observe } = yield* hearing;
-        const logged: string[] = [];
-
-        const recorder = Logger.make(({ message }) => {
-          logged.push(JSON.stringify(message));
-        });
-
-        yield* Effect.gen(function* () {
-          const holding = yield* Effect.forkChild(
-            holdVoiceCall({ callId: call.id, callerId, epoch: 1, delivery: 1 }, observe),
-          );
-
-          yield* session.say(LIVE_SIDEBAND_EVENT.STARTED, {
-            session: {
-              id: "live_test",
-              model: "gpt-live-1.2",
-              instructions: SCREEN_SENTINEL,
-              input: [
-                {
-                  type: "message",
-                  role: "user",
-                  content: [{ type: "input_text", text: SCREEN_SENTINEL }],
-                },
-              ],
-              delegation: { type: "client" },
-              audio: {
-                input: { transcription: { language: SCREEN_SENTINEL } },
-                output: { voice: "marin" },
-              },
-              wake_policy: { type: "speech", vad_threshold: 0.5 },
-              idle_timeout_s: 10,
-              speech_eagerness: "medium",
-            },
-          });
-          yield* nextHeard(heard, 1);
-          yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 3 } });
-          assert.equal(yield* Fiber.join(holding), VOICE_CALL_HELD.ENDED);
-        }).pipe(
-          Effect.provideService(References.MinimumLogLevel, "All"),
-          Effect.provide(Layer.mergeAll(world(session, leases), Logger.layer([recorder]))),
-        );
-
-        expect(logged.find((line) => line.includes("first session.started"))).toContain(
-          "model gpt-live-1.2, delegation client, voice marin, wake_policy speech, vad_threshold 0.5, idle_timeout_s 10, speech_eagerness medium, audio.input [transcription]",
-        );
-        expect(JSON.stringify(logged)).not.toContain(SCREEN_SENTINEL);
-      }),
-  );
-
-  it.effect(
     "with no Vespin voice key set, a lease never attaches on the caller's own key and lets the call go",
     () =>
       Effect.gen(function* () {
