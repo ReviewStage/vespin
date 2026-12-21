@@ -35,6 +35,7 @@ export interface HarnessSpec {
     readonly contextWindow: boolean;
   };
   readonly plan: PlanKind | undefined;
+  readonly messageBytes: number | undefined;
   readonly keyName: string;
   readonly onMac: boolean;
   readonly notices: {
@@ -49,6 +50,10 @@ const EVERY_MODE = [
   AGENT_PERMISSION_MODE.FULL_ACCESS,
 ] as const satisfies readonly AgentPermissionMode[];
 
+const AGY_USER_STEP_TOKENS = 64_000;
+
+const AGY_BYTES_PER_KEPT_TOKEN = 3;
+
 export const HARNESS_SPEC = {
   [RUNNER_HARNESS.CLAUDE_CODE]: {
     name: "Claude Code",
@@ -58,6 +63,7 @@ export const HARNESS_SPEC = {
     goal: GOAL_REACH.SETS,
     runs: { fast: true, ultrafast: false, contextWindow: false },
     plan: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    messageBytes: undefined,
     keyName: "Anthropic API key",
     onMac: true,
     notices: {
@@ -73,6 +79,7 @@ export const HARNESS_SPEC = {
     goal: GOAL_REACH.PAUSES,
     runs: { fast: false, ultrafast: false, contextWindow: false },
     plan: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+    messageBytes: undefined,
     keyName: "OpenAI API key",
     onMac: true,
     notices: {
@@ -88,6 +95,7 @@ export const HARNESS_SPEC = {
     goal: GOAL_REACH.NONE,
     runs: { fast: true, ultrafast: false, contextWindow: true },
     plan: undefined,
+    messageBytes: undefined,
     keyName: "Cursor API key",
     onMac: true,
     notices: {
@@ -103,6 +111,7 @@ export const HARNESS_SPEC = {
     goal: GOAL_REACH.NONE,
     runs: { fast: false, ultrafast: false, contextWindow: false },
     plan: PROVIDER_KEY_KIND.GEMINI_PLAN,
+    messageBytes: AGY_USER_STEP_TOKENS * AGY_BYTES_PER_KEPT_TOKEN,
     keyName: "Gemini API key",
     onMac: true,
     notices: {

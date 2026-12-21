@@ -232,7 +232,7 @@ import { nativeSkillFiles } from "./native-skills.js";
 import { permissionModeOf } from "./permission-mode.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { restartReplayOf, switchReplayOf } from "./replay.js";
-import { fileBlocksBytes, REPLAY_FIT } from "./replay-summary.js";
+import { fileBlocksBytes, REPLAY_FIT, replayWindowTokens } from "./replay-summary.js";
 import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
 import {
   type ApprovalLine,
@@ -1569,7 +1569,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       switchReplayOf(
         agent,
         {
-          windowTokens: contextWindowOf([], agent.model, agent.contextWindow),
+          windowTokens: replayWindowTokens(
+            contextWindowOf([], agent.model, agent.contextWindow),
+            harness.harness,
+          ),
           instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
           besideBytes: beside,
         },
@@ -1581,7 +1584,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       restartReplayOf(
         agent,
         {
-          windowTokens: contextWindowOf([], agent.model, agent.contextWindow),
+          windowTokens: replayWindowTokens(
+            contextWindowOf([], agent.model, agent.contextWindow),
+            harness.harness,
+          ),
           instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
           besideBytes: beside,
         },

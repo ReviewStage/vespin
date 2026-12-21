@@ -1,5 +1,6 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
+import type { Harness } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   newestStepsWithin,
@@ -15,6 +16,7 @@ import {
   base64Bytes,
   isInlinedText,
 } from "@repo/features/agent-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { MODEL_API_PROVIDERS, type ModelApiProvider } from "@repo/features/provider-key-wire";
@@ -100,6 +102,14 @@ export function fromEveEstimate(tokens: number): number {
 export interface MeasuredContext {
   readonly inputTokens: number;
   readonly compacted: boolean;
+}
+
+export function replayWindowTokens(windowTokens: number, harness: Harness | undefined): number {
+  const messageBytes = harness === undefined ? undefined : HARNESS_SPEC[harness].messageBytes;
+
+  return messageBytes === undefined
+    ? windowTokens
+    : Math.min(windowTokens, Math.floor(messageBytes / BYTES_PER_TOKEN));
 }
 
 export function replayBudgetBytes(
