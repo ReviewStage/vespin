@@ -139,6 +139,10 @@ const ASKING_MODE = "default";
 
 const SESSION_NOT_FOUND = -32002;
 
+const JSON_RPC_INTERNAL = -32603;
+
+const STEER_REFUSED = /^Can't add this prompt to session /u;
+
 const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
 
 const COMMAND_KIND = "execute";
@@ -282,19 +286,19 @@ const ConfigOptionSchema = Schema.Struct({
 });
 
 const UsageSchema = Schema.Struct({
-  inputTokens: Schema.optionalKey(Schema.Finite),
-  outputTokens: Schema.optionalKey(Schema.Finite),
-  cachedReadTokens: Schema.optionalKey(Schema.Finite),
-  cachedWriteTokens: Schema.optionalKey(Schema.Finite),
-  thoughtTokens: Schema.optionalKey(Schema.Finite),
-  totalTokens: Schema.optionalKey(Schema.Finite),
+  inputTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  outputTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  cachedReadTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  cachedWriteTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  thoughtTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  totalTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 });
 
 type Usage = typeof UsageSchema.Type;
 
 const PromptResultSchema = Schema.Struct({
   stopReason: Schema.String,
-  usage: Schema.optionalKey(UsageSchema),
+  usage: Schema.optionalKey(Schema.NullOr(UsageSchema)),
 });
 
 const RequestPermissionSchema = Schema.Struct({
@@ -818,7 +822,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
             kind: SIGNAL.PROMPT_ENDED,
             prompt,
             stopReason,
-            usage,
+            usage: usage ?? undefined,
             error: undefined,
             refused: false,
           }),
@@ -829,7 +833,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
         stopReason: undefined,
         usage: undefined,
         error: failure.detail,
-        refused: failure.code !== undefined,
+        refused: failure.code === JSON_RPC_INTERNAL && STEER_REFUSED.test(failure.detail),
       }),
     }),
     Effect.flatMap((signal) => Effect.andThen(context.trace.settled, Queue.offer(signals, signal))),
@@ -1256,7 +1260,7 @@ function usageAdded(before: Usage | undefined, after: Usage | undefined): Usage 
 
   return Object.fromEntries(
     USAGE_FIELDS.flatMap((field) => {
-      const [earlier, later] = [before[field], after[field]];
+      const [earlier, later] = [before[field] ?? undefined, after[field] ?? undefined];
 
       return earlier === undefined && later === undefined
         ? []
