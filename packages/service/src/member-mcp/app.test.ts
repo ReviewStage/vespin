@@ -2183,8 +2183,10 @@ const decodePicturedAnswer = Schema.decodeUnknownSync(
   }),
 );
 
+const SEAT_PLAN_HTML = `<style>\n${"A".repeat(40_001)}`;
+
 it.effect(
-  "reading a task lists its pages with who showed them, and reading an agent or its transcript hands back the pictures it showed as image content, at most the bound, passing over one whose file is gone, unless the read leaves them out",
+  "reading a task lists its pages with who showed them, reading a page takes the offset to read on from, and reading an agent or its transcript hands back the pictures it showed as image content, at most the bound, passing over one whose file is gone, unless the read leaves them out",
   () =>
     Effect.gen(function* () {
       const blobs = memoryBlobStore();
@@ -2209,7 +2211,7 @@ it.effect(
         const page = yield* writePage(
           member.userId,
           { kind: PAGE_OWNER.TASK, taskId: task.id },
-          { title: "Seat plan", html: "<h1>Seats</h1>" },
+          { title: "Seat plan", html: SEAT_PLAN_HTML },
           { kind: PAGE_SHOWER.AGENT, agentId },
         );
 
@@ -2297,6 +2299,13 @@ it.effect(
         });
 
       const task = yield* call(MEMBER_MCP_TOOL.READ_TASK, { taskId: rows.taskId });
+
+      const pageRead = yield* call(MEMBER_MCP_TOOL.READ_PAGE, {
+        pageId: rows.pageId,
+        version: 1,
+        offset: 8,
+      });
+
       const agent = yield* call(MEMBER_MCP_TOOL.READ_AGENT, { agentId: rows.agentId });
 
       const bare = yield* call(MEMBER_MCP_TOOL.READ_AGENT, {
@@ -2318,6 +2327,14 @@ it.effect(
           shownBy: { agentId: rows.agentId },
         },
       ]);
+
+      expect(pageRead.answer.page).toMatchObject({
+        html: "A".repeat(40_000),
+        offset: 8,
+        totalChars: SEAT_PLAN_HTML.length,
+        leftOutChars: 1,
+        nextOffset: 40_008,
+      });
 
       const newest = rows.pictureIds.toReversed().slice(1, 1 + SHOWN_PICTURE_BOUNDS.MAX_PICTURES);
 

@@ -1227,6 +1227,7 @@ const MEMBER_LIST_MACHINES_TOOL = memberMcpTool({
 const ReadPageInputSchema = Schema.Struct({
   pageId: describeWire(wireUuidSchema, "The page's id, as a mention of it or a link to it names."),
   version: READ_PAGE_TOOL.inputSchema.fields.version,
+  offset: READ_PAGE_TOOL.inputSchema.fields.offset,
 });
 
 const MEMBER_READ_PAGE_TOOL = memberMcpTool({
@@ -1236,8 +1237,9 @@ const MEMBER_READ_PAGE_TOOL = memberMcpTool({
     "whichever of the member's workspaces it stands: its " +
     `title, the version read (the one you name, by its number or "${READ_PAGE_VERSION.NEWEST}") ` +
     "and the newest there is, its " +
-    `task, or the agent it stands on where it was shown on none, and its HTML as it stands, cut on a line at ${READ_PAGE_CHARS} characters with ` +
-    "how many were left out.",
+    `task, or the agent it stands on where it was shown on none, and its HTML as it stands, at most ${READ_PAGE_CHARS} characters a read, ` +
+    "cut after a line where one ends within them, with how many were left out. Where nextOffset " +
+    "is not null, call again with the version read and offset: nextOffset for the rest.",
   input: ReadPageInputSchema,
   annotations: READ_ONLY,
   run: (asked) =>

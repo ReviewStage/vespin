@@ -3173,13 +3173,20 @@ test("read_page reads a page a teammate showed on another task of the caller's w
     [read.title, read.version, read.newestVersion, read.task, read.isYourTask],
     ["Seats by month", 2, 2, { id: tasks.billing, name: "Billing" }, false],
   );
-  assert.ok(isWireString(read.html) && read.html.length <= 40_000 && read.html.endsWith("</p>"));
+  assert.ok(isWireString(read.html) && read.html.length <= 40_000 && read.html.endsWith("</p>\n"));
   assert.equal(
     (isWireString(read.html) ? read.html.length : 0) + Number(read.leftOutChars),
     rows.length,
   );
   const first = page(await call(AGENT_TOOL.READ_PAGE, { pageId: shown.id, version: 1 }));
-  assert.deepEqual([first.version, first.html, first.leftOutChars], [1, "<h1>One</h1>", 0]);
+  expect(first).toMatchObject({
+    version: 1,
+    html: "<h1>One</h1>",
+    offset: 0,
+    totalChars: 12,
+    leftOutChars: 0,
+    nextOffset: null,
+  });
 
   const refused = { status: ACTION_RESULT_STATUS.REJECTED, reason: READ_PAGE_REFUSAL.NO_PAGE };
   assert.deepEqual(await call(AGENT_TOOL.READ_PAGE, { pageId: shown.id, version: 3 }), refused);
@@ -3195,6 +3202,89 @@ test("read_page reads a page a teammate showed on another task of the caller's w
 
   assert.deepEqual(await call(AGENT_TOOL.READ_PAGE, { pageId: shown.id, version: 0 }), unreadable);
   assert.deepEqual(await call(AGENT_TOOL.READ_PAGE, { pageId: shown.id }), unreadable);
+
+  for (const offset of [-1, 1.5]) {
+    expect(
+      await call(AGENT_TOOL.READ_PAGE, { pageId: shown.id, version: "newest", offset }),
+    ).toEqual(unreadable);
+  }
+});
+
+test("read_page read on from each nextOffset gives back a long page whole, past a line longer than one read and without halving an emoji, and nothing from its end on", async () => {
+  const { plans: tasks, workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const written = async (html: string) =>
+    Option.getOrThrow(
+      await database.run(
+        writePage(
+          agents.caller.userId,
+          taskPageOwner(tasks.billing),
+          { title: "Seats", html },
+          { kind: PAGE_SHOWER.AGENT, agentId: agents.caller.id },
+        ),
+      ),
+    ).id;
+
+  const readAt = async (pageId: string, offset: number) => {
+    const { page } = await call(AGENT_TOOL.READ_PAGE, { pageId, version: 1, offset });
+    assert.ok(isRecord(page) && isWireString(page.html));
+
+    return { ...page, html: page.html };
+  };
+
+  const chunksOf = async (html: string) => {
+    const pageId = await written(html);
+    const chunks: string[] = [];
+    let offset: number | null = 0;
+
+    while (offset !== null) {
+      const read = await readAt(pageId, offset);
+      const end: number = offset + read.html.length;
+      expect(end).toBeGreaterThan(offset);
+      expect(read).toMatchObject({
+        offset,
+        totalChars: html.length,
+        leftOutChars: html.length - end,
+        nextOffset: end === html.length ? null : end,
+      });
+      chunks.push(read.html);
+      offset = end === html.length ? null : end;
+    }
+
+    expect(chunks.join("")).toBe(html);
+
+    return chunks;
+  };
+
+  const rows = Array.from({ length: 6_000 }, (_, at) => `<p>row ${at}</p>`).join("\n");
+  const rowChunks = await chunksOf(rows);
+  expect(rowChunks.length).toBeGreaterThan(2);
+  expect(rowChunks.slice(0, -1).every((chunk) => chunk.endsWith("</p>\n"))).toBe(true);
+
+  const font = `@font-face{src:url(data:font/woff2;base64,${"QUJD".repeat(25_000)})}`;
+  const fontChunks = await chunksOf(`<style>\n${font}\n</style>\n<h1>Seats</h1>`);
+  expect(fontChunks.slice(0, 3)).toEqual([
+    "<style>\n",
+    font.slice(0, 40_000),
+    font.slice(40_000, 80_000),
+  ]);
+
+  const [beforeEmoji] = await chunksOf(`${"a".repeat(39_999)}🚀${"b".repeat(10)}`);
+  expect(beforeEmoji).toBe("a".repeat(39_999));
+
+  const short = await written("<h1>One</h1>");
+
+  for (const offset of [12, 500]) {
+    expect(await readAt(short, offset)).toMatchObject({
+      html: "",
+      offset,
+      totalChars: 12,
+      leftOutChars: 0,
+      nextOffset: null,
+    });
+  }
 });
 
 test("create_section, update_task's sectionId, and delete_section keep the caller's starter's own sidebar sections of its workspace, as list_tasks then names them and the Mac reads them, once under the call's key, and reach no section or task of another workspace", async () => {

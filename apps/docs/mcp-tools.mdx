@@ -250,12 +250,13 @@ Deletes a sidebar section. Its tasks go back under Tasks.
 
 ### read_page
 
-Reads a page an agent showed on a task: its title, version, and HTML.
+Reads a page an agent showed on a task: its title, version, and HTML, at most 40,000 characters a read. Where `nextOffset` is not null, call again with the version read and `offset` set to `nextOffset` for the rest.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `pageId` | string, required | The page's id, as a mention of it or a link to it names. (1 to 36 characters) |
 | `version` | integer or `newest`, required | The version to read: its number, as show_page's answer or a mention of the page names it, or "newest" for the newest there is. (a number at least 1) |
+| `offset` | integer | How many of the HTML's characters to pass over: the nextOffset an earlier read of the same version answered, to read on from there; leave it out for the start. (at least 0) |
 
 ## Agents
 

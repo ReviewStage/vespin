@@ -123,6 +123,7 @@ import {
   type UsageLimitNotice,
   UsageLimitNoticeSchema,
 } from "@repo/wire/ui-messages";
+import { wellFormedSoFar } from "@repo/wire/well-formed";
 import { isTextUIPart } from "ai";
 import { Clock, Data, Effect, Option, Predicate, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -348,7 +349,7 @@ export const STOP_AGENT_REFUSAL = {
 export const READ_PAGE_CHARS = 40_000;
 
 export const READ_PAGE_REFUSAL = {
-  UNREADABLE: `Not read: name the page by its id in pageId, and the version to read in version: a whole number from 1, or "${READ_PAGE_VERSION.NEWEST}" for the newest.`,
+  UNREADABLE: `Not read: name the page by its id in pageId, and the version to read in version: a whole number from 1, or "${READ_PAGE_VERSION.NEWEST}" for the newest; offset, where given, is a whole number from 0.`,
   NO_PAGE: "Not read: no page of your workspace has that id, or that page has no such version.",
 } as const;
 
@@ -1116,6 +1117,13 @@ const READ_PAGE_INPUT = Schema.Struct({
     ]),
     `The version to read: its number, as ${AGENT_TOOL.SHOW_PAGE}'s answer or a mention of the page names it, or "${READ_PAGE_VERSION.NEWEST}" for the newest there is.`,
   ),
+  offset: Schema.optionalKey(
+    describeWire(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      "How many of the HTML's characters to pass over: the nextOffset an earlier read of the same " +
+        "version answered, to read on from there; leave it out for the start.",
+    ),
+  ),
 });
 
 const readPageAsked = Schema.decodeUnknownResult(READ_PAGE_INPUT);
@@ -1125,8 +1133,10 @@ export const READ_PAGE_TOOL = {
   description:
     "Read a page an agent showed in your workspace, by its id and the version you name, its " +
     `number or "${READ_PAGE_VERSION.NEWEST}": its title, the version read and the ` +
-    "newest there is, its task, and its HTML, cut on a line at " +
-    `${READ_PAGE_CHARS} characters. Read a page the developer pointed you at, or one another agent ` +
+    "newest there is, its task, and its HTML, at most " +
+    `${READ_PAGE_CHARS} characters a read, cut after a line where one ends within them. Where ` +
+    "nextOffset is not null, more is left: call again with the version read and offset: nextOffset " +
+    "for the rest. Read a page the developer pointed you at, or one another agent " +
     "showed, before you build on it or revise it; revise a page of your own task by showing it " +
     `again with ${AGENT_TOOL.SHOW_PAGE} and its id.`,
   inputSchema: READ_PAGE_INPUT,
@@ -3659,7 +3669,10 @@ export function runListMemberModels(
 
 interface PageCut {
   readonly html: string;
+  readonly offset: number;
+  readonly totalChars: number;
   readonly leftOutChars: number;
+  readonly nextOffset: number | null;
 }
 
 export interface TextCut {
@@ -3675,10 +3688,19 @@ export function cutOnLine(text: string, maximumChars: number): TextCut {
   return { text: kept, leftOutChars: text.length - kept.length };
 }
 
-function pageCut(html: string): PageCut {
-  const cut = cutOnLine(html, READ_PAGE_CHARS);
+function pageCut(html: string, offset: number): PageCut {
+  const totalChars = html.length;
 
-  return { html: cut.text, leftOutChars: cut.leftOutChars };
+  if (totalChars - offset <= READ_PAGE_CHARS) {
+    return { html: html.slice(offset), offset, totalChars, leftOutChars: 0, nextOffset: null };
+  }
+
+  const window = html.slice(offset, offset + READ_PAGE_CHARS);
+  const lineEnd = window.lastIndexOf("\n");
+  const chunk = lineEnd === -1 ? wellFormedSoFar(window) : window.slice(0, lineEnd + 1);
+  const nextOffset = offset + chunk.length;
+
+  return { html: chunk, offset, totalChars, leftOutChars: totalChars - nextOffset, nextOffset };
 }
 
 type PageStanding =
@@ -3734,7 +3756,7 @@ export function runReadPage(
       }
 
       const userId = callerUserId(caller);
-      const { pageId, version } = asked.success;
+      const { pageId, version, offset = 0 } = asked.success;
 
       const found = yield* readPageById(
         userId,
@@ -3755,7 +3777,6 @@ export function runReadPage(
             : yield* agentPageStandingOf(caller, home.agentId);
 
       if (Option.isNone(standing)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
-      const cut = pageCut(page.html);
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -3765,8 +3786,7 @@ export function runReadPage(
           version: page.version,
           newestVersion,
           ...standing.value,
-          html: cut.html,
-          leftOutChars: cut.leftOutChars,
+          ...pageCut(page.html, offset),
         },
       };
     }),
