@@ -155,6 +155,7 @@ export const RUN_PROFILE = {
   AGENT_CHAPTERS: "agent-chapters",
   AGENT_FILE: "agent-file",
   AGENT_PAGE: "agent-page",
+  AGENT_BROWSER: "agent-browser",
   SETTINGS_ACCOUNT: "settings-account",
   SETTINGS_PREFERENCES: "settings-preferences",
   SETTINGS_GIT: "settings-git",

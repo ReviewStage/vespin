@@ -338,10 +338,16 @@ export type SidePanelState = typeof sidePanelStateSchema.Type;
 type SessionSidePanel = typeof sessionSidePanelSchema.Type;
 
 export interface StagedSidePanel extends Omit<SidePanelState, "tab"> {
-  readonly tab?: SidePanelState["tab"] | FileStripTab | PageStripTab | TerminalStripTab;
+  readonly tab?:
+    | SidePanelState["tab"]
+    | FileStripTab
+    | PageStripTab
+    | TerminalStripTab
+    | CloudBrowserStripTab;
   readonly files?: readonly OpenFile[];
   readonly pages?: readonly OpenPage[];
   readonly terminals?: readonly TerminalStripTab[];
+  readonly openedCloudBrowsers?: readonly string[];
   readonly pullRequestViews?: ByPullRequest<PullRequestView>;
 }
 
@@ -1432,13 +1438,14 @@ function settled(state: SessionSidePanel): HeldState {
 
 function stagesOpened(
   tab: NonNullable<StagedSidePanel["tab"]>,
-): tab is FileStripTab | PageStripTab | TerminalStripTab {
+): tab is FileStripTab | PageStripTab | TerminalStripTab | CloudBrowserStripTab {
   if (Predicate.isString(tab)) return false;
 
   switch (tab.kind) {
     case STRIP_TAB_KIND.FILE:
     case STRIP_TAB_KIND.PAGE:
     case STRIP_TAB_KIND.TERMINAL:
+    case STRIP_TAB_KIND.CLOUD_BROWSER:
       return true;
     case STRIP_TAB_KIND.CHANGES:
       return false;
