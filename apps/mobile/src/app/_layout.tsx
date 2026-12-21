@@ -30,7 +30,7 @@ import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
 import { AgentListProvider } from "../screens/dms-screens.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
 import {
   keepSplitHost,
@@ -86,16 +86,22 @@ function CoveredBySheets({ children }: { readonly children: ReactNode }) {
 }
 
 function AppFrame() {
+  return (
+    <ThreadPanelProvider>
+      <AppLayout />
+    </ThreadPanelProvider>
+  );
+}
+
+function AppLayout() {
   const placesStand = usePlacesStanding();
 
-  if (!APP_SIDEBAR) return <Slot />;
+  if (!useAppSidebar()) return <Slot />;
 
   return (
     <SectionIconAsking>
       <PlacesHeldProvider>
-        <ThreadPanelProvider>
-          <AppSplitView placesStand={placesStand} />
-        </ThreadPanelProvider>
+        <AppSplitView placesStand={placesStand} />
       </PlacesHeldProvider>
     </SectionIconAsking>
   );

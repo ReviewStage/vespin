@@ -92,7 +92,7 @@ import { useLater } from "../later/use-later.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
 import { usePushStood } from "../push-stood.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { appSidebarNow } from "../sidebar-shown.js";
 import { SPLIT_TAB } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
@@ -766,7 +766,7 @@ export function CatchUpScreen() {
                 if (router.canGoBack()) router.back();
 
                 if (agentId === undefined)
-                  router.navigate(APP_SIDEBAR ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
+                  router.navigate(appSidebarNow() ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
               },
               primary: true,
             },

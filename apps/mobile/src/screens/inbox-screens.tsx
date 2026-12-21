@@ -209,7 +209,7 @@ import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pic
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { STAYS_PAGE } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackColumnBar } from "../stack-column-bar.js";
@@ -1009,6 +1009,7 @@ function ThreadDetail({
 }) {
   const colors = useColors();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const appSidebar = useAppSidebar();
   useReplyDrawnCount(listed.item.thread);
   useInboxItemSeen(listed);
   useScreenActivity((all) => threadActivity(listed, all));
@@ -1155,8 +1156,8 @@ function ThreadDetail({
         ? {}
         : {
             pathInHead: true,
-            acts: APP_SIDEBAR ? [] : acts,
-            menu: APP_SIDEBAR ? undefined : menuWithout(menu, acts),
+            acts: appSidebar ? [] : acts,
+            menu: appSidebar ? undefined : menuWithout(menu, acts),
             foot: composes ? (
               <ThreadComposer
                 item={item}
@@ -1176,7 +1177,7 @@ function ThreadDetail({
   if (!inStack) {
     return withPictures(
       <>
-        {APP_SIDEBAR ? <StackColumnBar bar={{ acts, menu: menuWithout(menu, acts) }} /> : null}
+        {appSidebar ? <StackColumnBar bar={{ acts, menu: menuWithout(menu, acts) }} /> : null}
         {page}
         {later.sheet}
         {reacting.sheet}
@@ -1184,7 +1185,7 @@ function ThreadDetail({
     );
   }
 
-  const pathInBar = APP_SIDEBAR && regular;
+  const pathInBar = appSidebar && regular;
 
   return withPictures(
     <>

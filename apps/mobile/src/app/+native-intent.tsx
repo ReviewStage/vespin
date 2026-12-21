@@ -18,7 +18,7 @@ import { launchHoldsTasksRead } from "../host/launch-arguments.js";
 import { handHostConnect } from "../host-connect-link.js";
 import { heldMessageRoute } from "../inbox/use-held-route.js";
 import { ON_TAB_ANCHORED } from "../open-link.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { appSidebarNow } from "../sidebar-shown.js";
 
 const HOME = "/";
 
@@ -37,7 +37,7 @@ function onOwnTab(path: string, initial: boolean): string | null {
 
   const onTab = grouped
     ? route
-    : APP_SIDEBAR
+    : appSidebarNow()
       ? iosRouteOnTab(route, undefined)
       : `/(${IOS_TAB.AGENTS})${route}`;
 

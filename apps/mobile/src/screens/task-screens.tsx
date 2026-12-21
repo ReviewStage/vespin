@@ -282,7 +282,7 @@ import { usePushStarted, usePushStood } from "../push-stood.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
 import { SPLIT_TAB, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -379,9 +379,7 @@ import { tasksViewMenu } from "./tasks-view-menu.js";
 const TASKS_TITLE = IOS_PLACE_WORDS.TASKS;
 
 function useHomeStands(): boolean {
-  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
-
-  return compact && !APP_SIDEBAR;
+  return useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
 }
 
 const READING_TASKS = loadingWords(TERM.TASK.many);
@@ -1588,6 +1586,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const homeStands = useHomeStands();
+  const appSidebar = useAppSidebar();
   const managers = useWorkspaceManagers(homeStands ? listing.workspace?.id : undefined);
   const home = useHomeGroups(tree, managers);
   const { chief, none: noChief } = useWorkspaceChief();
@@ -1642,7 +1641,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   const unread = notRead(shows, onRefresh);
 
-  if (unread !== undefined && APP_SIDEBAR) return unread;
+  if (unread !== undefined && appSidebar) return unread;
 
   const none = shows === LIST_SHOWS.EMPTY;
 
@@ -3761,7 +3760,8 @@ function TasksStackList({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const pushed = useOwnTab() !== IOS_TAB.TASKS;
-  const ownBar = !pushed && !APP_SIDEBAR;
+  const appSidebar = useAppSidebar();
+  const ownBar = !pushed && !appSidebar;
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const pageLead = useDetailColumnBar(undefined).lead ?? [];
@@ -3784,7 +3784,7 @@ function TasksStackList({
         />
       </Stack.Screen>
       {ownBar ? <SettingsBarButton switcher={switcher} /> : null}
-      {APP_SIDEBAR && !pushed ? <StackBarLead lead={pageLead} /> : null}
+      {appSidebar && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
         {pushed ? null : railSwitcher}
         {stackBarMenu(viewMenu)}
@@ -3960,7 +3960,8 @@ function TasksSplitScreen({
 
 export function TasksListScreen() {
   const sizeClass = useWindowSizeClass();
-  const { selected, select } = useSplitSelection(SPLIT_TAB.TASKS, APP_SIDEBAR);
+  const appSidebar = useAppSidebar();
+  const { selected, select } = useSplitSelection(SPLIT_TAB.TASKS, appSidebar);
   const [search, setSearch] = useState("");
   const screen = useTasksScreen({ search, setSearch });
   const hold = useTreeHold();
@@ -3968,7 +3969,7 @@ export function TasksListScreen() {
   return (
     <FaceAsking>
       <SectionIconAsking>
-        {sizeClass === WINDOW_SIZE_CLASS.REGULAR && !APP_SIDEBAR ? (
+        {sizeClass === WINDOW_SIZE_CLASS.REGULAR && !appSidebar ? (
           <TasksSplitScreen selected={selected} select={select} screen={screen} hold={hold} />
         ) : (
           <TasksStackList screen={screen} hold={hold} />

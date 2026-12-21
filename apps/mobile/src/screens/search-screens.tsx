@@ -124,7 +124,7 @@ import {
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
 import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { OwnTabContext, tabGroupOf, useOnTab, useOwnTab } from "../tab-route.js";
 import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
@@ -348,6 +348,7 @@ function useGoTo(leave: (() => void) | undefined) {
   const router = useRouter();
   const onTab = useOnTab();
   const openSettings = useOpenSettings();
+  const appSidebar = useAppSidebar();
 
   const go = (place: GoTo) => {
     lowerKeyboard();
@@ -356,7 +357,7 @@ function useGoTo(leave: (() => void) | undefined) {
       case GO_TO.AUTOMATIONS:
         leave?.();
         router.navigate(
-          APP_SIDEBAR ? iosRouteOnTab(AUTOMATIONS_ROUTE, undefined) : onTab(AUTOMATIONS_ROUTE),
+          appSidebar ? iosRouteOnTab(AUTOMATIONS_ROUTE, undefined) : onTab(AUTOMATIONS_ROUTE),
         );
 
         return;
@@ -1045,12 +1046,13 @@ function SearchStackScreen(words: SearchWords) {
   const begun = useSearchTabBegun(pushed);
   const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
+  const appSidebar = useAppSidebar();
 
   useEffect(() => {
-    if (APP_SIDEBAR || !focused || !stood || opened.current) return;
+    if (appSidebar || !focused || !stood || opened.current) return;
     opened.current = true;
     field.focusOnce();
-  }, [field, focused, stood]);
+  }, [appSidebar, field, focused, stood]);
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
     [SEARCH_FOCUS_PARAM]?: string;

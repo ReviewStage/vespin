@@ -19,6 +19,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -26,7 +27,7 @@ import {
 import { Dimensions, useWindowDimensions } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ManagerThread } from "./screens/manager-thread-screens.js";
-import { APP_SIDEBAR } from "./sidebar-shown.js";
+import { useAppSidebar } from "./sidebar-shown.js";
 import { OwnTabContext, tabGroupOf, useOnOwnTab, useOwnTab } from "./tab-route.js";
 
 const THREAD_ROUTE = "/agents/[id]/thread/[root]";
@@ -118,6 +119,12 @@ export function ThreadPanelProvider({ children }: { readonly children: ReactNode
     move({ upright });
   }, [move, upright]);
 
+  const appSidebar = useAppSidebar();
+
+  useLayoutEffect(() => {
+    move({ collapsed: !appSidebar });
+  }, [move, appSidebar]);
+
   const panel = useMemo(() => ({ open: state.open, show, close }), [state.open, show, close]);
 
   const inspector = useMemo(
@@ -169,10 +176,11 @@ export function useOpenChatThread(agentId: string): (root: string) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const tab = useOwnTab();
+  const appSidebar = useAppSidebar();
 
   return useCallback(
     (root: string) => {
-      if (APP_SIDEBAR && panel !== undefined) {
+      if (appSidebar && panel !== undefined) {
         panel.show({ agentId, root, tab });
 
         return;
@@ -180,7 +188,7 @@ export function useOpenChatThread(agentId: string): (root: string) => void {
 
       router.push({ pathname: onOwnTab(THREAD_ROUTE), params: { id: agentId, root } });
     },
-    [panel, router, onOwnTab, tab, agentId],
+    [appSidebar, panel, router, onOwnTab, tab, agentId],
   );
 }
 
