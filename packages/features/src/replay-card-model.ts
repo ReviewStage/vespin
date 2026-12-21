@@ -90,6 +90,8 @@ export type StepView =
       readonly agent: CalledAgent | undefined;
     };
 
+type CallStepView = Extract<StepView, { readonly kind: typeof STEP_VIEW.CALL }>;
+
 const MAX_CHAIN = 32;
 
 export const REPLAY_PAGE = 20;
@@ -418,7 +420,7 @@ function toolView(
   step: ReplayStep & { readonly state: ReplayToolState; readonly input: string },
   tool: string,
   todos: Todos | undefined,
-): StepView {
+): CallStepView {
   const read = markedCall(step);
   const call = stepCall(step, tool);
 
@@ -469,10 +471,11 @@ function callView(step: ReplayStep, todos: Todos | undefined): StepView {
   const { state, input, tool } = step;
   const marked = state !== undefined && input !== undefined ? { ...step, state, input } : undefined;
 
-  const structured = todos !== undefined || step.inputForm !== REPLAY_VALUE_FORM.TEXT;
+  const drawn =
+    marked === undefined || tool === undefined ? undefined : toolView(marked, tool, todos);
 
-  if (marked !== undefined && tool !== undefined && structured) {
-    return toolView(marked, tool, todos);
+  if (drawn !== undefined && (todos !== undefined || step.inputForm !== REPLAY_VALUE_FORM.TEXT)) {
+    return drawn;
   }
 
   const read = marked === undefined ? spelledCall(step) : markedCall(marked);
@@ -490,6 +493,8 @@ function callView(step: ReplayStep, todos: Todos | undefined): StepView {
           running ? -RUNNING_MARK.length : undefined,
         );
 
+  const said = read.output === undefined ? undefined : { kind: TOOL_BLOCK.TEXT, text: read.output };
+
   return {
     kind: STEP_VIEW.CALL,
     state: read.state,
@@ -497,7 +502,7 @@ function callView(step: ReplayStep, todos: Todos | undefined): StepView {
       kind: VERB_KIND.get(verb) ?? CALL_KIND.OTHER,
       subject: subject === "" ? step.summary : subject,
       input: { kind: TOOL_BLOCK.TEXT, text: read.input },
-      output: read.output === undefined ? undefined : { kind: TOOL_BLOCK.TEXT, text: read.output },
+      output: drawn === undefined ? said : drawn.view.output,
     },
     errorText: read.errorText,
     agent: undefined,
