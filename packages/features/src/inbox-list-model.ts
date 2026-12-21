@@ -1102,9 +1102,10 @@ export function agentThreadsLine(
   readerId: string | undefined,
   now: number,
 ): AgentThreadsLine | undefined {
-  const posted = (read.posted ?? read.attending).filter(postedBy(agentId));
+  const posts = postedBy(agentId);
 
-  const waiting = posted
+  const waiting = read.attending
+    .filter(posts)
     .filter((item) => waitsOnReaderNow(item, readerId, now))
     .toSorted((a, b) => a.postedAt - b.postedAt);
 
@@ -1114,9 +1115,10 @@ export function agentThreadsLine(
     return { words: AGENT_THREADS_WAITING_WORDS, waiting: waiting.length, opens: oldest };
   }
 
+  const posted = read.posted?.filter(posts) ?? [];
   const latest = posted.toSorted((a, b) => b.updatedAt - a.updatedAt)[0];
 
-  return latest === undefined || read.posted === undefined
+  return latest === undefined
     ? undefined
     : { words: threadsWords(posted.length), waiting: 0, opens: latest };
 }
