@@ -10,7 +10,6 @@ import { ROW_INSET } from "./tokens/space.js";
 const MODIFIER = {
   CELL_FOCUS_RING_OFF: "vespinCellFocusRingOff",
   PROMINENT_INK: "vespinProminentInk",
-  FILL_OFF_PROMINENCE: "vespinFillOffProminence",
   COLUMN_SUBTITLE: "vespinColumnSubtitle",
   STACK_SUBTITLE: "vespinStackSubtitle",
   STACK_SCROLL_EDGE: "vespinStackScrollEdge",
@@ -99,10 +98,6 @@ export function prominentInk(
   { tint = false }: { readonly tint?: boolean } = {},
 ): ModifierConfig {
   return createModifier(MODIFIER.PROMINENT_INK, { ...own, tint });
-}
-
-export function fillOffProminence(color: string): ModifierConfig {
-  return createModifier(MODIFIER.FILL_OFF_PROMINENCE, { color });
 }
 
 export function barSubtitle(
