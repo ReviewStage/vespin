@@ -175,11 +175,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
             ],
             finding:
               "212 commits since v0.63.0. The headline is message search: Search and ⌘K now find messages. I grouped the rest under Improvements and Fixes and left Experimental features out.",
-            test: [
-              "pnpm check:affected",
-              "Run the checks for what changed",
-              "✓ 41 checks passed (3 cached)",
-            ],
+            test: ["./scripts/check.sh", "Run every check", "✓ 41 checks passed (3 cached)"],
             wrapUp:
               "Opened #15196 with CHANGELOG.md and the version bumps. Waiting on CI, then on Dean's OK to tag.",
           },

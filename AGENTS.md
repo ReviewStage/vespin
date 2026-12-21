@@ -8,7 +8,6 @@ working through a task with coding agents.
 | Command | What it does |
 | --- | --- |
 | `./scripts/bootstrap.sh` | Install pinned workspace dependencies |
-| `pnpm check:affected` | Portable checks for what changed since `origin/main`, cached; optional, CI runs every check |
 | `./scripts/check.sh` | Every portable check: for a release, a broad refactor, or on request |
 | `./scripts/run.sh` | Run the desktop app against live sessions (`--fixture smoke`, `--keep-running`, `--instance <name>`, `--preview`) |
 | `pnpm see <profile>` | Drive the web fixture in a sandbox or Mac (`--list`, `--stage`, `--step`, `--video`) and write PNG, a11y, and console output under `artifacts/see/` |
@@ -23,6 +22,9 @@ nightly on `main`; a PR's iOS flows run on the Mac mini, and nothing tests the
 desktop app on a Mac. No push builds a Vercel
 Preview (`vercel deploy`). Releases are dated in America/New_York
 (`.github/RELEASE.md`).
+
+Locally, run `pnpm exec vitest run <path>` on the tests you touched and lint
+and typecheck the packages you changed; CI runs every other check in parallel.
 
 ## Layout
 

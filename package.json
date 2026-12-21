@@ -16,7 +16,6 @@
     "assets:upload": "tsx scripts/upload-public-asset.ts",
     "build": "pnpm --recursive --if-present run build",
     "check": "node scripts/check.mjs",
-    "check:affected": "./scripts/check.sh --affected",
     "db:generate": "pnpm --filter @repo/database db:generate",
     "format": "biome format --write .",
     "knip": "node scripts/knip.mjs",
