@@ -485,7 +485,9 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       }
 
       if (kind === PROVIDER_KEY_KIND.GEMINI_PLAN) {
-        yield* hostedStoreOrUnavailable(geminiPlanLoginsDropped(userId, subscriptionId));
+        yield* hostedStoreOrUnavailable(
+          geminiPlanLoginsDropped(userId, workspaceId, subscriptionId),
+        );
       }
 
       yield* hostedStoreOrUnavailable(
@@ -555,6 +557,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       yield* hostedStoreOrUnavailable(
         setSubscriptionLabel(
           reader.userId,
+          reader.workspaceId,
           input.provider,
           input.kind,
           input.subscriptionId,
@@ -568,7 +571,12 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
     setSubscriptionStopAt: keyed.setSubscriptionStopAt.effect(function* ({ context, input }) {
       const reader = yield* readerOf(context, input.workspaceId);
       yield* hostedStoreOrUnavailable(
-        setSubscriptionStopAt(context.userId, input.subscriptionId, input.stopAtPercent),
+        setSubscriptionStopAt(
+          reader.userId,
+          reader.workspaceId,
+          input.subscriptionId,
+          input.stopAtPercent,
+        ),
       );
 
       return yield* keysAnswer(reader);

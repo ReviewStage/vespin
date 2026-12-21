@@ -76,6 +76,7 @@ import {
 import {
   beginGeminiPlanLogin,
   dropGeminiPlanLogin,
+  dropGeminiPlanLogins,
   recordGeminiPlanLoginCodeSent,
   recordGeminiPlanLoginCommand,
   settleGeminiPlanLogin,
@@ -121,6 +122,8 @@ import {
   setPlanStatus,
   setProviderKeyFastAccess,
   setProviderKeyForAgents,
+  setSubscriptionLabel,
+  setSubscriptionStopAt,
   withProviderKeyLocked,
 } from "../provider-key-store.js";
 import {
@@ -518,13 +521,13 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     );
 
     it.effect(
-      "a member's keys in one workspace are neither read nor removed from another workspace they belong to",
+      "a member's keys in one workspace are neither read, changed, nor removed from another workspace they belong to",
       () =>
         Effect.gen(function* () {
           const { owner, ownerWorkspace } = yield* openKeyAccounts;
           const elsewhere = yield* openWorkspace(owner);
           const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
-          const { API_KEY } = PROVIDER_KEY_KIND;
+          const { API_KEY, CLAUDE_SETUP_TOKEN } = PROVIDER_KEY_KIND;
           const { UNVERIFIED } = PROVIDER_KEY_STATUS;
           yield* saveProviderKey(
             owner,
@@ -537,6 +540,26 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             new Date(1),
           );
 
+          const plan = yield* saveProviderKey(
+            owner,
+            ownerWorkspace,
+            ANTHROPIC,
+            CLAUDE_SETUP_TOKEN,
+            sealed("plan"),
+            "…p",
+            null,
+            new Date(2),
+          );
+
+          yield* setSubscriptionLabel(owner, elsewhere, ANTHROPIC, CLAUDE_SETUP_TOKEN, plan, "x");
+          assert.equal(yield* setSubscriptionStopAt(owner, elsewhere, plan, 50), false);
+          assert.deepEqual(
+            (yield* listProviderKeyRows(owner, ownerWorkspace, CLAUDE_SETUP_TOKEN)).map((row) => [
+              row.label,
+              row.stopAtPercent,
+            ]),
+            [[null, null]],
+          );
           assert.deepEqual(yield* listAccountProviderKeyRows(owner, elsewhere), []);
           yield* removeProviderKey(owner, elsewhere, ANTHROPIC, API_KEY);
           assert.equal(
@@ -545,6 +568,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           );
           assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner, ownerWorkspace)), [
             [ANTHROPIC, API_KEY, "here", UNVERIFIED],
+            [ANTHROPIC, CLAUDE_SETUP_TOKEN, "plan", UNVERIFIED],
           ]);
         }),
     );
@@ -908,6 +932,37 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       withGeminiPlanLoginLocked({ userId, loginId }, (row) =>
         Effect.succeed(Option.getOrUndefined(row)),
       );
+
+    it.effect(
+      "a login started or dropped in one workspace leaves the member's pending login in another",
+      () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount;
+          const [here, elsewhere] = [yield* openWorkspace(owner), yield* openWorkspace(owner)];
+          const loginId = randomUUID();
+          yield* beginGeminiPlanLogin(
+            { userId: owner, loginId },
+            here,
+            "sandbox-here",
+            {},
+            LAPSES,
+            AT,
+          );
+
+          const dropped = yield* beginGeminiPlanLogin(
+            { userId: owner, loginId: randomUUID() },
+            elsewhere,
+            "sandbox-elsewhere",
+            {},
+            LAPSES,
+            AT,
+          );
+
+          assert.deepEqual(dropped, []);
+          assert.deepEqual(yield* dropGeminiPlanLogins(owner, elsewhere), ["sandbox-elsewhere"]);
+          assert.equal((yield* readLogin(owner, loginId))?.sandboxName, "sandbox-here");
+        }),
+    );
 
     it.effect("one account neither reads, moves, nor drops another's login", () =>
       Effect.gen(function* () {

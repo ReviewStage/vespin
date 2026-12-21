@@ -1,5 +1,9 @@
 import { it } from "@effect/vitest";
-import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import {
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+} from "@repo/features/provider-key-wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -138,6 +142,21 @@ it.layer(getTestDB())("a member's home workspace", (it) => {
         expect(yield* subscriptionOf(onKeyElsewhere)).toBe(copies[0]?.id);
         expect(yield* subscriptionOf(onPlanElsewhere)).toBeNull();
         expect(yield* subscriptionOf(onPlanHome)).toBe(plan);
+      }),
+  );
+  it.effect(
+    "a key inserted without a workspace, as the deployment before this one writes, lands in the member's home",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient;
+        const userId = yield* openAccount;
+        const home = yield* openWorkspace(userId);
+        const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
+        const { API_KEY } = PROVIDER_KEY_KIND;
+        yield* client`insert into account_provider_key (user_id, provider, kind, key_version, sealed_data_key, sealed_key, hint, status, status_at, created_at) values (${userId}, ${ANTHROPIC}, ${API_KEY}, 1, 'wrap', 'legacy', '…l', ${PROVIDER_KEY_STATUS.UNVERIFIED}, now(), now())`;
+
+        const rows = yield* listProviderKeyRows(userId, home, API_KEY);
+        expect(rows.map((row) => row.sealedKey)).toEqual(["legacy"]);
       }),
   );
 });

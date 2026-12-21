@@ -571,16 +571,24 @@ const updateForAgents = SqlSchema.findAll({
 });
 
 const updateLabel = SqlSchema.void({
-  Request: Schema.Struct({ ...PlanTargetSchema.fields, label: Schema.NullOr(Schema.String) }),
+  Request: Schema.Struct({
+    ...PlanTargetSchema.fields,
+    workspaceId: Schema.String,
+    label: Schema.NullOr(Schema.String),
+  }),
   execute: (write) =>
     Database.use((db) =>
-      db.update(accountProviderKey).set({ label: write.label }).where(planRow(write)),
+      db
+        .update(accountProviderKey)
+        .set({ label: write.label })
+        .where(and(planRow(write), eq(accountProviderKey.organizationId, write.workspaceId))),
     ),
 });
 
 const updateStopAt = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
+    workspaceId: Schema.String,
     subscriptionId: Schema.String,
     stopAtPercent: Schema.NullOr(Schema.Int),
   }),
@@ -593,6 +601,7 @@ const updateStopAt = SqlSchema.findAll({
         .where(
           and(
             eq(accountProviderKey.userId, write.userId),
+            eq(accountProviderKey.organizationId, write.workspaceId),
             eq(accountProviderKey.id, write.subscriptionId),
             inArray(accountProviderKey.kind, PLAN_USAGE_READ_KINDS),
           ),
@@ -813,21 +822,23 @@ export function setProviderKeyForAgents(
 
 export function setSubscriptionLabel(
   userId: string,
+  workspaceId: string,
   provider: ProviderKeyProvider,
   kind: ProviderKeyKind,
   subscriptionId: string,
   label: string | null,
 ): TaskStoreEffect<void> {
-  return updateLabel({ userId, provider, kind, subscriptionId, label });
+  return updateLabel({ userId, workspaceId, provider, kind, subscriptionId, label });
 }
 
 export function setSubscriptionStopAt(
   userId: string,
+  workspaceId: string,
   subscriptionId: string,
   stopAtPercent: number | null,
 ): TaskStoreEffect<boolean> {
   return Effect.map(
-    updateStopAt({ userId, subscriptionId, stopAtPercent }),
+    updateStopAt({ userId, workspaceId, subscriptionId, stopAtPercent }),
     (rows) => rows.length > 0,
   );
 }
