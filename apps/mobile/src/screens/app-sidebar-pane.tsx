@@ -41,7 +41,6 @@ import { AgentListSections } from "./dms-screens.js";
 
 const SIDEBAR_PLACE = {
   CALL: "place-call",
-  INBOX: "place-inbox",
   MORE: "place-more",
   CATCH_UP: "place-catch-up",
   DRAFTS: "place-drafts",
@@ -69,7 +68,6 @@ const PLACE_ROUTES: ReadonlyMap<string, { readonly tab: IosTab; readonly route: 
 ]);
 
 const HOME_PLACE_ROUTES: ReadonlyMap<string, string> = new Map([
-  [SIDEBAR_PLACE.INBOX, IOS_INBOX_ROUTE],
   [SIDEBAR_PLACE.CATCH_UP, IOS_CATCH_UP_ROUTE],
   [SIDEBAR_PLACE.DRAFTS, IOS_DRAFTS_ROUTE],
 ]);
@@ -81,12 +79,11 @@ const ROUTE_HOME_PLACE: ReadonlyMap<string, string> = new Map(
 function homePlaceOf(pathname: string): string | undefined {
   return (
     ROUTE_HOME_PLACE.get(pathname) ??
-    (pathname.startsWith(`${IOS_INBOX_ROUTE}/`) ? SIDEBAR_PLACE.INBOX : undefined)
+    (pathname.startsWith(`${IOS_INBOX_ROUTE}/`) ? SIDEBAR_PLACE.CATCH_UP : undefined)
   );
 }
 
 const MORE_PLACES: ReadonlySet<string> = new Set([
-  SIDEBAR_PLACE.CATCH_UP,
   SIDEBAR_PLACE.DRAFTS,
   SIDEBAR_PLACE.TASKS,
   SIDEBAR_PLACE.AUTOMATIONS,
@@ -230,7 +227,12 @@ export function AppSidebarPane() {
                 label={`${IOS_PLACE_WORDS.CALL} · ${call.card.agentName}`}
               />
             )}
-            <PlaceRow id={SIDEBAR_PLACE.INBOX} symbol={GLYPH.INBOX} label={IOS_PLACE_WORDS.INBOX} />
+            <PlaceRow
+              id={SIDEBAR_PLACE.CATCH_UP}
+              symbol={GLYPH.CATCH_UP}
+              label={CATCH_UP_WORDS.TITLE}
+              count={catchUp}
+            />
             <PlaceRow
               id={SIDEBAR_PLACE.SEARCH}
               symbol={GLYPH.SEARCH}
@@ -244,12 +246,6 @@ export function AppSidebarPane() {
             />
             {moreOpen ? (
               <>
-                <PlaceRow
-                  id={SIDEBAR_PLACE.CATCH_UP}
-                  symbol={GLYPH.CATCH_UP}
-                  label={CATCH_UP_WORDS.TITLE}
-                  count={catchUp}
-                />
                 <PlaceRow
                   id={SIDEBAR_PLACE.DRAFTS}
                   symbol={GLYPH.DRAFTS_AND_SENT}

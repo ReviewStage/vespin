@@ -77,7 +77,6 @@ import {
   listedChatRoot,
   managerThreadHref,
 } from "@repo/features/ios-chat-ask-route";
-import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import type { LaterThread } from "@repo/features/later-model";
 import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
@@ -1509,7 +1508,15 @@ function useInboxHeld(agent?: string): InboxHeld {
   return { agent, remind, later };
 }
 
-function FeedStack({ held, bar }: { readonly held: InboxHeld; readonly bar: ReactNode }) {
+function AgentFeedStack({
+  held,
+  agentId,
+  views,
+}: {
+  readonly held: InboxHeld;
+  readonly agentId: string;
+  readonly views?: ManagerViews | undefined;
+}) {
   const screen = useInboxFeedScreen(held);
   const open = useFeedPush(screen, STAYS_PAGE.PAGE);
 
@@ -1517,7 +1524,7 @@ function FeedStack({ held, bar }: { readonly held: InboxHeld; readonly bar: Reac
 
   return (
     <>
-      {bar}
+      <AgentFeedBar agentId={agentId} views={views} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
@@ -1568,24 +1575,7 @@ export function AgentInboxList({
 
   return (
     <FacesAtRest>
-      <FeedStack held={held} bar={<AgentFeedBar agentId={id} views={views} />} />
-      {held.later.sheet}
-    </FacesAtRest>
-  );
-}
-
-const INBOX_BAR = {
-  title: IOS_PLACE_WORDS.INBOX,
-  headerTitle: IOS_PLACE_WORDS.INBOX,
-  headerLargeTitleEnabled: false,
-} as const;
-
-export function InboxScreen() {
-  const held = useInboxHeld();
-
-  return (
-    <FacesAtRest>
-      <FeedStack held={held} bar={<Stack.Screen options={INBOX_BAR} />} />
+      <AgentFeedStack held={held} agentId={id} views={views} />
       {held.later.sheet}
     </FacesAtRest>
   );
