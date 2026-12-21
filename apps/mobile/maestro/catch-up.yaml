@@ -127,7 +127,7 @@ appId: dev.vespin.ios
 - assertVisible: ".*withdrawing one deletes it.*"
 - takeScreenshot: catch-up-undone
 - swipe:
-    start: 85%, 45%
+    start: 70%, 45%
     end: 5%, 45%
 - extendedWaitUntil:
     visible:

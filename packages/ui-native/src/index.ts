@@ -738,6 +738,8 @@ export {
   StackTitleMenu,
 } from "./split-view.js";
 
+export { StackSideInset, useStackSideInset } from "./stack-side-inset.js";
+
 export {
   type ChipMenu,
   type ChipMenuGroup,

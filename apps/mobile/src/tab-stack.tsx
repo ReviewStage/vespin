@@ -4,6 +4,7 @@ import {
   BAR_TITLE,
   type BarAction,
   glyphSymbol,
+  StackSideInset,
   StackSubtitle,
   useBarScheme,
   useColors,
@@ -12,7 +13,7 @@ import {
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import type { ReactElement } from "react";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
@@ -78,18 +79,21 @@ function leadingItem(act: BarAction, tint: string) {
   return { ...item, icon: { type: "sfSymbol" as const, name: glyphSymbol(act.symbol) } };
 }
 
-function leadingTitleLayout({
-  options,
-  children,
-}: {
+type ScreenLayoutProps = {
   readonly options: { readonly headerLargeTitleEnabled?: boolean | undefined };
   readonly children: ReactElement;
-}): ReactElement {
+};
+
+function insetLayout({ children }: ScreenLayoutProps): ReactElement {
+  return <StackSideInset>{children}</StackSideInset>;
+}
+
+function leadingTitleLayout({ options, children }: ScreenLayoutProps): ReactElement {
   return (
-    <>
+    <StackSideInset>
       {options.headerLargeTitleEnabled === true ? null : <StackSubtitle words="" leading />}
       {children}
-    </>
+    </StackSideInset>
   );
 }
 
@@ -101,12 +105,13 @@ export function TabStack() {
   const compact = sizeClass === WINDOW_SIZE_CLASS.COMPACT;
   const regular = sizeClass === WINDOW_SIZE_CLASS.REGULAR;
   const pagesLead = useShowSidebarAct();
+  const { left, right } = useSafeAreaInsets();
 
   const stack = (
     <Stack
       UNSTABLE_router={deduplicatePushRouter}
       activityEnabled={COVERED_SCREENS_REST}
-      {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
+      screenLayout={APP_SIDEBAR ? leadingTitleLayout : insetLayout}
       screenOptions={({ route }) => ({
         title: rootTitle(route.name, regular),
         headerUserInterfaceStyle: scheme,
@@ -114,7 +119,7 @@ export function TabStack() {
         headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
-        contentStyle: { backgroundColor: colors.GROUND },
+        contentStyle: { backgroundColor: colors.GROUND, paddingLeft: left, paddingRight: right },
         ...(drawsLargeTitle(route.name) && {
           headerLargeTitleEnabled: true,
           headerLargeTitleStyle: { color: colors.TEXT },
