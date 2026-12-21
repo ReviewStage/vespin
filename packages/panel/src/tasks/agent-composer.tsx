@@ -328,10 +328,7 @@ export function AgentComposer({
 
   const box: MessageBoxControl<UploadedAttachment> = useMessageBox({
     draft: words,
-    setDraft: (text) => {
-      if (text !== "" && suggested !== undefined) setSetAside(suggested.text);
-      composer.updateHeld((now) => ({ ...now, text }));
-    },
+    setDraft: (text) => composer.updateHeld((now) => ({ ...now, text })),
     suggestion: suggested?.text,
     placeholder: closed
       ? ""
