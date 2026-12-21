@@ -72,6 +72,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
+import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { readFailedShown } from "../failure-report.js";
 import { FIND_PAGE, FindScope } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
@@ -356,10 +357,11 @@ function OwnAgentHead({
   );
 
   const { onSettings } = actions.doors;
+  const demo = useInDemo();
 
   useLayoutEffect(() => {
-    instructions.current = onSettings;
-  }, [instructions, onSettings]);
+    instructions.current = onSettings ?? (demo ? inviteFromDemo : undefined);
+  }, [instructions, onSettings, demo]);
 
   const groups = agentMenuGroups({ ...actions.doors, subject: actions.subject });
 
@@ -410,7 +412,7 @@ function OwnAgentHead({
 
   const settings =
     onSettings === undefined ? null : (
-      <Tooltip label={SETTINGS}>
+      <Tooltip label={SETTINGS} fixedCopy>
         <IconButton icon={<GLYPH.SETTINGS />} label={SETTINGS} onClick={onSettings} />
       </Tooltip>
     );

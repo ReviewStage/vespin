@@ -301,6 +301,7 @@ const LIVE_ACTIVITY: AppExtension = {
   SYMBOLS: [
     "Inbox",
     "TaskStatusDone",
+    "ProductMark",
     "Orbit",
     "Split",
     "SquareCheck",
@@ -799,9 +800,11 @@ const withExtensionPods = (config: ExpoConfig, extension: AppExtension): ExpoCon
 const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConfig => {
   const colors = Object.entries(extension.COLORS ?? {});
 
-  const symbols = [...LUCIDE_SYMBOL_TEMPLATES, ...TASK_STATUS_SYMBOL_TEMPLATES].filter(({ name }) =>
-    (extension.SYMBOLS ?? []).includes(name),
-  );
+  const symbols = [
+    ...LUCIDE_SYMBOL_TEMPLATES,
+    ...TASK_STATUS_SYMBOL_TEMPLATES,
+    PRODUCT_MARK_SYMBOL_TEMPLATE,
+  ].filter(({ name }) => (extension.SYMBOLS ?? []).includes(name));
 
   const missing = (extension.SYMBOLS ?? []).filter(
     (name) => !symbols.some((symbol) => symbol.name === name),
@@ -1320,7 +1323,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
     ],
     extra: {
       sentry: { dsn: SENTRY.DSN, released: SENTRY.RELEASED },
-      posthog: { projectApiKey: POSTHOG_PROJECT_API_KEY },
+      posthog: { projectApiKey: POSTHOG_PROJECT_API_KEY, released: SENTRY.RELEASED },
     },
     runtimeVersion: { policy: "fingerprint" },
     updates:

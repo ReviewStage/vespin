@@ -9,6 +9,15 @@ export const RESET_CREDIT_WORDS = {
   NO_CREDIT: "That reset is no longer available.",
 } as const;
 
+export const PLAN_CAPS_WORDS = {
+  REACHED: "Your plans are at the usage caps you set",
+  RESUMES_AT: "Resumes at",
+} as const;
+
+export function planCapsWaitWords(resetsAt: number, now: number = Date.now()): string {
+  return `${PLAN_CAPS_WORDS.REACHED}. ${PLAN_CAPS_WORDS.RESUMES_AT} ${dueText(resetsAt, now)}`;
+}
+
 export function usageLimitTitle(notice: UsageLimitNotice): string {
   const on = notice.moved === undefined ? "" : ` on ${notice.moved.from}`;
 

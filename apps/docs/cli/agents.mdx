@@ -36,7 +36,7 @@ vespin agent start ACME-42 --branch fix/login --cloud
 echo "Add a test for the redirect" | vespin agent start ACME-42 -F - --wait
 
 # Choose the model, and stream the turn
-vespin agent start ACME-42 --model anthropic/claude-opus-5.5 --effort high --follow
+vespin agent start ACME-42 --model anthropic/claude-opus-5.6 --effort high --follow
 ```
 
 ## vespin agent continue
@@ -399,7 +399,7 @@ vespin agent update [flags] <agent>
 vespin agent update <id> --title "Fix the login"
 
 # Move it to another model from its next step
-vespin agent update <id> --model anthropic/claude-opus-5.5 --effort high
+vespin agent update <id> --model anthropic/claude-opus-5.6 --effort high
 
 # Archive it, saying why
 vespin agent update <id> --archive --reason "Its pull request merged"

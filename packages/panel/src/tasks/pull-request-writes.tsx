@@ -75,6 +75,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { isDemoRefusal } from "../act.js";
+import { inviteFromDemo } from "../demo-invite.js";
+import { DEMO_ACT_WORDS } from "../demo-run.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure, failureShown } from "../failure-report.js";
 import { useGitHubConnection } from "../github-connect.js";
@@ -234,6 +237,8 @@ export function noteOf(
   }
 }
 
+const DEMO_REFUSED_NOTE: WriteNote = { kind: WRITE_NOTE.WORDS, words: DEMO_ACT_WORDS };
+
 const NO_SOURCE_WRITE = (): Promise<AgentPullRequestWriteAnswerView> =>
   Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED });
 
@@ -252,9 +257,21 @@ export function usePullRequestWrites(onWritten: ReadAgain): PullRequestWrites {
     mutationKey,
     ...(scope === undefined ? undefined : { scope: { id: scope } }),
     mutationFn: async (request: PullRequestActionRequest) => {
+      let refusedInDemo = false;
+
       const answer = await send(request).catch(
-        (): AgentPullRequestWriteAnswerView => ({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+        (cause: unknown): AgentPullRequestWriteAnswerView => {
+          refusedInDemo = isDemoRefusal(cause);
+
+          return { failure: AGENT_CALL_FAILURE.UNANSWERED };
+        },
       );
+
+      if (refusedInDemo) {
+        inviteFromDemo();
+
+        return { answer, note: DEMO_REFUSED_NOTE };
+      }
 
       if (!("failure" in answer)) await Promise.resolve(onWritten()).catch(() => undefined);
 

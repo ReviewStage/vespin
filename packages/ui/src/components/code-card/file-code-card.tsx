@@ -32,7 +32,7 @@ export function FileCodeCard({
       copy={copy}
       actions={
         onOpen === undefined ? null : (
-          <Tooltip label={OPEN_FILE_LABEL}>
+          <Tooltip label={OPEN_FILE_LABEL} fixedCopy>
             <IconButton
               icon={<FileInputIcon aria-hidden="true" />}
               label={OPEN_FILE_LABEL}

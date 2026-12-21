@@ -22,7 +22,7 @@ import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import type { ReactNode } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { LINK_COPY } from "../copy-feedback.js";
+import { useGitHubLinkCopy } from "../copy-feedback.js";
 import { type MenuAction, rowMenu } from "../desktop/action-menu.js";
 import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
@@ -58,13 +58,10 @@ function branchActions(
   doors: PublishedDoors,
   pullRequestUrl: string,
   opens: MenuAction | undefined,
+  copyLink: (url: string) => void,
 ): MenuAction[][] {
   const copies: MenuAction[] = [
-    commandAction(
-      PANEL_COMMAND.COPY_GITHUB_LINK,
-      () => doors.copy(pullRequestUrl, LINK_COPY.COPIED),
-      undefined,
-    ),
+    commandAction(PANEL_COMMAND.COPY_GITHUB_LINK, () => copyLink(pullRequestUrl), undefined),
     ...(branch === null
       ? []
       : [
@@ -179,7 +176,8 @@ function PublishedRow({
   const places = pullRequestPlaces(pullRequest.url, usePullRequestsOnGitHub(), doors);
   usePullRequestTabAsked(places.inApp);
 
-  const actions = branchActions(branch, doors, pullRequest.url, places.other);
+  const copyLink = useGitHubLinkCopy();
+  const actions = branchActions(branch, doors, pullRequest.url, places.other, copyLink);
   const card = usePullRequestCard(pullRequest);
 
   return (
@@ -227,7 +225,8 @@ function PublishedSegment({
   const { pullRequest, branch } = docked;
   const places = dockedPlaces(docked, doors, usePullRequestsOnGitHub());
   usePullRequestTabAsked(places.inApp);
-  const actions = branchActions(branch, doors, pullRequest.url, places.other);
+  const copyLink = useGitHubLinkCopy();
+  const actions = branchActions(branch, doors, pullRequest.url, places.other, copyLink);
   const card = usePullRequestCard(pullRequest);
 
   return (

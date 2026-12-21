@@ -93,7 +93,6 @@ const IOS_ROUTE = {
   PERSON: "/tasks/person",
   CHAT_THREAD: "thread",
   WORKER: "worker",
-  TURN: "turn",
   AUTOMATION: "/automations",
   AUTOMATION_RUNS: "runs",
   DRAFTS: "/drafts",
@@ -236,6 +235,8 @@ export const IOS_NEW_AGENT_ROUTE = IOS_ROUTE.NEW_AGENT;
 export const IOS_AGENTS_ROUTE = IOS_ROUTE.AGENTS;
 
 const IOS_CATCH_UP_ITEM_PARAM = "item";
+
+export const IOS_INBOX_ROUTE = IOS_ROUTE.INBOX;
 
 export const IOS_CATCH_UP_ROUTE = IOS_ROUTE.CATCH_UP;
 
@@ -464,8 +465,7 @@ export function iosRouteHidesTabs(pathname: string): boolean {
     second === undefined ||
     second === IOS_ROUTE.PULL_REQUEST ||
     second === IOS_ROUTE.CHAT_THREAD ||
-    second === IOS_ROUTE.WORKER ||
-    second === IOS_ROUTE.TURN
+    second === IOS_ROUTE.WORKER
   );
 }
 

@@ -1,4 +1,3 @@
-import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
 import { MESSAGE_ROLE } from "@repo/wire";
 import {
   and,
@@ -312,69 +311,6 @@ const findMessageSeq = SqlSchema.findOneOption({
     ),
 });
 
-const findLineSnapshot = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    conversationId: Schema.String,
-    messageId: Schema.String,
-  }),
-  Result: Schema.Struct({
-    turnId: Schema.String,
-    queuedAt: Schema.Date,
-    commit: Schema.NullOr(Schema.String),
-    head: Schema.NullOr(Schema.String),
-    branch: Schema.NullOr(Schema.String),
-  }),
-  execute: ({ userId, conversationId, messageId }) =>
-    Database.use((db) =>
-      db
-        .select({
-          turnId: turns.id,
-          queuedAt: turns.queuedAt,
-          commit: turns.snapshotCommit,
-          head: turns.snapshotHead,
-          branch: turns.snapshotBranch,
-        })
-        .from(messages)
-        .innerJoin(turns, eq(turns.id, messages.turnId))
-        .where(
-          and(
-            eq(messages.conversationId, conversationId),
-            eq(messages.userId, userId),
-            eq(messages.id, messageId),
-            eq(messages.role, MESSAGE_ROLE.USER),
-          ),
-        ),
-    ),
-});
-
-const findNextSnapshot = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    conversationId: Schema.String,
-    turnId: Schema.String,
-    queuedAt: Schema.Date,
-  }),
-  Result: Schema.Struct({ commit: Schema.String }),
-  execute: ({ conversationId, turnId, queuedAt }) =>
-    Database.use((db) =>
-      db
-        .select({ commit: sql<string>`${turns.snapshotCommit}` })
-        .from(turns)
-        .where(
-          and(
-            eq(turns.conversationId, conversationId),
-            isNotNull(turns.snapshotCommit),
-            or(
-              gt(turns.queuedAt, queuedAt),
-              and(eq(turns.queuedAt, queuedAt), gt(turns.id, turnId)),
-            ),
-          ),
-        )
-        .orderBy(asc(turns.queuedAt), asc(turns.id))
-        .limit(1),
-    ),
-});
-
 const findLineAfter = SqlSchema.findOneOption({
   Request: Schema.Struct({ conversationId: Schema.String, seq: Schema.Number }),
   Result: Schema.Struct({
@@ -593,46 +529,6 @@ export function readRewoundRevision(
       Option.flatMap(row, ({ rewoundRevision }) => Option.fromNullishOr(rewoundRevision)),
     ),
   );
-}
-
-export function readRewindSnapshot(
-  target: ConversationTarget,
-  messageId: string,
-): Effect.Effect<Option.Option<CheckoutRestoreSnapshot>, StoreFailure, DatabaseServices> {
-  return Effect.map(findLineSnapshot({ ...target, messageId }), (found) =>
-    Option.flatMap(found, (row) =>
-      row.commit === null
-        ? Option.none()
-        : Option.some({ commit: row.commit, head: row.head, branch: row.branch }),
-    ),
-  );
-}
-
-export interface TurnCheckoutRange {
-  readonly from: string;
-  readonly to: string | null;
-}
-
-export function readTurnCheckoutRange(
-  target: ConversationTarget,
-  messageId: string,
-): Effect.Effect<Option.Option<TurnCheckoutRange>, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const line = yield* findLineSnapshot({ ...target, messageId });
-
-    if (Option.isNone(line) || line.value.commit === null) return Option.none();
-
-    const next = yield* findNextSnapshot({
-      conversationId: target.conversationId,
-      turnId: line.value.turnId,
-      queuedAt: line.value.queuedAt,
-    });
-
-    return Option.some({
-      from: line.value.commit,
-      to: Option.isSome(next) ? next.value.commit : null,
-    });
-  });
 }
 
 export function readRewindable(

@@ -16,8 +16,8 @@ env:
 - runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
-- assertVisible: "Ada Lovelace"
-- assertVisible: "Account"
+- assertVisible: "Dean Stratakos"
+- assertVisible: "Personal"
 - takeScreenshot: settings
 - runFlow:
     when:
@@ -154,7 +154,7 @@ env:
 - takeScreenshot: settings-account
 - tapOn: "Delete account"
 - waitForAnimationToEnd
-- assertVisible: "Delete the account ada@example.com?"
+- assertVisible: "Delete the account dean@example.com?"
 - takeScreenshot: settings-delete-account
 - tapOn: "Cancel"
 - waitForAnimationToEnd
@@ -174,10 +174,9 @@ env:
 - tapOn:
     id: "settings-workspace"
 - waitForAnimationToEnd
-- assertVisible: "Grace Hopper(, .*)?"
-- assertVisible: "Alan Turing(, .*)?"
+- assertVisible: "Charles Pan(, .*)?"
 - takeScreenshot: settings-workspace
-- tapOn: "Grace Hopper(, .*)?"
+- tapOn: "Charles Pan(, .*)?"
 - waitForAnimationToEnd
 - assertVisible: "Role.*"
 - assertNotVisible: "Make owner"

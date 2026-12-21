@@ -171,6 +171,7 @@ function ChatThreadComposer({
 
   const props = {
     placeholder: composer.placeholder,
+    placeholderInReplay: true,
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
@@ -506,12 +507,26 @@ export function ManagerThread({
     return Math.max(...held.map((each) => each.createdAt));
   }, [ready, chatPage?.messages, root]);
 
-  const newLine = useThreadNewLine(id, root, ready ? chatView : undefined, readerId);
+  const { id: newLine, markedFrom } = useThreadNewLine(
+    id,
+    root,
+    ready ? chatView : undefined,
+    readerId,
+  );
 
-  useManagerThreadLooks(
+  const markThreadUnread = useManagerThreadLooks(
     newestAt === undefined || shown?.kind !== AGENT_KIND.MANAGER ? undefined : id,
     root,
     newestAt,
+  );
+
+  const markUnread = useMemo(
+    () =>
+      markThreadUnread === undefined
+        ? undefined
+        : (messageId: string, sentAt: number) =>
+            markThreadUnread(messageId, sentAt, markedFrom(sentAt)),
+    [markThreadUnread, markedFrom],
   );
 
   const askLinks = useMemo(
@@ -526,7 +541,7 @@ export function ManagerThread({
     readerId,
     managerName,
     links: askLinks,
-    workspaceId: shown?.workspaceId,
+    shown,
   });
 
   const askIds = useMemo(() => askDrawing.asks.map(({ item }) => item.id), [askDrawing.asks]);
@@ -653,6 +668,7 @@ export function ManagerThread({
     composer,
     calling: false,
     chatMessages,
+    markUnread,
     resolveOf,
   });
 

@@ -17,6 +17,7 @@ import { hardenedWebPreferences, refuseForeignNavigation } from "./hardened-wind
 import { askReloadPanel, type ReloadQuestionDoors } from "./reload-dialog";
 import { onRendererDeath, RendererRevival } from "./renderer-revival";
 import { followSwipes } from "./swipe-navigation";
+import { offerTextMenu } from "./text-menu";
 import {
   placementOf,
   placeWindow,
@@ -386,6 +387,7 @@ export class PanelManager {
     window.on("enter-full-screen", () => this.#onFullScreenChanged?.());
     window.on("leave-full-screen", () => this.#onFullScreenChanged?.());
     followSwipes(window);
+    offerTextMenu(page);
     window.on("closed", () => {
       revival.stop();
       windowPushes.holdState(page, false);

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { type AutomationFiring, FIRING_HANDS_OUTSIDE_WORDS } from "@repo/features/automation-wire";
-import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import {
   RUN_EVENT,
@@ -142,7 +141,6 @@ import {
   holdTurn,
   pushQueuedPickup,
   queueTurn,
-  recordTurnSnapshot,
   requeueUntaken,
   startTurn,
   stopTurn,
@@ -427,11 +425,7 @@ type LostLinesResent = Result.Result<
 
 type AwaitingLineTake =
   | { readonly text: string; readonly turnId: string }
-  | {
-      readonly clientId: string;
-      readonly turnId: string;
-      readonly snapshot?: CheckoutRestoreSnapshot | undefined;
-    };
+  | { readonly clientId: string; readonly turnId: string };
 
 const AWAITING_LINE_DISPATCH_DEADLINE = Duration.seconds(30);
 
@@ -501,6 +495,7 @@ export interface StoreWriter {
     target: ConversationTarget,
     until: Date,
     pickupWithinMs: number,
+    onCap?: boolean,
   ): Write<Result.Result<readonly string[], typeof NO_CONVERSATION>>;
   pushQueuedPickup(
     target: ConversationTarget,
@@ -2440,6 +2435,41 @@ const findOpeningLine = SqlSchema.findOneOption({
     ),
 });
 
+const findSentLine = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...ConversationTargetSchema.fields, id: Schema.String }),
+  Result: LostLineSchema,
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: messages.id,
+          clientId: messages.clientId,
+          parts: messages.parts,
+          sender: messages.sender,
+          senderUserId: messages.senderUserId,
+          metadata: messages.metadata,
+        })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.userId, key.userId),
+            eq(messages.conversationId, key.conversationId),
+            eq(messages.id, key.id),
+            eq(messages.role, MESSAGE_ROLE.USER),
+            isNotNull(messages.turnId),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
+export function readSentLine(
+  target: ConversationTarget,
+  id: string,
+): Effect.Effect<Option.Option<LostLine>, StoreFailure, DatabaseServices> {
+  return findSentLine({ ...target, id });
+}
+
 export function turnOpeningLine(
   target: ConversationTarget,
   turnId: string,
@@ -2758,10 +2788,6 @@ const takeAwaitingLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   take: AwaitingLineTake,
 ): Effect.fn.Return<AwaitingLineTaken, StoreFailure, DatabaseServices> {
   if (Option.isNone(yield* turnRow(context, take.turnId))) return Result.fail(NO_TURN);
-
-  if ("snapshot" in take && take.snapshot !== undefined) {
-    yield* recordTurnSnapshot(context.target, take.turnId, take.snapshot);
-  }
 
   const awaiting = yield* findAwaitingLines({ conversationId: context.target.conversationId });
 
@@ -3154,9 +3180,9 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       underConversation(target, (context) =>
         Effect.map(holdTurn(context.target, hold), Result.succeed),
       ),
-    holdQueuedTurns: (target, until, pickupWithinMs) =>
+    holdQueuedTurns: (target, until, pickupWithinMs, onCap) =>
       underConversation(target, (context) =>
-        Effect.map(holdQueuedTurns(context.target, until, pickupWithinMs), Result.succeed),
+        Effect.map(holdQueuedTurns(context.target, until, pickupWithinMs, onCap), Result.succeed),
       ),
     pushQueuedPickup: (target, withinMs) =>
       underConversation(target, (context) =>

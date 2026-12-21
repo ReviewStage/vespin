@@ -14,7 +14,6 @@ export const SETTINGS_PAGE = {
   MEMORY: "memory",
   AGENTS: "agents",
   HOSTS: "hosts",
-  MACHINES: "machines",
   CONNECTED_ACCOUNTS: "connected-accounts",
   MCP: "mcp",
   SKILLS: "skills",

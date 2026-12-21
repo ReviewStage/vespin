@@ -363,7 +363,7 @@ export function BeforeAfterPlayer({
       </div>
 
       <div className="ui-before-after-bar flex flex-none items-center gap-tight-gap border-t border-border bg-surface px-row-inset py-ui-6">
-        <Tooltip label={playing ? BEFORE_AFTER_LABEL.PAUSE : BEFORE_AFTER_LABEL.PLAY}>
+        <Tooltip label={playing ? BEFORE_AFTER_LABEL.PAUSE : BEFORE_AFTER_LABEL.PLAY} fixedCopy>
           <IconButton
             variant={BUTTON_VARIANT.QUIET}
             label={playing ? BEFORE_AFTER_LABEL.PAUSE : BEFORE_AFTER_LABEL.PLAY}
@@ -387,7 +387,7 @@ export function BeforeAfterPlayer({
         />
         <SpeedButton speed={speed} variant={BUTTON_VARIANT.QUIET} onPress={cycleSpeed} />
         {expand === undefined ? null : (
-          <Tooltip label={BEFORE_AFTER_LABEL.EXPAND}>
+          <Tooltip label={BEFORE_AFTER_LABEL.EXPAND} fixedCopy>
             <IconButton
               variant={BUTTON_VARIANT.QUIET}
               label={BEFORE_AFTER_LABEL.EXPAND}

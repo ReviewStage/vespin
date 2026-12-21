@@ -6,4 +6,9 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
-- pressKey: Home
+- launchApp:
+    appId: com.apple.Preferences
+- extendedWaitUntil:
+    visible: "General|Settings"
+    timeout: 30000
+- assertNotVisible: "Chief of Staff|Weekly digest email"

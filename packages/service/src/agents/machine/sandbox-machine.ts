@@ -110,7 +110,7 @@ import {
   openWorkingFolder,
   repositoryCredentialOf,
 } from "../coder-host/checkout.js";
-import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
+import { diffCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
 import { carriesSourceWork } from "../coder-host/source-missed.js";
 import { ownDriveReleased } from "../drive-era.js";
@@ -236,7 +236,7 @@ const STATE_FOLDERS_MADE = [
   `[ -e ${SHARED_FILES_DIRECTORY} ] || [ -L ${SHARED_FILES_DIRECTORY} ] || ln -s ${STATE_SHARED_FILES} ${SHARED_FILES_DIRECTORY}`,
 ];
 
-const SANDBOX_LAYOUT: MachineLayout = {
+export const SANDBOX_LAYOUT: MachineLayout = {
   checkoutPath: CODER.CHECKOUT_PATH,
   installedSkills: NATIVE_SKILLS_PATH.INSTALLED,
   skillsUpload: NATIVE_SKILLS_PATH.UPLOAD,
@@ -1041,11 +1041,6 @@ function lifecycleOver(
 
         return path;
       }),
-
-    restoreCheckout: (session, snapshot) =>
-      restoreCheckout(api, { sessionId: session, snapshot }).pipe(
-        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
-      ),
 
     diffCheckout: (session, range) =>
       diffCheckout(api, { sessionId: session, range }).pipe(
@@ -2063,9 +2058,6 @@ export function sandboxLifecycle(
     checkoutPath: () => Effect.succeed(CODER.CHECKOUT_PATH),
 
     writeFile: (session, file) => at(session, (on) => on.writeFile(session, file)),
-
-    restoreCheckout: (session, snapshot) =>
-      at(session, (on) => on.restoreCheckout(session, snapshot)),
 
     diffCheckout: (session, range) => at(session, (on) => on.diffCheckout(session, range)),
 

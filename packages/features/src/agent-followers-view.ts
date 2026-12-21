@@ -60,6 +60,6 @@ export function managerFollowerRefusedNote(failure: AgentFollowerFailure): strin
     case AGENT_FOLLOWER_FAILURE.NOT_FOUND:
       return "This Manager can't be followed. It may be gone.";
     default:
-      return "Followers could not be changed. Try again.";
+      return "Couldn't change the followers.";
   }
 }

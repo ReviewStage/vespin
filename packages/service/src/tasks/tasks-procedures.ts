@@ -45,6 +45,7 @@ import {
   TASK_BLOCK_CHANGE,
   TASK_BLOCK_RELATION,
   type Task,
+  type TaskAgentRefusal,
   type TaskAgentStart,
   type TaskBlockRequest,
   type TaskRunsOnRequest,
@@ -229,27 +230,30 @@ const startedAgentOn = (
           }),
         );
 
-        const agentRefusal = {
-          error: refusal.error,
-          ...(refusal.resetsAt === undefined ? undefined : { resetsAt: refusal.resetsAt }),
-          ...(refusal.provider === undefined ? undefined : { provider: refusal.provider }),
-          ...(refusal.localAgentRefusal === undefined ||
-          refusal.localAgentRefusal === LOCAL_AGENT_REFUSAL.NOT_OWNER
-            ? undefined
-            : { localAgentRefusal: refusal.localAgentRefusal }),
-          ...(refusal.billingRefusal === undefined
-            ? undefined
-            : { billingRefusal: refusal.billingRefusal }),
-          ...(refusal.billingManager === undefined
-            ? undefined
-            : { billingManager: refusal.billingManager }),
-        };
+        const agentRefusal = taskAgentRefusalOf(refusal);
 
         return { task: task, agentRefusal } satisfies TaskStartAnswer;
       }),
     ),
   );
 };
+
+export const taskAgentRefusalOf = (refusal: HostedRefusal): TaskAgentRefusal => ({
+  error: refusal.error,
+  ...(refusal.resetsAt === undefined ? undefined : { resetsAt: refusal.resetsAt }),
+  ...(refusal.capped === true ? { capped: refusal.capped } : undefined),
+  ...(refusal.provider === undefined ? undefined : { provider: refusal.provider }),
+  ...(refusal.localAgentRefusal === undefined ||
+  refusal.localAgentRefusal === LOCAL_AGENT_REFUSAL.NOT_OWNER
+    ? undefined
+    : { localAgentRefusal: refusal.localAgentRefusal }),
+  ...(refusal.billingRefusal === undefined
+    ? undefined
+    : { billingRefusal: refusal.billingRefusal }),
+  ...(refusal.billingManager === undefined
+    ? undefined
+    : { billingManager: refusal.billingManager }),
+});
 
 const RESTORE_REFUSAL: ReadonlyMap<string, HostedRefusal> = new Map<string, HostedRefusal>([
   [DESCRIPTION_SAVE_REFUSAL.NO_TASK, HOSTED_REFUSAL.NOT_FOUND],

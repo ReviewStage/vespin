@@ -61,6 +61,7 @@ const NO_ENVIRONMENT: HostedEnvironmentValues = {
   providerKeyEncryptionKeys: undefined,
   titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: undefined,
+  suggestionsOpenAiApiKey: undefined,
   previewApiKeys: {},
   onPreview: false,
 };
@@ -143,13 +144,18 @@ function partOf(answered: Answer, part: string): UnparsedWireValue {
   return body[part];
 }
 
-const RELEASED_GRADUATED = { cursor: true, "inbox-feed": true, skills: true } as const;
+const RELEASED_GRADUATED = {
+  cursor: true,
+  "inbox-feed": true,
+  skills: true,
+  tips: true,
+} as const;
 
 it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
   it.effect("answers the bearer's own account's choices and no other's", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openAccounts;
-      yield* ask(request(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: true } }));
+      yield* ask(request(owner, { experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true } }));
       assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_GRADUATED);
     }),
   );

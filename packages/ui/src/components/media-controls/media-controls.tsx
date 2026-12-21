@@ -128,7 +128,7 @@ export function SpeedButton({
   onPress: () => void;
 }): React.JSX.Element {
   return (
-    <Tooltip label={SPEED_LABEL.SPEED_HINT}>
+    <Tooltip label={SPEED_LABEL.SPEED_HINT} fixedCopy>
       <Button
         label={`${SPEED_LABEL.SPEED}: ${speedText(speed)}`}
         variant={variant}

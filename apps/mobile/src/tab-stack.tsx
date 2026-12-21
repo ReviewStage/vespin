@@ -4,6 +4,7 @@ import {
   BAR_TITLE,
   type BarAction,
   glyphSymbol,
+  StackSideInset,
   StackSubtitle,
   useBarScheme,
   useColors,
@@ -12,11 +13,11 @@ import {
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import type { ReactElement } from "react";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
-import { APP_SIDEBAR } from "./sidebar-shown.js";
+import { useAppSidebar } from "./sidebar-shown.js";
 import { useShowSidebarAct } from "./split-columns.js";
 import { deduplicatePushRouter } from "./stack-router.js";
 
@@ -47,17 +48,17 @@ const ROOT_TITLES: ReadonlyMap<string, string> = new Map([
 
 const INDEX_SEGMENT = /(^|\/)index$/u;
 
-function rootTitle(routeName: string, regular: boolean): string {
+function rootTitle(routeName: string, regular: boolean, appSidebar: boolean): string {
   const columnBarTitled =
-    APP_SIDEBAR && (routeName === AGENTS_ROOT || (routeName === TAB_ROOT.SEARCH && regular));
+    appSidebar && (routeName === AGENTS_ROOT || (routeName === TAB_ROOT.SEARCH && regular));
 
   return columnBarTitled ? "" : (ROOT_TITLES.get(routeName) ?? "");
 }
 
-function drawsLargeTitle(routeName: string): boolean {
+function drawsLargeTitle(routeName: string, appSidebar: boolean): boolean {
   if (!TAB_ROOTS.has(routeName)) return false;
 
-  return !APP_SIDEBAR;
+  return !appSidebar;
 }
 
 function hidesTabs(routeName: string): boolean {
@@ -78,18 +79,21 @@ function leadingItem(act: BarAction, tint: string) {
   return { ...item, icon: { type: "sfSymbol" as const, name: glyphSymbol(act.symbol) } };
 }
 
-function leadingTitleLayout({
-  options,
-  children,
-}: {
+type ScreenLayoutProps = {
   readonly options: { readonly headerLargeTitleEnabled?: boolean | undefined };
   readonly children: ReactElement;
-}): ReactElement {
+};
+
+function insetLayout({ children }: ScreenLayoutProps): ReactElement {
+  return <StackSideInset>{children}</StackSideInset>;
+}
+
+function leadingTitleLayout({ options, children }: ScreenLayoutProps): ReactElement {
   return (
-    <>
+    <StackSideInset>
       {options.headerLargeTitleEnabled === true ? null : <StackSubtitle words="" leading />}
       {children}
-    </>
+    </StackSideInset>
   );
 }
 
@@ -100,27 +104,29 @@ export function TabStack() {
   const sizeClass = useWindowSizeClass();
   const compact = sizeClass === WINDOW_SIZE_CLASS.COMPACT;
   const regular = sizeClass === WINDOW_SIZE_CLASS.REGULAR;
+  const appSidebar = useAppSidebar();
   const pagesLead = useShowSidebarAct();
+  const { left, right } = useSafeAreaInsets();
 
   const stack = (
     <Stack
       UNSTABLE_router={deduplicatePushRouter}
       activityEnabled={COVERED_SCREENS_REST}
-      {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
+      screenLayout={appSidebar ? leadingTitleLayout : insetLayout}
       screenOptions={({ route }) => ({
-        title: rootTitle(route.name, regular),
+        title: rootTitle(route.name, regular, appSidebar),
         headerUserInterfaceStyle: scheme,
         headerTintColor: colors.TEXT,
         headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
-        contentStyle: { backgroundColor: colors.GROUND },
-        ...(drawsLargeTitle(route.name) && {
+        contentStyle: { backgroundColor: colors.GROUND, paddingLeft: left, paddingRight: right },
+        ...(drawsLargeTitle(route.name, appSidebar) && {
           headerLargeTitleEnabled: true,
           headerLargeTitleStyle: { color: colors.TEXT },
           headerLargeTitleShadowVisible: false,
         }),
-        ...(SPLIT_ROOTS.has(route.name) && !compact && !APP_SIDEBAR && { headerShown: false }),
+        ...(SPLIT_ROOTS.has(route.name) && !compact && !appSidebar && { headerShown: false }),
         ...(compact &&
           hidesTabs(route.name) && {
             unstable_nativeProps: { hidesBottomBarWhenPushed: true },
@@ -130,7 +136,7 @@ export function TabStack() {
             headerBackVisible: true,
             unstable_headerLeftItems: () => [leadingItem(pagesLead, colors.TEXT)],
           }),
-        ...(standsAsDetailRoot(route, APP_SIDEBAR && !compact) && {
+        ...(standsAsDetailRoot(route, appSidebar && !compact) && {
           headerBackVisible: false,
           gestureEnabled: false,
         }),
@@ -141,5 +147,5 @@ export function TabStack() {
     </Stack>
   );
 
-  return APP_SIDEBAR ? <SafeAreaProvider>{stack}</SafeAreaProvider> : stack;
+  return appSidebar ? <SafeAreaProvider>{stack}</SafeAreaProvider> : stack;
 }

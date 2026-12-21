@@ -8,7 +8,7 @@ test("onboarding shows the workspace rail and completes new workspace creation f
 
   const workspacesNav = page.getByRole("navigation", { name: "Workspaces" });
   await expect(workspacesNav).toBeVisible();
-  await expect(workspacesNav.getByRole("button", { name: "Ada Lovelace" })).toBeVisible();
+  await expect(workspacesNav.getByRole("button", { name: "Stage" })).toBeVisible();
 
   await workspacesNav.getByRole("button", { name: "New workspace" }).click();
 

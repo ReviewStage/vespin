@@ -15,11 +15,10 @@ import {
   taskSync,
 } from "@repo/database/sync/tables";
 import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
-import { AUTOMATION_RUN_STATUS } from "@repo/features/automation-wire";
 import { ACCOUNT_INBOX_READ } from "@repo/features/inbox-live";
 import { LIVE_POLL } from "@repo/features/live-wire";
 import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { Clock, Effect } from "effect";
 import { accountInboxLiveStatements, accountInboxTaskIds } from "../../inbox/inbox-store.js";
 import { instantParam } from "../../sync/live-param.js";
@@ -46,9 +45,7 @@ function failedRunsStatement(userId: string) {
           .selectDistinctOn([automationRun.automationId], selection)
           .from(automationRun)
           .innerJoin(automation, eq(automation.id, automationRun.automationId))
-          .where(
-            and(failedRunToldTo(userId), eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED)),
-          )
+          .where(failedRunToldTo(userId))
           .orderBy(
             asc(automationRun.automationId),
             desc(automationRun.settledAt),

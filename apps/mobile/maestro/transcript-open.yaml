@@ -73,7 +73,7 @@ env:
 - assertVisible: "Ledger rounding"
 - tapOn: "Ledger rounding"
 - extendedWaitUntil:
-    visible: "Created by .*"
+    visible: "Created"
     timeout: 20000
 - runFlow:
     file: subflows/scroll-in.yaml

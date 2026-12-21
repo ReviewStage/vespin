@@ -10,7 +10,6 @@ import {
   CHECKOUT_IDENTITY_KEPT_SCRIPT,
   CHECKOUT_IDENTITY_VARIABLE,
 } from "@repo/features/checkout-identity";
-import { CHECKOUT_RESTORE_SCRIPT } from "@repo/features/checkout-restore";
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_ARCH,
@@ -131,7 +130,6 @@ const followingDevice = (
     readonly signInUnreached?: boolean;
     readonly worktreeStands?: boolean;
     readonly switchedOn?: Stream.Stream<boolean>;
-    readonly restoreExits?: number;
     readonly identityUnset?: boolean;
   } = {},
 ) =>
@@ -208,9 +206,6 @@ const followingDevice = (
 
       if (program === "/bin/bash" && args[1] === REACH_CHECK)
         return { exitCode: options.signInUnreached === true ? 128 : 0 };
-
-      if (program === "/bin/bash" && args[1] === CHECKOUT_RESTORE_SCRIPT)
-        return { exitCode: options.restoreExits ?? 0 };
 
       if (program === "/bin/bash" && args[1] === CHECKOUT_IDENTITY_KEPT_SCRIPT)
         return { exitCode: options.identityUnset === true ? CHECKOUT_IDENTITY_EXIT.UNSET : 0 };

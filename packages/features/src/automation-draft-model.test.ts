@@ -4,15 +4,18 @@ import {
   createRequestOf,
   DRAFT_FIELD,
   defaultTargetForTrigger,
+  draftDailyRuns,
+  draftNextRuns,
   draftProblems,
   proposedCreateRequestOf,
   proposedDraft,
+  SCHEDULE_KIND,
   sameDraft,
   TRIGGER_CHOICE,
   withIntegrationFilters,
   withTriggerChoice,
 } from "./automation-draft-model.js";
-import { automationPromptPlaceholder } from "./automation-editor-words.js";
+import { automationPromptPlaceholder, nextRunWords } from "./automation-editor-words.js";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_SCOPE,
@@ -79,6 +82,53 @@ test("a Linear draft counts its team, label, and status filters as changes and s
 
     expect(draftProblems(oversized, false, now)[DRAFT_FIELD.FILTERS]).toBeDefined();
   }
+});
+
+test("a custom cron may fire every minute", () => {
+  const blank = automationDraft(undefined, DEFAULTS);
+  const now = new Date("2026-12-15T12:00:30Z");
+
+  const everyMinute = {
+    ...blank,
+    schedule: { ...blank.schedule, kind: SCHEDULE_KIND.CUSTOM, cron: "* * * * *" },
+  };
+
+  expect(draftProblems(everyMinute, false, now)[DRAFT_FIELD.SCHEDULE]).toBeUndefined();
+  expect(draftNextRuns(everyMinute, now, 3)).toEqual([
+    Date.parse("2026-12-15T12:01:00Z"),
+    Date.parse("2026-12-15T12:02:00Z"),
+    Date.parse("2026-12-15T12:03:00Z"),
+  ]);
+});
+
+test("a schedule that runs more than once a day says about how many times", () => {
+  const blank = automationDraft(undefined, DEFAULTS);
+  const now = new Date("2026-12-15T12:00:30Z");
+
+  const cron = (spelled: string) =>
+    draftDailyRuns(
+      { ...blank, schedule: { ...blank.schedule, kind: SCHEDULE_KIND.CUSTOM, cron: spelled } },
+      now,
+    );
+
+  expect(cron("* * * * *")).toBe(1440);
+  expect(cron("*/10 * * * *")).toBe(144);
+  expect(cron("*/5 9-16 * * 1-5")).toBe(69);
+  expect(cron("0 9 * * *")).toBeUndefined();
+  expect(cron("0 9 * * 1")).toBeUndefined();
+  expect(
+    draftDailyRuns(
+      {
+        ...blank,
+        timezone: "UTC",
+        schedule: { ...blank.schedule, kind: SCHEDULE_KIND.CUSTOM, cron: "*/15 * 1,15 * *" },
+      },
+      new Date("2027-01-15T23:30:00Z"),
+    ),
+  ).toBe(3);
+  expect(nextRunWords("Dec 15, 12:01 PM", 1440)).toBe(
+    "Next: Dec 15, 12:01 PM · Runs about 1,440 times a day",
+  );
 });
 
 test("a proposed automation opens as a draft that creates what was proposed", () => {

@@ -88,6 +88,7 @@ export type HostedRefusal = {
   readonly unreached?: RepositoryUnreached;
   readonly upstreamStatus?: number;
   readonly resetsAt?: number;
+  readonly capped?: true;
   readonly provider?: ModelProvider;
   readonly skillName?: string;
   readonly skillRefusal?: InstalledSkillRefusal;
@@ -167,10 +168,12 @@ export const HOSTED_REFUSAL = {
   SANDBOX_SIZE_FIXED: { error: HOSTED_API_ERROR.SANDBOX_SIZE_FIXED },
 } as const satisfies Record<string, HostedRefusal>;
 
-export function planLimitReached(resetsAt: number | undefined): HostedRefusal {
-  return resetsAt === undefined
-    ? HOSTED_REFUSAL.AGENT_PLAN_LIMIT_REACHED
-    : { ...HOSTED_REFUSAL.AGENT_PLAN_LIMIT_REACHED, resetsAt };
+export function planLimitReached(resetsAt: number | undefined, capped = false): HostedRefusal {
+  return {
+    ...HOSTED_REFUSAL.AGENT_PLAN_LIMIT_REACHED,
+    ...(resetsAt === undefined ? undefined : { resetsAt }),
+    ...(capped ? { capped: true } : undefined),
+  };
 }
 
 export function localAgentRefused(

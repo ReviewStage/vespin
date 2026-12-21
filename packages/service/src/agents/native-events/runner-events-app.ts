@@ -483,15 +483,6 @@ function landWrite(
           writer.takeAwaitingLine(target, {
             clientId: write.clientId,
             turnId: write.turnId,
-            ...(write.snapshot === undefined
-              ? undefined
-              : {
-                  snapshot: {
-                    commit: write.snapshot.commit,
-                    head: write.snapshot.head ?? null,
-                    branch: write.snapshot.branch ?? null,
-                  },
-                }),
           }),
         ),
         (result) => reportRefused("a line's taking", result),

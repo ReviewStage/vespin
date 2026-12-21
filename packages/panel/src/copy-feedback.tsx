@@ -3,6 +3,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { appPlatform } from "./app-platform.js";
+import { inviteFromDemo, useInDemo } from "./demo-invite.js";
 import { useToast } from "./toast.js";
 
 export const LINK_COPY = {
@@ -10,7 +11,7 @@ export const LINK_COPY = {
   COPIED: LINK_MENU_WORDS.COPIED,
 } as const;
 
-const COPY_FAILED_NOTE = "Could not copy to the clipboard. Try again.";
+const COPY_FAILED_NOTE = "Couldn't copy to the clipboard.";
 
 let latestMenuCopy = 0;
 
@@ -60,6 +61,16 @@ export function useCopyToast(): (words: string, label: string) => void {
   const copied = useMenuCopy();
 
   return (words, label) => copied(() => copyThroughShell(words), label);
+}
+
+export function useGitHubLinkCopy(): (url: string) => void {
+  const copy = useCopyToast();
+  const demo = useInDemo();
+
+  return (url) => {
+    if (demo) inviteFromDemo();
+    else copy(url, LINK_COPY.COPIED);
+  };
 }
 
 export function useImageCopyToast(): (url: string, label: string) => void {

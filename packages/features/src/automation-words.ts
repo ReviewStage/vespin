@@ -37,18 +37,17 @@ export const AUTOMATION_SAVE_REFUSAL_WORDS = {
 
 export const AUTOMATION_RUN_REFUSAL_WORDS = {
   ...AUTOMATION_SAVE_REFUSAL_WORDS,
-  [AUTOMATION_CALL_FAILURE.UNANSWERED]: "Could not run it now. Try again.",
+  [AUTOMATION_CALL_FAILURE.UNANSWERED]: "Couldn't run the automation.",
   [AUTOMATION_CALL_FAILURE.NOT_PERMITTED]:
     "Only its creator, or the workspace's owners and admins, can run it.",
 } as const satisfies Record<AutomationCallFailure, string>;
 
 export const AUTOMATION_DELETE_REFUSAL_WORDS = {
-  [AUTOMATION_CALL_FAILURE.UNANSWERED]: "The automation could not be deleted. Try again.",
+  [AUTOMATION_CALL_FAILURE.UNANSWERED]: "Couldn't delete the automation.",
   [AUTOMATION_CALL_FAILURE.NOT_FOUND]: "This automation, or its workspace, is gone.",
-  [AUTOMATION_CALL_FAILURE.NO_REPOSITORY]: "The automation could not be deleted. Try again.",
-  [AUTOMATION_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]:
-    "The automation could not be deleted. Try again.",
-  [AUTOMATION_CALL_FAILURE.INVALID]: "The automation could not be deleted. Try again.",
+  [AUTOMATION_CALL_FAILURE.NO_REPOSITORY]: "Couldn't delete the automation.",
+  [AUTOMATION_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]: "Couldn't delete the automation.",
+  [AUTOMATION_CALL_FAILURE.INVALID]: "Couldn't delete the automation.",
   [AUTOMATION_CALL_FAILURE.NOT_PERMITTED]:
     "Only its creator, or the workspace's owners and admins, can delete it.",
 } as const satisfies Record<AutomationCallFailure, string>;

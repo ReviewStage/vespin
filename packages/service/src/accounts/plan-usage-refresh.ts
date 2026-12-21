@@ -1,6 +1,6 @@
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimPlanUsageAsk, type ProviderKeyRow } from "@repo/database/models/provider-key-store";
-import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
+import { PROVIDER_KEY_KIND, readsPlanUsage } from "@repo/features/provider-key-wire";
 import { DateTime, Deferred, Duration, Effect, Exit, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
@@ -39,16 +39,11 @@ function rereadOf(row: ProviderKeyRow, userId: string, ring: KeyRing) {
   }
 }
 
-const READ_KINDS: ReadonlySet<string> = new Set([
-  PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-  PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-]);
-
 const staleSince = (row: ProviderKeyRow, since: Date): boolean =>
   [row.usageHeardAt, row.usageAskedAt].every((at) => at === null || at <= since);
 
 export const usageStale = (row: ProviderKeyRow, now: number): boolean =>
-  READ_KINDS.has(row.kind) && staleSince(row, new Date(now - Duration.toMillis(PLAN_USAGE_FRESH)));
+  readsPlanUsage(row.kind) && staleSince(row, new Date(now - Duration.toMillis(PLAN_USAGE_FRESH)));
 
 export const refreshStalePlanUsage = (userId: string, plans: readonly ProviderKeyRow[]) =>
   Effect.gen(function* () {

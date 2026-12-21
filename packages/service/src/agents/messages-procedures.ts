@@ -95,10 +95,12 @@ import {
 } from "./coder-host/manager-chat-line.js";
 import { cutMessage, wholePartOf } from "./coder-host/part-cut.js";
 import { changeAgentQueue } from "./coder-host/queue-change.js";
+import { sentTurn } from "./coder-host/sent-turn.js";
 import { spokenLineMetadata } from "./coder-host/spoken-line.js";
 import { agentStartOf, startedBlank } from "./coder-host/status.js";
 import { STEER_OUTCOME, type SteerWritten, steerMemberWords } from "./coder-host/steer.js";
 import { summaryOf } from "./coder-host/stop.js";
+import { startThreadSuggestion } from "./coder-host/suggestion.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import {
   cursorOfWire,
@@ -707,8 +709,29 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }
 
-      return { changed: outcome.changed };
+      return outcome.txid === undefined
+        ? { changed: outcome.changed }
+        : { changed: outcome.changed, txid: outcome.txid };
     }),
+
+    chatSuggest: hosted.messages
+      .use(accountMiddleware(seams.resolveUserId))
+      .chatSuggest.effect(function* ({ input, context }) {
+        const { agent } = yield* reachedAgent(context.userId, input.params.id);
+
+        if (agent.kind !== AGENT_KIND.MANAGER) {
+          return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        }
+
+        const started = yield* hostedStoreOrUnavailable(
+          startThreadSuggestion(context.userId, agent, input.params.message),
+        );
+
+        if (Option.isNone(started)) return { started: false };
+        yield* afterResponse("a thread reply's suggestion", started.value);
+
+        return { started: true };
+      }),
 
     chatVersions: signedIn.chatVersions.effect(function* ({ input, context }) {
       const { agent } = yield* reachedAgent(context.userId, input.id);
@@ -728,6 +751,20 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           writtenAt: writtenAt.getTime(),
         })),
       };
+    }),
+
+    chatSent: signedIn.chatSent.effect(function* ({ input, context }) {
+      const { agent } = yield* reachedAgent(context.userId, input.id);
+
+      if (agent.userId !== context.userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      const answer = yield* hostedStoreOrUnavailable(
+        sentTurn(context.userId, agent, input.message),
+      );
+
+      if (Option.isNone(answer)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return answer.value;
     }),
 
     preview: signedIn.preview.effect(function* ({ input, context }) {

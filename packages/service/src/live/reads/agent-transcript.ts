@@ -213,7 +213,7 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
         turnUsage: turns.usage,
         turnFailure: turns.failure,
         turnFastRefused: outerJoined(turns.fastRefused),
-        turnSnapshotCommit: outerJoined(turns.snapshotCommit),
+        turnSnapshotCommit: sql<string | null>`null::text`,
         turnFiles: turns.files,
         seq: asNumber(sql`${messages.seq}`),
         partCount: sql<number>`(

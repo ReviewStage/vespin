@@ -296,7 +296,9 @@ export function WebhookTestRow({
         <Inline gap={GAP.CONTROL}>
           <SendTestButton automationId={automationId} onSendTest={onSendTest} />
           {last === undefined ? (
-            <Tooltip label="Receive or send a webhook payload first">{replayButton}</Tooltip>
+            <Tooltip label="Receive or send a webhook payload first" fixedCopy>
+              {replayButton}
+            </Tooltip>
           ) : (
             replayButton
           )}

@@ -50,7 +50,6 @@ import {
   sameTab,
   subagentTab,
   TAB_WORDS,
-  turnChangesTab,
 } from "@repo/ui/tab-strip-model";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
@@ -715,10 +714,6 @@ function DescriptionDocument({
   const pullRequestCardDoor = useSteadyDoor(pullRequestCard);
   const openMentionedFileDoor = useSteadyDoor(openMentionedFile);
 
-  const openTurnChangesDoor = useSteadyDoor((agentId: string, messageId: string) => {
-    onPressTab({ kind: TAB_PRESS.PANEL, tab: turnChangesTab(agentId, messageId) });
-  });
-
   const { onFork: forkDoor, onContinue: continueDoor } = useAgentDraftDoors(
     agents,
     false,
@@ -948,7 +943,6 @@ function DescriptionDocument({
             workspace,
             onOpen: openMention,
             onOpenFile: openMentionedFileDoor,
-            onOpenTurnChanges: openTurnChangesDoor,
             reveal,
             onRevealed: onSectionRevealed,
             agentOf: agentLookDoor,
@@ -958,7 +952,6 @@ function DescriptionDocument({
       workspace,
       openMention,
       openMentionedFileDoor,
-      openTurnChangesDoor,
       reveal,
       onSectionRevealed,
       agentLookDoor,
@@ -1095,7 +1088,6 @@ function DescriptionDocument({
     {
       onOpenTask: openMention,
       onOpenFile: openMentionedFileDoor,
-      onOpenTurnChanges: openTurnChangesDoor,
       agentOf: agentLookDoor,
       pullRequestOf: pullRequestCardDoor,
     },
@@ -1204,7 +1196,7 @@ function DescriptionDocument({
         <ListedDescriptionBody
           task={task}
           standing={standing}
-          origin={<TaskOrigin task={task} />}
+          origin={<TaskOrigin task={task} readerId={reader.readerId} />}
           head={descriptionHead}
           onRetry={region.kind === TASK_REGION.FAILED ? retryDescription : undefined}
         />
@@ -1222,7 +1214,7 @@ function DescriptionDocument({
           looks={looks}
           sectionLinks={sectionLinks}
           standing={standing}
-          origin={<TaskOrigin task={read} />}
+          origin={<TaskOrigin task={read} readerId={reader.readerId} />}
           head={descriptionHead}
           intro={OVERVIEW_INTRO}
           titleActions={!phone}

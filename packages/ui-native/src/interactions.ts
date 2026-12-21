@@ -33,6 +33,7 @@ const MODIFIER = {
   DICTATION_WAVE: "vespinDictationWave",
   SPARED_MARKS: "vespinSparedMarks",
   REPLAY_PRIVATE: "vespinReplayPrivate",
+  REPLAY_SHOWN_GLYPH: "vespinReplayShownGlyph",
 } as const;
 
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
@@ -78,6 +79,13 @@ export function sparedMarks(options: SparedMarksOptions): ModifierConfig {
 
 export function replayPrivate(): ModifierConfig {
   return createModifier(MODIFIER.REPLAY_PRIVATE, {});
+}
+
+export function replayShownGlyph(
+  image: { readonly assetName: string } | { readonly systemName: string },
+  color: string,
+): ModifierConfig {
+  return createModifier(MODIFIER.REPLAY_SHOWN_GLYPH, { ...image, color });
 }
 
 export function cellFocusRingOff(): ModifierConfig {

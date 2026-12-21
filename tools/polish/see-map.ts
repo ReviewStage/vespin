@@ -44,6 +44,10 @@ const PROFILE_FEATURE = {
     surface: "Inbox manager chat (long)",
     entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
   },
+  [RUN_PROFILE.INBOX_MANAGER_HELD]: {
+    surface: "Inbox manager chat (held)",
+    entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
+  },
   [RUN_PROFILE.INBOX_MANAGER_GAP]: {
     surface: "Inbox manager chat (gap)",
     entry: "packages/panel/src/tasks/manager-chat-tab.tsx",
@@ -71,10 +75,6 @@ const PROFILE_FEATURE = {
   [RUN_PROFILE.INBOX_PRIORITY]: {
     surface: "Inbox priority",
     entry: "packages/panel/src/tasks/inbox-priority.tsx",
-  },
-  [RUN_PROFILE.DEMO]: {
-    surface: "Public demo",
-    entry: "packages/panel/src/demo-banner.tsx",
   },
   [RUN_PROFILE.PERSON]: {
     surface: "Person profile",

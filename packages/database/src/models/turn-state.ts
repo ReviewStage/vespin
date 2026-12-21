@@ -1,8 +1,4 @@
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
-import {
-  type CheckoutRestoreSnapshot,
-  checkoutRestoreSnapshotSchema,
-} from "@repo/features/checkout-restore";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
@@ -343,25 +339,6 @@ const pushDeadlines = SqlSchema.findAll({
   },
 });
 
-const writeSnapshot = SqlSchema.void({
-  Request: Schema.Struct({
-    turnId: Schema.String,
-    conversationId: Schema.String,
-    snapshot: checkoutRestoreSnapshotSchema,
-  }),
-  execute: (row) =>
-    Database.use((db) =>
-      db
-        .update(turns)
-        .set({
-          snapshotCommit: row.snapshot.commit,
-          snapshotHead: row.snapshot.head,
-          snapshotBranch: row.snapshot.branch,
-        })
-        .where(and(eq(turns.id, row.turnId), eq(turns.conversationId, row.conversationId))),
-    ),
-});
-
 const stampStop = SqlSchema.findAll({
   Request: Schema.Struct({
     turnId: Schema.String,
@@ -646,6 +623,7 @@ const holdRunning = SqlSchema.findAll({
         .update(turns)
         .set({
           waitsUntil: row.until,
+          waitsOnCap: false,
           capFrom: row.until,
           leaseUntil: new Date(row.until.getTime() + TURN_DEADLINE.PROGRESS_MS),
         })
@@ -666,6 +644,7 @@ const holdQueued = SqlSchema.findAll({
     conversationId: Schema.String,
     until: Schema.Date,
     pickupWithinMs: Schema.Number,
+    onCap: Schema.Boolean,
   }),
   Result: IdSchema,
   execute: (row) =>
@@ -674,6 +653,7 @@ const holdQueued = SqlSchema.findAll({
         .update(turns)
         .set({
           waitsUntil: row.until,
+          waitsOnCap: row.onCap,
           leaseUntil: new Date(row.until.getTime() + row.pickupWithinMs),
         })
         .where(
@@ -1287,14 +1267,6 @@ export function forgetTurnSnapshotsOfAgent(agentId: string): TurnStateEffect<voi
   return forgetSnapshotsOfAgent({ agentId });
 }
 
-export function recordTurnSnapshot(
-  target: TurnTarget,
-  turnId: string,
-  snapshot: CheckoutRestoreSnapshot,
-): TurnStateEffect<void> {
-  return writeSnapshot({ turnId, conversationId: target.conversationId, snapshot });
-}
-
 export function stopTurn(
   target: TurnTarget,
   stop: {
@@ -1421,9 +1393,10 @@ export function holdQueuedTurns(
   target: TurnTarget,
   until: Date,
   pickupWithinMs: number,
+  onCap = false,
 ): TurnStateEffect<readonly string[]> {
   return Effect.flatMap(
-    holdQueued({ conversationId: target.conversationId, until, pickupWithinMs }),
+    holdQueued({ conversationId: target.conversationId, until, pickupWithinMs, onCap }),
     (held) => waitsArmed(held, until),
   );
 }

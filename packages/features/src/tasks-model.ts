@@ -229,8 +229,8 @@ export const TASK_MARK = {
 export type TaskMark = (typeof TASK_MARK)[keyof typeof TASK_MARK];
 
 export const MARK_FAILED_NOTES = {
-  [TASK_MARK.PIN]: "The task could not be pinned. Try again.",
-  [TASK_MARK.UNPIN]: "The task could not be unpinned. Try again.",
+  [TASK_MARK.PIN]: "Couldn't pin the task.",
+  [TASK_MARK.UNPIN]: "Couldn't unpin the task.",
 } as const satisfies Record<TaskMark, string>;
 
 export const SETTLED_STATUS = {
@@ -341,40 +341,40 @@ const STATUS_NOTES = {
     namedBefore: "Moved",
     namedAfter: "to Backlog",
     many: "tasks moved to Backlog",
-    failedOne: "The task could not be moved to Backlog. Try again.",
-    failedMany: "The tasks could not be moved to Backlog. Try again.",
+    failedOne: "Couldn't move the task to Backlog.",
+    failedMany: "Couldn't move the tasks to Backlog.",
   },
   [TASK_STATUS.TODO]: {
     one: "Moved to Todo",
     namedBefore: "Moved",
     namedAfter: "to Todo",
     many: "tasks moved to Todo",
-    failedOne: "The task could not be moved to Todo. Try again.",
-    failedMany: "The tasks could not be moved to Todo. Try again.",
+    failedOne: "Couldn't move the task to Todo.",
+    failedMany: "Couldn't move the tasks to Todo.",
   },
   [TASK_STATUS.IN_PROGRESS]: {
     one: "Moved to In progress",
     namedBefore: "Moved",
     namedAfter: "to In progress",
     many: "tasks moved to In progress",
-    failedOne: "The task could not be moved to In progress. Try again.",
-    failedMany: "The tasks could not be moved to In progress. Try again.",
+    failedOne: "Couldn't move the task to In progress.",
+    failedMany: "Couldn't move the tasks to In progress.",
   },
   [TASK_STATUS.DONE]: {
     one: "Marked done",
     namedBefore: "Marked",
     namedAfter: "done",
     many: "tasks marked done",
-    failedOne: "The task could not be marked done. Try again.",
-    failedMany: "The tasks could not be marked done. Try again.",
+    failedOne: "Couldn't mark the task done.",
+    failedMany: "Couldn't mark the tasks done.",
   },
   [TASK_STATUS.CANCELED]: {
     one: "Task canceled",
     namedBefore: "Canceled",
     namedAfter: undefined,
     many: "tasks canceled",
-    failedOne: "The task could not be canceled. Try again.",
-    failedMany: "The tasks could not be canceled. Try again.",
+    failedOne: "Couldn't cancel the task.",
+    failedMany: "Couldn't cancel the tasks.",
   },
 } as const satisfies Record<TaskStatus, Record<string, string | undefined>>;
 
@@ -403,16 +403,16 @@ export const REPOSITORY_TOP_WORDS = {
 } as const;
 
 export const REPOSITORY_PIN_FAILED_NOTES = {
-  PIN: "The repository could not be pinned. Try again.",
-  UNPIN: "The repository could not be unpinned. Try again.",
+  PIN: "Couldn't pin the repository.",
+  UNPIN: "Couldn't unpin the repository.",
 } as const;
 
 export const AGENT_PIN_FAILED_NOTES = {
-  PIN: "The agent could not be pinned. Try again.",
-  UNPIN: "The agent could not be unpinned. Try again.",
+  PIN: "Couldn't pin the agent.",
+  UNPIN: "Couldn't unpin the agent.",
 } as const;
 
-export const PIN_MOVE_FAILED_NOTE = "The pin could not be moved. Try again.";
+export const PIN_MOVE_FAILED_NOTE = "Couldn't move the pin.";
 
 export interface PinMove {
   readonly agent: boolean;

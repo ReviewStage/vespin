@@ -1,6 +1,7 @@
 import {
   AGENT_CALL_FAILURE,
   type AgentCallFailure,
+  type AgentInboxReadStateParams,
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import { sizeLabel } from "@repo/features/attachment-model";
@@ -667,7 +668,11 @@ function unanswered(went: NodWent | undefined): went is NodUnanswered {
 const UNREAD_HOLDS = unreadHolds();
 
 export function useInboxActs(): {
-  readonly mark: (item: InboxRow, unread: boolean) => void;
+  readonly mark: (
+    item: InboxRow,
+    unread: boolean,
+    from?: AgentInboxReadStateParams["unreadFrom"],
+  ) => void;
   readonly remind: (itemId: string, until: number | null, messageId?: string) => void;
   readonly resolve: (item: InboxFields) => void;
   readonly markMany: (items: readonly InboxRow[], unread: boolean) => void;
@@ -782,12 +787,16 @@ export function useInboxActs(): {
     };
 
     return {
-      mark: (item, unread) => {
+      mark: (item, unread, from) => {
         const itemId = item.id;
 
         if (!unread) nodRead([item]);
         const letGo = unread ? UNREAD_HOLDS.holdUnread(itemId) : undefined;
-        void write(() => acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread }), {
+
+        const asked =
+          unread && from !== undefined ? { itemId, unread, unreadFrom: from } : { itemId, unread };
+
+        void write(() => acts[ACT_KIND.AGENTS_INBOX_READ_STATE](asked), {
           refused: (answer) => ("failure" in answer ? markedNote(unread, 0, 1) : undefined),
           retry: true,
           subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },

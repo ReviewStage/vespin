@@ -17,6 +17,7 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   openAgentOnOwnTask,
+  openChiefOfStaff,
   openManagerAgent,
   openRunningTurn,
 } from "@repo/database/testing";
@@ -25,8 +26,10 @@ import {
   automationRunStanding,
 } from "@repo/features/automation-list-model";
 import {
+  AUTOMATION_RUNS_READ,
   AUTOMATION_WORKSPACE_RUNS_READ,
   AUTOMATIONS_READ,
+  automationRunsOfLiveRows,
   automationsOfLiveRows,
   automationWorkspaceRunsOfLiveRows,
 } from "@repo/features/automation-live";
@@ -52,7 +55,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { carryOnKey } from "../../agents/coder-host/carry-on.js";
 import { TURN_FAILURE } from "../../core.js";
-import { automationsRead, automationWorkspaceRunsRead } from "./automations.js";
+import { automationRunsRead, automationsRead, automationWorkspaceRunsRead } from "./automations.js";
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -502,6 +505,95 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
           rows.automations.map((row) => row.slackDelivery),
           [false],
         );
+      }),
+  );
+
+  it.effect(
+    "omits a run's agent details from all three automation live reads when the reader cannot see that agent",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspace = yield* openWorkspace(owner, teammate);
+
+        const chief = yield* openChiefOfStaff(owner, workspace);
+
+        const made = Option.getOrThrow(
+          yield* createAutomation(owner, {
+            organizationId: workspace,
+            repositories: ["acme/api"],
+            name: "Private brief",
+            trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
+            action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Summarize inbox." },
+            guards: AUTOMATION_DEFAULT_GUARDS,
+            nextRunAt: null,
+            webhookSecretHash: null,
+            scope: AUTOMATION_SCOPE.PERSONAL,
+            targetKind: AUTOMATION_TARGET.SAME_AGENT,
+            targetAgentId: chief.id,
+            archiveSuccessful: false,
+            runsOn: null,
+          }),
+        );
+
+        const run = Option.getOrThrow(
+          yield* recordAutomationRun(made, {
+            dedupeKey: randomUUID(),
+            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 1_000 },
+            firedAt: new Date(1_000),
+          }),
+        );
+
+        yield* attachRunAgent(run.id, chief.id);
+        const sql = yield* SqlClient.SqlClient;
+
+        const readAs = (userId: string) =>
+          Effect.gen(function* () {
+            const listStmt = Option.getOrThrow(
+              automationsRead.statements({ userId, workspaceId: workspace }),
+            ).automations;
+
+            const listRows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
+              automations: yield* sql.unsafe(listStmt.sql, [...listStmt.params]),
+            });
+
+            const wsRunsStmt = Option.getOrThrow(
+              automationWorkspaceRunsRead.statements({ userId, workspaceId: workspace }),
+            ).runs;
+
+            const wsRunsRows = yield* Schema.decodeUnknownEffect(
+              AUTOMATION_WORKSPACE_RUNS_READ.rows,
+            )({
+              runs: yield* sql.unsafe(wsRunsStmt.sql, [...wsRunsStmt.params]),
+            });
+
+            const runsStmt = Option.getOrThrow(
+              automationRunsRead.statements({ userId, id: made.id, workspaceId: workspace }),
+            ).runs;
+
+            const runsRows = yield* Schema.decodeUnknownEffect(AUTOMATION_RUNS_READ.rows)({
+              runs: yield* sql.unsafe(runsStmt.sql, [...runsStmt.params]),
+            });
+
+            return {
+              listAgent:
+                automationsOfLiveRows(listRows, 5_000, "https://vespin.test")[0]?.lastRun?.agent ??
+                null,
+              workspaceRunAgent:
+                automationWorkspaceRunsOfLiveRows(wsRunsRows, 5_000)[0]?.agent ?? null,
+              runAgent: automationRunsOfLiveRows(runsRows, 5_000)[0]?.agent ?? null,
+            };
+          });
+
+        const ownerView = yield* readAs(owner);
+        expect(ownerView.listAgent?.id).toBe(chief.id);
+        expect(ownerView.workspaceRunAgent?.id).toBe(chief.id);
+        expect(ownerView.runAgent?.id).toBe(chief.id);
+
+        const teammateView = yield* readAs(teammate);
+        expect(teammateView.listAgent).toBeNull();
+        expect(teammateView.workspaceRunAgent).toBeNull();
+        expect(teammateView.runAgent).toBeNull();
       }),
   );
 });

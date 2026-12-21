@@ -123,7 +123,7 @@ onFlowComplete:
           text: "Ledger rounding"
           id: "task-row"
       - extendedWaitUntil:
-          visible: "Created by .*"
+          visible: "Created"
           timeout: 20000
       - waitForAnimationToEnd:
           timeout: 5000
@@ -157,6 +157,8 @@ onFlowComplete:
       - takeScreenshot: portrait-agent-picked
       - runFlow:
           file: subflows/show-sidebar.yaml
+      - runFlow:
+          file: subflows/open-more.yaml
       - tapOn:
           id: "place-row"
           text: "Automations"

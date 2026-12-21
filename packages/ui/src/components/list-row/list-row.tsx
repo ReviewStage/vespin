@@ -169,6 +169,42 @@ export function rowDropProps(drop: ListRowDrop | undefined): ListRowDropProps {
 export interface ListRowNest {
   readonly position: number;
   readonly size: number;
+  readonly rails?: readonly boolean[] | undefined;
+}
+
+const LINEAGE = {
+  ELBOW: "elbow",
+  THROUGH: "through",
+} as const;
+
+function LineageTree({
+  depth,
+  nest,
+}: {
+  depth: number;
+  nest: ListRowNest | undefined;
+}): React.JSX.Element | null {
+  if (depth === 0 || nest === undefined) return null;
+  const rails = nest.rails ?? [];
+  const last = nest.position >= nest.size;
+
+  const line = (back: number, look: (typeof LINEAGE)[keyof typeof LINEAGE], key?: number) => (
+    <span
+      key={key}
+      aria-hidden
+      className="ui-list-row-lineage"
+      data-lineage={look}
+      style={cssCustomProperties({ "--ui-list-row-lineage-back": back })}
+    />
+  );
+
+  return (
+    <>
+      {rails.map((through, at) => (through ? line(depth - at, LINEAGE.THROUGH, at) : null))}
+      {last ? null : line(1, LINEAGE.THROUGH)}
+      {line(1, LINEAGE.ELBOW)}
+    </>
+  );
 }
 
 type NestedItemResult = {
@@ -598,6 +634,7 @@ export function ListRow({
   more = true,
   depth = 0,
   nest,
+  lineage = false,
   fold,
   describedAs,
   unreadWords,
@@ -654,6 +691,7 @@ export function ListRow({
   more?: boolean | undefined;
   depth?: number | undefined;
   nest?: ListRowNest | undefined;
+  lineage?: boolean | undefined;
   fold?: ListRowFold | undefined;
   describedAs?: string | undefined;
   unreadWords?: string | undefined;
@@ -1061,6 +1099,7 @@ export function ListRow({
         data-ink={ink}
         data-menu-open={menuOpen || rowMenu.open ? "true" : undefined}
         data-depth={depth === 0 ? undefined : depth}
+        data-lineage={lineage && depth > 0 ? "true" : undefined}
         data-opens={press === undefined ? undefined : "true"}
         data-acts={said(actions) || chord !== null ? "true" : undefined}
         data-more={moreDrawn ? "true" : undefined}
@@ -1075,6 +1114,7 @@ export function ListRow({
         {...withContextMenu(rowMenu.doors, {})}
         style={{ ...place?.style, ...rowProperties(depth) }}
       >
+        {lineage ? <LineageTree depth={depth} nest={nest} /> : null}
         {row}
         {boxed === undefined || selectKey === undefined ? null : (
           <SelectBox selectKey={selectKey} place={SELECT_BOX_PLACE.UNREAD_GUTTER} />

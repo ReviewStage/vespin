@@ -71,7 +71,6 @@
   --radius-control: var(--ui-control-radius);
   --radius-menu-row: var(--ui-menu-row-radius);
   --color-fill-strong: var(--ui-color-fill-strong);
-  --color-selection: var(--ui-color-selection);
   --color-fill-pressed: var(--ui-color-fill-pressed);
   --color-border-selected: var(--ui-color-border-selected);
   --color-accent-ink: var(--ui-color-accent-text);
@@ -269,7 +268,7 @@
   --spacing-control-gap: var(--ui-control-gap);
   --spacing-list-row-nest: calc(
     var(--ui-list-row-depth, 0) *
-    (var(--ui-control-icon) + var(--ui-icon-gap))
+    var(--ui-list-row-nest-step, (var(--ui-control-icon) + var(--ui-icon-gap)))
   );
   --spacing-task-row-nest: calc(
     var(--ui-list-row-depth, 0) *
@@ -502,6 +501,8 @@
   --spacing-spinner-region-inset: var(--ui-space-24);
   --spacing-progress-height: 3px;
   --spacing-progress-thin-height: var(--ui-space-2);
+  --spacing-progress-mark: var(--ui-space-8);
+  --spacing-progress-mark-width: var(--ui-space-2);
   --container-progress: 160px;
   --grid-template-columns-usage-meters: auto minmax(0, var(--container-progress)) auto auto;
   --grid-template-columns-usage-meters-fill: auto minmax(0, 1fr) auto auto;
@@ -567,6 +568,7 @@
   --spacing-channel-avatar: var(--spacing-avatar-card);
   --spacing-channel-text: calc(var(--spacing-channel-avatar) + var(--ui-space-8));
   --container-thread-replies: 600px;
+  --container-channel-card: calc(var(--container-thread-replies) - var(--ui-space-8));
   --spacing-avatar-page: var(--ui-space-48);
   --spacing-avatar-masthead: 56px;
   --spacing-avatar-portrait: var(--ui-space-64);

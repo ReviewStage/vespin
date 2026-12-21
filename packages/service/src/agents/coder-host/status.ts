@@ -345,6 +345,7 @@ function agentTurnOf(turn: AgentLatestTurn | undefined): AgentTurn | undefined {
     ...(turn.cancelRequestedAt === null ? undefined : { stopAsked: true }),
     ...(failure === undefined ? undefined : { failure }),
     ...(turn.waitsUntil == null ? undefined : { waitsUntil: turn.waitsUntil.getTime() }),
+    ...(turn.waitsUntil != null && turn.waitsOnCap === true ? { waitsOnCap: true } : undefined),
   };
 }
 

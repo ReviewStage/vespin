@@ -196,9 +196,10 @@ export function agentRowMenuGroups(
     readonly subject: ShortcutSubject;
     readonly pin: readonly MenuEntry[];
     readonly section: MenuEntry | undefined;
+    readonly work?: readonly MenuEntry[] | undefined;
   },
 ): MenuEntry[][] {
-  const { subject, pin, section } = row;
+  const { subject, pin, section, work = [] } = row;
   const { links, onRename, changeFace, onSettings, onOpenInSlack } = doors;
   const { archive, deletion } = doors;
 
@@ -220,7 +221,7 @@ export function agentRowMenuGroups(
         ? []
         : [commandAction(PANEL_COMMAND.OPEN_IN_SLACK, onOpenInSlack, subject)],
     keeping: [...pin, ...sections],
-    work: [],
+    work,
     removal: deletion === undefined ? [] : [{ ...deletion, subject }],
   });
 }

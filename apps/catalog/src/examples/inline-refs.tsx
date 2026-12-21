@@ -165,10 +165,7 @@ function InlineRefs(): React.JSX.Element {
           on the developer's Mac.
         </Text>
       </CatalogSection>
-      <CatalogSection
-        id="inline-ref-code"
-        title="Inline code beside a pill, both filled to the line when a selection holds them"
-      >
+      <CatalogSection id="inline-ref-code" title="Inline code beside a pill">
         <Text>
           <InlineRef
             look={INLINE_REF_LOOK.PILL}

@@ -535,7 +535,7 @@ function NewAgentButton({
   if (start === undefined) return null;
 
   return (
-    <Tooltip label={start.detail ?? start.label} command={APP_COMMAND.NEW_TAB}>
+    <Tooltip label={start.detail ?? start.label} command={APP_COMMAND.NEW_TAB} fixedCopy>
       <IconButton
         icon={<PlusIcon />}
         label={start.label}

@@ -66,14 +66,12 @@ export const SETTINGS_SEARCH_ROW = {
 } as const;
 
 export const EXPERIMENT_ANCHOR = {
-  [EXPERIMENT.REWIND_FILES]: "experiment-rewind-files",
-  [EXPERIMENT.TURN_CHANGES]: "experiment-turn-changes",
   [EXPERIMENT.QUIET_TASK_NUDGES]: "experiment-quiet-task-nudges",
   [EXPERIMENT.INBOX_VIEWS]: "experiment-inbox-views",
   [EXPERIMENT.INBOX_PRIORITY_VIEW]: "experiment-inbox-priority-view",
   [EXPERIMENT.SANDBOX_INSTABOX]: "experiment-sandbox-instabox",
-  [EXPERIMENT.TIPS]: "experiment-tips",
   [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: "experiment-chief-of-staff-rounds",
+  [EXPERIMENT.SUGGESTED_REPLIES]: "experiment-suggested-replies",
   ...bySyncSwitch((family) => family.anchor),
 } as const satisfies Record<Experiment, string>;
 

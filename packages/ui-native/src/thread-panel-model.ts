@@ -15,9 +15,13 @@ export type ThreadPageRoute = {
   readonly params: { readonly id: string; readonly root: string };
 };
 
-export type ThreadPanelState = {
-  readonly open: PanelThread | undefined;
+export type ThreadPanelRoom = {
   readonly collapsed: boolean;
+  readonly upright: boolean;
+};
+
+export type ThreadPanelState = ThreadPanelRoom & {
+  readonly open: PanelThread | undefined;
 };
 
 export type ThreadPanelStep = {
@@ -27,7 +31,7 @@ export type ThreadPanelStep = {
 
 export type StandingPage = { readonly pathname: string; readonly tab: IosTab | undefined };
 
-export type ThreadPanelExpand = { readonly state: ThreadPanelState; readonly pop: boolean };
+export type ThreadPanelMove = ThreadPanelStep & { readonly pop: boolean };
 
 function pageRouteOf(thread: PanelThread): ThreadPageRoute {
   return {
@@ -54,12 +58,16 @@ function threadOfPage(page: StandingPage): PanelThread | undefined {
   };
 }
 
-export function threadPanelStart(collapsed: boolean): ThreadPanelState {
-  return { open: undefined, collapsed };
+function asPage(room: ThreadPanelRoom): boolean {
+  return room.collapsed || room.upright;
+}
+
+export function threadPanelStart(room: ThreadPanelRoom): ThreadPanelState {
+  return { ...room, open: undefined };
 }
 
 export function openPanelThread(state: ThreadPanelState, thread: PanelThread): ThreadPanelStep {
-  if (state.collapsed) return { state, push: pageRouteOf(thread) };
+  if (asPage(state)) return { state, push: pageRouteOf(thread) };
 
   return { state: { ...state, open: thread }, push: undefined };
 }
@@ -68,19 +76,25 @@ export function closePanelThread(state: ThreadPanelState): ThreadPanelState {
   return { ...state, open: undefined };
 }
 
-export function collapseThreadPanel(state: ThreadPanelState): ThreadPanelStep {
-  const push = state.open === undefined ? undefined : pageRouteOf(state.open);
-
-  return { state: { open: undefined, collapsed: true }, push };
-}
-
-export function expandThreadPanel(
+export function moveThreadPanel(
   state: ThreadPanelState,
+  room: ThreadPanelRoom,
   standing: StandingPage,
-): ThreadPanelExpand {
-  const thread = threadOfPage(standing);
+): ThreadPanelMove {
+  const wasPage = asPage(state);
+  const nowPage = asPage(room);
 
-  if (thread === undefined) return { state: { ...state, collapsed: false }, pop: false };
+  if (!wasPage && nowPage) {
+    const push = state.open === undefined ? undefined : pageRouteOf(state.open);
 
-  return { state: { open: thread, collapsed: false }, pop: true };
+    return { state: { ...room, open: undefined }, push, pop: false };
+  }
+
+  if (wasPage && !nowPage) {
+    const thread = threadOfPage(standing);
+
+    return { state: { ...room, open: thread }, push: undefined, pop: thread !== undefined };
+  }
+
+  return { state: { ...state, ...room }, push: undefined, pop: false };
 }

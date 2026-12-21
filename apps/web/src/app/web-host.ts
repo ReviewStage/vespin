@@ -62,6 +62,8 @@ import { effectServiceLayer } from "@repo/host/service-layer";
 import { DEVICE_KEPT_KINDS } from "@repo/host/sync-switches";
 import { highlightSnippet } from "@repo/host/task-code";
 import type { AppPlatform } from "@repo/panel/app-platform";
+import { inviteFromDemo } from "@repo/panel/demo-invite";
+import { isDemoRun } from "@repo/panel/demo-run";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { RouterHistory } from "@tanstack/react-router";
 import {
@@ -424,6 +426,10 @@ const composedWeb = (
       const http = yield* HttpClient.HttpClient;
       const services: Context.Context<never> = yield* Effect.context();
 
+      const publicDemo =
+        fixture !== undefined &&
+        isDemoRun({ profile: fixture, fixtureMode: true, fixtureStage: stage });
+
       const state = new AppStateStore(
         initialAppState(
           {
@@ -553,6 +559,7 @@ const composedWeb = (
                 ...platform,
                 applySessionReplay: () => undefined,
                 pageFrameUrl: () => new URL(PAGE_IN_MAC_APP_PATH, location.origin).href,
+                ...(publicDemo ? { openGitHub: inviteFromDemo } : undefined),
               },
         operator,
       };

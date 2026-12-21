@@ -1,7 +1,12 @@
 import { VStack } from "@expo/ui/swift-ui";
-import { listRowBackground, listRowInsets, listRowSeparator } from "@expo/ui/swift-ui/modifiers";
+import {
+  listRowBackground,
+  listRowInsets,
+  listRowSeparator,
+  onGeometryChange,
+} from "@expo/ui/swift-ui/modifiers";
 import type { FromMessage } from "@repo/features/agent-wire";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   ORIGIN_ROOT,
@@ -18,14 +23,23 @@ import { SlackThreadMark } from "./channel-row.js";
 import { ChipSymbol } from "./chip-mark.js";
 import { PlaceLinkChip, SlackGuestChip } from "./entity-link-chip.js";
 import { GLYPH } from "./glyph.js";
-import { HostedViews } from "./hosted-views.js";
+import { HostedRoom, HostedViews } from "./hosted-views.js";
 import { useRowInset } from "./layout-margin.js";
+import { MessageQuoteCard } from "./message-quote-card.js";
+import { AgentFace, NativeAvatar } from "./message-row.js";
 import { useMinute } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { ListSection } from "./row-list.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  PRESS_SIZE,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({
@@ -92,12 +106,38 @@ const styles = StyleSheet.create({
     fontSize: TEXT_SIZE.CAPTION,
     paddingTop: SPACE_OFF_GRID.S0_5,
   },
+  facts: {
+    gap: SPACE.S2,
+  },
+  fact: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACE.S3,
+  },
+  factLabel: {
+    fontSize: TEXT_SIZE.FOOTNOTE,
+    minWidth: SPACE.S12,
+  },
   collapsePress: {
     flexDirection: "row",
     alignItems: "center",
     gap: GLYPH_GAP.COMPACT,
     alignSelf: "flex-start",
     paddingTop: SPACE_OFF_GRID.S0_5,
+  },
+  togglePress: {
+    paddingVertical: LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    paddingEnd: LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    paddingStart: SPACE.S2,
+    marginVertical: -LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    marginEnd: -LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    marginStart: -SPACE.S2,
+  },
+  sectionStrip: {
+    minHeight: PRESS_SIZE,
+    justifyContent: "center",
+    paddingTop: SPACE.S1,
+    paddingBottom: SPACE.S2,
   },
 });
 
@@ -109,6 +149,7 @@ export type OriginMessageRead = Pick<
   | "authorName"
   | "authorUserId"
   | "slackWritten"
+  | "slackAuthorPicture"
   | "slackMessageUrl"
   | "slackThreadUrl"
 >;
@@ -296,6 +337,7 @@ export function OriginTrailStrip({
             accessibilityLabel={ORIGIN_WORDS.TITLE}
             accessibilityState={{ expanded: false }}
             onPress={() => setOpen(true)}
+            style={styles.togglePress}
           >
             <ChipSymbol
               glyph={GLYPH.FOLDED}
@@ -453,11 +495,186 @@ export function OriginSection({
   readonly onOpenLink: (href: string) => void;
 }) {
   const inset = useRowInset();
+  const [room, setRoom] = useState<number | undefined>(undefined);
 
   if (workspace === undefined) return null;
 
   return (
     <ListSection title={ORIGIN_WORDS.TITLE}>
+      <VStack
+        alignment="leading"
+        modifiers={[
+          listRowBackground("clear"),
+          listRowSeparator("hidden"),
+          listRowInsets({ leading: inset.lead, trailing: 0, top: 0, bottom: 0 }),
+        ]}
+      >
+        <VStack alignment="leading" modifiers={[onGeometryChange(({ width }) => setRoom(width))]}>
+          <HostedRoom width={room}>
+            <HostedViews matchContents={{ vertical: true }}>
+              <View style={[styles.sectionStrip, { paddingEnd: inset.margin }]}>
+                <OriginTrailStrip
+                  trail={trail}
+                  workspace={workspace}
+                  endedAt={endedAt}
+                  endedWords={endedWords}
+                  message={message}
+                  onOpenLink={onOpenLink}
+                  padded={false}
+                />
+              </View>
+            </HostedViews>
+          </HostedRoom>
+        </VStack>
+      </VStack>
+    </ListSection>
+  );
+}
+
+function OriginFact({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: React.ReactNode;
+}) {
+  const colors = useColors();
+
+  return (
+    <View style={styles.fact}>
+      <Text style={[styles.factLabel, { color: colors.TEXT_MUTED }]}>{label}</Text>
+      <View style={styles.inlineWrap}>{children}</View>
+    </View>
+  );
+}
+
+function OriginMessageQuote({
+  from,
+  message,
+  workspace,
+  picture,
+  onOpenLink,
+}: {
+  readonly from: FromMessage;
+  readonly message: OriginMessageRead;
+  readonly workspace: string;
+  readonly picture: ((userId: string | undefined) => string | undefined) | undefined;
+  readonly onOpenLink: (href: string) => void;
+}) {
+  const { slackAuthor } = from;
+  const name = slackAuthor?.name ?? message.authorName;
+  const userId = slackAuthor === undefined ? (message.authorUserId ?? undefined) : undefined;
+
+  const face =
+    message.authorKind === MANAGER_CHAT_AUTHOR.PERSON || slackAuthor !== undefined ? (
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <NativeAvatar
+          name={name}
+          picture={slackAuthor?.picture ?? message.slackAuthorPicture ?? picture?.(userId)}
+          id={userId ?? name}
+          size={MARK_SIZE.AVATAR}
+        />
+      </View>
+    ) : (
+      <AgentFace size={MARK_SIZE.AVATAR} />
+    );
+
+  const place = {
+    kind: LINK_DESTINATION.MESSAGE,
+    agentId: from.agentId,
+    messageId: from.chatId,
+  } as const;
+
+  return (
+    <MessageQuoteCard
+      face={face}
+      name={name}
+      at={message.createdAt}
+      sourceWords={
+        from.threadRoot === undefined ? ORIGIN_WORDS.CHAT_WITH : ORIGIN_WORDS.THREAD_WITH
+      }
+      source={
+        <>
+          <PlaceLinkChip
+            place={{ kind: LINK_DESTINATION.AGENT, agentId: from.agentId }}
+            workspace={workspace}
+            onOpenLink={onOpenLink}
+          />
+          <SlackMark from={from} message={message} onOpenLink={onOpenLink} />
+        </>
+      }
+      words={message.text.trim()}
+      openHint={ORIGIN_WORDS.OPEN_MESSAGE}
+      onOpen={() => onOpenLink(linkOf(place, workspace))}
+    />
+  );
+}
+
+function OriginFrom({
+  root,
+  message,
+  workspace,
+  onOpenLink,
+}: {
+  readonly root: OriginRoot;
+  readonly message: OriginMessageRead | undefined;
+  readonly workspace: string;
+  readonly onOpenLink: (href: string) => void;
+}) {
+  if (root.kind !== ORIGIN_ROOT.MESSAGE)
+    return (
+      <RootActorChip root={root} message={message} workspace={workspace} onOpenLink={onOpenLink} />
+    );
+
+  return (
+    <>
+      <PlaceLinkChip
+        place={{
+          kind: LINK_DESTINATION.MESSAGE,
+          agentId: root.from.agentId,
+          messageId: root.from.chatId,
+        }}
+        workspace={workspace}
+        onOpenLink={onOpenLink}
+      />
+      <SlackMark from={root.from} message={message} onOpenLink={onOpenLink} />
+    </>
+  );
+}
+
+export function TaskOriginSection({
+  trail,
+  workspace,
+  requester,
+  createdAt,
+  message,
+  picture,
+  onOpenLink,
+}: {
+  readonly trail: OriginTrail | undefined;
+  readonly workspace: string | undefined;
+  readonly requester: string | undefined;
+  readonly createdAt: number;
+  readonly message?: OriginMessageRead | undefined;
+  readonly picture?: ((userId: string | undefined) => string | undefined) | undefined;
+  readonly onOpenLink: (href: string) => void;
+}) {
+  const inset = useRowInset();
+  const colors = useColors();
+  const now = useMinute();
+  const root = trail?.root;
+  const ago = sinceText(createdAt, now);
+
+  const quoted =
+    root?.kind === ORIGIN_ROOT.MESSAGE &&
+    workspace !== undefined &&
+    message !== undefined &&
+    message.text.trim() !== ""
+      ? root.from
+      : undefined;
+
+  return (
+    <ListSection>
       <VStack
         alignment="leading"
         modifiers={[
@@ -472,15 +689,43 @@ export function OriginSection({
         ]}
       >
         <HostedViews matchContents={{ vertical: true }}>
-          <OriginTrailStrip
-            trail={trail}
-            workspace={workspace}
-            endedAt={endedAt}
-            endedWords={endedWords}
-            message={message}
-            onOpenLink={onOpenLink}
-            padded={false}
-          />
+          <View style={styles.unpaddedContainer}>
+            <View style={styles.facts}>
+              <OriginFact label={ORIGIN_WORDS.CREATED}>
+                {trail === undefined || workspace === undefined ? (
+                  requester === undefined ? null : (
+                    <Text style={[styles.caption, { color: colors.TEXT }]}>{requester}</Text>
+                  )
+                ) : (
+                  <PlaceLinkChip
+                    place={{ kind: LINK_DESTINATION.AGENT, agentId: trail.opener }}
+                    workspace={workspace}
+                    onOpenLink={onOpenLink}
+                  />
+                )}
+                <Text style={[styles.caption, { color: colors.TEXT_MUTED }]}>{`· ${ago}`}</Text>
+              </OriginFact>
+              {root === undefined || workspace === undefined || quoted !== undefined ? null : (
+                <OriginFact label={ORIGIN_WORDS.FROM_LABEL}>
+                  <OriginFrom
+                    root={root}
+                    message={message}
+                    workspace={workspace}
+                    onOpenLink={onOpenLink}
+                  />
+                </OriginFact>
+              )}
+            </View>
+            {quoted === undefined || message === undefined || workspace === undefined ? null : (
+              <OriginMessageQuote
+                from={quoted}
+                message={message}
+                workspace={workspace}
+                picture={picture}
+                onOpenLink={onOpenLink}
+              />
+            )}
+          </View>
         </HostedViews>
       </VStack>
     </ListSection>

@@ -826,7 +826,7 @@ function ViewOptions({
 
   return (
     <>
-      <Tooltip label={WORDS.VIEW_OPTIONS}>
+      <Tooltip label={WORDS.VIEW_OPTIONS} fixedCopy>
         <IconButton
           icon={<SlidersHorizontalIcon />}
           label={WORDS.VIEW_OPTIONS}

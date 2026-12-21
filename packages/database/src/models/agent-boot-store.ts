@@ -312,7 +312,38 @@ export function agentBootRunnerUp(
   );
 }
 
-export function agentBootHandedOff(agentId: string, at: Date): AgentBootEffect<void> {
+export function agentBootHandedOff(
+  agentId: string,
+  at: Date,
+  sentId: string,
+): AgentBootEffect<boolean> {
+  return underAgentQueueLock(
+    agentId,
+    Effect.gen(function* () {
+      const boot = yield* agentBootOf(agentId);
+
+      if (Option.getOrUndefined(boot)?.phase !== BOOT_PHASE.HANDING_OFF) return false;
+      const queue = yield* agentQueueNow(agentId);
+      const next = queue.messages.find((message) => message.id !== sentId);
+
+      if (
+        queue.paused === undefined &&
+        next !== undefined &&
+        !next.editing &&
+        next.sendKey !== undefined
+      ) {
+        return true;
+      }
+
+      yield* moved(agentId, { from: [BOOT_PHASE.HANDING_OFF], to: BOOT_PHASE.READY, at });
+
+      return false;
+    }),
+    () => false,
+  );
+}
+
+export function agentBootReady(agentId: string, at: Date): AgentBootEffect<void> {
   return Effect.asVoid(
     underAgentQueueLock(
       agentId,

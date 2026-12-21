@@ -56,6 +56,7 @@ import {
   githubRepositoryReadSync,
   memberSync,
   messagesSync,
+  originLinkSync,
   taskBlockSync,
   taskFollowerSync,
   taskPinSync,
@@ -341,6 +342,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         cancelRequested: sql<boolean | null>`${isNotNull(latest.cancelRequestedAt)}`,
         turnFailure: sql<AgentFailure | null>`case when ${latest.id} is null then null else ${failureWordOf(latest)} end`,
         turnSessionEnded: sessionEndedOf(latest),
+        waitsOnCap: sql<boolean | null>`${latest.waitsOnCap}`,
         sandboxOpen: sql<boolean>`${conversations.runtimeSessionId} is not null`,
         permissionMode: agentTable.permissionMode,
         pendingApprovals: PENDING_APPROVALS_OF_AGENT,
@@ -494,6 +496,7 @@ function movedAgents(moved: SyncMoved): SQL {
         ...moved.keys(agentReadSync, agentRead.agentId),
         ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
         ...moved.topics(agentApprovalSync, TOPIC.AGENT),
+        ...moved.topics(originLinkSync, TOPIC.AGENT),
         ...moved.topics(agentSandboxSync, TOPIC.AGENT),
         ...moved.topics(agentBootSync, TOPIC.AGENT),
         ...moved.topics(turnsSync, TOPIC.AGENT),
@@ -532,6 +535,7 @@ export const TASK_LIST_TABLES = [
   agentReadSync,
   agentPullRequestSync,
   agentApprovalSync,
+  originLinkSync,
   agentSandboxSync,
   agentBootSync,
   automationSync,
@@ -576,6 +580,7 @@ function subjectStatements(userId: string, subject: TaskSubject) {
 function touchedTasks(moved: SyncMoved): readonly string[] {
   return [
     ...moved.topics(agentSync, TOPIC.TASK),
+    ...moved.topics(originLinkSync, TOPIC.TASK),
     ...moved.topics(taskBlockSync, TOPIC.TASK),
     ...moved.topics(taskSync, TOPIC.TASK_PARENT),
   ];
@@ -970,7 +975,7 @@ function personCounts({ userId, workspaceId, personId }: PersonPageParams, narro
 }
 
 function movedInWorkspace(workspaceId: string, moved: SyncMoved): SQL {
-  const moving = [taskSync, agentSync].some((table) =>
+  const moving = [taskSync, agentSync, originLinkSync].some((table) =>
     moved.topics(table, TOPIC.WORKSPACE).includes(workspaceId),
   );
 

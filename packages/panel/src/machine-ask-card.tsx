@@ -21,7 +21,7 @@ import { useHeldThroughExit } from "./use-held-through-exit.js";
 
 const SOME_MACHINE = "your machine";
 
-const ANSWER_REFUSED = "Couldn't send your answer. Try again.";
+const ANSWER_REFUSED = "Couldn't send your answer.";
 
 function useMachineNames(): ReadonlyMap<string, string> {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));

@@ -392,7 +392,7 @@ const NO_TASK_AGENT_PINS: readonly TaskAgentPin[] = [];
 
 const TASK_COPIED_NOTE = "Description copied";
 
-const MOVE_REFUSED_NOTE = "The task could not be moved. Try again.";
+const MOVE_REFUSED_NOTE = "Couldn't move the task.";
 
 interface TaskMoveAsk {
   readonly taskId: string;
@@ -912,11 +912,6 @@ export function useTasksTab(input: {
         : agents.agentIds,
     input.room,
     cloudBrowsers,
-    ownAgentId !== undefined
-      ? NO_IDS
-      : inboxView !== undefined
-        ? inboxTaskAgents.heldIds
-        : agents.heldIds,
     cloudBrowserAgents,
   );
 

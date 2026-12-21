@@ -22,14 +22,14 @@ env:
     visible: "Edit history"
     timeout: 10000
 - extendedWaitUntil:
-    visible: "Ada Lovelace, .*"
+    visible: "Dean Stratakos, .*"
     timeout: 10000
 - assertVisible: ".*this week, and tell me what's left.*"
 - waitForAnimationToEnd
 - takeScreenshot: chat-edit-history
 - tapOn: "Older version"
 - extendedWaitUntil:
-    visible: "Original · Ada Lovelace.*"
+    visible: "Original · Dean Stratakos.*"
     timeout: 10000
 - assertVisible: "Get the invitations work ready to ship."
 - waitForAnimationToEnd

@@ -8,6 +8,7 @@ import {
   AGENT_STATUS,
   type ListedAgent,
 } from "@repo/features/agent-wire";
+import { DRAFTS_SENT_WORDS } from "@repo/features/drafts-sent-model";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -29,6 +30,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { taskListFollowing } from "@repo/host/task-list-following";
+import { createMemoryHistory } from "@tanstack/react-router";
 import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -48,6 +50,7 @@ import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { tasksControl } from "../testing/tasks-control.js";
+import { windowRouter } from "../testing/window-router.js";
 import { forgetToasts } from "../toast.js";
 import { DraftsPage } from "./drafts-place.js";
 
@@ -365,24 +368,30 @@ async function mountDrafts(
   const root = createRoot(container);
   roots.push(root);
 
+  const router = windowRouter(
+    createMemoryHistory({ initialEntries: [`/${WORKSPACE.slug}/drafts`] }),
+  );
+
   await act(async () => {
     root.render(
-      withQueryClient(
-        createElement(TaskListCollectionsProvider, {
-          collections: following.collections,
-          children: createElement(
-            OpenLinkProvider,
-            { value: (link) => openedLinks.push(link) },
-            createElement(SeedDrafts, {
-              entries,
-              children: createElement(DraftsPage, {
-                tasks,
-                room: SHELL_ROOM.WIDE,
-                phoneStart: null,
+      router.provide(
+        withQueryClient(
+          createElement(TaskListCollectionsProvider, {
+            collections: following.collections,
+            children: createElement(
+              OpenLinkProvider,
+              { value: (link) => openedLinks.push(link) },
+              createElement(SeedDrafts, {
+                entries,
+                children: createElement(DraftsPage, {
+                  tasks,
+                  room: SHELL_ROOM.WIDE,
+                  phoneStart: null,
+                }),
               }),
-            }),
-          ),
-        }),
+            ),
+          }),
+        ),
       ),
     );
     await settleQueries();
@@ -394,7 +403,15 @@ async function mountDrafts(
     }
   });
 
-  return { container, acts, openedLinks, openedAgents, revealedMessages, openedThreads };
+  return {
+    container,
+    router,
+    acts,
+    openedLinks,
+    openedAgents,
+    revealedMessages,
+    openedThreads,
+  };
 }
 
 function buttonByLabel(root: HTMLElement, label: string): HTMLButtonElement {
@@ -712,6 +729,38 @@ test("SentCard renders markdown and clicking a non-threaded sent card opens it",
     taskId: TASK_ID,
     agentId: WORKER_ID,
     messageId: "sent-1",
+  });
+});
+
+test("Back to Drafts & Sent after leaving from the Sent tab lands on Sent still chosen", async () => {
+  const { container, router } = await mountDrafts([], {
+    sentList: () => Promise.resolve({ messages: [] }),
+  });
+
+  const chosen = () =>
+    container.querySelector(
+      `[aria-label='${DRAFTS_SENT_WORDS.TABS}'] [role=radio][aria-checked='true']`,
+    )?.textContent;
+
+  await act(async () => {
+    buttonByLabel(container, "Sent").click();
+    await settleQueries();
+  });
+  const picked = { chosen: chosen(), entries: router.addresses() };
+
+  await act(async () => {
+    router.history.push(`/${WORKSPACE.slug}/agent/${WORKER_ID}`);
+    await settleQueries();
+  });
+
+  await act(async () => {
+    router.history.back();
+    await settleQueries();
+  });
+
+  expect({ picked, back: chosen() }).toEqual({
+    picked: { chosen: "Sent", entries: [`/${WORKSPACE.slug}/drafts?tab=sent`] },
+    back: "Sent",
   });
 });
 

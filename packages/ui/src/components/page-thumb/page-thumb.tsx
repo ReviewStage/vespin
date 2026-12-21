@@ -42,6 +42,7 @@ export function PageThumb({
   image,
   video,
   glyph,
+  onMediaError,
 }: {
   size?: PageThumbSize;
   fit?: PageThumbFit;
@@ -50,6 +51,7 @@ export function PageThumb({
   image?: string | undefined;
   video?: string | undefined;
   glyph?: ReactNode;
+  onMediaError?: (() => void) | undefined;
 }): React.JSX.Element {
   const [loadedFrom, setLoadedFrom] = useState<string | undefined>(undefined);
 
@@ -77,12 +79,14 @@ export function PageThumb({
             src={image}
             alt=""
             draggable={false}
+            onError={onMediaError}
           />
         )}
         {video === undefined ? null : (
           <VideoStill
             dataUrl={video}
             className={`ui-page-thumb-image size-full ${FIT_CLASS[fit]}`}
+            onError={onMediaError}
           />
         )}
         {frame === undefined ? null : (

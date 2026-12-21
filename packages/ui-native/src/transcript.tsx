@@ -7,11 +7,9 @@ import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
   CHAT_EDIT_WORDS,
-  CHAT_THREAD_WORDS,
   chatReactionCard,
   chatReactionEmoji,
   chatReactionWords,
-  chatWorkWords,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
@@ -59,6 +57,7 @@ import { CallMarkRule } from "./call-mark.js";
 import { Card, useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { BUBBLE_PADDING, BUBBLE_SHARE, BubbleHead, ChatBubble, chatRunOf } from "./chat-bubble.js";
+import { chatMessageMenu } from "./chat-message-menu-model.js";
 import { ChatReactionPickSheet, chatReactionGroups } from "./chat-reaction-offers.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
@@ -94,6 +93,7 @@ import {
 import { HostedRoom } from "./hosted-views.js";
 import { InlineHost } from "./inline-host.js";
 import { useKept } from "./kept.js";
+import { KeyboardDockScroll } from "./keyboard-dock.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
 import {
   MARKDOWN_LOOK,
@@ -123,10 +123,12 @@ import { OwnPresses, Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
+import { readingSides } from "./reading-width.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
+import { useStackSideInset } from "./stack-side-inset.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
@@ -137,7 +139,6 @@ import {
   MARK_SIZE,
   RADIUS,
   RADIUS_OFF_GRID,
-  READING_WIDTH,
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
@@ -167,11 +168,9 @@ import {
   TRANSCRIPT_ITEM,
   type TranscriptItem,
   type TranscriptPlace,
-  type TurnFiles,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
 import { TurnEndLine } from "./turn-end-line.js";
-import { TurnFilesLine } from "./turn-files-line.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
 
@@ -191,6 +190,7 @@ const HOLDING_PLACE = { disabled: false } as const;
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
 
 const SIDE_EDGES = ["left", "right"] as const;
+const NO_EDGES = [] as const;
 
 const LIST_HOLDS = { ROWS: "rows", EMPTY: "empty" } as const;
 
@@ -571,21 +571,18 @@ function ChannelSaid({
   const inboxReply = item.inbox === undefined ? undefined : drawing.inboxReply?.(item.inbox);
   const chatAsk = item.inbox === undefined ? drawing.chatAsk?.(item.place.row) : undefined;
   const asked = item.inbox === undefined ? drawing.chatAskWaiting?.(item.place.row) : undefined;
-  const reacting = [...reactionGroups(item, drawing), ...(drawing.messageGroups?.(item) ?? [])];
   const ground = useMessageGround();
 
-  const replyAct: readonly HeldAct[] =
-    thread === undefined || open === undefined
-      ? []
-      : [
-          {
-            label: CHAT_THREAD_WORDS.REPLY,
-            symbol: GLYPH.REPLY_IN_THREAD,
-            onPress: () => open(thread.root),
-          },
-        ];
+  const menu = chatMessageMenu({
+    reply: thread === undefined || open === undefined ? undefined : () => open(thread.root),
+    work: workDoor(item, drawing),
+    acts: drawing.messageMore?.(item),
+    reactions: reactionGroups(item, drawing),
+    later: drawing.messageGroups?.(item),
+  });
 
-  const threadAct = [...replyAct, ...turnWorkActs(item, drawing)];
+  const reacting = menu.groups;
+  const threadAct = menu.lead;
 
   const origin: PictureOrigin = {
     by: sender.name,
@@ -685,7 +682,7 @@ function ChannelSaid({
                 words={item.words}
                 at={item.at}
                 link={item.quiet === true ? undefined : drawing.messageLink?.(item.place.row)}
-                more={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
+                more={menu.more}
                 groups={reacting}
                 width={width}
               >
@@ -753,7 +750,7 @@ function ChannelSaid({
     <View style={styles.message}>
       {bare ? (
         <HeldMenu
-          acts={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
+          acts={menu.more}
           groups={reacting}
           width={rowWidth(drawing.column)}
           ground={ground}
@@ -1711,7 +1708,6 @@ interface RowDrawing {
   readonly workspaceStepOf?: WorkspaceStepOf | undefined;
   readonly onOpenThread?: ((threadId: string) => void) | undefined;
   readonly onEndPress?: ((press: EndPress) => void) | undefined;
-  readonly onOpenTurnChanges?: ((files: TurnFiles) => void) | undefined;
   readonly onOpenPullRequest?: ((item: PullRequestItem) => void) | undefined;
   readonly pullRequestActs?: ((item: PullRequestItem) => readonly PullRequestAct[]) | undefined;
   readonly heldCall?: ((callId: string) => HeldCall | undefined) | undefined;
@@ -1867,22 +1863,16 @@ function ShownMediaView({
   }
 }
 
-function turnWorkActs(
+function workDoor(
   item: Extract<
     TranscriptItem,
     { kind: typeof TRANSCRIPT_ITEM.SAID | typeof TRANSCRIPT_ITEM.MEDIA }
   >,
   drawing: RowDrawing,
-): readonly HeldAct[] {
-  if (item.workShown === undefined) return [];
+) {
+  const shown = item.workShown;
 
-  return [
-    {
-      label: chatWorkWords(item.workShown),
-      symbol: GLYPH.SHOW_WORK,
-      onPress: () => drawing.onToggle(item),
-    },
-  ];
+  return shown === undefined ? undefined : { shown, onToggle: () => drawing.onToggle(item) };
 }
 
 function ChatWorkingRow({
@@ -2379,9 +2369,6 @@ function RowBody({
             <Text selectable style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
               {item.words}
             </Text>
-            {item.files === undefined ? null : (
-              <TurnFilesLine files={item.files} onOpen={drawing.onOpenTurnChanges} />
-            )}
           </View>
           <View style={styles.turnActs}>
             <TurnActs
@@ -2495,7 +2482,7 @@ function RowBody({
           ? rowInset(item, drawing)
           : { paddingLeft: SPACE.S4 + MESSAGE_SEAT };
 
-      const workActs = turnWorkActs(item, drawing);
+      const workActs = chatMessageMenu({ work: workDoor(item, drawing) }).lead;
 
       return (
         <View style={[styles.row, mediaInset, styles.media]}>
@@ -2991,6 +2978,7 @@ export function AgentTranscript({
   }, [askingId]);
   const [askShown, setAskShown] = useState(true);
   const colors = useColors();
+  const sidesInset = useStackSideInset();
   const shownTold = useRef(onRowsShown);
   useEffect(() => {
     shownTold.current = onRowsShown;
@@ -3055,7 +3043,7 @@ export function AgentTranscript({
   const [away, setAway] = useState(false);
   const [reached, setReached] = useState(false);
   const [width, setWidth] = useState(0);
-  const sides = Math.max(0, (width - READING_WIDTH) / 2);
+  const sides = readingSides(width);
   const column = width - sides * 2;
 
   const calls = useRef(new Map<string, HostInstance>());
@@ -3386,21 +3374,11 @@ export function AgentTranscript({
     };
   }, [reveal, measured, reduceMotion, focusSentTo, rowTop, setAnchored]);
 
-  useEffect(() => {
-    if (keyboard > 0 && anchored.current) list.current?.scrollToEnd({ animated: !reduceMotion });
-  }, [keyboard, reduceMotion]);
-
-  const dockWas = useRef(dock);
-
-  useEffect(() => {
-    if (dock === dockWas.current) return;
-    dockWas.current = dock;
-
-    holdEnd();
-  }, [dock, holdEnd]);
-
   return (
-    <SafeAreaView edges={SIDE_EDGES} style={[styles.list, { backgroundColor: colors.GROUND }]}>
+    <SafeAreaView
+      edges={sidesInset ? NO_EDGES : SIDE_EDGES}
+      style={[styles.list, { backgroundColor: colors.GROUND }]}
+    >
       <View
         style={styles.list}
         onLayout={(event) => {
@@ -3412,56 +3390,56 @@ export function AgentTranscript({
         {measured ? (
           <GapReach value={gapReach}>
             <Landed value={landed}>
-              <FlashList
-                key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
-                ref={list}
-                style={hasRows && !placed ? styles.unplaced : undefined}
-                data={items}
-                keyExtractor={itemKey}
-                getItemType={transcriptItemType}
-                renderItem={renderItem}
-                ListHeaderComponent={
-                  <>
-                    {head}
-                    {older === undefined ? null : <OlderRow older={older} />}
-                  </>
-                }
-                ListEmptyComponent={
-                  empty === undefined || hasRows ? undefined : (
-                    <InlineHost style={styles.emptyHost}>
-                      <EmptyState {...empty} />
-                    </InlineHost>
-                  )
-                }
-                ListFooterComponent={<View style={{ height: foot }} />}
-                contentContainerStyle={[
-                  styles.content,
-                  hasRows ? undefined : styles.emptyContent,
-                  { paddingLeft: sides, paddingRight: sides },
-                  bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
-                ]}
-                contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
-                initialScrollIndex={
-                  !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-                }
-                initialScrollIndexParams={
-                  revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
-                }
-                maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
-                automaticallyAdjustKeyboardInsets
-                keyboardDismissMode="interactive"
-                onScroll={onScroll}
-                onScrollBeginDrag={onScrollBegin}
-                onContentSizeChange={onContentSize}
-                onScrollEndDrag={onDragEnd}
-                onMomentumScrollEnd={(event) => {
-                  onScrollSettled(event);
-                  focusSentTo();
-                }}
-                scrollEventThrottle={64}
-                onViewableItemsChanged={onShown}
-                accessibilityLabel="Transcript"
-              />
+              <KeyboardDockScroll follows={followsEnd} style={styles.list}>
+                <FlashList
+                  key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
+                  ref={list}
+                  style={hasRows && !placed ? styles.unplaced : undefined}
+                  data={items}
+                  keyExtractor={itemKey}
+                  getItemType={transcriptItemType}
+                  renderItem={renderItem}
+                  ListHeaderComponent={
+                    <>
+                      {head}
+                      {older === undefined ? null : <OlderRow older={older} />}
+                    </>
+                  }
+                  ListEmptyComponent={
+                    empty === undefined || hasRows ? undefined : (
+                      <InlineHost style={styles.emptyHost}>
+                        <EmptyState {...empty} />
+                      </InlineHost>
+                    )
+                  }
+                  contentContainerStyle={[
+                    styles.content,
+                    hasRows ? undefined : styles.emptyContent,
+                    { paddingLeft: sides, paddingRight: sides },
+                    bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
+                  ]}
+                  contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
+                  initialScrollIndex={
+                    !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
+                  }
+                  initialScrollIndexParams={
+                    revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
+                  }
+                  maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
+                  keyboardDismissMode="interactive"
+                  onScroll={onScroll}
+                  onScrollBeginDrag={onScrollBegin}
+                  onContentSizeChange={onContentSize}
+                  onScrollEndDrag={onDragEnd}
+                  onMomentumScrollEnd={(event) => {
+                    onScrollSettled(event);
+                    focusSentTo();
+                  }}
+                  scrollEventThrottle={64}
+                  onViewableItemsChanged={onShown}
+                  accessibilityLabel="Transcript"
+                />
+              </KeyboardDockScroll>
             </Landed>
           </GapReach>
         ) : null}
@@ -3483,3 +3461,5 @@ export function AgentTranscript({
     </SafeAreaView>
   );
 }
+
+export { type RowDrawing, TranscriptRow };

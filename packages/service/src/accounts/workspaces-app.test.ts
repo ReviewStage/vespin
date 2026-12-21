@@ -1419,7 +1419,7 @@ it.effect(
           plugin,
           ada,
           acme,
-          EXPERIMENT.TURN_CHANGES,
+          EXPERIMENT.SUGGESTED_REPLIES,
           true,
         );
 

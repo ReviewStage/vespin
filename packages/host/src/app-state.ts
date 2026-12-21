@@ -7,11 +7,11 @@ import {
   type BrowserTabsPlaceKind,
 } from "@repo/features/agent-browser-tab-wire";
 import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
+import type { AgentSuggestion } from "@repo/features/agent-suggestion-live";
 import {
   type AgentCallFailure,
   type AgentPullRequestAnswerView,
   type AgentTranscriptPage,
-  type AgentTurnChangesAnswerView,
   INBOX_SCOPE_KIND,
   type InboxScopeKind,
   type ManagerChatSending,
@@ -134,6 +134,7 @@ export const RUN_PROFILE = {
   INBOX: "inbox",
   INBOX_LARGE: "inbox-large",
   INBOX_MANAGER_LONG: "inbox-manager-long",
+  INBOX_MANAGER_HELD: "inbox-manager-held",
   INBOX_MANAGER_GAP: "inbox-manager-gap",
   INBOX_MANAGER_APART: "inbox-manager-apart",
   INBOX_MANAGER_TOP: "inbox-manager-top",
@@ -141,7 +142,6 @@ export const RUN_PROFILE = {
   INBOX_ASKS: "inbox-asks",
   INBOX_DEVICE_MESSAGES: "inbox-device-messages",
   INBOX_PRIORITY: "inbox-priority",
-  DEMO: "demo",
   TASKS_OPEN: "tasks-open",
   PERSON: "person",
   AGENT_PULL_REQUEST: "agent-pull-request",
@@ -314,6 +314,10 @@ type AppAgentOrigin = AppHostRead<AgentOrigin | null>;
 export type AppAgentOrigins = Readonly<Record<string, AppAgentOrigin>>;
 
 export const NO_AGENT_ORIGINS: AppAgentOrigins = {};
+
+export type AppAgentSuggestions = Readonly<Record<string, AppHostRead<readonly AgentSuggestion[]>>>;
+
+export const NO_AGENT_SUGGESTIONS: AppAgentSuggestions = {};
 
 export const OWN_TRANSCRIPT = "own";
 
@@ -609,8 +613,6 @@ export const NO_KEYS_HELD: Readonly<Record<string, never>> = {};
 
 export type AppHeldById<Rows> = Readonly<Record<string, AppHostRead<Rows>>>;
 
-export type AppAgentTurnChanges = Readonly<Record<string, AppHeldById<AgentTurnChangesAnswerView>>>;
-
 export type AppAgentFollowers = Readonly<Record<string, AppHeldById<readonly AgentFollowerWire[]>>>;
 
 export type AppInboxThreadsOlder = Readonly<Record<string, AppHeldById<InboxThreadOlder>>>;
@@ -729,7 +731,7 @@ export interface AppHostReads {
   [LIVE_READ.POOL_TURNS]: readonly PoolRow[];
   [LIVE_READ.ACCOUNT_PREFERENCES]: AccountPreferencesLive;
   [LIVE_READ.AGENT_ORIGINS]: AgentOrigin | null;
-  [LIVE_READ.AGENT_TURN_CHANGES]: AgentTurnChangesAnswerView;
+  [LIVE_READ.AGENT_SUGGESTION]: readonly AgentSuggestion[];
   [LIVE_READ.AGENT_FOLLOWERS]: readonly AgentFollowerWire[];
   [LIVE_READ.INBOX_THREAD_OLDER]: InboxThreadOlder;
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
@@ -843,7 +845,7 @@ export interface AppState {
   syncApplied: readonly SyncSwitch[];
   inboxWordsMoved?: number;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
-  [LIVE_READ.AGENT_TURN_CHANGES]: AppAgentTurnChanges;
+  [LIVE_READ.AGENT_SUGGESTION]: AppAgentSuggestions;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
   [LIVE_READ.INBOX_THREAD_OLDER]: AppInboxThreadsOlder;
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
@@ -981,7 +983,7 @@ interface HostReadSliceEntry {
 export const HOST_READ_SLICE = {
   [LIVE_READ.ACCOUNT_PREFERENCES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_ORIGINS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
-  [LIVE_READ.AGENT_TURN_CHANGES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.AGENT_SUGGESTION]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_FOLLOWERS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.INBOX_THREAD_OLDER]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
@@ -1623,7 +1625,7 @@ export type AppStateRead = AppStateSnapshot & {
 export const NO_LIVE_READS = {
   [LIVE_READ.ACCOUNT_PREFERENCES]: NO_KEYS_HELD,
   [LIVE_READ.AGENT_ORIGINS]: NO_AGENT_ORIGINS,
-  [LIVE_READ.AGENT_TURN_CHANGES]: NO_KEYS_HELD,
+  [LIVE_READ.AGENT_SUGGESTION]: NO_AGENT_SUGGESTIONS,
   [LIVE_READ.AGENT_FOLLOWERS]: NO_KEYS_HELD,
   [LIVE_READ.INBOX_THREAD_OLDER]: NO_KEYS_HELD,
   [LIVE_READ.PERSON_MACHINES]: NO_KEYS_HELD,

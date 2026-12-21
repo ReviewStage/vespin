@@ -10,7 +10,7 @@ appId: dev.vespin.ios
     timeout: 30000
 - assertNotVisible: "Recorded the invite flow"
 - assertNotVisible: "Share usage data"
-- assertVisible: "Invited by Grace Hopper"
+- assertVisible: "Invited by Charles Pan"
 - assertNotVisible: "Just me"
 - assertNotVisible: "With my team"
 - waitForAnimationToEnd

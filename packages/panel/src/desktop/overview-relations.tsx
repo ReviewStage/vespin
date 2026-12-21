@@ -371,7 +371,7 @@ export function OverviewRelations({
                 icon={<LinkIcon />}
               />
               <GroupAction>
-                <Tooltip label={ADD_WORDS.NEW_SUB_TASK}>
+                <Tooltip label={ADD_WORDS.NEW_SUB_TASK} fixedCopy>
                   <IconButton
                     icon={<PlusIcon />}
                     label={ADD_WORDS.NEW_SUB_TASK}

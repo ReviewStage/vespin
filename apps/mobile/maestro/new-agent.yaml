@@ -12,7 +12,7 @@ appId: dev.vespin.ios
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - scrollUntilVisible:
     element: "New agent"
     direction: DOWN

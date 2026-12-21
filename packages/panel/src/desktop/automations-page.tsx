@@ -89,7 +89,7 @@ import { Schema } from "effect";
 import { PlusIcon } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { useAutomationsPlace } from "../automations-route.js";
+import { useAutomationsOpen, useAutomationsPlace } from "../automations-route.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
 import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
@@ -409,7 +409,7 @@ function AutomationsHead({
   ) : (
     <AutomationsToolbar>
       {options}
-      <Tooltip label={workspace === undefined ? NO_WORKSPACE_HINT : undefined}>
+      <Tooltip label={workspace === undefined ? NO_WORKSPACE_HINT : undefined} fixedCopy>
         <Button
           variant={BUTTON_VARIANT.PRIMARY}
           disabled={askChief === undefined}
@@ -419,7 +419,7 @@ function AutomationsHead({
           {CREATE_WITH_AGENT}
         </Button>
       </Tooltip>
-      <Tooltip label={workspace === undefined ? NO_WORKSPACE_HINT : undefined}>
+      <Tooltip label={workspace === undefined ? NO_WORKSPACE_HINT : undefined} fixedCopy>
         <Button
           variant={BUTTON_VARIANT.OUTLINE}
           icon={<PlusIcon />}
@@ -719,22 +719,24 @@ function runsState(workspacesUnread: boolean, read: WorkspaceRunsRead): Collecti
 function RunsPage({
   tasks,
   automations,
+  shown,
   room,
   phoneStart,
 }: {
   tasks: TasksControl;
   automations: ReturnType<typeof useAutomations>;
+  shown: RunsShown;
   room: ShellRoom;
   phoneStart: React.ReactNode;
 }): React.JSX.Element {
   const collections = useTaskListCollections();
   const door = useAutomationsDoor(tasks);
+  const route = useAutomationsOpen();
   const now = useMinute();
   const workspace = tasks.workspace;
   const { read, reload } = useWorkspaceRuns(workspace?.id);
   const older = useWorkspaceOlderRuns(workspace?.id, read);
   const workspacesRead = useWorkspacesRead();
-  const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
 
   const listed =
     automations.read !== undefined && "automations" in automations.read
@@ -767,7 +769,12 @@ function RunsPage({
               items={runsShownChoices(read !== undefined && "runs" in read ? read.runs : [])}
               value={shown}
               look={CHOICE_BAR_LOOK.SEGMENTED}
-              onChange={setShown}
+              onChange={(next) => {
+                const under = route.standingInNow();
+
+                if (under !== undefined)
+                  route.onOpen({ kind: AUTOMATIONS_PAGE.RUNS, shown: next }, under, true);
+              }}
             />
           </AutomationsTabs>
         }
@@ -1002,7 +1009,15 @@ function AutomationsPages({
   }
 
   if (place.kind === AUTOMATIONS_PAGE.RUNS) {
-    return <RunsPage tasks={tasks} automations={automations} room={room} phoneStart={phoneStart} />;
+    return (
+      <RunsPage
+        tasks={tasks}
+        automations={automations}
+        shown={place.shown ?? RUNS_SHOWN.ALL}
+        room={room}
+        phoneStart={phoneStart}
+      />
+    );
   }
 
   const { read, reload } = automations;

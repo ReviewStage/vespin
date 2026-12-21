@@ -1,4 +1,5 @@
 import { AsyncIteratorClass } from "@orpc/client";
+import { LIVED_IN_PEOPLE } from "@repo/demo/people";
 import { AGENT_STATUS, type AgentTranscriptMessage } from "@repo/features/agent-wire";
 import type { AppTranscript } from "@repo/host/app-state";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
@@ -20,7 +21,7 @@ const MINUTE = 60_000;
 
 const RUN_STARTED_AT = Date.parse("2026-10-22T09:00:00Z");
 
-const PEOPLE = ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Katherine Johnson"] as const;
+const PEOPLE = [LIVED_IN_PEOPLE.DEAN.name, LIVED_IN_PEOPLE.CHARLES.name] as const;
 
 const JOBS = [
   "fix(panel): menus keep their place on a small window",
@@ -51,7 +52,7 @@ function agentMention(turn: number): string {
 function pullRequestMention(turn: number): string {
   const number = 5_000 + turn;
 
-  return `[@#${number} ${JOBS[turn % JOBS.length]}](https://github.com/ada/relay/pull/${number})`;
+  return `[@#${number} ${JOBS[turn % JOBS.length]}](https://github.com/ReviewStage/vespin/pull/${number})`;
 }
 
 function toolPart(tool: string, callId: string, input: WireRecord, output: WireValue): WireRecord {
@@ -76,7 +77,7 @@ function turnWords(turn: number): string {
     "| --- | --- | --- |",
     ...rows,
     "",
-    `Next: restack ${pullRequestMention(turn + 1)} onto \`main\` once [the queue](https://github.com/ada/relay/queue/main) clears, then start the **next wave** of ${JOBS.length} agents.`,
+    `Next: restack ${pullRequestMention(turn + 1)} onto \`main\` once [the queue](https://github.com/ReviewStage/vespin/queue/main) clears, then start the **next wave** of ${JOBS.length} agents.`,
   ].join("\n");
 }
 

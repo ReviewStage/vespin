@@ -57,3 +57,7 @@ function subscribe(listener: () => void) {
 export function useWindowSizeClass(): WindowSizeClass {
   return useSyncExternalStore(subscribe, () => settled);
 }
+
+export function windowSizeClassNow(): WindowSizeClass {
+  return listeners.size > 0 ? settled : sizeClassOf(Dimensions.get("window"));
+}

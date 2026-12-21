@@ -105,7 +105,6 @@ import {
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
-import { leadingCommand } from "@repo/features/slash-command";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
@@ -227,13 +226,13 @@ import {
 } from "./checkout.js";
 import { contextWindowOf } from "./context.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
-import { COMMAND_ROUTE, type CommandRoute, routeBesideReplay } from "./harness-commands.js";
+import { COMMAND_ROUTE, type CommandRoute, commandRouteOf } from "./harness-commands.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import { permissionModeOf } from "./permission-mode.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { restartReplayOf, switchReplayOf } from "./replay.js";
-import { fileBlocksBytes, REPLAY_FIT } from "./replay-summary.js";
+import { fileBlocksBytes, REPLAY_FIT, replayWindowTokens } from "./replay-summary.js";
 import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
 import {
   type ApprovalLine,
@@ -473,7 +472,7 @@ function storedFileBlock(
   };
 }
 
-function runnerContent(message: string | UserContent, at: RunnerFiles): RunnerContentResult {
+export function runnerContent(message: string | UserContent, at: RunnerFiles): RunnerContentResult {
   if (Predicate.isString(message)) {
     return { content: [{ type: "text", text: message }], files: [] };
   }
@@ -941,6 +940,7 @@ function launchRefusalsOf(failure: { readonly _tag: string }) {
   return {
     ...(failure.planRefusal !== undefined ? { planRefusal: failure.planRefusal } : undefined),
     ...(failure.planResetsAt !== undefined ? { planResetsAt: failure.planResetsAt } : undefined),
+    ...(failure.planCapped === true ? { planCapped: failure.planCapped } : undefined),
     ...(failure.keyRefusal !== undefined ? { keyRefusal: failure.keyRefusal } : undefined),
     ...(failure.deviceRemoved === true
       ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
@@ -1116,6 +1116,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                   : undefined),
                 ...(resumed.fork === true ? { fork: true } : undefined),
                 warm: true,
+                ...(agent.kind === AGENT_KIND.MANAGER ? { manager: true as const } : undefined),
                 ...(warmForMs === undefined ? undefined : { warmForMs }),
               },
               rewind,
@@ -1388,25 +1389,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       };
     };
 
-    const commandRouteOf = (content: readonly ContentBlock[], replaying: boolean): CommandRoute => {
-      const texts = content.flatMap((block) => (block.type === "text" ? [block.text] : []));
-      const first = texts[0];
-      const command = first === undefined ? undefined : leadingCommand(first);
-
-      const route =
-        command === undefined ? COMMAND_ROUTE.WORDS : harness.commandRoute(command.name);
-
-      const last = texts.at(-1);
-      const held = last !== undefined && harness.heldAsWords?.(last) === true;
-
-      const routed =
-        held && (route === COMMAND_ROUTE.WORDS || route === COMMAND_ROUTE.BARE)
-          ? COMMAND_ROUTE.ESCAPED
-          : route;
-
-      return replaying ? routeBesideReplay(routed) : routed;
-    };
-
     const sourceMissedNoted = (agent: Agent, sessionId: string, awaited: Option.Option<string>) =>
       Effect.gen(function* () {
         if (!carriesSourceWork(agent.startedFrom)) return undefined;
@@ -1555,7 +1537,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           ...(words.length === 0 ? [] : [{ type: "text" as const, text: words.join("\n\n") }]),
         ];
 
-        const route = commandRouteOf(content, replay !== undefined);
+        const route = commandRouteOf(harness, content, replay !== undefined);
 
         const read =
           route !== COMMAND_ROUTE.BARE &&
@@ -1587,7 +1569,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       switchReplayOf(
         agent,
         {
-          windowTokens: contextWindowOf([], agent.model, agent.contextWindow),
+          windowTokens: replayWindowTokens(
+            contextWindowOf([], agent.model, agent.contextWindow),
+            harness.harness,
+          ),
           instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
           besideBytes: beside,
         },
@@ -1599,7 +1584,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       restartReplayOf(
         agent,
         {
-          windowTokens: contextWindowOf([], agent.model, agent.contextWindow),
+          windowTokens: replayWindowTokens(
+            contextWindowOf([], agent.model, agent.contextWindow),
+            harness.harness,
+          ),
           instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
           besideBytes: beside,
         },
@@ -2676,6 +2664,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           { userId, conversationId: agent.conversationId },
           new Date(failure.planResetsAt),
           Duration.toMillis(TURN_DELIVERY.WAITED_PICKUP_WITHIN),
+          failure.planCapped === true,
         );
 
         return Result.isSuccess(held) && held.success.length > 0;

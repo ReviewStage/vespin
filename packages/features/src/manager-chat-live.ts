@@ -101,6 +101,13 @@ export type ManagerChatPinRequest = typeof managerChatPinRequestSchema.Type;
 
 export const managerChatPinAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
+  txid: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export const managerChatSuggestRequestSchema = EffectSchema.Struct({});
+
+export const managerChatSuggestAnswerSchema = EffectSchema.Struct({
+  started: EffectSchema.Boolean,
 });
 
 export const managerChatEditRequestSchema = EffectSchema.Struct({

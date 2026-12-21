@@ -22,7 +22,7 @@ const SLACK = [
   "Hey team :wave: *the release is out* and _mostly_ smooth.",
   "",
   "• The iOS build ~failed~ passed on retry",
-  "• Run `pnpm check:affected` before you push",
+  "• Run `pnpm lint:fix` before you push",
   "",
   "Notes are in <https://example.com/notes|the release doc>.",
 ].join("\n");

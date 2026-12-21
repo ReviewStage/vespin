@@ -18,10 +18,6 @@ import {
   useOwnersToAsk,
 } from "./repository-chip.js";
 
-const NO_REPOSITORIES_COPY = {
-  ADD_WITH_TOKEN: "Add with your token",
-} as const;
-
 const GITHUB_STATE = {
   NOT_CONNECTED: {
     label: "Connect GitHub",
@@ -86,7 +82,6 @@ export interface RepositoryMend {
   readonly state: GitHubState;
   readonly manages: boolean;
   readonly workspaceId: string;
-  readonly label: string;
   readonly open: () => void;
 }
 
@@ -114,7 +109,6 @@ export function useRepositoryMend(chooser: RepositoryChooser): RepositoryMend | 
     state,
     manages: chooser.manages,
     workspaceId: scope,
-    label: chooser.manages ? state.label : NO_REPOSITORIES_COPY.ADD_WITH_TOKEN,
     open: () => openSettings(destination),
   };
 }

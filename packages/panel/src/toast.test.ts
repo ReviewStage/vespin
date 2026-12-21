@@ -11,12 +11,18 @@ import type { TasksPinParams } from "@repo/features/tasks-view";
 import { STATUS_TONE } from "@repo/ui";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { installShownFailureReporter } from "./failure-report.js";
 import { testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
 import { listedTaskRows } from "./testing/history-rows.js";
 import { standingToastWords } from "./testing/toast.js";
-import { type ToastNotice, useToast, useToastsOwner, useWorkingToast } from "./toast.js";
+import {
+  divertDangerToasts,
+  type ToastNotice,
+  useToast,
+  useToastsOwner,
+  useWorkingToast,
+} from "./toast.js";
 import { ToastHost } from "./toast-host.js";
 import { forgetUndo, type PressedRows, pressRows, ROW_WRITE } from "./undo-stack.js";
 
@@ -227,6 +233,26 @@ test("a failure toast reports what failed: an unexpected one as an error line an
   assert.equal(beneath.name, "TypeError");
   assert.equal(beneath.message, "fetch failed with [redacted]");
   assert.ok(!beneath.stack?.includes("fixture-secret"));
+});
+
+test("a diverted failure toast goes to the divert instead of the screen, and draws again once the divert is withdrawn", () => {
+  mount();
+  let divertedTo = false;
+
+  const withdraw = divertDangerToasts(() => {
+    divertedTo = true;
+  });
+
+  act(() => show?.(unheardStop()));
+  act(() => show?.(persisting("Retry the webhook finished")));
+
+  expect(divertedTo).toBe(true);
+  expect(standing()).toEqual(["Retry the webhook finished"]);
+
+  withdraw();
+  act(() => show?.(unheardStop()));
+
+  expect(standing()).toContain("The agent could not be stopped.");
 });
 
 test("another account signing in sends the last one's toasts away", () => {

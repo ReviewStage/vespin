@@ -5,11 +5,14 @@ import { INTEGRATION_STATUS } from "./integration-wire.js";
 import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
+  apiKeyName,
   type DetectedPastedKey,
+  type NamedPlan,
   PASTED_KEY_REJECTION,
   type PastedKeyKind,
   type PastedKeyRejection,
   PLAN_NAME,
+  PLAN_STOP_AT,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -18,6 +21,9 @@ import {
   type ProviderKeyStatus,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
+  planNamesOf,
+  planStopped,
+  planStoppedUntil,
   type SubscriptionKeySummary,
 } from "./provider-key-wire.js";
 import { dueText } from "./time-format.js";
@@ -126,7 +132,7 @@ export const CREDENTIAL_WORDS = {
   REFRESH_USAGE: "Refresh usage",
   REFRESHING_USAGE: "Refreshing usage…",
   USAGE_REFRESHED: "Usage refreshed",
-  REFRESH_USAGE_FAILED: "Couldn't refresh usage. Try again.",
+  REFRESH_USAGE_FAILED: "Couldn't refresh usage.",
   AT_LIMIT: "At its limit",
   BACK_AT: "back at",
   RENAME: "Rename",
@@ -135,11 +141,24 @@ export const CREDENTIAL_WORDS = {
   RECONNECT: VERB.RECONNECT,
   SIGN_IN_AGAIN: "Sign in again",
   MANAGE_USAGE: "Manage usage in ChatGPT",
+  USAGE_CAP: "Usage cap…",
+  USAGE_CAP_TITLE: "Usage cap",
+  CAP_THIS_PLAN: "Cap this plan",
+  STOP_AT: "Stop at",
+  CAPPED_WORDS: "Agents move on to your next plan once its 5-hour or weekly usage reaches this.",
+  NO_CAP_WORDS:
+    "No cap. Agents use this plan up to its usage limit, including any usage credits you've turned on.",
+  STOP_AT_INVALID: "Enter a whole number from 1 to 100.",
+  SAVE: "Save",
+  SAVING: "Saving",
+  STOPS_AT: "Stops at",
+  STOPPED_AT: "Stopped at",
+  STOP_AT_FAILED: "Couldn't change where this plan stops. Try again.",
   USING_RESET: "Using reset",
   API_KEY: "API key",
   ADD_API_KEY: "Add API key",
   CUSTOM_ENDPOINT: "Custom endpoint",
-  MORE_OPTIONS: "More options",
+  ADD_CUSTOM_ENDPOINT: "Add custom endpoint",
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
   SAVING_TOKEN: "Saving the token",
@@ -308,6 +327,34 @@ export function signInFix(plan: SubscriptionKeySummary): string {
     : CREDENTIAL_WORDS.RECONNECT;
 }
 
+function stopAtLabel(percent: number): string {
+  return `${String(percent)}%`;
+}
+
+export function stopAtTyped(typed: string): number | undefined {
+  const trimmed = typed.trim().replace(/%$/u, "").trim();
+
+  if (!/^\d+$/u.test(trimmed)) return undefined;
+  const percent = Number(trimmed);
+
+  return percent >= PLAN_STOP_AT.MIN_PERCENT && percent <= PLAN_STOP_AT.MAX_PERCENT
+    ? percent
+    : undefined;
+}
+
+export function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
+  if (plan.stopAtPercent === undefined) return undefined;
+  const at = stopAtLabel(plan.stopAtPercent);
+
+  if (!planStopped(plan, now)) return `${CREDENTIAL_WORDS.STOPS_AT} ${at}`;
+  const until = planStoppedUntil(plan, now);
+  const stopped = `${CREDENTIAL_WORDS.STOPPED_AT} ${at}`;
+
+  return until === undefined
+    ? stopped
+    : `${stopped}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(until, now)}`;
+}
+
 export function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
   switch (provider) {
     case PROVIDER_KEY_PROVIDER.ANTHROPIC:
@@ -445,3 +492,32 @@ export const CHATGPT_DEVICE_WORDS = {
   START_FAILED: "Couldn't reach Codex for a code. Try again.",
   WAIT_FAILED: "Couldn't reach Codex to finish connecting. Try again.",
 } as const;
+
+function counted(count: number, one: string, many: string): readonly string[] {
+  if (count === 0) return [];
+
+  return [count === 1 ? one : `${String(count)} ${many}`];
+}
+
+export function credentialsLine(
+  provider: CredentialProvider,
+  plans: readonly NamedPlan[],
+  keys: readonly Pick<ProviderKeySummary, "label" | "hint" | "baseUrl">[],
+): string {
+  const [plan] = plans;
+  const [key] = keys;
+
+  if (plans.length === 1 && key === undefined && plan !== undefined) {
+    return planNamesOf(provider, plans).get(plan.id) ?? PLAN_NAME[provider];
+  }
+
+  if (plans.length === 0 && keys.length === 1 && key !== undefined) return apiKeyName(key);
+  const endpoints = keys.filter((each) => each.baseUrl !== undefined).length;
+  const planName = PLAN_NAME[provider];
+
+  return [
+    ...counted(plans.length, planName, `${planName}s`),
+    ...counted(keys.length - endpoints, CREDENTIAL_WORDS.API_KEY, "API keys"),
+    ...counted(endpoints, CREDENTIAL_WORDS.CUSTOM_ENDPOINT, "custom endpoints"),
+  ].join(" · ");
+}

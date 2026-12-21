@@ -76,12 +76,14 @@ import {
   REPLAY_FIT,
   replayBudgetBytes,
   replayTokens,
+  replayWindowTokens,
   type SummaryModelOf,
   summarizeSteps,
   withinWindow,
 } from "./replay-summary.js";
 import { copySourceWork, SNAPSHOT_MISS, type SourceCopyServices } from "./snapshot.js";
 import { canceledTurn } from "./stop.js";
+import { harnessOfModel } from "./switch.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const TAKEOVER = { FRESH: "fresh", CONTINUE: "continue", FORK: "fork" } as const;
@@ -537,6 +539,8 @@ const replayFitterOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     choice.contextWindow ?? CONTEXT_WINDOW.LONG,
   );
 
+  const fitTokens = replayWindowTokens(windowTokens, harnessOfModel(choice.model));
+
   const lowest = offered.find((model) => model.id === choice.model)?.efforts[0] ?? choice.effort;
   const measured = yield* measuredStepOf(userId, from.lineage);
 
@@ -565,7 +569,7 @@ const replayFitterOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     fit: (firstMessage) =>
       Effect.gen(function* () {
         const budget = replayBudgetBytes(
-          windowTokens,
+          fitTokens,
           instructions,
           utf8Bytes(firstMessage(undefined)) + filesBytes(files),
         );
@@ -586,7 +590,7 @@ const replayFitterOf = /* @__PURE__ */ Effect.fnUntraced(function* (
             utf8Bytes(firstMessage(replayOf(from, steps.kept, steps.summary).replay)) + besideBytes,
           );
 
-        const held = withinWindow(fitted, promptTokens, windowTokens);
+        const held = withinWindow(fitted, promptTokens, fitTokens);
 
         if (held !== fitted) {
           yield* Effect.logWarning(

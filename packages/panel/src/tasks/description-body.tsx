@@ -69,12 +69,10 @@ import {
   type MarkdownEdit,
   MarkdownMessage,
 } from "../markdown-message.js";
-import { useCreator } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
-import { useDescriptionsDatedFrom } from "../workspace-experiments.js";
 import { CommentsToggle, useCommentFocus, useEditorComment } from "./comment-focus.js";
 import {
   DescriptionDocumentEditor,
@@ -105,7 +103,7 @@ import {
   UNIT_BYLINE_CLASS,
   UNIT_MORE_CLASS,
 } from "./description-unit-look.js";
-import { DocumentByline, DocumentScroll } from "./document-frame.js";
+import { DocumentScroll } from "./document-frame.js";
 import {
   type EditAgents,
   EditedBy,
@@ -125,7 +123,6 @@ import {
 } from "./use-description-editing.js";
 import { useOpenLink } from "./use-open-link.js";
 import { NO_LOOKS, type TaskLooks } from "./use-task-looks.js";
-import { useTaskMaker } from "./use-task-origin.js";
 import {
   useWordsDatePicker,
   WordsDatePickerRoom,
@@ -244,84 +241,32 @@ function EmptyDescriptionWords(): React.JSX.Element {
 
 const WAITING_TO_SAVE = "Waiting to save";
 
-const editedLabel = (ago: string): string => `Edited ${ago}. Show version history`;
-
 function Ago({ at }: { at: number }): React.JSX.Element {
   return <span>{agoText(at, useMinute())}</span>;
 }
 
-function DescriptionByline({
-  task,
-  edit,
-  datedFrom,
-  place,
+function DescriptionState({
+  readerId,
   saves,
   waiting,
-  onShowHistory,
-  onPreloadHistory,
   comments,
 }: {
-  task: Task;
-  datedFrom: number;
-  edit: DescriptionLastEdit | undefined;
-  place: EditPlace;
+  readerId: string | undefined;
   saves: number | undefined;
   waiting: boolean;
-  onShowHistory: ShowHistory | undefined;
-  onPreloadHistory: (() => void) | undefined;
   comments: boolean;
 }): React.JSX.Element {
-  const creator = useCreator(task, place.reader.readerId);
-  const maker = useTaskMaker(task);
-  const now = useMinute();
-  const saved = edit?.at ?? task.updatedAt;
-
   return (
-    <DocumentByline
-      creator={creator}
-      maker={maker}
-      slack={task.fromMessage?.slackAuthor !== undefined}
-      createdAt={task.createdAt}
-      now={now}
-      edited={
-        saved < datedFrom ? (
-          <>
-            {"Not updated since "}
-            <EditTime
-              at={saved}
-              label={editedLabel}
-              onShow={
-                edit === undefined || onShowHistory === undefined
-                  ? undefined
-                  : () => onShowHistory(undefined)
-              }
-              onPreload={onPreloadHistory}
-              whole
-              dated
-            />
-          </>
-        ) : edit === undefined ? undefined : (
-          <>
-            {"Edited "}
-            <EditTime
-              at={edit.at}
-              label={editedLabel}
-              onShow={onShowHistory === undefined ? undefined : () => onShowHistory(undefined)}
-              onPreload={onPreloadHistory}
-              whole
-            />
-          </>
-        )
-      }
-      saved={
-        waiting ? (
+    <span className="description-state ms-auto flex items-center gap-field-gap text-caption text-muted-foreground">
+      <ReplayUnmask>
+        {waiting ? (
           <QuietWords>{WAITING_TO_SAVE}</QuietWords>
-        ) : saves === undefined ? undefined : (
+        ) : saves === undefined ? null : (
           <SavedTick saves={saves} />
-        )
-      }
-      end={comments ? <CommentsToggle readerId={place.reader.readerId} /> : undefined}
-    />
+        )}
+      </ReplayUnmask>
+      {comments ? <CommentsToggle readerId={readerId} /> : null}
+    </span>
   );
 }
 
@@ -627,7 +572,7 @@ function DescriptionTaskBox({
   );
 }
 
-const DESCRIPTION_NOT_SAVED = "The description could not be saved.";
+const DESCRIPTION_NOT_SAVED = "Couldn't save the description.";
 
 const NO_SECTION_EDITS: readonly DescriptionSectionEdit[] = [];
 
@@ -662,7 +607,7 @@ function UnitLinkButton({
 
   return (
     <span className={UNIT_MORE_CLASS}>
-      <Tooltip label={LINK_COPY.LABEL}>
+      <Tooltip label={LINK_COPY.LABEL} fixedCopy>
         <IconButton
           icon={<GLYPH.LINK />}
           label={label}
@@ -1017,7 +962,6 @@ export const DescriptionBody = memo(function DescriptionBody({
   const units = useDrawnUnits(task);
   const { views, sections: textSections } = units;
   const editable = edit !== undefined;
-  const datedFrom = useDescriptionsDatedFrom(task.workspaceId);
   const text = editable ? task.description.body : undefined;
   const editReader = useEditReader(reader);
   const sectionEdits = task.sectionEdits ?? NO_SECTION_EDITS;
@@ -1163,7 +1107,6 @@ export const DescriptionBody = memo(function DescriptionBody({
 
   const drawnSections = commentsHere ? textSections : undefined;
   const commentOnWords = useEditorComment(editorHandle);
-  const edited = lastEditOf(task);
   const cut = editable && editing.editor === undefined ? textSections : [];
   const tickable = (section: number): boolean => cut[section] !== undefined;
   const toast = useToast();
@@ -1366,6 +1309,15 @@ export const DescriptionBody = memo(function DescriptionBody({
       <TitleLink linked={linked} tabbable={editable ? entry === EDITOR_PLACE.TITLE : true} />
     );
 
+  const descriptionState = (
+    <DescriptionState
+      readerId={place.reader.readerId}
+      saves={editing.saves}
+      waiting={editing.waiting}
+      comments={commentsHere}
+    />
+  );
+
   const column = (
     <DocumentScroll ref={scroller} outlined={outlined}>
       <DescriptionBodyColumn ref={bodyHost}>
@@ -1384,25 +1336,17 @@ export const DescriptionBody = memo(function DescriptionBody({
           ) : (
             <TaskTitle name={task.name} actions={titleMenu} />
           )}
-          {taskStanding === undefined ? null : (
+          {taskStanding === undefined ? (
+            <div className="plan-task-standing flex">{descriptionState}</div>
+          ) : (
             <TaskStandingChips
               task={task}
               onSet={taskStanding.onSet}
               relations={taskStanding.relations}
               inSight={taskStanding.inSight}
+              end={descriptionState}
             />
           )}
-          <DescriptionByline
-            task={task}
-            edit={edited}
-            datedFrom={datedFrom}
-            place={place}
-            saves={editing.saves}
-            waiting={editing.waiting}
-            onShowHistory={onShowHistory}
-            onPreloadHistory={onPreloadHistory}
-            comments={commentsHere}
-          />
           {origin}
           <DescriptionHistoryKeys
             editable={editable}

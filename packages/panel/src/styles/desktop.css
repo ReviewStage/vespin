@@ -1691,14 +1691,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
-  .desktop-agent
-  .chief-setup {
-  margin-inline: calc(-1 * var(--row-inset));
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
   :is(.desktop-agent, .manager-thread-pane)
   .agent-tab-foot
   > *,
@@ -1780,7 +1772,7 @@ body,
   + .ui-side-split
   > .ui-side-split-pane
   > .manager-thread-pane
-  > .ui-pane-bar:first-child {
+  > .ui-pane-bar {
   box-shadow: inset 0 1px 0 var(--ui-color-border);
 }
 

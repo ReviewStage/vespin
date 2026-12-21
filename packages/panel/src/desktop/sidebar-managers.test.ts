@@ -4,7 +4,7 @@ import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { act } from "react";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, letAppWindowGo, settleWindow } from "../testing/app-window.js";
@@ -227,4 +227,54 @@ test("once a Manager exists, the Managers group keeps its head with New Manager 
   expect(buttonsOf(managers)).toEqual(
     expect.arrayContaining(["Managers", "New Manager", "View options"]),
   );
+});
+
+const IDEAS = {
+  id: "0d1e2f3a-4b5c-4d6e-9f7a-8b9c0d1e2f3a",
+  workspaceId: ACME.id,
+  title: "Ideas",
+  createdAt: 1,
+};
+
+const DROP_HINT = "Drag agents here";
+
+function press(target: HTMLElement, type: string, clientY: number): void {
+  act(() => {
+    target.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientY }),
+    );
+  });
+}
+
+test("an empty section draws only its header at rest, and its drop hint while an agent is dragged", async () => {
+  const capture = Element.prototype.setPointerCapture;
+  Element.prototype.setPointerCapture = () => {};
+
+  onTestFinished(() => {
+    Element.prototype.setPointerCapture = capture;
+  });
+
+  const managers = await drawSidebar({
+    ...LISTED,
+    taskSections: { sections: [IDEAS], entries: [], agentEntries: [] },
+  });
+
+  const sections = document.querySelector<HTMLElement>('nav[aria-label="Sections"]');
+
+  if (sections === null) throw new Error("No Sections group is drawn.");
+  expect(sections.textContent).toContain("Ideas");
+  expect(sections.textContent).not.toContain(DROP_HINT);
+
+  const row = [...managers.querySelectorAll<HTMLElement>("*")].find(
+    (each) => each.children.length === 0 && each.textContent === RELEASE.title,
+  );
+
+  if (row === undefined) throw new Error("No Release manager row.");
+  press(row, "pointerdown", 0);
+  press(row, "pointermove", 40);
+  expect(sections.textContent).toContain(DROP_HINT);
+
+  press(row, "pointerup", 40);
+  await settleWindow();
+  expect(sections.textContent).not.toContain(DROP_HINT);
 });

@@ -8,6 +8,7 @@ import {
   type DraftDefaults,
   type DraftProblems,
   defaultTargetForTrigger,
+  draftDailyRuns,
   draftNextRuns,
   draftProblems,
   draftTriggerChoice,
@@ -48,6 +49,7 @@ import {
   LINEAR_EVENTS,
   LINEAR_WORDS,
   NEW_SECRET_REFUSAL_WORDS,
+  nextRunWords,
   PULL_REQUEST_EVENTS,
   PULL_REQUEST_MOMENTS,
   RUNS_AGENT_WORDS,
@@ -586,9 +588,12 @@ function optionValue<Value extends string>(
 }
 
 function nextRunsText(draft: AutomationDraft): string | undefined {
-  const [next] = draftNextRuns(draft, new Date(), 1);
+  const now = new Date();
+  const [next] = draftNextRuns(draft, now, 1);
 
-  return next === undefined ? undefined : `Next: ${dayAndTimeText(next)}`;
+  return next === undefined
+    ? undefined
+    : nextRunWords(dayAndTimeText(next), draftDailyRuns(draft, now));
 }
 
 const scheduleKindOf = optionValue(SCHEDULE_KINDS);
@@ -1072,7 +1077,7 @@ function EditorToolbar({
         </>
       )}
       {runs.screen === undefined ? (
-        <Tooltip label={runsLabel} command={APP_COMMAND.TOGGLE_SIDE_PANEL}>
+        <Tooltip label={runsLabel} command={APP_COMMAND.TOGGLE_SIDE_PANEL} fixedCopy>
           <IconButton
             icon={<SidePanelIcon />}
             label={runsLabel}
@@ -1081,7 +1086,7 @@ function EditorToolbar({
           />
         </Tooltip>
       ) : (
-        <Tooltip label={RUNS_LABEL}>
+        <Tooltip label={RUNS_LABEL} fixedCopy>
           <IconButton
             icon={<HistoryIcon />}
             label={RUNS_LABEL}

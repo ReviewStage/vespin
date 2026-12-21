@@ -1,6 +1,5 @@
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { FAILURE_REASON } from "@repo/features/failure-remedy";
-import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import { type CatalogModel, MODEL_PROVIDERS, type ModelProvider } from "@repo/features/models-wire";
 import {
   BANNER_LOOK,
@@ -8,15 +7,12 @@ import {
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
-  ChevronDownIcon,
   HarnessMark,
   LIST_VARIANT,
   List,
   ListRow,
-  Menu,
   NoticeCard,
   PlugIcon,
-  useMenu,
 } from "@repo/ui";
 import type { ConnectFailure } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
@@ -57,14 +53,6 @@ export interface ConnectAgent {
 
 export const CONNECT_AN_AGENT = "Connect an agent";
 
-const CONNECT_MENU = {
-  LABEL: CONNECT_AN_AGENT,
-  detail: (provider: ModelProvider) =>
-    HARNESS_SPEC[harnessOfProvider(provider)].plan === undefined
-      ? `${harnessNameOf(provider)} API key`
-      : `${harnessNameOf(provider)} plan or API key`,
-} as const;
-
 export function useConnectAgent(
   models: readonly CatalogModel[],
   unpaid: ConnectFailure,
@@ -101,48 +89,6 @@ export function useConnectAgent(
     connect,
     actions,
   };
-}
-
-export function ConnectAgentMenu({
-  connect,
-  size,
-}: {
-  connect: ConnectAgent;
-  size: ButtonSize;
-}): React.JSX.Element {
-  const several = connect.offered.length > 1;
-  const menu = useMenu(several);
-
-  if (!several) return <>{connect.actions(size)}</>;
-
-  return (
-    <>
-      <Button
-        size={size}
-        variant={BUTTON_VARIANT.OUTLINE}
-        trailing={<ChevronDownIcon />}
-        {...menu.trigger()}
-      >
-        {CONNECT_MENU.LABEL}
-      </Button>
-      {menu.drawn === undefined ? null : (
-        <Menu
-          label={CONNECT_MENU.LABEL}
-          menu={menu.drawn}
-          replayUnmasked
-          groups={[
-            connect.offered.map((provider) => ({
-              label: harnessNameOf(provider),
-              icon: <HarnessMark provider={provider} />,
-              detail: CONNECT_MENU.detail(provider),
-              onSelect: () => connect.connect(provider),
-            })),
-          ]}
-          onClose={menu.close}
-        />
-      )}
-    </>
-  );
 }
 
 export function ConnectAgentBanner({

@@ -31,6 +31,22 @@ function ProgressBars(): React.JSX.Element {
           <Progress value={100} tone={PROGRESS_TONE.ATTENTION} />
         </Stack>
       </CatalogSection>
+      <CatalogSection id="progress-mark" title="Marked where it stops">
+        <Stack gap={GAP.FIELD}>
+          <Stack gap={GAP.ICON}>
+            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+              Stops at 80%
+            </Text>
+            <Progress value={38} mark={80} />
+          </Stack>
+          <Stack gap={GAP.ICON}>
+            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+              Stopped at 80%
+            </Text>
+            <Progress value={86} mark={80} tone={PROGRESS_TONE.ATTENTION} />
+          </Stack>
+        </Stack>
+      </CatalogSection>
     </>
   );
 }

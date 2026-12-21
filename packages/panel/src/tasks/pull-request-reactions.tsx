@@ -202,7 +202,7 @@ function AddReaction({
 
   return (
     <li className="relative" ref={root}>
-      <Tooltip label={ADD_REACTION}>
+      <Tooltip label={ADD_REACTION} fixedCopy>
         <IconButton
           ref={trigger}
           icon={<SmilePlusIcon aria-hidden="true" />}
@@ -236,7 +236,7 @@ function AddReaction({
             onKeyDown={move}
           >
             {REACTION_ORDER.map((content, index) => (
-              <Tooltip key={content} label={REACTION_FACES[content].item}>
+              <Tooltip key={content} label={REACTION_FACES[content].item} fixedCopy>
                 <IconButton
                   ref={index === 0 ? first : undefined}
                   icon={

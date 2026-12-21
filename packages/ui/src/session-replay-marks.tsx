@@ -8,9 +8,15 @@ export const REPLAY_PRIVATE = "replay-private";
 
 export const REPLAY_MASKED = { [MASK]: "" } as const;
 
-const PRIVATE = `.${REPLAY_PRIVATE}, title, pre, code, textarea, [contenteditable]:not([contenteditable="false"])`;
+export const REPLAY_UNMASKED = { [UNMASK]: "" } as const;
+
+const FIELD = `textarea, [contenteditable]:not([contenteditable="false"])`;
+
+const PRIVATE = `.${REPLAY_PRIVATE}, title, pre, code, ${FIELD}`;
 
 const EITHER_MARK = `[${UNMASK}], [${MASK}]`;
+
+const MARKED_PRIVATE = `.${REPLAY_PRIVATE}, [${MASK}]`;
 
 const IGNORED_INPUT = "ph-ignore-input";
 
@@ -32,7 +38,7 @@ export function opensWithheldSheet(css: string): boolean {
 
 export function ReplayUnmask({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <span className="contents" {...{ [UNMASK]: "" }}>
+    <span className="contents" {...REPLAY_UNMASKED}>
       {children}
     </span>
   );
@@ -83,4 +89,13 @@ export function showsInReplay(element: Element | null | undefined): boolean {
   const host = hostOf(element);
 
   return host === undefined || showsInReplay(host);
+}
+
+export function placeholderShowsInReplay(element: Element | null | undefined): boolean {
+  if (element === null || element === undefined) return false;
+  const field = element.closest(FIELD) ?? element;
+
+  if (field.matches(MARKED_PRIVATE)) return false;
+
+  return showsInReplay(field.parentElement ?? hostOf(field));
 }

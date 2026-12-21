@@ -44,16 +44,19 @@ function hintMarks(base: TooltipBase) {
 export function TooltipPill({
   label,
   shortcut,
+  fixedCopy = false,
   ...base
 }: TooltipBase & {
   label: string;
   shortcut?: ReactNode;
+  fixedCopy?: boolean | undefined;
 }): React.JSX.Element {
   return (
     <Tooltip open>
       <TooltipContent
         anchor={base.anchor}
         collisionAvoidance={HINT_COLLISION}
+        shownInReplay={fixedCopy}
         role="tooltip"
         {...hintMarks(base)}
       >

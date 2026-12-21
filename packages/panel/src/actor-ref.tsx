@@ -485,7 +485,13 @@ export function UnassignedMark({
     </span>
   );
 
-  return hint ? <Tooltip label={UNASSIGNED_WORDS}>{mark}</Tooltip> : mark;
+  return hint ? (
+    <Tooltip label={UNASSIGNED_WORDS} fixedCopy>
+      {mark}
+    </Tooltip>
+  ) : (
+    mark
+  );
 }
 
 function UnassignedHeard(): React.JSX.Element {

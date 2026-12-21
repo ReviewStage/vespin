@@ -5,12 +5,6 @@ import {
   checkoutDiffEnv,
 } from "@repo/agent-runner/checkout-diff";
 import type { DatabaseServices } from "@repo/database/core/query";
-import {
-  CHECKOUT_RESTORE_EXIT,
-  CHECKOUT_RESTORE_SCRIPT,
-  type CheckoutRestoreSnapshot,
-  checkoutRestoreEnv,
-} from "@repo/features/checkout-restore";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import {
   Sandbox,
@@ -26,30 +20,20 @@ import {
   recordedSandboxRunning,
 } from "../agent-sandbox-open.js";
 import { agentUserCommand } from "../agent-user-command.js";
-import {
-  CHECKOUT_DIFF_OUTCOME,
-  type CheckoutDiffOutcome,
-  RESTORE_OUTCOME,
-  type RestoreOutcome,
-} from "../machine/agent-machine.js";
+import { CHECKOUT_DIFF_OUTCOME, type CheckoutDiffOutcome } from "../machine/agent-machine.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { touchAgentSandbox } from "../sandbox-use.js";
 
-const CHECKOUT_RESTORE = {
+const CHECKOUT_DIFF = {
   TIMEOUT: Duration.seconds(60),
   STDERR_TAIL: 600,
 } as const;
-
-export interface RestoreAsk {
-  readonly sessionId: string;
-  readonly snapshot: CheckoutRestoreSnapshot;
-}
 
 function stderrTail(stderr: string): string {
   return redactCredentials(scrubbedOutput(stderr))
     .trim()
     .replace(/\s*\n\s*/gu, " / ")
-    .slice(-CHECKOUT_RESTORE.STDERR_TAIL);
+    .slice(-CHECKOUT_DIFF.STDERR_TAIL);
 }
 
 const ranInCheckout = (
@@ -82,27 +66,6 @@ const ranInCheckout = (
       }),
     );
   }).pipe(Effect.provideService(Sandbox, sandboxes));
-
-const restoreIn = (sandboxes: SandboxService, ask: RestoreAsk) =>
-  Effect.gen(function* () {
-    const ran = yield* ranInCheckout(
-      sandboxes,
-      ask.sessionId,
-      CHECKOUT_RESTORE_SCRIPT,
-      checkoutRestoreEnv(ask.snapshot),
-    );
-
-    if (ran === undefined) return RESTORE_OUTCOME.MISSING;
-
-    if (ran.exitCode === 0) return RESTORE_OUTCOME.RESTORED;
-
-    if (ran.exitCode === CHECKOUT_RESTORE_EXIT.MISSING) return RESTORE_OUTCOME.MISSING;
-    yield* Effect.logWarning(
-      `the checkout was not restored: the restore exited ${ran.exitCode}: ${stderrTail(ran.stderr)}`,
-    );
-
-    return RESTORE_OUTCOME.FAILED;
-  });
 
 export interface DiffAsk {
   readonly sessionId: string;
@@ -145,7 +108,7 @@ export const diffCheckout = /* @__PURE__ */ Effect.fn("web/diffCheckout")(functi
   ask: DiffAsk,
 ): Effect.fn.Return<CheckoutDiffOutcome, never, DatabaseServices | SandboxRegistry> {
   const outcome = yield* diffIn(sandboxes, ask).pipe(
-    Effect.timeoutOption(CHECKOUT_RESTORE.TIMEOUT),
+    Effect.timeoutOption(CHECKOUT_DIFF.TIMEOUT),
     Effect.catch((failure) =>
       Effect.as(
         Effect.logWarning(`the checkout was not diffed: ${String(failure)}`),
@@ -158,24 +121,4 @@ export const diffCheckout = /* @__PURE__ */ Effect.fn("web/diffCheckout")(functi
   yield* Effect.logWarning("the checkout was not diffed in time");
 
   return { outcome: CHECKOUT_DIFF_OUTCOME.FAILED };
-});
-
-export const restoreCheckout = /* @__PURE__ */ Effect.fn("web/restoreCheckout")(function* (
-  sandboxes: SandboxService,
-  ask: RestoreAsk,
-): Effect.fn.Return<RestoreOutcome, never, DatabaseServices | SandboxRegistry> {
-  const outcome = yield* restoreIn(sandboxes, ask).pipe(
-    Effect.timeoutOption(CHECKOUT_RESTORE.TIMEOUT),
-    Effect.catch((failure) =>
-      Effect.as(
-        Effect.logWarning(`the checkout was not restored: ${String(failure)}`),
-        Option.some<RestoreOutcome>(RESTORE_OUTCOME.FAILED),
-      ),
-    ),
-  );
-
-  if (Option.isSome(outcome)) return outcome.value;
-  yield* Effect.logWarning("the checkout was not restored in time");
-
-  return RESTORE_OUTCOME.FAILED;
 });

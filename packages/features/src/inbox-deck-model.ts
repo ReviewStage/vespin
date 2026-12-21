@@ -418,11 +418,33 @@ export function deckDone<Holder, Item extends InboxRow>(
   };
 }
 
+export function deckSendFinishes<Holder, Item extends InboxRow>(
+  card: DeckCard<Holder, Item>,
+  answered: string | undefined,
+): boolean {
+  return openItems(deckCardItems(card)).every((item) => item.id === answered);
+}
+
+export function deckCardSent<Holder, Item extends InboxRow>(
+  card: DeckCard<Holder, Item>,
+  sent: Item,
+): DeckCard<Holder, Item> {
+  if (card.kind === FEED_ENTRY.TASK_THREAD) {
+    return card.item.id === sent.id ? { ...card, item: sent } : card;
+  }
+
+  return {
+    ...card,
+    asks: card.asks.map((ask) => (ask.item.id === sent.id ? { ...ask, item: sent } : ask)),
+  };
+}
+
 export function deckHandled<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   card: DeckCard<Holder, Item>,
+  through: number = card.activityAt,
 ): InboxDeck {
-  const handled = { ask: deckCardAsk(card), through: card.activityAt };
+  const handled = { ask: deckCardAsk(card), through: Math.max(card.activityAt, through) };
 
   return { ...deck, handled: new Map(deck.handled).set(card.key, handled) };
 }

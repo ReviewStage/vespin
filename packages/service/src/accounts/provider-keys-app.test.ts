@@ -25,6 +25,7 @@ function environment(cronSecret: string | undefined): HostedEnvironmentValues {
     providerKeyEncryptionKeys: Redacted.make(KEYS),
     titleAnthropicApiKey: undefined,
     voiceOpenAiApiKey: undefined,
+    suggestionsOpenAiApiKey: undefined,
     previewApiKeys: {},
     onPreview: false,
   };

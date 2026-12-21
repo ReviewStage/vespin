@@ -1,15 +1,12 @@
-import { LINK_PAGE } from "@repo/features/link-home";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   SETTINGS_PAGE as SCHEMA_SETTINGS_PAGE,
   SETTING_SECTION,
   type SettingsRowsInput,
 } from "@repo/settings";
-import { SettingsSection, TEXT_LINK_LOOK, TextLink } from "@repo/ui";
+import { SettingsSection } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { actMutation } from "../act-mutations.js";
-import { appPlatform } from "../app-platform.js";
-import { linkPressOf } from "../tasks/use-open-link.js";
 import {
   selectSupportAccessInputs,
   supportAccessStanding,
@@ -51,20 +48,7 @@ export function PrivacySection({
   writes: SettingsWrites;
 }): React.JSX.Element {
   return (
-    <SettingsSection
-      {...settingsSectionHead(SECTION.PRIVACY)}
-      caption={
-        <TextLink
-          href={LINK_PAGE.PRIVACY}
-          look={TEXT_LINK_LOOK.UNDERLINED}
-          external
-          newTab
-          onClick={linkPressOf((href) => appPlatform().openWeb(href), LINK_PAGE.PRIVACY)}
-        >
-          Privacy policy
-        </TextLink>
-      }
-    >
+    <SettingsSection {...settingsSectionHead(SECTION.PRIVACY)}>
       <SchemaSettingRows
         page={SCHEMA_SETTINGS_PAGE.ACCOUNT}
         section={SETTING_SECTION.PRIVACY}

@@ -5,7 +5,9 @@ import { REPLAY_PRIVATE } from "../session-replay-marks.js";
 export const TOOLTIP_GAP = 6;
 export const TOOLTIP_MARGIN = 6;
 
-export const TOOLTIP_SURFACE = `${REPLAY_PRIVATE} ui-tooltip font-sans text-tag font-tag origin-(--transform-origin) animate-tooltip-in data-leaving:pointer-events-none data-leaving:animate-tooltip-leave in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag]`;
+const TOOLTIP_LOOK = `ui-tooltip font-sans text-tag font-tag origin-(--transform-origin) animate-tooltip-in data-leaving:pointer-events-none data-leaving:animate-tooltip-leave in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag]`;
+
+export const TOOLTIP_SURFACE = `${REPLAY_PRIVATE} ${TOOLTIP_LOOK}`;
 
 function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
@@ -19,10 +21,12 @@ function TooltipContent({
   alignOffset = 0,
   anchor,
   collisionAvoidance,
+  shownInReplay = false,
   children,
   ...props
-}: TooltipPrimitive.Popup.Props &
-  Pick<
+}: TooltipPrimitive.Popup.Props & {
+  shownInReplay?: boolean | undefined;
+} & Pick<
     TooltipPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "collisionAvoidance"
   >) {
@@ -42,7 +46,7 @@ function TooltipContent({
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
-            TOOLTIP_SURFACE,
+            shownInReplay ? TOOLTIP_LOOK : TOOLTIP_SURFACE,
             "pointer-events-none flex w-fit max-w-tooltip items-center gap-icon-gap rounded-tooltip border border-tooltip-edge bg-tooltip px-2 py-1 text-tooltip-foreground shadow-tooltip wrap-anywhere",
             className,
           )}

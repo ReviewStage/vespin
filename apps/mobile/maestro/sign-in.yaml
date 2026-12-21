@@ -42,13 +42,13 @@ appId: dev.vespin.ios
     file: subflows/account-settings.yaml
     env:
       SHORT_MENU: "true"
-- assertVisible: "Ada Lovelace"
-- assertVisible: "Ada's workspace"
+- assertVisible: "Dean Stratakos"
+- assertVisible: "Dean's workspace"
 - waitForAnimationToEnd
 - takeScreenshot: settings
 - tapOn:
-    text: "Ada Lovelace"
-    below: "Account"
+    text: "Dean Stratakos"
+    below: "Personal"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Sign out"

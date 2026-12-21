@@ -12,7 +12,7 @@ import {
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
-import { useColorScheme } from "react-native";
+import { StyleSheet, useColorScheme, View } from "react-native";
 import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
@@ -30,7 +30,7 @@ import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
 import { AgentListProvider } from "../screens/dms-screens.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
 import {
   keepSplitHost,
@@ -38,6 +38,7 @@ import {
   showPickedPage,
   useColumnWidths,
   usePlacesStanding,
+  useSheetCovers,
   useShowPushedPage,
   useSplitSidebar,
 } from "../split-columns.js";
@@ -70,17 +71,37 @@ function navigationTheme(colors: BrandColors, dark: boolean) {
   };
 }
 
+const styles = StyleSheet.create({
+  column: { flex: 1 },
+});
+
+function CoveredBySheets({ children }: { readonly children: ReactNode }) {
+  const covered = useSheetCovers();
+
+  return (
+    <View style={styles.column} collapsable={false} accessibilityElementsHidden={covered}>
+      {children}
+    </View>
+  );
+}
+
 function AppFrame() {
+  return (
+    <ThreadPanelProvider>
+      <AppLayout />
+    </ThreadPanelProvider>
+  );
+}
+
+function AppLayout() {
   const placesStand = usePlacesStanding();
 
-  if (!APP_SIDEBAR) return <Slot />;
+  if (!useAppSidebar()) return <Slot />;
 
   return (
     <SectionIconAsking>
       <PlacesHeldProvider>
-        <ThreadPanelProvider>
-          <AppSplitView placesStand={placesStand} />
-        </ThreadPanelProvider>
+        <AppSplitView placesStand={placesStand} />
       </PlacesHeldProvider>
     </SectionIconAsking>
   );
@@ -126,13 +147,27 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
       >
         <SplitView.Column>
           {placesStand ? (
-            <FaceAsking>
-              <AppSidebarPane />
-            </FaceAsking>
+            <CoveredBySheets>
+              <FaceAsking>
+                <AppSidebarPane />
+              </FaceAsking>
+            </CoveredBySheets>
           ) : null}
         </SplitView.Column>
-        <SplitView.Column>{placesStand ? <PlaceListColumn /> : null}</SplitView.Column>
-        <SplitView.Inspector>{placesStand ? <ThreadPanel /> : null}</SplitView.Inspector>
+        <SplitView.Column>
+          {placesStand ? (
+            <CoveredBySheets>
+              <PlaceListColumn />
+            </CoveredBySheets>
+          ) : null}
+        </SplitView.Column>
+        <SplitView.Inspector>
+          {placesStand ? (
+            <CoveredBySheets>
+              <ThreadPanel />
+            </CoveredBySheets>
+          ) : null}
+        </SplitView.Inspector>
       </SplitView>
     </SplitSidebarProvider>
   );

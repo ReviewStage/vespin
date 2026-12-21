@@ -1,7 +1,9 @@
+import type { ContractedRouter } from "@orpc/server";
 import type { AccountAccessRow, AccountSeamEffect } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { stampPresence } from "@repo/database/models/presence-store";
 import { CLIENT_PLATFORM, presentedClient } from "@repo/features/client-identity";
+import type { HostedContract } from "@repo/features/contract";
 import type { PresenceDoneAnswer } from "@repo/features/presence-wire";
 import type { TimeZoneDoneAnswer } from "@repo/features/time-zone-wire";
 import {
@@ -18,7 +20,7 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { accountMiddleware, hosted } from "../orpc/base.js";
+import { accountMiddleware, type HostedProcedureContext, hosted } from "../orpc/base.js";
 import {
   type AccountPreferenceSeams,
   readOwnPreferences,
@@ -45,7 +47,9 @@ const PRESENCE_DONE: PresenceDoneAnswer = { done: true };
 
 const TIME_ZONE_DONE: TimeZoneDoneAnswer = { done: true };
 
-export function accountProcedures(seams: AccountProcedureSeams) {
+export function accountProcedures(
+  seams: AccountProcedureSeams,
+): ContractedRouter<HostedContract["account"], HostedProcedureContext> {
   const signedIn = hosted.account.use(accountMiddleware(seams.resolveUserId));
 
   return {

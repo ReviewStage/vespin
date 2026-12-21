@@ -1,3 +1,24 @@
+import {
+  type ChiefExchange,
+  LIVED_IN_CHIEF_EXCHANGES,
+  LIVED_IN_CHIEF_ROLLUP,
+  LIVED_IN_CHIEF_THREADS,
+} from "@repo/demo/chief";
+import { LIVED_IN_ME, type LivedInPersonKey, refOf } from "@repo/demo/people";
+import { LIVED_IN_MEDIA } from "@repo/demo/pictures";
+import {
+  type InboxSpec,
+  LIVED_IN_MANAGER_KEY,
+  LIVED_IN_MANAGERS,
+  LIVED_IN_QUIET_TASKS,
+  LIVED_IN_SOLO_STORIES,
+  livedInId,
+  livedInManagerId,
+  type ManagerSpec,
+  type StorySpec,
+  type TranscriptSpec,
+} from "@repo/demo/stories";
+import { LIVED_IN_REPOSITORY, LIVED_IN_WORKSPACE_ID } from "@repo/demo/workspace";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_KIND,
@@ -45,33 +66,7 @@ import type {
   AppTranscript,
 } from "@repo/host/app-state";
 import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
-import {
-  type ChiefExchange,
-  LIVED_IN_CHIEF_EXCHANGES,
-  LIVED_IN_CHIEF_ROLLUP,
-  LIVED_IN_CHIEF_THREADS,
-} from "./lived-in-chief.js";
-import {
-  LIVED_IN_ME,
-  LIVED_IN_REPOSITORY,
-  LIVED_IN_WORKSPACE_ID,
-  type LivedInPersonKey,
-  refOf,
-} from "./lived-in-people.js";
-import { LIVED_IN_MEDIA } from "./lived-in-pictures.js";
 import { LIVED_IN_PLAYING, SCRIPTED_AGENT } from "./lived-in-script.js";
-import {
-  type InboxSpec,
-  LIVED_IN_MANAGER_KEY,
-  LIVED_IN_MANAGERS,
-  LIVED_IN_QUIET_TASKS,
-  LIVED_IN_SOLO_STORIES,
-  livedInId,
-  livedInManagerId,
-  type ManagerSpec,
-  type StorySpec,
-  type TranscriptSpec,
-} from "./lived-in-stories.js";
 import { LIVED_IN_VARIANT, seededShuffle } from "./lived-in-variant.js";
 
 const LANDED = Date.now();

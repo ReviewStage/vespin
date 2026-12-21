@@ -94,6 +94,9 @@ const IOS = {
     "Members add their own MCP servers from the desktop's and the web's Settings for now",
   ),
   ADMIN: byDesign("iOS v1 opens the admin dashboard in Safari"),
+  RAW_TEXT: byDesign(
+    "A message's Raw text is a developer tool on the desktop and the web; iOS has no developer mode",
+  ),
   AGENT_TAB_DOT: byDesign(
     "An agent's unseen dot marks the desktop's and the web's tab strip, which the phone has none of; a failed run reaches the phone as a push, and a running one as its Live Activity",
   ),
@@ -125,7 +128,7 @@ const IOS = {
   INBOX_VIEWS: notYet(
     "Prototype Inbox views are tried on the desktop and the web first; iOS keeps its own Inbox",
   ),
-  TIPS: notYet("Sidebar tips are tried on the desktop and the web first"),
+  SUGGESTED_REPLIES: notYet("Suggested replies are tried on the desktop and the web first"),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
@@ -249,6 +252,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE]: panel(IOS.AGENT_KEYS),
   [PORT_ACT_KIND.SUBSCRIPTION_RENAME]: panel(IOS.AGENT_KEYS),
+  [PORT_ACT_KIND.SUBSCRIPTION_STOP_AT]: panel(IOS.AGENT_KEYS),
   [PORT_ACT_KIND.SUBSCRIPTIONS_REORDER]: panel(IOS.AGENT_KEYS),
   [PORT_ACT_KIND.CHATGPT_DEVICE_START]: EVERYWHERE,
   [PORT_ACT_KIND.CHATGPT_DEVICE_WAIT]: EVERYWHERE,
@@ -362,6 +366,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_CHAT_PIN]: panel(IOS.CHAT_PIN),
   [PORT_ACT_KIND.AGENTS_CHAT_EDIT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_VERSIONS]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_CHAT_SENT]: panel(IOS.RAW_TEXT),
+  [PORT_ACT_KIND.AGENTS_CHAT_SUGGEST]: panel(IOS.SUGGESTED_REPLIES),
   [PORT_ACT_KIND.AGENTS_MESSAGE_PREVIEW]: panel(IOS.MESSAGE_PREVIEW),
   [PORT_ACT_KIND.AGENTS_CHAT_THREAD_DELETE]: panel(IOS.CHAT_THREAD_DELETE),
   [PORT_ACT_KIND.AGENTS_CHOOSE]: EVERYWHERE,
@@ -404,13 +410,12 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_PAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ORIGIN_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ORIGIN_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_SUGGESTION_FOLLOW]: panel(IOS.SUGGESTED_REPLIES),
+  [PORT_ACT_KIND.AGENTS_SUGGESTION_RETRY]: panel(IOS.SUGGESTED_REPLIES),
   [PORT_ACT_KIND.AGENTS_FOLLOWERS_FOLLOW]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_FOLLOWERS_RETRY]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_PULL_REQUEST_FOLLOW]: panel(IOS.AGENT_PULL_REQUEST_CARD),
   [PORT_ACT_KIND.AGENTS_PULL_REQUEST_RETRY]: panel(IOS.AGENT_PULL_REQUEST_CARD),
-  [PORT_ACT_KIND.AGENTS_TURN_CHANGES]: panel(IOS.DIFF),
-  [PORT_ACT_KIND.AGENTS_TURN_CHANGES_FOLLOW]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_TURN_CHANGES_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_WORKSPACE_TOOLS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_WORKSPACE_TOOLS_RETRY]: panel(IOS.TOOLS_RETRY),
   [PORT_ACT_KIND.AGENTS_SHOWN_FOLLOW]: EVERYWHERE,
@@ -728,19 +733,13 @@ export const CLIENT_PARITY = {
 } as const satisfies Record<PortActKind, ClientParityRow>;
 
 const EXPERIMENT_CLIENT_PARITY = {
-  [EXPERIMENT.TURN_CHANGES]: EVERYWHERE,
   [EXPERIMENT.QUIET_TASK_NUDGES]: EVERYWHERE,
   [EXPERIMENT.INBOX_VIEWS]: panel(IOS.INBOX_VIEWS),
-  [EXPERIMENT.TIPS]: panel(IOS.TIPS),
   [EXPERIMENT.INBOX_PRIORITY_VIEW]: EVERYWHERE,
   [EXPERIMENT.SANDBOX_INSTABOX]: EVERYWHERE,
   [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: EVERYWHERE,
+  [EXPERIMENT.SUGGESTED_REPLIES]: panel(IOS.SUGGESTED_REPLIES),
   ...bySyncSwitch(() => EVERYWHERE),
-  [EXPERIMENT.REWIND_FILES]: panel(
-    byDesign(
-      "iOS rewinds the conversation alone; putting the agent's files back is the desktop's and the web's",
-    ),
-  ),
 } as const satisfies Record<Experiment, ClientParityRow>;
 
 export function iosExperimentGap(experiment: Experiment): ClientGap | undefined {

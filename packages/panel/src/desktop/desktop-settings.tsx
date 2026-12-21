@@ -28,9 +28,7 @@ import {
   NavItem,
   ResizeEdge,
   ScrollArea,
-  SETTINGS_PAGE_WIDTH,
   SettingsPage,
-  type SettingsPageWidth,
   Stack,
   TEXT_ELEMENT,
   TEXT_VARIANT,
@@ -68,12 +66,12 @@ import {
   settingsSearchStops,
 } from "../settings-search.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { selectStoredExperimentChoices, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { awayPlaceOf } from "./back-place.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
 import { useNarrowFocus } from "./narrow-focus.js";
+import { OfflineMark, OfflineStrip } from "./offline-mark.js";
 import { PhoneHead } from "./phone-head.js";
 import { PLACE_LIST, PLACE_LIST_TITLE, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import type { SidebarCollapse } from "./sidebar-collapse.js";
@@ -97,10 +95,6 @@ function pageDescription(view: SettingsView): ReactNode {
     default:
       return undefined;
   }
-}
-
-function pageWidth(view: SettingsView): SettingsPageWidth {
-  return view === SETTINGS_VIEW.MACHINES ? SETTINGS_PAGE_WIDTH.WIDE : SETTINGS_PAGE_WIDTH.MEASURE;
 }
 
 const PAGE_ACTIONS = "Settings page actions";
@@ -194,6 +188,11 @@ function ListHead({
     <>
       <div className="desktop-drag-strip" />
       <HistoryButtons history={history} room={room} />
+      <div className="title-bar-controls">
+        <ReplayUnmask>
+          <OfflineMark />
+        </ReplayUnmask>
+      </div>
       {exit}
       <Text
         as={TEXT_ELEMENT.DIV}
@@ -250,7 +249,6 @@ export function DesktopSettings({
   step,
   history,
   settings,
-  tasks,
   onExit,
 }: {
   sidebar: SidebarCollapse;
@@ -258,7 +256,6 @@ export function DesktopSettings({
   step: SettingsStep;
   history: SettingsHistory;
   settings: SettingsPanelProps;
-  tasks: TasksControl;
   onExit: () => void;
 }): React.JSX.Element {
   const [query, setQuery] = useState("");
@@ -461,6 +458,7 @@ export function DesktopSettings({
         aria-label={title}
         hidden={hidden.item}
       >
+        {onList === undefined ? null : <OfflineStrip />}
         <SettingsPage
           key={sub ?? settings.view}
           subject={sub ?? settings.view}
@@ -482,12 +480,10 @@ export function DesktopSettings({
             )
           }
           look={onList === undefined ? TOOLBAR_LOOK.WINDOW : TOOLBAR_LOOK.PHONE}
-          width={pageWidth(settings.view)}
         >
           <SettingsPanel
             {...settings}
             integrationsFilter={{ query: integrationsQuery, onQueryChange: setIntegrationsQuery }}
-            tasks={tasks}
           />
         </SettingsPage>
       </section>

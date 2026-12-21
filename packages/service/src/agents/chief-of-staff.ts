@@ -37,7 +37,8 @@ import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { AutomationCadence } from "../automations/automation-cadence.js";
-import { providerModelOf } from "../providers/model-catalog.js";
+import { currentChoiceOf, providerModelOf } from "../providers/model-catalog.js";
+import { SUPPORTED_MODELS } from "../providers/supported-models.js";
 import {
   CHECK_IN_LEARNING_LINES,
   CHECK_IN_NAME,
@@ -89,9 +90,10 @@ export function resolvedChiefOfStaffCheckInPrompt(
 }
 
 function madeOn(
-  stored: ModelChoice | undefined,
+  saved: ModelChoice | undefined,
   connected: ReadonlySet<string>,
 ): ChiefOfStaffChoice {
+  const stored = saved === undefined ? undefined : currentChoiceOf(SUPPORTED_MODELS, saved);
   const provider = stored === undefined ? undefined : providerModelOf(stored.model)?.provider;
 
   const choice =

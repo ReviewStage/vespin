@@ -63,7 +63,7 @@ env:
     commands:
       - tapOn:
           text: "(?-i:Settings)"
-          below: "Ada Lovelace · .*"
+          below: "Dean Stratakos · .*"
           index: 0
 - runFlow:
     when:
@@ -83,5 +83,5 @@ env:
           timeout: 5000
       - tapOn:
           text: "(?-i:Settings)"
-          below: "Ada Lovelace · .*"
+          below: "Dean Stratakos · .*"
           index: 0

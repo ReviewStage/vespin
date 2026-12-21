@@ -85,6 +85,7 @@ interface NativePillFieldProps {
   readonly value: NativeValue;
   readonly look: NativeLook;
   readonly placeholder?: string | undefined;
+  readonly placeholderInReplay?: boolean | undefined;
   readonly maxLines?: number | undefined;
   readonly editable?: boolean | undefined;
   readonly pastesPictures?: boolean | undefined;

@@ -21,6 +21,9 @@
     "./agents/coder-host/turn-delivery": "./src/agents/coder-host/turn-delivery.js",
     "./agents/coder-host/turn-delivery-bounds": "./src/agents/coder-host/turn-delivery-bounds.js",
     "./agents/coder-host/title": "./src/agents/coder-host/title.js",
+    "./agents/coder-host/instructions": "./src/agents/coder-host/instructions.js",
+    "./agents/tool-catalog/catalog": "./src/agents/tool-catalog/catalog.js",
+    "./agents/tool-catalog/gates": "./src/agents/tool-catalog/gates.js",
     "./agents/coder-host/transcript": "./src/agents/coder-host/transcript.js",
     "./agents/coder-host/usage": "./src/agents/coder-host/usage.js",
     "./agents/deployment-sandboxes": "./src/agents/deployment-sandboxes.js",
@@ -176,8 +179,8 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.125",
-    "@ai-sdk/openai": "4.0.141",
+    "@ai-sdk/anthropic": "4.0.126",
+    "@ai-sdk/openai": "4.0.142",
     "@better-auth/cimd": "1.7.30",
     "@better-auth/drizzle-adapter": "1.7.30",
     "@better-auth/electron": "1.7.30",

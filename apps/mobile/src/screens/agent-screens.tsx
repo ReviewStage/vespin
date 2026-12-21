@@ -37,6 +37,7 @@ import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/gl
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
 import {
   IOS_AGENTS_ROUTE,
+  IOS_CATCH_UP_ROUTE,
   IOS_NEW_AGENT_ROUTE,
   iosAppRouteOf,
   iosRepositoryPullRequestRoute,
@@ -82,14 +83,8 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import {
-  selectExperiment,
-  selectInboxReader,
-  selectWorkspaces,
-  shareAppState,
-} from "@repo/host/app-state-reads";
+import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -152,7 +147,6 @@ import {
   type TranscriptItem,
   type TranscriptReveal,
   type TranscriptToggles,
-  type TurnFiles,
   taskLead,
   toggledAt,
   transcriptItems,
@@ -240,6 +234,7 @@ import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
+import { useChatWindow } from "../agents/use-chat-window.js";
 import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
@@ -290,7 +285,6 @@ import { answerEditHead } from "./inbox-ask.js";
 import { AgentInboxList } from "./inbox-screens.js";
 import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
-import { TURN_CHANGES_ROUTE } from "./turn-changes-screens.js";
 
 const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
 
@@ -331,7 +325,6 @@ const MENU_WORDS = {
   MORE: "More",
   DETAILS: "Details",
   INBOX: "Inbox",
-  CHANGES: "Changes",
   PULL_REQUESTS: "Pull requests",
   SUB_AGENTS: "Sub-agents",
   MODEL: "Model",
@@ -567,6 +560,7 @@ function AgentComposerBar({
 
   const props = {
     placeholder: firstAsk ?? composer.placeholder,
+    placeholderInReplay: firstAsk === undefined,
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
@@ -595,8 +589,6 @@ function AgentComposerBar({
 }
 
 const NONE_SHOWN: readonly TranscriptItem[] = [];
-
-const SELECT_TURN_CHANGES = selectExperiment(EXPERIMENT.TURN_CHANGES);
 
 function AgentComposerArea({
   id,
@@ -635,7 +627,7 @@ function AgentComposerArea({
   readonly otherCall: ReturnType<typeof useStandingCallCard>;
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
-  readonly onOpenInbox: (() => void) | undefined;
+  readonly onOpenInbox: () => void;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
@@ -680,11 +672,7 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={
-          threadsLine === undefined || onOpenInbox === undefined
-            ? undefined
-            : { line: threadsLine, onOpenInbox }
-        }
+        threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
         archived={archived}
         onUnarchive={onUnarchive}
         firstAsk={firstAsk}
@@ -908,7 +896,6 @@ const AgentConversation = memo(function AgentConversation({
   const asked = merging === undefined ? undefined : offers(merging);
   const held = useAgentTranscript(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const turnChanges = useQuery({ ...appStateQuery, select: SELECT_TURN_CHANGES }).data === true;
 
   const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
@@ -999,7 +986,10 @@ const AgentConversation = memo(function AgentConversation({
   const chatMark = useManagerChatLooks(shown);
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
-  const chatPage = heldValue(chatHeld);
+  const heldPage = heldValue(chatHeld);
+  const chatOlder = useOlderChatPages(id, chat ? heldPage?.before : undefined);
+  const chatWindow = useChatWindow(id, heldPage, chatOlder, [message]);
+  const chatPage = chatWindow.chat;
 
   const readyShown = chat
     ? standingHolds(chatHeld.standing)
@@ -1031,10 +1021,11 @@ const AgentConversation = memo(function AgentConversation({
   const askDrawing = useChatAskDrawing({
     agentId: id,
     thread: undefined,
+    pageAsks: chat ? chatPage?.asks : undefined,
     readerId,
     managerName: chatFaces?.managerName ?? "",
     links: askLinks,
-    workspaceId: shown?.workspaceId,
+    shown,
   });
 
   const pending = agent?.pendingApprovals;
@@ -1177,7 +1168,6 @@ const AgentConversation = memo(function AgentConversation({
             calls,
             memberName,
             gaps: transcript?.gaps,
-            turnChanges,
           }),
     [
       chat,
@@ -1201,7 +1191,6 @@ const AgentConversation = memo(function AgentConversation({
       calls,
       memberName,
       transcript?.gaps,
-      turnChanges,
     ],
   );
 
@@ -1260,7 +1249,7 @@ const AgentConversation = memo(function AgentConversation({
   const editMessage = useRef<AgentComposer["editMessage"] | undefined>(undefined);
   const undeliveredActs = useRef<UndeliveredActs | undefined>(undefined);
 
-  const chatSending = chatPage?.sending;
+  const chatSending = heldPage?.sending;
 
   const ownSending = useMemo(
     () =>
@@ -1318,8 +1307,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const transcriptOlder = useOlderPages(id, chat ? undefined : transcript?.before);
-  const chatOlder = useOlderChatPages(id, chat ? chatPage?.before : undefined);
-  const older = chat ? chatOlder : transcriptOlder;
+  const older = chat ? chatWindow.older : transcriptOlder;
   const transcriptGaps = useTranscriptGaps(id);
   const chatGaps = useChatGaps(id);
   const transcriptRetry = useTranscriptRetry(id);
@@ -1460,8 +1448,8 @@ const AgentConversation = memo(function AgentConversation({
 
   const chatMessages = useKept(
     useMemo(
-      () => (chat ? new Set((chatPage?.messages ?? []).map((message) => message.id)) : undefined),
-      [chat, chatPage?.messages],
+      () => (chat ? new Set((heldPage?.messages ?? []).map((message) => message.id)) : undefined),
+      [chat, heldPage?.messages],
     ),
     keptMembersHeld,
   );
@@ -1512,14 +1500,6 @@ const AgentConversation = memo(function AgentConversation({
       params: { id, call: callId },
     });
 
-  const openTurnChanges = ({ line, at }: TurnFiles) => {
-    if (line === undefined) return;
-    router.push({
-      pathname: onOwnTab(TURN_CHANGES_ROUTE.LIST),
-      params: { id, line, at: String(at) },
-    });
-  };
-
   const [landed, setLanded] = useState<string | undefined>(undefined);
   const seeking = chat && message !== undefined && landed !== message;
   const heldThreads = managerThreads.page?.threads;
@@ -1543,7 +1523,7 @@ const AgentConversation = memo(function AgentConversation({
   const soughtGapAt =
     soughtSeq === undefined
       ? undefined
-      : chatPage?.gaps?.find((gap) => gap.below < soughtSeq && soughtSeq < gap.above)?.above;
+      : heldPage?.gaps?.find((gap) => gap.below < soughtSeq && soughtSeq < gap.above)?.above;
 
   const readChatGap = chatGaps.onRead;
 
@@ -1720,14 +1700,14 @@ const AgentConversation = memo(function AgentConversation({
       undeliveredActs={undeliveredActs}
       approvals={approvals}
       onShowWaiting={showWaiting}
-      onOpenInbox={
-        views === undefined
-          ? () => {
-              notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-              router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
-            }
-          : undefined
-      }
+      onOpenInbox={() => {
+        notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+        router.push(
+          chat
+            ? { pathname: onOwnTab(IOS_CATCH_UP_ROUTE), params: { agent: id } }
+            : { pathname: onOwnTab("/agents/[id]/inbox"), params: { id } },
+        );
+      }}
       note={note}
       call={talk.call}
       otherCall={otherCall}
@@ -1798,7 +1778,6 @@ const AgentConversation = memo(function AgentConversation({
             onOpenWorker={chat ? undefined : openWorker}
             onOpenThread={openThread}
             onEndPress={endLine.onPress}
-            onOpenTurnChanges={chat ? undefined : openTurnChanges}
             undelivered={undelivered}
             onOpenPullRequest={(item) => openPullRequest(item.url)}
             pullRequestActs={pullRequestActs}
@@ -1892,16 +1871,6 @@ const AgentConversation = memo(function AgentConversation({
           openOverview?.();
         }
       : undefined;
-
-  const latestTurnFiles = useMemo(() => {
-    for (let at = items.length - 1; at >= 0; at -= 1) {
-      const item = items[at];
-
-      if (item?.kind === TRANSCRIPT_ITEM.FOOT && item.files?.line !== undefined) return item.files;
-    }
-
-    return undefined;
-  }, [items]);
 
   const workerItems = useMemo(
     () =>
@@ -2125,16 +2094,6 @@ const AgentConversation = memo(function AgentConversation({
                     ? undefined
                     : `${AGENT_PORTS_WORDS.SHARING} ${box.ports.shared}`,
                 onPress: box.ports.onOpen,
-              },
-            ]),
-        ...(latestTurnFiles === undefined
-          ? []
-          : [
-              {
-                label: MENU_WORDS.CHANGES,
-                symbol: GLYPH.CHANGES,
-                detail: `${latestTurnFiles.files} ${latestTurnFiles.files === 1 ? "file" : "files"} · +${latestTurnFiles.additions} −${latestTurnFiles.deletions}`,
-                onPress: () => openTurnChanges(latestTurnFiles),
               },
             ]),
       ],

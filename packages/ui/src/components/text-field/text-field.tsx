@@ -40,6 +40,13 @@ export const TEXT_FIELD_END = {
 
 export type TextFieldEnd = (typeof TEXT_FIELD_END)[keyof typeof TEXT_FIELD_END];
 
+export const TEXT_FIELD_WIDTH = {
+  FILL: "fill",
+  NUMBER: "number",
+} as const;
+
+export type TextFieldWidth = (typeof TEXT_FIELD_WIDTH)[keyof typeof TEXT_FIELD_WIDTH];
+
 export const TEXT_FIELD_FONT = {
   BODY: "body",
   MONO: "mono",
@@ -107,6 +114,16 @@ const TEXT_FIELD_END_CLASS = {
   [TEXT_FIELD_END.NONE]: undefined,
   [TEXT_FIELD_END.PRESS]: "pe-9",
 } as const satisfies Record<TextFieldEnd, string | undefined>;
+
+const SUFFIXED_FIELD = "pe-ui-32";
+
+const TEXT_FIELD_WIDTH_CLASS = {
+  [TEXT_FIELD_WIDTH.FILL]: undefined,
+  [TEXT_FIELD_WIDTH.NUMBER]: "w-ui-96",
+} as const satisfies Record<TextFieldWidth, string | undefined>;
+
+const FIELD_SUFFIX =
+  "pointer-events-none absolute inset-y-0 end-0 flex items-center pe-ui-12 text-muted-foreground";
 
 const TIME_FIELD =
   "appearance-none py-time-inset [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:min-h-time-value [&::-webkit-date-and-time-value]:text-start";
@@ -216,6 +233,8 @@ export function TextField({
   size = TEXT_FIELD_SIZE.CONTROL,
   ground = TEXT_FIELD_GROUND.INPUT,
   end = TEXT_FIELD_END.NONE,
+  suffix,
+  width = TEXT_FIELD_WIDTH.FILL,
   ref,
   ...props
 }: TextEntryProps &
@@ -230,9 +249,11 @@ export function TextField({
     size?: TextFieldSize | undefined;
     ground?: TextFieldGround | undefined;
     end?: TextFieldEnd | undefined;
+    suffix?: string | undefined;
+    width?: TextFieldWidth | undefined;
     ref?: Ref<HTMLInputElement> | undefined;
   }): React.JSX.Element {
-  return (
+  const input = (
     <ShadcnInput
       ref={ref}
       className={cn(
@@ -241,6 +262,8 @@ export function TextField({
         TEXT_FIELD_END_CLASS[end],
         TEXT_FIELD_FONT_CLASS[props.font ?? TEXT_FIELD_FONT.BODY],
         props.type === TEXT_FIELD_TYPE.TIME && TIME_FIELD,
+        suffix !== undefined && SUFFIXED_FIELD,
+        suffix === undefined && TEXT_FIELD_WIDTH_CLASS[width],
       )}
       type={props.type ?? TEXT_FIELD_TYPE.TEXT}
       autoComplete={autoComplete}
@@ -292,6 +315,17 @@ export function TextField({
         onEnter();
       }}
     />
+  );
+
+  if (suffix === undefined) return input;
+
+  return (
+    <span className={cn("ui-text-field-suffixed relative block", TEXT_FIELD_WIDTH_CLASS[width])}>
+      {input}
+      <span aria-hidden className={FIELD_SUFFIX}>
+        {suffix}
+      </span>
+    </span>
   );
 }
 

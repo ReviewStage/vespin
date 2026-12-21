@@ -23,7 +23,7 @@ import {
 import { DRAFTS_AND_SENT_WORDS } from "@repo/features/drafts-sent-model";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import type { InboxDraft } from "@repo/features/inbox-draft";
-import { inboxLineMessage } from "@repo/features/inbox-feed-model";
+import { agentFeedEntries, inboxLineMessage } from "@repo/features/inbox-feed-model";
 import {
   holderName,
   holderRepository,
@@ -36,7 +36,6 @@ import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import { type ChatAskPlace, inboxThreadHref } from "@repo/features/ios-chat-ask-route";
 import type { LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import { cardNewLineOf, splittingReadThrough } from "@repo/features/new-line-model";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -57,8 +56,6 @@ import {
   feedCardSlice,
   GLYPH,
   glyphSymbol,
-  type LongPressGroup,
-  ROW_ACTION_TONE,
   Screen,
   SWIPE_SIDE,
   SwipeCard,
@@ -95,7 +92,7 @@ import { useLater } from "../later/use-later.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
 import { usePushStood } from "../push-stood.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { appSidebarNow } from "../sidebar-shown.js";
 import { SPLIT_TAB } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
@@ -226,17 +223,6 @@ function DeckThreadCard({
     void card.current?.commit(SWIPE_SIDE.LEFT);
   }, []);
 
-  const messageMenu: readonly LongPressGroup[] = [
-    [
-      {
-        label: CHAT_THREAD_WORDS.REPLY,
-        symbol: GLYPH.REPLY_IN_THREAD,
-        tone: ROW_ACTION_TONE.NEUTRAL,
-        onPress: openThread,
-      },
-    ],
-  ];
-
   const answer: ThreadAnswer = {
     ...stored,
     onDraft: (next) => {
@@ -247,7 +233,9 @@ function DeckThreadCard({
   };
 
   const thread = useThreadDrawn(listed, readerId, answer, seen, {
-    messageMenu,
+    reply: openThread,
+    markUnread: (messageId, sentAt) =>
+      inboxActs.mark(inboxRowOf(listed.item), true, { messageId, sentAt }),
     onLater: leaveForLater,
   });
 
@@ -549,8 +537,15 @@ function FocusedCatchUpDeck(props: Omit<ComponentProps<typeof CatchUpDeck>, "act
   return <CatchUpDeck {...props} active={useIsFocused()} />;
 }
 
-function useCatchUpRun(startId: string | undefined) {
-  const { entries, landed, read } = useInboxNeedsYou();
+function useCatchUpRun(startId: string | undefined, agentId: string | undefined) {
+  const needsYou = useInboxNeedsYou();
+  const { landed, read } = needsYou;
+
+  const entries = useMemo(
+    () => (agentId === undefined ? needsYou.entries : agentFeedEntries(needsYou.entries, agentId)),
+    [needsYou.entries, agentId],
+  );
+
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
 
@@ -626,8 +621,14 @@ export function CatchUpScreen() {
   const onOwnTab = useOnOwnTab();
   const later = useLater();
   const unsent = useUnsentSends();
-  const { item: startId } = useLocalSearchParams<{ item?: string }>();
-  const { run, stillAsks, stillOpen, missingStart, setRun, read } = useCatchUpRun(startId);
+
+  const { item: startId, agent: agentId } = useLocalSearchParams<{
+    item?: string;
+    agent?: string;
+  }>();
+
+  const { run, stillAsks, stillOpen, missingStart, setRun, read } = useCatchUpRun(startId, agentId);
+
   const behindReady = useBehindReady();
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [flying, setFlying] = useState<string | undefined>(undefined);
@@ -763,7 +764,9 @@ export function CatchUpScreen() {
               label: CATCH_UP_WORDS.DONE,
               onPress: () => {
                 if (router.canGoBack()) router.back();
-                router.navigate(APP_SIDEBAR ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
+
+                if (agentId === undefined)
+                  router.navigate(appSidebarNow() ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
               },
               primary: true,
             },
@@ -776,7 +779,7 @@ export function CatchUpScreen() {
               primary: true,
             },
           ],
-    [caughtUp, press, router],
+    [caughtUp, press, router, agentId],
   );
 
   const delivery = useMemo(

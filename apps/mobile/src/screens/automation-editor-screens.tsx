@@ -8,6 +8,7 @@ import {
   DRAFT_FIELD,
   type DraftDefaults,
   type DraftProblems,
+  draftDailyRuns,
   draftNextRuns,
   draftProblems,
   draftRepositories,
@@ -238,9 +239,12 @@ function startOfToday(): Date {
 }
 
 function nextRunsText(draft: AutomationDraft): string | undefined {
-  const runs = draftNextRuns(draft, new Date(), NEXT_RUNS_SHOWN);
+  const now = new Date();
+  const runs = draftNextRuns(draft, now, NEXT_RUNS_SHOWN);
 
-  return runs.length === 0 ? undefined : nextRunWords(runs.map(dayAndTimeText).join(", "));
+  return runs.length === 0
+    ? undefined
+    : nextRunWords(runs.map(dayAndTimeText).join(", "), draftDailyRuns(draft, now));
 }
 
 function ScheduleRows({

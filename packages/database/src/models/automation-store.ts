@@ -36,6 +36,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   gte,
   inArray,
   isNotNull,
@@ -61,7 +62,7 @@ import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
-import { isWorkspaceMember, managingRole } from "./workspace-store.js";
+import { agentVisibleTo, isWorkspaceMember, managingRole } from "./workspace-store.js";
 
 const MAX_RUNS_READ = AUTOMATION_BOUNDS.MAX_RUNS_READ;
 
@@ -253,13 +254,35 @@ function memberOfAutomationWorkspace(
   );
 }
 
+const laterRun = alias(automationRun, "later_run");
+
 export function failedRunToldTo(userId: string): SQL | undefined {
-  return or(
-    and(eq(automation.userId, userId), memberOfAutomationWorkspace(userId)),
-    and(
-      memberOfAutomationWorkspace(userId, true),
-      not(memberOfAutomationWorkspace(automation.userId)),
-      eq(automationRun.reason, AUTOMATION_RUN_REASON.CREATOR_LEFT),
+  return and(
+    eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED),
+    not(
+      exists(
+        queryBuilder
+          .select({ id: laterRun.id })
+          .from(laterRun)
+          .where(
+            and(
+              eq(laterRun.automationId, automationRun.automationId),
+              or(
+                isNotNull(laterRun.agentId),
+                and(eq(laterRun.status, AUTOMATION_RUN_STATUS.STARTED), isNull(laterRun.claimedAt)),
+              ),
+              gt(laterRun.firedAt, automationRun.firedAt),
+            ),
+          ),
+      ),
+    ),
+    or(
+      and(eq(automation.userId, userId), memberOfAutomationWorkspace(userId)),
+      and(
+        memberOfAutomationWorkspace(userId, true),
+        not(memberOfAutomationWorkspace(automation.userId)),
+        eq(automationRun.reason, AUTOMATION_RUN_REASON.CREATOR_LEFT),
+      ),
     ),
   );
 }
@@ -545,7 +568,7 @@ const findRuns = SqlSchema.findAll({
       db
         .select(HISTORY_COLUMNS)
         .from(automationRun)
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(historyOf(userId, automationId))
         .orderBy(desc(automationRun.firedAt), desc(automationRun.id))
         .limit(limit),
@@ -571,7 +594,7 @@ const findRunsBefore = SqlSchema.findAll({
           cursorRun,
           and(eq(cursorRun.id, before), eq(cursorRun.automationId, automationRun.automationId)),
         )
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(
           and(
             historyOf(userId, automationId),
@@ -615,7 +638,7 @@ const findWorkspaceRunsBefore = SqlSchema.findAll({
         .from(automationRun)
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
         .innerJoin(cursorRun, and(eq(cursorRun.id, before), cursorReadable))
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(
           and(
             readable,
@@ -639,7 +662,7 @@ const findRunByKey = SqlSchema.findOneOption({
       db
         .select(HISTORY_COLUMNS)
         .from(automationRun)
-        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .leftJoin(agentTable, and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)))
         .where(and(historyOf(userId, automationId), eq(automationRun.dedupeKey, dedupeKey))),
     ),
 });
@@ -1060,13 +1083,7 @@ const findOwnFailedRuns = SqlSchema.findAll({
         })
         .from(automationRun)
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
-        .where(
-          and(
-            failedRunToldTo(userId),
-            eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED),
-            gte(automationRun.settledAt, since),
-          ),
-        )
+        .where(and(failedRunToldTo(userId), gte(automationRun.settledAt, since)))
         .orderBy(
           asc(automationRun.automationId),
           desc(automationRun.settledAt),

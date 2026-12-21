@@ -66,7 +66,7 @@ import {
 } from "@repo/features/list-read-model";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
-import { ORIGIN_ROOT, ORIGIN_WORDS, taskRequesterOf } from "@repo/features/origin-trail-model";
+import { ORIGIN_ROOT, taskRequesterOf } from "@repo/features/origin-trail-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
@@ -200,7 +200,6 @@ import {
   managerPreview,
   menuWithout,
   NoSelection,
-  OriginSection,
   PATH_PART,
   PartedSections,
   ProblemLine,
@@ -232,6 +231,7 @@ import {
   sectionGlyphColor,
   statusChoice,
   TaskHead,
+  TaskOriginSection,
   TaskRow,
   TRY_AGAIN_WORDS,
   taskPreview,
@@ -282,7 +282,7 @@ import { usePushStarted, usePushStood } from "../push-stood.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
 import { SPLIT_TAB, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -379,9 +379,7 @@ import { tasksViewMenu } from "./tasks-view-menu.js";
 const TASKS_TITLE = IOS_PLACE_WORDS.TASKS;
 
 function useHomeStands(): boolean {
-  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
-
-  return compact && !APP_SIDEBAR;
+  return useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
 }
 
 const READING_TASKS = loadingWords(TERM.TASK.many);
@@ -402,7 +400,6 @@ const WORDS = {
   EDIT_DESCRIPTION: "Edit description",
   DONE: "Done",
   DONE_EDITING: "Done editing description",
-  CREATED_BY: "Created by",
   SUB_TASKS: "Sub-tasks",
   TASK_RELATIONS: "Task relations",
   STATUS: "Status",
@@ -1441,7 +1438,7 @@ function GroupSection({
       folded={folded}
       onFold={(shut) => foldAfterRelease(quick, shut, (next) => hold.setFolded(group, next))}
       onDropLink={headed ? dropOnto(group, listing) : undefined}
-      add={!home && addTask !== undefined ? headerAdd(group, addTask) : undefined}
+      add={!home && count > 0 && addTask !== undefined ? headerAdd(group, addTask) : undefined}
     >
       {home ? null : lines}
       {runs === undefined ? (
@@ -1450,7 +1447,7 @@ function GroupSection({
         <HomeRuns runs={runs} listing={listing} hold={hold} />
       )}
       {home ? lines : null}
-      {!home || addTask === undefined || quick.drafting ? null : (
+      {(!home && count > 0) || addTask === undefined || quick.drafting ? null : (
         <AddRow label={ADD_TASK} onPress={addTask} />
       )}
     </ListSection>
@@ -1482,14 +1479,9 @@ function notRead(shows: ListShows, onRefresh: () => Promise<void>): ReactElement
 }
 
 function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGroups<ListedAgent> {
-  const home = useHomeStands();
   const pins = useDrawnAgentPins();
 
-  return useMemo(
-    () =>
-      home ? homeGroups({ tree, managers, pins }) : { unread: [], pinned: [], tree, managers },
-    [home, tree, managers, pins],
-  );
+  return useMemo(() => homeGroups({ tree, managers, pins }), [tree, managers, pins]);
 }
 
 function managerIds(runs: readonly HomeRun<ListedAgent>[]): readonly string[] {
@@ -1594,6 +1586,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const homeStands = useHomeStands();
+  const appSidebar = useAppSidebar();
   const managers = useWorkspaceManagers(homeStands ? listing.workspace?.id : undefined);
   const home = useHomeGroups(tree, managers);
   const { chief, none: noChief } = useWorkspaceChief();
@@ -1648,7 +1641,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   const unread = notRead(shows, onRefresh);
 
-  if (unread !== undefined && APP_SIDEBAR) return unread;
+  if (unread !== undefined && appSidebar) return unread;
 
   const none = shows === LIST_SHOWS.EMPTY;
 
@@ -2024,20 +2017,11 @@ function OverviewHead({
   readonly overview: TaskOverview;
   readonly onUnderBar?: ((under: boolean) => void) | undefined;
 }) {
-  const now = useMinute();
   const { task } = overview;
   useStandingDrawnCount(task);
   const pictureOf = useMemberPictures();
   const following = useFollowingChip(task);
   const members = useListedMembers(task.workspaceId);
-
-  const memberName = useMemo(() => {
-    const byId = new Map(members.map((member) => [member.userId, member.name] as const));
-
-    return (userId: string) => byId.get(userId);
-  }, [members]);
-
-  const requester = taskRequesterOf(task, memberName);
 
   const photoOf = useMenuPhotos(
     pictureOf,
@@ -2062,11 +2046,6 @@ function OverviewHead({
       }
       following={following}
       menus={standingMenus(overview, members, photoOf)}
-      createdBy={
-        requester === undefined
-          ? undefined
-          : `${WORDS.CREATED_BY} ${requester.name}${LINE_PART}${provenanceText(task.createdAt, now)}`
-      }
     />
   );
 }
@@ -2078,16 +2057,22 @@ function OverviewOrigin({ overview }: { readonly overview: TaskOverview }) {
   const openLink = useOpenLink(task.workspaceId);
   const from = held?.trail.root?.kind === ORIGIN_ROOT.MESSAGE ? held.trail.root.from : undefined;
   const message = useOriginMessage(from);
+  const members = useListedMembers(task.workspaceId);
+  const pictureOf = useMemberPictures();
 
-  if (held === undefined) return null;
+  const requester = taskRequesterOf(
+    task,
+    (userId) => members.find((member) => member.userId === userId)?.name,
+  );
 
   return (
-    <OriginSection
-      trail={held.trail}
-      workspace={stepOf(held.workspaceId)}
-      endedAt={task.createdAt}
-      endedWords={ORIGIN_WORDS.CREATED_TASK}
+    <TaskOriginSection
+      trail={held?.trail}
+      workspace={held === undefined ? undefined : stepOf(held.workspaceId)}
+      requester={requester?.name}
+      createdAt={task.createdAt}
       message={message}
+      picture={pictureOf}
       onOpenLink={openLink}
     />
   );
@@ -3775,7 +3760,8 @@ function TasksStackList({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const pushed = useOwnTab() !== IOS_TAB.TASKS;
-  const ownBar = !pushed && !APP_SIDEBAR;
+  const appSidebar = useAppSidebar();
+  const ownBar = !pushed && !appSidebar;
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const pageLead = useDetailColumnBar(undefined).lead ?? [];
@@ -3798,7 +3784,7 @@ function TasksStackList({
         />
       </Stack.Screen>
       {ownBar ? <SettingsBarButton switcher={switcher} /> : null}
-      {APP_SIDEBAR && !pushed ? <StackBarLead lead={pageLead} /> : null}
+      {appSidebar && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
         {pushed ? null : railSwitcher}
         {stackBarMenu(viewMenu)}
@@ -3974,7 +3960,8 @@ function TasksSplitScreen({
 
 export function TasksListScreen() {
   const sizeClass = useWindowSizeClass();
-  const { selected, select } = useSplitSelection(SPLIT_TAB.TASKS, APP_SIDEBAR);
+  const appSidebar = useAppSidebar();
+  const { selected, select } = useSplitSelection(SPLIT_TAB.TASKS, appSidebar);
   const [search, setSearch] = useState("");
   const screen = useTasksScreen({ search, setSearch });
   const hold = useTreeHold();
@@ -3982,7 +3969,7 @@ export function TasksListScreen() {
   return (
     <FaceAsking>
       <SectionIconAsking>
-        {sizeClass === WINDOW_SIZE_CLASS.REGULAR && !APP_SIDEBAR ? (
+        {sizeClass === WINDOW_SIZE_CLASS.REGULAR && !appSidebar ? (
           <TasksSplitScreen selected={selected} select={select} screen={screen} hold={hold} />
         ) : (
           <TasksStackList screen={screen} hold={hold} />

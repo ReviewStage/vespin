@@ -231,6 +231,7 @@ function standsAsPill(look: ComposerLook | undefined): boolean {
 type ComposerProps = {
   readonly look?: ComposerLook | undefined;
   readonly placeholder: string;
+  readonly placeholderInReplay?: boolean | undefined;
   readonly words?: string | undefined;
   readonly onWords?: ((words: string) => void) | undefined;
   readonly sendable?: boolean | undefined;
@@ -792,6 +793,7 @@ interface ComposerParts {
 function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts {
   const {
     placeholder,
+    placeholderInReplay = false,
     words: held,
     onWords,
     sendable = false,
@@ -914,7 +916,10 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   );
 
   const field = (
-    <VStack alignment="leading" modifiers={[room, span, replayPrivate()]}>
+    <VStack
+      alignment="leading"
+      modifiers={placeholderInReplay ? [room, span] : [room, span, replayPrivate()]}
+    >
       <HostedViews matchContents={{ vertical: true }}>
         <PillField
           ref={door}
@@ -925,6 +930,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           onPicturePress={pills?.onPicturePress}
           onPastePictures={props.onDropPictures}
           placeholder={placeholder}
+          placeholderInReplay={placeholderInReplay}
           maxLines={lines}
           onAtWord={pills?.onAtWord}
           onBareWord={pills?.onBareWord}

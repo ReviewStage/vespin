@@ -48,11 +48,11 @@ function laidOutScroller(): HTMLElement {
   return box;
 }
 
-function mountMemories(): HTMLElement {
+function mountMemories(memories: readonly MemorySummary[] = MEMORIES): HTMLElement {
   const scroller = laidOutScroller();
   const container = document.createElement("div");
   scroller.append(container);
-  testQueryClientNow().setQueryData(memoriesQuery(WORKSPACE.id, undefined).queryKey, MEMORIES);
+  testQueryClientNow().setQueryData(memoriesQuery(WORKSPACE.id, undefined).queryKey, memories);
   const root = createRoot(container);
   roots.push(root);
   act(() =>
@@ -101,4 +101,28 @@ test("a long memory list mounts only the rows in view, and search still finds on
 
   expect(rowBoxes(page).length).toBe(1);
   expect(page.textContent).toContain("499");
+});
+
+function sectionTitled(page: HTMLElement, title: string): HTMLElement | undefined {
+  return (
+    [...page.querySelectorAll("h2")]
+      .find((heading) => heading.textContent === title)
+      ?.closest("section") ?? undefined
+  );
+}
+
+test("pinned memories stand in their own section above the others, which search can empty", () => {
+  const page = mountMemories(
+    MEMORIES.map((memory, index) => (index === 3 ? { ...memory, pinned: true } : memory)),
+  );
+
+  expect(rowBoxes(sectionTitled(page, "Pinned") ?? page).length).toBe(1);
+  expect(sectionTitled(page, "Pinned")?.textContent).toContain("Fact 3 ");
+  expect(sectionTitled(page, "Other memories")?.textContent).not.toContain("Fact 3 ");
+
+  search(page, "499");
+
+  expect(sectionTitled(page, "Pinned")).toBeUndefined();
+  expect(sectionTitled(page, "Other memories")).toBeUndefined();
+  expect(rowBoxes(page).length).toBe(1);
 });

@@ -98,6 +98,14 @@ export {
 export { ChangedFileRow } from "./changed-file-row.js";
 
 export {
+  type ChatMessageMenu,
+  type ChatMessageMenuDoors,
+  type ChatMessageOwnDoors,
+  chatMessageActs,
+  chatMessageMenu,
+} from "./chat-message-menu-model.js";
+
+export {
   type ChatReact,
   type ChatReactionPicking,
   ChatReactionPickSheet,
@@ -466,7 +474,12 @@ export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
 export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 
-export { type OriginMessageRead, OriginSection, OriginTrailStrip } from "./origin-section.js";
+export {
+  type OriginMessageRead,
+  OriginSection,
+  OriginTrailStrip,
+  TaskOriginSection,
+} from "./origin-section.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
@@ -545,6 +558,13 @@ export {
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
+
+export {
+  type ReadingColumn,
+  readingSides,
+  useReadingColumn,
+  useReadingSides,
+} from "./reading-width.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
 
@@ -671,7 +691,6 @@ export {
   cardChoice,
   cardFields,
   chatAnswerParts,
-  decideActs,
   type OptionMediaDoors,
   SettledAskCard,
   stepOf,
@@ -690,6 +709,8 @@ export {
   type ShakeUndoBridge,
   type ShakeUndoRegistry,
 } from "./shake-undo-model.js";
+
+export { SheetFitContext, type SheetFitGeometry } from "./sheet-fit.js";
 
 export {
   BAR_MENU_GROUP_LAYOUT,
@@ -716,6 +737,8 @@ export {
   type StackTitleFace,
   StackTitleMenu,
 } from "./split-view.js";
+
+export { StackSideInset, useStackSideInset } from "./stack-side-inset.js";
 
 export {
   type ChipMenu,
@@ -882,7 +905,6 @@ export {
   type TranscriptEnd,
   type TranscriptItem,
   type TranscriptToggles,
-  type TurnFiles,
   toggledAt,
   transcriptGithubWords,
   transcriptItems,
@@ -894,6 +916,8 @@ export {
 } from "./transcript-model.js";
 
 export type { UsageLimitReset } from "./transcript-notice.js";
+
+export { TranscriptWarmup } from "./transcript-warmup.js";
 
 export { type UndeliveredLine, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
 
@@ -909,7 +933,7 @@ export {
 
 export { useSideRail } from "./use-side-rail.js";
 
-export { useWindowSizeClass } from "./use-window-size-class.js";
+export { useWindowSizeClass, windowSizeClassNow } from "./use-window-size-class.js";
 
 export { Video } from "./video.js";
 
@@ -918,6 +942,13 @@ export {
   type WindowSizeClass,
   windowSizeClass,
 } from "./window-size-class.js";
+
+export {
+  type MentionMember,
+  type WorkspaceMentionReads,
+  type WorkspaceMentionsRead,
+  workspaceMentionsBuilder,
+} from "./workspace-mentions-model.js";
 
 export {
   adminAction,

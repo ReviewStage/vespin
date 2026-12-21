@@ -88,7 +88,7 @@ export interface MessageFaces {
   readonly picture?: ((userId: string | undefined) => string | undefined) | undefined;
 }
 
-function NativeAvatar({
+export function NativeAvatar({
   name,
   picture,
   id = name,

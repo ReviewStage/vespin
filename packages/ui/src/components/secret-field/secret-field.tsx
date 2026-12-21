@@ -101,7 +101,7 @@ export function SecretField({
                 <VisuallyHidden>{statusLabel}</VisuallyHidden>
               </span>
             ) : (
-              <Tooltip label={toggle}>
+              <Tooltip label={toggle} fixedCopy>
                 <IconButton
                   icon={shown ? <HideSecretIcon /> : <ShowSecretIcon />}
                   label={toggle}

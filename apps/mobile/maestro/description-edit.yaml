@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -17,7 +18,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -60,12 +61,12 @@ env:
 - inputText: "Ad"
 - assertVisible: '(?s).*Only an admin can add[^\n]*@Ad[^\n]*\nGoal.*'
 - assertVisible:
-    text: "Ada Lovelace"
+    text: "Dean Stratakos"
     below: "People"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-mention
 - tapOn:
-    text: "Ada Lovelace"
+    text: "Dean Stratakos"
     below: "People"
 - waitForAnimationToEnd
 - assertNotVisible: "People"
@@ -132,12 +133,12 @@ env:
 - tapOn: "Mention"
 - inputText: "Ad"
 - assertVisible:
-    text: "Ada Lovelace"
+    text: "Dean Stratakos"
     below: "People"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-foot-mention
 - tapOn:
-    text: "Ada Lovelace"
+    text: "Dean Stratakos"
     below: "People"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-foot-mentioned
@@ -199,23 +200,39 @@ env:
     visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
-- tapOn:
-    id: "description-words"
-    point: "8%,2%"
-- waitForAnimationToEnd
-- assertNotVisible: "Files and folders"
-- tapOn:
-    id: "description-words"
-    point: "8%,2%"
-- repeat:
-    times: 3
-    while:
-      notVisible: "Select"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
     commands:
-      - waitForAnimationToEnd
       - tapOn:
           id: "description-words"
           point: "8%,2%"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Files and folders"
+      - tapOn:
+          id: "description-words"
+          point: "8%,2%"
+      - repeat:
+          times: 3
+          while:
+            notVisible: "Select"
+          commands:
+            - waitForAnimationToEnd
+            - tapOn:
+                id: "description-words"
+                point: "8%,2%"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - tapOn:
+          id: "description-words"
+          point: "8%,11%"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Files and folders"
+      - tapOn:
+          id: "description-words"
+          point: "8%,11%"
 - tapOn: "Select"
 - waitForAnimationToEnd
 - runFlow:

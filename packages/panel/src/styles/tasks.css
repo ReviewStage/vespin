@@ -1,10 +1,10 @@
 @media (pointer: coarse) {
-  .description-byline [data-actor-ref] {
+  .task-origin [data-actor-ref] {
     position: relative;
     overflow: visible;
   }
 
-  .description-byline [data-actor-ref]::before {
+  .task-origin [data-actor-ref]::before {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -1564,6 +1564,32 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
 
 .agent-composer-field:has([aria-disabled="true"]) .agent-composer-placeholder {
   opacity: 0.6;
+}
+
+.agent-composer-field[data-suggesting] {
+  display: grid;
+}
+
+.agent-composer-field[data-suggesting] > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.agent-composer-field[data-suggesting] .agent-composer-input {
+  height: 100%;
+}
+
+.agent-composer-suggestion {
+  box-sizing: border-box;
+  max-height: min(var(--agent-composer-field-lines), var(--agent-composer-field-cap));
+  overflow: hidden;
+  padding: var(--ui-space-16) var(--ui-space-16) var(--ui-row-inset);
+  color: var(--ui-color-text-muted);
+  font-size: var(--ui-type-body-size);
+  line-height: var(--ui-type-reading-leading);
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  pointer-events: none;
 }
 
 .message-box {

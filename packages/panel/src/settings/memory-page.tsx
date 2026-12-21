@@ -7,11 +7,14 @@ import {
   MANAGER_MEMORY_WORDS,
   MEMORY_ACT,
   MEMORY_EDITOR_WORDS,
+  MEMORY_GROUP,
   MEMORY_PAGE_WORDS,
+  MEMORY_PINNED_CAPTION,
+  MEMORY_PINS_FULL,
   MEMORY_SAVED_WORDS,
   MEMORY_SCOPE,
   MEMORY_UNRECALLED_WORDS,
-  memoriesByUse,
+  memoriesByPin,
   memorySaveRefusal,
   recallsText,
 } from "@repo/features/memory-settings-words";
@@ -111,6 +114,7 @@ import {
   PeopleFilterChips,
   toggled,
 } from "./people-filter.js";
+import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 export type MemorySectionScope =
   | { readonly kind: typeof MEMORY_SCOPE.WORKSPACE }
@@ -389,9 +393,25 @@ interface MemoryMenu {
   readonly heading: string | undefined;
 }
 
+function pinAction(memory: MemorySummary, pinsFull: boolean, onPin: () => void): MenuAction {
+  if (memory.pinned === true) {
+    return { label: MEMORY_ACT.UNPIN, icon: <GLYPH.UNPIN />, onSelect: onPin };
+  }
+
+  return {
+    label: MEMORY_ACT.PIN,
+    icon: <GLYPH.PIN />,
+    disabled: pinsFull,
+    detail: pinsFull ? MEMORY_PINS_FULL : undefined,
+    onSelect: onPin,
+  };
+}
+
 function memoryMenu(
   shown: ShownMemory,
+  pinsFull: boolean,
   doors: {
+    readonly onPin: () => void;
     readonly onEdit: () => void;
     readonly onCopy: () => void;
     readonly onForget: () => void;
@@ -401,6 +421,7 @@ function memoryMenu(
 
   return [
     [
+      pinAction(memory, pinsFull, doors.onPin),
       ...(memory.forgettable
         ? [{ label: MEMORY_ACT.EDIT, icon: <GLYPH.RENAME />, onSelect: doors.onEdit }]
         : []),
@@ -511,8 +532,8 @@ function memoriesForgetMutation(place: MemoriesFollowParams) {
   });
 }
 
-function saveAnswered(answer: MemorySaveAnswerView): ActionResult {
-  const refusal = memorySaveRefusal(answer);
+function saveAnswered(answer: MemorySaveAnswerView, pinning = false): ActionResult {
+  const refusal = memorySaveRefusal(answer, pinning);
 
   return refusal === undefined
     ? ANSWER_ACCEPTED
@@ -672,11 +693,32 @@ function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>)
   };
 }
 
+function useMemoryPin(place: MemoriesFollowParams) {
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.MEMORY_SAVE);
+  const { mutateAsync: saveAtOnce } = useMutation(actMutation(ACT_KIND.MEMORIES_SAVE));
+
+  return (memory: MemorySummary) => {
+    void saveAtOnce({
+      ...place,
+      text: memory.text,
+      replaces: memory.id,
+      pinned: memory.pinned !== true,
+    })
+      .then(
+        (answer) => saveAnswered(answer, true),
+        (cause: unknown) => rejectedWith(actFailureWords(cause)),
+      )
+      .then(refusalToast);
+  };
+}
+
 function MemoryRows({
   listed,
+  label,
   children,
 }: {
   listed: readonly ShownMemory[];
+  label: string;
   children: (shown: ShownMemory) => React.JSX.Element;
 }): React.JSX.Element {
   const { scroller, shiftedBy } = usePageScroll();
@@ -690,7 +732,7 @@ function MemoryRows({
       estimate={MEMORY_ESTIMATE_PX}
       anchor={VIRTUAL_ROWS_ANCHOR.START}
       holdsFocus
-      aria-label="Memories"
+      aria-label={label}
     >
       {(index) => {
         const each = listed[index];
@@ -727,6 +769,10 @@ function MemoryList({
   const [asked, setAsked] = useState<readonly MemorySummary[]>([]);
   const found = searchTokens(query);
   const editor = useMemoryEditor(place, new Set(memories.map((memory) => memory.id)));
+  const pin = useMemoryPin(place);
+
+  const pinsFull =
+    memories.filter((memory) => memory.pinned === true).length >= MEMORY_BOUNDS.MAX_PINNED;
 
   const all = useMemo(
     () =>
@@ -754,15 +800,19 @@ function MemoryList({
 
   const byId = new Map(narrowed.map((each) => [each.memory.id, each]));
 
-  const listed = memoriesByUse(narrowed.map(({ memory }) => memory)).flatMap(
-    (memory) => byId.get(memory.id) ?? [],
-  );
+  const shownOf = (sorted: readonly MemorySummary[]) =>
+    sorted.flatMap((memory) => byId.get(memory.id) ?? []);
+
+  const grouped = memoriesByPin(narrowed.map(({ memory }) => memory));
+  const pinnedRows = shownOf(grouped.pinned);
+  const otherRows = shownOf(grouped.other);
+  const listed = [...pinnedRows, ...otherRows];
 
   const drawn = new Set(listed.map((each) => each.memory.id));
   const standing: ReadonlySet<string> = new Set([...selected].filter((id) => drawn.has(id)));
 
   if (standing.size !== selected.size) setSelected(standing);
-  const chosen = listed.filter((each) => standing.has(each.memory.id)).map((each) => each.memory);
+  const chosen = listed.flatMap((each) => (standing.has(each.memory.id) ? [each.memory] : []));
   const unchoose = () => setSelected(new Set());
   useAppCommand(APP_COMMAND.CLEAR_SELECTION, chosen.length > 0 ? unchoose : undefined);
   const forgettable = asked.filter((memory) => memory.forgettable);
@@ -824,13 +874,29 @@ function MemoryList({
 
     return rowMenuOf(
       several !== undefined && standing.has(memory.id) ? several : undefined,
-      memoryMenu(row, {
+      memoryMenu(row, pinsFull, {
+        onPin: () => pin(memory),
         onEdit: () => editor.edit(memory),
         onCopy: () => copyAll([memory]),
         onForget: () => askForget([memory]),
       }),
     );
   };
+
+  const rowsOf = (rows: readonly ShownMemory[], label: string) => (
+    <MemoryRows listed={rows} label={label}>
+      {(each) => (
+        <MemoryRow
+          shown={each}
+          found={found}
+          chosen={standing.has(each.memory.id)}
+          onChoose={() => setSelected(toggled(standing, each.memory.id))}
+          menu={rowMenu(each)}
+          workspaceStep={workspaceStep}
+        />
+      )}
+    </MemoryRows>
+  );
 
   return (
     <SettingsSection anchor={SETTINGS_SEARCH_ROW.MEMORY} frame={SETTINGS_SECTION_FRAME.NONE}>
@@ -878,20 +944,23 @@ function MemoryList({
           />
         ) : (
           <div id={regionId}>
-            <SettingsSection>
-              <MemoryRows listed={listed}>
-                {(each) => (
-                  <MemoryRow
-                    shown={each}
-                    found={found}
-                    chosen={standing.has(each.memory.id)}
-                    onChoose={() => setSelected(toggled(standing, each.memory.id))}
-                    menu={rowMenu(each)}
-                    workspaceStep={workspaceStep}
-                  />
+            {pinnedRows.length === 0 ? (
+              <SettingsSection>{rowsOf(otherRows, MEMORY_PAGE_WORDS.LIST)}</SettingsSection>
+            ) : (
+              <Stack gap={GAP.SECTION}>
+                <SettingsSection
+                  {...settingsSectionHead(SECTION.MEMORY_PINNED)}
+                  caption={MEMORY_PINNED_CAPTION[scope.kind]}
+                >
+                  {rowsOf(pinnedRows, MEMORY_GROUP.PINNED)}
+                </SettingsSection>
+                {otherRows.length === 0 ? null : (
+                  <SettingsSection {...settingsSectionHead(SECTION.MEMORY_OTHER)}>
+                    {rowsOf(otherRows, MEMORY_GROUP.OTHER)}
+                  </SettingsSection>
                 )}
-              </MemoryRows>
-            </SettingsSection>
+              </Stack>
+            )}
           </div>
         )}
       </Stack>

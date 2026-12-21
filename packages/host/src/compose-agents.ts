@@ -8,6 +8,7 @@ import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-liv
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import type { AgentFollowersAnswerView } from "@repo/features/agent-followers-view";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
+import { AGENT_SUGGESTION_READ } from "@repo/features/agent-suggestion-live";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import {
   AGENT_CALL_FAILURE,
@@ -43,7 +44,6 @@ import {
   type AgentServersParams,
   type AgentStartParams,
   type AgentTranscriptKey,
-  type AgentTurnChangesAnswerView,
   agentInboxAnswerParamsSchema,
   agentInboxCloseParamsSchema,
   agentInboxMessageParamsSchema,
@@ -53,7 +53,6 @@ import {
   agentPinParamsSchema,
   agentRenameParamsSchema,
   agentStartParamsSchema,
-  agentTurnChangesAnswerViewSchema,
   type ManagerChatEditParams,
   type ManagerChatPinAnswerView,
   type ManagerChatPinParams,
@@ -73,7 +72,7 @@ import {
   type ProductRowKind,
   type RecordProductEvent,
 } from "@repo/features/analytics";
-import { type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_SOURCE, githubImageOf } from "@repo/features/github-image";
 import {
   ACCOUNT_INBOX_READ,
@@ -166,7 +165,6 @@ import {
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import {
   Clock,
-  Data,
   Deferred,
   Effect,
   FiberHandle,
@@ -256,7 +254,6 @@ import {
   type HeldKept,
   type HeldKeptStore,
   keptHeld,
-  keptNested,
   keptWhile,
   NOT_STORED,
   REACHES_ALL,
@@ -349,6 +346,7 @@ import {
   scopeInboxes,
 } from "./scope-inbox-follow.js";
 import { heldToAccount } from "./settings-writes.js";
+import { heldAgentSuggestions } from "./suggestion-follow.js";
 import { AGENT } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import {
@@ -402,6 +400,8 @@ export type AgentClient = Pick<
   | "chatPin"
   | "chatEdit"
   | "chatVersions"
+  | "chatSent"
+  | "chatSuggest"
   | "messagePreview"
   | "chatThreadDelete"
   | "chatSend"
@@ -433,7 +433,6 @@ export type AgentClient = Pick<
   | "delete"
   | "agent"
   | "pullRequest"
-  | "turnChanges"
   | "workspaceTools"
   | "setDefaultMachine"
   | "githubImage"
@@ -844,6 +843,20 @@ export function composeAgents(
       reaches: (agentId) => reachesOf(dependencies).agent(agentId),
     });
 
+    const suggestions = yield* heldAgentSuggestions({
+      seal: (agentId, poll, userId, after) =>
+        asked(
+          client.liveRead(
+            AGENT_SUGGESTION_READ,
+            { id: agentId, userId },
+            poll ? { after } : undefined,
+          ),
+        ),
+      accountId: dependencies.accountId,
+      gate,
+      tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_SUGGESTION_FOLLOW),
+    });
+
     const followers = yield* heldAgentFollowers({
       seal: (agentId, userId, poll, after) =>
         asked(
@@ -1083,6 +1096,7 @@ export function composeAgents(
       {
         repositoryChapters,
         origins,
+        suggestions,
         followers,
         threadsOlder,
         managerChats,
@@ -1158,6 +1172,7 @@ const NO_KEPT_THREADS = { threads: [] } as const;
 interface LiveFollows {
   readonly repositoryChapters: HeldSlice<RepositoryPullRequestKey>;
   readonly origins: HeldSlice<string>;
+  readonly suggestions: HeldSlice<string>;
   readonly followers: HeldAgentFollowers;
   readonly threadsOlder: HeldSlice<InboxThreadOlderKey> &
     HeldRows<InboxThreadOlderKey, InboxThreadOlder>;
@@ -1176,7 +1191,6 @@ interface FetchedReads {
   readonly models: HeldFetch<string, ModelsAnswer>;
   readonly modelsHold: AccountHeld;
   readonly shownAgents: HeldFetch<string, AgentPage>;
-  readonly turnChanges: HeldFetch<TurnChangesKey, AgentTurnChangesAnswerView>;
 }
 
 const KEPT_SHOWN_AGENTS = 40;
@@ -1258,36 +1272,6 @@ function keptWorkspaceTools(store: HeldKeptStore): HeldKept<string, WorkspaceToo
   });
 }
 
-class TurnChangesKey extends Data.Class<{
-  readonly agentId: string;
-  readonly messageId: string;
-}> {}
-
-const KEPT_TURN_CHANGES = { AGENTS: 4, EACH: 10, CHARACTERS: 128 * 1024 } as const;
-
-function turnChangesGone(answer: AgentTurnChangesAnswerView): boolean {
-  return (
-    "failure" in answer &&
-    (answer.failure === AGENT_CALL_FAILURE.NOT_FOUND ||
-      answer.failure === AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING)
-  );
-}
-
-function keptTurnChanges(
-  store: HeldKeptStore,
-): HeldKept<TurnChangesKey, AgentTurnChangesAnswerView> {
-  return keptNested(store, {
-    read: "agentTurnChanges",
-    version: 2,
-    entries: KEPT_TURN_CHANGES.AGENTS,
-    each: KEPT_TURN_CHANGES.EACH,
-    characters: KEPT_TURN_CHANGES.CHARACTERS,
-    outerOf: ({ agentId }: TurnChangesKey) => agentId,
-    innerOf: ({ messageId }: TurnChangesKey) => messageId,
-    schema: agentTurnChangesAnswerViewSchema,
-  });
-}
-
 function fetchedReads(
   dependencies: AgentsDependencies,
   asked: Asked,
@@ -1355,42 +1339,11 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_SHOWN_FOLLOW),
     });
 
-    const turnChanges = yield* heldFetch<typeof LIVE_READ.AGENT_TURN_CHANGES, TurnChangesKey>({
-      empty: NO_KEYS_HELD,
-      path: ({ agentId, messageId }) => [agentId, messageId],
-      gate,
-      focus,
-      fetch: ({ agentId, messageId }, held) =>
-        Effect.flatMap(
-          asked(client.turnChanges(agentId, messageId)),
-          (answer): Effect.Effect<Option.Option<AgentTurnChangesAnswerView>, FailureFacts> => {
-            if (!("failure" in answer)) return Effect.succeed(Option.some(answer));
-
-            const drawn = held !== undefined && "files" in held;
-
-            return answer.failure === AGENT_CALL_FAILURE.UNANSWERED ||
-              (drawn && !turnChangesGone(answer))
-              ? unfetched(answer.cause)
-              : Effect.succeed(Option.some(answer));
-          },
-        ),
-      kept:
-        dependencies.held === undefined
-          ? NOT_STORED
-          : keptWhile(keptTurnChanges(dependencies.held), (key) =>
-              reachesOf(dependencies).agent(key.agentId),
-            ),
-      denied: (answer) => "failure" in answer,
-      keptFails: true,
-      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_TURN_CHANGES_FOLLOW),
-    });
-
     return {
       tools,
       models,
       modelsHold: yield* accountHeld(models, accountId),
       shownAgents,
-      turnChanges,
     };
   });
 }
@@ -1420,13 +1373,14 @@ function composed(
   {
     repositoryChapters,
     origins,
+    suggestions,
     followers,
     threadsOlder,
     managerChats,
     managerThreads,
     managerThreadsHold,
   }: LiveFollows,
-  { tools, models, modelsHold, shownAgents, turnChanges }: FetchedReads,
+  { tools, models, modelsHold, shownAgents }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
   const { client, kernel, kept, pullRequests } = dependencies;
@@ -1909,8 +1863,7 @@ function composed(
   const outboxSends: OutboxSends = {
     queue: (agentId, change) => asked(client.changeQueue(agentId, change)),
     message: (agentId, request) => asked(client.message(agentId, request)),
-    rewind: (agentId, messageId, restoreFiles) =>
-      asked(client.rewind(agentId, messageId, restoreFiles)),
+    rewind: (agentId, messageId) => asked(client.rewind(agentId, messageId)),
   };
 
   const queued = queues.queue(outboxSends);
@@ -2607,7 +2560,6 @@ function composed(
       asked(client.stopRunAction(agentId, actionId)),
     AGENTS_DELETE: declaredWrite(dependencies.pool, deleted),
     AGENTS_PAGE: ({ agentId }) => asked(client.agent(agentId)),
-    AGENTS_TURN_CHANGES: ({ agentId, messageId }) => asked(client.turnChanges(agentId, messageId)),
     AGENTS_GITHUB_IMAGE: ({ agentId, src }) => {
       const call = client.githubImage(agentId, src);
 
@@ -2621,6 +2573,8 @@ function composed(
       asked(client.agentPart(agentId, messageId, index, callId)),
     AGENTS_CHAT_VERSIONS: ({ agentId, messageId }) =>
       asked(client.chatVersions(agentId, messageId)),
+    AGENTS_CHAT_SENT: ({ agentId, messageId }) => asked(client.chatSent(agentId, messageId)),
+    AGENTS_CHAT_SUGGEST: ({ agentId, messageId }) => asked(client.chatSuggest(agentId, messageId)),
     AGENTS_MESSAGE_PREVIEW: ({ agentId, messageId, holderAgentId, holderMessageId }) =>
       asked(
         client.messagePreview(
@@ -2698,16 +2652,16 @@ function composed(
           return userId === undefined ? Effect.void : managerThreads.retry(userId);
         }),
     },
-    AGENTS_TURN_CHANGES_FOLLOW: {
-      hold: (key) => turnChanges.hold(new TurnChangesKey(key)),
-      retry: (key) => turnChanges.retry(new TurnChangesKey(key)),
-    },
     AGENTS_INBOX_THREAD_OLDER_FOLLOW: {
       hold: (key) => threadsOlder.hold(new InboxThreadOlderKey(key)),
     },
     AGENTS_ORIGIN_FOLLOW: {
       hold: ({ agentId }) => origins.hold(agentId),
       retry: ({ agentId }) => origins.retry(agentId),
+    },
+    AGENTS_SUGGESTION_FOLLOW: {
+      hold: ({ agentId }) => suggestions.hold(agentId),
+      retry: ({ agentId }) => suggestions.retry(agentId),
     },
     AGENTS_FOLLOWERS_FOLLOW: {
       hold: (key) => followers.hold(new AgentFollowersKey(key)),
@@ -2848,6 +2802,7 @@ function composed(
     yield* holders.end;
     yield* repositoryChapters.end;
     yield* origins.end;
+    yield* suggestions.end;
     yield* followers.end;
     yield* threadsOlder.end;
     yield* managerChats.end;
@@ -2878,7 +2833,6 @@ function composed(
     yield* tools.end;
     yield* shownAgents.end;
     yield* models.end;
-    yield* turnChanges.end;
     yield* parts.end;
     yield* repositoryParts.end;
   });
@@ -2892,6 +2846,7 @@ function composed(
     yield* holders.open;
     yield* repositoryChapters.open;
     yield* origins.open;
+    yield* suggestions.open;
     yield* followers.open;
     yield* threadsOlder.open;
     yield* managerChats.open;
@@ -2899,7 +2854,6 @@ function composed(
     yield* modelsHold.open;
     yield* tools.open;
     yield* shownAgents.open;
-    yield* turnChanges.open;
     yield* parts.open;
     yield* repositoryParts.open;
     yield* layKept;

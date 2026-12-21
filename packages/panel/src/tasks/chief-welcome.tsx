@@ -14,9 +14,6 @@ import type { CatalogModel } from "@repo/features/models-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import {
   BANNER_LOOK,
-  BUTTON_SIZE,
-  BUTTON_VARIANT,
-  Button,
   CircleCheckIcon,
   GLYPH_INK,
   GlyphSlot,
@@ -34,7 +31,6 @@ import { ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { useDraftWriter } from "../composer-drafts.js";
-import { DEMO_STARTER, DEMO_STARTERS, type DemoStarter } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { repositoryListsQuery } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
@@ -42,7 +38,7 @@ import { useTaskListCollections, useTaskListRowAs } from "../task-list-collectio
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
-import { ConnectAgentMenu, NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
+import { NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
 import {
   type RepositoryMend,
   RepositoryMendDetail,
@@ -59,12 +55,6 @@ const ASK_GLYPH = {
   [CHIEF_ASK_KIND.RED_MAIN]: <GLYPH.CHECKS />,
   [CHIEF_ASK_KIND.DIGEST]: <EntityGlyph kind={ENTITY_KIND.AUTOMATION} />,
 } as const satisfies Record<ChiefAsk["kind"], ReactNode>;
-
-const DEMO_GLYPH = {
-  [DEMO_STARTER.RUN]: <EntityGlyph kind={ENTITY_KIND.PULL_REQUEST} />,
-  [DEMO_STARTER.AGENTS]: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
-  [DEMO_STARTER.NEEDS]: <EntityGlyph kind={ENTITY_KIND.INBOX} />,
-} as const satisfies Record<DemoStarter["kind"], ReactNode>;
 
 export interface ChiefStart {
   readonly shown: ChiefStartShown;
@@ -187,7 +177,8 @@ function AgentStep({
       leading={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
       title={<ReplayUnmask>{CHIEF_START.AGENT}</ReplayUnmask>}
       description={<ReplayUnmask>{connect.line}</ReplayUnmask>}
-      actions={<ConnectAgentMenu connect={connect} size={BUTTON_SIZE.COMPACT} />}
+      chevron
+      onPress={() => connect.connect(connect.offered.length === 1 ? connect.offered[0] : undefined)}
     />
   );
 }
@@ -230,16 +221,9 @@ function Checklist({
           leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
           title={<ReplayUnmask>{mend.state.label}</ReplayUnmask>}
           description={<RepositoryMendDetail mend={mend} />}
-          actions={
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={mend.manages ? <ProviderMark provider={MARK_PROVIDER.GITHUB} /> : undefined}
-              onClick={mend.open}
-            >
-              {mend.label}
-            </Button>
-          }
+          descriptionWraps
+          chevron
+          onPress={mend.open}
         />
       )}
       {written ? (
@@ -259,7 +243,7 @@ function Checklist({
 
 function StartCard({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
   return (
-    <div className="chief-setup">
+    <div className="ms-channel-text max-w-channel-card">
       <NoticeCard
         look={BANNER_LOOK.CARD}
         tone={STATUS_TONE.WORKING}
@@ -292,35 +276,6 @@ export function ChiefStartCard({
       ) : (
         <Asks repositories={start.repositories} fill={fill} />
       )}
-    </StartCard>
-  );
-}
-
-export function DemoStartCard({
-  asked,
-  onStart,
-}: {
-  asked: ReadonlySet<string>;
-  onStart: (words: string) => void;
-}): React.JSX.Element {
-  const offered = DEMO_STARTERS.filter(
-    (starter) => starter.kind !== DEMO_STARTER.RUN || !asked.has(starter.words),
-  );
-
-  return (
-    <StartCard title={CHIEF_START.ASKS_TITLE}>
-      <List label={CHIEF_START.ASKS_TITLE} variant={LIST_VARIANT.CARD}>
-        {offered.map((starter) => (
-          <ListRow
-            key={starter.kind}
-            leading={DEMO_GLYPH[starter.kind]}
-            title={<ReplayUnmask>{starter.words}</ReplayUnmask>}
-            description={<ReplayUnmask>{starter.what}</ReplayUnmask>}
-            chevron
-            onPress={() => onStart(starter.words)}
-          />
-        ))}
-      </List>
     </StartCard>
   );
 }

@@ -61,7 +61,6 @@ import {
   type AgentRemindThreadView,
   type AgentRunActionAnswerView,
   type AgentRunActionStopAnswerView,
-  type AgentTurnChangesAnswerView,
   type AgentWarmAnswerView,
   type AgentWorkspaceListParams,
   type AgentWorkspaceToolsAnswerView,
@@ -73,6 +72,7 @@ import {
   type ChatGptDevicePollAnswerView,
   type ChatGptDeviceStartAnswerView,
   type ChatGptDeviceStartParams,
+  type ChatSentAnswerView,
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
@@ -96,6 +96,7 @@ import {
   type ManagerChatEditAnswerView,
   type ManagerChatPinAnswerView,
   type ManagerChatReactAnswerView,
+  type ManagerChatSuggestAnswerView,
   type ManagerChatThreadDeleteAnswerView,
   type ManagerChatVersionsAnswerView,
   type MemoriesAnswerView,
@@ -140,6 +141,7 @@ import {
   type SoundStateView,
   type SubscriptionLabelParams,
   type SubscriptionOrderParams,
+  type SubscriptionStopAtParams,
   type ViewChoiceWriteParams,
   type ViewChoiceWrittenView,
   type VoiceSessionAnswerView,
@@ -285,6 +287,7 @@ import {
   providerKeySaveRequestSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
+  subscriptionStopAtRequestSchema,
 } from "./provider-key-wire.js";
 import {
   pushDeviceNotifyRequestSchema,
@@ -334,6 +337,7 @@ type Failed = {
   readonly cause?: FailureFacts;
   readonly unreached?: RepositoryUnreached;
   readonly resetsAt?: number;
+  readonly capped?: true;
   readonly provider?: ModelProvider;
   readonly localAgentRefusal?: LocalAgentRefusal;
   readonly refusedDevice?: RefusedDevice;
@@ -855,6 +859,16 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.account.renameSubscription, admitted);
   }
 
+  setSubscriptionStopAt(
+    params: SubscriptionStopAtParams,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(subscriptionStopAtRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.setSubscriptionStopAt, admitted);
+  }
+
   reorderSubscriptions(
     params: SubscriptionOrderParams,
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
@@ -1356,6 +1370,24 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.messages.chatVersions, { id: agentId, message: messageId });
   }
 
+  chatSent(
+    agentId: string,
+    messageId: string,
+  ): Effect.Effect<ChatSentAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.messages.chatSent, { id: agentId, message: messageId });
+  }
+
+  chatSuggest(
+    agentId: string,
+    threadRoot: string,
+  ): Effect.Effect<ManagerChatSuggestAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(
+      this.#hosted.messages.chatSuggest,
+      { params: { id: agentId, message: threadRoot }, body: {} },
+      { deadline: HOSTED_DEADLINE.STEER },
+    );
+  }
+
   messagePreview(
     agentId: string,
     messageId: string,
@@ -1732,18 +1764,11 @@ export class HostedAgentClient {
   rewind(
     agentId: string,
     messageId: string,
-    restoreFiles = false,
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
     return hostedCall(
       this.#hosted.agents.rewind,
-      {
-        params: { id: agentId },
-        body: { messageId, ...(restoreFiles ? { restoreFiles: true } : undefined) },
-      },
-      {
-        as: AGENT_REWIND_RENAMES,
-        deadline: restoreFiles ? HOSTED_DEADLINE.REWIND_FILES : HOSTED_DEADLINE.STEER,
-      },
+      { params: { id: agentId }, body: { messageId } },
+      { as: AGENT_REWIND_RENAMES, deadline: HOSTED_DEADLINE.STEER },
     );
   }
 
@@ -1760,17 +1785,6 @@ export class HostedAgentClient {
         as: AGENT_NOT_FOUND_RENAMES,
       }),
       unansweredBare,
-    );
-  }
-
-  turnChanges(
-    agentId: string,
-    messageId: string,
-  ): Effect.Effect<AgentTurnChangesAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(
-      this.#hosted.agents.turnChanges,
-      { id: agentId, messageId },
-      { deadline: HOSTED_DEADLINE.TURN_CHANGES },
     );
   }
 

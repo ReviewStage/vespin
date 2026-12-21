@@ -132,7 +132,6 @@ export interface MentionDoors {
   readonly anchors: ReadonlySet<string>;
   readonly onOpenTask: (mention: DescriptionMention) => void;
   readonly onOpenFile: ((path: string, lines: OpenFileLines | undefined) => void) | undefined;
-  readonly onOpenTurnChanges?: ((agentId: string, messageId: string) => void) | undefined;
   readonly onOpenAgent?: ((agentId: string) => void) | undefined;
   readonly agentOf?: ((agentId: string) => MentionedAgentLook | undefined) | undefined;
   readonly pullRequestOf?: ((url: string) => ReactNode | undefined) | undefined;

@@ -1394,6 +1394,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   func textViewDidEndEditing(_ textView: UITextView) {
     keyboardTaken = false
     if tapsToEdit {
+      laidWhole = false
       textView.selectedRange = NSRange(location: textView.selectedRange.location, length: 0)
       textView.isEditable = false
       standBar()
@@ -1484,6 +1485,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
       }
       storage.endEditing()
       if let layout = textView.textLayoutManager { layout.invalidateLayout(for: layout.documentRange) }
+      laidWhole = false
     } else {
       textView.attributedText = next
       laidWhole = false

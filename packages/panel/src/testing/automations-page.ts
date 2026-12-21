@@ -286,6 +286,7 @@ class AutomationsWorld {
   deletedNow: (automationId: string) => boolean = () => false;
   shellAsk: ShellLeaveAsk | undefined;
   sendTo: (place: AutomationsPlace) => void = () => undefined;
+  back: () => void = () => undefined;
   moveTo: (workspace: Workspace) => void = () => undefined;
 }
 
@@ -675,6 +676,7 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
     if (landed !== undefined) world.places.push(landed);
   });
   world.sendTo = (place) => pagesRouter.history.push(automationsAddress(place));
+  world.back = () => pagesRouter.history.back();
 
   function Pages() {
     world.deletedNow = useAutomationsRoute({ narrow: false }).deletedNow;

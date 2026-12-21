@@ -101,6 +101,7 @@ import {
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
+  subscriptionStopAtRequestSchema,
 } from "./provider-key-wire.js";
 import {
   pushDeviceNotifyRequestSchema,
@@ -154,6 +155,7 @@ const AGENT_ACCOUNT_CALLS = {
     useResetCredit: accountContract.useResetCredit,
     refreshPlanUsage: accountContract.refreshPlanUsage,
     renameSubscription: accountContract.renameSubscription,
+    setSubscriptionStopAt: accountContract.setSubscriptionStopAt,
     reorderSubscriptions: accountContract.reorderSubscriptions,
     removeProviderKey: accountContract.removeProviderKey,
     memories: accountContract.memories,
@@ -320,6 +322,7 @@ const failedReaching = EffectSchema.Struct({
   ...failed.fields,
   unreached: EffectSchema.optionalKey(repositoryUnreachedSchema),
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
+  capped: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   provider: EffectSchema.optionalKey(modelProviderSchema),
   localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
   refusedDevice: EffectSchema.optionalKey(refusedDeviceSchema),
@@ -511,6 +514,10 @@ export type PlanUsageRefreshParams = typeof planUsageRefreshParamsSchema.Type;
 export const subscriptionLabelParamsSchema = subscriptionLabelRequestSchema;
 
 export type SubscriptionLabelParams = typeof subscriptionLabelParamsSchema.Type;
+
+export const subscriptionStopAtParamsSchema = subscriptionStopAtRequestSchema;
+
+export type SubscriptionStopAtParams = typeof subscriptionStopAtParamsSchema.Type;
 
 export const subscriptionOrderParamsSchema = subscriptionOrderRequestSchema;
 
@@ -741,7 +748,6 @@ export interface SendingMessage {
   readonly sentAt: number;
   readonly steers: boolean;
   readonly rewinds?: string;
-  readonly restoresFiles?: boolean;
   readonly taskId?: string;
   readonly sentBy?: string;
   readonly comment?: MessageComment;
@@ -827,6 +833,17 @@ export const managerChatVersionsParamsSchema = EffectSchema.Struct({
 
 export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
 
+export const chatSentParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+});
+
+export const chatSentAnswerViewSchema = answerView(messagesContract.chatSent);
+
+export const managerChatSuggestAnswerViewSchema = answerView(messagesContract.chatSuggest);
+
+export type ManagerChatSuggestAnswerView = typeof managerChatSuggestAnswerViewSchema.Type;
+
 export const messagePreviewParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
@@ -839,6 +856,8 @@ export const messagePreviewAnswerViewSchema = answerView(messagesContract.previe
 export type MessagePreviewAnswerView = typeof messagePreviewAnswerViewSchema.Type;
 
 export type ManagerChatVersionsAnswerView = typeof managerChatVersionsAnswerViewSchema.Type;
+
+export type ChatSentAnswerView = typeof chatSentAnswerViewSchema.Type;
 
 export type ManagerChatPinAnswerView = typeof managerChatPinAnswerViewSchema.Type;
 
@@ -1146,11 +1165,6 @@ export const agentPullRequestParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
 });
 
-export const agentTurnChangesParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  messageId: EffectSchema.NonEmptyString,
-});
-
 export const PULL_REQUEST_PART = {
   PULL_REQUEST: "pullRequest",
   CHECKS: "checks",
@@ -1168,10 +1182,6 @@ const agentPullRequestAnswerViewSchema = answerView(agentPullRequestsContract.pu
 });
 
 export type AgentPullRequestAnswerView = typeof agentPullRequestAnswerViewSchema.Type;
-
-export const agentTurnChangesAnswerViewSchema = answerView(agentsContract.turnChanges);
-
-export type AgentTurnChangesAnswerView = typeof agentTurnChangesAnswerViewSchema.Type;
 
 const agentWorkspaceToolsAnswerViewSchema = answerView(agentsContract.workspaceTools);
 

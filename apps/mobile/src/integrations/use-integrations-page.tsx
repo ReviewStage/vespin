@@ -33,6 +33,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   askForName,
   type ConnectionLine,
+  GLYPH,
   type MemberRowAct,
   TRY_AGAIN_WORDS,
 } from "@repo/ui-native";
@@ -295,7 +296,12 @@ function useIntegrationActs(
       ...(row.kind === SERVER_ROW.SWITCH
         ? [{ label: INTEGRATION_ROW_WORDS.RECONNECT, onPress: () => connect(row) }]
         : []),
-      { label: INTEGRATION_ROW_WORDS.DISCONNECT, destructive: true, onPress: () => onAsk(row) },
+      {
+        label: INTEGRATION_ROW_WORDS.DISCONNECT,
+        symbol: GLYPH.DISCONNECT,
+        destructive: true,
+        onPress: () => onAsk(row),
+      },
     ];
   };
 

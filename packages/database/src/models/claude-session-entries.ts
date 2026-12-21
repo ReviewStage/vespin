@@ -265,6 +265,28 @@ const findEntries = SqlSchema.findAll({
     ),
 });
 
+const findEntryOfUuid = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...OwnerFields, uuid: Schema.String }),
+  Result: Schema.Struct({ entry: EntrySchema, blobKeys: BlobKeysSchema }),
+  execute: ({ userId, conversationId, uuid }) =>
+    Database.use((db) =>
+      db
+        .select({ entry: claudeSessionEntries.entry, blobKeys: claudeSessionEntries.blobKeys })
+        .from(claudeSessionEntries)
+        .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+        .where(
+          and(
+            ownConversation(userId, conversationId),
+            eq(claudeSessionEntries.conversationId, conversationId),
+            isNull(claudeSessionEntries.subpath),
+            eq(claudeSessionEntries.entryUuid, uuid),
+          ),
+        )
+        .orderBy(desc(claudeSessionEntries.id))
+        .limit(1),
+    ),
+});
+
 const findPage = SqlSchema.findAll({
   Request: Schema.Struct({
     ...KeyFields,
@@ -679,6 +701,14 @@ export function loadSessionEntries(
   return findEntries(keyFields(userId, conversationId, key)).pipe(
     Effect.map((rows) => (rows.length > 0 ? Option.some(rows.map(storedEntry)) : Option.none())),
   );
+}
+
+export function readSessionEntryOfUuid(
+  userId: string,
+  conversationId: string,
+  uuid: string,
+): EntryEffect<Option.Option<StoredSessionEntry>> {
+  return Effect.map(findEntryOfUuid({ userId, conversationId, uuid }), Option.map(storedEntry));
 }
 
 export function loadSessionEntryPage(

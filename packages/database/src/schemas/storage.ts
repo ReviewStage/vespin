@@ -175,6 +175,7 @@ export const turns = pgTable(
     cancelRequestedAt: timestamptz("cancel_requested_at"),
     leaseUntil: timestamptz("lease_until"),
     waitsUntil: timestamptz("waits_until"),
+    waitsOnCap: boolean("waits_on_cap").notNull().default(false),
     capFrom: timestamptz("cap_from"),
     endsBy: timestamptz("ends_by"),
     attempt: bigint("attempt", { mode: "number" }).notNull().default(0),

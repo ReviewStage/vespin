@@ -359,7 +359,7 @@ env:
     text: "Send"
     enabled: true
 - extendedWaitUntil:
-    visible: "Answered.*"
+    visible: "You, now"
     timeout: 5000
 - assertVisible: "Who can withdraw an invite\\?"
 - assertVisible: "The member who sent it"

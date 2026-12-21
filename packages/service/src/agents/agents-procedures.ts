@@ -126,7 +126,6 @@ import {
 import { continuedByOf, standingsOf, stoppedAgent, summaryOf } from "./coder-host/stop.js";
 import { startedFromBefore } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
-import { turnChangesOf } from "./coder-host/turn-changes.js";
 import { pullRequestChangesRead } from "./pull-request-changes.js";
 import { ranRunAction, runActionOutput, stoppedRunAction } from "./run-actions.js";
 import {
@@ -789,9 +788,9 @@ export function agentsProcedures(
       };
     }),
     turnChanges: signedIn.turnChanges.effect(function* ({ input, context }) {
-      const { agent } = yield* reachedAgentById(context.userId, input.id);
+      yield* reachedAgentById(context.userId, input.id);
 
-      return yield* inSandbox(turnChangesOf(context.userId, agent, input.messageId));
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     }),
     changes: signedIn.changes.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.id);

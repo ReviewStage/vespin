@@ -20,14 +20,50 @@ env:
 - assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
+- assertNotVisible: "ReviewStage/vespin › #128"
 - takeScreenshot: pull-request-chip-synced
 - runFlow:
     file: subflows/dismiss.yaml
     env:
       POINT: "97%, 50%"
 - assertNotVisible: "Copy link"
+- assertNotVisible: "ReviewStage/vespin › #128"
 - assertVisible: ".*is up for your review.*"
 - takeScreenshot: pull-request-chip-held-dismissed
+- tapOn:
+    text: ".*is up for your review.*"
+    point: "3%, 50%"
+- assertVisible: "ReviewStage/vespin › #128"
+- assertNotVisible: "Copy link"
+- takeScreenshot: pull-request-chip-tapped
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true' && DYNAMIC_ISLAND != 'false'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+            pullRequestChips: "true"
+      - runFlow:
+          file: subflows/open-invite-recording.yaml
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: ".*is up for your review.*"
+      - swipe:
+          start: "78,613"
+          end: "78,614"
+          duration: 500
+      - assertVisible: "Copy link"
+      - takeScreenshot: pull-request-chip-short-hold
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "97%, 50%"
+      - assertNotVisible: "Copy link"
+      - assertNotVisible: "ReviewStage/vespin › #128"
+      - assertVisible: ".*is up for your review.*"
 - launchApp:
     clearState: true
     arguments:
@@ -75,15 +111,22 @@ env:
 - assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
+- assertNotVisible: "ReviewStage/vespin › #128"
 - takeScreenshot: pull-request-chip-catch-up-held
 - runFlow:
     file: subflows/dismiss.yaml
     env:
       POINT: "97%, 50%"
 - assertNotVisible: "Copy link"
+- assertNotVisible: "ReviewStage/vespin › #128"
 - assertVisible: "10 left"
 - assertVisible: ".*sends the invite; withdrawing one is next.*"
 - takeScreenshot: pull-request-chip-catch-up-dismissed
+- tapOn:
+    text: ".*sends the invite; withdrawing one is next.*"
+    point: "3%, 50%"
+- assertVisible: "ReviewStage/vespin › #128"
+- takeScreenshot: pull-request-chip-catch-up-tapped
 - launchApp:
     clearState: true
     arguments:
@@ -113,10 +156,15 @@ env:
 - assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
+- assertNotVisible: "ReviewStage/vespin › #318"
 - takeScreenshot: pull-request-chip-made-held
 - runFlow:
     file: subflows/dismiss.yaml
     env:
       POINT: "97%, 50%"
 - assertNotVisible: "Copy link"
+- assertNotVisible: "ReviewStage/vespin › #318"
 - assertVisible: "Pull request #318.*"
+- tapOn: "Pull request #318.*"
+- assertVisible: "ReviewStage/vespin › #318"
+- takeScreenshot: pull-request-chip-made-tapped

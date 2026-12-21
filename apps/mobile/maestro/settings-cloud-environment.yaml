@@ -22,7 +22,7 @@ appId: dev.vespin.ios
 - scrollUntilVisible:
     element: "Setup scripts"
 - assertVisible: "Install script"
-- assertVisible: "ada/relay"
+- assertVisible: "ReviewStage/vespin"
 - takeScreenshot: settings-cloud-environment-scripts
 - scrollUntilVisible:
     element: "Environment variables"

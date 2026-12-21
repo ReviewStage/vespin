@@ -58,7 +58,9 @@ import {
   type ProviderKeyKind,
   planLimitResetsAt,
   planNamesOf,
+  planRoomResetsAt,
   planStanding,
+  planStopped,
   SUBSCRIPTION_KIND_PROVIDER,
 } from "@repo/features/provider-key-wire";
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
@@ -191,13 +193,14 @@ function keptPlans(
 const hasRoom = (row: ProviderKeyRow, now: number): boolean =>
   !UNUSABLE_STATUS.has(row.status) &&
   planStanding(row, now) !== PROVIDER_KEY_STATUS.LIMIT_REACHED &&
+  !planStopped(row, now) &&
   (row.kind !== PROVIDER_KEY_KIND.API_KEY || row.status !== PROVIDER_KEY_STATUS.QUOTA_EXCEEDED);
 
 function soonestReset(plans: readonly ProviderKeyRow[], now: number): ProviderKeyRow | undefined {
   let soonest: { readonly row: ProviderKeyRow; readonly resetsAt: number } | undefined;
 
   for (const row of plans) {
-    const resetsAt = planLimitResetsAt(row, now);
+    const resetsAt = planRoomResetsAt(row, now);
 
     if (resetsAt !== undefined && (soonest === undefined || resetsAt < soonest.resetsAt)) {
       soonest = { row, resetsAt };
@@ -822,7 +825,7 @@ export const soonestResetBeside = /* @__PURE__ */ Effect.fnUntraced(function* (
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
 
   const resets = plans.flatMap((row) => {
-    const resetsAt = row.id === limitedSubscriptionId ? undefined : planLimitResetsAt(row, now);
+    const resetsAt = row.id === limitedSubscriptionId ? undefined : planRoomResetsAt(row, now);
 
     return resetsAt === undefined ? [] : [resetsAt];
   });
@@ -881,7 +884,7 @@ export const machineRoomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function*
 
   const resets = [
     onLogin ? undefined : loginLimitedUntil,
-    ...handed.flatMap((row) => (row.id === passedOver ? [] : [planLimitResetsAt(row, now)])),
+    ...handed.flatMap((row) => (row.id === passedOver ? [] : [planRoomResetsAt(row, now)])),
   ].filter((at) => at !== undefined);
 
   return { resetsBeside: resets.length === 0 ? undefined : Math.min(...resets) };
@@ -932,13 +935,17 @@ export const subscriptionStanding = /* @__PURE__ */ Effect.fnUntraced(function* 
     return yield* new LaunchRefused({ reason: `subscription ${row.status}`, planRefusal: refusal });
   }
 
-  const planResetsAt = planLimitResetsAt(row, yield* Clock.currentTimeMillis);
+  const now = yield* Clock.currentTimeMillis;
+  const planResetsAt = planRoomResetsAt(row, now);
 
-  if (planResetsAt !== undefined) {
+  if (planResetsAt !== undefined || planStopped(row, now)) {
+    const capped = planLimitResetsAt(row, now) === undefined;
+
     return yield* new LaunchRefused({
-      reason: "plan limit reached",
+      reason: capped ? "plan stopped at its cap" : "plan limit reached",
       planRefusal: PLAN_REFUSAL.LIMIT_REACHED,
       planResetsAt,
+      ...(capped ? { planCapped: true } : undefined),
     });
   }
 

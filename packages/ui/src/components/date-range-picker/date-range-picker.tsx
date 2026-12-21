@@ -214,7 +214,7 @@ export function DateRangePicker<Value extends string>({
 
   return (
     <Inline gap={GAP.ICON} wrap={false}>
-      <Tooltip label={WORDS.EARLIER}>
+      <Tooltip label={WORDS.EARLIER} fixedCopy>
         <IconButton
           icon={<BackIcon />}
           label={WORDS.EARLIER}
@@ -237,7 +237,7 @@ export function DateRangePicker<Value extends string>({
         </Chip>
         <RangePopover choice={choice} state={state} />
       </span>
-      <Tooltip label={WORDS.LATER}>
+      <Tooltip label={WORDS.LATER} fixedCopy>
         <IconButton
           icon={<ForwardIcon />}
           label={WORDS.LATER}

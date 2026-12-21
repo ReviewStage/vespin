@@ -152,6 +152,7 @@ function runTurnOf(userId: string, runId: SQLWrapper, name: string) {
       settledAt: turns.settledAt,
       leaseUntil: turns.leaseUntil,
       waitsUntil: turns.waitsUntil,
+      waitsOnCap: turns.waitsOnCap,
     })
     .from(turns)
     .where(
@@ -268,7 +269,7 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
             .select(inGroupOrder(selection, [own, run, agent]))
             .from(automation)
             .leftJoinLateral(lastRun, sql`true`)
-            .leftJoin(agentTable, eq(agentTable.id, lastRun.agentId))
+            .leftJoin(agentTable, and(eq(agentTable.id, lastRun.agentId), agentVisibleTo(userId)))
             .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
             .where(and(automationReadableBy(userId), eq(automation.organizationId, workspaceId))),
@@ -322,7 +323,10 @@ export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUN
             .select(inGroupOrder(selection, [own, agent]))
             .from(automationRun)
             .innerJoin(automation, eq(automation.id, automationRun.automationId))
-            .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+            .leftJoin(
+              agentTable,
+              and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)),
+            )
             .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
             .where(and(readable, inArray(automationRun.id, newest))),
@@ -371,7 +375,10 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
             .select(inGroupOrder(selection, [own, agent]))
             .from(automationRun)
             .innerJoin(automation, eq(automation.id, automationRun.automationId))
-            .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+            .leftJoin(
+              agentTable,
+              and(eq(agentTable.id, automationRun.agentId), agentVisibleTo(userId)),
+            )
             .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
             .where(

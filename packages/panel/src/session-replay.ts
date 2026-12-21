@@ -1,6 +1,10 @@
 import type { ProductPlatform } from "@repo/features/analytics";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
-import { opensWithheldSheet, showsInReplay } from "@repo/ui/session-replay-marks";
+import {
+  opensWithheldSheet,
+  placeholderShowsInReplay,
+  showsInReplay,
+} from "@repo/ui/session-replay-marks";
 import { isRecord, isWireArray, text, type UnparsedWireValue, type WireValue } from "@repo/wire";
 import type { PostHog, Properties } from "posthog-js/dist/module.no-external";
 import type { BundleImporter } from "./bundle-loader.js";
@@ -153,12 +157,16 @@ const SVG_RESOURCES = new Set([
 
 const MOUNT_ID = "root";
 
+const PLACEHOLDERS = new Set(["placeholder", "data-placeholder"]);
+
 function laysOut(name: string, value: string, element: Element | undefined): boolean {
   const tag = element?.localName.toLowerCase() ?? "";
 
   if (name === "href") return LAYOUT_HREFS.has(tag);
 
   if (name === "id") return value === MOUNT_ID || SVG_RESOURCES.has(tag);
+
+  if (PLACEHOLDERS.has(name)) return placeholderShowsInReplay(element);
 
   return LAYOUT.has(name);
 }

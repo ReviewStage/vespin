@@ -21,6 +21,10 @@ public final class PillFieldModule: Module {
         view.placeholder = placeholder ?? ""
       }
 
+      Prop("placeholderInReplay") { (view: PillFieldView, shown: Bool?) in
+        view.placeholderInReplay = shown ?? false
+      }
+
       Prop("maxLines") { (view: PillFieldView, lines: Int?) in
         view.maxLines = max(lines ?? defaultMaxLines, 1)
       }
@@ -813,7 +817,13 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private var changes = 0
 
-  private var toldHeight: CGFloat?
+  private lazy var heightMotion = HeightMotion(
+    step: { [weak self] height in self?.setViewSize(CGSize(width: CGFloat.nan, height: height)) },
+    settle: { [weak self] height in self?.onHeight(["height": height]) },
+    seen: { [weak self] in self?.frame.height ?? 0 }
+  )
+
+  private var toldWidth: CGFloat?
 
   private var measured: (minLength: Int, width: CGFloat)?
 
@@ -851,6 +861,12 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     didSet {
       placeholderLabel.text = placeholder
       textView.accessibilityLabel = placeholder
+    }
+  }
+
+  var placeholderInReplay = false {
+    didSet {
+      placeholderLabel.accessibilityIdentifier = placeholderInReplay ? ReplayMark.noMask : nil
     }
   }
 
@@ -1285,21 +1301,29 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       textView.selectedRange = NSRange(location: start, length: end - start)
     }
     textView.typingAttributes = baseAttributes()
-    placeholderLabel.isHidden = textView.textStorage.length > 0
+    showHeld()
     setNeedsLayout()
   }
 
   private func changed(typedAt: TimeInterval? = nil) {
     changes += 1
     textView.typingAttributes = baseAttributes()
-    let hasText = textView.textStorage.length > 0
-    if placeholderLabel.isHidden != hasText {
-      placeholderLabel.isHidden = hasText
-    }
+    showHeld()
     if !atMaxHeight {
       setNeedsLayout()
     }
     tell(typedAt: typedAt, textChanged: true)
+  }
+
+  private func showHeld() {
+    let hasText = textView.textStorage.length > 0
+    if placeholderLabel.isHidden != hasText {
+      placeholderLabel.isHidden = hasText
+    }
+    let replayMark = hasText ? ReplayMark.noCapture : nil
+    if textView.accessibilityIdentifier != replayMark {
+      textView.accessibilityIdentifier = replayMark
+    }
   }
 
   private func tell(typedAt: TimeInterval? = nil, textChanged: Bool = true) {
@@ -1664,13 +1688,22 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       needsReveal = false
     }
 
-    if let toldHeight, abs(toldHeight - height) < heightStep {
+    let widthMoved = toldWidth.map { abs($0 - width) >= heightStep } ?? true
+    toldWidth = width
+    if let target = heightMotion.target, abs(target - height) < heightStep, !widthMoved || !heightMotion.moving {
       updateBareOfferBar()
       return
     }
-    toldHeight = height
-    setViewSize(CGSize(width: CGFloat.nan, height: height))
-    onHeight(["height": height])
+    if widthMoved || window == nil {
+      heightMotion.jump(to: height)
+    } else {
+      heightMotion.move(to: height)
+    }
     updateBareOfferBar()
   }
+}
+
+private enum ReplayMark {
+  static let noCapture = "ph-no-capture"
+  static let noMask = "ph-no-mask"
 }

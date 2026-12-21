@@ -1,18 +1,7 @@
 appId: dev.vespin.ios
-env:
-  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - runFlow:
-          file: back.yaml
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Close"
-      - extendedWaitUntil:
-          notVisible: "Thread"
-          timeout: 10000
+    file: back.yaml
+- extendedWaitUntil:
+    notVisible: "Thread"
+    timeout: 10000

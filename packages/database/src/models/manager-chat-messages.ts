@@ -26,6 +26,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, inTransaction, queryBuilder } from "../core/query.js";
@@ -439,11 +440,33 @@ const saidSpokenSql = exists(
     ),
 );
 
+function suggestionsOfThreadDropped(edited: SQL) {
+  const threads = queryBuilder
+    .select({
+      agentId: inboxMessage.agentId,
+      root: sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`,
+    })
+    .from(inboxMessage)
+    .where(edited);
+
+  return Database.use((db) =>
+    db
+      .update(inboxMessage)
+      .set({ suggestion: null })
+      .where(
+        and(
+          isNotNull(inboxMessage.suggestion),
+          sql`(${inboxMessage.agentId}, coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})) in (${threads})`,
+        ),
+      ),
+  );
+}
+
 function keptThenEdited(where: SQL | undefined, text: string, now: Date) {
   const edited = where ?? sql`false`;
 
   return Effect.andThen(
-    keepInboxMessageVersions(edited, text, now),
+    Effect.andThen(suggestionsOfThreadDropped(edited), keepInboxMessageVersions(edited, text, now)),
     Database.use((db) =>
       db
         .update(inboxMessage)
@@ -1292,4 +1315,137 @@ export function deleteOwnManagerChatThread(
       }),
     ),
   );
+}
+
+const LATER_IN_THREAD = alias(inboxMessage, "later_in_thread");
+
+const NEWEST_IN_THREAD = alias(inboxMessage, "newest_in_thread");
+
+const SUGGESTION_CLAIMED = "";
+
+const threadRootOf = sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`;
+
+const claimThreadSuggestion = SqlSchema.findAll({
+  Request: Schema.Struct({ agentId: Schema.String, root: Schema.String }),
+  Result: Schema.Struct({ messageId: Schema.String, text: Schema.String }),
+  execute: ({ agentId, root }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ suggestion: SUGGESTION_CLAIMED })
+        .where(
+          and(
+            eq(inboxMessage.agentId, agentId),
+            eq(
+              inboxMessage.id,
+              db
+                .select({ id: NEWEST_IN_THREAD.id })
+                .from(NEWEST_IN_THREAD)
+                .where(
+                  and(
+                    eq(NEWEST_IN_THREAD.agentId, agentId),
+                    sql`coalesce(${NEWEST_IN_THREAD.threadRoot}, ${NEWEST_IN_THREAD.chatId}) = ${root}`,
+                  ),
+                )
+                .orderBy(desc(NEWEST_IN_THREAD.seq))
+                .limit(1),
+            ),
+            eq(inboxMessage.growing, false),
+            isNull(inboxMessage.suggestion),
+          ),
+        )
+        .returning({ messageId: sql<string>`${inboxMessage.chatId}`, text: inboxMessage.text }),
+    ),
+});
+
+function claimedRow(agentId: string, root: string, messageId: string) {
+  return and(
+    eq(inboxMessage.agentId, agentId),
+    eq(inboxMessage.chatId, messageId),
+    sql`${threadRootOf} = ${root}`,
+    eq(inboxMessage.suggestion, SUGGESTION_CLAIMED),
+  );
+}
+
+const writeThreadSuggestion = SqlSchema.void({
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    root: Schema.String,
+    messageId: Schema.String,
+    readAt: Schema.Date,
+    readText: Schema.String,
+    suggestion: Schema.String,
+  }),
+  execute: ({ agentId, root, messageId, readAt, readText, suggestion }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ suggestion })
+        .where(
+          and(
+            claimedRow(agentId, root, messageId),
+            eq(inboxMessage.growing, false),
+            eq(inboxMessage.text, readText),
+            notExists(
+              db
+                .select({ id: LATER_IN_THREAD.id })
+                .from(LATER_IN_THREAD)
+                .where(
+                  and(
+                    eq(LATER_IN_THREAD.agentId, agentId),
+                    or(eq(LATER_IN_THREAD.threadRoot, root), eq(LATER_IN_THREAD.chatId, root)),
+                    or(
+                      sql`${LATER_IN_THREAD.seq} > ${inboxMessage.seq}`,
+                      sql`${LATER_IN_THREAD.editedAt} >= ${readAt.toISOString()}::timestamptz`,
+                    ),
+                  ),
+                ),
+            ),
+          ),
+        ),
+    ),
+});
+
+const releaseThreadSuggestion = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String, root: Schema.String, messageId: Schema.String }),
+  execute: ({ agentId, root, messageId }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ suggestion: null })
+        .where(claimedRow(agentId, root, messageId)),
+    ),
+});
+
+export interface ClaimedThreadReply {
+  readonly messageId: string;
+  readonly text: string;
+}
+
+export function claimThreadReplySuggestion(
+  agentId: string,
+  root: string,
+): AgentStoreEffect<Option.Option<ClaimedThreadReply>> {
+  return Effect.map(claimThreadSuggestion({ agentId, root }), (rows) =>
+    Option.fromNullishOr(rows[0]),
+  );
+}
+
+export function keepThreadReplySuggestion(write: {
+  readonly agentId: string;
+  readonly root: string;
+  readonly messageId: string;
+  readonly readAt: Date;
+  readonly readText: string;
+  readonly suggestion: string;
+}): AgentStoreEffect<void> {
+  return writeThreadSuggestion(write);
+}
+
+export function releaseThreadReplySuggestion(release: {
+  readonly agentId: string;
+  readonly root: string;
+  readonly messageId: string;
+}): AgentStoreEffect<void> {
+  return releaseThreadSuggestion(release);
 }

@@ -281,6 +281,7 @@ import {
   withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
+import { threadMarkRefused } from "./manager-chat-looks.js";
 import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { useManagerChatReads } from "./manager-chat-reads.js";
@@ -339,7 +340,6 @@ const INBOX_FEED_SURFACES = [SURFACE_KIND.THREADS, SURFACE_KIND.INBOX] as const;
 const FEED_WORDS = {
   ...INBOX_FEED_WORDS,
   READING: loadingWords("your inbox"),
-  MARK_REFUSED: "Couldn't mark the thread. Try again.",
   DONE_REFUSED: "Couldn't mark the thread done. Try again.",
   UNDONE_REFUSED: "Couldn't reopen the thread. Try again.",
   OLDER_NOT_READ: readFailedWords("your earlier Manager threads"),
@@ -451,28 +451,10 @@ const DONE_WRITE = {
   unheld: (_, answer) => doneRefusal(FEED_WORDS.UNDONE_REFUSED, answer),
 } satisfies TakeBackWrite<DoneThreadDoors, ThreadDonePress, DoneThreadAnswer, DoneThreadAnswer>;
 
-type ThreadWriteAnswer = ActResult<typeof ACT_KIND.AGENTS_MARK_READ>;
-
-function threadWriteRefused(words: string) {
-  return (
-    answer: ThreadWriteAnswer,
-    asked: { readonly agentId: string; readonly thread?: string | undefined },
-  ) => {
-    if (asked.thread === undefined || !("failure" in answer)) return;
-
-    showToast({
-      replayUnmasked: true,
-      words,
-      tone: STATUS_TONE.DANGER,
-      failure: { surface: FAILURE_SURFACE.ACT, cause: answer },
-    });
-  };
-}
-
 export function useFeedActs(marks: InboxReadMarks): FeedActs {
   const { mutateAsync: markAgent } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MARK_READ),
-    onSuccess: threadWriteRefused(FEED_WORDS.MARK_REFUSED),
+    onSuccess: threadMarkRefused,
   });
 
   const { mutateAsync: done } = useMutationCalls(actMutation(ACT_KIND.AGENTS_DONE_THREAD));
@@ -2418,7 +2400,7 @@ function ManagerThreadCard({
       fold={head.fold}
       actions={
         pinned === undefined ? undefined : (
-          <Tooltip label={CHAT_PINS_TAB_WORDS.UNPIN}>
+          <Tooltip label={CHAT_PINS_TAB_WORDS.UNPIN} fixedCopy>
             <IconButton
               icon={<GLYPH.UNPIN />}
               label={CHAT_PINS_TAB_WORDS.UNPIN}

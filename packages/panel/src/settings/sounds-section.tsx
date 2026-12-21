@@ -49,7 +49,7 @@ export function SoundsSection({
     field === APP_SETTING_SCHEMA.completionSound.field ||
     field === APP_SETTING_SCHEMA.askSound.field ? (
       <>
-        <Tooltip label={PLAY[field]}>
+        <Tooltip label={PLAY[field]} fixedCopy>
           <IconButton
             icon={<PlayIcon />}
             label={PLAY[field]}

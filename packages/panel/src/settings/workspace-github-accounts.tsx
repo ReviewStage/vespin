@@ -84,13 +84,15 @@ function listedAccounts(
 }
 
 export function AccountMark({ login }: { login: string }): React.JSX.Element {
+  const pictures = useRepositoryPictures();
+
   return (
     <SettingsRowMark>
       <WorkspaceTile
         workspace={{
           id: `github:${login}`,
           name: login,
-          pictureUrl: githubAccountPictureUrl(login),
+          ...(pictures ? { pictureUrl: githubAccountPictureUrl(login) } : undefined),
         }}
         size={TILE_SIZE.NESTED}
       />

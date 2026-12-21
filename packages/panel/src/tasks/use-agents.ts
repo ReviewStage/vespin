@@ -720,7 +720,7 @@ export interface AgentsControl {
     pending?: StartingAgent | undefined;
   };
   onStop: (agentId: string) => Promise<boolean>;
-  onRewind: (agentId: string, messageId: string, restoreFiles?: boolean) => Promise<AgentActAnswer>;
+  onRewind: (agentId: string, messageId: string) => Promise<AgentActAnswer>;
   onUnsend: MessageUnsender;
   onClear: (agentId: string) => Promise<boolean>;
   onMessage: MessageSender;
@@ -1667,12 +1667,8 @@ export function useAgents(input: {
   };
 
   const onRewind = useCallback(
-    (agentId: string, messageId: string, restoreFiles = false): Promise<AgentActAnswer> =>
-      sendRewind({
-        agentId,
-        messageId,
-        ...(restoreFiles ? { restoreFiles: true } : undefined),
-      }).catch(agentUnreached),
+    (agentId: string, messageId: string): Promise<AgentActAnswer> =>
+      sendRewind({ agentId, messageId }).catch(agentUnreached),
     [sendRewind],
   );
 

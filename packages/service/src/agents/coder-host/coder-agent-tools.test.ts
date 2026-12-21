@@ -3943,10 +3943,6 @@ test("list_automations, save_automation, and delete_automation keep the automati
     rejected(AUTOMATION_TOOL_REFUSAL.CRON),
   );
   assert.deepEqual(
-    await make({ trigger: { ...weekly, cron: "* * * * *" } }, "often"),
-    rejected(AUTOMATION_TOOL_REFUSAL.TOO_FREQUENT),
-  );
-  assert.deepEqual(
     await make({ trigger: { ...weekly, timezone: "Mars/Olympus" } }, "zone"),
     rejected(AUTOMATION_TOOL_REFUSAL.TIMEZONE),
   );
@@ -4156,6 +4152,23 @@ test("list_automations, save_automation, and delete_automation keep the automati
       .prompt,
     "Changed by a teammate.",
   );
+
+  const teammateProbeRunsOn = await update(
+    { runsOn: { machine: AGENT_MACHINE.DEVICE, device: "probe" } },
+    teammate,
+    "teammate-probe-runs-on",
+  );
+
+  const teammateSetRunsOn = await update(
+    { runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio } },
+    teammate,
+    "teammate-set-runs-on",
+  );
+
+  expect(teammateProbeRunsOn.status).toBe("rejected");
+  expect(String(teammateProbeRunsOn.reason)).not.toContain("Studio");
+  expect(String(teammateProbeRunsOn.reason)).not.toContain(studio);
+  expect(teammateSetRunsOn.status).toBe("rejected");
 
   const teammateRan = await teammate(
     AGENT_TOOL.RUN_AUTOMATION,

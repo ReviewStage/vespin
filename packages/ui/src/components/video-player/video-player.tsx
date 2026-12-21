@@ -327,7 +327,7 @@ function BarButton({
   onPress: () => void;
 }): React.JSX.Element {
   return (
-    <Tooltip label={label} chord={chord}>
+    <Tooltip label={label} chord={chord} fixedCopy>
       <IconButton icon={icon} label={label} variant={BUTTON_VARIANT.MEDIA} onClick={onPress} />
     </Tooltip>
   );

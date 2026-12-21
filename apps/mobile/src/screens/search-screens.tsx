@@ -77,6 +77,7 @@ import {
   type RowSubmenu,
   Screen,
   SECTION_LOOK,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -112,7 +113,7 @@ import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { DETAIL_ROOT } from "../menu-commands/window-back.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
-import { useAfterPushTransition } from "../push-stood.js";
+import { usePushStood } from "../push-stood.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
   type SearchFound,
@@ -123,7 +124,7 @@ import {
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
 import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { OwnTabContext, tabGroupOf, useOnTab, useOwnTab } from "../tab-route.js";
 import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
@@ -168,16 +169,6 @@ const MESSAGES_SEARCHED: ReadonlySet<SearchScope> = new Set([
   SEARCH_SCOPE.ALL,
   SEARCH_SCOPE.MESSAGES,
 ]);
-
-const DETAIL_BEFORE_TYPED = {
-  TITLE: "Search",
-  DESCRIPTION: "Tasks, threads, messages, agents, people, and automations you find open here.",
-} as const;
-
-const DETAIL_NONE_PICKED = {
-  TITLE: "No result selected",
-  DESCRIPTION: "Pick a result to open it here, beside the results.",
-} as const;
 
 const SEARCH_ROOT_ROUTE = iosRouteOnTab("/search", IOS_TAB.SEARCH);
 
@@ -307,6 +298,19 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
   }
 }
 
+function closeBeside(router: ReturnType<typeof useRouter>, pick: SearchPicked["pick"]): void {
+  const root = searchRoot;
+
+  if (pendingPick !== null) {
+    pendingPick.stop();
+    pendingPick = null;
+  }
+
+  pick(undefined);
+
+  if (root !== null && root.getState().routes.length > 1) router.dismissTo(SEARCH_ROOT_ROUTE);
+}
+
 type SearchOpens = {
   readonly leave?: (() => void) | undefined;
   readonly beside?: SearchPicked | undefined;
@@ -344,6 +348,7 @@ function useGoTo(leave: (() => void) | undefined) {
   const router = useRouter();
   const onTab = useOnTab();
   const openSettings = useOpenSettings();
+  const appSidebar = useAppSidebar();
 
   const go = (place: GoTo) => {
     lowerKeyboard();
@@ -352,7 +357,7 @@ function useGoTo(leave: (() => void) | undefined) {
       case GO_TO.AUTOMATIONS:
         leave?.();
         router.navigate(
-          APP_SIDEBAR ? iosRouteOnTab(AUTOMATIONS_ROUTE, undefined) : onTab(AUTOMATIONS_ROUTE),
+          appSidebar ? iosRouteOnTab(AUTOMATIONS_ROUTE, undefined) : onTab(AUTOMATIONS_ROUTE),
         );
 
         return;
@@ -1032,20 +1037,22 @@ function SearchStackScreen(words: SearchWords) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
+  const rail = useSideRail();
   const router = useRouter();
   const pushed = useOwnTab() !== IOS_TAB.SEARCH;
   const focused = useIsFocused();
-  const ready = useAfterPushTransition();
+  const stood = usePushStood();
   const opened = useRef(false);
   const begun = useSearchTabBegun(pushed);
   const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
+  const appSidebar = useAppSidebar();
 
   useEffect(() => {
-    if (APP_SIDEBAR || !focused || !ready || opened.current) return;
+    if (appSidebar || !focused || !stood || opened.current) return;
     opened.current = true;
     field.focusOnce();
-  }, [field, focused, ready]);
+  }, [appSidebar, field, focused, stood]);
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
     [SEARCH_FOCUS_PARAM]?: string;
@@ -1063,7 +1070,9 @@ function SearchStackScreen(words: SearchWords) {
       <Stack.Screen options={{ title: SEARCH_TITLE }}>
         <Stack.SearchBar
           ref={field}
-          {...(regular ? { placement: "stacked" } : { hideNavigationBar: false })}
+          {...(regular
+            ? { placement: "stacked" }
+            : { hideNavigationBar: false, ...(rail && { placement: "stacked" }) })}
           placeholder={placeholder}
           onChangeText={(event) => setQuery(event.nativeEvent.text)}
           onSearchButtonPress={() => {
@@ -1104,7 +1113,26 @@ export function SearchListColumn() {
   return <SearchColumnRows {...held} />;
 }
 
-function SearchColumnRows({ picked, pick, ...words }: SearchHeld) {
+function SearchColumnRows({ picked, pick, ...held }: SearchHeld) {
+  const router = useRouter();
+  const close = () => closeBeside(router, pick);
+
+  const words: SearchWords = {
+    ...held,
+    setQuery: (typed) => {
+      close();
+      held.setQuery(typed);
+    },
+    show: (each) => {
+      close();
+      held.show(each);
+    },
+    retype: (typed) => {
+      close();
+      held.retype(typed);
+    },
+  };
+
   const { query, setQuery, scope } = words;
   const opens = { beside: { picked, pick } };
   const found = useSearchScreen(words, opens);
@@ -1133,11 +1161,10 @@ function SearchColumnRows({ picked, pick, ...words }: SearchHeld) {
   );
 }
 
-function SearchPageScreen({ query, pick }: SearchHeld) {
+function SearchPageScreen({ pick }: SearchHeld) {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
   const navigation = useNavigation<SearchRootNavigation>();
-  const words = query.trim() === "" ? DETAIL_BEFORE_TYPED : DETAIL_NONE_PICKED;
 
   useFocusEffect(useCallback(() => pick(undefined), [pick]));
 
@@ -1148,16 +1175,7 @@ function SearchPageScreen({ query, pick }: SearchHeld) {
 
   useListOverEmptyPage(true);
 
-  return (
-    <TabColumns
-      build={build}
-      sidebar={null}
-      detail={
-        <EmptyState title={words.TITLE} symbol={GLYPH.SEARCH} description={words.DESCRIPTION} />
-      }
-      detailBar={detailBar}
-    />
-  );
+  return <TabColumns build={build} sidebar={null} detail={null} detailBar={detailBar} />;
 }
 
 type SearchHeld = SearchWords & SearchPicked;

@@ -25,6 +25,7 @@ import {
   useConfirmDialog,
   useMinute,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { mutationOptions, useMutation } from "@tanstack/react-query";
@@ -148,6 +149,7 @@ export function useGitHubTokenDisconnect() {
   return {
     act: {
       label: "Disconnect",
+      icon: <GLYPH.DISCONNECT />,
       danger: true,
       disabled: removal.busy,
       onSelect: removal.ask,

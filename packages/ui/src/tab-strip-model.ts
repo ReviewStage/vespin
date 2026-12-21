@@ -8,7 +8,6 @@ export const TAB_WORDS = {
   NEW_AGENT: "New agent",
   AGENT: "Agent",
   PULL_REQUEST: "Pull request",
-  TURN_CHANGES: "Turn changes",
   BROWSER: "Browser",
 } as const;
 
@@ -27,7 +26,6 @@ export const STRIP_TAB_KIND = {
   SUBAGENT: "subagent",
   FILE: "file",
   CHANGES: "changes",
-  TURN_CHANGES: "turnChanges",
   TERMINAL: "terminal",
   LOCAL: "local",
   PAGE: "page",
@@ -73,12 +71,6 @@ export interface FileStripTab {
 export interface ChangesStripTab {
   readonly kind: typeof STRIP_TAB_KIND.CHANGES;
   readonly changes: NumberedAddress;
-}
-
-export interface TurnChangesStripTab {
-  readonly kind: typeof STRIP_TAB_KIND.TURN_CHANGES;
-  readonly turnChanges: string;
-  readonly turn: string;
 }
 
 export interface TerminalStripTab {
@@ -129,7 +121,6 @@ type ObjectStripTab =
   | SubagentStripTab
   | FileStripTab
   | ChangesStripTab
-  | TurnChangesStripTab
   | TerminalStripTab
   | LocalStripTab
   | PageStripTab
@@ -174,10 +165,6 @@ export function changesTab(pullRequest: NumberedAddress): ChangesStripTab {
     kind: STRIP_TAB_KIND.CHANGES,
     changes: { repository: pullRequest.repository, number: pullRequest.number },
   };
-}
-
-export function turnChangesTab(turnChanges: string, turn: string): TurnChangesStripTab {
-  return { kind: STRIP_TAB_KIND.TURN_CHANGES, turnChanges, turn };
 }
 
 export function terminalTab(terminal: string, shell: string, title: string): TerminalStripTab {
@@ -270,20 +257,6 @@ function pullRequestKey(pullRequest: NumberedAddress): string {
   return made;
 }
 
-const turnKeys = new Map<string, Map<string, string>>();
-
-function turnKey(agentId: string, turn: string): string {
-  const ofAgent = turnKeys.get(agentId) ?? new Map<string, string>();
-  turnKeys.set(agentId, ofAgent);
-  const held = ofAgent.get(turn);
-
-  if (held !== undefined) return held;
-  const made = crypto.randomUUID();
-  ofAgent.set(turn, made);
-
-  return made;
-}
-
 interface TabIdentity<T extends StripTab> {
   readonly same: (a: T, b: T) => boolean;
   readonly key: (tab: T) => string;
@@ -323,11 +296,6 @@ const TAB_IDENTITY = {
     same: (a, b) => samePullRequestAddress(a.changes, b.changes),
     key: (tab) => pullRequestKey(tab.changes),
     agent: NO_AGENT,
-  },
-  [STRIP_TAB_KIND.TURN_CHANGES]: {
-    same: (a, b) => a.turnChanges === b.turnChanges && a.turn === b.turn,
-    key: (tab) => turnKey(tab.turnChanges, tab.turn),
-    agent: (tab) => tab.turnChanges,
   },
   [STRIP_TAB_KIND.TERMINAL]: {
     same: (a, b) => a.terminal === b.terminal && a.shell === b.shell,

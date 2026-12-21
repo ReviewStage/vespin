@@ -748,7 +748,7 @@ const handedFileOf = (conversationId: string, file: LineFileRead) =>
       : [{ name, mediaType, data: Buffer.from(picture.value.bytes).toString("base64"), kept }];
   });
 
-const lostLineMessage = (target: ConversationTarget, agent: Agent, line: LostLine) =>
+export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: LostLine) =>
   Effect.gen(function* () {
     const read = lineRead(line.parts);
 

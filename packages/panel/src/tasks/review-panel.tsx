@@ -145,7 +145,7 @@ function ReviewPanel({
         className="review-summary"
         tools={
           onDiscard === undefined ? undefined : (
-            <Tooltip label={REVIEW_PANEL_WORDS.DISCARD}>
+            <Tooltip label={REVIEW_PANEL_WORDS.DISCARD} fixedCopy>
               <IconButton
                 variant={BUTTON_VARIANT.DANGER_QUIET}
                 icon={<GLYPH.DELETE />}

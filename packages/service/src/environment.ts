@@ -18,6 +18,10 @@ const VOICE_ENVIRONMENT = {
   OPENAI_API_KEY: "VOICE_OPENAI_API_KEY",
 } as const;
 
+const SUGGESTIONS_ENVIRONMENT = {
+  OPENAI_API_KEY: "SUGGESTIONS_OPENAI_API_KEY",
+} as const;
+
 export const PREVIEW_API_KEY_ENVIRONMENT = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "PREVIEW_ANTHROPIC_API_KEY",
   [PROVIDER_KEY_PROVIDER.OPENAI]: "PREVIEW_OPENAI_API_KEY",
@@ -38,6 +42,7 @@ export interface HostedEnvironmentValues {
   readonly providerKeyEncryptionKeys: Redacted.Redacted | undefined;
   readonly titleAnthropicApiKey: Redacted.Redacted | undefined;
   readonly voiceOpenAiApiKey: Redacted.Redacted | undefined;
+  readonly suggestionsOpenAiApiKey: Redacted.Redacted | undefined;
   readonly previewApiKeys: PreviewApiKeys;
   readonly onPreview: boolean;
 }
@@ -95,6 +100,9 @@ export const hostedEnvironment = Layer.effect(
         Config.Redacted(TITLE_MODEL_ENVIRONMENT.ANTHROPIC_API_KEY),
       ),
       voiceOpenAiApiKey: Config.option(Config.Redacted(VOICE_ENVIRONMENT.OPENAI_API_KEY)),
+      suggestionsOpenAiApiKey: Config.option(
+        Config.Redacted(SUGGESTIONS_ENVIRONMENT.OPENAI_API_KEY),
+      ),
       deployment: Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
       previewApiKeys: Config.all({
         [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Config.option(
@@ -126,6 +134,7 @@ export const hostedEnvironment = Layer.effect(
         providerKeyEncryptionKeys: presentSecret(read.providerKeyEncryptionKeys),
         titleAnthropicApiKey: presentSecret(read.titleAnthropicApiKey),
         voiceOpenAiApiKey: presentSecret(read.voiceOpenAiApiKey),
+        suggestionsOpenAiApiKey: presentSecret(read.suggestionsOpenAiApiKey),
         previewApiKeys: previewApiKeysOf(deployment, read.previewApiKeys),
         onPreview: deployment === DEPLOYMENT_ENVIRONMENT.PREVIEW,
       };

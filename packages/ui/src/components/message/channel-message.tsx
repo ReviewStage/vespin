@@ -11,7 +11,7 @@ import { GLYPH } from "../../icons/glyph-registry.js";
 import { PencilLineIcon } from "../../icons/icons.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
-import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
+import { type ContextMenuProps, withContextMenu, yieldingToInner } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
@@ -123,7 +123,7 @@ export function ChannelMessage({
       </span>
       <div
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
-        {...withContextMenu<HTMLDivElement>(contextMenu, {})}
+        {...withContextMenu<HTMLDivElement>(yieldingToInner(contextMenu), {})}
       >
         {joined ? null : settled !== undefined ? (
           <p className="ui-channel-message-head ui-channel-message-settled m-0 min-w-0 text-body text-muted-foreground">

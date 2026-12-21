@@ -1,3 +1,4 @@
+import { LIVED_IN_PEOPLE } from "@repo/demo/people";
 import {
   type AgentChangedFile,
   type AgentOverviewPullRequest,
@@ -53,7 +54,7 @@ import type { ListedTasksView } from "@repo/features/tasks-view";
 import type { AppRepositoryPullRequestHeld, AppStateSnapshot } from "./app-state.js";
 import { FIXTURE_IDS } from "./fixture-stage.js";
 
-const REPOSITORY = "ada/relay";
+const REPOSITORY = "ReviewStage/vespin";
 
 const REPOSITORY_URL = `https://github.com/${REPOSITORY}`;
 
@@ -62,8 +63,8 @@ const HOUR = 60 * MINUTE;
 
 const LANDED = Date.now();
 
-const ADA: GitHubPerson = { login: "ada", bot: false };
-const GRACE: GitHubPerson = { login: "grace", bot: false };
+const DEAN: GitHubPerson = { login: LIVED_IN_PEOPLE.DEAN.githubLogin, bot: false };
+const CHARLES: GitHubPerson = { login: LIVED_IN_PEOPLE.CHARLES.githubLogin, bot: false };
 const LINUS: GitHubPerson = { login: "linus", bot: false };
 const REVIEW_BOT: GitHubPerson = { login: "relay-review[bot]", bot: true };
 
@@ -187,7 +188,7 @@ function pullRequestOf(
     head,
     createdAt: LANDED - 3 * HOUR,
     mergedAt: null,
-    author: ADA,
+    author: DEAN,
     labels: [],
     ...standing,
   };
@@ -328,7 +329,7 @@ const REVIEW_OPTIONS: RepositoryReviewOptionsAnswerView = {
     { name: "invites", color: "1d76db" },
     { name: "needs design", color: "1d1d1f" },
   ],
-  users: [ADA, GRACE, LINUS],
+  users: [DEAN, CHARLES, LINUS],
   teams: [{ slug: "web", name: "web-team" }],
 };
 
@@ -387,7 +388,7 @@ const EXPIRY_THREAD = {
   id: "PRRT_expiry",
   comments: [
     {
-      by: GRACE,
+      by: CHARLES,
       html: "<p>This reads <code>Date.now()</code> twice.</p>",
       body: "This reads `Date.now()` twice.",
       at: LANDED - 15 * MINUTE,
@@ -395,7 +396,7 @@ const EXPIRY_THREAD = {
       subject: "PRRC_expiry_18",
     },
     {
-      by: ADA,
+      by: DEAN,
       html: "<p>Good catch, it takes the request's time now.</p>",
       body: "Good catch, it takes the request's time now.",
       at: LANDED - 5 * MINUTE,
@@ -450,7 +451,7 @@ const RESEND_THREAD = {
       url: `${REPOSITORY_URL}/pull/128#discussion_r1701`,
     },
     {
-      by: ADA,
+      by: DEAN,
       html: "<p>Yes, kept as is.</p>",
       body: "Yes, kept as is.",
       at: LANDED - 25 * MINUTE,
@@ -467,7 +468,7 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
     {
       pullRequest: {
         reviewers: [
-          { by: GRACE, state: REVIEW_STATE.APPROVED },
+          { by: CHARLES, state: REVIEW_STATE.APPROVED },
           { by: REVIEW_BOT, state: REVIEW_STATE.COMMENTED },
         ],
         conversation: [
@@ -483,12 +484,12 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
           },
           entry(
             128,
-            GRACE,
+            CHARLES,
             "Reusing memberships keeps removal simple. Ship it.",
             20 * MINUTE,
             REVIEW_STATE.APPROVED,
           ),
-          entry(128, ADA, "Thanks, merging once CI is green.", 10 * MINUTE),
+          entry(128, DEAN, "Thanks, merging once CI is green.", 10 * MINUTE),
         ],
         earlier: 0,
       },
@@ -498,12 +499,12 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
     FIXTURE_PULL_REQUEST.FAILING,
     {
       pullRequest: {
-        reviewers: [{ by: GRACE, state: REVIEW_STATE.CHANGES_REQUESTED }],
+        reviewers: [{ by: CHARLES, state: REVIEW_STATE.CHANGES_REQUESTED }],
         conversation: [
           {
             ...entry(
               127,
-              GRACE,
+              CHARLES,
               [
                 "An invite made just under seven days ago expires mid-accept: the check reads the clock once when the page loads and again when the invite is taken.",
                 "",
@@ -527,13 +528,13 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
     {
       pullRequest: {
         reviewers: [
-          { by: GRACE, state: REVIEW_STATE.APPROVED },
+          { by: CHARLES, state: REVIEW_STATE.APPROVED },
           { by: LINUS, state: REVIEW_STATE.APPROVED },
         ],
         conversation: [
           entry(126, LINUS, "Looks good.", 90 * MINUTE, REVIEW_STATE.APPROVED),
-          entry(126, GRACE, "Approved.", 80 * MINUTE, REVIEW_STATE.APPROVED),
-          entry(126, ADA, "Queued.", 70 * MINUTE),
+          entry(126, CHARLES, "Approved.", 80 * MINUTE, REVIEW_STATE.APPROVED),
+          entry(126, DEAN, "Queued.", 70 * MINUTE),
         ],
         earlier: 2,
         pendingReview: {
@@ -869,13 +870,13 @@ export function pullRequestMovesTasksView(
   };
 }
 
-export const WITHDRAW_RULE = {
+const WITHDRAW_RULE = {
   SENDER: "sender",
   ADMIN: "admin",
   BOTH: "both",
 } as const;
 
-export type WithdrawRule = (typeof WITHDRAW_RULE)[keyof typeof WITHDRAW_RULE];
+type WithdrawRule = (typeof WITHDRAW_RULE)[keyof typeof WITHDRAW_RULE];
 
 export interface ReadyStanding {
   readonly ready: boolean;

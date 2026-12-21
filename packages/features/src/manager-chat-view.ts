@@ -244,15 +244,15 @@ export const MANAGER_CHAT_REACTION_FACES = {
   { readonly emoji: string; readonly name: string; readonly press: string }
 >;
 
-export const CHAT_REACTION_REFUSED_WORDS = "Could not react to the message.";
+export const CHAT_REACTION_REFUSED_WORDS = "Couldn't react to the message.";
 
 export const CHAT_PIN_WORDS = {
   PIN: "Pin message",
   UNPIN: "Unpin message",
   PINNED: "Pinned",
   PINNED_BY: "Pinned by",
-  PIN_REFUSED: "Could not pin the message.",
-  UNPIN_REFUSED: "Could not unpin the message.",
+  PIN_REFUSED: "Couldn't pin the message.",
+  UNPIN_REFUSED: "Couldn't unpin the message.",
 } as const;
 
 export const CHAT_THREAD_DELETE_WORDS = {
@@ -261,7 +261,7 @@ export const CHAT_THREAD_DELETE_WORDS = {
   THREAD_TITLE: "Delete this thread?",
   MESSAGE_TITLE: "Delete this message?",
   RUNNING: "Deleting",
-  REFUSED: "Could not delete the thread.",
+  REFUSED: "Couldn't delete the thread.",
   AGENT_KEEPS: "The agent keeps what it already read, and is told it was deleted.",
 } as const;
 
@@ -336,7 +336,7 @@ export const CHAT_EDIT_WORDS = {
   EDITED: "(edited)",
   SAVE: "Save",
   CANCEL: "Cancel",
-  REFUSED: "Could not edit the message.",
+  REFUSED: "Couldn't edit the message.",
   HISTORY: "Edit history",
   HISTORY_SHOW: "Edited. Show earlier versions",
   HISTORY_FAILED: "Couldn't load the earlier versions.",

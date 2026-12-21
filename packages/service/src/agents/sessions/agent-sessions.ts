@@ -76,6 +76,7 @@ const SessionFailedSchema = EffectSchema.Struct({
   status: EffectSchema.Number,
   planRefusal: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(PLAN_REFUSAL))),
   planResetsAt: EffectSchema.optionalKey(EffectSchema.Number),
+  planCapped: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   keyRefusal: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(KEY_REFUSAL))),
   runtimeRefusal: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(RUNTIME_REFUSAL))),
 });

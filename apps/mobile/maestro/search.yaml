@@ -90,7 +90,7 @@ onFlowComplete:
 - eraseText
 - inputText: "grace"
 - assertVisible: "People"
-- assertVisible: "Grace Hopper"
+- assertVisible: "Charles Pan"
 - takeScreenshot: search-people
 - eraseText
 - inputText: "deploy"
@@ -166,7 +166,7 @@ onFlowComplete:
 - tapOn:
     text: "Ledger rounding"
     id: "task-row"
-- assertVisible: "Created by .*"
+- assertVisible: "Created"
 - takeScreenshot: search-opened
 - runFlow:
     when:
@@ -182,7 +182,7 @@ onFlowComplete:
           while:
             notVisible:
               text: "Fix ledger rounding"
-              leftOf: "Created by .*"
+              leftOf: "Created"
           commands:
             - swipe:
                 start: "41%, 45%"
@@ -191,7 +191,7 @@ onFlowComplete:
             - waitForAnimationToEnd
       - tapOn:
           text: "Fix ledger rounding"
-          leftOf: "Created by .*"
+          leftOf: "Created"
       - waitForAnimationToEnd
       - assertVisible: "Ledger rounding"
       - assertNotVisible:
@@ -200,13 +200,13 @@ onFlowComplete:
       - tapOn: "rounding"
       - eraseText
       - inputText: "grace"
-      - assertVisible: "Grace Hopper"
+      - assertVisible: "Charles Pan"
       - swipe:
           start: "41%, 45%"
           end: "41%, 20%"
           duration: 1200
       - waitForAnimationToEnd
-      - tapOn: "Grace Hopper"
+      - tapOn: "Charles Pan"
       - waitForAnimationToEnd
       - assertVisible: "People"
       - takeScreenshot: search-opened-person
@@ -289,7 +289,7 @@ onFlowComplete:
 - takeScreenshot: search-settings-found
 - tapOn: "Your machines"
 - extendedWaitUntil:
-    visible: "Ada's MacBook Pro"
+    visible: "Dean's MacBook Pro"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: search-settings-page

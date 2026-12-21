@@ -31,6 +31,7 @@ import { type MeasuredDockRoom, resolvedDockRoom } from "./glass-dock-model.js";
 import { HostedRoomInset } from "./hosted-views.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
+import { useStackSideInset } from "./stack-side-inset.js";
 import { BAR_RADIUS, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 
 const KEPT_ROOMS = new Map<unknown, number>();
@@ -69,8 +70,6 @@ const styles = StyleSheet.create({
   dock: { flex: 1 },
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
   column: { width: "100%" },
-  above: { marginBottom: ABOVE_GAP },
-  bar: { marginHorizontal: BAR_MARGIN },
 });
 
 function currentKeyboardHeight(): number {
@@ -182,6 +181,19 @@ function ScrolledHead({ children }: { readonly children: ReactNode }) {
   );
 }
 
+const FOOT_EDGES = {
+  SIDES: ["left", "right"],
+  BOTTOM_SIDES: ["bottom", "left", "right"],
+  BOTTOM: ["bottom"],
+  NONE: [],
+} as const;
+
+function footEdges(told: boolean, sidesInset: boolean) {
+  if (sidesInset) return told ? FOOT_EDGES.NONE : FOOT_EDGES.BOTTOM;
+
+  return told ? FOOT_EDGES.SIDES : FOOT_EDGES.BOTTOM_SIDES;
+}
+
 function DockedFoot({
   children,
   unsized,
@@ -192,6 +204,7 @@ function DockedFoot({
   const inset = useContext(DockInset);
   const measure = useContext(DockMeasure);
   const told = inset !== undefined;
+  const sidesInset = useStackSideInset();
 
   const onLayout =
     measure === undefined
@@ -204,7 +217,7 @@ function DockedFoot({
 
   return (
     <SafeAreaView
-      edges={told ? ["left", "right"] : ["bottom", "left", "right"]}
+      edges={footEdges(told, sidesInset)}
       style={told ? [styles.gap, { paddingBottom: SPACE_OFF_GRID.S2_5 + inset }] : styles.gap}
     >
       <View onLayout={onLayout}>{children}</View>
@@ -267,45 +280,38 @@ export function GlassBar({
     );
 
   const bar = (
-    <Host
-      matchContents={{ vertical: true }}
-      alignment="bottomLeading"
-      ignoreSafeArea="all"
-      style={[styles.content, styles.bar]}
-    >
-      <VStack alignment="leading" spacing={0} modifiers={[...motion]}>
-        {alone ? (
-          row
-        ) : (
-          <VStack alignment="leading" spacing={SPACE.S2} modifiers={[...modifiers, ...glass]}>
-            {head === undefined ? null : <BarHead>{head}</BarHead>}
-            {foot === undefined ? (
-              row
-            ) : (
-              <VStack alignment="leading" spacing={BAR_FOOT_GAP}>
-                {row}
-                {foot}
-              </VStack>
-            )}
-          </VStack>
-        )}
-      </VStack>
-    </Host>
+    <VStack alignment="leading" spacing={0} modifiers={[padding({ horizontal: BAR_MARGIN })]}>
+      {alone ? (
+        row
+      ) : (
+        <VStack alignment="leading" spacing={SPACE.S2} modifiers={[...modifiers, ...glass]}>
+          {head === undefined ? null : <BarHead>{head}</BarHead>}
+          {foot === undefined ? (
+            row
+          ) : (
+            <VStack alignment="leading" spacing={BAR_FOOT_GAP}>
+              {row}
+              {foot}
+            </VStack>
+          )}
+        </VStack>
+      )}
+    </VStack>
   );
 
   return (
-    <DockedFoot unsized={above === undefined ? 0 : ABOVE_GAP}>
-      {above === undefined ? null : (
-        <Host
-          matchContents={{ vertical: true }}
-          alignment="bottomLeading"
-          ignoreSafeArea="all"
-          style={[styles.content, styles.above]}
-        >
-          {above}
-        </Host>
-      )}
-      {bar}
+    <DockedFoot unsized={0}>
+      <Host
+        matchContents={{ vertical: true }}
+        alignment="bottomLeading"
+        ignoreSafeArea="all"
+        style={styles.content}
+      >
+        <VStack alignment="leading" spacing={ABOVE_GAP} modifiers={[...motion]}>
+          {above ?? null}
+          {bar}
+        </VStack>
+      </Host>
     </DockedFoot>
   );
 }

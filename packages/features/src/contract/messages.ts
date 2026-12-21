@@ -28,6 +28,8 @@ import {
   managerChatPinRequestSchema,
   managerChatReactAnswerSchema,
   managerChatReactRequestSchema,
+  managerChatSuggestAnswerSchema,
+  managerChatSuggestRequestSchema,
   managerChatThreadDeleteAnswerSchema,
   managerChatThreadDeleteRequestSchema,
   managerChatVersionsAnswerSchema,
@@ -37,6 +39,7 @@ import {
   managerChatReadingQuerySchema,
 } from "../manager-chat-reading-wire.js";
 import { messagePreviewAnswerSchema } from "../message-preview-wire.js";
+import { sentTurnAnswerSchema } from "../sent-turn-wire.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactBodyInput, refuses } from "./base.js";
 
@@ -180,6 +183,17 @@ export const messagesContract = {
     )
     .input(exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatPinRequestSchema))
     .output(EffectSchema.flip(managerChatPinAnswerSchema)),
+  chatSuggest: pinProcedure
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: "/api/agents/{id}/chat-messages/{message}/suggestion",
+        successStatus: ACCEPTED,
+        inputStructure: "detailed",
+      }),
+    )
+    .input(exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatSuggestRequestSchema))
+    .output(EffectSchema.flip(managerChatSuggestAnswerSchema)),
   chatEdit: messageProcedure
     .meta(bodyCap(EDIT_BODY_BYTES))
     .meta(
@@ -200,6 +214,15 @@ export const messagesContract = {
     )
     .input(EffectSchema.Struct(byChatMessage))
     .output(EffectSchema.flip(managerChatVersionsAnswerSchema)),
+  chatSent: readProcedure
+    .meta(
+      openapi({
+        method: HTTP_METHOD.GET,
+        path: "/api/agents/{id}/chat-messages/{message}/sent",
+      }),
+    )
+    .input(EffectSchema.Struct(byChatMessage))
+    .output(EffectSchema.flip(sentTurnAnswerSchema)),
   chatThreadDelete: messageProcedure
     .meta(
       openapi({

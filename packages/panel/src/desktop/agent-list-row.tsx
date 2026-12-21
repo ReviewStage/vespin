@@ -46,7 +46,7 @@ import {
   useDropTarget,
   WorkingCount,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { REPLAY_UNMASKED, ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
@@ -150,6 +150,7 @@ export function AgentListRow({
   depth,
   nest,
   fold,
+  work,
   started,
   look = AGENT_ROW_LOOK.LIST,
   shortcut,
@@ -173,6 +174,7 @@ export function AgentListRow({
   depth?: number | undefined;
   nest?: ListRowNest | undefined;
   fold?: ListRowFold | undefined;
+  work?: readonly MenuEntry[] | undefined;
   started?: StartedAgentsStanding | undefined;
   look?: AgentRowLook | undefined;
   shortcut?: ListRowShortcut | undefined;
@@ -351,6 +353,7 @@ export function AgentListRow({
               subject: menuSubject,
               pin: pinEntries(agent, pinned, onPin, menuSubject),
               section: sectionEntry(agent, pinned, { dialogs: sections, name }),
+              work,
             }),
             rowPlace,
           ),
@@ -382,7 +385,7 @@ export function AgentListRow({
           metaPresses
           meta={
             editing ? null : (
-              <span className={SIDEBAR_ROW_TIME}>
+              <span className={SIDEBAR_ROW_TIME} {...REPLAY_UNMASKED}>
                 {waiting}
                 {working}
                 {pullRequestChip}
@@ -419,6 +422,7 @@ export function AgentListRow({
           place={place}
           depth={depth}
           nest={nest}
+          lineage
           fold={fold}
           drop={drop}
         />
@@ -440,9 +444,17 @@ export function AgentListRow({
         name={name}
         cells={AGENT_ROW_CELLS}
         content={{
-          [TASK_ROW_CELL.STATUS]: <TaskRowGlyph>{glyph}</TaskRowGlyph>,
-          [TASK_ROW_CELL.WAITING]: waiting,
-          [TASK_ROW_CELL.SUB_TASKS]: working,
+          [TASK_ROW_CELL.STATUS]: (
+            <ReplayUnmask>
+              <TaskRowGlyph>{glyph}</TaskRowGlyph>
+            </ReplayUnmask>
+          ),
+          [TASK_ROW_CELL.WAITING]:
+            waits + asked === 0 ? null : <ReplayUnmask>{waiting}</ReplayUnmask>,
+          [TASK_ROW_CELL.SUB_TASKS]:
+            started === undefined || started.working === 0 ? null : (
+              <ReplayUnmask>{working}</ReplayUnmask>
+            ),
           [TASK_ROW_CELL.PULL_REQUESTS]: pullRequestChip,
           [TASK_ROW_CELL.AGENTS]: (
             <>
@@ -453,7 +465,11 @@ export function AgentListRow({
               </ReplayMask>
             </>
           ),
-          [TASK_ROW_CELL.UPDATED]: <Time at={at} hint={false} />,
+          [TASK_ROW_CELL.UPDATED]: (
+            <ReplayUnmask>
+              <Time at={at} hint={false} />
+            </ReplayUnmask>
+          ),
         }}
         editor={editor}
         note={note}

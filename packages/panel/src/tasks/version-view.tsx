@@ -385,7 +385,10 @@ export function VersionView({
               onChange={setView}
             />
           ) : null}
-          <Tooltip label={viewing.current ? VERSION_HISTORY_WORDS.ALREADY_CURRENT : undefined}>
+          <Tooltip
+            label={viewing.current ? VERSION_HISTORY_WORDS.ALREADY_CURRENT : undefined}
+            fixedCopy
+          >
             <Button
               variant={BUTTON_VARIANT.PRIMARY}
               disabled={viewing.current}

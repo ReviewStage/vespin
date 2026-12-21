@@ -49,6 +49,7 @@ import {
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
+  subscriptionStopAtRequestSchema,
 } from "../provider-key-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
@@ -140,6 +141,12 @@ export const accountContract = {
       openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.ACCOUNT_SUBSCRIPTION_LABEL }),
     )
     .input(exactInput(subscriptionLabelRequestSchema))
+    .output(EffectSchema.flip(providerKeysAnswerSchema)),
+  setSubscriptionStopAt: declaredProcedure
+    .meta(
+      openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.ACCOUNT_SUBSCRIPTION_STOP_AT }),
+    )
+    .input(exactInput(subscriptionStopAtRequestSchema))
     .output(EffectSchema.flip(providerKeysAnswerSchema)),
   reorderSubscriptions: declaredProcedure
     .meta(bodyCap(SUBSCRIPTION_ORDER_BODY_BYTES))

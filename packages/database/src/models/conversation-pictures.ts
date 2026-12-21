@@ -637,37 +637,51 @@ export function readWorkspaceShownPicture(
   );
 }
 
-export interface ShownConversationPicture extends ShownAgentPicture {
+export interface ShownWorkspacePicture extends ShownAgentPicture {
+  readonly shownBy: { readonly id: string; readonly taskId: string | null };
   readonly messageId: string | undefined;
 }
 
-function showingMessageId(conversationId: string, pictureId: string) {
+function showingMessageId(pictureId: string) {
   const part = showMediaPart(pictureId);
 
   return sql<string | null>`(
     select ${messages.id}::text from ${messages}
-    where ${messages.conversationId} = ${conversationId}::uuid
+    where ${messages.conversationId} = ${attachment.conversationId}
       and ${messages.parts} @> ${part}::jsonb
     order by ${messages.seq} desc
     limit 1
   )`.as("message_id");
 }
 
-const findShownConversationPicture = SqlSchema.findOneOption({
-  Request: Schema.Struct({ conversationId: Schema.String, pictureId: Schema.String }),
+const findShownWorkspacePicture = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.String,
+    pictureId: Schema.String,
+  }),
   Result: Schema.Struct({
     ...ShownAgentPictureSchema.fields,
+    agentId: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
     messageId: Schema.NullOr(Schema.String),
   }),
-  execute: ({ conversationId, pictureId }) =>
+  execute: ({ userId, organizationId, pictureId }) =>
     Database.use((db) =>
       db
-        .select({ ...copiedColumns, messageId: showingMessageId(conversationId, pictureId) })
+        .select({
+          ...copiedColumns,
+          agentId: agentTable.id,
+          taskId: agentTable.taskId,
+          messageId: showingMessageId(pictureId),
+        })
         .from(attachment)
+        .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
         .where(
           and(
             eq(attachment.id, pictureId),
-            eq(attachment.conversationId, conversationId),
+            eq(agentTable.organizationId, organizationId),
+            agentVisibleTo(userId),
             shownByShowMedia(pictureId),
           ),
         ),
@@ -686,13 +700,17 @@ const findOwnConversationPicture = SqlSchema.findOneOption({
     ),
 });
 
-export function readShownConversationPicture(
-  conversationId: string,
+export function readShownWorkspacePicture(
+  reader: { readonly userId: string; readonly organizationId: string },
   pictureId: string,
-): TaskStoreEffect<Option.Option<ShownConversationPicture>> {
+): TaskStoreEffect<Option.Option<ShownWorkspacePicture>> {
   return Effect.map(
-    findShownConversationPicture({ conversationId, pictureId }),
-    Option.map((row) => ({ ...shownPictureOf(row), messageId: row.messageId ?? undefined })),
+    findShownWorkspacePicture({ ...reader, pictureId }),
+    Option.map((row) => ({
+      ...shownPictureOf(row),
+      shownBy: { id: row.agentId, taskId: row.taskId },
+      messageId: row.messageId ?? undefined,
+    })),
   );
 }
 

@@ -14,12 +14,14 @@ import { type AskedRows, askedRows } from "@repo/host/task-list-row-readers";
 import {
   type AgentWindow,
   agentWindowWhere,
+  newestTaskFirst,
   parentOfTask,
   TASK_WINDOW,
   type TaskWindow,
   taskOfAgent,
   taskOfPullRequest,
   taskWindowWhere,
+  workspaceOfTask,
 } from "@repo/host/task-list-windows";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import {
@@ -39,10 +41,6 @@ function byCodeUnit(one: string, other: string): number {
   if (one === other) return 0;
 
   return one < other ? -1 : 1;
-}
-
-function newestTaskFirst(one: TaskSummary, other: TaskSummary): number {
-  return other.createdAt - one.createdAt || byCodeUnit(other.id, one.id);
 }
 
 function oldestAgentFirst(one: ListedAgent, other: ListedAgent): number {
@@ -135,6 +133,13 @@ export function useTaskChildrenOf(parentIds: readonly string[]): readonly TaskSu
   const { tasks } = useTaskListCollections();
 
   return windowRows(useTaskListGroupsRead(tasks, parentOfTask, parentIds, newestTaskFirst));
+}
+
+export function useWorkspaceTasks(workspaceId: string | undefined): readonly TaskSummary[] {
+  const { tasks } = useTaskListCollections();
+  const asked = workspaceId === undefined ? NO_IDS : [workspaceId];
+
+  return windowRows(useTaskListGroupsRead(tasks, workspaceOfTask, asked, newestTaskFirst));
 }
 
 export function useAgentsOnTasksRead(

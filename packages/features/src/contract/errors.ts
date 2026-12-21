@@ -24,6 +24,7 @@ const upstreamErrorDataSchema = EffectSchema.Struct({
 
 const planLimitReachedDataSchema = EffectSchema.Struct({
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
+  capped: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 const credentialMissingDataSchema = EffectSchema.Struct({

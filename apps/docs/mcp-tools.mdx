@@ -5,13 +5,13 @@ description: "Every tool Vespin MCP offers, with its inputs"
 
 Vespin MCP offers these tools to any agent you connect. Each tool acts as you, with your permissions, so it allows and refuses exactly what the app does. To connect an agent, see [MCP](/vespin-mcp).
 
-Each tool returns JSON text. Reading an agent also returns the pictures it showed, as images after the text. A refusal comes back marked as an error, with `status: "rejected"` and the reason. A tool that lists, creates, or changes something in a workspace takes the workspace's slug as `workspace`, from `list_workspaces`, even if you belong to only one. A call that names a task, agent, or automation by its id can leave `workspace` out, since the id settles it. A task named by its key, such as ACME-42, still needs it.
+Each tool returns JSON text. Reading an agent also returns the pictures it showed, as images after the text. A refusal comes back marked as an error, with `status: "rejected"` and the reason. A tool that lists, creates, or changes something in a workspace takes the workspace's slug as `workspace`, from `list_workspaces`, even if you belong to only one. A call that names a task by its id or its key, such as ACME-42, or an agent or automation by its id, can leave `workspace` out. `list_tasks`, `list_agents`, and `read_inbox` with `workspace` left out list every workspace you belong to, grouped by workspace.
 
 ## Workspaces and members
 
 ### list_workspaces
 
-Your workspaces: each one's id, slug, name, and your role. Call it first.
+Your workspaces: each one's id, slug, name, key prefix, your role, and your Chief of Staff's agent id as `chiefOfStaffId`, with `personal: true` on your own personal workspace, and you by id, name, mention link, and time zone. Call it first.
 
 No inputs.
 
@@ -108,7 +108,7 @@ Removes a member. An owner removes admins and members; an admin removes members.
 
 ### list_tasks
 
-The workspace's tasks, newest first, 50 a page, each with the Manager it is under, and your sidebar sections.
+The workspace's tasks, newest first, 50 a page, with how many match in all, each with the Manager it is under, and your sidebar sections. Leave `workspace` out to list every workspace's, 20 a group. Pass a list to `status` for several at once, such as the open ones; `nameContains` matches whole words and their plurals.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -261,7 +261,7 @@ Reads a page an agent showed on a task: its title, version, and HTML.
 
 ### list_agents
 
-Coding agents and Managers, newest first, 50 a page, with each one's status, model, branch, and task, and a Manager's `owns`, the first line of its instructions. Search it before you make a Manager, a task, or an agent; see `create_manager`.
+Coding agents and Managers, newest first, 50 a page, with each one's status, model, branch, and task, and a Manager's `owns`, the first line of its instructions. A status of `completed` means idle between turns. Pass `status` for the agents at work now or idle. Leave `workspace` out to list every workspace's, 20 a group. Search it before you make a Manager, a task, or an agent; see `create_manager`.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -303,7 +303,7 @@ An agent's whole transcript, a page at a time, one worker's transcript, or one c
 
 ### wait_for_agent
 
-Waits on an agent or Manager instead of polling read_agent. It holds up to 50 seconds and answers as soon as the agent's turn ends (`ended`, whether it completed, failed, or was stopped) or it opens a new ask (`asked`), else `still_working`. Each answer gives the agent's status, its latest line, its open asks, and a cursor; call again with the cursor to keep waiting. Where a Manager's turn wrote in its chat, the answer also gives that turn's newest message as `reply`, in full up to 16,000 characters, with its id and its `threadRoot` where it's in a thread, so you can answer in that thread with message_agent without reading the chat. Answer an ask with answer_ask, except a setup card, marked `answerInApp`, which you settle in the app. Pass the `waitCursor` that start_agent answered, or that message_agent answered where its delivery is `sent`, so the wait never answers a turn that ended before your message. A message that's held (delivery `queued`) or queued behind the agent's turn comes back without one. The agent isn't told.
+Waits on an agent or Manager instead of polling read_agent. It holds up to 50 seconds and answers as soon as the agent's turn ends (`ended`, whether it completed, failed, or was stopped) or it opens a new ask (`asked`), else `still_working`. Each answer gives the agent's status, its latest line, its open asks, and a cursor; call again with the cursor to keep waiting. Where a Manager's turn wrote in its chat, the answer also gives that turn's newest message as `reply`, in full up to 16,000 characters, with its id and its `threadRoot` where it's in a thread, so you can answer in that thread with message_agent without reading the chat. Answer an ask with answer_ask, except a setup card, marked `answerInApp`, which you settle in the app. Pass the `waitCursor` that start_agent answered, that message_agent answered where its delivery is `sent` or `handed-on`, or that change_agent_queue answered where it handed a message on, so the wait never answers a turn that ended before your message. A message left in the queue (delivery `queued`) comes back without one. The agent isn't told.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -342,7 +342,7 @@ Starts an agent on a task, on the task's description itself or on a prompt given
 | `note` | string | Everything else the agent should hear as it starts (what to start with, what to watch out for, what to leave alone), handed to it after the description or the prompt in the same first message; leave it out where there is nothing beyond the description. (1 to 64000 characters) |
 | `title` | string | The agent's title from the start, how the developer sees it named: 2–4 plain words saying what it works on, such as "Mail unread dots", never only its role, and never a commit-style line, a pull request title, or a ticket key; leave it out to have it named from what it is told. (1 to 80 characters) |
 | `branch` | string | The branch of the task's repository to clone the agent's checkout at and cut its own branch from, such as the repository's default branch or the head branch of a pull request it builds on; it must already be on GitHub. Required on a task with a repository, except with from; leave it out for a task with no repository or a start from another agent. (1 to 255 characters) |
-| `model` | string | The model to run on, by its catalog id (such as anthropic/claude-opus-5.5), as list_models lists it. Leave it and effort out to run on the member's default model and effort, or with from on the model of the agent it starts from. (1 to 200 characters) |
+| `model` | string | The model to run on, by its catalog id (such as anthropic/claude-opus-5.6), as list_models lists it. Leave it and effort out to run on the member's default model and effort, or with from on the model of the agent it starts from. (1 to 200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it (such as high); given with the model or not at all. (1 to 200 characters) |
 | `permissionMode` | string, required | How the agent's tool calls are answered: full_access runs every one unasked, ask asks a member before a file edit or a shell command, and auto leaves each to the harness's own review, which asks where it cannot decide. A Cursor model takes auto or full_access, and another mode on it is refused. Every start names it, one with from included. (full_access, ask, or auto) |
 | `runsOn` | object | Where the agent runs: &#123;"machine":"vercel"&#125; for the cloud, &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the member's own devices (a Mac or a host) by its name, or a teammate's Mac by its name or its owner's, as "Ada's MacBook Pro", or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; it must be online, and a name matching none of those devices, or several, is refused with them listed. An agent started on a teammate's Mac is theirs. list_machines lists each place with the runsOn to pass. Every start names it but one with from, which runs where the agent it starts from runs unless it names another place, which moves it there. |
@@ -366,7 +366,7 @@ Before you make a Manager, a task, or an agent, look for one that already fits: 
 
 ### message_agent
 
-Sends an agent a message as you, or queues it behind the agent's turn. One whose delivery is `sent` answers a `waitCursor` to pass to `wait_for_agent`.
+Sends an agent a message as you, or queues it behind a coding agent's turn. A Manager takes no queue: with `queue` true it posts to its chat at once and answers a `note` saying so. One whose delivery is `sent`, or a queued one handed straight to an idle agent (`handed-on`), answers a `waitCursor` to pass to `wait_for_agent`.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -377,7 +377,7 @@ Sends an agent a message as you, or queues it behind the agent's turn. One whose
 
 ### change_agent_queue
 
-Resumes, holds, edits, deletes, reorders, or steers the messages queued for an agent. On an idle agent, every change except a delete sends the next message at once.
+Resumes, holds, edits, deletes, reorders, or steers the messages queued for an agent. On an idle agent, every change except a delete sends the next message at once. A change that sends a message, a steer included, answers a `waitCursor` to pass to `wait_for_agent`.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -394,7 +394,7 @@ Stops the agent's turn. Its work so far stands. Every stop also cancels a wakeup
 
 ### update_agent
 
-Changes an agent's title, model, effort, context window, pin, or MCP servers, or a Manager's face or instructions.
+Changes an agent's title, model, effort, context window, pin, or MCP servers, or a Manager's face or instructions; or archives it or brings it back.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -531,7 +531,7 @@ Sets the model, effort, and context window your agents start on.
 
 ### read_inbox
 
-Your open threads, one line each: asks waiting on you first, then other open threads, 50 a page. Filter to what waits on you, add the latest 20 settled, or read one thread in full by its id.
+Your open threads, one line each: asks waiting on you first, then other open threads, 50 a page, in one workspace or across all of yours. Filter to what waits on you, add the latest 20 settled, or read one thread in full by its id.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -724,7 +724,7 @@ The comment threads on a task's description, or on one of its pages or media att
 
 ### comment_on_description
 
-Starts a comment thread on words of a task's description, as you. Every agent of the task the comment mentions joins the thread and is sent it.
+Starts a comment thread on words of a task's description, as you. An empty description takes no comment; use `edit_description` instead. Every agent of the task the comment mentions joins the thread and is sent it.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -777,7 +777,7 @@ Adds or removes a repository on your own GitHub token.
 
 ### read_repository_file
 
-Reads a file of a repository on GitHub.
+Reads a file of a repository on GitHub, named directly or by a task. Never reads an agent's sandbox.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -790,7 +790,7 @@ Reads a file of a repository on GitHub.
 
 ### list_repository_folder
 
-Lists a folder of a repository on GitHub.
+Lists a folder of a repository on GitHub, named directly or by a task.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -966,7 +966,7 @@ Creates an automation on a schedule, or a GitHub, Sentry, or Slack event, or cha
 | `enabled` | boolean | With automationId: false pauses it, true resumes it; missed firings are not run late. |
 | `name` | string | (1 to 80 characters) |
 | `prompt` | string | Each run's first message; make it stand alone, since no one watches a run. (1 to 12000 characters) |
-| `trigger` | object | cron: five fields in an IANA timezone, at most every fifteen minutes; at: once, on that zone's clock, then paused. GitHub: senders (people, app-agents for our agents, other-bots) and drafts, forks, and prereleases are required on the events they apply to, and a refusal names any missing; moments left out is every moment. Sentry: prefer alert-triggered, from an alert rule whose action is "Send a notification via Vespin"; issue-created ignores environment. Each filter matches any of its values, and all filters given must. Slack: message-posted fires on each new top-level message in a channel the workspace's Slack bot is in, channel by name or id. Webhooks are made only on the automations page. |
+| `trigger` | object | cron: five fields in an IANA timezone, as often as every minute; at: once, on that zone's clock, then paused. GitHub: senders (people, app-agents for our agents, other-bots) and drafts, forks, and prereleases are required on the events they apply to, and a refusal names any missing; moments left out is every moment. Sentry: prefer alert-triggered, from an alert rule whose action is "Send a notification via Vespin"; issue-created ignores environment. Each filter matches any of its values, and all filters given must. Slack: message-posted fires on each new top-level message in a channel the workspace's Slack bot is in, channel by name or id. Webhooks are made only on the automations page. |
 | `repositories` | array of string | owner/name, reached by the workspace's GitHub installation; runs start in the first. [] for none, which a GitHub trigger cannot take. (up to 10 items) |
 | `model` | string | Catalog id from list_models, given with effort. (1 to 200 characters) |
 | `effort` | string | (1 to 200 characters) |
