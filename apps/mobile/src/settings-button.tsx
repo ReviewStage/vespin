@@ -107,8 +107,21 @@ export function TitledBarLead({
 }) {
   const lead = useBarLead(switcher);
   const rail = useSideRail();
+  const text = useColors().TEXT;
 
-  const options = useMemo(() => ({ title, headerTitle: rail ? title : "" }), [title, rail]);
+  const options = useMemo(
+    () =>
+      rail
+        ? {
+            title,
+            headerTitle: title,
+            headerLargeTitleEnabled: true,
+            headerLargeTitleStyle: { color: text },
+            headerLargeTitleShadowVisible: false,
+          }
+        : { title, headerTitle: "" },
+    [title, rail, text],
+  );
 
   const leading = useMemo(
     () => [
