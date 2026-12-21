@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  type VoiceCallPeer,
   type VoiceCallPeerEvents,
   type VoiceCallState,
   voiceCallSession,
@@ -105,4 +106,40 @@ test("a wake after the session started asks for the sharing state again, and one
   live.hear("session.resumed");
 
   expect(live.resumed()).toBe(1);
+});
+
+test("a call started while another is still connecting shares on its own connection, whichever connects last", async () => {
+  const connects: ((screen: string) => void)[] = [];
+
+  const peerOf = (screen: string): VoiceCallPeer<string> => ({
+    offer: async () => "offer",
+    answer: async () => undefined,
+    channelOpen: () => false,
+    send: () => undefined,
+    closeChannel: () => undefined,
+    silenceMicrophone: () => undefined,
+    silenceSpeaker: () => undefined,
+    screen,
+    release: () => undefined,
+  });
+
+  const session = voiceCallSession<string>({
+    connect: () =>
+      new Promise((resolve) => {
+        connects.push((screen) => resolve({ peer: peerOf(screen) }));
+      }),
+    open: async () => ({ callId: CALL_ID, sdp: "answer", video: true }),
+    now: () => 1_000,
+    onChange: () => undefined,
+    onFailure: () => undefined,
+  });
+
+  session.start(AGENT);
+  session.start({ agentId: "agent-2", taskId: "task-2" });
+  connects[1]?.("second call");
+  await Promise.resolve();
+  connects[0]?.("first call");
+  await Promise.resolve();
+
+  expect(session.screen()).toBe("second call");
 });
