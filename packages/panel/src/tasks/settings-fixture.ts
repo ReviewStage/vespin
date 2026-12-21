@@ -1703,6 +1703,30 @@ const STAGED_KEYS: AppProviderKeys = {
           forAgents: true,
           id: "subscription-claude",
           position: 0,
+          stopAtPercent: 80,
+          usageWindows: [
+            { usedPercent: 38, windowMins: 5 * 60, resetsAt: NOW + 2 * HOUR + 14 * MINUTE },
+            { usedPercent: 61, windowMins: 7 * 24 * 60, resetsAt: NOW + 3 * DAY + 5 * HOUR },
+          ],
+          usageHeardAt: NOW - 4 * MINUTE,
+        },
+        {
+          provider: MODEL_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+          hint: "…8a52",
+          label: "Team",
+          addedAt: NOW - 9 * DAY,
+          status: PROVIDER_KEY_STATUS.VERIFIED,
+          statusAt: NOW - HOUR,
+          forAgents: true,
+          id: "subscription-claude-team",
+          position: 1,
+          stopAtPercent: 80,
+          usageWindows: [
+            { usedPercent: 86, windowMins: 5 * 60, resetsAt: NOW + 1 * HOUR + 20 * MINUTE },
+            { usedPercent: 52, windowMins: 7 * 24 * 60, resetsAt: NOW + 4 * DAY + 2 * HOUR },
+          ],
+          usageHeardAt: NOW - 4 * MINUTE,
         },
         {
           provider: MODEL_PROVIDER.OPENAI,
@@ -1720,6 +1744,40 @@ const STAGED_KEYS: AppProviderKeys = {
     },
   },
 };
+
+let stagedKeys: AppProviderKeys | undefined;
+
+function keysStaged(): AppProviderKeys {
+  if (stagedKeys !== undefined) return stagedKeys;
+  const shift = Date.now() - NOW;
+  const held = STAGED_KEYS[ACCOUNT_ID]?.rows;
+
+  stagedKeys = {
+    [ACCOUNT_ID]: {
+      rows: {
+        keys: held?.keys ?? [],
+        subscriptions: (held?.subscriptions ?? []).map((plan) => ({
+          ...plan,
+          ...(plan.usageHeardAt === undefined
+            ? undefined
+            : { usageHeardAt: plan.usageHeardAt + shift }),
+          ...(plan.usageWindows === undefined
+            ? undefined
+            : {
+                usageWindows: plan.usageWindows.map((window) => ({
+                  ...window,
+                  ...(window.resetsAt === undefined
+                    ? undefined
+                    : { resetsAt: window.resetsAt + shift }),
+                })),
+              }),
+        })),
+      },
+    },
+  };
+
+  return stagedKeys;
+}
 
 const STAGED_MODELS: AppModels = { [ACCOUNT_ID]: { rows: { models: MODELS } } };
 
@@ -2040,7 +2098,7 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
     [LIVE_READ.MEMORIES]: memoriesStaged(),
     [LIVE_READ.MODELS]: STAGED_MODELS,
     [LIVE_READ.WORKSPACE_INTEGRATIONS]: STAGED_WORKSPACE_INTEGRATIONS,
-    [LIVE_READ.PROVIDER_KEYS]: STAGED_KEYS,
+    [LIVE_READ.PROVIDER_KEYS]: keysStaged(),
     [LIVE_READ.GITHUB_TOKEN]: STAGED_GITHUB_TOKEN,
     [LIVE_READ.ALLOWED_COMMANDS]: stagedAllowedCommands,
     [LIVE_READ.TOKEN_REPOSITORIES]: STAGED_TOKEN_REPOSITORIES,
