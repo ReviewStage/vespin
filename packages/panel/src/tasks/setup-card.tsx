@@ -20,6 +20,7 @@ import {
   type IntegrationProvider,
   integrationProviderFromWire,
 } from "@repo/features/integration-wire";
+import type { ManagerFace } from "@repo/features/manager-face";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import {
   SETUP_ACT,
@@ -32,10 +33,12 @@ import {
   type SetupCardView,
   type SetupNamed,
   type SetupPress,
+  setupManagerFace,
+  setupManagerId,
   setupPressedCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
-import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
+import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import {
@@ -95,6 +98,7 @@ import {
 } from "./skill-install-card.js";
 import { SkillRef } from "./skill-ref.js";
 import { useMentionDoors } from "./task-mentions.js";
+import { useAgentFace } from "./use-known-names.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
 const SETUP_WORDS = { valueLabel: settingValueLabel } as const;
@@ -197,7 +201,11 @@ function useGear(asked: SetupDestined): (() => void) | undefined {
   return page === undefined ? undefined : () => openSettings({ page });
 }
 
-function leadingOf(card: SetupCardView, destination: SetupDestination | undefined): ReactNode {
+function leadingOf(
+  card: SetupCardView,
+  destination: SetupDestination | undefined,
+  managerFace: ManagerFace | undefined,
+): ReactNode {
   if (card.provider !== undefined) return <ProviderMark provider={card.provider} />;
 
   if (card.standing === SETUP_STANDING.CANT) return <GLYPH.FAILED />;
@@ -208,8 +216,7 @@ function leadingOf(card: SetupCardView, destination: SetupDestination | undefine
     return <EntityGlyph kind={ENTITY_KIND.AUTOMATION} />;
 
   if (card.key === PROPOSAL_SETUP_KEY.MANAGER) {
-    const face =
-      card.proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER ? card.proposal.request.face : undefined;
+    const face = setupManagerFace(card, managerFace);
 
     return face === undefined ? (
       <GLYPH.MANAGER />
@@ -381,9 +388,11 @@ function SetupCardDrawn({
   doors,
   install: asked,
   workspaceId,
+  managerFace,
 }: {
   card: SetupCardView;
   destination?: SetupDestination | undefined;
+  managerFace?: ManagerFace | undefined;
   doors: SetupDoors;
   install?: SkillInstallCard | undefined;
   workspaceId?: string | undefined;
@@ -396,7 +405,7 @@ function SetupCardDrawn({
     <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
       <SetupCard
         label={SETUP_CARD_WORDS.LABEL}
-        leading={leadingOf(card, destination)}
+        leading={leadingOf(card, destination, managerFace)}
         title={
           install !== undefined ? (
             <InstallTitle lead={install.lead} install={install} />
@@ -518,6 +527,7 @@ export function SetupAskCard({
         });
 
   const connecting = useConnect(statuses, card?.provider);
+  const managerFace = useAgentFace(found === undefined ? undefined : setupManagerId(found.ask));
 
   if (card === undefined) return null;
 
@@ -571,6 +581,7 @@ export function SetupAskCard({
     <SetupCardDrawn
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
       destination={found?.ask.destination}
+      managerFace={managerFace}
       workspaceId={workspaceId}
       install={
         found === undefined
