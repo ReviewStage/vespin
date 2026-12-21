@@ -141,6 +141,21 @@ describe("replay screens", () => {
 
     expect(device.screensSent).toEqual(["/tasks", "/tasks/[id]"]);
   });
+
+  it("names no screen once a sign-out is asked for, before it runs", async () => {
+    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
+    const { follow, showScreen } = replayFollower(client, () => {});
+
+    load();
+    await follow("account-1");
+    const shown = showScreen("/tasks/[id]");
+    const signedIn = follow("account-2");
+    void follow(undefined);
+    await shown;
+    await signedIn;
+
+    expect(device.screensSent).toEqual([]);
+  });
 });
 
 describe("screenNameOf", () => {
