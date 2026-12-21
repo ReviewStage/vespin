@@ -28,49 +28,35 @@ index 0000000000..c5f59bd5e3
 +await browser.close();
 diff --git a/apps/web/shot-isolate.mjs b/apps/web/shot-isolate.mjs
 new file mode 100644
-index 0000000000..348f37a06f
+index 0000000000..8179f929c3
 --- /dev/null
 +++ b/apps/web/shot-isolate.mjs
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,28 @@
 +import { chromium } from "playwright";
-+const [, , out, scale = "1"] = process.argv;
++const [, , out, scale = "5", w = "1100", h = "1400"] = process.argv;
 +const browser = await chromium.launch();
-+const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: Number(scale), colorScheme: "dark" });
++const page = await browser.newPage({ viewport: { width: +w, height: +h }, deviceScaleFactor: +scale, colorScheme: "dark" });
 +page.on("pageerror", (e) => console.error("pageerror", e.message.slice(0, 300)));
 +await page.goto("http://localhost:5199/app?fixture=settings-agents", { waitUntil: "commit", timeout: 180000 });
-+await page.getByRole("button", { name: "Claude plan actions" }).waitFor({ timeout: 180000 });
-+await page.waitForTimeout(3000);
-+await page.getByRole("button", { name: "Claude plan actions" }).click();
-+await page.getByRole("menuitem", { name: "Usage cap…" }).click();
-+await page.waitForTimeout(3000);
++await page.getByText("Team", { exact: true }).first().waitFor({ timeout: 180000 });
++await page.waitForTimeout(4000);
 +await page.mouse.move(5, 5);
-+await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); });
 +const info = await page.evaluate(() => {
-+  const d = [...document.querySelectorAll("[data-slot=dialog-content]")].find((e) => e.textContent.includes("Cap this plan"));
++  const t = [...document.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent === "Team");
++  let d = t;
++  while (d && !(d.textContent.includes("Claude plan 1") && d.textContent.includes("Add"))) d = d.parentElement;
++  d.scrollIntoView({ block: "center" });
 +  const keep = new Set();
 +  for (let e = d; e; e = e.parentElement) keep.add(e);
-+  const hidden = [];
-+  for (const e of keep) for (const c of e.parentElement?.children ?? []) if (!keep.has(c)) { c.style.visibility = "hidden"; hidden.push(c.tagName + "." + c.className.toString().slice(0, 40)); }
-+  for (let e = d.parentElement; e; e = e.parentElement) { e.style.background = "transparent"; e.style.backdropFilter = "none"; }
-+  d.style.boxShadow = "none";
++  for (const e of keep) for (const c of e.parentElement?.children ?? []) if (!keep.has(c)) c.style.visibility = "hidden";
++  for (let e = d.parentElement; e; e = e.parentElement) { e.style.background = "transparent"; e.style.borderColor = "transparent"; e.style.boxShadow = "none"; }
 +  document.documentElement.style.background = "var(--ui-color-ground)";
++  document.activeElement?.blur();
 +  const r = d.getBoundingClientRect();
-+  return { box: { x: r.left, y: r.top, width: r.width, height: r.height }, hidden, bg: getComputedStyle(document.documentElement).backgroundColor };
++  return { box: { x: r.left, y: r.top, width: r.width, height: r.height }, tag: d.tagName, cls: d.className.toString().slice(0, 80), bg: getComputedStyle(document.documentElement).backgroundColor };
 +});
 +console.log(JSON.stringify(info));
-+await page.waitForTimeout(500);
++await page.waitForTimeout(800);
 +const pad = 12, b = info.box;
 +await page.screenshot({ path: out, clip: { x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad } });
 +await browser.close();
-diff --git a/packages/panel/src/tasks/settings-fixture.ts b/packages/panel/src/tasks/settings-fixture.ts
-index bbf61a7c80..718fb43b96 100644
---- a/packages/panel/src/tasks/settings-fixture.ts
-+++ b/packages/panel/src/tasks/settings-fixture.ts
-@@ -1703,6 +1703,7 @@ const STAGED_KEYS: AppProviderKeys = {
-           forAgents: true,
-           id: "subscription-claude",
-           position: 0,
-+          stopAtPercent: 80,
-         },
-         {
-           provider: MODEL_PROVIDER.OPENAI,

@@ -16,7 +16,7 @@ the soonest reset and say so.
 [#15674](https://github.com/ReviewStage/vespin/pull/15674)
 [#15659](https://github.com/ReviewStage/vespin/pull/15659)
 
-![The Usage cap dialog for a Claude plan: Cap this plan switched on, saying agents move on to your next plan once its 5-hour or weekly usage reaches this, and Stop at set to 80%, above Cancel and Save](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.67.0/usage-caps-for-claude-plans.png)
+![A Claude provider card with two plans capped at 80%: Claude plan 1's 5-hour and weekly meters at 38% and 61%, each with a tick at the 80% cap, and Team stopped at 80% until 7:29 PM, its 5-hour meter at 86% in orange past the tick](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.67.0/usage-caps-for-claude-plans.3cfc434d7035.png)
 
 ### Automations every minute
 
