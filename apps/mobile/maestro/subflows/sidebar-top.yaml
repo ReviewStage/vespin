@@ -18,6 +18,8 @@ env:
                 end: "15%, 80%"
                 duration: 600
             - waitForAnimationToEnd
+      - runFlow:
+          file: open-more.yaml
 - runFlow:
     when:
       true: ${ROW == 'Search'}

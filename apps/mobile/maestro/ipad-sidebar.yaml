@@ -157,6 +157,8 @@ onFlowComplete:
       - takeScreenshot: ipad-sidebar-portrait
       - runFlow:
           file: subflows/show-sidebar.yaml
+      - runFlow:
+          file: subflows/open-more.yaml
       - assertVisible: "Hide Sidebar"
       - assertVisible:
           id: "place-row"

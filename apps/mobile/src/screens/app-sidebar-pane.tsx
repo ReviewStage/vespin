@@ -42,6 +42,7 @@ import { AgentListSections } from "./dms-screens.js";
 const SIDEBAR_PLACE = {
   CALL: "place-call",
   INBOX: "place-inbox",
+  MORE: "place-more",
   CATCH_UP: "place-catch-up",
   DRAFTS: "place-drafts",
   SEARCH: "place-search",
@@ -83,6 +84,13 @@ function homePlaceOf(pathname: string): string | undefined {
     (pathname.startsWith(`${IOS_INBOX_ROUTE}/`) ? SIDEBAR_PLACE.INBOX : undefined)
   );
 }
+
+const MORE_PLACES: ReadonlySet<string> = new Set([
+  SIDEBAR_PLACE.CATCH_UP,
+  SIDEBAR_PLACE.DRAFTS,
+  SIDEBAR_PLACE.TASKS,
+  SIDEBAR_PLACE.AUTOMATIONS,
+]);
 
 const TAB_PLACE = {
   [IOS_TAB.TASKS]: SIDEBAR_PLACE.TASKS,
@@ -152,6 +160,7 @@ export function AppSidebarPane() {
   const { refreshTasks } = useInboxActs();
   const standing = iosTabOfGroup(tabGroupOf(useSegments()));
   const [opened, echoOpened] = useOpenedEcho();
+  const [moreOpen, setMoreOpen] = useState(false);
   const tiles = useHomeTiles(useTasksWorkspace()?.id);
   const catchUp = tiles.find((tile) => tile.key === HOME_TILE.CATCH_UP)?.count;
   const drafts = tiles.find((tile) => tile.key === HOME_TILE.DRAFTS)?.count;
@@ -162,6 +171,8 @@ export function AppSidebarPane() {
     const home = HOME_PLACE_ROUTES.get(id);
 
     switch (id) {
+      case SIDEBAR_PLACE.MORE:
+        return setMoreOpen((open) => !open);
       case SIDEBAR_PLACE.CALL:
         stepSidebarAside(sidebarStep(standing, false));
         echoOpened(id);
@@ -203,7 +214,10 @@ export function AppSidebarPane() {
       view={
         <RowList
           look={LIST_LOOK.SIDEBAR}
-          selected={opened ?? here}
+          selected={
+            opened ??
+            (!moreOpen && here !== undefined && MORE_PLACES.has(here) ? SIDEBAR_PLACE.MORE : here)
+          }
           onSelect={go}
           onRefresh={refreshTasks}
         >
@@ -218,28 +232,42 @@ export function AppSidebarPane() {
             )}
             <PlaceRow id={SIDEBAR_PLACE.INBOX} symbol={GLYPH.INBOX} label={IOS_PLACE_WORDS.INBOX} />
             <PlaceRow
-              id={SIDEBAR_PLACE.CATCH_UP}
-              symbol={GLYPH.CATCH_UP}
-              label={CATCH_UP_WORDS.TITLE}
-              count={catchUp}
-            />
-            <PlaceRow
-              id={SIDEBAR_PLACE.DRAFTS}
-              symbol={GLYPH.DRAFTS_AND_SENT}
-              label={DRAFTS_AND_SENT_WORDS}
-              count={drafts}
-            />
-            <PlaceRow
               id={SIDEBAR_PLACE.SEARCH}
               symbol={GLYPH.SEARCH}
               label={IOS_PLACE_WORDS.SEARCH}
             />
-            <PlaceRow id={SIDEBAR_PLACE.TASKS} symbol={GLYPH.TASK} label={IOS_PLACE_WORDS.TASKS} />
             <PlaceRow
-              id={SIDEBAR_PLACE.AUTOMATIONS}
-              symbol={GLYPH.AUTOMATION}
-              label={IOS_PLACE_WORDS.AUTOMATIONS}
+              id={SIDEBAR_PLACE.MORE}
+              symbol={GLYPH.MORE}
+              label={IOS_PLACE_WORDS.MORE}
+              count={moreOpen ? undefined : drafts}
             />
+            {moreOpen ? (
+              <>
+                <PlaceRow
+                  id={SIDEBAR_PLACE.CATCH_UP}
+                  symbol={GLYPH.CATCH_UP}
+                  label={CATCH_UP_WORDS.TITLE}
+                  count={catchUp}
+                />
+                <PlaceRow
+                  id={SIDEBAR_PLACE.DRAFTS}
+                  symbol={GLYPH.DRAFTS_AND_SENT}
+                  label={DRAFTS_AND_SENT_WORDS}
+                  count={drafts}
+                />
+                <PlaceRow
+                  id={SIDEBAR_PLACE.TASKS}
+                  symbol={GLYPH.TASK}
+                  label={IOS_PLACE_WORDS.TASKS}
+                />
+                <PlaceRow
+                  id={SIDEBAR_PLACE.AUTOMATIONS}
+                  symbol={GLYPH.AUTOMATION}
+                  label={IOS_PLACE_WORDS.AUTOMATIONS}
+                />
+              </>
+            ) : null}
             <SidebarRule />
           </ListSection>
           {listShows(drawn.length > 0, read) === LIST_SHOWS.READING ? null : <AgentListSections />}
