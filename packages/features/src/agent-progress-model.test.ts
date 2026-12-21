@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { agentProgress, PROGRESS_STATE } from "./agent-progress-model.js";
-import { AGENT_MILESTONE, AGENT_STATUS, type AgentMilestone } from "./agent-wire.js";
+import {
+  AGENT_MILESTONE,
+  AGENT_STATUS,
+  type AgentMilestone,
+  PULL_REQUEST_STATE,
+} from "./agent-wire.js";
 
 function on(kind: AgentMilestone["kind"], at: number, number = 7): AgentMilestone {
   return { kind, at, number };
@@ -68,6 +73,16 @@ describe("agentProgress", () => {
     expect(failed.state).toBe(PROGRESS_STATE.DONE);
     expect(running.state).toBe(PROGRESS_STATE.DONE);
     expect(running.steps.map((step) => step.state)).not.toContain(PROGRESS_STATE.WORKING);
+  });
+
+  it("stands where a reopened pull request's checks do, but not a closed one's", () => {
+    const milestones = [on(AGENT_MILESTONE.CLOSED, 1), on(AGENT_MILESTONE.CHECKS_FAILED, 2)];
+    const agent = { status: AGENT_STATUS.COMPLETED, milestones };
+    const reopened = agentProgress(agent, { number: 7, state: PULL_REQUEST_STATE.OPEN });
+    const closed = agentProgress(agent, { number: 7, state: PULL_REQUEST_STATE.CLOSED });
+
+    expect(reopened.state).toBe(PROGRESS_STATE.FAILED);
+    expect(closed.state).toBe(PROGRESS_STATE.DONE);
   });
 
   it("tells failed turns and their continuations as one step, and a repeated review once", () => {

@@ -3,12 +3,14 @@ import {
   AGENT_MILESTONE,
   AGENT_STATUS,
   type AgentMilestone,
+  type AgentPullRequest,
   type AgentSummary,
   type ListedAgent,
   REVIEW_STATE,
   type ReviewState,
 } from "./agent-wire.js";
 import { GLYPH_STATE, GLYPH_STATE_WORDS, STOPPED_WORDS } from "./glyph-state.js";
+import { pullRequestOpen } from "./manager-overview-model.js";
 
 export const PROGRESS_STATE = {
   DONE: "done",
@@ -40,6 +42,8 @@ export interface AgentProgress {
 
 type ProgressAgent = Pick<AgentSummary, "status"> & Partial<Pick<ListedAgent, "milestones">>;
 
+type StandingPullRequest = Pick<AgentPullRequest, "number" | "state">;
+
 const REVIEW_WORDS = {
   [REVIEW_STATE.APPROVED]: "Approved",
   [REVIEW_STATE.CHANGES_REQUESTED]: "Changes requested",
@@ -67,7 +71,10 @@ interface Told {
   readonly unsettled: ProgressState | undefined;
 }
 
-function told(milestones: readonly AgentMilestone[]): Told {
+function told(
+  milestones: readonly AgentMilestone[],
+  pullRequest: StandingPullRequest | undefined,
+): Told {
   let steps: readonly ProgressStep[] = [];
   let turn: ProgressStep | undefined;
   const checks = new Map<number | undefined, ProgressStep>();
@@ -153,6 +160,10 @@ function told(milestones: readonly AgentMilestone[]): Told {
     }
   }
 
+  if (pullRequest !== undefined && pullRequestOpen(pullRequest.state)) {
+    settled.delete(pullRequest.number);
+  }
+
   const open = [...checks].flatMap(([number, step]) => (settled.has(number) ? [] : [step.state]));
 
   return {
@@ -163,8 +174,11 @@ function told(milestones: readonly AgentMilestone[]): Told {
   };
 }
 
-export function agentProgress({ status, milestones = [] }: ProgressAgent): AgentProgress {
-  const { steps, unsettled } = told(milestones);
+export function agentProgress(
+  { status, milestones = [] }: ProgressAgent,
+  pullRequest?: StandingPullRequest | undefined,
+): AgentProgress {
+  const { steps, unsettled } = told(milestones, pullRequest);
 
   if (agentAtWork(status)) return { state: PROGRESS_STATE.WORKING, steps };
 

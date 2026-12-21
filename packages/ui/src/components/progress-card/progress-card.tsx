@@ -121,18 +121,20 @@ function Steps({
 
 function TitlePress({
   unread,
+  fills,
   onPress,
   children,
   ...rest
 }: Omit<ComponentPropsWithRef<"button">, "className" | "type" | "onClick"> & {
   unread: boolean;
+  fills: boolean;
   onPress: () => void;
 }): React.JSX.Element {
   return (
     <button
       {...rest}
       type="button"
-      className={`relative z-1 m-0 flex min-w-0 max-w-full cursor-press border-0 bg-transparent p-0 text-start text-foreground decoration-1 underline-offset-[0.24em] hover:underline ${unread ? "font-emphasis" : "font-ui-medium"}`}
+      className={`z-1 m-0 flex min-w-0 max-w-full cursor-press border-0 bg-transparent p-0 text-start text-foreground decoration-1 underline-offset-[0.24em] hover:underline ${fills ? "after:absolute after:inset-0" : "relative"} ${unread ? "font-emphasis" : "font-ui-medium"}`}
       onClick={onPress}
     >
       {children}
@@ -200,7 +202,7 @@ export function ProgressCard({
   const stepsLabel = `${name} steps`;
 
   const title = (
-    <TitlePress ref={press} id={nameId} unread={unread} onPress={onOpen}>
+    <TitlePress ref={press} id={nameId} unread={unread} fills={!opens} onPress={onOpen}>
       <OneLine words={name}>
         <ReplayPrivate>{name}</ReplayPrivate>
       </OneLine>
@@ -213,17 +215,19 @@ export function ProgressCard({
         className="relative flex min-h-tasks-list-row min-w-0 items-center gap-ui-8 px-ui-8 text-label"
         {...{ [CARD_PRESS_REACH_ATTRIBUTE]: "" }}
       >
-        <div className="absolute inset-0 grid">
-          <CardPress
-            label={opens ? stepsLabel : name}
-            expanded={opens ? open : undefined}
-            reach={CARD_PRESS_REACH.CARD}
-            reachCard={CARD_PRESS_CARD.MARKED}
-            onPress={() => (opens ? onOpenChange(!open) : onOpen())}
-          >
-            {null}
-          </CardPress>
-        </div>
+        {opens ? (
+          <div className="absolute inset-0 grid">
+            <CardPress
+              label={stepsLabel}
+              expanded={open}
+              reach={CARD_PRESS_REACH.CARD}
+              reachCard={CARD_PRESS_CARD.MARKED}
+              onPress={() => onOpenChange(!open)}
+            >
+              {null}
+            </CardPress>
+          </div>
+        ) : null}
         <StepMark state={state} />
         <div className="flex min-w-0 flex-1">
           {editor === undefined ? (

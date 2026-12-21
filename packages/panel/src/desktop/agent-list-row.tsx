@@ -146,15 +146,17 @@ function sectionEntry(
 
 function AgentCardRow({
   agent,
+  pullRequest,
   ...row
 }: {
   agent: Parameters<typeof AgentListRow>[0]["agent"];
+  pullRequest: AgentPullRequest | undefined;
 } & Omit<
   ComponentProps<typeof ProgressCard>,
   "state" | "steps" | "open" | "onOpenChange"
 >): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const { state, steps } = useMemo(() => agentProgress(agent), [agent]);
+  const { state, steps } = useMemo(() => agentProgress(agent, pullRequest), [agent, pullRequest]);
 
   return <ProgressCard {...row} state={state} steps={steps} open={open} onOpenChange={setOpen} />;
 }
@@ -470,6 +472,7 @@ export function AgentListRow({
     ) : look === AGENT_ROW_LOOK.CARD ? (
       <AgentCardRow
         agent={agent}
+        pullRequest={pullRequest}
         name={name}
         at={at}
         facts={

@@ -149,11 +149,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function drawOverview(): Promise<HTMLElement> {
+async function drawOverview(listed = LISTED): Promise<HTMLElement> {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
   });
-  handState({}, { tasks: LISTED });
+  handState({}, { tasks: listed });
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
 
@@ -243,4 +243,18 @@ test("pressing an agent's card opens and closes its steps, whose check names a r
   if (time === null) throw new Error("No time is drawn on an agent's card.");
   act(() => time.click());
   expect(agents.textContent).not.toContain(CHECK_NAME);
+});
+
+test("an agent with no steps has one button named for it", async () => {
+  const [first, ...rest] = CODERS;
+
+  if (first === undefined) throw new Error("No agent is listed.");
+  const { milestones: _milestones, ...bare } = first;
+  const page = await drawOverview({ ...LISTED, taskAgents: [MANAGER, bare, ...rest] });
+
+  const named = [...sectionOf(page, "Agents").querySelectorAll("button")].filter(
+    (button) => (button.getAttribute("aria-label") ?? button.textContent) === bare.title,
+  );
+
+  expect(named).toHaveLength(1);
 });
