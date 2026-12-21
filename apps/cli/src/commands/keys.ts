@@ -200,6 +200,8 @@ const setCommand = Command.make(
       }
 
       const name = credentialNameOf(provider, plan);
+      const { hosted } = yield* session;
+      const { workspace } = yield* resolveWorkspace;
 
       const key = yield* readSecret(
         plan ? "Paste what claude setup-token printed:" : `Paste your ${name}:`,
@@ -211,9 +213,6 @@ const setCommand = Command.make(
           message: `That is too short or too long to be your ${name}. Nothing was saved.`,
         });
       }
-
-      const { hosted } = yield* session;
-      const { workspace } = yield* resolveWorkspace;
 
       const saved = yield* askService(hosted.account.saveProviderKey, {
         workspaceId: workspace.id,
