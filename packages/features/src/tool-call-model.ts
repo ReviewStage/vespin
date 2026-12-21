@@ -53,6 +53,7 @@ import type { MentionHolder } from "./mention-holder.js";
 import type { ModelChoice } from "./models-wire.js";
 import { cardTitle, storedTitle } from "./plain-words.js";
 import { skillWord } from "./skill-word.js";
+import { emojiNameOf } from "./slack-emoji.js";
 import { TOOL_BLOCK, type ToolBlock } from "./tool-call-block.js";
 import {
   browserCallWords,
@@ -84,6 +85,7 @@ export interface ToolCallView {
   readonly connection?: string;
   readonly notRun?: MachineNotRun;
   readonly refused?: true;
+  readonly reaction?: string;
 }
 
 const ESCAPE = String.fromCharCode(27);
@@ -1062,6 +1064,20 @@ function sharePortView(input: WireValue | undefined, output: WireValue | undefin
   };
 }
 
+function reactionCall(
+  kind: CallKind,
+  input: WireValue | undefined,
+  output: WireValue | undefined,
+  field: string,
+): ToolCallView {
+  const written = stringAt(input, field);
+
+  return {
+    ...namedCall(kind, input, output, field),
+    ...(written === undefined ? undefined : { reaction: emojiNameOf(written) }),
+  };
+}
+
 export interface SentWords {
   readonly words: string | undefined;
   readonly note: string | undefined;
@@ -1580,7 +1596,7 @@ const AGENT_TOOL_VIEWS = {
   [AGENT_TOOL.READ_SLACK]: ({ input, output }) =>
     namedCall(CALL_KIND.SLACK_READ, input, output, undefined),
   [AGENT_TOOL.REACT_SLACK]: ({ input, output }) =>
-    namedCall(CALL_KIND.SLACK_REACT, input, output, "emoji"),
+    reactionCall(CALL_KIND.SLACK_REACT, input, output, "emoji"),
   [AGENT_TOOL.DRAFT_MCP_SERVER]: ({ input, output }) =>
     namedCall(CALL_KIND.MCP_SERVER_DRAFT, input, output, "name"),
   [AGENT_TOOL.SEND_FEEDBACK]: ({ input, output }) =>
@@ -1594,9 +1610,9 @@ const AGENT_TOOL_VIEWS = {
   [AGENT_TOOL.SEARCH_CHAT]: ({ input, output }) =>
     namedCall(CALL_KIND.CHAT_SEARCH, input, output, "keywords"),
   [AGENT_TOOL.REACT_CHAT]: ({ input, output }) =>
-    namedCall(CALL_KIND.CHAT_REACT, input, output, "name"),
+    reactionCall(CALL_KIND.CHAT_REACT, input, output, "name"),
   [AGENT_TOOL.REACT_TO_AGENT]: ({ input, output }) =>
-    namedCall(CALL_KIND.AGENT_REACT, input, output, "name"),
+    reactionCall(CALL_KIND.AGENT_REACT, input, output, "name"),
   [AGENT_TOOL.EDIT_CHAT]: ({ input, output }) =>
     namedCall(CALL_KIND.CHAT_EDIT, input, output, "text"),
   [AGENT_TOOL.CREATE_MANAGER]: ({ input, output }) =>
@@ -1744,6 +1760,7 @@ export const TOOL_TARGET = {
   TASK: "task",
   COMMENT: "comment",
   PULL_REQUEST: "pull-request",
+  MESSAGE: "message",
 } as const;
 
 export type ToolTarget =
@@ -1766,7 +1783,8 @@ export type ToolTarget =
       readonly page: string | undefined;
       readonly thread: string | undefined;
     }
-  | { readonly kind: typeof TOOL_TARGET.PULL_REQUEST; readonly url: string };
+  | { readonly kind: typeof TOOL_TARGET.PULL_REQUEST; readonly url: string }
+  | { readonly kind: typeof TOOL_TARGET.MESSAGE; readonly message: string };
 
 export function placeOfCommentTarget(
   target: Extract<ToolTarget, { readonly kind: typeof TOOL_TARGET.COMMENT }>,
@@ -1800,6 +1818,7 @@ export const TARGET_HINT = {
   [TOOL_TARGET.TASK]: "Open the task",
   [TOOL_TARGET.COMMENT]: "Open the comments",
   [TOOL_TARGET.PULL_REQUEST]: "Open the pull request",
+  [TOOL_TARGET.MESSAGE]: "Open the message",
 } as const satisfies Record<ToolTarget["kind"], string>;
 
 interface TargetedCall {
@@ -1951,6 +1970,12 @@ function openedPullRequest(call: TargetedCall): ToolTarget | undefined {
   return url === undefined ? undefined : { kind: TOOL_TARGET.PULL_REQUEST, url };
 }
 
+function reactedMessage(call: TargetedCall): ToolTarget | undefined {
+  const message = stringAt(call.input, "message_id");
+
+  return message === undefined ? undefined : { kind: TOOL_TARGET.MESSAGE, message };
+}
+
 const TOOL_TARGETS: ReadonlyMap<string, (call: TargetedCall) => ToolTarget | undefined> = new Map<
   AgentTool | (typeof RETIRED_TOOL)[keyof typeof RETIRED_TOOL],
   (call: TargetedCall) => ToolTarget | undefined
@@ -1962,6 +1987,8 @@ const TOOL_TARGETS: ReadonlyMap<string, (call: TargetedCall) => ToolTarget | und
   [AGENT_TOOL.START_AGENT, startedAgent],
   [AGENT_TOOL.UNARCHIVE_AGENT, namedAgent],
   [AGENT_TOOL.STOP_AGENT, namedAgent],
+  [AGENT_TOOL.REACT_TO_AGENT, namedAgent],
+  [AGENT_TOOL.REACT_CHAT, reactedMessage],
   [AGENT_TOOL.UPDATE_TASK, answeredTask],
   [AGENT_TOOL.CREATE_TASK, answeredTask],
   [AGENT_TOOL.READ_TASK, answeredTask],
@@ -2050,8 +2077,16 @@ export function targetLink(target: ToolTarget, place: TargetPlace): string | und
             agentId: place.agentId,
             itemId: target.item,
           });
+    case TOOL_TARGET.MESSAGE:
+      return place.agentId === undefined
+        ? undefined
+        : linked({
+            kind: LINK_DESTINATION.MESSAGE,
+            agentId: place.agentId,
+            messageId: target.message,
+          });
     case TOOL_TARGET.AGENT:
-      return undefined;
+      return linked({ kind: LINK_DESTINATION.AGENT, agentId: target.agent });
   }
 }
 

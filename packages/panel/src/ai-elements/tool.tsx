@@ -85,6 +85,7 @@ export function ToolStateMark({ state }: { state: ToolPartState }): ReactNode {
 export interface ToolHeaderProps {
   state: ToolPartState;
   icon: ReactNode;
+  iconLabel?: string | undefined;
   label: string | undefined;
   subject: string | undefined;
   chip?: ReactNode | undefined;
@@ -100,6 +101,7 @@ export interface ToolHeaderProps {
 export function ToolLine({
   state,
   icon,
+  iconLabel,
   label,
   subject,
   chip,
@@ -113,6 +115,7 @@ export function ToolLine({
   ToolHeaderProps,
   | "state"
   | "icon"
+  | "iconLabel"
   | "label"
   | "subject"
   | "chip"
@@ -128,7 +131,7 @@ export function ToolLine({
 
   return (
     <>
-      <GlyphSlot>{icon}</GlyphSlot>
+      <GlyphSlot label={iconLabel}>{icon}</GlyphSlot>
       <span className="flex min-w-0 flex-1 items-baseline gap-tight-gap">
         {label === undefined ? null : (
           <OneLine
@@ -190,6 +193,7 @@ export function ToolSummary({
 export function ToolHeader({
   state,
   icon,
+  iconLabel,
   label,
   subject,
   chip,
@@ -208,6 +212,7 @@ export function ToolHeader({
       <ToolLine
         state={state}
         icon={icon}
+        iconLabel={iconLabel}
         label={label}
         subject={previewed ? subject : undefined}
         chip={chip}
