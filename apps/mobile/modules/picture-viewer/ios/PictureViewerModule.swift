@@ -258,6 +258,7 @@ final class VideoPage: UIViewController, ViewerPage {
     let player = AVPlayer(playerItem: AVPlayerItem(asset: videoAsset(entry)))
     player.audiovisualBackgroundPlaybackPolicy = .pauses
     playing.player = player
+    playing.allowsPictureInPicturePlayback = false
   }
 
   @available(*, unavailable)
