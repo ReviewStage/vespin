@@ -32,7 +32,7 @@ import {
 } from "./maintenance-bounds.js";
 import { ownDeploymentNamespace } from "./own-deployment-namespace.js";
 
-export interface SandboxSnapshotsGroup {
+interface SandboxSnapshotsGroup {
   readonly sandbox: VercelListedSandbox;
   readonly snapshots: readonly VercelListedSnapshot[];
 }

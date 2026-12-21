@@ -315,24 +315,22 @@ export const pruneSupersededVercelBaseSnapshots = Effect.fn(
   return results.filter(Boolean).length;
 });
 
-export const markIdleVercelSandboxesUnused = Effect.fn("web/markIdleVercelSandboxesUnused")(
-  function* (
-    now: number,
-  ): Effect.fn.Return<number, VercelRetentionFailure, VercelRetentionServices> {
-    const namespace = yield* ownDeploymentNamespace;
+const markIdleVercelSandboxesUnused = Effect.fn("web/markIdleVercelSandboxesUnused")(function* (
+  now: number,
+): Effect.fn.Return<number, VercelRetentionFailure, VercelRetentionServices> {
+  const namespace = yield* ownDeploymentNamespace;
 
-    if (namespace === undefined) return 0;
+  if (namespace === undefined) return 0;
 
-    return yield* recordIdleSandboxesUnused(
-      { provider: SANDBOX_PROVIDER.VERCEL, namespace },
-      {
-        idleBy: new Date(now - Duration.toMillis(VERCEL_RETENTION.SANDBOX_IDLE_TTL)),
-        usedAt: new Date(now - Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR)),
-        limit: VERCEL_RETENTION.IDLE_SANDBOXES_PER_RUN,
-      },
-    );
-  },
-);
+  return yield* recordIdleSandboxesUnused(
+    { provider: SANDBOX_PROVIDER.VERCEL, namespace },
+    {
+      idleBy: new Date(now - Duration.toMillis(VERCEL_RETENTION.SANDBOX_IDLE_TTL)),
+      usedAt: new Date(now - Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR)),
+      limit: VERCEL_RETENTION.IDLE_SANDBOXES_PER_RUN,
+    },
+  );
+});
 
 function sandboxesThisRun(
   sandboxes: readonly VercelListedSandbox[],
