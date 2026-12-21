@@ -9,6 +9,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Fiber, Layer, Option, Queue } from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { HostedEnvironment } from "../environment.js";
 import {
   recordingProductAnalytics,
@@ -153,7 +154,7 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           },
         ]);
         assert.deepEqual(session.sent, []);
-        assert.deepEqual(session.attachedWith, [VESPIN_VOICE_KEY, VESPIN_VOICE_KEY]);
+        expect(session.attachedWith).toEqual([VESPIN_VOICE_KEY, VESPIN_VOICE_KEY]);
       }),
   );
 
@@ -175,9 +176,9 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           ),
         );
 
-        assert.equal(held, VOICE_CALL_HELD.GONE);
-        assert.deepEqual(session.attachedWith, []);
-        assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
+        expect(held).toBe(VOICE_CALL_HELD.GONE);
+        expect(session.attachedWith).toEqual([]);
+        expect(Option.isNone(yield* readVoiceCall(callerId, call.id))).toBe(true);
       }),
   );
 });
