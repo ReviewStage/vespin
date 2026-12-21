@@ -14,7 +14,7 @@ const VIDEO_THUMB =
   "ui-attachment-ref-video relative inline-flex size-attachment-ref-thumb items-center justify-center overflow-hidden rounded-ui-6";
 
 const PLAY_MARK =
-  "absolute inline-flex size-[0.75em] items-center justify-center rounded-full bg-veil text-on-veil [&>svg]:size-[0.5em] [&>svg]:fill-current";
+  "absolute inline-flex size-attachment-ref-play items-center justify-center rounded-full bg-veil text-on-veil [&>svg]:size-attachment-ref-play-glyph [&>svg]:fill-current";
 
 const PREVIEW =
   "ui-attachment-ref-preview block h-auto max-h-attachment-ref-preview w-auto max-w-attachment-ref-preview rounded-ui-6";
