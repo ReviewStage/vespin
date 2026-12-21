@@ -1,4 +1,4 @@
-import type { MarkTarget } from "@repo/ui/eclipse";
+import type { MarkTarget } from "@repo/ui/daybreak";
 import { contextBridge, ipcRenderer } from "electron";
 import { INTRODUCTION, type IntroductionBridge } from "../introduction";
 

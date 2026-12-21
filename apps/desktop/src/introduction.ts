@@ -1,4 +1,4 @@
-import type { MarkTarget } from "@repo/ui/eclipse";
+import type { MarkTarget } from "@repo/ui/daybreak";
 
 export const INTRODUCTION = {
   PREPARE: "introduction:prepare",

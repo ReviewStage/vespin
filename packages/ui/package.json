@@ -9,7 +9,7 @@
     "./account-initials": "./src/account-initials.js",
     "./after-paint": "./src/after-paint.js",
     "./conversation": "./src/components/conversation/conversation.js",
-    "./eclipse": "./src/marks/eclipse.js",
+    "./daybreak": "./src/marks/daybreak.js",
     "./end-anchor": "./src/components/end-anchor/end-anchor.js",
     "./list-row-presses": "./src/components/list-row/list-row-presses.js",
     "./reported-failure": "./src/reported-failure.js",

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import * as artwork from "@repo/ui/eclipse";
+import * as artwork from "@repo/ui/daybreak";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -21,10 +21,10 @@ function show(reduced: boolean) {
   document.body.style.setProperty("--ui-duration-fast", reduced ? "1ms" : "280ms");
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
-  const scene = { playing: true, audible: false, image: "" };
+  const scene = { playing: true, audible: false, frame: 0 };
 
-  vi.spyOn(artwork, "eclipsePainter").mockImplementation(() => (t) => {
-    scene.image = t >= 2.7 && t <= 3.75 ? "mark" : "animation";
+  vi.spyOn(artwork, "daybreakPainter").mockImplementation(() => (t) => {
+    scene.frame = t;
 
     return true;
   });
@@ -55,7 +55,10 @@ function show(reduced: boolean) {
 test("reduced motion holds the silent mark for two seconds and goes straight to sign-in", () => {
   const scene = show(true);
   act(() => vi.advanceTimersByTime(1999));
-  expect(scene).toEqual({ playing: true, audible: false, image: "mark" });
+  expect(scene.playing).toBe(true);
+  expect(scene.audible).toBe(false);
+  expect(scene.frame).toBeGreaterThanOrEqual(2.7);
+  expect(scene.frame).toBeLessThanOrEqual(3.75);
   act(() => vi.advanceTimersByTime(1));
   expect(scene.playing).toBe(false);
 });

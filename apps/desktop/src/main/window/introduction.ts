@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
-import type { MarkTarget } from "@repo/ui/eclipse";
+import type { MarkTarget } from "@repo/ui/daybreak";
 import { BrowserWindow, nativeTheme, screen } from "electron";
 import { INTRODUCTION } from "../../introduction";
 import type { DesktopConfig } from "../services/desktop-config";

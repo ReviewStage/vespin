@@ -1,5 +1,5 @@
 import { CardPress, motionHeld, tokenTiming } from "@repo/ui";
-import { ECLIPSE_HOLD, eclipsePainter, type MarkTarget } from "@repo/ui/eclipse";
+import { DAYBREAK_HOLD, daybreakPainter, type MarkTarget } from "@repo/ui/daybreak";
 import { useLayoutEffect, useRef } from "react";
 import type { IntroductionBridge } from "../../introduction";
 import { sound } from "./sound";
@@ -12,7 +12,7 @@ function play(
   fade: IntroductionBridge["fade"],
   finish: () => void,
 ) {
-  const paint = eclipsePainter(layer, target, fade);
+  const paint = daybreakPainter(layer, target, fade);
 
   if (!paint) {
     queueMicrotask(finish);
@@ -23,7 +23,7 @@ function play(
   const timing = tokenTiming(layer, "--ui-duration-showcase", "--ui-motion-pane");
 
   if (!timing || motionHeld(layer)) {
-    paint(ECLIPSE_HOLD);
+    paint(DAYBREAK_HOLD);
     const timer = window.setTimeout(finish, STILL_MS);
 
     return () => window.clearTimeout(timer);

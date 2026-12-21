@@ -15,7 +15,7 @@ import {
   type DroppedFiles,
   isDroppedFileBytes,
 } from "@repo/host/dropped-files";
-import type { MarkTarget } from "@repo/ui/eclipse";
+import type { MarkTarget } from "@repo/ui/daybreak";
 import type { UnparsedWireValue } from "@repo/wire";
 import * as Sentry from "@sentry/electron/renderer";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
