@@ -1,0 +1,78 @@
+diff --git a/apps/web/shot-compose.mjs b/apps/web/shot-compose.mjs
+new file mode 100644
+index 0000000000..c5f59bd5e3
+--- /dev/null
++++ b/apps/web/shot-compose.mjs
+@@ -0,0 +1,22 @@
++import { chromium } from "playwright";
++import { readFileSync } from "node:fs";
++const [, , input, out] = process.argv;
++const H = 1591, M = 180, P = Number(process.env.SHOT_PAD ?? 30);
++const b64 = readFileSync(input).toString("base64");
++const browser = await chromium.launch();
++const probe = await browser.newPage();
++const info = await probe.evaluate(async (src) => {
++  const img = new Image(); img.src = src; await img.decode();
++  const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
++  const g = c.getContext("2d"); g.drawImage(img, 0, 0);
++  const [r, gg, b] = g.getImageData(2, 2, 1, 1).data;
++  return { w: img.width, h: img.height, bg: `rgb(${r},${gg},${b})` };
++}, `data:image/png;base64,${b64}`);
++const s = (H - 2 * M) / (info.h - 2 * P), W = Math.round((info.w - 2 * P) * s) + 2 * M;
++const cw = info.w * s, ch = info.h * s, off = M - P * s;
++const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
++await page.setContent(`<html><body style="margin:0;background:${info.bg}"><img style="position:absolute;left:${off}px;top:${off}px;width:${cw}px;height:${ch}px" src="data:image/png;base64,${b64}"></body></html>`);
++await page.waitForTimeout(500);
++await page.screenshot({ path: out });
++console.log(JSON.stringify({ ...info, W, H, M }));
++await browser.close();
+diff --git a/apps/web/shot-isolate.mjs b/apps/web/shot-isolate.mjs
+new file mode 100644
+index 0000000000..52ab5e7f46
+--- /dev/null
++++ b/apps/web/shot-isolate.mjs
+@@ -0,0 +1,32 @@
++import { chromium } from "playwright";
++const [, , out, scale = "1"] = process.argv;
++const browser = await chromium.launch();
++const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: Number(scale), colorScheme: "dark" });
++page.on("pageerror", (e) => console.error("pageerror", e.message.slice(0, 300)));
++await page.goto("http://localhost:5199/app?fixture=settings-agents", { waitUntil: "commit", timeout: 180000 });
++await page.getByRole("button", { name: "Claude plan actions" }).waitFor({ timeout: 180000 });
++await page.waitForTimeout(3000);
++await page.getByRole("button", { name: "Claude plan actions" }).click();
++await page.getByRole("menuitem", { name: "Usage cap…" }).click();
++await page.waitForTimeout(1500);
++await page.waitForTimeout(1500);
++await page.mouse.move(5, 5);
++await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); });
++const info = await page.evaluate(() => {
++  const d = [...document.querySelectorAll("[data-slot=dialog-content]")].find((e) => e.textContent.includes("Cap this plan"));
++  const keep = new Set();
++  for (let e = d; e; e = e.parentElement) keep.add(e);
++  const hidden = [];
++  for (const e of keep) for (const c of e.parentElement?.children ?? []) if (!keep.has(c)) { c.style.visibility = "hidden"; hidden.push(c.tagName + "." + c.className.toString().slice(0, 40)); }
++  for (let e = d.parentElement; e; e = e.parentElement) { e.style.background = "transparent"; e.style.backdropFilter = "none"; }
++  
++  d.style.boxShadow = "none";
++  const r = d.getBoundingClientRect();
++  return { box: { x: r.left, y: r.top, width: r.width, height: r.height }, hidden, bg: document.documentElement.style.background };
++});
++console.log(JSON.stringify(info));
++await page.waitForTimeout(500);
++const pad = 12, b = info.box;
++await page.screenshot({ path: out, clip: { x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad } });
++await page.screenshot({ path: "/tmp/shared/full.png" });
++await browser.close();
+diff --git a/packages/panel/src/tasks/settings-fixture.ts b/packages/panel/src/tasks/settings-fixture.ts
+index bbf61a7c80..718fb43b96 100644
+--- a/packages/panel/src/tasks/settings-fixture.ts
++++ b/packages/panel/src/tasks/settings-fixture.ts
+@@ -1703,6 +1703,7 @@ const STAGED_KEYS: AppProviderKeys = {
+           forAgents: true,
+           id: "subscription-claude",
+           position: 0,
++          stopAtPercent: 80,
+         },
+         {
+           provider: MODEL_PROVIDER.OPENAI,

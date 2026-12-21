@@ -16,6 +16,8 @@ the soonest reset and say so.
 [#15674](https://github.com/ReviewStage/vespin/pull/15674)
 [#15659](https://github.com/ReviewStage/vespin/pull/15659)
 
+![The Usage cap dialog for a Claude plan: Cap this plan switched on, saying agents move on to your next plan once its 5-hour or weekly usage reaches this, and Stop at set to 80%, above Cancel and Save](apps/web/public/changelog/0.67.0/usage-caps-for-claude-plans.png)
+
 ### Automations every minute
 
 A scheduled automation can now run as often as every minute, and its schedule
