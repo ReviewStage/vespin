@@ -64,8 +64,14 @@ interface PicturePlace {
   readonly height: number;
 }
 
+export const VIEWED_KIND = { PICTURE: "picture", VIDEO: "video" } as const;
+
+type ViewedKind = (typeof VIEWED_KIND)[keyof typeof VIEWED_KIND];
+
 export interface ViewedPicture {
+  readonly kind: ViewedKind;
   readonly source: string;
+  readonly headers: Readonly<Record<string, string>> | undefined;
   readonly title: string;
   readonly subtitle: string | undefined;
   readonly caption: string | undefined;
@@ -200,8 +206,28 @@ async function viewAmong(
   );
 }
 
+export interface ViewedSource {
+  readonly kind: ViewedKind;
+  readonly source: string;
+  readonly headers: Readonly<Record<string, string>> | undefined;
+}
+
 export function usePictureView(
   source: string | null | undefined,
+  name: string,
+  drawn: ThumbnailRef,
+  caption?: string | undefined,
+): (() => void) | undefined {
+  const viewed = useMemo(
+    () => (source == null ? undefined : { kind: VIEWED_KIND.PICTURE, source, headers: undefined }),
+    [source],
+  );
+
+  return useMediaView(viewed, name, drawn, caption);
+}
+
+export function useMediaView(
+  viewed: ViewedSource | undefined,
   name: string,
   drawn: ThumbnailRef,
   caption?: string | undefined,
@@ -253,22 +279,22 @@ export function usePictureView(
   ]);
 
   useEffect(() => {
-    if (set === undefined || source == null) return;
-    const standing: SetMember = { picture: { source, title, subtitle, caption, mark }, drawn };
+    if (set === undefined || viewed === undefined) return;
+    const standing: SetMember = { picture: { ...viewed, title, subtitle, caption, mark }, drawn };
     set.add(standing);
 
     return () => {
       set.delete(standing);
     };
-  }, [set, source, title, subtitle, caption, mark, drawn]);
+  }, [set, viewed, title, subtitle, caption, mark, drawn]);
 
-  if (keeping === undefined || source == null) return undefined;
+  if (keeping === undefined || viewed === undefined) return undefined;
 
   return () => {
     const members = set === undefined ? [] : [...set];
 
     const pressed = members.find((each) => each.drawn === drawn) ?? {
-      picture: { source, title, subtitle, caption, mark },
+      picture: { ...viewed, title, subtitle, caption, mark },
       drawn,
     };
 
@@ -279,7 +305,10 @@ export function usePictureView(
 const NO_PLACE: PicturePlace = { x: 0, y: 0, width: 0, height: 0 };
 
 export function usePicturesView():
-  | ((pictures: readonly Omit<ViewedPicture, "place">[], index: number) => void)
+  | ((
+      pictures: readonly Omit<ViewedPicture, "place" | "kind" | "headers">[],
+      index: number,
+    ) => void)
   | undefined {
   const keeping = useContext(KeepingDoor);
   const origin = useContext(OriginDoor);
@@ -290,6 +319,8 @@ export function usePicturesView():
     keeping.view(
       pictures.map((picture) => ({
         ...picture,
+        kind: VIEWED_KIND.PICTURE,
+        headers: undefined,
         mark: picture.mark ?? origin?.mark,
         place: NO_PLACE,
       })),

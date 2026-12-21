@@ -755,7 +755,7 @@
         "packages/ui-native/src/media-",
         "packages/ui-native/src/video.tsx"
       ],
-      "flows": ["picture-scroll", "video", "inbox"]
+      "flows": ["picture-scroll", "video", "inbox", "option-pictures"]
     },
     {
       "paths": [

@@ -1,3 +1,5 @@
+import AVFoundation
+import AVKit
 import ExpoModulesCore
 import UIKit
 import VisionKit
@@ -131,6 +133,8 @@ private let decodedCacheCount = 8
 
 private let titleMarkGap: CGFloat = 8
 
+private let videoHeadersKey = "AVURLAssetHTTPHeaderFieldsKey"
+
 private let emojiMarkEdgeWidth: CGFloat = 0.5
 
 private let emojiMarkScale: CGFloat = 0.62
@@ -201,7 +205,14 @@ private func titleMarkImage(_ mark: TitleMark, side: CGFloat, traits: UITraitCol
   return found.withTintColor(ink.color(for: traits), renderingMode: .alwaysOriginal)
 }
 
+enum ViewedKind: String {
+  case picture
+  case video
+}
+
 struct PictureEntry {
+  let kind: ViewedKind
+  let headers: [String: String]
   let source: URL
   let place: CGRect
   let title: String
@@ -211,7 +222,88 @@ struct PictureEntry {
   let first: UIImage?
 }
 
-final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+protocol ViewerPage: UIViewController {
+  var entry: PictureEntry { get }
+  var index: Int { get }
+  var zoomedIn: Bool { get }
+  var image: UIImage? { get }
+  func pictureFrame(in space: UIView) -> CGRect?
+  func hidePicture(_ hidden: Bool)
+  func setChromeHidden(_ hidden: Bool)
+  func carry(_ transform: CGAffineTransform)
+}
+
+private func videoAsset(_ entry: PictureEntry) -> AVURLAsset {
+  AVURLAsset(url: entry.source, options: entry.headers.isEmpty ? nil : [videoHeadersKey: entry.headers])
+}
+
+private func posterImage(of asset: AVAsset, most: CGSize) async -> UIImage? {
+  let generator = AVAssetImageGenerator(asset: asset)
+  generator.appliesPreferredTrackTransform = true
+  generator.maximumSize = most
+  return try? await UIImage(cgImage: generator.image(at: .zero).image)
+}
+
+final class VideoPage: UIViewController, ViewerPage {
+  let entry: PictureEntry
+  let index: Int
+  private let playing = AVPlayerViewController()
+  private let chrome: () -> UIEdgeInsets
+
+  init(entry: PictureEntry, index: Int, chrome: @escaping () -> UIEdgeInsets) {
+    self.entry = entry
+    self.index = index
+    self.chrome = chrome
+    super.init(nibName: nil, bundle: nil)
+    let player = AVPlayer(playerItem: AVPlayerItem(asset: videoAsset(entry)))
+    player.audiovisualBackgroundPlaybackPolicy = .pauses
+    playing.player = player
+    playing.allowsPictureInPicturePlayback = false
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  var zoomedIn: Bool { false }
+
+  var image: UIImage? { nil }
+
+  func pictureFrame(in space: UIView) -> CGRect? { nil }
+
+  func hidePicture(_ hidden: Bool) { playing.view.isHidden = hidden }
+
+  func setChromeHidden(_ hidden: Bool) {}
+
+  func carry(_ transform: CGAffineTransform) { playing.view.transform = transform }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    addChild(playing)
+    playing.view.frame = view.bounds
+    playing.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    playing.view.backgroundColor = .clear
+    playing.view.accessibilityIdentifier = "picture-viewer-video"
+    view.addSubview(playing.view)
+    playing.didMove(toParent: self)
+  }
+
+  override func viewWillLayoutSubviews() {
+    super.viewWillLayoutSubviews()
+    playing.additionalSafeAreaInsets = chrome()
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    playing.player?.play()
+  }
+
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    playing.player?.pause()
+  }
+}
+
+final class PicturePage: UIViewController, ViewerPage, UIScrollViewDelegate, UIGestureRecognizerDelegate {
   let entry: PictureEntry
   let index: Int
   private let scroll = UIScrollView()
@@ -599,12 +691,16 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
     guard !authoritative.contains(index), tasks[index] == nil else { return }
     let generation = (generations[index] ?? 0) + 1
     generations[index] = generation
-    let source = entries[index].source
+    let entry = entries[index]
     let scale = max(traitCollection.displayScale, 2)
     let targetSize = CGSize(width: scrubberActiveWidth * scale, height: scrubberThumbHeight * scale)
     tasks[index] = Task.detached(priority: .utility) { [weak self] in
       let thumb: UIImage?
-      if !Task.isCancelled, let data = try? await bytes(at: source), !Task.isCancelled, let full = UIImage(data: data) {
+      if Task.isCancelled {
+        thumb = nil
+      } else if entry.kind == .video {
+        thumb = await posterImage(of: videoAsset(entry), most: targetSize)
+      } else if let data = try? await bytes(at: entry.source), !Task.isCancelled, let full = UIImage(data: data) {
         thumb = await full.byPreparingThumbnail(ofSize: targetSize) ?? full
       } else {
         thumb = nil
@@ -807,7 +903,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-  var shown: PicturePage? { viewControllers?.first as? PicturePage }
+  var shown: ViewerPage? { viewControllers?.first as? ViewerPage }
 
   override var prefersStatusBarHidden: Bool { barsHidden }
 
@@ -1010,8 +1106,18 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     ])
   }
 
-  private func page(_ index: Int) -> PicturePage {
-    PicturePage(
+  private var chromeInsets: UIEdgeInsets {
+    let compact = isCompactVertical
+    let top = topBarButtonSize + (compact ? topBarCompactTopInset : topBarTopInset)
+    let strip = compact ? scrubberCompactHeight + scrubberCompactBottomInset : scrubberHeight
+    return UIEdgeInsets(top: top, left: 0, bottom: entries.count > 1 ? strip : 0, right: 0)
+  }
+
+  private func page(_ index: Int) -> ViewerPage {
+    if entries[index].kind == .video {
+      return VideoPage(entry: entries[index], index: index) { [weak self] in self?.chromeInsets ?? .zero }
+    }
+    return PicturePage(
       entry: entries[index],
       index: index,
       initial: decoded.object(forKey: NSNumber(value: index)),
@@ -1044,6 +1150,8 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     titlePill.isHidden = entry.title.isEmpty && subtitle == nil
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
+    shareButton?.isHidden = entry.kind == .video && !entry.source.isFileURL
+    if entry.kind == .video, barsHidden, isViewLoaded { toggleBars() }
   }
 
   private func markedTitle(_ entry: PictureEntry) -> NSAttributedString? {
@@ -1074,17 +1182,17 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   }
 
   func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
-    guard let at = (viewController as? PicturePage)?.index, at > 0 else { return nil }
+    guard let at = (viewController as? ViewerPage)?.index, at > 0 else { return nil }
     return page(at - 1)
   }
 
   func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter viewController: UIViewController) -> UIViewController? {
-    guard let at = (viewController as? PicturePage)?.index, at + 1 < entries.count else { return nil }
+    guard let at = (viewController as? ViewerPage)?.index, at + 1 < entries.count else { return nil }
     return page(at + 1)
   }
 
   func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
-    for case let pending as PicturePage in pendingViewControllers {
+    for case let pending as ViewerPage in pendingViewControllers {
       pending.setChromeHidden(barsHidden)
     }
   }
@@ -1101,7 +1209,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     barsHidden.toggle()
     let hiding = barsHidden
     let captioned = shown?.entry.caption != nil
-    for case let page as PicturePage in children {
+    for case let page as ViewerPage in children {
       page.setChromeHidden(hiding)
     }
     shown?.setChromeHidden(hiding)
@@ -1178,7 +1286,9 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 }
 
 struct ShownPicture: Record {
+  @Field var kind: String = ""
   @Field var uri: String = ""
+  @Field var headers: [String: String]?
   @Field var x: Double = 0
   @Field var y: Double = 0
   @Field var width: Double = 0
@@ -1294,7 +1404,9 @@ public final class PictureViewerModule: Module {
           }()
           return TitleMark(asset: asset, ink: ink, emoji: emoji)
         }
-        return PictureEntry(source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, mark: mark, first: thumbnail(at: place, in: window)?.image)
+        guard let kind = ViewedKind(rawValue: shown.kind) else { return nil }
+        let first = kind == .video ? nil : thumbnail(at: place, in: window)?.image
+        return PictureEntry(kind: kind, headers: shown.headers ?? [:], source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, mark: mark, first: first)
       }
       guard entries.count == pictures.count else { return false }
 
@@ -1303,8 +1415,9 @@ public final class PictureViewerModule: Module {
       viewer.modalPresentationCapturesStatusBarAppearance = true
 
       let zoom = PictureZoom(viewer: viewer) { [weak viewer, weak window] in
-        guard let window else { return nil }
-        return thumbnail(at: entries[viewer?.shown?.index ?? index].place, in: window)
+        let entry = entries[viewer?.shown?.index ?? index]
+        guard let window, entry.kind == .picture else { return nil }
+        return thumbnail(at: entry.place, in: window)
       }
       viewer.zoom = zoom
       viewer.transitioningDelegate = zoom

@@ -37,3 +37,31 @@ env:
     id: "picture-viewer-close"
 - assertVisible:
     id: "composer-field"
+- tapOn:
+    text: "The dock at rest"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-image"
+    timeout: 10000
+- assertNotVisible:
+    id: "picture-viewer-video"
+- swipe:
+    direction: LEFT
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-video"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: option-mixed-viewer-video
+- swipe:
+    direction: RIGHT
+- extendedWaitUntil:
+    notVisible:
+      id: "picture-viewer-video"
+    timeout: 10000
+- tapOn:
+    id: "picture-viewer-close"
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: "picture-viewer-close"

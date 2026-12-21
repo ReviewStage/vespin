@@ -317,6 +317,7 @@ export {
   type PictureOrigin,
   PictureOriginProvider,
   usePicturesView,
+  VIEWED_KIND,
   type ViewedPicture,
 } from "./held-menu.js";
 
