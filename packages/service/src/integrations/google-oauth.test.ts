@@ -27,7 +27,7 @@ interface Heard {
   readonly form: Record<string, string>;
 }
 
-function google(refreshStatus = 200, refusal = "invalid_grant") {
+function google(refreshStatus = 200, refusal = "invalid_grant", exchangedAccess = "access-first") {
   const heard: Heard[] = [];
 
   const layer = fakeHttpClientLayer(async (url, init) => {
@@ -38,7 +38,7 @@ function google(refreshStatus = 200, refusal = "invalid_grant") {
 
     if (form.grant_type === "authorization_code") {
       return Response.json({
-        access_token: "access-first",
+        access_token: exchangedAccess,
         expires_in: 3600,
         refresh_token: "refresh-fixture",
       });
@@ -150,6 +150,27 @@ it.layer(getTestDB())("Google sign-in for an integration", (it) => {
         .pipe(Effect.provide(api.layer), Effect.flip);
 
       expect(refused.reason).toBe(INTEGRATION_CONNECT_FAILURE.UNAVAILABLE);
+    }),
+  );
+
+  it.effect("keeps one account's grant when another account signs in under its subject", () =>
+    Effect.gen(function* () {
+      yield* signedIn("subject-g", google());
+      const other = yield* openAccount;
+
+      yield* connector
+        .settle({
+          userId: other,
+          subject: "subject-g",
+          callbackUrl: `${CALLBACK}?state=${STATE}&code=code-other`,
+        })
+        .pipe(Effect.provide(google(200, "invalid_grant", "access-other").layer));
+
+      const standing = yield* connector
+        .token("subject-g", { fresh: false })
+        .pipe(Effect.provide(google().layer));
+
+      expect(Redacted.value(standing.token)).toBe("access-first");
     }),
   );
 
