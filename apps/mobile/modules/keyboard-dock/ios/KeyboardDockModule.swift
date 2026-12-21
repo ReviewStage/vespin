@@ -9,7 +9,11 @@ public final class KeyboardDockModule: Module {
       Events("onOverlap")
     }
 
-    View(KeyboardDockScrollView.self) {}
+    View(KeyboardDockScrollView.self) {
+      Prop("follows") { (view: KeyboardDockScrollView, follows: Bool) in
+        view.follows = follows
+      }
+    }
 
     View(KeyboardDeckView.self) {
       Events("onOverlap")
@@ -77,6 +81,8 @@ final class KeyboardDockView: ExpoView {
   private var mounted: [UIView] = []
 
   private weak var roomed: UIScrollView?
+
+  private weak var roomer: KeyboardDockScrollView?
 
   private var barMoves: NSKeyValueObservation?
 
@@ -163,7 +169,8 @@ final class KeyboardDockView: ExpoView {
     watchBar()
   }
 
-  func room(_ scroller: UIScrollView?) {
+  func room(_ scroller: UIScrollView?, for marker: KeyboardDockScrollView?) {
+    roomer = marker
     if scroller !== roomed {
       sizeMoves?.invalidate()
       sizeMoves = scroller?.observe(\.contentSize, options: [.old, .new]) { [weak self] _, change in
@@ -176,7 +183,7 @@ final class KeyboardDockView: ExpoView {
   }
 
   private func contentGrew(from old: CGSize?) {
-    guard let scroller = roomed, let old, !scroller.isTracking, !scroller.isDecelerating else { return }
+    guard let scroller = roomed, let old, roomer?.follows == true, !scroller.isTracking, !scroller.isDecelerating else { return }
     guard scroller.contentSize.height - old.height >= overlapStep else { return }
     let wasEnd = old.height - scroller.bounds.height + scroller.contentInset.bottom
     guard wasEnd > -scroller.adjustedContentInset.top, scroller.contentOffset.y >= wasEnd - endReach else { return }
@@ -209,7 +216,7 @@ final class KeyboardDockView: ExpoView {
     var inset = scroller.contentInset
     guard abs(inset.bottom - room) >= overlapStep else { return }
     let reading = scroller.isTracking || scroller.isDecelerating
-    let atEnd = !reading && scroller.contentOffset.y >= endOffset(of: scroller) - endReach
+    let atEnd = roomer?.follows == true && !reading && scroller.contentOffset.y >= endOffset(of: scroller) - endReach
     inset.bottom = room
     scroller.contentInset = inset
     var indicator = scroller.verticalScrollIndicatorInsets
@@ -433,6 +440,8 @@ private func endOffset(of scroller: UIScrollView) -> CGFloat {
 }
 
 final class KeyboardDockScrollView: ExpoView {
+  var follows = true
+
   private weak var dock: KeyboardDockView?
 
   private weak var found: UIScrollView?
@@ -440,7 +449,7 @@ final class KeyboardDockScrollView: ExpoView {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     guard window != nil else {
-      if let dock, dock.isRooming(found) { dock.room(nil) }
+      if let dock, dock.isRooming(found) { dock.room(nil, for: nil) }
       dock = nil
       found = nil
       return
@@ -468,7 +477,7 @@ final class KeyboardDockScrollView: ExpoView {
     if holder === dock, scroller === found, holder?.isRooming(scroller) != false { return }
     dock = holder
     found = scroller
-    holder?.room(scroller)
+    holder?.room(scroller, for: self)
   }
 }
 

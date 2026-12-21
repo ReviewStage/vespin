@@ -3400,7 +3400,7 @@ export function AgentTranscript({
         {measured ? (
           <GapReach value={gapReach}>
             <Landed value={landed}>
-              <KeyboardDockScroll style={styles.list}>
+              <KeyboardDockScroll follows={followsEnd} style={styles.list}>
                 <FlashList
                   key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
                   ref={list}

@@ -30,6 +30,7 @@ interface KeyboardDeckAreaProps {
 }
 
 interface KeyboardDockScrollProps {
+  readonly follows: boolean;
   readonly style?: StyleProp<ViewStyle>;
   readonly children: ReactNode;
 }
