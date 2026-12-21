@@ -156,6 +156,43 @@ describe("replay screens", () => {
 
     expect(device.screensSent).toEqual([]);
   });
+
+  it("names no screen after a failed account switch", async () => {
+    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
+
+    let optIns = 0;
+
+    const failingSecondOptIn = () => {
+      optIns += 1;
+
+      return optIns === 1 ? client.optIn() : Promise.reject(new Error("opt-in failed"));
+    };
+
+    const { follow, showScreen } = replayFollower(
+      { ...client, optIn: failingSecondOptIn },
+      () => {},
+    );
+
+    load();
+    await follow("account-1");
+    await follow("account-2");
+    await showScreen("/settings");
+
+    expect(device.screensSent).toEqual([]);
+  });
+
+  it("names a screen once when the account and the route change together", async () => {
+    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
+    const { follow, showScreen } = replayFollower(client, () => {});
+
+    load();
+    const followed = follow("account-1");
+    const shown = showScreen("/tasks");
+    await followed;
+    await shown;
+
+    expect(device.screensSent).toEqual(["/tasks"]);
+  });
 });
 
 describe("screenNameOf", () => {

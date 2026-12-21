@@ -61,13 +61,19 @@ export function replayFollower(
   let following = Promise.resolve();
   let latest = 0;
   let optedIn = false;
-  let permitted = false;
   let screen: string | undefined;
+  let sentScreen: string | undefined;
 
   const after = (step: () => Promise<void>) => {
     following = following.then(step).catch(reportFailure);
 
     return following;
+  };
+
+  const sendScreen = async () => {
+    if (!optedIn || screen === undefined || screen === sentScreen) return;
+    sentScreen = screen;
+    await client.screen(screen);
   };
 
   return {
@@ -77,23 +83,21 @@ export function replayFollower(
       const generation = latest;
       const isLatest = () => generation === latest;
 
-      permitted = accountId !== undefined;
+      optedIn = false;
+      sentScreen = undefined;
 
       return after(async () => {
         const followed = await followAccount(client, accountId, isLatest);
 
         if (followed === undefined || !isLatest()) return;
         optedIn = followed;
-
-        if (permitted && optedIn && screen !== undefined) await client.screen(screen);
+        await sendScreen();
       });
     },
     showScreen: (name) => {
       screen = name;
 
-      return after(async () => {
-        if (permitted && optedIn && screen === name) await client.screen(name);
-      });
+      return after(sendScreen);
     },
   };
 }
