@@ -782,7 +782,9 @@ function OwnAgentPage({
   useEffect(() => {
     if (askedAt === undefined) return;
 
-    if (view === MANAGER_VIEW.TRANSCRIPT && asksTranscriptLine(messageAsked)) return;
+    const transcript = views.held.agents.get(agent.id)?.messages;
+
+    if (view === MANAGER_VIEW.TRANSCRIPT && asksTranscriptLine(messageAsked, transcript)) return;
     setView(MANAGER_VIEW.MESSAGES);
 
     if (!asksThread && threadAlone.current) setBesideThread(undefined);

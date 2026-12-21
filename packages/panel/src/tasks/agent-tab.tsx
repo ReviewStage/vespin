@@ -3559,7 +3559,7 @@ function AgentTabBody({
   const openGitHub = (url: string) => appPlatform().openGitHub(url);
   const toast = useToast();
   const bringIn = useRef<MessageBringer | undefined>(undefined);
-  const transcriptLineAsked = asksTranscriptLine(useMessageAsked(agent.id));
+  const transcriptLineAsked = asksTranscriptLine(useMessageAsked(agent.id), messages);
   useMessageReveal({
     agentId: agent.id,
     shown: shown && (!readOnly || transcriptLineAsked),

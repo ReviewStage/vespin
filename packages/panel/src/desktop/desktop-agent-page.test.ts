@@ -469,6 +469,24 @@ test("a chat message asked for from a Manager's Transcript is answered by Messag
   expect(answeredOver).not.toContain(true);
 });
 
+test("an Inbox message asked for from a Manager's Transcript opens Messages, though its id is a UUID", async () => {
+  const page = await mountManagerPage(true, () => undefined, true);
+
+  act(() => page.held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.TRANSCRIPT));
+  await settleQueries();
+  await settleFrames();
+
+  page.draw({
+    keptShown: true,
+    tasksShown: true,
+    reveal: { agentId: MANAGER.id, messageId: "5d0e7c3a-91b4-4f26-a8c7-3e6b1d2f4a90", ask: 1 },
+  });
+  await settleQueries();
+  await settleFrames();
+
+  expect(page.held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.MESSAGES);
+});
+
 test("a transcript line asked for from a Manager's Transcript is answered there", async () => {
   const revealed: number[] = [];
   const page = await mountManagerPage(true, () => revealed.push(1), true);
