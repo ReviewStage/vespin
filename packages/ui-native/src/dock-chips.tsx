@@ -49,6 +49,7 @@ const ROW_GAP = SPACE.S2;
 const BACKING_FADE = {
   OVER: SPACE.S6,
   UNDER: SPACE.S4,
+  OUT: SPACE.S2,
 } as const;
 
 const JUMP_TO_LATEST = "Jump to latest";
@@ -298,7 +299,7 @@ function ChipRowBacking({ children }: { readonly children: ReactNode }) {
         >
           {fade("clear", ground, BACKING_FADE.OVER)}
           <Rectangle modifiers={[foregroundStyle(ground)]} />
-          {fade(ground, "clear", BACKING_FADE.UNDER)}
+          {fade(ground, "clear", BACKING_FADE.OUT)}
         </VStack>
       </Background.Content>
     </Background>
