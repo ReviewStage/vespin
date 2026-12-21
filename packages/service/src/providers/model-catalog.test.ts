@@ -7,7 +7,7 @@ describe("a choice stored on a model off the supported list", () => {
   it.each([
     {
       stored: { model: "anthropic/claude-opus-4.8-fast", effort: "none" },
-      current: { model: "anthropic/claude-opus-5.5-fast", effort: "medium" },
+      current: { model: "anthropic/claude-opus-5.6", effort: "medium" },
     },
     {
       stored: { model: "openai/gpt-5.3-codex", effort: "medium" },
@@ -30,7 +30,7 @@ describe("a stored default the member's list does not offer", () => {
 
     expect(
       defaultChoiceIn(offered, { model: "anthropic/claude-opus-4.8-fast", effort: "none" }),
-    ).toEqual({ model: "anthropic/claude-opus-5.5", effort: "medium" });
+    ).toEqual({ model: "anthropic/claude-opus-5.6", effort: "medium" });
   });
 });
 

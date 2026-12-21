@@ -62,6 +62,20 @@ const GPT_WINDOWS: ContextWindows = {
 
 export const SUPPORTED_MODELS: readonly SupportedModel[] = [
   {
+    id: "anthropic/claude-opus-5.6",
+    name: "Claude Opus 5.6",
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    efforts: CLAUDE_EFFORTS,
+    credentials: CLAUDE_CREDENTIALS,
+    contextWindow: CLAUDE_WINDOW,
+    pricing: {
+      inputUsd: 0.000004,
+      outputUsd: 0.00002,
+      cachedInputUsd: 0.0000002,
+      cacheWriteUsd: 0.000005,
+    },
+  },
+  {
     id: "anthropic/claude-opus-5.5",
     name: "Claude Opus 5.5",
     provider: MODEL_PROVIDER.ANTHROPIC,
@@ -115,6 +129,20 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
       outputUsd: 0.00008,
       cachedInputUsd: 0.0000004,
       cacheWriteUsd: 0.00002,
+    },
+  },
+  {
+    id: "anthropic/claude-sonnet-5.6",
+    name: "Claude Sonnet 5.6",
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    efforts: CLAUDE_EFFORTS,
+    credentials: CLAUDE_CREDENTIALS,
+    contextWindow: CLAUDE_WINDOW,
+    pricing: {
+      inputUsd: 0.000002,
+      outputUsd: 0.00001,
+      cachedInputUsd: 0.0000001,
+      cacheWriteUsd: 0.0000025,
     },
   },
   {
