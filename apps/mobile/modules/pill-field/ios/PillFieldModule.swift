@@ -21,6 +21,10 @@ public final class PillFieldModule: Module {
         view.placeholder = placeholder ?? ""
       }
 
+      Prop("placeholderInReplay") { (view: PillFieldView, shown: Bool?) in
+        view.placeholderInReplay = shown ?? false
+      }
+
       Prop("maxLines") { (view: PillFieldView, lines: Int?) in
         view.maxLines = max(lines ?? defaultMaxLines, 1)
       }
@@ -860,6 +864,12 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     }
   }
 
+  var placeholderInReplay = false {
+    didSet {
+      placeholderLabel.accessibilityIdentifier = placeholderInReplay ? ReplayMark.noMask : nil
+    }
+  }
+
   var maxLines = defaultMaxLines {
     didSet {
       if maxLines != oldValue { measured = nil }
@@ -1291,21 +1301,29 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       textView.selectedRange = NSRange(location: start, length: end - start)
     }
     textView.typingAttributes = baseAttributes()
-    placeholderLabel.isHidden = textView.textStorage.length > 0
+    showHeld()
     setNeedsLayout()
   }
 
   private func changed(typedAt: TimeInterval? = nil) {
     changes += 1
     textView.typingAttributes = baseAttributes()
-    let hasText = textView.textStorage.length > 0
-    if placeholderLabel.isHidden != hasText {
-      placeholderLabel.isHidden = hasText
-    }
+    showHeld()
     if !atMaxHeight {
       setNeedsLayout()
     }
     tell(typedAt: typedAt, textChanged: true)
+  }
+
+  private func showHeld() {
+    let hasText = textView.textStorage.length > 0
+    if placeholderLabel.isHidden != hasText {
+      placeholderLabel.isHidden = hasText
+    }
+    let replayMark = hasText ? ReplayMark.noCapture : nil
+    if textView.accessibilityIdentifier != replayMark {
+      textView.accessibilityIdentifier = replayMark
+    }
   }
 
   private func tell(typedAt: TimeInterval? = nil, textChanged: Bool = true) {
@@ -1683,4 +1701,9 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     }
     updateBareOfferBar()
   }
+}
+
+private enum ReplayMark {
+  static let noCapture = "ph-no-capture"
+  static let noMask = "ph-no-mask"
 }

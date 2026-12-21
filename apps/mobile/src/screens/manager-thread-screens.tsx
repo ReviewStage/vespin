@@ -171,6 +171,7 @@ function ChatThreadComposer({
 
   const props = {
     placeholder: composer.placeholder,
+    placeholderInReplay: true,
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
