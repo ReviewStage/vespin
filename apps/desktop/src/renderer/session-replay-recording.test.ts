@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
-import { CHOICE_SELECT, ChoiceList, useFilePicker } from "@repo/ui";
+import { CHOICE_SELECT, ChoiceList, TabCard, useFilePicker } from "@repo/ui";
 import { writeWithheldSheet } from "@repo/ui/session-replay-marks";
 import {
   isRecord,
@@ -62,6 +62,7 @@ const WORDS = [
   "launch-review",
   "thread-04aa",
   "standup-notes",
+  "c25hcHNob3Q",
 ];
 
 const GZIP_MAGIC = "\u001f\u008b";
@@ -127,6 +128,14 @@ function Controls(): React.JSX.Element {
       ],
       value: [],
       onChange: () => undefined,
+    }),
+    createElement(TabCard, {
+      icon: null,
+      picture: "data:image/jpeg;base64,c25hcHNob3Q=",
+      label: "Inbox",
+      chosen: false,
+      onPoint: () => undefined,
+      onPick: () => undefined,
     }),
     picker.input,
   );
@@ -228,7 +237,7 @@ test("the recorder loads before anything records, a stop while it loads holds, a
   const snapshots = jsonRoundTrip(sent.filter((event) => event.event === "$snapshot"));
   const recording = JSON.stringify(snapshots === undefined ? undefined : opened(snapshots));
 
-  for (const tag of ["h1", "a", "button", "input", "div"]) {
+  for (const tag of ["h1", "a", "button", "img", "input", "div"]) {
     assert.ok(recording.includes(`"tagName":"${tag}"`), tag);
   }
 

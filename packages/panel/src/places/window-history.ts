@@ -40,6 +40,7 @@ import {
   tabSurface,
   useWindowPlace,
 } from "./routed-places.js";
+import { useScreenSnapshots } from "./screen-snapshots.js";
 import type { LinkStep, PanelStep, SideStep, TaskAt, TaskStep, ThreadsStep } from "./task-step.js";
 import {
   type AwayStep,
@@ -961,6 +962,14 @@ export function useWindowHistory(input: {
     },
     [router, access],
   );
+
+  useScreenSnapshots({
+    place: untitled,
+    routed: routed?.place,
+    reachable,
+    standing: () => standingStep(record)?.place,
+    subscribe: subscribeSteps,
+  });
 
   const { backTo, upTo, stepBack, stepAway, visit, recent, standingPlace, visitStep, ...history } =
     useWindowSteps({

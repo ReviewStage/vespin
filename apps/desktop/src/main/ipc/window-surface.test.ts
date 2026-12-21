@@ -74,6 +74,11 @@ function fixture() {
 
         return true;
       },
+      captureScreen: async (sender, rect) => {
+        heard.push(`capture:${sender === panelContents ? "panel" : "other"}:${rect.width}`);
+
+        return { jpeg: "cGl4ZWxz", capturedAt: 1 };
+      },
       deliverFeedback: (submission) =>
         Effect.sync(() => {
           heard.push(`feedback:${submission.message}`);

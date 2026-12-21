@@ -5,7 +5,8 @@ import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/feature
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { act } from "react";
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetScreenSnapshots } from "../places/screen-snapshots.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
@@ -99,4 +100,59 @@ test("leaving the window while ⌃Tab is held stays on the task the reader was o
   await settleWindow();
 
   assert.deepEqual(selected.slice(before), []);
+});
+
+test("⌃Tab shows each screen's picture as it was left, never Settings, and none after sign-out", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 900, 700),
+  );
+  let taken = 0;
+
+  const captureScreen = () => {
+    taken += 1;
+
+    return Promise.resolve({ jpeg: `picture${taken}`, capturedAt: 0 });
+  };
+
+  const pictures = () =>
+    [...document.querySelectorAll('[role="option"]')].map(
+      (card) =>
+        card.querySelector("img[src^='data:image/jpeg']")?.getAttribute("src")?.split(",")[1],
+    );
+
+  const hold = async () => {
+    for (let press = 0; press < 2; press += 1) {
+      act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Tab", code: "Tab", ctrlKey: true }),
+        );
+      });
+    }
+
+    await settleWindow();
+  };
+
+  const letGo = async () => {
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    await settleWindow();
+  };
+
+  handState({}, { tasks: LISTED });
+  const visit = await drawAppWindow({ captureScreen });
+  await visit(`/${ACME.slug}/task/${TASKS[0].id}`);
+  await visit(`/${ACME.slug}/task/${TASKS[1].id}`);
+  await visit(`/${ACME.slug}/settings`);
+  const beforeSettings = taken;
+  await hold();
+
+  expect(taken).toBe(beforeSettings);
+  expect(pictures()[0]).toBeUndefined();
+  expect(pictures().slice(1, 3)).toEqual([`picture${taken}`, `picture${taken - 1}`]);
+
+  await letGo();
+  forgetScreenSnapshots();
+  await hold();
+  expect(pictures().some((picture) => picture !== undefined)).toBe(false);
 });

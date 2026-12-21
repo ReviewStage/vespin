@@ -1,9 +1,20 @@
 import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
+import { inboxWaitingAt, NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
+import { machineAsksByAgent } from "@repo/features/machine-ask-live";
 import { agentName, automationRun } from "@repo/features/model-label";
 import type { TaskSummary } from "@repo/features/task-wire";
+import { heldValue } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, commandForKey } from "@repo/settings/shortcuts";
-import { createWait, DIALOG_SIZE, Dialog, TabCard, TabCards, VisuallyHidden } from "@repo/ui";
+import {
+  createWait,
+  DIALOG_SIZE,
+  Dialog,
+  TabCard,
+  TabCards,
+  useMinute,
+  VisuallyHidden,
+} from "@repo/ui";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 
 import { Effect } from "effect";
@@ -20,19 +31,26 @@ import {
   SETTINGS_WORDS,
   VERSION_HISTORY_WORDS,
 } from "../history-titles.js";
+import { automationsQuery, useHeld } from "../live-reads.js";
+import { useMachineAsks } from "../machine-asks.js";
 import { MemberDirectory } from "../member-directory.js";
 import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
+import { snapScreen, useScreenSnapshot } from "../places/screen-snapshots.js";
 import type { TaskStep } from "../places/task-step.js";
 import type { RecentStep, RecentSteps } from "../places/window-history.js";
 import type { StepTitle } from "../places/window-steps.js";
 import { useNamedTask, useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { PullRequestMark, type PullRequestMarked } from "../tasks/pull-request-mark.js";
 import { stripTabLook } from "../tasks/strip-tab-kinds.js";
 import { agentEndMark, type KindLook, tabLook } from "../tasks/tab-look.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
+import { useTaskPullRequests } from "../tasks/use-task-work.js";
+import { useTasklessInboxGroups } from "../tasks/use-taskless-inbox-groups.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { AutomationGlyph } from "./automation-agent-run.js";
+import { useInboxViewCount, useTasksWaiting } from "./places-waiting.js";
 import { type HeldLook, heldLook, LOOK_STRIP } from "./switcher-looks.js";
 import {
   SWITCH_STEP,
@@ -44,6 +62,8 @@ import {
   switcherShown,
   switcherTarget,
 } from "./tab-switcher-model.js";
+import { openPullRequests } from "./task-list-row.js";
+import { WaitingCount } from "./task-row-parts.js";
 
 const HOLD_SHOWS = "150 millis";
 
@@ -180,21 +200,52 @@ function cardLook(
   };
 }
 
+interface StepCardProps {
+  readonly step: RecentStep;
+  readonly tasks: TasksControl;
+  readonly here: boolean;
+  readonly chosen: boolean;
+  readonly onPoint: () => void;
+  readonly onPick: () => void;
+}
+
+function InboxCard(props: StepCardProps): React.JSX.Element {
+  const { value } = useInboxViewCount(props.tasks).count;
+
+  return <ScreenCard {...props} detail={value === 0 ? NEEDS_YOU.NONE : needsYouWords(value)} />;
+}
+
+function AutomationsCard(props: StepCardProps): React.JSX.Element {
+  const listed = heldValue(
+    useHeld({ ...automationsQuery(props.tasks.workspace?.id), enabled: false }),
+  );
+
+  const on = listed?.filter((automation) => automation.enabled).length;
+
+  return <ScreenCard {...props} detail={on === undefined ? undefined : `${on} on`} />;
+}
+
+function StepCard(props: StepCardProps): React.JSX.Element {
+  const { routed, title } = props.step;
+
+  if (routed === ROUTED_PLACE.INBOX && title?.detail === undefined) return <InboxCard {...props} />;
+
+  if (routed === ROUTED_PLACE.AUTOMATIONS && title === undefined) {
+    return <AutomationsCard {...props} />;
+  }
+
+  return <ScreenCard {...props} />;
+}
+
 function ScreenCard({
   step,
   tasks,
+  detail,
   here,
   chosen,
   onPoint,
   onPick,
-}: {
-  step: RecentStep;
-  tasks: TasksControl;
-  here: boolean;
-  chosen: boolean;
-  onPoint: () => void;
-  onPick: () => void;
-}): React.JSX.Element {
+}: StepCardProps & { readonly detail?: string | undefined }): React.JSX.Element {
   const task = useNamedTask(step.place.task?.taskId, tasks.typedNames);
   const agentId = step.routed === ROUTED_PLACE.AGENT ? step.params.agentId : undefined;
   const agent = useTaskListRow(useTaskListCollections().agents, agentId);
@@ -203,18 +254,82 @@ function ScreenCard({
   return (
     <TabCard
       icon={<StepGlyph step={step} />}
+      picture={useScreenSnapshot(step.place)}
       label={look.label}
       labelReplayUnmasked={look.labelReplayUnmasked}
       labelReplayPrivate={look.labelReplayPrivate}
-      detail={look.detail}
+      detail={look.detail ?? detail}
       detailIcon={look.detailIcon}
-      endMark={look.endMark}
+      endMark={
+        <>
+          {step.place.task === undefined ? null : (
+            <TaskMarks taskId={step.place.task.taskId} tasks={tasks} />
+          )}
+          {agentId === undefined ? null : <AgentMarks agentId={agentId} tasks={tasks} />}
+          {look.endMark}
+        </>
+      }
       here={here}
       chosen={chosen}
       pickOnPress
       onPoint={onPoint}
       onPick={onPick}
     />
+  );
+}
+
+function TaskMarks({ taskId, tasks }: { taskId: string; tasks: TasksControl }): React.JSX.Element {
+  const waiting = useTasksWaiting(tasks).get(taskId) ?? 0;
+  const pullRequests = useTaskPullRequests(taskId);
+
+  return (
+    <LiveMarks
+      waiting={waiting}
+      pullRequest={openPullRequests(pullRequests)[0] ?? pullRequests.at(-1)}
+    />
+  );
+}
+
+function AgentMarks({
+  agentId,
+  tasks,
+}: {
+  agentId: string;
+  tasks: TasksControl;
+}): React.JSX.Element {
+  const now = useMinute();
+  const { agentPullRequests } = useTaskListCollections();
+  const asked = machineAsksByAgent(useMachineAsks()).get(agentId) ?? 0;
+
+  const { groups } = useTasklessInboxGroups(
+    tasks.workspace?.id,
+    tasks.agentsCarried,
+    tasks.agents.models,
+  );
+
+  const waiting =
+    inboxWaitingAt(groups, tasks.me, now).waiting.get(undefined)?.byAgent.get(agentId) ?? 0;
+
+  return (
+    <LiveMarks
+      waiting={waiting + asked}
+      pullRequest={useTaskListRow(agentPullRequests, agentId)?.pullRequest}
+    />
+  );
+}
+
+function LiveMarks({
+  waiting,
+  pullRequest,
+}: {
+  waiting: number;
+  pullRequest: PullRequestMarked | undefined;
+}): React.JSX.Element {
+  return (
+    <>
+      <WaitingCount count={waiting} />
+      {pullRequest === undefined ? null : <PullRequestMark pullRequest={pullRequest} />}
+    </>
   );
 }
 
@@ -264,6 +379,7 @@ export function TabSwitcher({
     if (!next.held) return;
 
     if (!before.held) {
+      snapScreen();
       holdWait.start(
         Effect.andThen(
           Effect.sleep(HOLD_SHOWS),
@@ -368,7 +484,7 @@ export function TabSwitcher({
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
         <TabCards label="Recent tabs">
           {cards.map((screen, at) => (
-            <ScreenCard
+            <StepCard
               key={at}
               step={screen}
               tasks={tasks}

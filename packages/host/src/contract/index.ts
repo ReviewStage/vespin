@@ -158,7 +158,7 @@ export { SETTINGS_ACTS, type SettingUpdatePayload } from "./settings.js";
 
 export { TASKS_ACTS, TASKS_FOLLOWS } from "./tasks.js";
 
-export { CONTACT_MAILTO } from "./window-surface.js";
+export { type CapturedScreen, CONTACT_MAILTO, type ScreenRect } from "./window-surface.js";
 
 export { WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./workspaces.js";
 

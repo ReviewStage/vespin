@@ -27,6 +27,24 @@ const pngBase64 = EffectSchema.String.check(
   EffectSchema.isPattern(/^[A-Za-z0-9+/]+={0,2}$/u),
 );
 
+const SCREEN_JPEG_MAX_CHARS = 1024 * 1024;
+
+const screenRectSchema = EffectSchema.Struct({
+  x: EffectSchema.Finite,
+  y: EffectSchema.Finite,
+  width: EffectSchema.Finite.check(EffectSchema.isGreaterThan(0)),
+  height: EffectSchema.Finite.check(EffectSchema.isGreaterThan(0)),
+});
+
+const capturedScreenSchema = EffectSchema.Struct({
+  jpeg: EffectSchema.String.check(EffectSchema.isMaxLength(SCREEN_JPEG_MAX_CHARS)),
+  capturedAt: EffectSchema.Finite,
+});
+
+export type ScreenRect = typeof screenRectSchema.Type;
+
+export type CapturedScreen = typeof capturedScreenSchema.Type;
+
 const textUpTo = (max: number) => EffectSchema.String.check(EffectSchema.isMaxLength(max));
 
 const savedFileName = EffectSchema.String.check(
@@ -163,6 +181,11 @@ export const windowSurfaceActsContract = {
       exactInput(EffectSchema.Struct({ name: savedFileName, text: textUpTo(FILE_TEXT_MAX_CHARS) })),
     )
     .output(EffectSchema.Boolean),
+  [WINDOW_SURFACE_ACT_KIND.WINDOW_CAPTURE_SCREEN]: actProcedure(
+    "Could not capture the screen on this system.",
+  )
+    .input(exactInput(EffectSchema.Struct({ rect: screenRectSchema })))
+    .output(capturedScreenSchema),
   [WINDOW_SURFACE_ACT_KIND.WINDOW_UNSAVED_WORK]: actProcedure(
     "Could not tell this system about unsaved work.",
   )

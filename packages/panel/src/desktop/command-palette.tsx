@@ -179,6 +179,7 @@ import { MemberDirectory, useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
 import { useAutomationsDoor, useInboxDoor, useSearchDoor } from "../places/routed-doors.js";
+import { snapScreen } from "../places/screen-snapshots.js";
 import { Highlighted } from "../search-field.js";
 import { settingsPageOf } from "../settings/pages.js";
 import { settingsPageShown } from "../settings/settings-rows.js";
@@ -2607,6 +2608,7 @@ export function CommandPalette({
     available
       ? () => {
           const fromPanel = inSidePanel(document.activeElement);
+          snapScreen();
           setOpening((was) => ({ count: was.count + 1, fromPanel }));
 
           setOpen(true);

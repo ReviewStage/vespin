@@ -53,6 +53,7 @@ import { spawnMacShell } from "../native/mac-shell";
 import { nativeHelperPath } from "../native/native-helper";
 import type { DesktopServices } from "../services/compose-desktop";
 import { endLaunchTrace } from "../services/launch-trace";
+import { captureScreen } from "../window/screen-capture";
 import { windowPushes } from "../window/window-pushes";
 import { cliProcedures } from "./cli-acts";
 import { macAppProcedures } from "./mac-app-acts";
@@ -235,6 +236,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
 
         return true;
       },
+      captureScreen,
       deliverFeedback: (submission) => telemetry.deliverFeedback(submission),
     }),
   };

@@ -90,6 +90,7 @@ import { type PlaceLeave, type ShellLeaveAsk, usePlaceLeave } from "./places/pla
 import { useAdminDoor, useAutomationsDoor, usePersonDoor } from "./places/routed-doors.js";
 import { RoutedExitsProvider, useRoutedExits } from "./places/routed-exits.js";
 import { ROUTED_PLACE } from "./places/routed-places.js";
+import { forgetScreenSnapshots } from "./places/screen-snapshots.js";
 import {
   useFollowedHistory,
   useFollowedLinks,
@@ -796,6 +797,7 @@ function AppWindow(): React.JSX.Element {
     void forgetPictures(queryClient);
     void forgetAccountReads(queryClient);
     forgetUndo();
+    forgetScreenSnapshots();
   }, [queryClient, accountKey]);
   useTerminalsOwner(accountKey);
   useToastsOwner(accountKey);
