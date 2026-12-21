@@ -1,3 +1,4 @@
+import { DRAFTS_TAB, type DraftsTab } from "@repo/features/drafts-sent-model";
 import { machineOfFragment } from "@repo/features/link-grammar";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { type SettingsView, settingsViewNamed } from "@repo/settings/settings-views";
@@ -129,6 +130,37 @@ export function useDraftsRoute(): DraftsRoute {
   };
 
   return { open, onOpen };
+}
+
+export interface DraftsTabRoute {
+  readonly tab: DraftsTab;
+  readonly onTab: (tab: DraftsTab) => void;
+}
+
+function draftsTabOf(named: string | undefined): DraftsTab {
+  return Object.values(DRAFTS_TAB).find((tab) => tab === named) ?? DRAFTS_TAB.DRAFTS;
+}
+
+export function useDraftsTab(): DraftsTabRoute {
+  const navigate = useNavigate();
+  const here = useWindowPlaceAt(ROUTED_PLACE.DRAFTS);
+  const placeNow = useWindowPlaceNow();
+  const tab = draftsTabOf(here?.search.tab);
+
+  const onTab = (next: DraftsTab) => {
+    const now = placeNow();
+    const workspace = now.place === ROUTED_PLACE.DRAFTS ? now.params.workspace : undefined;
+
+    if (workspace === undefined || draftsTabOf(now.search.tab) === next) return;
+    void navigate({
+      to: "/$workspace/drafts",
+      params: { workspace },
+      search: next === DRAFTS_TAB.DRAFTS ? {} : { tab: next },
+      replace: true,
+    });
+  };
+
+  return { tab, onTab };
 }
 
 export interface SearchRoute {
