@@ -69,6 +69,8 @@ const GEMINI = "google/gemini-4-neon";
 
 const PG_MESSAGE_LIMIT_BYTES = 16 * 1024 * 1024;
 
+const AGY_USER_STEP_BYTES = 192_000;
+
 function runtimeOfModel(model: string) {
   if (model === GPT) return CONVERSATION_RUNTIME.CODEX;
 
@@ -399,7 +401,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
   );
 
   it.effect(
-    "switches a very long conversation to Gemini and back, each launch carrying the newest steps that fit as plain text, the oldest cut, no reasoning, and no file",
+    "switches a very long conversation to Gemini and back, each launch carrying the newest steps that fit as plain text, the oldest cut, no reasoning, and no file, and Gemini's within agy's user step with the message last",
     () =>
       Effect.gen(function* () {
         const { userId, agent } = yield* accountWith({ keys: EVERY_KEY, model: CLAUDE });
@@ -461,9 +463,11 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             return lines.map((line) => line.text).join("\n");
           });
 
+        const asked = ["Carry on with the invitations.", "Now the emails."];
+
         const told = [
-          yield* turnOn(harnesses.gemini, GEMINI, "Carry on with the invitations."),
-          yield* turnOn(harnesses.claude, CLAUDE, "Now the emails."),
+          yield* turnOn(harnesses.gemini, GEMINI, asked[0] ?? ""),
+          yield* turnOn(harnesses.claude, CLAUDE, asked[1] ?? ""),
         ];
 
         const filed = harnesses.api.uploads.flatMap((files) =>
@@ -471,16 +475,34 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         );
 
         assert.deepEqual(
-          told.map((each) => ({
+          told.map((each, at) => ({
+            asked: each.lastIndexOf(asked[at] ?? "-") > each.lastIndexOf(`step ${steps}:`),
             newest: each.includes(`step ${steps}:`),
             oldest: each.includes("step 1:"),
             cut: /The oldest \d+ steps are left out/u.test(each),
             reasoning: each.includes("hidden thought"),
             readable: Buffer.byteLength(each) < PG_MESSAGE_LIMIT_BYTES,
+            withinAgyStep: Buffer.byteLength(each) <= AGY_USER_STEP_BYTES,
           })),
           [
-            { newest: true, oldest: false, cut: true, reasoning: false, readable: true },
-            { newest: true, oldest: false, cut: true, reasoning: false, readable: true },
+            {
+              asked: true,
+              newest: true,
+              oldest: false,
+              cut: true,
+              reasoning: false,
+              readable: true,
+              withinAgyStep: true,
+            },
+            {
+              asked: true,
+              newest: true,
+              oldest: false,
+              cut: true,
+              reasoning: false,
+              readable: true,
+              withinAgyStep: false,
+            },
           ],
         );
         assert.deepEqual(filed, []);
