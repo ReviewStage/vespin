@@ -53,6 +53,7 @@ import {
   Schema,
   type Scope,
   Semaphore,
+  Stream,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
@@ -192,6 +193,28 @@ export type AccountAsksClient = Pick<
   | "endLiveActivity"
 >;
 
+interface KeysWorkspace {
+  readonly shown: () => Effect.Effect<string | undefined>;
+  readonly moved: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+}
+
+const HOME_KEYS: KeysWorkspace["shown"] = () => Effect.succeed(undefined);
+
+function keysWorkspaceOf(
+  dependencies: Pick<AccountAsksDependencies, "keysWorkspace">,
+): KeysWorkspace["shown"] {
+  return dependencies.keysWorkspace?.shown ?? HOME_KEYS;
+}
+
+function inWorkspace<Params extends { readonly workspaceId?: string }>(
+  params: Params,
+  workspaceId: string | undefined,
+): Params {
+  return params.workspaceId !== undefined || workspaceId === undefined
+    ? params
+    : { ...params, workspaceId };
+}
+
 export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly kernel: Pick<HostKernel, "emit" | "now" | "createId"> &
     AccountGateDependencies["kernel"];
@@ -201,6 +224,7 @@ export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly pool: EntityPool;
   readonly modelsMoved: Effect.Effect<void>;
   readonly repositoriesMoved?: Effect.Effect<void>;
+  readonly keysWorkspace?: KeysWorkspace | undefined;
   readonly held?: HeldKeptStore | undefined;
   readonly member?:
     | (() => { readonly userId: string; readonly name: string } | undefined)
@@ -473,13 +497,18 @@ function fetchedReads(
       focus,
       fetch: (userId, held) =>
         userId === accountId()
-          ? Effect.flatMap(asked(client.readProviderKeys()), (answer) => {
-              if ("failure" in answer) return unfetched(answer.cause);
-              const list = keyListOf(answer);
-              const moved = held !== undefined && JSON.stringify(held) !== JSON.stringify(list);
+          ? Effect.flatMap(
+              Effect.flatMap(keysWorkspaceOf(dependencies)(), (workspaceId) =>
+                asked(client.readProviderKeys(workspaceId)),
+              ),
+              (answer) => {
+                if ("failure" in answer) return unfetched(answer.cause);
+                const list = keyListOf(answer);
+                const moved = held !== undefined && JSON.stringify(held) !== JSON.stringify(list);
 
-              return Effect.as(moved ? dependencies.modelsMoved : Effect.void, Option.some(list));
-            })
+                return Effect.as(moved ? dependencies.modelsMoved : Effect.void, Option.some(list));
+              },
+            )
           : Effect.succeed(Option.none()),
       tell: yield* besidePool(
         dependencies.pool,
@@ -487,6 +516,18 @@ function fetchedReads(
         liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.PROVIDER_KEYS_FOLLOW),
       ),
     });
+
+    const keysMoved = dependencies.keysWorkspace?.moved;
+
+    if (keysMoved !== undefined) {
+      yield* Effect.forkScoped(
+        Effect.scoped(
+          Effect.flatMap(keysMoved, (moves) =>
+            Stream.runForEach(moves, () => retriedFor(accountId, keys)),
+          ),
+        ),
+      );
+    }
 
     const token = yield* heldFetch<typeof LIVE_READ.GITHUB_TOKEN, string>({
       kept: keptAccountRead(
@@ -557,14 +598,19 @@ function writesAnswered(
   dependencies: AccountAsksDependencies,
   { keys, token, commands }: Pick<FetchedReads, "keys" | "token" | "commands">,
 ) {
-  const keysAnswered = (answer: ProviderKeysAnswerView) =>
-    Effect.suspend(() => {
+  const shown = keysWorkspaceOf(dependencies);
+
+  const keysAnswered = (sentFor: string | undefined, answer: ProviderKeysAnswerView) =>
+    Effect.flatMap(shown(), (workspaceId) => {
       const userId = dependencies.accountId();
 
-      return userId === undefined || !("keys" in answer)
+      return userId === undefined || workspaceId !== sentFor || !("keys" in answer)
         ? Effect.void
         : Effect.andThen(keys.answered(userId, keyListOf(answer)), dependencies.modelsMoved);
     });
+
+  const inShown = <A>(call: (workspaceId: string | undefined) => Effect.Effect<A>) =>
+    Effect.flatMap(shown(), call);
 
   return {
     commandsWritten: (sentFor: string | undefined, answer: AllowedCommandsWriteAnswerView) =>
@@ -578,9 +624,22 @@ function writesAnswered(
         }),
         answer,
       ),
-    keysWritten: (answer: ProviderKeysAnswerView) => Effect.as(keysAnswered(answer), answer),
-    deviceAnswered: <A extends ChatGptDevicePollAnswerView | GeminiPlanPollAnswerView>(answer: A) =>
-      Effect.as("keys" in answer ? keysAnswered(answer.keys) : Effect.void, answer),
+    keysWritten: <Params extends { readonly workspaceId?: string }>(
+      params: Params,
+      write: (sent: Params) => Effect.Effect<ProviderKeysAnswerView>,
+    ) =>
+      inShown((workspaceId) => {
+        const sent = inWorkspace(params, workspaceId);
+
+        return Effect.flatMap(write(sent), (answer) =>
+          Effect.as(keysAnswered(sent.workspaceId, answer), answer),
+        );
+      }),
+    inShown,
+    deviceAnswered: <A extends ChatGptDevicePollAnswerView | GeminiPlanPollAnswerView>(
+      sentFor: string | undefined,
+      answer: A,
+    ) => Effect.as("keys" in answer ? keysAnswered(sentFor, answer.keys) : Effect.void, answer),
     tokenWritten: (answer: GitHubTokenAnswerView) =>
       Effect.as(
         Effect.suspend(() => {
@@ -705,24 +764,25 @@ function actsOf(
 ): AccountAsksActs {
   const { client, pool } = dependencies;
 
-  const { keysWritten, deviceAnswered, tokenWritten, commandsWritten } = writesAnswered(
+  const { keysWritten, inShown, deviceAnswered, tokenWritten, commandsWritten } = writesAnswered(
     dependencies,
     fetched,
   );
 
   const instantly = atOnce(dependencies);
+  const spendResetCredit = client.useResetCredit.bind(client);
 
   const keySave = (save: ProviderKeySaveParams) =>
-    Effect.flatMap(asked(client.saveProviderKey(save)), keysWritten);
+    keysWritten(save, (sent) => asked(client.saveProviderKey(sent)));
 
   const keyRemove = (removal: ProviderKeyRemoveParams) =>
-    Effect.flatMap(asked(client.removeProviderKey(removal)), keysWritten);
+    keysWritten(removal, (sent) => asked(client.removeProviderKey(sent)));
 
   const reorder = (order: SubscriptionOrderParams) =>
-    Effect.flatMap(asked(client.reorderSubscriptions(order)), keysWritten);
+    keysWritten(order, (sent) => asked(client.reorderSubscriptions(sent)));
 
   const rename = (label: SubscriptionLabelParams) =>
-    Effect.flatMap(asked(client.renameSubscription(label)), keysWritten);
+    keysWritten(label, (sent) => asked(client.renameSubscription(sent)));
 
   const tokenSave = (save: GitHubTokenSaveParams) =>
     Effect.flatMap(asked(client.saveGitHubToken(save)), tokenWritten);
@@ -752,45 +812,67 @@ function actsOf(
     PROVIDER_KEYS_SAVE: instantly(providerKeySaved(keySave, dependencies.kernel), SIGNED_OUT_SINCE),
     PROVIDER_KEYS_REMOVE: instantly(providerKeyRemoved(keyRemove), SIGNED_OUT_SINCE),
     PROVIDER_KEYS_FOR_AGENTS: (change) =>
-      Effect.flatMap(asked(client.setProviderKeyForAgents(change)), keysWritten),
+      keysWritten(change, (sent) => asked(client.setProviderKeyForAgents(sent))),
     PROVIDER_KEYS_USE_RESET_CREDIT: (spend) =>
-      Effect.flatMap(asked(client.useResetCredit(spend)), keysWritten),
+      keysWritten(spend, (sent) => asked(spendResetCredit(sent))),
     PROVIDER_KEYS_REFRESH_USAGE: (refresh) =>
-      Effect.flatMap(asked(client.refreshPlanUsage(refresh)), keysWritten),
+      keysWritten(refresh, (sent) => asked(client.refreshPlanUsage(sent))),
     SUBSCRIPTION_RENAME: instantly(subscriptionRenamed(rename), SIGNED_OUT_SINCE),
     SUBSCRIPTION_STOP_AT: (stopAt) =>
-      Effect.flatMap(asked(client.setSubscriptionStopAt(stopAt)), keysWritten),
+      keysWritten(stopAt, (sent) => asked(client.setSubscriptionStopAt(sent))),
     SUBSCRIPTIONS_REORDER: instantly(subscriptionsReordered(reorder), SIGNED_OUT_SINCE),
-    CHATGPT_DEVICE_START: (start) => asked(client.startChatGptDeviceLogin(start)),
+    CHATGPT_DEVICE_START: (start) =>
+      inShown((workspaceId) =>
+        asked(client.startChatGptDeviceLogin(inWorkspace(start ?? {}, workspaceId))),
+      ),
     CHATGPT_DEVICE_WAIT: ({ loginId, intervalSeconds }) => {
       const interval = Duration.seconds(intervalSeconds);
       const poll = Effect.suspend(() => asked(client.pollChatGptDeviceLogin({ loginId })));
 
-      return Effect.andThen(
-        Effect.sleep(interval),
-        Effect.repeat(poll, { schedule: Schedule.spaced(interval), until: deviceSettled }),
-      ).pipe(Effect.flatMap(deviceAnswered));
+      return inShown((workspaceId) =>
+        Effect.andThen(
+          Effect.sleep(interval),
+          Effect.repeat(poll, { schedule: Schedule.spaced(interval), until: deviceSettled }),
+        ).pipe(Effect.flatMap((answer) => deviceAnswered(workspaceId, answer))),
+      );
     },
     CHATGPT_DEVICE_CANCEL: (login) =>
-      Effect.flatMap(asked(client.cancelChatGptDeviceLogin(login)), deviceAnswered),
-    GEMINI_PLAN_START: (start) => asked(client.startGeminiPlanLogin(start)),
+      inShown((workspaceId) =>
+        Effect.flatMap(asked(client.cancelChatGptDeviceLogin(login)), (answer) =>
+          deviceAnswered(workspaceId, answer),
+        ),
+      ),
+    GEMINI_PLAN_START: (start) =>
+      inShown((workspaceId) =>
+        asked(client.startGeminiPlanLogin(inWorkspace(start ?? {}, workspaceId))),
+      ),
     GEMINI_PLAN_WAIT: ({ loginId, intervalSeconds, since }) => {
       const interval = Duration.seconds(intervalSeconds);
       const poll = Effect.suspend(() => asked(client.pollGeminiPlanLogin({ loginId })));
       const drawn: GeminiPlanPollAnswerView = { outcome: since };
 
-      return Effect.andThen(
-        Effect.sleep(interval),
-        Effect.repeat(poll, {
-          schedule: Schedule.spaced(interval),
-          until: (answer) => geminiPlanMoved(drawn, answer),
-        }),
-      ).pipe(Effect.flatMap(deviceAnswered));
+      return inShown((workspaceId) =>
+        Effect.andThen(
+          Effect.sleep(interval),
+          Effect.repeat(poll, {
+            schedule: Schedule.spaced(interval),
+            until: (answer) => geminiPlanMoved(drawn, answer),
+          }),
+        ).pipe(Effect.flatMap((answer) => deviceAnswered(workspaceId, answer))),
+      );
     },
     GEMINI_PLAN_CODE: (code) =>
-      Effect.flatMap(asked(client.sendGeminiPlanLoginCode(code)), deviceAnswered),
+      inShown((workspaceId) =>
+        Effect.flatMap(asked(client.sendGeminiPlanLoginCode(code)), (answer) =>
+          deviceAnswered(workspaceId, answer),
+        ),
+      ),
     GEMINI_PLAN_CANCEL: (login) =>
-      Effect.flatMap(asked(client.cancelGeminiPlanLogin(login)), deviceAnswered),
+      inShown((workspaceId) =>
+        Effect.flatMap(asked(client.cancelGeminiPlanLogin(login)), (answer) =>
+          deviceAnswered(workspaceId, answer),
+        ),
+      ),
     GITHUB_TOKEN_SAVE: instantly(
       githubTokenSaved(tokenSave, dependencies.kernel),
       SIGNED_OUT_SINCE,

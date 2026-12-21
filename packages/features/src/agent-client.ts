@@ -761,8 +761,13 @@ export class HostedAgentClient {
     );
   }
 
-  readProviderKeys(): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.account.providerKeys, undefined);
+  readProviderKeys(
+    workspaceId: string | undefined,
+  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(
+      this.#hosted.account.providerKeys,
+      workspaceId === undefined ? undefined : { workspaceId },
+    );
   }
 
   saveProviderKey(
@@ -778,9 +783,14 @@ export class HostedAgentClient {
   startChatGptDeviceLogin(
     params: ChatGptDeviceStartParams,
   ): Effect.Effect<ChatGptDeviceStartAnswerView, never, HttpClient.HttpClient> {
+    const start = {
+      ...(params?.workspaceId === undefined ? undefined : { workspaceId: params.workspaceId }),
+      ...(params?.add === true ? { add: true } : undefined),
+    };
+
     return hostedCall(
       this.#hosted.account.startChatGptDeviceLogin,
-      params?.add === true ? { add: true } : undefined,
+      Object.keys(start).length === 0 ? undefined : start,
     );
   }
 
@@ -918,6 +928,9 @@ export class HostedAgentClient {
         ...(params.subscriptionId === undefined
           ? undefined
           : { [PROVIDER_KEY_QUERY.SUBSCRIPTION_ID]: params.subscriptionId }),
+        ...(params.workspaceId === undefined
+          ? undefined
+          : { [PROVIDER_KEY_QUERY.WORKSPACE_ID]: params.workspaceId }),
       },
     });
   }

@@ -876,6 +876,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         modelsMoved: agents.modelsMoved,
         repositoriesMoved: tasks.repositoriesMoved,
+        keysWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
         held,
         member,
       }),
