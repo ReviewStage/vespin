@@ -1,4 +1,6 @@
 import { continuedByIds } from "@repo/features/agent-continue-model";
+import { agentProgress } from "@repo/features/agent-progress-model";
+import { agentAtWork } from "@repo/features/agent-status";
 import {
   AGENT_BOUNDS,
   type AgentPullRequest,
@@ -35,6 +37,8 @@ import {
   NotDeliveredMark,
   OneLine,
   PlusIcon,
+  ProgressCard,
+  type ProgressRun,
   RowHint,
   RowHintOptions,
   TASK_ROW_CELL,
@@ -49,13 +53,22 @@ import {
 import { REPLAY_UNMASKED, ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 
-import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
+import { AgentModelMark } from "../entities/entity-mark.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { failedUnderMark } from "../state-glyph.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { RENAME_FAILED } from "../tasks/agent-model.js";
+import { choiceWords, RENAME_FAILED } from "../tasks/agent-model.js";
 import type { AgentSubject } from "../tasks/agent-ref.js";
 import { changesAddressOf, useChangesPeople } from "../tasks/changes-people.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
@@ -88,6 +101,7 @@ import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
 export const AGENT_ROW_LOOK = {
   LIST: "list",
   SIDEBAR: "sidebar",
+  CARD: "card",
 } as const;
 
 export type AgentRowLook = (typeof AGENT_ROW_LOOK)[keyof typeof AGENT_ROW_LOOK];
@@ -132,6 +146,76 @@ function sectionEntry(
   return moveToSectionEntry({ agentId: agent.id }, workspaceId, sections.dialogs, sections.name);
 }
 
+function runOf(
+  agent: AgentSummary & Partial<Pick<ListedAgent, "settledAt">>,
+): ProgressRun | undefined {
+  const { runStartedAt: startedAt, settledAt: endedAt } = agent;
+
+  if (startedAt === undefined) return undefined;
+
+  if (agentAtWork(agent.status)) return { startedAt };
+
+  return endedAt === undefined ? undefined : { startedAt, endedAt };
+}
+
+function AgentCardRow({
+  agent,
+  subject,
+  agents,
+  pullRequest,
+  onOpen,
+  ...row
+}: {
+  agent: Parameters<typeof AgentListRow>[0]["agent"];
+  subject: AgentSubject;
+  agents: AgentsControl;
+  pullRequest: AgentPullRequest | undefined;
+  onOpen: () => void;
+} & Pick<
+  ComponentProps<typeof ProgressCard>,
+  | "facts"
+  | "editor"
+  | "note"
+  | "menu"
+  | "more"
+  | "unread"
+  | "hint"
+  | "pressRef"
+  | "drop"
+  | "children"
+>): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const progress = useMemo(() => agentProgress(agent, pullRequest), [agent, pullRequest]);
+  const mark = <AgentModelMark model={agent.model} />;
+
+  const model = choiceWords(
+    { model: agent.model, effort: agent.effort },
+    agents.models ?? [],
+  ).model;
+
+  return (
+    <ProgressCard
+      {...row}
+      name={subject.name}
+      mark={mark}
+      working={agentAtWork(agent.status)}
+      steps={progress.steps}
+      done={progress.done}
+      run={runOf(agent)}
+      models={
+        <Tooltip label={model}>
+          <span className="relative z-1 flex" role="img" aria-label={model}>
+            {mark}
+          </span>
+        </Tooltip>
+      }
+      open={open}
+      onOpenChange={setOpen}
+      onOpen={onOpen}
+    />
+  );
+}
+
 export function AgentListRow({
   agent,
   agents,
@@ -157,7 +241,8 @@ export function AgentListRow({
   onPress,
   onOpenPullRequest,
 }: {
-  agent: AgentSummary & Partial<Pick<ListedAgent, "workspaceId" | "repository">>;
+  agent: AgentSummary &
+    Partial<Pick<ListedAgent, "workspaceId" | "repository" | "settledAt" | "milestones">>;
   agents: AgentsControl;
   shown: boolean;
   subject: AgentSubject;
@@ -438,6 +523,33 @@ export function AgentListRow({
         )}
         {sections.dialog}
       </>
+    ) : look === AGENT_ROW_LOOK.CARD ? (
+      <AgentCardRow
+        agent={agent}
+        subject={subject}
+        agents={agents}
+        pullRequest={pullRequest}
+        facts={
+          <>
+            {pullRequestChip}
+            {waits + asked === 0 ? null : <ReplayUnmask>{waiting}</ReplayUnmask>}
+            {notDelivered}
+            {endMark}
+          </>
+        }
+        editor={editor}
+        note={note}
+        menu={menu}
+        more={more}
+        unread={unread}
+        hint={hint}
+        pressRef={press}
+        drop={drop}
+        onOpen={onPress}
+      >
+        {actions.dialog}
+        {sections.dialog}
+      </AgentCardRow>
     ) : (
       <TaskRow
         taskId={agent.id}

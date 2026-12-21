@@ -28,6 +28,7 @@ import {
   linesCount,
   PAGE_FRAME,
   PAGE_WIDTH,
+  ProgressCards,
   ShowMoreRow,
   STATUS_TONE,
   Stack,
@@ -65,7 +66,7 @@ import {
   useAgentsOf,
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
-import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
+import { AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
 import { usePullRequestTabAsked } from "./pages-on-demand.js";
 import { PersonSectionFrame } from "./person-frame.js";
 import { RecentTasks } from "./recent-tasks.js";
@@ -212,6 +213,7 @@ function ManagerAgentRow({
       pullRequest={pullRequests.get(agent.id)}
       chosen={undefined}
       more={more}
+      look={AGENT_ROW_LOOK.CARD}
       onPress={() => tasks.onShowAgent(task.id, agent.id)}
       onOpenPullRequest={() => openPullRequest(tasks, task.id, pullRequests.get(agent.id)?.url)}
     />
@@ -246,12 +248,7 @@ function ManagerAgents({
       noun={TERM.AGENT}
     >
       <ReplayMask>
-        <TaskRows
-          label={OVERVIEW_WORDS.AGENTS}
-          cells={AGENT_ROW_CELLS}
-          more={more}
-          edges={TASK_ROW_EDGES.UNCHOSEN}
-        >
+        <ProgressCards label={OVERVIEW_WORDS.AGENTS}>
           {shown.map((each) => (
             <ManagerAgentRow
               key={each.agent.id}
@@ -262,7 +259,7 @@ function ManagerAgents({
               more={more}
             />
           ))}
-        </TaskRows>
+        </ProgressCards>
         {foot}
       </ReplayMask>
     </OverviewSection>

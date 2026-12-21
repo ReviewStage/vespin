@@ -2,6 +2,7 @@
 
 import {
   AGENT_KIND,
+  AGENT_MILESTONE,
   AGENT_STATUS,
   CHECK_SUMMARY,
   type ListedAgent,
@@ -59,6 +60,8 @@ const PULL_REQUEST_TITLE = "Rotate the launch codes";
 
 const PULL_REQUEST_NUMBER = 4242;
 
+const CHECK_NAME = "vault rotation";
+
 function taskOf(at: number): TaskSummary {
   return {
     id: `task-${at}`,
@@ -80,6 +83,18 @@ function coderOf(task: TaskSummary, at: number): ListedAgent {
     taskId: task.id,
     title: `${AGENT_NAME} ${at}`,
     startedByAgentId: MANAGER.id,
+    runStartedAt: NOW - 60_000,
+    settledAt: NOW - 30_000,
+    milestones: [
+      { kind: AGENT_MILESTONE.STARTED, at: NOW - 60_000 },
+      {
+        kind: AGENT_MILESTONE.CHECKS_FAILED,
+        at: NOW - 50_000,
+        number: PULL_REQUEST_NUMBER,
+        failedChecks: [CHECK_NAME],
+      },
+      { kind: AGENT_MILESTONE.CHECKS_RERUN, at: NOW - 40_000, number: PULL_REQUEST_NUMBER },
+    ],
   };
 }
 
@@ -200,4 +215,21 @@ test("a Manager's overview shows its lists' fixed cells in a replay and masks ev
 
   expect(more.length).toBeGreaterThan(0);
   expect(more.map(showsInReplay)).not.toContain(false);
+});
+
+test("pressing an agent's card opens and closes its steps, whose check names a replay masks", async () => {
+  const page = await drawOverview();
+  const agents = sectionOf(page, "Agents");
+  const toggle = agents.querySelector<HTMLElement>("[aria-expanded]");
+
+  if (toggle === null) throw new Error("No agent card is drawn.");
+  expect(wordsIn(agents, "2 of 3").map(showsInReplay)).not.toContain(false);
+  expect(agents.textContent).not.toContain(CHECK_NAME);
+
+  act(() => toggle.click());
+  expect(wordsIn(agents, CHECK_NAME).map(showsInReplay)).not.toContain(true);
+  expect([...agents.querySelectorAll("time")].map(showsInReplay)).not.toContain(false);
+
+  act(() => toggle.click());
+  expect(agents.textContent).not.toContain(CHECK_NAME);
 });

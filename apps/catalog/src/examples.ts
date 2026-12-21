@@ -129,6 +129,7 @@ import { PORT_TABLES_EXAMPLE } from "./examples/port-tables";
 import { PORTAL_FENCE_EXAMPLE } from "./examples/portal-fence";
 import { PRESS_SHORTCUTS_EXAMPLE } from "./examples/press-shortcuts";
 import { PROGRESS_EXAMPLE } from "./examples/progress";
+import { PROGRESS_CARDS_EXAMPLE } from "./examples/progress-cards";
 import { PROGRESS_RINGS_EXAMPLE } from "./examples/progress-rings";
 import { PROSE_EXAMPLE } from "./examples/prose";
 import { PROVIDER_BUTTONS_EXAMPLE } from "./examples/provider-buttons";
@@ -335,6 +336,7 @@ export const EXAMPLES: readonly Example[] = [
   PORT_TABLES_EXAMPLE,
   PRESS_SHORTCUTS_EXAMPLE,
   PROGRESS_EXAMPLE,
+  PROGRESS_CARDS_EXAMPLE,
   PROGRESS_RINGS_EXAMPLE,
   PROSE_EXAMPLE,
   PROVIDER_BUTTONS_EXAMPLE,

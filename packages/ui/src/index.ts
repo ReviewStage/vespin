@@ -384,6 +384,8 @@ export * from "./components/portal-fence/portal-fence.js";
 
 export * from "./components/progress/progress.js";
 
+export * from "./components/progress-card/progress-card.js";
+
 export * from "./components/progress-ring/progress-ring.js";
 
 export * from "./components/prose/prose.js";

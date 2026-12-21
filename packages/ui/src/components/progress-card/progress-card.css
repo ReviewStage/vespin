@@ -1,0 +1,36 @@
+@layer components {
+  .ui-progress-card-head {
+    container-type: inline-size;
+  }
+
+  @container (width < 320px) {
+    .ui-progress-card-segments {
+      display: none;
+    }
+  }
+
+  .ui-progress-card-more {
+    pointer-events: none;
+  }
+
+  .ui-progress-card:is(:where(:root[data-keyboard="true"]) :focus-within, [data-menu-open="true"])
+    .ui-progress-card-more {
+    pointer-events: auto;
+  }
+
+  @media (hover: hover) {
+    .ui-progress-card:hover .ui-progress-card-more {
+      pointer-events: auto;
+    }
+
+    .ui-progress-card:is(
+        :hover,
+        :is(:where(:root[data-keyboard="true"]) :focus-within),
+        [data-menu-open="true"]
+      )
+      .ui-progress-card-more:not(:empty)
+      + .ui-progress-card-count {
+      opacity: 0;
+    }
+  }
+}

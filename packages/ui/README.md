@@ -203,7 +203,7 @@ The theme's custom variants say a control's conditions beside its states:
 or tailwind-merge reads `text-label` as an ink.
 
 The feedback and display components are drawn the same way: `Badge`,
-`Avatar`, `Progress`, `Spinner`, `Skeleton`, `Banner` (shadcn's alert),
+`Avatar`, `Progress`, `ProgressCard`, `Spinner`, `Skeleton`, `Banner` (shadcn's alert),
 `Card`, `ScrollArea`, `Pagination`, `Breadcrumbs`, and `DataTable` (shadcn's
 table) wrap their vendored sources. `Chip` and `Toast` are drawn in the
 theme's utilities with no shadcn base: a chip is a press shadcn's badge does

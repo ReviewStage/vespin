@@ -431,6 +431,14 @@ function listedAgent({ story, manager }: CastStory): readonly ListedAgent[] {
           }
         : { turnId: null }),
       runStartedAt: createdAt,
+      ...(agent.milestones === undefined
+        ? undefined
+        : {
+            milestones: agent.milestones.map(({ ago, ...step }) => ({
+              ...step,
+              at: landedAgo(ago),
+            })),
+          }),
       startedBy: refOf(agent.startedBy),
       runtime: AGENT_RUNTIME.CLAUDE_CODE,
       repository: story.task.repository ?? LIVED_IN_REPOSITORY.VESPIN,

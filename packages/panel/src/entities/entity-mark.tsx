@@ -68,8 +68,12 @@ function PlanMark({ taskId }: { taskId: string }): React.JSX.Element {
   return <PlanGlyph status={useTaskStatus(taskId)} />;
 }
 
-function harnessMark(model: string | undefined): ReactNode {
+export function AgentModelMark({ model }: { model: string | undefined }): React.JSX.Element {
   return <AgentMark provider={model === undefined ? undefined : providerOf(model)} />;
+}
+
+function harnessMark(model: string | undefined): ReactNode {
+  return <AgentModelMark model={model} />;
 }
 
 function KnownAgentMark({ agentId, at }: { agentId: string; at: EntityMarkAt }): ReactNode {
