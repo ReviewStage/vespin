@@ -1,4 +1,4 @@
-import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { type AgentSummary, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { openerOf } from "@repo/features/link-standing-model";
 import { TASK_AGENTS_STATUS, taskAgentsStatus } from "@repo/features/task-agents-model";
 import {
@@ -26,8 +26,13 @@ import {
   DRAFT_WORD,
   DraftMark,
   InlineEdit,
+  LIST_DENSITY,
+  LIST_ROW_CURRENT,
+  LIST_ROW_INK,
+  ListRow,
   type ListRowFold,
   type ListRowNest,
+  OneLine,
   ProgressCount,
   RepositoryName,
   RowHint,
@@ -40,11 +45,17 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
-import { ReplayMask, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
+import {
+  REPLAY_UNMASKED,
+  ReplayMask,
+  ReplayUnmask,
+  ReplayWords,
+} from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useCallback, useRef } from "react";
+import { TaskAgentGlyphs, TaskLeadGlyph } from "../entities/task-row-glyphs.js";
 import { renameWrite } from "../rename-write.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { useNamedTask } from "../task-list-collections.js";
@@ -55,9 +66,10 @@ import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { TaskKey } from "../tasks/task-standing.js";
 import { useDescriptionDraft } from "../tasks/use-description-draft.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
-import { useMarkedUnread } from "../tasks/use-task-looks.js";
+import { useMarkedUnread, useTaskUnread } from "../tasks/use-task-looks.js";
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
 import {
@@ -66,8 +78,14 @@ import {
   type TaskRowTab,
   useTaskMenuItems,
 } from "./task-actions.js";
-import { TaskRowStatus } from "./task-card.js";
-import { AssigneeChip, PriorityChip, StatusChip, taskSubject } from "./task-row-parts.js";
+import { SIDEBAR_ROW_TIME, TaskRowStatus } from "./task-card.js";
+import {
+  AssigneeChip,
+  PriorityChip,
+  StatusChip,
+  taskSubject,
+  WaitingCount,
+} from "./task-row-parts.js";
 import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
 
 function flagOf(blocked: boolean, drafted: boolean): ReactNode {
@@ -341,4 +359,124 @@ export function TaskListRow({
   );
 
   return card === undefined ? row : <RowHintOptions card={card}>{row}</RowHintOptions>;
+}
+
+export function SidebarTaskListRow({
+  tasks,
+  taskId,
+  handed,
+  opened,
+  lead,
+  waits,
+  at,
+  card,
+  current,
+  more,
+  place,
+  nest,
+  depth,
+  fold,
+  onOpen,
+}: {
+  tasks: TaskRowTab;
+  taskId: string;
+  handed: TaskSummary | undefined;
+  opened: OpenedTask | undefined;
+  lead: AgentSummary;
+  waits: number;
+  at: number;
+  card: ReactNode;
+  current: boolean;
+  more: boolean;
+  place: VirtualRowPlace | undefined;
+  nest: ListRowNest | undefined;
+  depth: number;
+  fold: ListRowFold;
+  onOpen: () => void;
+}): React.JSX.Element {
+  const staged = useAppStateSlice(selectFixtureStaged) === true;
+  const unread = useTaskUnread(handed, staged) === true;
+  const renaming = useMutation(useTaskRename(tasks.typedNamesNow));
+  const rename = useInlineRename(taskId, renameWrite(renaming, TASK_RENAME_TERMS));
+  useAnnounceShown(ANNOUNCE.ALERT, rename.refused ? RENAME_FAILED_NOTE : "");
+  const press = useRef<HTMLButtonElement | null>(null);
+  const endedByKey = useRefocusAfterEdit(rename.editing, press);
+  const name = handed?.name ?? "";
+
+  const actions = useTaskMenuItems(tasks, taskId, {
+    rename: rename.begin,
+    drawn: true,
+    kind: TASK_MENU_KIND.ROW,
+    unread,
+    opened,
+  });
+
+  const holdPress = useCallback((held: HTMLElement | null) => {
+    press.current = held instanceof HTMLButtonElement ? held : null;
+  }, []);
+
+  const menu = rename.editing
+    ? undefined
+    : {
+        ...rowMenu("Task", actions.groups(), tasks.shown, true),
+        footer: actions.footer,
+        subject: actions.subject,
+      };
+
+  return (
+    <>
+      <RowHintOptions card={card}>
+        <ListRow
+          ref={holdPress}
+          density={LIST_DENSITY.DENSE}
+          ink={LIST_ROW_INK.SIDEBAR}
+          leading={<TaskLeadGlyph status={handed?.status} />}
+          title={
+            rename.editing ? (
+              <InlineEdit
+                value={rename.asked ?? name}
+                label="Task name"
+                maxLength={TASK_BOUNDS.MAX_NAME_CHARS}
+                editing
+                onEnd={(edit) => {
+                  endedByKey(edit.byKey);
+                  rename.end(edit.value);
+                }}
+              />
+            ) : (
+              <OneLine words={name}>
+                <ReplayMask>{name}</ReplayMask>
+              </OneLine>
+            )
+          }
+          description={rename.refused ? <span>{RENAME_FAILED_NOTE}</span> : undefined}
+          metaPresses
+          meta={
+            rename.editing ? null : (
+              <span className={SIDEBAR_ROW_TIME} {...REPLAY_UNMASKED}>
+                <WaitingCount count={waits} />
+                <ReplayMask>
+                  <TaskAgentGlyphs agent={lead} />
+                </ReplayMask>
+                <Time at={at} hint={false} />
+              </span>
+            )
+          }
+          current={current ? LIST_ROW_CURRENT.PAGE : undefined}
+          unread={unread}
+          hint={rename.editing ? undefined : { Hint: RowHint, label: name }}
+          disabled={actions.deletion.busy}
+          onPress={rename.editing ? undefined : onOpen}
+          menu={menu}
+          more={more}
+          place={place}
+          depth={depth}
+          nest={nest}
+          lineage
+          fold={fold}
+        />
+      </RowHintOptions>
+      {actions.dialog}
+    </>
+  );
 }

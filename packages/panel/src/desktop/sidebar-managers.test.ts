@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { WORK_SECTION } from "@repo/features/sidebar-work-model";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { act } from "react";
@@ -69,6 +70,8 @@ const LISTED: ListedTasksView = {
 
 const OPENED_MANAGERS = "app.sidebarOpenedManagers";
 
+const WAITING = WORK_SECTION.WAITING;
+
 const ELSEWHERE = "9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f";
 
 const FOLD_OF = {
@@ -81,6 +84,7 @@ beforeAll(() => prefetchAgentPlaces());
 beforeEach(() => {
   installScrollIntoView();
   localStorage.clear();
+  localStorage.setItem(OPENED_MANAGERS, JSON.stringify([WAITING]));
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
     queueMicrotask(() => frame(performance.now()));
@@ -107,11 +111,19 @@ async function drawSidebar(
   handState({}, { tasks });
   const visit = await drawAppWindow();
   await visit(at);
-  const managers = document.querySelector<HTMLElement>('nav[aria-label="Managers"]');
+  const sidebar = document.querySelector<HTMLElement>(".desktop-sidebar .sidebar-section-body");
 
-  if (managers === null) throw new Error("No Managers group is drawn.");
+  if (sidebar === null) throw new Error("No sidebar is drawn.");
 
-  return managers;
+  return sidebar;
+}
+
+function groupNamed(name: string): HTMLElement {
+  const group = document.querySelector<HTMLElement>(`nav[aria-label="${name}"]`);
+
+  if (group === null) throw new Error(`No ${name} group is drawn.`);
+
+  return group;
 }
 
 function foldOf(within: HTMLElement, label: string): HTMLElement {
@@ -186,7 +198,7 @@ test("View options expands and collapses every Manager, each offered only where 
 });
 
 test("expanding and collapsing every Manager here leaves a Manager opened in another workspace open", async () => {
-  localStorage.setItem(OPENED_MANAGERS, JSON.stringify([ELSEWHERE]));
+  localStorage.setItem(OPENED_MANAGERS, JSON.stringify([WAITING, ELSEWHERE]));
   const managers = await drawSidebar();
 
   await click(foldOf(managers, FOLD_OF.RELEASE), { altKey: true });
@@ -195,7 +207,7 @@ test("expanding and collapsing every Manager here leaves a Manager opened in ano
   await click(menuItem("Collapse all"));
   expect(opened(managers)).toEqual({ [FOLD_OF.RELEASE]: "false", [FOLD_OF.SUPPORT]: "false" });
 
-  expect(JSON.parse(localStorage.getItem(OPENED_MANAGERS) ?? "[]")).toEqual([ELSEWHERE]);
+  expect(JSON.parse(localStorage.getItem(OPENED_MANAGERS) ?? "[]")).toEqual([WAITING, ELSEWHERE]);
 });
 
 function buttonsOf(within: HTMLElement): readonly string[] {
@@ -205,7 +217,8 @@ function buttonsOf(within: HTMLElement): readonly string[] {
 }
 
 test("with no Manager yet, the Managers group is one New Manager row that opens the new-Manager dialog", async () => {
-  const managers = await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`);
+  await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`);
+  const managers = groupNamed("Managers");
 
   expect(buttonsOf(managers)).toEqual(["New Manager"]);
 
@@ -221,11 +234,11 @@ test("with no Manager yet, the Managers group is one New Manager row that opens 
   ).toContain("New Manager");
 });
 
-test("once a Manager exists, the Managers group keeps its head with New Manager and View options", async () => {
-  const managers = await drawSidebar();
+test("once a Manager exists, In progress keeps its head with New Manager and View options while nothing is at work", async () => {
+  await drawSidebar();
 
-  expect(buttonsOf(managers)).toEqual(
-    expect.arrayContaining(["Managers", "New Manager", "View options"]),
+  expect(buttonsOf(groupNamed("In progress"))).toEqual(
+    expect.arrayContaining(["New Manager", "View options"]),
   );
 });
 

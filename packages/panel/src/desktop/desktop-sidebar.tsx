@@ -4,7 +4,6 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { OTHER_AGENTS_FOLD } from "@repo/features/sidebar-agents-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import {
   type DrawnSection,
@@ -123,14 +122,7 @@ import {
 } from "./sidebar-collapse.js";
 import { SidebarFoot } from "./sidebar-foot.js";
 import { SidebarInboxRow } from "./sidebar-inbox-row.js";
-import {
-  ChiefOfStaffGroup,
-  chiefLineage,
-  MANAGERS_DROP_ZONE,
-  OtherAgents,
-  SidebarManagers,
-  useManagerTops,
-} from "./sidebar-managers.js";
+import { ChiefOfStaffGroup, MANAGERS_DROP_ZONE, useManagerTops } from "./sidebar-managers.js";
 import {
   SidebarOpenProvider,
   type SidebarTasksControl,
@@ -147,7 +139,14 @@ import {
   SidebarSections,
   useSectionEdits,
 } from "./sidebar-sections.js";
+import {
+  type SidebarWorkDrawn,
+  SidebarWorkSections,
+  useSidebarWork,
+  workWalked,
+} from "./sidebar-work.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
+import { useHeldWork } from "./use-held-work.js";
 import { useSidebarOpenSpan } from "./use-sidebar-open-span.js";
 import { useWorkspaceDrafts } from "./workspace-drafts.js";
 import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switcher.js";
@@ -457,13 +456,13 @@ function SidebarDoors({
 }
 
 function walkedAgents(
-  lists: Pick<SidebarAgentLists, "pinned" | "sections" | "other" | "groups"> & {
+  lists: Pick<SidebarAgentLists, "pinned" | "sections"> & {
     readonly chief: ListedAgent | undefined;
   },
-  managers: readonly ListedAgent[],
+  work: SidebarWorkDrawn,
   folds: FoldedGroups,
 ): readonly ListedAgent[] {
-  const { groups } = lists;
+  const { groups } = work;
 
   const drawn = (tops: readonly ListedAgent[], folded: boolean) =>
     withNested(
@@ -472,7 +471,7 @@ function walkedAgents(
       folded,
     ).map(({ agent }) => agent);
 
-  return [
+  const walked = [
     ...drawn(
       lists.pinned.map(({ agent }) => agent),
       folds.pinnedFolded,
@@ -484,9 +483,10 @@ function walkedAgents(
         folds.sectionFolded(section.section.id),
       ),
     ),
-    ...(lists.chief === undefined ? drawn(managers, folds.managersFolded) : []),
-    ...drawn(lists.other, folds.folded(OTHER_AGENTS_FOLD)),
+    ...workWalked(work),
   ].filter((agent) => !isPendingManager(agent));
+
+  return [...new Map(walked.toReversed().map((agent) => [agent.id, agent])).values()].toReversed();
 }
 
 function SidebarWalk({
@@ -576,9 +576,7 @@ const HeldPinned = memo(PinnedSection);
 
 const HeldSections = memo(SidebarSections);
 
-const HeldManagers = memo(SidebarManagers);
-
-const HeldOtherAgents = memo(OtherAgents);
+const HeldWorkSections = memo(SidebarWorkSections);
 
 function SidebarColumn({
   sidebar,
@@ -740,21 +738,14 @@ function SidebarColumn({
 
   const managerTops = useManagerTops(tasks, tasks.taskAgentPins, lists.sectioned);
 
-  const groups = useMemo(
-    () => chiefLineage(lists.groups, chief, managerTops.sorted, folds),
-    [lists.groups, chief, managerTops.sorted, folds],
-  );
-
-  const { pinned: pinnedAgents, sections: sectionsDrawn, other } = lists;
+  const heldWork = useHeldWork(lists.agents);
+  const work = useSidebarWork(lists, managerTops.sorted, chief, heldWork.working, folds);
+  const { groups } = work;
+  const { pinned: pinnedAgents, sections: sectionsDrawn } = lists;
 
   const walked = useMemo(
-    () =>
-      walkedAgents(
-        { chief, pinned: pinnedAgents, sections: sectionsDrawn, other, groups },
-        managerTops.sorted.filter((agent) => !isPendingManager(agent)),
-        folds,
-      ),
-    [chief, pinnedAgents, sectionsDrawn, other, groups, managerTops.sorted, folds],
+    () => walkedAgents({ chief, pinned: pinnedAgents, sections: sectionsDrawn }, work, folds),
+    [chief, pinnedAgents, sectionsDrawn, work, folds],
   );
 
   useSidebarOpenSpan({
@@ -937,7 +928,11 @@ function SidebarColumn({
       data-row-drop-scope=""
       inert={!overlay.inSight}
       onPin={onPressWithin}
-      onPointerLeave={overlay.onPointerLeave}
+      onPointerEnter={heldWork.onPointerEnter}
+      onPointerLeave={(event) => {
+        heldWork.onPointerLeave();
+        overlay.onPointerLeave(event);
+      }}
       onKeyDown={overlay.onKeyDown}
     >
       <SidebarWalk walked={walked} onOpen={openAgent} />
@@ -1012,26 +1007,17 @@ function SidebarColumn({
                         workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
                         context={sectionsContext}
                       />
-                      {chief === undefined ? (
-                        <HeldManagers
-                          tasks={tasks}
-                          tops={managerTops}
-                          drops={drops}
-                          folds={folds}
-                          inSight={overlay.inSight}
-                          runs={runsPlace}
-                          newSection={newSection}
-                          foldered={lists.sections.length > 0}
-                          onOpen={onOpenManager}
-                        />
-                      ) : null}
-                      <HeldOtherAgents
-                        agents={lists.other}
+                      <HeldWorkSections
+                        drawn={work}
                         tasks={tasks}
+                        tops={managerTops}
+                        chiefStands={chief !== undefined}
                         drops={drops}
-                        folds={folds}
                         inSight={overlay.inSight}
                         runs={runsPlace}
+                        newSection={newSection}
+                        foldered={lists.sections.length > 0}
+                        onOpen={onOpenManager}
                       />
                       {tasks.signedIn &&
                       tasks.listStanding === HELD_STANDING.NEVER &&

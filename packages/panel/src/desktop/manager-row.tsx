@@ -26,6 +26,7 @@ export const ManagerRow = memo(function ManagerRow({
   look,
   work,
   shortcut,
+  taskCount,
   onOpen,
 }: {
   agent: ListedAgent;
@@ -42,6 +43,7 @@ export const ManagerRow = memo(function ManagerRow({
   look: AgentRowLook;
   work?: readonly MenuEntry[] | undefined;
   shortcut?: ListRowShortcut | undefined;
+  taskCount?: number | undefined;
   onOpen: (agentId: string) => void;
 }): React.JSX.Element {
   const at = agentLastMovedAt(agent);
@@ -72,6 +74,7 @@ export const ManagerRow = memo(function ManagerRow({
       runsOn={false}
       look={look}
       shortcut={shortcut}
+      taskCount={taskCount}
       onPress={() => onOpen(agent.id)}
       onOpenPullRequest={() => onOpen(agent.id)}
     />
