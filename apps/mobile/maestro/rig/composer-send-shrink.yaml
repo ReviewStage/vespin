@@ -19,7 +19,10 @@ appId: dev.vespin.ios
 - takeScreenshot: composer-send-shrink-before
 - tapOn: "Send"
 - extendedWaitUntil:
-    visible: "Please hold the release until.*"
+    visible:
+      text: "Please hold the release until.*"
+      above:
+        id: "composer-field"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
