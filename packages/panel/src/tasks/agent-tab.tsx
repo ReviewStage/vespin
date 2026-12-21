@@ -1005,7 +1005,7 @@ function MadeCallView({
   const chip =
     target === undefined || href === undefined ? undefined : target.kind ===
       TOOL_TARGET.SLACK_MESSAGE ? (
-      <SlackMessageChip href={href} />
+      <SlackMessageChip href={href} author={target.author} />
     ) : (
       linkChip(href, madeLabel(target, subject, href), mentions)
     );

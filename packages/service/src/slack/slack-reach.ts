@@ -6,7 +6,12 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { Effect, Option, Result } from "effect";
-import { type SlackAgentBot, SlackBot, type SlackChannel } from "./slack-bot.js";
+import {
+  type SlackAgentBot,
+  SlackBot,
+  type SlackChannel,
+  type SlackTeammate,
+} from "./slack-bot.js";
 
 export const SLACK_REACH_REFUSAL = {
   NOT_CONNECTED:
@@ -135,4 +140,23 @@ export function slackMessageLink(
         ),
       ),
     );
+}
+
+export function slackMessageAuthor(
+  bot: SlackAgentBot,
+  channel: string,
+  ts: string,
+): Effect.Effect<Option.Option<SlackTeammate>> {
+  return Effect.gen(function* () {
+    const user = Option.getOrUndefined(yield* bot.message(channel, ts))?.user;
+
+    return user === undefined ? Option.none<SlackTeammate>() : yield* bot.userCard(user);
+  }).pipe(
+    Effect.catchTag("SlackBotFailure", (failure) =>
+      Effect.as(
+        Effect.logWarning("A Slack message's author was not read", failure.message),
+        Option.none<SlackTeammate>(),
+      ),
+    ),
+  );
 }

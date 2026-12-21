@@ -184,8 +184,25 @@ test("a Slack reaction links the message in Slack where the answer carries its l
     { ...ACCEPTED, link },
   );
 
-  expect(row.textContent).toBe("🎉Reacted to Message on Slack");
+  expect(row.textContent).toBe("🎉Reacted on Slack to Message");
   expect(row.querySelector("a")?.getAttribute("href")).toBe(link);
+});
+
+test("a Slack reaction names who wrote the message, with their Slack picture", async () => {
+  const avatar = "https://avatars.slack-edge.com/hunter_192.png";
+
+  const row = await rowOf(
+    AGENT_TOOL.REACT_SLACK,
+    { channel: "C1", message: "1766349368.000100", emoji: "tada" },
+    {
+      ...ACCEPTED,
+      link: "https://acme.slack.com/archives/C1/p1766349368000100",
+      author: { name: "Hunter", avatar },
+    },
+  );
+
+  expect(row.textContent).toMatch(/^🎉Reacted on Slack to .*Message from Hunter$/u);
+  expect(row.querySelector("img")?.getAttribute("src")).toBe(avatar);
 });
 
 test("a Slack reaction draws the emoji its colons name", async () => {

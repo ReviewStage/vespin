@@ -43,6 +43,7 @@ import {
   machineNotRunLabel,
   NOT_RUN_OUTCOME,
   type SentWords,
+  type SlackMessageAuthor,
   todosCount,
 } from "@repo/features/tool-call-model";
 import {
@@ -107,7 +108,13 @@ import {
   useDisclosurePreviewShown,
   useDisclosureState,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName } from "@repo/ui/actor-model";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  actorName,
+  slackPersonActor,
+} from "@repo/ui/actor-model";
 import {
   githubRedress,
   INLINE_PICTURE,
@@ -1289,16 +1296,34 @@ function useReactionDrawing(reaction: string | undefined): ReactionDrawing | und
   };
 }
 
-const SLACK_MESSAGE_CHIP = "Message on Slack";
+const SLACK_MESSAGE_CHIP = {
+  FROM: (author: string) => `Message from ${author}`,
+  UNNAMED: "Message",
+} as const;
 
-export function SlackMessageChip({ href }: { href: string }): ReactNode {
+export function SlackMessageChip({
+  href,
+  author,
+}: {
+  href: string;
+  author: SlackMessageAuthor | undefined;
+}): ReactNode {
   const openLink = useOpenLink();
+  const actor = author === undefined ? undefined : slackPersonActor(author);
 
   return (
     <InlineRef
       look={INLINE_REF_LOOK.PILL}
-      glyph={<ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />}
-      label={SLACK_MESSAGE_CHIP}
+      glyph={
+        actor === undefined || !("pictureUrl" in actor) ? (
+          <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />
+        ) : (
+          <ActorMark actor={actor} size={ACTOR_SIZE.INLINE} />
+        )
+      }
+      label={
+        author === undefined ? SLACK_MESSAGE_CHIP.UNNAMED : SLACK_MESSAGE_CHIP.FROM(author.name)
+      }
       hintLabel={href}
       onPress={(event: MouseEvent<HTMLElement>) => {
         event.preventDefault();

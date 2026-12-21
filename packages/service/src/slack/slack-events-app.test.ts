@@ -2744,6 +2744,26 @@ it.layer(SUITE)("our Slack route", (it) => {
           link: "https://team.slack.com/archives/C0001/p1700000030000100",
         });
 
+        const fake = fakeSlack([]);
+
+        const answering = slackBotOver((method, args) =>
+          method === "conversations.replies"
+            ? Effect.succeed({
+                ok: true,
+                messages: [{ ts: replyTs, user: OUTSIDE_SLACK_USER.ID, text: "Looks great!" }],
+              })
+            : fake(method, args),
+        );
+
+        expect(
+          yield* runReactSlack(
+            { caller: { kind: AGENT_CALLER.AGENT, agent: manager } },
+            { channel: "feedback", message: replyTs, emoji: "eyes" },
+          ).pipe(Effect.provide(Layer.succeed(SlackBot, answering))),
+        ).toMatchObject({
+          author: { name: OUTSIDE_SLACK_USER.NAME, avatar: OUTSIDE_SLACK_USER.AVATAR },
+        });
+
         const callsBeforeMirror = calls.length;
 
         const sessions = fakeAgentSessions();

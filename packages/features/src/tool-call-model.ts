@@ -1764,6 +1764,11 @@ export const TOOL_TARGET = {
   SLACK_MESSAGE: "slack-message",
 } as const;
 
+export interface SlackMessageAuthor {
+  readonly name: string;
+  readonly picture: string | undefined;
+}
+
 export type ToolTarget =
   | { readonly kind: typeof TOOL_TARGET.AGENT; readonly agent: string }
   | { readonly kind: typeof TOOL_TARGET.PAGE; readonly page: string }
@@ -1786,7 +1791,11 @@ export type ToolTarget =
     }
   | { readonly kind: typeof TOOL_TARGET.PULL_REQUEST; readonly url: string }
   | { readonly kind: typeof TOOL_TARGET.MESSAGE; readonly message: string }
-  | { readonly kind: typeof TOOL_TARGET.SLACK_MESSAGE; readonly url: string };
+  | {
+      readonly kind: typeof TOOL_TARGET.SLACK_MESSAGE;
+      readonly url: string;
+      readonly author: SlackMessageAuthor | undefined;
+    };
 
 export function placeOfCommentTarget(
   target: Extract<ToolTarget, { readonly kind: typeof TOOL_TARGET.COMMENT }>,
@@ -1988,7 +1997,13 @@ function reactedAgentMessage(call: TargetedCall): ToolTarget | undefined {
 function reactedSlackMessage(call: TargetedCall): ToolTarget | undefined {
   const url = stringAt(call.output, "link");
 
-  return url === undefined ? undefined : { kind: TOOL_TARGET.SLACK_MESSAGE, url };
+  if (url === undefined) return undefined;
+  const answered = isRecord(call.output) ? call.output.author : undefined;
+  const name = stringAt(answered, "name");
+
+  const author = name === undefined ? undefined : { name, picture: stringAt(answered, "avatar") };
+
+  return { kind: TOOL_TARGET.SLACK_MESSAGE, url, author };
 }
 
 const TOOL_TARGETS: ReadonlyMap<string, (call: TargetedCall) => ToolTarget | undefined> = new Map<
