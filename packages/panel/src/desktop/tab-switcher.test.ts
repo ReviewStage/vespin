@@ -144,7 +144,7 @@ test("⌃Tab shows each screen's picture as it was left, never Settings, and non
 
   const press = async (address: string) => {
     act(() => {
-      window.dispatchEvent(new Event("pointerdown"));
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     });
     await settleWindow();
     await visit(address);

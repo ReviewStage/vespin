@@ -1,3 +1,4 @@
+import { usePressAway } from "@repo/ui";
 import { onDrawnThemeChange } from "@repo/ui/appearance";
 import { Store, useSelector } from "@tanstack/react-store";
 import { useEffect, useLayoutEffect } from "react";
@@ -21,6 +22,8 @@ const NEVER_CAPTURED: ReadonlySet<RoutedPlace | undefined> = new Set([
 const MAIN_PANE = "main.desktop-main";
 
 const OPEN_POPUP = "[data-base-ui-portal] :is([data-open], [data-ending-style])";
+
+const NO_LAYER = { current: null };
 
 const NONE: readonly ScreenSnapshot[] = [];
 
@@ -123,13 +126,13 @@ export function useScreenSnapshots({
     };
   }, [shown]);
 
+  usePressAway(NO_LAYER, () => null, { onPressAway: snapScreen });
+
   useEffect(() => {
-    window.addEventListener("pointerdown", snapScreen, true);
     window.addEventListener("keydown", snapOnChord, true);
     window.addEventListener("pointerout", snapOnLeavingPane, true);
 
     return () => {
-      window.removeEventListener("pointerdown", snapScreen, true);
       window.removeEventListener("keydown", snapOnChord, true);
       window.removeEventListener("pointerout", snapOnLeavingPane, true);
     };

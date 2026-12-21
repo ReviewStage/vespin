@@ -149,7 +149,7 @@ function taskLook(
     labelReplayPrivate: title?.label !== undefined,
     detail: title?.detail ?? (words.join(" · ") || undefined),
     detailIcon: column?.icon,
-    endMark: column?.endMark,
+    endMark: column?.endMark?.type === WaitingCount ? undefined : column?.endMark,
   };
 }
 
