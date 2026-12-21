@@ -137,8 +137,10 @@ export interface DraftsTabRoute {
   readonly onTab: (tab: DraftsTab) => void;
 }
 
+const PANEL_DRAFTS_TABS = [DRAFTS_TAB.DRAFTS, DRAFTS_TAB.SENT] as const;
+
 function draftsTabOf(named: string | undefined): DraftsTab {
-  return Object.values(DRAFTS_TAB).find((tab) => tab === named) ?? DRAFTS_TAB.DRAFTS;
+  return PANEL_DRAFTS_TABS.find((tab) => tab === named) ?? DRAFTS_TAB.DRAFTS;
 }
 
 export function useDraftsTab(): DraftsTabRoute {
