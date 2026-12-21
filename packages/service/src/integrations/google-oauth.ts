@@ -39,7 +39,7 @@ import {
 } from "./integration-connect.js";
 import { INTEGRATION, type IntegrationDefinition } from "./integrations.js";
 
-export const GOOGLE_OAUTH_ENVIRONMENT = {
+const GOOGLE_OAUTH_ENVIRONMENT = {
   CLIENT_ID: "GOOGLE_OAUTH_CLIENT_ID",
   CLIENT_SECRET: "GOOGLE_OAUTH_CLIENT_SECRET",
 } as const;
@@ -109,7 +109,7 @@ function base64url(bytes: Buffer): string {
   return bytes.toString("base64url");
 }
 
-export function pkceVerifier(client: GoogleOAuthClient, state: string): string {
+function pkceVerifier(client: GoogleOAuthClient, state: string): string {
   return base64url(
     createHmac("sha256", Redacted.value(client.clientSecret))
       .update(`${PKCE_PURPOSE}\u0000${state}`)
@@ -121,7 +121,7 @@ function pkceChallenge(verifier: string): string {
   return base64url(createHash("sha256").update(verifier).digest());
 }
 
-export function googleAuthorizeUrl(
+function googleAuthorizeUrl(
   client: GoogleOAuthClient,
   scopes: readonly string[],
   callbackUrl: string,
