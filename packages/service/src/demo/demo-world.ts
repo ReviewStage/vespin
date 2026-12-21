@@ -912,8 +912,8 @@ export interface DemoAgent {
   readonly comments?: readonly DemoCommentWords[];
 }
 
-const OPUS = "anthropic/claude-opus-5.5";
-const SONNET = "anthropic/claude-sonnet-5.5";
+const OPUS = "anthropic/claude-opus-5.6";
+const SONNET = "anthropic/claude-sonnet-5.6";
 
 function relayPage(title: string, body: string): string {
   return `<!doctype html>

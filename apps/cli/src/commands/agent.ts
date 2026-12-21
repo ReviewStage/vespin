@@ -498,7 +498,7 @@ const startCommand = Command.make(
     },
     {
       command:
-        "vespin agent start ACME-42 --model anthropic/claude-opus-5.5 --effort high --follow",
+        "vespin agent start ACME-42 --model anthropic/claude-opus-5.6 --effort high --follow",
       description: "Choose the model, and stream the turn",
     },
   ]),
@@ -1544,7 +1544,7 @@ const updateCommand = Command.make(
   Command.withExamples([
     { command: 'vespin agent update <id> --title "Fix the login"', description: "Rename it" },
     {
-      command: "vespin agent update <id> --model anthropic/claude-opus-5.5 --effort high",
+      command: "vespin agent update <id> --model anthropic/claude-opus-5.6 --effort high",
       description: "Move it to another model from its next step",
     },
     {

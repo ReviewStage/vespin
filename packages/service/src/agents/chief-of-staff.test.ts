@@ -128,6 +128,21 @@ it.layer(services)("a new Chief of Staff", (it) => {
       }),
   );
 
+  it.effect("runs a saved Opus 5.5 default on Opus 5.6, its successor", () =>
+    Effect.gen(function* () {
+      const { userId, workspaceId } = yield* madeChief;
+      yield* writeAccountPreferences(userId, {
+        agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
+      });
+      yield* connectAgentApiKeys(userId, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
+
+      assert.deepEqual(yield* chiefChoice(userId, workspaceId), {
+        model: "anthropic/claude-opus-5.6",
+        effort: "high",
+      });
+    }),
+  );
+
   it.effect("runs on Gemini 4 Neon at medium when its owner connected only Gemini", () =>
     Effect.gen(function* () {
       const { userId, workspaceId } = yield* madeChief;
@@ -160,7 +175,7 @@ it.layer(services)("a new Chief of Staff", (it) => {
         );
 
         assert.deepEqual(yield* chiefChoice(userId, workspaceId), {
-          model: "anthropic/claude-opus-5.5",
+          model: "anthropic/claude-opus-5.6",
           effort: "medium",
         });
       }),
