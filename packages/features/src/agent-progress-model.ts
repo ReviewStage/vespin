@@ -75,6 +75,7 @@ export function agentProgress(
 ): readonly ProgressStep[] {
   let steps: readonly ProgressStep[] = [];
   let turn: ProgressStep | undefined;
+  let reviewed: number | undefined;
   const checks = new Map<number | undefined, ProgressStep>();
 
   const moved = (
@@ -123,7 +124,9 @@ export function agentProgress(
       case AGENT_MILESTONE.REVIEWED: {
         const look = reviewLook(milestone);
         const last = steps.at(-1);
-        moved(last?.title === look.title ? last : undefined, look, at);
+        const again = reviewed === number && last?.title === look.title;
+        moved(again ? last : undefined, look, at);
+        reviewed = number;
         break;
       }
 

@@ -1,19 +1,12 @@
 import { continuedByIds } from "@repo/features/agent-continue-model";
 import {
-  agentProgress,
-  PROGRESS_MARK,
-  type ProgressMark,
-} from "@repo/features/agent-progress-model";
-import {
   AGENT_BOUNDS,
   type AgentPullRequest,
   type AgentSummary,
-  CHECK_SUMMARY,
   type ListedAgent,
 } from "@repo/features/agent-wire";
 import { openerOf } from "@repo/features/link-standing-model";
 import { machineAsksByAgent } from "@repo/features/machine-ask-live";
-import { pullRequestOpen } from "@repo/features/manager-overview-model";
 import {
   STARTED_STANDING,
   type StartedAgentsStanding,
@@ -28,8 +21,6 @@ import {
 import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
   BUTTON_SIZE,
-  CheckGlyph,
-  FailedMark,
   IconButton,
   InlineEdit,
   type InlineEditHandle,
@@ -44,7 +35,6 @@ import {
   NotDeliveredMark,
   OneLine,
   PlusIcon,
-  ProgressCard,
   RowHint,
   RowHintOptions,
   TASK_ROW_CELL,
@@ -59,15 +49,7 @@ import {
 import { REPLAY_UNMASKED, ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 
-import {
-  type ComponentProps,
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { useMachineAsks } from "../machine-asks.js";
@@ -86,8 +68,6 @@ import {
 import { useChatMarkedUnread } from "../tasks/manager-chat-looks.js";
 import { PullRequestCard, peopleOf } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
-import { PullRequestMark } from "../tasks/pull-request-mark.js";
-import { ReviewBadge } from "../tasks/pull-request-people.js";
 import { RunsOnPlace } from "../tasks/runs-on.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -108,7 +88,6 @@ import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
 export const AGENT_ROW_LOOK = {
   LIST: "list",
   SIDEBAR: "sidebar",
-  CARD: "card",
 } as const;
 
 export type AgentRowLook = (typeof AGENT_ROW_LOOK)[keyof typeof AGENT_ROW_LOOK];
@@ -153,42 +132,6 @@ function sectionEntry(
   return moveToSectionEntry({ agentId: agent.id }, workspaceId, sections.dialogs, sections.name);
 }
 
-function progressMark(mark: ProgressMark | undefined): ReactNode {
-  switch (mark?.kind) {
-    case PROGRESS_MARK.CHECKS:
-      return <CheckGlyph state={mark.state} />;
-    case PROGRESS_MARK.PULL_REQUEST:
-      return (
-        <PullRequestMark
-          pullRequest={{ number: mark.number, state: mark.state, checks: CHECK_SUMMARY.NONE }}
-        />
-      );
-    case PROGRESS_MARK.REVIEW:
-      return <ReviewBadge state={mark.state} />;
-    case PROGRESS_MARK.FAILED:
-      return <FailedMark />;
-    case undefined:
-      return null;
-  }
-}
-
-function AgentCardRow({
-  milestones,
-  ...row
-}: { milestones: ListedAgent["milestones"] | undefined } & Omit<
-  ComponentProps<typeof ProgressCard>,
-  "steps" | "open" | "onOpenChange"
->): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-
-  const steps = useMemo(
-    () => agentProgress(milestones).map((step) => ({ ...step, mark: progressMark(step.mark) })),
-    [milestones],
-  );
-
-  return <ProgressCard {...row} steps={steps} open={open} onOpenChange={setOpen} />;
-}
-
 export function AgentListRow({
   agent,
   agents,
@@ -211,11 +154,11 @@ export function AgentListRow({
   started,
   look = AGENT_ROW_LOOK.LIST,
   shortcut,
+  pullRequestUnmasked,
   onPress,
   onOpenPullRequest,
 }: {
-  agent: AgentSummary &
-    Partial<Pick<ListedAgent, "workspaceId" | "repository" | "settledAt" | "milestones">>;
+  agent: AgentSummary & Partial<Pick<ListedAgent, "workspaceId" | "repository">>;
   agents: AgentsControl;
   shown: boolean;
   subject: AgentSubject;
@@ -236,6 +179,7 @@ export function AgentListRow({
   started?: StartedAgentsStanding | undefined;
   look?: AgentRowLook | undefined;
   shortcut?: ListRowShortcut | undefined;
+  pullRequestUnmasked?: boolean | undefined;
   onPress: () => void;
   onOpenPullRequest: () => void;
 }): React.JSX.Element {
@@ -357,7 +301,7 @@ export function AgentListRow({
         <PullRequestChip
           pullRequest={pullRequest}
           numbered={look !== AGENT_ROW_LOOK.SIDEBAR}
-          unmasked={look === AGENT_ROW_LOOK.CARD}
+          unmasked={pullRequestUnmasked}
           card={
             <PullRequestCard
               pullRequest={pullRequest}
@@ -497,35 +441,6 @@ export function AgentListRow({
         )}
         {sections.dialog}
       </>
-    ) : look === AGENT_ROW_LOOK.CARD ? (
-      <AgentCardRow
-        milestones={agent.milestones}
-        mark={glyph}
-        name={name}
-        at={at}
-        facts={
-          <>
-            {waits + asked === 0 ? null : <ReplayUnmask>{waiting}</ReplayUnmask>}
-            {notDelivered}
-            {pullRequest !== undefined && pullRequestOpen(pullRequest.state)
-              ? pullRequestChip
-              : null}
-            {endMark}
-          </>
-        }
-        editor={editor}
-        note={note}
-        menu={menu}
-        more={more}
-        unread={unread}
-        hint={hint}
-        pressRef={press}
-        drop={drop}
-        onOpen={onPress}
-      >
-        {actions.dialog}
-        {sections.dialog}
-      </AgentCardRow>
     ) : (
       <TaskRow
         taskId={agent.id}

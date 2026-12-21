@@ -91,7 +91,6 @@ export function CardPress({
   corner = CARD_PRESS_CORNER.CONTROL,
   label,
   labelledBy,
-  expanded,
   disabled = false,
   selectKey,
   selectBox,
@@ -113,7 +112,6 @@ export function CardPress({
   corner?: CardPressCorner | undefined;
   label?: string | undefined;
   labelledBy?: string | undefined;
-  expanded?: boolean | undefined;
   disabled?: boolean | undefined;
   selectKey?: string | undefined;
   selectBox?: SelectBoxPlace | undefined;
@@ -173,7 +171,6 @@ export function CardPress({
         {...{ [CARD_PRESS_ATTRIBUTE]: "" }}
         aria-label={label}
         aria-labelledby={labelledBy}
-        aria-expanded={expanded}
         aria-description={chosen ? SELECTION_WORDS.SELECTED : undefined}
         data-selected={chosen ? "true" : undefined}
         {...(choosable ? selectableRow(selectKey) : {})}

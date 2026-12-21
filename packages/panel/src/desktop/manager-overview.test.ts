@@ -64,6 +64,8 @@ const PULL_REQUEST_URL = `https://github.com/acme/launch/pull/${PULL_REQUEST_NUM
 
 const CHECK_NAME = "vault rotation";
 
+const CHEVRON = "button[aria-label$=' steps']";
+
 function taskOf(at: number): TaskSummary {
   return {
     id: `task-${at}`,
@@ -226,35 +228,25 @@ test("a Manager's overview shows its lists' fixed cells in a replay and masks ev
   expect(more.map(showsInReplay)).not.toContain(false);
 });
 
-test("pressing an agent's card opens and closes its steps, whose check names a replay masks", async () => {
+test("an agent's chevron opens and closes its steps, whose check names a replay masks", async () => {
   const page = await drawOverview();
   const agents = sectionOf(page, "Agents");
-  const toggle = agents.querySelector<HTMLElement>("[aria-expanded]");
+  const chevron = agents.querySelector<HTMLElement>(CHEVRON);
 
-  if (toggle === null) throw new Error("No agent card is drawn.");
+  if (chevron === null) throw new Error("No chevron is drawn on an agent's row.");
   expect(agents.textContent).not.toContain(CHECK_NAME);
 
-  act(() => toggle.click());
+  act(() => chevron.click());
   expect(wordsIn(agents, CHECK_NAME).map(showsInReplay)).not.toContain(true);
   expect([...agents.querySelectorAll("time")].map(showsInReplay)).not.toContain(false);
 
-  const time = agents.querySelector<HTMLElement>("time");
-
-  if (time === null) throw new Error("No time is drawn on an agent's card.");
-  act(() => time.click());
+  act(() => chevron.click());
   expect(agents.textContent).not.toContain(CHECK_NAME);
 });
 
-test("an agent with no steps has one button named for it", async () => {
-  const [first, ...rest] = CODERS;
+test("an agent with no steps has no chevron", async () => {
+  const bare = CODERS.map(({ milestones: _milestones, ...coder }) => coder);
+  const page = await drawOverview({ ...LISTED, taskAgents: [MANAGER, ...bare] });
 
-  if (first === undefined) throw new Error("No agent is listed.");
-  const { milestones: _milestones, ...bare } = first;
-  const page = await drawOverview({ ...LISTED, taskAgents: [MANAGER, bare, ...rest] });
-
-  const named = [...sectionOf(page, "Agents").querySelectorAll("button")].filter(
-    (button) => (button.getAttribute("aria-label") ?? button.textContent) === bare.title,
-  );
-
-  expect(named).toHaveLength(1);
+  expect(sectionOf(page, "Agents").querySelector(CHEVRON)).toBeNull();
 });

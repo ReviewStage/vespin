@@ -84,6 +84,17 @@ describe("agentProgress", () => {
     ]);
   });
 
+  it("keeps the same review of two pull requests apart", () => {
+    const approved = { by: "Sam", review: REVIEW_STATE.APPROVED };
+
+    expect(
+      titles([
+        { ...on(AGENT_MILESTONE.REVIEWED, 1), ...approved },
+        { ...on(AGENT_MILESTONE.REVIEWED, 2, 8), ...approved },
+      ]),
+    ).toEqual(["Approved by Sam", "Approved by Sam"]);
+  });
+
   it("tells failed turns and their continuations as one step, and a repeated review once", () => {
     expect(
       agentProgress([
