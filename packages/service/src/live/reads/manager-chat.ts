@@ -206,10 +206,6 @@ export function admitManagerTopics(key: ManagerKey) {
   );
 }
 
-export function admitManager(key: ManagerKey) {
-  return Effect.asVoid(admitManagerTopics(key));
-}
-
 export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
   reads: CHAT_READS,
   topics: managerChatTopics,

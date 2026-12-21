@@ -3453,6 +3453,86 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
+function pinnedRows(...seqs: readonly number[]) {
+  return {
+    threads: seqs.map((seq) => ({ ...threadRow(`root-${seq}`, seq), pinnedAt: NOW })),
+    messages: seqs.map((seq) => ({ ...rootRow(`root-${seq}`, seq), pinnedAt: NOW })),
+  };
+}
+
+it.effect("a sign-in reopens the pins and the thread a Manager's chat already holds", () =>
+  Effect.gen(function* () {
+    let account: string | undefined;
+    const harness = yield* subject({ accountId: () => account, agentListed: () => AGENT });
+    harness.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
+    harness.live.managerChatPins.set(pinnedRows(1));
+    yield* harness.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
+      agentId: AGENT_ID,
+      root: "message-1",
+    });
+    yield* harness.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
+    yield* settled;
+
+    account = "user-dana";
+    yield* harness.open;
+    yield* settled;
+    const thread = harness.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"]?.rows;
+    const pins = harness.managerChatPins().at(-1)?.[AGENT_ID]?.rows;
+
+    assert.deepEqual(
+      {
+        replies: thread?.messages.map((message) => message.seq),
+        pinned: pins?.threads.map((each) => each.rootId),
+      },
+      { replies: [3, 2], pinned: ["root-1"] },
+    );
+  }),
+);
+
+it.effect(
+  "a Manager's pins read before a relaunch draw at once without one unpinned since, and none are kept of a deleted Manager",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-pins-");
+
+      const keptPins = (launch: Effect.Success<ReturnType<typeof chatLaunch>>) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* launch.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
+            const held = launch.managerChatPins().at(-1)?.[AGENT_ID];
+
+            return held?.kept === true ? held.rows?.threads.map((each) => each.rootId) : undefined;
+          }),
+        );
+
+      const first = yield* chatLaunch(stateRoot);
+      first.live.managerChatPins.set(pinnedRows(2, 1));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* first.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
+          yield* settled;
+          yield* first.acts.AGENTS_CHAT_PIN({
+            agentId: AGENT_ID,
+            messageId: "root-2",
+            pinned: false,
+          });
+        }),
+      );
+      yield* first.quit;
+
+      const second = yield* chatLaunch(stateRoot);
+      const relaunched = yield* keptPins(second);
+      yield* second.acts.AGENTS_DELETE({ agentId: AGENT_ID });
+      yield* second.quit;
+
+      const third = yield* chatLaunch(stateRoot);
+      const deleted = yield* keptPins(third);
+      yield* third.quit;
+
+      assert.deepEqual({ relaunched, deleted }, { relaunched: ["root-1"], deleted: undefined });
+    }).pipe(Effect.provide(localPlatform)),
+);
+
 it.effect(
   "a message on its way whose row lands in a gap of a Manager's chat is let go as the gap is read",
   () =>
