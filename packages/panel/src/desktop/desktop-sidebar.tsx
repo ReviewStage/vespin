@@ -473,11 +473,11 @@ function walkedAgents(
     ).map(({ agent }) => agent);
 
   return [
-    ...drawn(lists.chief === undefined ? [] : [lists.chief], false),
     ...drawn(
       lists.pinned.map(({ agent }) => agent),
       folds.pinnedFolded,
     ),
+    ...drawn(lists.chief === undefined ? [] : [lists.chief], false),
     ...lists.sections.flatMap((section) =>
       drawn(
         section.managers.map(({ agent }) => agent),
@@ -984,17 +984,6 @@ function SidebarColumn({
                       className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
                     >
                       {places}
-                      <HeldChiefOfStaff
-                        chief={chief}
-                        tasks={tasks}
-                        tops={managerTops}
-                        drops={drops}
-                        inSight={overlay.inSight}
-                        runs={runsPlace}
-                        newSection={newSection}
-                        onOpen={onOpenManager}
-                      />
-                      {listUnread}
                       {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
                         <HeldPinned
                           pinned={pinned}
@@ -1007,6 +996,17 @@ function SidebarColumn({
                           carried={carrying}
                         />
                       ) : null}
+                      <HeldChiefOfStaff
+                        chief={chief}
+                        tasks={tasks}
+                        tops={managerTops}
+                        drops={drops}
+                        inSight={overlay.inSight}
+                        runs={runsPlace}
+                        newSection={newSection}
+                        onOpen={onOpenManager}
+                      />
+                      {listUnread}
                       <HeldSections
                         sections={lists.sections}
                         workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
