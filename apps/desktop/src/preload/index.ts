@@ -15,9 +15,32 @@ import {
   type DroppedFiles,
   isDroppedFileBytes,
 } from "@repo/host/dropped-files";
+import type { MarkTarget } from "@repo/ui/daybreak";
 import type { UnparsedWireValue } from "@repo/wire";
 import * as Sentry from "@sentry/electron/renderer";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { INTRODUCTION } from "../introduction";
+
+ipcRenderer.on(INTRODUCTION.PREPARE, (_event, playing: boolean) => {
+  document.body.inert = playing;
+
+  if (!playing) return;
+  const logo = document.querySelector(".ui-auth-mark .ui-product-mark");
+
+  if (!logo) {
+    ipcRenderer.send(INTRODUCTION.TARGET, null);
+
+    return;
+  }
+
+  const rect = logo.getBoundingClientRect();
+  ipcRenderer.send(INTRODUCTION.TARGET, {
+    x: rect.x + rect.width / 2,
+    y: rect.y + rect.height / 2,
+    size: rect.width,
+    ink: getComputedStyle(logo).color,
+  } satisfies MarkTarget);
+});
 
 Sentry.init({ beforeBreadcrumb: withoutAccessTokens, beforeSend: eventWithoutAccessTokens });
 

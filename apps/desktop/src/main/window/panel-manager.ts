@@ -46,6 +46,7 @@ interface PanelManagerOptions {
   placementPath: string | undefined;
   closing: () => boolean;
   quietFirstShow?: boolean;
+  introduce?: (panel: BrowserWindow) => BrowserWindow | undefined;
   onAllClosed?: () => void;
   onFullScreenChanged?: () => void;
   followResponsiveness?: (window: BrowserWindow) => void;
@@ -106,6 +107,8 @@ export class PanelManager {
   readonly #placementPath: string | undefined;
   readonly #closing: () => boolean;
   #quietFirstShow: boolean;
+  #introduce: PanelManagerOptions["introduce"];
+  #introduction: BrowserWindow | undefined;
   readonly #system: PanelSystem;
   readonly #windows = new Map<number, BrowserWindow>();
   readonly #hidden = new WeakSet<BrowserWindow>();
@@ -128,6 +131,7 @@ export class PanelManager {
     this.#onRendererGone = options.onRendererGone;
     this.#placementPath = options.placementPath;
     this.#closing = options.closing;
+    this.#introduce = options.introduce;
     this.#quietFirstShow = options.quietFirstShow ?? false;
     this.#system = options.system ?? { BrowserWindow, app, screen, dialog };
   }
@@ -229,8 +233,28 @@ export class PanelManager {
 
   drawn(webContents: WebContents): void {
     for (const window of this.#windows.values()) {
-      if (!window.isDestroyed() && window.webContents === webContents) this.#showFirst(window);
+      if (window.isDestroyed() || window.webContents !== webContents) continue;
+      this.#introduceOnce(window);
+      this.#showFirst(window);
     }
+  }
+
+  #introduceOnce(window: BrowserWindow): void {
+    const introduce = this.#introduce;
+    this.#introduce = undefined;
+
+    if (!introduce || this.#closing() || this.#hidden.has(window)) return;
+    const overlay = introduce(window);
+
+    if (!overlay) return;
+    this.#introduction = overlay;
+
+    if (window.isVisible()) window.hide();
+    overlay.once("closed", () => {
+      this.#introduction = undefined;
+
+      if (!this.#closing()) this.#focusWindow(window);
+    });
   }
 
   #showFirst(window: BrowserWindow): void {
@@ -271,6 +295,12 @@ export class PanelManager {
 
   #focusWindow(window: BrowserWindow | undefined): void {
     if (!window || window.isDestroyed() || !this.#runMode.takesFocus) return;
+
+    if (this.#introduction) {
+      this.#introduction.focus();
+
+      return;
+    }
 
     if (process.platform === "darwin") this.#system.app.focus({ steal: true });
     window.show();
@@ -354,7 +384,7 @@ export class PanelManager {
     this.#showOnDraw.set(window, () => {
       clearTimeout(unseen);
 
-      if (window.isDestroyed() || this.#closing()) return;
+      if (window.isDestroyed() || this.#closing() || this.#introduction) return;
 
       if (placement.zoomed) window.maximize();
 

@@ -50,6 +50,7 @@ import { permissionGuideHelper } from "../native/permission-guide-helper";
 import { CallWindow } from "../window/call-window";
 import { CallWindowPresence } from "../window/call-window-presence";
 import { drawDockIconWithBand } from "../window/dock-icon";
+import { introduce, MAIN_WINDOW_FILE, takeFirstLaunch } from "../window/introduction";
 import { askForNotifications } from "../window/notice-doors";
 import { NotificationPrompt } from "../window/notification-prompt";
 import { pageResponse } from "../window/page-protocol";
@@ -144,9 +145,13 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     rendererSearch: rendererSearch?.toString(),
     rendererUrl,
     zoomFactor: () => zoomFactorOf(state.snapshot().settings?.stored.zoom),
-    placementPath: runMode.takesFocus ? path.join(config.stateRoot, "main-window.json") : undefined,
+    placementPath: runMode.takesFocus ? path.join(config.stateRoot, MAIN_WINDOW_FILE) : undefined,
     closing: () => !launchStanding(),
     quietFirstShow: quietLaunch,
+    introduce: (panel) =>
+      takeFirstLaunch(config, state.snapshot().account.status, quietLaunch)
+        ? introduce(panel, config)
+        : undefined,
     onAllClosed: () => config.quit(),
     onFullScreenChanged: () => publishAppState(),
     followResponsiveness: (window) => {
