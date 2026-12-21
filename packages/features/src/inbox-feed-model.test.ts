@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { AGENT_FAILURE, AGENT_STATUS } from "./agent-wire.js";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
 import {
+  agentFeedEntries,
   FEED_ENTRY,
   FEED_HANDLING,
   FEED_NEED,
@@ -725,4 +726,12 @@ test("agents a provider's usage limit stopped read as one card naming every one,
     ["Claude", ["newest", "first"]],
     ["Codex", ["codex"]],
   ]);
+});
+
+test("a Manager's feed holds only the cards that Manager posted", () => {
+  const theirs = managerThread([]);
+  const other = taskThread([ASK_MESSAGE]);
+
+  expect(agentFeedEntries([other, theirs], "manager")).toEqual([theirs]);
+  expect(agentFeedEntries([other, theirs], other.item.agentId)).toEqual([other]);
 });

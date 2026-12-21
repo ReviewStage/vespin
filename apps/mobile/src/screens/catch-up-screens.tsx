@@ -23,7 +23,7 @@ import {
 import { DRAFTS_AND_SENT_WORDS } from "@repo/features/drafts-sent-model";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import type { InboxDraft } from "@repo/features/inbox-draft";
-import { inboxLineMessage } from "@repo/features/inbox-feed-model";
+import { agentFeedEntries, inboxLineMessage } from "@repo/features/inbox-feed-model";
 import {
   holderName,
   holderRepository,
@@ -537,8 +537,15 @@ function FocusedCatchUpDeck(props: Omit<ComponentProps<typeof CatchUpDeck>, "act
   return <CatchUpDeck {...props} active={useIsFocused()} />;
 }
 
-function useCatchUpRun(startId: string | undefined) {
-  const { entries, landed, read } = useInboxNeedsYou();
+function useCatchUpRun(startId: string | undefined, agentId: string | undefined) {
+  const needsYou = useInboxNeedsYou();
+  const { landed, read } = needsYou;
+
+  const entries = useMemo(
+    () => (agentId === undefined ? needsYou.entries : agentFeedEntries(needsYou.entries, agentId)),
+    [needsYou.entries, agentId],
+  );
+
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
 
@@ -614,8 +621,14 @@ export function CatchUpScreen() {
   const onOwnTab = useOnOwnTab();
   const later = useLater();
   const unsent = useUnsentSends();
-  const { item: startId } = useLocalSearchParams<{ item?: string }>();
-  const { run, stillAsks, stillOpen, missingStart, setRun, read } = useCatchUpRun(startId);
+
+  const { item: startId, agent: agentId } = useLocalSearchParams<{
+    item?: string;
+    agent?: string;
+  }>();
+
+  const { run, stillAsks, stillOpen, missingStart, setRun, read } = useCatchUpRun(startId, agentId);
+
   const behindReady = useBehindReady();
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [flying, setFlying] = useState<string | undefined>(undefined);
@@ -751,7 +764,9 @@ export function CatchUpScreen() {
               label: CATCH_UP_WORDS.DONE,
               onPress: () => {
                 if (router.canGoBack()) router.back();
-                router.navigate(APP_SIDEBAR ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
+
+                if (agentId === undefined)
+                  router.navigate(APP_SIDEBAR ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
               },
               primary: true,
             },
@@ -764,7 +779,7 @@ export function CatchUpScreen() {
               primary: true,
             },
           ],
-    [caughtUp, press, router],
+    [caughtUp, press, router, agentId],
   );
 
   const delivery = useMemo(

@@ -978,6 +978,24 @@ export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends Fe
   return [...items, ...managers, ...failed];
 }
 
+export function agentFeedEntries<Entry extends FeedEntry<unknown, InboxRow, FeedAgent>>(
+  entries: readonly Entry[],
+  agentId: string,
+): readonly Entry[] {
+  return entries.filter((entry) => feedEntryAgent(entry) === agentId);
+}
+
+function feedEntryAgent(entry: FeedEntry<unknown, InboxRow, FeedAgent>): string {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      return entry.item.agentId;
+    case FEED_ENTRY.MANAGER_THREAD:
+      return entry.thread.agentId;
+    case FEED_ENTRY.AGENT_FAILED:
+      return entry.agent.id;
+  }
+}
+
 function sameRow<Item extends InboxRow>(a: Item, b: Item): boolean {
   if (a === b) return true;
   const theirs = new Map(Object.entries(b));
