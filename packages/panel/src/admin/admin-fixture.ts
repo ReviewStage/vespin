@@ -1,3 +1,4 @@
+import { exampleEmailOf, LIVED_IN_ME } from "@repo/demo/people";
 import type { AdminMetrics, AdminRetentionCohort } from "@repo/features/admin-answer-wire";
 import {
   ACTIVITY_FEATURE,
@@ -35,7 +36,7 @@ const NOW = Date.parse("2026-10-24T09:00:00Z");
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-const ACCOUNT_ID = "user-ada";
+const ACCOUNT_ID = LIVED_IN_ME.userId;
 
 function trailingDays(now: number, days: number): readonly string[] {
   return Array.from({ length: days }, (_, index) =>
@@ -77,7 +78,7 @@ function topAccount(now: number, id: string, name: string, activeDays: number, a
   return {
     id,
     name,
-    email: `${id.replace("user-", "")}@example.com`,
+    email: exampleEmailOf(name),
     image: null,
     admin,
     activeDays,
@@ -129,8 +130,8 @@ function adminMetrics(query: Readonly<Record<string, string>>, now: number): Adm
 
   const topAccounts = [
     topAccount(now, "user-maya", "Maya Okafor", activeIn(27)),
-    topAccount(now, ACCOUNT_ID, "Ada Lovelace", activeIn(24), true),
-    topAccount(now, "user-grace", "Grace Hopper", activeIn(22)),
+    topAccount(now, ACCOUNT_ID, "Dean Stratakos", activeIn(24), true),
+    topAccount(now, "user-charles", "Charles Pan", activeIn(22)),
     topAccount(now, "user-theo", "Theo Lindqvist", activeIn(19)),
     topAccount(now, "user-priya", "Priya Raman", activeIn(12)),
   ];
@@ -242,5 +243,5 @@ export const ADMIN_FIXTURE: AdminFixture = {
     async (params) => fixtureAdminRead(params),
     async () => true,
   ),
-  viewer: { name: "Ada Lovelace", email: "ada@example.com", image: undefined },
+  viewer: { name: "Dean Stratakos", email: "dean@example.com", image: undefined },
 };

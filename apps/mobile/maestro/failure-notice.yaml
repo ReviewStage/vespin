@@ -68,7 +68,7 @@ env:
       true: ${FLOATING_TABS != 'true'}
     file: subflows/full-sheet.yaml
 - tapOn: "Add a follower"
-- tapOn: "Alan Turing.*"
+- tapOn: "Dean Stratakos.*"
 - assertVisible: "Following could not be changed\\..*"
 - waitForAnimationToEnd
 - takeScreenshot: failure-notice-add-follower

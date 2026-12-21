@@ -128,7 +128,7 @@ function said(turn: number, shown = turn + 1): string {
   return [
     `**${worker.title}:** ${wrapped(REPORTS, turn)}`,
     [
-      `- **Where it stands:** turn ${shown} of the rollout. [@${worker.title}](https://vespin.dev/ada/agent/${worker.id}) has the next step, and nothing on the release path moves.`,
+      `- **Where it stands:** turn ${shown} of the rollout. [@${worker.title}](https://vespin.dev/stage/agent/${worker.id}) has the next step, and nothing on the release path moves.`,
       "- **What changed:** the run's numbers came in under the last build's, so the rebuild keeps its place in the queue.",
       "- **What waits on you:** nothing yet. I'll ask in a thread if a merge needs your review.",
     ].join("\n"),

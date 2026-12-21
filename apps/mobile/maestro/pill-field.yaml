@@ -6,7 +6,7 @@ appId: dev.vespin.ios
       fixture: inbox
       pillField: "true"
 - extendedWaitUntil:
-    visible: "Mention Ada"
+    visible: "Mention Dean"
     timeout: 30000
 - assertVisible:
     id: "pill-field"
@@ -15,10 +15,10 @@ appId: dev.vespin.ios
 - assertVisible: "Message"
 - tapOn:
     id: "pill-field"
-- inputText: "Ping @Ad"
-- assertVisible: "Mention Ada for @Ad"
-- tapOn: "Mention Ada for @Ad"
-- assertVisible: ".*\\[@Ada Lovelace\\]\\(https://vespin.dev/stage/person/u-ada\\).*"
+- inputText: "Ping @De"
+- assertVisible: "Mention Dean for @De"
+- tapOn: "Mention Dean for @De"
+- assertVisible: ".*\\[@Dean Stratakos\\]\\(https://vespin.dev/stage/person/u-dean\\).*"
 - inputText: "with "
 - tapOn: "Attach a picture"
 - assertVisible: ".*\\[Picture 2\\].*"
@@ -41,7 +41,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/page-edge-scroll.yaml
     env:
-      ELEMENT: "Mention Ada in the description"
+      ELEMENT: "Mention Dean in the description"
       DIRECTION: UP
 - tapOn: "Clear description"
 - tapOn:
@@ -62,23 +62,23 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/page-edge-scroll.yaml
     env:
-      ELEMENT: "Mention Ada in the description"
+      ELEMENT: "Mention Dean in the description"
       DIRECTION: UP
 - tapOn: "Clear description"
 - tapOn:
     id: "document-field"
-- inputText: "Ask @Ad"
-- tapOn: "Mention Ada in the description for @Ad"
+- inputText: "Ask @De"
+- tapOn: "Mention Dean in the description for @De"
 - takeScreenshot: document-field-mention
 - runFlow:
     file: subflows/page-edge-scroll.yaml
     env:
-      ELEMENT: "(?s).*Ask \\[@Ada Lovelace\\]\\(https://vespin.dev/stage/person/u-ada\\).*"
-- assertVisible: "(?s).*Ask \\[@Ada Lovelace\\]\\(https://vespin.dev/stage/person/u-ada\\).*"
+      ELEMENT: "(?s).*Ask \\[@Dean Stratakos\\]\\(https://vespin.dev/stage/person/u-dean\\).*"
+- assertVisible: "(?s).*Ask \\[@Dean Stratakos\\]\\(https://vespin.dev/stage/person/u-dean\\).*"
 - runFlow:
     file: subflows/page-edge-scroll.yaml
     env:
-      ELEMENT: "Mention Ada in the description"
+      ELEMENT: "Mention Dean in the description"
       DIRECTION: UP
 - tapOn: "Clear description"
 - tapOn:

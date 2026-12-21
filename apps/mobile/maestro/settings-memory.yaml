@@ -59,7 +59,7 @@ env:
                 duration: 800
       - waitForAnimationToEnd
 - tapOn: "Search memories"
-- inputText: "Grace"
+- inputText: "Charles"
 - assertVisible: "Release dates are written in Eastern time, never UTC."
 - assertNotVisible: "The staging database is reset every Sunday night."
 - waitForAnimationToEnd

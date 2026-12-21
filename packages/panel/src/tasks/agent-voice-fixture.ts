@@ -1,4 +1,5 @@
 import { AsyncIteratorClass } from "@orpc/client";
+import { LIVED_IN_ME, refOf } from "@repo/demo/people";
 import { AGENT_SENDER, AGENT_STATUS, type AgentTranscriptMessage } from "@repo/features/agent-wire";
 import type { AppTranscript } from "@repo/host/app-state";
 import { MESSAGE_AUTHOR, MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
@@ -16,9 +17,9 @@ const CALL = {
   TEAMMATE_AT_ONCE: "7d5e1a6c-9f3b-4cad-8e4a-6b8d0f2c4e5a",
 } as const;
 
-const MEMBER_ID = "user-ada";
+const MEMBER_ID = LIVED_IN_ME.userId;
 
-const GRACE = { userId: "8b2d4f6a-0c3e-4a5b-9d1f-2a4c6e8b0d3f", name: "Grace Hopper" } as const;
+const CHARLES = refOf("CHARLES");
 
 const WORD_MS = 450;
 
@@ -63,7 +64,7 @@ function callerLine(input: {
     sentAt: input.at,
     ...(input.teammate === undefined
       ? undefined
-      : { sentBy: { kind: AGENT_SENDER.MEMBER, userId: GRACE.userId, name: GRACE.name } }),
+      : { sentBy: { kind: AGENT_SENDER.MEMBER, userId: CHARLES.userId, name: CHARLES.name } }),
     ...(input.arrivedIn === undefined ? undefined : { arrivedIn: input.arrivedIn }),
   };
 }

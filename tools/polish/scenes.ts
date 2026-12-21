@@ -92,7 +92,13 @@ const PHONE_NEW_THREAD: readonly Step[] = [
 
 const WORKSPACE_MENU: Step = { kind: STEP.CLICK, role: "button", name: "Workspace:" };
 
-const ACCOUNT_MENU: Step = { kind: STEP.CLICK, role: "button", name: "Ada Lovelace", exact: true };
+const ACCOUNT_MENU: Step = {
+  kind: STEP.CLICK,
+  role: "button",
+  name: "Dean Stratakos",
+  exact: true,
+};
+
 const YOUR_PROFILE: Step = { kind: STEP.CLICK, role: "menuitem", name: "Your profile" };
 
 const EXPAND_PANEL: Step = { kind: STEP.CLICK, role: "button", name: "Expand panel" };

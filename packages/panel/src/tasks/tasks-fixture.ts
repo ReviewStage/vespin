@@ -1,4 +1,9 @@
 import {
+  LIVED_IN_ORG,
+  LIVED_IN_PERSONAL_WORKSPACE,
+  LIVED_IN_WORKSPACE,
+} from "@repo/demo/workspace";
+import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
   DESCRIPTION_COMMENT_SCOPE,
@@ -25,7 +30,7 @@ import {
   TASKS_READ,
   type TasksView,
 } from "@repo/features/tasks-view";
-import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppDescriptionComments,
@@ -72,23 +77,9 @@ import { SIDE_PANEL_TABS, SIDE_PANEL_WIDTH } from "./task-tab-model.js";
 import type { MainTab } from "./use-main-tabs.js";
 import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
 
-const FIXTURE_FIRST: Workspace = {
-  id: FIXTURE_IDS.WORKSPACE,
-  name: "Ada Lovelace",
-  slug: "personal",
-  role: WORKSPACE_ROLE.OWNER,
-  github: { login: "ada", active: true },
-  personal: true,
-};
+const FIXTURE_FIRST: Workspace = LIVED_IN_WORKSPACE;
 
-const FIXTURE_TEAM: Workspace = {
-  id: "workspace-acme",
-  name: "Relay",
-  slug: "acme",
-  role: WORKSPACE_ROLE.ADMIN,
-  github: { login: "acme", active: true },
-  experiments: [],
-};
+const FIXTURE_TEAM: Workspace = LIVED_IN_PERSONAL_WORKSPACE;
 
 const FIXTURE_WORKSPACES: readonly Workspace[] = [FIXTURE_FIRST, FIXTURE_TEAM];
 
@@ -144,8 +135,8 @@ const FIXTURE_TASK: Task = {
   name: FIXTURE_TASK_NAME,
   createdAt: CALL_AT - 2 * DAY - 2 * HOUR,
   updatedAt: CALL_AT,
-  repository: "ada/relay",
-  createdBy: FIXTURE_PERSON.ADA,
+  repository: "ReviewStage/vespin",
+  createdBy: FIXTURE_PERSON.DEAN,
   status: TASK_STATUS.IN_PROGRESS,
   priority: TASK_PRIORITY.HIGH,
   number: 42,
@@ -165,7 +156,7 @@ const FIXTURE_HISTORY: readonly {
       seq: 5,
       lastEdit: {
         actor: DESCRIPTION_ACTOR.DEVELOPER,
-        by: FIXTURE_PERSON.ADA,
+        by: FIXTURE_PERSON.DEAN,
         at: CALL_AT,
         duringCall: false,
       },
@@ -193,7 +184,7 @@ const FIXTURE_HISTORY: readonly {
       seq: 3,
       lastEdit: {
         actor: DESCRIPTION_ACTOR.DEVELOPER,
-        by: FIXTURE_PERSON.ADA,
+        by: FIXTURE_PERSON.DEAN,
         at: CALL_AT - 5 * HOUR,
         duringCall: false,
       },
@@ -207,7 +198,7 @@ const FIXTURE_HISTORY: readonly {
       seq: 2,
       lastEdit: {
         actor: DESCRIPTION_ACTOR.DEVELOPER,
-        by: FIXTURE_PERSON.THEO,
+        by: FIXTURE_PERSON.CHARLES,
         at: CALL_AT - DAY,
         duringCall: false,
       },
@@ -221,7 +212,7 @@ const FIXTURE_HISTORY: readonly {
       seq: 1,
       lastEdit: {
         actor: DESCRIPTION_ACTOR.DEVELOPER,
-        by: FIXTURE_PERSON.ADA,
+        by: FIXTURE_PERSON.DEAN,
         at: FIXTURE_TASK.createdAt,
         duringCall: false,
       },
@@ -283,8 +274,8 @@ const FIXTURE_OTHER_TASKS: readonly TaskSummary[] = [
     name: "Billing export",
     createdAt: CALL_AT - 4 * DAY - 6 * HOUR,
     updatedAt: CALL_AT - DAY - 2 * HOUR,
-    repository: "ada/ledger",
-    createdBy: FIXTURE_PERSON.THEO,
+    repository: "ReviewStage/ledger",
+    createdBy: FIXTURE_PERSON.CHARLES,
   },
   {
     id: "2b8c4e6a-0d3f-4a51-9c79-3e4f5a6b7c82",
@@ -292,8 +283,8 @@ const FIXTURE_OTHER_TASKS: readonly TaskSummary[] = [
     name: "Usage alerts",
     createdAt: CALL_AT - 3 * DAY - 7 * HOUR,
     updatedAt: CALL_AT - DAY - 5 * HOUR,
-    repository: "acme/relay",
-    createdBy: FIXTURE_PERSON.MAYA,
+    repository: "ReviewStage/vespin",
+    createdBy: FIXTURE_PERSON.CHARLES,
   },
 ];
 
@@ -312,11 +303,11 @@ const FIXTURE_REPOSITORIES = new Map([
   [
     FIXTURE_FIRST.id,
     [
-      fixtureRepository("ada", "relay", "2026-10-07T16:20:00Z"),
-      fixtureRepository("ada", "ledger", "2026-10-01T09:00:00Z"),
+      fixtureRepository(LIVED_IN_ORG, "vespin", "2026-10-07T16:20:00Z"),
+      fixtureRepository(LIVED_IN_ORG, "ledger", "2026-10-01T09:00:00Z"),
     ],
   ],
-  [FIXTURE_TEAM.id, [fixtureRepository("acme", "relay", "2026-10-06T11:00:00Z")]],
+  [FIXTURE_TEAM.id, [fixtureRepository(LIVED_IN_ORG, "vespin", "2026-10-06T11:00:00Z")]],
 ]);
 
 const FIXTURE_REPOSITORY_LISTS: AppRepositoryLists = Object.fromEntries(
@@ -353,7 +344,7 @@ const FIXTURE_TASK_LIST: ListedTasksView = {
       createdAt: FIXTURE_TASK.createdAt,
       updatedAt: FIXTURE_TASK.updatedAt,
       repository: FIXTURE_TASK.repository,
-      createdBy: FIXTURE_PERSON.ADA,
+      createdBy: FIXTURE_PERSON.DEAN,
       status: TASK_STATUS.IN_PROGRESS,
       priority: TASK_PRIORITY.HIGH,
       number: 42,
@@ -420,13 +411,13 @@ const FIXTURE_THREADS: readonly DescriptionCommentThread[] = [
     entries: [
       comment(
         "8c1d3e5f-7a9b-4c2d-8e4f-6a8b0c2d4e62",
-        memberWrote(FIXTURE_PERSON.THEO),
+        memberWrote(FIXTURE_PERSON.CHARLES),
         CALL_AT - 5 * HOUR,
         "Does removing a pending invite also kill its link? Otherwise a withdrawn invite could still be opened.",
       ),
       comment(
         "8c1d3e5f-7a9b-4c2d-8e4f-6a8b0c2d4e63",
-        memberWrote(FIXTURE_PERSON.ADA),
+        memberWrote(FIXTURE_PERSON.DEAN),
         CALL_AT - 4 * HOUR,
         "Yes: the link finds its invite through the membership row, so deleting the row is enough.",
       ),
@@ -464,7 +455,7 @@ const FIXTURE_THREADS: readonly DescriptionCommentThread[] = [
     entries: [
       comment(
         "ae3f5a7b-9c1d-4e4f-8a6b-8c0d2e4f6a82",
-        memberWrote(FIXTURE_PERSON.PRIYA),
+        memberWrote(FIXTURE_PERSON.DEAN),
         CALL_AT - 2 * HOUR,
         "Support hears this about twice a week, so it's worth saying here who asked for it.",
       ),
@@ -479,20 +470,20 @@ const FIXTURE_THREADS: readonly DescriptionCommentThread[] = [
     entries: [
       comment(
         "bf4a6b8c-0d2e-4f5a-9b7c-9d1e3f5a7b92",
-        memberWrote(FIXTURE_PERSON.PRIYA),
+        memberWrote(FIXTURE_PERSON.DEAN),
         CALL_AT - DAY,
         "A separate table would make invite counts easier to chart.",
       ),
       comment(
         "bf4a6b8c-0d2e-4f5a-9b7c-9d1e3f5a7b93",
-        memberWrote(FIXTURE_PERSON.ADA),
+        memberWrote(FIXTURE_PERSON.DEAN),
         CALL_AT - DAY + HOUR,
         "The chart can count memberships by state. Keeping one table.",
       ),
       {
         id: "bf4a6b8c-0d2e-4f5a-9b7c-9d1e3f5a7b94",
         kind: DESCRIPTION_COMMENT_ENTRY.RESOLVED,
-        writer: memberWrote(FIXTURE_PERSON.ADA),
+        writer: memberWrote(FIXTURE_PERSON.DEAN),
         at: CALL_AT - DAY + HOUR + 60_000,
       },
     ],

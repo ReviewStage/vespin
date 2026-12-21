@@ -1,3 +1,4 @@
+import { refOf } from "@repo/demo/people";
 import {
   AGENT_KIND,
   AGENT_RUNTIME,
@@ -62,11 +63,11 @@ const LARGE_MOVE = {
 
 type LargeMove = (typeof LARGE_MOVE)[keyof typeof LARGE_MOVE];
 
-const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
+const DEAN = refOf("DEAN");
 
 const MODEL = "anthropic/claude-opus-5.5";
 
-const REPOSITORY = "ada/relay";
+const REPOSITORY = "ReviewStage/vespin";
 
 const SUBJECTS = [
   "Invite links",
@@ -137,9 +138,9 @@ function descriptionSection(index: number, section: number): string {
       "",
       "| Step | Owner | State |",
       "| --- | --- | --- |",
-      "| Schema | Ada | Done |",
-      "| Reads | Grace | In review |",
-      "| Window | Alan | To do |",
+      "| Schema | Dean | Done |",
+      "| Reads | Charles | In review |",
+      "| Window | Dean | To do |",
     );
   }
 
@@ -165,9 +166,9 @@ function taskRowAt(index: number): TaskSummary {
     priority: TASK_PRIORITY.MEDIUM,
     status: index % 5 === 0 ? TASK_STATUS.TODO : TASK_STATUS.IN_PROGRESS,
     number: 200 + index,
-    ownerId: ADA.userId,
-    createdBy: ADA,
-    assignee: ADA,
+    ownerId: DEAN.userId,
+    createdBy: DEAN,
+    assignee: DEAN,
     blockedBy: [],
     blocks: [],
     agents: {
@@ -193,7 +194,7 @@ function agentAt(index: number, at: number): ListedAgent {
     status: running ? AGENT_STATUS.RUNNING : AGENT_STATUS.COMPLETED,
     turnId: null,
     runStartedAt: startedAt,
-    startedBy: ADA,
+    startedBy: DEAN,
     runtime: AGENT_RUNTIME.CLAUDE_CODE,
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: REPOSITORY,
@@ -331,7 +332,7 @@ const LARGE_MANAGER: ListedAgent = {
   createdAt: LANDED - 30 * 24 * HOUR,
   status: AGENT_STATUS.COMPLETED,
   turnId: null,
-  startedBy: ADA,
+  startedBy: DEAN,
   runtime: AGENT_RUNTIME.CLAUDE_CODE,
   workspaceId: FIXTURE_IDS.WORKSPACE,
   repository: REPOSITORY,
@@ -352,9 +353,9 @@ function largeTaskAt(index: number): TaskSummary {
     priority: TASK_PRIORITY.MEDIUM,
     status: index % 3 === 0 ? TASK_STATUS.DONE : TASK_STATUS.IN_PROGRESS,
     number: 1000 + index,
-    ownerId: ADA.userId,
-    createdBy: ADA,
-    assignee: ADA,
+    ownerId: DEAN.userId,
+    createdBy: DEAN,
+    assignee: DEAN,
     blockedBy: [],
     blocks: [],
     ...(index < LARGE.SUB_TASKS ? { parentTaskId: taskIdAt(0) } : undefined),
@@ -381,7 +382,7 @@ function largeAgentOf(task: TaskSummary, index: number, at: number): ListedAgent
     status: running ? AGENT_STATUS.RUNNING : AGENT_STATUS.COMPLETED,
     turnId: null,
     runStartedAt: startedAt,
-    startedBy: ADA,
+    startedBy: DEAN,
     ...(at === 0 && index % LARGE.MANAGED_EVERY === 0
       ? { startedByAgentId: LARGE_MANAGER.id }
       : undefined),

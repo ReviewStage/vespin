@@ -83,7 +83,7 @@ onFlowComplete:
             ROW_ID: "place-row"
       - assertVisible:
           id: "place-row"
-          text: "Ada Lovelace"
+          text: "Dean Stratakos"
       - takeScreenshot: sidebar-foot
       - tapOn:
           id: "place-row"
@@ -101,7 +101,7 @@ onFlowComplete:
           timeout: 5000
       - tapOn:
           id: "place-row"
-          text: "Ada Lovelace"
+          text: "Dean Stratakos"
       - extendedWaitUntil:
           visible: ".*Signed in with GitHub.*"
           timeout: 10000

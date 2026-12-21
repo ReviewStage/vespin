@@ -1,4 +1,5 @@
 import { EFFORT } from "@repo/agent-runner/protocol";
+import { exampleEmailOf } from "@repo/demo/people";
 import {
   ADMIN_FAILURE_KIND,
   ADMIN_PULL_REQUEST,
@@ -77,17 +78,17 @@ interface Person {
   readonly joinedDaysAgo: number;
 }
 
-const ADA: Person = {
+const DEAN: Person = {
   id: "user-ada",
-  name: "Ada Lovelace",
+  name: "Dean Stratakos",
   admin: true,
   activeDays: 24,
   joinedDaysAgo: 212,
 };
 
 const PEOPLE: readonly Person[] = [
-  ADA,
-  { id: "user-grace", name: "Grace Hopper", admin: false, activeDays: 26, joinedDaysAgo: 198 },
+  DEAN,
+  { id: "user-charles", name: "Charles Pan", admin: false, activeDays: 26, joinedDaysAgo: 198 },
   { id: "user-maya", name: "Maya Okafor", admin: false, activeDays: 27, joinedDaysAgo: 176 },
   { id: "user-alan", name: "Alan Turing", admin: false, activeDays: 21, joinedDaysAgo: 160 },
   {
@@ -119,7 +120,7 @@ const PRIYA_KEY_INVALID_HOURS = 30;
 const KEN_LINEAR_EXPIRED_HOURS = 9;
 
 function personOf(id: string): Person {
-  return PEOPLE.find((person) => person.id === id) ?? ADA;
+  return PEOPLE.find((person) => person.id === id) ?? DEAN;
 }
 
 function keptByScope(query: Query): (person: Person) => boolean {
@@ -129,7 +130,7 @@ function keptByScope(query: Query): (person: Person) => boolean {
 }
 
 function emailOf(person: Person): string {
-  return `${person.id.replace("user-", "")}@example.com`;
+  return exampleEmailOf(person.name);
 }
 
 function owner(person: Person): AdminWorkspaceOwner {
@@ -187,11 +188,11 @@ interface StagedWorkspace {
 
 const SHARED_WORKSPACES: readonly StagedWorkspace[] = [
   {
-    id: "workspace-relay",
-    name: "Relay",
-    owner: "user-grace",
-    members: ["user-grace", "user-alan", "user-ada", "user-katherine", "user-theo", "user-priya"],
-    installation: "relay-dev",
+    id: "workspace-stage",
+    name: "Stage",
+    owner: "user-charles",
+    members: ["user-charles", "user-ada"],
+    installation: "ReviewStage",
     suspended: false,
     chargeable: true,
     agentsWeek: 64,
@@ -250,7 +251,7 @@ const SHARED_WORKSPACES: readonly StagedWorkspace[] = [
 
 function personalWorkspace(person: Person): StagedWorkspace {
   return {
-    id: person === ADA ? "workspace-personal" : `workspace-personal-${person.id}`,
+    id: person === DEAN ? "workspace-personal" : `workspace-personal-${person.id}`,
     name: person.name,
     owner: person.id,
     members: [person.id],
@@ -699,7 +700,7 @@ export function stagedAdminUsers(query: Query, now: number): AdminUserList {
   const sought = (search ?? "").trim().toLowerCase();
 
   const kept = keptByScope(query);
-  const hidesAdmins = !kept(ADA);
+  const hidesAdmins = !kept(DEAN);
 
   const found = PEOPLE.filter(
     (person) =>
@@ -722,7 +723,7 @@ export function stagedAdminUsers(query: Query, now: number): AdminUserList {
       activeDays: Math.min(windowDays, Math.round((person.activeDays * windowDays) / 30)),
       lastActiveDay: dayKey(lastSeenOf(person, now)),
       lastSeenAt: lastSeenOf(person, now),
-      favorite: person.id === "user-grace",
+      favorite: person.id === "user-charles",
     })),
   };
 }

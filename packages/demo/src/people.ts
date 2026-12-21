@@ -7,22 +7,25 @@ interface LivedInPerson {
   readonly email: string;
   readonly role: WorkspaceMember["role"];
   readonly pictureUrl: string;
+  readonly githubLogin: string;
 }
 
-const LIVED_IN_PEOPLE = {
+export const LIVED_IN_PEOPLE = {
   DEAN: {
     userId: "user-ada",
     name: "Dean Stratakos",
-    email: "",
+    email: "dean@example.com",
     role: WORKSPACE_ROLE.ADMIN,
     pictureUrl: DEAN_PORTRAIT,
+    githubLogin: "dastratakos",
   },
   CHARLES: {
     userId: "user-charles",
     name: "Charles Pan",
-    email: "",
+    email: "charles@example.com",
     role: WORKSPACE_ROLE.OWNER,
     pictureUrl: CHARLES_PORTRAIT,
+    githubLogin: "charleslpan",
   },
 } as const satisfies Record<string, LivedInPerson>;
 
@@ -40,3 +43,7 @@ export const LIVED_IN_MEMBERS: readonly WorkspaceMember[] = [
   LIVED_IN_PEOPLE.CHARLES,
   LIVED_IN_PEOPLE.DEAN,
 ].map(({ userId, name, email, role, pictureUrl }) => ({ userId, name, email, role, pictureUrl }));
+
+export function exampleEmailOf(name: string): string {
+  return `${name.split(" ")[0]?.toLowerCase() ?? ""}@example.com`;
+}

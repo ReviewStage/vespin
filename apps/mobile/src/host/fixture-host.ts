@@ -273,7 +273,7 @@ function diagramThread(body: string): DescriptionCommentThread {
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
         writer: {
           actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
-          by: { userId: "user-ada", name: "Ada Lovelace" },
+          by: { userId: "user-ada", name: "Dean Stratakos" },
         },
         words: "Should an expired invite say who sent it?",
         at: DIAGRAM_THREAD_AT,
@@ -617,7 +617,7 @@ function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppSt
 const MERGED_FOLLOW_UP = {
   number: 131,
   title: "Let an owner resend an invite that expired from the members page, with a fresh link",
-  url: "https://github.com/ada/relay/pull/131",
+  url: "https://github.com/ReviewStage/vespin/pull/131",
 } as const;
 
 const MERGED = new WeakMap<

@@ -10,7 +10,7 @@ describe("settingsActAnswer", () => {
     const staged = settingsActAnswer(
       RUN_PROFILE.SETTINGS_USAGE,
       ACT_KIND.WORKSPACE_BILLING_TOKENS,
-      { workspaceId: "workspace-acme", ...asked },
+      { workspaceId: "workspace-stage", ...asked },
     );
 
     expect(staged?.answer).toMatchObject(asked);

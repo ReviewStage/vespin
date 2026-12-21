@@ -19,11 +19,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: sender-transcript
-- tapOn: "Grace Hopper"
+- tapOn: "Charles Pan"
 - extendedWaitUntil:
     notVisible: "The digest should count pending invites separately from members."
     timeout: 10000
-- assertVisible: "Grace Hopper"
+- assertVisible: "Charles Pan"
 - assertNotVisible: "Not in this workspace"
 - waitForAnimationToEnd
 - takeScreenshot: sender-person
@@ -103,11 +103,11 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: sender-chat
 - scrollUntilVisible:
-    element: "Ada Lovelace"
+    element: "Dean Stratakos"
     direction: UP
     centerElement: true
     timeout: 60000
-- tapOn: "Ada Lovelace"
+- tapOn: "Dean Stratakos"
 - extendedWaitUntil:
     visible: "Managers.*"
     timeout: 10000

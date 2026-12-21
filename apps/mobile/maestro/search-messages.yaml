@@ -38,7 +38,7 @@ appId: dev.vespin.ios
 - assertVisible: "(From, )?From"
 - assertVisible: "\\d+ results?"
 - assertVisible: "Release manager · thread"
-- assertVisible: "Ada Lovelace · thread"
+- assertVisible: "Dean Stratakos · thread"
 - takeScreenshot: search-messages-scope
 - tapOn: "(From, )?From"
 - extendedWaitUntil:
@@ -80,7 +80,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "(Sort, )?Best match"
     timeout: 10000
-- tapOn: "Ada Lovelace · thread"
+- tapOn: "Dean Stratakos · thread"
 - extendedWaitUntil:
     visible: "On it\\. The invitations agent.*"
     timeout: 20000

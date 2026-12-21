@@ -354,7 +354,7 @@ env:
           file: subflows/scroll-to.yaml
           env:
             ELEMENT: "Invite funnel"
-            BELOW: ".*/relay › AL-42|Teammate invitations"
+            BELOW: ".*/vespin › AL-42|Teammate invitations"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -414,7 +414,7 @@ env:
 - tapOn: "Assignee, .*"
 - assertVisible: "No assignee"
 - takeScreenshot: task-assignee-menu
-- tapOn: "Ada Lovelace, You"
+- tapOn: "Dean Stratakos, You"
 - waitForAnimationToEnd
 - assertNotVisible: "No assignee"
 - assertVisible: "Assignee, .*"

@@ -5,7 +5,7 @@ export const LIVED_IN_WORKSPACE_ID = "workspace-stage";
 
 export const LIVED_IN_SLUG = "stage";
 
-const LIVED_IN_ORG = "ReviewStage";
+export const LIVED_IN_ORG = "ReviewStage";
 
 export const LIVED_IN_REPOSITORY = {
   VESPIN: `${LIVED_IN_ORG}/vespin`,
@@ -37,7 +37,7 @@ const LIVED_IN_LOGO =
   "ya2puRRs3k+YUBN/CwE+fz2j9AS8mv7qa7RjV5shVz7ZYIekR8Xkk9dYhTSofNVSHY9tOdrm1COf+tGy13DgLEtgox" +
   "MzhgxO/UgQUP9OAAHZDWjSKuGjS8RtcU1gAAAAAAAAAA";
 
-const LIVED_IN_WORKSPACE: Workspace = {
+export const LIVED_IN_WORKSPACE: Workspace = {
   id: LIVED_IN_WORKSPACE_ID,
   name: "Stage",
   slug: LIVED_IN_SLUG,
@@ -48,7 +48,7 @@ const LIVED_IN_WORKSPACE: Workspace = {
   experiments: [],
 };
 
-const LIVED_IN_PERSONAL_WORKSPACE: Workspace = {
+export const LIVED_IN_PERSONAL_WORKSPACE: Workspace = {
   id: "workspace-dean",
   name: LIVED_IN_ME.name,
   slug: "personal",

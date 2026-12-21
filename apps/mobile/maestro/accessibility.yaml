@@ -167,7 +167,7 @@ env:
 - runFlow:
     file: subflows/switcher.yaml
 - extendedWaitUntil:
-    visible: "Ada Lovelace, Personal workspace"
+    visible: "Dean Stratakos, Personal workspace"
     timeout: 10000
 - runFlow:
     file: subflows/account-settings.yaml
@@ -202,8 +202,8 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - scrollUntilVisible:
-    element: "Grace Hopper"
-- assertVisible: "Grace Hopper"
+    element: "Charles Pan"
+- assertVisible: "Charles Pan"
 - takeScreenshot: accessibility-settings-workspace
 - launchApp:
     arguments:
@@ -217,7 +217,7 @@ env:
     env:
       LINK: "vespin://settings/machines"
 - extendedWaitUntil:
-    visible: "Ada's MacBook Pro"
+    visible: "Dean's MacBook Pro"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000

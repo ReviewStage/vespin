@@ -61,12 +61,12 @@ env:
 - inputText: "Ad"
 - assertVisible: '(?s).*Only an admin can add[^\n]*@Ad[^\n]*\nGoal.*'
 - assertVisible:
-    text: "Ada Lovelace"
+    text: "Dean Stratakos"
     below: "People"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-mention
 - tapOn:
-    text: "Ada Lovelace"
+    text: "Dean Stratakos"
     below: "People"
 - waitForAnimationToEnd
 - assertNotVisible: "People"
@@ -133,12 +133,12 @@ env:
 - tapOn: "Mention"
 - inputText: "Ad"
 - assertVisible:
-    text: "Ada Lovelace"
+    text: "Dean Stratakos"
     below: "People"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-foot-mention
 - tapOn:
-    text: "Ada Lovelace"
+    text: "Dean Stratakos"
     below: "People"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-foot-mentioned
