@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { CALL_FAULT } from "@repo/features";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "@repo/features/composer-draft-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
@@ -104,6 +106,41 @@ it.effect(
       expect(switched).toEqual({ "user-dana": { rows: { keys: [] } } });
       expect(readFor).toEqual([undefined, "workspace-b"]);
       expect(removedIn).toEqual(["workspace-b"]);
+    }),
+);
+
+it.effect(
+  "a failed read after a workspace switch shows the read as failed, never the last workspace's keys",
+  () =>
+    Effect.gen(function* () {
+      let shownId: string | undefined;
+      const switches = yield* PubSub.sliding<void>(1);
+
+      const { acts, client, providerKeys } = yield* subject({
+        keysWorkspace: {
+          shown: () => Effect.sync(() => shownId),
+          moved: PubSub.subscribe(switches).pipe(Effect.map(Stream.fromSubscription)),
+        },
+      });
+
+      vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
+        Effect.succeed(
+          workspaceId === "workspace-b"
+            ? {
+                failure: AGENT_CALL_FAILURE.UNANSWERED,
+                cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+              }
+            : { keys: [KEPT] },
+        ),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* settled;
+      shownId = "workspace-b";
+      yield* PubSub.publish(switches, undefined);
+      yield* settled;
+
+      expect(JSON.stringify(providerKeys().at(-1))).not.toContain(JSON.stringify(KEPT));
     }),
 );
 
