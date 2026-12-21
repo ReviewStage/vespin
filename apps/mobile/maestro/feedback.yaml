@@ -39,7 +39,7 @@ env:
 - tapOn: "Send feedback"
 - waitForAnimationToEnd
 - assertVisible: "Include my name and email"
-- assertVisible: "Ada Lovelace.*"
+- assertVisible: "Dean Stratakos.*"
 - takeScreenshot: feedback-empty
 - tapOn:
     id: "feedback-words"

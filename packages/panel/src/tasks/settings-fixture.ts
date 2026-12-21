@@ -1,4 +1,10 @@
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
+import { LIVED_IN_ME, LIVED_IN_MEMBERS, LIVED_IN_PEOPLE, refOf } from "@repo/demo/people";
+import {
+  LIVED_IN_ORG,
+  LIVED_IN_PERSONAL_WORKSPACE,
+  LIVED_IN_WORKSPACE_ID,
+} from "@repo/demo/workspace";
 import type {
   AllowedCommandsWriteAnswerView,
   AllowedCommandWriteParams,
@@ -123,15 +129,19 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-const WORKSPACE = { PERSONAL: "workspace-personal", ACME: "workspace-acme" } as const;
+const WORKSPACE = {
+  PERSONAL: LIVED_IN_PERSONAL_WORKSPACE.id,
+  STAGE: LIVED_IN_WORKSPACE_ID,
+} as const;
 
-const ACCOUNT_ID = "user-ada";
+const ACCOUNT_ID = LIVED_IN_ME.userId;
 
 const ACCOUNT: AccountSnapshot = {
   status: ACCOUNT_STATUS.SIGNED_IN,
   id: ACCOUNT_ID,
-  email: "ada@example.com",
-  name: "Ada Lovelace",
+  email: LIVED_IN_ME.email,
+  name: LIVED_IN_ME.name,
+  pictureUrl: LIVED_IN_ME.pictureUrl,
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
 
@@ -155,7 +165,7 @@ const STAGED_SENT = [
   {
     id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a02",
     place: SENT_PLACE.ITEM,
-    text: "Grace can review it once the audit log line lands.",
+    text: "Charles can review it once the audit log line lands.",
     sentAt: NOW - 52 * MINUTE,
     agentId: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
     agentTitle: "Release manager",
@@ -238,16 +248,16 @@ const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, Settin
   [RUN_PROFILE.SETTINGS_ACCOUNT, { page: SETTINGS_VIEW.ACCOUNT }],
   [RUN_PROFILE.SETTINGS_PREFERENCES, { page: SETTINGS_VIEW.PREFERENCES }],
   [RUN_PROFILE.SETTINGS_GIT, { page: SETTINGS_VIEW.GIT }],
-  [RUN_PROFILE.SETTINGS_WORKSPACE, { page: SETTINGS_VIEW.WORKSPACE, workspaceId: WORKSPACE.ACME }],
-  [RUN_PROFILE.SETTINGS_USAGE, { page: SETTINGS_VIEW.USAGE, workspaceId: WORKSPACE.ACME }],
-  [RUN_PROFILE.SETTINGS_BILLING, { page: SETTINGS_VIEW.BILLING, workspaceId: WORKSPACE.ACME }],
+  [RUN_PROFILE.SETTINGS_WORKSPACE, { page: SETTINGS_VIEW.WORKSPACE, workspaceId: WORKSPACE.STAGE }],
+  [RUN_PROFILE.SETTINGS_USAGE, { page: SETTINGS_VIEW.USAGE, workspaceId: WORKSPACE.STAGE }],
+  [RUN_PROFILE.SETTINGS_BILLING, { page: SETTINGS_VIEW.BILLING, workspaceId: WORKSPACE.STAGE }],
   [RUN_PROFILE.SETTINGS_AGENTS, { page: SETTINGS_VIEW.AGENTS }],
   [RUN_PROFILE.SETTINGS_HOSTS, { page: SETTINGS_VIEW.HOSTS }],
   [RUN_PROFILE.SETTINGS_THIS_MAC, { page: SETTINGS_VIEW.THIS_MAC }],
   [RUN_PROFILE.SETTINGS_INTEGRATIONS, { page: SETTINGS_VIEW.CONNECTED_ACCOUNTS }],
   [RUN_PROFILE.SETTINGS_MCP, { page: SETTINGS_VIEW.MCP }],
-  [RUN_PROFILE.SETTINGS_SKILLS, { page: SETTINGS_VIEW.SKILLS, workspaceId: WORKSPACE.ACME }],
-  [RUN_PROFILE.SETTINGS_MEMORY, { page: SETTINGS_VIEW.MEMORY, workspaceId: WORKSPACE.ACME }],
+  [RUN_PROFILE.SETTINGS_SKILLS, { page: SETTINGS_VIEW.SKILLS, workspaceId: WORKSPACE.STAGE }],
+  [RUN_PROFILE.SETTINGS_MEMORY, { page: SETTINGS_VIEW.MEMORY, workspaceId: WORKSPACE.STAGE }],
 ]);
 
 const SIGNED_IN_PROFILES: ReadonlySet<string> = new Set<string>([
@@ -282,32 +292,17 @@ const ACCOUNT_PROFILES: ReadonlySet<string> = new Set<string>([
 type Person = Pick<WorkspaceMember, "userId" | "name">;
 
 export const FIXTURE_PERSON = {
-  ADA: { userId: ACCOUNT_ID, name: "Ada Lovelace" },
-  MAYA: { userId: "user-maya", name: "Maya Okafor" },
-  THEO: { userId: "user-theo", name: "Theo Lindqvist" },
-  PRIYA: { userId: "user-priya", name: "Priya Raman" },
+  DEAN: refOf("DEAN"),
+  CHARLES: refOf("CHARLES"),
 } as const satisfies Record<string, Person>;
 
-function member(person: Person, role: WorkspaceMember["role"]): WorkspaceMember {
-  return { ...person, email: `${person.userId.replace("user-", "")}@example.com`, role };
-}
-
 const PERSONAL_MEMBERS: readonly WorkspaceMember[] = [
-  member(FIXTURE_PERSON.ADA, WORKSPACE_ROLE.OWNER),
-  member(FIXTURE_PERSON.THEO, WORKSPACE_ROLE.MEMBER),
-  member(FIXTURE_PERSON.PRIYA, WORKSPACE_ROLE.MEMBER),
-];
-
-const ACME_MEMBERS: readonly WorkspaceMember[] = [
-  member(FIXTURE_PERSON.MAYA, WORKSPACE_ROLE.OWNER),
-  member(FIXTURE_PERSON.ADA, WORKSPACE_ROLE.ADMIN),
-  member(FIXTURE_PERSON.THEO, WORKSPACE_ROLE.MEMBER),
-  member(FIXTURE_PERSON.PRIYA, WORKSPACE_ROLE.MEMBER),
+  { ...LIVED_IN_ME, role: WORKSPACE_ROLE.OWNER },
 ];
 
 const MEMBERS: ReadonlyMap<string, readonly WorkspaceMember[]> = new Map([
   [WORKSPACE.PERSONAL, PERSONAL_MEMBERS],
-  [WORKSPACE.ACME, ACME_MEMBERS],
+  [WORKSPACE.STAGE, LIVED_IN_MEMBERS],
 ]);
 
 export function settingsTasksView(
@@ -337,7 +332,7 @@ const HELD_INVITATIONS: AppWorkspaceInvitations = Object.fromEntries(
     workspaceId,
     {
       rows:
-        workspaceId === WORKSPACE.ACME
+        workspaceId === WORKSPACE.STAGE
           ? [
               {
                 id: "invitation-sam",
@@ -353,8 +348,13 @@ const HELD_INVITATIONS: AppWorkspaceInvitations = Object.fromEntries(
 );
 
 const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
-  integrationAccount(INTEGRATION_PROVIDER.GITHUB, "github", INTEGRATION_STATUS.CONNECTED, "ada"),
-  integrationAccount(INTEGRATION_PROVIDER.LINEAR, "linear", INTEGRATION_STATUS.EXPIRED, "Acme"),
+  integrationAccount(
+    INTEGRATION_PROVIDER.GITHUB,
+    "github",
+    INTEGRATION_STATUS.CONNECTED,
+    LIVED_IN_PEOPLE.DEAN.githubLogin,
+  ),
+  integrationAccount(INTEGRATION_PROVIDER.LINEAR, "linear", INTEGRATION_STATUS.EXPIRED, "Stage"),
   integrationAccount(INTEGRATION_PROVIDER.NOTION, "notion", INTEGRATION_STATUS.CONNECTED, "Work"),
   integrationAccount(
     INTEGRATION_PROVIDER.NOTION,
@@ -362,8 +362,13 @@ const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
     INTEGRATION_STATUS.CONNECTED,
     "Personal",
   ),
-  integrationAccount(INTEGRATION_PROVIDER.SENTRY, "sentry", INTEGRATION_STATUS.CONNECTED, "acme"),
-  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.EXPIRED, "Acme"),
+  integrationAccount(
+    INTEGRATION_PROVIDER.SENTRY,
+    "sentry",
+    INTEGRATION_STATUS.CONNECTED,
+    "reviewstage",
+  ),
+  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.EXPIRED, "Stage"),
 ];
 
 function integrationAccount(
@@ -439,7 +444,7 @@ function skills(workspaceId: string): InstalledSkillSummary[] {
       userInvocable: true,
       source: {
         type: INSTALLED_SKILL_SOURCE.GITHUB,
-        owner: "acme",
+        owner: LIVED_IN_ORG,
         repo: "agent-skills",
         path: "skills/release-notes",
         ref: "main",
@@ -447,7 +452,7 @@ function skills(workspaceId: string): InstalledSkillSummary[] {
       },
       enabled: true,
       workspaceId,
-      installedBy: "Maya Okafor",
+      installedBy: LIVED_IN_PEOPLE.CHARLES.name,
       manageable: true,
       createdAt: NOW - 20 * DAY,
       updatedAt: NOW - 3 * DAY,
@@ -461,7 +466,7 @@ function skills(workspaceId: string): InstalledSkillSummary[] {
       source: { type: INSTALLED_SKILL_SOURCE.TEXT },
       enabled: true,
       workspaceId,
-      installedBy: "Theo Lindqvist",
+      installedBy: LIVED_IN_PEOPLE.CHARLES.name,
       manageable: true,
       createdAt: NOW - 12 * DAY,
       updatedAt: NOW - 12 * DAY,
@@ -474,7 +479,7 @@ function skills(workspaceId: string): InstalledSkillSummary[] {
       userInvocable: true,
       source: { type: INSTALLED_SKILL_SOURCE.TEXT },
       enabled: true,
-      installedBy: "Ada Lovelace",
+      installedBy: LIVED_IN_ME.name,
       manageable: true,
       createdAt: NOW - 40 * DAY,
       updatedAt: NOW - 40 * DAY,
@@ -543,7 +548,7 @@ function skillDraft(text: string, chosen: string | undefined): InstalledSkillDra
   if (found === undefined) {
     return {
       kind: SKILL_DRAFT_KIND.CHOOSE,
-      owner: "acme",
+      owner: LIVED_IN_ORG,
       repo: "agent-skills",
       skills: offered.map(({ name, description, path }) => ({ name, description, path })),
     };
@@ -568,7 +573,7 @@ function skillPreview(text: string): InstalledSkillPreview {
 
   return {
     kind: SKILL_PASTE_KIND.SOURCE,
-    owner: "acme",
+    owner: LIVED_IN_ORG,
     repo: "agent-skills",
     ref: "main",
     sha: "4f1c9e2b7d3a8f6e5c4b3a29180716253443e2d1",
@@ -591,7 +596,7 @@ function writtenSkill(
   description: string,
   scope: InstalledSkillSummary["scope"] | undefined,
 ) {
-  const held = skills(WORKSPACE.ACME);
+  const held = skills(WORKSPACE.STAGE);
   const base = held.find((each) => each.id === id) ?? held.find((each) => each.scope === scope);
 
   if (base === undefined) return { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED };
@@ -622,7 +627,7 @@ function memory(
   };
 }
 
-const { ADA, MAYA, THEO } = FIXTURE_PERSON;
+const { DEAN, CHARLES } = FIXTURE_PERSON;
 
 const USAGE_ALERTS = { taskId: "2b8c4e6a-0d3f-4a51-9c79-3e4f5a6b7c82", taskName: "Usage alerts" };
 
@@ -642,8 +647,8 @@ function memoryAgent(id: string, title: string, model: string, agoDays: number):
     createdAt: NOW - agoDays * DAY,
     status: AGENT_STATUS.COMPLETED,
     turnId: null,
-    workspaceId: WORKSPACE.ACME,
-    repository: "acme/relay",
+    workspaceId: WORKSPACE.STAGE,
+    repository: "ReviewStage/vespin",
     settledAt: NOW - agoDays * DAY + HOUR,
   };
 }
@@ -667,7 +672,7 @@ const MEMORIES: readonly MemorySummary[] = [
   memory(
     7,
     "Usage alerts fire once per threshold per billing period: the 80% alert sets `alerted_80_at` on the subscription row, and the job skips any row where it is already set, so a retried job never mails a customer twice. Reset both columns when the period rolls over.",
-    THEO,
+    CHARLES,
     0.5,
     {
       source: {
@@ -677,16 +682,22 @@ const MEMORIES: readonly MemorySummary[] = [
       },
     },
   ),
-  memory(1, "Migrations are generated with `pnpm db:generate`, never written by hand.", MAYA, 1, {
-    source: {
-      ...USAGE_ALERTS,
-      agentId: MEMORY_AGENT.CLAUDE,
-      messageId: "6e0a4c8d-3f5b-4a7c-9d1e-4f6a8b0c2d3e",
+  memory(
+    1,
+    "Migrations are generated with `pnpm db:generate`, never written by hand.",
+    CHARLES,
+    1,
+    {
+      source: {
+        ...USAGE_ALERTS,
+        agentId: MEMORY_AGENT.CLAUDE,
+        messageId: "6e0a4c8d-3f5b-4a7c-9d1e-4f6a8b0c2d3e",
+      },
+      recalls30d: 31,
+      lastRecalledAt: NOW - 2 * HOUR,
     },
-    recalls30d: 31,
-    lastRecalledAt: NOW - 2 * HOUR,
-  }),
-  memory(2, "Invite links expire after 7 days; an accepted one is never reused.", ADA, 2, {
+  ),
+  memory(2, "Invite links expire after 7 days; an accepted one is never reused.", DEAN, 2, {
     managerSource: {
       agentId: MEMORY_AGENT.MANAGER,
       messageId: "9b3d7f1a-6c8e-4d0f-9a4b-7c9e1a3b5d6f",
@@ -696,7 +707,7 @@ const MEMORIES: readonly MemorySummary[] = [
   memory(
     3,
     "Pull requests are reviewed in the morning; one asked after noon waits a day.",
-    ADA,
+    DEAN,
     4,
     {
       recalls30d: 6,
@@ -706,7 +717,7 @@ const MEMORIES: readonly MemorySummary[] = [
   memory(
     8,
     "Every request to the payments provider goes through `billing/client.ts`, which retries a 409 or a 5xx three times with jittered backoff and adds an idempotency key derived from the export row's id. Never call the provider's SDK directly from a job or a route.",
-    MAYA,
+    CHARLES,
     6,
     {
       source: { ...USAGE_ALERTS, agentId: MEMORY_AGENT.CODEX, messageId: null },
@@ -714,7 +725,7 @@ const MEMORIES: readonly MemorySummary[] = [
       lastRecalledAt: NOW - 5 * HOUR,
     },
   ),
-  memory(4, "The billing export runs nightly at 02:00 UTC and must finish by 04:00.", THEO, 9, {
+  memory(4, "The billing export runs nightly at 02:00 UTC and must finish by 04:00.", CHARLES, 9, {
     source: { ...USAGE_ALERTS, agentId: MEMORY_AGENT.CODEX, messageId: null },
     recalls30d: 12,
     lastRecalledAt: NOW - 3 * DAY,
@@ -723,11 +734,11 @@ const MEMORIES: readonly MemorySummary[] = [
   memory(
     9,
     "The web app's end-to-end suite runs against a seeded Postgres in Docker (`pnpm e2e:db`), never the shared staging database; a test that needs a customer makes one through the factories in `tests/support/` and deletes nothing it did not create.",
-    MAYA,
+    CHARLES,
     21,
     { recalls30d: 22, lastRecalledAt: NOW - 6 * HOUR },
   ),
-  memory(5, "Staging deploys pause on Fridays after 3 PM Pacific.", ADA, 40, {
+  memory(5, "Staging deploys pause on Fridays after 3 PM Pacific.", DEAN, 40, {
     lastRecalledAt: NOW - 36 * DAY,
     pinned: true,
   }),
@@ -735,16 +746,16 @@ const MEMORIES: readonly MemorySummary[] = [
   memory(
     10,
     'Release notes are written in the present tense from the customer\'s side ("Exports finish faster"), one line per change, grouped under New, Improved, and Fixed, and never name an internal ticket or a teammate.',
-    ADA,
+    DEAN,
     62,
     { lastRecalledAt: NOW - 48 * DAY },
   ),
 ];
 
-const ACME_REPOSITORIES = ["relay", "web", "api"].map((name, index) => ({
-  owner: "acme",
+const ACME_REPOSITORIES = ["vespin", "web", "api"].map((name, index) => ({
+  owner: LIVED_IN_ORG,
   name,
-  fullName: `acme/${name}`,
+  fullName: `${LIVED_IN_ORG}/${name}`,
   defaultBranch: "main",
   private: true,
   updatedAt: Date.parse("2026-10-06T11:00:00Z") - index * 86_400_000,
@@ -754,7 +765,7 @@ let slackMemberConnected = true;
 
 let acmeSlackBot: WorkspaceSlackBot = {
   configured: true,
-  team: { id: "T0ACME", name: "Acme" },
+  team: { id: "T0STAGE", name: "Stage" },
   notifications: true,
 };
 
@@ -764,8 +775,8 @@ let acmeVariables: readonly WorkspaceVariable[] = [
     secret: true,
     createdAt: NOW - 20 * DAY,
     updatedAt: NOW - 3 * DAY,
-    createdBy: FIXTURE_PERSON.MAYA,
-    updatedBy: FIXTURE_PERSON.ADA,
+    createdBy: FIXTURE_PERSON.CHARLES,
+    updatedBy: FIXTURE_PERSON.DEAN,
   },
   {
     name: "LOG_LEVEL",
@@ -773,8 +784,8 @@ let acmeVariables: readonly WorkspaceVariable[] = [
     value: "debug",
     createdAt: NOW - 12 * DAY,
     updatedAt: NOW - 5 * HOUR,
-    createdBy: FIXTURE_PERSON.THEO,
-    updatedBy: FIXTURE_PERSON.THEO,
+    createdBy: FIXTURE_PERSON.CHARLES,
+    updatedBy: FIXTURE_PERSON.CHARLES,
   },
   {
     name: "NODE_ENV",
@@ -782,30 +793,25 @@ let acmeVariables: readonly WorkspaceVariable[] = [
     value: "production",
     createdAt: NOW - 30 * DAY,
     updatedAt: NOW - 30 * DAY,
-    createdBy: FIXTURE_PERSON.ADA,
+    createdBy: FIXTURE_PERSON.DEAN,
   },
   {
     name: "OPENAI_API_KEY",
     secret: true,
     createdAt: NOW - DAY,
     updatedAt: NOW - DAY,
-    createdBy: FIXTURE_PERSON.PRIYA,
+    createdBy: FIXTURE_PERSON.DEAN,
   },
   { name: "SENTRY_AUTH_TOKEN", secret: true, createdAt: NOW - 9 * DAY, updatedAt: NOW - 2 * HOUR },
 ];
 
 const STAGED_USAGE_SHARES = [
   {
-    userId: FIXTURE_PERSON.MAYA.userId,
+    userId: FIXTURE_PERSON.CHARLES.userId,
     amountMicroUsd: 6_100_000,
     weights: [3, 5, 8, 2, 0, 0, 6, 9, 7],
   },
-  { userId: FIXTURE_PERSON.ADA.userId, amountMicroUsd: 4_250_000, weights: [4, 3, 4, 5, 1, 1, 4] },
-  {
-    userId: FIXTURE_PERSON.THEO.userId,
-    amountMicroUsd: 1_800_000,
-    weights: [0, 0, 6, 0, 0, 3, 0, 2],
-  },
+  { userId: FIXTURE_PERSON.DEAN.userId, amountMicroUsd: 4_250_000, weights: [4, 3, 4, 5, 1, 1, 4] },
   { userId: null, amountMicroUsd: 250_000, weights: [0, 0, 0, 0, 1] },
 ] as const;
 
@@ -917,7 +923,7 @@ const STAGED_USAGE_MONTHS = [...STAGED_USAGE_SCALE.keys()];
 
 const STAGED_TOKEN_ROWS = [
   stagedTokens(
-    FIXTURE_PERSON.MAYA,
+    FIXTURE_PERSON.CHARLES,
     "anthropic/claude-opus-5.5",
     214,
     48_200_000,
@@ -926,7 +932,7 @@ const STAGED_TOKEN_ROWS = [
     18_640_000,
   ),
   stagedTokens(
-    FIXTURE_PERSON.MAYA,
+    FIXTURE_PERSON.CHARLES,
     "openai/gpt-6-astra",
     63,
     9_700_000,
@@ -935,7 +941,7 @@ const STAGED_TOKEN_ROWS = [
     2_910_000,
   ),
   stagedTokens(
-    FIXTURE_PERSON.ADA,
+    FIXTURE_PERSON.DEAN,
     "anthropic/claude-sonnet-5.5",
     158,
     22_400_000,
@@ -943,22 +949,13 @@ const STAGED_TOKEN_ROWS = [
     520_000,
     5_380_000,
   ),
-  stagedTokens(FIXTURE_PERSON.ADA, "cursor/composer-2.5", 37, 3_100_000, 2_600_000, 110_000, null),
-  stagedTokens(
-    FIXTURE_PERSON.THEO,
-    "anthropic/claude-opus-5.5",
-    41,
-    7_900_000,
-    6_800_000,
-    160_000,
-    3_060_000,
-  ),
+  stagedTokens(FIXTURE_PERSON.DEAN, "cursor/composer-2.5", 37, 3_100_000, 2_600_000, 110_000, null),
 ];
 
 const STAGED_TOKEN_REPOSITORY_SHARES = [
-  { repository: "acme/relay", share: 0.53 },
-  { repository: "acme/web", share: 0.3 },
-  { repository: "acme/api", share: 0.16 },
+  { repository: "ReviewStage/vespin", share: 0.53 },
+  { repository: "ReviewStage/web", share: 0.3 },
+  { repository: "ReviewStage/api", share: 0.16 },
   { repository: null, share: 0.01 },
 ] as const;
 
@@ -969,30 +966,39 @@ const STAGED_TOKEN_SOURCE_SHARES = [
 ] as const;
 
 const STAGED_SANDBOX_MINUTES = [
-  { userId: FIXTURE_PERSON.MAYA.userId, minutes: 1_380 },
-  { userId: FIXTURE_PERSON.ADA.userId, minutes: 810 },
-  { userId: FIXTURE_PERSON.THEO.userId, minutes: 300 },
+  { userId: FIXTURE_PERSON.CHARLES.userId, minutes: 1_380 },
+  { userId: FIXTURE_PERSON.DEAN.userId, minutes: 810 },
 ] as const;
 
 const STAGED_TOKEN_AGENTS = [
   {
     title: "Fix the relay's reconnect backoff",
-    repository: "acme/relay",
-    person: FIXTURE_PERSON.MAYA,
+    repository: "ReviewStage/vespin",
+    person: FIXTURE_PERSON.CHARLES,
     share: 0.234,
   },
-  { title: "Usage alerts", repository: "acme/relay", person: FIXTURE_PERSON.ADA, share: 0.14 },
+  {
+    title: "Usage alerts",
+    repository: "ReviewStage/vespin",
+    person: FIXTURE_PERSON.DEAN,
+    share: 0.14,
+  },
   {
     title: "Move checkout to the new pricing table",
-    repository: "acme/web",
-    person: FIXTURE_PERSON.MAYA,
+    repository: "ReviewStage/web",
+    person: FIXTURE_PERSON.CHARLES,
     share: 0.127,
   },
-  { title: "Flaky export test", repository: "acme/api", person: FIXTURE_PERSON.THEO, share: 0.087 },
+  {
+    title: "Flaky export test",
+    repository: "ReviewStage/api",
+    person: FIXTURE_PERSON.CHARLES,
+    share: 0.087,
+  },
   {
     title: "Dark mode for the dashboard",
-    repository: "acme/web",
-    person: FIXTURE_PERSON.ADA,
+    repository: "ReviewStage/web",
+    person: FIXTURE_PERSON.DEAN,
     share: 0.069,
   },
 ] as const;
@@ -1187,9 +1193,8 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
   });
 
   const members = [
-    { userId: FIXTURE_PERSON.MAYA.userId, ...counts(17, 11) },
-    { userId: FIXTURE_PERSON.ADA.userId, ...counts(14, 8) },
-    { userId: FIXTURE_PERSON.THEO.userId, ...counts(7, 3) },
+    { userId: FIXTURE_PERSON.CHARLES.userId, ...counts(17, 11) },
+    { userId: FIXTURE_PERSON.DEAN.userId, ...counts(14, 8) },
   ];
 
   const at = members.findIndex((each) => each.userId === member);
@@ -1227,9 +1232,9 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
       repoScale === 0
         ? []
         : [
-            { repository: "acme/relay", ...repoCounts(19, 12) },
-            { repository: "acme/web", ...repoCounts(11, 6) },
-            { repository: "acme/api", ...repoCounts(7, 3) },
+            { repository: "ReviewStage/vespin", ...repoCounts(19, 12) },
+            { repository: "ReviewStage/web", ...repoCounts(11, 6) },
+            { repository: "ReviewStage/api", ...repoCounts(7, 3) },
             { repository: null, ...repoCounts(1, 0) },
           ],
   };
@@ -1258,14 +1263,14 @@ function writtenVariable(
       secret: isSecret,
       createdAt: NOW,
       updatedAt: NOW,
-      createdBy: FIXTURE_PERSON.ADA,
+      createdBy: FIXTURE_PERSON.DEAN,
       ...kept,
     };
   }
 
   const { value: _value, ...rest } = was;
 
-  return { ...rest, secret: isSecret, updatedAt: NOW, updatedBy: FIXTURE_PERSON.ADA, ...kept };
+  return { ...rest, secret: isSecret, updatedAt: NOW, updatedBy: FIXTURE_PERSON.DEAN, ...kept };
 }
 
 const SETUP_RUN_AGENT = {
@@ -1295,13 +1300,13 @@ let acmeSandboxSetup: WorkspaceSandboxSetupAnswer = {
   },
   setups: [
     {
-      repository: "acme/api",
+      repository: "ReviewStage/api",
       script: "uv sync\ndocker compose pull",
       updatedAt: NOW - DAY,
       lastRun: { ranAt: NOW - 2 * HOUR, exitCode: 1, agent: SETUP_RUN_AGENT.LOGIN },
     },
     {
-      repository: "acme/relay",
+      repository: "ReviewStage/vespin",
       script: "pnpm install\ncp .env.example .env\ndocker compose up -d --wait",
       updatedAt: NOW - 2 * HOUR,
       lastRun: { ranAt: NOW - 3 * DAY, exitCode: 0, agent: SETUP_RUN_AGENT.RELAY },
@@ -1310,7 +1315,7 @@ let acmeSandboxSetup: WorkspaceSandboxSetupAnswer = {
   archives: [],
   runActions: [
     {
-      repository: "acme/relay",
+      repository: "ReviewStage/vespin",
       actions: [
         { id: "5b7c1e1a-3f0d-4c55-9a52-0d7f2b9e6a01", label: "Dev server", command: "pnpm dev" },
         {
@@ -1549,9 +1554,8 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.WORKSPACE_BILLING_MEMBERS]: () => ({
     live: true,
     members: [
-      { userId: FIXTURE_PERSON.MAYA.userId, amountMicroUsd: 6_100_000 },
-      { userId: FIXTURE_PERSON.ADA.userId, amountMicroUsd: 4_250_000 },
-      { userId: FIXTURE_PERSON.THEO.userId, amountMicroUsd: 1_800_000 },
+      { userId: FIXTURE_PERSON.CHARLES.userId, amountMicroUsd: 6_100_000 },
+      { userId: FIXTURE_PERSON.DEAN.userId, amountMicroUsd: 4_250_000 },
       { userId: null, amountMicroUsd: 250_000 },
     ],
   }),
@@ -1559,29 +1563,50 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.WORKSPACE_BILLING_BREAKDOWN]: ({ month = "2026-10" }) => ({
     month,
     repositories: [
-      { repository: "acme/relay", amountMicroUsd: 6_850_000, sessions: 41, billedMinutes: 1_212 },
-      { repository: "acme/web", amountMicroUsd: 3_300_000, sessions: 23, billedMinutes: 604 },
-      { repository: "acme/api", amountMicroUsd: 2_000_000, sessions: 12, billedMinutes: 361 },
+      {
+        repository: "ReviewStage/vespin",
+        amountMicroUsd: 6_850_000,
+        sessions: 41,
+        billedMinutes: 1_212,
+      },
+      {
+        repository: "ReviewStage/web",
+        amountMicroUsd: 3_300_000,
+        sessions: 23,
+        billedMinutes: 604,
+      },
+      {
+        repository: "ReviewStage/api",
+        amountMicroUsd: 2_000_000,
+        sessions: 12,
+        billedMinutes: 361,
+      },
       { repository: null, amountMicroUsd: 250_000, sessions: 1, billedMinutes: 48 },
     ],
     agents: [
       stagedAgent(
         0,
         "Fix the relay's reconnect backoff",
-        "acme/relay",
-        FIXTURE_PERSON.MAYA,
+        "ReviewStage/vespin",
+        FIXTURE_PERSON.CHARLES,
         2_400_000,
       ),
-      stagedAgent(1, "Usage alerts", "acme/relay", FIXTURE_PERSON.ADA, 1_900_000),
+      stagedAgent(1, "Usage alerts", "ReviewStage/vespin", FIXTURE_PERSON.DEAN, 1_900_000),
       stagedAgent(
         2,
         "Move checkout to the new pricing table",
-        "acme/web",
-        FIXTURE_PERSON.MAYA,
+        "ReviewStage/web",
+        FIXTURE_PERSON.CHARLES,
         1_550_000,
       ),
-      stagedAgent(3, "Flaky export test", "acme/api", FIXTURE_PERSON.THEO, 1_200_000),
-      stagedAgent(4, "Dark mode for the dashboard", "acme/web", FIXTURE_PERSON.ADA, 980_000),
+      stagedAgent(3, "Flaky export test", "ReviewStage/api", FIXTURE_PERSON.CHARLES, 1_200_000),
+      stagedAgent(
+        4,
+        "Dark mode for the dashboard",
+        "ReviewStage/web",
+        FIXTURE_PERSON.DEAN,
+        980_000,
+      ),
     ],
   }),
   [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) =>
@@ -1735,12 +1760,12 @@ const STAGED_PREFERENCES: AppAccountPreferences = {
 };
 
 const STAGED_REPOSITORIES: AppRepositoryLists = Object.fromEntries(
-  [WORKSPACE.PERSONAL, WORKSPACE.ACME, EVERY_WORKSPACE].map((workspace) => [
+  [WORKSPACE.PERSONAL, WORKSPACE.STAGE, EVERY_WORKSPACE].map((workspace) => [
     workspace,
     {
       rows: {
         installed: true,
-        repositories: workspace === WORKSPACE.ACME ? ACME_REPOSITORIES : [],
+        repositories: workspace === WORKSPACE.STAGE ? ACME_REPOSITORIES : [],
         installationUrl: "https://github.com/apps/vespin-agent/installations/new",
       },
     },
@@ -1839,7 +1864,7 @@ const STAGED_WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [
     id: TEAMMATE_MAC,
     name: "MacBook Pro",
     platform: DEVICE_PLATFORM.DARWIN,
-    userId: FIXTURE_PERSON.THEO.userId,
+    userId: FIXTURE_PERSON.CHARLES.userId,
     online: true,
   },
   {
@@ -1916,7 +1941,7 @@ const STAGED_GITHUB_TOKEN: AppGitHubTokens = {
   [ACCOUNT_ID]: {
     rows: {
       token: {
-        login: "ada",
+        login: LIVED_IN_PEOPLE.DEAN.githubLogin,
         hint: "…7f2c",
         status: GITHUB_TOKEN_STATUS.VERIFIED,
         statusAt: NOW - 2 * DAY,
@@ -1928,11 +1953,11 @@ const STAGED_GITHUB_TOKEN: AppGitHubTokens = {
 };
 
 const STAGED_TOKEN_REPOSITORIES: AppTokenRepositories = {
-  [WORKSPACE.ACME]: {
+  [WORKSPACE.STAGE]: {
     rows: [
       {
-        fullName: "theo/acme-scripts",
-        addedBy: "Theo Lindqvist",
+        fullName: "charleslpan/stage-scripts",
+        addedBy: LIVED_IN_PEOPLE.CHARLES.name,
         addedAt: NOW - 6 * DAY,
         removable: true,
       },
@@ -1954,23 +1979,23 @@ function memoriesStaged(): AppMemories {
     lastRecalledAt: each.lastRecalledAt === null ? null : each.lastRecalledAt + shift,
   }));
 
-  stagedMemories = { [WORKSPACE.ACME]: { [WORKSPACE_OWN_MEMORIES]: { rows } } };
+  stagedMemories = { [WORKSPACE.STAGE]: { [WORKSPACE_OWN_MEMORIES]: { rows } } };
 
   return stagedMemories;
 }
 
-const STAGED_SKILLS: AppInstalledSkills = { [WORKSPACE.ACME]: { rows: skills(WORKSPACE.ACME) } };
+const STAGED_SKILLS: AppInstalledSkills = { [WORKSPACE.STAGE]: { rows: skills(WORKSPACE.STAGE) } };
 
 const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
-  [WORKSPACE.ACME]: {
+  [WORKSPACE.STAGE]: {
     rows: {
       linear: {
         configured: true,
-        organizations: [{ organizationId: "linear-acme", name: "Acme" }],
+        organizations: [{ organizationId: "linear-stage", name: "Stage" }],
       },
       sentry: {
         configured: true,
-        installations: [{ installationId: "sentry-acme", account: "acme" }],
+        installations: [{ installationId: "sentry-stage", account: "reviewstage" }],
       },
       slack: {
         configured: acmeSlackBot.configured,
@@ -1984,7 +2009,7 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
       sentry: { configured: true, installations: [] },
       slack: {
         configured: true,
-        team: { id: "T0LABS", name: "Lovelace Labs" },
+        team: { id: "T0DEAN", name: "Dean Stratakos" },
       },
     },
   },
@@ -2046,12 +2071,12 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
     [LIVE_READ.TOKEN_REPOSITORIES]: STAGED_TOKEN_REPOSITORIES,
     [LIVE_READ.MCP_CLIENTS]: STAGED_MCP_CLIENTS,
     [LIVE_READ.REPOSITORY_LISTS]: STAGED_REPOSITORIES,
-    [LIVE_READ.WORKSPACE_BILLING]: { [WORKSPACE.ACME]: { rows: STAGED_BILLING_STATUS } },
-    [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: { [WORKSPACE.ACME]: { rows: acmeSandboxSize } },
-    [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { [WORKSPACE.ACME]: { rows: acmeSandboxSetup } },
-    [LIVE_READ.WORKSPACE_ENVIRONMENT]: { [WORKSPACE.ACME]: { rows: acmeVariables } },
+    [LIVE_READ.WORKSPACE_BILLING]: { [WORKSPACE.STAGE]: { rows: STAGED_BILLING_STATUS } },
+    [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: { [WORKSPACE.STAGE]: { rows: acmeSandboxSize } },
+    [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { [WORKSPACE.STAGE]: { rows: acmeSandboxSetup } },
+    [LIVE_READ.WORKSPACE_ENVIRONMENT]: { [WORKSPACE.STAGE]: { rows: acmeVariables } },
     [LIVE_READ.WORKSPACE_BILLING_USAGE]: {
-      [WORKSPACE.ACME]: { rows: stagedBillingDaily("2026-10") },
+      [WORKSPACE.STAGE]: { rows: stagedBillingDaily("2026-10") },
     },
   };
 }

@@ -1,3 +1,4 @@
+import { LIVED_IN_PEOPLE, refOf } from "@repo/demo/people";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPendingApproval,
@@ -91,7 +92,7 @@ import { MAIN_TAB, PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-mo
 import type { MainTab } from "./use-main-tabs.js";
 import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
 
-const REPOSITORY = "ada/relay";
+const REPOSITORY = "ReviewStage/vespin";
 
 export const FIXTURE_AGENT_ID = FIXTURE_IDS.AGENT;
 
@@ -110,8 +111,8 @@ const PULL_REQUEST = {
   baseSha: "8b2d4f6a0c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d",
 } as const;
 
-const ADA: GitHubPerson = { login: "ada", bot: false };
-const GRACE: GitHubPerson = { login: "grace", bot: false };
+const DEAN: GitHubPerson = { login: LIVED_IN_PEOPLE.DEAN.githubLogin, bot: false };
+const CHARLES: GitHubPerson = { login: LIVED_IN_PEOPLE.CHARLES.githubLogin, bot: false };
 const REVIEW_BOT: GitHubPerson = { login: "review-bot[bot]", bot: true };
 const STATUS_BOT: GitHubPerson = { login: "status-bot[bot]", bot: true };
 
@@ -142,7 +143,7 @@ const INVITE_TEST_LINES: readonly string[] = [
   'import { acceptInvite, inviteMember } from "./invite.js";',
   "",
   'it("accepts an invite once", async () => {',
-  '  const invite = await inviteMember("workspace-1", "grace@example.com");',
+  '  const invite = await inviteMember("workspace-1", "charles@example.com");',
   "  await acceptInvite(invite.token);",
   '  await expect(acceptInvite(invite.token)).rejects.toThrow("no-longer-valid");',
   "});",
@@ -425,8 +426,6 @@ const REVIEW_COMMENTS = [
 
 const THREAD_ITEM_ID = "7a1c3e5b-9d2f-4b6a-8c0e-1f3a5c7e9b2d";
 
-const GRACE_USER_ID = "8b2d4f6a-0c3e-4a5b-9d1f-2a4c6e8b0d3f";
-
 const FAILED_SHA = "c0ffee5a7d3b9e1f2a4c6e8b0d2f4a6c8e0b2d4f";
 
 const FAILED_CHECKS_URL = `https://github.com/${REPOSITORY}/commit/${FAILED_SHA}/checks`;
@@ -476,7 +475,7 @@ const MEMBER_SHOT_THREADS: readonly DescriptionCommentThread[] = [
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
         writer: {
           actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
-          by: { userId: GRACE_USER_ID, name: "Grace Hopper" },
+          by: refOf("CHARLES"),
         },
         words: "The button here should say when the new link expires.",
         at: STARTED_AT + 55 * MINUTE,
@@ -506,7 +505,7 @@ const MANAGER_PAGE_THREADS: readonly DescriptionCommentThread[] = [
         kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
         writer: {
           actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
-          by: { userId: GRACE_USER_ID, name: "Grace Hopper" },
+          by: refOf("CHARLES"),
         },
         words: "Can the plan say which pull request lands first?",
         at: STARTED_AT + 50 * MINUTE,
@@ -556,7 +555,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
     id: "fixture-agent-pending",
     at: STARTED_AT + 10 * MINUTE,
     ask: [
-      `@grace requested changes on your pull request [@#${PULL_REQUEST.number}](${REVIEW_URL}).`,
+      `@${LIVED_IN_PEOPLE.CHARLES.githubLogin} requested changes on your pull request [@#${PULL_REQUEST.number}](${REVIEW_URL}).`,
       `<github-review>\n${REVIEW_WORDS}\n</github-review>`,
       "Act on it as you judge best.",
     ].join("\n\n"),
@@ -567,12 +566,12 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         repository: REPOSITORY,
         number: PULL_REQUEST.number,
         url: REVIEW_URL,
-        by: GRACE.login,
+        by: CHARLES.login,
         verdict: "changes_requested",
         words: REVIEW_WORDS,
         comments: REVIEW_COMMENTS,
       },
-      sentBy: { kind: AGENT_SENDER.GITHUB, name: GRACE.login },
+      sentBy: { kind: AGENT_SENDER.GITHUB, name: CHARLES.login },
     },
     parts: [
       toolPart(
@@ -606,7 +605,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         event: "message",
         item_id: THREAD_ITEM_ID,
       },
-      sentBy: { kind: AGENT_SENDER.MEMBER, userId: GRACE_USER_ID, name: "Grace Hopper" },
+      sentBy: { kind: AGENT_SENDER.MEMBER, ...refOf("CHARLES") },
     },
     parts: [
       {
@@ -676,7 +675,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         "bash",
         "fixture-label-push",
         { command: "git push", description: "Push the branch" },
-        { stdout: "", stderr: "To github.com:ada/relay.git", exitCode: 0 },
+        { stdout: "", stderr: "To github.com:ReviewStage/vespin.git", exitCode: 0 },
       ),
       {
         type: "text",
@@ -780,7 +779,7 @@ const EXPIRY_THREAD = {
       url: `${PULL_REQUEST.url}#discussion_r1`,
     },
     {
-      by: ADA,
+      by: DEAN,
       html: "<p>Fine as it is: the update either lands or the link reads as no longer valid.</p>",
       body: "Fine as it is: the update either lands or the link reads as no longer valid.",
       at: STARTED_AT + 14 * MINUTE,
@@ -827,7 +826,7 @@ const OVERVIEW_PULL_REQUEST = {
     createdAt: STARTED_AT + 6 * MINUTE,
     mergedAt: null,
     merge: MERGE_STATE.CLEAN,
-    author: ADA,
+    author: DEAN,
     writtenAs: AGENT_AUTHOR.DEVELOPER,
     requested: [],
     merging: {
@@ -911,7 +910,7 @@ const OVERVIEW_CONVERSATION = {
     descriptionSubject: "PR_fixture",
     descriptionEditedAt: STARTED_AT + 30 * MINUTE,
     reviewers: [
-      { by: GRACE, state: REVIEW_STATE.APPROVED },
+      { by: CHARLES, state: REVIEW_STATE.APPROVED },
       { by: REVIEW_BOT, state: REVIEW_STATE.COMMENTED },
     ],
     conversation: [
@@ -935,7 +934,7 @@ const OVERVIEW_CONVERSATION = {
       },
       {
         kind: CONVERSATION_ENTRY.REVIEW,
-        by: GRACE,
+        by: CHARLES,
         state: REVIEW_STATE.APPROVED,
         html: "<p>Reusing memberships keeps removal simple. Ship it.</p>",
         body: "Reusing memberships keeps removal simple. Ship it.",
@@ -946,7 +945,7 @@ const OVERVIEW_CONVERSATION = {
       },
       {
         kind: CONVERSATION_ENTRY.COMMENT,
-        by: ADA,
+        by: DEAN,
         html: "<p>Queued.</p>",
         body: "Queued.",
         at: STARTED_AT + 23 * MINUTE,
@@ -971,23 +970,23 @@ const EDIT_HISTORY: ReadonlyMap<string, RepositoryEditHistoryAnswerView> = new M
         {
           text: `${DESCRIPTION_SUMMARY} An invite is a \`memberships\` row with \`state = pending\`, so removing a member covers invites too.\n\n${DESCRIPTION_TESTING}`,
           at: STARTED_AT + 30 * MINUTE,
-          by: ADA.login,
+          by: DEAN.login,
         },
         {
           text: null,
           at: STARTED_AT + 12 * MINUTE,
           by: STATUS_BOT.login,
-          deletedBy: ADA.login,
+          deletedBy: DEAN.login,
         },
         {
           text: `${DESCRIPTION_SUMMARY}\n\n${DESCRIPTION_TESTING}`,
           at: STARTED_AT + 8 * MINUTE,
-          by: ADA.login,
+          by: DEAN.login,
         },
         {
           text: `${DESCRIPTION_SUMMARY}\n\n## Testing\n\n- [ ] An invite is accepted once`,
           at: STARTED_AT + 6 * MINUTE,
-          by: ADA.login,
+          by: DEAN.login,
         },
       ],
     },
@@ -999,12 +998,12 @@ const EDIT_HISTORY: ReadonlyMap<string, RepositoryEditHistoryAnswerView> = new M
         {
           text: "Reusing memberships keeps removal simple. Ship it.",
           at: STARTED_AT + 24 * MINUTE,
-          by: GRACE.login,
+          by: CHARLES.login,
         },
         {
           text: "Reusing memberships keeps removal simple.",
           at: STARTED_AT + 21 * MINUTE,
-          by: GRACE.login,
+          by: CHARLES.login,
         },
       ],
     },
@@ -1018,7 +1017,7 @@ const CHANGES = {
     baseSha: PULL_REQUEST.baseSha,
     files: CHANGED_FILES,
     truncated: false,
-    author: ADA,
+    author: DEAN,
     writtenAs: AGENT_AUTHOR.DEVELOPER,
     reviewers: OVERVIEW_CONVERSATION.pullRequest.reviewers,
   },
@@ -1233,10 +1232,7 @@ const ANSWERS: StagedAnswers = {
     EDIT_HISTORY.get(subject) ?? { edits: [] },
   [ACT_KIND.AGENTS_VIEWERS]: ({ agentId }) => ({
     agentId,
-    viewers: [
-      { userId: FIXTURE_PERSON.THEO.userId, seenAt: STARTED_AT },
-      { userId: FIXTURE_PERSON.PRIYA.userId, seenAt: STARTED_AT },
-    ],
+    viewers: [{ userId: FIXTURE_PERSON.CHARLES.userId, seenAt: STARTED_AT }],
   }),
   [ACT_KIND.AGENTS_PORTS]: () => ({ running: true, ports: [3000, 5173] }),
   [ACT_KIND.AGENTS_PORT_SHARED]: () => ({ shared: STAGED_SHARE.shared }),
@@ -1412,7 +1408,7 @@ function stagedTranscripts(held: AppTranscripts, transcript: AppTranscript): App
 }
 
 const MACHINE_OWNERS = {
-  ADA: { userId: "user-ada", name: "Ada Lovelace" },
+  DEAN: refOf("DEAN"),
   MANUEL: { userId: "user-manuel", name: "Manuel Ruiz" },
 } as const;
 
@@ -1420,21 +1416,21 @@ const RUN_ON_MAC_HELD = {
   rows: {
     runOnMac: {
       on: true,
-      owner: MACHINE_OWNERS.ADA,
-      machine: { id: "device-ada-mini", name: "Ada's Mac mini" },
+      owner: MACHINE_OWNERS.DEAN,
+      machine: { id: "device-dean-mini", name: "Dean's Mac mini" },
     },
     machines: [
       {
-        id: "device-ada-mini",
-        name: "Ada's Mac mini",
-        owner: MACHINE_OWNERS.ADA,
+        id: "device-dean-mini",
+        name: "Dean's Mac mini",
+        owner: MACHINE_OWNERS.DEAN,
         platform: DEVICE_PLATFORM.DARWIN,
         online: true,
       },
       {
-        id: "device-ada-laptop",
-        name: "Ada's MacBook Pro",
-        owner: MACHINE_OWNERS.ADA,
+        id: "device-dean-laptop",
+        name: "Dean's MacBook Pro",
+        owner: MACHINE_OWNERS.DEAN,
         platform: DEVICE_PLATFORM.DARWIN,
         online: false,
       },
@@ -1535,7 +1531,7 @@ const STAGED_PARTS = {
     stagedPart<RepositoryPullRequestAnswerView>(PUBLISHED),
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: stagedPart<RepositoryReviewOptionsAnswerView>({
     labels: OVERVIEW_PULL_REQUEST.pullRequest.labels,
-    users: [ADA, GRACE],
+    users: [DEAN, CHARLES],
     teams: [],
   }),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: stagedPart<RepositoryPullRequestViewedAnswerView>({

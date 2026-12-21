@@ -20,7 +20,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOpenLink } from "../open-link.js";
 
-const SPEAKERS = ["**Ada Lovelace**", "**Release manager**", "**Build teammate invitations**"];
+const SPEAKERS = ["**Dean Stratakos**", "**Release manager**", "**Build teammate invitations**"];
 
 const LINES = [
   "Get the invitations work ready to ship this week.",

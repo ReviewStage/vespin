@@ -35,8 +35,8 @@ env:
 - tapOn: "GitHub"
 - waitForAnimationToEnd
 - assertVisible: "Connected"
-- assertVisible: "ada/relay"
-- assertVisible: "ada/ledger"
+- assertVisible: "ReviewStage/vespin"
+- assertVisible: "ReviewStage/ledger"
 - assertVisible: "Add repositories…"
 - takeScreenshot: settings-workspace-github-page
 - runFlow:

@@ -8,7 +8,7 @@ test("PR and diff review switches across checks, chapters, files changed, and co
 
   const panel = page.getByRole("complementary", { name: "Panel" });
   await expect(panel.getByRole("heading", { name: /#214/ })).toBeVisible();
-  await expect(panel.getByRole("listitem", { name: "grace · Approved" })).toBeVisible();
+  await expect(panel.getByRole("listitem", { name: "charleslpan · Approved" })).toBeVisible();
   await expect(panel.getByRole("article", { name: "Review thread by review-bot" })).toBeVisible();
 
   const prTabs = panel.getByRole("tablist", { name: "Pull request" });

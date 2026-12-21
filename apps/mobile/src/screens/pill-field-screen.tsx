@@ -26,7 +26,10 @@ import { useOpenLink } from "../open-link.js";
 
 const REPOSITORY = "ReviewStage/vespin";
 
-const PICKED = { name: "Ada Lovelace", target: "https://vespin.dev/stage/person/u-ada" } as const;
+const PICKED = {
+  name: "Dean Stratakos",
+  target: "https://vespin.dev/stage/person/u-dean",
+} as const;
 
 const LAID_IN = [
   "Ask [@Dean Stratakos](https://vespin.dev/stage/person/u-dean) and",
@@ -111,11 +114,11 @@ const DESCRIPTION = [
 
 const WORDS = {
   PLACEHOLDER: "Message",
-  MENTION: "Mention Ada",
+  MENTION: "Mention Dean",
   ATTACH: "Attach a picture",
   CLEAR: "Clear",
   CLEAR_DESCRIPTION: "Clear description",
-  MENTION_IN_DESCRIPTION: "Mention Ada in the description",
+  MENTION_IN_DESCRIPTION: "Mention Dean in the description",
 } as const;
 
 const styles = StyleSheet.create({

@@ -24,7 +24,7 @@ env:
             DIRECTION: UP
             BESIDE: ${FLOATING_TABS}
 - assertVisible: "Good. Ship it like that."
-- assertVisible: "Grace Hopper reacted with thumbs up"
+- assertVisible: "Charles Pan reacted with thumbs up"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: item-thread-reactions
@@ -36,7 +36,7 @@ env:
 - takeScreenshot: item-thread-message-menu
 - tapOn: "Thumbs up"
 - extendedWaitUntil:
-    visible: "You and Grace Hopper reacted with thumbs up"
+    visible: "You and Charles Pan reacted with thumbs up"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000

@@ -1,3 +1,4 @@
+import { LIVED_IN_ME, refOf } from "@repo/demo/people";
 import {
   AGENT_KIND,
   AGENT_RUNTIME,
@@ -33,7 +34,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-const ACCOUNT_ID = "user-ada";
+const ACCOUNT_ID = LIVED_IN_ME.userId;
 
 function uuid(series: string, n: number): string {
   return `${series}-${String(n).padStart(12, "0")}`;
@@ -81,9 +82,9 @@ function manager(
     status: AGENT_STATUS.COMPLETED,
     turnId: null,
     runStartedAt: NOW - agoDays * DAY,
-    startedBy: { userId: ACCOUNT_ID, name: "Ada Lovelace" },
+    startedBy: refOf("DEAN"),
     runtime: AGENT_RUNTIME.CLAUDE_CODE,
-    repository: "ada/relay",
+    repository: "ReviewStage/vespin",
     settledAt: NOW - agoDays * DAY,
   };
 }
@@ -154,7 +155,7 @@ const REVIEW_RUNS: readonly AutomationRunSummary[] = [
     {
       kind: AUTOMATION_FIRING.GITHUB,
       event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
-      repository: "ada/relay",
+      repository: "ReviewStage/vespin",
       number: 118,
       title: "Accept an invite from its link",
     },
@@ -172,7 +173,7 @@ const REVIEW_RUNS: readonly AutomationRunSummary[] = [
     {
       kind: AUTOMATION_FIRING.GITHUB,
       event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
-      repository: "ada/ledger",
+      repository: "ReviewStage/ledger",
       number: 64,
       title: "Export invoices as CSV",
     },
@@ -291,7 +292,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       lastRun: DEPLOY_RUNS[0] ?? null,
       createdAt: NOW - 9 * DAY,
       scope: AUTOMATION_SCOPE.PERSONAL,
-      repositories: ["ada/relay"],
+      repositories: ["ReviewStage/vespin"],
       webhookUrl: `https://vespin.dev/api/automations/webhook?id=${AUTOMATION_ID.DEPLOY}`,
       mine: true,
       creatorId: ACCOUNT_ID,
@@ -315,7 +316,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.REVIEW },
       createdAt: NOW - 16 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
-      repositories: ["ada/relay", "ada/ledger"],
+      repositories: ["ReviewStage/vespin", "ReviewStage/ledger"],
       mine: true,
       creatorId: ACCOUNT_ID,
     },
@@ -338,7 +339,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.RELEASE },
       createdAt: NOW - 30 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
-      repositories: ["ada/relay"],
+      repositories: ["ReviewStage/vespin"],
       mine: false,
       creatorId: "user-maya",
     },
@@ -357,7 +358,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       lastRun: SMOKE_RUNS[0] ?? null,
       createdAt: NOW - 6 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
-      repositories: ["ada/relay"],
+      repositories: ["ReviewStage/vespin"],
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.RELEASE },
       mine: true,
       creatorId: ACCOUNT_ID,
@@ -377,7 +378,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       lastRun: CUTOVER_RUNS[0] ?? null,
       createdAt: NOW - 11 * DAY,
       scope: AUTOMATION_SCOPE.PERSONAL,
-      repositories: ["ada/relay"],
+      repositories: ["ReviewStage/vespin"],
       mine: true,
       creatorId: ACCOUNT_ID,
     },

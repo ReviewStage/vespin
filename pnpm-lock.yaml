@@ -1411,6 +1411,9 @@ importers:
       '@repo/credentials':
         specifier: workspace:*
         version: link:../credentials
+      '@repo/demo':
+        specifier: workspace:*
+        version: link:../demo
       '@repo/features':
         specifier: workspace:*
         version: link:../features

@@ -18,10 +18,10 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - assertVisible: "Build the invite flow"
 - assertVisible: "Current.*"
-- assertVisible: "Ada Lovelace|You"
+- assertVisible: "Dean Stratakos|You"
 - assertVisible: "Earlier"
 - takeScreenshot: task-history
-- tapOn: "Ada Lovelace|You"
+- tapOn: "Dean Stratakos|You"
 - waitForAnimationToEnd
 - assertVisible: "Context"
 - assertVisible: "Open questions"

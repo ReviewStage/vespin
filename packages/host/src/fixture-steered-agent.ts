@@ -23,7 +23,7 @@ export const FIXTURE_STEERED_AGENT_ID = "9d3b6f21-4c8a-4e7d-b1f5-3a6c9e2d8b40";
 
 const TITLE = "Sign the invite email";
 
-const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" } as const;
+const TEAMMATE = { userId: "user-charles", name: "Charles Pan" } as const;
 
 const THREAD = {
   LIMITS: {
@@ -157,7 +157,7 @@ export function fixtureSteeredTranscript(
       {
         channel: MESSAGE_CHANNEL.SLACK,
         words: WORDS.SLACK,
-        url: "https://ada-relay.slack.com/archives/C0FIXTURE/p1760000000000100",
+        url: "https://reviewstage.slack.com/archives/C0FIXTURE/p1760000000000100",
       },
       teammate,
     ),

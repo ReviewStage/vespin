@@ -111,7 +111,7 @@ env:
           env:
             ELEMENT: "Invite a teammate by email"
             DIRECTION: UP
-            BELOW: "ada/relay › #128"
+            BELOW: "ReviewStage/vespin › #128"
       - repeat:
           times: 3
           commands:

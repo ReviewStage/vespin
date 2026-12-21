@@ -1,4 +1,5 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { LIVED_IN_WORKSPACE_ID } from "@repo/demo/workspace";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
 import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
@@ -16,7 +17,7 @@ import type { PortActKind } from "./contract/kinds.js";
 import { FIXTURE_FALLBACKS_PAGE } from "./fixture-fallbacks-agent.js";
 
 export const FIXTURE_IDS = {
-  WORKSPACE: "workspace-personal",
+  WORKSPACE: LIVED_IN_WORKSPACE_ID,
   TASK: "0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60",
   AGENT: "4c8e2a6b-1d3f-4e5a-9b7c-2d4e6f8a0b1c",
   PAGE: "7a1c3e5b-9d2f-4a6c-8e0b-5f7a9c1e3b5d",

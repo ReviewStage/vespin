@@ -69,6 +69,7 @@
     "@effect/platform-node": "catalog:",
     "@repo/agent-runner": "workspace:*",
     "@repo/credentials": "workspace:*",
+    "@repo/demo": "workspace:*",
     "@repo/features": "workspace:*",
     "@repo/gateway": "workspace:*",
     "@repo/runtime": "workspace:*",
