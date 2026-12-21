@@ -913,7 +913,7 @@ desktop, while recordings now skip idle gaps automatically.
 [#14382](https://github.com/ReviewStage/vespin/pull/14382)
 [#14496](https://github.com/ReviewStage/vespin/pull/14496)
 
-![A cloud agent's browser pane open to Vespin's Inbox with the docked control bar along the bottom showing Watching Add j, k and e to Focus and Take control](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.62.0/docked-cloud-browser-controls.f1673232087b.png)
+![A cloud agent's browser pane open to the Stage workspace's Inbox with the docked control bar along the bottom showing Watching Add j, k and e to Focus and Take control](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.62.0/docked-cloud-browser-controls.f1673232087b.png)
 
 ### Inbox side panel
 
