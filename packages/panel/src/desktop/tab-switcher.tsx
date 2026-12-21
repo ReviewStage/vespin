@@ -18,7 +18,7 @@ import {
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 
 import { Effect } from "effect";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { overlayHoldsKeyboard, useAppCommand, useOverlayHold } from "../app-commands.js";
 import { StepGlyph } from "../entities/step-glyph.js";
 import {
@@ -200,8 +200,14 @@ function cardLook(
   };
 }
 
+interface SwitcherWaiting {
+  readonly byTask: ReadonlyMap<string, number>;
+  readonly byAgent: ReadonlyMap<string, number>;
+}
+
 interface StepCardProps {
   readonly step: RecentStep;
+  readonly waiting: SwitcherWaiting;
   readonly tasks: TasksControl;
   readonly here: boolean;
   readonly chosen: boolean;
@@ -239,6 +245,7 @@ function StepCard(props: StepCardProps): React.JSX.Element {
 
 function ScreenCard({
   step,
+  waiting,
   tasks,
   detail,
   here,
@@ -246,7 +253,8 @@ function ScreenCard({
   onPoint,
   onPick,
 }: StepCardProps & { readonly detail?: string | undefined }): React.JSX.Element {
-  const task = useNamedTask(step.place.task?.taskId, tasks.typedNames);
+  const taskId = step.place.task?.taskId;
+  const task = useNamedTask(taskId, tasks.typedNames);
   const agentId = step.routed === ROUTED_PLACE.AGENT ? step.params.agentId : undefined;
   const agent = useTaskListRow(useTaskListCollections().agents, agentId);
   const look = cardLook(step, tasks, task, tasks.agentsCarried ? agent : undefined);
@@ -262,10 +270,12 @@ function ScreenCard({
       detailIcon={look.detailIcon}
       endMark={
         <>
-          {step.place.task === undefined ? null : (
-            <TaskMarks taskId={step.place.task.taskId} tasks={tasks} />
+          {taskId === undefined ? null : (
+            <TaskMarks taskId={taskId} waiting={waiting.byTask.get(taskId) ?? 0} />
           )}
-          {agentId === undefined ? null : <AgentMarks agentId={agentId} tasks={tasks} />}
+          {agentId === undefined ? null : (
+            <AgentMarks agentId={agentId} waiting={waiting.byAgent.get(agentId) ?? 0} />
+          )}
           {look.endMark}
         </>
       }
@@ -278,8 +288,7 @@ function ScreenCard({
   );
 }
 
-function TaskMarks({ taskId, tasks }: { taskId: string; tasks: TasksControl }): React.JSX.Element {
-  const waiting = useTasksWaiting(tasks).get(taskId) ?? 0;
+function TaskMarks({ taskId, waiting }: { taskId: string; waiting: number }): React.JSX.Element {
   const pullRequests = useTaskPullRequests(taskId);
 
   return (
@@ -290,29 +299,12 @@ function TaskMarks({ taskId, tasks }: { taskId: string; tasks: TasksControl }): 
   );
 }
 
-function AgentMarks({
-  agentId,
-  tasks,
-}: {
-  agentId: string;
-  tasks: TasksControl;
-}): React.JSX.Element {
-  const now = useMinute();
+function AgentMarks({ agentId, waiting }: { agentId: string; waiting: number }): React.JSX.Element {
   const { agentPullRequests } = useTaskListCollections();
-  const asked = machineAsksByAgent(useMachineAsks()).get(agentId) ?? 0;
-
-  const { groups } = useTasklessInboxGroups(
-    tasks.workspace?.id,
-    tasks.agentsCarried,
-    tasks.agents.models,
-  );
-
-  const waiting =
-    inboxWaitingAt(groups, tasks.me, now).waiting.get(undefined)?.byAgent.get(agentId) ?? 0;
 
   return (
     <LiveMarks
-      waiting={waiting + asked}
+      waiting={waiting}
       pullRequest={useTaskListRow(agentPullRequests, agentId)?.pullRequest}
     />
   );
@@ -330,6 +322,61 @@ function LiveMarks({
       <WaitingCount count={waiting} />
       {pullRequest === undefined ? null : <PullRequestMark pullRequest={pullRequest} />}
     </>
+  );
+}
+
+function useAgentsWaiting(tasks: TasksControl): ReadonlyMap<string, number> {
+  const now = useMinute();
+  const asks = useMachineAsks();
+
+  const { groups } = useTasklessInboxGroups(
+    tasks.workspace?.id,
+    tasks.agentsCarried,
+    tasks.agents.models,
+  );
+
+  const me = tasks.me;
+
+  return useMemo(() => {
+    const counted = new Map(machineAsksByAgent(asks));
+
+    for (const [agentId, count] of inboxWaitingAt(groups, me, now).waiting.get(undefined)
+      ?.byAgent ?? []) {
+      counted.set(agentId, (counted.get(agentId) ?? 0) + count);
+    }
+
+    return counted;
+  }, [asks, groups, me, now]);
+}
+
+function SwitcherCards({
+  face,
+  tasks,
+  onPoint,
+  onPick,
+}: {
+  face: Extract<SwitcherState<RecentStep>, { held: true }>;
+  tasks: TasksControl;
+  onPoint: (at: number) => void;
+  onPick: (at: number) => void;
+}): React.JSX.Element {
+  const waiting = { byTask: useTasksWaiting(tasks), byAgent: useAgentsWaiting(tasks) };
+
+  return (
+    <TabCards label="Recent tabs">
+      {face.cards.map((screen, at) => (
+        <StepCard
+          key={at}
+          step={screen}
+          waiting={waiting}
+          tasks={tasks}
+          here={face.here && at === 0}
+          chosen={at === face.chosen}
+          onPoint={() => onPoint(at)}
+          onPick={() => onPick(at)}
+        />
+      ))}
+    </TabCards>
   );
 }
 
@@ -470,7 +517,6 @@ export function TabSwitcher({
   }, [answers]);
 
   if (!face.held || !face.shown) return null;
-  const { cards, chosen } = face;
 
   return (
     <Dialog
@@ -481,22 +527,15 @@ export function TabSwitcher({
     >
       <VisuallyHidden id={titleId}>Recent tabs</VisuallyHidden>
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
-        <TabCards label="Recent tabs">
-          {cards.map((screen, at) => (
-            <StepCard
-              key={at}
-              step={screen}
-              tasks={tasks}
-              here={face.here && at === 0}
-              chosen={at === chosen}
-              onPoint={() => move(switcherChose(latest.current, at))}
-              onPick={() => {
-                move(switcherChose(latest.current, at));
-                letGo(true);
-              }}
-            />
-          ))}
-        </TabCards>
+        <SwitcherCards
+          face={face}
+          tasks={tasks}
+          onPoint={(at) => move(switcherChose(latest.current, at))}
+          onPick={(at) => {
+            move(switcherChose(latest.current, at));
+            letGo(true);
+          }}
+        />
       </MemberDirectory>
     </Dialog>
   );

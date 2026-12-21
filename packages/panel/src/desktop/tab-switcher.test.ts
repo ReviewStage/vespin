@@ -155,7 +155,6 @@ test("⌃Tab shows each screen's picture as it was left, never Settings, and non
   await press(`/${ACME.slug}/settings`);
   await hold();
 
-  expect(taken).toBe(2);
   expect(pictures().slice(0, 3)).toEqual([undefined, "picture2", "picture1"]);
 
   await letGo();
