@@ -37,7 +37,7 @@ index 620aa5829437750bcb1e2aef89fc991c34f63f6d..87f51d316d23540c34a7fb1a662ee104
  - (instancetype)initWithFrame:(CGRect)frame;
  
 diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
-index 088fb6882a217ea903f75dfa8347c0e929cbe53d..46588a8b867db35b91cd58d047b14b2515334723 100644
+index 088fb6882a217ea903f75dfa8347c0e929cbe53d..bbc40e55106992a1983682532089f080973990b6 100644
 --- a/ios/RNSScreen.mm
 +++ b/ios/RNSScreen.mm
 @@ -59,6 +59,7 @@ struct ContentWrapperBox {
@@ -48,15 +48,14 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..46588a8b867db35b91cd58d047b14b25
    ContentWrapperBox _contentWrapperBox;
    bool _sheetHasInitialDetentSet;
    BOOL _shouldUpdateScrollEdgeEffects;
-@@ -542,6 +543,16 @@ RNS_IGNORE_SUPER_CALL_END
+@@ -542,6 +543,15 @@ RNS_IGNORE_SUPER_CALL_END
  #endif // Check for iOS >= 16 && !TARGET_OS_TV && !TARGET_OS_VISION
  }
  
 +- (void)vespinApplySheetPreferredContentHeight
 +{
 +  if (_sheetPreferredContentHeight <= 0 || _stackPresentation != RNSScreenStackPresentationFormSheet ||
-+      _controller.view.window == nil ||
-+      _controller.traitCollection.horizontalSizeClass != UIUserInterfaceSizeClassRegular) {
++      _controller.view.window.windowScene.traitCollection.horizontalSizeClass != UIUserInterfaceSizeClassRegular) {
 +    return;
 +  }
 +  _controller.preferredContentSize = CGSizeMake(_controller.view.bounds.size.width, _sheetPreferredContentHeight);
@@ -65,7 +64,7 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..46588a8b867db35b91cd58d047b14b25
  - (void)notifyDismissedWithCount:(int)dismissCount
  {
    // If screen is already unmounted then there will be no event emitter
-@@ -1416,6 +1427,23 @@ RNS_IGNORE_SUPER_CALL_END
+@@ -1416,6 +1426,23 @@ RNS_IGNORE_SUPER_CALL_END
  
    [self setIosOrientationInheritanceFixEnabled:newScreenProps.iosOrientationInheritanceFixEnabled];
  
@@ -89,7 +88,7 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..46588a8b867db35b91cd58d047b14b25
  #if !TARGET_OS_TV
    if (newScreenProps.statusBarHidden != oldScreenProps.statusBarHidden) {
      [self setStatusBarHidden:newScreenProps.statusBarHidden];
-@@ -1610,6 +1638,12 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
+@@ -1610,6 +1637,12 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
    return self;
  }
  
