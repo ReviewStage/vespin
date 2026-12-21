@@ -176,6 +176,7 @@ import {
   type MarkdownTaskTick,
 } from "@repo/ui/markdown";
 import { QUOTE_CLASS } from "@repo/ui/quote-face";
+import { REPLAY_MASKED } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { Predicate } from "effect";
@@ -1332,6 +1333,7 @@ export function SlackMessageChip({
       }}
       linkHref={href}
       leaves
+      {...REPLAY_MASKED}
     />
   );
 }

@@ -8,6 +8,7 @@ import { MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { showsInReplay } from "@repo/ui/session-replay-marks";
 import type { WireRecord } from "@repo/wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -188,7 +189,7 @@ test("a Slack reaction links the message in Slack where the answer carries its l
   expect(row.querySelector("a")?.getAttribute("href")).toBe(link);
 });
 
-test("a Slack reaction names who wrote the message, with their Slack picture", async () => {
+test("a Slack reaction names who wrote the message, with their Slack picture, masked in session replay", async () => {
   const avatar = "https://avatars.slack-edge.com/hunter_192.png";
 
   const row = await rowOf(
@@ -203,6 +204,7 @@ test("a Slack reaction names who wrote the message, with their Slack picture", a
 
   expect(row.textContent).toMatch(/^🎉Reacted on Slack to .*Message from Hunter$/u);
   expect(row.querySelector("img")?.getAttribute("src")).toBe(avatar);
+  expect(showsInReplay(row.querySelector("a"))).toBe(false);
 });
 
 test("a Slack reaction draws the emoji its colons name", async () => {
