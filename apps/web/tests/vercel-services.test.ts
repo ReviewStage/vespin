@@ -241,3 +241,20 @@ test("a changelog or email image URL redirects to the same path on the public Ve
   expect(servedFile("/changelog/page/2")).toBe("/changelog/page/2.html");
   expect(servedFile("/changelog/rss.xml")).toBeUndefined();
 });
+
+test("a guide image URL redirects to the same path on the public Vercel Blob store, while guide pages stay served", () => {
+  const BLOB_ORIGIN = "https://iaomubpshw77mzxr.public.blob.vercel-storage.com";
+
+  for (const path of [
+    "/guides/how-the-vespin-inbox-works/decide.png",
+    "/guides/how-the-vespin-inbox-works/todo.jpeg",
+    "/guides/how-the-vespin-inbox-works/clip.webm",
+  ]) {
+    expect(servedBy(path), path).toEqual({ status: 308, location: `${BLOB_ORIGIN}${path}` });
+  }
+
+  expect(servedFile("/guides")).toBe("/guides.html");
+  expect(servedFile("/guides/how-the-vespin-inbox-works")).toBe(
+    "/guides/how-the-vespin-inbox-works.html",
+  );
+});
