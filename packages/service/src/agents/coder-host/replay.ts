@@ -100,6 +100,7 @@ interface CallWords {
 
 const CALL_WORDS: ReadonlyMap<string, CallWords> = new Map([
   [AGENT_TOOL.BASH, { verb: "Ran", key: "command" }],
+  [AGENT_TOOL.RUN_ON_MAC, { verb: "Ran", key: "command" }],
   [AGENT_TOOL.READ_FILE, { verb: "Read", key: "filePath" }],
   [AGENT_TOOL.WRITE_FILE, { verb: "Wrote", key: "filePath" }],
   [AGENT_TOOL.GLOB, { verb: "Searched", key: "pattern" }],
@@ -237,7 +238,7 @@ function subjectOf(name: string, input: UnparsedWireValue): string {
   return isWireString(subject) ? subject : "";
 }
 
-export function callEntry(part: StoredToolPart): string {
+function entryOf(part: StoredToolPart, said: (subject: string) => string): string {
   const name = part.type.slice("tool-".length);
 
   const verb = MANY_FILE_EDITS.has(name)
@@ -245,10 +246,18 @@ export function callEntry(part: StoredToolPart): string {
     : (CALL_WORDS.get(name)?.verb ?? CALL_ENTRY_WORDS.USED);
 
   // SAFETY: a stored part's input is the JSON the row carried; the read names one field of it and trusts no other.
-  const subject = subjectOf(name, part.input as UnparsedWireValue) || name;
+  const subject = said(subjectOf(name, part.input as UnparsedWireValue)) || name;
   const running = isSettledToolPartState(part.state) ? "" : ` ${CALL_ENTRY_WORDS.RUNNING}`;
 
   return `${verb}: ${subject}${running}`;
+}
+
+export function callEntry(part: StoredToolPart): string {
+  return entryOf(part, (subject) => cutLine(subject, REPLAY_BOUNDS.SUMMARY_CHARS));
+}
+
+export function uncutCallEntry(part: StoredToolPart): string {
+  return entryOf(part, (subject) => subject);
 }
 
 export function wordsOf(value: UnparsedWireValue): string {

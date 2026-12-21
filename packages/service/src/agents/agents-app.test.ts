@@ -9,9 +9,11 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openedPullRequest, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { agentAnswerSchema, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { WireBoundaryInput } from "@repo/wire";
+import { TOOL_PART_STATE, toolPartType } from "@repo/wire/ui-messages";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { afterEach, expect, vi } from "vitest";
@@ -185,7 +187,18 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
         ]);
 
         yield* transcriptRow(source, 3, MESSAGE_ROLE.USER, [text("Now the clock.")]);
-        yield* transcriptRow(source, 4, MESSAGE_ROLE.ASSISTANT, [text("Fixed the clock read.")]);
+        const command = `printf %s \\\n${"QUJD".repeat(5_000)}\n | base64 -d`;
+
+        yield* transcriptRow(source, 4, MESSAGE_ROLE.ASSISTANT, [
+          {
+            type: toolPartType(AGENT_TOOL.BASH),
+            toolCallId: "call-transfer",
+            state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
+            input: { command },
+            output: { exitCode: 0 },
+          },
+          text("Fixed the clock read."),
+        ]);
 
         const startFromAs = (bearer: string, agentId: string, body: WireBoundaryInput) =>
           ask(request(AGENT_STARTS, bearer, { method: "POST", id: agentId, body }));
@@ -211,14 +224,18 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
         assert.deepEqual(replayed(), [
           "Said: Fixed the shared temp dir.",
           "The developer: Now the clock.",
+          `Ran: printf %s \\ ${"QUJD".repeat(5_000).slice(0, 147)}…`,
           "Said: Fixed the clock read.",
         ]);
+        expect(openedParts(agentSessions).parts.replay?.steps[2]?.input).toBe(
+          JSON.stringify({ command }),
+        );
         assert.equal(
           stored.prompt,
           openedParts(agentSessions).text,
           "it keeps the message it was handed",
         );
-        assert.deepEqual(continued.from, { agentId: source.id, steps: 3, totalSteps: 3 });
+        assert.deepEqual(continued.from, { agentId: source.id, steps: 4, totalSteps: 4 });
         const opened = agentSessions.opened.length;
 
         const again = readAnswer(
