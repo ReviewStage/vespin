@@ -95,7 +95,6 @@ function coderOf(task: TaskSummary, at: number): ListedAgent {
         number: PULL_REQUEST_NUMBER,
         failedChecks: [CHECK_NAME],
       },
-      { kind: AGENT_MILESTONE.CHECKS_RERUN, at: NOW - 40_000, number: PULL_REQUEST_NUMBER },
     ],
   };
 }
@@ -233,13 +232,15 @@ test("pressing an agent's card opens and closes its steps, whose check names a r
   const toggle = agents.querySelector<HTMLElement>("[aria-expanded]");
 
   if (toggle === null) throw new Error("No agent card is drawn.");
-  expect(wordsIn(agents, "2 of 3").map(showsInReplay)).not.toContain(false);
   expect(agents.textContent).not.toContain(CHECK_NAME);
 
   act(() => toggle.click());
   expect(wordsIn(agents, CHECK_NAME).map(showsInReplay)).not.toContain(true);
   expect([...agents.querySelectorAll("time")].map(showsInReplay)).not.toContain(false);
 
-  act(() => toggle.click());
+  const time = agents.querySelector<HTMLElement>("time");
+
+  if (time === null) throw new Error("No time is drawn on an agent's card.");
+  act(() => time.click());
   expect(agents.textContent).not.toContain(CHECK_NAME);
 });

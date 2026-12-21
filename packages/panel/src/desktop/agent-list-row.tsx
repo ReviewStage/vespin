@@ -1,6 +1,5 @@
 import { continuedByIds } from "@repo/features/agent-continue-model";
 import { agentProgress } from "@repo/features/agent-progress-model";
-import { agentAtWork } from "@repo/features/agent-status";
 import {
   AGENT_BOUNDS,
   type AgentPullRequest,
@@ -9,6 +8,7 @@ import {
 } from "@repo/features/agent-wire";
 import { openerOf } from "@repo/features/link-standing-model";
 import { machineAsksByAgent } from "@repo/features/machine-ask-live";
+import { pullRequestOpen } from "@repo/features/manager-overview-model";
 import {
   STARTED_STANDING,
   type StartedAgentsStanding,
@@ -38,7 +38,6 @@ import {
   OneLine,
   PlusIcon,
   ProgressCard,
-  type ProgressRun,
   RowHint,
   RowHintOptions,
   TASK_ROW_CELL,
@@ -64,11 +63,10 @@ import {
 } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
-import { AgentModelMark } from "../entities/entity-mark.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { failedUnderMark } from "../state-glyph.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { choiceWords, RENAME_FAILED } from "../tasks/agent-model.js";
+import { RENAME_FAILED } from "../tasks/agent-model.js";
 import type { AgentSubject } from "../tasks/agent-ref.js";
 import { changesAddressOf, useChangesPeople } from "../tasks/changes-people.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
@@ -146,74 +144,19 @@ function sectionEntry(
   return moveToSectionEntry({ agentId: agent.id }, workspaceId, sections.dialogs, sections.name);
 }
 
-function runOf(
-  agent: AgentSummary & Partial<Pick<ListedAgent, "settledAt">>,
-): ProgressRun | undefined {
-  const { runStartedAt: startedAt, settledAt: endedAt } = agent;
-
-  if (startedAt === undefined) return undefined;
-
-  if (agentAtWork(agent.status)) return { startedAt };
-
-  return endedAt === undefined ? undefined : { startedAt, endedAt };
-}
-
 function AgentCardRow({
   agent,
-  subject,
-  agents,
-  pullRequest,
-  onOpen,
   ...row
 }: {
   agent: Parameters<typeof AgentListRow>[0]["agent"];
-  subject: AgentSubject;
-  agents: AgentsControl;
-  pullRequest: AgentPullRequest | undefined;
-  onOpen: () => void;
-} & Pick<
+} & Omit<
   ComponentProps<typeof ProgressCard>,
-  | "facts"
-  | "editor"
-  | "note"
-  | "menu"
-  | "more"
-  | "unread"
-  | "hint"
-  | "pressRef"
-  | "drop"
-  | "children"
+  "state" | "steps" | "open" | "onOpenChange"
 >): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const progress = useMemo(() => agentProgress(agent, pullRequest), [agent, pullRequest]);
-  const mark = <AgentModelMark model={agent.model} />;
+  const { state, steps } = useMemo(() => agentProgress(agent), [agent]);
 
-  const model = choiceWords(
-    { model: agent.model, effort: agent.effort },
-    agents.models ?? [],
-  ).model;
-
-  return (
-    <ProgressCard
-      {...row}
-      name={subject.name}
-      mark={mark}
-      working={agentAtWork(agent.status)}
-      steps={progress.steps}
-      done={progress.done}
-      run={runOf(agent)}
-      models={
-        <Tooltip label={model}>
-          <span className="relative z-1 flex" role="img" aria-label={model}>
-            {mark}
-          </span>
-        </Tooltip>
-      }
-      open={open}
-      onOpenChange={setOpen}
-      onOpen={onOpen}
-    />
-  );
+  return <ProgressCard {...row} state={state} steps={steps} open={open} onOpenChange={setOpen} />;
 }
 
 export function AgentListRow({
@@ -527,15 +470,15 @@ export function AgentListRow({
     ) : look === AGENT_ROW_LOOK.CARD ? (
       <AgentCardRow
         agent={agent}
-        subject={subject}
-        agents={agents}
-        pullRequest={pullRequest}
+        name={name}
+        at={at}
         facts={
           <>
-            {pullRequestChip}
             {waits + asked === 0 ? null : <ReplayUnmask>{waiting}</ReplayUnmask>}
             {notDelivered}
-            {endMark}
+            {pullRequest !== undefined && pullRequestOpen(pullRequest.state)
+              ? pullRequestChip
+              : null}
           </>
         }
         editor={editor}

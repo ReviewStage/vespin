@@ -164,7 +164,7 @@ interface CardPullRequest {
   readonly state: AgentPullRequest["state"];
 }
 
-function pullRequestOpen(state: AgentPullRequest["state"]): boolean {
+export function pullRequestOpen(state: AgentPullRequest["state"]): boolean {
   return OPEN_PULL_REQUEST.has(state);
 }
 

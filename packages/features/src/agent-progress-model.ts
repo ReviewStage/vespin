@@ -3,14 +3,12 @@ import {
   AGENT_MILESTONE,
   AGENT_STATUS,
   type AgentMilestone,
-  type AgentPullRequest,
   type AgentSummary,
   type ListedAgent,
   REVIEW_STATE,
   type ReviewState,
 } from "./agent-wire.js";
 import { GLYPH_STATE, GLYPH_STATE_WORDS, STOPPED_WORDS } from "./glyph-state.js";
-import { countWords, TERM } from "./words.js";
 
 export const PROGRESS_STATE = {
   DONE: "done",
@@ -28,44 +26,19 @@ export const PROGRESS_STATE_WORDS = {
   [PROGRESS_STATE.STOPPED]: STOPPED_WORDS,
 } as const satisfies Record<ProgressState, string>;
 
-interface ProgressLine {
+export interface ProgressStep {
   readonly state: ProgressState;
   readonly title: string;
-  readonly detail?: string | undefined;
-  readonly at?: number | undefined;
-}
-
-export interface ProgressRetry extends ProgressLine {
-  readonly count: number;
-}
-
-export interface ProgressStep extends ProgressLine {
-  readonly retry?: ProgressRetry | undefined;
+  readonly at: number;
+  readonly retries: number;
 }
 
 export interface AgentProgress {
+  readonly state: ProgressState;
   readonly steps: readonly ProgressStep[];
-  readonly done: number;
 }
 
-type ProgressAgent = Pick<AgentSummary, "status" | "createdAt" | "runStartedAt"> &
-  Partial<Pick<ListedAgent, "settledAt" | "milestones">>;
-
-type OpenedPullRequest = Pick<
-  AgentPullRequest,
-  "number" | "additions" | "deletions" | "changedFiles"
->;
-
-const CHECKS_WORDS = {
-  FAILED: "Checks failed",
-  RERUN: "Checks rerun",
-  RUNNING: "Checks running",
-  PASSED: "Checks passed",
-} as const;
-
-const CONTINUED_WORDS = "Continued";
-
-const FINISHED_WORDS = "Finished";
+type ProgressAgent = Pick<AgentSummary, "status"> & Partial<Pick<ListedAgent, "milestones">>;
 
 const REVIEW_WORDS = {
   [REVIEW_STATE.APPROVED]: "Approved",
@@ -75,18 +48,8 @@ const REVIEW_WORDS = {
   [REVIEW_STATE.REQUESTED]: "Review requested",
 } as const satisfies Record<ReviewState, string>;
 
-export function progressStanding(step: ProgressStep): ProgressState {
-  return step.retry?.state ?? step.state;
-}
-
-function doneStep(title: string, at: number, detail?: string): ProgressStep {
-  return { state: PROGRESS_STATE.DONE, title, at, detail };
-}
-
-function failedChecksTitle({ failedChecks = [] }: AgentMilestone): string {
-  return failedChecks.length === 0
-    ? CHECKS_WORDS.FAILED
-    : `${CHECKS_WORDS.FAILED}: ${failedChecks.join(", ")}`;
+function checksFailedTitle({ failedChecks = [] }: AgentMilestone): string {
+  return failedChecks.length === 0 ? "Checks failed" : `Checks failed: ${failedChecks.join(", ")}`;
 }
 
 function reviewTitle({ by, review }: AgentMilestone): string {
@@ -95,170 +58,119 @@ function reviewTitle({ by, review }: AgentMilestone): string {
   return by === undefined ? words : `${words} by ${by}`;
 }
 
-function openedStep(
-  { at, number }: AgentMilestone,
-  pullRequest: OpenedPullRequest | undefined,
-): ProgressStep {
-  const title = number === undefined ? "Opened a pull request" : `Opened #${number}`;
-
-  if (pullRequest === undefined || pullRequest.number !== number) return doneStep(title, at);
-  const { additions, deletions, changedFiles } = pullRequest;
-
-  return doneStep(
-    title,
-    at,
-    `+${additions} −${deletions} · ${countWords(changedFiles, TERM.FILE)}`,
-  );
+function numbered(words: string, { number }: AgentMilestone): string {
+  return number === undefined ? words : `${words} #${number}`;
 }
 
-function milestoneSteps(
-  milestones: readonly AgentMilestone[],
-  pullRequest: OpenedPullRequest | undefined,
-): readonly ProgressStep[] {
-  const steps: ProgressStep[] = [];
-  const failedChecks = new Map<number | undefined, number>();
-  let failedTurn: number | undefined;
+interface Told {
+  readonly steps: readonly ProgressStep[];
+  readonly unsettled: ProgressState | undefined;
+}
 
-  const retried = (index: number, line: ProgressLine, again: 0 | 1) => {
-    const step = steps[index];
+function told(milestones: readonly AgentMilestone[]): Told {
+  let steps: readonly ProgressStep[] = [];
+  let turn: ProgressStep | undefined;
+  const checks = new Map<number | undefined, ProgressStep>();
+  const settled = new Set<number | undefined>();
 
-    if (step === undefined) return;
-    steps[index] = { ...step, retry: { ...line, count: (step.retry?.count ?? 0) + again } };
+  const moved = (
+    was: ProgressStep | undefined,
+    now: Omit<ProgressStep, "retries">,
+    again: 0 | 1 = 0,
+  ): ProgressStep => {
+    const step = { ...now, retries: (was?.retries ?? 0) + again };
+    steps = [...steps.filter((each) => each !== was), step];
+
+    return step;
   };
 
   for (const milestone of milestones) {
     const { kind, at, number } = milestone;
-    const failing = failedChecks.get(number);
-
-    const turnStep = kind === AGENT_MILESTONE.FAILED || kind === AGENT_MILESTONE.CONTINUED;
-
-    const continued =
-      failedTurn !== undefined && steps[failedTurn]?.retry?.state === PROGRESS_STATE.DONE;
-
-    if (!turnStep && continued) {
-      failedTurn = undefined;
-    }
+    const checked = checks.get(number);
 
     switch (kind) {
-      case AGENT_MILESTONE.STARTED:
-        steps.push(doneStep("Started", at));
-        break;
       case AGENT_MILESTONE.FAILED:
-        if (failedTurn === undefined) {
-          failedTurn = steps.push({ state: PROGRESS_STATE.FAILED, title: "Failed", at }) - 1;
-        } else {
-          retried(failedTurn, { state: PROGRESS_STATE.FAILED, title: "Failed again", at }, 0);
-        }
-
+        turn = moved(turn, { state: PROGRESS_STATE.FAILED, title: "Failed", at });
         break;
       case AGENT_MILESTONE.CONTINUED:
-        if (failedTurn === undefined) steps.push(doneStep(CONTINUED_WORDS, at));
-        else retried(failedTurn, { state: PROGRESS_STATE.DONE, title: CONTINUED_WORDS, at }, 1);
+        turn = moved(turn, { state: PROGRESS_STATE.DONE, title: "Continued", at }, 1);
         break;
       case AGENT_MILESTONE.PULL_REQUEST_OPENED:
-        steps.push(openedStep(milestone, pullRequest));
+        moved(undefined, { state: PROGRESS_STATE.DONE, title: numbered("Opened", milestone), at });
         break;
-      case AGENT_MILESTONE.CHECKS_FAILED: {
-        const line = { state: PROGRESS_STATE.FAILED, title: failedChecksTitle(milestone), at };
+      case AGENT_MILESTONE.CHECKS_FAILED:
+        checks.set(
+          number,
+          moved(checked, { state: PROGRESS_STATE.FAILED, title: checksFailedTitle(milestone), at }),
+        );
 
-        if (failing === undefined) failedChecks.set(number, steps.push(line) - 1);
-        else retried(failing, line, 0);
         break;
-      }
-
       case AGENT_MILESTONE.CHECKS_RERUN:
-        if (failing === undefined) steps.push(doneStep(CHECKS_WORDS.RERUN, at));
-        else
-          retried(failing, { state: PROGRESS_STATE.WORKING, title: CHECKS_WORDS.RUNNING, at }, 1);
+        checks.set(
+          number,
+          moved(checked, { state: PROGRESS_STATE.WORKING, title: "Checks running", at }, 1),
+        );
+
         break;
       case AGENT_MILESTONE.CHECKS_PASSED:
-        if (failing === undefined) steps.push(doneStep(CHECKS_WORDS.PASSED, at));
-        else retried(failing, doneStep(CHECKS_WORDS.PASSED, at), 0);
-        failedChecks.delete(number);
-        break;
-      case AGENT_MILESTONE.REVIEWED:
-        steps.push(doneStep(reviewTitle(milestone), at));
-        break;
-      case AGENT_MILESTONE.QUEUED:
-        steps.push(doneStep("Joined the merge queue", at));
-        break;
-      case AGENT_MILESTONE.DEQUEUED:
-        steps.push(doneStep("Left the merge queue", at));
-        break;
-      case AGENT_MILESTONE.MERGED:
-      case AGENT_MILESTONE.CLOSED: {
-        const retry = failing === undefined ? undefined : steps[failing]?.retry;
-
-        if (failing !== undefined && retry?.state === PROGRESS_STATE.WORKING) {
-          retried(failing, { ...retry, ...doneStep(CHECKS_WORDS.RERUN, retry.at ?? at) }, 0);
+        if (checked !== undefined) {
+          checks.set(
+            number,
+            moved(checked, { state: PROGRESS_STATE.DONE, title: "Checks passed", at }),
+          );
         }
 
-        failedChecks.delete(number);
-        steps.push(doneStep(kind === AGENT_MILESTONE.MERGED ? "Merged" : "Closed", at));
+        break;
+      case AGENT_MILESTONE.REVIEWED: {
+        const title = reviewTitle(milestone);
+        const last = steps.at(-1);
+
+        moved(last?.title === title ? last : undefined, { state: PROGRESS_STATE.DONE, title, at });
         break;
       }
+
+      case AGENT_MILESTONE.MERGED:
+      case AGENT_MILESTONE.CLOSED:
+        if (checked?.state === PROGRESS_STATE.WORKING) {
+          checks.set(
+            number,
+            moved(checked, { ...checked, state: PROGRESS_STATE.DONE, title: "Checks rerun" }),
+          );
+        }
+
+        settled.add(number);
+        moved(undefined, {
+          state: PROGRESS_STATE.DONE,
+          title: numbered(kind === AGENT_MILESTONE.MERGED ? "Merged" : "Closed", milestone),
+          at,
+        });
+
+        break;
+      case AGENT_MILESTONE.STARTED:
+      case AGENT_MILESTONE.QUEUED:
+      case AGENT_MILESTONE.DEQUEUED:
+        break;
     }
   }
 
-  return steps;
-}
-
-function statusStep({ status, runStartedAt, settledAt }: ProgressAgent): ProgressStep | undefined {
-  if (agentAtWork(status)) {
-    return {
-      state: PROGRESS_STATE.WORKING,
-      title: PROGRESS_STATE_WORDS[PROGRESS_STATE.WORKING],
-      at: runStartedAt,
-    };
-  }
-
-  if (status === AGENT_STATUS.FAILED) {
-    return {
-      state: PROGRESS_STATE.FAILED,
-      title: PROGRESS_STATE_WORDS[PROGRESS_STATE.FAILED],
-      at: settledAt,
-    };
-  }
-
-  if (status === AGENT_STATUS.CANCELED) {
-    return { state: PROGRESS_STATE.STOPPED, title: STOPPED_WORDS, at: settledAt };
-  }
-
-  return settledAt === undefined ? undefined : doneStep(FINISHED_WORDS, settledAt);
-}
-
-function withStatus(steps: readonly ProgressStep[], agent: ProgressAgent): readonly ProgressStep[] {
-  const step = statusStep(agent);
-  const failed = agent.milestones?.some(({ kind }) => kind === AGENT_MILESTONE.FAILED) === true;
-
-  if (step === undefined || (step.state === PROGRESS_STATE.FAILED && failed)) return steps;
-
-  if (
-    step.state === PROGRESS_STATE.WORKING &&
-    steps.some((each) => progressStanding(each) === PROGRESS_STATE.WORKING)
-  ) {
-    return steps;
-  }
-
-  const { at } = step;
-
-  const after =
-    step.state === PROGRESS_STATE.WORKING || at === undefined
-      ? -1
-      : steps.findIndex((each) => each.at !== undefined && each.at > at);
-
-  return after === -1 ? [...steps, step] : steps.toSpliced(after, 0, step);
-}
-
-export function agentProgress(
-  agent: ProgressAgent,
-  pullRequest?: OpenedPullRequest | undefined,
-): AgentProgress {
-  const milestones = agent.milestones ?? [{ kind: AGENT_MILESTONE.STARTED, at: agent.createdAt }];
-  const steps = withStatus(milestoneSteps(milestones, pullRequest), agent);
+  const open = [...checks].flatMap(([number, step]) => (settled.has(number) ? [] : [step.state]));
 
   return {
     steps,
-    done: steps.filter((step) => progressStanding(step) === PROGRESS_STATE.DONE).length,
+    unsettled: [PROGRESS_STATE.FAILED, PROGRESS_STATE.WORKING].find((state) =>
+      open.includes(state),
+    ),
   };
+}
+
+export function agentProgress({ status, milestones = [] }: ProgressAgent): AgentProgress {
+  const { steps, unsettled } = told(milestones);
+
+  if (agentAtWork(status)) return { state: PROGRESS_STATE.WORKING, steps };
+
+  if (status === AGENT_STATUS.FAILED) return { state: PROGRESS_STATE.FAILED, steps };
+
+  if (status === AGENT_STATUS.CANCELED) return { state: PROGRESS_STATE.STOPPED, steps };
+
+  return { state: unsettled ?? PROGRESS_STATE.DONE, steps };
 }

@@ -1,14 +1,4 @@
 @layer components {
-  .ui-progress-card-head {
-    container-type: inline-size;
-  }
-
-  @container (width < 320px) {
-    .ui-progress-card-segments {
-      display: none;
-    }
-  }
-
   .ui-progress-card-more {
     pointer-events: none;
   }
@@ -29,7 +19,7 @@
         [data-menu-open="true"]
       )
       .ui-progress-card-more:not(:empty)
-      + .ui-progress-card-count {
+      + .ui-progress-card-time {
       opacity: 0;
     }
   }
