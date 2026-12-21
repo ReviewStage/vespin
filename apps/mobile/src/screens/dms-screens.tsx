@@ -65,7 +65,7 @@ import { NEW_MANAGER_ROUTE } from "../inbox/proposal-edit-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeptWorkspaceName } from "../kept-workspace-name.js";
 import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
-import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useAppSidebar } from "../sidebar-shown.js";
 import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { SPLIT_TAB, useShownAgent, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -675,7 +675,7 @@ function NoAgentPage() {
 }
 
 export function DmsListScreen() {
-  return APP_SIDEBAR ? <DmsPageScreen /> : <DmsStackScreen />;
+  return useAppSidebar() ? <DmsPageScreen /> : <DmsStackScreen />;
 }
 
 export function AgentListProvider({ children }: { readonly children: ReactNode }) {

@@ -1,8 +1,14 @@
-import { useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
+import { useWindowSizeClass, WINDOW_SIZE_CLASS, windowSizeClassNow } from "@repo/ui-native";
 import { useEffect, useSyncExternalStore } from "react";
-import { Platform, useWindowDimensions } from "react-native";
+import { useWindowDimensions } from "react-native";
 
-export const APP_SIDEBAR = Platform.OS === "ios" && Platform.isPad;
+export function useAppSidebar(): boolean {
+  return useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+}
+
+export function appSidebarNow(): boolean {
+  return windowSizeClassNow() === WINDOW_SIZE_CLASS.REGULAR;
+}
 
 type Choice = { readonly landscape: boolean; readonly shown: boolean };
 

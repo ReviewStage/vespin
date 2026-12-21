@@ -60,7 +60,7 @@ import { laterThreadSubject, useLater } from "../later/use-later.js";
 import { openInSafari } from "../open-link.js";
 import { SEARCH_FOCUS_PARAM } from "../search-field.js";
 import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
-import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
+import { useAppSidebar, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
 import { showPlaceList } from "../split-columns.js";
 import { useOnTab } from "../tab-route.js";
@@ -261,13 +261,14 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const chosenWorkspace = workspaces.findIndex(({ id }) => id === switcher?.chosen.id);
   const sidebar = useSidebarShown();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
-  const sidebarStands = signedIn && regular && !APP_SIDEBAR;
+  const appSidebar = useAppSidebar();
+  const sidebarStands = signedIn && regular && !appSidebar;
 
   const root: NavigatorState = useRootNavigationState();
   const navigation = useNavigationContainerRef();
   const tabs = tabsInFront(root);
 
-  const detailBeside = APP_SIDEBAR && regular;
+  const detailBeside = appSidebar && regular;
   const backs = signedIn && tabs !== undefined && tabStackBacks(tabs, detailBeside);
 
   const steps = useFrontSteps();
@@ -371,13 +372,13 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
         return;
       case MENU_COMMAND.TASKS:
-        return APP_SIDEBAR
+        return appSidebar
           ? router.navigate(iosRouteOnTab("/tasks", IOS_TAB.TASKS))
           : router.push(`/(${IOS_TAB.AGENTS})/tasks`);
       case MENU_COMMAND.SEARCH:
         showPlaceList();
 
-        return APP_SIDEBAR
+        return appSidebar
           ? router.navigate({
               pathname: iosRouteOnTab("/search", IOS_TAB.SEARCH),
               params: { [SEARCH_FOCUS_PARAM]: "1" },

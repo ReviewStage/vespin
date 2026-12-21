@@ -933,7 +933,7 @@ export {
 
 export { useSideRail } from "./use-side-rail.js";
 
-export { useWindowSizeClass } from "./use-window-size-class.js";
+export { useWindowSizeClass, windowSizeClassNow } from "./use-window-size-class.js";
 
 export { Video } from "./video.js";
 

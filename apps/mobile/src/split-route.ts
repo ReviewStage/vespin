@@ -15,7 +15,7 @@ import {
 } from "expo-router";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { lowerKeyboard } from "./native-interactions-module.js";
-import { APP_SIDEBAR } from "./sidebar-shown.js";
+import { useAppSidebar } from "./sidebar-shown.js";
 import { showPickedPage } from "./split-columns.js";
 import { useOwnTab } from "./tab-route.js";
 
@@ -182,7 +182,7 @@ export function useHandToSplit(tab: SplitTab, id: string | undefined): boolean {
   const router = useRouter();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const own = useOwnTab();
-  const handing = !APP_SIDEBAR && regular && (own === undefined || own === iosRouteTab(tab));
+  const handing = !useAppSidebar() && regular && (own === undefined || own === iosRouteTab(tab));
 
   useFocusEffect(
     useCallback(() => {

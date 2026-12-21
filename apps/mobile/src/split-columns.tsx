@@ -35,7 +35,7 @@ import type {
   SplitHostCommands,
   SplitNavigableColumn,
 } from "react-native-screens/experimental";
-import { APP_SIDEBAR } from "./sidebar-shown.js";
+import { appSidebarNow, useAppSidebar } from "./sidebar-shown.js";
 import { StackColumnBar } from "./stack-column-bar.js";
 import { tabSegmentsOf } from "./tab-route.js";
 
@@ -181,7 +181,7 @@ export function useSheetCovers(): boolean {
 }
 
 export function showPickedPage(): void {
-  if (!APP_SIDEBAR || sidebarBeside()) return;
+  if (!appSidebarNow() || sidebarBeside()) return;
 
   splitHost?.show(SPLIT_COLUMN.PAGE);
 }
@@ -213,7 +213,7 @@ const SIDEBAR_ASIDE_MODE = DISPLAY_MODE.ONE_BESIDE;
 let preferMode: ((mode: typeof SIDEBAR_ASIDE_MODE) => void) | null = null;
 
 export function stepSidebarAside(step: SidebarStep): void {
-  if (!APP_SIDEBAR) return;
+  if (!appSidebarNow()) return;
 
   if (!isUpright()) {
     if (!sidebarBeside(step !== SIDEBAR_STEP.LIST_ASIDE)) preferMode?.(SIDEBAR_ASIDE_MODE);
@@ -457,7 +457,7 @@ export function TabColumns({
   onSidebarShownChange = keepListShown,
   ...split
 }: TabColumnsProps) {
-  if (!APP_SIDEBAR) {
+  if (!useAppSidebar()) {
     return (
       <Screen key={build}>
         <SplitView
