@@ -7,6 +7,10 @@ public final class KeyboardDockModule: Module {
 
     View(KeyboardDockView.self) {
       Events("onOverlap")
+
+      Prop("scrollEdge") { (view: KeyboardDockView, value: Bool?) in
+        view.scrollEdge = value ?? true
+      }
     }
 
     View(KeyboardDockScrollView.self) {
@@ -91,6 +95,13 @@ final class KeyboardDockView: ExpoView {
   private weak var watchedBar: UIView?
 
   private var lastLift: CGFloat = 0
+
+  var scrollEdge = true {
+    didSet {
+      guard scrollEdge != oldValue else { return }
+      if scrollEdge { standAsEdge() } else { letEdgeGo() }
+    }
+  }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -252,13 +263,13 @@ final class KeyboardDockView: ExpoView {
   }
 
   private func standAsEdge() {
-    if edgeStands() { return }
+    if !scrollEdge || edgeStands() { return }
     letEdgeGo()
     findEdge()
   }
 
   private func findEdge() {
-    guard let bar = mounted.last, mounted.count > 1 else { return }
+    guard scrollEdge, let bar = mounted.last, mounted.count > 1 else { return }
 
     guard let scroller = mounted.dropLast().lazy.compactMap({ firstScrollView(in: $0) }).first else {
       lookAgainSoon()
@@ -288,7 +299,7 @@ final class KeyboardDockView: ExpoView {
   }
 
   private func keepEdge() {
-    guard !edgeStands() else { return }
+    guard scrollEdge, !edgeStands() else { return }
     letEdgeGo()
     lookAgainSoon()
   }
