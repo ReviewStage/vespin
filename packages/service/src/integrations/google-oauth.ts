@@ -62,7 +62,9 @@ const GOOGLE_CALL_DEADLINE = Duration.seconds(10);
 
 const REFRESH_AHEAD_MS = 60_000;
 
-const REFUSED_GRANT_STATUSES: ReadonlySet<number> = new Set([400, 401]);
+const REFUSED_GRANT = "invalid_grant";
+
+const decodeOAuthError = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }));
 
 export interface GoogleOAuthClient {
   readonly clientId: string;
@@ -161,12 +163,22 @@ function googleCall<A>(
     client.execute(request).pipe(
       Effect.mapError(() => UNAVAILABLE),
       Effect.flatMap((response) => {
-        if (REFUSED_GRANT_STATUSES.has(response.status)) {
-          return Effect.fail(failed(INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED, response.status));
-        }
-
         if (response.status < 200 || response.status >= 300) {
-          return Effect.fail(failed(INTEGRATION_CONNECT_FAILURE.UNAVAILABLE, response.status));
+          return Effect.flatMap(Effect.option(response.json), (body) => {
+            const refused = Option.exists(
+              Option.flatMap(body, decodeOAuthError),
+              ({ error }) => error === REFUSED_GRANT,
+            );
+
+            return Effect.fail(
+              failed(
+                refused
+                  ? INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED
+                  : INTEGRATION_CONNECT_FAILURE.UNAVAILABLE,
+                response.status,
+              ),
+            );
+          });
         }
 
         return HttpClientResponse.schemaBodyJson(schema)(response).pipe(
@@ -310,7 +322,7 @@ export function googleConnector(
     const key = { provider, connectSubject: subject };
     const grant = yield* stored(googleOAuthGrantOf(client.ring, key));
 
-    if (Option.isNone(grant)) return;
+    if (Option.isNone(grant)) return yield* stored(deleteGoogleOAuthGrant(key));
 
     const revoked = yield* Effect.result(
       googleCall(

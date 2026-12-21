@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "36d44d78-c635-4e43-9d37-2b309af68d73",
+  "id": "de57b975-c850-46cd-83a1-a5df751e965b",
   "prevIds": ["191decf0-9575-481d-8314-7c6b3bde669a"],
   "ddl": [
     {
@@ -486,13 +486,13 @@
     },
     {
       "isRlsEnabled": false,
-      "name": "held_push",
+      "name": "google_oauth_grant",
       "entityType": "tables",
       "schema": "public"
     },
     {
       "isRlsEnabled": false,
-      "name": "google_oauth_grant",
+      "name": "held_push",
       "entityType": "tables",
       "schema": "public"
     },
@@ -11090,84 +11090,6 @@
       "table": "github_repository_read"
     },
     {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "gen_random_uuid()",
-      "generated": null,
-      "identity": null,
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "held_push"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "user_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "held_push"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "inbox_item_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "held_push"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "agent_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "held_push"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "turn_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "held_push"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "held_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "held_push"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -11270,6 +11192,84 @@
       "entityType": "columns",
       "schema": "public",
       "table": "google_oauth_grant"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "held_push"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "held_push"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "inbox_item_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "held_push"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "held_push"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "turn_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "held_push"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "held_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "held_push"
     },
     {
       "type": "uuid",
@@ -29795,19 +29795,6 @@
       "entityType": "fks",
       "schema": "public",
       "table": "held_push"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["user_id"],
-      "schemaTo": "public",
-      "tableTo": "user",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "google_oauth_grant_user_id_user_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "google_oauth_grant"
     },
     {
       "nameExplicit": false,

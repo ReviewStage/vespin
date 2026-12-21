@@ -27,7 +27,7 @@ interface Heard {
   readonly form: Record<string, string>;
 }
 
-function google(refreshStatus = 200) {
+function google(refreshStatus = 200, refusal = "invalid_grant") {
   const heard: Heard[] = [];
 
   const layer = fakeHttpClientLayer(async (url, init) => {
@@ -46,7 +46,7 @@ function google(refreshStatus = 200) {
 
     return refreshStatus === 200
       ? Response.json({ access_token: "access-refreshed", expires_in: 3600 })
-      : Response.json({ error: "invalid_grant" }, { status: refreshStatus });
+      : Response.json({ error: refusal }, { status: refreshStatus });
   });
 
   return { layer, heard };
@@ -137,6 +137,19 @@ it.layer(getTestDB())("Google sign-in for an integration", (it) => {
 
       expect(refused.reason).toBe(INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED);
       expect(unknown.reason).toBe(INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED);
+    }),
+  );
+
+  it.effect("answers a refused client as unavailable, so no connection expires on it", () =>
+    Effect.gen(function* () {
+      const api = google(401, "invalid_client");
+      yield* signedIn("subject-f", api);
+
+      const refused = yield* connector
+        .token("subject-f", { fresh: true })
+        .pipe(Effect.provide(api.layer), Effect.flip);
+
+      expect(refused.reason).toBe(INTEGRATION_CONNECT_FAILURE.UNAVAILABLE);
     }),
   );
 
