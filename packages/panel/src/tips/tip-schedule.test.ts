@@ -18,7 +18,7 @@ const NOON = new Date(2026, 11, 16, 12).getTime();
 
 function worldAt(now: number, change: Partial<TipWorld> = {}): TipWorld {
   return {
-    experiment: true,
+    read: true,
     staged: false,
     firstAgentAt: NOON - 30 * DAY_MS,
     seen: [],
@@ -93,9 +93,9 @@ describe("sidebar tips", () => {
     expect(standingTip(used, tipChosen(used, NO_TIP_SCHEDULE))).toBe(TIP.CHIEF_OF_STAFF);
   });
 
-  test("shows nothing while the Tips experiment is off", () => {
+  test("shows nothing until the account's settings are read", () => {
     const chosen = tipChosen(worldAt(NOON), NO_TIP_SCHEDULE);
-    const world = worldAt(NOON, { experiment: false });
+    const world = worldAt(NOON, { read: false });
 
     expect(standingTip(world, chosen)).toBeUndefined();
     expect(tipDue(world, NO_TIP_SCHEDULE)).toBe(false);

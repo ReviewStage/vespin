@@ -7,7 +7,6 @@ export const EXPERIMENT = {
   INBOX_VIEWS: "inbox-views",
   INBOX_PRIORITY_VIEW: "inbox-priority-view",
   SANDBOX_INSTABOX: "sandbox-instabox",
-  TIPS: "tips",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
 } as const;
@@ -35,6 +34,7 @@ const GRADUATED_ACCOUNT_EXPERIMENT = {
   SKILLS: "skills",
   INBOX_FEED: "inbox-feed",
   CURSOR: "cursor",
+  TIPS: "tips",
 } as const;
 
 type GraduatedAccountExperiment =
@@ -45,6 +45,7 @@ export const GRADUATED_ACCOUNT_EXPERIMENTS_ON: Readonly<Record<GraduatedAccountE
     [GRADUATED_ACCOUNT_EXPERIMENT.SKILLS]: true,
     [GRADUATED_ACCOUNT_EXPERIMENT.INBOX_FEED]: true,
     [GRADUATED_ACCOUNT_EXPERIMENT.CURSOR]: true,
+    [GRADUATED_ACCOUNT_EXPERIMENT.TIPS]: true,
   };
 
 export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
@@ -123,15 +124,6 @@ export const EXPERIMENTS = [
       "Open the Inbox on Chief of Staff's ranking: Now, Next, and Later, each ask with its reason.",
     owner: "Dean",
     since: "2026-12-11",
-  },
-  {
-    key: EXPERIMENT.TIPS,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Tips",
-    detail: "Show tips about features you haven't tried yet at the bottom of the sidebar.",
-    owner: "Dean",
-    since: "2026-12-16",
   },
   {
     key: EXPERIMENT.CHIEF_OF_STAFF_ROUNDS,

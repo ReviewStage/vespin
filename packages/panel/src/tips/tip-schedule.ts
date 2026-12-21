@@ -64,7 +64,7 @@ export type TipSchedule = typeof tipScheduleSchema.Type;
 export const NO_TIP_SCHEDULE: TipSchedule = { passed: [], quiet: 0 };
 
 export interface TipWorld {
-  readonly experiment: boolean;
+  readonly read: boolean;
   readonly staged: boolean;
   readonly firstAgentAt: number | undefined;
   readonly seen: readonly string[];
@@ -84,7 +84,7 @@ function accountSettled(world: TipWorld): boolean {
 }
 
 export function tipsOn(world: TipWorld): boolean {
-  return world.experiment && (world.staged || accountSettled(world));
+  return world.read && (world.staged || accountSettled(world));
 }
 
 function tipsOpen(world: TipWorld): readonly Tip[] {

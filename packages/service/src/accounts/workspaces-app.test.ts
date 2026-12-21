@@ -1415,7 +1415,13 @@ it.effect(
           false,
         );
 
-        const accountsOwn = yield* settingExperiment(plugin, ada, acme, EXPERIMENT.TIPS, true);
+        const accountsOwn = yield* settingExperiment(
+          plugin,
+          ada,
+          acme,
+          EXPERIMENT.SUGGESTED_REPLIES,
+          true,
+        );
 
         const alansListed = yield* workspacesOf(plugin.seams, NO_GITHUB_TO_READ, alan);
 

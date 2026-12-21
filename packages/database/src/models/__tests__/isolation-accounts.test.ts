@@ -153,14 +153,14 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       keep: (owner, other) =>
         Effect.gen(function* () {
           yield* writeAccountPreferences(owner, {
-            experiments: { [EXPERIMENT.TIPS]: true },
+            experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
           });
           yield* writeAccountPreferences(other, { preferences: {} });
 
           return "";
         }),
       read: (account) => Effect.map(readAccountPreferences(account), (row) => row?.experiments),
-      asOwner: { [EXPERIMENT.TIPS]: true },
+      asOwner: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
       asOther: {},
     },
     {
