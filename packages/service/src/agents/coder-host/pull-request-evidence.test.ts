@@ -175,6 +175,7 @@ const openAgent = (installationId: number) =>
       installation,
       task,
       agent,
+      other,
       target: { userId, conversationId: agent.conversationId },
       otherTarget: { userId, conversationId: other.conversationId },
     };
@@ -306,12 +307,13 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
   );
 
   it.effect(
-    "a picture this transcript did not show with show_media, another transcript's, a sound clip, or a teammate's pull request writes nothing",
+    "a picture no agent showed with show_media, another workspace's, a sound clip, or a teammate's pull request writes nothing",
     () =>
       Effect.gen(function* () {
         const opened = yield* openAgent(43);
         const unshown = yield* keptBeside(opened.target, 1, false);
-        const elsewhere = yield* keptBeside(opened.otherTarget, 2, true);
+        const foreign = yield* openAgent(143);
+        const elsewhere = yield* keptBeside(foreign.target, 2, true);
 
         const clip = yield* keptBeside(opened.target, 3, true, {
           bytes: m4aBytes(),
@@ -402,7 +404,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
       }),
   );
 
-  it.effect("uploads an animated GIF and collapsed steps details for a marked recording", () =>
+  it.effect("uploads a GIF and steps for another agent's recording, linked to its message", () =>
     Effect.gen(function* () {
       const opened = yield* openAgent(46);
       const github = repository(ASSETS.STANDS);
@@ -413,7 +415,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         { kind: RECORDING_MARK_KIND.STEP, timeMs: 2_000, text: "See expiry notice" },
       ];
 
-      const videoId = yield* keptBeside(opened.target, 1, true, {
+      const videoId = yield* keptBeside(opened.otherTarget, 1, true, {
         bytes: mp4Bytes(16, 12),
         contentType: CONVERSATION_MEDIA_TYPE.MP4,
         width: 16,
@@ -460,7 +462,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         github
           .body()
           .includes(
-            `(https://vespin.dev/workspace-${opened.task.workspaceId}/task/${opened.task.id}/agent/${opened.agent.id}/message/${messageIdOf(videoId)})`,
+            `(https://vespin.dev/workspace-${opened.task.workspaceId}/task/${opened.task.id}/agent/${opened.other.id}/message/${messageIdOf(videoId)})`,
           ),
       );
       assert.ok(github.body().includes("<summary>2 steps · open in Vespin</summary>"));
