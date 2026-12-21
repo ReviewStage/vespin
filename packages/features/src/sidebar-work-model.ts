@@ -13,8 +13,27 @@ export const WORK_SECTION_HEAD = {
   [WORK_SECTION.WAITING]: "Waiting",
 } as const satisfies Record<WorkSectionKind, string>;
 
+export function agentAwaitsApproval(agent: Pick<ListedAgent, "pendingApprovals">): boolean {
+  return (agent.pendingApprovals ?? []).length > 0;
+}
+
 export function agentWorking(agent: Pick<ListedAgent, "status" | "pendingApprovals">): boolean {
-  return agentAtWork(agent.status) && (agent.pendingApprovals ?? []).length === 0;
+  return agentAtWork(agent.status) && !agentAwaitsApproval(agent);
+}
+
+export interface AgentWork {
+  readonly working: boolean;
+  readonly asking: boolean;
+}
+
+export function agentWork(
+  agent: Pick<ListedAgent, "id" | "status" | "pendingApprovals">,
+  asks: ReadonlySet<string>,
+): AgentWork {
+  return {
+    working: agentWorking(agent),
+    asking: agentAwaitsApproval(agent) || asks.has(agent.id),
+  };
 }
 
 type WorkAgent = Pick<ListedAgent, "id" | "taskId">;
@@ -92,9 +111,9 @@ export function sidebarWork<Agent extends WorkAgent>(input: {
   readonly byManager: ReadonlyMap<string, readonly Agent[]>;
   readonly other: readonly Agent[];
   readonly taskListed: (taskId: string) => boolean;
-  readonly working: (agent: Agent) => boolean;
+  readonly workOf: (agent: Agent) => AgentWork;
 }): SidebarWork<Agent> {
-  const { chief, byManager, working } = input;
+  const { chief, byManager, workOf } = input;
   const managers = chief === undefined ? input.managers : [chief, ...input.managers];
 
   const gathered = gatheredTasks<Agent>(
@@ -109,8 +128,9 @@ export function sidebarWork<Agent extends WorkAgent>(input: {
   const resting = new Map<string | undefined, WorkTask<Agent>[]>();
 
   for (const { managerId, taskId, agents } of gathered) {
-    const busy = agents.find(working);
-    const side = busy === undefined ? resting : atWork;
+    const busy = agents.find((agent) => workOf(agent).working);
+    const asks = agents.some((agent) => workOf(agent).asking);
+    const side = busy === undefined || asks ? resting : atWork;
     const task = { taskId, lead: busy ?? agents[0], agents };
     const held = side.get(managerId);
 
@@ -125,7 +145,7 @@ export function sidebarWork<Agent extends WorkAgent>(input: {
     const onTop = manager === chief;
     const busy = atWork.get(manager.id) ?? [];
     const rest = resting.get(manager.id) ?? [];
-    const works = busy.length > 0 || (!onTop && working(manager));
+    const works = busy.length > 0 || (!onTop && workOf(manager).working);
 
     if (works) inProgress.push({ manager, repeats: onTop, tasks: busy });
 

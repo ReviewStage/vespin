@@ -1,4 +1,5 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { machineAsksByAgent } from "@repo/features/machine-ask-live";
 import {
   groupedTasksOf,
   type PinnedAgent,
@@ -13,6 +14,7 @@ import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { agentOfTab } from "@repo/ui/tab-strip-model";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { useCallback, useMemo } from "react";
+import { useMachineAsks } from "../machine-asks.js";
 import { useSidebarAgentsOf, useTaskListCollections } from "../task-list-collections.js";
 import { useListedInbox } from "../tasks/use-inbox-slices.js";
 import type { Pins } from "../tasks/use-pin-writes.js";
@@ -37,6 +39,7 @@ export interface SidebarAgentLists {
   readonly sectioned: ReadonlySet<string>;
   readonly other: readonly ListedAgent[];
   readonly agents: readonly ListedAgent[];
+  readonly asking: ReadonlySet<string>;
   readonly taskListed: (taskId: string) => boolean;
   readonly agentOf: (agentId: string) => ListedAgent | undefined;
 }
@@ -134,6 +137,13 @@ export function useSidebarAgents({
     return counted;
   }, [inbox]);
 
+  const machineAsks = useMachineAsks();
+
+  const asking = useMemo(
+    () => new Set([...waits.keys(), ...machineAsksByAgent(machineAsks).keys()]),
+    [waits, machineAsks],
+  );
+
   const managerIds = useMemo(
     () =>
       new Set([
@@ -195,6 +205,7 @@ export function useSidebarAgents({
   return {
     groups,
     agents,
+    asking,
     taskListed,
     pinned,
     sections: sectioned.sections,

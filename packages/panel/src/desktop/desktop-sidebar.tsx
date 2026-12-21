@@ -738,8 +738,8 @@ function SidebarColumn({
 
   const managerTops = useManagerTops(tasks, tasks.taskAgentPins, lists.sectioned);
 
-  const heldWork = useHeldWork(lists.agents);
-  const work = useSidebarWork(lists, managerTops.sorted, chief, heldWork.working, folds);
+  const heldWork = useHeldWork(lists.agents, lists.asking);
+  const work = useSidebarWork(lists, managerTops.sorted, chief, heldWork.workOf, folds);
   const { groups } = work;
   const { pinned: pinnedAgents, sections: sectionsDrawn } = lists;
 

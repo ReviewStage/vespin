@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
 import {
-  agentWorking,
+  agentWork,
   sidebarWork,
   WORK_ROW,
   WORK_SECTION,
@@ -60,13 +60,15 @@ const WORK = sidebarWork({
         listed("split-done", { taskId: "split" }),
         listed("split-busy", { taskId: "split", ...RUNNING }),
         listed("asking", { taskId: "asks", pendingApprovals: [APPROVAL], ...RUNNING }),
+        listed("asked-done", { taskId: "asked" }),
+        listed("asked-busy", { taskId: "asked", ...RUNNING }),
         listed("solo", { taskId: "solo-task", status: AGENT_STATUS.STARTING }),
       ],
     ],
   ]),
   other: [listed("loose", RUNNING), listed("loose-done")],
   taskListed: () => true,
-  working: agentWorking,
+  workOf: (agent) => agentWork(agent, new Set(["asked-done"])),
 });
 
 const OPEN: WorkFolds = {
@@ -78,7 +80,7 @@ const OPEN: WorkFolds = {
 const drawn = (rows: readonly WorkRow<ListedAgent>[]) =>
   rows.map((row) => `${"  ".repeat(row.depth)}${row.kind} ${row.agent.id}`);
 
-it("puts a task in In progress while any of its agents works, and everything else in Waiting", () => {
+it("puts a task in In progress while an agent on it works and none has an open ask, and everything else in Waiting", () => {
   expect({
     inProgress: drawn(workRows(WORK.inProgress, OPEN, undefined)),
     waiting: drawn(workRows(WORK.waiting, OPEN, undefined)),
@@ -96,10 +98,11 @@ it("puts a task in In progress while any of its agents works, and everything els
       "  agent chief-done",
       "manager product",
       "  agent asking",
+      "  task asked-busy",
       "manager docs",
       "agent loose-done",
     ],
-    counts: [4, 4],
+    counts: [4, 5],
   });
 });
 

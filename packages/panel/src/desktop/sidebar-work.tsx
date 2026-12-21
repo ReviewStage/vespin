@@ -3,6 +3,7 @@ import { machineAsksByAgent } from "@repo/features/machine-ask-live";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import {
+  type AgentWork,
   type SidebarWork,
   sidebarWork,
   WORK_ROW,
@@ -93,15 +94,15 @@ export function useSidebarWork(
   lists: SidebarAgentLists,
   managers: readonly ListedAgent[],
   chief: ListedAgent | undefined,
-  working: (agent: ListedAgent) => boolean,
+  workOf: (agent: ListedAgent) => AgentWork,
   foldedGroups: FoldedGroups,
 ): SidebarWorkDrawn {
   const { groups, other, taskListed } = lists;
   const { byManager } = groups;
 
   const work = useMemo(
-    () => sidebarWork({ chief, managers, byManager, other, taskListed, working }),
-    [chief, managers, byManager, other, taskListed, working],
+    () => sidebarWork({ chief, managers, byManager, other, taskListed, workOf }),
+    [chief, managers, byManager, other, taskListed, workOf],
   );
 
   const folds = useMemo(

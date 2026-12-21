@@ -27,25 +27,33 @@ function listed(id: string, status: ListedAgent["status"]): ListedAgent {
   };
 }
 
-function Sidebar({ agents }: { agents: readonly ListedAgent[] }): React.JSX.Element {
-  const { working, onPointerEnter, onPointerLeave } = useHeldWork(agents);
+const NO_ASKS: ReadonlySet<string> = new Set();
+
+function Sidebar({
+  agents,
+  asks,
+}: {
+  agents: readonly ListedAgent[];
+  asks: ReadonlySet<string>;
+}): React.JSX.Element {
+  const { workOf, onPointerEnter, onPointerLeave } = useHeldWork(agents, asks);
 
   return createElement(
     "aside",
     { onPointerEnter, onPointerLeave },
     agents
-      .filter(working)
+      .filter((agent) => workOf(agent).working && !workOf(agent).asking)
       .map(({ id }) => id)
       .join(" "),
   );
 }
 
-test("an agent that settles or arrives under the pointer keeps its section until the pointer leaves the sidebar", () => {
+test("an agent that settles, asks, or arrives under the pointer keeps its section until the pointer leaves the sidebar", () => {
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   onTestFinished(() => act(() => root.unmount()));
 
-  const draw = (...agents: ListedAgent[]) =>
-    act(() => root.render(createElement(Sidebar, { agents })));
+  const draw = (agents: ListedAgent[], asks = NO_ASKS) =>
+    act(() => root.render(createElement(Sidebar, { agents, asks })));
 
   const shown = () => document.querySelector("aside")?.textContent;
 
@@ -58,11 +66,14 @@ test("an agent that settles or arrives under the pointer keeps its section until
         );
     });
 
-  draw(listed("one", AGENT_STATUS.RUNNING));
+  draw([listed("one", AGENT_STATUS.RUNNING)]);
   cross("pointerover");
-  draw(listed("one", AGENT_STATUS.COMPLETED), listed("two", AGENT_STATUS.RUNNING));
+  draw([listed("one", AGENT_STATUS.COMPLETED), listed("two", AGENT_STATUS.RUNNING)]);
   expect(shown()).toBe("one two");
-  draw(listed("one", AGENT_STATUS.COMPLETED), listed("two", AGENT_STATUS.COMPLETED));
+  draw(
+    [listed("one", AGENT_STATUS.COMPLETED), listed("two", AGENT_STATUS.RUNNING)],
+    new Set(["two"]),
+  );
   expect(shown()).toBe("one two");
 
   cross("pointerout");
