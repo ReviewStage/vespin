@@ -423,7 +423,7 @@
 
   .ui-list-row-lineage {
     position: absolute;
-    inset-block: 0;
+    inset-block: calc(-1 * var(--ui-list-gap)) 0;
     inset-inline-start: calc(
       var(--ui-list-row-inset-inline) +
       var(--ui-control-icon) /
