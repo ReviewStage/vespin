@@ -60,7 +60,11 @@ import {
   setAgentFollowerMachines,
   unfollowAgent,
 } from "../agent-follower-store.js";
-import { readAgentPullRequests, recordAgentPullRequests } from "../agent-pull-requests.js";
+import {
+  readAgentPullRequests,
+  readTaskPullRequests,
+  recordAgentPullRequests,
+} from "../agent-pull-requests.js";
 import { readAgentRepositories } from "../agent-repositories.js";
 import {
   type AgentRunnerRecord,
@@ -1373,6 +1377,10 @@ it.layer(getTestDB())(
 
           assert.equal(written, 0);
           assert.deepEqual(yield* readAgentPullRequests(outsider, agentId), []);
+          const { taskId } = Option.getOrThrow(yield* readAgent(dean, agentId));
+          assert.ok(taskId !== null);
+          assert.equal((yield* readTaskPullRequests(dean, taskId)).length, 1);
+          assert.deepEqual(yield* readTaskPullRequests(outsider, taskId), []);
           assert.deepEqual(yield* statesOf(dean, agentId), [[41, PULL_REQUEST_STATE.OPEN]]);
         }),
       );

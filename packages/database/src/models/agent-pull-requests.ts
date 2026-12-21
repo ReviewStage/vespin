@@ -60,6 +60,25 @@ const findAgentPullRequests = SqlSchema.findAll({
     ),
 });
 
+const findTaskPullRequests = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
+  Result: AgentPullRequestRowSchema,
+  execute: ({ userId, taskId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          repository: agentPullRequest.repository,
+          headBranch: agentPullRequest.headBranch,
+          pullRequest: agentPullRequest.pullRequest,
+          createdAt: agentPullRequest.createdAt,
+        })
+        .from(agentPullRequest)
+        .innerJoin(agentTable, eq(agentTable.id, agentPullRequest.agentId))
+        .where(and(eq(agentTable.taskId, taskId), agentReachableBy(userId)))
+        .orderBy(desc(agentPullRequest.createdAt), desc(agentPullRequest.number)),
+    ),
+});
+
 const upsertAgentPullRequest = SqlSchema.void({
   Request: Schema.Struct({
     agentId: Schema.String,
@@ -94,6 +113,13 @@ export function readAgentPullRequests(
   agentId: string,
 ): AgentStoreEffect<readonly AgentPullRequestRow[]> {
   return findAgentPullRequests({ userId, agentId });
+}
+
+export function readTaskPullRequests(
+  userId: string,
+  taskId: string,
+): AgentStoreEffect<readonly AgentPullRequestRow[]> {
+  return findTaskPullRequests({ userId, taskId });
 }
 
 export function recordAgentPullRequests(

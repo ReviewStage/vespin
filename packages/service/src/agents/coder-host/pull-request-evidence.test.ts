@@ -2,17 +2,21 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { recordAgentPullRequests } from "@repo/database/models/agent-pull-requests";
 import {
+  type Agent,
   createAgent,
   hasRepository,
   readAgent,
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import type { StoredStartedFrom } from "@repo/database/schemas/agent";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
@@ -180,6 +184,24 @@ const openAgent = (installationId: number) =>
       otherTarget: { userId, conversationId: other.conversationId },
     };
   });
+
+const linkPullRequest = (opened: Effect.Success<ReturnType<typeof openAgent>>) =>
+  recordAgentPullRequests(opened.target.userId, opened.agent.id, [
+    {
+      repository: RELAY_FULL_NAME,
+      headBranch: HEAD_BRANCH,
+      pullRequest: {
+        number: NUMBER,
+        title: "Expire invitations",
+        url: `https://github.com/${RELAY_FULL_NAME}/pull/${NUMBER}`,
+        state: PULL_REQUEST_STATE.OPEN,
+        checks: CHECK_SUMMARY.PASSING,
+        additions: 12,
+        deletions: 3,
+        changedFiles: 2,
+      },
+    },
+  ]);
 
 const messageIdOf = (pictureId: string) => `${pictureId.slice(0, -12)}000000000000`;
 
@@ -360,6 +382,81 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         });
 
         assert.ok(github.sent.every((each) => each.method === "GET"));
+      }),
+  );
+
+  it.effect(
+    "writes on a pull request another agent on its task opened, and refuses one of another task or of no task",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(53);
+        const { userId } = opened.target;
+        yield* linkPullRequest(opened);
+
+        const elsewhere = yield* startTask(userId, {
+          name: "Reminders",
+          repository: RELAY_FULL_NAME,
+        });
+
+        const startOn = (
+          place:
+            | { readonly taskId: string }
+            | { readonly taskId: null; readonly workspaceId: string },
+          startedFrom?: StoredStartedFrom,
+        ) =>
+          Effect.map(
+            createAgent(userId, {
+              ...place,
+              idempotencyKey: randomUUID(),
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              descriptionSnapshot: null,
+              prompt: "Check the invitations",
+              repository: RELAY_FULL_NAME,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              startedFrom,
+            }),
+            (started) => Option.getOrThrow(started).agent,
+          );
+
+        const continuation = yield* startOn(
+          { taskId: opened.task.id },
+          { agentId: opened.agent.id, steps: 1, totalSteps: 1 },
+        );
+
+        const otherTask = yield* startOn({ taskId: elsewhere.id });
+        const taskless = yield* startOn({ taskId: null, workspaceId: opened.task.workspaceId });
+
+        const postAs = (agent: Agent, number: number) => {
+          assert.ok(hasRepository(agent));
+
+          return post(
+            { ...opened, agent, target: { userId, conversationId: agent.conversationId } },
+            repository(ASSETS.STANDS),
+            { repository: RELAY_FULL_NAME, number, lines: LINES },
+          );
+        };
+
+        for (const agent of [opened.other, continuation]) {
+          expect(yield* postAs(agent, NUMBER)).toMatchObject({
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+          });
+        }
+
+        const refused = {
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: EVIDENCE_WORDS.NOT_YOURS,
+        };
+
+        expect(yield* postAs(continuation, TEAMMATE_NUMBER)).toEqual(refused);
+        expect(yield* postAs(otherTask, NUMBER)).toEqual(refused);
+        expect(yield* postAs(taskless, NUMBER)).toEqual(refused);
+
+        yield* updateAgentBranch(userId, taskless.id, HEAD_BRANCH);
+        const branched = Option.getOrThrow(yield* readAgent(userId, taskless.id));
+        expect(yield* postAs(branched, NUMBER)).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+        });
       }),
   );
 
