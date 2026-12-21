@@ -1,7 +1,9 @@
+import { cutMiddle } from "@repo/wire";
 import { expect, test } from "vitest";
 import { REPLAY_TOOL_STATE, REPLAY_VALUE_FORM, toolStep } from "./agent-replay.js";
-import { CODEX_TOOL } from "./agent-tools.js";
-import { STEP_VIEW, stepView } from "./replay-card-model.js";
+import { CLAUDE_CODE_TOOL, CODEX_TOOL } from "./agent-tools.js";
+import { AGENT_TODO_STATUS } from "./agent-wire.js";
+import { replayTaskTodos, STEP_VIEW, stepView } from "./replay-card-model.js";
 import { TOOL_BLOCK } from "./tool-call-block.js";
 import { CALL_KIND } from "./turn-rows.js";
 
@@ -27,4 +29,38 @@ test("a call whose input was cut to text keeps its summary's files, shows the te
       output: { text: "completed" },
     },
   });
+});
+
+test("a task list cut in its middle moves the tasks it still shows and drops none", () => {
+  const ids = Array.from({ length: 100 }, (_, index) => index + 1);
+
+  const call = (tool: string, input: string, output: string) =>
+    toolStep({
+      summary: `Used: ${tool}`,
+      state: REPLAY_TOOL_STATE.DONE,
+      tool,
+      input,
+      inputForm: REPLAY_VALUE_FORM.JSON,
+      output,
+      outputForm: REPLAY_VALUE_FORM.TEXT,
+    });
+
+  const made = ids.map((id) =>
+    call(
+      CLAUDE_CODE_TOOL.TASK_CREATE,
+      JSON.stringify({ subject: `Step ${id}` }),
+      `Task #${id} created successfully: Step ${id}`,
+    ),
+  );
+
+  const list = ids.map((id) => `#${id} [completed] Step ${id}`).join("\n");
+  const listing = call(CLAUDE_CODE_TOOL.TASK_LIST, "{}", cutMiddle(list, 1_000));
+  const todos = replayTaskTodos([...made, listing]).get(made.length) ?? [];
+
+  expect(todos.map((todo) => todo.content)).toEqual(ids.map((id) => `Step ${id}`));
+  expect([todos[0], todos[49], todos[99]].map((todo) => todo?.status)).toEqual([
+    AGENT_TODO_STATUS.DONE,
+    AGENT_TODO_STATUS.PENDING,
+    AGENT_TODO_STATUS.DONE,
+  ]);
 });

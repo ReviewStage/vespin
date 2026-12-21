@@ -23,6 +23,12 @@ function omissionMark(chars: number): string {
   return `…[${chars} characters omitted]…`;
 }
 
+const OMISSION_MARK = /…\[\d+ characters omitted\]…/u;
+
+export function isMiddleCut(text: string): boolean {
+  return OMISSION_MARK.test(text);
+}
+
 export function cutMiddle(text: string, maximumChars: number): string {
   if (text.length <= maximumChars) return text;
   const room = Math.max(0, maximumChars - omissionMark(text.length).length);
