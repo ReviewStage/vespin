@@ -3,13 +3,13 @@ import UIKit
 let menuCommandPosted = Notification.Name("dev.vespin.menu-commands.command")
 
 private enum Place {
-  case application, file, view, navigate, sidebar, subject, remind, help
+  case application, file, view, navigate, sidebar, subject, later, help
 }
 
 private struct Command {
   let id: String
   let place: Place
-  let title: String
+  var title = ""
   var toggledTitle: String? = nil
   let symbol: String?
   var toggledSymbol: String? = nil
@@ -72,10 +72,12 @@ private let commands: [Command] = [
   Command(
     id: "pin", place: .subject, title: "Pin", toggledTitle: "Unpin", symbol: "Pin",
     toggledSymbol: "PinOff", input: "p", modifiers: [.command, .shift]),
-  Command(id: "remindHour", place: .remind, title: "In 1 Hour", symbol: nil),
-  Command(id: "remindTomorrow", place: .remind, title: "Tomorrow", symbol: nil),
-  Command(id: "remindNextWeek", place: .remind, title: "Next Week", symbol: nil),
-  Command(id: "remindClear", place: .remind, title: "Remove Reminder", symbol: "Inbox"),
+  Command(id: "laterSetAside", place: .later, symbol: "Bookmark"),
+  Command(id: "laterHour", place: .later, symbol: "Hourglass"),
+  Command(id: "laterTomorrow", place: .later, symbol: "sunrise"),
+  Command(id: "laterNextWeek", place: .later, symbol: "calendar"),
+  Command(id: "laterPick", place: .later, symbol: "clock"),
+  Command(id: "laterRemove", place: .later, symbol: "Inbox"),
   Command(
     id: "openInBrowser", place: .subject, title: "Open in Browser", symbol: "ExternalLink", input: "o",
     modifiers: [.command, .alternate]),
@@ -98,6 +100,8 @@ enum MenuBar {
   private static var subject = ""
   private static var workspaces: [String] = []
   private static var chosenWorkspace = -1
+  private static var laterTitle = ""
+  private static var titles: [String: String] = [:]
 
   static func install() {
     guard #available(iOS 26.0, *) else { return }
@@ -117,9 +121,12 @@ enum MenuBar {
   }
 
   static func update(
-    subject: String, enabled: [String], toggled: [String], workspaces: [String], chosenWorkspace: Int
+    subject: String, enabled: [String], toggled: [String], workspaces: [String], chosenWorkspace: Int,
+    laterTitle: String, titles: [String: String]
   ) {
     self.subject = subject
+    self.laterTitle = laterTitle
+    self.titles = titles
     self.workspaces = workspaces
     self.chosenWorkspace = chosenWorkspace
     self.enabled = Set(enabled)
@@ -168,12 +175,14 @@ enum MenuBar {
       atStartOf: .view, title: "View",
       after: .edit, into: builder)
 
-    let remind = UIMenu(
-      title: "Remind Me", image: glyph("Clock"), children: elements(.remind))
+    let later: [UIMenuElement] =
+      laterTitle.isEmpty ? [] : [UIMenu(title: laterTitle, image: glyph("clock"), children: elements(.later))]
     let subjectCommands = elements(.subject)
     let menu = UIMenu(
       title: subjectTitles[subject] ?? "Task", identifier: subjectMenu,
-      children: [inline(Array(subjectCommands.prefix(3))), remind, inline(Array(subjectCommands.dropFirst(3)))])
+      children: [inline(Array(subjectCommands.prefix(3)))] + later + [
+        inline(Array(subjectCommands.dropFirst(3)))
+      ])
     builder.insertSibling(showingImages(menu), afterMenu: .view)
 
     insert(elements(.help), atStartOf: .help, title: "Help", after: .window, into: builder)
@@ -242,7 +251,7 @@ enum MenuBar {
 
   private static func look(of command: Command) -> (title: String, image: UIImage?, enabled: Bool) {
     let on = toggled.contains(command.acts)
-    let title = on ? command.toggledTitle ?? command.title : command.title
+    let title = on ? command.toggledTitle ?? command.title : titles[command.id] ?? command.title
     let image = glyph(on ? command.toggledSymbol ?? command.symbol : command.symbol)
     return (title, image, mayAct(command.acts))
   }
