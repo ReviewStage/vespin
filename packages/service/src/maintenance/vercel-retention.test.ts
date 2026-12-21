@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { BASE_SNAPSHOT_STATE } from "@repo/database/base-snapshot-vocabulary";
 import { Database } from "@repo/database/core/query";
-import { recordAgentSandboxBooting } from "@repo/database/models/agent-sandboxes";
+import {
+  agentSandboxRelease,
+  recordAgentSandboxBooting,
+  recordAgentSandboxOpen,
+} from "@repo/database/models/agent-sandboxes";
+import { sessionSandboxOf } from "@repo/database/models/agent-session-sandboxes";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   baseSnapshotBuildOf,
@@ -17,30 +22,40 @@ import {
 import { setWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
+import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { SandboxRegistry, sandboxRegistry } from "@repo/sandbox";
+import {
+  SandboxRegistry,
+  sandboxRegistry,
+  VERCEL_SNAPSHOT_CREATION_METHOD,
+  VERCEL_SNAPSHOT_STATUS,
+} from "@repo/sandbox";
 import { memorySandbox, memorySandboxEntry, memoryVercelSnapshots } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { ConfigProvider, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { ownDriveOf, workspaceDrivesOf } from "../agents/drive-era.js";
+import { agentSandboxPlacement } from "../agents/sandbox-placement.js";
+import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import { startedTurnDriveBuilt, WorkspaceDriveBuilds } from "../agents/workspace-drive.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { fixtureGitHubApp, overNoGitHub } from "../testing/github-app-fake.js";
-import { VERCEL_RETENTION } from "./maintenance-bounds.js";
+import { MAINTENANCE_RECONCILE, VERCEL_RETENTION } from "./maintenance-bounds.js";
 import {
   pruneSupersededVercelBaseSnapshots,
+  pruneSupersededVercelSessionSnapshots,
   pruneUnusedVercelWorkspaceSeeds,
   reapOrphanedVercelDrives,
+  reapVercelRetention,
 } from "./vercel-retention.js";
 
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0);
@@ -111,8 +126,25 @@ const retentionServices = (
       ConfigProvider.layer(ConfigProvider.fromUnknown(deployment)),
     );
 
-    return { snapshots, layer };
+    return { vercel, snapshots, layer };
   });
+
+const automaticSnapshot = (id: string, createdAt: number) => ({
+  id,
+  sourceSessionId: `sess_${id}`,
+  status: VERCEL_SNAPSHOT_STATUS.CREATED,
+  sizeBytes: 1,
+  createdAt,
+  creationMethod: VERCEL_SNAPSHOT_CREATION_METHOD.AUTOMATIC,
+});
+
+const idleDrive = (sandboxName: string) => ({
+  name: ownDriveOf(sandboxName),
+  currentSessionId: undefined,
+  currentSandboxName: undefined,
+  createdAt: NOW - 25 * HOUR_MS,
+  updatedAt: NOW - 25 * HOUR_MS,
+});
 
 const seedBaseSnapshot = (
   provider: string,
@@ -130,7 +162,7 @@ const seedBaseSnapshot = (
 
 it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
   it.effect(
-    "reaps orphaned preview drives past 48h and unreferenced prod drives past 7d while protecting attached, active, young, and unknown drives",
+    "reaps orphaned preview drives past 48h and unreferenced prod drives past 24h, including released and Instabox-placed agents' old drives, while protecting attached, active, young, and unknown drives",
     () =>
       Effect.gen(function* () {
         const { snapshots, layer } = yield* retentionServices(PRODUCTION_CONFIG);
@@ -187,6 +219,31 @@ it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
           }),
         );
 
+        const movedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ sandboxProvider: SANDBOX_PROVIDER.INSTABOX })
+            .where(eq(agentTable.id, movedAgent)),
+        );
+        yield* Database.use((db) =>
+          db.insert(agentSandboxTable).values({
+            sandboxName: "agent-sandbox-moved-to-instabox",
+            agentId: movedAgent,
+            usedAt: new Date(NOW - 3 * DAY_MS),
+          }),
+        );
+
+        const releasedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
+        yield* Database.use((db) =>
+          db.insert(agentSandboxTable).values({
+            sandboxName: "agent-sandbox-released-old",
+            agentId: releasedAgent,
+            usedAt: new Date(NOW - 3 * DAY_MS),
+            state: AGENT_SANDBOX_STATE.RELEASED,
+          }),
+        );
+
         const longPreviewSandbox = `pv1a2b3c-agent-sandbox-${"a".repeat(50)}`;
         const truncatedPreviewDrive = ownDriveOf(longPreviewSandbox);
 
@@ -230,8 +287,8 @@ it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
             name: ownDriveOf("agent-sandbox-prod-young"),
             currentSessionId: undefined,
             currentSandboxName: undefined,
-            createdAt: NOW - 6 * DAY_MS,
-            updatedAt: NOW - 6 * DAY_MS,
+            createdAt: NOW - 23 * HOUR_MS,
+            updatedAt: NOW - 23 * HOUR_MS,
           },
           {
             name: "pv123456-agent-sandbox-preview-young-drive",
@@ -306,6 +363,20 @@ it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
             currentSandboxName: undefined,
             createdAt: NOW - 12 * DAY_MS,
             updatedAt: NOW - 12 * DAY_MS,
+          },
+          {
+            name: ownDriveOf("agent-sandbox-moved-to-instabox"),
+            currentSessionId: undefined,
+            currentSandboxName: undefined,
+            createdAt: NOW - 3 * DAY_MS,
+            updatedAt: NOW - 3 * DAY_MS,
+          },
+          {
+            name: ownDriveOf("agent-sandbox-released-old"),
+            currentSessionId: undefined,
+            currentSandboxName: undefined,
+            createdAt: NOW - 3 * DAY_MS,
+            updatedAt: NOW - 3 * DAY_MS,
           },
           {
             name: prodWorkspaceDrive,
@@ -629,6 +700,163 @@ it.layer(getTestDB())("Vercel drive and snapshot retention", (it) => {
         );
 
         expect(asked).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "prunes all but the newest automatic snapshot of a window of Vercel sandboxes per run, keeping manual, current, and recorded snapshots",
+    () =>
+      Effect.gen(function* () {
+        const { snapshots, layer } = yield* retentionServices(PRODUCTION_CONFIG);
+        const userId = yield* openAccount;
+        const workspaceId = yield* openWorkspace(userId);
+        const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
+        const legacy = `agent-sandbox-legacy-${randomUUID()}`;
+        const recorded = `snap_recorded_${randomUUID()}`;
+
+        yield* Database.use((db) =>
+          db.insert(agentSessionSandboxTable).values({
+            sessionId: `wrun_${randomUUID()}`,
+            agentId,
+            provider: SANDBOX_PROVIDER.VERCEL,
+            namespace: "",
+            instanceId: legacy,
+            snapshotId: recorded,
+            recordedAt: new Date(NOW - DAY_MS),
+          }),
+        );
+
+        snapshots.sandboxes.push(
+          { name: legacy, persistent: true, currentSnapshotId: "snap_current" },
+          {
+            name: "pv123456-agent-sandbox-preview",
+            persistent: true,
+            currentSnapshotId: undefined,
+          },
+        );
+        snapshots.sandboxSnapshots.set(legacy, [
+          automaticSnapshot("snap_old_1", NOW - 5 * DAY_MS),
+          automaticSnapshot("snap_old_2", NOW - 4 * DAY_MS),
+          automaticSnapshot("snap_current", NOW - 3 * DAY_MS),
+          automaticSnapshot(recorded, NOW - 2 * DAY_MS),
+          { ...automaticSnapshot("snap_manual", NOW - 6 * DAY_MS), creationMethod: "manual" },
+          automaticSnapshot("snap_newest", NOW - DAY_MS),
+        ]);
+        snapshots.sandboxSnapshots.set("pv123456-agent-sandbox-preview", [
+          automaticSnapshot("snap_preview_old", NOW - 5 * DAY_MS),
+          automaticSnapshot("snap_preview_new", NOW - DAY_MS),
+        ]);
+
+        const pruned = yield* pruneSupersededVercelSessionSnapshots(NOW).pipe(
+          Effect.provide(layer),
+        );
+
+        expect(pruned).toBe(2);
+        expect(snapshots.deleted.toSorted()).toEqual(["snap_old_1", "snap_old_2"]);
+      }),
+  );
+
+  it.effect("visits every Vercel sandbox across runs while listing a bounded window per run", () =>
+    Effect.gen(function* () {
+      const { snapshots, layer } = yield* retentionServices(PRODUCTION_CONFIG);
+      const total = VERCEL_RETENTION.SESSION_SNAPSHOT_SANDBOXES_PER_RUN + 5;
+
+      for (let index = 0; index < total; index += 1) {
+        const name = `agent-sandbox-window-${String(index).padStart(2, "0")}`;
+        snapshots.sandboxes.push({ name, persistent: true, currentSnapshotId: undefined });
+        snapshots.sandboxSnapshots.set(name, [
+          automaticSnapshot(`snap_${name}_old`, NOW - 2 * DAY_MS),
+          automaticSnapshot(`snap_${name}_new`, NOW - DAY_MS),
+        ]);
+      }
+
+      const first = yield* pruneSupersededVercelSessionSnapshots(NOW).pipe(Effect.provide(layer));
+
+      const second = yield* pruneSupersededVercelSessionSnapshots(
+        NOW + Duration.toMillis(MAINTENANCE_RECONCILE.PERIOD),
+      ).pipe(Effect.provide(layer));
+
+      expect(first).toBe(VERCEL_RETENTION.SESSION_SNAPSHOT_SANDBOXES_PER_RUN);
+      expect(second).toBe(5);
+      expect(snapshots.deleted.filter((id) => id.endsWith("_new"))).toEqual([]);
+    }),
+  );
+
+  it.effect(
+    "releases an unarchived agent's Vercel sandbox and drive idle past 24h so its next wake places it on the workspace's Instabox, and keeps one used within 24h",
+    () =>
+      Effect.gen(function* () {
+        const { vercel, snapshots, layer } = yield* retentionServices(PRODUCTION_CONFIG);
+        const userId = yield* openAccount;
+        const workspaceId = yield* openWorkspace(userId);
+        yield* setWorkspaceSandboxProvider(workspaceId, SANDBOX_PROVIDER.INSTABOX, new Date(NOW));
+
+        const vercelAgent = (usedAt: number) =>
+          Effect.gen(function* () {
+            const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
+            const sessionId = `wrun_${randomUUID()}`;
+            const sandboxName = `agent-sandbox-${randomUUID()}`;
+            yield* setAgentSession(agentId, sessionId);
+            yield* Database.use((db) =>
+              db
+                .update(agentTable)
+                .set({ sandboxProvider: SANDBOX_PROVIDER.VERCEL })
+                .where(eq(agentTable.id, agentId)),
+            );
+            yield* Database.use((db) =>
+              db.insert(agentSessionSandboxTable).values({
+                sessionId,
+                agentId,
+                provider: SANDBOX_PROVIDER.VERCEL,
+                namespace: "",
+                instanceId: sandboxName,
+                recordedAt: new Date(NOW - 3 * DAY_MS),
+              }),
+            );
+            yield* recordAgentSandboxOpen(agentId, {
+              at: new Date(usedAt),
+              writtenBefore: new Date(usedAt),
+              sandboxName,
+            });
+            vercel.stand({ name: sandboxName });
+            snapshots.drives.push(idleDrive(sandboxName));
+
+            return { agentId, sessionId, sandboxName };
+          });
+
+        const idle = yield* vercelAgent(NOW - 25 * HOUR_MS);
+        const active = yield* vercelAgent(NOW - 23 * HOUR_MS);
+
+        yield* TestClock.setTime(NOW);
+        yield* reapVercelRetention(NOW).pipe(Effect.provide(layer));
+        yield* releaseUnusedSandboxes(NOW).pipe(Effect.provide(layer));
+        yield* reapVercelRetention(NOW).pipe(Effect.provide(layer));
+
+        const placementOf = (agentId: string) =>
+          Effect.map(
+            agentSandboxPlacement(agentId).pipe(Effect.provide(layer)),
+            (placement) => placement.provider,
+          );
+
+        expect({
+          idleStanding: vercel.state.sandboxes.has(idle.sandboxName),
+          idleRecorded: Option.isSome(yield* sessionSandboxOf(idle.sessionId)),
+          idleRelease: Option.map(yield* agentSandboxRelease(idle.sandboxName), (row) => row.state),
+          idlePlacedOn: yield* placementOf(idle.agentId),
+          activeStanding: vercel.state.sandboxes.has(active.sandboxName),
+          activeRecorded: Option.isSome(yield* sessionSandboxOf(active.sessionId)),
+          activePlacedOn: yield* placementOf(active.agentId),
+          deletedDrives: snapshots.deletedDrives,
+        }).toEqual({
+          idleStanding: false,
+          idleRecorded: false,
+          idleRelease: Option.some(AGENT_SANDBOX_STATE.RELEASED),
+          idlePlacedOn: SANDBOX_PROVIDER.INSTABOX,
+          activeStanding: true,
+          activeRecorded: true,
+          activePlacedOn: SANDBOX_PROVIDER.VERCEL,
+          deletedDrives: [ownDriveOf(idle.sandboxName)],
+        });
       }),
   );
 });

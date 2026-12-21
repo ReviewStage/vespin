@@ -182,7 +182,7 @@ authorities of a breach as required by law.
 We retain your data while your account is active. Deleting a task, agent, or
 conversation deletes its content at once, and its attachments are purged from
 storage shortly after. Sandboxes are deleted shortly after an agent is
-archived, or after 7 days of inactivity, sandbox snapshots when they expire or
+archived, or after at most 7 days of inactivity, sandbox snapshots when they expire or
 the agent is deleted, and drives at the latest when their workspace is
 deleted; if a cleanup fails, a copy may remain.
 
