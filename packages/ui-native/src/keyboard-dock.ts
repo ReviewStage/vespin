@@ -12,7 +12,6 @@ interface KeyboardDeckOverlap extends KeyboardOverlap {
 }
 
 interface KeyboardDockAreaProps {
-  readonly hardTop: boolean;
   readonly style?: StyleProp<ViewStyle>;
   readonly onOverlap: (event: NativeSyntheticEvent<KeyboardOverlap>) => void;
   readonly children: ReactNode;

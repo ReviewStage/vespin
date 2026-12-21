@@ -12,8 +12,8 @@
         "name": "iPhone Duo@27.2",
         "flows": ["duo-"],
         "paths": [
-          "apps/mobile/modules/keyboard-dock/",
-          "packages/ui-native/src/scroll.tsx",
+          "apps/mobile/src/rail-bar-fade.tsx",
+          "packages/ui-native/src/bar-fade.tsx",
           "packages/ui-native/src/use-side-rail.ts",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"

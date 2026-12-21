@@ -14,6 +14,7 @@ import { Stack } from "expo-router";
 import type { ReactElement } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { standsAsDetailRoot } from "./menu-commands/window-back.js";
+import { railBarLayout } from "./rail-bar-fade.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
@@ -106,7 +107,7 @@ export function TabStack() {
     <Stack
       UNSTABLE_router={deduplicatePushRouter}
       activityEnabled={COVERED_SCREENS_REST}
-      {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
+      screenLayout={APP_SIDEBAR ? leadingTitleLayout : railBarLayout}
       screenOptions={({ route }) => ({
         title: rootTitle(route.name, regular),
         headerUserInterfaceStyle: scheme,

@@ -41,6 +41,8 @@ export {
 
 export { AuthPage } from "./auth-page.js";
 
+export { BarFade } from "./bar-fade.js";
+
 export { StackSubtitle } from "./bar-title.js";
 
 export { agentTitleMark, type TitleMark } from "./bar-title-model.js";

@@ -6,6 +6,7 @@ import { BAR_TITLE, useBarScheme, useColors } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import { GITHUB_WORDS } from "../../../github/github-connection.js";
 import { IntegrationsProvider } from "../../../integrations/use-integrations-page.js";
+import { groupedRailBarLayout } from "../../../rail-bar-fade.js";
 import { deduplicatePushRouter } from "../../../stack-router.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -20,6 +21,7 @@ export default function SettingsLayout() {
     <IntegrationsProvider>
       <Stack
         UNSTABLE_router={deduplicatePushRouter}
+        screenLayout={groupedRailBarLayout}
         screenOptions={{
           title: "",
           headerUserInterfaceStyle: scheme,

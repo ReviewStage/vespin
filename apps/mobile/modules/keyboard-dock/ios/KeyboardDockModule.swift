@@ -7,10 +7,6 @@ public final class KeyboardDockModule: Module {
 
     View(KeyboardDockView.self) {
       Events("onOverlap")
-
-      Prop("hardTop") { (view: KeyboardDockView, hardTop: Bool?) in
-        view.topEdge = hardTop == true ? .hard : .soft
-      }
     }
 
     View(KeyboardDeckView.self) {
@@ -64,10 +60,6 @@ final class KeyboardDockView: ExpoView {
   private weak var lifted: UIView?
 
   private let edge = UIScrollEdgeElementContainerInteraction()
-
-  var topEdge: UIScrollEdgeEffect.Style = .soft {
-    didSet { keepTopEdge() }
-  }
 
   private var looksLeft = edgeLooks
   private var lookPending = false
@@ -195,14 +187,14 @@ final class KeyboardDockView: ExpoView {
     edge.edge = .bottom
     edge.scrollView = scroller
     scroller.bottomEdgeEffect.style = .soft
-    scroller.topEdgeEffect.style = topEdge
+    scroller.topEdgeEffect.style = .soft
     bar.addInteraction(edge)
     looksLeft = edgeLooks
   }
 
   private func keepTopEdge() {
-    guard let held = edge.scrollView, held.topEdgeEffect.style != topEdge else { return }
-    held.topEdgeEffect.style = topEdge
+    guard let held = edge.scrollView, held.topEdgeEffect.style != .soft else { return }
+    held.topEdgeEffect.style = .soft
   }
 
   private func edgeStands() -> Bool {

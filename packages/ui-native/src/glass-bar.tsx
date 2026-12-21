@@ -32,7 +32,6 @@ import { HostedRoomInset } from "./hosted-views.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { BAR_RADIUS, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
-import { useSideRail } from "./use-side-rail.js";
 
 const KEPT_ROOMS = new Map<unknown, number>();
 
@@ -333,7 +332,6 @@ function DockColumn({
 }
 
 export function GlassDock({ children, bar }: DockProps) {
-  const rail = useSideRail();
   const [overlap, setOverlap] = useState(0);
   const [inset, setInset] = useState<number | undefined>(undefined);
   const hasBar = bar !== null && bar !== undefined && bar !== false && bar !== true;
@@ -357,7 +355,6 @@ export function GlassDock({ children, bar }: DockProps) {
   return (
     <DockLatestProvider>
       <KeyboardDockArea
-        hardTop={rail}
         style={styles.dock}
         onOverlap={(event) => {
           setOverlap(event.nativeEvent.overlap);

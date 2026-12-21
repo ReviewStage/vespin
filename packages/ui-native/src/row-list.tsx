@@ -131,7 +131,6 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
-import { useSideRail } from "./use-side-rail.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 
 const NO_NARROWING: ListNarrowing = [];
@@ -467,7 +466,6 @@ export function RowList({
 }: RowListProps) {
   const colors = useColors();
   const reduceMotion = useReduceMotion();
-  const rail = useSideRail();
   const searchedWords = useMemo(() => searchTokens(searched ?? ""), [searched]);
   const [width, setWidth] = useState(0);
   const sides = Math.max(0, (width - READING_WIDTH) / 2);
@@ -572,7 +570,7 @@ export function RowList({
         scrollDismissesKeyboard("interactively"),
         floatingFieldRoom(),
         stackScrollEdge({ inline: barStands }),
-        ...(barStands || rail ? [scrollEdgeEffectStyle("hard", "top")] : []),
+        ...(barStands ? [scrollEdgeEffectStyle("hard", "top")] : []),
         ...(holds ? [holdsPlace()] : []),
         ...(newAbove === undefined ? [] : [landed.scroll]),
         ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
