@@ -1,5 +1,10 @@
 import { VStack } from "@expo/ui/swift-ui";
-import { listRowBackground, listRowInsets, listRowSeparator } from "@expo/ui/swift-ui/modifiers";
+import {
+  listRowBackground,
+  listRowInsets,
+  listRowSeparator,
+  onGeometryChange,
+} from "@expo/ui/swift-ui/modifiers";
 import type { FromMessage } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -18,7 +23,7 @@ import { SlackThreadMark } from "./channel-row.js";
 import { ChipSymbol } from "./chip-mark.js";
 import { PlaceLinkChip, SlackGuestChip } from "./entity-link-chip.js";
 import { GLYPH } from "./glyph.js";
-import { HostedViews } from "./hosted-views.js";
+import { HostedRoom, HostedViews } from "./hosted-views.js";
 import { useRowInset } from "./layout-margin.js";
 import { MessageQuoteCard } from "./message-quote-card.js";
 import { AgentFace, NativeAvatar } from "./message-row.js";
@@ -27,7 +32,14 @@ import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { ListSection } from "./row-list.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  PRESS_SIZE,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({
@@ -112,6 +124,20 @@ const styles = StyleSheet.create({
     gap: GLYPH_GAP.COMPACT,
     alignSelf: "flex-start",
     paddingTop: SPACE_OFF_GRID.S0_5,
+  },
+  togglePress: {
+    paddingVertical: LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    paddingEnd: LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    paddingStart: SPACE.S2,
+    marginVertical: -LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    marginEnd: -LAYOUT_SIZE.INLINE_GLYPH_REACH,
+    marginStart: -SPACE.S2,
+  },
+  sectionStrip: {
+    minHeight: PRESS_SIZE,
+    justifyContent: "center",
+    paddingTop: SPACE.S1,
+    paddingBottom: SPACE.S2,
   },
 });
 
@@ -311,6 +337,7 @@ export function OriginTrailStrip({
             accessibilityLabel={ORIGIN_WORDS.TITLE}
             accessibilityState={{ expanded: false }}
             onPress={() => setOpen(true)}
+            style={styles.togglePress}
           >
             <ChipSymbol
               glyph={GLYPH.FOLDED}
@@ -468,6 +495,7 @@ export function OriginSection({
   readonly onOpenLink: (href: string) => void;
 }) {
   const inset = useRowInset();
+  const [room, setRoom] = useState<number | undefined>(undefined);
 
   if (workspace === undefined) return null;
 
@@ -478,25 +506,26 @@ export function OriginSection({
         modifiers={[
           listRowBackground("clear"),
           listRowSeparator("hidden"),
-          listRowInsets({
-            leading: inset.lead,
-            trailing: inset.margin,
-            top: SPACE.S1,
-            bottom: SPACE.S2,
-          }),
+          listRowInsets({ leading: inset.lead, trailing: 0, top: 0, bottom: 0 }),
         ]}
       >
-        <HostedViews matchContents={{ vertical: true }}>
-          <OriginTrailStrip
-            trail={trail}
-            workspace={workspace}
-            endedAt={endedAt}
-            endedWords={endedWords}
-            message={message}
-            onOpenLink={onOpenLink}
-            padded={false}
-          />
-        </HostedViews>
+        <VStack alignment="leading" modifiers={[onGeometryChange(({ width }) => setRoom(width))]}>
+          <HostedRoom width={room}>
+            <HostedViews matchContents={{ vertical: true }}>
+              <View style={[styles.sectionStrip, { paddingEnd: inset.margin }]}>
+                <OriginTrailStrip
+                  trail={trail}
+                  workspace={workspace}
+                  endedAt={endedAt}
+                  endedWords={endedWords}
+                  message={message}
+                  onOpenLink={onOpenLink}
+                  padded={false}
+                />
+              </View>
+            </HostedViews>
+          </HostedRoom>
+        </VStack>
       </VStack>
     </ListSection>
   );
