@@ -23,8 +23,9 @@ desktop app on a Mac. No push builds a Vercel
 Preview (`vercel deploy`). Releases are dated in America/New_York
 (`.github/RELEASE.md`).
 
-Locally, run `pnpm exec vitest run <path>` on the tests you touched and lint
-and typecheck the packages you changed; CI runs every other check in parallel.
+Locally, run `pnpm exec vitest run <path>` on the tests you touched,
+`pnpm exec biome check <path>` on the files you changed, and
+`pnpm --filter <package> typecheck`; CI runs every other check in parallel.
 
 ## Layout
 
