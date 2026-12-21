@@ -41,11 +41,13 @@ export const VOICE_CALLER_ENVIRONMENT: HostedEnvironmentValues = {
   onPreview: false,
 };
 
-export const openVoiceCaller = (options: { readonly key?: boolean } = {}) =>
+export const openVoiceCaller = (options: { readonly key?: boolean; readonly name?: string } = {}) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const userId = `user-${randomUUID()}`;
-    yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+    yield* db
+      .insert(user)
+      .values({ id: userId, name: options.name ?? "Test User", email: `${userId}@app.test` });
 
     if (options.key === false) return userId;
     const ring = parseKeyRing(Redacted.make(RING));

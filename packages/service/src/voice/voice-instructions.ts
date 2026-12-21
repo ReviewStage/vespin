@@ -20,12 +20,22 @@ const HISTORY_ROLE = {
   [MESSAGE_ROLE.ASSISTANT]: LIVE_INPUT_ROLE.ASSISTANT,
 } as const satisfies Record<string, LiveInputRole>;
 
+const GREETING = {
+  MAX_NAME_CHARS: 40,
+} as const;
+
+function spokenFirstName(callerName: string): string {
+  const first = firstNameOf(callerName).replace(/[^\p{L}\p{M}'’-]/gu, "");
+
+  return [...first].length > GREETING.MAX_NAME_CHARS ? "" : first;
+}
+
 function greetingOf(firstName: string): LiveInputMessage {
   const hey = firstName === "" ? "Hey" : `Hey ${firstName}`;
 
   return {
     role: LIVE_INPUT_ROLE.DEVELOPER,
-    text: `Greet the developer now with exactly: '${hey}, what can I help you with?' Say nothing else, then pause and listen.`,
+    text: `Greet the developer now with exactly: "${hey}, what can I help you with?" Say nothing else, then pause and listen.`,
   };
 }
 
@@ -116,7 +126,7 @@ export function voiceHistory(
   messages: readonly StoredUIMessage[],
   callerName: string,
 ): LiveInputMessage[] {
-  const greeting = greetingOf(firstNameOf(callerName));
+  const greeting = greetingOf(spokenFirstName(callerName));
   const newestFirst = messages.flatMap((message) => historyMessage(message) ?? []).reverse();
   const kept: LiveInputMessage[] = [];
 
