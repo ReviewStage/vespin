@@ -47,7 +47,7 @@ Link another guide by its file, `[the Codex guide](run-codex-in-the-cloud.md)`,
 and a section of it by the id GitHub gives the heading,
 `run-codex-in-the-cloud.md#a-section`: the page links them at
 `/guides/run-codex-in-the-cloud`, and the Markdown copy and GitHub read them
-as written. Upload a picture with `pnpm assets:upload --prefix guides/<slug>`
+as written. Upload a picture with `pnpm assets:upload --prefix guides/<slug> <file>`
 and link its printed public CDN URL; nothing is committed under
 `apps/web/public/guides/`.
 
