@@ -160,7 +160,7 @@ it.layer(services)("a new Chief of Staff", (it) => {
         );
 
         assert.deepEqual(yield* chiefChoice(userId, workspaceId), {
-          model: "anthropic/claude-opus-5.5",
+          model: "anthropic/claude-opus-5.6",
           effort: "medium",
         });
       }),
