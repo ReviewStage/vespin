@@ -115,6 +115,10 @@ export const MESSAGE_AGENT_REFUSAL = {
   UNAVAILABLE: "Not sent: the service could not take the message just now.",
 } as const;
 
+const ONE_WAY_NOTE =
+  `That agent cannot answer you with ${AGENT_TOOL.MESSAGE_AGENT}: your id is out of its reach. ` +
+  "Expect no direct reply.";
+
 const REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
   [HOSTED_API_ERROR.NOT_PERMITTED, MESSAGE_AGENT_REFUSAL.NOT_PERMITTED],
   [HOSTED_API_ERROR.NOT_FOUND, MESSAGE_AGENT_REFUSAL.NO_AGENT],
@@ -212,7 +216,7 @@ export const MESSAGE_AGENT_TOOL = {
   name: AGENT_TOOL.MESSAGE_AGENT,
   description:
     "Send another agent of your workspace a message, by its id, on any task. It lands in that agent's " +
-    "conversation under your name, opening with your mention link and closing with how to answer you, and " +
+    "conversation under your name, opening with your mention link and closing with how to answer you where it can reach you, and " +
     "only the two of you see it: a running agent reads it at its next step, and an idle one starts a turn on it; " +
     `an archived agent is refused: bring it back with ${AGENT_TOOL.UNARCHIVE_AGENT} first. An agent whose task is done or canceled is refused, since a tool never ` +
     `reopens a task: move the task with ${AGENT_TOOL.UPDATE_TASK} first. Hand it pictures by images: a picture ` +
@@ -242,10 +246,11 @@ function messageLine(
   senderMention: string,
   text: string,
   chatIds: readonly string[],
+  answerable: boolean,
 ): string {
   const head = `${AGENT_MESSAGE_LEAD} · ${senderMention}${relayedWords(chatIds)} to you:`;
 
-  return [head, text, agentMessageReplyLine(sender.id)].join("\n\n");
+  return [head, text, ...(answerable ? [agentMessageReplyLine(sender.id)] : [])].join("\n\n");
 }
 
 const steerAgentMessage = (
@@ -256,6 +261,7 @@ const steerAgentMessage = (
   text: string,
   attachments: readonly AgentAttachment[],
   cause: WorkCause,
+  answerable: boolean,
 ) =>
   Effect.gen(function* () {
     const userId = callerUserId(call.caller);
@@ -273,7 +279,7 @@ const steerAgentMessage = (
       handedAs(userId, target),
       target,
       {
-        text: messageLine(sender, mention, text, carriedChatIds(cause)),
+        text: messageLine(sender, mention, text, carriedChatIds(cause), answerable),
         clientKey: call.clientKey,
         attachments,
         sender: agentLineSender(sender),
@@ -395,6 +401,10 @@ export function runMessageAgent(
 
       if (Result.isFailure(cause)) return agentToolRejected(`Not sent: ${cause.failure}`);
 
+      const answerable = Option.isSome(
+        yield* workspaceMessageableAgent(target.userId, workspace.value, sender.id),
+      );
+
       const sent = yield* steerAgentMessage(
         call,
         sender,
@@ -403,6 +413,7 @@ export function runMessageAgent(
         text,
         attachments.success,
         cause.success,
+        answerable,
       );
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
@@ -418,6 +429,7 @@ export function runMessageAgent(
           status: AGENT_STATUS.RUNNING,
           ...onYourTaskOf(caller, target.taskId),
         },
+        ...(answerable ? undefined : { note: ONE_WAY_NOTE }),
       };
     }),
   );
