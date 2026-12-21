@@ -15,38 +15,21 @@ env:
       TAB: Tasks
 - assertVisible: "Pinned"
 - assertVisible: "Weekly digest email"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element:
-            text: "Add task"
-            below: "Ideas"
-          direction: DOWN
+- scrollUntilVisible:
+    element:
+      text: "Add task"
+      below: "Ideas"
+    direction: DOWN
 - assertVisible: "Experiments"
 - assertVisible: "Ideas"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible:
-          text: "Add task"
-          below: "Ideas"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - assertVisible: "New task in Ideas"
+- assertVisible:
+    text: "Add task"
+    below: "Ideas"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-list
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "Pinned"
-          direction: UP
+- scrollUntilVisible:
+    element: "Pinned"
+    direction: UP
 - runFlow:
     file: subflows/to-row.yaml
     env:
