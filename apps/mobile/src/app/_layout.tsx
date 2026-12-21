@@ -87,11 +87,9 @@ function CoveredBySheets({ children }: { readonly children: ReactNode }) {
 
 function AppFrame() {
   return (
-    <PlacesHeldProvider>
-      <ThreadPanelProvider>
-        <AppLayout />
-      </ThreadPanelProvider>
-    </PlacesHeldProvider>
+    <ThreadPanelProvider>
+      <AppLayout />
+    </ThreadPanelProvider>
   );
 }
 
@@ -102,7 +100,9 @@ function AppLayout() {
 
   return (
     <SectionIconAsking>
-      <AppSplitView placesStand={placesStand} />
+      <PlacesHeldProvider>
+        <AppSplitView placesStand={placesStand} />
+      </PlacesHeldProvider>
     </SectionIconAsking>
   );
 }
