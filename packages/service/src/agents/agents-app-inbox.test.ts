@@ -1928,7 +1928,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     },
     {
       outcome: "their Change turns their own experiment on",
-      key: EXPERIMENT_ANCHOR[EXPERIMENT.TIPS],
+      key: EXPERIMENT_ANCHOR[EXPERIMENT.SUGGESTED_REPLIES],
       to: true,
       taken: false,
     },

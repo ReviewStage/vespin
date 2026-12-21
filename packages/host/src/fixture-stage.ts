@@ -9,7 +9,7 @@ import {
   type TasksPageAnswer,
   type TasksPageParams,
 } from "@repo/features/tasks-view";
-import { APP_SETTING_DEFAULTS, EXPERIMENT } from "@repo/settings";
+import { APP_SETTING_DEFAULTS } from "@repo/settings";
 import { ACT_KIND } from "./acts.js";
 import { type AppStateSnapshot, RUN_PROFILE, type RunProfile } from "./app-state.js";
 import type { PortActKind } from "./contract/kinds.js";
@@ -194,7 +194,6 @@ function applyTips(state: AppStateSnapshot): AppStateSnapshot {
     settings: {
       ...settings,
       accountRead: true,
-      experiments: { ...settings.experiments, [EXPERIMENT.TIPS]: true },
     },
   };
 }
