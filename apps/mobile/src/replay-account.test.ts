@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { type ReplayClient, recordsReplay, replayFollower } from "./replay-account.js";
+import {
+  type ReplayClient,
+  recordsReplay,
+  replayFollower,
+  screenNameOf,
+} from "./replay-account.js";
 
 function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
   const identifiesSent: string[] = [];
-  const device = { loaded: false, ...stored, identifiesSent, everOptedIn: false };
+  const screensSent: string[] = [];
+  const device = { loaded: false, ...stored, identifiesSent, screensSent, everOptedIn: false };
 
   let load = () => {};
 
@@ -33,6 +39,9 @@ function lateLoadingClient(stored: { distinctId: string; optedOut: boolean }) {
       device.distinctId = distinctId;
       device.identifiesSent.push(distinctId);
     },
+    screen: async (name) => {
+      device.screensSent.push(name);
+    },
   };
 
   return { client, device, load };
@@ -49,7 +58,7 @@ describe("replayFollower", () => {
       optedOut: false,
     });
 
-    const follow = replayFollower(client, () => {});
+    const { follow } = replayFollower(client, () => {});
 
     const followed = follow("account-1");
     await letPendingWorkRun();
@@ -65,7 +74,7 @@ describe("replayFollower", () => {
       optedOut: false,
     });
 
-    const follow = replayFollower(client, () => {});
+    const { follow } = replayFollower(client, () => {});
 
     void follow(undefined);
     const signedIn = follow("account-2");
@@ -82,7 +91,7 @@ describe("replayFollower", () => {
 
   it("never opts in for a sign-in withdrawn before PostHog loaded", async () => {
     const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
-    const follow = replayFollower(client, () => {});
+    const { follow } = replayFollower(client, () => {});
 
     void follow("account-1");
     const withdrawn = follow(undefined);
@@ -103,8 +112,9 @@ describe("replayFollower", () => {
     const failure = new Error("opt-out failed");
     const reported: unknown[] = [];
 
-    const follow = replayFollower({ ...client, optOut: () => Promise.reject(failure) }, (cause) =>
-      reported.push(cause),
+    const { follow } = replayFollower(
+      { ...client, optOut: () => Promise.reject(failure) },
+      (cause) => reported.push(cause),
     );
 
     load();
@@ -113,6 +123,45 @@ describe("replayFollower", () => {
 
     expect(reported).toEqual([failure]);
     expect(device).toMatchObject({ distinctId: "account-2", optedOut: false });
+  });
+});
+
+describe("replay screens", () => {
+  it("names a screen only once the member is opted in, and stops at sign-out", async () => {
+    const { client, device, load } = lateLoadingClient({ distinctId: "anonymous", optedOut: true });
+    const { follow, showScreen } = replayFollower(client, () => {});
+
+    void showScreen("/sign-in");
+    void showScreen("/tasks");
+    load();
+    await follow("account-1");
+    await showScreen("/tasks/[id]");
+    await follow(undefined);
+    await showScreen("/settings");
+
+    expect(device.screensSent).toEqual(["/tasks", "/tasks/[id]"]);
+  });
+});
+
+describe("screenNameOf", () => {
+  it.each([
+    [["(app)", "(tabs)", "(agents,tasks,automations,search)", "tasks", "[id]"], "/tasks/[id]"],
+    [
+      [
+        "(app)",
+        "(tabs)",
+        "(agents,tasks,automations,search)",
+        "agents",
+        "[id]",
+        "thread",
+        "[root]",
+      ],
+      "/agents/[id]/thread/[root]",
+    ],
+    [["(app)", "settings", "account"], "/settings/account"],
+    [["(app)"], "/"],
+  ])("names %j by its route template, without groups", (segments, name) => {
+    expect(screenNameOf(segments)).toBe(name);
   });
 });
 
