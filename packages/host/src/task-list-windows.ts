@@ -91,6 +91,20 @@ export function parentOfTask(task: TaskSummary): string | undefined {
   return task.parentTaskId;
 }
 
+export function workspaceOfTask(task: TaskSummary): string {
+  return task.workspaceId;
+}
+
+function byCodeUnit(one: string, other: string): number {
+  if (one === other) return 0;
+
+  return one < other ? -1 : 1;
+}
+
+export function newestTaskFirst(one: TaskSummary, other: TaskSummary): number {
+  return other.createdAt - one.createdAt || byCodeUnit(other.id, one.id);
+}
+
 export function taskOfAgent(agent: ListedAgent): string | null {
   return agent.taskId;
 }
