@@ -7,14 +7,13 @@ import {
   type StorySpec,
   type TranscriptSpec,
 } from "@repo/demo/stories";
-import { LIVED_IN_ORG, LIVED_IN_REPOSITORY, LIVED_IN_SLUG } from "@repo/demo/workspace";
-import { AGENT_STATUS, CHECK_SUMMARY } from "@repo/features/agent-wire";
+import { LIVED_IN_REPOSITORY, LIVED_IN_SLUG } from "@repo/demo/workspace";
+import { AGENT_MACHINE, AGENT_STATUS, CHECK_SUMMARY } from "@repo/features/agent-wire";
 import { SETUP_CARD } from "@repo/features/inbox-wire";
-import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
+import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
-import { SANDBOX_SETUP_ASK_KEY } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   LIVED_IN_SCENARIO,
   LIVED_IN_SCENARIO_NAME,
@@ -495,128 +494,95 @@ const STANDING_BEATS: readonly Beat[] = [
   },
 ];
 
-const SETUP_REPOSITORY = LIVED_IN_REPOSITORY.VESPIN;
+export const SETUP_CARDS_ASK = "Watch Sentry every morning and fix regressions";
 
-export const SETUP_SCRIPT = [
-  "corepack enable",
-  "pnpm install --frozen-lockfile",
-  "sudo apt-get install -y postgresql-client",
-  "cp .env.example .env",
-  "docker compose up -d --wait postgres",
-  "pnpm db:migrate && pnpm db:seed",
-].join("\n");
+const NEW_MANAGER = LIVED_IN_MANAGERS.find(
+  (manager) => manager.key === LIVED_IN_MANAGER_KEY.BUG_FIXER,
+);
 
-export const SETUP_RUN_ACTION = { label: "Dev server", command: "pnpm dev" } as const;
+export const SETUP_MANAGER_SUBJECT = "6f3a9c2e-1b7d-4e5a-8c9f-2d4b6a8e0c1f";
 
-const SETUP_SKILL_SHA = "8c2e4a1f9b3d7e6a5c4b3a2f1e0d9c8b7a6f5e4d";
-
-export const SETUP_SKILL = {
-  name: "pr-review",
-  description: "Review a pull request against REVIEW.md and post findings as inline comments.",
-  owner: LIVED_IN_ORG,
-  repo: "agent-skills",
-  path: "skills/pr-review",
-  sha: SETUP_SKILL_SHA,
-} as const;
-
-const SETUP_SKILL_COMMAND = `npx skills add https://github.com/${SETUP_SKILL.owner}/${SETUP_SKILL.repo}/tree/${SETUP_SKILL.sha}/${SETUP_SKILL.path} --skill ${SETUP_SKILL.name}`;
-
-export const SETUP_ASK_TITLE = {
-  SCRIPT: "Save the setup script for ReviewStage/vespin?",
-  RUN_ACTION: "Add the Dev server run action?",
-  SKILL: "Install pr-review for everyone in the workspace?",
-} as const;
-
-const SETUP_CARD_BEATS: readonly BeatStep[] = [
+const SETUP_CARD_STEPS: readonly BeatStep[] = [
   { kind: BEAT_STEP.WORK, after: 0.6 * SECOND },
   {
     kind: BEAT_STEP.SAY,
-    after: 3.2 * SECOND,
+    after: 2.2 * SECOND,
     apart: true,
-    text: "I ran the repo's setup in a fresh cloud sandbox until `pnpm test` passed. Three changes are ready; each one saves when you approve it.\n\n**Setup script.** Runs once when an agent's sandbox starts: dependencies, the Postgres client, and a migrated, seeded database.",
+    text: "I'll set up a Manager for it. It reads Sentry at 8 AM, and when an issue is new since the last release, it starts an agent on the fix and brings you the PR. Sentry isn't connected yet:",
     ask: {
-      title: SETUP_ASK_TITLE.SCRIPT,
+      title: "Connect Sentry?",
       thread: [
         {
           ago: 0,
-          text: SETUP_ASK_TITLE.SCRIPT,
+          text: "Connect Sentry?",
           setup: {
-            card: SETUP_CARD.CONFIRM,
-            key: SANDBOX_SETUP_ASK_KEY.SCRIPT,
-            title: "Setup script",
-            proposal: {
-              tool: "edit_sandbox_setup",
-              input: { target: "setup", script: SETUP_SCRIPT },
-              output: { status: "accepted", repository: SETUP_REPOSITORY, replaced: "" },
-            },
+            card: SETUP_CARD.CONNECT,
+            key: INTEGRATION_PROVIDER.SENTRY,
+            title: "Sentry",
+            detail: "Read issues and releases for ReviewStage",
           },
         },
       ],
     },
   },
-  {
-    kind: BEAT_STEP.SAY,
-    after: 0.8 * SECOND,
-    apart: true,
-    text: "**Run action.** Starts the dev server from a task's Run menu, in the cloud or on your Mac.",
-    ask: {
-      title: SETUP_ASK_TITLE.RUN_ACTION,
-      thread: [
+  ...(NEW_MANAGER === undefined
+    ? []
+    : [
         {
-          ago: 0,
-          text: SETUP_ASK_TITLE.RUN_ACTION,
-          setup: {
-            card: SETUP_CARD.CONFIRM,
-            key: SANDBOX_SETUP_ASK_KEY.RUN_ACTION,
-            title: SETUP_RUN_ACTION.label,
-            proposal: {
-              tool: "edit_run_action",
-              input: { edit: { operation: "add", ...SETUP_RUN_ACTION } },
-              output: { status: "accepted", repository: SETUP_REPOSITORY },
-            },
+          kind: BEAT_STEP.SAY,
+          after: 0.6 * SECOND,
+          apart: true,
+          text: "And the Manager:",
+          ask: {
+            title: `Create the Manager ${NEW_MANAGER.title}?`,
+            thread: [
+              {
+                ago: 0,
+                text: `Create the Manager ${NEW_MANAGER.title}?`,
+                setup: {
+                  card: SETUP_CARD.CONFIRM,
+                  key: PROPOSAL_SETUP_KEY.MANAGER,
+                  title: `New Manager: ${NEW_MANAGER.title}`,
+                  change: { from: "", to: NEW_MANAGER.title },
+                  subject: SETUP_MANAGER_SUBJECT,
+                  detail:
+                    "Every morning at 8: new Sentry issues since the last release, fixed in a PR",
+                  proposal: {
+                    kind: SETUP_PROPOSAL_KIND.MANAGER,
+                    request: {
+                      name: NEW_MANAGER.title,
+                      repositories: [LIVED_IN_REPOSITORY.VESPIN],
+                      runsOn: { machine: AGENT_MACHINE.VERCEL },
+                      model: NEW_MANAGER.model,
+                      effort: NEW_MANAGER.effort,
+                      face: { ...NEW_MANAGER.face },
+                      instructions:
+                        "Every morning at 8, read Sentry for ReviewStage/vespin. For each issue that is new since the last release, start an agent on the fix and bring me the PR. Leave issues the release already fixed closed.",
+                    },
+                  },
+                },
+              },
+            ],
           },
-        },
-      ],
-    },
-  },
-  {
-    kind: BEAT_STEP.SAY,
-    after: 0.8 * SECOND,
-    apart: true,
-    text: "**Skill.** Reviews a pull request against `REVIEW.md`, so every agent checks its own PR the same way before asking you.",
-    ask: {
-      title: SETUP_ASK_TITLE.SKILL,
-      thread: [
-        {
-          ago: 0,
-          text: SETUP_ASK_TITLE.SKILL,
-          setup: {
-            card: SETUP_CARD.CONFIRM,
-            key: SKILL_SETUP_KEY.INSTALL_WORKSPACE,
-            title: SETUP_SKILL.name,
-            detail: `For everyone in the workspace: ${SETUP_SKILL.name}`,
-            change: { from: "", to: SETUP_SKILL_COMMAND },
-          },
-        },
-      ],
-    },
-  },
+        } satisfies BeatStep,
+      ]),
 ];
-
-export const SETUP_CARDS_ASK =
-  "Set up ReviewStage/vespin for cloud agents, so a new agent can run the tests and the dev server without asking me.";
 
 const SETUP_CARDS_BEATS: readonly Beat[] = [
   {
-    name: "Chief of Staff proposes the setup script, a run action, and a skill as cards to approve",
+    name: "Chief of Staff proposes connecting Sentry and a new Manager to fix regressions",
     when: {
       kind: BEAT_TRIGGER.CHAT,
       agent: SCRIPTED_AGENT.CHIEF_OF_STAFF,
-      gist: ["set up", "setup", "cloud agents", "cloud environment", "sandbox"],
+      gist: ["watch sentry", "sentry every morning", "fix regressions", "sentry"],
     },
-    plays: SETUP_CARD_BEATS,
+    plays: SETUP_CARD_STEPS,
   },
 ];
+
+const STANDING_BEATS_WITHOUT_BUG_FIXER = STANDING_BEATS.filter(
+  (beat) => !beat.name.startsWith("Bug Fixer"),
+);
 
 export interface LivedInScenario {
   readonly purpose: string;
@@ -624,7 +590,7 @@ export interface LivedInScenario {
   readonly storyClock: StoryClock;
   readonly beats: readonly Beat[];
   readonly opening?: string;
-  readonly setupFresh?: true;
+  readonly withheld?: (typeof LIVED_IN_MANAGER_KEY)[keyof typeof LIVED_IN_MANAGER_KEY];
 }
 
 export const LIVED_IN_SCENARIOS: Readonly<Record<LivedInScenarioName, LivedInScenario>> = {
@@ -644,20 +610,20 @@ export const LIVED_IN_SCENARIOS: Readonly<Record<LivedInScenarioName, LivedInSce
   },
   [LIVED_IN_SCENARIO.SETUP_CARDS]: {
     purpose:
-      "Setup cards: the Chief of Staff has proposed a setup script, a run action, and a skill, each ready to approve, and Settings shows what was approved.",
+      "Setup cards: the Chief of Staff has proposed connecting Sentry and creating Bug Fixer, which joins the sidebar once created.",
     variant: 0,
     storyClock: STORY_CLOCK.REAL,
-    beats: [...SETUP_CARDS_BEATS, ...STANDING_BEATS],
+    beats: [...SETUP_CARDS_BEATS, ...STANDING_BEATS_WITHOUT_BUG_FIXER],
     opening: SETUP_CARDS_ASK,
-    setupFresh: true,
+    withheld: LIVED_IN_MANAGER_KEY.BUG_FIXER,
   },
   [LIVED_IN_SCENARIO.SETUP_CARDS_LIVE]: {
     purpose:
-      "Setup cards, typed live: ask the Chief of Staff to set the repo up for cloud agents and it answers with the three cards.",
+      "Setup cards, typed live: ask the Chief of Staff to watch Sentry every morning and it answers with the two cards.",
     variant: 0,
     storyClock: STORY_CLOCK.REAL,
-    beats: [...SETUP_CARDS_BEATS, ...STANDING_BEATS],
-    setupFresh: true,
+    beats: [...SETUP_CARDS_BEATS, ...STANDING_BEATS_WITHOUT_BUG_FIXER],
+    withheld: LIVED_IN_MANAGER_KEY.BUG_FIXER,
   },
 };
 

@@ -176,7 +176,18 @@ function livedInCast(variant: number): LivedInCast {
   };
 }
 
-const CAST = livedInCast(LIVED_IN_VARIANT ?? LIVED_IN_PLAYING.variant);
+const WITHHELD = LIVED_IN_MANAGERS.find((manager) => manager.key === LIVED_IN_PLAYING.withheld);
+
+function withheldFrom(cast: LivedInCast): LivedInCast {
+  if (WITHHELD === undefined) return cast;
+
+  return {
+    managers: cast.managers.filter((manager) => manager !== WITHHELD),
+    stories: cast.stories.filter(({ manager }) => manager !== WITHHELD),
+  };
+}
+
+const CAST = withheldFrom(livedInCast(LIVED_IN_VARIANT ?? LIVED_IN_PLAYING.variant));
 
 function inboxMessage(id: string, line: InboxSpec["thread"][number]): InboxMessage {
   if (line.from !== undefined) {
@@ -469,6 +480,19 @@ function listedManager(spec: ManagerSpec): ListedAgent {
   };
 }
 
+export function livedInCreatedManager(at: number): ListedAgent | undefined {
+  if (WITHHELD === undefined) return undefined;
+
+  return {
+    ...listedManager(WITHHELD),
+    createdAt: at,
+    runStartedAt: at,
+    saidAt: at,
+    readThrough: at,
+    settledAt: at,
+  };
+}
+
 const CHIEF_SAID = landedAgo(18 * MINUTE);
 
 const CHIEF_OF_STAFF_CREATED = landedAgo(27 * DAY);
@@ -636,8 +660,15 @@ function answerOf(exchange: ChiefExchange): string {
   return exchange.key === LIVED_IN_CHIEF_ROLLUP ? rollupAnswer() : exchange.answer;
 }
 
+function namesWithheld(thread: (typeof LIVED_IN_CHIEF_THREADS)[number]): boolean {
+  return (
+    WITHHELD !== undefined &&
+    [thread, ...thread.replies].some((line) => line.text.includes(WITHHELD.title))
+  );
+}
+
 function chiefLines(): readonly LivedInChatLine[] {
-  return LIVED_IN_CHIEF_THREADS.map((thread) => ({
+  return LIVED_IN_CHIEF_THREADS.filter((thread) => !namesWithheld(thread)).map((thread) => ({
     ago: thread.ago,
     text: thread.text,
     from: thread.from,
@@ -668,6 +699,14 @@ const CHAT_SOURCES: ReadonlyMap<string, ChatSource> = new Map<string, ChatSource
         { rowKey: manager.key, n: manager.n, name: manager.title, lines: manager.chat },
       ] as const,
   ),
+  ...(WITHHELD === undefined
+    ? []
+    : [
+        [
+          livedInManagerId(WITHHELD),
+          { rowKey: WITHHELD.key, n: WITHHELD.n, name: WITHHELD.title, lines: [] },
+        ] as const,
+      ]),
 ]);
 
 export function livedInManagerChats(

@@ -29,7 +29,6 @@ import {
 } from "./setup-proposal-wire.js";
 import { skillInstallOf } from "./skill-install.js";
 import { SETUP_RESULT, type SetupResult } from "./tool-call-model.js";
-import { SANDBOX_SETUP_ASK_KEY } from "./workspace-sandbox-setup-wire.js";
 import { WORKSPACE_SETUP_KEY } from "./workspace-setup-wire.js";
 
 export type InboxSetupReadAsk = Extract<InboxReadAsk, { type: typeof INBOX_ASK.SETUP }>;
@@ -59,7 +58,6 @@ export const SETUP_ACT = {
   INVITE: "invite",
   CANCEL: "cancel",
   CREATE: "create",
-  APPROVE: "approve",
 } as const;
 
 export type SetupAct = (typeof SETUP_ACT)[keyof typeof SETUP_ACT];
@@ -77,7 +75,6 @@ export const SETUP_ACT_WORDS = {
   [SETUP_ACT.INVITE]: "Invite",
   [SETUP_ACT.CANCEL]: "Cancel",
   [SETUP_ACT.CREATE]: "Create",
-  [SETUP_ACT.APPROVE]: "Approve",
 } as const satisfies Record<SetupAct, string>;
 
 export const SETUP_CARD_WORDS = {
@@ -109,8 +106,7 @@ type VerbAct =
   | typeof SETUP_ACT.DISCONNECT
   | typeof SETUP_ACT.INVITE
   | typeof SETUP_ACT.CANCEL
-  | typeof SETUP_ACT.CREATE
-  | typeof SETUP_ACT.APPROVE;
+  | typeof SETUP_ACT.CREATE;
 
 const VERB_DONE = {
   [SETUP_ACT.INSTALL]: "Installed",
@@ -120,7 +116,6 @@ const VERB_DONE = {
   [SETUP_ACT.INVITE]: "Invited",
   [SETUP_ACT.CANCEL]: "Canceled",
   [SETUP_ACT.CREATE]: "Created",
-  [SETUP_ACT.APPROVE]: "Approved",
 } as const satisfies Record<VerbAct, string>;
 
 const SKILLS_WORD = "skills";
@@ -160,8 +155,6 @@ const CONFIRM_KEY_VERB: ReadonlyMap<string, VerbAct> = new Map([
   [WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE, SETUP_ACT.REVOKE],
   [PROPOSAL_SETUP_KEY.AUTOMATION, SETUP_ACT.CREATE],
   [PROPOSAL_SETUP_KEY.MANAGER, SETUP_ACT.CREATE],
-  [SANDBOX_SETUP_ASK_KEY.SCRIPT, SETUP_ACT.APPROVE],
-  [SANDBOX_SETUP_ASK_KEY.RUN_ACTION, SETUP_ACT.APPROVE],
 ]);
 
 export const SETUP_NAMED = {
@@ -324,10 +317,7 @@ function openCard(facts: SetupCardFacts, words: SetupCardWords): SetupCardView {
 
   if (verb !== undefined) {
     return cardOf(facts, SETUP_STANDING.OPEN, {
-      title:
-        verb === SETUP_ACT.CREATE || verb === SETUP_ACT.APPROVE
-          ? facts.title
-          : `${SETUP_ACT_WORDS[verb]} ${facts.title}`,
+      title: verb === SETUP_ACT.CREATE ? facts.title : `${SETUP_ACT_WORDS[verb]} ${facts.title}`,
       detail: facts.detail,
       act: verb,
       quiet: false,

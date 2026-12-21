@@ -51,8 +51,8 @@ a11y snapshot, and `run.webm` under `artifacts/see/lived-in-tip-clips/`.
 | --- | --- |
 | `launch-reorder` (default) | The launch video: the Chief of Staff hands workspace reordering to Product, whose two agents bring #15241 and #15242 back together for approval, plus the standing Inbox answers. |
 | `tip-clips` | The sidebar tip clips (`pnpm tips:clips` uses it): only the standing Inbox answers and Chief of Staff replies, on a clock that never jumps. |
-| `setup-cards` | The Chief of Staff's chat opens on three cards to approve for ReviewStage/vespin: a setup script, a Dev server run action, and the pr-review skill. Approved ones show in Settings › Cloud environment and Settings › Skills. |
-| `setup-cards-live` | The same cards, played when you ask the Chief of Staff to set the repo up for cloud agents. |
+| `setup-cards` | The Chief of Staff's chat opens on two setup cards: Connect Sentry, and Create the Manager Bug Fixer. Bug Fixer is not in the sidebar until Create is pressed. |
+| `setup-cards-live` | The same two cards, played when you tell the Chief of Staff to watch Sentry every morning. |
 
 ## Add a scenario
 

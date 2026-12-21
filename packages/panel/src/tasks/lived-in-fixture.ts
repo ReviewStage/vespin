@@ -6,6 +6,7 @@ import {
   LIVED_IN_WORKSPACES,
 } from "@repo/demo/workspace";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_MESSAGE_AUTHOR,
@@ -23,17 +24,12 @@ import {
   repliedNow,
   takenBackNow,
 } from "@repo/features/inbox-writes";
-import {
-  INSTALLED_SKILL_SCOPE,
-  INSTALLED_SKILL_SOURCE,
-  SKILL_SETUP_KEY,
-} from "@repo/features/installed-skill-wire";
-import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
+import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
-import { SANDBOX_SETUP_ASK_KEY } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppManagerChatThread,
@@ -59,12 +55,7 @@ import {
   playedTranscripts,
   playInboxAnswer,
 } from "./lived-in-player.js";
-import {
-  LIVED_IN_PLAYING,
-  SETUP_RUN_ACTION,
-  SETUP_SCRIPT,
-  SETUP_SKILL,
-} from "./lived-in-script.js";
+import { LIVED_IN_PLAYING, SCRIPTED_AGENT } from "./lived-in-script.js";
 import {
   LIVED_IN_AGENTS,
   LIVED_IN_ME_REF,
@@ -75,6 +66,8 @@ import {
   LIVED_IN_TRANSCRIPTS,
   livedInAgentInboxes,
   livedInAutomations,
+  livedInChatAgentId,
+  livedInCreatedManager,
   livedInDocument,
   livedInInbox,
   livedInItem,
@@ -88,11 +81,14 @@ export function isLivedIn(profile: string): boolean {
 
 let opened: string | undefined;
 
+let createdManagerAt: number | undefined;
+
 const LAID_LISTS = new WeakMap<
   ListedTasksView,
   {
     readonly opened: string | undefined;
     readonly played: number;
+    readonly created: number | undefined;
     readonly laid: ListedTasksView;
   }
 >();
@@ -103,7 +99,15 @@ export function livedInTasksView(profile: string, list: ListedTasksView): Listed
 
   const played = playedRevision();
 
-  if (kept !== undefined && kept.opened === opened && kept.played === played) return kept.laid;
+  if (
+    kept !== undefined &&
+    kept.opened === opened &&
+    kept.played === played &&
+    kept.created === createdManagerAt
+  ) {
+    return kept.laid;
+  }
+
   const { activeTaskId: _open, ...rest } = list;
 
   const laid: ListedTasksView = {
@@ -112,7 +116,7 @@ export function livedInTasksView(profile: string, list: ListedTasksView): Listed
     listed: true,
     listStatus: TASKS_READ.READY,
     listAnswered: true,
-    taskAgents: playedAgents(LIVED_IN_AGENTS),
+    taskAgents: createdAgents(playedAgents(LIVED_IN_AGENTS)),
     taskAgentPins: LIVED_IN_PINS,
     taskSections: LIVED_IN_SECTIONS,
     workspaces: LIVED_IN_WORKSPACES,
@@ -121,9 +125,16 @@ export function livedInTasksView(profile: string, list: ListedTasksView): Listed
     ...(opened === undefined ? undefined : { activeTaskId: opened }),
   };
 
-  LAID_LISTS.set(list, { opened, played, laid });
+  LAID_LISTS.set(list, { opened, played, created: createdManagerAt, laid });
 
   return laid;
+}
+
+function createdAgents(agents: readonly ListedAgent[]): readonly ListedAgent[] {
+  const created =
+    createdManagerAt === undefined ? undefined : livedInCreatedManager(createdManagerAt);
+
+  return created === undefined ? agents : [...agents, created];
 }
 
 const OWNED_MACHINE = /^[^']+'s /u;
@@ -216,109 +227,72 @@ const REPOSITORIES = {
 
 const SETTLED = new Map<string, InboxItem>();
 
-const APPROVED_SETUP = new Map<string, number>();
+const CHIEF_ID = livedInChatAgentId(SCRIPTED_AGENT.CHIEF_OF_STAFF) ?? "";
 
-const SETUP_SKILL_ID = "5d2b7c1e-4a3f-4e8b-9c6d-0000000000a1";
+let sentryConnected = false;
 
-const SETUP_RUN_ACTION_ID = "5b7c1e1a-3f0d-4c55-9a52-0d7f2b9e6aa1";
-
-function sameRepository(one: string, other: string): boolean {
-  return one.toLowerCase() === other.toLowerCase();
-}
-
-function approvedSandboxSetup(
-  held: AppStateSnapshot[typeof LIVE_READ.WORKSPACE_SANDBOX_SETUP],
-): AppStateSnapshot[typeof LIVE_READ.WORKSPACE_SANDBOX_SETUP] {
-  const rows = held[LIVED_IN_WORKSPACE_ID]?.rows;
-
-  if (rows === undefined) return held;
-  const repository = LIVED_IN_REPOSITORY.VESPIN;
-  const scriptAt = APPROVED_SETUP.get(SANDBOX_SETUP_ASK_KEY.SCRIPT);
-  const actionAt = APPROVED_SETUP.get(SANDBOX_SETUP_ASK_KEY.RUN_ACTION);
-  const others = rows.setups.filter((each) => !sameRepository(each.repository, repository));
-
-  const otherActions = (rows.runActions ?? []).filter(
-    (each) => !sameRepository(each.repository, repository),
-  );
-
-  return {
-    ...held,
-    [LIVED_IN_WORKSPACE_ID]: {
-      rows: {
-        ...rows,
-        setups:
-          scriptAt === undefined
-            ? others
-            : [{ repository, script: SETUP_SCRIPT, updatedAt: scriptAt }, ...others],
-        runActions:
-          actionAt === undefined
-            ? otherActions
-            : [
-                {
-                  repository,
-                  actions: [{ id: SETUP_RUN_ACTION_ID, ...SETUP_RUN_ACTION }],
-                  updatedAt: actionAt,
-                },
-                ...otherActions,
-              ],
-      },
-    },
-  };
-}
-
-function approvedSkills(
-  held: AppStateSnapshot[typeof LIVE_READ.INSTALLED_SKILLS],
-): AppStateSnapshot[typeof LIVE_READ.INSTALLED_SKILLS] {
-  const rows = held[LIVED_IN_WORKSPACE_ID]?.rows;
-
-  if (rows === undefined) return held;
-  const others = rows.filter((skill) => skill.name !== SETUP_SKILL.name);
-  const installedAt = APPROVED_SETUP.get(SKILL_SETUP_KEY.INSTALL_WORKSPACE);
-
-  return {
-    ...held,
-    [LIVED_IN_WORKSPACE_ID]: {
-      rows:
-        installedAt === undefined
-          ? others
-          : [
-              {
-                id: SETUP_SKILL_ID,
-                scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
-                name: SETUP_SKILL.name,
-                description: SETUP_SKILL.description,
-                userInvocable: true,
-                source: {
-                  type: INSTALLED_SKILL_SOURCE.GITHUB,
-                  owner: SETUP_SKILL.owner,
-                  repo: SETUP_SKILL.repo,
-                  path: SETUP_SKILL.path,
-                  ref: "main",
-                  sha: SETUP_SKILL.sha,
-                },
-                enabled: true,
-                workspaceId: LIVED_IN_WORKSPACE_ID,
-                installedBy: LIVED_IN_ME.name,
-                manageable: true,
-                createdAt: installedAt,
-                updatedAt: installedAt,
-              },
-              ...others,
-            ],
-    },
-  };
-}
-
-function keepSetupApproval(
+function keepManagerCreated(
   held: InboxItem,
   answers: { readonly ask: string; readonly reply: string } | undefined,
 ): void {
-  if (answers?.reply !== INBOX_REPLY.APPROVED) return;
+  if (answers?.reply !== INBOX_REPLY.APPROVED && answers?.reply !== INBOX_REPLY.DONE) return;
   const asked = held.thread?.find((message) => message.id === answers.ask)?.ask;
 
   if (asked?.type !== INBOX_ASK.SETUP || !("key" in asked)) return;
 
-  if (!APPROVED_SETUP.has(asked.key)) APPROVED_SETUP.set(asked.key, Date.now());
+  if (asked.key === PROPOSAL_SETUP_KEY.MANAGER) createdManagerAt ??= Date.now();
+}
+
+function sentryAsk(): { readonly item: InboxItem; readonly askId: string } | undefined {
+  for (const item of playedAgentInboxes({})[CHIEF_ID] ?? []) {
+    const held = heldItem(item.id) ?? item;
+
+    const asked = held.thread?.find(
+      (message) =>
+        message.ask?.type === INBOX_ASK.SETUP &&
+        "key" in message.ask &&
+        message.ask.key === INTEGRATION_PROVIDER.SENTRY,
+    );
+
+    if (asked !== undefined) return { item: held, askId: asked.id };
+  }
+
+  return undefined;
+}
+
+function withSentry(
+  held: AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS],
+): AppStateSnapshot[typeof LIVE_READ.INTEGRATIONS] {
+  if (LIVED_IN_PLAYING.withheld === undefined) return held;
+  const status = sentryConnected ? INTEGRATION_STATUS.CONNECTED : INTEGRATION_STATUS.DISCONNECTED;
+
+  return Object.fromEntries(
+    Object.entries(held).map(([userId, read]) => {
+      const rows = read?.rows;
+
+      if (rows === undefined) return [userId, read];
+
+      return [
+        userId,
+        {
+          ...read,
+          rows: {
+            ...rows,
+            integrations: { ...rows.integrations, [INTEGRATION_PROVIDER.SENTRY]: status },
+            ...(rows.accounts === undefined
+              ? undefined
+              : {
+                  accounts: rows.accounts.map((account) =>
+                    account.provider === INTEGRATION_PROVIDER.SENTRY
+                      ? { ...account, status }
+                      : account,
+                  ),
+                }),
+          },
+        },
+      ];
+    }),
+  );
 }
 
 let revision = 0;
@@ -493,7 +467,7 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
       ...state[LIVE_READ.COMPOSER_DRAFTS],
       [LIVED_IN_ME.userId]: { rows: [] },
     },
-    [LIVE_READ.INTEGRATIONS]: healthyIntegrations(state[LIVE_READ.INTEGRATIONS]),
+    [LIVE_READ.INTEGRATIONS]: withSentry(healthyIntegrations(state[LIVE_READ.INTEGRATIONS])),
     [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
       ...state[LIVE_READ.WORKSPACE_INTEGRATIONS],
       [LIVED_IN_WORKSPACE_ID]: {
@@ -517,14 +491,6 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
       ...state[LIVE_READ.REPOSITORY_LISTS],
       [LIVED_IN_WORKSPACE_ID]: { rows: REPOSITORIES },
     },
-    ...(LIVED_IN_PLAYING.setupFresh === true
-      ? {
-          [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: approvedSandboxSetup(
-            state[LIVE_READ.WORKSPACE_SANDBOX_SETUP],
-          ),
-          [LIVE_READ.INSTALLED_SKILLS]: approvedSkills(state[LIVE_READ.INSTALLED_SKILLS]),
-        }
-      : undefined),
   };
 
   LAID_STATES.set(state, { revision, played, laid });
@@ -563,6 +529,37 @@ export function livedInActAnswer(
   }
 
   if (kind === ACT_KIND.TASKS_MARK_READ) return { answer: true };
+
+  if (kind === ACT_KIND.INTEGRATIONS_CONNECT && LIVED_IN_PLAYING.withheld !== undefined) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is a connect's.
+    const { provider } = payload as PortActPayload<typeof ACT_KIND.INTEGRATIONS_CONNECT>;
+
+    if (provider !== INTEGRATION_PROVIDER.SENTRY) return undefined;
+    sentryConnected = true;
+    const asked = sentryAsk();
+
+    if (asked !== undefined) {
+      const now = Date.now();
+
+      settle(
+        answeredNow(
+          asked.item,
+          {
+            key: `lived-in-sentry-${now}`,
+            text: "Connected Sentry",
+            answers: { ask: asked.askId, reply: INBOX_REPLY.DONE, choices: [] },
+          },
+          LIVED_IN_ME_REF,
+          now,
+        ),
+      );
+    }
+
+    revision += 1;
+    fixtureMoved();
+
+    return { answer: { opened: true, connection: INTEGRATION_PROVIDER.SENTRY } };
+  }
 
   if (kind === ACT_KIND.AGENTS_PICTURE) {
     // SAFETY: the act port pairs each kind with its own payload, and the kind is a picture read's.
@@ -639,7 +636,7 @@ export function livedInActAnswer(
 
     if (answers !== undefined && !asksOpen(held, answers.ask)) return { answer: { item: held } };
     const now = Date.now();
-    keepSetupApproval(held, answers);
+    keepManagerCreated(held, answers);
 
     const item = settle(
       answers === undefined

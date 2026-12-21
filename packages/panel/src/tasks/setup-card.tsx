@@ -37,7 +37,6 @@ import {
 } from "@repo/features/setup-card-model";
 import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
-import { SANDBOX_SETUP_ASK_KEY } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import {
   APP_SETTING_SCHEMA,
@@ -56,22 +55,16 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  GLYPH_INK,
-  GlyphSlot,
   INLINE_REF_LOOK,
   INLINE_REF_NAME,
   InlineRef,
   MacDownloadLink,
   ProviderMark,
   SetupCard,
-  TEXT_ELEMENT,
-  TEXT_VARIANT,
-  Text,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace as ManagerFaceMark } from "@repo/ui/manager-face";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
-import { isRecord, isWireString, type WireValue } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
@@ -94,7 +87,6 @@ import {
 import type { InboxNote } from "./inbox-model.js";
 import { linkChip } from "./mention-chip.js";
 import { useOpenSkillFile } from "./open-skill-file.js";
-import { SetupProposalCard } from "./setup-call-card.js";
 import {
   type InstalledSkillChip,
   installedSkillChips,
@@ -438,76 +430,6 @@ function SetupCardDrawn({
   );
 }
 
-const SANDBOX_ASK_KEYS: ReadonlySet<string> = new Set(Object.values(SANDBOX_SETUP_ASK_KEY));
-
-const PROPOSAL_LEAD_WORDS = {
-  [SETUP_STANDING.APPLIED]: "Approved",
-  [SETUP_STANDING.DECLINED]: "Not now",
-  [SETUP_STANDING.CLOSED]: "Closed",
-} as const;
-
-interface ProposedCall {
-  readonly tool: string;
-  readonly input: WireValue | undefined;
-  readonly output: WireValue | undefined;
-}
-
-function proposedCallOf(ask: {
-  readonly key: string;
-  readonly proposal?: WireValue | undefined;
-}): ProposedCall | undefined {
-  const { proposal } = ask;
-
-  if (!SANDBOX_ASK_KEYS.has(ask.key) || !isRecord(proposal)) return undefined;
-  const { tool } = proposal;
-
-  if (!isWireString(tool)) return undefined;
-
-  return { tool, input: proposal.input, output: proposal.output };
-}
-
-function ProposalLead({ card, doors }: { card: SetupCardView; doors: SetupDoors }): ReactNode {
-  if (card.standing === SETUP_STANDING.OPEN) {
-    return doors.onAct === undefined ? (
-      <span />
-    ) : (
-      <Button
-        size={BUTTON_SIZE.COMPACT}
-        variant={BUTTON_VARIANT.OUTLINE}
-        {...(doors.busy
-          ? { busy: true, busyLabel: SETUP_ACT_WORDS[SETUP_ACT.APPROVE] }
-          : undefined)}
-        disabled={doors.busy}
-        onClick={doors.onAct}
-      >
-        {SETUP_ACT_WORDS[SETUP_ACT.APPROVE]}
-      </Button>
-    );
-  }
-
-  const words =
-    card.standing === SETUP_STANDING.APPLIED ||
-    card.standing === SETUP_STANDING.DECLINED ||
-    card.standing === SETUP_STANDING.CLOSED
-      ? PROPOSAL_LEAD_WORDS[card.standing]
-      : undefined;
-
-  if (words === undefined) return <span />;
-
-  return (
-    <span className="inline-flex items-center gap-icon-gap" data-setup-card={card.standing}>
-      {card.standing === SETUP_STANDING.APPLIED ? (
-        <GlyphSlot ink={GLYPH_INK.COMPLETE}>
-          <GLYPH.DONE />
-        </GlyphSlot>
-      ) : null}
-      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION}>
-        {words}
-      </Text>
-    </span>
-  );
-}
-
 type SetupConnect = {
   readonly connect: (() => void) | undefined;
   readonly busy: boolean;
@@ -624,7 +546,6 @@ export function SetupAskCard({
       case SETUP_ACT.INVITE:
       case SETUP_ACT.CANCEL:
       case SETUP_ACT.CREATE:
-      case SETUP_ACT.APPROVE:
         return answers ? () => answer(INBOX_REPLY.APPROVED) : undefined;
       case SETUP_ACT.OPEN_SETTINGS:
         return openSettings;
@@ -646,27 +567,6 @@ export function SetupAskCard({
     return () => editProposal(subject, proposal);
   };
 
-  const doors: SetupDoors = {
-    onAct: actOf(),
-    onEdit: editOf(),
-    onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,
-    busy: connecting.busy || press?.kind === SETUP_PRESS.PENDING,
-  };
-
-  const proposed = found === undefined ? undefined : proposedCallOf(found.ask);
-
-  if (proposed !== undefined) {
-    return (
-      <SetupProposalCard
-        tool={proposed.tool}
-        input={proposed.input}
-        output={proposed.output}
-        asked={card.standing !== SETUP_STANDING.APPLIED}
-        lead={<ProposalLead card={card} doors={doors} />}
-      />
-    );
-  }
-
   return (
     <SetupCardDrawn
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
@@ -680,7 +580,12 @@ export function SetupAskCard({
               press?.kind === SETUP_PRESS.FAILED ? card.detail : undefined,
             )
       }
-      doors={doors}
+      doors={{
+        onAct: actOf(),
+        onEdit: editOf(),
+        onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,
+        busy: connecting.busy || press?.kind === SETUP_PRESS.PENDING,
+      }}
     />
   );
 }
