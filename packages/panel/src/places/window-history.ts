@@ -967,8 +967,6 @@ export function useWindowHistory(input: {
     place: untitled,
     routed: routed?.place,
     reachable,
-    standing: () => standingStep(record)?.place,
-    subscribe: subscribeSteps,
   });
 
   const { backTo, upTo, stepBack, stepAway, visit, recent, standingPlace, visitStep, ...history } =

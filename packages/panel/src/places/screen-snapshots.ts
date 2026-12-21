@@ -3,7 +3,6 @@ import { Store, useSelector } from "@tanstack/react-store";
 import { useEffect, useLayoutEffect } from "react";
 import { overlayHoldsKeyboard } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
-import { useSteadyDoor } from "../steady-door.js";
 import { ROUTED_PLACE, type RoutedPlace } from "./routed-places.js";
 import { type Place, sameScreen } from "./window-steps.js";
 
@@ -18,6 +17,10 @@ const NEVER_CAPTURED: ReadonlySet<RoutedPlace | undefined> = new Set([
   ROUTED_PLACE.SETTINGS,
   ROUTED_PLACE.ADMIN,
 ]);
+
+const MAIN_PANE = "main.desktop-main";
+
+const OPEN_POPUP = "[data-base-ui-portal] :is([data-open], [data-ending-style])";
 
 const NONE: readonly ScreenSnapshot[] = [];
 
@@ -41,12 +44,16 @@ function keep(place: Place, picture: string): void {
   );
 }
 
-export function snapScreen(): void {
+function coveredByPopup(): boolean {
+  return overlayHoldsKeyboard() || document.querySelector(OPEN_POPUP) !== null;
+}
+
+function snapScreen(): void {
   const place = drawn;
   const { captureScreen } = appPlatform();
 
-  if (place === undefined || captureScreen === undefined || overlayHoldsKeyboard()) return;
-  const pane = document.querySelector("main.desktop-main")?.getBoundingClientRect();
+  if (place === undefined || captureScreen === undefined || coveredByPopup()) return;
+  const pane = document.querySelector(MAIN_PANE)?.getBoundingClientRect();
 
   if (pane === undefined || pane.width === 0 || pane.height === 0) return;
   const asked = generation;
@@ -70,6 +77,19 @@ export function snapScreen(): void {
     .finally(() => changes.disconnect());
 }
 
+function snapOnChord(event: KeyboardEvent): void {
+  if (!event.repeat && (event.metaKey || event.ctrlKey)) snapScreen();
+}
+
+function snapOnLeavingPane(event: PointerEvent): void {
+  const { target, relatedTarget } = event;
+  const pane = document.querySelector(MAIN_PANE);
+
+  if (pane === null || !(target instanceof Node) || !pane.contains(target)) return;
+
+  if (!(relatedTarget instanceof Node) || !pane.contains(relatedTarget)) snapScreen();
+}
+
 export function useScreenSnapshot(place: Place): string | undefined {
   return useSelector(
     snapshots,
@@ -81,16 +101,11 @@ export function useScreenSnapshots({
   place,
   routed,
   reachable,
-  standing,
-  subscribe,
 }: {
   place: Place | undefined;
   routed: RoutedPlace | undefined;
   reachable: (place: Place) => boolean;
-  standing: () => Place | undefined;
-  subscribe: (listener: () => void) => () => void;
 }): void {
-  const standingNow = useSteadyDoor(standing);
   const shown = NEVER_CAPTURED.has(routed) ? undefined : place;
 
   useLayoutEffect(() => {
@@ -108,15 +123,17 @@ export function useScreenSnapshots({
     };
   }, [shown]);
 
-  useEffect(
-    () =>
-      subscribe(() => {
-        const next = standingNow();
+  useEffect(() => {
+    window.addEventListener("pointerdown", snapScreen, true);
+    window.addEventListener("keydown", snapOnChord, true);
+    window.addEventListener("pointerout", snapOnLeavingPane, true);
 
-        if (drawn !== undefined && next !== undefined && !sameScreen(drawn, next)) snapScreen();
-      }),
-    [subscribe, standingNow],
-  );
+    return () => {
+      window.removeEventListener("pointerdown", snapScreen, true);
+      window.removeEventListener("keydown", snapOnChord, true);
+      window.removeEventListener("pointerout", snapOnLeavingPane, true);
+    };
+  }, []);
 
   useEffect(() => {
     snapshots.setState((held) => {

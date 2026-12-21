@@ -35,7 +35,7 @@ import { automationsQuery, useHeld } from "../live-reads.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { MemberDirectory } from "../member-directory.js";
 import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
-import { snapScreen, useScreenSnapshot } from "../places/screen-snapshots.js";
+import { useScreenSnapshot } from "../places/screen-snapshots.js";
 import type { TaskStep } from "../places/task-step.js";
 import type { RecentStep, RecentSteps } from "../places/window-history.js";
 import type { StepTitle } from "../places/window-steps.js";
@@ -379,7 +379,6 @@ export function TabSwitcher({
     if (!next.held) return;
 
     if (!before.held) {
-      snapScreen();
       holdWait.start(
         Effect.andThen(
           Effect.sleep(HOLD_SHOWS),

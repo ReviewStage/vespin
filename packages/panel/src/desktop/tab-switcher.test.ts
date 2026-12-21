@@ -141,15 +141,22 @@ test("⌃Tab shows each screen's picture as it was left, never Settings, and non
 
   handState({}, { tasks: LISTED });
   const visit = await drawAppWindow({ captureScreen });
+
+  const press = async (address: string) => {
+    act(() => {
+      window.dispatchEvent(new Event("pointerdown"));
+    });
+    await settleWindow();
+    await visit(address);
+  };
+
   await visit(`/${ACME.slug}/task/${TASKS[0].id}`);
-  await visit(`/${ACME.slug}/task/${TASKS[1].id}`);
-  await visit(`/${ACME.slug}/settings`);
-  const beforeSettings = taken;
+  await press(`/${ACME.slug}/task/${TASKS[1].id}`);
+  await press(`/${ACME.slug}/settings`);
   await hold();
 
-  expect(taken).toBe(beforeSettings);
-  expect(pictures()[0]).toBeUndefined();
-  expect(pictures().slice(1, 3)).toEqual([`picture${taken}`, `picture${taken - 1}`]);
+  expect(taken).toBe(2);
+  expect(pictures().slice(0, 3)).toEqual([undefined, "picture2", "picture1"]);
 
   await letGo();
   forgetScreenSnapshots();
