@@ -193,6 +193,7 @@ export const GLYPH = {
   SEARCH: SearchIcon,
   RENAME: PencilIcon,
   DELETE: TrashIcon,
+  DISCONNECT: lucideGlyph(Unplug),
   COPY: CopyIcon,
   LINK: LinkIcon,
   STOP: StopIcon,

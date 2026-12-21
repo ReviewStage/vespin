@@ -469,7 +469,14 @@ export function IntegrationRow({
 
   const leave =
     leaves && held
-      ? [{ label: INTEGRATION_ROW_WORDS.DISCONNECT, danger: true, onSelect: disconnect.ask }]
+      ? [
+          {
+            label: INTEGRATION_ROW_WORDS.DISCONNECT,
+            icon: <GLYPH.DISCONNECT />,
+            danger: true,
+            onSelect: disconnect.ask,
+          },
+        ]
       : [];
 
   const actions = held

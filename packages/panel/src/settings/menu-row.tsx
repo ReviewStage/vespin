@@ -1,7 +1,6 @@
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   dropBelowStart,
-  IconButton,
   MoreButton,
   moreLabel,
   opensMenu,
@@ -12,7 +11,6 @@ import {
   type SettingsRowControls,
   type SettingsRowIndent,
   type SettingsRowLead,
-  Tooltip,
   useMenu,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
@@ -64,7 +62,6 @@ export function MenuRow({
   actions,
   heading,
   anchor,
-  alone = false,
   row,
   children,
 }: MenuRowBody & {
@@ -72,28 +69,13 @@ export function MenuRow({
   actions: MenuRowActions;
   heading?: string;
   anchor?: string;
-  alone?: boolean;
 }): React.JSX.Element {
   const menu = useMenu(true);
   const door = useRef<HTMLButtonElement | null>(null);
   const groups = groupsOf(actions);
-  const lone = alone && groups.length === 1 && groups[0]?.length === 1 ? groups[0][0] : undefined;
-  const only = lone?.icon === undefined ? undefined : lone;
-  const acting = groups.length > 0 && only === undefined;
+  const acting = groups.length > 0;
 
-  const more =
-    only !== undefined ? (
-      <Tooltip label={only.label}>
-        <IconButton
-          icon={only.icon}
-          label={only.label}
-          disabled={only.disabled}
-          onClick={only.onSelect}
-        />
-      </Tooltip>
-    ) : acting ? (
-      <MoreButton ref={door} thing={thing} {...menu.trigger()} />
-    ) : null;
+  const more = acting ? <MoreButton ref={door} thing={thing} {...menu.trigger()} /> : null;
 
   const keyMenu = (event: KeyboardEvent<HTMLElement>) => {
     if (!opensMenu(event)) return;
@@ -158,16 +140,9 @@ export function MenuRow({
             controls={row.controls}
             align={row.align}
             below={row.below === undefined || row.below === null ? undefined : () => row.below}
-            end={(control) => (
+            end={() => (
               <>
-                {only === undefined ? (
-                  more
-                ) : (
-                  // biome-ignore lint/a11y/useSemanticElements: a row's act is a press on its thing, not a form's field, so it is no `<fieldset>`.
-                  <div role="group" aria-labelledby={control.labelId} className="contents">
-                    {more}
-                  </div>
-                )}
+                {more}
                 {row.end}
               </>
             )}

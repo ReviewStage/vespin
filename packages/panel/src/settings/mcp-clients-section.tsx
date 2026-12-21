@@ -49,6 +49,7 @@ import {
   Text,
   useConfirmDialog,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -233,6 +234,7 @@ function ClientRow({
             : [
                 {
                   label: PAGE_LINE.DISCONNECT,
+                  icon: <GLYPH.DISCONNECT />,
                   danger: true,
                   onSelect: confirm.ask,
                 },

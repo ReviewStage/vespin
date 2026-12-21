@@ -185,6 +185,7 @@ export const GLYPH = {
   OPTIONS: lucide(LUCIDE_SYMBOL.SLIDERS_HORIZONTAL),
   REMOVE: system("xmark"),
   DELETE: system("trash"),
+  DISCONNECT: catalogLucide("Unplug"),
   RENAME: system("pencil"),
   CHANGE_FACE: catalogLucide("FaceSlightlySmiling"),
   EDIT: system("pencil"),

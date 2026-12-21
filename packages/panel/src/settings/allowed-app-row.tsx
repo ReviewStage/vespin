@@ -1,5 +1,6 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { APP_ICON_SIZE, AppIcon, type SettingsRowIndent } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { refusalShown } from "../failure-report.js";
 import { macAppIconAddress } from "../tasks/mac-apps.js";
@@ -33,6 +34,8 @@ function AllowedAppRow({
       actions={[
         {
           label: REMOVE,
+          icon: <GLYPH.DELETE />,
+          danger: true,
           disabled: remove.running,
           onSelect: () => void remove.run(() => onRemove(app.bundleId)),
         },
