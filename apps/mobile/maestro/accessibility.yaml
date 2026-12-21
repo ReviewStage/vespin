@@ -127,7 +127,7 @@ env:
       true: ${SIDE_RAIL == 'true'}
     commands:
       - repeat:
-          times: 30
+          times: 90
           while:
             notVisible:
               text: "On a desktop"

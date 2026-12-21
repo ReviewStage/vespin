@@ -31,7 +31,7 @@ env:
       - swipe:
           start: "75%, 60%"
           end: "75%, 35%"
-          duration: 400
+          duration: 1500
       - waitForAnimationToEnd
 - takeScreenshot: pull-request-card
 - tapOn:
