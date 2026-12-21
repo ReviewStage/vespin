@@ -26,6 +26,7 @@
           "apps/mobile/maestro/subflows/ipad-text-size.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
           "apps/mobile/modules/menu-commands/",
+          "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/inbox/index.tsx",
           "apps/mobile/src/menu-commands/",
           "apps/mobile/src/screens/app-sidebar.tsx",
           "apps/mobile/src/screens/app-sidebar-pane.tsx",
@@ -858,6 +859,7 @@
     },
     {
       "paths": [
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/inbox/index.tsx",
         "apps/mobile/src/place-standing.ts",
         "apps/mobile/src/screens/app-sidebar.tsx",
         "apps/mobile/src/screens/app-sidebar-pane.tsx",

@@ -236,6 +236,8 @@ export const IOS_AGENTS_ROUTE = IOS_ROUTE.AGENTS;
 
 const IOS_CATCH_UP_ITEM_PARAM = "item";
 
+export const IOS_INBOX_ROUTE = IOS_ROUTE.INBOX;
+
 export const IOS_CATCH_UP_ROUTE = IOS_ROUTE.CATCH_UP;
 
 export function iosCatchUpRoute(itemId?: string): string {
