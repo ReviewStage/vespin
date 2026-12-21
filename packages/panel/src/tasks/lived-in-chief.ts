@@ -105,7 +105,7 @@ export const LIVED_IN_CHIEF_THREADS: readonly ChiefThread[] = [
   },
   {
     ago: 9 * HOUR,
-    text: "Bug Fixer's nightly Sentry sweep finished:\n\n- **Fixed in v0.63.0:** 14 issues haven't fired since the release went out. Bug Fixer wants to close them, and that ask is in your Inbox.\n- **New overnight:** one, a race when a paused sandbox resumes. Bug Fixer has an agent on it already.\n- **Still open from last week:** none.\n\nCrash reports are down from 61 a day to 23 since v0.63.0, and most of what's left comes from processes Vespin didn't start. Code health is filtering those out. Nothing else needs you.",
+    text: "Bug Fixer's nightly Sentry sweep finished:\n\n- **Fixed in v0.63.0:** 14 issues haven't fired since the release went out. Bug Fixer wants to close them, and that ask is in your Inbox.\n- **New overnight:** one, a race when a paused sandbox resumes. Bug Fixer has an agent on it already.\n- **Still open from last week:** none.\n\nCrash reports are down from 61 a day to 23 since v0.63.0. About 1 in 20 of those come from processes Vespin didn't start; Code health is writing a fix to drop them and will bring it to you. Nothing else needs you.",
     replies: [],
   },
   {
