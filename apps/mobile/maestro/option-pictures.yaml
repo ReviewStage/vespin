@@ -45,12 +45,12 @@ env:
       id: "picture-viewer-image"
     timeout: 10000
 - assertNotVisible:
-    id: "picture-viewer-video-controls"
+    id: "picture-viewer-video"
 - swipe:
     direction: LEFT
 - extendedWaitUntil:
     visible:
-      id: "picture-viewer-video-controls"
+      id: "picture-viewer-video"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: option-mixed-viewer-video
@@ -58,7 +58,7 @@ env:
     direction: RIGHT
 - extendedWaitUntil:
     notVisible:
-      id: "picture-viewer-video-controls"
+      id: "picture-viewer-video"
     timeout: 10000
 - tapOn:
     id: "picture-viewer-close"
