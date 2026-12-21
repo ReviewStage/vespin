@@ -32,12 +32,12 @@ import {
 } from "./maintenance-bounds.js";
 import { ownDeploymentNamespace } from "./own-deployment-namespace.js";
 
-interface SandboxSnapshotsGroup {
+export interface SandboxSnapshotsGroup {
   readonly sandbox: VercelListedSandbox;
   readonly snapshots: readonly VercelListedSnapshot[];
 }
 
-interface SnapshotSweepInput {
+export interface SnapshotSweepInput {
   readonly ownSandboxes: readonly SandboxSnapshotsGroup[];
   readonly foreignSnapshotIds: ReadonlySet<string>;
   readonly projectSnapshots: readonly VercelListedSnapshot[] | undefined;
@@ -47,7 +47,7 @@ interface SnapshotSweepInput {
   readonly orphanGraceMs: number;
 }
 
-interface SnapshotSweepSorted {
+export interface SnapshotSweepSorted {
   readonly kept: readonly VercelListedSnapshot[];
   readonly superseded: readonly VercelListedSnapshot[];
   readonly orphaned: readonly VercelListedSnapshot[];
@@ -85,7 +85,7 @@ function bytesOf(snapshots: readonly VercelListedSnapshot[]): number {
   return total;
 }
 
-function snapshotsSorted(input: SnapshotSweepInput): SnapshotSweepSorted {
+export function snapshotsSorted(input: SnapshotSweepInput): SnapshotSweepSorted {
   const kept: VercelListedSnapshot[] = [];
   const superseded: VercelListedSnapshot[] = [];
   const orphaned: VercelListedSnapshot[] = [];

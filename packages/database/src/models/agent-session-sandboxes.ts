@@ -20,7 +20,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { BASE_SNAPSHOT_STATE } from "../base-snapshot-vocabulary.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentSandboxTable } from "../schemas/agent-sandbox.js";
+import { AGENT_SANDBOX_STATE, agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { baseSnapshotTable } from "../schemas/base-snapshot.js";
 import { sandboxReleaseTombstoneTable } from "../schemas/sandbox-release-tombstone.js";
@@ -346,7 +346,32 @@ const findReferencedDriveSandboxNames = SqlSchema.findAll({
           .select({ name: agentSandboxTable.sandboxName })
           .from(agentSandboxTable)
           .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))
-          .where(and(isNull(agentSandboxTable.deletePendingSince), isNull(agentTable.archivedAt))),
+          .where(
+            and(
+              isNull(agentSandboxTable.deletePendingSince),
+              isNull(agentTable.archivedAt),
+              ne(agentSandboxTable.state, AGENT_SANDBOX_STATE.RELEASED),
+              eq(agentTable.machine, AGENT_MACHINE.VERCEL),
+              or(
+                isNull(agentTable.sandboxProvider),
+                eq(sql`${agentTable.sandboxProvider}`, provider),
+              ),
+              notExists(
+                db
+                  .select({ sessionId: agentSessionSandboxTable.sessionId })
+                  .from(agentSessionSandboxTable)
+                  .where(
+                    and(
+                      eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+                      or(
+                        ne(agentSessionSandboxTable.provider, provider),
+                        ne(agentSessionSandboxTable.namespace, namespace),
+                      ),
+                    ),
+                  ),
+              ),
+            ),
+          ),
       ),
     ),
 });

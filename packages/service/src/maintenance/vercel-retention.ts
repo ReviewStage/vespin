@@ -1,6 +1,9 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { recordIdleSandboxesUnused } from "@repo/database/models/agent-sandboxes";
 import {
   agentReferencedSnapshotIds,
+  protectedSnapshotIds,
+  protectedSnapshotSources,
   referencedDriveSandboxNames,
   unrecordedActiveAgentSessionIds,
 } from "@repo/database/models/agent-session-sandboxes";
@@ -19,16 +22,27 @@ import {
   type SandboxError,
   type SandboxRegistry,
   type VercelListedDrive,
+  type VercelListedSandbox,
   VercelSnapshots,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { type Config, Duration, Effect } from "effect";
 import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
-import { isPreviewNamespaceName, stripPreviewNamespace } from "../agents/deployment-sandboxes.js";
+import {
+  deploymentNamespaceHolds,
+  isPreviewNamespaceName,
+  stripPreviewNamespace,
+} from "../agents/deployment-sandboxes.js";
 import { isDriveEraName, ownDriveOf } from "../agents/drive-era.js";
 import { workspaceSandboxProvider } from "../agents/sandbox-placement.js";
+import { SANDBOX_RELEASE } from "../agents/sandbox-release-bounds.js";
 import { WORKSPACE_SEED } from "../agents/workspace-drive.js";
-import { VERCEL_RETENTION } from "./maintenance-bounds.js";
+import {
+  MAINTENANCE_RECONCILE,
+  ORPHANED_SNAPSHOT_SWEEP,
+  VERCEL_RETENTION,
+} from "./maintenance-bounds.js";
+import { snapshotsSorted } from "./orphaned-snapshot-sweep-app.js";
 import { ownDeploymentNamespace } from "./own-deployment-namespace.js";
 
 export type VercelRetentionServices = DatabaseServices | SandboxRegistry | VercelSnapshots;
@@ -301,11 +315,120 @@ export const pruneSupersededVercelBaseSnapshots = Effect.fn(
   return results.filter(Boolean).length;
 });
 
+export const markIdleVercelSandboxesUnused = Effect.fn("web/markIdleVercelSandboxesUnused")(
+  function* (
+    now: number,
+  ): Effect.fn.Return<number, VercelRetentionFailure, VercelRetentionServices> {
+    const namespace = yield* ownDeploymentNamespace;
+
+    if (namespace === undefined) return 0;
+
+    return yield* recordIdleSandboxesUnused(
+      { provider: SANDBOX_PROVIDER.VERCEL, namespace },
+      {
+        idleBy: new Date(now - Duration.toMillis(VERCEL_RETENTION.SANDBOX_IDLE_TTL)),
+        usedAt: new Date(now - Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR)),
+        limit: VERCEL_RETENTION.IDLE_SANDBOXES_PER_RUN,
+      },
+    );
+  },
+);
+
+function sandboxesThisRun(
+  sandboxes: readonly VercelListedSandbox[],
+  now: number,
+): readonly VercelListedSandbox[] {
+  const size = VERCEL_RETENTION.SESSION_SNAPSHOT_SANDBOXES_PER_RUN;
+  const byName = sandboxes.toSorted((left, right) => left.name.localeCompare(right.name));
+
+  if (byName.length <= size) return byName;
+
+  const run = Math.floor(now / Duration.toMillis(MAINTENANCE_RECONCILE.PERIOD));
+  const start = (run * size) % byName.length;
+
+  return [
+    ...byName.slice(start, start + size),
+    ...byName.slice(0, Math.max(0, start + size - byName.length)),
+  ];
+}
+
+export const pruneSupersededVercelSessionSnapshots = Effect.fn(
+  "web/pruneSupersededVercelSessionSnapshots",
+)(function* (
+  now: number,
+): Effect.fn.Return<number, VercelRetentionFailure, VercelRetentionServices> {
+  const namespace = yield* ownDeploymentNamespace;
+
+  if (namespace === undefined) return 0;
+
+  const vercelSnapshots = yield* VercelSnapshots;
+  const listed = yield* vercelSnapshots.listSandboxes(namespace === "" ? undefined : namespace);
+
+  const own = sandboxesThisRun(
+    listed.filter((sandbox) => deploymentNamespaceHolds(namespace, sandbox.name)),
+    now,
+  );
+
+  if (own.length === 0) return 0;
+
+  const ownSandboxes = yield* Effect.forEach(
+    own,
+    (sandbox) =>
+      Effect.map(vercelSnapshots.listSnapshots(sandbox.name), (snapshots) => ({
+        sandbox,
+        snapshots,
+      })),
+    { concurrency: VERCEL_RETENTION.LIST_CONCURRENCY },
+  );
+
+  const [ids, sources] = yield* Effect.all(
+    [
+      protectedSnapshotIds(SANDBOX_PROVIDER.VERCEL),
+      protectedSnapshotSources(SANDBOX_PROVIDER.VERCEL),
+    ],
+    { concurrency: "unbounded" },
+  );
+
+  const { superseded } = snapshotsSorted({
+    ownSandboxes,
+    foreignSnapshotIds: new Set(),
+    projectSnapshots: undefined,
+    protectedSnapshotIds: new Set(ids),
+    protectedSourceSessionIds: new Set(sources),
+    nowMs: now,
+    orphanGraceMs: Duration.toMillis(ORPHANED_SNAPSHOT_SWEEP.ORPHAN_GRACE),
+  });
+
+  const targets = superseded.slice(0, VERCEL_RETENTION.SESSION_SNAPSHOTS_PER_RUN);
+
+  if (targets.length === 0) return 0;
+
+  const results = yield* Effect.forEach(
+    targets,
+    (snapshot) =>
+      vercelSnapshots.deleteSnapshot(snapshot.id).pipe(
+        Effect.as(true),
+        Effect.catch((failure) =>
+          Effect.as(
+            Effect.logWarning(
+              `a superseded Vercel session snapshot was not deleted: ${failure.message}`,
+            ).pipe(Effect.annotateLogs({ snapshotId: snapshot.id })),
+            false,
+          ),
+        ),
+      ),
+    { concurrency: VERCEL_RETENTION.DELETE_CONCURRENCY },
+  );
+
+  return results.filter(Boolean).length;
+});
+
 const subStepCaught = (
   name: string,
   run: Effect.Effect<number, VercelRetentionFailure, VercelRetentionServices>,
 ) =>
   run.pipe(
+    Effect.timeout(VERCEL_RETENTION.SUB_STEP_BUDGET),
     Effect.tap((count) =>
       count > 0 ? Effect.logInfo(`vercel retention ${name}: ${count} cleaned`) : Effect.void,
     ),
@@ -317,9 +440,16 @@ const subStepCaught = (
 export const reapVercelRetention = Effect.fn("web/reapVercelRetention")(function* (
   now: number,
 ): Effect.fn.Return<number, never, VercelRetentionServices> {
-  const drives = yield* subStepCaught("drives", reapOrphanedVercelDrives(now));
-  const seeds = yield* subStepCaught("workspaceSeeds", pruneUnusedVercelWorkspaceSeeds(now));
-  const bases = yield* subStepCaught("baseSnapshots", pruneSupersededVercelBaseSnapshots(now));
+  const counts = yield* Effect.all(
+    [
+      subStepCaught("drives", reapOrphanedVercelDrives(now)),
+      subStepCaught("workspaceSeeds", pruneUnusedVercelWorkspaceSeeds(now)),
+      subStepCaught("baseSnapshots", pruneSupersededVercelBaseSnapshots(now)),
+      subStepCaught("sessionSnapshots", pruneSupersededVercelSessionSnapshots(now)),
+      subStepCaught("idleSandboxes", markIdleVercelSandboxesUnused(now)),
+    ],
+    { concurrency: "unbounded" },
+  );
 
-  return drives + seeds + bases;
+  return counts.reduce((total, count) => total + count, 0);
 });
