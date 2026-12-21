@@ -19,6 +19,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -120,7 +121,7 @@ export function ThreadPanelProvider({ children }: { readonly children: ReactNode
 
   const appSidebar = useAppSidebar();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     move({ collapsed: !appSidebar });
   }, [move, appSidebar]);
 
