@@ -13,11 +13,15 @@ export const DEMO_REFUSED_WRITES: ReadonlySet<PortActKind> = new Set([
   ACT_KIND.AGENTS_START,
   ACT_KIND.TASKS_START,
   ACT_KIND.MEMORIES_SAVE,
-  ACT_KIND.FEEDBACK_SEND,
   ACT_KIND.PULL_REQUESTS_ACTION,
 ]);
 
 export const DEMO_ACT_WORDS = "The demo can't do that. Sign in to try it on your own work.";
+
+export const DEMO_FEEDBACK_REFUSED = {
+  delivered: false,
+  reason: "The demo can't send feedback. Sign in to send it to us.",
+} as const;
 
 export function isDemoRun(run: {
   readonly profile: string;
