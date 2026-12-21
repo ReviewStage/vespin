@@ -1,5 +1,6 @@
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import { CHIP_LOOK, CHIP_SIZE, Chip, ChipName, Tooltip } from "@repo/ui";
+import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { appPlatform } from "../app-platform.js";
@@ -18,11 +19,13 @@ export function PullRequestChip({
   pullRequest,
   card,
   numbered = true,
+  unmasked,
   onOpen,
 }: {
   pullRequest: ChippedPullRequest;
   card: ReactNode;
   numbered?: boolean;
+  unmasked?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
   const client = useQueryClient();
@@ -43,8 +46,10 @@ export function PullRequestChip({
         href={pullRequest.url}
         onClick={linkPressOf(open, pullRequest.url)}
       >
-        <PullRequestMark pullRequest={pullRequest} />
-        {numbered ? <ChipName>{pullRequestNumberLabel(pullRequest)}</ChipName> : null}
+        <ReplayWords unmasked={unmasked}>
+          <PullRequestMark pullRequest={pullRequest} />
+          {numbered ? <ChipName>{pullRequestNumberLabel(pullRequest)}</ChipName> : null}
+        </ReplayWords>
       </Chip>
     </Tooltip>
   );

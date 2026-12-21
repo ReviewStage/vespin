@@ -164,7 +164,7 @@ function StepRow({ step, last }: { step: ProgressStep; last: boolean }): React.J
 function Segments({ steps }: { steps: readonly ProgressStep[] }): React.JSX.Element {
   return (
     <span
-      className={`flex w-progress-segments flex-none justify-end overflow-hidden ${steps.length > SEGMENTS_APART ? "gap-px" : "gap-ui-2"}`}
+      className={`flex w-progress-segments flex-none justify-end ${steps.length > SEGMENTS_APART ? "gap-px" : "gap-ui-2"}`}
       aria-hidden="true"
     >
       {steps.map((step, index) => (

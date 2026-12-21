@@ -384,6 +384,7 @@ export function AgentListRow({
         <PullRequestChip
           pullRequest={pullRequest}
           numbered={look !== AGENT_ROW_LOOK.SIDEBAR}
+          unmasked={look === AGENT_ROW_LOOK.CARD}
           card={
             <PullRequestCard
               pullRequest={pullRequest}

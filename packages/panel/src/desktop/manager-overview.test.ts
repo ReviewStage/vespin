@@ -60,6 +60,8 @@ const PULL_REQUEST_TITLE = "Rotate the launch codes";
 
 const PULL_REQUEST_NUMBER = 4242;
 
+const PULL_REQUEST_URL = `https://github.com/acme/launch/pull/${PULL_REQUEST_NUMBER}`;
+
 const CHECK_NAME = "vault rotation";
 
 function taskOf(at: number): TaskSummary {
@@ -118,7 +120,7 @@ const LISTED: ListedTasksView = {
       pullRequest: {
         number: PULL_REQUEST_NUMBER,
         title: PULL_REQUEST_TITLE,
-        url: `https://github.com/acme/launch/pull/${PULL_REQUEST_NUMBER}`,
+        url: PULL_REQUEST_URL,
         state: PULL_REQUEST_STATE.OPEN,
         checks: CHECK_SUMMARY.NONE,
         additions: 12,
@@ -190,10 +192,17 @@ function wordsIn(within: HTMLElement, words: string): readonly Element[] {
   return found;
 }
 
+function pullRequestIn(agents: HTMLElement): HTMLElement {
+  const link = agents.querySelector<HTMLElement>(`a[href="${PULL_REQUEST_URL}"]`);
+
+  if (link === null) throw new Error("No pull request is drawn on an agent's card.");
+
+  return link;
+}
+
 test("a Manager's overview shows its lists' fixed cells in a replay and masks every name", async () => {
   const page = await drawOverview();
   const agents = sectionOf(page, "Agents");
-  const pullRequests = sectionOf(page, "Pull requests");
   const openTasks = sectionOf(page, "Open tasks");
 
   for (const each of [agents, openTasks]) {
@@ -203,9 +212,10 @@ test("a Manager's overview shows its lists' fixed cells in a replay and masks ev
     expect(times.map(showsInReplay)).not.toContain(false);
   }
 
-  expect(wordsIn(pullRequests, `#${PULL_REQUEST_NUMBER}`).map(showsInReplay)).toEqual([true]);
-  expect(wordsIn(pullRequests, "12").map(showsInReplay)).not.toContain(false);
-  expect(wordsIn(pullRequests, PULL_REQUEST_TITLE).map(showsInReplay)).not.toContain(true);
+  const pullRequest = pullRequestIn(agents);
+
+  expect(wordsIn(pullRequest, `#${PULL_REQUEST_NUMBER}`).map(showsInReplay)).toEqual([true]);
+  expect(showsInReplay(pullRequest.querySelector("[data-pull-request-mark]"))).toBe(true);
   expect(wordsIn(agents, AGENT_NAME).map(showsInReplay)).not.toContain(true);
   expect(wordsIn(openTasks, TASK_NAME).map(showsInReplay)).not.toContain(true);
 
