@@ -186,7 +186,6 @@ export function screenShare<Track extends ShareTrack, Preview>(
 
   const stop = (by: ScreenShareStoppedBy) => {
     asked += 1;
-    picking = false;
     const was = state;
     const held = live;
     live = undefined;
@@ -233,7 +232,7 @@ export function screenShare<Track extends ShareTrack, Preview>(
     } catch (error) {
       return shareFailureOf(error);
     } finally {
-      if (ask === asked) picking = false;
+      picking = false;
     }
   };
 

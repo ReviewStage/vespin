@@ -201,6 +201,41 @@ test("stopping a share that is still starting stops the capture and reports no s
   expect(call.stopped).toEqual([]);
 });
 
+test("a call that ends while its picker is open lets no second picker open until the first one closes", async () => {
+  const late = new StandInTrack();
+  const next = new StandInTrack();
+  const pickers: ((track: StandInTrack) => void)[] = [];
+
+  const share = screenShare<StandInTrack, string>({
+    capture: () =>
+      new Promise((resolve) => {
+        pickers.push((track) => resolve({ track, preview: "preview" }));
+      }),
+    sender: () => ({ send: async () => undefined }),
+    now: () => 0,
+    onChange: () => undefined,
+    onShared: () => undefined,
+    onStopped: () => undefined,
+    onFailed: () => undefined,
+  });
+
+  share.start();
+  share.stop(SCREEN_SHARE_STOPPED_BY.CALL_END);
+  share.start();
+
+  expect(pickers).toHaveLength(1);
+
+  pickers[0]?.(late);
+  await settled();
+  share.start();
+  pickers[1]?.(next);
+  await settled();
+
+  expect(late.stopped).toBe(true);
+  expect(pickers).toHaveLength(2);
+  expect(share.state().stage).toBe(SCREEN_SHARE_STAGE.SHARING);
+});
+
 test("a window that closes while Change hands it to the call ends the share, stopped by the OS", async () => {
   const window = new StandInTrack();
   const closing = new StandInTrack();
