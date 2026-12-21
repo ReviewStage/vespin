@@ -419,7 +419,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   place: StartWhere,
   from: AgentStartFrom,
   noteFiles: readonly AgentAttachment[],
-  { idempotencyKey, runsOn }: Pick<TakeoverAsk, "idempotencyKey" | "runsOn">,
+  { idempotencyKey, runsOn, note }: Pick<TakeoverAsk, "idempotencyKey" | "runsOn" | "note">,
 ): Effect.fn.Return<StartFrom, HostedRefusal, DatabaseServices | SourceCopyServices> {
   const [found] = yield* hostedStoreOrUnavailable(listPublishedAgentsById(userId, [from.agentId]));
 
@@ -476,6 +476,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       inPullRequest,
       extras,
       messageId: from.messageId,
+      noted: note !== undefined,
     },
   };
 });
