@@ -17,10 +17,12 @@ import {
   Effect,
   Option,
   Queue,
+  Ref,
   Result,
   Schema,
   type Scope,
   Stream,
+  Struct,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { writeAgyContext } from "./agy-context.js";
@@ -279,9 +281,20 @@ const ConfigOptionSchema = Schema.Struct({
   ),
 });
 
+const UsageSchema = Schema.Struct({
+  inputTokens: Schema.optionalKey(Schema.Finite),
+  outputTokens: Schema.optionalKey(Schema.Finite),
+  cachedReadTokens: Schema.optionalKey(Schema.Finite),
+  cachedWriteTokens: Schema.optionalKey(Schema.Finite),
+  thoughtTokens: Schema.optionalKey(Schema.Finite),
+  totalTokens: Schema.optionalKey(Schema.Finite),
+});
+
+type Usage = typeof UsageSchema.Type;
+
 const PromptResultSchema = Schema.Struct({
   stopReason: Schema.String,
-  usage: Schema.optionalKey(Schema.Json),
+  usage: Schema.optionalKey(UsageSchema),
 });
 
 const RequestPermissionSchema = Schema.Struct({
@@ -334,6 +347,13 @@ interface Heard extends LoopHeard {
 interface Prompt {
   readonly heard: Heard;
   readonly compact: boolean;
+  readonly steered: Steered | undefined;
+  answered: boolean;
+}
+
+interface Steered {
+  readonly prompt: Prompt;
+  readonly outgoing: Outgoing;
 }
 
 const SIGNAL = {
@@ -352,7 +372,9 @@ type Signal =
       readonly kind: typeof SIGNAL.PROMPT_ENDED;
       readonly prompt: Prompt;
       readonly stopReason: string | undefined;
+      readonly usage: Usage | undefined;
       readonly error: string | undefined;
+      readonly refused: boolean;
     }
   | { readonly kind: typeof SIGNAL.CANCEL_UNANSWERED; readonly prompt: Prompt }
   | { readonly kind: typeof SIGNAL.PROMPT_SILENT; readonly prompt: Prompt }
@@ -397,6 +419,7 @@ interface GeminiLaunch {
   state: LaunchState;
   waiting: Outgoing[];
   compactNext: Outgoing | undefined;
+  supersededUsage: Usage | undefined;
   inputClosed: boolean;
   model: string;
   effort: GeminiEffort;
@@ -773,44 +796,36 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
   content: readonly Schema.Json[],
 ) {
   const { agent, sessionId, context, signals } = launch;
-  const { heard } = prompt;
 
   const answered = agent.request(ACP.PROMPT, { sessionId, prompt: [...content] }, undefined).pipe(
-    Effect.matchEffect({
-      onSuccess: (result) => {
-        const read = decodePromptResult(result);
-
-        if (Option.isNone(read)) {
-          return Effect.succeed<Signal>({
+    Effect.match({
+      onSuccess: (result): Signal =>
+        Option.match(decodePromptResult(result), {
+          onNone: () => ({
             kind: SIGNAL.PROMPT_ENDED,
             prompt,
             stopReason: undefined,
+            usage: undefined,
             error: "agy's answer to the prompt is unreadable",
-          });
-        }
-
-        const { stopReason, usage } = read.value;
-        const refused = stopReason === STOP_CANCELED ? undefined : agyErrorOf(heard.said);
-
-        return context.sink
-          .emit({
-            type: GEMINI_EVENT.PROMPT_ENDED,
-            sessionId,
+            refused: false,
+          }),
+          onSome: ({ stopReason, usage }) => ({
+            kind: SIGNAL.PROMPT_ENDED,
+            prompt,
             stopReason,
-            ...(usage === undefined ? undefined : { usage }),
-            ...(prompt.compact ? { compact: true } : undefined),
-          })
-          .pipe(
-            Effect.as<Signal>({ kind: SIGNAL.PROMPT_ENDED, prompt, stopReason, error: refused }),
-          );
-      },
-      onFailure: (failure) =>
-        Effect.succeed<Signal>({
-          kind: SIGNAL.PROMPT_ENDED,
-          prompt,
-          stopReason: undefined,
-          error: failure.detail,
+            usage,
+            error: undefined,
+            refused: false,
+          }),
         }),
+      onFailure: (failure): Signal => ({
+        kind: SIGNAL.PROMPT_ENDED,
+        prompt,
+        stopReason: undefined,
+        usage: undefined,
+        error: failure.detail,
+        refused: failure.code !== undefined,
+      }),
     }),
     Effect.flatMap((signal) => Effect.andThen(context.trace.settled, Queue.offer(signals, signal))),
   );
@@ -824,7 +839,9 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
   );
 
   yield* context.trace.prompted;
-  yield* Effect.forkScoped(Effect.andThen(Effect.forkChild(silent), answered));
+  yield* Effect.forkScoped(Effect.andThen(Effect.forkChild(silent), answered), {
+    startImmediately: true,
+  });
 });
 
 const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
@@ -852,6 +869,29 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
       ? withInstructions(instructions, outgoing.text)
       : outgoing.text;
 
+  const content = yield* contentOf(launch, outgoing, text);
+  launch.instructionsDue = compact;
+  launch.conversed = true;
+  launch.supersededUsage = undefined;
+
+  const heard: Heard = {
+    at: yield* monotonicMillis,
+    calls: new Set(),
+    commands: new Set(),
+    said: "",
+  };
+
+  const prompt: Prompt = { heard, compact, steered: undefined, answered: false };
+  launch.seen.heard = prompt.heard;
+  launch.state = { kind: LAUNCH_STATE.PROMPT, prompt, stopping: false };
+  yield* follow(launch, prompt, content);
+});
+
+const contentOf = Effect.fn("agent-runner/gemini/contentOf")(function* (
+  launch: GeminiLaunch,
+  outgoing: Outgoing,
+  text: string,
+) {
   if (!launch.images && outgoing.images.length > 0) {
     yield* Effect.logWarning("agent-runner: agy takes no pictures, so a message's were left out");
   }
@@ -864,21 +904,33 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
       }))
     : [];
 
-  launch.instructionsDue = compact;
-  launch.conversed = true;
+  return [{ type: "text", text }, ...pictures] satisfies Schema.Json[];
+});
 
-  const heard: Heard = {
-    at: yield* monotonicMillis,
-    calls: new Set(),
-    commands: new Set(),
-    said: "",
+const steer = Effect.fn("agent-runner/gemini/steer")(function* (
+  launch: GeminiLaunch,
+  running: Prompt,
+  outgoing: Outgoing,
+) {
+  yield* accepted(launch, outgoing.lines, undefined);
+  const content = yield* contentOf(launch, outgoing, outgoing.text);
+
+  const prompt: Prompt = {
+    heard: running.heard,
+    compact: false,
+    steered: { prompt: running, outgoing },
+    answered: false,
   };
 
-  const prompt: Prompt = { heard, compact };
-  launch.seen.heard = prompt.heard;
   launch.state = { kind: LAUNCH_STATE.PROMPT, prompt, stopping: false };
-  yield* follow(launch, prompt, [{ type: "text", text }, ...pictures]);
+  yield* follow(launch, prompt, content);
 });
+
+function steerable(launch: GeminiLaunch, running: Prompt, asked: boolean): boolean {
+  const unsettledSteer = running.steered !== undefined && !running.steered.prompt.answered;
+
+  return !asked && !running.compact && !unsettledSteer && launch.waiting.length === 0;
+}
 
 const startCompact = Effect.fn("agent-runner/gemini/startCompact")(function* (
   launch: GeminiLaunch,
@@ -909,6 +961,7 @@ const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
   line: Extract<InputLine, { type: typeof INPUT_LINE.MESSAGE }>,
 ) {
   yield* launch.context.trace.taken;
+  const asked = (yield* Ref.get(launch.approvals.waiting)).size > 0;
   yield* denyForMessage(launch.approvals, line.content);
   const outgoing = outgoingOf(line.uuid ?? randomUUID(), line.content);
 
@@ -931,6 +984,12 @@ const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
 
   if (state.kind === LAUNCH_STATE.IDLE) {
     yield* sendPrompt(launch, [outgoing], false);
+
+    return undefined;
+  }
+
+  if (!state.stopping && steerable(launch, state.prompt, asked)) {
+    yield* steer(launch, state.prompt, outgoing);
 
     return undefined;
   }
@@ -1086,10 +1145,44 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
   signal: Extract<Signal, { kind: typeof SIGNAL.PROMPT_ENDED }>,
 ) {
   const { state } = launch;
+  const { prompt } = signal;
+  prompt.answered = true;
 
-  if (state.kind !== LAUNCH_STATE.PROMPT || state.prompt !== signal.prompt) return undefined;
+  if (state.kind !== LAUNCH_STATE.PROMPT || state.prompt !== prompt) {
+    launch.supersededUsage = usageAdded(launch.supersededUsage, signal.usage);
+
+    return undefined;
+  }
+
+  const { steered } = prompt;
+
+  if (signal.refused && steered !== undefined && !steered.prompt.answered) {
+    launch.state = { ...state, prompt: steered.prompt };
+    launch.waiting.unshift(steered.outgoing);
+    yield* denyWaiting(
+      launch.approvals,
+      APPROVAL_BY.MESSAGE,
+      steered.outgoing.text === "" ? undefined : steered.outgoing.text,
+    );
+
+    return undefined;
+  }
+
   launch.state = IDLE;
   launch.seen.heard = undefined;
+
+  if (signal.stopReason !== undefined) {
+    const usage = usageAdded(launch.supersededUsage, signal.usage);
+    launch.supersededUsage = undefined;
+
+    yield* launch.context.sink.emit({
+      type: GEMINI_EVENT.PROMPT_ENDED,
+      sessionId: launch.sessionId,
+      stopReason: signal.stopReason,
+      ...(usage === undefined ? undefined : { usage }),
+      ...(prompt.compact ? { compact: true } : undefined),
+    });
+  }
 
   if (state.stopping) {
     const waiting = launch.waiting;
@@ -1101,9 +1194,13 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
     return undefined;
   }
 
-  yield* sayQuota(launch, signal.error !== undefined);
+  const error =
+    signal.error ??
+    (signal.stopReason === STOP_CANCELED ? undefined : agyErrorOf(prompt.heard.said));
 
-  if (signal.error !== undefined) return ended(RUNNER_END.FAILED, signal.error);
+  yield* sayQuota(launch, error !== undefined);
+
+  if (error !== undefined) return ended(RUNNER_END.FAILED, error);
 
   if (signal.stopReason === STOP_CANCELED) {
     return ended(RUNNER_END.FAILED, "agy canceled the turn");
@@ -1111,6 +1208,22 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
 
   return yield* settle(launch);
 });
+
+const USAGE_FIELDS = Struct.keys(UsageSchema.fields);
+
+function usageAdded(before: Usage | undefined, after: Usage | undefined): Usage | undefined {
+  if (before === undefined || after === undefined) return after ?? before;
+
+  return Object.fromEntries(
+    USAGE_FIELDS.flatMap((field) => {
+      const [earlier, later] = [before[field], after[field]];
+
+      return earlier === undefined && later === undefined
+        ? []
+        : [[field, (earlier ?? 0) + (later ?? 0)]];
+    }),
+  );
+}
 
 function turnOf(launch: GeminiLaunch, prompt: Prompt) {
   const { state } = launch;
@@ -1467,6 +1580,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
     waiting: [],
     compactNext: undefined,
+    supersededUsage: undefined,
     inputClosed: false,
     model: config.model,
     effort: config.effort,
