@@ -125,6 +125,7 @@ import { SidebarFoot } from "./sidebar-foot.js";
 import { SidebarInboxRow } from "./sidebar-inbox-row.js";
 import {
   ChiefOfStaffGroup,
+  chiefLineage,
   MANAGERS_DROP_ZONE,
   OtherAgents,
   SidebarManagers,
@@ -472,20 +473,20 @@ function walkedAgents(
     ).map(({ agent }) => agent);
 
   return [
-    ...drawn(lists.chief === undefined ? [] : [lists.chief], false),
     ...drawn(
       lists.pinned.map(({ agent }) => agent),
       folds.pinnedFolded,
     ),
+    ...drawn(lists.chief === undefined ? [] : [lists.chief], false),
     ...lists.sections.flatMap((section) =>
       drawn(
         section.managers.map(({ agent }) => agent),
         folds.sectionFolded(section.section.id),
       ),
     ),
-    ...drawn(managers, folds.managersFolded),
+    ...(lists.chief === undefined ? drawn(managers, folds.managersFolded) : []),
     ...drawn(lists.other, folds.folded(OTHER_AGENTS_FOLD)),
-  ];
+  ].filter((agent) => !isPendingManager(agent));
 }
 
 function SidebarWalk({
@@ -738,7 +739,13 @@ function SidebarColumn({
   });
 
   const managerTops = useManagerTops(tasks, tasks.taskAgentPins, lists.sectioned);
-  const { pinned: pinnedAgents, sections: sectionsDrawn, other, groups } = lists;
+
+  const groups = useMemo(
+    () => chiefLineage(lists.groups, chief, managerTops.sorted, folds),
+    [lists.groups, chief, managerTops.sorted, folds],
+  );
+
+  const { pinned: pinnedAgents, sections: sectionsDrawn, other } = lists;
 
   const walked = useMemo(
     () =>
@@ -967,7 +974,7 @@ function SidebarColumn({
       <ReplayUnmask>
         <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
           <ScrollArea ref={scroller}>
-            <SidebarAgentContexts groups={lists.groups}>
+            <SidebarAgentContexts groups={groups}>
               <LazyMotion features={domMax}>
                 <MotionConfig reducedMotion="user" transition={still ? STILL : GLIDE}>
                   <LayoutGroup>
@@ -977,14 +984,6 @@ function SidebarColumn({
                       className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
                     >
                       {places}
-                      <HeldChiefOfStaff
-                        chief={chief}
-                        tasks={tasks}
-                        drops={drops}
-                        inSight={overlay.inSight}
-                        runs={runsPlace}
-                      />
-                      {listUnread}
                       {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
                         <HeldPinned
                           pinned={pinned}
@@ -997,22 +996,35 @@ function SidebarColumn({
                           carried={carrying}
                         />
                       ) : null}
+                      <HeldChiefOfStaff
+                        chief={chief}
+                        tasks={tasks}
+                        tops={managerTops}
+                        drops={drops}
+                        inSight={overlay.inSight}
+                        runs={runsPlace}
+                        newSection={newSection}
+                        onOpen={onOpenManager}
+                      />
+                      {listUnread}
                       <HeldSections
                         sections={lists.sections}
                         workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
                         context={sectionsContext}
                       />
-                      <HeldManagers
-                        tasks={tasks}
-                        tops={managerTops}
-                        drops={drops}
-                        folds={folds}
-                        inSight={overlay.inSight}
-                        runs={runsPlace}
-                        newSection={newSection}
-                        foldered={lists.sections.length > 0}
-                        onOpen={onOpenManager}
-                      />
+                      {chief === undefined ? (
+                        <HeldManagers
+                          tasks={tasks}
+                          tops={managerTops}
+                          drops={drops}
+                          folds={folds}
+                          inSight={overlay.inSight}
+                          runs={runsPlace}
+                          newSection={newSection}
+                          foldered={lists.sections.length > 0}
+                          onOpen={onOpenManager}
+                        />
+                      ) : null}
                       <HeldOtherAgents
                         agents={lists.other}
                         tasks={tasks}
