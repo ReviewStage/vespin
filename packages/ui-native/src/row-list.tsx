@@ -44,7 +44,6 @@ import {
   monospacedDigit,
   onAppear,
   onDisappear,
-  onGeometryChange,
   overlay,
   padding,
   refreshable,
@@ -90,7 +89,6 @@ import {
   holdsPlace,
   rowHeard,
   rowMinHeight,
-  sideMargins,
   stackScrollEdge,
 } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
@@ -99,6 +97,7 @@ import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
 import { type ListNarrowing, NewAbovePill, useListNewAbove } from "./new-above.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { ProblemLine } from "./problem-line.js";
+import { ReadingSidesContext, useReadingColumn, useReadingSides } from "./reading-width.js";
 import { useRollingCount } from "./rolling-count.js";
 import { menuPressAt, menuTree } from "./row-menu-model.js";
 import {
@@ -124,7 +123,6 @@ import {
   type LeadColumn,
   MARK_SIZE,
   PRESS_SIZE,
-  READING_WIDTH,
   ROW_INSET,
   ROW_MIN_HEIGHT,
   SPACE,
@@ -467,8 +465,7 @@ export function RowList({
   const colors = useColors();
   const reduceMotion = useReduceMotion();
   const searchedWords = useMemo(() => searchTokens(searched ?? ""), [searched]);
-  const [width, setWidth] = useState(0);
-  const sides = Math.max(0, (width - READING_WIDTH) / 2);
+  const reading = useReadingColumn();
   const dragged = useRef(false);
   const chooses = choosing !== undefined;
   const sidebar = look === LIST_LOOK.SIDEBAR;
@@ -563,8 +560,7 @@ export function RowList({
         listStyle(look),
         scrollContentBackground("hidden"),
         ...(sidebar ? [] : listGround(colors, look)),
-        onGeometryChange(({ width: next }) => setWidth(next)),
-        ...(sides > 0 ? [sideMargins(sides)] : []),
+        ...reading.modifiers,
         ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
         ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
         scrollDismissesKeyboard("interactively"),
@@ -581,35 +577,39 @@ export function RowList({
         ...(reduceMotion ? [] : [animation(Animation.default, chooses)]),
       ]}
     >
-      <ListLookContext value={look}>
-        <RowGroupedContext value={grouped}>
-          <RowSystemLookContext value={sidebar}>
-            <RowOpenContext value={onSelect}>
-              <RowSelectedContext value={choosing === undefined && !sidebar ? selected : undefined}>
-                <RowSidebarPickedContext value={sidebar ? selected : undefined}>
-                  {lead === undefined || choosing !== undefined ? null : lead}
-                  {scopes === undefined || choosing !== undefined ? null : (
-                    <ScopeRow scopes={scopes} menu={scopesMenu} />
-                  )}
-                  {narrowing === undefined || choosing !== undefined ? null : (
-                    <ScopeRow scopes={narrowing} />
-                  )}
-                  {filters === undefined || choosing !== undefined ? null : (
-                    <FilterRow filters={filters} />
-                  )}
-                  <RowSearchedContext value={searchedWords}>
-                    <RowChoosingContext value={choosing !== undefined}>
-                      <RowPickedContext value={pickedIds}>{children}</RowPickedContext>
-                    </RowChoosingContext>
-                  </RowSearchedContext>
-                  {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
-                  {choosing === undefined ? <DockEndRoom /> : null}
-                </RowSidebarPickedContext>
-              </RowSelectedContext>
-            </RowOpenContext>
-          </RowSystemLookContext>
-        </RowGroupedContext>
-      </ListLookContext>
+      <ReadingSidesContext value={reading.sides}>
+        <ListLookContext value={look}>
+          <RowGroupedContext value={grouped}>
+            <RowSystemLookContext value={sidebar}>
+              <RowOpenContext value={onSelect}>
+                <RowSelectedContext
+                  value={choosing === undefined && !sidebar ? selected : undefined}
+                >
+                  <RowSidebarPickedContext value={sidebar ? selected : undefined}>
+                    {lead === undefined || choosing !== undefined ? null : lead}
+                    {scopes === undefined || choosing !== undefined ? null : (
+                      <ScopeRow scopes={scopes} menu={scopesMenu} />
+                    )}
+                    {narrowing === undefined || choosing !== undefined ? null : (
+                      <ScopeRow scopes={narrowing} />
+                    )}
+                    {filters === undefined || choosing !== undefined ? null : (
+                      <FilterRow filters={filters} />
+                    )}
+                    <RowSearchedContext value={searchedWords}>
+                      <RowChoosingContext value={choosing !== undefined}>
+                        <RowPickedContext value={pickedIds}>{children}</RowPickedContext>
+                      </RowChoosingContext>
+                    </RowSearchedContext>
+                    {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
+                    {choosing === undefined ? <DockEndRoom /> : null}
+                  </RowSidebarPickedContext>
+                </RowSelectedContext>
+              </RowOpenContext>
+            </RowSystemLookContext>
+          </RowGroupedContext>
+        </ListLookContext>
+      </ReadingSidesContext>
     </List>
   );
 
@@ -1269,6 +1269,8 @@ export function ListSection({
   const inset = useRowInset();
   const colors = useColors();
   const dark = useColorScheme() === "dark";
+  const sides = useReadingSides();
+
   const headerLead = leadColumn === undefined ? inset.lead : inset.margin + leadColumn.gutter;
 
   const setFolded = (next: boolean) => {
@@ -1401,14 +1403,17 @@ export function ListSection({
 
   const edges = listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 });
 
-  const padded = [
+  const paddedBeside = (beside: number) => [
     padding({
-      leading: headerLead,
-      trailing: inset.margin,
+      leading: beside + headerLead,
+      trailing: beside + inset.margin,
       vertical: HEADER_VERTICAL[sectionLook],
     }),
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" as const }),
   ];
+
+  const padded = paddedBeside(0);
+  const outsideRows = paddedBeside(sides);
 
   const plainList = look !== LIST_LOOK.DETAIL && !sidebar;
 
@@ -1435,10 +1440,15 @@ export function ListSection({
     ) : sectionLook !== SECTION_LOOK.CAPTION && parted ? (
       <VStack spacing={0} modifiers={[edges, padding({ top: SPACE_OFF_GRID.S5_5 })]}>
         <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
-        <HStack modifiers={padded}>{header}</HStack>
+        <HStack modifiers={outsideRows}>{header}</HStack>
       </VStack>
     ) : (
-      <HStack modifiers={[edges, ...padded]}>{header}</HStack>
+      <HStack modifiers={[edges, ...outsideRows]}>{header}</HStack>
+    );
+
+  const footerWords =
+    footer === undefined ? undefined : (
+      <SectionFooter words={footer} tone={footerTone} link={footerLink} />
     );
 
   const expansion =
@@ -1453,7 +1463,16 @@ export function ListSection({
       {...(grounded === undefined ? {} : { header: grounded })}
       {...(footer === undefined
         ? {}
-        : { footer: <SectionFooter words={footer} tone={footerTone} link={footerLink} /> })}
+        : {
+            footer:
+              plainList && sides > 0 ? (
+                <VStack alignment="leading" modifiers={[padding({ horizontal: sides })]}>
+                  {footerWords}
+                </VStack>
+              ) : (
+                footerWords
+              ),
+          })}
     >
       {headRow}
       {folds && folded ? [] : children}
