@@ -142,8 +142,8 @@ the release's own build in fixture mode, staged for the one feature it shows, an
 every picture uses. A section gets a picture only where one helps, and no two share a
 composition. Each is the whole window at 1600 by 1000 points or, with `--crop`, a
 same-height close-up cut from it. A picture shows the state the feature is for, never an
-error or empty state unless that state is the news, with synthetic data only (the `acme`
-organization), no development chrome, and times minutes or days before the capture. A UI change gets a new screenshot in the release that
+error or empty state unless that state is the news, with invented data only (the Stage
+world in `@repo/demo`), no development chrome, and times minutes or days before the capture. A UI change gets a new screenshot in the release that
 changed it, and a screenshot redone later is taken from that release's commit.
 
 ## Rehearse the release

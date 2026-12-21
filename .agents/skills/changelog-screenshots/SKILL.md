@@ -79,16 +79,17 @@ read "unanswered", and stages only a few `--profile`s (`RUN_PROFILE` in
 beyond that is a throwaway patch, never committed, applied on the Mac to the
 release commit. Start from 0.12.0's, beside this file:
 
-- `WORLD.md` is the invented company every release's pictures happen in: its
-  name and mark, repositories, the task everything is about, its coding agents
-  and pull requests, people, and how times are told. Reuse it, so the pictures
-  stay one continuing story; add new tasks and work for what a release shows,
-  and record what is worth keeping there.
-- `assets/` holds acme's mark (`acme-mark.svg`) and Dean's photo
-  (`dean-stratakos.jpg`), the two images every picture carries.
+- `WORLD.md` is the world every release's pictures happen in: Stage building
+  Vespin, drawn from `@repo/demo` and the `lived-in` fixture profile, and how
+  a shot stages on it. Reuse it, so the pictures stay one continuing story;
+  add new stories for what a release shows, and record what is worth keeping
+  there.
+- `assets/` holds the Manager faces a Slack mockup draws, and the images the
+  older patches embed.
 - `staging/shots/` is 0.12.0's `apps/desktop/src/renderer/shots/` module:
-  the shared world as data, one file per shot, and the machinery. Copy it into
-  the release's checkout and adapt it to that release's types.
+  the shared world as data, one file per shot, and the machinery. Copy its
+  machinery into the release's checkout, adapt it to that release's types,
+  and replace its data with `WORLD.md`'s.
 - `staging/releases/` holds every earlier release's staging patch and a table
   of each picture's profile, zoom, and crop, so any picture can be taken again
   exactly; redoing an old release starts from its patch there.
@@ -117,17 +118,16 @@ design, which is, in short:
 
 Every picture, whatever it shows:
 
-- Signed in as Dean Stratakos with his GitHub photo in the account row, the
-  photo embedded as a data URL (`https://avatars.githubusercontent.com/u/29683763`).
+- Signed in as Dean Stratakos with his portrait in the account row
+  (`LIVED_IN_ME`, `@repo/demo/people`).
 - No Update pill, no "Voice is off: sign in" bar, no other development or
   signed-out chrome; no call bar unless the shot is about the call.
 - Times counted back from launch (`now - 4 minutes`), because the fixture's
   own timestamps draw "Dec 31, 1969" and "Working… 146h". A running turn
   started seconds before launch reads "Working… 20s".
-- Synthetic data on the acme organization: its repositories (`acme/relay`,
-  `acme/ledger`, `acme/web`), its teal two-peak mark as the owner picture,
-  believable tasks, agents, diffs, and dialogue about one feature
-  ("Teammate invitations"). Model ids from the repository's real catalog.
+- Invented data in the Stage world (`WORLD.md`): the Stage workspace,
+  `ReviewStage/vespin`, Stage's Managers and their stories, from
+  `@repo/demo`. Model ids from the repository's real catalog.
 - Positive states: everything connected, checks passing, work done or
   moving. An error, an empty list, a disconnected service, or a "Connect"
   button goes in only when that state is what the section announces. The
