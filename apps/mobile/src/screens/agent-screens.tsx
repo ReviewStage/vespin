@@ -1700,12 +1700,6 @@ const AgentConversation = memo(function AgentConversation({
       approvals={approvals}
       onShowWaiting={showWaiting}
       onOpenInbox={() => {
-        if (views !== undefined) {
-          views.choose(MANAGER_VIEW.INBOX);
-
-          return;
-        }
-
         notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
         router.push(
           chat
