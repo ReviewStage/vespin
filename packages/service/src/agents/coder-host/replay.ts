@@ -46,6 +46,7 @@ import {
   base64Bytes,
 } from "@repo/features/agent-wire";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
+import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
@@ -238,7 +239,7 @@ function subjectOf(name: string, input: UnparsedWireValue): string {
   return isWireString(subject) ? subject : "";
 }
 
-function entryOf(part: StoredToolPart, said: (subject: string) => string): string {
+export function callEntry(part: StoredToolPart): string {
   const name = part.type.slice("tool-".length);
 
   const verb = MANY_FILE_EDITS.has(name)
@@ -246,18 +247,11 @@ function entryOf(part: StoredToolPart, said: (subject: string) => string): strin
     : (CALL_WORDS.get(name)?.verb ?? CALL_ENTRY_WORDS.USED);
 
   // SAFETY: a stored part's input is the JSON the row carried; the read names one field of it and trusts no other.
-  const subject = said(subjectOf(name, part.input as UnparsedWireValue)) || name;
+  const subject = redactCredentialsKeepingPaths(subjectOf(name, part.input as UnparsedWireValue));
+  const said = cutLine(subject, REPLAY_BOUNDS.SUMMARY_CHARS) || name;
   const running = isSettledToolPartState(part.state) ? "" : ` ${CALL_ENTRY_WORDS.RUNNING}`;
 
-  return `${verb}: ${subject}${running}`;
-}
-
-export function callEntry(part: StoredToolPart): string {
-  return entryOf(part, (subject) => cutLine(subject, REPLAY_BOUNDS.SUMMARY_CHARS));
-}
-
-export function uncutCallEntry(part: StoredToolPart): string {
-  return entryOf(part, (subject) => subject);
+  return `${verb}: ${said}${running}`;
 }
 
 export function wordsOf(value: UnparsedWireValue): string {

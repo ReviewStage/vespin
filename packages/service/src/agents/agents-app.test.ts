@@ -187,7 +187,7 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
         ]);
 
         yield* transcriptRow(source, 3, MESSAGE_ROLE.USER, [text("Now the clock.")]);
-        const command = `printf %s \\\n${"QUJD".repeat(5_000)}\n | base64 -d`;
+        const command = `echo \\\n${"go ".repeat(5_000)}`;
 
         yield* transcriptRow(source, 4, MESSAGE_ROLE.ASSISTANT, [
           {
@@ -224,7 +224,7 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
         assert.deepEqual(replayed(), [
           "Said: Fixed the shared temp dir.",
           "The developer: Now the clock.",
-          `Ran: printf %s \\ ${"QUJD".repeat(5_000).slice(0, 147)}…`,
+          `Ran: echo \\ ${"go ".repeat(5_000).slice(0, 152)}…`,
           "Said: Fixed the clock read.",
         ]);
         expect(openedParts(agentSessions).parts.replay?.steps[2]?.input).toBe(

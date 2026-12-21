@@ -133,7 +133,6 @@ import {
   isRecord,
   isStoredToolPart,
   MESSAGE_ROLE,
-  type StoredToolPart,
   type StoredUIMessage,
   type UnparsedWireValue,
   type WireRecord,
@@ -183,7 +182,7 @@ import { causeOfCall } from "./coder-host/from-message.js";
 import { ownsOf, REUSE_FIRST_WORDS } from "./coder-host/manager-match.js";
 import { permissionModeOf } from "./coder-host/permission-mode.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
-import { callEntry, lineWords, senderName, uncutCallEntry } from "./coder-host/replay.js";
+import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
 import type { SummaryModelOf } from "./coder-host/replay-summary.js";
 import {
   accountModelChoices,
@@ -1453,16 +1452,13 @@ interface EntryWords {
   readonly callId?: string;
 }
 
-function journalEntriesOf(
-  journal: StoredUIMessage,
-  callWords: (part: StoredToolPart) => string,
-): EntryWords[] {
+function journalEntriesOf(journal: StoredUIMessage): EntryWords[] {
   return journal.parts.flatMap((part): EntryWords[] => {
     if (isTextUIPart(part) && part.text.trim().length > 0) {
       return [{ text: `${ENTRY_WORDS.SAID}: ${part.text.trim()}` }];
     }
 
-    if (isStoredToolPart(part)) return [{ text: callWords(part), callId: part.toolCallId }];
+    if (isStoredToolPart(part)) return [{ text: callEntry(part), callId: part.toolCallId }];
 
     if (part.type === USAGE_LIMIT_PART) {
       return Option.match(decodeUsageLimit(part.data), {
@@ -1475,14 +1471,14 @@ function journalEntriesOf(
   });
 }
 
-function uncutEntriesOf(journal: StoredUIMessage): string[] {
-  return journalEntriesOf(journal, uncutCallEntry).map((entry) => entry.text);
+function entriesOf(journal: StoredUIMessage): string[] {
+  return journalEntriesOf(journal).map((entry) => entry.text);
 }
 
 function rowEntriesOf(record: StoredMessageRecord, sent: LineSent | undefined): EntryWords[] {
   const { role, parts } = record.message;
 
-  if (role === MESSAGE_ROLE.ASSISTANT) return journalEntriesOf(record.message, callEntry);
+  if (role === MESSAGE_ROLE.ASSISTANT) return journalEntriesOf(record.message);
 
   if (role !== MESSAGE_ROLE.USER) return [];
   const words = lineWords(parts).trim();
@@ -1561,7 +1557,7 @@ const readAgentReading = (
   const activity =
     newest === undefined
       ? undefined
-      : uncutEntriesOf(newest.message)
+      : entriesOf(newest.message)
           .map((entry) =>
             cut(redactCredentialsKeepingPaths(entry), AGENT_TOOL_BOUNDS.ACTIVITY_CHARS),
           )

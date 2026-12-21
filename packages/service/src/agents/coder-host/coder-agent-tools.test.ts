@@ -1037,7 +1037,7 @@ test("list_agents and read_agent redact a credential in the activity line a comm
   expect(read.agent.activity).toBe(redacted);
 });
 
-test("read_agent says a command run on the Mac as one line cut to 160 characters, and its activity redacts a credential the cut falls in", async () => {
+test("read_agent says a command run on the Mac as one line cut to 160 characters, a credential the cut falls in redacted there and in its activity", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -1058,7 +1058,7 @@ test("read_agent says a command run on the Mac as one line cut to 160 characters
 
   const read = await call(AGENT_TOOL.READ_AGENT, { agentId: agents.teammates.id });
   assert.ok(isRecord(read.agent), JSON.stringify(read));
-  expect(tailTexts(read)).toEqual([`Ran: ${opening}${"f".repeat(159 - opening.length)}…`]);
+  expect(tailTexts(read)).toEqual([`Ran: ${opening}[redacted] [r…`]);
   expect(read.agent.activity).toMatch(/^Ran: echo (?:go )+\[reda/u);
   expect(read.agent.activity).not.toContain("fff");
 });
