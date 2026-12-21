@@ -10,8 +10,9 @@ import {
   type ManagerFace,
 } from "@repo/features/manager-face";
 import { TASK_PRIORITY, TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
-import { LIVED_IN_REPOSITORY, type LivedInPersonKey } from "./lived-in-people.js";
-import { LIVED_IN_PICTURE } from "./lived-in-pictures.js";
+import type { LivedInPersonKey } from "./people.js";
+import { LIVED_IN_PICTURE } from "./pictures.js";
+import { LIVED_IN_REPOSITORY } from "./workspace.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

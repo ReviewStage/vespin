@@ -1,0 +1,24 @@
+{
+  "name": "@repo/demo",
+  "version": "0.24.0",
+  "private": true,
+  "type": "module",
+  "description": "The Stage demo world: its people, workspace, repository, Managers, stories, and media, as data every client's fixtures read",
+  "exports": {
+    "./people": "./src/people.js",
+    "./workspace": "./src/workspace.js",
+    "./stories": "./src/stories.js",
+    "./chief": "./src/chief.js",
+    "./pictures": "./src/pictures.js"
+  },
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  },
+  "dependencies": {
+    "@repo/features": "workspace:*"
+  }
+}
