@@ -275,16 +275,17 @@ to stdout, and decode the output here (a run-on-Mac tool may cut or
 spill long output; keep each transfer under about 10 MB). Read each one against the spec and the rules above, fix
 the staging, rebuild, and capture again; it took 0.12.0 four rounds.
 
-Upload the finished PNGs to the `vespin-public-assets` Vercel Blob store instead
-of committing new images to `apps/web/public/changelog/` or `apps/docs/images/`:
+Upload the finished PNGs to the `vespin-public-assets` Vercel Blob store; never
+commit an image to `apps/web/public/changelog/` or `apps/docs/images/`:
 
 ```sh
 pnpm assets:upload --prefix changelog/<version> out/*.png
 ```
 
-For docs screenshots, pass `--prefix docs` instead. The script reads
+For a release email's pictures, pass `--prefix changelog/email/<date>`; for docs
+screenshots, `--prefix docs`. The script reads
 `PUBLIC_ASSETS_READ_WRITE_TOKEN` from the environment or `.env.local` (run
 `vercel env pull --environment=development` once to pull it) and prints each
 file's public CDN URL and a ready-to-paste Markdown line. Link each picture by
 its CDN URL under its section's pull request links in `CHANGELOG.md` with alt
-text that says what the picture shows. Leave existing historical PNGs in place.
+text that says what the picture shows.

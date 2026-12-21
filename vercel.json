@@ -648,6 +648,13 @@
           }
         },
         {
+          "src": "/changelog/(.+\\.(?:png|jpe?g|webp|gif|svg|mp4|webm))",
+          "status": 308,
+          "headers": {
+            "Location": "https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/$1"
+          }
+        },
+        {
           "src": "/(sign-in|consent|desktop-session|accept-invitation)",
           "dest": "/$1.html"
         },

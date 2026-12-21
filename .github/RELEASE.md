@@ -133,8 +133,9 @@ landed it. Entries before
 **Screenshots.** Upload finished PNGs to the public `vespin-public-assets` Vercel Blob
 store with `pnpm assets:upload --prefix changelog/<version> <files...>` (pull
 `PUBLIC_ASSETS_READ_WRITE_TOKEN` with `vercel env pull --environment=development`) and
-link their printed public CDN URLs in `CHANGELOG.md` instead of committing new PNGs to
-`apps/web/public/changelog/` (existing historical PNGs stay in place). Each is taken from
+link their printed public CDN URLs in `CHANGELOG.md`; a release email's pictures go under
+`--prefix changelog/email/<date>`. Nothing is committed to `apps/web/public/changelog/`, and
+`vespin.dev/changelog/<path>` image URLs redirect to the store. Each is taken from
 the release's own build in fixture mode, staged for the one feature it shows, and framed by
 `scripts/changelog-screenshot.sh`; the `changelog-screenshots` skill
 (`.agents/skills/changelog-screenshots`) is the method and names the signed-in account

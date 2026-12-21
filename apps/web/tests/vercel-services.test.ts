@@ -223,3 +223,21 @@ test("marketing and changelog pages allow public Vercel Blob images and media in
     expect(directives.get("media-src"), path).toContain("https://*.public.blob.vercel-storage.com");
   }
 });
+
+test("a changelog or email image URL redirects to the same path on the public Vercel Blob store, while changelog pages and the feed stay served", () => {
+  const BLOB_ORIGIN = "https://iaomubpshw77mzxr.public.blob.vercel-storage.com";
+
+  for (const path of [
+    "/changelog/email/2026-11-16/vespin-icon.png",
+    "/changelog/0.63.0/inbox-focus-view.png",
+    "/changelog/0.40.0/demo.gif",
+    "/changelog/0.70.0/clip.webm",
+  ]) {
+    expect(servedBy(path), path).toEqual({ status: 308, location: `${BLOB_ORIGIN}${path}` });
+  }
+
+  expect(servedFile("/changelog")).toBe("/changelog.html");
+  expect(servedFile("/changelog/0.63.0")).toBe("/changelog/0.63.0.html");
+  expect(servedFile("/changelog/page/2")).toBe("/changelog/page/2.html");
+  expect(servedFile("/changelog/rss.xml")).toBeUndefined();
+});
