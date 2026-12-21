@@ -254,6 +254,7 @@ import {
   type ReactElement,
   type ReactNode,
   useDeferredValue,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -2508,69 +2509,78 @@ interface AskedAgent {
 export function useAgentRowAsk(): AgentAsking {
   const acts = useAgentRowActs();
   const [asked, setAsked] = useState<AskedAgent>();
-  const { question, ask: readAfresh, answered } = useArchiveAsk(asked?.agentId ?? "");
-  const letGo = () => setAsked((was) => (was === undefined ? was : { ...was, presented: false }));
+  const archiveAsk = useArchiveAsk(asked?.agentId ?? "");
+  const archiveAskNow = useRef(archiveAsk);
   const raised = useRef(0);
+  const { title, message, act } = archiveAsk.question;
 
-  return {
-    archive: (agentId, asker) => {
-      raised.current += 1;
-      const mine = raised.current;
-      letGo();
-      void readAfresh(agentId).then((stands) => {
-        if (stands && raised.current === mine) {
-          setAsked({ agentId, asker, presented: true, deleting: undefined });
+  useEffect(() => {
+    archiveAskNow.current = archiveAsk;
+  }, [archiveAsk]);
+
+  return useMemo(() => {
+    const letGo = () => setAsked((was) => (was === undefined ? was : { ...was, presented: false }));
+
+    return {
+      archive: (agentId, asker) => {
+        raised.current += 1;
+        const mine = raised.current;
+        letGo();
+        void archiveAskNow.current.ask(agentId).then((stands) => {
+          if (stands && raised.current === mine) {
+            setAsked({ agentId, asker, presented: true, deleting: undefined });
+          }
+        });
+      },
+      remove: ({ agentId, name, archived }, asker) => {
+        raised.current += 1;
+        setAsked({ agentId, asker, presented: true, deleting: deleteAgentWords(name, archived) });
+      },
+      question: (agentId, asker) => {
+        if (asked === undefined || asked.agentId !== agentId || asked.asker !== asker) {
+          return QUIET_ROW_QUESTION;
         }
-      });
-    },
-    remove: ({ agentId, name, archived }, asker) => {
-      raised.current += 1;
-      setAsked({ agentId, asker, presented: true, deleting: deleteAgentWords(name, archived) });
-    },
-    question: (agentId, asker) => {
-      if (asked === undefined || asked.agentId !== agentId || asked.asker !== asker) {
-        return QUIET_ROW_QUESTION;
-      }
 
-      const { deleting } = asked;
+        const { deleting } = asked;
 
-      if (deleting !== undefined) {
+        if (deleting !== undefined) {
+          return {
+            title: deleting.title,
+            message: deleting.body,
+            act: deleting.verb,
+            presented: asked.presented,
+            onAct: () => {
+              if (!asked.presented) return;
+              letGo();
+              acts.remove(agentId);
+            },
+            onDismiss: letGo,
+          };
+        }
+
         return {
-          title: deleting.title,
-          message: deleting.body,
-          act: deleting.verb,
+          title,
+          message,
+          act,
           presented: asked.presented,
           onAct: () => {
             if (!asked.presented) return;
+            const mine = raised.current;
             letGo();
-            acts.remove(agentId);
+            archiveAskNow.current.answered(
+              () => acts.archive(agentId),
+              () => {
+                if (raised.current === mine) {
+                  setAsked({ agentId, asker, presented: true, deleting: undefined });
+                }
+              },
+            );
           },
           onDismiss: letGo,
         };
-      }
-
-      return {
-        title: question.title,
-        message: question.message,
-        act: question.act,
-        presented: asked.presented,
-        onAct: () => {
-          if (!asked.presented) return;
-          const mine = raised.current;
-          letGo();
-          answered(
-            () => acts.archive(agentId),
-            () => {
-              if (raised.current === mine) {
-                setAsked({ agentId, asker, presented: true, deleting: undefined });
-              }
-            },
-          );
-        },
-        onDismiss: letGo,
-      };
-    },
-  };
+      },
+    };
+  }, [acts, asked, title, message, act]);
 }
 
 function useManagerPin(

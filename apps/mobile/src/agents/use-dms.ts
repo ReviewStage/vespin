@@ -259,3 +259,11 @@ function useAgentListStore(): HeldValue<DmsShown> {
 export function useDms(): DmsShown {
   return useHeldValue(useAgentListStore());
 }
+
+export function useDmsOf<S>(select: (dms: DmsShown) => S): S {
+  return useHeldValue(useAgentListStore(), select);
+}
+
+export function useDmsNow(): () => DmsShown {
+  return useAgentListStore().read;
+}
