@@ -8,8 +8,8 @@ public final class KeyboardDockModule: Module {
     View(KeyboardDockView.self) {
       Events("onOverlap")
 
-      Prop("scrollEdge") { (view: KeyboardDockView, value: Bool?) in
-        view.scrollEdge = value ?? true
+      Prop("bottomEdge") { (view: KeyboardDockView, value: Bool?) in
+        view.bottomEdge = value ?? true
       }
     }
 
@@ -96,10 +96,11 @@ final class KeyboardDockView: ExpoView {
 
   private var lastLift: CGFloat = 0
 
-  var scrollEdge = true {
+  var bottomEdge = true {
     didSet {
-      guard scrollEdge != oldValue else { return }
-      if scrollEdge { standAsEdge() } else { letEdgeGo() }
+      guard bottomEdge != oldValue else { return }
+      letEdgeGo()
+      findEdge()
     }
   }
 
@@ -263,13 +264,13 @@ final class KeyboardDockView: ExpoView {
   }
 
   private func standAsEdge() {
-    if !scrollEdge || edgeStands() { return }
+    if edgeStands() { return }
     letEdgeGo()
     findEdge()
   }
 
   private func findEdge() {
-    guard scrollEdge, let bar = mounted.last, mounted.count > 1 else { return }
+    guard let bar = mounted.last, mounted.count > 1 else { return }
 
     guard let scroller = mounted.dropLast().lazy.compactMap({ firstScrollView(in: $0) }).first else {
       lookAgainSoon()
@@ -279,9 +280,11 @@ final class KeyboardDockView: ExpoView {
     letEdgeGo()
     edge.edge = .bottom
     edge.scrollView = scroller
-    scroller.bottomEdgeEffect.style = .soft
     scroller.topEdgeEffect.style = .soft
-    bar.addInteraction(edge)
+    if bottomEdge {
+      scroller.bottomEdgeEffect.style = .soft
+      bar.addInteraction(edge)
+    }
     looksLeft = edgeLooks
   }
 
@@ -295,11 +298,11 @@ final class KeyboardDockView: ExpoView {
       return false
     }
 
-    return edge.view === bar && mounted.dropLast().contains(where: { held.isDescendant(of: $0) })
+    return (!bottomEdge || edge.view === bar) && mounted.dropLast().contains(where: { held.isDescendant(of: $0) })
   }
 
   private func keepEdge() {
-    guard scrollEdge, !edgeStands() else { return }
+    guard !edgeStands() else { return }
     letEdgeGo()
     lookAgainSoon()
   }
