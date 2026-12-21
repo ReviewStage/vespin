@@ -1358,6 +1358,7 @@ it.layer(getTestDB())(
           deletions: 3,
           changedFiles: 2,
         },
+        failedChecks: [],
       });
 
       const statesOf = (userId: string, agentId: string) =>

@@ -59,6 +59,7 @@ import {
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
+import { checksRunAgain, checksStartedOf, reviewRecorded } from "./agent-milestones.js";
 import {
   type AgentWake,
   agentWakeOf,
@@ -496,9 +497,13 @@ const deliveryNeedsReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryNeedsRea
     checksCompletedWakeOf(event, payload, now),
   ].filter((wake): wake is AgentWake => wake !== undefined);
 
-  if (wakes.length === 0) return false;
+  const started = checksStartedOf(event, payload);
+
+  if (wakes.length === 0 && started === undefined) return false;
 
   return yield* Effect.gen(function* () {
+    if (started !== undefined && (yield* checksRunAgain(started))) return true;
+
     for (const wake of wakes) {
       if (yield* wakeHasAgent(wake)) return true;
     }
@@ -525,9 +530,10 @@ const deliveryReads = /* @__PURE__ */ Effect.fn("web/githubDeliveryReads")(funct
   const agentLogin = yield* Effect.orElseSucceed((yield* GitHubApp).botLogin, () => undefined);
   const mention = githubMentionOf(event, payload, agentLogin);
   const taken = mention === undefined ? false : yield* actOnGitHubMention(mention);
-  const target = deliveryTarget(event, payload);
+  const target = deliveryTarget(event, payload) ?? checksStartedOf(event, payload);
   const read = target === undefined ? 0 : yield* readAgainOnBranches(target);
   const now = yield* Clock.currentTimeMillis;
+  yield* hostedStoreOrUnavailable(reviewRecorded(event, payload, agentLogin, now));
 
   const wakes = [
     taken ? undefined : agentWakeOf(event, payload, now),

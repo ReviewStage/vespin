@@ -46,6 +46,7 @@ import {
   AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
+  AGENT_MILESTONE,
   AGENT_OWNER,
   AGENT_STATUS,
   type AgentSummary,
@@ -345,6 +346,7 @@ const summaryOf = ({
   workspaceId: _workspaceId,
   repository: _repository,
   settledAt: _settledAt,
+  milestones: _milestones,
   worksFor: _worksFor,
   ...agent
 }: ListedAgent) => {
@@ -488,6 +490,35 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         ]);
         assert.deepEqual(yield* pinsOf(owner), []);
         assert.deepEqual(yield* pinsOf(outsider), []);
+      }),
+  );
+
+  it.effect(
+    "carry an agent's steps oldest first, a failed turn and the one after it among them, to a member and to no one else",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const outsider = yield* openUser;
+        yield* openWorkspace(outsider);
+        const plan = yield* startTask(owner, { name: "Teammate invitations" });
+        yield* joinWorkspace(plan.workspaceId, teammate);
+        const agent = yield* openAgent(owner, { taskId: plan.id }, 600_000);
+        yield* turnOf(agent, TURN_STATUS.SETTLED, 500_000, { settled: true });
+        yield* turnOf(agent, TURN_STATUS.FAILED, 400_000, { settled: true });
+        yield* turnOf(agent, TURN_STATUS.RUNNING, 300_000);
+
+        const milestonesOf = (reader: string) =>
+          Effect.map(liveRowsOf(reader), ({ agents }) => agents.map((row) => row.milestones));
+
+        expect(yield* milestonesOf(teammate)).toEqual([
+          [
+            { kind: AGENT_MILESTONE.STARTED, at: NOW - 600_000 },
+            { kind: AGENT_MILESTONE.FAILED, at: NOW - 340_000 },
+            { kind: AGENT_MILESTONE.CONTINUED, at: NOW - 300_000 },
+          ],
+        ]);
+        expect(yield* milestonesOf(outsider)).toEqual([]);
       }),
   );
 

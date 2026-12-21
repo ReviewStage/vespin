@@ -40,6 +40,7 @@ const DECLARED_TABLES = [
   "agent_desktop_driver",
   "agent_follower",
   "agent_message_reaction",
+  "agent_milestone",
   "agent_pin",
   "agent_pull_request",
   "agent_queue",

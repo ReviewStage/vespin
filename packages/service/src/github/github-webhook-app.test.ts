@@ -26,9 +26,15 @@ import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-voc
 import { getTestDB, openManagerAgent, openRunningTurn, startTask } from "@repo/database/testing";
 import { noDatabase } from "@repo/database/testing/no-database";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
-import { AGENT_PAYER, type AgentPullRequest } from "@repo/features/agent-wire";
+import {
+  AGENT_MILESTONE,
+  AGENT_PAYER,
+  type AgentPullRequest,
+  REVIEW_STATE,
+} from "@repo/features/agent-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
+import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { RUN_STATUS } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
@@ -38,13 +44,14 @@ import {
   type WireBoundaryInput,
 } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, Effect, Exit, Layer, Option, Redacted } from "effect";
+import { Clock, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { DUE_CHECK_OUTCOME } from "../due-checks/due-check-handler.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { tasksRead } from "../live/reads/tasks.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { endedAt } from "../testing/agent-turns.js";
@@ -482,6 +489,106 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           yield* answer(github, SECRET, new Request(new URL(WEBHOOK, ORIGIN))),
           refusal(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, HOSTED_API_ERROR.METHOD_NOT_ALLOWED),
         );
+      }),
+  );
+
+  it.effect(
+    "an agent's log keeps a failed check and its rerun after the checks pass, and a redelivered review once",
+    () =>
+      Effect.gen(function* () {
+        const run = (status: string, conclusion: string | null) => [
+          { name: "test", status, conclusion },
+        ];
+
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "failure",
+          runs: run("completed", "failure"),
+        };
+
+        const number = 42_202;
+        const { github, ref, owner, agent } = yield* openAgent(pull, number);
+
+        const checkRun = delivery("check_run", {
+          action: "created",
+          repository,
+          check_run: {
+            head_sha: HEAD_SHA,
+            check_suite: { head_branch: ref },
+            pull_requests: [{ number, head: { ref } }],
+          },
+        });
+
+        const suite = () =>
+          delivery("check_suite", {
+            action: "completed",
+            repository,
+            check_suite: { head_branch: ref, pull_requests: [{ head: { ref } }] },
+          });
+
+        const review = (login: string, id: number) =>
+          delivery("pull_request_review", {
+            action: "submitted",
+            repository,
+            sender: { login },
+            review: {
+              id,
+              state: "approved",
+              body: "",
+              html_url: `https://github.com/${RELAY_FULL_NAME}/pull/${number}#pullrequestreview-${id}`,
+              submitted_at: "1970-01-01T00:00:00Z",
+            },
+            pull_request: { number, head: { ref }, user: { login: "octo-author" } },
+          });
+
+        yield* answer(
+          github,
+          SECRET,
+          delivery("pull_request", pullRequestDelivery("opened", ref, number)),
+        );
+        yield* answer(github, SECRET, suite());
+        pull.runs = run("queued", null);
+        yield* answer(github, SECRET, checkRun);
+        pull.runs = run("completed", "success");
+        yield* answer(github, SECRET, suite());
+        yield* answer(github, SECRET, review("octo-author", 91_001));
+        yield* answer(github, SECRET, review("octo-reviewer", 91_002));
+        yield* answer(github, SECRET, review("octo-reviewer", 91_002));
+        pull.state = "closed";
+        pull.merged = true;
+        yield* answer(
+          github,
+          SECRET,
+          delivery("pull_request", pullRequestDelivery("closed", ref, number)),
+        );
+
+        const { agents } = Option.getOrThrow(
+          tasksRead.statements({ userId: owner, liveSince: "0" }),
+        );
+
+        const rows = yield* Effect.flatMap(SqlClient.SqlClient, (sql) =>
+          sql.unsafe(agents.sql, [...agents.params]),
+        ).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(TASK_LIST_READ.parts.agents.row))),
+        );
+
+        const milestones = rows.find((row) => row.id === agent.id)?.milestones ?? [];
+
+        expect(milestones.filter(({ kind }) => kind !== AGENT_MILESTONE.STARTED)).toEqual([
+          { kind: AGENT_MILESTONE.PULL_REQUEST_OPENED, at: 0, number },
+          { kind: AGENT_MILESTONE.CHECKS_FAILED, at: 0, number, failedChecks: ["test"] },
+          { kind: AGENT_MILESTONE.CHECKS_RERUN, at: 0, number },
+          { kind: AGENT_MILESTONE.CHECKS_PASSED, at: 0, number },
+          {
+            kind: AGENT_MILESTONE.REVIEWED,
+            at: 0,
+            number,
+            by: "octo-reviewer",
+            review: REVIEW_STATE.APPROVED,
+          },
+          { kind: AGENT_MILESTONE.MERGED, at: 0, number },
+        ]);
       }),
   );
 

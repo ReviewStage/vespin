@@ -200,6 +200,7 @@ const linkPullRequest = (opened: Effect.Success<ReturnType<typeof openAgent>>) =
         deletions: 3,
         changedFiles: 2,
       },
+      failedChecks: [],
     },
   ]);
 

@@ -1,5 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { milestonesOfAgent } from "@repo/database/models/agent-milestones";
 import { sandboxRecordedFor } from "@repo/database/models/agent-sandboxes";
 import {
   AGENT_BRIEF_OF_ROW,
@@ -43,6 +44,7 @@ import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentApprovalSync,
   agentBootSync,
+  agentMilestoneSync,
   agentPinSync,
   agentPullRequestSync,
   agentReadSync,
@@ -327,6 +329,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         disabledServers: agentTable.disabledServers,
         published: PULL_REQUEST_OF_AGENT_BRANCH,
         pullRequests: PULL_REQUEST_ARRAY_OF_AGENT,
+        milestones: milestonesOfAgent<AgentRow["milestones"]>(),
         startedFrom: agentTable.startedFrom,
         source: agentTable.source,
         fromMessage: fromMessageReachedBy(userId, agentTable.fromMessage),
@@ -495,6 +498,7 @@ function movedAgents(moved: SyncMoved): SQL {
         ...moved.keys(agentPinSync, agentPin.agentId),
         ...moved.keys(agentReadSync, agentRead.agentId),
         ...moved.keys(agentPullRequestSync, agentPullRequest.agentId),
+        ...moved.topics(agentMilestoneSync, TOPIC.AGENT),
         ...moved.topics(agentApprovalSync, TOPIC.AGENT),
         ...moved.topics(originLinkSync, TOPIC.AGENT),
         ...moved.topics(agentSandboxSync, TOPIC.AGENT),
@@ -534,6 +538,7 @@ export const TASK_LIST_TABLES = [
   agentPinSync,
   agentReadSync,
   agentPullRequestSync,
+  agentMilestoneSync,
   agentApprovalSync,
   originLinkSync,
   agentSandboxSync,

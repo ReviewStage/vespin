@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
+  type AgentPullRequestPublished,
   type AgentPullRequestRead,
   type AgentPullRequestRow,
   readAgentPullRequests,
@@ -43,7 +44,10 @@ import { pullRequestQueued } from "../../github/pull-request-merging.js";
 import {
   branchStands,
   checkSummaryOf,
+  checkSummaryOfHead,
   type GitHubPullRequest,
+  headCheckFailed,
+  headChecksOf,
   type PullRequestReadFailure,
   pullRequestByNumber,
   pullRequestOfBranch,
@@ -65,6 +69,7 @@ type PullRequestEnd = typeof PULL_REQUEST_STATE.MERGED | typeof PULL_REQUEST_STA
 interface Published {
   readonly answer: AgentPullRequestAnswer;
   readonly stored: StoredPullRequest | null;
+  readonly failedChecks: readonly string[];
   readonly ended: PullRequestEnd | undefined;
 }
 
@@ -108,12 +113,12 @@ function withChecks(
   kept: StoredPullRequest | null,
 ): Effect.Effect<Published, PullRequestReadFailure, HttpClient.HttpClient> {
   const read = Effect.all([
-    checkSummaryOf(bearer, repository, found.headSha),
+    headChecksOf(bearer, repository, found.headSha),
     queuedOf(bearer, repository, found, kept),
   ]);
 
   return Effect.map(read, ([checks, queued]) => {
-    const pullRequest = wirePullRequestOf(found, checks, queued);
+    const pullRequest = wirePullRequestOf(found, checkSummaryOfHead(checks), queued);
 
     const stored: StoredPullRequest = {
       ...pullRequest,
@@ -124,6 +129,7 @@ function withChecks(
     return {
       answer: { repository, branch: found.headRef, pullRequest },
       stored,
+      failedChecks: checks.checks.filter(headCheckFailed).map((check) => check.name),
       ended: firstSeenEnd(found, kept),
     };
   });
@@ -146,6 +152,7 @@ function nothing(agent: Agent): Published {
   return {
     answer: { repository: agent.repository, branch: null, pullRequest: null },
     stored: null,
+    failedChecks: [],
     ended: undefined,
   };
 }
@@ -194,13 +201,14 @@ const publishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
     ? {
         answer: { repository: agent.repository, branch: agent.branch, pullRequest: null },
         stored: null,
+        failedChecks: [],
         ended: undefined,
       }
     : nothing(agent);
 });
 
 interface LinkedRead {
-  readonly read: AgentPullRequestRead;
+  readonly read: AgentPullRequestPublished;
   readonly ended: PullRequestEnd | undefined;
 }
 
@@ -235,7 +243,7 @@ const linkedOnGitHub = (
 
           if (Option.isNone(found)) return [];
 
-          const { stored, ended } = yield* withChecks(
+          const { stored, failedChecks, ended } = yield* withChecks(
             bearer,
             repository,
             found.value,
@@ -244,7 +252,12 @@ const linkedOnGitHub = (
 
           if (stored === null) return [];
 
-          return [{ read: { repository, headBranch: row.headBranch, pullRequest: stored }, ended }];
+          return [
+            {
+              read: { repository, headBranch: row.headBranch, pullRequest: stored, failedChecks },
+              ended,
+            },
+          ];
         }).pipe(Effect.catch(linkedUnread)),
       { concurrency: "unbounded" },
     );
@@ -296,12 +309,12 @@ const recordRepository = (
     const rows = known.filter((row) => row.pullRequest.number !== current);
 
     const linked = yield* linkedOnGitHub(userId, agent, repository, rows, delivered);
-    const { stored, answer } = found;
+    const { stored, failedChecks, answer } = found;
 
     const newest =
       stored === null || answer.branch === null
         ? []
-        : [{ repository, headBranch: answer.branch, pullRequest: stored }];
+        : [{ repository, headBranch: answer.branch, pullRequest: stored, failedChecks }];
 
     const recorded = [...newest, ...linked.map((each) => each.read)];
 
@@ -377,6 +390,7 @@ const extraPublishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
   const none: Published = {
     answer: { repository: extra.repository, branch: null, pullRequest: null },
     stored: null,
+    failedChecks: [],
     ended: undefined,
   };
 
