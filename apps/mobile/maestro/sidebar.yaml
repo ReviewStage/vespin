@@ -26,16 +26,13 @@ onFlowComplete:
       - extendedWaitUntil:
           visible:
             id: "place-row"
-            text: "Inbox.*"
+            text: "Catch up.*"
           timeout: 30000
       - runFlow:
           file: subflows/sidebar-top.yaml
       - assertVisible:
           id: "place-row"
           text: "More.*"
-      - assertVisible:
-          id: "place-row"
-          text: "Catch up.*"
       - assertVisible:
           id: "place-row"
           text: "Drafts & sent.*"
@@ -59,12 +56,13 @@ onFlowComplete:
       - takeScreenshot: sidebar-landscape
       - tapOn:
           id: "place-row"
-          text: "Inbox.*"
+          text: "Catch up.*"
       - extendedWaitUntil:
-          visible: "Needs your call.*"
+          visible:
+            id: "catch-up-card"
           timeout: 20000
       - waitForAnimationToEnd
-      - takeScreenshot: sidebar-inbox
+      - takeScreenshot: sidebar-catch-up
       - runFlow:
           file: subflows/tree-row.yaml
           env:
