@@ -56,3 +56,21 @@ test("a reply marked unread in a Manager thread stays unread until the thread is
   await expect(unread).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("a Manager's setup card starts its title where an automation's card does", async ({
+  page,
+}) => {
+  const errors = await openFixture(page, "inbox-asks");
+  const main = page.getByRole("main");
+  const manager = main.getByText("New Manager: Release Manager", { exact: true });
+  const automation = main.getByText("New automation: Daily PR digest", { exact: true });
+
+  await expect(manager).toBeVisible();
+  await expect(automation).toBeVisible();
+
+  const [managerBox, automationBox] = [await manager.boundingBox(), await automation.boundingBox()];
+
+  if (managerBox === null || automationBox === null) throw new Error("a setup card did not draw");
+  expect(managerBox.x).toBe(automationBox.x);
+  expect(errors).toEqual([]);
+});
