@@ -1,7 +1,12 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { CLIENT_PLATFORM } from "@repo/features/client-identity";
-import { keptShareChats, SHARE_CHAT_KIND, type ShareChat } from "@repo/features/ios-share-chats";
+import {
+  keptShareChats,
+  SHARE_CHAT_KIND,
+  type ShareChat,
+  snapshotChatsOf,
+} from "@repo/features/ios-share-chats";
 import { shareDestinationsOf } from "@repo/features/ios-share-destinations";
 import {
   SHARE_DESTINATION_KIND,
@@ -24,7 +29,7 @@ import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { askChief } from "./agents/chief-ask.js";
 import { useChiefOfStaff } from "./agents/use-managers.js";
@@ -150,14 +155,16 @@ function heldChat(state: AppStateSnapshot, place: ShareDestination): ShareChat |
   return chat?.messages.length === 0 ? undefined : chat;
 }
 
+function placesOf(places: ShareDestinations | undefined): readonly ShareDestination[] {
+  return [...(places?.chief === undefined ? [] : [places.chief]), ...(places?.rows ?? [])];
+}
+
 function heldChatsOf(
   state: AppStateSnapshot,
   places: ShareDestinations | undefined,
 ): ReadonlyMap<string, ShareChat> {
-  const all = [...(places?.chief === undefined ? [] : [places.chief]), ...(places?.rows ?? [])];
-
   return new Map(
-    all.flatMap((place) => {
+    placesOf(places).flatMap((place) => {
       const chat = heldChat(state, place);
 
       return chat === undefined ? [] : [[place.id, chat] as const];
@@ -165,11 +172,18 @@ function heldChatsOf(
   );
 }
 
-function useHeldChats(places: ShareDestinations | undefined) {
-  const select = useMemo(
-    () => (state: AppStateSnapshot) => keptShareChats(heldChatsOf(state, places)),
-    [places],
-  );
+function useKeptChats(accountId: string, places: ShareDestinations | undefined) {
+  const [before] = useState((): ReadonlyMap<string, ShareChat> => {
+    const json = readAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT);
+
+    return json === undefined ? new Map() : snapshotChatsOf(json, accountId);
+  });
+
+  const select = useMemo(() => {
+    const ids = placesOf(places).map(({ id }) => id);
+
+    return (state: AppStateSnapshot) => keptShareChats(ids, heldChatsOf(state, places), before);
+  }, [places, before]);
 
   return useQuery({ ...appStateQuery, select }).data;
 }
@@ -186,7 +200,7 @@ function useSnapshotState(accountId: string) {
   const { chosenId, workspaceName, tasks, destinations, placesRead } = useShareReads();
   const kept = useKeptDestinations(accountId, chosenId, !placesRead);
   const places = placesRead ? destinations : kept;
-  const chats = useHeldChats(places);
+  const chats = useKeptChats(accountId, places);
 
   const snapshot = useMemo(
     () =>
@@ -216,7 +230,9 @@ export function ShareSheetSnapshot() {
   const accountId = signedInAccountId(account);
   const away = useAwayFromFront();
 
-  return away && accountId !== undefined ? <SnapshotWriter accountId={accountId} /> : null;
+  return away && accountId !== undefined ? (
+    <SnapshotWriter key={accountId} accountId={accountId} />
+  ) : null;
 }
 
 function removeDraftPictures(kept: readonly ShareDraftPictureFile[] = []): void {

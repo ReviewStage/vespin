@@ -87,6 +87,7 @@ export interface SharePageProps {
   readonly holdsPictures: boolean;
   readonly initialPicks?: readonly string[] | undefined;
   readonly held?: boolean | undefined;
+  readonly sending?: boolean | undefined;
   readonly note?: string | undefined;
   readonly onSend: (to: string, words: string) => boolean;
   readonly onReact?:
@@ -126,7 +127,8 @@ export function SharePage(props: SharePageProps) {
       : chosen.id;
 
   const picked = all.find((each) => each.id === pickedId);
-  const sendHeld = picked === undefined || props.held === true;
+  const sending = props.sending === true;
+  const sendHeld = picked === undefined || (props.held === true && !sending);
   const chat = picked === undefined ? undefined : (props.chats ?? NO_CHATS).get(picked.id);
   const onReact = props.onReact;
 
@@ -209,7 +211,11 @@ export function SharePage(props: SharePageProps) {
             sendable={!sendHeld && holdsPictures}
             sendHeld={sendHeld}
             editable={props.held !== true}
-            onSend={(sent) => (picked === undefined ? false : onSend(picked.id, sent))}
+            onSend={
+              sending
+                ? undefined
+                : (sent) => (picked === undefined ? false : onSend(picked.id, sent))
+            }
             testIds={{ field: SHARE_PAGE_TEST_ID.FIELD, add: SHARE_PAGE_TEST_ID.ADD }}
           />
         }

@@ -44,9 +44,19 @@ function shareChatOf(chat: ShareChat): ShareChat {
     : { kind: chat.kind, messages: chat.messages.slice(-SHARE_CHAT_BOUNDS.MESSAGES) };
 }
 
-export function keptShareChats(chats: ReadonlyMap<string, ShareChat>): KeptShareChats {
+export function keptShareChats(
+  placeIds: readonly string[],
+  held: ReadonlyMap<string, ShareChat>,
+  before: ReadonlyMap<string, ShareChat>,
+): KeptShareChats {
+  const chats = placeIds.flatMap((id) => {
+    const chat = held.get(id) ?? before.get(id);
+
+    return chat === undefined ? [] : [[id, chat] as const];
+  });
+
   return Object.fromEntries(
-    [...chats].slice(0, SHARE_CHAT_BOUNDS.CHATS).flatMap(([id, chat]) =>
+    chats.slice(0, SHARE_CHAT_BOUNDS.CHATS).flatMap(([id, chat]) =>
       Option.match(encodeChat(shareChatOf(chat)), {
         onNone: () => [],
         onSome: (encoded) => [[id, encoded] as const],
@@ -76,4 +86,14 @@ export function shareChatsRead(json: string): ReadonlyMap<string, ShareChat> {
       }),
     ),
   );
+}
+
+const decodeAccount = EffectSchema.decodeUnknownOption(
+  EffectSchema.fromJsonString(EffectSchema.Struct({ accountId: EffectSchema.String })),
+);
+
+export function snapshotChatsOf(json: string, accountId: string): ReadonlyMap<string, ShareChat> {
+  return Option.getOrUndefined(decodeAccount(json))?.accountId === accountId
+    ? shareChatsRead(json)
+    : new Map();
 }
