@@ -96,6 +96,25 @@ describe("agentProgress", () => {
     expect(steps.at(-1)).toMatchObject({ state: PROGRESS_STATE.WORKING });
   });
 
+  it("counts a continuation under its failure when a pull request step came between them", () => {
+    const { steps } = progressOf([
+      { kind: AGENT_MILESTONE.FAILED, at: 2 },
+      checks(AGENT_MILESTONE.MERGED, 3),
+      { kind: AGENT_MILESTONE.CONTINUED, at: 4 },
+      checks(AGENT_MILESTONE.CLOSED, 5, 8),
+      { kind: AGENT_MILESTONE.FAILED, at: 6 },
+    ]);
+
+    expect(steps.map((step) => step.title)).toEqual(["Failed", "Merged", "Closed", "Failed"]);
+    expect(steps.map((step) => step.retry?.count)).toEqual([1, undefined, undefined, undefined]);
+  });
+
+  it("shows Stopped for a canceled agent that has not settled yet", () => {
+    const { steps } = progressOf([STARTED], { status: AGENT_STATUS.CANCELED });
+
+    expect(steps.at(-1)).toMatchObject({ state: PROGRESS_STATE.STOPPED });
+  });
+
   it("places Finished by when the agent settled, before a later merge", () => {
     const { steps } = progressOf([STARTED, OPENED, checks(AGENT_MILESTONE.MERGED, 9)], {
       settledAt: 5,

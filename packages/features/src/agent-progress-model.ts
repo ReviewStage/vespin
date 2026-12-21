@@ -130,7 +130,12 @@ function milestoneSteps(
     const { kind, at, number } = milestone;
     const failing = failedChecks.get(number);
 
-    if (kind !== AGENT_MILESTONE.FAILED && kind !== AGENT_MILESTONE.CONTINUED) {
+    const turnStep = kind === AGENT_MILESTONE.FAILED || kind === AGENT_MILESTONE.CONTINUED;
+
+    const continued =
+      failedTurn !== undefined && steps[failedTurn]?.retry?.state === PROGRESS_STATE.DONE;
+
+    if (!turnStep && continued) {
       failedTurn = undefined;
     }
 
@@ -215,11 +220,11 @@ function statusStep({ status, runStartedAt, settledAt }: ProgressAgent): Progres
     };
   }
 
-  if (settledAt === undefined) return undefined;
+  if (status === AGENT_STATUS.CANCELED) {
+    return { state: PROGRESS_STATE.STOPPED, title: STOPPED_WORDS, at: settledAt };
+  }
 
-  return status === AGENT_STATUS.CANCELED
-    ? { state: PROGRESS_STATE.STOPPED, title: STOPPED_WORDS, at: settledAt }
-    : doneStep(FINISHED_WORDS, settledAt);
+  return settledAt === undefined ? undefined : doneStep(FINISHED_WORDS, settledAt);
 }
 
 function withStatus(steps: readonly ProgressStep[], agent: ProgressAgent): readonly ProgressStep[] {
