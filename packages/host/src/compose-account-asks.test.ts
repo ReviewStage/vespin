@@ -7,7 +7,7 @@ import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { isRecord, isWireArray } from "@repo/wire";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
 
@@ -57,6 +57,55 @@ it.effect(
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+it.effect(
+  "the keys follow and every key write go to the shown workspace, and a workspace switch reads the next workspace's keys",
+  () =>
+    Effect.gen(function* () {
+      let shownId: string | undefined;
+      const switches = yield* PubSub.sliding<void>(1);
+
+      const { acts, client, providerKeys } = yield* subject({
+        keysWorkspace: {
+          shown: () => Effect.sync(() => shownId),
+          moved: PubSub.subscribe(switches).pipe(Effect.map(Stream.fromSubscription)),
+        },
+      });
+
+      const readFor: (string | undefined)[] = [];
+      const removedIn: (string | undefined)[] = [];
+
+      vi.spyOn(client, "readProviderKeys").mockImplementation((workspaceId) =>
+        Effect.sync(() => {
+          readFor.push(workspaceId);
+
+          return { keys: workspaceId === "workspace-b" ? [] : [KEPT] };
+        }),
+      );
+
+      vi.spyOn(client, "removeProviderKey").mockImplementation((removal) =>
+        Effect.sync(() => {
+          removedIn.push(removal.workspaceId);
+
+          return { keys: [] };
+        }),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* settled;
+      const home = providerKeys().at(-1);
+      shownId = "workspace-b";
+      yield* PubSub.publish(switches, undefined);
+      yield* settled;
+      const switched = providerKeys().at(-1);
+      yield* acts.PROVIDER_KEYS_REMOVE({ provider: PROVIDER_KEY_PROVIDER.ANTHROPIC });
+
+      expect(home).toEqual({ "user-dana": { rows: { keys: [KEPT] } } });
+      expect(switched).toEqual({ "user-dana": { rows: { keys: [] } } });
+      expect(readFor).toEqual([undefined, "workspace-b"]);
+      expect(removedIn).toEqual(["workspace-b"]);
+    }),
+);
 
 it.effect("a key save waiting its turn is never sent once another account has signed in", () =>
   Effect.gen(function* () {

@@ -69,6 +69,8 @@ export interface SettingsComposer extends Composer {
   ) => Effect.Effect<SettingsUpdateResult>;
   reconcileAccountPreferences: () => Effect.Effect<void>;
   forgetAccountPreferenceHydration: () => void;
+  readonly shownWorkspace: () => Effect.Effect<string | undefined>;
+  readonly workspaceShown: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
   flushProductEvents: Effect.Effect<void>;
   link: (links: SettingsLinks) => Effect.Effect<void>;
 }
@@ -89,6 +91,11 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
     const { runMode, report } = kernel;
     const late = yield* lateService<SettingsLinks>();
     const toldPulses = yield* PubSub.sliding<void>(1);
+    const shownPulses = yield* PubSub.sliding<void>(1);
+    let toldWorkspace: string | undefined;
+
+    const shownWorkspace = (): Effect.Effect<string | undefined> =>
+      Effect.sync(() => toldWorkspace);
 
     const linked = <A, E>(
       read: (links: SettingsLinks) => Effect.Effect<A, E>,
@@ -541,6 +548,12 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
 
           return result;
         }),
+      SETTINGS_WORKSPACE_SHOW: ({ workspaceId }) =>
+        Effect.sync(() => {
+          if (toldWorkspace === workspaceId) return;
+          toldWorkspace = workspaceId;
+          PubSub.publishUnsafe(shownPulses, undefined);
+        }),
     };
 
     return {
@@ -554,8 +567,11 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       refusedSettings,
       settingsWrite,
       reconcileAccountPreferences,
+      shownWorkspace,
+      workspaceShown: PubSub.subscribe(shownPulses).pipe(Effect.map(Stream.fromSubscription)),
       forgetAccountPreferenceHydration: () => {
         accountPreferencesHydratedAccount = undefined;
+        toldWorkspace = undefined;
         store.forgetAccountRead();
       },
       flushProductEvents: productEvents.flush,
