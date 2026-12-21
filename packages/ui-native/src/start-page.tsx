@@ -47,7 +47,7 @@ import { font } from "./font.js";
 import { GlassDock } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
-import { dropPictures } from "./interactions.js";
+import { dropPictures, replayShown } from "./interactions.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
 import { AgentTile, HarnessMark, RepositoryPicture, TaskStatusMark } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
@@ -228,7 +228,7 @@ export function MenuChip(props: MenuChipProps) {
           {marked ? <ChipMark {...leadOf(props)} /> : content}
           <Image
             {...glyphImage(GLYPH.MENU_OPENS)}
-            modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE })]}
+            modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), replayShown()]}
           />
         </HStack>
       </SwiftUIButton>

@@ -1,6 +1,7 @@
 import AVKit
 import ExpoModulesCore
 import ExpoUI
+import PostHog
 import SwiftUI
 import UIKit
 
@@ -10,6 +11,14 @@ internal struct ReplayPrivateModifier: ViewModifier, Record {
 
   func body(content: Content) -> some View {
     content.background(ReplayPrivateMark())
+  }
+}
+
+internal struct ReplayShownModifier: ViewModifier, Record {
+  static let name = "vespinReplayShown"
+
+  func body(content: Content) -> some View {
+    content.postHogNoMask()
   }
 }
 

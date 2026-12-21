@@ -33,6 +33,7 @@ const MODIFIER = {
   DICTATION_WAVE: "vespinDictationWave",
   SPARED_MARKS: "vespinSparedMarks",
   REPLAY_PRIVATE: "vespinReplayPrivate",
+  REPLAY_SHOWN: "vespinReplayShown",
 } as const;
 
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
@@ -78,6 +79,10 @@ export function sparedMarks(options: SparedMarksOptions): ModifierConfig {
 
 export function replayPrivate(): ModifierConfig {
   return createModifier(MODIFIER.REPLAY_PRIVATE, {});
+}
+
+export function replayShown(): ModifierConfig {
+  return createModifier(MODIFIER.REPLAY_SHOWN, {});
 }
 
 export function cellFocusRingOff(): ModifierConfig {

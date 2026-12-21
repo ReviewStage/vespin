@@ -15,6 +15,11 @@ Pod::Spec.new do |s|
   s.frameworks = 'GameController', 'AVKit'
 
   s.source_files = '*.swift'
+  spm_dependency(s,
+    url: 'https://github.com/PostHog/posthog-ios.git',
+    requirement: { kind: 'upToNextMinorVersion', minimumVersion: '4.2.2' },
+    products: ['PostHog']
+  )
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     'SWIFT_COMPILATION_MODE' => 'wholemodule'
