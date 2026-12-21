@@ -43,3 +43,7 @@ export const LIVED_IN_MEMBERS: readonly WorkspaceMember[] = [
   LIVED_IN_PEOPLE.CHARLES,
   LIVED_IN_PEOPLE.DEAN,
 ].map(({ userId, name, email, role, pictureUrl }) => ({ userId, name, email, role, pictureUrl }));
+
+export function exampleEmailOf(name: string): string {
+  return `${name.split(" ")[0]?.toLowerCase() ?? ""}@example.com`;
+}

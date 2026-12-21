@@ -1,3 +1,4 @@
+import { LIVED_IN_PEOPLE } from "@repo/demo/people";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_CALL_FAILURE, type AgentInboxAttachmentView } from "@repo/features/agent-view";
 import {
@@ -126,7 +127,7 @@ function agentMessage(id: string, at: number, words: string): AgentTranscriptMes
 }
 
 const REVIEW = {
-  login: "gracehopper",
+  login: LIVED_IN_PEOPLE.CHARLES.githubLogin,
   url: "https://github.com/ReviewStage/vespin/pull/128#pullrequestreview-2041",
   words:
     "Close, but an invite to an address that's already a member should say so rather than mint a second link.",

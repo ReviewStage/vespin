@@ -341,7 +341,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       scope: AUTOMATION_SCOPE.WORKSPACE,
       repositories: ["ReviewStage/vespin"],
       mine: false,
-      creatorId: "user-maya",
+      creatorId: refOf("CHARLES").userId,
     },
     {
       ...common,

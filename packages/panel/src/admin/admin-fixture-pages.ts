@@ -1,4 +1,5 @@
 import { EFFORT } from "@repo/agent-runner/protocol";
+import { exampleEmailOf } from "@repo/demo/people";
 import {
   ADMIN_FAILURE_KIND,
   ADMIN_PULL_REQUEST,
@@ -129,7 +130,7 @@ function keptByScope(query: Query): (person: Person) => boolean {
 }
 
 function emailOf(person: Person): string {
-  return `${person.id.replace("user-", "")}@example.com`;
+  return exampleEmailOf(person.name);
 }
 
 function owner(person: Person): AdminWorkspaceOwner {

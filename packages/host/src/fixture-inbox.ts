@@ -5067,7 +5067,7 @@ function stagedInboxAppState(
       [AGENT.CHIEF_OF_STAFF]: {
         rows:
           state.run.profile === RUN_PROFILE.INBOX_ASKS
-            ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, ADA, SETUP_STARTED)
+            ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, DEAN, SETUP_STARTED)
             : CHIEF_OF_STAFF_CHAT,
       },
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },

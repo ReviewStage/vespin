@@ -1,4 +1,4 @@
-import { LIVED_IN_ME } from "@repo/demo/people";
+import { exampleEmailOf, LIVED_IN_ME } from "@repo/demo/people";
 import type { AdminMetrics, AdminRetentionCohort } from "@repo/features/admin-answer-wire";
 import {
   ACTIVITY_FEATURE,
@@ -78,7 +78,7 @@ function topAccount(now: number, id: string, name: string, activeDays: number, a
   return {
     id,
     name,
-    email: `${id.replace("user-", "")}@example.com`,
+    email: exampleEmailOf(name),
     image: null,
     admin,
     activeDays,
