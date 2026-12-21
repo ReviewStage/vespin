@@ -1221,7 +1221,14 @@ function PlanRow({
                   door={door}
                   groups={[
                     ...(own.length === 0 ? [] : [own]),
-                    [{ label: WORDS.DISCONNECT, danger: true, onSelect: removal.ask }],
+                    [
+                      {
+                        label: WORDS.DISCONNECT,
+                        icon: <GLYPH.DISCONNECT />,
+                        danger: true,
+                        onSelect: removal.ask,
+                      },
+                    ],
                   ]}
                 />
               )
@@ -1509,11 +1516,13 @@ function FoldedMenu({
     : credentials.length === 1 && only !== undefined
       ? {
           label: "key" in only ? WORDS.DELETE_KEY : WORDS.DISCONNECT,
+          icon: "key" in only ? <GLYPH.DELETE /> : <GLYPH.DISCONNECT />,
           danger: true,
           onSelect: ask(only),
         }
       : {
           label: WORDS.DISCONNECT,
+          icon: <GLYPH.DISCONNECT />,
           items: credentials.map((credential) => ({
             label: credentialName(provider, credential, names),
             replayMasked: true,

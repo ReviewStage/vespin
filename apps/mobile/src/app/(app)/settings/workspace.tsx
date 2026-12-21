@@ -307,6 +307,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
                         { label: PHOTO_WORDS.REPLACE, onPress: pickPhoto },
                         {
                           label: PHOTO_WORDS.DELETE,
+                          symbol: GLYPH.DELETE,
                           destructive: true,
                           onPress: () => setAsking({ kind: ASKING.PHOTO_REMOVE }),
                         },

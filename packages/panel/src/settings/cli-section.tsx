@@ -38,6 +38,7 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -253,7 +254,14 @@ function SignedInRow({
     <>
       <MenuRow
         thing={PAGE_LINE.SIGNED_IN_THING}
-        actions={[{ label: PAGE_LINE.SIGN_OUT, danger: true, onSelect: confirm.ask }]}
+        actions={[
+          {
+            label: PAGE_LINE.SIGN_OUT,
+            icon: <GLYPH.DISCONNECT />,
+            danger: true,
+            onSelect: confirm.ask,
+          },
+        ]}
         row={{
           label: <ReplayMask>{email}</ReplayMask>,
         }}
