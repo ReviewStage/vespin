@@ -221,13 +221,7 @@ export function AskRows({
   );
 }
 
-export function AskActs({
-  acts,
-  rows,
-}: {
-  readonly acts: readonly AskAct[];
-  readonly rows?: ReactNode;
-}) {
+export function AskActs({ acts }: { readonly acts: readonly AskAct[] }) {
   const [line, setLine] = useState<number | undefined>(undefined);
   const [room, setRoom] = useState<number | undefined>(undefined);
   const layout = askActsLayout({ line, room });
@@ -268,11 +262,9 @@ export function AskActs({
         {buttons}
       </HStack>
     ) : (
-      (rows ?? (
-        <VStack alignment="leading" spacing={SPACE.S2}>
-          {buttons}
-        </VStack>
-      ))
+      <VStack alignment="leading" spacing={SPACE.S2}>
+        {buttons}
+      </VStack>
     );
 
   return (

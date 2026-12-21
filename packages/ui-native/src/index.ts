@@ -684,7 +684,6 @@ export {
   cardChoice,
   cardFields,
   chatAnswerParts,
-  decideActs,
   type OptionMediaDoors,
   SettledAskCard,
   stepOf,
