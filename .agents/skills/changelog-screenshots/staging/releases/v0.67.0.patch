@@ -28,10 +28,10 @@ index 0000000000..c5f59bd5e3
 +await browser.close();
 diff --git a/apps/web/shot-isolate.mjs b/apps/web/shot-isolate.mjs
 new file mode 100644
-index 0000000000..52ab5e7f46
+index 0000000000..348f37a06f
 --- /dev/null
 +++ b/apps/web/shot-isolate.mjs
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,30 @@
 +import { chromium } from "playwright";
 +const [, , out, scale = "1"] = process.argv;
 +const browser = await chromium.launch();
@@ -42,8 +42,7 @@ index 0000000000..52ab5e7f46
 +await page.waitForTimeout(3000);
 +await page.getByRole("button", { name: "Claude plan actions" }).click();
 +await page.getByRole("menuitem", { name: "Usage cap…" }).click();
-+await page.waitForTimeout(1500);
-+await page.waitForTimeout(1500);
++await page.waitForTimeout(3000);
 +await page.mouse.move(5, 5);
 +await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); });
 +const info = await page.evaluate(() => {
@@ -53,16 +52,15 @@ index 0000000000..52ab5e7f46
 +  const hidden = [];
 +  for (const e of keep) for (const c of e.parentElement?.children ?? []) if (!keep.has(c)) { c.style.visibility = "hidden"; hidden.push(c.tagName + "." + c.className.toString().slice(0, 40)); }
 +  for (let e = d.parentElement; e; e = e.parentElement) { e.style.background = "transparent"; e.style.backdropFilter = "none"; }
-+  
 +  d.style.boxShadow = "none";
++  document.documentElement.style.background = "var(--ui-color-ground)";
 +  const r = d.getBoundingClientRect();
-+  return { box: { x: r.left, y: r.top, width: r.width, height: r.height }, hidden, bg: document.documentElement.style.background };
++  return { box: { x: r.left, y: r.top, width: r.width, height: r.height }, hidden, bg: getComputedStyle(document.documentElement).backgroundColor };
 +});
 +console.log(JSON.stringify(info));
 +await page.waitForTimeout(500);
 +const pad = 12, b = info.box;
 +await page.screenshot({ path: out, clip: { x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad } });
-+await page.screenshot({ path: "/tmp/shared/full.png" });
 +await browser.close();
 diff --git a/packages/panel/src/tasks/settings-fixture.ts b/packages/panel/src/tasks/settings-fixture.ts
 index bbf61a7c80..718fb43b96 100644
