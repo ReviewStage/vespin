@@ -7,6 +7,10 @@ public final class KeyboardDockModule: Module {
 
     View(KeyboardDockView.self) {
       Events("onOverlap")
+
+      Prop("bottomEdge") { (view: KeyboardDockView, value: Bool?) in
+        view.bottomEdge = value ?? true
+      }
     }
 
     View(KeyboardDockScrollView.self) {
@@ -91,6 +95,14 @@ final class KeyboardDockView: ExpoView {
   private weak var watchedBar: UIView?
 
   private var lastLift: CGFloat = 0
+
+  var bottomEdge = true {
+    didSet {
+      guard bottomEdge != oldValue else { return }
+      letEdgeGo()
+      findEdge()
+    }
+  }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -268,9 +280,11 @@ final class KeyboardDockView: ExpoView {
     letEdgeGo()
     edge.edge = .bottom
     edge.scrollView = scroller
-    scroller.bottomEdgeEffect.style = .soft
     scroller.topEdgeEffect.style = .soft
-    bar.addInteraction(edge)
+    if bottomEdge {
+      scroller.bottomEdgeEffect.style = .soft
+      bar.addInteraction(edge)
+    }
     looksLeft = edgeLooks
   }
 
@@ -284,7 +298,7 @@ final class KeyboardDockView: ExpoView {
       return false
     }
 
-    return edge.view === bar && mounted.dropLast().contains(where: { held.isDescendant(of: $0) })
+    return (!bottomEdge || edge.view === bar) && mounted.dropLast().contains(where: { held.isDescendant(of: $0) })
   }
 
   private func keepEdge() {

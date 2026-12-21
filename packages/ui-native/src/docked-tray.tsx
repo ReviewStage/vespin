@@ -99,6 +99,7 @@ export function DockedPane({
 
   return (
     <KeyboardDockArea
+      bottomEdge={false}
       style={[styles.pane, { backgroundColor: colors.GROUND }]}
       onOverlap={(event) => {
         setMetrics({
