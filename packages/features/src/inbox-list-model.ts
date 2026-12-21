@@ -1091,15 +1091,21 @@ export function agentInboxGroups<Holder extends InboxAnyHolder, Item extends Inb
   });
 }
 
+export interface AgentThreadsRead {
+  readonly attending: readonly InboxRow[];
+  readonly posted: readonly InboxRow[] | undefined;
+}
+
 export function agentThreadsLine(
-  items: readonly InboxRow[],
+  read: AgentThreadsRead,
   agentId: string,
   readerId: string | undefined,
   now: number,
 ): AgentThreadsLine | undefined {
-  const posted = items.filter(postedBy(agentId));
+  const posts = postedBy(agentId);
 
-  const waiting = posted
+  const waiting = read.attending
+    .filter(posts)
     .filter((item) => waitsOnReaderNow(item, readerId, now))
     .toSorted((a, b) => a.postedAt - b.postedAt);
 
@@ -1109,6 +1115,7 @@ export function agentThreadsLine(
     return { words: AGENT_THREADS_WAITING_WORDS, waiting: waiting.length, opens: oldest };
   }
 
+  const posted = read.posted?.filter(posts) ?? [];
   const latest = posted.toSorted((a, b) => b.updatedAt - a.updatedAt)[0];
 
   return latest === undefined
