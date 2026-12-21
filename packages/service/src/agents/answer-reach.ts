@@ -113,6 +113,17 @@ export function answersWhere(reach: AnswerReach, row: GitHubReachedColumns): SQL
   return sql`(${eq(row.githubAccess, GITHUB_ACCESS.APP)} or ${own} or ${readersOwn} or ${sameScope})`;
 }
 
+export function privateToAnother(
+  reach: AnswerReach | undefined,
+  agent: Pick<Agent, "id" | "managerRole">,
+): boolean {
+  return (
+    reach !== undefined &&
+    agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF &&
+    agent.id !== reach.ownAgentId
+  );
+}
+
 export const answerableTaskIds = (
   reach: AnswerReach | undefined,
   userId: string,
@@ -137,7 +148,10 @@ export const answerableAgents = <A extends Agent>(
   agents: readonly A[],
 ): Effect.Effect<readonly A[], StoreFailure, DatabaseServices> => {
   if (reach === undefined) return Effect.succeed(agents);
-  const named = agents.filter((agent) => answers(reach, agentReached(agent)));
+
+  const named = agents.filter(
+    (agent) => !privateToAnother(reach, agent) && answers(reach, agentReached(agent)),
+  );
 
   return Effect.map(
     answerableTaskIds(

@@ -133,7 +133,7 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     managerAgentId !== undefined &&
     (managerAgentId !== header.value.managerAgentId || workspaceId !== header.value.workspaceId)
   ) {
-    yield* managerAdmitted(managerAgentId, workspaceId).pipe(
+    yield* managerAdmitted(userId, managerAgentId, workspaceId).pipe(
       Effect.catchTag(
         "TaskManagerRefused",
         () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST),

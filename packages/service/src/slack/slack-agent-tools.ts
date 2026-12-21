@@ -17,6 +17,7 @@ import {
   reachChannel,
   reachedChannels,
   reachSlack,
+  readsPrivateChannels,
   SLACK_REACH_REFUSAL,
   SLACK_USE,
   type SlackReach,
@@ -122,8 +123,10 @@ const listedChannels = Effect.fn("web/slackAgentChannels")(function* (reach: Sla
   if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
   const channels: WireRecord[] = [];
 
+  const readsPrivate = readsPrivateChannels(reach.bot);
+
   for (const channel of listed.value) {
-    if (!channel.member) continue;
+    if (!channel.member || (channel.private && !readsPrivate)) continue;
 
     channels.push({
       id: channel.id,
