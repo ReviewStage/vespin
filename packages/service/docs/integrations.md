@@ -67,8 +67,10 @@ Google returns to `/api/account/integrations/connected` with the sign-in's
 state, the code is exchanged under a PKCE verifier derived from that state,
 and the access and refresh tokens are sealed in `google_oauth_grant` under the
 provider key ring, keyed by provider and subject. Disconnecting revokes the
-refresh token at Google and deletes the row; deleting the account cascades it. Vespin holds one row per account and provider
-in `integration_connection` (`schemas/integration.ts`), which is its own word
+refresh token at Google and deletes the row, even when Google's revoke call
+fails; deleting the account cascades it.
+
+Vespin holds one row per account and provider in `integration_connection` (`schemas/integration.ts`), which is its own word
 on whether its agents may use the grant: `connected` lets them, anything else
 or no row does not. Connect has no way to ask whether a sign-in finished and
 its SDK caches tokens in process, so this row is also what makes a Disconnect
