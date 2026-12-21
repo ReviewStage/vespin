@@ -33,7 +33,6 @@ silicon Mac on macOS 14 or newer with the Xcode Command Line Tools.
 
 ```sh
 pnpm exec vitest run <path>   # the tests you touched
-pnpm check:affected           # checks for what changed since origin/main
 pnpm lint:fix                 # formatting and safe lint fixes
 ./scripts/check.sh            # every check
 ```
