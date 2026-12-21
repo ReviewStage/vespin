@@ -58,7 +58,7 @@ index 0000000000..42658569b5
 +await page.screenshot({ path: out, clip: { x: box.x - pad, y: box.y - pad, width: box.width + 2 * pad, height: box.height + 2 * pad } });
 +await browser.close();
 diff --git a/packages/host/src/fixture-inbox.ts b/packages/host/src/fixture-inbox.ts
-index 30a37ebaf1..46fb1136eb 100644
+index 30a37ebaf1..51b589e967 100644
 --- a/packages/host/src/fixture-inbox.ts
 +++ b/packages/host/src/fixture-inbox.ts
 @@ -83,7 +83,7 @@ import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
@@ -82,15 +82,19 @@ index 30a37ebaf1..46fb1136eb 100644
  
  const GRACE = { userId: "user-grace", name: "Grace Hopper" } as const;
  
-@@ -2063,7 +2066,7 @@ const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
+@@ -2063,10 +2066,10 @@ const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
  
  const FIXTURE_WORKSPACE: Workspace = {
    id: FIXTURE_IDS.WORKSPACE,
 -  name: ADA.name,
-+  name: "acme",
++  name: "Stage",
    slug: FIXTURE_WORKSPACE_SLUG,
    role: WORKSPACE_ROLE.OWNER,
-   github: { login: "ada", active: true },
+-  github: { login: "ada", active: true },
++  github: { login: "ReviewStage", active: true },
+   personal: true,
+   memberCount: 1,
+   experiments: [],
 @@ -2077,8 +2080,9 @@ const MEMBERS: WorkspaceMembersAnswer = {
      {
        userId: ADA.userId,
@@ -120,7 +124,7 @@ index 30a37ebaf1..46fb1136eb 100644
      },
    ],
  };
-@@ -6287,54 +6291,107 @@ const ROUNDING_TASK = { id: TASK.ROUNDING, number: 41 } as const;
+@@ -6287,54 +6291,117 @@ const ROUNDING_TASK = { id: TASK.ROUNDING, number: 41 } as const;
  
  const ROUNDING_AGENT = "Fix ledger rounding";
  
@@ -157,6 +161,10 @@ index 30a37ebaf1..46fb1136eb 100644
 +  };
 +}
 +
++const SHOT_IOS_FACE = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE, glyph: "smartphone" };
++
++const SHOT_IOS_MODEL = "anthropic/claude-opus-5.5";
++
  const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
 -  chatHit(MANAGER_ASKED.SWEEP, 9101),
 -  chatHit(MANAGER_ASKED.FLAKE, 9103),
@@ -192,11 +200,12 @@ index 30a37ebaf1..46fb1136eb 100644
 +  shotHit({
 +    id: "shot-hit-1",
 +    chatId: "shot-chat-1",
-+    at: SHOT_NOW - 26 * MINUTE,
-+    snippet: "Hold 2.4.0 until every invite link expires after 7 days. Dana needs that before Friday.",
++    placeName: "iOS engineer",
++    at: SHOT_NOW - 50 * MINUTE,
++    snippet: "Testers say autocorrect keeps underlining the word after a mention. Fix it before ios-v0.1.14.",
 +    context: {
-+      before: "Where do teammate invitations stand?",
-+      after: "Holding 2.4.0. I've asked Add teammate invitations to add the expiry.",
++      before: "How's the iPad sidebar coming along?",
++      after: "Fixed in #15194, which ships in ios-v0.1.14 once you send it to testers.",
      },
 -    600,
 -  ),
@@ -207,27 +216,32 @@ index 30a37ebaf1..46fb1136eb 100644
 -      agentName: RELEASE_MANAGER_NAME,
 -      agent: MANAGER,
 -      task: null,
++    agentModel: SHOT_IOS_MODEL,
++    agentFace: SHOT_IOS_FACE,
 +  }),
 +  shotHit({
 +    id: "shot-hit-2",
 +    chatId: "shot-chat-2",
-+    at: SHOT_NOW - 9 * MINUTE,
++    placeName: "iOS engineer",
++    at: SHOT_NOW - 41 * MINUTE,
 +    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
 +    authorUserId: null,
-+    authorName: RELEASE_MANAGER_NAME,
-+    snippet: "#217 makes an invite link expire after 7 days. Checks pass, so 2.4.0 can go once you approve.",
++    authorName: "iOS engineer",
++    snippet: "ios-v0.1.14 is built with the autocorrect fix. Every nightly iOS flow passed, so it can go to TestFlight once you approve.",
++    agentModel: SHOT_IOS_MODEL,
++    agentFace: SHOT_IOS_FACE,
 +  }),
 +  shotHit({
 +    kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
 +    id: "shot-hit-3",
 +    placeId: SHOT_WITHDRAW_ITEM,
-+    placeName: "Who may withdraw a pending invite?",
++    placeName: "Ship the autocorrect fix in ios-v0.1.14?",
 +    agentId: SHOT_INVITES_AGENT,
 +    itemId: SHOT_WITHDRAW_ITEM,
 +    at: SHOT_NOW - 3 * HOUR,
-+    snippet: "The sender or any admin. Withdrawing should kill the invite link right away.",
++    snippet: "Ship it in ios-v0.1.14. Check the autocorrect highlight on iPad too.",
 +    context: {
-+      before: "Who may withdraw a pending invite: only its sender, or any admin too?",
++      before: "#15194 clears the autocorrect highlight after a mention pick. The iOS flows pass on iPhone.",
 +      after: null,
      },
 -    620,
@@ -235,7 +249,7 @@ index 30a37ebaf1..46fb1136eb 100644
 -  ),
 -  taskHit(TASK.ROUNDING),
 -  taskHit(TASK.DIGEST),
-+    agentModel: MODEL,
++    agentModel: SHOT_IOS_MODEL,
 +    agentFace: null,
 +    itemKind: INBOX_LINE.RESOLVED,
 +  }),
@@ -243,15 +257,15 @@ index 30a37ebaf1..46fb1136eb 100644
 +    kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
 +    id: "shot-hit-4",
 +    placeId: SHOT_WITHDRAW_ITEM,
-+    placeName: "Who may withdraw a pending invite?",
++    placeName: "Ship the autocorrect fix in ios-v0.1.14?",
 +    agentId: SHOT_INVITES_AGENT,
 +    itemId: SHOT_WITHDRAW_ITEM,
 +    at: SHOT_NOW - 3 * HOUR + 6 * MINUTE,
 +    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
 +    authorUserId: null,
-+    authorName: "Add teammate invitations",
-+    snippet: "Done on #214: a withdrawn invite link now says it is no longer valid, and admins can withdraw too.",
-+    agentModel: MODEL,
++    authorName: "Clear the autocorrect highlight",
++    snippet: "Done on #15194: a mention pick clears the autocorrect highlight on iPhone and iPad.",
++    agentModel: SHOT_IOS_MODEL,
 +    agentFace: null,
 +    itemKind: INBOX_LINE.RESOLVED,
 +  }),
@@ -260,12 +274,12 @@ index 30a37ebaf1..46fb1136eb 100644
 +    field: MESSAGE_SEARCH_FIELD.TITLE,
 +    id: SHOT_EXPIRY_TASK,
 +    placeId: SHOT_EXPIRY_TASK,
-+    placeName: "Expire invite links after 7 days",
++    placeName: "iOS autocorrect fix",
 +    agentId: null,
 +    taskId: SHOT_EXPIRY_TASK,
-+    taskNumber: 46,
++    taskNumber: 14107,
 +    at: SHOT_NOW - 2 * DAY,
-+    snippet: "Expire invite links after 7 days",
++    snippet: "iOS autocorrect fix",
 +    agentModel: null,
 +    agentFace: null,
 +    taskStatus: TASK_STATUS.IN_PROGRESS,
@@ -274,7 +288,7 @@ index 30a37ebaf1..46fb1136eb 100644
  
  function fixtureWordsOf(text: string): readonly (readonly [number, number])[] {
 diff --git a/packages/panel/src/tasks/tasks-fixture.ts b/packages/panel/src/tasks/tasks-fixture.ts
-index 746fb1975a..b998288a8f 100644
+index 746fb1975a..e8f8a2a009 100644
 --- a/packages/panel/src/tasks/tasks-fixture.ts
 +++ b/packages/panel/src/tasks/tasks-fixture.ts
 @@ -74,7 +74,7 @@ import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
@@ -282,7 +296,7 @@ index 746fb1975a..b998288a8f 100644
  const FIXTURE_FIRST: Workspace = {
    id: FIXTURE_IDS.WORKSPACE,
 -  name: "Ada Lovelace",
-+  name: "acme",
++  name: "Stage",
    slug: "personal",
    role: WORKSPACE_ROLE.OWNER,
    github: { login: "ada", active: true },

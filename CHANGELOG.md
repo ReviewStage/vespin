@@ -484,7 +484,7 @@ Search messages across chats, threads, and tasks from the new Search page or the
 [#15169](https://github.com/ReviewStage/vespin/pull/15169)
 [#15173](https://github.com/ReviewStage/vespin/pull/15173)
 
-![The Search page with invite link typed and Best match chosen: under Manager chat · Release manager, Dean Stratakos's own message comes first, then the Release manager's reply; under Inbox · Who may withdraw a pending invite?, Dean's answer comes before the Add teammate invitations agent's; then the task ACME-46 Expire invite links after 7 days, each match highlighted in its snippet](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.64.0/message-search.png)
+![The Search page with autocorrect typed and Best match chosen: under Manager chat · iOS engineer, Dean Stratakos's message comes first with the messages around it, then the iOS engineer's; under Inbox · Ship the autocorrect fix in ios-v0.1.14?, Dean's answer and an agent's reply; then task STAG-14107 iOS autocorrect fix](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.64.0/message-search.4087aa47652a.png)
 
 ### Comment reviews, unread tracking, and edit history
 
@@ -644,7 +644,7 @@ through handled cards with ⌘[ and ⌘].
 [#14613](https://github.com/ReviewStage/vespin/pull/14613)
 [#14846](https://github.com/ReviewStage/vespin/pull/14846)
 
-![The Inbox in Focus view showing one thread, an ask about who can withdraw an invite, with the Focus and Feed switcher in the header and Skip and Done beneath](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.63.0/inbox-focus-view.png)
+![The Inbox in Focus view showing one thread, an ask about whether e resolves or archives a card, with the Focus and Feed switcher in the header and Skip and Done beneath](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.63.0/inbox-focus-view.1d0a47529235.png)
 
 ### Persistent reasoning for GPT-6.3 Astra
 
@@ -656,7 +656,7 @@ when it is running or sleeping.
 [#15004](https://github.com/ReviewStage/vespin/pull/15004)
 [#15006](https://github.com/ReviewStage/vespin/pull/15006)
 
-![GPT-6.3 Astra's effort menu open with Persistent above Max, under the agent's ∞ Persistent status line counting past 26 hours](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.63.0/persistent-reasoning-for-gpt-6-3-astra.png)
+![GPT-6.3 Astra's effort menu open with Persistent above Max, under the agent's ∞ Persistent status line counting past 26 hours](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.63.0/persistent-reasoning-for-gpt-6-3-astra.8613a59e5a08.png)
 
 ### Linear integration and automation triggers
 
@@ -681,7 +681,7 @@ synced before-and-after player.
 [#14625](https://github.com/ReviewStage/vespin/pull/14625)
 [#14819](https://github.com/ReviewStage/vespin/pull/14819)
 
-![The media viewer in Comment mode over an Invite settings screenshot, a comment pinned to the Link expires row, and its thread open in the comments column](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.63.0/comment-on-images-and-recordings.png)
+![The media viewer in Comment mode over a Preferences screenshot, a comment pinned to one of its rows, and its thread open in the comments column](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.63.0/comment-on-images-and-recordings.dd747d40885a.png)
 
 ### Docked ask tray under Pages
 
@@ -913,7 +913,7 @@ desktop, while recordings now skip idle gaps automatically.
 [#14382](https://github.com/ReviewStage/vespin/pull/14382)
 [#14496](https://github.com/ReviewStage/vespin/pull/14496)
 
-![A cloud agent's browser pane open to Relay's Members page with the docked control bar along the bottom showing Watching Add teammate invitations and Take control](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.62.0/docked-cloud-browser-controls.png)
+![A cloud agent's browser pane open to the Stage workspace's Inbox with the docked control bar along the bottom showing Watching Add j, k and e to Focus and Take control](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.62.0/docked-cloud-browser-controls.f1673232087b.png)
 
 ### Inbox side panel
 
@@ -1030,7 +1030,7 @@ sidebar, and edit or send a draft right from its card.
 
 [#14314](https://github.com/ReviewStage/vespin/pull/14314)
 
-![The Drafts & sent view showing the Drafts and Sent tabs with two unsent draft cards for Release manager](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.1/drafts-and-sent.png)
+![The Drafts & sent view showing the Drafts and Sent tabs with two unsent draft cards for Releases: a picked Ship tonight answer and a thread reply that mentions Charles Pan](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.1/drafts-and-sent.9b4f4048eb6d.png)
 
 ### Quote cards for message links
 
@@ -1039,7 +1039,7 @@ card underneath, showing the author, time, source, and message.
 
 [#14298](https://github.com/ReviewStage/vespin/pull/14298)
 
-![A Release manager chat message linking Dana's note with a bordered quote card underneath showing Dana Moreno's message from Thread: Invite link expiry](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.1/chat-quote-card.png)
+![A Releases chat message from Dean Stratakos linking Charles's note, with a bordered quote card underneath showing Charles Pan's message from Thread: Ship v0.64.0 tonight?](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.1/chat-quote-card.4cbc9b7ab7bf.png)
 
 ### Pull request edit history
 
@@ -1048,7 +1048,7 @@ earlier versions and see what changed.
 
 [#14342](https://github.com/ReviewStage/vespin/pull/14342)
 
-![The Edit history dialog opened from a pull request description, listing four versions on the left and highlighting the added text in green on the right](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.1/pr-edit-history.png)
+![The Edit history dialog opened from a pull request description, listing four versions on the left and highlighting the added text in green on the right](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.1/pr-edit-history.dc2736115f6e.png)
 
 ### Improvements
 
@@ -1141,7 +1141,7 @@ can't run VMs, the agent runs in a folder as before, and Vespin says why.
 [#14206](https://github.com/ReviewStage/vespin/pull/14206),
 [#14212](https://github.com/ReviewStage/vespin/pull/14212)
 
-![Two machine cards on Settings › Workspace machines: a MacBook Pro running two acme agents in their own VMs, at 46% CPU and 58% memory, and fra-01, a Linux server running one](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.0/agents-run-in-their-own-vm.png)
+![Two machine cards on Settings › Workspace machines: a MacBook Pro running two Stage agents in their own VMs, at 46% CPU and 58% memory, and fra-01, a Linux server running one](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.0/agents-run-in-their-own-vm.9120a9305e97.png)
 
 ### Your own LLM gateway
 
@@ -1154,7 +1154,7 @@ proxy, in the cloud and on your own machines.
 [#14220](https://github.com/ReviewStage/vespin/pull/14220),
 [#14230](https://github.com/ReviewStage/vespin/pull/14230)
 
-![Claude's API key card in Settings › Agents, its Custom base URL set to https://llm.acme.dev/anthropic and its Auth token masked](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.0/your-own-llm-gateway.png)
+![Claude's API key card in Settings › Agents, its Custom base URL set to https://llm.reviewstage.dev/anthropic and its Auth token masked](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.0/your-own-llm-gateway.514bb068a81b.png)
 
 ### Setup cards in chat
 
@@ -1172,7 +1172,7 @@ it matters.
 [#14318](https://github.com/ReviewStage/vespin/pull/14318),
 [#14312](https://github.com/ReviewStage/vespin/pull/14312)
 
-![Dean Stratakos asks the Chief of Staff to put Thursday's release review on everyone's calendar, and its reply asks for Google Calendar with a Connect Google Calendar card right in the chat](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.0/setup-cards-in-chat.png)
+![Dean Stratakos asks the Chief of Staff to put Thursday's release review on everyone's calendar, and its reply asks for Google Calendar with a Connect Google Calendar card right in the chat](https://iaomubpshw77mzxr.public.blob.vercel-storage.com/changelog/0.61.0/setup-cards-in-chat.c3859a430b57.png)
 
 ### Improvements
 
