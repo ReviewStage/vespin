@@ -1,6 +1,5 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import {
-  VOICE_CALL_CONNECT,
   VOICE_CALL_FAILURE,
   type VoiceCallFailure,
   type VoiceCallPeerEvents,
@@ -12,14 +11,6 @@ import { VOICE_CALL_STAGE } from "./voice-wire.js";
 const CALL_ID = "0b6f3c2a-7d4e-4f1a-9c8b-2e3d4f5a6b7c";
 
 const AGENT = { agentId: "agent-1", taskId: null } as const;
-
-beforeEach(() => {
-  vi.useFakeTimers();
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 function call() {
   const failures: VoiceCallFailure[] = [];
@@ -73,10 +64,6 @@ test.each([
     end: (live: ReturnType<typeof call>) => live.hear("session.closed"),
   },
   { name: "the channel closes", end: (live: ReturnType<typeof call>) => live.closeChannel() },
-  {
-    name: "no session starts in time",
-    end: () => vi.advanceTimersByTime(VOICE_CALL_CONNECT.STARTED_WITHIN_MS),
-  },
 ])(
   "a call that ends before it is live says it could not be started when $name",
   async ({ end }) => {
@@ -89,14 +76,13 @@ test.each([
   },
 );
 
-test("a live call that closes ends quietly, and its connect deadline passing later says nothing", async () => {
+test("a live call that closes ends quietly", async () => {
   const live = call();
   await live.connected;
   live.hear("session.started");
 
   expect(live.state()?.stage).toBe(VOICE_CALL_STAGE.LIVE);
   live.hear("session.closed");
-  vi.advanceTimersByTime(VOICE_CALL_CONNECT.STARTED_WITHIN_MS);
 
   expect(live.state()).toBeUndefined();
   expect(live.failures).toEqual([]);

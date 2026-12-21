@@ -15,10 +15,6 @@ const LIVE_EVENT = {
 
 type LiveClientEvent = (typeof LIVE_EVENT)["MUTE" | "UNMUTE" | "CLOSE"];
 
-export const VOICE_CALL_CONNECT = {
-  STARTED_WITHIN_MS: 20_000,
-} as const;
-
 export const VOICE_CALL_FAILURE = {
   MICROPHONE_DENIED: "microphone-denied",
   MICROPHONE_FAILED: "microphone-failed",
@@ -276,7 +272,6 @@ export function voiceCallSession(seams: VoiceCallSessionSeams): VoiceCallSession
     }
 
     if (generation === held.asked && call !== undefined) change({ ...call, callId: answer.callId });
-    setTimeout(() => failUnstarted(held.asked, "unstarted"), VOICE_CALL_CONNECT.STARTED_WITHIN_MS);
     await made.answer(answer.sdp);
   };
 
