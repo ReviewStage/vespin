@@ -49,14 +49,17 @@ export function keptShareChats(
   held: ReadonlyMap<string, ShareChat>,
   before: ReadonlyMap<string, ShareChat>,
 ): KeptShareChats {
-  const chats = placeIds.flatMap((id) => {
-    const chat = held.get(id) ?? before.get(id);
+  const chatsIn = (from: ReadonlyMap<string, ShareChat>) =>
+    placeIds.flatMap((id) => {
+      const chat = from.get(id);
 
-    return chat === undefined ? [] : [[id, chat] as const];
-  });
+      return chat === undefined ? [] : [[id, chat] as const];
+    });
+
+  const chats = new Map([...chatsIn(held), ...chatsIn(before).filter(([id]) => !held.has(id))]);
 
   return Object.fromEntries(
-    chats.slice(0, SHARE_CHAT_BOUNDS.CHATS).flatMap(([id, chat]) =>
+    [...chats].slice(0, SHARE_CHAT_BOUNDS.CHATS).flatMap(([id, chat]) =>
       Option.match(encodeChat(shareChatOf(chat)), {
         onNone: () => [],
         onSome: (encoded) => [[id, encoded] as const],

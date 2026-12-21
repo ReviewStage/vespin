@@ -92,6 +92,21 @@ describe("snapshotChatsOf", () => {
     );
   });
 
+  it("keeps a chat this launch read when earlier chats already fill the snapshot", () => {
+    const earlier = Array.from({ length: SHARE_CHAT_BOUNDS.CHATS }, (_, at) => `earlier-${at}`);
+
+    const kept = keptShareChats(
+      [...earlier, "opened"],
+      new Map([["opened", chatOf(2)]]),
+      new Map(earlier.map((id) => [id, chatOf(1)])),
+    );
+
+    const read = shareChatsRead(snapshotJson(kept));
+
+    expect(read.size).toBe(SHARE_CHAT_BOUNDS.CHATS);
+    expect(read.get("opened")).toEqual(chatOf(2));
+  });
+
   it("reads none of another account's chats", () => {
     const json = snapshotJson(
       keptShareChats(["manager-1"], new Map([["manager-1", chatOf(1)]]), new Map()),
