@@ -709,7 +709,9 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }
 
-      return { changed: outcome.changed };
+      return outcome.txid === undefined
+        ? { changed: outcome.changed }
+        : { changed: outcome.changed, txid: outcome.txid };
     }),
 
     chatSuggest: hosted.messages

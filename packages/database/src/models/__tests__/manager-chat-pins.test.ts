@@ -5,6 +5,7 @@ import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
@@ -89,6 +90,35 @@ const openSharedManager = Effect.gen(function* () {
 
 it.layer(getTestDB())("a Manager chat's pins", (it) => {
   it.effect(
+    "answer the transaction that wrote a pin or an unpin, which the sync log names for the pin, and none for a pin that changed nothing",
+    () =>
+      Effect.gen(function* () {
+        const { owner, agentId } = yield* openSharedManager;
+        const sql = yield* SqlClient.SqlClient;
+
+        const loggedPins = (txid: string | undefined) =>
+          sql<{
+            txid: string;
+          }>`select txid::text as txid from sync_log where table_name = 'manager_chat_pin' and txid::text = ${txid ?? ""}`;
+
+        const txidOf = (outcome: Effect.Success<ReturnType<typeof pinManagerChat>>) =>
+          outcome.status === MANAGER_CHAT_PIN_OUTCOME.DONE ? outcome.txid : undefined;
+
+        const pinned = txidOf(yield* pinManagerChat(owner, pin(agentId, "a1a1a1a1")));
+        const again = txidOf(yield* pinManagerChat(owner, pin(agentId, "a1a1a1a1")));
+
+        const unpinned = txidOf(
+          yield* pinManagerChat(owner, pin(agentId, "a1a1a1a1", { pinned: false })),
+        );
+
+        assert.deepEqual(
+          [(yield* loggedPins(pinned)).length > 0, again, (yield* loggedPins(unpinned)).length > 0],
+          [true, undefined, true],
+        );
+      }),
+  );
+
+  it.effect(
     "are shared: a teammate reads who pinned each, newest first, and may unpin another's",
     () =>
       Effect.gen(function* () {
@@ -111,7 +141,10 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
           pin(agentId, "a1a1a1a1", { pinned: false }),
         );
 
-        assert.deepEqual(unpinned, { status: MANAGER_CHAT_PIN_OUTCOME.DONE, changed: true });
+        assert.deepEqual(
+          [unpinned.status, unpinned.status === MANAGER_CHAT_PIN_OUTCOME.DONE && unpinned.changed],
+          [MANAGER_CHAT_PIN_OUTCOME.DONE, true],
+        );
         assert.deepEqual(
           (yield* readManagerChatPins(owner, agentId)).map((given) => given.messageId),
           ["b2b2b2b2"],
@@ -239,7 +272,10 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
         const pinned = yield* pinMessage(owner, write);
         const refused = yield* pinMessage(outsider, { ...write, pinned: false });
 
-        assert.deepEqual(pinned, { status: MANAGER_CHAT_PIN_OUTCOME.DONE, changed: true });
+        assert.deepEqual(
+          [pinned.status, pinned.status === MANAGER_CHAT_PIN_OUTCOME.DONE && pinned.changed],
+          [MANAGER_CHAT_PIN_OUTCOME.DONE, true],
+        );
         assert.deepEqual(refused, { status: MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE });
         assert.deepEqual(
           (yield* readMessagePins(owner, [messageId])).map((given) => [
