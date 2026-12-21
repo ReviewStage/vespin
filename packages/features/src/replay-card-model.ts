@@ -469,7 +469,12 @@ function callView(step: ReplayStep, todos: Todos | undefined): StepView {
   const { state, input, tool } = step;
   const marked = state !== undefined && input !== undefined ? { ...step, state, input } : undefined;
 
-  if (marked !== undefined && tool !== undefined) return toolView(marked, tool, todos);
+  const structured = todos !== undefined || step.inputForm !== REPLAY_VALUE_FORM.TEXT;
+
+  if (marked !== undefined && tool !== undefined && structured) {
+    return toolView(marked, tool, todos);
+  }
+
   const read = marked === undefined ? spelledCall(step) : markedCall(marked);
   const split = step.summary.indexOf(SPEAKER_SEPARATOR);
   const verb = split < 0 ? step.summary : step.summary.slice(0, split);
