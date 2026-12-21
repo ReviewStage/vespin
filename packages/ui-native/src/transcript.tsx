@@ -93,6 +93,7 @@ import {
 import { HostedRoom } from "./hosted-views.js";
 import { InlineHost } from "./inline-host.js";
 import { useKept } from "./kept.js";
+import { KeyboardDockScroll } from "./keyboard-dock.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
 import {
   MARKDOWN_LOOK,
@@ -3370,19 +3371,6 @@ export function AgentTranscript({
     };
   }, [reveal, measured, reduceMotion, focusSentTo, rowTop, setAnchored]);
 
-  useEffect(() => {
-    if (keyboard > 0 && anchored.current) list.current?.scrollToEnd({ animated: !reduceMotion });
-  }, [keyboard, reduceMotion]);
-
-  const dockWas = useRef(dock);
-
-  useEffect(() => {
-    if (dock === dockWas.current) return;
-    dockWas.current = dock;
-
-    holdEnd();
-  }, [dock, holdEnd]);
-
   return (
     <SafeAreaView edges={SIDE_EDGES} style={[styles.list, { backgroundColor: colors.GROUND }]}>
       <View
@@ -3396,56 +3384,56 @@ export function AgentTranscript({
         {measured ? (
           <GapReach value={gapReach}>
             <Landed value={landed}>
-              <FlashList
-                key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
-                ref={list}
-                style={hasRows && !placed ? styles.unplaced : undefined}
-                data={items}
-                keyExtractor={itemKey}
-                getItemType={transcriptItemType}
-                renderItem={renderItem}
-                ListHeaderComponent={
-                  <>
-                    {head}
-                    {older === undefined ? null : <OlderRow older={older} />}
-                  </>
-                }
-                ListEmptyComponent={
-                  empty === undefined || hasRows ? undefined : (
-                    <InlineHost style={styles.emptyHost}>
-                      <EmptyState {...empty} />
-                    </InlineHost>
-                  )
-                }
-                ListFooterComponent={<View style={{ height: foot }} />}
-                contentContainerStyle={[
-                  styles.content,
-                  hasRows ? undefined : styles.emptyContent,
-                  { paddingLeft: sides, paddingRight: sides },
-                  bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
-                ]}
-                contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
-                initialScrollIndex={
-                  !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-                }
-                initialScrollIndexParams={
-                  revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
-                }
-                maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
-                automaticallyAdjustKeyboardInsets
-                keyboardDismissMode="interactive"
-                onScroll={onScroll}
-                onScrollBeginDrag={onScrollBegin}
-                onContentSizeChange={onContentSize}
-                onScrollEndDrag={onDragEnd}
-                onMomentumScrollEnd={(event) => {
-                  onScrollSettled(event);
-                  focusSentTo();
-                }}
-                scrollEventThrottle={64}
-                onViewableItemsChanged={onShown}
-                accessibilityLabel="Transcript"
-              />
+              <KeyboardDockScroll follows={followsEnd} style={styles.list}>
+                <FlashList
+                  key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
+                  ref={list}
+                  style={hasRows && !placed ? styles.unplaced : undefined}
+                  data={items}
+                  keyExtractor={itemKey}
+                  getItemType={transcriptItemType}
+                  renderItem={renderItem}
+                  ListHeaderComponent={
+                    <>
+                      {head}
+                      {older === undefined ? null : <OlderRow older={older} />}
+                    </>
+                  }
+                  ListEmptyComponent={
+                    empty === undefined || hasRows ? undefined : (
+                      <InlineHost style={styles.emptyHost}>
+                        <EmptyState {...empty} />
+                      </InlineHost>
+                    )
+                  }
+                  contentContainerStyle={[
+                    styles.content,
+                    hasRows ? undefined : styles.emptyContent,
+                    { paddingLeft: sides, paddingRight: sides },
+                    bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
+                  ]}
+                  contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
+                  initialScrollIndex={
+                    !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
+                  }
+                  initialScrollIndexParams={
+                    revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
+                  }
+                  maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
+                  keyboardDismissMode="interactive"
+                  onScroll={onScroll}
+                  onScrollBeginDrag={onScrollBegin}
+                  onContentSizeChange={onContentSize}
+                  onScrollEndDrag={onDragEnd}
+                  onMomentumScrollEnd={(event) => {
+                    onScrollSettled(event);
+                    focusSentTo();
+                  }}
+                  scrollEventThrottle={64}
+                  onViewableItemsChanged={onShown}
+                  accessibilityLabel="Transcript"
+                />
+              </KeyboardDockScroll>
             </Landed>
           </GapReach>
         ) : null}
