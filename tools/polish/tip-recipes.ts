@@ -34,7 +34,7 @@ export const TIP_RECIPES: readonly TipRecipe[] = [
     setup: ["click button:Chief of Staff"],
     steps: [
       "click textbox:Message to the agent",
-      "type Split the booking page work into tasks for Elena",
+      "type Split the phone answers work into tasks for Charles",
     ],
     crop: '[role="textbox"][aria-label="Message to the agent"]',
     focus: { width: 520, left: -28, top: -250 },
