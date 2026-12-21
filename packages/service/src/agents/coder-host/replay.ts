@@ -46,6 +46,7 @@ import {
   base64Bytes,
 } from "@repo/features/agent-wire";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
+import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
@@ -100,6 +101,7 @@ interface CallWords {
 
 const CALL_WORDS: ReadonlyMap<string, CallWords> = new Map([
   [AGENT_TOOL.BASH, { verb: "Ran", key: "command" }],
+  [AGENT_TOOL.RUN_ON_MAC, { verb: "Ran", key: "command" }],
   [AGENT_TOOL.READ_FILE, { verb: "Read", key: "filePath" }],
   [AGENT_TOOL.WRITE_FILE, { verb: "Wrote", key: "filePath" }],
   [AGENT_TOOL.GLOB, { verb: "Searched", key: "pattern" }],
@@ -245,10 +247,11 @@ export function callEntry(part: StoredToolPart): string {
     : (CALL_WORDS.get(name)?.verb ?? CALL_ENTRY_WORDS.USED);
 
   // SAFETY: a stored part's input is the JSON the row carried; the read names one field of it and trusts no other.
-  const subject = subjectOf(name, part.input as UnparsedWireValue) || name;
+  const subject = redactCredentialsKeepingPaths(subjectOf(name, part.input as UnparsedWireValue));
+  const said = cutLine(subject, REPLAY_BOUNDS.SUMMARY_CHARS) || name;
   const running = isSettledToolPartState(part.state) ? "" : ` ${CALL_ENTRY_WORDS.RUNNING}`;
 
-  return `${verb}: ${subject}${running}`;
+  return `${verb}: ${said}${running}`;
 }
 
 export function wordsOf(value: UnparsedWireValue): string {
