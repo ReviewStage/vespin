@@ -14,6 +14,7 @@
         "paths": [
           "apps/mobile/modules/keyboard-dock/",
           "apps/mobile/src/settings-button.tsx",
+          "packages/ui-native/src/scroll.tsx",
           "packages/ui-native/src/use-side-rail.ts",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"

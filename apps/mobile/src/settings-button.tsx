@@ -119,7 +119,7 @@ export function TitledBarLead({
             headerLargeTitleStyle: { color: text },
             headerLargeTitleShadowVisible: false,
           }
-        : { title, headerTitle: "" },
+        : { title, headerTitle: "", headerLargeTitleEnabled: false },
     [title, rail, text],
   );
 
