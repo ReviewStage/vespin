@@ -186,7 +186,10 @@ export async function splitByReach<Link extends { readonly linked: LinkedMessage
   const read = await Promise.all(
     links.map((link) =>
       client.fetchQuery({ ...messagePreviewQuery(link.linked, undefined), staleTime: 0 }).then(
-        (answer) => !("failure" in answer && answer.failure === AGENT_CALL_FAILURE.NOT_FOUND),
+        (answer) =>
+          "preview" in answer
+            ? answer.preview.authorAgentId === undefined
+            : answer.failure !== AGENT_CALL_FAILURE.NOT_FOUND,
         () => true,
       ),
     ),

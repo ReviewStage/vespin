@@ -337,6 +337,7 @@ const MADE_CALL_WORDS = {
   [CALL_KIND.PULL_REQUEST_EVIDENCE]: "Wrote How I checked this on",
   [CALL_KIND.CHAT_REACT]: "Reacted to",
   [CALL_KIND.AGENT_REACT]: "Reacted to a message from",
+  [CALL_KIND.SLACK_REACT]: "Reacted on Slack to",
 } as const satisfies Partial<Record<CallKind, string>>;
 
 export type MadeCallKind = keyof typeof MADE_CALL_WORDS;

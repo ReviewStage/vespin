@@ -83,7 +83,7 @@ import { runSendToUser } from "../agents/coder-host/send-to-user-tool.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { runOnMacTool } from "../agents/machine-command.js";
 import { rememberProvenance } from "../agents/memory-provenance.js";
-import { unparsedWire } from "../core.js";
+import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { type AfterResponse, keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -111,6 +111,7 @@ import { recordingHarness } from "../testing/native-harness-fake.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { postTurnToSlack, slackEventInbound } from "./slack-agent-starts.js";
+import { runReactSlack } from "./slack-agent-tools.js";
 import { SlackBot, SlackBotFailure, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { SlackChoiceSchema } from "./slack-chat-asks.js";
 import {
@@ -2732,6 +2733,36 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const afterRemoved = yield* readManagerChatReactions(owner, manager.id, [rootChatId!]);
         expect(afterRemoved.get(rootChatId!) ?? []).toEqual([]);
+
+        expect(
+          yield* runReactSlack(
+            { caller: { kind: AGENT_CALLER.AGENT, agent: manager } },
+            { channel: "feedback", message: rootTs, emoji: ":eyes:" },
+          ).pipe(Effect.provide(bot)),
+        ).toEqual({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          link: "https://team.slack.com/archives/C0001/p1700000030000100",
+        });
+
+        const fake = fakeSlack([]);
+
+        const answering = slackBotOver((method, args) =>
+          method === "conversations.replies"
+            ? Effect.succeed({
+                ok: true,
+                messages: [{ ts: replyTs, user: OUTSIDE_SLACK_USER.ID, text: "Looks great!" }],
+              })
+            : fake(method, args),
+        );
+
+        expect(
+          yield* runReactSlack(
+            { caller: { kind: AGENT_CALLER.AGENT, agent: manager } },
+            { channel: "feedback", message: replyTs, emoji: "eyes" },
+          ).pipe(Effect.provide(Layer.succeed(SlackBot, answering))),
+        ).toMatchObject({
+          author: { name: OUTSIDE_SLACK_USER.NAME, avatar: OUTSIDE_SLACK_USER.AVATAR },
+        });
 
         const callsBeforeMirror = calls.length;
 

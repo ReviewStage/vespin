@@ -212,7 +212,15 @@ function MessageEntityMark({
     );
   }
 
-  return <AgentEntityMark agent={{ kind: ENTITY_KIND.AGENT, agentId: message.agentId }} at={at} />;
+  return (
+    <AgentEntityMark
+      agent={{
+        kind: ENTITY_KIND.AGENT,
+        agentId: preview.preview.authorAgentId ?? message.agentId,
+      }}
+      at={at}
+    />
+  );
 }
 
 const AUTOMATION_MARK: EntityMark<

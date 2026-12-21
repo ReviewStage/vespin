@@ -106,7 +106,7 @@ import {
 } from "../tasks/manager-chat-threads.js";
 import { useManagerInboxStanding } from "../tasks/manager-inbox-count.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
-import { useMessageAsked } from "../tasks/message-links.js";
+import { asksTranscriptLine, useMessageAsked } from "../tasks/message-links.js";
 import {
   OpenSkillFileProvider,
   type SkillFileAsk,
@@ -781,6 +781,10 @@ function OwnAgentPage({
   const asksThread = messageAsked?.thread === true;
   useEffect(() => {
     if (askedAt === undefined) return;
+
+    const transcript = views.held.agents.get(agent.id)?.messages;
+
+    if (view === MANAGER_VIEW.TRANSCRIPT && asksTranscriptLine(messageAsked, transcript)) return;
     setView(MANAGER_VIEW.MESSAGES);
 
     if (!asksThread && threadAlone.current) setBesideThread(undefined);

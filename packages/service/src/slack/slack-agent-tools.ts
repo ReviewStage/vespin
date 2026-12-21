@@ -21,6 +21,8 @@ import {
   SLACK_REACH_REFUSAL,
   SLACK_USE,
   type SlackReach,
+  slackMessageAuthor,
+  slackMessageLink,
 } from "./slack-reach.js";
 
 const READ_LIMIT = { DEFAULT: 15, MAX: 50 } as const;
@@ -323,7 +325,21 @@ export function runReactSlack(
 
       if (!done) return agentToolRejected(SLACK_TOOL_REFUSAL.NOT_REACTED);
 
-      return { status: ACTION_RESULT_STATUS.ACCEPTED };
+      const [link, author] = yield* Effect.all(
+        [
+          slackMessageLink(reach.bot, channel.success.id, message),
+          slackMessageAuthor(reach.bot, channel.success.id, message),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      const answer: WireRecord = {
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        ...(Option.isSome(link) ? { link: link.value } : undefined),
+        ...(Option.isSome(author) ? { author: { ...author.value } } : undefined),
+      };
+
+      return answer;
     }),
   );
 }

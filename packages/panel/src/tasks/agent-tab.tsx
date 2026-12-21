@@ -356,8 +356,10 @@ import { MachineCallCard } from "./machine-refusal-card.js";
 import { CHIP_OR_LINK_FRAME, ChipOrLink, linkChip } from "./mention-chip.js";
 import {
   agentMessagePlace,
+  asksTranscriptLine,
   MESSAGE_GONE,
   MessagePlaceProvider,
+  useMessageAsked,
   useMessageReveal,
 } from "./message-links.js";
 import { type MessageReactions, MessageReactionsOn } from "./message-reactions.js";
@@ -385,6 +387,7 @@ import { TranscriptAgent } from "./transcript-agent.js";
 import {
   CallPlaceProvider,
   CallReactions,
+  SlackMessageChip,
   TranscriptNote,
   TranscriptOpeningCall,
   TranscriptReasoning,
@@ -1000,9 +1003,17 @@ function MadeCallView({
       : targetLink(target, { workspace: mentions.place.workspace, holder, agentId });
 
   const chip =
-    target === undefined || href === undefined
-      ? undefined
-      : linkChip(href, madeLabel(target, subject, href), mentions);
+    target === undefined || href === undefined ? undefined : target.kind ===
+      TOOL_TARGET.SLACK_MESSAGE ? (
+      <SlackMessageChip href={href} author={target.author} />
+    ) : (
+      linkChip(href, madeLabel(target, subject, href), mentions)
+    );
+
+  const lineKind =
+    kind === CALL_KIND.AGENT_REACT && target?.kind === TOOL_TARGET.MESSAGE
+      ? CALL_KIND.CHAT_REACT
+      : kind;
 
   const shown = target?.kind === TOOL_TARGET.PAGE ? shownPageVersion(part) : undefined;
 
@@ -1011,7 +1022,9 @@ function MadeCallView({
       <ToolCallView
         part={part}
         jobs={doors?.jobs}
-        made={chip === undefined || !isMadeCallKind(kind) ? undefined : { kind, chip }}
+        made={
+          chip === undefined || !isMadeCallKind(lineKind) ? undefined : { kind: lineKind, chip }
+        }
       />
       {shown === undefined || holder === undefined ? null : (
         <ShownPage
@@ -3546,9 +3559,10 @@ function AgentTabBody({
   const openGitHub = (url: string) => appPlatform().openGitHub(url);
   const toast = useToast();
   const bringIn = useRef<MessageBringer | undefined>(undefined);
+  const transcriptLineAsked = asksTranscriptLine(useMessageAsked(agent.id), messages);
   useMessageReveal({
     agentId: agent.id,
-    shown: shown && !readOnly,
+    shown: shown && (!readOnly || transcriptLineAsked),
     caughtUp: transcript.caughtUp,
     whole: !transcript.hasOlder,
     olderFailed: transcript.olderFailed,

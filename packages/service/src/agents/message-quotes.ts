@@ -1,6 +1,11 @@
 import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
-import { type LinkedMessage, readLinkedMessage } from "@repo/database/models/message-previews";
+import {
+  type LinkedAgentLine,
+  type LinkedMessage,
+  readLinkedMessage,
+} from "@repo/database/models/message-previews";
 import { keepMessageQuotes, type MessageQuoteWrite } from "@repo/database/models/message-quotes";
+import { agentMessageWords } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -50,6 +55,23 @@ export function messagePreviewOf(agent: Agent, linked: LinkedMessage): MessagePr
     text,
     ...(text.length < linked.text.length ? { cut: true } : undefined),
     ...(pictures.length === 0 ? undefined : { pictures }),
+  };
+}
+
+export function agentLinePreviewOf(agent: Agent, line: LinkedAgentLine): MessagePreview {
+  const words = agentMessageWords(line.text) ?? line.text;
+  const text = cutText(words, MESSAGE_PREVIEW_BOUNDS.MAX_TEXT_CHARS);
+
+  return {
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorAgentId: line.senderAgentId,
+    authorName: line.senderName ?? "",
+    at: line.placedAt.getTime(),
+    sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
+    sourceName: agentName(agent),
+    agentName: agentName(agent),
+    text,
+    ...(text.length < words.length ? { cut: true } : undefined),
   };
 }
 

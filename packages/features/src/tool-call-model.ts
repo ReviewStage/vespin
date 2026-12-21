@@ -1761,7 +1761,13 @@ export const TOOL_TARGET = {
   COMMENT: "comment",
   PULL_REQUEST: "pull-request",
   MESSAGE: "message",
+  SLACK_MESSAGE: "slack-message",
 } as const;
+
+export interface SlackMessageAuthor {
+  readonly name: string;
+  readonly picture: string | undefined;
+}
 
 export type ToolTarget =
   | { readonly kind: typeof TOOL_TARGET.AGENT; readonly agent: string }
@@ -1784,7 +1790,12 @@ export type ToolTarget =
       readonly thread: string | undefined;
     }
   | { readonly kind: typeof TOOL_TARGET.PULL_REQUEST; readonly url: string }
-  | { readonly kind: typeof TOOL_TARGET.MESSAGE; readonly message: string };
+  | { readonly kind: typeof TOOL_TARGET.MESSAGE; readonly message: string }
+  | {
+      readonly kind: typeof TOOL_TARGET.SLACK_MESSAGE;
+      readonly url: string;
+      readonly author: SlackMessageAuthor | undefined;
+    };
 
 export function placeOfCommentTarget(
   target: Extract<ToolTarget, { readonly kind: typeof TOOL_TARGET.COMMENT }>,
@@ -1819,6 +1830,7 @@ export const TARGET_HINT = {
   [TOOL_TARGET.COMMENT]: "Open the comments",
   [TOOL_TARGET.PULL_REQUEST]: "Open the pull request",
   [TOOL_TARGET.MESSAGE]: "Open the message",
+  [TOOL_TARGET.SLACK_MESSAGE]: "Open the message in Slack",
 } as const satisfies Record<ToolTarget["kind"], string>;
 
 interface TargetedCall {
@@ -1976,6 +1988,24 @@ function reactedMessage(call: TargetedCall): ToolTarget | undefined {
   return message === undefined ? undefined : { kind: TOOL_TARGET.MESSAGE, message };
 }
 
+function reactedAgentMessage(call: TargetedCall): ToolTarget | undefined {
+  const message = stringAt(call.output, "messageId");
+
+  return message === undefined ? namedAgent(call) : { kind: TOOL_TARGET.MESSAGE, message };
+}
+
+function reactedSlackMessage(call: TargetedCall): ToolTarget | undefined {
+  const url = stringAt(call.output, "link");
+
+  if (url === undefined) return undefined;
+  const answered = isRecord(call.output) ? call.output.author : undefined;
+  const name = stringAt(answered, "name");
+
+  const author = name === undefined ? undefined : { name, picture: stringAt(answered, "avatar") };
+
+  return { kind: TOOL_TARGET.SLACK_MESSAGE, url, author };
+}
+
 const TOOL_TARGETS: ReadonlyMap<string, (call: TargetedCall) => ToolTarget | undefined> = new Map<
   AgentTool | (typeof RETIRED_TOOL)[keyof typeof RETIRED_TOOL],
   (call: TargetedCall) => ToolTarget | undefined
@@ -1987,7 +2017,8 @@ const TOOL_TARGETS: ReadonlyMap<string, (call: TargetedCall) => ToolTarget | und
   [AGENT_TOOL.START_AGENT, startedAgent],
   [AGENT_TOOL.UNARCHIVE_AGENT, namedAgent],
   [AGENT_TOOL.STOP_AGENT, namedAgent],
-  [AGENT_TOOL.REACT_TO_AGENT, namedAgent],
+  [AGENT_TOOL.REACT_TO_AGENT, reactedAgentMessage],
+  [AGENT_TOOL.REACT_SLACK, reactedSlackMessage],
   [AGENT_TOOL.REACT_CHAT, reactedMessage],
   [AGENT_TOOL.UPDATE_TASK, answeredTask],
   [AGENT_TOOL.CREATE_TASK, answeredTask],
@@ -2038,7 +2069,9 @@ export interface TargetPlace {
 }
 
 export function targetLink(target: ToolTarget, place: TargetPlace): string | undefined {
-  if (target.kind === TOOL_TARGET.PULL_REQUEST) return target.url;
+  if (target.kind === TOOL_TARGET.PULL_REQUEST || target.kind === TOOL_TARGET.SLACK_MESSAGE) {
+    return target.url;
+  }
 
   if (place.workspace === "") return undefined;
   const linked = (at: LinkDestination) => linkOf(at, place.workspace);

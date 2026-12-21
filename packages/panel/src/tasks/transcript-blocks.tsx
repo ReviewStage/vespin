@@ -13,7 +13,11 @@ import {
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { GLYPH_STATE } from "@repo/features/glyph-state";
-import { type IntegrationProvider, integrationConnectionOf } from "@repo/features/integration-wire";
+import {
+  INTEGRATION_PROVIDER,
+  type IntegrationProvider,
+  integrationConnectionOf,
+} from "@repo/features/integration-wire";
 import {
   GITHUB_DEFAULT_BRANCH,
   GITHUB_PAGE,
@@ -39,6 +43,7 @@ import {
   machineNotRunLabel,
   NOT_RUN_OUTCOME,
   type SentWords,
+  type SlackMessageAuthor,
   todosCount,
 } from "@repo/features/tool-call-model";
 import {
@@ -103,7 +108,13 @@ import {
   useDisclosurePreviewShown,
   useDisclosureState,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName } from "@repo/ui/actor-model";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  actorName,
+  slackPersonActor,
+} from "@repo/ui/actor-model";
 import {
   githubRedress,
   INLINE_PICTURE,
@@ -165,6 +176,7 @@ import {
   type MarkdownTaskTick,
 } from "@repo/ui/markdown";
 import { QUOTE_CLASS } from "@repo/ui/quote-face";
+import { REPLAY_MASKED } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { Predicate } from "effect";
@@ -1283,6 +1295,47 @@ function useReactionDrawing(reaction: string | undefined): ReactionDrawing | und
     iconLabel: unknown ? undefined : reaction,
     lineOf: (line) => reactionLine(line, unknown ? reaction : undefined),
   };
+}
+
+const SLACK_MESSAGE_CHIP = {
+  FROM: (author: string) => `Message from ${author}`,
+  UNNAMED: "Message",
+} as const;
+
+export function SlackMessageChip({
+  href,
+  author,
+}: {
+  href: string;
+  author: SlackMessageAuthor | undefined;
+}): ReactNode {
+  const openLink = useOpenLink();
+  const actor = author === undefined ? undefined : slackPersonActor(author);
+
+  return (
+    <InlineRef
+      look={INLINE_REF_LOOK.PILL}
+      glyph={
+        actor === undefined || !("pictureUrl" in actor) ? (
+          <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />
+        ) : (
+          <ActorMark actor={actor} size={ACTOR_SIZE.INLINE} />
+        )
+      }
+      label={
+        author === undefined ? SLACK_MESSAGE_CHIP.UNNAMED : SLACK_MESSAGE_CHIP.FROM(author.name)
+      }
+      hintLabel={href}
+      onPress={(event: MouseEvent<HTMLElement>) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openLink(href);
+      }}
+      linkHref={href}
+      leaves
+      {...REPLAY_MASKED}
+    />
+  );
 }
 
 function AgentCallChip({

@@ -97,7 +97,7 @@ export function runReactToAgent(
         now: yield* DateTime.nowAsDate,
       });
 
-      return { status: ACTION_RESULT_STATUS.ACCEPTED };
+      return { status: ACTION_RESULT_STATUS.ACCEPTED, messageId: line.value };
     }),
   );
 }

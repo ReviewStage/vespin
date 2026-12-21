@@ -698,6 +698,12 @@ function LinkedMessageCard({
   const resolved = found !== FOUND.READING && found !== FOUND.ABSENT && agent !== undefined;
   const preview = useChipPreview({ agentId, messageId }, !resolved);
 
+  const authorId =
+    (preview.state === LINKED_PREVIEW.SHOWN ? preview.preview.authorAgentId : undefined) ?? agentId;
+
+  const author = agentOf(useListedAgent(authorId));
+  const authorFace = useAgentFace(authorId);
+
   if (found !== FOUND.READING && found !== FOUND.ABSENT && agent !== undefined) {
     return (
       <MessageCard
@@ -716,7 +722,7 @@ function LinkedMessageCard({
 
     return (
       <MessageCard
-        found={previewFound(preview.preview, agent, face, directory, readerId)}
+        found={previewFound(preview.preview, author, authorFace, directory, readerId)}
         agentId={agentId}
         agent={agent}
         agentName={placeName}
