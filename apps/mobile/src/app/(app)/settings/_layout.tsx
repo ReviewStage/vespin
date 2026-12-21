@@ -76,7 +76,9 @@ function useFittedHeight(regular: boolean) {
 
   const focus = useCallback((routeKey: string | undefined) => {
     focused.current = routeKey;
-    setFitted(routeKey === undefined ? undefined : needs.current.get(routeKey));
+    const need = routeKey === undefined ? undefined : needs.current.get(routeKey);
+
+    if (need !== undefined) setFitted(need);
   }, []);
 
   const onLayout = useCallback((event: LayoutChangeEvent) => {

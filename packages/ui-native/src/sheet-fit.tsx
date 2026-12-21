@@ -18,6 +18,10 @@ export function useSheetFit() {
   return useScrollGeometryChange(
     report === undefined
       ? undefined
-      : (at) => report({ contentHeight: at.contentHeight, containerHeight: at.containerHeight }),
+      : (at) =>
+          report({
+            contentHeight: at.contentHeight + at.contentInsets.top + at.contentInsets.bottom,
+            containerHeight: at.containerHeight,
+          }),
   );
 }
