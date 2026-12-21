@@ -24,14 +24,55 @@ index 47d7927b25b010d896492e08c936c75347bc03c5..949c4e92aa81d84e8161680557d1bf0f
      NSDictionary *style = badgeObj[@"style"];
      if (style) {
        id colorObj = style[@"color"];
+diff --git a/ios/RNSScreen.h b/ios/RNSScreen.h
+index 620aa5829437750bcb1e2aef89fc991c34f63f6d..87f51d316d23540c34a7fb1a662ee104ce6ee031 100644
+--- a/ios/RNSScreen.h
++++ b/ios/RNSScreen.h
+@@ -146,6 +146,7 @@ NS_ASSUME_NONNULL_BEGIN
+ - (void)notifyAppear;
+ - (void)notifyDisappear;
+ - (void)updateBounds;
++- (void)vespinApplySheetPreferredContentHeight;
+ - (void)notifyDismissedWithCount:(int)dismissCount;
+ - (instancetype)initWithFrame:(CGRect)frame;
+ 
 diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
-index 088fb6882a217ea903f75dfa8347c0e929cbe53d..b6938a625c653e76311d45b5624e747ff1653ab0 100644
+index 088fb6882a217ea903f75dfa8347c0e929cbe53d..bbc40e55106992a1983682532089f080973990b6 100644
 --- a/ios/RNSScreen.mm
 +++ b/ios/RNSScreen.mm
-@@ -1416,6 +1416,18 @@ RNS_IGNORE_SUPER_CALL_END
+@@ -59,6 +59,7 @@ struct ContentWrapperBox {
+ 
+   /// Up-to-date only when sheet is in `fitToContents` mode.
+   CGFloat _sheetContentHeight;
++  CGFloat _sheetPreferredContentHeight;
+   ContentWrapperBox _contentWrapperBox;
+   bool _sheetHasInitialDetentSet;
+   BOOL _shouldUpdateScrollEdgeEffects;
+@@ -542,6 +543,15 @@ RNS_IGNORE_SUPER_CALL_END
+ #endif // Check for iOS >= 16 && !TARGET_OS_TV && !TARGET_OS_VISION
+ }
+ 
++- (void)vespinApplySheetPreferredContentHeight
++{
++  if (_sheetPreferredContentHeight <= 0 || _stackPresentation != RNSScreenStackPresentationFormSheet ||
++      _controller.view.window.windowScene.traitCollection.horizontalSizeClass != UIUserInterfaceSizeClassRegular) {
++    return;
++  }
++  _controller.preferredContentSize = CGSizeMake(_controller.view.bounds.size.width, _sheetPreferredContentHeight);
++}
++
+ - (void)notifyDismissedWithCount:(int)dismissCount
+ {
+   // If screen is already unmounted then there will be no event emitter
+@@ -1416,6 +1426,23 @@ RNS_IGNORE_SUPER_CALL_END
  
    [self setIosOrientationInheritanceFixEnabled:newScreenProps.iosOrientationInheritanceFixEnabled];
  
++  if (newScreenProps.sheetPreferredContentHeight != oldScreenProps.sheetPreferredContentHeight) {
++    _sheetPreferredContentHeight = newScreenProps.sheetPreferredContentHeight;
++    [self vespinApplySheetPreferredContentHeight];
++  }
++
 +  // Vespin: the stack reads this as it shows the screen and moves its tab's bar with the transition (RNSScreenStack.mm).
 +  // Note that a change on the screen already in front, such as a fold or a resize changing whether the window is
 +  // compact, stands the bar again at once, since no transition will read it.
@@ -47,6 +88,19 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..b6938a625c653e76311d45b5624e747f
  #if !TARGET_OS_TV
    if (newScreenProps.statusBarHidden != oldScreenProps.statusBarHidden) {
      [self setStatusBarHidden:newScreenProps.statusBarHidden];
+@@ -1610,6 +1637,12 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
+   return self;
+ }
+ 
++- (void)viewIsAppearing:(BOOL)animated
++{
++  [super viewIsAppearing:animated];
++  [self.screenView vespinApplySheetPreferredContentHeight];
++}
++
+ // TODO: Find out why this is executed when screen is going out
+ - (void)viewWillAppear:(BOOL)animated
+ {
 diff --git a/ios/RNSScreenStack.h b/ios/RNSScreenStack.h
 index 9ae11c30f6aecae89b437d475c0d510e6b63b8c6..ee2ce963f90df3fe245a7ed3ec82d06ce8de04b4 100644
 --- a/ios/RNSScreenStack.h
@@ -696,10 +750,10 @@ index 24bf271717a0876fee87c3f01f4a2707b481036a..da0e0145cdfc87816f1627c8e989d35b
      })
    };
 diff --git a/lib/typescript/types.d.ts b/lib/typescript/types.d.ts
-index 89dc749ac12b6cebd38dec553c5383b106e163bf..df99ccd8ee2c1257327e8d799bf65e1d0dcade60 100644
+index 89dc749ac12b6cebd38dec553c5383b106e163bf..b7575a8a3399142c9e4ed633457d99ea877960df 100644
 --- a/lib/typescript/types.d.ts
 +++ b/lib/typescript/types.d.ts
-@@ -160,6 +160,16 @@ export interface ScreenProps extends ViewProps {
+@@ -160,6 +160,24 @@ export interface ScreenProps extends ViewProps {
       * @platform ios
       */
      homeIndicatorHidden?: boolean | undefined;
@@ -713,6 +767,14 @@ index 89dc749ac12b6cebd38dec553c5383b106e163bf..df99ccd8ee2c1257327e8d799bf65e1d
 +     * @platform ios
 +     */
 +    hidesBottomBarWhenPushed?: boolean | undefined;
++    /**
++     * The height a form sheet asks for in a regular-width window, where UIKit
++     * sizes it from `preferredContentSize` and ignores its detents. `0` leaves
++     * UIKit's own height. Defaults to `0`.
++     *
++     * @platform ios
++     */
++    sheetPreferredContentHeight?: number | undefined;
      /**
       * Whether the keyboard should hide when swiping to the previous screen. Defaults to `false`.
       *
@@ -734,34 +796,36 @@ index 19ab7bcdcd0f6f23c0d9e1794144adefb459c6c5..d33161bb338d1b0519fb893641b0b5fd
      }),
    };
 diff --git a/src/fabric/ModalScreenNativeComponent.ts b/src/fabric/ModalScreenNativeComponent.ts
-index dd0f0dbcc7d075d8521ce6135bba2a2248fdaaaf..4b11d02acaf792f7ab22a38e67e4093465d9801b 100644
+index dd0f0dbcc7d075d8521ce6135bba2a2248fdaaaf..122d8db8b3bfac2698e0756c9051f3ede2b36e76 100644
 --- a/src/fabric/ModalScreenNativeComponent.ts
 +++ b/src/fabric/ModalScreenNativeComponent.ts
-@@ -105,6 +105,7 @@ export interface NativeProps extends ViewProps {
+@@ -105,6 +105,8 @@ export interface NativeProps extends ViewProps {
    fullScreenSwipeEnabled?: CT.WithDefault<OptionalBoolean, 'undefined'>;
    fullScreenSwipeShadowEnabled?: CT.WithDefault<boolean, true>;
    homeIndicatorHidden?: boolean | undefined;
 +  hidesBottomBarWhenPushed?: CT.WithDefault<boolean, false>;
++  sheetPreferredContentHeight?: CT.WithDefault<CT.Float, 0>;
    preventNativeDismiss?: boolean | undefined;
    gestureEnabled?: CT.WithDefault<boolean, true>;
    statusBarColor?: ColorValue | undefined;
 diff --git a/src/fabric/ScreenNativeComponent.ts b/src/fabric/ScreenNativeComponent.ts
-index d122905de0afa7aad6f54f515f17159a18f39581..67ee636955a6681af2935eeab09db432529aef32 100644
+index d122905de0afa7aad6f54f515f17159a18f39581..30577b3f27eeffc7d20fcf50e3fc9e079449aebc 100644
 --- a/src/fabric/ScreenNativeComponent.ts
 +++ b/src/fabric/ScreenNativeComponent.ts
-@@ -105,6 +105,7 @@ export interface NativeProps extends ViewProps {
+@@ -105,6 +105,8 @@ export interface NativeProps extends ViewProps {
    fullScreenSwipeEnabled?: CT.WithDefault<OptionalBoolean, 'undefined'>;
    fullScreenSwipeShadowEnabled?: CT.WithDefault<boolean, true>;
    homeIndicatorHidden?: boolean | undefined;
 +  hidesBottomBarWhenPushed?: CT.WithDefault<boolean, false>;
++  sheetPreferredContentHeight?: CT.WithDefault<CT.Float, 0>;
    preventNativeDismiss?: boolean | undefined;
    gestureEnabled?: CT.WithDefault<boolean, true>;
    statusBarColor?: ColorValue | undefined;
 diff --git a/src/types.tsx b/src/types.tsx
-index 7b2baf28390dab4d8018f627c82bafe88e32e347..c6fe003c17019720b293909a72a3b1167894a4df 100644
+index 7b2baf28390dab4d8018f627c82bafe88e32e347..02a2ef9ec6cd302cb2585d7be4a4fc88b1d3448f 100644
 --- a/src/types.tsx
 +++ b/src/types.tsx
-@@ -249,6 +249,16 @@ export interface ScreenProps extends ViewProps {
+@@ -249,6 +249,24 @@ export interface ScreenProps extends ViewProps {
     * @platform ios
     */
    homeIndicatorHidden?: boolean | undefined;
@@ -775,6 +839,14 @@ index 7b2baf28390dab4d8018f627c82bafe88e32e347..c6fe003c17019720b293909a72a3b116
 +   * @platform ios
 +   */
 +  hidesBottomBarWhenPushed?: boolean | undefined;
++  /**
++   * The height a form sheet asks for in a regular-width window, where UIKit
++   * sizes it from `preferredContentSize` and ignores its detents. `0` leaves
++   * UIKit's own height. Defaults to `0`.
++   *
++   * @platform ios
++   */
++  sheetPreferredContentHeight?: number | undefined;
    /**
     * Whether the keyboard should hide when swiping to the previous screen. Defaults to `false`.
     *

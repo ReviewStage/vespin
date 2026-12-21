@@ -82,6 +82,7 @@ import { ProblemLine } from "./problem-line.js";
 import { FOOTER_TONE, ListSection } from "./row-list.js";
 import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
 import { RowGroupedContext } from "./row-open.js";
+import { useSheetFit } from "./sheet-fit.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -242,11 +243,13 @@ export function SettingsForm({
   readonly children: ReactNode;
 }) {
   const colors = useColors();
+  const sheetFit = useSheetFit();
 
   return (
     <Form
       modifiers={[
         ...(spacing === FORM_SPACING.COMPACT ? [listSectionSpacing("compact")] : []),
+        ...(sheetFit === null ? [] : [sheetFit]),
         scrollContentBackground("hidden"),
         scrollDismissesKeyboard("immediately"),
         ...(clear ? [] : [background(colors.GROUPED)]),

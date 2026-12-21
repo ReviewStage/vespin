@@ -704,6 +704,8 @@ export {
   type ShakeUndoRegistry,
 } from "./shake-undo-model.js";
 
+export { SheetFitContext, type SheetFitGeometry } from "./sheet-fit.js";
+
 export {
   BAR_MENU_GROUP_LAYOUT,
   type BarAction,
