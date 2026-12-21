@@ -96,6 +96,8 @@ export * from "./github-repository.js";
 
 export * from "./github-repository-read.js";
 
+export * from "./google-oauth-grant.js";
+
 export * from "./held-push.js";
 
 export * from "./host-pairing.js";

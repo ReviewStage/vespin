@@ -35,6 +35,7 @@ export const CONNECTOR_ASKED_NOTHING: ConnectorService = {
   configured: true,
   multipleAccounts: false,
   authorize: () => Effect.die(new Error("this suite asks Connect nothing")),
+  settle: () => Effect.die(new Error("this suite asks Connect nothing")),
   token: () => Effect.die(new Error("this suite asks Connect nothing")),
   revoke: () => Effect.die(new Error("this suite asks Connect nothing")),
 };
@@ -65,23 +66,26 @@ export function integrationConnectOver(
 ): Layer.Layer<IntegrationConnect, Config.ConfigError> {
   let issued = 0;
 
+  const token = (subject: string) => {
+    if (declines || (grantsOnce && issued > 0)) return Effect.fail(NOT_AUTHORIZED);
+    issued += 1;
+    const accountName = names(subject);
+
+    return Effect.succeed({
+      token: Redacted.make(`token_${subject}`),
+      expiresAt: Infinity,
+      ...(accountName !== undefined ? { accountName } : undefined),
+    });
+  };
+
   const granting = (connector: ConnectorService): ConnectorService =>
     connector.configured
       ? {
           ...connector,
           authorize: () =>
             unreachable ? Effect.fail(UNAVAILABLE) : Effect.succeed({ url: GRANTING_SIGN_IN_URL }),
-          token: (subject) => {
-            if (declines || (grantsOnce && issued > 0)) return Effect.fail(NOT_AUTHORIZED);
-            issued += 1;
-            const accountName = names(subject);
-
-            return Effect.succeed({
-              token: Redacted.make(`token_${subject}`),
-              expiresAt: Infinity,
-              ...(accountName !== undefined ? { accountName } : undefined),
-            });
-          },
+          settle: ({ subject }) => token(subject),
+          token,
           revoke: () => Effect.void,
         }
       : connector;
