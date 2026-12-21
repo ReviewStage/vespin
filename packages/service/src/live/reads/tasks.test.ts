@@ -15,6 +15,7 @@ import {
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import { devicesNamed, registerDevice } from "@repo/database/models/device-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
+import { readSyncWindow, syncStanding } from "@repo/database/models/sync-log";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
 import { listTasksFollowersNamed } from "@repo/database/models/task-follower-store";
 import { listTasks, updateTask } from "@repo/database/models/task-store";
@@ -106,9 +107,10 @@ import {
 } from "../../agents/coder-host/stop.js";
 import { withTaskAgents } from "../../agents/task-agents.js";
 import { TURN_FAILURE } from "../../core.js";
-import type { SyncMoved } from "../../sync/live-query.js";
+import { type SyncMoved, syncMovedOf } from "../../sync/live-query.js";
 import {
   personPageRead,
+  TASK_LIST_TABLES,
   taskPageRead,
   taskRelationsRead,
   taskRowsRead,
@@ -1399,6 +1401,69 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           agents: [0],
           worksFor: {},
         });
+      }),
+  );
+
+  it.effect(
+    "send an agent again past a sync id with its starter as whom it works for once the chat line it was asked on is deleted",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const maker = yield* openUser;
+        const asker = yield* openUser;
+        const { id: taskId, workspaceId } = yield* startTask(maker, { name: "Fix the widget" });
+        yield* joinWorkspace(workspaceId, asker);
+        const manager = yield* openManagerAgent(maker, workspaceId);
+        yield* takeChatLine(manager, { member: asker, chatId: "e6e6e6e6", turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "e6e6e6e6" },
+          requesterUserId: asker,
+        });
+
+        const asked = yield* openAgent(maker, { taskId }, 60_000, {
+          startedByAgentId: manager.id,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: asked.id }, [
+          { originId, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+
+        assert.deepEqual((yield* worksForOf(maker, workspaceId, maker)).worksFor, {
+          [asked.id]: [asker],
+        });
+
+        const { settled: past } = yield* syncStanding();
+
+        yield* db.delete(inboxMessage).where(eq(inboxMessage.chatId, "e6e6e6e6"));
+
+        const { settled } = yield* syncStanding();
+
+        const window = yield* readSyncWindow({
+          past,
+          settled,
+          tables: TASK_LIST_TABLES.map(({ name }) => name),
+          anyTopic: [],
+          topics: [[TOPIC.WORKSPACE, workspaceId]],
+        });
+
+        const moved = syncMovedOf(window.rows);
+
+        const { delta } = tasksRead;
+        assert.ok(delta !== undefined, "the list answers deltas");
+
+        const statements = Option.getOrThrow(
+          delta.statements({ userId: maker, liveSince: EVERY_TASK }, moved),
+        );
+
+        const rows = yield* Schema.decodeUnknownEffect(
+          Schema.Array(TASK_LIST_READ.parts.agents.row),
+        )(yield* runLive(statements.agents));
+
+        assert.deepEqual(
+          rows.map(({ id, worksFor }) => ({ id, worksFor })),
+          [{ id: asked.id, worksFor: [maker] }],
+        );
       }),
   );
 

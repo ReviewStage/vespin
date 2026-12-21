@@ -39,6 +39,7 @@ import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
+import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { accountPreference } from "../schemas/preferences.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
@@ -208,6 +209,22 @@ export const agentApprovalSync = defineSyncTable(agentApproval, {
       through: agentTable,
       key: agentTable.id,
       by: agentApproval.agentId,
+      topics: [
+        { kind: TOPIC.TASK, column: agentTable.taskId },
+        { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
+      ],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
+export const originLinkSync = defineSyncTable(originLink, {
+  topics: [
+    { kind: TOPIC.AGENT, column: originLink.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: originLink.agentId,
       topics: [
         { kind: TOPIC.TASK, column: agentTable.taskId },
         { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
@@ -923,6 +940,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentSync,
   agentPullRequestSync,
   agentApprovalSync,
+  originLinkSync,
   memberSync,
   userSync,
   deviceSync,
