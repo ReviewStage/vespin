@@ -212,6 +212,11 @@ private func titleMarkImage(_ mark: TitleMark, side: CGFloat, traits: UITraitCol
   return found.withTintColor(ink.color(for: traits), renderingMode: .alwaysOriginal)
 }
 
+enum ViewedKind: String {
+  case picture
+  case video
+}
+
 enum EntryKind {
   case picture
   case video(headers: [String: String])
@@ -296,18 +301,21 @@ final class VideoPage: UIViewController, ViewerPage {
   private let posterView = UIImageView()
   private let playerView = PlayerView()
   private let tap = UITapGestureRecognizer()
+  private let unplayableLabel = UILabel()
   private let onTap: () -> Void
   private let onDecoded: ((UIImage) -> Void)?
+  private let muted: () -> Bool
   private var ended: NSObjectProtocol?
+  private var statusObservation: NSKeyValueObservation?
 
-  init(entry: PictureEntry, index: Int, initial: UIImage?, muted: Bool, onTap: @escaping () -> Void, onDecoded: ((UIImage) -> Void)?) {
+  init(entry: PictureEntry, index: Int, initial: UIImage?, muted: @escaping () -> Bool, onTap: @escaping () -> Void, onDecoded: ((UIImage) -> Void)?) {
     self.entry = entry
     self.index = index
     self.onTap = onTap
     self.onDecoded = onDecoded
+    self.muted = muted
     asset = videoAsset(entry)
     player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-    player.isMuted = muted
     player.actionAtItemEnd = .pause
     super.init(nibName: nil, bundle: nil)
     posterView.image = initial
@@ -360,6 +368,27 @@ final class VideoPage: UIViewController, ViewerPage {
     playerView.accessibilityLabel = entry.title
     stage.addSubview(playerView)
 
+    unplayableLabel.text = "This video can't play here."
+    unplayableLabel.font = .preferredFont(forTextStyle: .body)
+    unplayableLabel.adjustsFontForContentSizeCategory = true
+    unplayableLabel.textColor = .secondaryLabel
+    unplayableLabel.textAlignment = .center
+    unplayableLabel.numberOfLines = 0
+    unplayableLabel.isHidden = true
+    unplayableLabel.accessibilityIdentifier = "picture-viewer-video-unplayable"
+    unplayableLabel.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(unplayableLabel)
+    NSLayoutConstraint.activate([
+      unplayableLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+      unplayableLabel.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
+      unplayableLabel.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
+    ])
+
+    statusObservation = player.currentItem?.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+      let failed = item.status == .failed
+      DispatchQueue.main.async { self?.unplayableLabel.isHidden = !failed }
+    }
+
     tap.addTarget(self, action: #selector(tapped))
     view.addGestureRecognizer(tap)
 
@@ -376,6 +405,7 @@ final class VideoPage: UIViewController, ViewerPage {
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    player.isMuted = muted()
     playsAloud()
     player.play()
   }
@@ -1353,6 +1383,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func showVideoControls() {
     let video = shown as? VideoPage
+    video?.player.isMuted = muted
     videoControls.attach(video?.player)
     videoControls.isHidden = video == nil || barsHidden
     guard let captionOverBottom, let captionOverVideo else { return }
@@ -1409,7 +1440,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
         entry: entries[index],
         index: index,
         initial: decoded.object(forKey: NSNumber(value: index)),
-        muted: muted,
+        muted: { [weak self] in self?.muted ?? false },
         onTap: { [weak self] in self?.toggleBars() },
         onDecoded: { [weak self] image in self?.rememberDecoded(image, at: index) }
       )
@@ -1709,7 +1740,8 @@ public final class PictureViewerModule: Module {
           }()
           return TitleMark(asset: asset, ink: ink, emoji: emoji)
         }
-        let kind: EntryKind = shown.kind == "video" ? .video(headers: shown.headers ?? [:]) : .picture
+        guard let viewedKind = ViewedKind(rawValue: shown.kind) else { return nil }
+        let kind: EntryKind = viewedKind == .video ? .video(headers: shown.headers ?? [:]) : .picture
         let first: UIImage? = {
           if case .video = kind { return nil }
           return thumbnail(at: place, in: window)?.image

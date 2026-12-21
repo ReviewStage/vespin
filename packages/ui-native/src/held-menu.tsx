@@ -66,7 +66,7 @@ interface PicturePlace {
 
 export const VIEWED_KIND = { PICTURE: "picture", VIDEO: "video" } as const;
 
-export type ViewedKind = (typeof VIEWED_KIND)[keyof typeof VIEWED_KIND];
+type ViewedKind = (typeof VIEWED_KIND)[keyof typeof VIEWED_KIND];
 
 export interface ViewedPicture {
   readonly kind: ViewedKind;

@@ -451,7 +451,13 @@ function PlayingVideo({
   }
 
   const runs = length === undefined ? undefined : playheadText(length * 1000);
-  const open = viewAmong ?? (() => void view.current?.enterFullscreen());
+  const open =
+    viewAmong === undefined
+      ? () => void view.current?.enterFullscreen()
+      : () => {
+          player.pause();
+          viewAmong();
+        };
 
   const closeFullScreen = () => {
     if (!floating.current) player.pause();
