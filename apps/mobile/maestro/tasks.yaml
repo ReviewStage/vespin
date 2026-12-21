@@ -262,6 +262,7 @@ env:
       ITEM: Mark as unread
 - tapOn: "Mark as unread"
 - waitForAnimationToEnd
+- assertVisible: "Unread"
 - takeScreenshot: tasks-row-unread
 - runFlow:
     file: subflows/row-menu.yaml

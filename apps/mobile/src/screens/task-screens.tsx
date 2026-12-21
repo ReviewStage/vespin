@@ -1440,7 +1440,7 @@ function GroupSection({
       folded={folded}
       onFold={(shut) => foldAfterRelease(quick, shut, (next) => hold.setFolded(group, next))}
       onDropLink={headed ? dropOnto(group, listing) : undefined}
-      add={!home && addTask !== undefined ? headerAdd(group, addTask) : undefined}
+      add={!home && count > 0 && addTask !== undefined ? headerAdd(group, addTask) : undefined}
     >
       {home ? null : lines}
       {runs === undefined ? (
