@@ -39,7 +39,7 @@ index abb68bd068..c350deb3aa 100644
  
 diff --git a/apps/desktop/src/renderer/shot-steps.ts b/apps/desktop/src/renderer/shot-steps.ts
 new file mode 100644
-index 0000000000..1bdda2be75
+index 0000000000..bbc28ca5af
 --- /dev/null
 +++ b/apps/desktop/src/renderer/shot-steps.ts
 @@ -0,0 +1,94 @@
@@ -119,7 +119,7 @@ index 0000000000..1bdda2be75
 +      press(item ?? firstButton("Add"));
 +      return item !== undefined;
 +    },
-+    typed("Custom base URL", "https://llm.acme.dev/anthropic"),
++    typed("Custom base URL", "https://llm.reviewstage.dev/anthropic"),
 +    typed("Auth token", "fixture-value-not-a-secret-0"),
 +    () => {
 +      const focused = document.activeElement;
@@ -167,7 +167,7 @@ index 0000000000..8ebc9235bb
 +await browser.close();
 diff --git a/apps/web/shot-isolate.mjs b/apps/web/shot-isolate.mjs
 new file mode 100644
-index 0000000000..44bce14c5d
+index 0000000000..4c8528edd7
 --- /dev/null
 +++ b/apps/web/shot-isolate.mjs
 @@ -0,0 +1,32 @@
@@ -194,7 +194,7 @@ index 0000000000..44bce14c5d
 +  if (kind === "gateway") u = union([card("Custom base URL")]);
 +  if (kind === "setup") {
 +    const dean = leaf("Dean Stratakos"); let m = dean; while (m && !m.querySelector("img")) m = m.parentElement;
-+    const said = leaf("Put Thursday's release review on everyone's calendar, with the invitations demo first.");
++    const said = leaf("Put Thursday's release review on everyone's calendar, with the message search demo first.");
 +    u = union([m.querySelector("img"), dean, said, card("Connect Google Calendar"), leaf("Asked you")].filter(Boolean));
 +  }
 +  return { x: u.x, y: u.y, width: u.r - u.x, height: u.b - u.y };
@@ -854,7 +854,7 @@ index c583169440..c9a1bf7094 100644
  const REPOSITORY_URL = `https://github.com/${REPOSITORY}`;
  
 diff --git a/packages/host/src/fixture-setup-cards.ts b/packages/host/src/fixture-setup-cards.ts
-index feb4aeb870..7747608ec0 100644
+index feb4aeb870..32c76deaed 100644
 --- a/packages/host/src/fixture-setup-cards.ts
 +++ b/packages/host/src/fixture-setup-cards.ts
 @@ -37,7 +37,7 @@ const SETTINGS_TOOL = "settings";
@@ -896,7 +896,7 @@ index feb4aeb870..7747608ec0 100644
  
  const OPENER_ASK =
 -  "Set up what the release needs: my calendar, my mail, and the agents' sandboxes.";
-+  "Put Thursday's release review on everyone's calendar, with the invitations demo first.";
++  "Put Thursday's release review on everyone's calendar, with the message search demo first.";
  
  export function fixtureSetupChat(
    intro: AppManagerChat,
@@ -1180,7 +1180,7 @@ index adb76fd463..c0682f1267 100644
      );
    }
 diff --git a/packages/panel/src/tasks/settings-fixture.ts b/packages/panel/src/tasks/settings-fixture.ts
-index 4a28d17719..4f17c2003e 100644
+index 4a28d17719..9b0df65d17 100644
 --- a/packages/panel/src/tasks/settings-fixture.ts
 +++ b/packages/panel/src/tasks/settings-fixture.ts
 @@ -123,8 +123,8 @@ const ACCOUNT_ID = "user-ada";
@@ -1272,7 +1272,14 @@ index 4a28d17719..4f17c2003e 100644
        manageable: true,
        createdAt: NOW - 40 * DAY,
        updatedAt: NOW - 40 * DAY,
-@@ -560,6 +579,65 @@ const MEMORY_AGENTS: readonly ListedAgent[] = [
+@@ -554,12 +573,71 @@ const MEMORY_AGENTS: readonly ListedAgent[] = [
+   ),
+   memoryAgent(
+     MEMORY_AGENT.CODEX,
+-    "fix(billing): retry the nightly export",
++    "fix(database): rank message hits level with tasks",
+     "openai/gpt-6.1-sol",
+     10,
    ),
  ];
  
@@ -1307,21 +1314,21 @@ index 4a28d17719..4f17c2003e 100644
 +const SHOT_RUNNING_AGENTS: readonly ListedAgent[] = [
 +  shotRunningAgent(
 +    SHOT_RUNNING.INVITES,
-+    "feat(invites): resend an expired invitation",
++    "fix(panel): draw authors' faces in Search",
 +    "anthropic/claude-opus-5.5",
 +    18,
 +    "acme/relay",
 +  ),
 +  shotRunningAgent(
 +    SHOT_RUNNING.EMAIL,
-+    "fix(email): render the invite email in dark mode",
++    "feat(panel): sidebar tips in a SidebarCard",
 +    "openai/gpt-6.1-sol",
 +    9,
 +    "acme/web",
 +  ),
 +  shotRunningAgent(
 +    SHOT_RUNNING.EXPORT,
-+    "fix(billing): retry the nightly export",
++    "fix(database): rank message hits level with tasks",
 +    "anthropic/claude-opus-5.5",
 +    31,
 +    "acme/ledger",
@@ -1367,8 +1374,8 @@ index 4a28d17719..4f17c2003e 100644
      userId: ACCOUNT_ID,
      online: true,
 +    running: [
-+      { id: SHOT_RUNNING.INVITES, name: "feat(invites): resend an expired invitation", taskId: USAGE_ALERTS.taskId },
-+      { id: SHOT_RUNNING.EMAIL, name: "fix(email): render the invite email in dark mode", taskId: USAGE_ALERTS.taskId },
++      { id: SHOT_RUNNING.INVITES, name: "fix(panel): draw authors' faces in Search", taskId: USAGE_ALERTS.taskId },
++      { id: SHOT_RUNNING.EMAIL, name: "feat(panel): sidebar tips in a SidebarCard", taskId: USAGE_ALERTS.taskId },
 +    ],
 +    usage: { cpu: 46, memory: 58 },
    },
@@ -1383,7 +1390,7 @@ index 4a28d17719..4f17c2003e 100644
 -    online: false,
 +    online: true,
 +    running: [
-+      { id: SHOT_RUNNING.EXPORT, name: "fix(billing): retry the nightly export", taskId: USAGE_ALERTS.taskId },
++      { id: SHOT_RUNNING.EXPORT, name: "fix(database): rank message hits level with tasks", taskId: USAGE_ALERTS.taskId },
 +    ],
 +    usage: { cpu: 23, memory: 34 },
    },

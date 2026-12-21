@@ -66,3 +66,9 @@ a finished one ran minutes.
 
 Record here, one bullet per release, what its patch added that a later
 picture should find again: a story, a pull request number, an ask, a page.
+
+- 0.61.0: the Machines page runs agents titled after #15198, #15183 and #15192; Claude's gateway is `https://llm.reviewstage.dev/anthropic`; Dean asks the Chief of Staff for the release review with the message search demo first.
+- 0.61.1: the Releases Manager asks Ship v0.64.0 tonight? (Ship tonight, Wait for TestFlight); Charles's thread note says #15194 fixes the iPad autocorrect underline; Dean's thread asks why the iOS nightly flow timed out; #15192's description has four versions.
+- 0.62.0: the agent Add j, k and e to Focus watches Stage's Inbox at `http://localhost:5173/stage/inbox` in its cloud browser.
+- 0.63.0: the Inbox keyboard triage task asks Should e resolve a card or archive it?; the Preferences screen is the picture commented on; the persistent agent is Find the merge queue flakes.
+- 0.64.0: message search for autocorrect finds the iOS engineer chat, the Inbox ask Ship the autocorrect fix in ios-v0.1.14?, and task STAG-14107 iOS autocorrect fix.
