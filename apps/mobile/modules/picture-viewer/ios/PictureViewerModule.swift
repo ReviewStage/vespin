@@ -248,9 +248,9 @@ final class VideoPage: UIViewController, ViewerPage {
   let entry: PictureEntry
   let index: Int
   private let playing = AVPlayerViewController()
-  private let chrome: UIEdgeInsets
+  private let chrome: () -> UIEdgeInsets
 
-  init(entry: PictureEntry, index: Int, chrome: UIEdgeInsets) {
+  init(entry: PictureEntry, index: Int, chrome: @escaping () -> UIEdgeInsets) {
     self.entry = entry
     self.index = index
     self.chrome = chrome
@@ -282,9 +282,13 @@ final class VideoPage: UIViewController, ViewerPage {
     playing.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     playing.view.backgroundColor = .clear
     playing.view.accessibilityIdentifier = "picture-viewer-video"
-    playing.additionalSafeAreaInsets = chrome
     view.addSubview(playing.view)
     playing.didMove(toParent: self)
+  }
+
+  override func viewWillLayoutSubviews() {
+    super.viewWillLayoutSubviews()
+    playing.additionalSafeAreaInsets = chrome()
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -1101,11 +1105,16 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     ])
   }
 
+  private var chromeInsets: UIEdgeInsets {
+    let compact = isCompactVertical
+    let top = topBarButtonSize + (compact ? topBarCompactTopInset : topBarTopInset)
+    let strip = compact ? scrubberCompactHeight + scrubberCompactBottomInset : scrubberHeight
+    return UIEdgeInsets(top: top, left: 0, bottom: entries.count > 1 ? strip : 0, right: 0)
+  }
+
   private func page(_ index: Int) -> ViewerPage {
     if entries[index].kind == .video {
-      let top = topBarButtonSize + (isCompactVertical ? topBarCompactTopInset : topBarTopInset)
-      let bottom = entries.count > 1 ? (isCompactVertical ? scrubberCompactHeight : scrubberHeight) : 0
-      return VideoPage(entry: entries[index], index: index, chrome: UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0))
+      return VideoPage(entry: entries[index], index: index) { [weak self] in self?.chromeInsets ?? .zero }
     }
     return PicturePage(
       entry: entries[index],
@@ -1141,6 +1150,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
     shareButton?.isHidden = entry.kind == .video && !entry.source.isFileURL
+    if entry.kind == .video, barsHidden, isViewLoaded { toggleBars() }
   }
 
   private func markedTitle(_ entry: PictureEntry) -> NSAttributedString? {
