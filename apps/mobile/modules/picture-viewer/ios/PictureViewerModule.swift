@@ -276,13 +276,27 @@ private func clockText(_ seconds: Double) -> String {
     : String(format: "%d:%02d", minutes, rest)
 }
 
-private func playsAloud() {
+private var viewerTookAudio = false
+
+private func playsAloud(_ player: AVPlayer) {
   let session = AVAudioSession.sharedInstance()
-  guard session.category != .playAndRecord else { return }
+  guard !player.isMuted, session.category != .playAndRecord else { return }
   do {
     try session.setCategory(.playback, mode: .moviePlayback)
+    try session.setActive(true)
+    viewerTookAudio = true
   } catch {
     NSLog("The picture viewer could not set the audio session for a video.")
+  }
+}
+
+private func releasesAudio() {
+  guard viewerTookAudio else { return }
+  viewerTookAudio = false
+  do {
+    try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  } catch {
+    NSLog("The picture viewer could not hand the audio session back.")
   }
 }
 
@@ -408,7 +422,7 @@ final class VideoPage: UIViewController, ViewerPage {
     super.viewDidAppear(animated)
     player.isMuted = muted()
     guard playsOnAppear else { return }
-    playsAloud()
+    playsAloud(player)
     player.play()
   }
 
@@ -568,13 +582,14 @@ private final class VideoControls: UIVisualEffectView {
       player.pause()
       return
     }
-    playsAloud()
+    playsAloud(player)
     player.play()
   }
 
   private func toggleMuted() {
     guard let player else { return }
     player.isMuted.toggle()
+    if player.timeControlStatus != .paused { playsAloud(player) }
     showMuted()
     onMute?(player.isMuted)
   }
@@ -1253,6 +1268,11 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       if let at = self.shown?.index { self.name(at) }
     }
     updateChromeLayout()
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if isBeingDismissed { releasesAudio() }
   }
 
   override func viewWillAppear(_ animated: Bool) {
