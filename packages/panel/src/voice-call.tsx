@@ -66,6 +66,7 @@ import {
 } from "./call/share-words.js";
 import { useSteadyDoor } from "./steady-door.js";
 import { frameLevel } from "./tasks/frame-level.js";
+import { MICROPHONE_USE } from "./tasks/microphone-choice.js";
 import {
   MICROPHONE_REFUSAL,
   type OpenedMicrophone,
@@ -376,7 +377,7 @@ function retold(share: ScreenShare<MediaStream>, name: string | undefined): stri
 
 export function VoiceCallProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const queryClient = useQueryClient();
-  const openMicrophone = useOpenMicrophone();
+  const openMicrophone = useOpenMicrophone(MICROPHONE_USE.CALL);
   const screenOn = useAppStateSlice(SELECT_SCREEN_SHARE);
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
   const meters = useRef<Meters | undefined>(undefined);
