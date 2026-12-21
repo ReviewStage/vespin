@@ -1449,7 +1449,7 @@ function GroupSection({
         <HomeRuns runs={runs} listing={listing} hold={hold} />
       )}
       {home ? lines : null}
-      {!home || addTask === undefined || quick.drafting ? null : (
+      {(!home && count > 0) || addTask === undefined || quick.drafting ? null : (
         <AddRow label={ADD_TASK} onPress={addTask} />
       )}
     </ListSection>
@@ -1481,14 +1481,9 @@ function notRead(shows: ListShows, onRefresh: () => Promise<void>): ReactElement
 }
 
 function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGroups<ListedAgent> {
-  const home = useHomeStands();
   const pins = useDrawnAgentPins();
 
-  return useMemo(
-    () =>
-      home ? homeGroups({ tree, managers, pins }) : { unread: [], pinned: [], tree, managers },
-    [home, tree, managers, pins],
-  );
+  return useMemo(() => homeGroups({ tree, managers, pins }), [tree, managers, pins]);
 }
 
 function managerIds(runs: readonly HomeRun<ListedAgent>[]): readonly string[] {
