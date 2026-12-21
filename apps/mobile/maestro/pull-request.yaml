@@ -112,10 +112,13 @@ env:
             ELEMENT: "Invite a teammate by email"
             DIRECTION: UP
             BELOW: "ada/relay › #128"
-      - swipe:
-          start: "50%, 40%"
-          end: "50%, 54%"
-          duration: 1500
+      - repeat:
+          times: 3
+          commands:
+            - swipe:
+                start: "50%, 40%"
+                end: "50%, 54%"
+                duration: 1500
       - waitForAnimationToEnd
       - assertVisible: "Pull request, Open"
       - tapOn:
