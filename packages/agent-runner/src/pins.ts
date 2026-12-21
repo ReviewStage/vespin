@@ -75,9 +75,9 @@ export interface AgyBuild {
 }
 
 export const AGY_PIN = {
-  VERSION: "1.5.27",
-  BUILD: "6126849739325440",
-  USAGE_READ_AT: "1.5.27",
+  VERSION: "1.6.1",
+  BUILD: "5833254750781440",
+  USAGE_READ_AT: "1.6.1",
   MANIFEST: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests",
   MEMBER: "antigravity",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/agy`,
@@ -90,17 +90,17 @@ export const AGY_PIN = {
   BUILDS: {
     x64: {
       ARCHIVE:
-        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.27-6126849739325440/linux-x64/cli_linux_x64.tar.gz",
-      BYTES: 110_165_050,
+        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-x64/cli_linux_x64.tar.gz",
+      BYTES: 130_971_707,
       SHA512:
-        "10e4b681c388e020d56f25e07c1838d5dee2a23a57b2cd36bc354c02a58d212b6cbc3b0b7e713c8acd697ac1e74317abbd60aeebb6351ae21c3a158c7ecef8be",
+        "30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0",
     },
     arm64: {
       ARCHIVE:
-        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.27-6126849739325440/linux-arm/cli_linux_arm64.tar.gz",
-      BYTES: 100_618_040,
+        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-arm/cli_linux_arm64.tar.gz",
+      BYTES: 120_072_918,
       SHA512:
-        "a3fd0c0844122e9c49471dca97064a34767291243466465be87ade0a258c2f3f36b206b3d0b3c4d281464a8541f56f8675c179952bb258b75d018b95e4d2bf23",
+        "285b61051acd1d6ff45caf837e7ec8c967fd19ebaae3f9f497f1e1518d90c7eed0cff59a5d210d59f52488655868e405f4fef4cd3d9c9908cd7288edf75cd474",
     },
   } satisfies Record<string, AgyBuild>,
 } as const;
