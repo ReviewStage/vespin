@@ -1,9 +1,3 @@
-import {
-  PROGRESS_STATE,
-  PROGRESS_STATE_WORDS,
-  type ProgressState,
-  type ProgressStep,
-} from "@repo/features/agent-progress-model";
 import { countWords, type Noun } from "@repo/features/words";
 import {
   type ComponentPropsWithRef,
@@ -34,44 +28,19 @@ const RETRY_NOUN: Noun = { one: "retry", many: "retries" };
 
 const STEPS_SHOWN = 3;
 
-const STEP_MARKS = {
-  [PROGRESS_STATE.DONE]: <path className="stroke-soft-foreground" d="M3 7.4l2.8 2.8 5.4-5.6" />,
-  [PROGRESS_STATE.FAILED]: (
-    <>
-      <circle className="fill-destructive" cx="7" cy="7" r="6" />
-      <path className="stroke-surface" d="M5 5l4 4M9 5l-4 4" />
-    </>
-  ),
-  [PROGRESS_STATE.WORKING]: (
-    <>
-      <circle className="stroke-border-strong" cx="7" cy="7" r="5.25" />
-      <path className="stroke-working" d="M7 1.75a5.25 5.25 0 0 1 5.25 5.25" />
-    </>
-  ),
-  [PROGRESS_STATE.STOPPED]: <circle className="stroke-soft-foreground" cx="7" cy="7" r="5.25" />,
-} as const satisfies Record<ProgressState, ReactNode>;
-
-function StepMark({ state }: { state: ProgressState }): React.JSX.Element {
-  return (
-    <span className="flex h-lh w-ui-16 flex-none items-center justify-center">
-      <svg
-        className="size-check-glyph fill-none [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:1.6]"
-        viewBox="0 0 14 14"
-        aria-hidden="true"
-      >
-        {STEP_MARKS[state]}
-      </svg>
-      <VisuallyHidden>{PROGRESS_STATE_WORDS[state]}</VisuallyHidden>
-    </span>
-  );
+export interface ProgressCardStep {
+  readonly mark: ReactNode;
+  readonly title: string;
+  readonly at: number;
+  readonly retries: number;
 }
 
-function StepRow({ step, last }: { step: ProgressStep; last: boolean }): React.JSX.Element {
-  const { state, title, at, retries } = step;
+function StepRow({ step, last }: { step: ProgressCardStep; last: boolean }): React.JSX.Element {
+  const { mark, title, at, retries } = step;
 
   return (
-    <li className="flex items-start gap-ui-8" data-progress-state={state}>
-      <StepMark state={state} />
+    <li className="flex items-start gap-ui-8">
+      <span className="flex h-lh w-ui-16 flex-none items-center justify-center">{mark}</span>
       <span className="min-w-0 flex-1 wrap-anywhere">{title}</span>
       {retries === 0 ? null : (
         <span className="flex h-lh flex-none items-center gap-icon-gap-compact text-muted-foreground tabular-nums [&>svg]:size-ui-12">
@@ -96,7 +65,7 @@ function Steps({
   steps,
 }: {
   label: string;
-  steps: readonly ProgressStep[];
+  steps: readonly ProgressCardStep[];
 }): React.JSX.Element {
   const [all, setAll] = useState(false);
   const shown = all ? steps : steps.slice(-STEPS_SHOWN);
@@ -158,7 +127,7 @@ export function ProgressCards({
 
 export function ProgressCard({
   name,
-  state,
+  mark,
   steps,
   at,
   facts,
@@ -176,8 +145,8 @@ export function ProgressCard({
   children,
 }: {
   name: string;
-  state: ProgressState;
-  steps: readonly ProgressStep[];
+  mark: ReactNode;
+  steps: readonly ProgressCardStep[];
   at: number;
   facts?: ReactNode;
   open: boolean;
@@ -228,7 +197,7 @@ export function ProgressCard({
             </CardPress>
           </div>
         ) : null}
-        <StepMark state={state} />
+        {mark}
         <div className="flex min-w-0 flex-1">
           {editor === undefined ? (
             hint === undefined ? (

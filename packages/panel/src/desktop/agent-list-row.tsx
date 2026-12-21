@@ -1,9 +1,14 @@
 import { continuedByIds } from "@repo/features/agent-continue-model";
-import { agentProgress } from "@repo/features/agent-progress-model";
+import {
+  agentProgress,
+  PROGRESS_MARK,
+  type ProgressMark,
+} from "@repo/features/agent-progress-model";
 import {
   AGENT_BOUNDS,
   type AgentPullRequest,
   type AgentSummary,
+  CHECK_SUMMARY,
   type ListedAgent,
 } from "@repo/features/agent-wire";
 import { openerOf } from "@repo/features/link-standing-model";
@@ -23,6 +28,8 @@ import {
 import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
   BUTTON_SIZE,
+  CheckGlyph,
+  FailedMark,
   IconButton,
   InlineEdit,
   type InlineEditHandle,
@@ -79,6 +86,8 @@ import {
 import { useChatMarkedUnread } from "../tasks/manager-chat-looks.js";
 import { PullRequestCard, peopleOf } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
+import { PullRequestMark } from "../tasks/pull-request-mark.js";
+import { ReviewBadge } from "../tasks/pull-request-people.js";
 import { RunsOnPlace } from "../tasks/runs-on.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -144,21 +153,40 @@ function sectionEntry(
   return moveToSectionEntry({ agentId: agent.id }, workspaceId, sections.dialogs, sections.name);
 }
 
+function progressMark(mark: ProgressMark | undefined): ReactNode {
+  switch (mark?.kind) {
+    case PROGRESS_MARK.CHECKS:
+      return <CheckGlyph state={mark.state} />;
+    case PROGRESS_MARK.PULL_REQUEST:
+      return (
+        <PullRequestMark
+          pullRequest={{ number: mark.number, state: mark.state, checks: CHECK_SUMMARY.NONE }}
+        />
+      );
+    case PROGRESS_MARK.REVIEW:
+      return <ReviewBadge state={mark.state} />;
+    case PROGRESS_MARK.FAILED:
+      return <FailedMark />;
+    case undefined:
+      return null;
+  }
+}
+
 function AgentCardRow({
-  agent,
-  pullRequest,
+  milestones,
   ...row
-}: {
-  agent: Parameters<typeof AgentListRow>[0]["agent"];
-  pullRequest: AgentPullRequest | undefined;
-} & Omit<
+}: { milestones: ListedAgent["milestones"] | undefined } & Omit<
   ComponentProps<typeof ProgressCard>,
-  "state" | "steps" | "open" | "onOpenChange"
+  "steps" | "open" | "onOpenChange"
 >): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const { state, steps } = useMemo(() => agentProgress(agent, pullRequest), [agent, pullRequest]);
 
-  return <ProgressCard {...row} state={state} steps={steps} open={open} onOpenChange={setOpen} />;
+  const steps = useMemo(
+    () => agentProgress(milestones).map((step) => ({ ...step, mark: progressMark(step.mark) })),
+    [milestones],
+  );
+
+  return <ProgressCard {...row} steps={steps} open={open} onOpenChange={setOpen} />;
 }
 
 export function AgentListRow({
@@ -471,8 +499,8 @@ export function AgentListRow({
       </>
     ) : look === AGENT_ROW_LOOK.CARD ? (
       <AgentCardRow
-        agent={agent}
-        pullRequest={pullRequest}
+        milestones={agent.milestones}
+        mark={glyph}
         name={name}
         at={at}
         facts={
@@ -482,6 +510,7 @@ export function AgentListRow({
             {pullRequest !== undefined && pullRequestOpen(pullRequest.state)
               ? pullRequestChip
               : null}
+            {endMark}
           </>
         }
         editor={editor}

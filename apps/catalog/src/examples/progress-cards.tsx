@@ -1,10 +1,16 @@
+import { CHECK_STATE, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
-  PROGRESS_STATE,
-  type ProgressState,
-  type ProgressStep,
-} from "@repo/features/agent-progress-model";
-import { ProgressCard, ProgressCards } from "@repo/ui";
-import { useState } from "react";
+  CheckGlyph,
+  FailedMark,
+  HarnessMark,
+  ProgressCard,
+  type ProgressCardStep,
+  ProgressCards,
+  PULL_REQUEST_GLYPH,
+  WorkingMark,
+} from "@repo/ui";
+import { type ReactNode, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -12,32 +18,40 @@ const NOW = Date.now();
 
 const MINUTE = 60_000;
 
-function step(state: ProgressState, title: string, ago: number, retries = 0): ProgressStep {
-  return { state, title, at: NOW - ago * MINUTE, retries };
+const OpenGlyph = PULL_REQUEST_GLYPH[PULL_REQUEST_STATE.OPEN];
+
+const MergedGlyph = PULL_REQUEST_GLYPH[PULL_REQUEST_STATE.MERGED];
+
+const RESTING = <HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />;
+
+function step(mark: ReactNode, title: string, ago: number, retries = 0): ProgressCardStep {
+  return { mark, title, at: NOW - ago * MINUTE, retries };
 }
 
-const RETRIED: readonly ProgressStep[] = [
-  step(PROGRESS_STATE.DONE, "Opened #128", 30),
-  step(PROGRESS_STATE.WORKING, "Checks running", 5, 2),
+const RETRIED: readonly ProgressCardStep[] = [
+  step(<OpenGlyph />, "Opened #128", 30),
+  step(<CheckGlyph state={CHECK_STATE.PENDING} />, "Checks running", 5, 2),
 ];
 
-const LONG: readonly ProgressStep[] = [
-  step(PROGRESS_STATE.DONE, "Opened #131", 90),
-  step(PROGRESS_STATE.DONE, "Changes requested by Sam", 60),
-  step(PROGRESS_STATE.DONE, "Approved by Sam", 40),
-  step(PROGRESS_STATE.DONE, "Checks passed", 30, 1),
-  step(PROGRESS_STATE.DONE, "Merged #131", 20),
+const LONG: readonly ProgressCardStep[] = [
+  step(<OpenGlyph />, "Opened #131", 90),
+  step(null, "Continued", 60, 1),
+  step(<CheckGlyph state={CHECK_STATE.FAILED} />, "Checks failed: test", 40),
+  step(<CheckGlyph state={CHECK_STATE.PASSED} />, "Checks passed", 30, 1),
+  step(<MergedGlyph />, "Merged #131", 20),
 ];
 
 function Card({
   name,
-  state,
+  mark,
   steps,
+  facts,
   shown = false,
 }: {
   name: string;
-  state: ProgressState;
-  steps: readonly ProgressStep[];
+  mark: ReactNode;
+  steps: readonly ProgressCardStep[];
+  facts?: ReactNode;
   shown?: boolean;
 }): React.JSX.Element {
   const [open, setOpen] = useState(shown);
@@ -45,8 +59,9 @@ function Card({
   return (
     <ProgressCard
       name={name}
-      state={state}
+      mark={mark}
       steps={steps}
+      facts={facts}
       at={steps.at(-1)?.at ?? NOW}
       open={open}
       onOpenChange={setOpen}
@@ -59,15 +74,9 @@ function ProgressCardsExample(): React.JSX.Element {
   return (
     <CatalogSection id="progress-cards" title="Where each agent stands, its steps under a press">
       <ProgressCards label="Agents">
-        <Card
-          name="Add teammate invitations"
-          state={PROGRESS_STATE.WORKING}
-          steps={RETRIED}
-          shown
-        />
-        <Card name="Rotate the vault" state={PROGRESS_STATE.DONE} steps={LONG} shown />
-        <Card name="Read the audit log" state={PROGRESS_STATE.FAILED} steps={[]} />
-        <Card name="Draft the changelog" state={PROGRESS_STATE.STOPPED} steps={[]} />
+        <Card name="Add teammate invitations" mark={<WorkingMark />} steps={RETRIED} shown />
+        <Card name="Rotate the vault" mark={RESTING} steps={LONG} shown />
+        <Card name="Read the audit log" mark={RESTING} steps={[]} facts={<FailedMark />} />
       </ProgressCards>
     </CatalogSection>
   );
