@@ -199,18 +199,11 @@ env:
     direction: DOWN
     centerElement: true
 - waitForAnimationToEnd
-- runFlow:
-    when:
-      notVisible:
-        text: "New section"
-        below:
-          id: "Tasks"
-    commands:
-      - swipe:
-          start: "40%, 40%"
-          end: "40%, 60%"
-          duration: 1200
-      - waitForAnimationToEnd
+- swipe:
+    start: "40%, 40%"
+    end: "40%, 60%"
+    duration: 1200
+- waitForAnimationToEnd
 - tapOn: "New section"
 - assertVisible: "Create section"
 - waitForAnimationToEnd

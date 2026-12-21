@@ -25,6 +25,7 @@ env:
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
       PARTIAL: "true"
+      TIMES: "120"
 - assertVisible: ".*walked the invite flow.*"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -33,10 +34,21 @@ env:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
 - runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
     file: subflows/tab.yaml
     env:
       TAB: Tasks
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://tasks"
 - scrollUntilVisible:
     element: "Weekly digest email"
     direction: DOWN
@@ -115,7 +127,7 @@ env:
       true: ${SIDE_RAIL == 'true'}
     commands:
       - repeat:
-          times: 30
+          times: 90
           while:
             notVisible:
               text: "On a desktop"

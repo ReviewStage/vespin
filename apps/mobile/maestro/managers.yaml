@@ -345,6 +345,15 @@ env:
       - tapOn:
           id: "BackButton"
           index: -1
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 54%"
+          duration: 1500
+      - waitForAnimationToEnd
 - tapOn:
     id: "manager-face"
 - tapOn: "Emoji"
