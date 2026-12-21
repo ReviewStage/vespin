@@ -118,6 +118,12 @@ export function ThreadPanelProvider({ children }: { readonly children: ReactNode
     move({ upright });
   }, [move, upright]);
 
+  const appSidebar = useAppSidebar();
+
+  useEffect(() => {
+    move({ collapsed: !appSidebar });
+  }, [move, appSidebar]);
+
   const panel = useMemo(() => ({ open: state.open, show, close }), [state.open, show, close]);
 
   const inspector = useMemo(

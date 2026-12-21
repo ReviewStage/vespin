@@ -58,9 +58,10 @@ export function useListSearchField(
   const [field] = useState(() => heldSearchField<SearchBarCommands>(search));
   const appSidebar = useAppSidebar();
 
-  const [stands] = useState<SearchFieldStands>(() =>
-    search === "" && !appSidebar ? SEARCH_FIELD_STANDS.BEHIND_BUTTON : SEARCH_FIELD_STANDS.OPEN,
-  );
+  const [startedEmpty] = useState(() => search === "");
+
+  const stands: SearchFieldStands =
+    startedEmpty && !appSidebar ? SEARCH_FIELD_STANDS.BEHIND_BUTTON : SEARCH_FIELD_STANDS.OPEN;
 
   useStanding(field, search, stands, setSearch);
 
