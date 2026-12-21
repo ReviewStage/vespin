@@ -23,7 +23,7 @@ import {
   reactManagerChat,
   reactMessage,
 } from "@repo/database/models/manager-chat-reactions";
-import { readLinkedMessage } from "@repo/database/models/message-previews";
+import { readLinkedAgentLine, readLinkedMessage } from "@repo/database/models/message-previews";
 import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import {
@@ -123,7 +123,7 @@ import {
   transcriptPast,
 } from "./coder-host/transcript.js";
 import { readManagerChatAsMember } from "./manager-chat-reading.js";
-import { keepQuotesOfSend, messagePreviewOf } from "./message-quotes.js";
+import { agentLinePreviewOf, keepQuotesOfSend, messagePreviewOf } from "./message-quotes.js";
 import { reactionNamed } from "./reaction-emoji.js";
 import { agentBesideOf, pageSeenBy, transcriptHeadOfPage } from "./transcript-head.js";
 import { handedFilesOrNone } from "./uploaded-files.js";
@@ -794,9 +794,15 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         }),
       );
 
-      if (Option.isNone(linked)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      if (Option.isSome(linked)) return { preview: messagePreviewOf(agent, linked.value) };
 
-      return { preview: messagePreviewOf(agent, linked.value) };
+      const line = yield* hostedStoreOrUnavailable(
+        readLinkedAgentLine(context.userId, { agentId: agent.id, messageId: named }),
+      );
+
+      if (Option.isNone(line)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return { preview: agentLinePreviewOf(agent, line.value) };
     }),
 
     chatEdit: hosted.messages

@@ -1,6 +1,6 @@
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
-import { MESSAGE_CHANNEL } from "@repo/wire";
-import { eq, sql } from "drizzle-orm";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type StoreFailure } from "../core/query.js";
@@ -9,9 +9,10 @@ import { attachment } from "../schemas/attachment.js";
 import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
-import { messages } from "../schemas/storage.js";
+import { messages, standingLine } from "../schemas/storage.js";
 import { InstantColumnSchema } from "./columns.js";
 import { inboxMessageReachableBy } from "./inbox-message-reach.js";
+import { agentVisibleTo } from "./workspace-store.js";
 
 const LinkedMessageSchema = Schema.Struct({
   author: Schema.Literals(Object.values(INBOX_MESSAGE_AUTHOR)),
@@ -98,4 +99,55 @@ export function readLinkedMessage(
   return Effect.map(findLinkedMessage({ userId, agentId, chatId: messageId, rowId }), (rows) =>
     Option.fromNullishOr(rows[0]),
   );
+}
+
+const LinkedAgentLineSchema = Schema.Struct({
+  senderAgentId: Schema.String,
+  senderName: Schema.NullOr(Schema.String),
+  text: Schema.String,
+  placedAt: InstantColumnSchema,
+});
+
+export type LinkedAgentLine = typeof LinkedAgentLineSchema.Type;
+
+const LinkedAgentLineKeySchema = Schema.Struct({
+  userId: Schema.String,
+  agentId: Schema.String,
+  messageId: Schema.String,
+});
+
+const findLinkedAgentLine = SqlSchema.findOneOption({
+  Request: LinkedAgentLineKeySchema,
+  Result: LinkedAgentLineSchema,
+  execute: ({ userId, agentId, messageId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          senderAgentId: messages.senderAgentId,
+          senderName: messages.senderName,
+          text: sql<string>`coalesce((select string_agg(part ->> 'text', E'\n') from jsonb_array_elements(${messages.parts}) as part where part ->> 'type' = 'text'), '')`,
+          placedAt: messages.placedAt,
+        })
+        .from(messages)
+        .innerJoin(agentTable, eq(agentTable.conversationId, messages.conversationId))
+        .where(
+          and(
+            eq(agentTable.id, agentId),
+            eq(messages.clientId, messageId),
+            eq(messages.role, MESSAGE_ROLE.USER),
+            isNotNull(messages.senderAgentId),
+            sql`${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.AGENT_MESSAGE}`,
+            standingLine(messages),
+            agentVisibleTo(userId),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
+export function readLinkedAgentLine(
+  userId: string,
+  read: Pick<LinkedMessageRead, "agentId" | "messageId">,
+): Effect.Effect<Option.Option<LinkedAgentLine>, StoreFailure, Database> {
+  return findLinkedAgentLine({ userId, agentId: read.agentId, messageId: read.messageId });
 }

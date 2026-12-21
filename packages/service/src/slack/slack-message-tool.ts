@@ -79,7 +79,13 @@ import {
   slackOpenInBlock,
 } from "./slack-markdown.js";
 import { slackPageFilesOf } from "./slack-page-files.js";
-import { reachChannel, reachSlack, SLACK_USE, type SlackReach } from "./slack-reach.js";
+import {
+  reachChannel,
+  reachSlack,
+  SLACK_USE,
+  type SlackReach,
+  slackMessageLink,
+} from "./slack-reach.js";
 
 const SLACK_MESSAGE_CHARS = 4_000;
 
@@ -714,16 +720,7 @@ export function runSendSlackMessage(
         yield* chatOfSlackPost(poster, message, where, call.clientKey, said);
       }
 
-      const link = yield* reach.bot
-        .permalink(message.channel, message.ts)
-        .pipe(
-          Effect.catchTag("SlackBotFailure", (failure) =>
-            Effect.as(
-              Effect.logWarning("A sent Slack message's link was not read", failure.message),
-              Option.none<string>(),
-            ),
-          ),
-        );
+      const link = yield* slackMessageLink(reach.bot, message.channel, message.ts);
 
       const answer: WireRecord = {
         status: ACTION_RESULT_STATUS.ACCEPTED,

@@ -13,7 +13,11 @@ import {
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { GLYPH_STATE } from "@repo/features/glyph-state";
-import { type IntegrationProvider, integrationConnectionOf } from "@repo/features/integration-wire";
+import {
+  INTEGRATION_PROVIDER,
+  type IntegrationProvider,
+  integrationConnectionOf,
+} from "@repo/features/integration-wire";
 import {
   GITHUB_DEFAULT_BRANCH,
   GITHUB_PAGE,
@@ -1283,6 +1287,28 @@ function useReactionDrawing(reaction: string | undefined): ReactionDrawing | und
     iconLabel: unknown ? undefined : reaction,
     lineOf: (line) => reactionLine(line, unknown ? reaction : undefined),
   };
+}
+
+const SLACK_MESSAGE_CHIP = "Message on Slack";
+
+export function SlackMessageChip({ href }: { href: string }): ReactNode {
+  const openLink = useOpenLink();
+
+  return (
+    <InlineRef
+      look={INLINE_REF_LOOK.PILL}
+      glyph={<ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />}
+      label={SLACK_MESSAGE_CHIP}
+      hintLabel={href}
+      onPress={(event: MouseEvent<HTMLElement>) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openLink(href);
+      }}
+      linkHref={href}
+      leaves
+    />
+  );
 }
 
 function AgentCallChip({

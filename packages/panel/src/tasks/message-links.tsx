@@ -1,6 +1,7 @@
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { land } from "@repo/ui/landed";
+import { isUuid } from "@repo/wire";
 import { createContext, useContext, useEffect, useReducer, useRef } from "react";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
 
@@ -56,6 +57,10 @@ export function useMessageAsked(agentId: string): MessageReveal | undefined {
   const reveal = useContext(MessageRevealContext)?.reveal;
 
   return reveal?.agentId === agentId ? reveal : undefined;
+}
+
+export function asksTranscriptLine(asked: MessageReveal | undefined): boolean {
+  return asked !== undefined && isUuid(asked.messageId);
 }
 
 export function useItemMessageAsked(itemId: string): MessageReveal | undefined {

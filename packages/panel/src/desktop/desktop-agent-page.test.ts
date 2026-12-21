@@ -111,8 +111,14 @@ const OLDER_ROOT: ManagerChatLiveMessage = {
   createdAt: 500,
 };
 
+const TRANSCRIPT_LINE_ID = "9a3f1c52-7f0e-4a75-9d8b-2f1f6f0c7e11";
+
 const TRANSCRIPT: readonly AgentTranscriptMessage[] = [
-  { id: "brief", role: MESSAGE_ROLE.USER, parts: [{ type: "text", text: "Ship the release." }] },
+  {
+    id: TRANSCRIPT_LINE_ID,
+    role: MESSAGE_ROLE.USER,
+    parts: [{ type: "text", text: "Ship the release." }],
+  },
   {
     id: "turn-1",
     role: MESSAGE_ROLE.ASSISTANT,
@@ -461,6 +467,26 @@ test("a chat message asked for from a Manager's Transcript is answered by Messag
 
   expect(page.held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.MESSAGES);
   expect(answeredOver).not.toContain(true);
+});
+
+test("a transcript line asked for from a Manager's Transcript is answered there", async () => {
+  const revealed: number[] = [];
+  const page = await mountManagerPage(true, () => revealed.push(1), true);
+
+  act(() => page.held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.TRANSCRIPT));
+  await settleQueries();
+  await settleFrames();
+
+  page.draw({
+    keptShown: true,
+    tasksShown: true,
+    reveal: { agentId: MANAGER.id, messageId: TRANSCRIPT_LINE_ID, ask: 1 },
+  });
+  await settleQueries();
+  await settleFrames();
+
+  expect(page.held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.TRANSCRIPT);
+  expect(revealed).toEqual([1]);
 });
 
 test.each([true, false])(

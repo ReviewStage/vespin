@@ -27,6 +27,7 @@ import {
   rememberMemory,
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
+import { readLinkedAgentLine } from "@repo/database/models/message-previews";
 import { removeWorkspaceMember } from "@repo/database/models/organization-store";
 import { linkOrigins, readSubjectOrigins } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -179,6 +180,7 @@ import { AUTOMATION_TOOL_REFUSAL } from "../automation-tools.js";
 import { AgentBrowser } from "../browser/agent-browser.js";
 import { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import { NEW_MEMORY } from "../memory-tools.js";
+import { agentLinePreviewOf } from "../message-quotes.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
   type AgentSessions,
@@ -2795,7 +2797,7 @@ test("react_to_agent puts the receiver's reaction on the message message_agent a
 
   assert.deepEqual(
     await react(AGENT_TOOL.REACT_TO_AGENT, { agentId: agents.caller.id, name: "thumbsup" }),
-    { status: ACTION_RESULT_STATUS.ACCEPTED },
+    { status: ACTION_RESULT_STATUS.ACCEPTED, messageId: sent.messageId },
   );
   assert.equal(agentSessions.sent.length, handed);
 
@@ -2807,6 +2809,23 @@ test("react_to_agent puts the receiver's reaction on the message message_agent a
     given.map((each) => [each.lineId, each.emoji, each.reactorAgentId]),
     [[sent.messageId, "👍", agents.teammates.id]],
   );
+
+  const reacted = Option.getOrThrow(
+    await database.run(
+      readLinkedAgentLine(agents.teammates.userId, {
+        agentId: agents.teammates.id,
+        messageId: String(sent.messageId),
+      }),
+    ),
+  );
+
+  const receiver = Option.getOrThrow(
+    await database.run(readAgent(agents.teammates.userId, agents.teammates.id)),
+  );
+
+  const preview = agentLinePreviewOf(receiver, reacted);
+
+  assert.deepEqual([preview.text, preview.authorAgentId], [NOTE, agents.caller.id]);
   assert.deepEqual(
     await react(AGENT_TOOL.REACT_TO_AGENT, { agentId: agents.otherWorkspaces.id, name: "eyes" }),
     { status: ACTION_RESULT_STATUS.REJECTED, reason: REACT_TO_AGENT_REFUSAL.NO_MESSAGE },

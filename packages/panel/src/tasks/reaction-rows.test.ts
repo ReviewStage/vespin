@@ -28,6 +28,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const MANAGER_ID = "2185d442-8e33-44f1-8765-51e918ffa629";
 const SENDER_ID = "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5";
+const LINE_ID = "9a3f1c52-7f0e-4a75-9d8b-2f1f6f0c7e11";
 const WORKSPACE_ID = "workspace-stage";
 
 const SENDER: AgentSummary = {
@@ -162,6 +163,29 @@ test("a reaction to an agent's message draws its emoji and the agent as a chip",
 
   expect(row.textContent).toBe("👍Reacted to a message from agent Weekly digest");
   expect(row.querySelector("[data-mention-ref]")?.textContent).toContain("Weekly digest");
+});
+
+test("a reaction to an agent's message links that message where the answer names it", async () => {
+  const row = await rowOf(
+    AGENT_TOOL.REACT_TO_AGENT,
+    { agentId: SENDER_ID, name: "thumbsup" },
+    { ...ACCEPTED, messageId: LINE_ID },
+  );
+
+  expect(row.textContent).toMatch(/^👍Reacted to .*Message from Grace Hopper$/u);
+});
+
+test("a Slack reaction links the message in Slack where the answer carries its link", async () => {
+  const link = "https://acme.slack.com/archives/C1/p1766349368000100";
+
+  const row = await rowOf(
+    AGENT_TOOL.REACT_SLACK,
+    { channel: "C1", message: "1766349368.000100", emoji: "tada" },
+    { ...ACCEPTED, link },
+  );
+
+  expect(row.textContent).toBe("🎉Reacted to Message on Slack");
+  expect(row.querySelector("a")?.getAttribute("href")).toBe(link);
 });
 
 test("a Slack reaction draws the emoji its colons name", async () => {
