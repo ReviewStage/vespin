@@ -10,6 +10,7 @@ import {
   type ListedAgent,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -566,6 +567,83 @@ test("Mail rows draw a pull request's state in their previews, as the thread doe
       row.querySelector('[role="img"][aria-label^="Pull request"]')?.getAttribute("aria-label"),
     ),
   ).toEqual(["Pull request #14905, merged", "Pull request #14905, merged"]);
+});
+
+test("Mail rows draw a video's still beside its name in their previews, from a task's thread and a Manager's", async () => {
+  Object.assign(URL, { createObjectURL: () => "blob:still", revokeObjectURL: () => undefined });
+  const recording = { contentType: CONVERSATION_MEDIA_TYPE.WEBM, base64: "AAAA" };
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+    [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: () => Promise.resolve(recording),
+    [ACT_KIND.AGENTS_PICTURE]: () => Promise.resolve(recording),
+  });
+
+  const replied: InboxItem = {
+    ...SUBJECT,
+    thread: [
+      ...(SUBJECT.thread ?? []),
+      {
+        id: "f1b2c3d4-0000-4000-8000-000000000009",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        text: "It skips here",
+        files: [
+          {
+            attachmentId: "recording-skip",
+            name: "skip.webm",
+            mediaType: CONVERSATION_MEDIA_TYPE.WEBM,
+          },
+        ],
+        createdAt: 5_000,
+      },
+    ],
+  };
+
+  const thread = managerThread(1, "Launch video ready", APART);
+
+  handInbox(
+    [replied],
+    [
+      {
+        ...thread,
+        root: {
+          ...thread.root,
+          attachments: [
+            {
+              id: "recording-launch",
+              mediaType: CONVERSATION_MEDIA_TYPE.WEBM,
+              caption: "Launch preview",
+            },
+          ],
+        },
+      },
+    ],
+    true,
+    TASKS,
+    [],
+    { [EXPERIMENT.INBOX_VIEWS]: true },
+  );
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+
+  const chips = [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Inbox threads"] [data-place-key] .ui-inline-ref',
+    ),
+  ].map((chip) => ({
+    name: chip.textContent,
+    still: chip.querySelector("video")?.getAttribute("src"),
+  }));
+
+  expect(chips).toEqual([
+    { name: "Launch preview", still: "blob:still" },
+    { name: "skip.webm", still: "blob:still" },
+  ]);
 });
 
 test("Mail lists a read thread with no open ask only until the reader moves off it", async () => {

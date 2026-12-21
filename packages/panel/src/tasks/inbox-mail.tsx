@@ -1,6 +1,6 @@
 import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
-import { isPlayedType } from "@repo/features/conversation-picture-wire";
+import { isVideoType } from "@repo/features/conversation-picture-wire";
 import { filesMarked } from "@repo/features/file-marker";
 import {
   cardPutOff,
@@ -245,8 +245,8 @@ function SenderFace({
 
 const PREVIEW_CHARS = 160;
 
-function isStill(mediaType: string): boolean {
-  return mediaType.startsWith("image/") && !isPlayedType(mediaType);
+function hasThumbnail(mediaType: string): boolean {
+  return mediaType.startsWith("image/") || isVideoType(mediaType);
 }
 
 function previewChips(
@@ -254,7 +254,7 @@ function previewChips(
   near: boolean,
 ): readonly MessageFileChip[] {
   return files.map(({ name, mediaType, url, pictureId }) =>
-    near && isStill(mediaType)
+    near && hasThumbnail(mediaType)
       ? { name, mediaType, url, ...(pictureId === undefined ? undefined : { pictureId }) }
       : { name, mediaType, url: "" },
   );
@@ -285,7 +285,7 @@ function TaskPreview({
   const urls = useQueries({
     queries: files.map((file) => ({
       ...pictureQuery(item.id, file.attachmentId, readImage),
-      enabled: near && isStill(file.mediaType) && onLine.has(file.attachmentId),
+      enabled: near && hasThumbnail(file.mediaType) && onLine.has(file.attachmentId),
     })),
     combine: (results) =>
       results.map((result) => {
