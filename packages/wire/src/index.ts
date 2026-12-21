@@ -89,7 +89,7 @@ export { sha256Hex } from "./sha256-hex.js";
 
 export { type TaskFollowerWire, taskFollowerSchema } from "./task-follower.js";
 
-export { cutText } from "./text-cut.js";
+export { cutMiddle, cutText, isMiddleCut } from "./text-cut.js";
 
 export {
   TURN_OPEN,

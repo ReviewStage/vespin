@@ -10,7 +10,12 @@ import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openedPullRequest, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { agentAnswerSchema, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import {
+  AGENT_BOUNDS,
+  agentAnswerSchema,
+  CHECK_SUMMARY,
+  PULL_REQUEST_STATE,
+} from "@repo/features/agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { TOOL_PART_STATE, toolPartType } from "@repo/wire/ui-messages";
@@ -227,8 +232,10 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
           `Ran: echo \\ ${"go ".repeat(5_000).slice(0, 152)}…`,
           "Said: Fixed the clock read.",
         ]);
-        expect(openedParts(agentSessions).parts.replay?.steps[2]?.input).toBe(
-          JSON.stringify({ command }),
+        const input = openedParts(agentSessions).parts.replay?.steps[2]?.input ?? "";
+        expect(input.length).toBeLessThanOrEqual(AGENT_BOUNDS.MAX_PART_CHARS);
+        expect(JSON.parse(input).command).toMatch(
+          /^echo \\\n(?:go )+.*…\[\d+ characters omitted\]….*(?:go )+$/u,
         );
         assert.equal(
           stored.prompt,
