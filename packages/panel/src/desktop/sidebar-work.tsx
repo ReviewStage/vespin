@@ -341,9 +341,11 @@ function WorkRun({
   const nests = useMemo(() => nestsOf(rows), [rows]);
   const pressed = useRef(rows);
 
+  const open = drawn.folds.sectionOpen(section);
+
   const drag = useRunRowDrag(undefined, {
     onDropOut:
-      drops === undefined
+      drops === undefined || !open
         ? undefined
         : (from, zone, at) => {
             const row = pressed.current[from];

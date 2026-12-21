@@ -12,20 +12,16 @@ import {
   Shortcut,
 } from "@repo/ui";
 import { agentTab, changesTab, sameTab } from "@repo/ui/tab-strip-model";
-import { useInlineRename } from "@repo/ui/use-inline-rename";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-import { useMutation } from "@tanstack/react-query";
 import { createContext, memo, useContext, useMemo, useRef } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { PendingManagerRow } from "../entities/pending-manager-row.js";
-import { renameWrite } from "../rename-write.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { useNamedTask, useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
-import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { sameForManagers, useManagerAgents } from "../tasks/workspace-managers.js";
 import type { MenuEntry } from "./action-menu.js";
-import { AGENT_ROW_LOOK, AgentListRow, type AgentRowTask } from "./agent-list-row.js";
+import { AGENT_ROW_LOOK, SidebarAgentListRow } from "./agent-list-row.js";
 import { ManagerRow } from "./manager-row.js";
 import { movedBeside, nestsOf } from "./nested-rows.js";
 import { RowPlaced, useRowMoveKeys, useRowPlaces } from "./row-moves.js";
@@ -255,24 +251,6 @@ function sameCoderRow(was: SidebarCoderRowProps, now: SidebarCoderRowProps): boo
   );
 }
 
-function NamedByTask({
-  taskId,
-  tasks,
-  children,
-}: {
-  taskId: string;
-  tasks: SidebarTasksControl;
-  children: (task: AgentRowTask | undefined) => React.JSX.Element;
-}): React.JSX.Element {
-  const task = useNamedTask(taskId, tasks.typedNames);
-  const renaming = useMutation(useTaskRename(tasks.typedNamesNow));
-  const rename = useInlineRename(taskId, renameWrite(renaming, TASK_RENAME_TERMS));
-
-  return children(
-    task === undefined ? undefined : { name: task.name, status: task.status, rename },
-  );
-}
-
 export const SidebarCoderRow = memo(function SidebarCoderRow({
   agent: handed,
   tasks,
@@ -317,11 +295,12 @@ export const SidebarCoderRow = memo(function SidebarCoderRow({
     else tasks.onShowPanelTab(taskId, changesTab(address));
   };
 
-  const row = (task: AgentRowTask | undefined) => (
-    <AgentListRow
+  return (
+    <SidebarAgentListRow
+      tasks={tasks}
+      namedByTask={namedByTask}
       agent={agent}
       agents={control}
-      task={task}
       shown={shown}
       subject={subject}
       at={at}
@@ -339,14 +318,6 @@ export const SidebarCoderRow = memo(function SidebarCoderRow({
       onPress={open}
       onOpenPullRequest={openPullRequest}
     />
-  );
-
-  return namedByTask === undefined ? (
-    row(undefined)
-  ) : (
-    <NamedByTask taskId={namedByTask} tasks={tasks}>
-      {row}
-    </NamedByTask>
   );
 }, sameCoderRow);
 

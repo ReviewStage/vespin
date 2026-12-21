@@ -471,7 +471,7 @@ function walkedAgents(
       folded,
     ).map(({ agent }) => agent);
 
-  const walked = [
+  return [
     ...drawn(
       lists.pinned.map(({ agent }) => agent),
       folds.pinnedFolded,
@@ -485,8 +485,6 @@ function walkedAgents(
     ),
     ...workWalked(work),
   ].filter((agent) => !isPendingManager(agent));
-
-  return [...new Map(walked.toReversed().map((agent) => [agent.id, agent])).values()].toReversed();
 }
 
 function SidebarWalk({

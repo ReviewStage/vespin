@@ -8,6 +8,7 @@ import {
   type WorkFolds,
   type WorkRow,
   type WorkSectionKind,
+  workAgentsDrawn,
   workRows,
 } from "./sidebar-work-model.js";
 
@@ -134,5 +135,24 @@ it("draws nothing under a closed section but the open agent, under its Manager",
   expect(drawn(workRows(WORK.waiting, closed, "asking"))).toEqual([
     `${WORK_ROW.MANAGER} product`,
     "  agent asking",
+  ]);
+});
+
+it("walks a Manager standing in both sections once, at its first row", () => {
+  const walked = [WORK.inProgress, WORK.waiting].flatMap((section) =>
+    workAgentsDrawn(workRows(section, OPEN, undefined)).map(({ id }) => id),
+  );
+
+  expect(walked).toEqual([
+    "product",
+    "split-busy",
+    "solo",
+    "releases",
+    "loose",
+    "chief-done",
+    "asking",
+    "asked-busy",
+    "docs",
+    "loose-done",
   ]);
 });

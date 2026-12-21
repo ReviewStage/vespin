@@ -271,7 +271,13 @@ export function workRows<Agent extends WorkAgent>(
 export function workAgentsDrawn<Agent extends WorkAgent>(
   rows: readonly WorkRow<Agent>[],
 ): readonly Agent[] {
-  return rows.flatMap((row) => (row.kind === WORK_ROW.TASK && row.open ? [] : [row.agent]));
+  return rows.flatMap((row) => {
+    if (row.kind === WORK_ROW.TASK && row.open) return [];
+
+    if (row.kind === WORK_ROW.MANAGER && row.repeats) return [];
+
+    return [row.agent];
+  });
 }
 
 export function workAgentIds<Agent extends WorkAgent>(
