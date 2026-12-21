@@ -451,6 +451,7 @@ function PlayingVideo({
   }
 
   const runs = length === undefined ? undefined : playheadText(length * 1000);
+
   const open =
     viewAmong === undefined
       ? () => void view.current?.enterFullscreen()
