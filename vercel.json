@@ -579,15 +579,6 @@
           }
         },
         {
-          "src": "/demo/pages/([0-9a-f-]{36})/([0-9]{1,6})",
-          "dest": "/demo/pages/$1/$2.html",
-          "headers": {
-            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; style-src 'unsafe-inline' https://cdnjs.cloudflare.com; img-src data: blob:; font-src data: https://cdnjs.cloudflare.com; media-src data: blob:; worker-src blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts; frame-ancestors 'self'",
-            "X-Content-Type-Options": "nosniff",
-            "Referrer-Policy": "no-referrer"
-          }
-        },
-        {
           "src": "/page-in-mac-app(?:\\.html)?",
           "dest": "/page-in-mac-app.html",
           "headers": {

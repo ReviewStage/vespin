@@ -31,7 +31,6 @@ import { ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { useDraftWriter } from "../composer-drafts.js";
-import { DEMO_STARTER, DEMO_STARTERS, type DemoStarter } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { repositoryListsQuery } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
@@ -56,12 +55,6 @@ const ASK_GLYPH = {
   [CHIEF_ASK_KIND.RED_MAIN]: <GLYPH.CHECKS />,
   [CHIEF_ASK_KIND.DIGEST]: <EntityGlyph kind={ENTITY_KIND.AUTOMATION} />,
 } as const satisfies Record<ChiefAsk["kind"], ReactNode>;
-
-const DEMO_GLYPH = {
-  [DEMO_STARTER.RUN]: <EntityGlyph kind={ENTITY_KIND.PULL_REQUEST} />,
-  [DEMO_STARTER.AGENTS]: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
-  [DEMO_STARTER.NEEDS]: <EntityGlyph kind={ENTITY_KIND.INBOX} />,
-} as const satisfies Record<DemoStarter["kind"], ReactNode>;
 
 export interface ChiefStart {
   readonly shown: ChiefStartShown;
@@ -283,35 +276,6 @@ export function ChiefStartCard({
       ) : (
         <Asks repositories={start.repositories} fill={fill} />
       )}
-    </StartCard>
-  );
-}
-
-export function DemoStartCard({
-  asked,
-  onStart,
-}: {
-  asked: ReadonlySet<string>;
-  onStart: (words: string) => void;
-}): React.JSX.Element {
-  const offered = DEMO_STARTERS.filter(
-    (starter) => starter.kind !== DEMO_STARTER.RUN || !asked.has(starter.words),
-  );
-
-  return (
-    <StartCard title={CHIEF_START.ASKS_TITLE}>
-      <List label={CHIEF_START.ASKS_TITLE} variant={LIST_VARIANT.CARD}>
-        {offered.map((starter) => (
-          <ListRow
-            key={starter.kind}
-            leading={DEMO_GLYPH[starter.kind]}
-            title={<ReplayUnmask>{starter.words}</ReplayUnmask>}
-            description={<ReplayUnmask>{starter.what}</ReplayUnmask>}
-            chevron
-            onPress={() => onStart(starter.words)}
-          />
-        ))}
-      </List>
     </StartCard>
   );
 }

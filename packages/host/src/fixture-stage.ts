@@ -89,7 +89,7 @@ export const FIXTURE_MANAGER_PAGE: PageVersion = {
   ].join(""),
 };
 
-export const FIXTURE_PAGE_VERSIONS: readonly PageVersion[] = [
+const FIXTURE_PAGE_VERSIONS: readonly PageVersion[] = [
   FIXTURE_PAGE_FIRST,
   FIXTURE_PAGE,
   FIXTURE_FALLBACKS_PAGE,
@@ -115,9 +115,15 @@ export const FIXTURE_STAGE = {
   TIPS: "tips",
   OFFLINE: "offline",
   USAGE_ACTIVITY_UNREAD: "usage-activity-unread",
+  PUBLIC_DEMO: "public-demo",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
+
+export const PUBLIC_DEMO_RUN = {
+  profile: RUN_PROFILE.LIVED_IN,
+  fixtureStage: FIXTURE_STAGE.PUBLIC_DEMO,
+} as const;
 
 export interface FixtureStageDefinition {
   readonly name: FixtureStage;
@@ -228,6 +234,12 @@ export const FIXTURE_STAGES = {
       "Leave the Usage page's activity read unanswered, so its agent and merge tiles fail",
     apply: (state) => state,
     unanswered: [ACT_KIND.WORKSPACE_BILLING_ACTIVITY],
+  },
+  [FIXTURE_STAGE.PUBLIC_DEMO]: {
+    name: FIXTURE_STAGE.PUBLIC_DEMO,
+    profiles: [RUN_PROFILE.LIVED_IN],
+    description: "Draw the window as the public /demo: the demo banner, and writes refused",
+    apply: (state) => state,
   },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 
