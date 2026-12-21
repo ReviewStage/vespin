@@ -14,6 +14,7 @@ import {
   menuOwnPageLink,
   menuOwnPageOf,
 } from "@repo/features/ios-menu-commands";
+import { LATER_WORDS } from "@repo/features/later-words";
 import {
   LINK_DESTINATION,
   type LinkDestination,
@@ -49,7 +50,7 @@ import {
   useRootNavigationState,
   useRouter,
 } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useAgentPinned } from "../agents/agent-pins-drawn.js";
 import { askChief } from "../agents/chief-ask.js";
 import { useAgentRowActs } from "../agents/use-agent.js";
@@ -92,19 +93,32 @@ const SIGNED_IN_COMMANDS: readonly MenuCommand[] = [
 
 const ALWAYS: readonly MenuCommand[] = [MENU_COMMAND.HELP, MENU_COMMAND.FEEDBACK];
 
-const REMIND_COMMANDS = [
-  MENU_COMMAND.REMIND_HOUR,
-  MENU_COMMAND.REMIND_TOMORROW,
-  MENU_COMMAND.REMIND_NEXT_WEEK,
+const LATER_TIME_COMMANDS = [
+  MENU_COMMAND.LATER_HOUR,
+  MENU_COMMAND.LATER_TOMORROW,
+  MENU_COMMAND.LATER_NEXT_WEEK,
 ] as const;
 
-const REMIND_PRESETS: ReadonlyMap<MenuCommand, (typeof REMIND_TIMES)[number]> = new Map(
+const LATER_PRESETS: ReadonlyMap<MenuCommand, (typeof REMIND_TIMES)[number]> = new Map(
   REMIND_TIMES.flatMap((time, at) => {
-    const command = REMIND_COMMANDS[at];
+    const command = LATER_TIME_COMMANDS[at];
 
     return command === undefined ? [] : [[command, time] as const];
   }),
 );
+
+const LATER_SETS: readonly MenuCommand[] = [
+  MENU_COMMAND.LATER_SET_ASIDE,
+  ...LATER_PRESETS.keys(),
+  MENU_COMMAND.LATER_PICK,
+];
+
+const MENU_TITLES = {
+  [MENU_COMMAND.LATER_SET_ASIDE]: LATER_WORDS.SET_ASIDE,
+  ...Object.fromEntries([...LATER_PRESETS].map(([command, time]) => [command, time.label])),
+  [MENU_COMMAND.LATER_PICK]: LATER_WORDS.PICK,
+  [MENU_COMMAND.LATER_REMOVE]: LATER_WORDS.REMOVE,
+} satisfies Readonly<Record<string, string>>;
 
 interface Subject {
   readonly focus: MenuFocus;
@@ -113,8 +127,10 @@ interface Subject {
   readonly enabled: readonly MenuCommand[];
   readonly toggled: readonly MenuCommand[];
   readonly thread: InboxItem | undefined;
-  readonly remind: (until: number) => void;
+  readonly later: (until: number | null) => void;
+  readonly pickLater: () => void;
   readonly removeFromLater: () => void;
+  readonly laterSheet: ReactNode;
   readonly agentId: string | undefined;
   readonly agentPinned: boolean;
   readonly threadUnread: boolean;
@@ -166,10 +182,10 @@ function useSubject(signedIn: boolean): Subject {
     });
     enabled.push(MENU_COMMAND.TOGGLE_READ);
 
-    if (laterSubject !== undefined) enabled.push(...REMIND_PRESETS.keys());
+    if (laterSubject !== undefined) enabled.push(...LATER_SETS);
 
     if (laterSubject !== undefined && later.holds(laterSubject))
-      enabled.push(MENU_COMMAND.REMIND_CLEAR);
+      enabled.push(MENU_COMMAND.LATER_REMOVE);
 
     if (isUnread(thread.item)) toggled.push(MENU_COMMAND.TOGGLE_READ);
 
@@ -215,12 +231,16 @@ function useSubject(signedIn: boolean): Subject {
     enabled,
     toggled,
     thread: thread?.item,
-    remind: (until) => {
+    later: (until) => {
       if (laterSubject !== undefined) later.later(laterSubject, until);
+    },
+    pickLater: () => {
+      if (laterSubject !== undefined) later.pick(laterSubject);
     },
     removeFromLater: () => {
       if (laterSubject !== undefined) later.remove(laterSubject);
     },
+    laterSheet: later.sheet,
     agentId: agent?.id,
     agentPinned: agent !== undefined && agentPinned,
     threadUnread: thread !== undefined && isUnread(thread.item),
@@ -314,6 +334,8 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
       toggled,
       workspaceNames,
       chosenWorkspace,
+      LATER_WORDS.LATER,
+      MENU_TITLES,
     );
   });
 
@@ -340,10 +362,10 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const act = (command: MenuCommand, index: number | undefined) => {
     if (!enabled.includes(command)) return;
     const { task } = subject;
-    const preset = REMIND_PRESETS.get(command);
+    const preset = LATER_PRESETS.get(command);
 
     if (preset !== undefined) {
-      subject.remind(preset.at(Date.now()));
+      subject.later(preset.at(Date.now()));
 
       return;
     }
@@ -456,7 +478,15 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         if (subject.agentId !== undefined) agentActs.stop(subject.agentId);
 
         return;
-      case MENU_COMMAND.REMIND_CLEAR:
+      case MENU_COMMAND.LATER_SET_ASIDE:
+        subject.later(null);
+
+        return;
+      case MENU_COMMAND.LATER_PICK:
+        subject.pickLater();
+
+        return;
+      case MENU_COMMAND.LATER_REMOVE:
         subject.removeFromLater();
 
         return;
@@ -478,9 +508,9 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         if (!standing(SETTINGS_ROUTE.FEEDBACK)) openSettings(SETTINGS_ROUTE.FEEDBACK);
 
         return;
-      case MENU_COMMAND.REMIND_HOUR:
-      case MENU_COMMAND.REMIND_TOMORROW:
-      case MENU_COMMAND.REMIND_NEXT_WEEK:
+      case MENU_COMMAND.LATER_HOUR:
+      case MENU_COMMAND.LATER_TOMORROW:
+      case MENU_COMMAND.LATER_NEXT_WEEK:
         return;
       default: {
         const unhandled: never = command;
@@ -507,6 +537,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
   return (
     <>
+      {subject.laterSheet}
       <ConfirmAsk
         title={SIGN_OUT_ASK.TITLE}
         act={SIGN_OUT_ASK.ACT}
