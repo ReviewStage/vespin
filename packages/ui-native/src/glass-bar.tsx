@@ -69,6 +69,8 @@ const styles = StyleSheet.create({
   dock: { flex: 1 },
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
   column: { width: "100%" },
+  above: { marginBottom: ABOVE_GAP },
+  bar: { marginHorizontal: BAR_MARGIN },
 });
 
 function currentKeyboardHeight(): number {
@@ -265,42 +267,45 @@ export function GlassBar({
     );
 
   const bar = (
-    <VStack
-      alignment="leading"
-      spacing={0}
-      modifiers={[padding({ horizontal: BAR_MARGIN }), ...motion]}
+    <Host
+      matchContents={{ vertical: true }}
+      alignment="bottomLeading"
+      ignoreSafeArea="all"
+      style={[styles.content, styles.bar]}
     >
-      {alone ? (
-        row
-      ) : (
-        <VStack alignment="leading" spacing={SPACE.S2} modifiers={[...modifiers, ...glass]}>
-          {head === undefined ? null : <BarHead>{head}</BarHead>}
-          {foot === undefined ? (
-            row
-          ) : (
-            <VStack alignment="leading" spacing={BAR_FOOT_GAP}>
-              {row}
-              {foot}
-            </VStack>
-          )}
-        </VStack>
-      )}
-    </VStack>
+      <VStack alignment="leading" spacing={0} modifiers={[...motion]}>
+        {alone ? (
+          row
+        ) : (
+          <VStack alignment="leading" spacing={SPACE.S2} modifiers={[...modifiers, ...glass]}>
+            {head === undefined ? null : <BarHead>{head}</BarHead>}
+            {foot === undefined ? (
+              row
+            ) : (
+              <VStack alignment="leading" spacing={BAR_FOOT_GAP}>
+                {row}
+                {foot}
+              </VStack>
+            )}
+          </VStack>
+        )}
+      </VStack>
+    </Host>
   );
 
   return (
-    <DockedFoot unsized={0}>
-      <Host
-        matchContents={{ vertical: true }}
-        alignment="bottomLeading"
-        ignoreSafeArea="all"
-        style={styles.content}
-      >
-        <VStack alignment="leading" spacing={ABOVE_GAP}>
-          {above ?? null}
-          {bar}
-        </VStack>
-      </Host>
+    <DockedFoot unsized={above === undefined ? 0 : ABOVE_GAP}>
+      {above === undefined ? null : (
+        <Host
+          matchContents={{ vertical: true }}
+          alignment="bottomLeading"
+          ignoreSafeArea="all"
+          style={[styles.content, styles.above]}
+        >
+          {above}
+        </Host>
+      )}
+      {bar}
     </DockedFoot>
   );
 }
