@@ -44,6 +44,7 @@ import {
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planNamesOf,
+  readsPlanUsage,
   SUBSCRIPTION_LABEL_MAX_CHARS,
   type SubscriptionKeySummary,
   takesGatewayBaseUrl,
@@ -1015,8 +1016,6 @@ function planFixWords(provider: PlanProvider, plan: SubscriptionKeySummary): str
 }
 
 interface PlanActs {
-  readonly stops: boolean;
-  readonly refreshed: boolean;
   readonly renamed: boolean;
   readonly replace: string | undefined;
   readonly chatGpt: boolean;
@@ -1024,22 +1023,16 @@ interface PlanActs {
 
 const PLAN_ACTS = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
-    stops: true,
-    refreshed: true,
     renamed: true,
     replace: WORDS.REPLACE_TOKEN,
     chatGpt: false,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
-    stops: false,
-    refreshed: true,
     renamed: false,
     replace: undefined,
     chatGpt: true,
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
-    stops: false,
-    refreshed: false,
     renamed: true,
     replace: WORDS.RECONNECT,
     chatGpt: false,
@@ -1151,12 +1144,14 @@ function PlanRow({
     );
   };
 
+  const readsUsage = readsPlanUsage(plan.kind);
+
   const own: MenuEntry[] = [
-    ...(acts.refreshed
+    ...(readsUsage
       ? [{ label: WORDS.REFRESH_USAGE, disabled: refresh.isPending, onSelect: refreshUsage }]
       : []),
     ...(acts.renamed ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }] : []),
-    ...(acts.stops ? [stop.entry] : []),
+    ...(readsUsage ? [stop.entry] : []),
     ...(acts.replace === undefined
       ? []
       : [{ label: acts.replace, onSelect: () => onOpen(STEPS.REPLACE) }]),
@@ -1254,7 +1249,7 @@ function PlanRow({
       </SettingsRow>
       <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT[provider]} />
       {offer?.dialog}
-      {acts.stops ? stop.dialog : null}
+      {readsUsage ? stop.dialog : null}
     </>
   );
 }

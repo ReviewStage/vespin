@@ -147,7 +147,7 @@ export const CREDENTIAL_WORDS = {
   STOP_AT: "Stop at",
   CAPPED_WORDS: "Agents move on to your next plan once its 5-hour or weekly usage reaches this.",
   NO_CAP_WORDS:
-    "No cap. Agents use this plan until Claude stops it, including any usage credits you've turned on.",
+    "No cap. Agents use this plan up to its usage limit, including any usage credits you've turned on.",
   STOP_AT_INVALID: "Enter a whole number from 1 to 100.",
   SAVE: "Save",
   SAVING: "Saving",

@@ -9,6 +9,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
+  PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -20,7 +21,7 @@ import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testi
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
-import { AgentConnectSection } from "./agent-auth-section.js";
+import { AgentAuthSection, AgentConnectSection } from "./agent-auth-section.js";
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
 const SYNTHETIC_CLAUDE_SETUP_TOKEN = "sk-ant-oat01-fixture-setup-token-0000000000000000wxyz";
@@ -455,4 +456,94 @@ test("a plain API key opens without a base URL field", async () => {
   await vi.waitFor(() => expect(container.querySelector('input[type="password"]')).not.toBeNull());
   expect(container.querySelector('input[type="url"]')).toBeNull();
   expect(container.textContent).not.toContain("Auth token");
+});
+
+test("a Codex plan takes a usage cap from its menu, as a Claude plan does", async () => {
+  const sent: AnyAct[] = [];
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { keys: [] } });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: {
+          rows: {
+            keys: [],
+            subscriptions: [
+              {
+                provider: PROVIDER_KEY_PROVIDER.OPENAI,
+                kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+                id: "codex-plan",
+                position: 0,
+                hint: "dana@example.com",
+                addedAt: 1,
+                status: PROVIDER_KEY_STATUS.VERIFIED,
+                statusAt: 1,
+              },
+            ],
+          },
+        },
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(createElement(AgentAuthSection, { signedIn: true, onKeys: () => undefined })),
+    ),
+  );
+
+  const more = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Codex plan actions"]'),
+      "the Codex plan's menu",
+    ),
+  );
+
+  act(() => more.click());
+
+  const cap = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+        (each) => each.textContent === "Usage cap…",
+      ),
+      "Usage cap…",
+    ),
+  );
+
+  act(() => cap.click());
+
+  const toggle = await vi.waitFor(() =>
+    requireElement(document.querySelector<HTMLElement>('[role="switch"]'), "Cap this plan"),
+  );
+
+  act(() => toggle.click());
+
+  const save = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+        (each) => each.textContent === "Save",
+      ),
+      "Save",
+    ),
+  );
+
+  act(() => save.click());
+
+  await vi.waitFor(() =>
+    expect(sent).toContainEqual({
+      kind: ACT_KIND.SUBSCRIPTION_STOP_AT,
+      payload: { subscriptionId: "codex-plan", stopAtPercent: 80 },
+    }),
+  );
 });
