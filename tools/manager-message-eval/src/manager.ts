@@ -43,6 +43,7 @@ const MANAGER: Agent = {
   githubAccess: GITHUB_ACCESS.APP,
   kind: AGENT_KIND.MANAGER,
   managerRole: null,
+  isPrivate: false,
   managerTemplate: null,
   instructions: null,
   createdAt: new Date("2026-12-01T15:00:00Z"),

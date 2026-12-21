@@ -106,6 +106,7 @@ function listedLine({
   automationOrigin,
   managerTemplate: _managerTemplate,
   instructions: _instructions,
+  isPrivate: _isPrivate,
   ...row
 }: Agent) {
   const brief =
