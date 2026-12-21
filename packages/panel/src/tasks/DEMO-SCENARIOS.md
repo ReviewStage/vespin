@@ -31,6 +31,10 @@ On the web, with `pnpm --filter @repo/web dev` running, open
 cast of Managers. The production web build never reads `?fixture=` and does not
 contain the fixture.
 
+The public `/demo` page plays this workspace's default scenario with the
+`public-demo` stage, which adds the demo banner and refuses writes the script
+does not play. Preview it with `/app?fixture=lived-in&stage=public-demo`.
+
 To capture it: `pnpm see lived-in --scenario tip-clips --video` writes PNGs, an
 a11y snapshot, and `run.webm` under `artifacts/see/lived-in-tip-clips/`.
 

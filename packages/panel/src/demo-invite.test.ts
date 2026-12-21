@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { RUN_PROFILE } from "@repo/host/app-state";
+import { PUBLIC_DEMO_RUN } from "@repo/host/fixture-stage";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -20,9 +21,12 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function mountIn(profile: string): Promise<() => boolean> {
+async function mountIn(run: {
+  readonly profile: string;
+  readonly fixtureStage?: string;
+}): Promise<() => boolean> {
   await loadTasksFixture();
-  handState({}, { run: { ...stateWith({}, {}).run, fixtureMode: true, profile } });
+  handState({}, { run: { ...stateWith({}, {}).run, fixtureMode: true, ...run } });
   let skip: (() => boolean) | undefined;
 
   function Probe() {
@@ -50,13 +54,13 @@ async function mountIn(profile: string): Promise<() => boolean> {
 }
 
 test("a staged fixture outside the demo skips the write without inviting anyone", async () => {
-  const skip = await mountIn(RUN_PROFILE.TASKS);
+  const skip = await mountIn({ profile: RUN_PROFILE.TASKS });
 
   expect(skip()).toBe(true);
 });
 
 test("a staged write in the demo is skipped and opens the invite to download Vespin", async () => {
-  const skip = await mountIn(RUN_PROFILE.DEMO);
+  const skip = await mountIn(PUBLIC_DEMO_RUN);
 
   expect(document.body.textContent).not.toContain(INVITE);
   expect(skip()).toBe(true);

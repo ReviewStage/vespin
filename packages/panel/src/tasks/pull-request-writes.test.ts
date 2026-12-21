@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { PULL_REQUEST_ACTION, REVIEW_EVENT } from "@repo/features/pull-request-write-wire";
-import { RUN_PROFILE } from "@repo/host/app-state";
+import { PUBLIC_DEMO_RUN } from "@repo/host/fixture-stage";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -39,10 +39,7 @@ async function settle(): Promise<void> {
 
 async function mountDemoWrites(): Promise<() => PullRequestWrites | undefined> {
   await loadTasksFixture();
-  handState(
-    {},
-    { run: { ...stateWith({}, {}).run, fixtureMode: true, profile: RUN_PROFILE.DEMO } },
-  );
+  handState({}, { run: { ...stateWith({}, {}).run, fixtureMode: true, ...PUBLIC_DEMO_RUN } });
   let writes: PullRequestWrites | undefined;
 
   function Writes() {

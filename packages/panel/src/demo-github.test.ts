@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { RUN_PROFILE } from "@repo/host/app-state";
+import { PUBLIC_DEMO_RUN } from "@repo/host/fixture-stage";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -19,7 +19,7 @@ test("the demo draws a GitHub account by its initials and opens the invite for C
   const uninstall = fakeAppPlatform(copyingInto(copied));
   const idle = stateWith({}, {});
 
-  writeAppState({ ...idle, run: { ...idle.run, profile: RUN_PROFILE.DEMO, fixtureMode: true } });
+  writeAppState({ ...idle, run: { ...idle.run, fixtureMode: true, ...PUBLIC_DEMO_RUN } });
 
   let copy: ((words: string, label: string) => void) | undefined;
   let copyLink: ((url: string) => void) | undefined;

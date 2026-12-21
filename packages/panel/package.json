@@ -32,6 +32,7 @@
     "./settings/permission-guide-card": "./src/settings/permission-guide-card.js",
     "./composer-drafts": "./src/composer-drafts.js",
     "./demo-invite": "./src/demo-invite.js",
+    "./demo-run": "./src/demo-run.js",
     "./entities/entity-glyph": "./src/entities/entity-glyph.js",
     "./failure-report": "./src/failure-report.js",
     "./keyboard-modality": "./src/keyboard-modality.js",

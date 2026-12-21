@@ -113,7 +113,7 @@ import { computerUseAppsStored, HOST_CAPABILITY } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
-import { demoAdminRead, fixtureAdminRead } from "../admin/admin-fixture.js";
+import { fixtureAdminRead } from "../admin/admin-fixture.js";
 import { appStateQuery } from "../use-app-state.js";
 import { FIXTURE_MANAGER_ID } from "./automations-fixture.js";
 import { fixtureClient } from "./tasks-fixture-loader.js";
@@ -2095,11 +2095,6 @@ export function settingsActAnswer(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
 ): { readonly answer: PortActResult<PortActKind> } | undefined {
-  if (profile === RUN_PROFILE.DEMO && kind === ACT_KIND.ADMIN_READ) {
-    // SAFETY: the kind is the admin read's, so its payload is the read's params.
-    return { answer: demoAdminRead(payload as PortActPayload<typeof ACT_KIND.ADMIN_READ>) };
-  }
-
   if (!answersAct(profile, kind)) return undefined;
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;

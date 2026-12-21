@@ -24,16 +24,11 @@ interface ReleaseRun {
   readonly pullRequest?: { readonly number: number; readonly url: string };
 }
 
-export function said(text: string): WireRecord {
+function said(text: string): WireRecord {
   return { type: "text", text };
 }
 
-export function ran(
-  callId: string,
-  command: string,
-  description: string,
-  stdout: string,
-): WireRecord {
+function ran(callId: string, command: string, description: string, stdout: string): WireRecord {
   return toolPart(
     AGENT_TOOL.BASH,
     callId,
@@ -46,20 +41,15 @@ export function ran(
   );
 }
 
-export function read(callId: string, filePath: string, content: string): WireRecord {
+function read(callId: string, filePath: string, content: string): WireRecord {
   return toolPart(AGENT_TOOL.READ_FILE, callId, { filePath }, { content });
 }
 
-export function searched(
-  callId: string,
-  pattern: string,
-  path: string,
-  content: string,
-): WireRecord {
+function searched(callId: string, pattern: string, path: string, content: string): WireRecord {
   return toolPart(AGENT_TOOL.GREP, callId, { pattern, path }, { content });
 }
 
-export function patched(callId: string, files: readonly string[]): WireRecord {
+function patched(callId: string, files: readonly string[]): WireRecord {
   return toolPart(
     AGENT_TOOL.APPLY_PATCH,
     callId,

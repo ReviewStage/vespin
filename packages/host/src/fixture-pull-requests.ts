@@ -869,13 +869,13 @@ export function pullRequestMovesTasksView(
   };
 }
 
-export const WITHDRAW_RULE = {
+const WITHDRAW_RULE = {
   SENDER: "sender",
   ADMIN: "admin",
   BOTH: "both",
 } as const;
 
-export type WithdrawRule = (typeof WITHDRAW_RULE)[keyof typeof WITHDRAW_RULE];
+type WithdrawRule = (typeof WITHDRAW_RULE)[keyof typeof WITHDRAW_RULE];
 
 export interface ReadyStanding {
   readonly ready: boolean;

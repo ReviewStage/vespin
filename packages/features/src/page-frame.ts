@@ -4,12 +4,6 @@ export const PAGE_SANDBOX_ORIGIN = "https://vespin.page";
 
 export const PAGE_IN_MAC_APP_PATH = "/page-in-mac-app";
 
-const DEMO_PAGES_PATH = "/demo/pages";
-
-export function demoPagePath(pageId: string, version: number): string {
-  return `${DEMO_PAGES_PATH}/${pageId}/${version}`;
-}
-
 const PAGE_HOST = "page";
 
 const AGENT_STEP = "agent";

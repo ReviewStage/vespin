@@ -232,10 +232,6 @@ export function fixtureAdminRead(params: AdminReadParams): AdminReadAnswer {
   return adminReadAt(params, NOW);
 }
 
-export function demoAdminRead(params: AdminReadParams): AdminReadAnswer {
-  return adminReadAt(params, Date.now());
-}
-
 export interface AdminFixture {
   readonly reads: AdminReads;
   readonly viewer: ViewerAccount;

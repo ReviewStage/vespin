@@ -18,7 +18,7 @@ import { STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { actPort } from "./app-bridge.js";
 import { inviteFromDemo } from "./demo-invite.js";
-import { DEMO_ACT_WORDS, isDemoRun } from "./demo-run.js";
+import { DEMO_ACT_WORDS, DEMO_REFUSED_WRITES, isDemoRun } from "./demo-run.js";
 import type { ShownFailure } from "./failure-report.js";
 import { fixtureClient, loadedTasksFixture } from "./tasks/tasks-fixture-loader.js";
 import { showToast } from "./toast.js";
@@ -65,6 +65,8 @@ function stagedAnswer(
   const run = client === undefined ? undefined : appStateIn(client)?.run;
 
   if (run?.fixtureMode !== true) return undefined;
+
+  if (isDemoRun(run) && DEMO_REFUSED_WRITES.has(kind)) return UNSTAGED_IN_DEMO;
 
   return (
     fixture.fixtureActAnswer(run, kind, payload) ??
