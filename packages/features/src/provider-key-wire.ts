@@ -31,6 +31,15 @@ export const PROVIDER_KEY_KIND = {
 
 export type ProviderKeyKind = (typeof PROVIDER_KEY_KIND)[keyof typeof PROVIDER_KEY_KIND];
 
+export const PLAN_USAGE_READ_KINDS = [
+  PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+  PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+] as const;
+
+export function readsPlanUsage(kind: string): boolean {
+  return PLAN_USAGE_READ_KINDS.some((read) => read === kind);
+}
+
 export const SUBSCRIPTION_KIND_PROVIDER = {
   [PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN]: PROVIDER_KEY_PROVIDER.ANTHROPIC,
   [PROVIDER_KEY_KIND.CHATGPT_OAUTH]: PROVIDER_KEY_PROVIDER.OPENAI,

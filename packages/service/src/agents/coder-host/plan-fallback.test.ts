@@ -825,16 +825,16 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
   );
 });
 
-it.layer(SUITE)("a Claude plan's stop-at cap", (it) => {
-  it.effect(
-    "passes over a plan whose 5-hour or weekly usage reached its cap, with or without a named reset, and waits for the soonest reset once every plan is capped",
-    () =>
+it.layer(SUITE)("a plan's stop-at cap", (it) => {
+  it.effect.each([CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX])(
+    "passes over a %s plan whose 5-hour or weekly usage reached its cap, with or without a named reset, and waits for the soonest reset once every plan is capped",
+    (runtime) =>
       Effect.gen(function* () {
         const userId = `user-${randomUUID()}`;
         yield* Effect.flatMap(Database, (db) =>
           db.insert(user).values({ id: userId, name: "Fixture", email: `${userId}@app.test` }),
         );
-        const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+        const spec = HARNESS[runtime];
         const shared = yield* spec.savePlan(userId, false);
         const own = yield* spec.savePlan(userId, true);
         yield* TestClock.adjust(Duration.hours(1));
@@ -870,7 +870,7 @@ it.layer(SUITE)("a Claude plan's stop-at cap", (it) => {
         yield* used(own, 55, 10, inHours(1), inHours(72));
         yield* setSubscriptionStopAt(userId, shared, 70);
 
-        const next = nextTurnPayerOf(userId, MODEL_PROVIDER.ANTHROPIC).pipe(
+        const next = nextTurnPayerOf(userId, spec.keyProvider).pipe(
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
           Effect.provide(noNetwork),
         );
@@ -880,11 +880,7 @@ it.layer(SUITE)("a Claude plan's stop-at cap", (it) => {
         const everyCapped = yield* next;
 
         const standing = yield* Effect.result(
-          subscriptionStanding(
-            userId,
-            CONVERSATION_RUNTIME.CLAUDE_CODE,
-            everyCapped.subscriptionId,
-          ),
+          subscriptionStanding(userId, runtime, everyCapped.subscriptionId),
         );
 
         expect({
