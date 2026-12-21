@@ -320,6 +320,7 @@ final class VideoPage: UIViewController, ViewerPage {
   private let onDecoded: ((UIImage) -> Void)?
   private let muted: () -> Bool
   private var ended: NSObjectProtocol?
+  private var backgrounded: NSObjectProtocol?
   private var statusObservation: NSKeyValueObservation?
   private var playsOnAppear = true
 
@@ -342,6 +343,7 @@ final class VideoPage: UIViewController, ViewerPage {
   deinit {
     player.pause()
     if let ended { NotificationCenter.default.removeObserver(ended) }
+    if let backgrounded { NotificationCenter.default.removeObserver(backgrounded) }
   }
 
   var zoomedIn: Bool { false }
@@ -413,6 +415,14 @@ final class VideoPage: UIViewController, ViewerPage {
       queue: .main
     ) { [weak self] _ in
       self?.player.seek(to: .zero)
+    }
+
+    backgrounded = NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.player.pause()
     }
 
     readPoster()
