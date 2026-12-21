@@ -1064,7 +1064,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         const system = {
           role: "system",
-          text: "Predict the next short one sentence follow-up the User would send to the Manager based on the conversation in this thread (plain text only, no quotes).",
+          text: "You are ghostwriting as the User, never the Manager. Predict the next short one-sentence message the User would send to the Manager (if the User spoke last, predict a brief follow-up detail they might add — never answer the User's question as the Manager). Plain text only, no quotes.",
         };
 
         expect(prompts).toEqual([
