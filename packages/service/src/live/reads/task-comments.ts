@@ -17,6 +17,7 @@ import {
   descriptionCommentThreadSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   taskSync,
   userSync,
@@ -137,6 +138,7 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
     memberSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
+    managerMemberSync,
   ],
   topics: ({ userId, id }) => [
     [TOPIC.TASK, id],

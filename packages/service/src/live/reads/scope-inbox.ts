@@ -11,6 +11,7 @@ import {
   inboxItemSync,
   inboxMessageSync,
   laterItemSync,
+  managerMemberSync,
   memberSync,
   taskSync,
   userSync,
@@ -26,7 +27,12 @@ import {
 } from "../../inbox/inbox-store.js";
 import { bindLiveRead } from "../live-read-binding.js";
 
-export const ITEM_GATES = [memberSync, githubPersonalTokenSync, githubRepositoryReadSync] as const;
+export const ITEM_GATES = [
+  memberSync,
+  managerMemberSync,
+  githubPersonalTokenSync,
+  githubRepositoryReadSync,
+] as const;
 
 export const SCOPE_INBOX_READS = [
   inboxItemSync,

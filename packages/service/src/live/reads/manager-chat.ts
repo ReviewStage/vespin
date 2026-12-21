@@ -12,6 +12,7 @@ import {
   inboxMessageSync,
   managerChatPinSync,
   managerChatReactionSync,
+  managerMemberSync,
   memberSync,
   userSync,
 } from "@repo/database/sync/tables";
@@ -163,6 +164,7 @@ export const CHAT_READS = [
   userSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   ...SCOPE_INBOX_READS,
 ];
 

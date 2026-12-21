@@ -13,6 +13,7 @@ import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   taskSync,
 } from "@repo/database/sync/tables";
@@ -71,6 +72,7 @@ const TAB_READS = [
   memberSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
 ];
 
 function movedTabs(moved: SyncMoved): SQL {

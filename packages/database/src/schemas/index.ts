@@ -138,6 +138,8 @@ export * from "./manager-chat-pin.js";
 
 export * from "./manager-chat-reaction.js";
 
+export * from "./manager-member.js";
+
 export * from "./memory.js";
 
 export * from "./message-quote.js";

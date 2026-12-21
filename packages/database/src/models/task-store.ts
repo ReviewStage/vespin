@@ -86,10 +86,11 @@ import { followReassignedTask, followStartedTask } from "./task-follower-store.j
 import { forwardTaskNumber } from "./task-number-store.js";
 import {
   agentReachableBy,
-  chiefOfStaffReadableBy,
+  agentReadableBy,
   isWorkspaceMember,
   reachableTask,
   readAccountNames,
+  TASK_IS_PRIVATE,
   taskReachableBy,
 } from "./workspace-store.js";
 import { writeReceiptKept } from "./write-receipts.js";
@@ -153,6 +154,7 @@ export interface StoredTask {
   readonly task: Task;
   readonly ownerId: string | null;
   readonly githubAccess: GitHubAccess;
+  readonly isPrivate: boolean;
   readonly text: string;
   readonly agentEdits: readonly LabeledAgentEdit[];
   readonly saved: boolean;
@@ -241,6 +243,7 @@ const TASK_COLUMNS = {
   description: task.description,
   descriptionEdits: task.descriptionEdits,
   brief: task.brief,
+  isPrivate: TASK_IS_PRIVATE,
 };
 
 const TaskSummaryRowSchema = Schema.Struct({
@@ -299,6 +302,7 @@ const TaskRowSchema = Schema.Struct({
   description: Schema.String,
   descriptionEdits: Schema.NullOr(descriptionEditsSchema),
   brief: Schema.NullOr(Schema.String),
+  isPrivate: Schema.Boolean,
 });
 
 type TaskRow = typeof TaskRowSchema.Type;
@@ -620,6 +624,7 @@ function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask>
       task: described,
       ownerId: row.userId,
       githubAccess: row.githubAccess,
+      isPrivate: row.isPrivate,
       text: row.description,
       agentEdits,
       saved: row.updatedAt.getTime() > row.createdAt.getTime(),
@@ -966,6 +971,7 @@ const findTaskHeaders = SqlSchema.findAll({
     managerAgentId: Schema.NullOr(Schema.String),
     number: Schema.Number,
     githubAccess: GitHubAccessSchema,
+    isPrivate: Schema.Boolean,
   }),
   execute: ({ userId, taskIds }) =>
     Database.use((db) =>
@@ -983,6 +989,7 @@ const findTaskHeaders = SqlSchema.findAll({
           managerAgentId: task.managerAgentId,
           number: task.number,
           githubAccess: task.githubAccess,
+          isPrivate: TASK_IS_PRIVATE,
         })
         .from(task)
         .where(and(inArray(task.id, [...taskIds]), taskReachableBy(userId))),
@@ -1226,7 +1233,7 @@ const findAdmittedManager = SqlSchema.findOneOption({
             isNull(agentTable.taskId),
             eq(agentTable.organizationId, organizationId),
             isNull(agentTable.archivedAt),
-            chiefOfStaffReadableBy(userId),
+            agentReadableBy(userId),
           ),
         ),
     ),
@@ -1493,6 +1500,7 @@ export interface TaskHeader {
   readonly managerAgentId: string | null;
   readonly number: number;
   readonly githubAccess: GitHubAccess;
+  readonly isPrivate: boolean;
 }
 
 export function readTaskHeader(
@@ -1528,6 +1536,7 @@ export function readTaskHeaders(
             managerAgentId: row.managerAgentId,
             number: row.number,
             githubAccess: row.githubAccess,
+            isPrivate: row.isPrivate,
           },
         ]),
       ),

@@ -217,6 +217,7 @@
     "./schemas/workspace-sandbox-size": "./src/schemas/workspace-sandbox-size.js",
     "./schemas/manager-chat-pin": "./src/schemas/manager-chat-pin.js",
     "./schemas/manager-chat-reaction": "./src/schemas/manager-chat-reaction.js",
+    "./schemas/manager-member": "./src/schemas/manager-member.js",
     "./schemas/task": "./src/schemas/task.js",
     "./schemas/task-block": "./src/schemas/task-block.js",
     "./schemas/task-page": "./src/schemas/task-page.js",

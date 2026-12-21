@@ -14,6 +14,7 @@ import {
   descriptionCommentThreadSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   taskSync,
   userSync,
@@ -187,6 +188,7 @@ export const pageCommentsRead = bindLiveRead(PAGE_COMMENTS_READ, {
     memberSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
+    managerMemberSync,
   ],
   topics: pageCommentsTopics,
   statements: (params) => ({

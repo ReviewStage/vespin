@@ -39,6 +39,7 @@ import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
+import { managerMember } from "../schemas/manager-member.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { originLink } from "../schemas/origin.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
@@ -106,7 +107,14 @@ export const taskSync = defineSyncTable(task, {
       kind: TOPIC.REACH,
       column: task.id,
       on: TOPIC_ON.DELETE,
-      changes: [task.githubAccess, task.repository, task.userId, task.organizationId],
+      changes: [
+        task.githubAccess,
+        task.repository,
+        task.userId,
+        task.organizationId,
+        task.managerAgentId,
+        task.visibility,
+      ],
     },
   ],
   ignore: TASK_UNWATCHED_COLUMNS,
@@ -151,6 +159,20 @@ export const agentFollowerSync = defineSyncTable(agentFollower, {
   log: LOG.EVERY,
 });
 
+export const managerMemberSync = defineSyncTable(managerMember, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: managerMember.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: managerMember.userId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: managerMember.agentId,
+      topics: [{ kind: TOPIC.WORKSPACE_AUTOMATIONS, column: agentTable.organizationId }],
+    },
+  ],
+  log: LOG.EVERY,
+});
+
 export const agentSync = defineSyncTable(agentTable, {
   topics: [
     { kind: TOPIC.AGENT, column: agentTable.id },
@@ -174,6 +196,7 @@ export const agentSync = defineSyncTable(agentTable, {
         agentTable.taskId,
         agentTable.managerRole,
         agentTable.servesUserId,
+        agentTable.visibility,
       ],
     },
   ],
@@ -1006,6 +1029,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   managerChatReactionSync,
   managerChatPinSync,
   agentFollowerSync,
+  managerMemberSync,
   deviceAgentLineSync,
   deviceAgentRequestSync,
   sandboxRequestSync,

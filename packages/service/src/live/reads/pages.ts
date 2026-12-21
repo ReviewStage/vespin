@@ -9,6 +9,7 @@ import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   taskPageVersionSync,
   taskSync,
@@ -84,6 +85,7 @@ const READS_ON_TASK = [
   memberSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
 ];
 
 export function movedPages(moved: SyncMoved): SQL {

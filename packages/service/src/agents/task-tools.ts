@@ -159,7 +159,7 @@ export function runReadTask(
         return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
       }
 
-      const { task, ownerId, githubAccess, text, saved, brief } = stored.value;
+      const { task, ownerId, githubAccess, isPrivate, text, saved, brief } = stored.value;
       const reach = answerReachOf(callerAgent(call.caller));
 
       const reached = {
@@ -168,6 +168,7 @@ export function runReadTask(
         githubAccess,
         ownerId,
         repository: task.repository,
+        isPrivate,
       };
 
       if (!answers(reach, reached)) {

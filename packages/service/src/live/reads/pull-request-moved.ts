@@ -6,6 +6,7 @@ import {
   githubPersonalTokenSync,
   githubPullRequestMoveSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
 } from "@repo/database/sync/tables";
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
@@ -20,7 +21,13 @@ import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.
 const NO_REPOSITORY_ID = 0;
 
 export const repositoryPullRequestMovedRead = bindLiveRead(REPOSITORY_PULL_REQUEST_MOVED_READ, {
-  reads: [githubPullRequestMoveSync, memberSync, githubPersonalTokenSync, githubRepositoryReadSync],
+  reads: [
+    githubPullRequestMoveSync,
+    memberSync,
+    managerMemberSync,
+    githubPersonalTokenSync,
+    githubRepositoryReadSync,
+  ],
   topics: ({ userId, repositoryId }) => [
     [TOPIC.GITHUB_REPOSITORY, repositoryId],
     [TOPIC.ACCOUNT, userId],

@@ -5,6 +5,7 @@ import {
   agentSync,
   inboxItemSync,
   inboxMessageSync,
+  managerMemberSync,
   memberSync,
   taskSync,
 } from "@repo/database/sync/tables";
@@ -51,7 +52,7 @@ function column<Value>(name: string) {
 }
 
 export const messageSearchRead = bindLiveRead(MESSAGE_SEARCH_READ, {
-  reads: [inboxMessageSync, inboxItemSync, taskSync, agentSync, memberSync],
+  reads: [inboxMessageSync, inboxItemSync, taskSync, agentSync, memberSync, managerMemberSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: ({ found }) => ({
     hits: liveRowsStatement(

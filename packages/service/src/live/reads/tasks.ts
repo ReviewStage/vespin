@@ -15,9 +15,10 @@ import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import {
   agentReachableBy,
+  agentReadableBy,
   agentVisibleTo,
-  chiefOfStaffOfAnother,
   taskReachableBy,
+  taskReadableBy,
   workspacesWithTasks,
 } from "@repo/database/models/workspace-store";
 import {
@@ -56,6 +57,7 @@ import {
   deviceSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   messagesSync,
   originLinkSync,
@@ -553,8 +555,20 @@ export const TASK_LIST_TABLES = [
   memberSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   workspaceSandboxSizeSync,
 ];
+
+function withheldTasks(userId: string, moved: SyncMoved) {
+  const named = [...moved.keys(taskSync, task.id), ...moved.keys(taskPinSync, taskPin.taskId)];
+
+  return liveStatementOf(
+    queryBuilder
+      .select({ id: task.id })
+      .from(task)
+      .where(and(liveKeysIn(task.id, named), sql`${taskReadableBy(userId)} is not true`)),
+  );
+}
 
 function withheldAgents(userId: string, moved: SyncMoved) {
   const named = [
@@ -566,7 +580,7 @@ function withheldAgents(userId: string, moved: SyncMoved) {
     queryBuilder
       .select({ id: agentTable.id })
       .from(agentTable)
-      .where(and(liveKeysIn(agentTable.id, named), chiefOfStaffOfAnother(userId))),
+      .where(and(liveKeysIn(agentTable.id, named), sql`${agentReadableBy(userId)} is not true`)),
   );
 }
 
@@ -676,7 +690,10 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
       tasks: [taskSync, { table: taskPinSync, column: taskPin.taskId }],
       agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
     },
-    withheld: ({ userId }, moved) => ({ agents: withheldAgents(userId, moved) }),
+    withheld: ({ userId }, moved) => ({
+      tasks: withheldTasks(userId, moved),
+      agents: withheldAgents(userId, moved),
+    }),
     lost: ({ userId }, moved) => lostReach(userId, moved),
     statements: ({ userId, liveSince }, moved) => {
       const since = instantParam(liveSince);

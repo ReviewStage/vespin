@@ -1,6 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { chiefOfStaffOfAnother } from "@repo/database/models/workspace-store";
+import { agentReadableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
@@ -21,7 +21,7 @@ import {
   INBOX_THREADS,
   LIVE_POLL,
 } from "@repo/features/live-wire";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Clock, Effect } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
@@ -119,7 +119,7 @@ function withheldItems(userId: string, moved: SyncMoved) {
       .where(
         and(
           liveKeysIn(inboxItem.id, moved.keys(inboxItemSync, inboxItem.id)),
-          chiefOfStaffOfAnother(userId),
+          sql`${agentReadableBy(userId)} is not true`,
         ),
       ),
   );

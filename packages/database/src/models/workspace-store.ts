@@ -47,11 +47,13 @@ import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { managerMember } from "../schemas/manager-member.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
+import { VISIBILITY } from "../storage-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
 import { INVITATION_STATUS } from "./invitation-store.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
@@ -735,6 +737,9 @@ function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
 }
 
 interface AgentReachColumns {
+  readonly id: SQLWrapper;
+  readonly taskId: SQLWrapper;
+  readonly visibility: SQLWrapper;
   readonly githubAccess: SQLWrapper;
   readonly userId: SQLWrapper;
   readonly repository: SQLWrapper;
@@ -751,16 +756,47 @@ function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = age
   });
 }
 
-export function chiefOfStaffReadableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
-  return sql`(${agent.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF} or ${agent.servesUserId} = ${userId})`;
+function memberOfManager(userId: string, managerId: SQLWrapper): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: managerMember.userId })
+      .from(managerMember)
+      .where(and(eq(managerMember.agentId, managerId), eq(managerMember.userId, userId))),
+  );
 }
 
-export function chiefOfStaffOfAnother(userId: string): SQL {
-  return sql`(${agentTable.managerRole} = ${MANAGER_ROLE.CHIEF_OF_STAFF} and ${agentTable.servesUserId} is distinct from ${userId})`;
+export function taskReadableBy(userId: string): SQL {
+  return sql`(${eq(task.visibility, VISIBILITY.PUBLIC)} or ${memberOfManager(userId, task.managerAgentId)})`;
+}
+
+export const TASK_IS_PRIVATE = sql<boolean>`${task.visibility} <> ${VISIBILITY.PUBLIC}`;
+
+const AGENT_TASK_IS_PRIVATE = exists(
+  queryBuilder
+    .select({ one: task.id })
+    .from(task)
+    .where(and(eq(task.id, agentTable.taskId), TASK_IS_PRIVATE)),
+);
+
+export const AGENT_ITSELF_IS_PRIVATE = sql<boolean>`(${agentTable.visibility} <> ${VISIBILITY.PUBLIC} or ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF})`;
+
+export const AGENT_IS_PRIVATE = sql<boolean>`(${AGENT_ITSELF_IS_PRIVATE} or ${AGENT_TASK_IS_PRIVATE})`;
+
+export function agentReadableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+  const ownReadable = sql`((${agent.visibility} = ${VISIBILITY.PUBLIC} and ${agent.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF}) or ${agent.servesUserId} = ${userId} or ${memberOfManager(userId, agent.id)})`;
+
+  const taskReadable = exists(
+    queryBuilder
+      .select({ one: task.id })
+      .from(task)
+      .where(and(eq(task.id, agent.taskId), taskReadableBy(userId))),
+  );
+
+  return sql`(${ownReadable} and (${agent.taskId} is null or ${taskReadable}))`;
 }
 
 function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
-  return sql`(${agentSeenThroughGitHubBy(userId, agent)} and ${chiefOfStaffReadableBy(userId, agent)})`;
+  return sql`(${agentSeenThroughGitHubBy(userId, agent)} and ${agentReadableBy(userId, agent)})`;
 }
 
 export function agentReachableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
@@ -772,7 +808,7 @@ export function agentVisibleTo(userId: string): SQL {
 }
 
 export function agentMessageableBy(userId: string): SQL {
-  return sql`(${memberOfWorkspace(userId, agentTable.organizationId)} and ${agentSeenThroughGitHubBy(userId)} and ${chiefOfStaffReadableBy(userId)} and ${agentTaskReachedBy(userId)})`;
+  return sql`(${memberOfWorkspace(userId, agentTable.organizationId)} and ${agentSeenBy(userId)} and ${agentTaskReachedBy(userId)})`;
 }
 
 function agentTaskReachedBy(userId: string): SQL {
@@ -795,7 +831,7 @@ function taskSeenBy(userId: string): SQL {
 }
 
 function taskReachedThrough(userId: string, membership: SQL): SQL {
-  return sql`(${membership} and ${taskSeenBy(userId)})`;
+  return sql`(${membership} and ${taskSeenBy(userId)} and ${taskReadableBy(userId)})`;
 }
 
 export function taskReachableBy(userId: string): SQL {
@@ -808,7 +844,7 @@ export function taskReachedByJoin(userId: string): SQL {
   return taskReachedThrough(userId, membership);
 }
 
-function pageAgentReachedBy(userId: string): SQL {
+function pageHomeReadableBy(userId: string): SQL {
   const agentReached = exists(
     queryBuilder
       .select({ one: agentTable.id })
@@ -816,11 +852,18 @@ function pageAgentReachedBy(userId: string): SQL {
       .where(and(eq(agentTable.id, taskPageVersion.agentId), agentReachableBy(userId))),
   );
 
-  return sql`(${isNotNull(taskPageVersion.taskId)} or ${isNull(taskPageVersion.agentId)} or ${agentReached})`;
+  const taskReadable = exists(
+    queryBuilder
+      .select({ one: task.id })
+      .from(task)
+      .where(and(eq(task.id, taskPageVersion.taskId), taskReadableBy(userId))),
+  );
+
+  return sql`case when ${isNotNull(taskPageVersion.taskId)} then ${taskReadable} else (${isNull(taskPageVersion.agentId)} or ${agentReached}) end`;
 }
 
 export function pageReadableBy(userId: string): SQL {
-  return sql`(${memberOfWorkspace(userId, taskPageVersion.workspaceId)} and ${pageAgentReachedBy(userId)})`;
+  return sql`(${memberOfWorkspace(userId, taskPageVersion.workspaceId)} and ${pageHomeReadableBy(userId)})`;
 }
 
 export function pageRevisableIn(userId: string, workspaceId: string): SQL {

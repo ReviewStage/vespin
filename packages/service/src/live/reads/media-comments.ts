@@ -17,6 +17,7 @@ import {
   githubPersonalTokenSync,
   githubRepositoryReadSync,
   inboxItemSync,
+  managerMemberSync,
   memberSync,
   taskSync,
   userSync,
@@ -135,6 +136,7 @@ export const mediaCommentsRead = bindLiveRead(MEDIA_COMMENTS_READ, {
     memberSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
+    managerMemberSync,
   ],
   topics: mediaCommentsTopics,
   statements: (params) => ({

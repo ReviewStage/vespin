@@ -26,6 +26,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { taskSearchDocument, trigramIndexed } from "../search-expressions.js";
+import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
@@ -50,6 +51,7 @@ export const task = pgTable(
     managerAgentId: uuid("manager_agent_id").references((): AnyPgColumn => agentTable.id, {
       onDelete: "set null",
     }),
+    visibility: text("visibility").$type<Visibility>().notNull().default(VISIBILITY.PUBLIC),
     creatorActor: text("creator_actor")
       .$type<TaskCreatorActor>()
       .notNull()
