@@ -105,13 +105,7 @@ onFlowComplete:
     id: "thread-composer-field"
 - assertVisible: "space"
 - runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
     file: subflows/leave-thread.yaml
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    file: subflows/back.yaml
 - extendedWaitUntil:
     visible: "Chat line 5 keeps.*"
     timeout: 10000

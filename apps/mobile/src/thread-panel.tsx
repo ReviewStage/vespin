@@ -2,12 +2,12 @@ import { iosTabOfGroup } from "@repo/features/ios-app-links";
 import { WINDOW_SIZE_CLASS, windowSizeClass } from "@repo/ui-native";
 import {
   closePanelThread,
-  collapseThreadPanel,
-  expandThreadPanel,
+  moveThreadPanel,
   openPanelThread,
   type PanelThread,
   type StandingPage,
   type ThreadPageRoute,
+  type ThreadPanelRoom,
   type ThreadPanelState,
   threadPanelStart,
 } from "@repo/ui-native/thread-panel-model";
@@ -23,7 +23,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Dimensions } from "react-native";
+import { Dimensions, useWindowDimensions } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ManagerThread } from "./screens/manager-thread-screens.js";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
@@ -50,10 +50,13 @@ type InspectorProps = {
 
 const InspectorPropsContext = createContext<InspectorProps | undefined>(undefined);
 
-function collapsedAtStart(): boolean {
+function roomAtStart(): ThreadPanelRoom {
   const { width, height } = Dimensions.get("window");
 
-  return windowSizeClass(width, height) === WINDOW_SIZE_CLASS.COMPACT;
+  return {
+    collapsed: windowSizeClass(width, height) === WINDOW_SIZE_CLASS.COMPACT,
+    upright: width < height,
+  };
 }
 
 function StandingPageKeeper({ into }: { readonly into: RefObject<StandingPage> }) {
@@ -69,7 +72,9 @@ function StandingPageKeeper({ into }: { readonly into: RefObject<StandingPage> }
 
 export function ThreadPanelProvider({ children }: { readonly children: ReactNode }) {
   const router = useRouter();
-  const [state, setState] = useState(() => threadPanelStart(collapsedAtStart()));
+  const { width, height } = useWindowDimensions();
+  const upright = width < height;
+  const [state, setState] = useState(() => threadPanelStart(roomAtStart()));
   const now = useRef(state);
   const standing = useRef(NO_PAGE);
 
@@ -93,17 +98,25 @@ export function ThreadPanelProvider({ children }: { readonly children: ReactNode
 
   const close = useCallback(() => step(closePanelThread(now.current), undefined), [step]);
 
-  const onCollapse = useCallback(() => {
-    const next = collapseThreadPanel(now.current);
-    step(next.state, next.push);
-  }, [step]);
+  const move = useCallback(
+    (room: Partial<ThreadPanelRoom>) => {
+      const { collapsed, upright: wasUpright } = now.current;
+      const to = { collapsed, upright: wasUpright, ...room };
+      const next = moveThreadPanel(now.current, to, standing.current);
 
-  const onExpand = useCallback(() => {
-    const next = expandThreadPanel(now.current, standing.current);
+      if (next.pop) router.back();
+      step(next.state, next.push);
+    },
+    [router, step],
+  );
 
-    if (next.pop) router.back();
-    step(next.state, undefined);
-  }, [router, step]);
+  const onCollapse = useCallback(() => move({ collapsed: true }), [move]);
+
+  const onExpand = useCallback(() => move({ collapsed: false }), [move]);
+
+  useEffect(() => {
+    move({ upright });
+  }, [move, upright]);
 
   const panel = useMemo(() => ({ open: state.open, show, close }), [state.open, show, close]);
 
