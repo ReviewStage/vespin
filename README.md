@@ -51,7 +51,7 @@ Each task gets its own agent, branch, and pull request. Agents keep the task's
 description and sub-tasks current as they work.
 
 <p align="center">
-  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/tasks-overview.750c7d19f16f.png" alt="A task called Teammate invitations with five sub-tasks, two done, and two cloud agents working on it" width="800">
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/tasks-overview.750c7d19f16f.png" alt="A task called Teammate invitations with five sub-tasks, two done, and two cloud agents" width="800">
 </p>
 
 ### Inbox
