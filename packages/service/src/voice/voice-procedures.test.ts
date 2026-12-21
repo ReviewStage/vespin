@@ -320,7 +320,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
   );
 
   it.effect(
-    "a call whose history ends on a member's unanswered line closes it with a developer note that nothing there waits for an answer, and one ending on the agent's reply adds nothing",
+    "every call's input ends with a developer note to greet the caller by first name in one fixed line, whether its history ends on the agent's reply or on a member's unanswered line",
     () =>
       Effect.gen(function* () {
         const ownerId = yield* openVoiceCaller();
@@ -332,19 +332,22 @@ it.layer(getTestDB())("the voice routes", (it) => {
         yield* router.open(ownerId, unanswered);
         yield* router.open(ownerId, answered);
 
+        const greeting = inputMessage(
+          "developer",
+          "input_text",
+          "Greet the developer now with exactly: 'Hey Test, what can I help you with?' Say nothing else, then pause and listen.",
+        );
+
         expect(router.sessions.map((session) => session.input)).toEqual([
           [
             inputMessage("assistant", "output_text", "Switched the tests to staging."),
             inputMessage("user", "input_text", "Where does the migration stand?"),
-            inputMessage(
-              "developer",
-              "input_text",
-              "The messages above are from before this call. Nothing in them is waiting for an answer from you. The call opens with the developer speaking: wait for them, then answer what they say.",
-            ),
+            greeting,
           ],
           [
             inputMessage("user", "input_text", "Use the staging database."),
             inputMessage("assistant", "output_text", "Switched the tests to staging."),
+            greeting,
           ],
         ]);
       }),
