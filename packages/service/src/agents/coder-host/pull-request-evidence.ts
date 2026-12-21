@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type AgentPullRequestRow,
   readAgentPullRequests,
+  readTaskPullRequests,
 } from "@repo/database/models/agent-pull-requests";
 import {
   type AgentRepositoryEntry,
@@ -123,7 +124,7 @@ type EvidenceInput = typeof evidenceInputSchema.Type;
 export const PULL_REQUEST_EVIDENCE_TOOL = {
   name: AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE,
   description:
-    "Write the How I checked this section of your pull request's description, so a reviewer on GitHub sees how you checked it: " +
+    "Write the How I checked this section of the description of your pull request, or of one another agent on your task opened, so a reviewer on GitHub sees how you checked it: " +
     "a few short lines of what ran and what you clicked or reproduced, and the pictures and recordings you showed with " +
     `${AGENT_TOOL.SHOW_MEDIA}, by the ids it answered, yours or another agent's of your workspace. Call it once the pull request is open, and again after a push that changes what you checked: ` +
     "each call replaces the section and leaves the rest of the description alone. Pictures on a public repository go to a public file host where one is set up, " +
@@ -140,7 +141,7 @@ export const EVIDENCE_WORDS = {
   UNAVAILABLE: "Not written: GitHub could not be reached. The call may be made again.",
   NO_PULL_REQUEST: "Not written: GitHub has no such pull request in that repository.",
   NOT_YOURS:
-    "Not written: that pull request is not yours. Write only on a pull request opened from the branch you work on, in that repository.",
+    "Not written: that pull request is not yours. Write only on a pull request you or another agent on your task opened, in that repository.",
   NOT_SHOWN: `Not written: this id names no picture or recording an agent of your workspace you can read showed with ${AGENT_TOOL.SHOW_MEDIA}:`,
   SOUND: "Not written: a pull request plays no sound clip:",
   NOT_VIDEO_PAIR:
@@ -870,7 +871,12 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   if (Option.isNone(read.success)) return evidenceRejected(EVIDENCE_WORDS.NO_PULL_REQUEST);
 
   const linked = yield* Effect.result(
-    Effect.tapError(readAgentPullRequests(target.userId, agent.id), logStoreFailure),
+    Effect.tapError(
+      agent.taskId === null
+        ? readAgentPullRequests(target.userId, agent.id)
+        : readTaskPullRequests(target.userId, agent.taskId),
+      logStoreFailure,
+    ),
   );
 
   if (Result.isFailure(linked)) return evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE);
