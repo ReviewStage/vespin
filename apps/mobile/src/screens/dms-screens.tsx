@@ -58,7 +58,14 @@ import {
 } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
 import { useFollowedAgent } from "../agents/use-agent.js";
-import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
+import {
+  AgentListContext,
+  type DmsShown,
+  useAgentListHeld,
+  useDms,
+  useDmsNow,
+  useDmsOf,
+} from "../agents/use-dms.js";
 import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { NEW_MANAGER_ROUTE } from "../inbox/proposal-edit-route.js";
@@ -129,9 +136,7 @@ type HeadActs = {
   readonly sortBy: RowSubmenu;
 };
 
-function newSectionAct(placing: TaskPlacing): RowAction | undefined {
-  const { newSection } = placing;
-
+function newSectionAct({ newSection }: Pick<TaskPlacing, "newSection">): RowAction | undefined {
   if (newSection === undefined) return undefined;
 
   return {
@@ -164,20 +169,24 @@ function useNewManagerAct(): RowAction {
 function useAgentListActs(dms: DmsShown, placing: TaskPlacing): HeadActs {
   const newManager = useNewManagerAct();
   const { sort, onSort } = dms.sorting;
+  const { newSection } = placing;
 
-  return {
-    newManager,
-    newSection: newSectionAct(placing),
-    sortBy: {
-      label: AGENTS_WORDS.SORT_BY,
-      symbol: GLYPH.OPTIONS,
-      choices: Object.values(MANAGER_SORT).map((each) => ({
-        label: MANAGER_SORT_WORDS[each],
-        on: sort === each,
-        onPress: () => onSort(each),
-      })),
-    },
-  };
+  return useMemo(
+    () => ({
+      newManager,
+      newSection: newSectionAct({ newSection }),
+      sortBy: {
+        label: AGENTS_WORDS.SORT_BY,
+        symbol: GLYPH.OPTIONS,
+        choices: Object.values(MANAGER_SORT).map((each) => ({
+          label: MANAGER_SORT_WORDS[each],
+          on: sort === each,
+          onPress: () => onSort(each),
+        })),
+      },
+    }),
+    [newManager, newSection, sort, onSort],
+  );
 }
 
 function dmsBarMenu(
@@ -439,7 +448,11 @@ function agentGroups(
   return [...chief, ...pinned, ...sections, ...managers, ...other];
 }
 
-export function AgentListSections({ unreadOnly = false }: { readonly unreadOnly?: boolean } = {}) {
+export const AgentListSections = memo(function AgentListSections({
+  unreadOnly = false,
+}: {
+  readonly unreadOnly?: boolean;
+}) {
   const dms = useDms();
   const placing = useTaskPlacing(dms.workspaceId);
   const acts = useAgentListActs(dms, placing);
@@ -471,7 +484,7 @@ export function AgentListSections({ unreadOnly = false }: { readonly unreadOnly?
       )}
     />
   );
-}
+});
 
 function agentsEmpty(
   shows: ListShows,
@@ -524,17 +537,28 @@ function AgentsListReady({ shows }: { readonly shows: ListShows }) {
   );
 }
 
-function DmsRows({ show }: { readonly show: DmsShow }) {
-  const { list, unread, read } = useDms();
+const HomeLead = memo(function HomeLead() {
   const workspaceId = useTasksWorkspace()?.id;
   const tiles = useHomeTiles(workspaceId);
+
+  return <HomeTiles tiles={tiles} />;
+});
+
+function dmsShows(dms: DmsShown, unreadOnly: boolean): ListShows {
+  const drawn = unreadOnly
+    ? sidebarAgentsDrawn(sidebarAgentListUnread(dms.list, dms.unread))
+    : dms.drawn;
+
+  return listShows(drawn.length > 0, dms.read);
+}
+
+function DmsRows({ show }: { readonly show: DmsShow }) {
+  const unreadOnly = show === DMS_SHOW.UNREAD;
+  const shows = useDmsOf((dms) => dmsShows(dms, unreadOnly));
+  const dmsNow = useDmsNow();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const { refreshTasks } = useInboxActs();
-  const unreadOnly = show === DMS_SHOW.UNREAD;
-  const shownList = unreadOnly ? sidebarAgentListUnread(list, unread) : list;
-  const drawn = sidebarAgentsDrawn(shownList);
-  const shows = listShows(drawn.length > 0, read);
   useTabDrawnCount(PRODUCT_SURFACE.HOME, shows === LIST_SHOWS.ROWS);
 
   return (
@@ -543,9 +567,9 @@ function DmsRows({ show }: { readonly show: DmsShow }) {
       <RowList
         look={LIST_LOOK.PLAIN}
         barStands
-        lead={<HomeTiles tiles={tiles} />}
+        lead={<HomeLead />}
         onSelect={(id) => {
-          if (drawn.some((agent) => agent.id === id && isPendingManager(agent))) return;
+          if (dmsNow().drawn.some((agent) => agent.id === id && isPendingManager(agent))) return;
           router.push(onOwnTab(iosAgentRoute(id)));
         }}
         onRefresh={refreshTasks}
