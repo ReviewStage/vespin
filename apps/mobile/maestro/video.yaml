@@ -26,6 +26,16 @@ env:
 - takeScreenshot: video-at-rest
 - tapOn:
     id: "video-player"
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-video-controls"
+    timeout: 10000
+- assertVisible:
+    id: "picture-viewer-video"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: video-full-screen
+- tapOn:
+    id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-video"

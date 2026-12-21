@@ -11,11 +11,17 @@ import { Predicate } from "effect";
 import { useEvent } from "expo";
 import { SymbolView } from "expo-symbols";
 import { useVideoPlayer, type VideoPlayer, type VideoSource, VideoView } from "expo-video";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
-import { HeldMenu, useKeptActs } from "./held-menu.js";
+import {
+  HeldMenu,
+  useKeptActs,
+  useMediaView,
+  VIEWED_KIND,
+  type ViewedSource,
+} from "./held-menu.js";
 import { KEPT_KIND } from "./keep-model.js";
 import { MediaBox } from "./media-box.js";
 import { MediaFailed } from "./media-failed.js";
@@ -123,6 +129,16 @@ function playerSource(source: PictureSource | null | undefined): VideoSource {
   if (Predicate.isString(source)) return source;
 
   return { uri: source.uri, headers: { ...source.headers }, useCaching: true };
+}
+
+function useViewedVideo(source: PictureSource | null | undefined): ViewedSource | undefined {
+  const uri = source == null ? undefined : Predicate.isString(source) ? source : source.uri;
+  const headers = source == null || Predicate.isString(source) ? undefined : source.headers;
+
+  return useMemo(
+    () => (uri === undefined ? undefined : { kind: VIEWED_KIND.VIDEO, source: uri, headers }),
+    [uri, headers],
+  );
 }
 
 function useRefusedOnce(source: PictureSource | null | undefined, failed: boolean): void {
@@ -337,6 +353,7 @@ function PlayingVideo({
   });
 
   const view = useRef<VideoView>(null);
+  const drawn = useRef<ComponentRef<typeof View>>(null);
   const [full, setFull] = useState(false);
   const floating = useRef(false);
   const { status } = useEvent(player, "statusChange", { status: player.status });
@@ -362,6 +379,8 @@ function PlayingVideo({
       ? undefined
       : { kind: KEPT_KIND.VIDEO, source, name: label, plays: status === "readyToPlay" },
   );
+
+  const viewAmong = useMediaView(useViewedVideo(failed ? null : source), label, drawn);
 
   if (source === null) {
     return (
@@ -432,7 +451,7 @@ function PlayingVideo({
   }
 
   const runs = length === undefined ? undefined : playheadText(length * 1000);
-  const open = () => void view.current?.enterFullscreen();
+  const open = viewAmong ?? (() => void view.current?.enterFullscreen());
 
   const closeFullScreen = () => {
     if (!floating.current) player.pause();
@@ -457,6 +476,7 @@ function PlayingVideo({
     <HeldMenu acts={acts}>
       <Press onPress={open} accessible={false}>
         <View
+          ref={drawn}
           style={[styles.frame, tiled]}
           accessible
           accessibilityLabel={runs === undefined ? label : `${label}, ${runs}`}
