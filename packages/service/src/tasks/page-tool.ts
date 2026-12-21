@@ -78,7 +78,9 @@ const PAGE_AUTHORING_WORDS =
   "Prefer a visual, comparison, or table over long prose, and tuck deep evidence into `<details>` or tabs. " +
   "Plain semantic HTML (`h1`–`h4`, `table`, `<details>`, `blockquote`, `code`, `pre`, `a`, `mark`) is styled " +
   "in the app's light and dark theme out of the box in a low-priority `@layer`, so skip CSS boilerplate unless " +
-  "you want custom layout or visuals—your own `<style>` overrides anything. ";
+  "you want custom layout or visuals—your own `<style>` overrides anything. " +
+  "That layer sets `img, svg { max-width: 100%; height: auto }`, so give an SVG inside a zero-width or positioned " +
+  "box `max-width: none`, or it can shrink to nothing. ";
 
 const PAGE_LAYOUT_WORDS =
   "It renders at its whole height on the transcript's ground and opens in the side panel: keep `html` and `body` " +
