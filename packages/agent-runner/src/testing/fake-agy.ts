@@ -38,7 +38,7 @@ const ONE_TIME_OPTIONS: readonly FakePermissionOption[] = [
   { optionId: "deny", name: "Deny", kind: "reject_once" },
 ];
 
-export interface FakePrompt {
+interface FakePrompt {
   readonly updates?: readonly Schema.Json[];
   readonly signedOut?: boolean;
   readonly permissions?: readonly FakePermission[];
@@ -54,15 +54,15 @@ interface Playing {
   readonly id: number | string;
   readonly prompt: FakePrompt;
   asking: boolean;
-  cancelling: boolean;
+  canceling: boolean;
   fiber: Fiber.Fiber<void> | undefined;
 }
 
 const REFUSED_STEER = {
   ASKING:
     "the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again",
-  CANCELLING:
-    "the running prompt is being cancelled; wait for it to finish, then send this prompt again",
+  CANCELING:
+    "the running prompt is being canceled; wait for it to finish, then send this prompt again",
 } as const;
 
 export interface FakeAgyScript {
@@ -612,7 +612,7 @@ export function fakeAgy(
             case "session/set_model":
               return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
             case "session/cancel":
-              if (playing !== undefined) playing.cancelling = true;
+              if (playing !== undefined) playing.canceling = true;
               yield* Deferred.succeed(canceled, undefined);
 
               return;
@@ -642,13 +642,13 @@ export function fakeAgy(
                 );
               }
 
-              if (running !== undefined && (running.asking || running.cancelling)) {
+              if (running !== undefined && (running.asking || running.canceling)) {
                 return yield* write({
                   jsonrpc: "2.0",
                   id: id ?? 0,
                   error: {
                     code: -32603,
-                    message: `Can't add this prompt to session ${sessionId}: ${running.asking ? REFUSED_STEER.ASKING : REFUSED_STEER.CANCELLING}`,
+                    message: `Can't add this prompt to session ${sessionId}: ${running.asking ? REFUSED_STEER.ASKING : REFUSED_STEER.CANCELING}`,
                   },
                 });
               }
@@ -691,7 +691,7 @@ export function fakeAgy(
                 id: id ?? 0,
                 prompt,
                 asking: false,
-                cancelling: false,
+                canceling: false,
                 fiber: undefined,
               };
 
