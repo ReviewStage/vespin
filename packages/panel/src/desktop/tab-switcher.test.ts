@@ -102,17 +102,12 @@ test("leaving the window while ⌃Tab is held stays on the task the reader was o
   assert.deepEqual(selected.slice(before), []);
 });
 
-test("⌃Tab shows each screen's picture as it was left, never Settings, and none after sign-out", async () => {
+test("⌃Tab shows each screen's picture as it was left, never Settings or Admin, and none after sign-out", async () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 900, 700),
   );
-  let taken = 0;
-
-  const captureScreen = () => {
-    taken += 1;
-
-    return Promise.resolve({ jpeg: `picture${taken}`, capturedAt: 0 });
-  };
+  let shown = "";
+  const captureScreen = () => Promise.resolve({ jpeg: shown, capturedAt: 0 });
 
   const pictures = () =>
     [...document.querySelectorAll('[role="option"]')].map(
@@ -139,7 +134,7 @@ test("⌃Tab shows each screen's picture as it was left, never Settings, and non
     await settleWindow();
   };
 
-  handState({}, { tasks: LISTED });
+  handState({}, { tasks: LISTED, access: { admin: true } });
   const visit = await drawAppWindow({ captureScreen });
 
   const press = async (address: string) => {
@@ -148,17 +143,22 @@ test("⌃Tab shows each screen's picture as it was left, never Settings, and non
     });
     await settleWindow();
     await visit(address);
+    shown = address;
   };
 
-  await visit(`/${ACME.slug}/task/${TASKS[0].id}`);
-  await press(`/${ACME.slug}/task/${TASKS[1].id}`);
-  await press(`/${ACME.slug}/settings`);
+  const [first, second] = TASKS.map(({ id }) => `/${ACME.slug}/task/${id}`);
+  assert(first !== undefined && second !== undefined);
+
+  for (const address of [first, second, `/${ACME.slug}/settings`, `/${ACME.slug}/admin`, first]) {
+    await press(address);
+  }
+
   await hold();
 
-  expect(pictures().slice(0, 3)).toEqual([undefined, "picture2", "picture1"]);
+  expect(pictures().slice(0, 4)).toEqual([first, undefined, undefined, second]);
 
   await letGo();
   forgetScreenSnapshots();
   await hold();
-  expect(pictures().some((picture) => picture !== undefined)).toBe(false);
+  expect(pictures().slice(1, 4)).toEqual([undefined, undefined, undefined]);
 });
