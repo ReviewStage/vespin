@@ -4,6 +4,105 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.67.0 — 2026-12-21
+
+### Usage caps for Claude plans
+
+Set a Stop at percentage on a Claude plan in Settings › Agents, and turns move
+to your next plan once it passes. When every plan is capped, agents wait for
+the soonest reset and say so.
+
+[#15652](https://github.com/ReviewStage/vespin/pull/15652)
+[#15674](https://github.com/ReviewStage/vespin/pull/15674)
+[#15659](https://github.com/ReviewStage/vespin/pull/15659)
+
+### Automations every minute
+
+A scheduled automation can now run as often as every minute, and its schedule
+says about how many times a day it runs.
+
+[#15679](https://github.com/ReviewStage/vespin/pull/15679)
+[#15688](https://github.com/ReviewStage/vespin/pull/15688)
+
+### Improvements
+
+- Text is larger by default: 15px on desktop and web
+  ([#15575](https://github.com/ReviewStage/vespin/pull/15575))
+- Right-click a link, chip, picture or selected text in a message for its own
+  menu, including Copy and Look Up
+  ([#15699](https://github.com/ReviewStage/vespin/pull/15699))
+- Raw text shows what a message sent to the model, and its pictures
+  ([#15698](https://github.com/ReviewStage/vespin/pull/15698),
+  [#15493](https://github.com/ReviewStage/vespin/pull/15493))
+- A task's overview shows where it came from as Created and From rows
+  ([#15669](https://github.com/ReviewStage/vespin/pull/15669))
+- Mark a message in a Manager's thread as unread
+  ([#15680](https://github.com/ReviewStage/vespin/pull/15680))
+- Sending a reply or answer in Inbox Focus moves on to the next card
+  ([#15469](https://github.com/ReviewStage/vespin/pull/15469))
+- Pinned memories get their own section in Settings › Memory, and pin or
+  unpin from the Memory page
+  ([#15703](https://github.com/ReviewStage/vespin/pull/15703),
+  [#15505](https://github.com/ReviewStage/vespin/pull/15505))
+- @ mentions list the best match first, whatever its kind
+  ([#15462](https://github.com/ReviewStage/vespin/pull/15462))
+- Managers answer faster after your message and work from an up-to-date
+  checkout
+  ([#15636](https://github.com/ReviewStage/vespin/pull/15636),
+  [#15664](https://github.com/ReviewStage/vespin/pull/15664))
+- Managers end their turns without a long summary
+  ([#15508](https://github.com/ReviewStage/vespin/pull/15508))
+- Setup shows each connected provider as one checked row
+  ([#15656](https://github.com/ReviewStage/vespin/pull/15656))
+- Settings shows when you're offline, and its Account group is now Personal
+  ([#15481](https://github.com/ReviewStage/vespin/pull/15481),
+  [#15724](https://github.com/ReviewStage/vespin/pull/15724))
+- Settings drops the Workspace machines tab; Your machines lists them
+  ([#15665](https://github.com/ReviewStage/vespin/pull/15665))
+- An ask option linking to a picture or recording shows that media
+  ([#15678](https://github.com/ReviewStage/vespin/pull/15678))
+- A failed tool call shows its error where its output goes
+  ([#15491](https://github.com/ReviewStage/vespin/pull/15491))
+- A failed Usage tile offers Retry
+  ([#15489](https://github.com/ReviewStage/vespin/pull/15489))
+
+### Fixes
+
+- Fixed a sent Inbox reply staying in its reply box on desktop
+  ([#15700](https://github.com/ReviewStage/vespin/pull/15700))
+- Fixed messages sent while an agent started arriving out of order
+  ([#15717](https://github.com/ReviewStage/vespin/pull/15717))
+- Fixed chips and inline code shifting when you select text
+  ([#15661](https://github.com/ReviewStage/vespin/pull/15661))
+- Fixed the Runs filter resetting when you go back from a run
+  ([#15497](https://github.com/ReviewStage/vespin/pull/15497))
+- Fixed Get set up rows and decide ask options pressing only in part
+  ([#15650](https://github.com/ReviewStage/vespin/pull/15650),
+  [#15657](https://github.com/ReviewStage/vespin/pull/15657))
+- Fixed the missing line above a Manager's thread pane
+  ([#15654](https://github.com/ReviewStage/vespin/pull/15654))
+- Fixed an empty section's drop hint showing outside a drag
+  ([#15682](https://github.com/ReviewStage/vespin/pull/15682))
+- Fixed failed automation runs staying in the Inbox after a later run started
+  ([#15499](https://github.com/ReviewStage/vespin/pull/15499),
+  [#15647](https://github.com/ReviewStage/vespin/pull/15647))
+
+### Misc
+
+- Removed the Turn changes and Rewind restores files experiments
+  ([#15663](https://github.com/ReviewStage/vespin/pull/15663),
+  [#15662](https://github.com/ReviewStage/vespin/pull/15662))
+- Updated the web demo to stage every Admin tab, pages, usage, and Managers
+  ([#15701](https://github.com/ReviewStage/vespin/pull/15701),
+  [#15689](https://github.com/ReviewStage/vespin/pull/15689),
+  [#15693](https://github.com/ReviewStage/vespin/pull/15693),
+  [#15694](https://github.com/ReviewStage/vespin/pull/15694))
+- Updated security checks on custom MCP sign-in links and automation access
+  ([#15735](https://github.com/ReviewStage/vespin/pull/15735),
+  [#15696](https://github.com/ReviewStage/vespin/pull/15696),
+  [#15686](https://github.com/ReviewStage/vespin/pull/15686),
+  [#15644](https://github.com/ReviewStage/vespin/pull/15644))
+
 ## 0.66.1 — 2026-12-19
 
 ### Improvements
