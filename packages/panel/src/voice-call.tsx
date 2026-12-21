@@ -19,7 +19,6 @@ import { ACT_KIND } from "@repo/host/acts";
 import { type CallLevel, type CallLevels, STATUS_TONE } from "@repo/ui";
 import { OPENAI_KEY_MISSING_NOTE } from "@repo/ui/microphone-access";
 import { useQueryClient } from "@tanstack/react-query";
-import { Option, Schema } from "effect";
 import {
   createContext,
   type ReactNode,
@@ -71,49 +70,6 @@ const VOICE_CALL_NOTE: Record<VoiceCallFailure, string> = {
 const ANALYZER_FFT_SIZE = 1_024;
 
 const HEARD_SAMPLE_MS = 250;
-
-const SENT_SAMPLE_MS = 1_000;
-
-const NO_TRACK = "none";
-
-const NO_DIRECTION = "none";
-
-const METER_RUNNING: AudioContextState = "running";
-
-const SENT_STATS = {
-  OUTBOUND: "outbound-rtp",
-  SOURCE: "media-source",
-} as const satisfies Record<string, RTCStatsType>;
-
-interface SentCount {
-  bytes: number;
-  packets: number;
-  sound: boolean;
-}
-
-const sentStatsSchema = Schema.Union([
-  Schema.Struct({
-    type: Schema.Literal(SENT_STATS.OUTBOUND),
-    bytesSent: Schema.Number,
-    packetsSent: Schema.Number,
-  }),
-  Schema.Struct({ type: Schema.Literal(SENT_STATS.SOURCE), totalAudioEnergy: Schema.Number }),
-]);
-
-const readSentStats = Schema.decodeUnknownOption(sentStatsSchema);
-
-function countSent(sent: SentCount, read: Option.Option<typeof sentStatsSchema.Type>): void {
-  if (Option.isNone(read)) return;
-
-  if (read.value.type === SENT_STATS.OUTBOUND) {
-    sent.bytes = read.value.bytesSent;
-    sent.packets = read.value.packetsSent;
-
-    return;
-  }
-
-  if (read.value.totalAudioEnergy > 0) sent.sound = true;
-}
 
 const LEVEL_FALL = 0.86;
 
@@ -205,20 +161,8 @@ async function connectWindow(
     if (peer.connectionState === "failed") events.onFailed();
   };
 
-  const [sender] = microphone.getTracks().map((track) => peer.addTrack(track, microphone));
-  const [metered] = microphone.getAudioTracks();
+  for (const track of microphone.getTracks()) peer.addTrack(track, microphone);
   const peaks = { you: 0, voice: 0 };
-  const sent: SentCount = { bytes: 0, packets: 0, sound: false };
-
-  const counting = setInterval(() => {
-    sender
-      ?.getStats()
-      .then((stats) => {
-        for (const report of stats.values()) countSent(sent, readSentStats(report));
-      })
-      .catch(() => undefined);
-  }, SENT_SAMPLE_MS);
-
   const samples = new Uint8Array(ANALYZER_FFT_SIZE);
 
   const sampling =
@@ -254,29 +198,9 @@ async function connectWindow(
         speaker.muted = muted;
       },
       heard: () =>
-        meters === undefined
-          ? undefined
-          : {
-              microphone: peaks.you > 0,
-              voice: peaks.voice > 0,
-              metering: meters.context.state === METER_RUNNING,
-            },
-      sent: () => {
-        const track = sender?.track ?? undefined;
-        const transceiver = peer.getTransceivers().find((each) => each.sender === sender);
-
-        return {
-          ...sent,
-          track: track?.readyState ?? NO_TRACK,
-          enabled: track?.enabled === true,
-          muted: track?.muted === true,
-          metered: track !== undefined && track === metered,
-          direction: transceiver?.currentDirection ?? NO_DIRECTION,
-        };
-      },
+        meters === undefined ? undefined : { microphone: peaks.you > 0, voice: peaks.voice > 0 },
       release: () => {
         clearInterval(sampling);
-        clearInterval(counting);
         peer.close();
 
         for (const track of microphone.getTracks()) track.stop();
@@ -289,7 +213,7 @@ async function connectWindow(
 }
 
 function callEndedAttributes(ended: VoiceCallEnded): PanelSpanAttributes {
-  const attributes: Partial<Record<VoiceCallSpanAttribute, string | boolean | number>> = {
+  const attributes: Partial<Record<VoiceCallSpanAttribute, string | boolean>> = {
     [VOICE_CALL_SPAN_ATTRIBUTE.AGENT]: ended.agentId,
     [VOICE_CALL_SPAN_ATTRIBUTE.REACHED]: ended.reached,
     [VOICE_CALL_SPAN_ATTRIBUTE.END]: ended.end,
@@ -304,18 +228,6 @@ function callEndedAttributes(ended: VoiceCallEnded): PanelSpanAttributes {
     attributes[VOICE_CALL_SPAN_ATTRIBUTE.VOICE_HEARD] = ended.heard.voice;
     attributes[VOICE_CALL_SPAN_ATTRIBUTE.SILENT] =
       ended.reached === VOICE_CALL_REACHED.LIVE && !ended.heard.microphone && !ended.heard.voice;
-    attributes[VOICE_CALL_SPAN_ATTRIBUTE.METERING] = ended.heard.metering;
-  }
-
-  if (ended.sent !== undefined) {
-    attributes[VOICE_CALL_SPAN_ATTRIBUTE.SENT_BYTES] = ended.sent.bytes;
-    attributes[VOICE_CALL_SPAN_ATTRIBUTE.SENT_PACKETS] = ended.sent.packets;
-    attributes[VOICE_CALL_SPAN_ATTRIBUTE.SENT_SOUND] = ended.sent.sound;
-    attributes[VOICE_CALL_SPAN_ATTRIBUTE.SENDER_TRACK] = ended.sent.track;
-    attributes[VOICE_CALL_SPAN_ATTRIBUTE.SENDER_ENABLED] = ended.sent.enabled;
-    attributes[VOICE_CALL_SPAN_ATTRIBUTE.SENDER_MUTED] = ended.sent.muted;
-    attributes[VOICE_CALL_SPAN_ATTRIBUTE.SENDER_METERED] = ended.sent.metered;
-    attributes[VOICE_CALL_SPAN_ATTRIBUTE.AUDIO_DIRECTION] = ended.sent.direction;
   }
 
   return attributes;
