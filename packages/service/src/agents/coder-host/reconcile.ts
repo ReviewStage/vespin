@@ -317,8 +317,14 @@ const letGo = (machine: MachineLifecycle, agent: ReconciledAgent, runner: Runner
 
     if (runner.found === undefined) return;
     const place = { ...runner.found, userId: agent.userId, agentId: agent.id };
+    const { launch } = runner.found;
     yield* machine
-      .recordRunner(place, { kind: RUNNER_RECORD.NONE })
+      .recordRunner(
+        place,
+        runner.kind === RUNNER.NONE && launch !== undefined
+          ? { kind: RUNNER_RECORD.LAUNCHED, mark: launch }
+          : { kind: RUNNER_RECORD.NONE },
+      )
       .pipe(Effect.catchCause(unmade("cleared from its place's record")));
   });
 

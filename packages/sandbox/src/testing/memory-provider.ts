@@ -542,7 +542,12 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     },
     attach: async (handle, id) => {
       const record = upOf(handle);
-      const made = state.commands.find((each) => each.id === id && each.running === record.running);
+
+      const made = state.commands.find(
+        (each) =>
+          each.id === id &&
+          (hooks.pauses === true ? each.name === record.name : each.running === record.running),
+      );
 
       if (made === undefined) throw refusal(ANSWER.NOT_FOUND, "no such command");
 
