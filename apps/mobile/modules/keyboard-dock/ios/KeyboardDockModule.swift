@@ -69,8 +69,6 @@ final class KeyboardDockView: ExpoView {
 
   private let edge = UIScrollEdgeElementContainerInteraction()
 
-  private let edgeSpan = EdgeSpan()
-
   private var looksLeft = edgeLooks
   private var lookPending = false
 
@@ -234,10 +232,7 @@ final class KeyboardDockView: ExpoView {
   override func willRemoveSubview(_ subview: UIView) {
     super.willRemoveSubview(subview)
     if subview === lifted { setDown() }
-    if subview === edge.view {
-      subview.removeInteraction(edge)
-      edgeSpan.removeFromSuperview()
-    }
+    if subview === edge.view { subview.removeInteraction(edge) }
   }
 
   private func setDown() {
@@ -275,8 +270,6 @@ final class KeyboardDockView: ExpoView {
     edge.scrollView = scroller
     scroller.bottomEdgeEffect.style = .soft
     scroller.topEdgeEffect.style = .soft
-    edgeSpan.frame = bar.bounds
-    bar.addSubview(edgeSpan)
     bar.addInteraction(edge)
     looksLeft = edgeLooks
   }
@@ -291,7 +284,7 @@ final class KeyboardDockView: ExpoView {
       return false
     }
 
-    return edge.view === bar && edgeSpan.superview === bar && mounted.dropLast().contains(where: { held.isDescendant(of: $0) })
+    return edge.view === bar && mounted.dropLast().contains(where: { held.isDescendant(of: $0) })
   }
 
   private func keepEdge() {
@@ -305,7 +298,6 @@ final class KeyboardDockView: ExpoView {
     held.bottomEdgeEffect.style = .automatic
     held.topEdgeEffect.style = .automatic
     edge.view?.removeInteraction(edge)
-    edgeSpan.removeFromSuperview()
     edge.scrollView = nil
     looksLeft = edgeLooks
   }
@@ -365,21 +357,6 @@ extension KeyboardDockView {
 
     let placed = accessory.convert(accessory.bounds, to: self)
     return placed.maxY >= guideTop - overlapStep ? min(guideTop, placed.minY) : guideTop
-  }
-}
-
-private final class EdgeSpan: UIControl {
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    backgroundColor = .clear
-    isUserInteractionEnabled = false
-    isAccessibilityElement = false
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) is not used")
   }
 }
 

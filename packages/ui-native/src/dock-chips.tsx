@@ -1,4 +1,13 @@
-import { Button, HStack, Image, Spacer, VStack, ZStack } from "@expo/ui/swift-ui";
+import {
+  Background,
+  Button,
+  HStack,
+  Image,
+  Rectangle,
+  Spacer,
+  VStack,
+  ZStack,
+} from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   accessibilityHint,
@@ -36,6 +45,11 @@ const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
 const FILE_ADDRESS = "file://";
 
 const ROW_GAP = SPACE.S2;
+
+const BACKING_FADE = {
+  OVER: SPACE.S6,
+  UNDER: SPACE.S4,
+} as const;
 
 const JUMP_TO_LATEST = "Jump to latest";
 
@@ -225,7 +239,7 @@ export function DockChips({
   );
 
   return (
-    <VStack spacing={ROW_GAP}>
+    <ChipRowBacking>
       {landed === undefined ? null : (
         <HStack modifiers={[padding({ vertical: GLASS_SHADOW_ROOM })]}>
           <Spacer />
@@ -250,7 +264,44 @@ export function DockChips({
       {opened === undefined ? null : (
         <VStack modifiers={[padding({ horizontal: BAR_MARGIN })]}>{opened}</VStack>
       )}
-    </VStack>
+    </ChipRowBacking>
+  );
+}
+
+function ChipRowBacking({ children }: { readonly children: ReactNode }) {
+  const ground = useColors().GROUND;
+
+  const fade = (from: string, to: string, height: number) => (
+    <Rectangle
+      modifiers={[
+        frame({ height }),
+        foregroundStyle({
+          type: "linearGradient",
+          colors: [from, to],
+          startPoint: { x: 0.5, y: 0 },
+          endPoint: { x: 0.5, y: 1 },
+        }),
+      ]}
+    />
+  );
+
+  return (
+    <Background>
+      <VStack spacing={ROW_GAP}>{children}</VStack>
+      <Background.Content>
+        <VStack
+          spacing={0}
+          modifiers={[
+            padding({ top: -BACKING_FADE.OVER, bottom: -BACKING_FADE.UNDER }),
+            accessibilityHidden(true),
+          ]}
+        >
+          {fade("clear", ground, BACKING_FADE.OVER)}
+          <Rectangle modifiers={[foregroundStyle(ground)]} />
+          {fade(ground, "clear", BACKING_FADE.UNDER)}
+        </VStack>
+      </Background.Content>
+    </Background>
   );
 }
 
