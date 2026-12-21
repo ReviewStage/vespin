@@ -3467,3 +3467,5 @@ export function AgentTranscript({
     </SafeAreaView>
   );
 }
+
+export { type RowDrawing, TranscriptRow };
