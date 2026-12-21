@@ -65,8 +65,8 @@ import {
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
-import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
-import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
+import { MANAGER_CHAT_READ, MANAGER_CHAT_THREAD_READ } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_PINS_READ, MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { MESSAGE_SEARCH_READ, type MessageSearchHit } from "@repo/features/message-search-live";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -91,7 +91,10 @@ import { noNetwork } from "@repo/wire/testing";
 import { Duration, Effect, Option, Predicate, Schema, type Scope, type Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  type AppHeldById,
+  type AppManagerChatPins,
   type AppManagerChats,
+  type AppManagerChatThreads,
   type AppManagerThreads,
   type AppState,
   type AppTranscript,
@@ -277,6 +280,8 @@ function fakeService() {
       noAsks,
     ),
     managerChatOlder: polledLive(CHAT_PARTS, noAsks),
+    managerChatThread: polledLive([...CHAT_PARTS, "root"], noAsks),
+    managerChatPins: polledLive(["threads", "messages"]),
     managerThreads: polledLive<"threads" | "messages", typeof LIVE_SIGNED_OUT>([
       "threads",
       "messages",
@@ -552,6 +557,10 @@ function fakeService() {
             if (poll === undefined) asked.push(`manager-chat-live:${params.id}`);
 
             return answered(live.managerChat);
+          case MANAGER_CHAT_THREAD_READ.name:
+            return answered(live.managerChatThread);
+          case MANAGER_CHAT_PINS_READ.name:
+            return answered(live.managerChatPins);
           case MANAGER_THREADS_READ.name:
             if (params.before !== undefined) {
               asked.push(`manager-threads-older:${params.before}`);
@@ -1959,6 +1968,14 @@ export function subject(
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_CHAT).map((held) => held as AppManagerChats),
+      managerChatThreads: () =>
+        // SAFETY: the held threads are the host's own, told as built.
+        toldLive(LIVE_READ.MANAGER_CHAT_THREAD).map((held) => held as AppManagerChatThreads),
+      managerChatPins: () =>
+        // SAFETY: the held pins are the host's own, told as built.
+        toldLive(LIVE_READ.MANAGER_CHAT_PINS).map(
+          (held) => held as AppHeldById<AppManagerChatPins>,
+        ),
       transcriptReads: () =>
         // SAFETY: the held transcripts are the host's own, told as built.
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),

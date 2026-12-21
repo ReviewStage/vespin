@@ -61,7 +61,7 @@ import {
   SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
-import { admitManager, admitManagerTopics, managerChatTopics } from "./manager-chat.js";
+import { admitManagerTopics, managerChatTopics } from "./manager-chat.js";
 import {
   movedMessages,
   standing,
@@ -370,6 +370,8 @@ export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
     inboxMessageSync,
     managerChatReactionSync,
     managerChatPinSync,
+    slackAgentThreadSync,
+    attachmentSync,
     agentSync,
     memberSync,
     userSync,
@@ -380,15 +382,12 @@ export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
     githubPersonalTokenSync,
     githubRepositoryReadSync,
   ],
-  topics: ({ userId, id }) => [
-    [TOPIC.AGENT, id],
-    [TOPIC.ACCOUNT, userId],
-  ],
+  topics: managerChatTopics,
   statements: ({ userId, id }) => ({
     threads: pinnedThreadsStatement(userId, id),
     messages: pinnedMessagesStatement(userId, id),
   }),
-  admit: admitManager,
+  admitTopics: admitManagerTopics,
 });
 
 function shownIdsOf(shown: SQL | undefined) {

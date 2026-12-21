@@ -40,6 +40,7 @@ import {
   MANAGER_CHAT_PINS_READ,
   type ManagerThreadMessage,
   managerChatPinsOf,
+  managerThreadsPageViewSchema,
   pinnedThreadsOnly,
   threadsWithMessages,
 } from "@repo/features/manager-threads-live";
@@ -677,6 +678,19 @@ function keptThreads(store: HeldKeptStore): HeldKept<ManagerChatThreadKey, AppMa
   };
 }
 
+function keptPins(store: HeldKeptStore): HeldKept<string, AppManagerChatPins> {
+  return keptHeld(store, {
+    read: "managerChatPins",
+    version: 1,
+    entries: KEPT_CHATS,
+    characters: KEPT_RUN_CHARACTERS,
+    keyOf: (agentId: string) => agentId,
+    schema: managerThreadsPageViewSchema,
+    keptOf: (pins: AppManagerChatPins) => pins,
+    rowsOf: (kept): AppManagerChatPins => kept,
+  });
+}
+
 export function heldManagerChats(
   dependencies: ManagerChatFollowDependencies,
 ): Effect.Effect<HeldManagerChats, never, Scope.Scope> {
@@ -797,7 +811,7 @@ export function heldManagerChats(
       follow: (agentId, answers) => followPins(dependencies, agentId, answers),
       tell: (held) => dependencies.tellPins?.(held),
       pause: true,
-      kept: NOT_STORED,
+      kept: dependencies.held === undefined ? NOT_STORED : keptPins(dependencies.held),
     });
 
     const pinsLaid = (
@@ -1099,6 +1113,8 @@ export function heldManagerChats(
 
     return {
       ...slice,
+      open: Effect.andThen(slice.open, Effect.andThen(threads.open, pins.open)),
+      forget: (agentId) => Effect.andThen(slice.forget(agentId), pins.forget(agentId)),
       end,
       threads: { ...threads, older: threadOlder },
       pins,
