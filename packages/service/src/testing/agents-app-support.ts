@@ -155,6 +155,8 @@ const TASK_PATH =
 const TRANSCRIPT_PART_PATH =
   /^\/api\/agents\/[^/]+\/(?:subagents\/[^/]+\/)?messages\/[^/]+\/parts\/[^/]+$/u;
 
+const MESSAGE_PREVIEW_PATH = /^\/api\/agents\/[^/]+\/messages\/[^/]+\/preview$/u;
+
 const AGENT_APPROVAL_PATH = /^\/api\/agents\/[^/]+\/approvals\/[^/]+$/u;
 
 const AGENT_BUTTON_PATH = /^\/api\/agents\/[^/]+\/buttons\/[^/]+(?:\/press)?$/u;
@@ -585,6 +587,7 @@ export const standing = (
           pathname === HOSTED_SERVICE_PATH.AUTOMATIONS ||
           pathname === AGENT_ATTACHMENT_UPLOADS ||
           TRANSCRIPT_PART_PATH.test(pathname) ||
+          MESSAGE_PREVIEW_PATH.test(pathname) ||
           AGENT_APPROVAL_PATH.test(pathname) ||
           AGENT_BUTTON_PATH.test(pathname) ||
           CHAT_MESSAGE_PATH.test(pathname)
