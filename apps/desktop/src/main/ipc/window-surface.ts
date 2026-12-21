@@ -11,7 +11,12 @@ import type { FeedbackResult, FeedbackSubmission } from "@repo/features/feedback
 import type { HandoffActivity } from "@repo/features/ios-system-activity";
 import type { StandingCall, VoiceCallPress } from "@repo/features/voice-wire";
 import { actPortFor, type PlatformActProcedures } from "@repo/host/act-port";
-import { CONTACT_MAILTO, WINDOW_SURFACE_ACT_KIND } from "@repo/host/contract";
+import {
+  type CapturedScreen,
+  CONTACT_MAILTO,
+  type ScreenRect,
+  WINDOW_SURFACE_ACT_KIND,
+} from "@repo/host/contract";
 import { GUIDED_PERMISSION_PANE, type GuidedPermission } from "@repo/settings/mac-permissions";
 import {
   MICROPHONE_STATUS,
@@ -48,6 +53,7 @@ interface WindowSurfaceDependencies {
   copyImage: (png: string) => boolean;
   copyRich: (rich: { readonly html: string; readonly text: string; readonly png?: string }) => void;
   saveFile: (sender: WebContents, name: string, text: string) => Promise<boolean>;
+  captureScreen: (sender: WebContents, rect: ScreenRect) => Promise<CapturedScreen | undefined>;
   deliverFeedback: (submission: FeedbackSubmission) => Effect.Effect<FeedbackResult>;
   tellUnsavedWork: (sender: WebContents, holding: boolean) => void;
   tellMenuOffers: (sender: WebContents, commands: readonly AppCommand[]) => void;
@@ -181,6 +187,16 @@ export function windowSurfaceProcedures(
       if (!context.actor.panel) throw errors.REFUSED();
 
       return dependencies.saveFile(context.actor.sender, input.name, input.text);
+    }),
+    [WINDOW_SURFACE_ACT_KIND.WINDOW_CAPTURE_SCREEN]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.WINDOW_CAPTURE_SCREEN
+    ].handler(async ({ input, context, errors }) => {
+      if (!context.actor.panel) throw errors.REFUSED();
+      const captured = await dependencies.captureScreen(context.actor.sender, input.rect);
+
+      if (captured === undefined) throw errors.REFUSED();
+
+      return captured;
     }),
     [WINDOW_SURFACE_ACT_KIND.WINDOW_UNSAVED_WORK]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.WINDOW_UNSAVED_WORK

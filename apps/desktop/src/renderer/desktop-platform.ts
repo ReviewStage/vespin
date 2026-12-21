@@ -51,6 +51,7 @@ export const DESKTOP_PLATFORM: AppPlatform = {
   adminDashboard: () => ({ open: () => pressAct(ACT_KIND.ADMIN_OPEN) }),
   openBrowserLive: openBrowserLiveOverPort,
   applySessionReplay,
+  captureScreen: (rect) => askAct(ACT_KIND.WINDOW_CAPTURE_SCREEN, { rect }),
   readDroppedFile,
   unsavedWork: (ask) => {
     unsaved.page = ask !== undefined;
