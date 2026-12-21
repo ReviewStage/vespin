@@ -3,6 +3,7 @@ import {
   LIVED_IN_PERSONAL_WORKSPACE,
   LIVED_IN_WORKSPACE,
 } from "@repo/demo/workspace";
+import { AGENT_BRIEF, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -21,6 +22,7 @@ import {
   TASK_PRIORITY,
   TASK_STATUS,
   type Task,
+  type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
 import {
@@ -125,6 +127,7 @@ const FIXTURE_TEXT = FIXTURE_SECTIONS.join("\n\n");
 
 const CALL_AT = Date.parse("2026-10-07T16:40:00Z");
 const HOUR = 60 * 60_000;
+const MINUTE = 60_000;
 const DAY = 24 * HOUR;
 
 export const FIXTURE_TASK_ID = FIXTURE_IDS.TASK;
@@ -364,6 +367,114 @@ const FIXTURE_OPEN_TASK: ListedTasksView = {
   activeTaskId: FIXTURE_TASK.id,
 };
 
+function subTask(
+  id: string,
+  name: string,
+  status: TaskStatus,
+  number: number,
+  updatedAgo: number,
+): TaskSummary {
+  return {
+    id,
+    workspaceId: FIXTURE_FIRST.id,
+    name,
+    createdAt: CALL_AT - 2 * DAY,
+    updatedAt: CALL_AT - updatedAgo,
+    repository: "ReviewStage/vespin",
+    createdBy: FIXTURE_PERSON.DEAN,
+    assignee: FIXTURE_PERSON.DEAN,
+    status,
+    priority: TASK_PRIORITY.NONE,
+    number,
+    parentTaskId: FIXTURE_TASK_ID,
+    ...(status === TASK_STATUS.DONE ? { completedAt: CALL_AT - updatedAgo } : undefined),
+  };
+}
+
+const FIXTURE_SUB_TASKS: readonly TaskSummary[] = [
+  subTask(
+    "3c9d5f7b-1e40-4b62-8d8a-4f5a6b7c8d93",
+    "Pending memberships schema",
+    TASK_STATUS.DONE,
+    63,
+    2 * DAY,
+  ),
+  subTask(
+    "4dae6a8c-2f51-4c73-9e9b-5a6b7c8d9ea4",
+    "Invite and accept endpoints",
+    TASK_STATUS.DONE,
+    64,
+    DAY,
+  ),
+  subTask("5ebf7b9d-3a62-4d84-8fac-6b7c8d9eafb5", "Accept page", TASK_STATUS.IN_PROGRESS, 65, DAY),
+  subTask(
+    "6fc08cae-4b73-4e95-9abd-7c8d9eafb0c6",
+    "Invite emails through Postmark",
+    TASK_STATUS.TODO,
+    66,
+    DAY,
+  ),
+  subTask(
+    "7ad19dbf-5c84-4fa6-8bce-8d9eafb0c1d7",
+    "Expire invite links after 7 days",
+    TASK_STATUS.TODO,
+    68,
+    DAY,
+  ),
+];
+
+const OVERVIEW_AGENTS: readonly AgentSummary[] = [
+  {
+    id: FIXTURE_AGENT_ID,
+    taskId: FIXTURE_TASK_ID,
+    model: "anthropic/claude-opus-5.5",
+    effort: "high",
+    title: "Add teammate invitations",
+    createdAt: CALL_AT - 16 * MINUTE,
+    status: AGENT_STATUS.COMPLETED,
+    turnId: null,
+    brief: AGENT_BRIEF.PROMPT,
+  },
+  {
+    id: "8be2aec0-6d95-4ab7-9cdf-9eafb0c1d2e8",
+    taskId: FIXTURE_TASK_ID,
+    model: "openai/gpt-6.1-sol",
+    effort: "high",
+    title: "Invite emails",
+    createdAt: CALL_AT - 10 * MINUTE,
+    status: AGENT_STATUS.COMPLETED,
+    turnId: null,
+    brief: AGENT_BRIEF.PROMPT,
+  },
+];
+
+const FIXTURE_OVERVIEW_TASK: ListedTasksView = {
+  ...FIXTURE_OPEN_TASK,
+  tasks: [
+    ...FIXTURE_OPEN_TASK.tasks.map((task) =>
+      task.id === FIXTURE_TASK_ID
+        ? {
+            ...task,
+            assignee: FIXTURE_PERSON.DEAN,
+            agents: {
+              total: OVERVIEW_AGENTS.length,
+              working: 0,
+              activityAt: CALL_AT - 10 * MINUTE,
+              pullRequestTotal: 0,
+            },
+          }
+        : task,
+    ),
+    ...FIXTURE_SUB_TASKS,
+  ],
+  taskAgents: OVERVIEW_AGENTS.map((agent) => ({
+    ...agent,
+    workspaceId: FIXTURE_FIRST.id,
+    repository: "ReviewStage/vespin",
+    settledAt: agent.createdAt,
+  })),
+};
+
 function comment(
   id: string,
   writer: DescriptionCommentWriter,
@@ -528,7 +639,7 @@ export function fixtureTasksView(run: {
 
   if (agent !== undefined) return agent;
 
-  if (run.profile === RUN_PROFILE.TASKS) return FIXTURE_OPEN_TASK;
+  if (run.profile === RUN_PROFILE.TASKS) return FIXTURE_OVERVIEW_TASK;
 
   if (run.profile === RUN_PROFILE.TASKS_TRANSCRIPT) return FIXTURE_OPEN_TASK;
 
@@ -605,7 +716,10 @@ function plannedAppState(state: AppStateSnapshot): AppStateSnapshot {
   return {
     ...state,
     [LIVE_READ.HELD_TASK]: stagedOn(STAGED_DESCRIPTIONS, state[LIVE_READ.HELD_TASK], {
-      task: FIXTURE_TASK,
+      task:
+        state.run.profile === RUN_PROFILE.TASKS
+          ? { ...FIXTURE_TASK, assignee: FIXTURE_PERSON.DEAN }
+          : FIXTURE_TASK,
     }),
     [LIVE_READ.HISTORY]: stagedOn(
       STAGED_HISTORIES,

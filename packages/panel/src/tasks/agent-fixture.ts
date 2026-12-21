@@ -1234,10 +1234,17 @@ const ANSWERS: StagedAnswers = {
     agentId,
     viewers: [{ userId: FIXTURE_PERSON.CHARLES.userId, seenAt: STARTED_AT }],
   }),
-  [ACT_KIND.AGENTS_PORTS]: () => ({ running: true, ports: [3000, 5173] }),
+  [ACT_KIND.AGENTS_PORTS]: () => ({
+    running: true,
+    ports: [3000, 3001],
+    labels: [
+      { port: 3000, label: "next dev" },
+      { port: 3001, label: "email dev" },
+    ],
+  }),
   [ACT_KIND.AGENTS_PORT_SHARED]: () => ({ shared: STAGED_SHARE.shared }),
   [ACT_KIND.AGENTS_PORT_SHARE]: ({ port }) => {
-    const url = `https://sb-relay-${port}.vercel.run`;
+    const url = `https://sb-vespin-${port}.vercel.run`;
     STAGED_SHARE.shared = { port, url };
 
     return { url };
