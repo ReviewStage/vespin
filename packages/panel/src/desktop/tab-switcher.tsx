@@ -3,6 +3,7 @@ import { inboxWaitingAt, NEEDS_YOU, needsYouWords } from "@repo/features/inbox-l
 import { machineAsksByAgent } from "@repo/features/machine-ask-live";
 import { agentName, automationRun } from "@repo/features/model-label";
 import type { TaskSummary } from "@repo/features/task-wire";
+import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { heldValue } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, commandForKey } from "@repo/settings/shortcuts";
@@ -215,15 +216,21 @@ interface StepCardProps {
   readonly onPick: () => void;
 }
 
+function stepWorkspace({ step, tasks }: StepCardProps): Workspace | undefined {
+  const { workspace } = step.params;
+
+  return workspace === undefined ? undefined : workspaceOfSlug(tasks.workspaces, workspace);
+}
+
 function InboxCard(props: StepCardProps): React.JSX.Element {
-  const { value } = useInboxViewCount(props.tasks).count;
+  const { value } = useInboxViewCount({ ...props.tasks, workspace: stepWorkspace(props) }).count;
 
   return <ScreenCard {...props} detail={value === 0 ? NEEDS_YOU.NONE : needsYouWords(value)} />;
 }
 
 function AutomationsCard(props: StepCardProps): React.JSX.Element {
   const listed = heldValue(
-    useHeld({ ...automationsQuery(props.tasks.workspace?.id), enabled: false }),
+    useHeld({ ...automationsQuery(stepWorkspace(props)?.id), enabled: false }),
   );
 
   const on = listed?.filter((automation) => automation.enabled).length;
@@ -232,11 +239,13 @@ function AutomationsCard(props: StepCardProps): React.JSX.Element {
 }
 
 function StepCard(props: StepCardProps): React.JSX.Element {
-  const { routed, title } = props.step;
+  const { routed, title, params } = props.step;
 
-  if (routed === ROUTED_PLACE.INBOX && title?.detail === undefined) return <InboxCard {...props} />;
+  if (title?.detail !== undefined) return <ScreenCard {...props} />;
 
-  if (routed === ROUTED_PLACE.AUTOMATIONS && title === undefined) {
+  if (routed === ROUTED_PLACE.INBOX) return <InboxCard {...props} />;
+
+  if (routed === ROUTED_PLACE.AUTOMATIONS && params.automationId === undefined) {
     return <AutomationsCard {...props} />;
   }
 
@@ -329,11 +338,7 @@ function useAgentsWaiting(tasks: TasksControl): ReadonlyMap<string, number> {
   const now = useMinute();
   const asks = useMachineAsks();
 
-  const { groups } = useTasklessInboxGroups(
-    tasks.workspace?.id,
-    tasks.agentsCarried,
-    tasks.agents.models,
-  );
+  const { groups } = useTasklessInboxGroups(undefined, tasks.agentsCarried, tasks.agents.models);
 
   const me = tasks.me;
 

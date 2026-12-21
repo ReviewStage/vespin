@@ -21,7 +21,7 @@ const NEVER_CAPTURED: ReadonlySet<RoutedPlace | undefined> = new Set([
 
 const MAIN_PANE = "main.desktop-main";
 
-const OPEN_POPUP = "[data-base-ui-portal] :is([data-open], [data-ending-style])";
+const OPEN_POPUP = '[role="menu"], [data-base-ui-portal] :is([data-open], [data-ending-style])';
 
 const NO_LAYER = { current: null };
 
@@ -32,6 +32,8 @@ const snapshots = new Store(NONE);
 let drawn: Place | undefined;
 
 let generation = 0;
+
+let reaches: (place: Place) => boolean = () => false;
 
 export function forgetScreenSnapshots(): void {
   generation += 1;
@@ -72,7 +74,7 @@ function snapScreen(): void {
   void captureScreen({ x: pane.x, y: pane.y, width: pane.width, height: pane.height })
     .then(
       ({ jpeg, capturedAt }) => {
-        if (generation !== asked || capturedAt >= changedAt) return;
+        if (generation !== asked || capturedAt >= changedAt || !reaches(place)) return;
         keep(place, `data:image/jpeg;base64,${jpeg}`);
       },
       () => undefined,
@@ -139,6 +141,7 @@ export function useScreenSnapshots({
   }, []);
 
   useEffect(() => {
+    reaches = reachable;
     snapshots.setState((held) => {
       const left = held.filter((each) => reachable(each.place));
 

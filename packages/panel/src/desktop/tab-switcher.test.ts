@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { forgetScreenSnapshots } from "../places/screen-snapshots.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
-import { testQueryClientNow } from "../testing/copy-feedback.js";
+import { readAppState, testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
 declare global {
@@ -158,7 +158,11 @@ test("⌃Tab shows each screen's picture as it was left, never Settings or Admin
   expect(pictures().slice(0, 4)).toEqual([first, undefined, undefined, second]);
 
   await letGo();
-  forgetScreenSnapshots();
+  const { account } = await readAppState();
+  await layAppState(() => ({ account: { status: ACCOUNT_STATUS.SIGNED_OUT } }));
+  await settleWindow();
+  await layAppState(() => ({ account }));
+  await settleWindow();
   await hold();
   expect(pictures().slice(1, 4)).toEqual([undefined, undefined, undefined]);
 });
