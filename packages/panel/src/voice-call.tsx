@@ -159,11 +159,7 @@ const H264 = "video/h264";
 
 const VIDEO_SENDS = "sendonly";
 
-interface VideoOffer {
-  readonly offered: boolean;
-  readonly onSender: (sender: RTCRtpSender) => void;
-  readonly onReleased: (sender: RTCRtpSender) => void;
-}
+type CallScreen = ShareSender<MediaStreamTrack>;
 
 const VoiceCallContext = createContext<VoiceCall>(NO_CALL);
 
@@ -216,8 +212,8 @@ async function connectWindow(
   context: AudioContext | undefined,
   onMeters: (meters: Meters | undefined) => void,
   events: VoiceCallPeerEvents,
-  video: VideoOffer,
-): Promise<VoiceCallConnected> {
+  offersVideo: boolean,
+): Promise<VoiceCallConnected<CallScreen>> {
   const opened = await open();
 
   if ("refused" in opened) {
@@ -254,9 +250,7 @@ async function connectWindow(
 
   for (const track of microphone.getTracks()) peer.addTrack(track, microphone);
 
-  const screen = video.offered
-    ? peer.addTransceiver("video", { direction: VIDEO_SENDS })
-    : undefined;
+  const screen = offersVideo ? peer.addTransceiver("video", { direction: VIDEO_SENDS }) : undefined;
 
   if (screen !== undefined) preferH264(screen);
   const channel = peer.createDataChannel(VOICE_EVENTS_CHANNEL);
@@ -264,8 +258,6 @@ async function connectWindow(
   channel.onopen = () => events.onChannelOpen();
   channel.onclose = () => events.onChannelClosed();
   onMeters(meters);
-
-  if (screen !== undefined) video.onSender(screen.sender);
 
   return {
     peer: {
@@ -286,8 +278,8 @@ async function connectWindow(
         speaker.muted = muted;
       },
       videoAccepted: () => screen?.currentDirection === VIDEO_SENDS,
+      screen: screen === undefined ? undefined : shareSenderOf(screen.sender),
       release: () => {
-        if (screen !== undefined) video.onReleased(screen.sender);
         peer.close();
 
         for (const track of microphone.getTracks()) track.stop();
@@ -356,11 +348,6 @@ interface ShareTold {
   name: string | undefined;
 }
 
-interface VideoSender {
-  readonly rtp: RTCRtpSender;
-  readonly share: ShareSender<MediaStreamTrack>;
-}
-
 function sharedName(): string | undefined {
   return appPlatform().sharedWindowName?.();
 }
@@ -385,7 +372,6 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
   const opener = useRef(openMicrophone);
   const pressed = useRef<AudioContext | undefined>(undefined);
   const offersVideo = useRef(screenOn);
-  const videoSender = useRef<VideoSender | undefined>(undefined);
   const sharedWith = useRef<string | undefined>(undefined);
   const resumed = useRef<() => void>(() => undefined);
   const [shareState, setShareState] = useState<ScreenShareState<MediaStream>>(IDLE_SHARE);
@@ -402,7 +388,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
     offersVideo.current = screenOn;
   }, [screenOn]);
 
-  const [session] = useState<VoiceCallSession>(() =>
+  const [session] = useState<VoiceCallSession<CallScreen>>(() =>
     voiceCallSession({
       connect: (events) => {
         const context = pressed.current;
@@ -415,15 +401,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
             if (made !== undefined || meters.current?.context === context) meters.current = made;
           },
           events,
-          {
-            offered: offersVideo.current === true && canShareWindow(),
-            onSender: (sender) => {
-              videoSender.current = { rtp: sender, share: shareSenderOf(sender) };
-            },
-            onReleased: (sender) => {
-              if (videoSender.current?.rtp === sender) videoSender.current = undefined;
-            },
-          },
+          offersVideo.current === true && canShareWindow(),
         );
       },
       open: async ({ agentId, sdp, starter }) => {
@@ -465,7 +443,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
 
     return screenShare<MediaStreamTrack, MediaStream>({
       capture: captureWindow,
-      sender: () => videoSender.current?.share,
+      sender: () => session.screen(),
       now: () => Date.now(),
       onChange: setShareState,
       onShared: (surface, changed) => {
