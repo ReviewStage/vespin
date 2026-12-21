@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
+import type { Agent } from "@repo/database/models/agent-store";
 import {
   listAutomationRuns,
   listAutomations,
@@ -81,6 +82,7 @@ import {
   modelChoiceRefusalWords,
   orStoreRefusal,
 } from "./agent-tools.js";
+import { answerReachOf, privateToAnother } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import { causeCarriedBy, inheritedAll, linkCause } from "./coder-host/from-message.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
@@ -771,7 +773,7 @@ const landingNamed = (
   userId: string,
   workspaceId: string,
   agentId: string | null | undefined,
-  callerId: string | undefined,
+  caller: Agent | undefined,
 ): Effect.Effect<Result.Result<Landing | undefined, string>, StoreFailure, DatabaseServices> => {
   if (agentId === undefined) return Effect.succeed(Result.succeed(undefined));
 
@@ -781,8 +783,8 @@ const landingNamed = (
     );
   }
 
-  return Effect.map(workspaceAgent(userId, workspaceId, agentId, callerId), (found) =>
-    Option.isNone(found)
+  return Effect.map(workspaceAgent(userId, workspaceId, agentId, caller?.id), (found) =>
+    Option.isNone(found) || privateToAnother(answerReachOf(caller), found.value)
       ? Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AGENT)
       : Result.succeed({
           target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: found.value.id },
@@ -914,12 +916,7 @@ const automationPlanned = Effect.fnUntraced(function* (
 
   if (Result.isFailure(runsOn)) return Result.fail(runsOn.failure);
 
-  const landing = yield* landingNamed(
-    userId,
-    workspaceId,
-    made.agentId,
-    callerAgent(call.caller)?.id,
-  );
+  const landing = yield* landingNamed(userId, workspaceId, made.agentId, callerAgent(call.caller));
 
   if (Result.isFailure(landing)) return Result.fail(landing.failure);
   const agentRepository = landing.success?.repository ?? null;
@@ -1138,7 +1135,7 @@ function runUpdateAutomation(
         userId,
         workspace.value,
         agentId,
-        callerAgent(call.caller)?.id,
+        callerAgent(call.caller),
       );
 
       if (Result.isFailure(landing)) return agentToolRejected(landing.failure);

@@ -4,6 +4,11 @@ import {
   type AgentPendingApproval,
   APPROVAL_STATUS_OF_ANSWER,
 } from "@repo/features/agent-approval-wire";
+import {
+  AGENT_BROWSER_TAB_OPENER,
+  type AgentBrowserTab,
+  BROWSER_TABS_PLACE,
+} from "@repo/features/agent-browser-tab-wire";
 import { AGENT_CALL_FAILURE, type AgentPullRequestAnswerView } from "@repo/features/agent-view";
 import {
   AGENT_AUTHOR,
@@ -67,6 +72,7 @@ import {
 import { COMMENT_SUBJECT, type ListedTasksView } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  type AppBrowserTabs,
   type AppDescriptionComments,
   type AppHeldById,
   type AppPages,
@@ -82,12 +88,13 @@ import {
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS, FIXTURE_MANAGER_PAGE, FIXTURE_PAGE } from "@repo/host/fixture-stage";
-import { agentTab, changesTab, fileTab, pageTab } from "@repo/ui/tab-strip-model";
+import { agentTab, changesTab, cloudBrowserTab, fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { longRunHold, longRunPicture, longRunTranscript } from "./agent-long-run-fixture.js";
 import { voiceLiveHold, voiceLiveTranscript, voiceTranscript } from "./agent-voice-fixture.js";
 import { NO_PULL_REQUESTS_KEPT, withPullRequest } from "./by-pull-request.js";
 import { FIXTURE_PERSON } from "./settings-fixture.js";
+import { STAGED_BROWSER_PAGE } from "./staged-browser-live.js";
 import { MAIN_TAB, PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-model.js";
 import type { MainTab } from "./use-main-tabs.js";
 import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
@@ -746,6 +753,62 @@ const TRANSCRIPT: AppTranscript = {
 
 const LONG_TRANSCRIPT: AppTranscript = { ...TRANSCRIPT, messages: LONG_MESSAGES };
 
+const BROWSER_ASKED_AT = STARTED_AT + 40 * MINUTE;
+
+const BROWSER_TRANSCRIPT: AppTranscript = {
+  ...TRANSCRIPT,
+  messages: followUp({
+    id: "fixture-agent-browser",
+    at: BROWSER_ASKED_AT,
+    ask: `Send an invite to ${STAGED_BROWSER_PAGE.INVITED}, then check that its link joins Stage.`,
+    parts: [
+      toolPart(
+        "bash",
+        "fixture-browser-invite",
+        {
+          command: `pnpm tsx scripts/send-invite.ts ${STAGED_BROWSER_PAGE.INVITED}`,
+          description: "Send a test invite",
+        },
+        { stdout: `Sent inv_7Kq2mWx9 to ${STAGED_BROWSER_PAGE.INVITED}`, stderr: "", exitCode: 0 },
+      ),
+      {
+        type: "text",
+        text: `The invite went out, and its link opens the sign-in page in my browser. Accepting needs a signed-in account. Take control of the **${STAGED_BROWSER_PAGE.TITLE}** tab, sign in as ${STAGED_BROWSER_PAGE.INVITED}, then hand it back and I'll accept the invite.`,
+      },
+    ],
+  }),
+};
+
+const BROWSER_TAB: AgentBrowserTab = {
+  id: "9c1e4b7a-2d3f-4a5b-8c6d-7e8f9a0b1c2d",
+  agentId: FIXTURE_AGENT_ID,
+  address: STAGED_BROWSER_PAGE.ADDRESS,
+  title: STAGED_BROWSER_PAGE.TITLE,
+  openedBy: { kind: AGENT_BROWSER_TAB_OPENER.AGENT },
+  driver: null,
+  createdAt: BROWSER_ASKED_AT + MINUTE,
+  lastActedAt: BROWSER_ASKED_AT + MINUTE,
+};
+
+const STAGED_BROWSER_TABS = new WeakMap<AppBrowserTabs, AppBrowserTabs>();
+
+function stagedBrowserTabs(held: AppBrowserTabs, taskId: string): AppBrowserTabs {
+  let laid = STAGED_BROWSER_TABS.get(held);
+
+  if (laid === undefined) {
+    laid = {
+      ...held,
+      [BROWSER_TABS_PLACE.TASK]: {
+        ...held[BROWSER_TABS_PLACE.TASK],
+        [taskId]: { rows: [BROWSER_TAB] },
+      },
+    };
+    STAGED_BROWSER_TABS.set(held, laid);
+  }
+
+  return laid;
+}
+
 function check(name: string, state: CheckState, took: number) {
   const startedAt = STARTED_AT + 7 * MINUTE;
 
@@ -1136,6 +1199,7 @@ type AgentStage =
     }
   | { readonly file: string }
   | { readonly page: string; readonly place?: PagePlace }
+  | { readonly browser: AgentBrowserTab }
   | { readonly description: true };
 
 const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage>([
@@ -1159,6 +1223,7 @@ const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage
     RUN_PROFILE.AGENT_PAGE,
     { page: FIXTURE_MANAGER_PAGE.id, place: { agentId: FIXTURE_IDS.MANAGER } },
   ],
+  [RUN_PROFILE.AGENT_BROWSER, { browser: BROWSER_TAB }],
   [RUN_PROFILE.TASKS_COMMENTS, { description: true }],
 ]);
 
@@ -1170,6 +1235,8 @@ function stagedTranscript(stage: AgentStage): AppTranscript {
   if (voice === VOICE_STAGE.SETTLED) return voiceTranscript(TRANSCRIPT, CALLED_AT);
 
   if (voice === VOICE_STAGE.LIVE) return voiceLiveTranscript(TRANSCRIPT, LIVE_CALLED_AT);
+
+  if ("browser" in stage) return BROWSER_TRANSCRIPT;
 
   return "view" in stage && stage.transcript === TRANSCRIPT_LENGTH.LONG
     ? LONG_TRANSCRIPT
@@ -1617,6 +1684,9 @@ export function agentAppState(
     ...state,
     ...stagedBranch(state, taskId),
     [LIVE_READ.PAGES]: staged,
+    ...("browser" in stage
+      ? { [LIVE_READ.BROWSER_TABS]: stagedBrowserTabs(state[LIVE_READ.BROWSER_TABS], taskId) }
+      : undefined),
     [LIVE_READ.DESCRIPTION_COMMENTS]: stagedComments(state[LIVE_READ.DESCRIPTION_COMMENTS]),
     [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT], stagedTranscript(stage)),
     [LIVE_READ.WORKSPACE_TOOLS]: stagedRunOnMac(state[LIVE_READ.WORKSPACE_TOOLS]),
@@ -1685,6 +1755,14 @@ export function agentSidePanel(
       stage.place === undefined ? page : { ...page, place: stage.place, shownOn: taskId };
 
     return { ...panel, tab: page, pages: [placed] };
+  }
+
+  if ("browser" in stage) {
+    return {
+      ...panel,
+      tab: cloudBrowserTab(stage.browser.id),
+      openedCloudBrowsers: [stage.browser.id],
+    };
   }
 
   return { ...panel, open: false, tab: undefined };

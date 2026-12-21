@@ -64,6 +64,7 @@ import { highlightSnippet } from "@repo/host/task-code";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import { inviteFromDemo } from "@repo/panel/demo-invite";
 import { isDemoRun } from "@repo/panel/demo-run";
+import { openStagedBrowserLive } from "@repo/panel/staged-browser-live";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { RouterHistory } from "@tanstack/react-router";
 import {
@@ -559,6 +560,7 @@ const composedWeb = (
                 ...platform,
                 applySessionReplay: () => undefined,
                 pageFrameUrl: () => new URL(PAGE_IN_MAC_APP_PATH, location.origin).href,
+                openBrowserLive: openStagedBrowserLive,
                 ...(publicDemo ? { openGitHub: inviteFromDemo } : undefined),
               },
         operator,

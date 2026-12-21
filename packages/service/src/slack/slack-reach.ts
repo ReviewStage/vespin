@@ -15,6 +15,8 @@ export const SLACK_REACH_REFUSAL = {
   NOT_IN_CHANNEL: `Refused: the Slack bot is not in that channel. ${AGENT_TOOL.LIST_SLACK_CHANNELS} lists where it is; ask a person to add the bot to the channel.`,
   MANAGER_NOT_IN_CHANNEL:
     "Refused: Slack answered not_in_channel: invite the Manager's bot to the channel.",
+  PRIVATE_CHANNEL:
+    "Refused: that channel is private, and the workspace's shared Slack bot reads no private channel for an agent; a Manager reads one only through its own Slack app, invited there.",
 } as const;
 
 export type SlackReachRefusal = (typeof SLACK_REACH_REFUSAL)[keyof typeof SLACK_REACH_REFUSAL];
@@ -34,6 +36,10 @@ export interface ReachedChannel {
 export const SLACK_USE = { POST: "post", READ: "read" } as const;
 
 type SlackUse = (typeof SLACK_USE)[keyof typeof SLACK_USE];
+
+export function readsPrivateChannels(bot: SlackAgentBot): boolean {
+  return bot.managerApp;
+}
 
 export function reachedChannels(
   bot: SlackAgentBot,
@@ -106,6 +112,10 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
         ? SLACK_REACH_REFUSAL.MANAGER_NOT_IN_CHANNEL
         : SLACK_REACH_REFUSAL.NOT_IN_CHANNEL,
     );
+
+  if (use === SLACK_USE.READ && channel.private && !readsPrivateChannels(reach.bot)) {
+    return Result.fail(SLACK_REACH_REFUSAL.PRIVATE_CHANNEL);
+  }
 
   return Result.succeed({ id: channel.id, name: channel.name });
 });

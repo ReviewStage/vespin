@@ -25,6 +25,7 @@
     "./app-commands": "./src/app-commands.js",
     "./app-platform": "./src/app-platform.js",
     "./browser-live-port": "./src/tasks/browser-live-port.js",
+    "./staged-browser-live": "./src/tasks/staged-browser-live.js",
     "./build-table": "./scripts/build-table.mjs",
     "./bundle-loader": "./src/bundle-loader.js",
     "./call/call-card-of": "./src/call/call-card-of.js",

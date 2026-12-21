@@ -124,6 +124,10 @@ const PROFILE_FEATURE = {
     surface: "Agent page tab",
     entry: "packages/panel/src/tasks/shown-page.tsx",
   },
+  [RUN_PROFILE.AGENT_BROWSER]: {
+    surface: "Agent browser tab",
+    entry: "packages/panel/src/tasks/cloud-browser-pane.tsx",
+  },
   [RUN_PROFILE.SETTINGS_ACCOUNT]: {
     surface: "Settings: Account",
     entry: "packages/panel/src/settings/account-section.tsx",

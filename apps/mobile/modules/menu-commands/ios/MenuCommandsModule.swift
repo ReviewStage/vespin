@@ -26,12 +26,14 @@ public class MenuCommandsModule: Module {
     }
 
     Function("setState") {
-      (subject: String, enabled: [String], toggled: [String], workspaces: [String], chosenWorkspace: Int)
-        -> Void in
+      (
+        subject: String, enabled: [String], toggled: [String], workspaces: [String], chosenWorkspace: Int,
+        laterTitle: String, titles: [String: String]
+      ) -> Void in
       Task { @MainActor in
         MenuBar.update(
           subject: subject, enabled: enabled, toggled: toggled, workspaces: workspaces,
-          chosenWorkspace: chosenWorkspace)
+          chosenWorkspace: chosenWorkspace, laterTitle: laterTitle, titles: titles)
       }
     }
   }

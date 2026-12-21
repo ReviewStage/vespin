@@ -93,7 +93,7 @@ import {
 } from "@repo/features/manager-templates";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { MODEL_PROVIDER, PERSISTENT_EFFORT } from "@repo/features/models-wire";
-import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
   DESCRIPTION_ACTOR,
@@ -4020,6 +4020,27 @@ test("list_automations, save_automation, and delete_automation keep the automati
     await make({ agentId: agents.otherWorkspaces.id }, "elsewhere-agent"),
     rejected(AUTOMATION_TOOL_REFUSAL.NO_AGENT),
   );
+
+  const chief = Option.getOrThrow(
+    await database.run(
+      createAgent(agents.caller.userId, {
+        ...AGENT_CHOICE,
+        payer: AGENT_PAYER.API_KEY,
+        idempotencyKey: randomUUID(),
+        taskId: null,
+        workspaceId,
+        descriptionSnapshot: null,
+        prompt: null,
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        kind: AGENT_KIND.MANAGER,
+        managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+      }),
+    ),
+  ).agent;
+
+  expect(await make({ agentId: chief.id }, "own-chief")).toEqual(
+    rejected(AUTOMATION_TOOL_REFUSAL.NO_AGENT),
+  );
   const afterRefusals = await call(AGENT_TOOL.LIST_AUTOMATIONS, {});
   assert.equal(isWireArray(afterRefusals.automations) && afterRefusals.automations.length, 1);
 
@@ -4485,6 +4506,73 @@ test("a Chief of Staff, whose transcript its owner alone reads, lists and reads 
   }
 });
 
+test("a member's Chief of Staff and its pages are never listed, read, stopped, archived, or changed by their shared Manager or their coding agent, and it reads itself", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const alice = agents.caller.userId;
+  const noAgent = { status: ACTION_RESULT_STATUS.REJECTED, reason: AGENT_TOOL_REFUSAL.NO_AGENT };
+
+  const chief = Option.getOrThrow(
+    await database.run(
+      createAgent(alice, {
+        ...AGENT_CHOICE,
+        payer: AGENT_PAYER.API_KEY,
+        idempotencyKey: randomUUID(),
+        taskId: null,
+        workspaceId,
+        descriptionSnapshot: null,
+        prompt: null,
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        kind: AGENT_KIND.MANAGER,
+        managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+      }),
+    ),
+  ).agent;
+
+  const agentId = chief.id;
+
+  const page = Option.getOrThrow(
+    await database.run(
+      writePage(
+        alice,
+        agentPageOwner(agentId),
+        { title: "Offer letter", html: "<h1>One</h1>" },
+        { kind: PAGE_SHOWER.AGENT, agentId },
+      ),
+    ),
+  );
+
+  for (const deputy of [
+    await peerCaller(hostOf(), agents.caller, agentSessions.services),
+    await peerCaller(hostOf(), await managerOn(alice, workspaceId), agentSessions.services),
+  ]) {
+    expect(listedIds(await deputy(AGENT_TOOL.LIST_AGENTS, {}), "agents")).not.toContain(agentId);
+    expect(await deputy(AGENT_TOOL.READ_AGENT, { agentId })).toEqual(noAgent);
+    expect(await deputy(AGENT_TOOL.READ_AGENT_CHANGES, { agentId })).toEqual(noAgent);
+    expect(await deputy(AGENT_TOOL.STOP_AGENT, { agentId })).toEqual(noAgent);
+    expect(await deputy(AGENT_TOOL.ARCHIVE_AGENT, { agentId, reason: "Superseded." })).toEqual(
+      noAgent,
+    );
+    expect(await deputy(AGENT_TOOL.UPDATE_AGENT, { agentId, pinned: true })).toEqual(noAgent);
+    expect(await deputy(AGENT_TOOL.READ_PAGE, { pageId: page.id, version: "newest" })).toEqual({
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason: READ_PAGE_REFUSAL.NO_PAGE,
+    });
+  }
+
+  const own = { userId: alice, conversationId: chief.conversationId };
+  const session = sessionId();
+  expect(await database.run(claimRuntimeSession(own, session, new Date(NOW)))).toBe(true);
+  const itself = await peerCaller(hostOf(), { ...own, sessionId: session }, agentSessions.services);
+
+  expect((await itself(AGENT_TOOL.READ_AGENT, { agentId })).status).toBe(
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+  expect((await itself(AGENT_TOOL.READ_PAGE, { pageId: page.id, version: "newest" })).status).toBe(
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+});
+
 test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, while an agent on it reads it and its repository's other tasks", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -4642,7 +4730,17 @@ test("read_agent returns a Manager's resolved standing instructions only when in
     MANAGER_TEMPLATE_DRAFT.backend.instructions,
   );
 
-  const chiefRead = await call(AGENT_TOOL.READ_AGENT, {
+  const chiefOwn = { userId: agents.caller.userId, conversationId: chief.conversationId };
+  const chiefSession = sessionId();
+  expect(await database.run(claimRuntimeSession(chiefOwn, chiefSession, new Date(NOW)))).toBe(true);
+
+  const asChief = await peerCaller(
+    hostOf(),
+    { ...chiefOwn, sessionId: chiefSession },
+    agentSessions.services,
+  );
+
+  const chiefRead = await asChief(AGENT_TOOL.READ_AGENT, {
     agentId: chief.id,
     includeInstructions: true,
   });

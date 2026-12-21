@@ -60,7 +60,11 @@ import {
   setAgentFollowerMachines,
   unfollowAgent,
 } from "../agent-follower-store.js";
-import { readAgentPullRequests, recordAgentPullRequests } from "../agent-pull-requests.js";
+import {
+  readAgentPullRequests,
+  readTaskPullRequests,
+  recordAgentPullRequests,
+} from "../agent-pull-requests.js";
 import { readAgentRepositories } from "../agent-repositories.js";
 import {
   type AgentRunnerRecord,
@@ -410,7 +414,7 @@ it.layer(getTestDB())(
         );
 
         it.effect(
-          "a member's Chief of Staff is read, listed, and found by its id's start by that member alone, while a teammate may still hand it a message by its id",
+          "a member's Chief of Staff is read, listed, found by its id's start, and handed a message by its id by that member alone",
           () =>
             Effect.gen(function* () {
               const ada = yield* openAccount;
@@ -446,6 +450,7 @@ it.layer(getTestDB())(
                     (yield* listVisibleAgentsByIdPrefix(dean, workspace, prefix, 5)).length,
                   ],
                   messageable: [
+                    found(yield* readMessageableAgent(ada, chief.id)),
                     found(yield* readMessageableAgent(dean, chief.id)),
                     found(yield* readMessageableAgent(outsider, chief.id)),
                   ],
@@ -458,7 +463,7 @@ it.layer(getTestDB())(
                   ],
                   listed: [[chief.id], []],
                   byPrefix: [1, 0],
-                  messageable: [Option.some(chief.id), Option.none()],
+                  messageable: [Option.some(chief.id), Option.none(), Option.none()],
                 },
               );
             }),
@@ -1374,6 +1379,10 @@ it.layer(getTestDB())(
 
           assert.equal(written, 0);
           assert.deepEqual(yield* readAgentPullRequests(outsider, agentId), []);
+          const { taskId } = Option.getOrThrow(yield* readAgent(dean, agentId));
+          assert.ok(taskId !== null);
+          assert.equal((yield* readTaskPullRequests(dean, taskId)).length, 1);
+          assert.deepEqual(yield* readTaskPullRequests(outsider, taskId), []);
           assert.deepEqual(yield* statesOf(dean, agentId), [[41, PULL_REQUEST_STATE.OPEN]]);
         }),
       );
