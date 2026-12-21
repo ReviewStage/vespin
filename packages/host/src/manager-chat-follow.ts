@@ -818,12 +818,11 @@ export function heldManagerChats(
       agentId: string,
       step: (messages: readonly ManagerThreadMessage[]) => readonly ManagerThreadMessage[],
     ) => {
-      const listed = pins.rowsOf(agentId);
-
-      if (listed === undefined) return;
-      const laid = pinnedThreadsOnly(threadsWithMessages(listed, agentId, step));
-
-      if (laid !== listed) pins.lay(agentId, laid);
+      pins.paged(agentId, (listed) =>
+        listed === undefined
+          ? undefined
+          : pinnedThreadsOnly(threadsWithMessages(listed, agentId, step)),
+      );
     };
 
     const threadsLaid = (

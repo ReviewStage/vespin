@@ -3453,10 +3453,10 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
-function pinnedRows(root: string, seq: number) {
+function pinnedRows(...seqs: readonly number[]) {
   return {
-    threads: [{ ...threadRow(root, seq), pinnedAt: NOW }],
-    messages: [{ ...rootRow(root, seq), pinnedAt: NOW }],
+    threads: seqs.map((seq) => ({ ...threadRow(`root-${seq}`, seq), pinnedAt: NOW })),
+    messages: seqs.map((seq) => ({ ...rootRow(`root-${seq}`, seq), pinnedAt: NOW })),
   };
 }
 
@@ -3465,7 +3465,7 @@ it.effect("a sign-in reopens the pins and the thread a Manager's chat already ho
     let account: string | undefined;
     const harness = yield* subject({ accountId: () => account, agentListed: () => AGENT });
     harness.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
-    harness.live.managerChatPins.set(pinnedRows("root-1", 1));
+    harness.live.managerChatPins.set(pinnedRows(1));
     yield* harness.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold({
       agentId: AGENT_ID,
       root: "message-1",
@@ -3490,7 +3490,7 @@ it.effect("a sign-in reopens the pins and the thread a Manager's chat already ho
 );
 
 it.effect(
-  "a Manager's pins read before a relaunch draw at once, and none are kept of a deleted Manager",
+  "a Manager's pins read before a relaunch draw at once without one unpinned since, and none are kept of a deleted Manager",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-pins-");
@@ -3506,12 +3506,17 @@ it.effect(
         );
 
       const first = yield* chatLaunch(stateRoot);
-      first.live.managerChatPins.set(pinnedRows("root-1", 1));
+      first.live.managerChatPins.set(pinnedRows(2, 1));
       yield* Effect.scoped(
-        Effect.andThen(
-          first.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID }),
-          settled,
-        ),
+        Effect.gen(function* () {
+          yield* first.acts.AGENTS_MANAGER_CHAT_PINS_FOLLOW.hold({ agentId: AGENT_ID });
+          yield* settled;
+          yield* first.acts.AGENTS_CHAT_PIN({
+            agentId: AGENT_ID,
+            messageId: "root-2",
+            pinned: false,
+          });
+        }),
       );
       yield* first.quit;
 
