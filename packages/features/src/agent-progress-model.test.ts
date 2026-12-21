@@ -78,13 +78,19 @@ describe("agentProgress", () => {
   });
 
   it("stops telling checks as running, in their place, once their pull request merged", () => {
-    expect(
-      titles([
-        on(AGENT_MILESTONE.CHECKS_RERUN, 1),
-        { ...on(AGENT_MILESTONE.REVIEWED, 2), by: "Sam", review: REVIEW_STATE.APPROVED },
-        on(AGENT_MILESTONE.MERGED, 3),
-      ]),
-    ).toEqual(["Checks rerun", "Approved by Sam", "Merged #7"]);
+    const steps = agentProgress([
+      on(AGENT_MILESTONE.CHECKS_RERUN, 1),
+      { ...on(AGENT_MILESTONE.REVIEWED, 2), by: "Sam", review: REVIEW_STATE.APPROVED },
+      on(AGENT_MILESTONE.MERGED, 3),
+    ]);
+
+    expect(steps.map((step) => step.title)).toEqual([
+      "Checks rerun",
+      "Approved by Sam",
+      "Merged #7",
+    ]);
+
+    expect(steps[0]).toEqual({ title: "Checks rerun", at: 1, retries: 1 });
   });
 
   it("keeps the same review of two pull requests apart", () => {
@@ -106,7 +112,7 @@ describe("agentProgress", () => {
         { kind: AGENT_MILESTONE.REVIEWED, at: 3, by: "Sam", review: REVIEW_STATE.APPROVED },
         { kind: AGENT_MILESTONE.CONTINUED, at: 4 },
       ]),
-    ).toMatchObject([
+    ).toEqual([
       {
         mark: { kind: PROGRESS_MARK.REVIEW, state: REVIEW_STATE.APPROVED },
         title: "Approved by Sam",
