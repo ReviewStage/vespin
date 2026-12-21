@@ -160,7 +160,13 @@ async function mountManagerPage(
   handState({}, managerPageState(landed, developer));
 
   pushedTranscripts(() => [
-    { messages: [...TRANSCRIPT], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+    {
+      messages: [...TRANSCRIPT],
+      cursor: "1:0",
+      status: AGENT_STATUS.COMPLETED,
+      title: null,
+      caughtUp: true,
+    },
   ]);
 
   const held = new ManagerPagesHeld();
@@ -428,6 +434,33 @@ test("a thread closed while its asked reveal waits on the chat stays closed once
   await settleFrames();
 
   expect(page.held.of(MANAGER.id).besideThread.state).toBeUndefined();
+});
+
+test("a chat message asked for from a Manager's Transcript is answered by Messages, never read as gone by the transcript", async () => {
+  const answeredOver: boolean[] = [];
+
+  const page = await mountManagerPage(
+    true,
+    () =>
+      answeredOver.push(document.body.textContent?.includes("Reading the release notes.") ?? false),
+    true,
+  );
+
+  act(() => page.held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.TRANSCRIPT));
+  await settleQueries();
+  await settleFrames();
+  expect(page.container.textContent).toContain("Reading the release notes.");
+
+  page.draw({
+    keptShown: true,
+    tasksShown: true,
+    reveal: { agentId: MANAGER.id, messageId: ROOT_MESSAGE.id, ask: 1 },
+  });
+  await settleQueries();
+  await settleFrames();
+
+  expect(page.held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.MESSAGES);
+  expect(answeredOver).not.toContain(true);
 });
 
 test.each([true, false])(

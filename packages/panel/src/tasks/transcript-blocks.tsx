@@ -56,6 +56,7 @@ import {
   type MadeCallKind,
   madeCallLine,
   moreFiles,
+  reactionLine,
   sameFieldsBy,
   sameTurnRow,
   searchToolsLine,
@@ -229,6 +230,7 @@ import { isMessageLink } from "./message-preview-read.js";
 import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
 import { ServerCard } from "./server-card.js";
+import { useNamedEmoji } from "./slack-emoji-read.js";
 import { SubagentMark } from "./tab-look.js";
 import { useMentionDoors } from "./task-mentions.js";
 import {
@@ -1260,6 +1262,29 @@ const CALL_ICON = {
   [CALL_KIND.OTHER]: WrenchIcon,
 } as const satisfies Record<CallKind, ComponentType<{ "aria-hidden"?: "true" }>>;
 
+interface ReactionDrawing {
+  readonly icon: ReactNode;
+  readonly iconLabel: string | undefined;
+  readonly lineOf: (line: CallLine) => CallLine;
+}
+
+function useReactionDrawing(reaction: string | undefined): ReactionDrawing | undefined {
+  const { emoji, unknown } = useNamedEmoji(reaction);
+
+  if (reaction === undefined) return undefined;
+
+  return {
+    icon:
+      emoji === undefined ? (
+        <SmilePlusIcon aria-hidden="true" />
+      ) : (
+        <span className="font-emoji text-foreground">{emoji}</span>
+      ),
+    iconLabel: unknown ? undefined : reaction,
+    lineOf: (line) => reactionLine(line, unknown ? reaction : undefined),
+  };
+}
+
 function AgentCallChip({
   agent,
   opens,
@@ -1440,6 +1465,7 @@ export type TranscriptToolProps = Omit<ComponentProps<typeof Tool>, "children"> 
     made?: { readonly kind: MadeCallKind; readonly chip: ReactNode } | undefined;
     files?: readonly string[] | undefined;
     page?: string | undefined;
+    reaction?: string | undefined;
     input: ToolBlock;
     output: ToolBlock | undefined;
     errorText: string | undefined;
@@ -1488,6 +1514,7 @@ export function TranscriptTool({
   made,
   files,
   page,
+  reaction,
   input,
   output,
   errorText,
@@ -1501,9 +1528,10 @@ export function TranscriptTool({
   const Icon = CALL_ICON[kind];
   const called = calledChip(kind, files, page, useMentionDoors());
 
+  const reacted = useReactionDrawing(reaction);
   const search = kind === CALL_KIND.SEARCH_TOOLS;
 
-  const { line, chip } = search
+  const { line: calledLine, chip } = search
     ? {
         line: searchToolsLine(subject),
         chip:
@@ -1525,6 +1553,7 @@ export function TranscriptTool({
         ? chippedLine(kind, subject, description, agent, undefined, agentCard)
         : { line: { ...callLine(kind, moreFiles(files), undefined), code: false }, chip: called };
 
+  const line = reacted?.lineOf(calledLine) ?? calledLine;
   const command = isCommandKind(kind);
   const macOwner = useContext(MacOwnerContext);
   const route = useContext(RoutedMachineContext);
@@ -1569,9 +1598,10 @@ export function TranscriptTool({
               }
             />
           ) : (
-            <Icon aria-hidden="true" />
+            (reacted?.icon ?? <Icon aria-hidden="true" />)
           )
         }
+        iconLabel={reacted?.iconLabel}
         label={line.verb}
         subject={line.subject}
         chip={chip}

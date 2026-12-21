@@ -131,3 +131,25 @@ describe("a comment call's link", () => {
     ).toEqual(link);
   });
 });
+
+describe("a chat reaction's link", () => {
+  const call = {
+    tool: AGENT_TOOL.REACT_CHAT,
+    callId: "call-1",
+    input: { message_id: "00000007", name: "eyes" },
+  };
+
+  it("opens the message in the reacting Manager's own chat", () => {
+    const target = toolTarget({ ...call, output: { status: "accepted" } });
+
+    expect(
+      target && targetLink(target, { workspace: "stage", holder: undefined, agentId: "manager-1" }),
+    ).toEqual(`${LINK_ORIGIN}/stage/agent/manager-1/message/00000007`);
+  });
+
+  it("names no message where the reaction was refused", () => {
+    expect(
+      toolTarget({ ...call, output: { status: "rejected", reason: "No such message." } }),
+    ).toBeUndefined();
+  });
+});

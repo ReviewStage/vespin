@@ -335,6 +335,8 @@ const MADE_CALL_WORDS = {
   [CALL_KIND.UPDATE_TASK]: "Updated",
   [CALL_KIND.OPEN_PULL_REQUEST]: "Opened",
   [CALL_KIND.PULL_REQUEST_EVIDENCE]: "Wrote How I checked this on",
+  [CALL_KIND.CHAT_REACT]: "Reacted to",
+  [CALL_KIND.AGENT_REACT]: "Reacted to a message from",
 } as const satisfies Partial<Record<CallKind, string>>;
 
 export type MadeCallKind = keyof typeof MADE_CALL_WORDS;
@@ -345,6 +347,12 @@ export function isMadeCallKind(kind: CallKind): kind is MadeCallKind {
 
 export function madeCallLine(kind: MadeCallKind): CallLine {
   return { verb: MADE_CALL_WORDS[kind], subject: undefined, code: false };
+}
+
+export function reactionLine(line: CallLine, unknownName: string | undefined): CallLine {
+  return unknownName === undefined
+    ? { ...line, verb: line.verb.replace(/:$/u, ""), subject: undefined }
+    : { ...line, subject: unknownName };
 }
 
 export function searchToolsLine(query: string | undefined): CallLine {

@@ -21,7 +21,6 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
-import { slackEmojiIndex } from "@repo/features/slack-emoji";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   BUTTON_SIZE,
@@ -45,33 +44,22 @@ import {
 } from "@repo/ui/actor-model";
 import { SmilePlusIcon } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { ActorRef } from "../actor-ref.js";
 import { MessageAction } from "../ai-elements/message.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
 import { useMemberDirectory } from "../member-directory.js";
-import { QUERY_ROOT } from "../query-keys.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
 import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
 import { MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
+import { slackEmojiQuery } from "./slack-emoji-read.js";
 
 const OFFERED: readonly ManagerChatReaction[] = Object.values(MANAGER_CHAT_REACTION);
 
 export type ChatReact = (press: ManagerChatReactionPress) => void;
-
-const slackEmojiQuery = queryOptions({
-  queryKey: [QUERY_ROOT.SLACK_EMOJI],
-  queryFn: () =>
-    import("@repo/features/slack-emoji-names").then((module) =>
-      slackEmojiIndex(module.SLACK_EMOJI_NAMES),
-    ),
-  staleTime: Number.POSITIVE_INFINITY,
-  gcTime: Number.POSITIVE_INFINITY,
-  retry: false,
-});
 
 function reactedTo(message: ManagerChatLiveMessage, kind: string): boolean {
   return message.reactions?.some((each) => each.kind === kind && each.reacted) ?? false;

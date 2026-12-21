@@ -851,10 +851,12 @@ function CallGlyph({
   callKind,
   provider,
   icon,
+  emoji,
 }: {
   readonly callKind: CallKind;
   readonly provider: IntegrationProvider | undefined;
   readonly icon: PictureRef | undefined;
+  readonly emoji?: string | undefined;
 }) {
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.GLYPH);
@@ -869,6 +871,18 @@ function CallGlyph({
           style={{ width: size, height: size }}
         />
       </View>
+    );
+  }
+
+  if (emoji !== undefined) {
+    return (
+      <Text
+        style={{ fontSize: MARK_SIZE.GLYPH }}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        {emoji}
+      </Text>
     );
   }
 
@@ -1001,7 +1015,9 @@ function CallRow({
         onPress={opensWhole ?? (() => onToggle(item))}
         accessibilityRole="button"
         accessibilityState={opensWhole === undefined ? { expanded: item.open } : undefined}
-        accessibilityLabel={[line.verb, chip, subject, mark, item.runOn].filter(Boolean).join(" ")}
+        accessibilityLabel={[line.verb, chip, item.emoji, subject, mark, item.runOn]
+          .filter(Boolean)
+          .join(" ")}
         accessibilityValue={{
           text:
             item.open || opensWhole !== undefined ? standing : `${standing}, ${COLLAPSED_HEARD}`,
@@ -1025,6 +1041,7 @@ function CallRow({
         <CallGlyph
           callKind={item.callKind}
           provider={item.provider}
+          emoji={item.emoji}
           icon={
             item.appIcon === undefined
               ? undefined

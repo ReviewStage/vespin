@@ -14,6 +14,12 @@ export interface SlackEmojiIndex {
   readonly byEmoji: (emoji: string) => SlackEmoji | undefined;
 }
 
+const COLONS = /^:|:$/gu;
+
+export function emojiNameOf(written: string): string {
+  return written.trim().replace(COLONS, "");
+}
+
 const VARIATION_SELECTOR = /️/gu;
 
 function bareEmoji(emoji: string): string {

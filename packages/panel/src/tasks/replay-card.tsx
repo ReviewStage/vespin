@@ -260,6 +260,7 @@ function CallStep({
       description={call.description}
       files={call.files}
       page={call.page}
+      reaction={call.reaction}
       agent={agent}
       agentCard={agentId === undefined ? undefined : place.card(agentId)}
       input={call.input}

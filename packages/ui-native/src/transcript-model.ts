@@ -221,6 +221,7 @@ import {
   isMadeCallKind,
   madeCallLine,
   moreFiles,
+  reactionLine,
   siteName,
   TURN_ROW,
   type TurnRow,
@@ -254,6 +255,7 @@ import {
   type ToolPartState,
   type UsageLimitNotice,
 } from "@repo/wire/ui-messages";
+import { emojiIndex } from "./emoji-index.js";
 import type { MediaSize } from "./media-frame.js";
 
 export const TRANSCRIPT_ITEM = {
@@ -537,6 +539,7 @@ export type TranscriptItem = {
       readonly callKind: CallKind;
       readonly provider: IntegrationProvider | undefined;
       readonly appIcon: string | undefined;
+      readonly emoji: string | undefined;
       readonly line: CallLine;
       readonly chip: string | undefined;
       readonly thread: string | undefined;
@@ -1379,9 +1382,20 @@ function askPostThread(
   return isRecord(part.input) && isRecord(part.input.ask) ? calledThread(part) : undefined;
 }
 
+function namedEmoji(name: string | undefined): string | undefined {
+  return name === undefined ? undefined : emojiIndex().byName(name)?.emoji;
+}
+
 function callNaming(
   view: ToolCallView,
 ): Pick<Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.CALL }>, "line" | "chip"> {
+  if (view.reaction !== undefined) {
+    const unknown = namedEmoji(view.reaction) === undefined ? view.reaction : undefined;
+    const line = callLine(view.kind, view.subject, view.description);
+
+    return { line: reactionLine(line, unknown), chip: undefined };
+  }
+
   if (isMadeCallKind(view.kind)) {
     return { line: madeCallLine(view.kind), chip: view.subject === "" ? undefined : view.subject };
   }
@@ -1673,6 +1687,7 @@ function callItems(
     callKind: view.kind,
     provider: view.provider,
     appIcon: view.appIcon ?? reading.computerApps.byCall.get(part.callId)?.icon,
+    emoji: namedEmoji(view.reaction),
     ...(named ?? { ...callNaming(view), agent: undefined, sent: undefined, opensAgent: false }),
     thread: calledThread(part),
     postsAsk: askedOfReader(part, view, reading),

@@ -659,6 +659,7 @@ export function ToolCallView({
         description={view.description}
         files={view.files}
         page={view.page}
+        reaction={view.reaction}
         agent={calledAgentActor(part, cards, known)}
         agentCard={agentCard}
         made={made}
@@ -971,7 +972,9 @@ function madeLabel(target: ToolTarget, subject: string | undefined, href: string
   const bare =
     target.kind === TOOL_TARGET.DESCRIPTION ||
     target.kind === TOOL_TARGET.COMMENT ||
-    target.kind === TOOL_TARGET.PULL_REQUEST;
+    target.kind === TOOL_TARGET.PULL_REQUEST ||
+    target.kind === TOOL_TARGET.MESSAGE ||
+    target.kind === TOOL_TARGET.AGENT;
 
   return bare || subject === undefined || subject === "" ? href : subject;
 }
@@ -1077,8 +1080,9 @@ function ToolPartView({
 
   if (delegates(part)) return <DelegationRow part={part} doors={delegation} />;
   const target = part.state === TOOL_PART_STATE.OUTPUT_ERROR ? undefined : toolTarget(part);
+  const { kind } = toolCallView(part);
 
-  if (target !== undefined && target.kind !== TOOL_TARGET.AGENT) {
+  if (target !== undefined && (target.kind !== TOOL_TARGET.AGENT || isMadeCallKind(kind))) {
     return <MadeCallView part={part} target={target} doors={delegation} />;
   }
 
@@ -1105,7 +1109,7 @@ function ToolPartView({
     );
   }
 
-  return toolCallView(part).kind === CALL_KIND.LOAD_SKILL ? (
+  return kind === CALL_KIND.LOAD_SKILL ? (
     <LoadedSkillView part={part} />
   ) : calledAgent(part) === undefined ? (
     <MadeCallView part={part} target={undefined} doors={delegation} />
@@ -3544,7 +3548,7 @@ function AgentTabBody({
   const bringIn = useRef<MessageBringer | undefined>(undefined);
   useMessageReveal({
     agentId: agent.id,
-    shown,
+    shown: shown && !readOnly,
     caughtUp: transcript.caughtUp,
     whole: !transcript.hasOlder,
     olderFailed: transcript.olderFailed,

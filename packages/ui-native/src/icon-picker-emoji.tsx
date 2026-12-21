@@ -7,8 +7,6 @@ import {
   emojiGroups,
   findEmoji,
 } from "@repo/features/emoji-model";
-import { slackEmojiIndex } from "@repo/features/slack-emoji";
-import { SLACK_EMOJI_NAMES } from "@repo/features/slack-emoji-names";
 import { useMemo, useState } from "react";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { ICON_PICKER_LOOK, IconPickerSheet } from "./icon-picker.js";
@@ -38,18 +36,11 @@ const FOUND_GROUP = "Emoji";
 const VARIATION_SELECTOR = /️/gu;
 
 let groups: readonly EmojiGroup[] | undefined;
-let index: ReturnType<typeof slackEmojiIndex> | undefined;
 
 function allEmoji(): readonly EmojiGroup[] {
   groups ??= emojiGroups(EMOJI_DATA);
 
   return groups;
-}
-
-export function emojiIndex(): ReturnType<typeof slackEmojiIndex> {
-  index ??= slackEmojiIndex(SLACK_EMOJI_NAMES);
-
-  return index;
 }
 
 function bareEmoji(emoji: string): string {

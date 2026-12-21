@@ -923,3 +923,44 @@ describe("a persistent agent's working line", () => {
     expect(workingLine({ startedAt: 60_000 }, steered)?.words).toBe("∞ Sleeping");
   });
 });
+
+describe("a reaction's row", () => {
+  const reactionItem = (name: string) =>
+    transcriptItems(
+      [
+        {
+          id: "turn-1",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            {
+              type: "tool-react_to_agent",
+              toolCallId: "call-1",
+              state: "output-available",
+              input: { agentId: MANAGER_ID, name },
+              output: { status: "accepted" },
+            },
+          ],
+          startedAt: 60_000,
+          finishedAt: 61_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: TEAMMATE.userId,
+        toggles: NO_TOGGLES,
+        now: 180_000,
+        pullRequests: [],
+      },
+    ).find((item) => item.kind === TRANSCRIPT_ITEM.CALL);
+
+  it("carries the emoji it names, and the name only where no emoji has it", () => {
+    expect(reactionItem("tada")).toMatchObject({
+      emoji: "🎉",
+      line: { verb: "Reacted to the agent's message", subject: undefined },
+    });
+    expect(reactionItem("party-parrot")).toMatchObject({
+      emoji: undefined,
+      line: { verb: "Reacted to the agent's message:", subject: "party-parrot" },
+    });
+  });
+});

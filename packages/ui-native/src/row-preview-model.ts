@@ -126,7 +126,7 @@ function stepOf(item: TranscriptItem): string | undefined {
     case TRANSCRIPT_ITEM.WORDS:
       return plainWords(item.words);
     case TRANSCRIPT_ITEM.CALL:
-      return [item.line.verb, item.chip, item.line.subject]
+      return [item.line.verb, item.chip, item.emoji, item.line.subject]
         .filter((words) => words !== undefined && words !== "")
         .join(" ");
 
