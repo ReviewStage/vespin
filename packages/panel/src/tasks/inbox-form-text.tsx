@@ -5,6 +5,7 @@ import type { FieldControl } from "@repo/ui";
 import { useEffect } from "react";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { PANEL_SPAN } from "../panel-spans.js";
+import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
 import { useHandedWords } from "./box-words.js";
 import { MessageField, useMessageBox } from "./message-box.js";
 import type { SkillSource } from "./skill-picker.js";
@@ -36,6 +37,9 @@ export function InboxFormText({
   const statuses = useIntegrationStatuses();
   const { agent } = doors;
   const { labelId } = control;
+  const collections = useTaskListCollections();
+
+  const workspaceId = useTaskListRowAs(collections.agents, doors.self, (row) => row?.workspaceId);
 
   const box = useMessageBox({
     draft: useHandedWords(value),
@@ -52,6 +56,7 @@ export function InboxFormText({
     keywords: doors.keywords,
     servers: {
       statuses,
+      workspaceId,
       place: {
         disabled: agent?.disabledServers ?? [],
         handed: agent?.status === AGENT_STATUS.RUNNING ? SERVER_HANDED.STEERS : SERVER_HANDED.OPENS,
