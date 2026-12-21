@@ -70,7 +70,7 @@ const insertLogin = SqlSchema.void({
 });
 
 const deleteOthers = SqlSchema.findAll({
-  Request: OwnerSchema,
+  Request: Schema.Struct({ ...OwnerSchema.fields, workspaceId: Schema.String }),
   Result: Schema.Struct({ sandboxName: Schema.String }),
   execute: (owner) =>
     Database.use((db) =>
@@ -79,6 +79,7 @@ const deleteOthers = SqlSchema.findAll({
         .where(
           and(
             eq(accountGeminiPlanLogin.userId, owner.userId),
+            eq(accountGeminiPlanLogin.organizationId, owner.workspaceId),
             ne(accountGeminiPlanLogin.loginId, owner.loginId),
           ),
         )
@@ -147,27 +148,37 @@ const settleLogin = SqlSchema.findAll({
 });
 
 const deleteAll = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String }),
+  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
   Result: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ userId }) =>
-    Database.use((db) =>
-      db
-        .delete(accountGeminiPlanLogin)
-        .where(eq(accountGeminiPlanLogin.userId, userId))
-        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
-    ),
-});
-
-const deleteLandingOn = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, subscriptionId: Schema.String }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ userId, subscriptionId }) =>
+  execute: ({ userId, workspaceId }) =>
     Database.use((db) =>
       db
         .delete(accountGeminiPlanLogin)
         .where(
           and(
             eq(accountGeminiPlanLogin.userId, userId),
+            eq(accountGeminiPlanLogin.organizationId, workspaceId),
+          ),
+        )
+        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+    ),
+});
+
+const deleteLandingOn = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.String,
+    subscriptionId: Schema.String,
+  }),
+  Result: Schema.Struct({ sandboxName: Schema.String }),
+  execute: ({ userId, workspaceId, subscriptionId }) =>
+    Database.use((db) =>
+      db
+        .delete(accountGeminiPlanLogin)
+        .where(
+          and(
+            eq(accountGeminiPlanLogin.userId, userId),
+            eq(accountGeminiPlanLogin.organizationId, workspaceId),
             or(
               eq(accountGeminiPlanLogin.replaces, subscriptionId),
               and(eq(accountGeminiPlanLogin.adds, false), isNull(accountGeminiPlanLogin.replaces)),
@@ -216,7 +227,7 @@ export function beginGeminiPlanLogin(
           expiresAt,
           now,
         });
-        const dropped = yield* deleteOthers(owner);
+        const dropped = yield* deleteOthers({ ...owner, workspaceId });
 
         return dropped.map((row) => row.sandboxName);
       }),
@@ -267,12 +278,13 @@ export function dropGeminiPlanLogin(
 
 export function dropGeminiPlanLogins(
   userId: string,
+  workspaceId: string,
   subscriptionId?: string,
 ): TaskStoreEffect<readonly string[]> {
   const deleted =
     subscriptionId === undefined
-      ? deleteAll({ userId })
-      : deleteLandingOn({ userId, subscriptionId });
+      ? deleteAll({ userId, workspaceId })
+      : deleteLandingOn({ userId, workspaceId, subscriptionId });
 
   return Effect.map(deleted, (rows) => rows.map((row) => row.sandboxName));
 }

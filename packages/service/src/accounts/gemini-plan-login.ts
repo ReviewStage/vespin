@@ -491,8 +491,9 @@ export const cancelGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function*
 
 export const geminiPlanLoginsDropped = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  workspaceId: string,
   subscriptionId?: string,
 ) {
-  const dropped = yield* dropGeminiPlanLogins(userId, subscriptionId);
+  const dropped = yield* dropGeminiPlanLogins(userId, workspaceId, subscriptionId);
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
 }, onAccountSandbox);

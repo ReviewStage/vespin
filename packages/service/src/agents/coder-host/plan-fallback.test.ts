@@ -899,7 +899,7 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
 
         yield* used(shared, 20, 75, inHours(2));
         yield* used(own, 55, 10, inHours(1), inHours(72));
-        yield* setSubscriptionStopAt(userId, shared, 70);
+        yield* setSubscriptionStopAt(userId, workspaceId, shared, 70);
 
         const next = nextTurnPayerOf(userId, workspaceId, spec.keyProvider).pipe(
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
@@ -907,7 +907,7 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
         );
 
         const passedOver = yield* next;
-        yield* setSubscriptionStopAt(userId, own, 50);
+        yield* setSubscriptionStopAt(userId, workspaceId, own, 50);
         const everyCapped = yield* next;
 
         const standing = yield* Effect.result(
@@ -955,7 +955,7 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
             })
             .where(eq(accountProviderKey.id, plan.id)),
         );
-        yield* setSubscriptionStopAt(run.userId, plan.id, 70);
+        yield* setSubscriptionStopAt(run.userId, run.workspaceId, plan.id, 70);
 
         const sent = yield* writtenLine(run.agent, "Fix the invitations.");
         const opened = yield* run.sessions.open(sent);
