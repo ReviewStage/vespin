@@ -392,7 +392,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
           ),
         );
         yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
-        yield* settleProviderKeyAsks(userId, provider);
+        yield* settleProviderKeyAsks(userId, workspaceId, provider);
 
         return yield* keysAnswer(reader);
       }
@@ -444,7 +444,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       }
 
       yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
-      yield* settleProviderKeyAsks(userId, provider);
+      yield* settleProviderKeyAsks(userId, workspaceId, provider);
 
       if (baseUrl === null && provider === PROVIDER_KEY_PROVIDER.ANTHROPIC) {
         yield* afterResponse(

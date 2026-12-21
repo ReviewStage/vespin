@@ -45,7 +45,7 @@ import {
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
 } from "@repo/features/task-wire";
-import { and, desc, eq, gte, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import {
@@ -1709,6 +1709,12 @@ const followingAgentsAndInbox = Effect.fnUntraced(function* (
   taskId: string,
   organizationId: string,
 ) {
+  yield* Database.use((db) =>
+    db
+      .update(agentTable)
+      .set({ subscriptionId: null })
+      .where(and(eq(agentTable.taskId, taskId), ne(agentTable.organizationId, organizationId))),
+  );
   yield* Database.use((db) =>
     db.update(agentTable).set({ organizationId }).where(eq(agentTable.taskId, taskId)),
   );
