@@ -73,6 +73,7 @@ import {
   AGENT_RUNTIME,
   AGENT_STATUS,
   agentMessageReplyLine,
+  agentMessageWords,
   FROM_MESSAGE_HOW,
   MANAGER_ROLE,
   type ManagerRole,
@@ -2737,6 +2738,7 @@ test("message_agent hands another agent of the workspace the words under the sen
   const sent = await directMessage(host, agents.caller, agents.teammates, agentSessions.services);
 
   assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+  expect(sent).not.toHaveProperty("note");
   const words = sentWords(agentSessions.sent.at(-1)?.body);
   assert.match(
     words,
@@ -2783,6 +2785,57 @@ test("message_agent hands another agent of the workspace the words under the sen
   }
 
   assert.equal(agentSessions.sent.length, sentBefore);
+});
+
+test("message_agent from a Chief of Staff closes on how to answer it only for its own member's agent, and tells it a teammate's Manager cannot answer", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const served = agents.caller.userId;
+  const teammate = agents.teammates.userId;
+  const chief = await managerOn(served, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
+  const manager = await managerOn(teammate, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const asChief = await peerCaller(hostOf(), chief, agentSessions.services);
+  const asManager = await peerCaller(hostOf(), manager, agentSessions.services);
+
+  const idOf = async (agent: CallingAgent) =>
+    Option.getOrThrow(
+      await database.run(readAgentOfConversation(agent.userId, agent.conversationId)),
+    ).id;
+
+  const chiefId = await idOf(chief);
+  const managerId = await idOf(manager);
+
+  const oneWay = await asChief(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: managerId, text: NOTE },
+    "one-way",
+  );
+
+  expect(oneWay).toMatchObject({
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    note: expect.stringContaining("cannot answer you with message_agent"),
+  });
+
+  const oneWayWords = sentWords(agentSessions.sent.at(-1)?.body);
+  expect(oneWayWords.endsWith(` to you:\n\n${NOTE}`), oneWayWords).toBe(true);
+  expect(agentMessageWords(oneWayWords)).toBe(NOTE);
+
+  expect(
+    await asManager(AGENT_TOOL.MESSAGE_AGENT, { agentId: chiefId, text: NOTE }, "answer"),
+  ).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason: MESSAGE_AGENT_REFUSAL.NO_AGENT });
+
+  const twoWay = await asChief(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: agents.caller.id, text: NOTE },
+    "two-way",
+  );
+
+  expect(twoWay.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(twoWay).not.toHaveProperty("note");
+  const twoWayWords = sentWords(agentSessions.sent.at(-1)?.body);
+  expect(twoWayWords.endsWith(`${NOTE}\n\n${agentMessageReplyLine(chiefId)}`), twoWayWords).toBe(
+    true,
+  );
 });
 
 test("react_to_agent puts the receiver's reaction on the message message_agent answered for, in the sender's transcript, waking no one", async () => {
