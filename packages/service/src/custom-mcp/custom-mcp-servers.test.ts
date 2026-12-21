@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -76,51 +76,53 @@ const ISSUER = "https://93.184.215.15";
 
 const GRANTED = "granted-access-token";
 
-const oauthFetch: typeof globalThis.fetch = async (input, init = {}) => {
-  const url = new URL(input instanceof Request ? input.url : input);
+const oauthFetchWith =
+  (authorizationEndpoint: string): typeof globalThis.fetch =>
+  async (input, init = {}) => {
+    const url = new URL(input instanceof Request ? input.url : input);
 
-  if (url.href === `https://93.184.215.14/.well-known/oauth-protected-resource/mcp`) {
-    return Response.json({ resource: SERVER_URL, authorization_servers: [ISSUER] });
-  }
+    if (url.href === `https://93.184.215.14/.well-known/oauth-protected-resource/mcp`) {
+      return Response.json({ resource: SERVER_URL, authorization_servers: [ISSUER] });
+    }
 
-  if (url.href === `${ISSUER}/.well-known/oauth-authorization-server`) {
-    return Response.json({
-      issuer: ISSUER,
-      authorization_endpoint: `${ISSUER}/authorize`,
-      token_endpoint: `${ISSUER}/token`,
-      registration_endpoint: `${ISSUER}/register`,
-      response_types_supported: ["code"],
-      code_challenge_methods_supported: ["S256"],
-    });
-  }
+    if (url.href === `${ISSUER}/.well-known/oauth-authorization-server`) {
+      return Response.json({
+        issuer: ISSUER,
+        authorization_endpoint: authorizationEndpoint,
+        token_endpoint: `${ISSUER}/token`,
+        registration_endpoint: `${ISSUER}/register`,
+        response_types_supported: ["code"],
+        code_challenge_methods_supported: ["S256"],
+      });
+    }
 
-  if (url.href === `${ISSUER}/register`) {
-    return Response.json({ client_id: "registered-client", redirect_uris: [] }, { status: 201 });
-  }
+    if (url.href === `${ISSUER}/register`) {
+      return Response.json({ client_id: "registered-client", redirect_uris: [] }, { status: 201 });
+    }
 
-  if (url.href === `${ISSUER}/token`) {
-    const form = new URLSearchParams(String(init.body));
+    if (url.href === `${ISSUER}/token`) {
+      const form = new URLSearchParams(String(init.body));
 
-    return form.get("code") === "fixture-code"
-      ? Response.json({ access_token: GRANTED, token_type: "Bearer", refresh_token: "refresh" })
-      : Response.json({ error: "invalid_grant" }, { status: 400 });
-  }
+      return form.get("code") === "fixture-code"
+        ? Response.json({ access_token: GRANTED, token_type: "Bearer", refresh_token: "refresh" })
+        : Response.json({ error: "invalid_grant" }, { status: 400 });
+    }
 
-  if (
-    url.href === SERVER_URL &&
-    new Headers(init.headers).get("authorization") === `Bearer ${GRANTED}`
-  ) {
-    return mcpAnswer(url.href, init);
-  }
+    if (
+      url.href === SERVER_URL &&
+      new Headers(init.headers).get("authorization") === `Bearer ${GRANTED}`
+    ) {
+      return mcpAnswer(url.href, init);
+    }
 
-  if (url.href === SERVER_URL) return new Response("unauthorized", { status: 401 });
+    if (url.href === SERVER_URL) return new Response("unauthorized", { status: 401 });
 
-  return new Response("not found", { status: 404 });
-};
+    return new Response("not found", { status: 404 });
+  };
 
 const oauthServer = Layer.mergeAll(
   FetchHttpClient.layer,
-  Layer.succeed(FetchHttpClient.Fetch, oauthFetch),
+  Layer.succeed(FetchHttpClient.Fetch, oauthFetchWith(`${ISSUER}/authorize`)),
 );
 
 const keyedServerListing = (tools: readonly object[]) =>
@@ -387,5 +389,27 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         { name: "tracker", status: CUSTOM_MCP_STATUS.DRAFT },
       ]);
     }).pipe(Effect.provide(keyedServer)),
+  );
+
+  it.effect("refuses an OAuth authorization endpoint that is not https", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+
+      const added = yield* addCustomMcpServer(
+        ring,
+        member,
+        { name: "tracker", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.OAUTH },
+        SERVICE,
+      );
+
+      expect(added).toEqual({ added: false, reason: CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          FetchHttpClient.layer,
+          Layer.succeed(FetchHttpClient.Fetch, oauthFetchWith("http://93.184.215.15/authorize")),
+        ),
+      ),
+    ),
   );
 });
