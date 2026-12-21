@@ -8,6 +8,7 @@ import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
+import { agentMilestone } from "../schemas/agent-milestone.js";
 import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentQueue } from "../schemas/agent-queue.js";
@@ -182,6 +183,22 @@ export const agentSync = defineSyncTable(agentTable, {
     agentTable.instructions,
     agentTable.managerTemplate,
     agentTable.sandboxProvider,
+  ],
+  log: LOG.EVERY,
+});
+
+export const agentMilestoneSync = defineSyncTable(agentMilestone, {
+  topics: [
+    { kind: TOPIC.AGENT, column: agentMilestone.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: agentMilestone.agentId,
+      topics: [
+        { kind: TOPIC.TASK, column: agentTable.taskId },
+        { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
+      ],
+    },
   ],
   log: LOG.EVERY,
 });
@@ -938,6 +955,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   taskBlockSync,
   taskFollowerSync,
   agentSync,
+  agentMilestoneSync,
   agentPullRequestSync,
   agentApprovalSync,
   originLinkSync,

@@ -1,4 +1,5 @@
 import {
+  arrayReadingKnown,
   itemKind,
   literalsReadingUnknown,
   optionalReadingUnknown,
@@ -28,6 +29,7 @@ import {
   type AgentTurn,
   agentArchiverSchema,
   agentFailureSchema,
+  agentMilestoneSchema,
   agentOwnerOf,
   agentPullRequestSchema,
   agentSourceSchema,
@@ -165,6 +167,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   disabledServers: EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
   published: EffectSchema.NullOr(agentPullRequestSchema),
   pullRequests: EffectSchema.optionalKey(EffectSchema.Array(agentPullRequestSchema)),
+  milestones: EffectSchema.optionalKey(arrayReadingKnown(agentMilestoneSchema)),
   startedFrom: EffectSchema.NullOr(agentSummarySchema.fields.from.schema),
   source: optionalReadingUnknown(EffectSchema.NullOr(agentSourceSchema)),
   fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
@@ -782,6 +785,9 @@ export function listedAgentOf(
     ...(row.messagedAt === undefined || row.messagedAt === null
       ? undefined
       : { messagedAt: row.messagedAt }),
+    ...(row.milestones === undefined || row.milestones.length === 0
+      ? undefined
+      : { milestones: row.milestones }),
   };
 }
 

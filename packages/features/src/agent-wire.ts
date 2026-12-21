@@ -1242,12 +1242,51 @@ export const agentPullRequestAnswerSchema = EffectSchema.Struct({
 
 export type AgentPullRequestAnswer = typeof agentPullRequestAnswerSchema.Type;
 
+export const AGENT_MILESTONE = {
+  STARTED: "started",
+  FAILED: "failed",
+  CONTINUED: "continued",
+  PULL_REQUEST_OPENED: "pull-request-opened",
+  CHECKS_FAILED: "checks-failed",
+  CHECKS_RERUN: "checks-rerun",
+  CHECKS_PASSED: "checks-passed",
+  REVIEWED: "reviewed",
+  QUEUED: "queued",
+  DEQUEUED: "dequeued",
+  MERGED: "merged",
+  CLOSED: "closed",
+} as const;
+
+export type AgentMilestoneKind = (typeof AGENT_MILESTONE)[keyof typeof AGENT_MILESTONE];
+
+export const REVIEW_STATE = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes-requested",
+  DISMISSED: "dismissed",
+  COMMENTED: "commented",
+  REQUESTED: "requested",
+} as const;
+
+export type ReviewState = (typeof REVIEW_STATE)[keyof typeof REVIEW_STATE];
+
+export const agentMilestoneSchema = EffectSchema.Struct({
+  kind: itemKind(EffectSchema.Literals(Object.values(AGENT_MILESTONE))),
+  at: countedNumber,
+  number: EffectSchema.optionalKey(countedNumber),
+  failedChecks: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  by: EffectSchema.optionalKey(EffectSchema.String),
+  review: optionalReadingUnknown(EffectSchema.Literals(Object.values(REVIEW_STATE))),
+});
+
+export type AgentMilestone = typeof agentMilestoneSchema.Type;
+
 export const listedAgentSchema = EffectSchema.Struct({
   ...agentSummarySchema.fields,
   workspaceId: agentPageSchema.fields.workspaceId,
   repository: agentPageSchema.fields.repository,
   settledAt: EffectSchema.optionalKey(countedNumber),
   messagedAt: EffectSchema.optionalKey(countedNumber),
+  milestones: EffectSchema.optionalKey(arrayReadingKnown(agentMilestoneSchema)),
 });
 
 export type ListedAgent = typeof listedAgentSchema.Type;
@@ -1311,14 +1350,6 @@ const changedFileSchema = EffectSchema.Struct({
 
 export type AgentChangedFile = typeof changedFileSchema.Type;
 
-export const REVIEW_STATE = {
-  APPROVED: "approved",
-  CHANGES_REQUESTED: "changes-requested",
-  DISMISSED: "dismissed",
-  COMMENTED: "commented",
-  REQUESTED: "requested",
-} as const;
-
 const githubPersonSchema = EffectSchema.Struct({
   login: EffectSchema.String,
   avatarUrl: EffectSchema.optionalKey(EffectSchema.String),
@@ -1327,8 +1358,6 @@ const githubPersonSchema = EffectSchema.Struct({
 });
 
 export type GitHubPerson = typeof githubPersonSchema.Type;
-
-export type ReviewState = (typeof REVIEW_STATE)[keyof typeof REVIEW_STATE];
 
 const reviewStateSchema = literalsReadingUnknown(
   Object.values(REVIEW_STATE),

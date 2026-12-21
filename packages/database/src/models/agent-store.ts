@@ -20,6 +20,7 @@ import {
   agentPayerSchema,
   agentPullRequestSchema,
   agentSourceSchema,
+  CHECK_SUMMARY,
   CONTEXT_WINDOW,
   type ContextWindow,
   contextWindowSchema,
@@ -2226,6 +2227,7 @@ const AnyOnHeadSchema = Schema.Struct({
   branches: Schema.Array(Schema.String),
   sha: Schema.String,
   unarchivedOnly: Schema.Boolean,
+  failingOnly: Schema.Boolean,
 });
 
 const findAnyAgentOnBranches = SqlSchema.findOneOption({
@@ -2279,7 +2281,7 @@ const findAnyAgentOnBranches = SqlSchema.findOneOption({
 const findAnyAgentOnHead = SqlSchema.findOneOption({
   Request: AnyOnHeadSchema,
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ repository, branches, sha, unarchivedOnly }) =>
+  execute: ({ repository, branches, sha, unarchivedOnly, failingOnly }) =>
     Database.use((db) =>
       db
         .select({ id: agentTable.id })
@@ -2291,6 +2293,9 @@ const findAnyAgentOnHead = SqlSchema.findOneOption({
             inArray(agentPullRequest.headBranch, [...branches]),
             sql`${agentPullRequest.pullRequest} ->> 'headSha' = ${sha}`,
             unarchivedWhere(unarchivedOnly),
+            failingOnly
+              ? sql`${agentPullRequest.pullRequest} ->> 'checks' = ${CHECK_SUMMARY.FAILING}`
+              : undefined,
           ),
         )
         .limit(1),
@@ -3233,7 +3238,7 @@ export function hasAgentOnHead(
   repository: string,
   branches: readonly string[],
   sha: string,
-  options: { readonly unarchivedOnly?: boolean } = {},
+  options: { readonly unarchivedOnly?: boolean; readonly failingOnly?: boolean } = {},
 ): AgentStoreEffect<boolean> {
   if (branches.length === 0) return Effect.succeed(false);
 
@@ -3243,6 +3248,7 @@ export function hasAgentOnHead(
       branches,
       sha,
       unarchivedOnly: options.unarchivedOnly ?? false,
+      failingOnly: options.failingOnly ?? false,
     }),
     Option.isSome,
   );

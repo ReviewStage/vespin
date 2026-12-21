@@ -314,7 +314,7 @@ const ReviewsSchema = Schema.Array(
   }),
 );
 
-const GITHUB_REVIEW_STATE = new Map<string, ReviewState>([
+export const GITHUB_REVIEW_STATE = new Map<string, ReviewState>([
   ["APPROVED", REVIEW_STATE.APPROVED],
   ["CHANGES_REQUESTED", REVIEW_STATE.CHANGES_REQUESTED],
   ["DISMISSED", REVIEW_STATE.DISMISSED],
@@ -484,7 +484,7 @@ export function headCheckFailed(check: HeadCheck): boolean {
   return check.conclusion !== null && isFailingConclusion(check.conclusion);
 }
 
-function summaryOf(checks: HeadChecks): CheckSummary {
+export function checkSummaryOfHead(checks: HeadChecks): CheckSummary {
   if (checks.failing) return CHECK_SUMMARY.FAILING;
 
   if (checks.pending) return CHECK_SUMMARY.PENDING;
@@ -714,7 +714,7 @@ export function checkSummaryOf(
   fullName: string,
   sha: string,
 ): Read<CheckSummary> {
-  return Effect.map(headChecksOf(bearer, fullName, sha), summaryOf);
+  return Effect.map(headChecksOf(bearer, fullName, sha), checkSummaryOfHead);
 }
 
 function changedFileOf(file: (typeof PullRequestFilesSchema.Type)[number]): AgentChangedFile {
