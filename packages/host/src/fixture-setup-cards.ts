@@ -39,6 +39,7 @@ import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import type { AppManagerChat, AppTranscript } from "./app-state.js";
+import { FIXTURE_IDS } from "./fixture-stage.js";
 
 const MINUTE = 60_000;
 
@@ -287,6 +288,27 @@ const SETUP_CASES: readonly SetupCase[] = [
       },
     },
     reply: INBOX_REPLY.DONE,
+  },
+  {
+    chatId: "c0a1e217",
+    n: 17,
+    said: "A Release manager could own the changelog, tags, and TestFlight.",
+    ask: {
+      ...RELEASE_ASK,
+      title: "New Manager: Release manager",
+      change: { from: "", to: "Release manager" },
+      subject: FIXTURE_IDS.MANAGER,
+      proposal: {
+        kind: SETUP_PROPOSAL_KIND.MANAGER,
+        request: {
+          name: "Release manager",
+          runsOn: { machine: AGENT_MACHINE.VERCEL },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: AGENT_DEFAULT_CHOICE.effort,
+        },
+      },
+    },
+    reply: INBOX_REPLY.APPROVED,
   },
 ];
 

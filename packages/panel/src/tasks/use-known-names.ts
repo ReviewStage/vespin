@@ -437,7 +437,7 @@ export function useTaskStatus(taskId: string | undefined): TaskStatus | undefine
   return useTaskListRow(useTaskListCollections().tasks, taskId)?.status;
 }
 
-export function useAgentFace(agentId: string): ManagerFace | undefined {
+export function useAgentFace(agentId: string | undefined): ManagerFace | undefined {
   return useTaskListRow(useTaskListCollections().agents, agentId)?.face;
 }
 
