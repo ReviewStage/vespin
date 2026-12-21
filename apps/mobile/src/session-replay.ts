@@ -7,13 +7,14 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
 import Constants from "expo-constants";
+import { useSegments } from "expo-router";
 import PostHog, { type PostHogSessionReplayConfig } from "posthog-react-native";
 import { useEffect } from "react";
 import { reportReplayFailure } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { launchFixtureProfile, launchStubsAuthServer } from "./host/launch-arguments.js";
-import { recordsReplay, replayFollower } from "./replay-account.js";
+import { recordsReplay, replayFollower, screenNameOf } from "./replay-account.js";
 
 const SESSION_REPLAY_SAMPLE_RATE = {
   TESTFLIGHT: 1,
@@ -78,12 +79,17 @@ function recordedAccount(state: AppStateSnapshot): string | undefined {
   return bootstrap.permitted ? bootstrap.accountId : undefined;
 }
 
-const followReplay = replay === undefined ? undefined : replayFollower(replay, reportReplayFailure);
+const follower = replay === undefined ? undefined : replayFollower(replay, reportReplayFailure);
 
 export function useSessionReplay(): void {
   const { data: accountId, isSuccess } = useQuery({ ...appStateQuery, select: recordedAccount });
+  const screen = screenNameOf(useSegments());
 
   useEffect(() => {
-    if (followReplay !== undefined && isSuccess) void followReplay(accountId);
+    if (follower !== undefined && isSuccess) void follower.follow(accountId);
   }, [accountId, isSuccess]);
+
+  useEffect(() => {
+    if (follower !== undefined) void follower.showScreen(screen);
+  }, [screen]);
 }
