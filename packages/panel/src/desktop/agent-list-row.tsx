@@ -66,6 +66,7 @@ import {
   type ManagerOfAgent,
 } from "../tasks/manager-agent-dialog.js";
 import { useChatMarkedUnread } from "../tasks/manager-chat-looks.js";
+import { PrivateName } from "../tasks/private-name.js";
 import { PullRequestCard, peopleOf } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
 import { RunsOnPlace } from "../tasks/runs-on.js";
@@ -381,9 +382,11 @@ export function AgentListRow({
           leadingControl={editing && face !== undefined}
           title={
             editor ?? (
-              <OneLine words={name}>
-                <ReplayMask>{name}</ReplayMask>
-              </OneLine>
+              <PrivateName isPrivate={agent.isPrivate}>
+                <OneLine words={name}>
+                  <ReplayMask>{name}</ReplayMask>
+                </OneLine>
+              </PrivateName>
             )
           }
           description={note === undefined ? undefined : <span>{note}</span>}

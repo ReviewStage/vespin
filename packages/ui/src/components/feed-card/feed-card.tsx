@@ -219,6 +219,7 @@ function FeedCardPlace({
 
 export function FeedCard({
   place,
+  placeMark,
   title,
   titleWords,
   glyph,
@@ -236,6 +237,7 @@ export function FeedCard({
   children,
 }: {
   place: string;
+  placeMark?: ReactNode;
   title?: ReactNode;
   titleWords?: string | undefined;
   glyph?: ReactNode;
@@ -276,7 +278,7 @@ export function FeedCard({
               className={
                 title === undefined
                   ? "contents"
-                  : "ui-feed-card-place-ref flex min-w-0 max-w-1/2 flex-none items-center"
+                  : "ui-feed-card-place-ref flex min-w-0 max-w-1/2 flex-none items-center gap-icon-gap-compact"
               }
             >
               <InlineRef
@@ -286,6 +288,7 @@ export function FeedCard({
                 onPress={onOpenPlace}
                 hint={false}
               />
+              {placeMark}
             </span>
             {title === undefined ? null : <FeedCardTitle title={title} words={titleWords} />}
             {mark === undefined || mark === null ? null : (

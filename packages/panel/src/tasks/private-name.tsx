@@ -1,0 +1,28 @@
+import { PrivateMark } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import type { ReactNode } from "react";
+
+export function PrivateLock(): React.JSX.Element {
+  return (
+    <ReplayPrivate>
+      <PrivateMark />
+    </ReplayPrivate>
+  );
+}
+
+export function PrivateName({
+  isPrivate,
+  children,
+}: {
+  isPrivate: boolean | undefined;
+  children: ReactNode;
+}): ReactNode {
+  if (isPrivate !== true) return children;
+
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-ui-4">
+      {children}
+      <PrivateLock />
+    </span>
+  );
+}

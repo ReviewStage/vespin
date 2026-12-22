@@ -19,7 +19,7 @@ test("manager chat submits a message and navigates between managers", async ({ p
   await composer.press("Enter");
   await expect(composer).toHaveText("");
 
-  await page.getByRole("button", { name: "Docs manager", exact: true }).click();
+  await page.getByRole("button", { name: "Docs manager Private", exact: true }).click();
   await expect(main.getByRole("heading", { name: "Docs manager" }).first()).toBeVisible();
 
   await page.getByRole("button", { name: "Chief of Staff", exact: true }).click();

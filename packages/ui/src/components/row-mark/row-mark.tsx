@@ -7,6 +7,7 @@ export const ROW_MARK = {
   DRAFT: "draft",
   BLOCKED: "blocked",
   DEVELOPER: "developer",
+  PRIVATE: "private",
 } as const;
 
 export type RowMarkKind = (typeof ROW_MARK)[keyof typeof ROW_MARK];
@@ -16,6 +17,7 @@ const KIND_CLASS = {
   [ROW_MARK.DRAFT]: "draft-mark text-muted-foreground",
   [ROW_MARK.BLOCKED]: "blocked-mark text-muted-foreground",
   [ROW_MARK.DEVELOPER]: "developer-mark text-muted-foreground",
+  [ROW_MARK.PRIVATE]: "private-mark text-muted-foreground",
 } as const satisfies Record<RowMarkKind, string>;
 
 export const BLOCKED_WORDS = "Blocked";
@@ -23,6 +25,8 @@ export const BLOCKED_WORDS = "Blocked";
 export const DRAFT_WORD = "Draft";
 
 export const DEVELOPER_WORD = "Developer";
+
+export const PRIVATE_WORD = "Private";
 
 const NOT_DELIVERED_WORDS = "Not delivered";
 
@@ -104,6 +108,17 @@ export function DeveloperMark(anchor: MarkAnchor): React.JSX.Element {
       kind={ROW_MARK.DEVELOPER}
       label={DEVELOPER_WORD}
       glyph={<HammerIcon aria-hidden="true" />}
+    />
+  );
+}
+
+export function PrivateMark(anchor: MarkAnchor): React.JSX.Element {
+  return (
+    <RowMark
+      {...anchor}
+      kind={ROW_MARK.PRIVATE}
+      label={PRIVATE_WORD}
+      glyph={<GLYPH.PRIVATE_CHANNEL aria-hidden="true" />}
     />
   );
 }

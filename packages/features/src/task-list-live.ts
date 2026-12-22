@@ -179,6 +179,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  isPrivate: EffectSchema.optionalKey(EffectSchema.Boolean),
   createdAt: countedNumber,
   turnId: EffectSchema.NullOr(EffectSchema.String),
   turnStatus: EffectSchema.NullOr(EffectSchema.String),
@@ -731,6 +732,7 @@ function agentSummaryOf(
       ? { saidAt: row.saidAt }
       : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && managerRole !== undefined ? { managerRole } : undefined),
+    ...(row.isPrivate === true ? { isPrivate: true } : undefined),
     ...(row.machine === AGENT_MACHINE.DEVICE
       ? { machine: AGENT_MACHINE.DEVICE }
       : { sandboxVcpus: row.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),

@@ -197,10 +197,7 @@ export function agentTaskId(agent: Pick<Agent, "id" | "taskId">): string {
 }
 
 export interface AgentLine
-  extends Omit<
-    Agent,
-    "automationOrigin" | "descriptionSnapshot" | "prompt" | "isPrivate" | "privateManagerId"
-  > {
+  extends Omit<Agent, "automationOrigin" | "descriptionSnapshot" | "prompt" | "privateManagerId"> {
   readonly automationName: string | null;
   readonly brief: AgentBrief;
 }
@@ -378,6 +375,7 @@ const AGENT_LINE_COLUMNS = {
   kind: agentTable.kind,
   face: agentTable.face,
   managerRole: agentTable.managerRole,
+  isPrivate: AGENT_IS_PRIVATE,
   createdAt: agentTable.createdAt,
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
@@ -398,7 +396,6 @@ export function agentLineOf(agent: Agent): AgentLine {
     prompt: _prompt,
     managerTemplate: _managerTemplate,
     instructions: _instructions,
-    isPrivate: _isPrivate,
     privateManagerId: _privateManagerId,
     ...line
   } = agent;
@@ -524,7 +521,6 @@ const {
   prompt: _prompt,
   managerTemplate: _managerTemplate,
   instructions: _instructions,
-  isPrivate: _isPrivate,
   privateManagerId: _privateManagerId,
   ...LINE_ROW_FIELDS
 } = AgentRowSchema.fields;

@@ -650,6 +650,7 @@ export interface InboxHolderAgent {
   readonly repository: string | null;
   readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
+  readonly isPrivate?: boolean | undefined;
 }
 
 export interface InboxAgentHolder {
