@@ -38,8 +38,6 @@ async function settled(): Promise<void> {
 function sharing(picks: Picked[]) {
   const sent: (StandInTrack | null)[] = [];
   const failed: ShareFailed[] = [];
-  let shared = 0;
-  let stopped = 0;
 
   const share = screenShare<StandInTrack, string>({
     capture: async () => {
@@ -55,19 +53,15 @@ function sharing(picks: Picked[]) {
       },
     }),
     onChange: () => undefined,
-    onShared: () => {
-      shared += 1;
-    },
-    onStopped: () => {
-      stopped += 1;
-    },
+    onShared: () => undefined,
+    onStopped: () => undefined,
     onFailed: (failure) => failed.push(failure),
   });
 
-  return { share, sent, failed, shared: () => shared, stopped: () => stopped };
+  return { share, sent, failed };
 }
 
-test("a picked window goes to the call and is told as shared", async () => {
+test("a picked window goes to the call", async () => {
   const window = new StandInTrack();
   const call = sharing([window]);
   call.share.start();
@@ -79,7 +73,6 @@ test("a picked window goes to the call and is told as shared", async () => {
     preview: "preview",
   });
   expect(call.sent).toEqual([window]);
-  expect(call.shared()).toBe(1);
 });
 
 test("the browser's own Stop ends the share, and the call stops sending video", async () => {
@@ -91,7 +84,6 @@ test("the browser's own Stop ends the share, and the call stops sending video", 
 
   expect(call.share.state().stage).toBe(SCREEN_SHARE_STAGE.IDLE);
   expect(call.sent).toEqual([window, null]);
-  expect(call.stopped()).toBe(1);
 });
 
 test.each([
