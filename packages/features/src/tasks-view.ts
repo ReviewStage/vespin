@@ -52,10 +52,7 @@ import {
   workspaceSentryDisconnectRequestSchema,
 } from "./sentry-install-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
-import {
-  workspaceSlackBotAnswerSchema,
-  workspaceSlackBotNotificationsRequestSchema,
-} from "./slack-bot-wire.js";
+import { workspaceSlackBotAnswerSchema } from "./slack-bot-wire.js";
 import { TASK_SEARCH_QUERY_MAX_CHARS } from "./task-list-live.js";
 import { taskSectionsAnswerSchema, taskSectionWriteSchema } from "./task-section-wire.js";
 import {
@@ -873,12 +870,6 @@ const tasksWorkspaceSlackBotAnswerSchema = EffectSchema.Union([
 ]);
 
 export type TasksWorkspaceSlackBotAnswer = typeof tasksWorkspaceSlackBotAnswerSchema.Type;
-
-export const tasksWorkspaceSlackBotNotificationsParamsSchema =
-  workspaceSlackBotNotificationsRequestSchema;
-
-export type TasksWorkspaceSlackBotNotificationsParams =
-  typeof tasksWorkspaceSlackBotNotificationsParamsSchema.Type;
 
 export const tasksWorkspaceMemberRemoveParamsSchema = workspaceMemberRemovalSchema;
 

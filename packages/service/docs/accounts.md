@@ -40,12 +40,12 @@ commits, `agentPermissionMode`, the mode a new Claude Code agent starts on
 finished setup after sign-in (null reads as not yet), `setupPlace`, where
 it stands in setup as its JSON (null until setup starts), `soundWhen`, when a
 sound plays as an agent finishes (`off`, `background`, or `always`, null
-reads as off), `completionSound`, which sound (null reads as `chime`),
+reads as background), `completionSound`, which sound (null reads as `chime`),
 `askSound`, which sound plays as something new needs the account (null
 reads as `knock`),
 `voice`, which voice a call speaks with (null reads as `marin`),
 `turnNotifications`, whether a notification is posted then (null reads as
-off), and `onboardingSurvey`, what the account answered in setup's survey as
+on), and `onboardingSurvey`, what the account answered in setup's survey as
 its JSON (null until it answers), are synced settings kept as parts of their
 own (`link_open`, `pull_request_open`, `agent_enter`, `commit_author`, `agent_permission_mode`, `setup_finished`,
 `setup_place`, `sound_when`, `completion_sound`, `ask_sound`, `voice`, `turn_notifications`,

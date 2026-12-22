@@ -456,7 +456,7 @@ export const APP_SETTING_SCHEMA = {
     optionLabel: (choice) => SOUND_WHEN_LABEL[choice],
     switch: { on: SOUND_WHEN.BACKGROUND, off: SOUND_WHEN.OFF },
     guard: (value: UnparsedWireValue) => optional(value, isSoundWhen),
-    default: SOUND_WHEN.OFF,
+    default: SOUND_WHEN.BACKGROUND,
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 500,
@@ -467,7 +467,7 @@ export const APP_SETTING_SCHEMA = {
   completionSound: choiceSetting({
     field: "completionSound",
     id: APP_SETTING_ID.COMPLETION_SOUND,
-    label: "When an agent finishes",
+    label: "Replies and updates",
     values: FINISH_SOUNDS,
     token: (sound) => sound,
     optionLabel: (sound) => COMPLETION_SOUND_LABEL[sound],
@@ -479,7 +479,7 @@ export const APP_SETTING_SCHEMA = {
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: (view) =>
-      view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.OFF) !== SOUND_WHEN.OFF,
+      view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.BACKGROUND) !== SOUND_WHEN.OFF,
   }),
   askSound: choiceSetting({
     field: "askSound",
@@ -497,13 +497,13 @@ export const APP_SETTING_SCHEMA = {
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: (view) =>
-      view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.OFF) !== SOUND_WHEN.OFF,
+      view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.BACKGROUND) !== SOUND_WHEN.OFF,
   }),
   turnNotifications: accountToggleSetting({
     field: "turnNotifications",
     id: APP_SETTING_ID.TURN_NOTIFICATIONS,
     label: "Desktop notifications",
-    default: false,
+    default: true,
     page: SETTINGS_PAGE.PREFERENCES,
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 520,

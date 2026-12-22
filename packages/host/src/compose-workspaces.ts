@@ -98,7 +98,6 @@ import {
   Stream,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
-import { slackNotificationsWritten } from "./account-preferences-follow.js";
 import {
   ALREADY_INVITED_REFUSAL,
   GITHUB_LAST_SIGN_IN_REFUSAL,
@@ -205,7 +204,6 @@ export interface WorkspacesClient {
     | "slackBot"
     | "slackBotInstall"
     | "slackBotDisconnect"
-    | "slackBotNotifications"
     | "photo"
     | "removeMember"
     | "tokenRepositories"
@@ -1331,29 +1329,11 @@ function workspaceSettingActs(
   { tokens }: WorkspaceParts,
 ): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
-  | "WORKSPACE_SLACK_BOT_NOTIFICATIONS"
-  | "WORKSPACE_TOKEN_REPOSITORY_SET"
-  | "WORKSPACE_APP_REPOSITORY_SET"
+  "WORKSPACE_TOKEN_REPOSITORY_SET" | "WORKSPACE_APP_REPOSITORY_SET"
 > {
   const { client } = dependencies;
 
   return {
-    WORKSPACE_SLACK_BOT_NOTIFICATIONS: declaredWrite(
-      dependencies.pool,
-      slackNotificationsWritten(
-        (write) =>
-          gate()
-            ? Effect.map(
-                served(
-                  client.workspaces.slackBotNotifications(write.workspaceId, write.notifications),
-                ),
-                slackBotOf,
-              )
-            : Effect.succeed(WORKSPACE_UNANSWERED),
-        dependencies.accountId,
-      ),
-      { answered: workspaceAnswered("slackBot") },
-    ),
     WORKSPACE_TOKEN_REPOSITORY_SET: declaredWrite(dependencies.pool, tokens.tokenRepositorySet, {
       read: (set: TasksWorkspaceTokenRepositorySetParams) =>
         Effect.map(Clock.currentTimeMillis, (addedAt) => ({

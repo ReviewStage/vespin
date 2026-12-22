@@ -30,10 +30,6 @@ import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { SOUND_CLIP_SLOT, type Sound, UNSAVED_SOUND_SHA256 } from "@repo/features/sound-clip-wire";
-import type {
-  TasksWorkspaceSlackBotAnswer,
-  TasksWorkspaceSlackBotNotificationsParams,
-} from "@repo/features/tasks-view";
 import {
   type EntityPool,
   ephemeral,
@@ -99,7 +95,6 @@ function poolRowOf(
     agentEffort: row?.agentEffort ?? null,
     agentContextWindow: row?.agentContextWindow ?? null,
     chaptersModel: row?.chaptersModel ?? null,
-    slackNotifications: row?.slackNotifications ?? null,
     runsOnMachine: row?.runsOnMachine ?? null,
     runsOnDeviceId: row?.runsOnDeviceId ?? null,
     sounds: accountSoundsOfLiveRows(sounds, choices),
@@ -210,7 +205,6 @@ function followPreferences(
 const keptPreferencesSchema = Schema.Struct({
   agent: Schema.optionalKey(modelChoiceSchema),
   chaptersModel: Schema.Literals(CHAPTERS_PICK_LIST),
-  slackNotifications: Schema.Boolean,
   sounds: Schema.Struct({
     list: Schema.Array(
       Schema.Struct({ id: Schema.String, name: Schema.String, sha256: Schema.String }),
@@ -229,7 +223,6 @@ function keptPreferencesOf(held: AccountPreferencesLive): KeptPreferences {
   return {
     ...(held.agent === undefined ? undefined : { agent: held.agent }),
     chaptersModel: held.chaptersModel,
-    slackNotifications: held.slackNotifications,
     sounds: {
       list: held.sounds.list,
       ...(finish === undefined ? undefined : { finish }),
@@ -243,7 +236,6 @@ function preferencesOfKept(kept: KeptPreferences): AccountPreferencesLive {
   return {
     agent: kept.agent,
     chaptersModel: kept.chaptersModel,
-    slackNotifications: kept.slackNotifications,
     sounds: {
       list: kept.sounds.list,
       choices: {
@@ -344,28 +336,6 @@ export function chaptersProviderWritten(
     send: (write) =>
       Effect.map(send(write.provider), (answer) =>
         "provider" in answer ? { answer, txid: answer.txid } : { refused: answer },
-      ),
-  };
-}
-
-export function slackNotificationsWritten(
-  send: (
-    write: TasksWorkspaceSlackBotNotificationsParams,
-  ) => Effect.Effect<TasksWorkspaceSlackBotAnswer>,
-  readerId: () => string | undefined,
-): WriteDeclaration<
-  AccountPreferencesPoolRow,
-  PreferencesChange,
-  TasksWorkspaceSlackBotNotificationsParams,
-  TasksWorkspaceSlackBotAnswer
-> {
-  return {
-    kind: ACCOUNT_PREFERENCES,
-    keys: () => readerRow(readerId),
-    change: (write) => () => ({ slackNotifications: write.notifications }),
-    send: (write) =>
-      Effect.map(send(write), (answer) =>
-        "slackBot" in answer ? { answer, txid: answer.slackBot.txid } : { refused: answer },
       ),
   };
 }

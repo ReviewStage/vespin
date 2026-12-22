@@ -45,7 +45,6 @@ import { type HostedApiError, hostedErrorSchema, readServiceAnswer } from "./ser
 import {
   WORKSPACE_SLACK_BOT_QUERY,
   type WorkspaceSlackBot,
-  workspaceSlackBotNotificationsRequestSchema,
   workspaceSlackBotRequestSchema,
 } from "./slack-bot-wire.js";
 import type { TaskCallResult } from "./task-client.js";
@@ -402,22 +401,6 @@ export class HostedWorkspaceClient {
 
     return resultOf(
       hostedCall(this.#hosted.workspaceSlackBot.disconnect, admitted),
-      (answer) => answer,
-    );
-  }
-
-  slackBotNotifications(
-    workspaceId: string,
-    notifications: boolean,
-  ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBot>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlackBotNotificationsRequestSchema)({ workspaceId, notifications }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return resultOf(
-      hostedCall(this.#hosted.workspaceSlackBot.notifications, admitted),
       (answer) => answer,
     );
   }

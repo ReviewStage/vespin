@@ -1913,7 +1913,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         kind: SETUP_RESULT.DONE,
         key: "soundWhen",
         title: "Sounds",
-        change: { from: SOUND_WHEN.OFF, to: SOUND_WHEN.ALWAYS },
+        change: { from: SOUND_WHEN.BACKGROUND, to: SOUND_WHEN.ALWAYS },
       });
       assert.equal(yield* settingNow("soundWhen"), SOUND_WHEN.ALWAYS);
     }),
