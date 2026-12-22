@@ -181,3 +181,25 @@ test("the list's header box is mixed while some are checked and checks the rest,
     ]),
   );
 });
+
+test("setup opens on the token's tab where a token is held and the App is not installed", async () => {
+  fakeActPort({
+    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_SET]: () => Promise.reject(new Error("unread")),
+  });
+
+  mountSetup({ addable: [repository("ada/notes", GITHUB_ACCESS.TOKEN, 3)] });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("notes"));
+
+  expect(pressable("radio", "Personal access token").getAttribute("aria-checked")).toBe("true");
+});
+
+test("setup opens on the App's tab where the App is installed, even with a token held", async () => {
+  mountSetup({
+    installed: true,
+    repositories: [repository("acme/relay", GITHUB_ACCESS.APP, 3)],
+    addable: [repository("ada/notes", GITHUB_ACCESS.TOKEN, 3)],
+  });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("relay"));
+
+  expect(pressable("radio", "GitHub App").getAttribute("aria-checked")).toBe("true");
+});

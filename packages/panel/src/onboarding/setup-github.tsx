@@ -189,11 +189,13 @@ function countOf(checked: number): string | undefined {
   return checked === 0 ? undefined : String(checked);
 }
 
-function useHeldToken(): boolean {
+function useHeldToken(): boolean | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const held = useQuery(githubTokenQuery(accountId));
 
   const token = held.data?.token;
+
+  if (held.data === undefined && !held.isError) return undefined;
 
   return !held.isError && token != null && token.sending !== true;
 }
@@ -535,12 +537,12 @@ function AppRepositories({
 
 function useEveryTokenRepository(
   open: boolean,
+  held: boolean,
   list: Checklist,
   app: Checklist,
   tokens: TokenRepositories,
 ): void {
   const picked = useRef(false);
-  const held = useHeldToken();
   const none = list.checked.length === 0;
   const { changeEvery } = tokens;
 
@@ -563,16 +565,17 @@ function useEveryTokenRepository(
 }
 
 function TokenRepositoriesTab({
+  held,
   tokens,
   list,
   checks,
 }: {
+  held: boolean;
   tokens: TokenRepositories;
   list: Checklist;
   checks: Checks;
 }): React.JSX.Element {
   const save = useGitHubTokenSave();
-  const held = useHeldToken();
 
   if (!held) return <GitHubTokenPaste onSave={save} />;
 
@@ -629,10 +632,12 @@ export function GitHubSetup({
     if (!holding) onReached({ access, known });
   }, [access, known, holding, onReached]);
   const installed = listing.data?.installed === true && app.rows.length > 0;
-  const onTokenAlone = !installed && token.checked.length > 0;
+  const held = useHeldToken();
+  const onTokenAlone = !installed && (held === true || token.checked.length > 0);
   const opening = onTokenAlone ? GITHUB_ACCESS.TOKEN : GITHUB_ACCESS.APP;
 
   const read =
+    held !== undefined &&
     (listing.data !== undefined || listing.isError) &&
     tokens.read !== TOKEN_REPOSITORIES_READ.READING;
 
@@ -640,7 +645,7 @@ export function GitHubSetup({
     if (read) setChosen((was) => was ?? opening);
   }, [read, opening]);
   const tab = chosen ?? opening;
-  useEveryTokenRepository(known && tab === GITHUB_ACCESS.TOKEN, token, app, tokens);
+  useEveryTokenRepository(known && tab === GITHUB_ACCESS.TOKEN, held === true, token, app, tokens);
 
   return (
     <Stack gap={GAP.FIELD}>
@@ -656,7 +661,12 @@ export function GitHubSetup({
         stretch
       />
       {tab === GITHUB_ACCESS.TOKEN ? (
-        <TokenRepositoriesTab tokens={tokens} list={token} checks={tokenChecks} />
+        <TokenRepositoriesTab
+          held={held === true}
+          tokens={tokens}
+          list={token}
+          checks={tokenChecks}
+        />
       ) : installed ? (
         <AppRepositories
           workspaceId={workspaceId}
