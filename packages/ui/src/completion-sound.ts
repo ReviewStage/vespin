@@ -25,6 +25,8 @@ const MASTER_LEVEL = 1.9;
 
 const CUT = 0.03;
 
+const RESUME_WAIT_MS = 2000;
+
 interface Stage {
   readonly context: AudioContext;
   readonly out: GainNode;
@@ -255,6 +257,11 @@ const RECIPES: Record<RecipeSound, (stage: Stage) => void> = {
   },
 };
 
+const UNLOADED_CLIP_SOUND = {
+  [COMPLETION_SOUND.CUSTOM]: COMPLETION_SOUND.CHIME,
+  [COMPLETION_SOUND.CUSTOM_ASK]: COMPLETION_SOUND.KNOCK,
+} as const satisfies Record<CustomCompletionSound, RecipeSound>;
+
 interface Player {
   readonly context: AudioContext;
   readonly bus: AudioNode;
@@ -266,8 +273,15 @@ interface Sounding {
   readonly until: number;
 }
 
+interface Waiting {
+  readonly sound: CompletionSound | undefined;
+  readonly draw: (stage: Stage) => void;
+  readonly askedAt: number;
+}
+
 let shared: Player | undefined;
 let sounding: Sounding | undefined;
+let waiting: Waiting | undefined;
 
 const customClips = new Map<CustomCompletionSound, AudioBuffer>();
 
@@ -309,7 +323,10 @@ function resumeOnPress(): void {
 }
 
 function resumeSoon(context: AudioContext): void {
-  context.resume().catch(() => undefined);
+  context
+    .resume()
+    .then(playWaiting)
+    .catch(() => undefined);
   document.addEventListener("pointerdown", resumeOnPress, { capture: true, once: true });
 }
 
@@ -333,11 +350,11 @@ function cut(context: AudioContext, { out }: Sounding): void {
   out.gain.linearRampToValueAtTime(0, context.currentTime + CUT);
 }
 
-function clipOrChime(sound: CustomCompletionSound, stage: Stage): void {
+function clipOrStandIn(sound: CustomCompletionSound, stage: Stage): void {
   const customClip = customClips.get(sound);
 
   if (customClip === undefined) {
-    RECIPES[COMPLETION_SOUND.CHIME](stage);
+    RECIPES[UNLOADED_CLIP_SOUND[sound]](stage);
 
     return;
   }
@@ -357,7 +374,7 @@ function clip(stage: Stage, buffer: AudioBuffer): void {
 }
 
 function perform(sound: CompletionSound, stage: Stage): void {
-  if (isCustomCompletionSound(sound)) clipOrChime(sound, stage);
+  if (isCustomCompletionSound(sound)) clipOrStandIn(sound, stage);
   else RECIPES[sound](stage);
 }
 
@@ -411,6 +428,7 @@ function sounded(sound: CompletionSound | undefined, draw: (stage: Stage) => voi
     if (sound !== undefined && still?.sound === sound) return;
 
     if (context.state !== "running") {
+      waiting = { sound, draw, askedAt: Date.now() };
       resumeSoon(context);
 
       return;
@@ -423,4 +441,13 @@ function sounded(sound: CompletionSound | undefined, draw: (stage: Stage) => voi
     draw(stage);
     sounding = { sound, out, until: stage.at + stage.end };
   } catch {}
+}
+
+function playWaiting(): void {
+  const next = waiting;
+  waiting = undefined;
+
+  if (next === undefined || shared?.context.state !== "running") return;
+
+  if (Date.now() - next.askedAt <= RESUME_WAIT_MS) sounded(next.sound, next.draw);
 }
