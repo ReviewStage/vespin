@@ -34,7 +34,13 @@ import {
   RUN_PROFILE,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
-import { agentActAnswer, agentAppState, agentTasksView, isAgentScene } from "./agent-fixture.js";
+import {
+  agentActAnswer,
+  agentAppState,
+  agentOpenTask,
+  agentTasksView,
+  isAgentScene,
+} from "./agent-fixture.js";
 import { fixtureMoved } from "./fixture-moves.js";
 import {
   playChat,
@@ -69,11 +75,11 @@ import {
   livedInTaskInboxes,
 } from "./lived-in-world.js";
 
-export function isLivedIn(profile: string): boolean {
+function isLivedIn(profile: string): boolean {
   return profile === RUN_PROFILE.LIVED_IN;
 }
 
-function drawsCast(profile: string): boolean {
+export function drawsCast(profile: string): boolean {
   return isLivedIn(profile) || isAgentScene(profile);
 }
 
@@ -81,7 +87,11 @@ export function livedInReader(profile: string): string | undefined {
   return drawsCast(profile) ? LIVED_IN_ME.userId : undefined;
 }
 
-let opened: string | undefined;
+let chosen: { readonly taskId: string | undefined } | undefined;
+
+function openedTask(profile: string): string | undefined {
+  return chosen === undefined ? agentOpenTask(profile) : chosen.taskId;
+}
 
 const LAID_LISTS = new WeakMap<
   ListedTasksView,
@@ -97,6 +107,7 @@ export function livedInTasksView(profile: string, list: ListedTasksView): Listed
   const kept = LAID_LISTS.get(list);
 
   const played = playedRevision();
+  const opened = openedTask(profile);
 
   if (kept !== undefined && kept.opened === opened && kept.played === played) return kept.laid;
   const { activeTaskId: _open, ...rest } = list;
@@ -222,7 +233,10 @@ function settle(item: InboxItem): InboxItem {
   return item;
 }
 
-function openedTasks(tasks: AppStateSnapshot["tasks"]): AppStateSnapshot["tasks"] {
+function openedTasks(
+  tasks: AppStateSnapshot["tasks"],
+  opened: string | undefined,
+): AppStateSnapshot["tasks"] {
   const { activeTaskId: _open, ...rest } = tasks;
 
   return opened === undefined ? rest : { ...rest, activeTaskId: opened };
@@ -328,7 +342,7 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
       pictureUrl: LIVED_IN_ME.pictureUrl,
     },
     tasks: {
-      ...openedTasks(state.tasks),
+      ...openedTasks(state.tasks, openedTask(state.run.profile)),
       workspaces: LIVED_IN_WORKSPACES,
     },
     inbox: livedInInbox(state.inbox, taskInboxes),
@@ -442,7 +456,7 @@ export function livedInActAnswer(
 
   if (kind === ACT_KIND.TASKS_SELECT) {
     // SAFETY: a select carries the task it names (`TASKS_SELECT`'s input).
-    opened = (payload as PortActPayload<typeof ACT_KIND.TASKS_SELECT>).taskId;
+    chosen = { taskId: (payload as PortActPayload<typeof ACT_KIND.TASKS_SELECT>).taskId };
     revision += 1;
     fixtureMoved();
 
@@ -482,7 +496,7 @@ export function livedInActAnswer(
   }
 
   if (kind === ACT_KIND.TASKS_CLOSE) {
-    opened = undefined;
+    chosen = { taskId: undefined };
     revision += 1;
     fixtureMoved();
 

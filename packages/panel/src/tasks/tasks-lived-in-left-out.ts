@@ -1,6 +1,6 @@
 import type * as LivedInFixture from "./lived-in-fixture.js";
 
-export const isLivedIn: typeof LivedInFixture.isLivedIn = () => false;
+export const drawsCast: typeof LivedInFixture.drawsCast = () => false;
 
 export const livedInReader: typeof LivedInFixture.livedInReader = () => undefined;
 

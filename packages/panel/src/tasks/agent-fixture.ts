@@ -889,6 +889,10 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.TASKS_TREE]: ({ path }) => listedAt(path, treeAt(path)),
 };
 
+export function agentOpenTask(profile: string): string | undefined {
+  return isAgentScene(profile) ? TASK_ID : undefined;
+}
+
 export function agentTasksView(
   profile: string,
   open: ListedTasksView,
@@ -912,7 +916,6 @@ export function agentTasksView(
 
   return {
     ...open,
-    activeTaskId: TASK_ID,
     taskAgents: (open.taskAgents ?? []).map((each) =>
       each.id === AGENT_ID ? { ...each, ...agent } : each,
     ),
@@ -1284,6 +1287,15 @@ export function agentSidePanel(
   };
 }
 
+function asksElsewhere(payload: PortActPayload<PortActKind>): boolean {
+  if (!Predicate.isObject(payload)) return false;
+
+  return (
+    ("agentId" in payload && payload.agentId !== AGENT_ID) ||
+    ("taskId" in payload && payload.taskId !== TASK_ID)
+  );
+}
+
 export function agentActAnswer(
   profile: string,
   kind: PortActKind,
@@ -1293,7 +1305,11 @@ export function agentActAnswer(
 
   if (stage === undefined) return undefined;
 
+  if (asksElsewhere(payload)) return undefined;
+
   if (kind === ACT_KIND.AGENTS_TRANSCRIPT && !heldOn(stage)) return undefined;
+
+  if (kind === ACT_KIND.AGENTS_PICTURE && !longRun(stage)) return undefined;
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 
