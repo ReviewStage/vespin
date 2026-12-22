@@ -21,6 +21,7 @@ import {
   type AgentBrowserTabsProcedureSeams,
   agentBrowserTabsProcedures,
 } from "../agents/agent-browser-tabs-procedures.js";
+import { agentEnvironmentProcedures } from "../agents/agent-environment-procedures.js";
 import {
   type AgentFollowersProcedureSeams,
   agentFollowersProcedures,
@@ -242,6 +243,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     account: accountProcedures(seams),
     admin: adminProcedures(seams),
     agentBrowserTabs: agentBrowserTabsProcedures(seams),
+    agentEnvironment: agentEnvironmentProcedures(seams),
     agentFollowers: agentFollowersProcedures(seams),
     managerMembers: managerMembersProcedures(seams),
     agentPages: agentPagesProcedures(seams),

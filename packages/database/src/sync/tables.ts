@@ -206,6 +206,7 @@ export const agentSync = defineSyncTable(agentTable, {
     agentTable.instructions,
     agentTable.managerTemplate,
     agentTable.sandboxProvider,
+    agentTable.allowedServers,
   ],
   log: LOG.EVERY,
 });

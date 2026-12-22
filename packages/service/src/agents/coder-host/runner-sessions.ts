@@ -76,7 +76,6 @@ import {
   withdrawRunnerLine,
 } from "@repo/database/models/runner-line-store";
 import { hasOpenTurn, turnAwaitedByLine } from "@repo/database/models/turn-state";
-import { listWorkspaceVariables } from "@repo/database/models/workspace-environment-store";
 import {
   readInstallScript,
   readRepositorySetup,
@@ -210,7 +209,12 @@ import {
   type SessionTurn,
 } from "../sessions/agent-sessions.js";
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
-import { workspaceEnvironmentOf } from "../workspace-environment.js";
+import {
+  agentEnvironmentOf,
+  environmentStampsOf,
+  type VariableStamp,
+  workspaceEnvironmentOf,
+} from "../workspace-environment.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { type AgentImage, AgentImageMissing } from "./agent-image.js";
 import { agentFailureSaid, agentLogIds, keptFailureWords, runningLogId } from "./agent-log.js";
@@ -648,17 +652,6 @@ function placeOfHandle(handle: RunnerHandle): MachinePlace {
 
 function recordOf(found: FoundPlace, userId: string, agentId: string) {
   return { machine: found.machine, session: found.session, name: found.name, userId, agentId };
-}
-
-type VariableStamp = readonly [name: string, setAt: number];
-
-function workspaceVariableStampsOf(agent: Agent, machine: AgentMachineKind) {
-  return Effect.gen(function* () {
-    if (!takesWorkspaceSetup(agent, machine)) return [];
-    const listed = yield* listWorkspaceVariables(agent.organizationId);
-
-    return listed.map((each): VariableStamp => [each.name, each.updatedAt.getTime()]);
-  });
 }
 
 function sandboxSetupOf(agent: Agent, machine: AgentMachineKind) {
@@ -1151,7 +1144,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           return { firstSequence, config, rewind, opening, pull };
         });
 
-        const variables = yield* workspaceVariableStampsOf(agent, kind);
+        const variables = yield* environmentStampsOf(agent, kind);
 
         const githubMinting = yield* Effect.cached(
           Effect.exit(
@@ -1170,7 +1163,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const github = Effect.flatMap(githubMinting, (minted) => minted);
 
         const [launch, environment, integrations] = yield* Effect.all(
-          [made, workspaceEnvironmentOf(agent, kind), options.integrations(agent)],
+          [made, agentEnvironmentOf(agent, kind), options.integrations(agent)],
           { concurrency: "unbounded" },
         );
 
@@ -2011,7 +2004,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           credential,
           yield* options.integrations(agent),
           permissionModeOf(agent),
-          yield* workspaceVariableStampsOf(agent, kind),
+          yield* environmentStampsOf(agent, kind),
           yield* resolvedInstructionsOf(agent),
         );
 

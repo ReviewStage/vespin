@@ -472,7 +472,10 @@ export const MEMBER_MCP_EXCLUSIONS = {
     add: MEMBER_ONLY,
     remove: MEMBER_ONLY,
     makePrivate: MEMBER_ONLY,
+    servers: MEMBER_ONLY,
+    allowServers: MEMBER_ONLY,
   },
+  agentEnvironment: { list: MEMBER_ONLY, save: MEMBER_ONLY, delete: MEMBER_ONLY },
   agentFollowers: {
     list: SCREEN_ONLY,
     follow: MEMBER_ONLY,

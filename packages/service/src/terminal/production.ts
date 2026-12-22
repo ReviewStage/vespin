@@ -16,7 +16,7 @@ import { agentRepositoryToken, repositoryCredentialOf } from "../agents/coder-ho
 import { touchedHeldSandbox } from "../agents/sandbox-use.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { hostsNoShell, relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
-import { workspaceEnvironmentOf } from "../agents/workspace-environment.js";
+import { agentEnvironmentOf } from "../agents/workspace-environment.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
@@ -67,7 +67,7 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
                 Effect.map(agentRepositoryToken(target, agent), repositoryCredentialOf),
               ),
               memberToken: agent.githubAccess === GITHUB_ACCESS.TOKEN,
-              environment: run(workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL)),
+              environment: run(agentEnvironmentOf(agent, AGENT_MACHINE.VERCEL)),
               machine: agent.machine ?? AGENT_MACHINE.VERCEL,
             });
           }),

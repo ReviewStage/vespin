@@ -13,6 +13,7 @@ import { Database } from "@repo/database/core/query";
 import { answerApproval, listPendingApprovals } from "@repo/database/models/agent-approvals";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
+import { allowManagerServers } from "@repo/database/models/manager-member-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
@@ -157,6 +158,17 @@ const managerAskedByDean = Effect.gen(function* () {
   return { owner, dean, workspace, admitted, managerId: agent.id };
 });
 
+const madePrivate = (managerId: string, owner: string) =>
+  Effect.gen(function* () {
+    yield* Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ visibility: VISIBILITY.PRIVATE })
+        .where(eq(agentTable.id, managerId)),
+    );
+    yield* joinManager(managerId, owner, MANAGER_MEMBER_ROLE.OWNER);
+  });
+
 function doorServices(bearer: string, heard: Heard, logged: string[]) {
   return Layer.mergeAll(
     NO_GITHUB,
@@ -197,6 +209,24 @@ function trackerFetch(heard: string[]): typeof globalThis.fetch {
     return transport.handleRequest(new Request(TRACKER, init));
   };
 }
+
+const trackerOf = (userId: string) => {
+  const serverId = randomUUID();
+  const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
+  const header = { kind: CUSTOM_MCP_AUTH.HEADER, header: "x-api-key", value: TRACKER_KEY };
+
+  return addCustomMcpServer({
+    id: serverId,
+    userId,
+    name: "tracker",
+    url: TRACKER,
+    auth: CUSTOM_MCP_AUTH.HEADER,
+    status: CUSTOM_MCP_STATUS.CONNECTED,
+    sealed: sealCredential(ring, { userId, serverId }, header),
+    tools: [],
+    at: new Date(0),
+  });
+};
 
 const POSTHOG_REVOKED = "pha_revoked";
 
@@ -533,31 +563,45 @@ it.layer(SUITE)("the integrations' door", (it) => {
       }),
   );
 
-  it.effect("a private Manager is handed none of its starter's connections", () =>
+  it.effect("a private Manager is handed only the servers its owner allowed it", () =>
     Effect.gen(function* () {
       const { owner, admitted, managerId } = yield* managerAskedByDean;
       const heard = hearing();
       const services = doorServices(linearTokenOf(owner), heard, []);
-      expect(yield* nativeAgentConnections(admitted).pipe(Effect.provide(services))).toContain(
-        LINEAR,
-      );
+      const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
 
-      yield* Database.use((db) =>
-        db
-          .update(agentTable)
-          .set({ visibility: VISIBILITY.PRIVATE })
-          .where(eq(agentTable.id, managerId)),
-      );
-      yield* joinManager(managerId, owner, MANAGER_MEMBER_ROLE.OWNER);
-
-      const called = yield* callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
+      const called = callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
         Effect.provide(services),
       );
 
-      expect(yield* nativeAgentConnections(admitted).pipe(Effect.provide(services))).toEqual([]);
-      expect(Result.isFailure(called)).toBe(true);
+      expect(yield* handed).toContain(LINEAR);
+
+      yield* madePrivate(managerId, owner);
+      expect(yield* handed).toEqual([]);
+      expect(Result.isFailure(yield* called)).toBe(true);
       expect(heard.calls).toEqual([]);
+
+      yield* allowManagerServers(owner, managerId, [LINEAR]);
+      expect(yield* handed).toEqual([LINEAR]);
+      expect(Result.isSuccess(yield* called)).toBe(true);
     }),
+  );
+
+  it.effect(
+    "a private Manager loses its owner's personal servers once it has a second member",
+    () =>
+      Effect.gen(function* () {
+        const { owner, dean, admitted, managerId } = yield* managerAskedByDean;
+        const services = doorServices(linearTokenOf(owner), hearing(), []);
+        const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
+        yield* trackerOf(owner);
+        yield* madePrivate(managerId, owner);
+        yield* allowManagerServers(owner, managerId, [LINEAR, "tracker"]);
+        expect(yield* handed).toEqual([LINEAR, "tracker"]);
+
+        yield* joinManager(managerId, dean);
+        expect(yield* handed).toEqual([LINEAR]);
+      }),
   );
 
   it.effect(
@@ -664,22 +708,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
   it.effect("a member's own server is called with its header at the service", () =>
     Effect.gen(function* () {
       const member = yield* memberWithLinear;
-      const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
-      const serverId = randomUUID();
-      const owner = { userId: member.userId, serverId };
-      const header = { kind: CUSTOM_MCP_AUTH.HEADER, header: "x-api-key", value: TRACKER_KEY };
-
-      yield* addCustomMcpServer({
-        id: serverId,
-        userId: member.userId,
-        name: "tracker",
-        url: TRACKER,
-        auth: CUSTOM_MCP_AUTH.HEADER,
-        status: CUSTOM_MCP_STATUS.CONNECTED,
-        sealed: sealCredential(ring, owner, header),
-        tools: [],
-        at: new Date(0),
-      });
+      yield* trackerOf(member.userId);
 
       const keys: string[] = [];
 

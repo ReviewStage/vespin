@@ -56,7 +56,7 @@ const SHARED_MANAGER = and(
 
 const PRIVATE_MANAGER = and(SHARED_MANAGER, eq(agentTable.visibility, VISIBILITY.PRIVATE));
 
-const lockPrivateManager = SqlSchema.findOneOption({
+export const lockPrivateManager = SqlSchema.findOneOption({
   Request: MemberKeySchema,
   Result: Schema.Struct({ organizationId: Schema.String }),
   execute: ({ managerId, userId }) =>
@@ -463,6 +463,75 @@ const departed = Effect.fnUntraced(function* (
 
   return { managerId, heirId: longest.userId };
 });
+
+const findManagerServers = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({
+    allowedServers: Schema.NullOr(Schema.Array(Schema.String)),
+    memberCount: Schema.Number,
+  }),
+  execute: (managerId) =>
+    Database.use((db) =>
+      db
+        .select({
+          allowedServers: agentTable.allowedServers,
+          memberCount: sql<number>`(select count(*)::int from ${managerMember} where ${eq(managerMember.agentId, agentTable.id)})`,
+        })
+        .from(agentTable)
+        .where(and(eq(agentTable.id, managerId), PRIVATE_MANAGER)),
+    ),
+});
+
+const updateAllowedServers = SqlSchema.findAll({
+  Request: Schema.Struct({
+    ...MemberKeySchema.fields,
+    allowedServers: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ managerId, userId, allowedServers }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ allowedServers })
+        .where(
+          and(
+            eq(agentTable.id, managerId),
+            eq(agentTable.userId, userId),
+            PRIVATE_MANAGER,
+            memberOfManager(userId, agentTable.id),
+          ),
+        )
+        .returning({ id: agentTable.id }),
+    ),
+});
+
+export interface ManagerServers {
+  readonly allowedServers: readonly string[];
+  readonly shared: boolean;
+}
+
+export function readManagerServers(
+  managerId: string,
+): ManagerMemberEffect<Option.Option<ManagerServers>> {
+  return Effect.map(
+    findManagerServers(managerId),
+    Option.map(({ allowedServers, memberCount }) => ({
+      allowedServers: allowedServers ?? [],
+      shared: memberCount !== 1,
+    })),
+  );
+}
+
+export function allowManagerServers(
+  ownerId: string,
+  managerId: string,
+  servers: readonly string[],
+): ManagerMemberEffect<boolean> {
+  return Effect.map(
+    updateAllowedServers({ managerId, userId: ownerId, allowedServers: [...new Set(servers)] }),
+    (rows) => rows.length > 0,
+  );
+}
 
 export function listManagerMembers(
   managerId: string,

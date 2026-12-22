@@ -144,7 +144,7 @@ import {
   startedWaking,
 } from "./terminal/sandbox-reach.js";
 import { listedPage } from "./workspace-agents.js";
-import { workspaceEnvironmentOf } from "./workspace-environment.js";
+import { agentEnvironmentOf } from "./workspace-environment.js";
 import { defaultMachineChoices, runOnMacStanding } from "./workspace-tools.js";
 
 export interface AgentsProcedureSeams extends PublishedReach, SandboxDeleteReach {
@@ -869,7 +869,7 @@ export function agentsProcedures(
         recordedTerminalOpened(sandboxName, terminalId),
       );
 
-      const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL).pipe(
+      const environment = yield* agentEnvironmentOf(agent, AGENT_MACHINE.VERCEL).pipe(
         Effect.catch(() =>
           Effect.as(Effect.logWarning("a terminal's variables were not read"), {}),
         ),
