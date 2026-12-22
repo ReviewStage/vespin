@@ -2699,7 +2699,7 @@ function AgentTranscriptView({
           {limitNotice}
           {ended === undefined ? null : (
             <div
-              className={`agent-end ${signInCard === undefined ? "agent-log-actions" : "agent-log-box"} flex flex-col items-start gap-control-gap`}
+              className={`agent-end flex flex-col items-start gap-control-gap ${signInCard === undefined ? "" : "agent-log-box"}`}
               data-ended={ended === undefined ? undefined : ""}
             >
               {ended === undefined

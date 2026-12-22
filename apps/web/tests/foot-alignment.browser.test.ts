@@ -99,7 +99,7 @@ test("every bar over the composer starts its glyph and ends its action on the sa
   expect(edge(dock, "svg", "left")).toBe(ends[0]?.glyph);
 });
 
-test("what ends a turn starts on the words' line and ends on the composer's outer edge", () => {
+test("an unboxed turn end stays on the words' lines and a card spans the composer's outer edges", () => {
   const pane = drawn(
     h(
       "div",
@@ -117,11 +117,7 @@ test("what ends a turn starts on the words' line and ends on the composer's oute
             h(
               "div",
               { className: "agent-log-row" },
-              h(
-                "div",
-                { className: "agent-log-actions" },
-                h(TurnEnd, { failure: UNREPORTED.INPUT, press: connect, children: "Failed" }),
-              ),
+              h(TurnEnd, { failure: UNREPORTED.INPUT, press: connect, children: "Failed" }),
             ),
             h(
               "div",
@@ -144,7 +140,7 @@ test("what ends a turn starts on the words' line and ends on the composer's oute
 
   expect(edge(pane, "svg", "left")).toBe(outer.left + CONTENT_INSET);
   expect(edge(pane, ".conversation-log > p", "left")).toBe(outer.left + CONTENT_INSET);
-  expect(edge(pane, "button", "right")).toBe(outer.right);
+  expect(edge(pane, "button", "right")).toBe(outer.right + CONTENT_INSET);
   expect(edge(pane, "section", "left")).toBe(outer.left);
   expect(edge(pane, "section", "right")).toBe(outer.right);
 });

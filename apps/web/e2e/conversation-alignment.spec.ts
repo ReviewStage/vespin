@@ -18,7 +18,7 @@ test("bars share the composer's outer edge and the transcript shares its words' 
   await expect(words).toBeVisible();
 
   const composer = await sides(main.locator(".agent-composer form"));
-  const prose = await sides(main.getByText("Pushed to #214."));
+  const prose = await sides(main.getByText(/^Pushed to #/));
   const bar = await sides(main.locator(".agent-published-dock > *"));
 
   expect(bar).toEqual(composer);

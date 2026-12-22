@@ -2119,10 +2119,6 @@ svg.lucide {
   margin-inline: calc(-1 * var(--conversation-content-outset, 0px));
 }
 
-.agent-log-actions {
-  margin-inline-end: calc(-1 * var(--conversation-content-outset, 0px));
-}
-
 .agent-log-row > :not(:last-child) {
   margin-block-end: var(--ui-block-gap);
 }
