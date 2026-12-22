@@ -2754,6 +2754,7 @@ export function ManagerTaskRow({
         badged: among === MANAGER_ROW_AMONG.OTHERS,
         face,
         working: state === GLYPH_STATE.WORKING,
+        isPrivate: agent.isPrivate,
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
@@ -2882,6 +2883,7 @@ function AgentLineRow({
         badged: false,
         harness,
         working: state === GLYPH_STATE.WORKING,
+        isPrivate: agent.isPrivate,
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}

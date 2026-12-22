@@ -1603,7 +1603,7 @@ function ManagerThreadCard({
       <FeedCard
         title={feedEntryTitle(entry, links) ?? name}
         place={name}
-        mark={{ face: read.managerFace ?? undefined }}
+        mark={{ face: read.managerFace ?? undefined, isPrivate: manager?.isPrivate }}
         settled={feedEntryMark(entry, doors.readerId, Date.now())?.reason}
         unread={entry.unread}
         need={needWords(entry, reminder)}
@@ -1653,7 +1653,11 @@ function ManagerThreadCard({
 function holderMark(holder: InboxAnyHolder): FeedPlaceMark {
   if ("task" in holder) return { status: holder.task.status };
 
-  return { face: holder.agent.face, harness: providerOf(holder.agent.model) };
+  return {
+    face: holder.agent.face,
+    harness: providerOf(holder.agent.model),
+    isPrivate: holder.agent.isPrivate,
+  };
 }
 
 function AgentFailedCard({
