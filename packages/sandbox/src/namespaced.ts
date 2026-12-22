@@ -23,6 +23,7 @@ export interface SandboxRecord {
 
 export interface SandboxRecords {
   readonly holds: (record: SandboxRecord) => Effect.Effect<boolean, SandboxUnavailable>;
+  readonly borrows: (snapshot: SandboxRecord) => Effect.Effect<boolean, SandboxUnavailable>;
   readonly record: (
     record: SandboxRecord,
     retention: Duration.Duration | undefined,
@@ -64,6 +65,13 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     return records === undefined ? Effect.succeed(!sandbox) : records.holds(recordOf(kind, id));
   };
 
+  const restorable = (snapshotId: string) =>
+    Effect.flatMap(heldAs(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId), (holds) =>
+      holds || records === undefined
+        ? Effect.succeed(holds)
+        : records.borrows(recordOf(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId)),
+    );
+
   const keptOrUndone = <A>(
     made: Effect.Effect<A, SandboxError>,
     kind: SandboxRecordKind,
@@ -99,8 +107,9 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     id: string,
     act: () => Effect.Effect<A, E>,
     otherwise: (refusal: SandboxUnavailable) => Effect.Effect<A, E>,
+    allowed = heldAs(kind, id),
   ): Effect.Effect<A, E | SandboxUnavailable> =>
-    Effect.flatMap(heldAs(kind, id), (holds) => {
+    Effect.flatMap(allowed, (holds) => {
       if (holds) return act();
       const refusal = notOurs(call, kind, id);
 
@@ -132,6 +141,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
       snapshotId,
       () => Effect.tapError(act(), forgetIfGone),
       () => Effect.fail(new SnapshotGone({ call })),
+      restorable(snapshotId),
     );
   };
 

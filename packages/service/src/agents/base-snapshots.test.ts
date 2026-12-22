@@ -47,6 +47,7 @@ import {
   PROVISION_FILES,
   PROVISION_FOLDER,
 } from "./coder-host/agent-image.js";
+import { deploymentSandboxLayer } from "./deployment-sandboxes.js";
 
 const BUILD_POLLS = 500;
 
@@ -84,6 +85,11 @@ const deployed = (t: TestContext, provisioning: string) =>
     return directory;
   });
 
+interface OpenedOn {
+  readonly layer: Layer.Layer<SandboxRegistry>;
+  readonly service: Sandbox["Service"];
+}
+
 interface BoundImage extends Omit<AgentImageService, "base" | "baseGone" | "fromBase"> {
   readonly base: (
     vcpus: number | undefined,
@@ -98,10 +104,7 @@ interface BoundImage extends Omit<AgentImageService, "base" | "baseGone" | "from
   ) => Effect.Effect<A, E | SandboxUnavailable | ImageNotReady, Exclude<R, Sandbox>>;
 }
 
-const onSandbox = (
-  image: AgentImageService,
-  sandbox: ReturnType<typeof memorySandbox>,
-): BoundImage => ({
+const onSandbox = (image: AgentImageService, sandbox: OpenedOn): BoundImage => ({
   ...image,
   base: (vcpus, published) =>
     Effect.provideService(image.base(vcpus, published), Sandbox, sandbox.service),
@@ -111,7 +114,7 @@ const onSandbox = (
     Effect.provideService(image.fromBase(vcpus, published)(create), Sandbox, sandbox.service),
 });
 
-const imageOf = (directory: string, sandbox: ReturnType<typeof memorySandbox>) =>
+const imageOf = (directory: string, sandbox: OpenedOn) =>
   Effect.provide(
     Effect.map(Effect.service(AgentImage), (image) => onSandbox(image, sandbox)),
     agentImageFromDirectory(directory).pipe(Layer.provide(sandbox.layer)),
@@ -119,7 +122,7 @@ const imageOf = (directory: string, sandbox: ReturnType<typeof memorySandbox>) =
 
 const queuedImageOf = (
   directory: string,
-  sandbox: ReturnType<typeof memorySandbox>,
+  sandbox: OpenedOn,
   sending: Parameters<typeof baseSnapshotBuildsQueuedWith>[0],
 ) =>
   Effect.provide(
@@ -129,7 +132,7 @@ const queuedImageOf = (
     ),
   );
 
-const olderBaseOf = (t: TestContext, sandbox: ReturnType<typeof memorySandbox>) =>
+const olderBaseOf = (t: TestContext, sandbox: OpenedOn) =>
   Effect.gen(function* () {
     const first = yield* imageOf(yield* deployed(t, "first"), sandbox);
     yield* Effect.ignore(first.base(SANDBOX_SIZE.VCPUS));
@@ -179,13 +182,13 @@ const unreadableBuildOf = (image: BoundImage) =>
     );
   });
 
-const builtFor = (image: BoundImage) =>
+const builtFor = (image: BoundImage, namespace = "") =>
   Effect.gen(function* () {
     const { hash } = yield* image.provision;
 
     const key = {
       provider: MEMORY_PROVIDER,
-      namespace: "",
+      namespace,
       provisionHash: hash,
       vcpus: SANDBOX_SIZE.VCPUS,
     };
@@ -626,5 +629,103 @@ it.layer(getTestDB())("a base snapshot whose own build row cannot be read", (it)
         assert.ok(warnings.some((line) => line.includes("build row could not be read")));
       }).pipe(Effect.provide(loggedAt("Warn", warnings)));
     },
+  );
+});
+
+const PREVIEW = { VERCEL_ENV: "preview", DATABASE_URL: "postgres://preview.test/vespin" };
+
+const onPreview = (sandbox: OpenedOn) =>
+  Effect.gen(function* () {
+    const registry = yield* SandboxRegistry;
+
+    return {
+      layer: Layer.succeed(SandboxRegistry, registry),
+      service: yield* registry.cloud(registry.deploymentDefault),
+    } satisfies OpenedOn;
+  }).pipe(Effect.provide(deploymentSandboxLayer(sandbox.layer, PREVIEW)));
+
+const productionRows = Database.use((db) =>
+  db.select().from(baseSnapshotTable).where(eq(baseSnapshotTable.namespace, "")),
+);
+
+const createdOn = (image: BoundImage, label: string) =>
+  image.fromBase(SANDBOX_SIZE.VCPUS)((base) =>
+    Effect.flatMap(Effect.service(Sandbox), (api) =>
+      api.create({ label, from: { snapshotId: base.snapshotId }, tags: {}, env: {} }),
+    ),
+  );
+
+it.layer(getTestDB())("a Preview's base snapshot", (it) => {
+  it.effect("is production's ready one of the same provisioning, which it can never delete", (t) =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox();
+      const directory = yield* deployed(t, "shared");
+      const production = yield* imageOf(directory, sandbox);
+      yield* Effect.ignore(production.base(SANDBOX_SIZE.VCPUS));
+      const ready = yield* builtFor(production);
+      const rows = yield* productionRows;
+      const preview = yield* onPreview(sandbox);
+      const sent: unknown[] = [];
+
+      const image = yield* queuedImageOf(directory, preview, async (_topic, message) => {
+        sent.push(message);
+
+        return { messageId: null };
+      });
+
+      const opened = yield* createdOn(image, "agent-sandbox-borrowing");
+      yield* preview.service.deleteSnapshot(ready);
+
+      assert.deepEqual(sandbox.state.sandboxes.get(opened.name)?.from, { snapshotId: ready });
+      assert.deepEqual(sent, []);
+      assert.equal(sandbox.state.goneSnapshots.has(ready), false);
+      assert.deepEqual(yield* productionRows, rows);
+    }),
+  );
+
+  it.effect("is built under its own namespace for a provisioning production never built", (t) =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox();
+      const production = yield* imageOf(yield* deployed(t, "released"), sandbox);
+      yield* Effect.ignore(production.base(SANDBOX_SIZE.VCPUS));
+      const released = yield* builtFor(production);
+      const rows = yield* productionRows;
+      const preview = yield* onPreview(sandbox);
+      const image = yield* imageOf(yield* deployed(t, "proposed"), preview);
+
+      assert.equal(
+        (yield* Effect.flip(createdOn(image, "agent-sandbox-early")))._tag,
+        "ImageNotReady",
+      );
+
+      const own = yield* builtFor(image, preview.service.namespace);
+
+      assert.notEqual(own, released);
+      assert.equal((yield* image.base(SANDBOX_SIZE.VCPUS)).snapshotId, own);
+      assert.deepEqual(yield* productionRows, rows);
+    }),
+  );
+
+  it.effect("is built under its own namespace once production's is gone", (t) =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox();
+      const directory = yield* deployed(t, "pruned");
+      const production = yield* imageOf(directory, sandbox);
+      yield* Effect.ignore(production.base(SANDBOX_SIZE.VCPUS));
+      const pruned = yield* builtFor(production);
+      sandbox.state.goneSnapshots.add(pruned);
+      const rows = yield* productionRows;
+      const preview = yield* onPreview(sandbox);
+      const image = yield* imageOf(directory, preview);
+
+      yield* Effect.ignore(createdOn(image, "agent-sandbox-pruned"));
+
+      const own = yield* builtFor(image, preview.service.namespace);
+      const opened = yield* createdOn(image, "agent-sandbox-rebuilt");
+
+      assert.notEqual(own, pruned);
+      assert.deepEqual(sandbox.state.sandboxes.get(opened.name)?.from, { snapshotId: own });
+      assert.deepEqual(yield* productionRows, rows);
+    }),
   );
 });

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { baseSnapshotBorrowable } from "@repo/database/models/base-snapshots";
 import {
   forgetSandboxInNamespace,
   recordSandboxInNamespace,
@@ -99,6 +100,7 @@ function namespaceRecords(services: Context.Context<DatabaseServices>): SandboxR
 
   return {
     holds: (record) => stored(sandboxRecordedInNamespace(record)),
+    borrows: ({ provider, id }) => stored(baseSnapshotBorrowable(provider, id)),
     record: (record, retention) =>
       stored(
         Effect.flatMap(DateTime.nowAsDate, (at) =>

@@ -109,6 +109,7 @@ import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-w
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   ENDED_STATUSES,
+  ImageNotReady,
   isRefusedForGood,
   isSandboxError,
   SANDBOX_CALL,
@@ -960,6 +961,8 @@ function mayTakeAgain(failure: { readonly _tag: string }): boolean {
     return failure.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE;
   }
 
+  if (failure instanceof ImageNotReady) return true;
+
   if (failure instanceof SandboxUnavailable) return failure.retryable === true;
 
   if (failure instanceof BlobStoreFailure) return failure.reason === BLOB_STORE_FAILURE.REQUEST;
@@ -969,6 +972,14 @@ function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   }
 
   return failure instanceof SqlError || failure instanceof EffectDrizzleQueryError;
+}
+
+function launchRetriesFor(agent: Agent, failure: { readonly _tag: string }): Duration.Duration {
+  if (failure instanceof ImageNotReady) return TURN_DELIVERY.IMAGE_RETRIES_FOR;
+
+  return runsOnHostVm(agent)
+    ? TURN_DELIVERY.HOST_LAUNCH_RETRIES_FOR
+    : TURN_DELIVERY.LAUNCH_RETRIES_FOR;
 }
 
 export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
@@ -2627,11 +2638,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (Option.isNone(waiting)) return true;
         const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
 
-        const retriesFor = runsOnHostVm(agent)
-          ? TURN_DELIVERY.HOST_LAUNCH_RETRIES_FOR
-          : TURN_DELIVERY.LAUNCH_RETRIES_FOR;
-
-        return waited < Duration.toMillis(retriesFor);
+        return waited < Duration.toMillis(launchRetriesFor(agent, failure));
       }).pipe(Effect.orElseSucceed(() => true));
 
     const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>

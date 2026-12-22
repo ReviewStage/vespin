@@ -88,7 +88,9 @@ import {
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
+import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import {
+  ImageNotReady,
   SANDBOX_LEASE_TTL,
   SANDBOX_STATUS,
   Sandbox,
@@ -2107,6 +2109,72 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             HOST_VM_AWAY_DETAIL,
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "a send whose sandbox image outlasts one open's wait stays queued and launches once the image is built, and one whose image never comes fails before its pickup lapses",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const fixture = fixtureAgentImage(RUNNER_FILES);
+        let built = false;
+        let refusals = 0;
+
+        const image = Layer.succeed(AgentImage, {
+          ...fixture,
+          fromBase: (vcpus, published) => (create) =>
+            Effect.suspend(() => {
+              if (built) return fixture.fromBase(vcpus, published)(create);
+              refusals += 1;
+
+              return Effect.fail(new ImageNotReady({ buildingForMinutes: 3 }));
+            }),
+        });
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(Layer.merge(services(api), image)),
+        );
+
+        const delivered = (sessionId: string) =>
+          Effect.gen(function* () {
+            const delivering = yield* Effect.forkChild(
+              Effect.result(sessions.deliverTurn(sessionId, agent.conversationId)),
+            );
+
+            while (delivering.pollUnsafe() === undefined) {
+              yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+
+              if (refusals === 0) continue;
+              refusals = 0;
+              yield* TestClock.adjust(Duration.seconds(10));
+            }
+
+            return yield* Fiber.join(delivering);
+          });
+
+        const first = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(first.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const sentAt = yield* Clock.currentTimeMillis;
+        const whileBuilding = yield* delivered(first.sessionId);
+        const queued = (yield* newestTurn(agent)).status;
+        const again = yield* delivered(first.sessionId);
+        const waited = (yield* Clock.currentTimeMillis) - sentAt;
+        const lapsed = yield* newestTurn(agent);
+
+        assert.ok(Result.isFailure(whileBuilding));
+        assert.equal(queued, TURN_STATUS.QUEUED);
+        assert.deepEqual(again, Result.succeed(TURN_HANDOVER.FAILED));
+        assert.equal(lapsed.status, TURN_STATUS.FAILED);
+        assert.ok(waited < TURN_DEADLINE.PICKUP_MS);
+
+        const second = yield* sessions.open(yield* writtenLine(agent, "Try that again."));
+        assert.ok(second.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.ok(Result.isFailure(yield* delivered(second.sessionId)));
+        built = true;
+
+        assert.deepEqual(yield* delivered(second.sessionId), Result.succeed(TURN_HANDOVER.HANDED));
       }),
   );
 
