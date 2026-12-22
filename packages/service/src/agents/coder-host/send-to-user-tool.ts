@@ -114,8 +114,7 @@ const SEND_TO_USER_REFUSAL = {
 const SEND_TO_USER_INPUT = Schema.Struct({
   text: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(SEND_TO_USER_CHARS)),
-    "One message, in Markdown, as people will read it in your chat: a line or two making one point, with mention links for what they can open, " +
-      "a pull request as [@#42 Fix the refresh](https://github.com/<owner>/<name>/pull/42), never a bare #42 or one in backticks (`#42`).",
+    "One message, in Markdown, as people will read it in your chat: a line or two making one point, with mention links for what they can open.",
   ),
   thread_ts: Schema.optionalKey(
     describeWire(
