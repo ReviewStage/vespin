@@ -68,11 +68,13 @@ private func playerLayers(under layer: CALayer) -> [AVPlayerLayer] {
   ((layer as? AVPlayerLayer).map { [$0] } ?? []) + (layer.sublayers ?? []).flatMap(playerLayers)
 }
 
+private let frameContext = CIContext()
+
 private func pausedFrame(of layer: AVPlayerLayer) -> UIImage? {
-  guard let buffer = layer.displayedReadOnlyPixelBuffer() else { return nil }
+  let track = layer.player?.currentItem?.tracks.compactMap(\.assetTrack).first { $0.mediaType == .video }
+  guard track?.preferredTransform.isIdentity ?? true, let buffer = layer.displayedReadOnlyPixelBuffer() else { return nil }
   let frame = buffer.withUnsafeBuffer { CIImage(cvPixelBuffer: $0) }
-  let upright = (frame.extent.width > frame.extent.height) == (layer.videoRect.width > layer.videoRect.height)
-  guard upright, let drawn = CIContext().createCGImage(frame, from: frame.extent) else { return nil }
+  guard let drawn = frameContext.createCGImage(frame, from: frame.extent) else { return nil }
   return UIImage(cgImage: drawn)
 }
 
@@ -1457,7 +1459,7 @@ public final class PictureViewerModule: Module {
         return false
       }
 
-      let entries = pictures.compactMap { shown -> PictureEntry? in
+      let entries = pictures.enumerated().compactMap { at, shown -> PictureEntry? in
         guard let source = URL(string: shown.uri) else { return nil }
         let place = CGRect(x: shown.x, y: shown.y, width: shown.width, height: shown.height)
         let caption = shown.caption.flatMap { $0.isEmpty ? nil : $0 }
@@ -1477,7 +1479,10 @@ public final class PictureViewerModule: Module {
           return TitleMark(asset: asset, ink: ink, emoji: emoji)
         }
         guard let kind = ViewedKind(rawValue: shown.kind) else { return nil }
-        let first = kind == .video ? videoThumbnail(at: place, under: presenter.view)?.image : thumbnail(at: place, in: window)?.image
+        let first = switch kind {
+        case .picture: thumbnail(at: place, in: window)?.image
+        case .video: at == index ? videoThumbnail(at: place, under: presenter.view)?.image : nil
+        }
         return PictureEntry(kind: kind, headers: shown.headers ?? [:], source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, mark: mark, first: first)
       }
       guard entries.count == pictures.count else { return false }
