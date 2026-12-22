@@ -1,5 +1,5 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
-import { catchUpAsks } from "@repo/features/catch-up-model";
+import { catchUpAsks, managerInboxLine } from "@repo/features/catch-up-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_NOTHING_LAID,
@@ -15,7 +15,11 @@ import {
   feedUnreadCount,
   inboxFeedEntries,
 } from "@repo/features/inbox-feed-model";
-import { agentInboxGroups, type InboxAnyHolder } from "@repo/features/inbox-list-model";
+import {
+  type AgentThreadsLine,
+  agentInboxGroups,
+  type InboxAnyHolder,
+} from "@repo/features/inbox-list-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import {
@@ -241,6 +245,16 @@ export function useCatchUpCount(): number | undefined {
   return useMemo(
     () => (landed ? catchUpAsks(entries, readerId, now).length : undefined),
     [landed, entries, readerId, now],
+  );
+}
+
+export function useManagerInboxLine(managerId: string): AgentThreadsLine | undefined {
+  const { entries, readerId } = useSharedFeed();
+  const now = useMinute();
+
+  return useMemo(
+    () => managerInboxLine(entries, managerId, readerId, now),
+    [entries, managerId, readerId, now],
   );
 }
 

@@ -588,6 +588,7 @@ const NONE_SHOWN: readonly TranscriptItem[] = [];
 
 function AgentComposerArea({
   id,
+  manager,
   agent,
   transcript,
   status,
@@ -610,6 +611,7 @@ function AgentComposerArea({
   firstAsk,
 }: {
   readonly id: string;
+  readonly manager: boolean;
   readonly agent: Parameters<typeof useAgentComposer>[1];
   readonly transcript: Parameters<typeof useAgentComposer>[2];
   readonly status: Parameters<typeof useAgentComposer>[3];
@@ -632,7 +634,7 @@ function AgentComposerArea({
   readonly firstAsk: string | undefined;
 }) {
   rigAgentDrawn("composer");
-  const threadsLine = useAgentThreadsLine(id);
+  const threadsLine = useAgentThreadsLine(id, manager);
 
   const composer = useAgentComposer(
     id,
@@ -740,7 +742,7 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const [chosen, setView] = useState<ManagerView>(MANAGER_VIEW.MESSAGES);
   const [switched, setSwitched] = useState(false);
-  const waiting = useAgentThreadsLine(id)?.waiting ?? 0;
+  const waiting = useAgentThreadsLine(id, manager)?.waiting ?? 0;
   const inbox = useAgentInboxStanding(id);
   const view = managerViewOnInbox(chosen, inbox);
 
@@ -1647,6 +1649,7 @@ const AgentConversation = memo(function AgentConversation({
   ) : (
     <AgentComposerArea
       id={id}
+      manager={chat}
       apps={
         inUse === undefined
           ? undefined
@@ -1808,7 +1811,7 @@ const AgentConversation = memo(function AgentConversation({
     </>
   );
 
-  const threadsLine = useAgentThreadsLine(id);
+  const threadsLine = useAgentThreadsLine(id, chat);
 
   const openAgentInbox = () => {
     if (views !== undefined) {
