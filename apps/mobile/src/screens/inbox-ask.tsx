@@ -508,7 +508,7 @@ export function rowMessageParts(
       message,
       parts: {
         words: message.words,
-        typed: message.typed,
+        typed: true,
         ...messageFiles(message, files.files, files.openElsewhere),
         pictureScope: files.scope,
         ...answeredParts({ stamp, values: message.values }, shownAnswer, card),

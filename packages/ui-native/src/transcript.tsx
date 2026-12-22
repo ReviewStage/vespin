@@ -692,8 +692,7 @@ function ChannelSaid({
                       <Markdown
                         words={piece.text}
                         look={MARKDOWN_LOOK.CONVERSATION}
-                        typed={!sender.manager}
-                        quoteLines
+                        typed
                         linkCards
                         repository={drawing.repository}
                         linkStanding={drawing.linkStanding}

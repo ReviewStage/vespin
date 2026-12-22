@@ -975,7 +975,6 @@ export interface FeedCardMessage {
   readonly writer: ThreadMessage["writer"];
   readonly at: number;
   readonly words: string;
-  readonly typed?: boolean | undefined;
   readonly media?: readonly ThreadMedia[] | undefined;
   readonly wordPictures?: ThreadMessage["wordPictures"] | undefined;
   readonly wordPicture?: ThreadMessage["wordPicture"] | undefined;
@@ -1083,7 +1082,7 @@ function FeedMessageRow({
               <MessageBody
                 message={{
                   words: message.words,
-                  typed: message.typed === true,
+                  typed: true,
                   media: message.media ?? NO_MEDIA,
                   wordPictures: message.wordPictures,
                   wordPicture: message.wordPicture,
