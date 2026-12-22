@@ -484,6 +484,7 @@
   --spacing-banner-strip-start: var(--ui-space-20);
   --spacing-banner-inset-end: var(--ui-space-8);
   --spacing-banner-inset-start: calc(var(--ui-space-16) + 1px);
+  --spacing-banner-outline-end: calc(var(--ui-space-8) + 1px);
   --spacing-banner-card: var(--ui-space-12);
   --spacing-banner-card-start: var(--ui-space-16);
   --spacing-banner-disc: var(--ui-space-32);

@@ -11,7 +11,7 @@ import {
   FAILURE_SURFACE,
   type FailureAbout,
 } from "@repo/features/shown-failure";
-import { ANNOUNCE, BUTTON_VARIANT, Button, TurnEnd, useAnnounce } from "@repo/ui";
+import { ANNOUNCE, BUTTON_VARIANT, Button, HarnessMark, TurnEnd, useAnnounce } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { type ReactNode, useRef, useState } from "react";
@@ -97,7 +97,11 @@ export function AgentEndRow({
         remedy === undefined ? (
           press
         ) : (
-          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOpenApiKeys}>
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            icon={keyProvider === undefined ? undefined : <HarnessMark provider={keyProvider} />}
+            onClick={onOpenApiKeys}
+          >
             {remedy}
           </Button>
         )

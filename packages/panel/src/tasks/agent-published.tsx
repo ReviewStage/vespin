@@ -185,7 +185,9 @@ function PublishedRow({
       <List label="Pull request" variant={LIST_VARIANT.CARD} fingerTall>
         <RowHintOptions card={card}>
           <ListRow
-            leading={<PullRequestMark pullRequest={pullRequest} />}
+            leading={
+              <PullRequestMark pullRequest={pullRequest} className="pull-request-row-mark" />
+            }
             title={pullRequestLabelOf(pullRequest)}
             meta={
               <span className={PUBLISHED_META_CLASS}>
@@ -232,7 +234,7 @@ function PublishedSegment({
   return (
     <RowHintOptions card={card}>
       <ListRow
-        leading={<PullRequestMark pullRequest={pullRequest} />}
+        leading={<PullRequestMark pullRequest={pullRequest} className="pull-request-row-mark" />}
         title={pullRequestLabelOf(pullRequest)}
         meta={
           roomy ? (

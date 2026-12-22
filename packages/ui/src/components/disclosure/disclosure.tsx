@@ -266,7 +266,7 @@ const SUMMARY_LOOK = {
   ),
   [DISCLOSURE_SUMMARY.HEAD]: cn(
     SUMMARY_ROW,
-    "h-ui-32 min-h-0 rounded-none ps-ui-12 pe-ui-12 text-inherit pointer-coarse:h-auto pointer-coarse:min-h-touch",
+    "h-ui-32 min-h-0 rounded-none ps-ui-12 pe-ui-12 text-inherit in-data-[look=dock]:ps-ui-16 in-data-[look=dock]:pe-ui-16 pointer-coarse:h-auto pointer-coarse:min-h-touch",
   ),
   [DISCLOSURE_SUMMARY.TRANSCRIPT]:
     "cursor-default list-none select-none [&::-webkit-details-marker]:hidden [&>svg]:size-control-icon [&>svg]:flex-none",
@@ -456,7 +456,8 @@ export function DisclosureChevron({
 const BODY_INSET = {
   [DISCLOSURE_BODY.INDENTED]: "flex flex-col gap-ui-4 pt-ui-4 ml-ui-24",
   [DISCLOSURE_BODY.FLUSH]: "flex flex-col gap-ui-4 p-ui-4",
-  [DISCLOSURE_BODY.CARD]: "border-t border-border px-list-inset py-row-inset",
+  [DISCLOSURE_BODY.CARD]:
+    "border-t border-border px-list-inset py-row-inset in-data-[look=dock]:px-ui-16",
   [DISCLOSURE_BODY.NONE]: undefined,
 } as const satisfies Record<DisclosureBodyInset, string | undefined>;
 

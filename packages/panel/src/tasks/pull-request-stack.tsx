@@ -81,7 +81,7 @@ export function PullRequestStack({
     return {
       label: pullRequestLabelOf(entry),
       replayMasked: true,
-      icon: <PullRequestMark pullRequest={markOf(entry)} className="pull-request-stack-mark" />,
+      icon: <PullRequestMark pullRequest={markOf(entry)} className="pull-request-row-mark" />,
       detail: entryDetail(entry, current, inApp),
       ...(current ? { checked: true } : undefined),
       onSelect: current ? () => undefined : () => open(entry),

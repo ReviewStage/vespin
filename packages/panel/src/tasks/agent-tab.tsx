@@ -1157,9 +1157,17 @@ function AgentPartView({
 }): ReactNode {
   switch (part.kind) {
     case AGENT_PART.USAGE_LIMIT:
-      return <TranscriptUsageLimitNotice notice={part.notice} />;
+      return (
+        <div className="agent-log-box">
+          <TranscriptUsageLimitNotice notice={part.notice} />
+        </div>
+      );
     case AGENT_PART.CONNECTION_LOST:
-      return <ConnectionLostNotice notice={part.notice} />;
+      return (
+        <div className="agent-log-box">
+          <ConnectionLostNotice notice={part.notice} />
+        </div>
+      );
     case AGENT_PART.COMPACTED:
       return <CompactedLine notice={part.notice} />;
     case AGENT_PART.SESSION_CLEARED:
@@ -2502,7 +2510,9 @@ function AgentTranscriptView({
 
   const limitNotice =
     limitEnded && !endsOnNotice && noticeHarness !== undefined ? (
-      <UsageLimitNotice notice={{ agent: usageLimitAgentOf(noticeHarness), resetsAt: null }} />
+      <div className="agent-log-box">
+        <UsageLimitNotice notice={{ agent: usageLimitAgentOf(noticeHarness), resetsAt: null }} />
+      </div>
     ) : undefined;
 
   const ended = endsOnNotice || limitNotice !== undefined ? undefined : turnEnded;
@@ -2689,7 +2699,7 @@ function AgentTranscriptView({
           {limitNotice}
           {ended === undefined ? null : (
             <div
-              className="agent-end flex flex-col items-start gap-control-gap"
+              className={`agent-end flex flex-col items-start gap-control-gap ${signInCard === undefined ? "" : "agent-log-box"}`}
               data-ended={ended === undefined ? undefined : ""}
             >
               {ended === undefined

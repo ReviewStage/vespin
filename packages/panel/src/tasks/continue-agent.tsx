@@ -402,7 +402,7 @@ export function ContinuedComposerNote({
   return (
     <>
       <div className={COMPOSER_ROOM_CLASS}>
-        <ComposerFrame className="continued-composer py-row-inset pr-row-inset pl-list-inset">
+        <ComposerFrame className="continued-composer px-ui-16 py-row-inset">
           <Banner
             look={BANNER_LOOK.ROW}
             glyph={<ArrowRightIcon aria-hidden="true" />}

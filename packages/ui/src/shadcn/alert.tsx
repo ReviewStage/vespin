@@ -31,7 +31,8 @@ const alertRowVariants = cva("ui-banner-row flex", {
       strip: "min-h-control items-center gap-icon-gap",
       card: "items-center gap-banner-card",
       row: "items-start gap-icon-gap",
-      inset: "min-h-control items-center gap-icon-gap",
+      inset:
+        "min-h-control items-center gap-icon-gap [&>.ui-banner-actions>.ui-button[data-variant=outline]:last-child]:me-banner-outline-end",
     },
   },
 });
