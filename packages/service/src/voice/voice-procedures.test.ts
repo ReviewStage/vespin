@@ -116,9 +116,15 @@ const openAgent = (ownerId: string, workspaceId: string, said = CALL_HELD) =>
     return agentId;
   });
 
-const decodeLiveRequest = Schema.decodeUnknownSync(
-  Schema.Struct({ session: Schema.Struct({ model: Schema.String }) }),
-);
+const LiveRequestSchema = Schema.Struct({
+  session: Schema.Struct({
+    model: Schema.String,
+    delegation: Schema.Unknown,
+    client: Schema.Unknown,
+  }),
+});
+
+const decodeLiveRequest = Schema.decodeUnknownSync(LiveRequestSchema);
 
 const openRouter = (
   live: LiveAnswer = { created: true },
@@ -126,10 +132,12 @@ const openRouter = (
   environment = VOICE_CALLER_ENVIRONMENT,
 ) => {
   const sessionModels: string[] = [];
+  const sessions: (typeof LiveRequestSchema.Type)["session"][] = [];
 
   const model = recordingHttpClient(async (request) => {
     const sent = decodeLiveRequest(JSON.parse(await new Response(request.init.body).text()));
     sessionModels.push(sent.session.model);
+    sessions.push(sent.session);
 
     return liveResponse(live);
   });
@@ -191,7 +199,7 @@ const openRouter = (
   const open = (userId: string, agentId: string) =>
     ask(userId, "/api/voice/session", { agentId, voice: LIVE_VOICE.CEDAR, sdp: OFFER });
 
-  return { open, calls: model.requests, sessionModels, published, logged };
+  return { open, calls: model.requests, sessionModels, sessions, published, logged };
 };
 
 const refusal = (status: number, error: string) => ({ status, body: { error } });
@@ -211,7 +219,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
 
         const opened = {
           status: HOSTED_HTTP_STATUS.OK,
-          body: { callId: expect.any(String), sdp: ANSWER },
+          body: { callId: expect.any(String), sdp: ANSWER, video: true },
         };
 
         expect(yield* router.open(ownerId, agentId)).toEqual(opened);
@@ -292,6 +300,47 @@ it.layer(getTestDB())("the voice routes", (it) => {
         for (const secret of [VESPIN_VOICE_KEY, VOICE_CALLER_KEY, OFFER]) {
           expect(router.logged.filter((line) => line.includes(secret))).toEqual([]);
         }
+      }),
+  );
+
+  it.effect(
+    "a session keeps delegation with Vespin, lets the panel append instructions and hear the session resume, and answers that it takes video",
+    () =>
+      Effect.gen(function* () {
+        const ownerId = yield* openVoiceCaller();
+        const workspaceId = yield* openWorkspace(ownerId);
+        const agentId = yield* openAgent(ownerId, workspaceId);
+        const router = openRouter();
+
+        const answered = yield* router.open(ownerId, agentId);
+
+        expect(answered).toEqual({
+          status: HTTP_STATUS.OK,
+          body: { callId: expect.any(String), sdp: ANSWER, video: true },
+        });
+        expect(router.sessions).toEqual([
+          expect.objectContaining({
+            model: "gpt-live-1.2",
+            delegation: { type: "client" },
+            client: {
+              data_channel: {
+                allowed_client_events: [
+                  "session.input_audio.mute",
+                  "session.input_audio.unmute",
+                  "session.close",
+                  "session.instructions.append",
+                ],
+                allowed_server_events: [
+                  { type: "session.started" },
+                  { type: "session.closed" },
+                  { type: "session.resumed" },
+                  { type: "session.input_audio.muted" },
+                  { type: "session.input_audio.unmuted" },
+                ],
+              },
+            },
+          }),
+        ]);
       }),
   );
 });

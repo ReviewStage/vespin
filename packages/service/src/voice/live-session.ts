@@ -44,11 +44,19 @@ const CREATE_TIMEOUT = Duration.seconds(20);
 
 const SUCCESS_STATUS = { LEAST: 200, MOST: 299 } as const;
 
+const VIDEO_MODELS: ReadonlySet<string> = new Set(["gpt-live-1.2"]);
+
 const PANEL_DATA_CHANNEL = {
-  CLIENT_EVENTS: ["session.input_audio.mute", "session.input_audio.unmute", "session.close"],
+  CLIENT_EVENTS: [
+    "session.input_audio.mute",
+    "session.input_audio.unmute",
+    "session.close",
+    "session.instructions.append",
+  ],
   SERVER_EVENTS: [
     "session.started",
     "session.closed",
+    "session.resumed",
     "session.input_audio.muted",
     "session.input_audio.unmuted",
   ],
@@ -128,6 +136,7 @@ function replyOf(
 export interface LiveSessionCreated {
   readonly sessionId: string;
   readonly sdp: string;
+  readonly video: boolean;
 }
 
 export const createLiveSession = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -148,5 +157,9 @@ export const createLiveSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Result.isFailure(read)) return yield* new LiveSessionFailed({ status });
 
-  return { sessionId: read.success.session.id, sdp: read.success.transport.sdp };
+  return {
+    sessionId: read.success.session.id,
+    sdp: read.success.transport.sdp,
+    video: VIDEO_MODELS.has(LIVE_SESSION.MODEL),
+  };
 });
