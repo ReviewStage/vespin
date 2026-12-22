@@ -53,55 +53,79 @@ function Elbow({
   );
 }
 
+function LineageLines({
+  lineage,
+  step,
+  lead,
+  reach,
+  ink,
+}: {
+  readonly lineage: RowLineage;
+  readonly step: number;
+  readonly lead: number;
+  readonly reach: number;
+  readonly ink: string;
+}) {
+  const stacked = useAccessibilitySize();
+  const inset = lead / 4 - LINEAGE_SIZE.HALF_LINE;
+  const levels = [...lineage.rails, !lineage.last];
+  const own = lineage.rails.length * step + inset;
+
+  return (
+    <ZStack
+      alignment="topLeading"
+      modifiers={[padding({ vertical: -reach }), accessibilityHidden()]}
+    >
+      {levels.map((through, level) =>
+        through ? (
+          <Rectangle
+            key={`rail-${String(level)}`}
+            modifiers={[
+              foregroundStyle(ink),
+              frame({ width: LINEAGE_SIZE.LINE, ...EVERY_HEIGHT }),
+              offset({ x: level * step + inset }),
+            ]}
+          />
+        ) : null,
+      )}
+      <Elbow
+        x={own}
+        width={step - inset - LINEAGE_SIZE.GAP}
+        height={stacked ? reach + lead / 2 : undefined}
+        ink={ink}
+      />
+    </ZStack>
+  );
+}
+
 export function LineagedRow({
   id,
   lineage,
   step,
   lead,
-  reach,
+  fill,
+  past,
   children,
 }: {
   readonly id: string;
   readonly lineage: RowLineage;
   readonly step: number;
   readonly lead: number;
-  readonly reach: number;
+  readonly fill: number;
+  readonly past: number;
   readonly children: ReactElement;
 }) {
   const colors = useColors();
-  const stacked = useAccessibilitySize();
   const picked = useContext(RowSidebarPickedContext) === id;
-  const ink = picked ? colors.CHIP_EDGE_STRONG : colors.CHIP_EDGE;
-  const inset = lead / 4 - LINEAGE_SIZE.HALF_LINE;
-  const levels = [...lineage.rails, !lineage.last];
-  const own = lineage.rails.length * step + inset;
+  const lines = { lineage, step, lead };
 
   return (
     <Overlay alignment="topLeading">
       {children}
       <Overlay.Content>
-        <ZStack
-          alignment="topLeading"
-          modifiers={[padding({ vertical: -reach }), accessibilityHidden()]}
-        >
-          {levels.map((through, level) =>
-            through ? (
-              <Rectangle
-                key={`rail-${String(level)}`}
-                modifiers={[
-                  foregroundStyle(ink),
-                  frame({ width: LINEAGE_SIZE.LINE, ...EVERY_HEIGHT }),
-                  offset({ x: level * step + inset }),
-                ]}
-              />
-            ) : null,
-          )}
-          <Elbow
-            x={own}
-            width={step - inset - LINEAGE_SIZE.GAP}
-            height={stacked ? reach + lead / 2 : undefined}
-            ink={ink}
-          />
+        <ZStack alignment="topLeading">
+          <LineageLines {...lines} reach={fill + past} ink={colors.CHIP_EDGE} />
+          {picked ? <LineageLines {...lines} reach={fill} ink={colors.CHIP_EDGE_STRONG} /> : null}
         </ZStack>
       </Overlay.Content>
     </Overlay>

@@ -2035,7 +2035,8 @@ export function TaskRow(props: TaskRowProps) {
         lineage={lineage}
         step={column}
         lead={lead}
-        reach={look.vertical + (system ? LINEAGE_SIZE.SIDEBAR_REACH : 0)}
+        fill={look.vertical}
+        past={system ? LINEAGE_SIZE.SIDEBAR_REACH : 0}
       >
         {row}
       </LineagedRow>
