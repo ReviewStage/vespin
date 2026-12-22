@@ -38,13 +38,13 @@ export function agentWork(
 
 type WorkAgent = Pick<ListedAgent, "id" | "taskId">;
 
-export interface WorkTask<Agent> {
+interface WorkTask<Agent> {
   readonly taskId: string | undefined;
   readonly lead: Agent;
   readonly agents: readonly Agent[];
 }
 
-export interface WorkManager<Agent> {
+interface WorkManager<Agent> {
   readonly manager: Agent;
   readonly repeats: boolean;
   readonly tasks: readonly WorkTask<Agent>[];

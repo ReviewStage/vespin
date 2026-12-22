@@ -26,7 +26,10 @@ function joining(agents: readonly ListedAgent[], live: Held, held: Held): Held {
     return [id, joins ? JOINED : (live.work.get(id) ?? JOINED)] as const;
   });
 
-  return { work: new Map([...held.work, ...work]), taskIds: held.taskIds };
+  return {
+    work: new Map([...held.work, ...work]),
+    taskIds: new Set([...held.taskIds, ...added.map(({ taskId }) => taskId)]),
+  };
 }
 
 export function useHeldWork(agents: readonly ListedAgent[], asks: ReadonlySet<string>): HeldWork {

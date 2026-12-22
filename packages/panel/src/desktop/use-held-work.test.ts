@@ -85,6 +85,15 @@ test("an agent that settles, asks, or joins a task under the pointer moves no ro
   );
   expect(shown()).toBe("one two");
 
+  const fresh = listed("fresh", AGENT_STATUS.COMPLETED, "new task");
+  draw([listed("one", AGENT_STATUS.COMPLETED), fresh]);
+  draw([
+    listed("one", AGENT_STATUS.COMPLETED),
+    fresh,
+    listed("late", AGENT_STATUS.RUNNING, "new task"),
+  ]);
+  expect(shown()).toBe("one");
+
   draw([listed("one", AGENT_STATUS.COMPLETED), resting, joined]);
   expect(shown()).toBe("one");
 
