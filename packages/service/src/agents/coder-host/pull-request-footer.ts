@@ -15,6 +15,7 @@ import { escapePattern } from "@repo/features/text-escape";
 import { Effect, Option, Predicate } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { SlackBot, type SlackBotFailure } from "../../slack/slack-bot.js";
+import { onPrivateSide } from "../answer-reach.js";
 import { workspaceStepOf } from "../written-mentions.js";
 
 const MARK = PRODUCT_NAME.toLowerCase();
@@ -232,7 +233,7 @@ const footerOf = (userId: string, agent: Agent): FooterEffect<string | undefined
     const step = yield* workspaceStepOf(userId, agent.organizationId);
 
     const [first] = yield* readAgentOriginsUngated(agent.id);
-    const read = yield* readOrigin(userId, step, first);
+    const read = onPrivateSide(agent) ? NOTHING_READ : yield* readOrigin(userId, step, first);
     const name = (yield* requesterName(agent, first)) ?? read.requesterName;
     const requestedBy = name === undefined || name.trim() === "" ? undefined : plainText(name);
 

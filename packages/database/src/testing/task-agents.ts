@@ -22,7 +22,6 @@ import { agentTable } from "../schemas/agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { managerMember } from "../schemas/manager-member.js";
 import { conversations } from "../schemas/storage.js";
-import { task } from "../schemas/task.js";
 import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
@@ -118,7 +117,7 @@ export const openPrivateManager = (userId: string, workspaceId: string) =>
       .set({ visibility: VISIBILITY.PRIVATE })
       .where(eq(agentTable.id, manager.id));
 
-    return { ...manager, isPrivate: true };
+    return { ...manager, isPrivate: true, privateManagerId: manager.id };
   });
 
 export const openPrivateTask = (
@@ -126,14 +125,7 @@ export const openPrivateTask = (
   organizationId: string,
   managerAgentId: string,
   name: string,
-) =>
-  Effect.gen(function* () {
-    const db = yield* Database;
-    const made = yield* createTask(userId, { organizationId, name, managerAgentId });
-    yield* db.update(task).set({ visibility: VISIBILITY.PRIVATE }).where(eq(task.id, made.id));
-
-    return made;
-  });
+) => createTask(userId, { organizationId, name, managerAgentId });
 
 export const openChiefOfStaff = (userId: string, workspaceId: string) =>
   Effect.gen(function* () {

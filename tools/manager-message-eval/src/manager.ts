@@ -44,6 +44,7 @@ const MANAGER: Agent = {
   kind: AGENT_KIND.MANAGER,
   managerRole: null,
   isPrivate: false,
+  privateManagerId: null,
   managerTemplate: null,
   instructions: null,
   createdAt: new Date("2026-12-01T15:00:00Z"),

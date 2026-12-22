@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { readAgent } from "@repo/database/models/agent-store";
 import {
   readTask,
   type TaskAssigneeNotMember,
@@ -6,7 +7,7 @@ import {
   type TaskManagerRefused,
 } from "@repo/database/models/task-store";
 import { turnMemberAsker } from "@repo/database/models/turn-asker";
-import { isWorkspaceMember } from "@repo/database/models/workspace-store";
+import { isManagerMember, isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
@@ -53,7 +54,14 @@ import {
   TASK_PRIORITY_WORDS,
   taskStandingOf,
 } from "./agent-tools.js";
-import { answerReachOf, answers, REACHED_ROW } from "./answer-reach.js";
+import {
+  answerReachOf,
+  answers,
+  onPrivateSide,
+  privateToAnother,
+  REACHED_ROW,
+  taskWriteRefusal,
+} from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import {
   causeOfCall,
@@ -159,7 +167,9 @@ export function runReadTask(
         return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
       }
 
-      const { task, ownerId, githubAccess, isPrivate, text, saved, brief } = stored.value;
+      const { task, ownerId, githubAccess, isPrivate, privateManagerId, text, saved, brief } =
+        stored.value;
+
       const reach = answerReachOf(callerAgent(call.caller));
 
       const reached = {
@@ -169,6 +179,7 @@ export function runReadTask(
         ownerId,
         repository: task.repository,
         isPrivate,
+        privateManagerId,
       };
 
       if (!answers(reach, reached)) {
@@ -225,12 +236,15 @@ export const CREATE_TASK_REFUSAL = {
     `${Object.values(TASK_STATUS).join(", ")}, such as ${TASK_STATUS.TODO} for work to start ` +
     `or ${TASK_STATUS.BACKLOG} for work filed for later.`,
   NOT_MEMBER:
-    "Not made: that assignee is no member of the workspace, or names no person; name a member by " +
+    "Not made: that assignee is no member of the workspace, or not of the private Manager the task is " +
+    "under, or names no person; name a member by " +
     `the mention link ${AGENT_TOOL.LIST_TASKS} hands you, or leave it out for no one.`,
   NOT_MANAGER:
     "Not made: that manager is no unarchived Manager of the workspace, or names no agent; name " +
     `one by its id or agent mention link as ${AGENT_TOOL.LIST_AGENTS} or ` +
     `${AGENT_TOOL.LIST_TASKS} hands you, or null for none.`,
+  PRIVATE_MANAGER:
+    "Not made: a task you make stands under your own private Manager; leave manager out.",
   NO_PARENT: `Not made: no task of your workspace has that id to be its parent; ${AGENT_TOOL.LIST_TASKS} names them.`,
   PARENT_REPOSITORY:
     "Not made: a child task always works in its parent's repository; leave repository out to " +
@@ -447,6 +461,8 @@ function managerAskerOf(call: AgentCall, workspaceId: string, cause: WorkCause) 
   const agent = callerAgent(call.caller);
 
   if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.succeed(undefined);
+  const { privateManagerId } = agent;
+
   const fromCause = causeRequesterOf(cause);
 
   if (Option.isSome(fromCause)) {
@@ -454,9 +470,12 @@ function managerAskerOf(call: AgentCall, workspaceId: string, cause: WorkCause) 
 
     if (requester === null) return Effect.succeed(undefined);
 
-    return Effect.map(isWorkspaceMember(requester, workspaceId), (member) =>
-      member ? requester : undefined,
-    );
+    const admitted =
+      privateManagerId === null
+        ? isWorkspaceMember(requester, workspaceId)
+        : isManagerMember(requester, privateManagerId);
+
+    return Effect.map(admitted, (member) => (member ? requester : undefined));
   }
 
   return turnMemberAsker({ userId: agent.userId, conversationId: agent.conversationId });
@@ -502,16 +521,38 @@ const madeRefusal =
     );
   };
 
-function managerAskedOf(
+const managerAskedOf = (
   call: AgentCall,
   named: string | null | undefined,
   parentNamed: boolean,
-): string | null | undefined {
-  if (named !== undefined || parentNamed) return named;
-  const agent = callerAgent(call.caller);
+): Effect.Effect<
+  Result.Result<string | null | undefined, string>,
+  StoreFailure,
+  DatabaseServices
+> =>
+  Effect.gen(function* () {
+    const agent = callerAgent(call.caller);
 
-  return agent?.kind === AGENT_KIND.MANAGER ? agent.id : undefined;
-}
+    if (agent !== undefined && onPrivateSide(agent)) {
+      const { privateManagerId } = agent;
+
+      return privateManagerId === null || (named ?? privateManagerId) !== privateManagerId
+        ? Result.fail(CREATE_TASK_REFUSAL.PRIVATE_MANAGER)
+        : Result.succeed(privateManagerId);
+    }
+
+    if (Predicate.isString(named)) {
+      const manager = yield* readAgent(callerUserId(call.caller), named);
+
+      return Option.exists(manager, (found) => privateToAnother(answerReachOf(agent), found))
+        ? Result.fail(CREATE_TASK_REFUSAL.NOT_MANAGER)
+        : Result.succeed(named);
+    }
+
+    if (named !== undefined || parentNamed) return Result.succeed(named);
+
+    return Result.succeed(agent?.kind === AGENT_KIND.MANAGER ? agent.id : undefined);
+  });
 
 function createdAnswer(
   made: Pick<
@@ -602,7 +643,23 @@ export function runCreateTask(
       if (Result.isFailure(named)) return agentToolRejected(named.failure);
       const { parentTaskId } = named.success;
       const relations = relationsOf(named.success);
-      const managerAgentId = managerAskedOf(call, managerNamed, parentTaskId !== undefined);
+
+      const parentRefused =
+        parentTaskId === undefined
+          ? undefined
+          : yield* taskWriteRefusal(
+              answerReachOf(callerAgent(call.caller)),
+              userId,
+              parentTaskId,
+              CREATE_TASK_REFUSAL.NO_PARENT,
+            );
+
+      if (parentRefused !== undefined) return agentToolRejected(parentRefused);
+
+      const managerAsked = yield* managerAskedOf(call, managerNamed, parentTaskId !== undefined);
+
+      if (Result.isFailure(managerAsked)) return agentToolRejected(managerAsked.failure);
+      const managerAgentId = managerAsked.success;
       const cause = yield* causeOfCall(callerAgent(call.caller), asked.success.fromMessage);
 
       if (Result.isFailure(cause)) return agentToolRejected(cause.failure);

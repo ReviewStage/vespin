@@ -24,6 +24,7 @@ import { Data, Duration, Effect, Option, Redacted, Result, Schema } from "effect
 import type { HttpClient } from "effect/http";
 import { answeredWorkspace } from "../accounts/workspace-access.js";
 import { listMembers } from "../accounts/workspace-members.js";
+import { onPrivateSide } from "../agents/answer-reach.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -330,6 +331,7 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
 
 export const pushedManagerSlackApp = Effect.fn("web/pushedManagerSlackApp")(
   function* (userId: string, agent: Agent, origin: string) {
+    if (onPrivateSide(agent)) return;
     const ring = yield* hostedKeyRing;
     const app = yield* slackManagerAppOfAgent(ring, agent.organizationId, agent.id);
 

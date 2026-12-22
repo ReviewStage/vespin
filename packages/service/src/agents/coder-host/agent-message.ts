@@ -1,5 +1,5 @@
 import type { Agent } from "@repo/database/models/agent-store";
-import { isWorkspaceMember } from "@repo/database/models/workspace-store";
+import { isManagerMember, isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BOUNDS,
@@ -10,6 +10,7 @@ import {
 } from "@repo/features/agent-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -36,6 +37,13 @@ import {
   onYourTaskOf,
   orStoreRefusal,
 } from "../agent-tools.js";
+import {
+  agentAnswerReach,
+  onPrivateSide,
+  PUBLIC_READ_ONLY,
+  privateToAnother,
+  writesAgent,
+} from "../answer-reach.js";
 import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import {
@@ -294,6 +302,26 @@ const steerAgentMessage = (
     ).pipe(Effect.result);
   });
 
+function hiddenFrom(sender: Agent, target: Agent): boolean {
+  return !isChiefOfStaff(target) && privateToAnother(agentAnswerReach(sender), target);
+}
+
+const sideRefusal = Effect.fnUntraced(function* (sender: Agent, target: Agent) {
+  if (hiddenFrom(sender, target)) return MESSAGE_AGENT_REFUSAL.NO_AGENT;
+
+  if (!onPrivateSide(sender)) return undefined;
+
+  if (!isChiefOfStaff(target)) {
+    return writesAgent(agentAnswerReach(sender), target) ? undefined : PUBLIC_READ_ONLY;
+  }
+
+  const { privateManagerId } = sender;
+
+  return privateManagerId !== null && (yield* isManagerMember(target.userId, privateManagerId))
+    ? undefined
+    : MESSAGE_AGENT_REFUSAL.NO_AGENT;
+});
+
 const askedAgent = Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
@@ -311,7 +339,7 @@ const askedAgent = Effect.fnUntraced(function* (
       workspaceId,
       head,
       NEAR_MATCH_READ,
-    )).filter((agent) => agent.id !== sender.id);
+    )).filter((agent) => agent.id !== sender.id && !hiddenFrom(sender, agent));
 
     const [lone] = near;
 
@@ -324,12 +352,12 @@ const askedAgent = Effect.fnUntraced(function* (
 
   const { prefix } = asked;
 
-  const matches = yield* workspaceAgentsByIdPrefix(
+  const matches = (yield* workspaceAgentsByIdPrefix(
     userId,
     workspaceId,
     prefix,
     MAX_NAMED_MATCHES + 1,
-  );
+  )).filter((agent) => !hiddenFrom(sender, agent));
 
   const [only] = matches;
 
@@ -377,6 +405,9 @@ export function runMessageAgent(
       const target = found.success;
 
       if (target.id === sender.id) return agentToolRejected(MESSAGE_AGENT_REFUSAL.SELF);
+      const shut = yield* sideRefusal(sender, target);
+
+      if (shut !== undefined) return agentToolRejected(shut);
 
       if (!(yield* isWorkspaceMember(target.userId, workspace.value))) {
         return agentToolRejected(MESSAGE_AGENT_REFUSAL.STARTER_LEFT);
@@ -401,9 +432,10 @@ export function runMessageAgent(
 
       if (Result.isFailure(cause)) return agentToolRejected(`Not sent: ${cause.failure}`);
 
-      const answerable = Option.isSome(
-        yield* workspaceMessageableAgent(target.userId, workspace.value, sender.id),
-      );
+      const answerable =
+        Option.isSome(
+          yield* workspaceMessageableAgent(target.userId, workspace.value, sender.id),
+        ) && (yield* sideRefusal(target, sender)) === undefined;
 
       const sent = yield* steerAgentMessage(
         call,

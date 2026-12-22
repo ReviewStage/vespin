@@ -15,7 +15,7 @@ import {
   sealSlackManagerSecret,
 } from "./provider-key-seal.js";
 import type { TaskStoreEffect } from "./task-store.js";
-import { agentVisibleTo } from "./workspace-store.js";
+import { AGENT_PRIVATE_MANAGER_ID, agentVisibleTo } from "./workspace-store.js";
 
 export interface SlackManagerAppToCreate extends SlackManagerAppOwner {
   readonly teamId: string;
@@ -239,6 +239,7 @@ const findStandings = SqlSchema.findAll({
             eq(agentTable.organizationId, organizationId),
             eq(agentTable.kind, AGENT_KIND.MANAGER),
             isNull(agentTable.archivedAt),
+            isNull(AGENT_PRIVATE_MANAGER_ID),
           ),
         )
         .orderBy(asc(agentTable.createdAt), asc(agentTable.id)),

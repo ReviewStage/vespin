@@ -83,7 +83,16 @@ import {
   modelChoiceRefusalWords,
   orStoreRefusal,
 } from "./agent-tools.js";
-import { answerReachOf, privateToAnother, publicOrOwnAgentIds } from "./answer-reach.js";
+import {
+  answerReachOf,
+  onPrivateSide,
+  PUBLIC_READ_ONLY,
+  privateToAnother,
+  publicOrOwnAgentIds,
+  seesSide,
+  writesAgent,
+  writesSide,
+} from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import { causeCarriedBy, inheritedAll, linkCause } from "./coder-host/from-message.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
@@ -98,6 +107,9 @@ const LISTED_PROMPT_CHARS = 300;
 const IN_THE_CLOUD_WORDS = JSON.stringify({ machine: AGENT_MACHINE.VERCEL });
 
 export const AUTOMATION_TOOL_REFUSAL = {
+  PRIVATE_PROPOSE:
+    "Not made: a private Manager and the agents on its tasks save an automation themselves; call " +
+    "again without propose.",
   UNREADABLE_CREATE:
     `Not made: give a name of at most ${AUTOMATION_BOUNDS.MAX_NAME_CHARS} characters, a prompt ` +
     `of at most ${AUTOMATION_BOUNDS.MAX_PROMPT_CHARS}, and a trigger: a schedule as ` +
@@ -784,15 +796,25 @@ const landingNamed = (
     );
   }
 
-  return Effect.map(workspaceAgent(userId, workspaceId, agentId, caller?.id), (found) =>
-    Option.isNone(found) || privateToAnother(answerReachOf(caller), found.value)
-      ? Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AGENT)
-      : Result.succeed({
-          target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: found.value.id },
-          repository: found.value.repository,
-        }),
-  );
+  const reach = answerReachOf(caller);
+
+  return Effect.map(workspaceAgent(userId, workspaceId, agentId, caller?.id), (found) => {
+    if (Option.isNone(found) || privateToAnother(reach, found.value)) {
+      return Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AGENT);
+    }
+
+    if (!writesAgent(reach, found.value)) return Result.fail(PUBLIC_READ_ONLY);
+
+    return Result.succeed({
+      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: found.value.id },
+      repository: found.value.repository,
+    });
+  });
 };
+
+function sideOf({ privateManagerId }: Automation) {
+  return { isPrivate: privateManagerId !== null, privateManagerId };
+}
 
 const answerableAutomations = (caller: Agent | undefined, automations: readonly Automation[]) =>
   Effect.map(
@@ -802,7 +824,9 @@ const answerableAutomations = (caller: Agent | undefined, automations: readonly 
     ),
     (reached) =>
       automations.filter(
-        ({ targetAgentId }) => targetAgentId === null || reached.has(targetAgentId),
+        (each) =>
+          seesSide(answerReachOf(caller), sideOf(each)) &&
+          (each.targetAgentId === null || reached.has(each.targetAgentId)),
       ),
   );
 
@@ -821,6 +845,20 @@ const workspaceAutomation = (
     );
 
     return Option.fromUndefinedOr(named);
+  });
+
+const writableAutomation = (
+  userId: string,
+  workspaceId: string,
+  id: string,
+  caller: Agent | undefined,
+) =>
+  Effect.map(workspaceAutomation(userId, workspaceId, id, caller), (found) => {
+    if (Option.isNone(found)) return Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
+
+    return writesSide(answerReachOf(caller), sideOf(found.value))
+      ? Result.succeed(found.value)
+      : Result.fail(PUBLIC_READ_ONLY);
   });
 
 export function runListAutomations(
@@ -1023,6 +1061,13 @@ function runCreateAutomation(
           : agentToolRejected(refusalWords(kept.failure));
       }
 
+      const caller = callerAgent(call.caller);
+      const privateManagerId = caller?.privateManagerId ?? null;
+
+      if (caller !== undefined && onPrivateSide(caller) && privateManagerId === null) {
+        return agentToolRejected(PUBLIC_READ_ONLY);
+      }
+
       const planned = yield* automationPlanned(call, made, workspace.value, userId);
 
       if (Result.isFailure(planned)) return agentToolRejected(planned.failure);
@@ -1032,6 +1077,7 @@ function runCreateAutomation(
         { id, workspaceId: workspace.value, ...planned.success.request },
         SERVER_AUTOMATION_SOURCE.AGENT,
         planned.success.runsOn,
+        privateManagerId,
       ).pipe(Effect.result);
 
       if (Result.isFailure(written)) return createRefused(written.failure, made.scope);
@@ -1057,6 +1103,12 @@ function runCreateOrProposeAutomation(
   }
 
   if (propose.success.propose !== true) return runCreateAutomation(call, input);
+  const proposer = callerAgent(call.caller);
+
+  if (proposer !== undefined && onPrivateSide(proposer)) {
+    return Effect.succeed(agentToolRejected(AUTOMATION_TOOL_REFUSAL.PRIVATE_PROPOSE));
+  }
+
   const asked = createAskedOf(input);
 
   if (Result.isFailure(asked)) return Effect.succeed(asked.failure);
@@ -1138,15 +1190,15 @@ function runUpdateAutomation(
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
       const userId = callerUserId(call.caller);
 
-      const found = yield* workspaceAutomation(
+      const found = yield* writableAutomation(
         userId,
         workspace.value,
         automationId,
         callerAgent(call.caller),
       );
 
-      if (Option.isNone(found)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
-      const standing = found.value;
+      if (Result.isFailure(found)) return agentToolRejected(found.failure);
+      const standing = found.success;
 
       if (rest.trigger !== undefined) {
         const schedule = yield* scheduleRefused(rest.trigger);
@@ -1294,23 +1346,23 @@ export function runDeleteAutomation(
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
       const userId = callerUserId(call.caller);
 
-      const found = yield* workspaceAutomation(
+      const found = yield* writableAutomation(
         userId,
         workspace.value,
         automationId,
         callerAgent(call.caller),
       );
 
-      if (Option.isNone(found)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
+      if (Result.isFailure(found)) return agentToolRejected(found.failure);
 
       const deleted = yield* removeAutomationAs(
         userId,
-        found.value,
+        found.success,
         SERVER_AUTOMATION_SOURCE.AGENT,
       ).pipe(
         Effect.as({
           status: ACTION_RESULT_STATUS.ACCEPTED,
-          automation: { id: found.value.id, name: found.value.name },
+          automation: { id: found.success.id, name: found.success.name },
         }),
         Effect.result,
       );
@@ -1352,18 +1404,18 @@ export function runRunAutomation(
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
       const userId = callerUserId(call.caller);
 
-      const found = yield* workspaceAutomation(
+      const found = yield* writableAutomation(
         userId,
         workspace.value,
         automationId,
         callerAgent(call.caller),
       );
 
-      if (Option.isNone(found)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
+      if (Result.isFailure(found)) return agentToolRejected(found.failure);
 
       const ran = yield* runAutomationNowAs(
         userId,
-        found.value,
+        found.success,
         calledId(userId, call.clientKey),
         (account) => Effect.succeed(agentSessionsAs(account)),
         (runId) => linkRunToCaller(call, runId),
@@ -1373,7 +1425,7 @@ export function runRunAutomation(
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        automation: { id: found.value.id, name: found.value.name },
+        automation: { id: found.success.id, name: found.success.name },
         run: runReading(ran.success.run),
         alreadyRan: !ran.success.made,
       };

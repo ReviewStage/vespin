@@ -10,7 +10,7 @@ import { isVideoType, MEDIA_EXTENSION } from "@repo/features/conversation-pictur
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES, MP4_TYPE } from "@repo/features/video-signature";
 import { Effect, Option } from "effect";
-import { agentAnswerReach, answerableTaskIds } from "../agents/answer-reach.js";
+import { type AnswerReach, agentAnswerReach, answerableTaskIds } from "../agents/answer-reach.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { attachmentBytes } from "../storage/attachment-bytes.js";
@@ -152,6 +152,7 @@ export const storeBurnedComparisonSlackVideo = (
 export function readReachedKeptMedia(
   agent: Agent,
   id: string,
+  reach: AnswerReach,
 ): Effect.Effect<Option.Option<KeptMedia>, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const reader = { userId: agent.userId, organizationId: agent.organizationId };
@@ -162,7 +163,7 @@ export function readReachedKeptMedia(
     const media = { id, picture, ...(comparison === undefined ? undefined : { comparison }) };
 
     if (taskId === null || taskId === agent.taskId) return Option.some(media);
-    const reached = yield* answerableTaskIds(agentAnswerReach(agent), agent.userId, [taskId]);
+    const reached = yield* answerableTaskIds(reach, agent.userId, [taskId]);
 
     return reached.has(taskId) ? Option.some(media) : Option.none();
   });
@@ -241,7 +242,7 @@ export const burnedKeptMedia = (
       beforeId === undefined
         ? undefined
         : Option.getOrUndefined(
-            yield* readReachedKeptMedia(agent, beforeId).pipe(
+            yield* readReachedKeptMedia(agent, beforeId, agentAnswerReach(agent)).pipe(
               Effect.tapError(logStoreFailure),
               Effect.orElseSucceed(() => Option.none<KeptMedia>()),
             ),

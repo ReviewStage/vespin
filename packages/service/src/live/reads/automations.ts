@@ -231,7 +231,14 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
       .as("last_run");
 
     const latest = runTurnOf(userId, lastRun.id, "run_turn");
-    const { nextRunAt, createdAt, updatedAt, ...columns } = AUTOMATION_COLUMNS;
+
+    const {
+      nextRunAt,
+      createdAt,
+      updatedAt,
+      privateManagerId: _side,
+      ...columns
+    } = AUTOMATION_COLUMNS;
 
     const own = {
       columns: {

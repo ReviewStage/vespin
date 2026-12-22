@@ -1,8 +1,13 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { type Agent, readChosenIdHolder } from "@repo/database/models/agent-store";
-import { readTaskHeaders } from "@repo/database/models/task-store";
+import {
+  type Agent,
+  readChosenIdHolder,
+  readVisibleAgent,
+} from "@repo/database/models/agent-store";
+import { readTaskHeader, readTaskHeaders } from "@repo/database/models/task-store";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
+import { PAGE_OWNER, type PageOwner } from "@repo/features/page-wire";
 import { eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
@@ -23,15 +28,29 @@ export interface AnswerReach {
   readonly ownTaskId: string | null;
   readonly scope: TokenScope | undefined;
   readonly soleReader: string | undefined;
+  readonly seesPrivate: boolean;
+  readonly onPrivateSide: boolean;
+  readonly privateManagerId: string | null;
 }
 
-export interface GitHubReached {
+interface PrivateStanding {
+  readonly isPrivate: boolean;
+  readonly privateManagerId: string | null;
+}
+
+export const PUBLIC_READ_ONLY =
+  "Not done: you work for a private Manager, which reads public agents, tasks, and automations but changes, starts, and messages none.";
+
+export function onPrivateSide(agent: Pick<Agent, "isPrivate" | "managerRole">): boolean {
+  return agent.isPrivate && agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
+export interface GitHubReached extends PrivateStanding {
   readonly kind: ReachedRow;
   readonly id: string;
   readonly githubAccess: GitHubAccess;
   readonly ownerId: string | null;
   readonly repository: string | null;
-  readonly isPrivate: boolean;
 }
 
 export interface GitHubReachedColumns {
@@ -41,6 +60,7 @@ export interface GitHubReachedColumns {
   readonly ownerId: SQLWrapper;
   readonly repository: SQLWrapper;
   readonly isPrivate: SQLWrapper;
+  readonly privateManagerId: SQLWrapper;
 }
 
 function tokenScopeOf(
@@ -67,6 +87,7 @@ function agentReached(agent: Agent): GitHubReached {
     ownerId: agent.userId,
     repository: agent.repository,
     isPrivate: agent.isPrivate,
+    privateManagerId: agent.privateManagerId,
   };
 }
 
@@ -76,7 +97,48 @@ export function agentAnswerReach(agent: Agent): AnswerReach {
     ownTaskId: agent.taskId,
     scope: tokenScopeOf(agentReached(agent)),
     soleReader: agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? agent.userId : undefined,
+    seesPrivate: agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF,
+    onPrivateSide: onPrivateSide(agent),
+    privateManagerId: agent.privateManagerId,
   };
+}
+
+function sharesSide(reach: AnswerReach, row: PrivateStanding): boolean {
+  return row.privateManagerId !== null && row.privateManagerId === reach.privateManagerId;
+}
+
+function admitsPrivate(reach: AnswerReach, row: PrivateStanding): boolean {
+  return reach.seesPrivate || sharesSide(reach, row);
+}
+
+export function seesSide(reach: AnswerReach | undefined, row: PrivateStanding): boolean {
+  return reach === undefined || !row.isPrivate || admitsPrivate(reach, row);
+}
+
+export function sharedAbroad(reach: AnswerReach): AnswerReach {
+  return { ...reach, seesPrivate: false };
+}
+
+export function writesSide(reach: AnswerReach | undefined, row: PrivateStanding): boolean {
+  if (reach === undefined) return true;
+
+  if (reach.onPrivateSide) return sharesSide(reach, row);
+
+  return !row.isPrivate || reach.seesPrivate;
+}
+
+export function writes(
+  reach: AnswerReach | undefined,
+  row: PrivateStanding & { readonly kind: ReachedRow; readonly id: string },
+): boolean {
+  return (reach !== undefined && row.id === ownIdOf(reach, row.kind)) || writesSide(reach, row);
+}
+
+export function writesAgent(
+  reach: AnswerReach | undefined,
+  agent: Pick<Agent, "id" | "isPrivate" | "privateManagerId">,
+): boolean {
+  return writes(reach, { kind: REACHED_ROW.AGENT, ...agent });
 }
 
 export function answerReachOf(agent: Agent | undefined): AnswerReach | undefined {
@@ -86,7 +148,7 @@ export function answerReachOf(agent: Agent | undefined): AnswerReach | undefined
 export function answers(reach: AnswerReach | undefined, row: GitHubReached): boolean {
   if (reach === undefined || row.id === ownIdOf(reach, row.kind)) return true;
 
-  if (row.isPrivate) return false;
+  if (row.isPrivate && !admitsPrivate(reach, row)) return false;
 
   if (row.githubAccess === GITHUB_ACCESS.APP) return true;
   const scope = tokenScopeOf(row);
@@ -117,20 +179,90 @@ export function answersWhere(reach: AnswerReach, row: GitHubReachedColumns): SQL
       ? sql`false`
       : sql`(${eq(row.githubAccess, GITHUB_ACCESS.TOKEN)} and ${eq(row.ownerId, scope.ownerId)} and ${eq(sql`lower(${row.repository})`, scope.repository)})`;
 
-  return sql`(${own} or (not ${row.isPrivate} and (${eq(row.githubAccess, GITHUB_ACCESS.APP)} or ${readersOwn} or ${sameScope})))`;
+  const sameSide =
+    reach.privateManagerId === null ? sql`false` : eq(row.privateManagerId, reach.privateManagerId);
+
+  const seen = reach.seesPrivate ? sql`true` : sql`(not ${row.isPrivate} or ${sameSide})`;
+
+  return sql`(${own} or (${seen} and (${eq(row.githubAccess, GITHUB_ACCESS.APP)} or ${readersOwn} or ${sameScope})))`;
 }
 
 export function privateToAnother(
   reach: AnswerReach | undefined,
-  agent: Pick<Agent, "id" | "taskId" | "isPrivate">,
+  agent: Pick<Agent, "id" | "taskId" | "isPrivate" | "privateManagerId">,
 ): boolean {
   return (
     reach !== undefined &&
     agent.isPrivate &&
+    !admitsPrivate(reach, agent) &&
     agent.id !== reach.ownAgentId &&
     (agent.taskId === null || agent.taskId !== reach.ownTaskId)
   );
 }
+
+export const SIDE_USE = { READ: "read", WRITE: "write" } as const;
+
+type SideUse = (typeof SIDE_USE)[keyof typeof SIDE_USE];
+
+export interface HeldBy {
+  readonly taskId: string | null;
+  readonly agentId: string | null;
+}
+
+function heldByOwn(reach: AnswerReach, { taskId, agentId }: HeldBy): boolean {
+  return taskId === null ? agentId === reach.ownAgentId : taskId === reach.ownTaskId;
+}
+
+const holderStanding = (userId: string, { taskId, agentId }: HeldBy) =>
+  Effect.gen(function* () {
+    if (taskId !== null) {
+      return Option.map(yield* readTaskHeader(userId, taskId), (task): PrivateStanding => task);
+    }
+
+    if (agentId === null) {
+      return Option.some<PrivateStanding>({ isPrivate: false, privateManagerId: null });
+    }
+
+    return Option.map(yield* readVisibleAgent(userId, agentId), (agent): PrivateStanding => agent);
+  });
+
+export const holderRefusal = (
+  reach: AnswerReach | undefined,
+  userId: string,
+  held: HeldBy,
+  use: SideUse,
+  hidden: string,
+): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> => {
+  if (reach === undefined || heldByOwn(reach, held)) return Effect.succeed(undefined);
+
+  return Effect.map(holderStanding(userId, held), (standing) => {
+    if (Option.isNone(standing) || !seesSide(reach, standing.value)) return hidden;
+
+    return use === SIDE_USE.READ || writesSide(reach, standing.value)
+      ? undefined
+      : PUBLIC_READ_ONLY;
+  });
+};
+
+export const seesPageOf = (reach: AnswerReach, userId: string, home: PageOwner | null) =>
+  Effect.map(
+    holderRefusal(reach, userId, pageHolder(home), SIDE_USE.READ, "hidden"),
+    (hidden) => hidden === undefined,
+  );
+
+export function pageHolder(home: PageOwner | null): HeldBy {
+  return {
+    taskId: home?.kind === PAGE_OWNER.TASK ? home.taskId : null,
+    agentId: home?.kind === PAGE_OWNER.AGENT ? home.agentId : null,
+  };
+}
+
+export const taskWriteRefusal = (
+  reach: AnswerReach | undefined,
+  userId: string,
+  taskId: string,
+  hidden: string,
+) => holderRefusal(reach, userId, { taskId, agentId: null }, SIDE_USE.WRITE, hidden);
 
 export const publicOrOwnAgentIds = (
   reach: AnswerReach | undefined,

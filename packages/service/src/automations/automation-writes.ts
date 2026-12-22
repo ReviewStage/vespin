@@ -424,6 +424,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   made: typeof automationCreateRequestSchema.Type,
   source: ServerAutomationSource,
   runsOn: AgentRunsOnRequest | null,
+  privateManagerId: string | null,
 ): Effect.fn.Return<
   AutomationWritten,
   HostedRefusal,
@@ -452,6 +453,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
       webhookSecretHash: webhook?.hash ?? null,
       scope,
       ...target,
+      privateManagerId,
       archiveSuccessful: made.archiveSuccessful ?? true,
       preset: made.preset ?? null,
       runsOn,

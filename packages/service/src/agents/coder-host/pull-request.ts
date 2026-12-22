@@ -84,18 +84,36 @@ interface PullRequestAsked {
   readonly draft: boolean;
 }
 
+const FOOTER_WORDS =
+  "ends the description with one line saying where the work started, the agent's page, and who asked for it";
+
+const PRIVATE_FOOTER_WORDS =
+  "ends the description with one line linking the agent's page, which only your private Manager's members can open, and " +
+  "naming who asked for it. Name neither your Manager nor its tasks in the branch, title, or body. That line is one";
+
+const openPullRequestWords = (footer: string) =>
+  "Open the pull request for a branch you pushed: head is the branch, body its description in Markdown, and base the branch it " +
+  "merges into: the branch your own values name, else the repository's default branch, or the parent's branch for a stacked pull request; " +
+  "draft false opens it ready for review, true as a draft. " +
+  `Use this rather than \`gh pr create\`: it opens as the member who asked for your work where you write as them, and as ${PRODUCT_NAME}'s GitHub ` +
+  `App otherwise, and ${footer}, ` +
+  `which ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE} keeps last. Where GitHub refuses that member's own access, it opens as the App ` +
+  "and the answer says so, and your later pull requests open as the App too; tell the developer, so that member can sign in with GitHub again.";
+
 export const OPEN_PULL_REQUEST_TOOL = {
   name: AGENT_TOOL.OPEN_PULL_REQUEST,
-  description:
-    "Open the pull request for a branch you pushed: head is the branch, body its description in Markdown, and base the branch it " +
-    "merges into: the branch your own values name, else the repository's default branch, or the parent's branch for a stacked pull request; " +
-    "draft false opens it ready for review, true as a draft. " +
-    `Use this rather than \`gh pr create\`: it opens as the member who asked for your work where you write as them, and as ${PRODUCT_NAME}'s GitHub ` +
-    "App otherwise, and ends the description with one line saying where the work started, the agent's page, and who asked for it, " +
-    `which ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE} keeps last. Where GitHub refuses that member's own access, it opens as the App ` +
-    "and the answer says so, and your later pull requests open as the App too; tell the developer, so that member can sign in with GitHub again.",
+  description: openPullRequestWords(FOOTER_WORDS),
   inputSchema: openPullRequestInputSchema,
 } as const;
+
+const PRIVATE_OPEN_PULL_REQUEST_TOOL = {
+  ...OPEN_PULL_REQUEST_TOOL,
+  description: openPullRequestWords(PRIVATE_FOOTER_WORDS),
+} as const;
+
+export function openPullRequestToolOf(privateSide: boolean) {
+  return privateSide ? PRIVATE_OPEN_PULL_REQUEST_TOOL : OPEN_PULL_REQUEST_TOOL;
+}
 
 const PULL_REQUEST_REFUSAL = {
   UNAVAILABLE: "Not opened: GitHub could not be reached. The call may be made again.",

@@ -756,7 +756,7 @@ function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = age
   });
 }
 
-function memberOfManager(userId: string, managerId: SQLWrapper): SQL {
+export function memberOfManager(userId: string, managerId: SQLWrapper): SQL {
   return exists(
     queryBuilder
       .select({ one: managerMember.userId })
@@ -781,6 +781,19 @@ const AGENT_TASK_IS_PRIVATE = exists(
 export const AGENT_ITSELF_IS_PRIVATE = sql<boolean>`(${agentTable.visibility} <> ${VISIBILITY.PUBLIC} or ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF})`;
 
 export const AGENT_IS_PRIVATE = sql<boolean>`(${AGENT_ITSELF_IS_PRIVATE} or ${AGENT_TASK_IS_PRIVATE})`;
+
+export const TASK_PRIVATE_MANAGER_ID = sql<
+  string | null
+>`(case when ${TASK_IS_PRIVATE} then ${task.managerAgentId} end)`;
+
+const AGENT_TASK_PRIVATE_MANAGER_ID = queryBuilder
+  .select({ managerId: task.managerAgentId })
+  .from(task)
+  .where(and(eq(task.id, agentTable.taskId), TASK_IS_PRIVATE));
+
+export const AGENT_PRIVATE_MANAGER_ID = sql<
+  string | null
+>`(case when ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF} then null when ${agentTable.visibility} <> ${VISIBILITY.PUBLIC} then ${agentTable.id} else (${AGENT_TASK_PRIVATE_MANAGER_ID}) end)`;
 
 export function agentReadableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
   const ownReadable = sql`((${agent.visibility} = ${VISIBILITY.PUBLIC} and ${agent.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF}) or ${agent.servesUserId} = ${userId} or ${memberOfManager(userId, agent.id)})`;
@@ -910,6 +923,22 @@ export function ensurePersonalWorkspace(
 
     return yield* personalWorkspaceOf(userId);
   });
+}
+
+const findManagerMember = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, managerId: Schema.String }),
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: ({ userId, managerId }) =>
+    Database.use((db) =>
+      db
+        .select({ userId: managerMember.userId })
+        .from(managerMember)
+        .where(and(eq(managerMember.agentId, managerId), eq(managerMember.userId, userId))),
+    ),
+});
+
+export function isManagerMember(userId: string, managerId: string): WorkspaceStoreEffect<boolean> {
+  return Effect.map(findManagerMember({ userId, managerId }), Option.isSome);
 }
 
 export function isWorkspaceMember(

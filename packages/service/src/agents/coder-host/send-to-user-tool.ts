@@ -67,6 +67,7 @@ import {
   callerAgent,
   FROM_MESSAGE_INPUT,
 } from "../agent-tools.js";
+import { agentAnswerReach } from "../answer-reach.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
 import { causeOfChatAsk } from "./from-message.js";
 import {
@@ -393,7 +394,7 @@ function keptSlackVideo(
   if (!isLowercaseUuid(path)) return Effect.succeed(undefined);
 
   return Effect.gen(function* () {
-    const media = yield* readReachedKeptMedia(manager, path);
+    const media = yield* readReachedKeptMedia(manager, path, agentAnswerReach(manager));
 
     if (Option.isNone(media) || !isVideoType(media.value.picture.contentType)) return undefined;
     const { picture, comparison } = media.value;
@@ -402,7 +403,9 @@ function keptSlackVideo(
     const before =
       beforeId === undefined
         ? undefined
-        : Option.getOrUndefined(yield* readReachedKeptMedia(manager, beforeId));
+        : Option.getOrUndefined(
+            yield* readReachedKeptMedia(manager, beforeId, agentAnswerReach(manager)),
+          );
 
     const burned = yield* burnedKeptRecording(sandbox, media.value, before, {});
 

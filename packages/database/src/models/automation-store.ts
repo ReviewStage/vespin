@@ -63,10 +63,12 @@ import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 import {
+  AGENT_PRIVATE_MANAGER_ID,
   agentReadableBy,
   agentVisibleTo,
   isWorkspaceMember,
   managingRole,
+  memberOfManager,
 } from "./workspace-store.js";
 
 const MAX_RUNS_READ = AUTOMATION_BOUNDS.MAX_RUNS_READ;
@@ -86,6 +88,7 @@ const AutomationRowSchema = Schema.Struct({
   repositories: Schema.Array(Schema.String),
   targetKind: automationTargetKindSchema,
   targetAgentId: Schema.NullOr(Schema.String),
+  privateManagerId: Schema.NullOr(Schema.String),
   archiveSuccessful: Schema.Boolean,
   preset: Schema.NullOr(Schema.String),
   runsOnMachine: Schema.NullOr(Schema.String),
@@ -111,6 +114,7 @@ export const AUTOMATION_COLUMNS = {
   repositories: automation.repositories,
   targetKind: automation.targetKind,
   targetAgentId: automation.targetAgentId,
+  privateManagerId: automation.privateManagerId,
   archiveSuccessful: automation.archiveSuccessful,
   preset: automation.preset,
   runsOnMachine: automation.runsOnMachine,
@@ -149,6 +153,7 @@ export interface NewAutomation {
   readonly scope?: AutomationScope;
   readonly targetKind?: AutomationTargetKind;
   readonly targetAgentId?: string | null;
+  readonly privateManagerId?: string | null;
   readonly archiveSuccessful?: boolean;
   readonly preset?: StoredAutomationPreset | null;
   readonly runsOn?: AgentRunsOnRequest | null;
@@ -289,11 +294,11 @@ export function failedRunToldTo(userId: string): SQL | undefined {
         eq(automationRun.reason, AUTOMATION_RUN_REASON.CREATOR_LEFT),
       ),
     ),
-    automationTargetReadableBy(userId),
+    privateAutomationReadableBy(userId),
   );
 }
 
-function automationTargetReadableBy(userId: string): SQL {
+function privateAutomationReadableBy(userId: string): SQL {
   const targetReadable = exists(
     queryBuilder
       .select({ id: agentTable.id })
@@ -301,7 +306,9 @@ function automationTargetReadableBy(userId: string): SQL {
       .where(and(eq(agentTable.id, automation.targetAgentId), agentReadableBy(userId))),
   );
 
-  return sql`(${isNull(automation.targetAgentId)} or ${targetReadable})`;
+  const managerJoined = memberOfManager(userId, automation.privateManagerId);
+
+  return sql`((${isNull(automation.privateManagerId)} or ${managerJoined}) and (${isNull(automation.targetAgentId)} or ${targetReadable}))`;
 }
 
 function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL | undefined {
@@ -316,7 +323,7 @@ function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL |
   return and(
     id === undefined ? undefined : eq(automation.id, id),
     memberOfAutomationWorkspace(userId),
-    automationTargetReadableBy(userId),
+    privateAutomationReadableBy(userId),
     rule,
   );
 }
@@ -366,6 +373,7 @@ const insertAutomation = SqlSchema.findOneOption({
     scope: automationScopeSchema,
     targetKind: automationTargetKindSchema,
     targetAgentId: Schema.NullOr(Schema.String),
+    privateManagerId: Schema.NullOr(Schema.String),
     archiveSuccessful: Schema.Boolean,
     preset: Schema.NullOr(Schema.String),
     runsOnMachine: Schema.NullOr(Schema.Literals(Object.values(AGENT_MACHINE))),
@@ -385,6 +393,7 @@ const insertAutomation = SqlSchema.findOneOption({
           scope: row.scope,
           targetKind: row.targetKind,
           targetAgentId: row.targetAgentId,
+          privateManagerId: row.privateManagerId,
           archiveSuccessful: row.archiveSuccessful,
           preset: row.preset,
           runsOnMachine: row.runsOnMachine,
@@ -1133,6 +1142,29 @@ function committedOf({
   return { automation: written, txid };
 }
 
+const findTargetPrivateManager = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ privateManagerId: Schema.NullOr(Schema.String) }),
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ privateManagerId: AGENT_PRIVATE_MANAGER_ID })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId)),
+    ),
+});
+
+function privateManagerOfTarget(
+  targetAgentId: string | null | undefined,
+): TaskStoreEffect<string | null | undefined> {
+  if (targetAgentId === null || targetAgentId === undefined) return Effect.succeed(undefined);
+
+  return Effect.map(
+    findTargetPrivateManager(targetAgentId),
+    Option.match({ onNone: () => undefined, onSome: (target) => target.privateManagerId }),
+  );
+}
+
 export function createAutomationCommitted(
   userId: string,
   made: NewAutomation,
@@ -1142,6 +1174,10 @@ export function createAutomationCommitted(
     const now = yield* DateTime.nowAsDate;
 
     const { runsOn, ...rest } = made;
+    const targets = yield* privateManagerOfTarget(made.targetAgentId);
+    const privateManagerId = made.privateManagerId ?? targets ?? null;
+
+    if (targets !== undefined && targets !== privateManagerId) return Option.none();
 
     const row = yield* insertAutomation({
       ...rest,
@@ -1150,6 +1186,7 @@ export function createAutomationCommitted(
       scope: made.scope ?? AUTOMATION_SCOPE.PERSONAL,
       targetKind: made.targetKind ?? AUTOMATION_TARGET.NEW_AGENT,
       targetAgentId: made.targetAgentId ?? null,
+      privateManagerId,
       archiveSuccessful: made.archiveSuccessful ?? true,
       preset: made.preset ?? null,
       ...runsOnColumns(runsOn ?? null),
@@ -1207,6 +1244,15 @@ export function updateAutomationCommitted(
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const { runsOn, ...rest } = changes;
+    const targets = yield* privateManagerOfTarget(changes.targetAgentId);
+
+    if (targets !== undefined) {
+      const standing = yield* findAutomation({ userId, id, access });
+
+      if (Option.isNone(standing) || standing.value.privateManagerId !== targets) {
+        return Option.none();
+      }
+    }
 
     const written = yield* writeAutomation({
       ...rest,

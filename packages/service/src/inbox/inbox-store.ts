@@ -37,12 +37,14 @@ import {
 } from "@repo/database/models/task-stalls";
 import {
   AGENT_ITSELF_IS_PRIVATE,
+  AGENT_PRIVATE_MANAGER_ID,
   agentReachableBy,
   agentVisibleTo,
   isWorkspaceMember,
   itemReachableBy,
   itemVisibleTo,
   TASK_IS_PRIVATE,
+  TASK_PRIVATE_MANAGER_ID,
 } from "@repo/database/models/workspace-store";
 import { writeReceiptKept, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
@@ -1344,6 +1346,9 @@ const PostersSchema = Schema.Struct({
   ownTaskId: Schema.NullOr(Schema.String),
   scope: Schema.UndefinedOr(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
   soleReader: Schema.UndefinedOr(Schema.String),
+  seesPrivate: Schema.Boolean,
+  onPrivateSide: Schema.Boolean,
+  privateManagerId: Schema.NullOr(Schema.String),
 });
 
 const ScopeSchema = Schema.Struct({
@@ -1370,6 +1375,7 @@ function taskWithin(posters: AnswerReach, taskId: SQLWrapper) {
           ownerId: task.userId,
           repository: task.repository,
           isPrivate: TASK_IS_PRIVATE,
+          privateManagerId: TASK_PRIVATE_MANAGER_ID,
         }),
       ),
     );
@@ -1385,6 +1391,7 @@ function postedBy(posters: AnswerReach): SQL {
     ownerId: agentTable.userId,
     repository: agentTable.repository,
     isPrivate: AGENT_ITSELF_IS_PRIVATE,
+    privateManagerId: AGENT_PRIVATE_MANAGER_ID,
   });
 
   const admitted = queryBuilder
