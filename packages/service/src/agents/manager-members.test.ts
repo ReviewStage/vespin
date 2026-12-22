@@ -30,6 +30,7 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { workspaceMemberRemove } from "../accounts/workspace-member-operations.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
+import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import {
   addManagerMemberAsked,
@@ -43,6 +44,7 @@ const services = Layer.mergeAll(
   noNetwork,
   memorySandbox().layer,
   LOCAL_AGENT_ENVIRONMENT,
+  integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
 );
 
 const openTeam = Effect.gen(function* () {
