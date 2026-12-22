@@ -1,6 +1,6 @@
 import { open, statfs } from "node:fs/promises";
 import path from "node:path";
-import { Clock, Duration, Effect, Option } from "effect";
+import { Clock, Duration, Effect, Option, Schema } from "effect";
 import * as FileSystem from "effect/FileSystem";
 
 const GIB = 1024 ** 3;
@@ -21,6 +21,7 @@ const CACHE_SUBPATHS = [["Library", "Caches", "smolvm"], [".cache", "smolvm"], [
 const SCRATCH = {
   VMS: "vms",
   IMAGE_SEEDS: "image-seeds",
+  RECENT_IMAGES: ".recent-images.json",
   STAGING_PREFIXES: ["checkpoint-staging-", "checkpoint-transfer-"],
   CAPTURE_PREFIX: "checkpoint-capture-",
   PAUSE_DIR_PREFIX: ".",
@@ -36,6 +37,14 @@ export const SMOLVM_DISK = {
   SEED_MIN_FREE_BYTES: 4 * GIB,
   SEED_RECENT_AGE: Duration.minutes(10),
 } as const;
+
+const RecentImagesSchema = Schema.Array(Schema.Tuple([Schema.String, Schema.Number]));
+
+export type SmolvmRecentImages = typeof RecentImagesSchema.Type;
+
+const decodeRecentImages = Schema.decodeUnknownEffect(Schema.fromJsonString(RecentImagesSchema));
+
+const NO_IMAGES: SmolvmRecentImages = [];
 
 export type DiskFreeBytes = (folder: string) => Effect.Effect<number | undefined>;
 
@@ -71,6 +80,19 @@ const cacheRootsOf = Effect.fnUntraced(function* (machinesDir: string) {
   }
 
   return roots;
+});
+
+export const smolvmRecentImages = Effect.fnUntraced(function* (machinesDir: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+
+  const read = yield* Effect.forEach(yield* cacheRootsOf(machinesDir), (root) =>
+    fileSystem.readFileString(path.join(root, SCRATCH.IMAGE_SEEDS, SCRATCH.RECENT_IMAGES)).pipe(
+      Effect.flatMap(decodeRecentImages),
+      Effect.orElseSucceed(() => NO_IMAGES),
+    ),
+  );
+
+  return read.flat().toSorted(([, left], [, right]) => right - left);
 });
 
 const mtimeMsOf = (info: FileSystem.File.Info): number | undefined =>

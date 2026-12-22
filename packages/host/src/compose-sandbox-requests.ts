@@ -7,7 +7,6 @@ import {
   type ClaimedSandboxRequest,
   SANDBOX_FAILURE_CODE,
   SANDBOX_FILE_ENCODING,
-  SANDBOX_IMAGE_REPOSITORY,
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_BOUNDS,
   SANDBOX_REQUEST_KIND,
@@ -40,6 +39,7 @@ import {
 import * as FileSystem from "effect/FileSystem";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
+import { type AgentImages, agentImages, UNCACHED_AGENT_IMAGES } from "./daemon/agent-images.js";
 import type { GatewayDecider } from "./daemon/gateway-decider.js";
 import { HOST_VM_REPORT, type HostVmGuard, hostVmsReported } from "./daemon/host-vm-report.js";
 import {
@@ -229,6 +229,7 @@ interface SandboxRequestsDependencies {
   readonly decider: GatewayDecider;
   readonly seeds: string;
   readonly machines?: string | undefined;
+  readonly image?: SubscriptionRef.SubscriptionRef<string | undefined> | undefined;
   readonly diskFreeBytes?: DiskFreeBytes | undefined;
   readonly arch: DeviceArch;
   readonly capacity: HostCapacity;
@@ -802,6 +803,7 @@ const vmAnswers = (
   following: CommandFollowing,
   seeds: SeedFiles,
   disk: DiskGuard | undefined,
+  images: AgentImages,
 ) => {
   const seedLock = Semaphore.makeUnsafe(1);
 
@@ -908,22 +910,24 @@ const vmAnswers = (
   };
 
   const made = (name: string, args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>) =>
-    Effect.flatMap(hostMemoryAvailableMib, (available) =>
-      madeUnderFreeName({
-        name,
-        image: `${SANDBOX_IMAGE_REPOSITORY}@${args.image}`,
-        ...fittedToHost(args, capacity, available),
-        network: true,
-        env: args.env ?? {},
-        egressRules: HOST_VM_EGRESS_RULES,
-        storageGb: HOST_VM_DISK.STORAGE_GB,
-        overlayGb: HOST_VM_DISK.OVERLAY_GB,
-        diskVolumes: HOST_VM_DISK.VOLUMES,
-        guestSubnet: HOST_VM_GUEST_SUBNET,
-        ...(args.seed === undefined
-          ? undefined
-          : { cacheDisk: { base: args.seed.base, mountPath: args.seed.mountPath, slot: false } }),
-      }),
+    Effect.flatMap(
+      Effect.all([hostMemoryAvailableMib, images.booted(args.image)]),
+      ([available, image]) =>
+        madeUnderFreeName({
+          name,
+          image,
+          ...fittedToHost(args, capacity, available),
+          network: true,
+          env: args.env ?? {},
+          egressRules: HOST_VM_EGRESS_RULES,
+          storageGb: HOST_VM_DISK.STORAGE_GB,
+          overlayGb: HOST_VM_DISK.OVERLAY_GB,
+          diskVolumes: HOST_VM_DISK.VOLUMES,
+          guestSubnet: HOST_VM_GUEST_SUBNET,
+          ...(args.seed === undefined
+            ? undefined
+            : { cacheDisk: { base: args.seed.base, mountPath: args.seed.mountPath, slot: false } }),
+        }),
     ).pipe(
       Effect.tapError((failure) =>
         Predicate.isTagged(failure, "SmolvmRefused") && !smolvmNameTaken(failure)
@@ -1308,6 +1312,7 @@ export function composeSandboxRequests(
       decider,
       seeds,
       machines,
+      image: wantedImage,
       diskFreeBytes: readDiskFree,
       arch,
       capacity,
@@ -1501,6 +1506,17 @@ export function composeSandboxRequests(
               availableForSeed: () => (readDiskFree ?? diskFreeBytes)(seeds),
             };
 
+      const images =
+        machines === undefined || wantedImage === undefined
+          ? UNCACHED_AGENT_IMAGES
+          : yield* agentImages({
+              socket,
+              machines,
+              wanted: wantedImage,
+              asking,
+              diskFreeBytes: readDiskFree ?? diskFreeBytes,
+            }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+
       const outcomeOf = vmAnswers(
         socket,
         decider,
@@ -1509,10 +1525,12 @@ export function composeSandboxRequests(
         commandFollowing(socket, followers),
         seedFilesIn(fileSystem, seeds),
         diskGuard,
+        images,
       );
 
       const { loop, guard } = followed(answering, outcomeOf);
       yield* Effect.forkScoped(loop);
+      yield* Effect.forkScoped(images.keptWarm);
 
       if (reporting !== undefined) {
         const reportedNow = hostVmsReported({

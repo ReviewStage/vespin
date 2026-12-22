@@ -95,6 +95,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           : yield* hostUpdate({ releases, version: options.version, target });
 
       const working = yield* SubscriptionRef.make(false);
+      const image = yield* SubscriptionRef.make<string | undefined>(undefined);
       const vms = yield* options.vms;
       const probed = vmsReported(platform, vms);
 
@@ -111,6 +112,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           decider: vms.decider,
           seeds: vms.seeds,
           machines: vms.machines,
+          image,
           arch: platform.deviceArch,
           capacity: { cpus: os.availableParallelism(), memoryMib: Math.floor(os.totalmem() / MIB) },
           serve: vms.serve,
@@ -145,6 +147,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
         client,
         update: update?.follower,
         working,
+        image,
       }).pipe(
         Effect.provide(Layer.succeed(LocalAgentPlatform, probed)),
         Effect.updateService(HttpClient.HttpClient, standing.client),

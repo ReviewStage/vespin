@@ -84,6 +84,7 @@ import {
 } from "./device-agent.js";
 import { removeAccountHost } from "./hosts-procedures.js";
 import { settleLostHostTurns } from "./lost-host-turns.js";
+import { HostSandbox } from "./machine/host-sandbox.js";
 
 export interface DeviceAgentsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -362,7 +363,14 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
 
       const release = newerReleaseFor(context.request);
 
-      return { ...DONE, openLaunches, ...(release === undefined ? undefined : { release }) };
+      const image = yield* (yield* HostSandbox).agentImage;
+
+      return {
+        ...DONE,
+        openLaunches,
+        ...(release === undefined ? undefined : { release }),
+        ...(Option.isNone(image) ? undefined : { image: image.value }),
+      };
     }),
     lines: deviceAgents.lines.effect(function* ({ context, input }) {
       yield* followed(context, input.deviceId);

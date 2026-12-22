@@ -199,6 +199,7 @@ export interface LocalAgentsDependencies {
   client: LocalAgentClient;
   update?: LocalAgentsUpdate | undefined;
   working?: SubscriptionRef.SubscriptionRef<boolean> | undefined;
+  image?: SubscriptionRef.SubscriptionRef<string | undefined> | undefined;
 }
 
 interface Runner {
@@ -1106,7 +1107,11 @@ export function composeLocalAgents(
         const followedBeat = (heard: HeardBeat | undefined) =>
           Effect.gen(function* () {
             yield* reconciledBeat(heard);
-            const { update } = dependencies;
+            const { update, image } = dependencies;
+
+            if (image !== undefined && heard?.beat.image !== undefined) {
+              yield* SubscriptionRef.set(image, heard.beat.image);
+            }
 
             if (update === undefined || heard === undefined) return;
             yield* update.heard(heard.beat.release);

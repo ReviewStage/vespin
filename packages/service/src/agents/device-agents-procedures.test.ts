@@ -23,6 +23,7 @@ import {
 import { HOST_RELEASE } from "@repo/features/host-release";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { SANDBOX_VM_STATE, SANDBOX_VM_WANTED } from "@repo/features/sandbox-request-wire";
+import { memorySandbox } from "@repo/sandbox/testing";
 import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -36,10 +37,12 @@ import {
 } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { hostSandboxOver } from "../testing/host-sandbox-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deviceAgentsProcedures } from "./device-agents-procedures.js";
 import { hostsProcedures } from "./hosts-procedures.js";
+import { HostSandbox } from "./machine/host-sandbox.js";
 
 const ORIGIN = "https://app.test";
 
@@ -76,6 +79,8 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
   onPreview: false,
 };
+
+const PINNED_IMAGE = `sha256:${"a".repeat(64)}`;
 
 const ANALYTICS = recordingProductAnalytics();
 
@@ -118,6 +123,10 @@ const answerOf = (incoming: Request) =>
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, yield* HostedEnvironment),
+      Layer.succeed(HostSandbox, {
+        ...hostSandboxOver(memorySandbox().service),
+        agentImage: Effect.succeedSome(PINNED_IMAGE),
+      }),
       ANALYTICS.layer,
     );
 
@@ -137,7 +146,7 @@ const answerOf = (incoming: Request) =>
       hosts: hostsProcedures(seams),
     });
 
-    // SAFETY: the procedures yield the database, the clock, the environment, and the analytics alone, which is all a test provides of the web runtime's services.
+    // SAFETY: the procedures yield the database, the clock, the environment, the host sandbox, and the analytics alone, which is all a test provides of the web runtime's services.
     const response = yield* Effect.promise(() =>
       handle(incoming, context as Context.Context<WebServices>),
     );
@@ -407,7 +416,7 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
 
         assert.deepEqual(ownBeat, {
           status: HOSTED_HTTP_STATUS.OK,
-          body: { done: true, openLaunches: [] },
+          body: { done: true, openLaunches: [], image: PINNED_IMAGE },
         });
         assert.deepEqual(
           [otherDeviceBeat, followedByOther],

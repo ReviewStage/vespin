@@ -1,6 +1,6 @@
 import { arrayReadingKnown, literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { DEVICE_ARCH, deviceAgentObjectSchema } from "./device-agent-wire.js";
+import { DEVICE_ARCH, deviceAgentObjectSchema, imageDigestSchema } from "./device-agent-wire.js";
 import { wireUuidSchema } from "./service-wire.js";
 
 export const SANDBOX_REQUEST_BOUNDS = {
@@ -131,10 +131,6 @@ const seedBaseSchema = EffectSchema.String.check(
 const seedSchema = EffectSchema.Struct({ base: seedBaseSchema, mountPath: vmPath });
 
 const userNameSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[a-z_][a-z0-9_-]*$/u));
-
-const imageDigestSchema = EffectSchema.String.check(
-  EffectSchema.isPattern(/^sha256:[0-9a-f]{64}$/u),
-);
 
 const positiveInt = EffectSchema.Int.check(EffectSchema.isGreaterThan(0));
 

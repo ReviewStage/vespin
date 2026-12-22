@@ -119,7 +119,7 @@ const openHostAgent = (onHost: boolean) =>
     const api = hostSandboxOf({ context, keys: KEYS, image });
     const unsealed: SandboxService = hostSandboxOf({ context, keys: undefined, image });
 
-    const pinnedTo = (pinned: string): SandboxService =>
+    const pinnedTo = (pinned: string): HostSandboxService =>
       hostSandboxOf({ context, keys: KEYS, image: Effect.succeed(pinned) });
 
     const name = `agent-sandbox-${randomUUID()}`;
@@ -582,6 +582,8 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       );
 
       assert.deepEqual(refusals, [false, false]);
+      assert.deepEqual(yield* pinnedTo(PLACEHOLDER_IMAGE).agentImage, Option.none());
+      assert.deepEqual(yield* pinnedTo(PINNED_IMAGE).agentImage, Option.some(DIGEST));
       assert.deepEqual(mac.seen, []);
       assert.deepEqual(yield* hostSandboxNamed(ask.label), Option.none());
     }),

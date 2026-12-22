@@ -64,6 +64,7 @@ export interface DeviceAgentClaimedLine {
 export interface DeviceAgentBeat {
   readonly openLaunches: readonly string[];
   readonly release?: DeviceAgentRelease | undefined;
+  readonly image?: string | undefined;
 }
 
 export interface DeviceAgentUpdate {
@@ -244,7 +245,7 @@ export class HostedDeviceAgentClient {
       (answer): DeviceAgentBeat | undefined =>
         "failure" in answer
           ? undefined
-          : { openLaunches: answer.openLaunches, release: answer.release },
+          : { openLaunches: answer.openLaunches, release: answer.release, image: answer.image },
     );
   }
 

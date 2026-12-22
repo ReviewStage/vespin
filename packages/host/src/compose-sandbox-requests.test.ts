@@ -32,6 +32,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { HOST_VM_GATEWAY_STAND_IN } from "./daemon/gateway-decider.js";
@@ -632,6 +633,7 @@ interface AnsweringOptions extends FakeSmolvmOptions {
   readonly capacity?: HostCapacity;
   readonly machines?: string;
   readonly diskFreeBytes?: DiskFreeBytes;
+  readonly image?: SubscriptionRef.SubscriptionRef<string | undefined>;
 }
 
 const answeringAll = (
@@ -688,6 +690,7 @@ const answeringAll = (
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
       machines: options.machines,
+      image: options.image,
       diskFreeBytes: options.diskFreeBytes,
       arch: DEVICE_ARCH.ARM64,
       capacity: options.capacity ?? ROOMY_MAC,
@@ -902,6 +905,33 @@ const touched = (calls: readonly SmolvmCall[]) =>
   calls.map((call) => `${call.method} ${call.path}`);
 
 describe("composeSandboxRequests", () => {
+  it.effect("makes a VM from the last cached image while the one asked for downloads", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const folder = yield* temporaryDirectoryScoped();
+      const seeds = path.join(folder, "Library", "Caches", "smolvm", "image-seeds");
+      const cached = `ghcr.io/reviewstage/agent-image@sha256:${"c".repeat(64)}`;
+      yield* fileSystem.makeDirectory(seeds, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(seeds, ".recent-images.json"),
+        JSON.stringify([[cached, 1]]),
+      );
+
+      const { calls } = yield* answeringAll(
+        fakeVm(),
+        [{ kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS }],
+        undefined,
+        { machines: folder, image: yield* SubscriptionRef.make<string | undefined>(undefined) },
+      );
+
+      const made = calls.flatMap((call) =>
+        call.method === "POST" && call.path === MACHINES ? [call.body] : [],
+      );
+
+      expect(made).toContainEqual(expect.objectContaining({ name: SANDBOX, image: cached }));
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
   it.effect("makes a VM from the image's digest, boots it, and makes the user in it", () =>
     Effect.gen(function* () {
       const machines = new Map<string, FakeMachineState>();

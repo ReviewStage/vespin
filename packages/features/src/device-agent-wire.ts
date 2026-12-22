@@ -468,10 +468,15 @@ const deviceAgentReleaseSchema = EffectSchema.Struct({
 
 export type DeviceAgentRelease = typeof deviceAgentReleaseSchema.Type;
 
+export const imageDigestSchema = EffectSchema.String.check(
+  EffectSchema.isPattern(/^sha256:[0-9a-f]{64}$/u),
+);
+
 export const deviceAgentBeatAnswerSchema = EffectSchema.Struct({
   done: EffectSchema.Literal(true),
   openLaunches: EffectSchema.Array(wireUuidSchema),
   release: EffectSchema.optionalKey(deviceAgentReleaseSchema),
+  image: EffectSchema.optionalKey(imageDigestSchema),
 });
 
 export const deviceAgentLinesAnswerSchema = EffectSchema.Struct({

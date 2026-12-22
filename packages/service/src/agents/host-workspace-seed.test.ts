@@ -88,6 +88,7 @@ const macSeedBuilt = (reads: string[], memberReads: ReadonlySet<string>) =>
 
     const mac = Layer.succeed(HostSandbox, {
       ...sandbox.service,
+      agentImage: Effect.succeedNone,
       ownDriveStands: () => Effect.succeed(false),
       deleteDrive: () => Effect.void,
       updateNetworkPolicy: () => Effect.void,

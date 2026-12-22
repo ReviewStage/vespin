@@ -241,6 +241,7 @@ interface HostSandboxCreate extends SandboxCreate {
 }
 
 export interface HostSandboxService extends SandboxService {
+  readonly agentImage: Effect.Effect<Option.Option<string>>;
   readonly create: (ask: HostSandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly ownDriveStands: (name: string) => Effect.Effect<boolean, SandboxError>;
   readonly deleteDrive: (name: string) => Effect.Effect<void, SandboxError>;
@@ -288,12 +289,16 @@ function seedOf(drive: HostSandboxCreate["drive"]): SandboxSeed | undefined {
   return { base: drive.fork.base, mountPath: drive.at };
 }
 
-function pinnedDigestOf(pinned: string): string | undefined {
+function pinnedDigestOf(file: string): Option.Option<string> {
+  const pinned = file.trim();
   const at = pinned.lastIndexOf("@");
+  const digest = pinned.slice(at + 1);
 
-  if (pinned.slice(0, at) !== SANDBOX_IMAGE_REPOSITORY) return undefined;
+  if (pinned.slice(0, at) !== SANDBOX_IMAGE_REPOSITORY) return Option.none();
 
-  return pinned.slice(at + 1);
+  return IMAGE_DIGEST.test(digest) && digest !== PLACEHOLDER_DIGEST
+    ? Option.some(digest)
+    : Option.none();
 }
 
 function runningOf(row: HostSandboxRow): string {
@@ -628,6 +633,8 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
   const { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow } =
     hostChannel(needs);
 
+  const agentImage = Effect.map(Effect.option(needs.image), Option.flatMap(pinnedDigestOf));
+
   const startedAs = (
     call: SandboxCall,
     row: HostSandboxRow,
@@ -819,13 +826,10 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     seed: SandboxSeed | undefined,
   ) =>
     Effect.gen(function* () {
-      const pinned = yield* Effect.mapError(needs.image, () => unavailable(call, SAID.NO_IMAGE));
-      const image = pinnedDigestOf(pinned.trim());
+      const pinned = yield* agentImage;
 
-      if (image === undefined || !IMAGE_DIGEST.test(image) || image === PLACEHOLDER_DIGEST) {
-        return yield* Effect.fail(unavailable(call, SAID.NO_IMAGE));
-      }
-
+      if (Option.isNone(pinned)) return yield* Effect.fail(unavailable(call, SAID.NO_IMAGE));
+      const image = pinned.value;
       const { userId, deviceId, organizationId, kind } = owner;
       yield* ring(call);
       const machine = yield* standing(call, userId, deviceId);
@@ -1102,6 +1106,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       volumes: false,
     },
     putAway: Effect.succeed(PUT_AWAY.PAUSE),
+    agentImage,
     get: (name) => listed(name),
     ownDriveStands: (name) => Effect.map(found(SANDBOX_CALL.GET, name), Option.isSome),
     create: (ask) => Effect.map(created(SANDBOX_CALL.CREATE, ask), openedOf),
