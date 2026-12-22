@@ -11,9 +11,8 @@ appId: dev.vespin.ios
     timeout: 30000
 - assertVisible: "New message"
 - assertVisible: "To:"
+- waitForAnimationToEnd
 - takeScreenshot: share-page-empty
-- tapOn:
-    id: "share-to"
 - inputText: "chief"
 - assertVisible: "Chief of Staff"
 - assertNotVisible: "Release manager"
@@ -34,3 +33,26 @@ appId: dev.vespin.ios
 - assertVisible: "Build teammate invitations"
 - waitForAnimationToEnd
 - takeScreenshot: share-page-picked
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      sharePage: "true"
+      shareTo: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8"
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: share-page-opened-to
+- inputText: "typed first"
+- assertVisible:
+    id: "share-field"
+    text: ".*typed first.*"
+- tapOn:
+    text: "Release manager"
+    rightOf: "To:"
+- assertNotVisible: "Release manager"
+- waitForAnimationToEnd
+- takeScreenshot: share-page-chip-deleted
+- inputText: "chief"
+- assertVisible: "Chief of Staff"

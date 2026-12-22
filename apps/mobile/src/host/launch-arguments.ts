@@ -39,6 +39,7 @@ const LAUNCH_ARGUMENT = {
   STREAM_TURN: "streamTurn",
   DICTATION_POWER: "dictationPower",
   SHARE_PAGE: "sharePage",
+  SHARE_TO: "shareTo",
   SENTRY_TEST: "sentryTest",
   MEDIA_ORIGIN: "mediaOrigin",
 } as const;
@@ -291,6 +292,12 @@ export function launchCannedDictationPower(): boolean {
 
 export function launchSharePage(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.SHARE_PAGE);
+}
+
+export function launchShareTo(): string | undefined {
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.SHARE_TO];
+
+  return Predicate.isString(named) && named !== "" ? named : undefined;
 }
 
 export function launchRefusesWrites(): boolean {

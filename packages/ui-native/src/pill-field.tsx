@@ -154,6 +154,7 @@ export function PillField({
   const colors = useColors();
   const native = useRef<NativePillFieldDoors>(null);
   const focusedFirst = useRef(false);
+  const laidOut = useRef(false);
   const newest = useRef(0);
   const told = useRef<{ markdown: string | undefined }>({ markdown: value });
   const atWord = useRef<CaretAtWord | undefined>(undefined);
@@ -182,6 +183,15 @@ export function PillField({
   useEffect(() => {
     if (letGo) void native.current?.blur();
   }, [letGo]);
+
+  const focusFirst = useCallback(() => {
+    if (autoFocus !== true || !laidOut.current || focusedFirst.current) return;
+
+    focusedFirst.current = true;
+    void native.current?.focus();
+  }, [autoFocus]);
+
+  useEffect(focusFirst, [focusFirst]);
 
   const runsOf = useCallback(
     (markdown: string): NativeRun[] =>
@@ -323,11 +333,8 @@ export function PillField({
       }}
       onHeight={({ nativeEvent }) => {
         onHeight?.(nativeEvent.height);
-
-        if (autoFocus !== true || focusedFirst.current) return;
-
-        focusedFirst.current = true;
-        void native.current?.focus();
+        laidOut.current = true;
+        focusFirst();
       }}
       onFocusChange={({ nativeEvent }) => {
         fieldRow?.heard(nativeEvent.focused);

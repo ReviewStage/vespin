@@ -15,6 +15,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { useEffect, useRef } from "react";
 import { StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useScaledSize } from "./accessibility.js";
 import { Chip } from "./button.js";
 import { forgetField, noteFieldFocus } from "./field-focus.js";
 import { font } from "./font.js";
@@ -60,6 +61,7 @@ export function RecipientField(props: RecipientFieldProps) {
   const holds = useRef(holding);
   const field = useRef<TextFieldRef>(null);
   const type = font({ textStyle: TYPE_ROLE.ROW_TITLE });
+  const scaledHeight = useScaledSize(LAYOUT_SIZE.RECIPIENT_FIELD.HEIGHT);
 
   useEffect(() => {
     const drawn = field.current;
@@ -76,10 +78,17 @@ export function RecipientField(props: RecipientFieldProps) {
   }, [holding, text]);
 
   const pickedName = picked?.name;
+  const heldPick = useRef(false);
 
   useEffect(() => {
     if (pickedName !== undefined) void field.current?.blur();
+    else if (heldPick.current) void field.current?.focus();
+    heldPick.current = pickedName !== undefined;
   }, [pickedName]);
+
+  useEffect(() => {
+    if (autoFocus) void field.current?.focus();
+  }, [autoFocus]);
 
   const onText = (next: string) => {
     if (!holds.current) onTyped(next);
@@ -97,10 +106,10 @@ export function RecipientField(props: RecipientFieldProps) {
         <HStack
           spacing={SPACE.S2}
           modifiers={[
-            padding({ horizontal: SPACE.S4, vertical: SPACE.S2 }),
+            padding({ horizontal: SPACE.S4, vertical: SPACE.S1 }),
             frame({
               maxWidth: Number.POSITIVE_INFINITY,
-              minHeight: LAYOUT_SIZE.CHIP_ROW.HEIGHT,
+              minHeight: scaledHeight,
               alignment: "leading",
             }),
             ...BAR_GLASS,

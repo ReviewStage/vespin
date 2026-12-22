@@ -370,6 +370,7 @@ export function ShareExtensionPage() {
         onWords={setWords}
         pills={pills}
         holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
+        opening={phase === PAGE_PHASE.READING}
         initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
         held={phase !== PAGE_PHASE.READY || snapshot === undefined}
         sending={phase === PAGE_PHASE.SENDING}
