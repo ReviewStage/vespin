@@ -1,23 +1,13 @@
 ---
 title: "Cloud environment"
-description: "Set the size, variables, and scripts every cloud sandbox starts with"
+description: "Set the variables and scripts every cloud sandbox starts with"
 ---
 
 Each cloud agent works in its own sandbox: a Linux machine with a checkout of the task's repository. **Settings › Cloud environment** sets what every sandbox in the workspace starts with. Owners and admins edit it. Members can read the scripts, the variable names, and the values of config variables.
 
 <Frame>
-  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/cloud-environment.4e610c23f406.png" alt="Settings, Cloud environment, beside Workspace, Memory, and Usage in the sidebar: Set up with agent, the sandbox at 4 vCPUs and 8 GB, five variables with who changed each, and the install script" />
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/cloud-environment.756904570d82.png" alt="Settings, Cloud environment, beside Workspace, Memory, and Usage in the sidebar: Set up with agent, five variables with who changed each, the install script, and the repositories" />
 </Frame>
-
-## Sandbox size
-
-Owners and admins pick one size under **Sandbox** for every cloud agent in the workspace:
-
-- 2 vCPUs and 4 GB of memory, the default
-- 4 vCPUs and 8 GB
-- 8 vCPUs and 16 GB
-
-New agents get the new size right away. Existing agents get it the next time they start.
 
 ## Variables
 
@@ -62,6 +52,7 @@ An action's output shows in a read-only Terminal tab beside the agent. Each acti
 | --- | --- |
 | Base | Debian with Node 24, pnpm, Python, Docker, Playwright with Chromium, `gh`, and the agent CLIs. The agent has passwordless `sudo`. |
 | Network | Open internet |
+| Size | 4 vCPUs and 8 GB of memory, unless **Settings › Cloud environment** offers a **Size** to choose |
 | Stops | After 5 minutes idle, or 24 hours after it starts. The next message starts it again, with the checkout and any unpushed work as they were. |
 | Deleted | After 7 days unused, with its checkout. Push work you want to keep. |
 

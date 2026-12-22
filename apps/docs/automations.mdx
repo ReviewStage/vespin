@@ -63,6 +63,12 @@ With **New agent**, **Auto-archive quiet runs** archives a run's agents and move
 
 **Run now** starts a run at any time, even when the automation is off.
 
+## Failed runs
+
+Vespin retries a failed run once, 5 minutes later. It doesn't retry one that failed because the automation's creator left the workspace, or isn't a member of the private Manager it runs for.
+
+After three failed runs in a row, the automation turns off and shows **Paused after failed runs**. A run and its retry count as one. Fix the cause, then turn the automation back on.
+
 ## Sharing
 
 Every member of the workspace, and their agents, can see, change, run, turn off, and delete any automation, personal ones included. A run always starts as the automation's creator, on the creator's keys and connections.

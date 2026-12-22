@@ -1,0 +1,25 @@
+---
+title: "Skills"
+description: "Give your agents instructions they load when a task calls for them"
+---
+
+A skill is a set of instructions an agent loads when a task calls for it, such as how your team writes pull requests. Install one in Vespin, and your agents get it in every repository.
+
+## Add a skill
+
+Click **New skill** in **Settings › Skills**. Under **From a link**, paste a GitHub link or an `npx skills add` command. To write your own in Markdown, choose **Write it yourself**.
+
+A private repository needs the workspace's GitHub connected. Vespin refuses a skill that holds what looks like a credential.
+
+## Who can use it
+
+- **Only you**: your agents, in every workspace you belong to.
+- **Everyone in** your workspace: the agents every member starts there.
+
+Any member can add a skill for the workspace. Only the member who added it, an owner, or an admin can edit or delete it. Where a workspace skill and a personal one share a name, agents get the workspace's.
+
+## Which agents get it
+
+Claude Code, Codex, and Cursor agents in the cloud load installed skills. Gemini agents don't, and neither do agents on your own [machines](/machines).
+
+An agent decides when to use a skill from the skill's description. To use one yourself, type `/` in the message box and pick it. To stop agents from choosing it on their own, turn off **Allow agents to use this skill automatically**.
