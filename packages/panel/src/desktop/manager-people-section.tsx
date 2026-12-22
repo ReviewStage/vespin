@@ -277,6 +277,26 @@ function OwnMachines({
   );
 }
 
+function FollowersUnread({
+  line,
+  agentId,
+  writes,
+}: {
+  line: string;
+  agentId: string;
+  writes: FollowerWrites;
+}): React.JSX.Element {
+  return (
+    <ReadFailed
+      line={line}
+      surface={FAILURE_SURFACE.MANAGER_SETTINGS}
+      about={{ agentId }}
+      error={writes.held}
+      onRetry={writes.retryHeld}
+    />
+  );
+}
+
 export function ManagerMachinesSection({
   agentId,
   workspaceId,
@@ -289,11 +309,19 @@ export function ManagerMachinesSection({
   const writes = useManagerFollowers(agentId, workspaceId);
   const followers = heldValue(writes.held);
 
-  if (followers === undefined) return null;
+  if (followers === undefined && writes.held.standing !== HELD_STANDING.NEVER_FAILED) return null;
 
   return (
     <SettingsSection>
-      <OwnMachines reader={followers.find((each) => each.userId === readerId)} writes={writes} />
+      {followers === undefined ? (
+        <FollowersUnread
+          line={MANAGER_PEOPLE_WORDS.MACHINES_UNREAD}
+          agentId={agentId}
+          writes={writes}
+        />
+      ) : (
+        <OwnMachines reader={followers.find((each) => each.userId === readerId)} writes={writes} />
+      )}
     </SettingsSection>
   );
 }
@@ -325,13 +353,7 @@ export function ManagerPeopleSection({
         />
       ))
     ) : writes.held.standing === HELD_STANDING.NEVER_FAILED ? (
-      <ReadFailed
-        line={MANAGER_PEOPLE_WORDS.UNREAD}
-        surface={FAILURE_SURFACE.MANAGER_SETTINGS}
-        about={{ agentId }}
-        error={writes.held}
-        onRetry={writes.retryHeld}
-      />
+      <FollowersUnread line={MANAGER_PEOPLE_WORDS.UNREAD} agentId={agentId} writes={writes} />
     ) : (
       <SettingsRowsSkeleton
         label={MANAGER_PEOPLE_WORDS.READING}

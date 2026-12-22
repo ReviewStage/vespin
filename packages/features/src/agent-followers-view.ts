@@ -38,6 +38,7 @@ export const MANAGER_PEOPLE_WORDS = {
   OWNER_MACHINES: "Always on for the Manager's owner",
   READING: "Loading followers",
   UNREAD: "Couldn't load followers.",
+  MACHINES_UNREAD: "Couldn't load whether agents here may use your machines.",
 } as const;
 
 export function managerFollowerRole(follower: AgentFollowerWire): string {

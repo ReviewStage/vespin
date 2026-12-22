@@ -459,3 +459,26 @@ test("an owner leaving a private Manager is told who takes it over and pays befo
   );
   expect(removed).toEqual([]);
 });
+
+test("a private Manager's Members say so when whether its agents may use the reader's machines can't be read", async () => {
+  const shared = answersFor(true, () => ({ variables: [] }));
+
+  await openSettings(
+    (request) =>
+      request.kind === ACT_KIND.AGENTS_MEMBERS
+        ? Promise.resolve({
+            status: FAKE_ANSWER.DONE,
+            value: { agentId: MANAGER.id, members: [{ userId: READER.userId, owner: true }] },
+          })
+        : shared(request),
+    [TEAM],
+    { [LIVE_READ.AGENT_FOLLOWERS]: { [TEAM.id]: { [MANAGER.id]: { failed: true } } } },
+  );
+  await press("Members");
+
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain(
+      "Couldn't load whether agents here may use your machines.",
+    ),
+  );
+});
