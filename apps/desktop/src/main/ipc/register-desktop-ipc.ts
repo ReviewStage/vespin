@@ -211,6 +211,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
       tellHandoff: services.handoff.tell,
       tellVoiceCall: windows.tellVoiceCall,
       pressVoiceCall: windows.pressVoiceCall,
+      pickShare: windows.pickShare,
       permissionGuide: windows.permissionGuide,
       notificationPrompt: windows.notificationPrompt,
       notificationSettingsUrl: appNotificationSettings,

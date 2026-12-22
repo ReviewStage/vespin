@@ -38,7 +38,7 @@ import type { ColorCode } from "@repo/host/task-code-remote";
 import { APP_SETTING_SCHEMA, HOST_CAPABILITY, NO_EXPERIMENTS } from "@repo/settings";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
-import { app, BrowserWindow, net, type WebContents } from "electron";
+import { app, BrowserWindow, net, systemPreferences, type WebContents } from "electron";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
 import { moveToApplications } from "../move-to-applications";
 import { takeQuietRelaunch } from "../quiet-relaunch";
@@ -209,6 +209,9 @@ export function composeDesktop(
         run,
         launchStanding: quit.launchStanding,
         notificationsAnswered,
+        screenRecording: () =>
+          config.platform !== "darwin" ||
+          systemPreferences.getMediaAccessStatus("screen") === "granted",
         quietLaunch: takeQuietRelaunch(config.stateRoot, config.appVersion, config.report),
       });
 

@@ -29,6 +29,7 @@
     "./build-table": "./scripts/build-table.mjs",
     "./bundle-loader": "./src/bundle-loader.js",
     "./call/call-card-of": "./src/call/call-card-of.js",
+    "./call/call-share-of": "./src/call/call-share-of.js",
     "./settings/permission-coach-overlay": "./src/settings/permission-coach-overlay.js",
     "./settings/permission-guide-card": "./src/settings/permission-guide-card.js",
     "./composer-drafts": "./src/composer-drafts.js",

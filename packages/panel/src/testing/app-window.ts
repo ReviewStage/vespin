@@ -52,6 +52,7 @@ export async function drawAppWindow(
     onChime: () => () => undefined,
     notifyReady: () => () => undefined,
     onVoiceCallPress: () => () => undefined,
+    onSharePicker: () => () => undefined,
   });
 
   fakeAppPlatform({

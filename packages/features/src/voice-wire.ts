@@ -53,6 +53,35 @@ export const standingCallSchema = EffectSchema.Struct({
 
 export type StandingCall = typeof standingCallSchema.Type;
 
+export const SHARE_PICK_SOURCE_KIND = {
+  WINDOW: "window",
+  DISPLAY: "display",
+} as const;
+
+const sharePickSourceSchema = EffectSchema.Struct({
+  id: cardText,
+  kind: EffectSchema.Literals(Object.values(SHARE_PICK_SOURCE_KIND)),
+  name: cardText,
+  thumbnail: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type SharePickSource = typeof sharePickSourceSchema.Type;
+
+export const sharePickerOfferSchema = EffectSchema.Struct({
+  pickId: cardText,
+  agentName: cardText,
+  sources: EffectSchema.Array(sharePickSourceSchema),
+});
+
+export type SharePickerOffer = typeof sharePickerOfferSchema.Type;
+
+export const sharePickSchema = EffectSchema.Struct({
+  pickId: cardText,
+  sourceId: EffectSchema.NullOr(cardText),
+});
+
+export type SharePick = typeof sharePickSchema.Type;
+
 export const VOICE_CALL_PRESS = {
   MICROPHONE: "microphone",
   SPEAKER: "speaker",

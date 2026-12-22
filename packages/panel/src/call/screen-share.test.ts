@@ -96,6 +96,10 @@ test.each([
     failed: { failure: SCREEN_SHARE_FAILURE.OS_BLOCKED, name: "NotAllowedError" },
   },
   {
+    error: new DOMException("Could not start video source", "AbortError"),
+    failed: { failure: SCREEN_SHARE_FAILURE.OS_BLOCKED, name: "AbortError" },
+  },
+  {
     error: new DOMException("Could not start video source", "NotReadableError"),
     failed: { failure: SCREEN_SHARE_FAILURE.FAILED, name: "NotReadableError" },
   },

@@ -18,6 +18,19 @@ export function callShareOf(share: VoiceCallShare | undefined): CallShare | unde
   };
 }
 
+export function callShareOfStanding(
+  share: StandingShare | undefined,
+  onStop: () => void,
+): CallShare | undefined {
+  if (share === undefined) return undefined;
+
+  return {
+    state: CALL_SHARE_STATE.SHARING,
+    source: { name: share.name, preview: undefined },
+    onStop,
+  };
+}
+
 export function standingShareOf(share: VoiceCallShare | undefined): StandingShare | undefined {
   if (share === undefined || share.state.stage === SCREEN_SHARE_STAGE.IDLE) return undefined;
   const { surface } = share.state;

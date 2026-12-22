@@ -40,6 +40,7 @@ import {
   screenShare,
 } from "./call/screen-share.js";
 import {
+  APP_SHARE_BLOCKED_NOTE,
   OPEN_SETTINGS,
   SHARE_FAILURE_NOTE,
   SHARED_INSTRUCTION,
@@ -344,13 +345,17 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
       onFailed: ({ failure, name }) => {
         if (failure === SCREEN_SHARE_FAILURE.CANCELED) return;
 
-        const settings =
+        const blockedInApp =
           failure === SCREEN_SHARE_FAILURE.OS_BLOCKED &&
-          appPlatform().openScreenRecordingSettings !== undefined
-            ? { label: OPEN_SETTINGS, onPress: () => appPlatform().openScreenRecordingSettings?.() }
-            : undefined;
+          appPlatform().openScreenRecordingSettings !== undefined;
 
-        toastCallFailure(SHARE_FAILURE_NOTE[failure], name, settings);
+        toastCallFailure(
+          blockedInApp ? APP_SHARE_BLOCKED_NOTE : SHARE_FAILURE_NOTE[failure],
+          name,
+          blockedInApp
+            ? { label: OPEN_SETTINGS, onPress: () => appPlatform().openScreenRecordingSettings?.() }
+            : undefined,
+        );
       },
     });
   });

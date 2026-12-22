@@ -58,6 +58,8 @@ export interface ScreenShare<Preview> {
 
 const NOT_ALLOWED = "NotAllowedError";
 
+const ABORTED = "AbortError";
+
 const DENIED_BY_SYSTEM = "Permission denied by system";
 
 const UNNAMED_ERROR = "Error";
@@ -68,6 +70,8 @@ export function shareFailureOf(cause: unknown): ShareFailed {
   }
 
   const { name, message } = cause;
+
+  if (name === ABORTED) return { failure: SCREEN_SHARE_FAILURE.OS_BLOCKED, name };
 
   if (name !== NOT_ALLOWED) return { failure: SCREEN_SHARE_FAILURE.FAILED, name };
 
