@@ -23,3 +23,19 @@ test("onboarding shows the workspace rail and completes new workspace creation f
   await expect(newWorkspace).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test("setup's Connect GitHub step waits on an organization owner's approval, and lets the member connect again, use a token, or go on", async ({
+  page,
+}) => {
+  const errors = await openFixture(page, "inbox", "setup-github-approval");
+
+  await expect(page.getByText("Waiting for GitHub admin approval")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect", exact: true })).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Use a personal access token instead" }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Continue for now" }).click();
+  await expect(page.getByText("Waiting for GitHub admin approval")).toBeHidden();
+  expect(errors).toEqual([]);
+});

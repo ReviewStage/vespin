@@ -1,10 +1,11 @@
+import { GITHUB_APPROVAL_WORDS } from "@repo/features/github-held-elsewhere";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { AuthPage, AuthStepFoot, ProductMark } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { type GitHubReached, GitHubSetup } from "./setup-github.js";
+import { type GitHubReached, GitHubSetup, useGitHubApprovalPending } from "./setup-github.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
 
 const STEP = {
@@ -33,6 +34,7 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
   const [at, setAt] = useState<Step>(STEP.TEAM);
   const [made, setMade] = useState<string | undefined>(undefined);
   const [reached, setReached] = useState(false);
+  const approvalPending = useGitHubApprovalPending(made);
 
   const onReached = useCallback((now: GitHubReached) => setReached(now.access !== undefined), []);
 
@@ -87,8 +89,14 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
             at={STEP.GITHUB + 1}
             total={TOTAL}
             onBack={() => setAt(STEP.TEAM)}
-            onSkip={reached ? undefined : leave}
-            next={reached ? { label: "Open workspace", onPress: leave } : undefined}
+            onSkip={reached || approvalPending ? undefined : leave}
+            next={
+              reached
+                ? { label: "Open workspace", onPress: leave }
+                : approvalPending
+                  ? { label: GITHUB_APPROVAL_WORDS.SKIP, onPress: leave }
+                  : undefined
+            }
           />
         }
       >

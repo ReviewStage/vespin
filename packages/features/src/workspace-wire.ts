@@ -133,6 +133,7 @@ export const workspaceSchema = EffectSchema.Struct({
   githubInstallations: EffectSchema.optionalKey(
     EffectSchema.Array(workspaceGithubInstallationSchema),
   ),
+  githubApprovalRequestedAt: EffectSchema.optionalKey(countedNumber),
   memberCount: EffectSchema.optionalKey(countedNumber),
   photoVersion: EffectSchema.optionalKey(EffectSchema.String),
   pictureUrl: EffectSchema.optionalKey(EffectSchema.String),

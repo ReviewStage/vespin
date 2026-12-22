@@ -22,6 +22,7 @@ import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
+import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
@@ -464,6 +465,10 @@ export const workspaceFormerSlugSync = defineSyncTable(workspaceFormerSlug, {
 export const workspaceExperimentSync = defineSyncTable(workspaceExperiment, {
   topics: [{ kind: TOPIC.WORKSPACE, column: workspaceExperiment.organizationId }],
   log: LOG.EVERY,
+});
+
+export const githubApprovalRequestSync = defineSyncTable(githubApprovalRequest, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: githubApprovalRequest.organizationId }],
 });
 
 export const githubInstallationSync = defineSyncTable(githubInstallation, {
@@ -1002,6 +1007,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   workspaceInstallScriptSync,
   workspaceRepositorySetupSync,
   workspaceRepositoryRunActionSync,
+  githubApprovalRequestSync,
   githubInstallationSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,

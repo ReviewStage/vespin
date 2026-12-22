@@ -6,11 +6,19 @@ import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/comp
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_SHOWER, type PageVersion } from "@repo/features/page-wire";
 import {
+  type ListedTasksView,
   TASK_CALL_FAILURE,
   type TasksPageAnswer,
   type TasksPageParams,
+  type TasksView,
 } from "@repo/features/tasks-view";
-import { APP_SETTING_DEFAULTS } from "@repo/settings";
+import {
+  APP_SETTING_DEFAULTS,
+  SETUP_AUDIENCE,
+  SETUP_STEP,
+  setupPlaceStored,
+  setupSteps,
+} from "@repo/settings";
 import { ACT_KIND } from "./acts.js";
 import { type AppStateSnapshot, RUN_PROFILE, type RunProfile } from "./app-state.js";
 import type { PortActKind } from "./contract/kinds.js";
@@ -117,6 +125,8 @@ export const FIXTURE_STAGE = {
   OFFLINE: "offline",
   USAGE_ACTIVITY_UNREAD: "usage-activity-unread",
   PUBLIC_DEMO: "public-demo",
+  GITHUB_APPROVAL: "github-approval",
+  SETUP_GITHUB_APPROVAL: "setup-github-approval",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
@@ -132,6 +142,7 @@ export interface FixtureStageDefinition {
   readonly description: string;
   readonly apply: (state: AppStateSnapshot) => AppStateSnapshot;
   readonly unanswered?: readonly PortActKind[];
+  readonly tasksView?: (view: ListedTasksView) => ListedTasksView;
 }
 
 const THREAD_DRAFT_TEXT = "Ship the expired-invite copy behind a quick smoke check first.";
@@ -209,6 +220,55 @@ function applyOffline(state: AppStateSnapshot): AppStateSnapshot {
   return { ...state, network: { ...state.network, online: false } };
 }
 
+const GITHUB_APPROVAL_REQUESTED_AT = Date.UTC(2026, 9, 7, 15);
+
+function githubApprovalView<View extends TasksView>(view: View): View {
+  return {
+    ...view,
+    workspaces: view.workspaces.map((workspace) => ({
+      ...workspace,
+      github: null,
+      githubInstallations: [],
+      githubApprovalRequestedAt: GITHUB_APPROVAL_REQUESTED_AT,
+    })),
+  };
+}
+
+function applyGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
+  const lists = Object.entries(state[LIVE_READ.REPOSITORY_LISTS]).map(([workspace, held]) => [
+    workspace,
+    held.rows === undefined
+      ? held
+      : { ...held, rows: { ...held.rows, installed: false, repositories: [] } },
+  ]);
+
+  return {
+    ...state,
+    tasks: githubApprovalView(state.tasks),
+    [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(lists),
+  };
+}
+
+function applySetupGitHubApproval(state: AppStateSnapshot): AppStateSnapshot {
+  const audience = SETUP_AUDIENCE.TEAM;
+  const at = setupSteps(audience).indexOf(SETUP_STEP.GITHUB);
+
+  const settings = state.settings ?? { experiments: {}, stored: APP_SETTING_DEFAULTS };
+
+  return {
+    ...applyGitHubApproval(state),
+    settings: {
+      ...settings,
+      accountRead: true,
+      stored: {
+        ...settings.stored,
+        setupFinished: false,
+        setupPlace: setupPlaceStored({ audience, at, team: FIXTURE_IDS.WORKSPACE }),
+      },
+    },
+  };
+}
+
 export const FIXTURE_STAGES = {
   [FIXTURE_STAGE.THREAD_DRAFT]: {
     name: FIXTURE_STAGE.THREAD_DRAFT,
@@ -242,6 +302,20 @@ export const FIXTURE_STAGES = {
     description: "Draw the window as the public /demo: the demo banner, and writes refused",
     apply: (state) => state,
   },
+  [FIXTURE_STAGE.GITHUB_APPROVAL]: {
+    name: FIXTURE_STAGE.GITHUB_APPROVAL,
+    profiles: [RUN_PROFILE.INBOX, RUN_PROFILE.SETTINGS_WORKSPACE],
+    description: "Leave the workspace's GitHub waiting on an organization owner's approval",
+    apply: applyGitHubApproval,
+    tasksView: githubApprovalView,
+  },
+  [FIXTURE_STAGE.SETUP_GITHUB_APPROVAL]: {
+    name: FIXTURE_STAGE.SETUP_GITHUB_APPROVAL,
+    profiles: [RUN_PROFILE.INBOX],
+    description: "Open setup on Connect GitHub, waiting on an organization owner's approval",
+    apply: applySetupGitHubApproval,
+    tasksView: githubApprovalView,
+  },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 
 export function fixtureStageNamed(name: string | null | undefined): FixtureStage | undefined {
@@ -264,6 +338,24 @@ export function fixtureStageUnanswered(
   const definition: FixtureStageDefinition = FIXTURE_STAGES[stage];
 
   return definition.unanswered?.includes(kind) === true;
+}
+
+const STAGED_VIEWS = new WeakMap<ListedTasksView, ListedTasksView>();
+
+export function fixtureStageTasksView(
+  run: { readonly profile: string; readonly fixtureStage?: string | undefined },
+  view: ListedTasksView,
+): ListedTasksView {
+  const stage = fixtureStageNamed(run.fixtureStage);
+
+  if (stage === undefined || !fixtureStageApplies(stage, run.profile)) return view;
+  const { tasksView }: FixtureStageDefinition = FIXTURE_STAGES[stage];
+
+  if (tasksView === undefined) return view;
+  const staged = STAGED_VIEWS.get(view) ?? tasksView(view);
+  STAGED_VIEWS.set(view, staged);
+
+  return staged;
 }
 
 export function applyFixtureStage(state: AppStateSnapshot): AppStateSnapshot {

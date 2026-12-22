@@ -47,6 +47,7 @@ export const WORKSPACES_READ = liveRead({
         formerSlugs: Schema.optionalKey(Schema.String),
         inviterName: Schema.optionalKey(Schema.NullOr(Schema.String)),
         pullRequestFooter: Schema.optionalKey(Schema.Boolean),
+        githubApprovalRequestedAt: Schema.optionalKey(Schema.NullOr(countedNumber)),
       }),
       key: "id",
       order: [
@@ -112,6 +113,7 @@ function workspaceOfLiveRow(
   const first = githubInstallations.find((one) => one.active) ?? githubInstallations[0];
 
   const inviterName = row.inviterName ?? null;
+  const githubApprovalRequestedAt = row.githubApprovalRequestedAt ?? null;
 
   const pictureUrl =
     row.photoVersion === null
@@ -126,6 +128,7 @@ function workspaceOfLiveRow(
     role: roleOf(row.role),
     github: first === undefined ? null : { login: first.login, active: first.active },
     githubInstallations,
+    ...(githubApprovalRequestedAt === null ? undefined : { githubApprovalRequestedAt }),
     memberCount: row.memberCount,
     ...formerSlugsOf(row.formerSlugs ?? ""),
     ...(row.photoVersion === null ? undefined : { photoVersion: row.photoVersion }),

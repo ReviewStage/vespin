@@ -11,6 +11,14 @@ export const GITHUB_HELD_WORDS = {
     "Don't see your account? If GitHub shows it as already installed, it's connected to another workspace. Choose another account or organization on GitHub.",
 } as const;
 
+export const GITHUB_APPROVAL_WORDS = {
+  WAITING: "Waiting for GitHub admin approval",
+  REQUESTED: "GitHub approval requested",
+  CONNECT: "Connect once approved.",
+  CONNECT_OR_ANOTHER: "Connect once approved, or choose another account.",
+  SKIP: "Continue for now",
+} as const;
+
 export interface GitHubHeldElsewhere {
   readonly workspaceId: string;
   readonly name: string;
@@ -24,6 +32,15 @@ export function activeGitHubAccounts(
     workspace.githubInstallations ?? (workspace.github === null ? [] : [workspace.github]);
 
   return listed.filter((one) => one.active);
+}
+
+export function githubApprovalPending(
+  workspace: Pick<Workspace, "github" | "githubInstallations" | "githubApprovalRequestedAt">,
+): boolean {
+  return (
+    workspace.githubApprovalRequestedAt !== undefined &&
+    activeGitHubAccounts(workspace).length === 0
+  );
 }
 
 export function githubHeldElsewhere(

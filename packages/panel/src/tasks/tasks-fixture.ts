@@ -627,6 +627,7 @@ const FIXTURE_CLOSED_PANEL: SidePanelState = { ...FIXTURE_OPEN_PANEL, open: fals
 export function fixtureTasksView(run: {
   readonly fixtureMode: boolean;
   readonly profile: string;
+  readonly fixtureStage?: string | undefined;
 }): ListedTasksView | undefined {
   if (!run.fixtureMode) return undefined;
 

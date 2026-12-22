@@ -68,6 +68,10 @@ import {
   updateAutomationCommitted,
 } from "../automation-store.js";
 import { chiefsOfStaffServing, ensureChiefOfStaff } from "../chief-of-staff.js";
+import {
+  clearGitHubApprovalRequest,
+  recordGitHubApprovalRequest,
+} from "../github-approval-request-store.js";
 import { githubMentionMember, githubMentionWorkspace } from "../github-mention-store.js";
 import {
   type InstalledSkillFile,
@@ -247,6 +251,40 @@ it.layer(getTestDB())(
                   { id: rejoined, invitedBy: undefined },
                 ].toSorted((a, b) => a.id.localeCompare(b.id)),
               );
+            }),
+        );
+      });
+      describe("a GitHub approval request", () => {
+        it.effect(
+          "is recorded by the workspace's own managers alone, read by its members alone, and cleared in its workspace alone",
+          () =>
+            Effect.gen(function* () {
+              const [ada, grace, outsider] = [
+                yield* openAccount,
+                yield* openAccount,
+                yield* openAccount,
+              ];
+
+              const acme = yield* openWorkspace(ada);
+              yield* joinWorkspace(acme, grace);
+              const other = yield* openWorkspace(outsider);
+              const at = new Date(1_000);
+
+              const requestedAt = (userId: string) =>
+                Effect.map(listWorkspaces(userId), (workspaces) =>
+                  workspaces.map((one) => [one.id, one.githubApprovalRequestedAt]),
+                );
+
+              assert.equal(yield* recordGitHubApprovalRequest(outsider, acme, at), false);
+              assert.equal(yield* recordGitHubApprovalRequest(grace, acme, at), false);
+              assert.deepEqual(yield* requestedAt(ada), [[acme, undefined]]);
+
+              assert.equal(yield* recordGitHubApprovalRequest(ada, acme, at), true);
+              yield* clearGitHubApprovalRequest(other);
+
+              assert.deepEqual(yield* requestedAt(ada), [[acme, 1_000]]);
+              assert.deepEqual(yield* requestedAt(grace), [[acme, 1_000]]);
+              assert.deepEqual(yield* requestedAt(outsider), [[other, undefined]]);
             }),
         );
       });
