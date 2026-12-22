@@ -339,6 +339,7 @@ export interface ComposerDraftSync {
   ) => void;
   readonly clearAgentDraftOnSend: (place: AgentDraftPlace) => ComposerDraftClear;
   readonly clearAgentDraft: (workspaceId: string, place: AgentDraftPlace) => void;
+  readonly lapseAgentDraft: (workspaceId: string, place: AgentDraftPlace) => void;
   readonly flushAgentDraft: (agentId: string, thread: string | undefined) => void;
   readonly noteInboxDraft: (
     workspaceId: string,
@@ -785,6 +786,24 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     }
   };
 
+  const lapseAgentDraft = (workspaceId: string, place: AgentDraftPlace): void => {
+    const held = agentStampOf(place.agentId, place.thread);
+    const placeKey = composerDraftPlaceKey(place);
+
+    if (held === undefined || cloudFilesAt(placeKey).missing.size > 0) return;
+    cancelAgentPending(place.agentId, place.thread);
+    cloudFiles.delete(placeKey);
+    const { updatedAt } = held;
+
+    setAgentStamp(place.agentId, place.thread, {
+      updatedAt,
+      dirty: false,
+      hadRemote: false,
+      cleared: true,
+    });
+    enqueueWrite(placeKey, () => transport?.remove({ workspaceId, placeKey, updatedAt }));
+  };
+
   const flushAgentDraft = (agentId: string, thread: string | undefined): void => {
     const held =
       thread === undefined ? agentPending.get(agentId) : threadPending.get(agentId)?.get(thread);
@@ -1070,6 +1089,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     noteAgentDraft,
     clearAgentDraftOnSend,
     clearAgentDraft,
+    lapseAgentDraft,
     flushAgentDraft,
     noteInboxDraft,
     clearInboxDraftOnSend,

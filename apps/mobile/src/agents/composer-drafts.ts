@@ -370,14 +370,14 @@ export function keepPicks(
   draftsChanged();
 }
 
-export interface LapsedPicks {
+export interface EmptiedThread {
   readonly agentId: string;
   readonly thread: string;
 }
 
 export function lapseThreadPicks(
   items: readonly Pick<InboxItem, "agentId" | "chatThread" | "revision" | "status">[],
-): readonly LapsedPicks[] {
+): readonly EmptiedThread[] {
   const lapsed = [...unsentReplyPicks].flatMap(([agentId, byThread]) =>
     [...byThread].flatMap(([thread, { revision }]) => {
       const asked = items.filter((item) => item.agentId === agentId && item.chatThread === thread);
@@ -395,7 +395,10 @@ export function lapseThreadPicks(
 
   if (lapsed.length > 0) draftsChanged();
 
-  return lapsed;
+  return lapsed.filter(
+    ({ agentId, thread }) =>
+      !hasWords(keptDraft(agentId, thread)?.words) && keptPictures(agentId, thread).length === 0,
+  );
 }
 
 export function standingPicks(

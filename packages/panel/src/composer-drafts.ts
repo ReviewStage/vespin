@@ -405,6 +405,7 @@ type DraftChange =
       readonly place: DraftPlace;
       readonly next: (was: Draft) => Draft;
       readonly sentAt?: number | undefined;
+      readonly lapses?: true | undefined;
     }
   | { readonly drop: (place: DraftPlace) => boolean }
   | { readonly store: true }
@@ -525,6 +526,12 @@ let lastStamp = 0;
 function stampNow(): number {
   const now = Date.now();
   lastStamp = now > lastStamp ? now : lastStamp + 1;
+
+  return lastStamp;
+}
+
+function stampAfter(kept: KeptDraft | undefined): number {
+  lastStamp = Math.max(stampNow(), (kept?.updatedAt ?? 0) + 1);
 
   return lastStamp;
 }
@@ -1102,7 +1109,7 @@ function edited(owner: Owner, held: readonly KeptDraft[], edit: DraftEdit): read
       cloudFilesOf(owner).delete(placeKey);
 
       if (hasCloudContent(kept) || kept.synced === true || seen?.has(placeKey) === true) {
-        sendCloudRemove(owner, cloudPlace, stampNow());
+        sendCloudRemove(owner, cloudPlace, stampAfter(kept));
       }
     }
 
@@ -1115,7 +1122,9 @@ function edited(owner: Owner, held: readonly KeptDraft[], edit: DraftEdit): read
 
   if (cloudPlace === undefined) return withDraft(held, edit.place, after);
 
-  if (sameCloudFields(was ?? EMPTY_DRAFT, after)) {
+  const lapsed = edit.lapses === true && hasCloudContent(after);
+
+  if (lapsed || sameCloudFields(was ?? EMPTY_DRAFT, after)) {
     const preserved: KeptDraft = {
       ...after,
       place: edit.place,
@@ -1126,7 +1135,8 @@ function edited(owner: Owner, held: readonly KeptDraft[], edit: DraftEdit): read
     return withDraft(held, edit.place, preserved);
   }
 
-  const stamp = edit.sentAt ?? stampNow();
+  const heldAt = edit.lapses === true ? was?.updatedAt : undefined;
+  const stamp = edit.sentAt ?? heldAt ?? stampAfter(was);
 
   if (hasCloudContent(after)) {
     queueCloudPut(owner, cloudPlace);
@@ -1755,7 +1765,7 @@ export function sentDraft(
   next: (was: Draft) => Draft = () => EMPTY_DRAFT,
 ): ComposerDraftClear | undefined {
   const owner = ownerStore.state;
-  const sentAt = stampNow();
+  const sentAt = stampAfter(keptIn(draftsOf(owner).state, place));
   changeDrafts(owner, { place, next, sentAt });
   const cloudPlace = cloudPlaceOf(place);
 
@@ -2119,6 +2129,7 @@ export interface DraftWriter {
     next?: (was: Draft) => Draft,
   ) => ComposerDraftClear | undefined;
   readonly drop: (drop: (place: DraftPlace) => boolean) => void;
+  readonly lapsePicks: (place: DraftPlace) => void;
   readonly heldAt: (find: (place: DraftPlace) => boolean) => KeptDraft | undefined;
 }
 
@@ -2126,6 +2137,7 @@ const DRAFT_WRITER: DraftWriter = {
   update: (place, next) => changeOwned({ place, next }),
   sent: sentDraft,
   drop: (drop) => changeOwned({ drop }),
+  lapsePicks: (place) => changeOwned({ place, next: withoutPicks, lapses: true }),
   heldAt: (find) => draftsStore.state.find((kept) => find(kept.place)),
 };
 

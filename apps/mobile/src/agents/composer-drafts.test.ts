@@ -188,7 +188,7 @@ it("opens a thread's ask box on its kept picks only while the ask stands open at
   followDraftsAccount(false);
 });
 
-it("lets a thread's picks go once no ask in the thread stands open at their revision", () => {
+it("lets a thread's picks go once no ask in the thread stands open at their revision, naming only threads left empty", () => {
   followDraftsAccount(true);
   keepDraft("manager-g", "thread-1", { words: "Ship it", laidFor: undefined });
   keepPicks("manager-g", "thread-1", { picks: { choices: ["Friday"], values: [] }, revision: 2 });
@@ -198,12 +198,16 @@ it("lets a thread's picks go once no ask in the thread stands open at their revi
   expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.OPEN }])).toEqual([]);
   expect(keptPicks("manager-g", "thread-1")?.revision).toBe(2);
 
-  expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.ANSWERED }])).toEqual([
-    { agentId: "manager-g", thread: "thread-1" },
-  ]);
+  expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.ANSWERED }])).toEqual([]);
   expect([keptDraft("manager-g", "thread-1")?.words, keptPicks("manager-g", "thread-1")]).toEqual([
     "Ship it",
     undefined,
+  ]);
+
+  keepDraft("manager-g", "thread-1", { words: " ", laidFor: undefined });
+  keepPicks("manager-g", "thread-1", { picks: { choices: ["Friday"], values: [] }, revision: 2 });
+  expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.ANSWERED }])).toEqual([
+    { agentId: "manager-g", thread: "thread-1" },
   ]);
 
   followDraftsAccount(false);

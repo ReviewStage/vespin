@@ -652,6 +652,46 @@ describe("composer-draft-sync race and healing guards", () => {
     expect(events).toEqual(["put:start:1000", "put:end:1000", "remove:1100"]);
   });
 
+  it("removes a lapsed draft only as this device read it, so another device's newer words stay", async () => {
+    const clock = makeFakeClock(9_000);
+    const applied: string[] = [];
+    const removes: ComposerDraftRemoveParams[] = [];
+
+    const sync = createComposerDraftSync({
+      now: clock.now,
+      schedule: clock.schedule,
+      onApplyAgent: (_agentId, _thread, text) => applied.push(text),
+      onClearAgent: () => undefined,
+      onApplyInbox: () => undefined,
+      onClearInbox: () => undefined,
+    });
+
+    sync.setTransport({
+      put: async () => undefined,
+      remove: async (params) => {
+        removes.push(params);
+      },
+    });
+
+    const placeKey = composerDraftPlaceKey(THREAD_PLACE);
+
+    const picked = rowOf({
+      place: THREAD_PLACE,
+      placeKey,
+      choices: ["Friday"],
+      revision: 1,
+      updatedAt: 5_000,
+    });
+
+    sync.reconcile([picked]);
+    sync.lapseAgentDraft(WORKSPACE_ID, THREAD_PLACE);
+    await flushMicrotasks();
+    expect(removes).toEqual([{ workspaceId: WORKSPACE_ID, placeKey, updatedAt: 5_000 }]);
+
+    sync.reconcile([{ ...picked, text: "Typed on the laptop", updatedAt: 5_001 }]);
+    expect(applied).toEqual(["", "Typed on the laptop"]);
+  });
+
   it("removes a stale cloud draft seen on reconcile after send, including pre-load sends and failed removes", async () => {
     const clock = makeFakeClock(2_000);
     const appliedAgents: string[] = [];

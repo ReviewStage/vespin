@@ -579,12 +579,12 @@ function lapseAskPicks(
 
     if (workspaceId === undefined) continue;
 
-    composerDraftSync.noteAgentDraft(
-      workspaceId,
-      { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId, thread },
-      keptDraft(agentId, thread)?.words ?? "",
-      keptPictures(agentId, thread).map((picture) => picture.file),
-    );
+    composerDraftSync.lapseAgentDraft(workspaceId, {
+      kind: COMPOSER_DRAFT_PLACE.AGENT,
+      taskId: null,
+      agentId,
+      thread,
+    });
   }
 }
 

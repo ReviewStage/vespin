@@ -15,7 +15,12 @@ import type {
   ComposerDraftRemoveParams,
 } from "@repo/features/composer-draft-view";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
-import { INBOX_REPLY } from "@repo/features/inbox-wire";
+import {
+  INBOX_REPLY,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+  type InboxItem,
+} from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
@@ -25,7 +30,7 @@ import { serveEffectsOn } from "@repo/ui/testing/effect-services";
 import { Clock, Context, Duration, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { act, createElement, Fragment } from "react";
+import { act, createElement, Fragment, useMemo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import {
@@ -35,6 +40,7 @@ import {
   EMPTY_DRAFT,
   heldLines,
   keptLines,
+  sentDraft,
   useDraft,
   useDraftsCloudSync,
   useDraftsOwner,
@@ -42,7 +48,9 @@ import {
 import { DesktopTasks } from "./desktop/desktop-tasks.js";
 import { prefetchAgentPlaces } from "./desktop/pages-on-demand.js";
 
+import { inboxBoard } from "./tasks/inbox-model.js";
 import type { MessageSender } from "./tasks/use-agent-composer.js";
+import { useInboxDraftsLetGo } from "./tasks/use-task-inbox.js";
 import { NO_LOOKS } from "./tasks/use-task-looks.js";
 import { fakeActPort } from "./testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "./testing/app-platform.js";
@@ -571,11 +579,14 @@ function cloudSyncHarness(
 
   let latest: DraftControl | undefined;
 
-  const Host = () => {
+  const Host = ({ asks }: { readonly asks: readonly InboxItem[] }) => {
     useDraftsOwner(account);
     // SAFETY: test stub provides the `get` lookup `useDraftsCloudSync` reads from `agents` and `tasks`.
     useDraftsCloudSync(account.id, collections as never);
     latest = useDraft(place);
+
+    const board = useMemo(() => inboxBoard(asks, undefined, 0), [asks]);
+    useInboxDraftsLetGo({ board, drawn: true, whole: undefined }, { taskId: undefined });
 
     return null;
   };
@@ -585,9 +596,13 @@ function cloudSyncHarness(
   const root = createRoot(container);
   roots.push(root);
 
-  act(() => {
-    root.render(withQueryClient(createElement(Host)));
-  });
+  const showAsks = (asks: readonly InboxItem[]) => {
+    act(() => {
+      root.render(withQueryClient(createElement(Host, { asks })));
+    });
+  };
+
+  showAsks([]);
 
   const deliver = (rows: readonly ComposerDraftLiveRow[]) => {
     act(() => {
@@ -612,6 +627,7 @@ function cloudSyncHarness(
     fileReads,
     declining,
     deliver,
+    showAsks,
     draft: () => {
       if (latest === undefined) throw new Error("Draft harness did not mount.");
 
@@ -959,4 +975,96 @@ it.effect("browser notes stay local-only", () =>
     expect(browserHarness.puts).toHaveLength(0);
     expect(browserHarness.removes).toHaveLength(0);
   }),
+);
+
+const THREAD_ASK: InboxItem = {
+  id: "ask-1",
+  agentId: "manager-1",
+  chatThread: "thread-1",
+  key: "0001",
+  revision: 1,
+  version: INBOX_WIRE_VERSION,
+  title: "Handle Managers apart?",
+  needsReply: true,
+  status: INBOX_STATUS.OPEN,
+  thread: [],
+  postedAt: 1_000,
+  updatedAt: 1_000,
+};
+
+const THREAD_PLACE = {
+  kind: DRAFT_PLACE.AGENT,
+  taskId: null,
+  agentId: "manager-1",
+  thread: "thread-1",
+} as const;
+
+function pickedOnPhone(text: string, updatedAt: number): ComposerDraftLiveRow {
+  return {
+    ...phoneRow([], updatedAt, text),
+    placeKey: "agent:manager-1:thread-1",
+    place: { ...THREAD_PLACE, kind: COMPOSER_DRAFT_PLACE.AGENT },
+    choices: ["No"],
+    revision: 1,
+  };
+}
+
+it.effect("an ask answered on the phone never has this window save its words again", () =>
+  Effect.gen(function* () {
+    serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+    const harness = cloudSyncHarness(DEAN, THREAD_PLACE);
+    harness.showAsks([THREAD_ASK]);
+    harness.deliver([pickedOnPhone("No special handling", 5_000)]);
+    expect(harness.draft()).toMatchObject({ text: "No special handling", choices: ["No"] });
+
+    harness.showAsks([{ ...THREAD_ASK, status: INBOX_STATUS.ANSWERED }]);
+    yield* TestClock.adjust(Duration.millis(1600));
+    leaveWindow();
+    yield* Effect.promise(settle);
+    expect(harness.draft()).toMatchObject({ text: "No special handling", choices: [] });
+    expect([harness.puts, harness.removes]).toEqual([[], []]);
+
+    harness.deliver([]);
+    expect(harness.draft().text).toBe("");
+  }),
+);
+
+it.effect("picks alone under an answered ask are removed only as this window read them", () =>
+  Effect.gen(function* () {
+    serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+    const harness = cloudSyncHarness(DEAN, THREAD_PLACE);
+    harness.showAsks([THREAD_ASK]);
+    harness.deliver([pickedOnPhone("", 5_000)]);
+    harness.showAsks([{ ...THREAD_ASK, status: INBOX_STATUS.ANSWERED }]);
+    yield* Effect.promise(settle);
+
+    expect(harness.puts).toEqual([]);
+    expect(harness.removes.map(({ updatedAt }) => updatedAt)).toEqual([5_000]);
+  }),
+);
+
+it.effect(
+  "a send clears the draft another device saved with its clock ahead, and the next draft is stamped after it",
+  () =>
+    Effect.gen(function* () {
+      serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+      const harness = cloudSyncHarness(DEAN, THREAD_PLACE);
+      const ahead = Date.now() + 10_000;
+      const row = pickedOnPhone("No special handling", ahead);
+      harness.deliver([row]);
+
+      let sentAt = 0;
+      act(() => {
+        sentAt = sentDraft(THREAD_PLACE)?.updatedAt ?? 0;
+      });
+      expect(sentAt).toBeGreaterThan(ahead);
+      harness.deliver([{ ...row }]);
+      expect(harness.draft().text).toBe("");
+
+      harness.update((was) => ({ ...was, text: "One more thing" }));
+      leaveWindow();
+      yield* Effect.promise(settle);
+      expect(harness.puts.map(({ text }) => text)).toEqual(["One more thing"]);
+      expect(harness.puts[0]?.updatedAt).toBeGreaterThan(sentAt);
+    }),
 );
