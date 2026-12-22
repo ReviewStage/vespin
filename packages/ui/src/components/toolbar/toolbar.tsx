@@ -362,7 +362,11 @@ export function Toolbar({
           {lead}
         </div>
       ) : null}
-      <div ref={heading} className="ui-toolbar-heading">
+      <div
+        ref={heading}
+        className="ui-toolbar-heading"
+        data-marked={said(titleStart) || said(titleEnd) ? "true" : undefined}
+      >
         {said(titleStart) ? <span className={TITLE_MARK}>{titleStart}</span> : null}
         <TitleMenu
           menu={titlePress === undefined && titleEdit === undefined ? titleMenu : undefined}

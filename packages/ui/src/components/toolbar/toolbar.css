@@ -43,7 +43,7 @@
     gap: var(--ui-space-8);
   }
 
-  .ui-toolbar-heading:has(> .ui-toolbar-title-mark) {
+  .ui-toolbar-heading[data-marked="true"] {
     display: flex;
     align-items: center;
     gap: var(--ui-space-8);
