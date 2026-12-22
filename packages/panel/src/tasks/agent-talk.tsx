@@ -10,14 +10,13 @@ import {
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
 import { neverBusyAct } from "@repo/ui/confirm-state";
-import { type ReactNode, useEffect } from "react";
+import type { ReactNode } from "react";
 import { confirmFailure } from "../failure-report.js";
 import { useMemberDirectory } from "../member-directory.js";
-import { useSteadyDoor } from "../steady-door.js";
 import { type CallWhenStarted, useVoiceCall } from "../voice-call.js";
 import { macOwnerOf } from "./agent-model.js";
 import type { AgentsControl } from "./use-agents.js";
-import { DICTATION_PHASE, type DictationControl } from "./use-dictation.js";
+import { useDictating } from "./use-dictation.js";
 
 const SWITCH_QUESTION = {
   title: "End your other call?",
@@ -36,7 +35,7 @@ export interface TalkInto {
 
 export interface NewAgentTalk {
   readonly start: (call: CallWhenStarted) => void;
-  readonly starting: boolean;
+  readonly held: boolean;
 }
 
 export function AgentCallButton({
@@ -47,6 +46,7 @@ export function AgentCallButton({
   onStart?: (() => void) | undefined;
 }): React.JSX.Element {
   const { call, start: startCall, startWhenStarted } = useVoiceCall();
+  const dictating = useDictating();
   const starts = "start" in into;
   const onCall = !starts && call?.agentId === into.agentId;
 
@@ -66,7 +66,7 @@ export function AgentCallButton({
   return (
     <>
       <CallButton
-        disabled={onCall || (starts && into.starting)}
+        disabled={onCall || dictating || (starts && into.held)}
         onPress={() => (call === undefined ? start() : switching.ask())}
       />
       <ConfirmDialog open confirm={switching} question={SWITCH_QUESTION} />
@@ -109,25 +109,9 @@ export function ListedAgentCallButton({
   );
 }
 
-export function useAgentCallControls(
-  agentId: string | undefined,
-  calling: boolean,
-  dictation: DictationControl,
-): ReactNode {
+export function useAgentCallControls(agentId: string | undefined): ReactNode {
   const voice = useVoiceCall();
   const call = agentId !== undefined && voice.call?.agentId === agentId ? voice.call : undefined;
-  const taken = calling || call !== undefined;
-
-  const endDictation = useSteadyDoor(() => {
-    if (dictation.phase === DICTATION_PHASE.IDLE) return;
-
-    if (dictation.startedAt === undefined) dictation.cancel();
-    else dictation.finish();
-  });
-
-  useEffect(() => {
-    if (taken) endDictation();
-  }, [taken, endDictation]);
 
   if (call === undefined) return undefined;
 

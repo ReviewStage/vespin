@@ -4,9 +4,9 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import { useKeptShown, useWait, whileKeptShown } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
-import { useCreateStore, useSelector } from "@tanstack/react-store";
+import { Store, useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect } from "effect";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import type { ComposerEditorHandle, ComposerMark } from "../description-editor/contract.js";
 import { MICROPHONE_REFUSAL, useOpenMicrophone } from "./use-open-microphone.js";
@@ -54,6 +54,12 @@ export interface DictationControl {
   onFieldKey: (event: KeyboardEvent) => boolean;
 }
 
+const dictations = new Store(0);
+
+export function useDictating(): boolean {
+  return useSelector(dictations, (count) => count > 0);
+}
+
 function release(opened: { readonly stream: MediaStream; readonly context?: AudioContext }): void {
   for (const track of opened.stream.getTracks()) track.stop();
   opened.context?.close().catch(() => undefined);
@@ -80,6 +86,15 @@ export function useDictation(input: {
   const [phase, setPhase] = useState<DictationPhase>(DICTATION_PHASE.IDLE);
   const [analyzer, setAnalyzer] = useState<AnalyserNode | undefined>(undefined);
   const [startedAt, setStartedAt] = useState<number | undefined>(undefined);
+  const idle = phase === DICTATION_PHASE.IDLE;
+
+  useLayoutEffect(() => {
+    if (idle) return undefined;
+    dictations.setState((count) => count + 1);
+
+    return () => dictations.setState((count) => count - 1);
+  }, [idle]);
+
   const generation = useRef(0);
   const recording = useRef<Recording | undefined>(undefined);
   const marked = useRef<ComposerMark | undefined>(undefined);

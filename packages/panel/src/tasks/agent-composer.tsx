@@ -155,7 +155,6 @@ export interface ComposerQueueing {
 export function AgentComposer({
   agentId,
   talks = false,
-  calling = false,
   status,
   stoppable = status === AGENT_STATUS.RUNNING,
   steers = stoppable,
@@ -210,7 +209,6 @@ export function AgentComposer({
 }: {
   agentId?: string | undefined;
   talks?: boolean | undefined;
-  calling?: boolean | undefined;
   status: AgentStatus;
   stoppable?: boolean;
   steers?: boolean;
@@ -374,7 +372,7 @@ export function AgentComposer({
     takesDropsFor: takesDrops ? agentId : undefined,
   });
 
-  const callControls = useAgentCallControls(talks ? agentId : undefined, calling, box.dictation);
+  const callControls = useAgentCallControls(talks ? agentId : undefined);
 
   const { editor, room, frame, files } = box;
   const takeDrop = useSteadyDoor(box.take);

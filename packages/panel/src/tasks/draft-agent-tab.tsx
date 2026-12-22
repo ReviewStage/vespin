@@ -66,7 +66,6 @@ export function DraftAgentTab({
 }): React.JSX.Element {
   const starting = useAsyncAction<ComposerNote>(rejectedFailure);
   const sending = starting.running;
-  const [calling, setCalling] = useState(false);
   const [sentAt, setSentAt] = useState<number | undefined>(undefined);
   const shownNote = starting.refusal ?? draft.refused;
   const fallback = useAgentDefault().choice;
@@ -161,24 +160,22 @@ export function DraftAgentTab({
   const talk = useSteadyDoor((call: CallWhenStarted) => {
     if (unpaid !== undefined) return call(undefined);
 
-    setCalling(true);
-
     void starting.run(() => {
       if (draft.refused !== undefined) latest.current.onDraftChange({ refused: undefined });
       const { id, choice, disabledServers, permissionMode } = draft;
 
-      return latest.current
-        .startBlank(id, choice, disabledServers, runsOn, permissionMode, call)
-        .finally(() => setCalling(false));
+      return latest.current.startBlank(id, choice, disabledServers, runsOn, permissionMode, call);
     });
   });
 
   const talks = fork === undefined;
-  const talkHeld = sending || unpaid !== undefined;
+
+  const talkHeld =
+    sending || unpaid !== undefined || hasWordsOrFiles(draft.prompt.trim(), draft.attachments);
 
   useLayoutEffect(() => {
     if (!talks) return undefined;
-    talkDoor.setState(() => ({ start: talk, starting: talkHeld }));
+    talkDoor.setState(() => ({ start: talk, held: talkHeld }));
 
     return () => talkDoor.setState(() => undefined);
   }, [talkDoor, talks, talk, talkHeld]);
@@ -241,7 +238,6 @@ export function DraftAgentTab({
             onOpenSettings: control.onOpenIntegrations,
           }}
           onStop={NOTHING_TO_STOP}
-          calling={calling}
           followsUp={false}
           keywords={control.keywords}
           skills={control.readSkills}
