@@ -1,7 +1,6 @@
-import assert from "node:assert/strict";
 import { ACT_KIND } from "@repo/host/acts";
 import { fakeActPort } from "@repo/panel/testing/app-bridge";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { DESKTOP_PLATFORM } from "./desktop-platform";
 
 test("main hears unsaved work while a page's ask or a description's words stand, and none once neither does", async () => {
@@ -18,7 +17,7 @@ test("main hears unsaved work while a page's ask or a description's words stand,
   DESKTOP_PLATFORM.unsavedDescriptionWords?.(false);
   await Promise.resolve();
 
-  assert.deepEqual(told, [true, true, true, false]);
+  expect(told).toEqual([true, true, true, false]);
 });
 
 test("asking for notifications asks main to request them from macOS", async () => {
@@ -32,5 +31,5 @@ test("asking for notifications asks main to request them from macOS", async () =
   DESKTOP_PLATFORM.askForNotifications?.();
   await Promise.resolve();
 
-  assert.equal(asked, 1);
+  expect(asked).toBe(1);
 });
