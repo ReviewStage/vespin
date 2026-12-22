@@ -14,6 +14,7 @@ import {
   uncompleteLaterItem,
 } from "@repo/database/models/later-items";
 import {
+  editManagerChatMessage,
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
@@ -133,7 +134,21 @@ const askOfNewItem = (userId: string, workspaceId: string, agentId: string) =>
     return { itemId, messageId: ask?.id ?? assert.fail("the ask was not written") };
   });
 
-const chatMessageOf = (userId: string, agentId: string, text = "Cut the **release** at noon.") =>
+const MANAGER_AUTHOR = {
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorName: "Release manager",
+  authorUserId: null,
+} as const;
+
+const chatMessageOf = (
+  userId: string,
+  agentId: string,
+  text = "Cut the **release** at noon.",
+  author: Pick<
+    Parameters<typeof writeManagerChatMessage>[1],
+    "authorKind" | "authorName" | "authorUserId"
+  > = MANAGER_AUTHOR,
+) =>
   Effect.gen(function* () {
     const chatId = randomUUID();
 
@@ -141,9 +156,7 @@ const chatMessageOf = (userId: string, agentId: string, text = "Cut the **releas
       agentId,
       id: chatId,
       clientKey: randomUUID(),
-      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-      authorName: "Release manager",
-      authorUserId: null,
+      ...author,
       text,
       attachments: [],
       inReplyTo: null,
@@ -1438,7 +1451,13 @@ it.layer(getTestDB())("a teammate mention's phone alert", (it) => {
 
       const mentionedAtDesk = Effect.gen(function* () {
         yield* stampPresence(teammate);
-        const { chatId } = yield* chatMessageOf(sender, manager.id, text);
+
+        const { chatId } = yield* chatMessageOf(sender, manager.id, text, {
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorName: "Sender",
+          authorUserId: sender,
+        });
+
         yield* pushChatMentions(sender, manager.id, { id: chatId, text });
 
         return chatId;
@@ -1450,6 +1469,19 @@ it.layer(getTestDB())("a teammate mention's phone alert", (it) => {
         { agentId: manager.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: read },
         yield* DateTime.nowAsDate,
       );
+      yield* TestClock.adjust(Duration.minutes(3));
+      expect(apns.sent).toEqual([]);
+
+      const editedAway = yield* mentionedAtDesk;
+
+      const edited = yield* editManagerChatMessage(sender, {
+        agentId: manager.id,
+        messageId: editedAway,
+        text: "Never mind",
+        now: yield* DateTime.nowAsDate,
+      });
+
+      expect(Option.isSome(edited)).toBe(true);
       yield* TestClock.adjust(Duration.minutes(3));
       expect(apns.sent).toEqual([]);
 

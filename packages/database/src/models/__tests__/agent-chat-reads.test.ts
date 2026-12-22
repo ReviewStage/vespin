@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { getTestDB, openAccount, openManagerAgent } from "../../testing/index.js";
-import { stampAgentSaid } from "../agent-chat-reads.js";
+import { markAgentRead, readAgentReadThrough, stampAgentSaid } from "../agent-chat-reads.js";
 
 const EARLIER = new Date("2026-12-10T18:00:00Z");
 
@@ -28,6 +28,21 @@ it.layer(getTestDB())("stampAgentSaid", (it) => {
       );
 
       assert.deepEqual(row?.saidAt, LATER);
+    }),
+  );
+});
+
+it.layer(getTestDB())("readAgentReadThrough", (it) => {
+  it.effect("answers the member's own mark, never another member's on the same agent", () =>
+    Effect.gen(function* () {
+      const reader = yield* openAccount;
+      const teammate = yield* openAccount;
+      const manager = yield* openManagerAgent(reader);
+
+      yield* markAgentRead(reader, manager.id, LATER);
+
+      expect(yield* readAgentReadThrough(reader, manager.id)).toEqual(LATER);
+      expect(yield* readAgentReadThrough(teammate, manager.id)).toBeNull();
     }),
   );
 });

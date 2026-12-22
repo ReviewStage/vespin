@@ -744,16 +744,21 @@ function mentionNotification(
   });
 }
 
+function peopleMentioned(text: string): Set<string> {
+  return new Set(
+    mentionsIn(text, null).flatMap(({ mention }) =>
+      mention.kind === MENTION_KIND.PERSON ? [mention.userId] : [],
+    ),
+  );
+}
+
 export function pushChatMentions(
   senderId: string,
   agentId: string,
   chat: { readonly id: string; readonly text: string },
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  const mentioned = new Set(
-    mentionsIn(chat.text, null).flatMap(({ mention }) =>
-      mention.kind === MENTION_KIND.PERSON && mention.userId !== senderId ? [mention.userId] : [],
-    ),
-  );
+  const mentioned = peopleMentioned(chat.text);
+  mentioned.delete(senderId);
 
   if (mentioned.size === 0) return Effect.void;
 
@@ -872,6 +877,8 @@ function stillUnreadMention(userId: string, agentId: string, chatId: string) {
 
     if (Option.isNone(agent) || Option.isNone(message)) return Option.none();
     const { authorName, text, threadRoot, createdAt } = message.value;
+
+    if (!peopleMentioned(text).has(userId)) return Option.none();
 
     const [thread] = yield* readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
       { agentId, threadId: threadRoot ?? chatId },
