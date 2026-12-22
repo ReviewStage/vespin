@@ -62,7 +62,7 @@ Before you act:
 - `description edit` and `setup edit` replace the whole text: run `show` first and edit that (piped, `show` prints JSON; take `.body`, or `.script`).
 - `comment add|reply` reaches an agent only through a link, `[@<title>](https://vespin.dev/<workspace>/agent/<agent-id>)`; a bare `@name` asks no one. An empty `unsent` in its JSON doesn't prove a mentioned agent got it.
 - `pr chapters --generate` is a slow model call on the person's own API key: read the chapters first, and generate only where none stand or they are stale.
-- `manager servers set` replaces the whole list: run `manager servers <id>` first.
+- `manager members add` lets someone read a private Manager's chat and tasks, and `manager servers set` lets it use its owner's connections: run them only when the person asked. `servers set` replaces the whole list, so run `manager servers <id>` first.
 - `integrations connect` prints a sign-in link only the person can finish, so hand it to them. `skills install` hands outside instructions to every agent its scope reaches: show the person its preview before you pass `--yes`.
 - A cloud agent's ports, tabs, shells, and run actions need its sandbox running: `agent wake` it first.
 
