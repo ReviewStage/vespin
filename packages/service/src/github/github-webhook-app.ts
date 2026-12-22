@@ -40,7 +40,10 @@ import {
 } from "effect/http";
 import { agentPublished } from "../agents/coder-host/published.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import { installationSeedsBuilt } from "../agents/host-workspace-seed.js";
+import {
+  installationMacSeedsWarmed,
+  installationSeedsBuilt,
+} from "../agents/host-workspace-seed.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { cadenceOrUnavailable } from "../automations/automation-cadence.js";
 import { queueGithubRuns } from "../automations/automation-github.js";
@@ -122,6 +125,7 @@ const INSTALLATION_ACTION_STATUS: ReadonlyMap<string, GitHubInstallationStatus> 
 ]);
 
 const GRANT_CHANGE_ACTION = {
+  ADDED: "added",
   DELETED: "deleted",
   REMOVED: "removed",
 } as const;
@@ -129,6 +133,10 @@ const GRANT_CHANGE_ACTION = {
 const DRIVE_CHANGE_ACTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [WEBHOOK_EVENT.INSTALLATION, new Set<string>([GRANT_CHANGE_ACTION.DELETED])],
   [WEBHOOK_EVENT.INSTALLATION_REPOSITORIES, new Set<string>([GRANT_CHANGE_ACTION.REMOVED])],
+]);
+
+const MAC_SEED_CHANGE_ACTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [WEBHOOK_EVENT.INSTALLATION_REPOSITORIES, new Set<string>([GRANT_CHANGE_ACTION.ADDED])],
 ]);
 
 const PULL_REQUEST_ACTIONS: ReadonlySet<string> = new Set([
@@ -409,8 +417,12 @@ function installationTarget(
     : { installationId: read.success.installation.id, status };
 }
 
-function installationRegranted(event: string, payload: UnparsedWireValue): number | undefined {
-  const actions = DRIVE_CHANGE_ACTIONS.get(event);
+function installationChanged(
+  changes: ReadonlyMap<string, ReadonlySet<string>>,
+  event: string,
+  payload: UnparsedWireValue,
+): number | undefined {
+  const actions = changes.get(event);
 
   if (actions === undefined) return undefined;
   const read = readDelivery(InstallationDeliverySchema, payload);
@@ -663,9 +675,12 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
         yield* hostedStoreOrUnavailable(setInstallationStatus(moved.installationId, moved.status));
       }
 
-      const regranted = installationRegranted(event, payload);
+      const withdrawn = installationChanged(DRIVE_CHANGE_ACTIONS, event, payload);
 
-      if (regranted !== undefined) yield* installationSeedsBuilt(regranted);
+      if (withdrawn !== undefined) yield* installationSeedsBuilt(withdrawn);
+      const granted = installationChanged(MAC_SEED_CHANGE_ACTIONS, event, payload);
+
+      if (granted !== undefined) yield* installationMacSeedsWarmed(granted);
 
       return hostedJsonResponse(200, { read: 0 });
     }

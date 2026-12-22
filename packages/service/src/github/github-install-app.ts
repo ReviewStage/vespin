@@ -12,6 +12,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import { generateRandomString } from "better-auth/crypto";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { type HttpClient, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { workspaceMacSeedsWarmed } from "../agents/host-workspace-seed.js";
 import {
   type InstallCallbackSeams,
   type RefusedLanding,
@@ -230,6 +231,8 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
   if (linked === LINK_OUTCOME.NOT_PERMITTED) {
     return Option.isSome(installer) ? REFUSED_LANDING.notPermitted : REFUSED_LANDING.expired;
   }
+
+  yield* workspaceMacSeedsWarmed(organizationId);
 
   return GITHUB_INSTALL_STATUS.CONNECTED;
 });

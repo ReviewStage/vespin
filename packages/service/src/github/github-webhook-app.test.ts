@@ -13,8 +13,10 @@ import {
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-wakeups";
+import { registerDevice } from "@repo/database/models/device-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
+import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import { claimedRedPullRequestNotice } from "@repo/database/models/red-pull-requests";
 import { updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -23,7 +25,14 @@ import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { account, user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, openManagerAgent, openRunningTurn, startTask } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  getTestDB,
+  openHost,
+  openManagerAgent,
+  openRunningTurn,
+  startTask,
+} from "@repo/database/testing";
 import { noDatabase } from "@repo/database/testing/no-database";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import {
@@ -32,6 +41,7 @@ import {
   type AgentPullRequest,
   REVIEW_STATE,
 } from "@repo/features/agent-wire";
+import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
@@ -48,6 +58,7 @@ import { Clock, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
+import { HostSeedBuilds } from "../agents/host-workspace-seed.js";
 import { DUE_CHECK_OUTCOME } from "../due-checks/due-check-handler.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -275,6 +286,8 @@ const MODEL_CATALOG = modelCatalogOf([
   },
 ]);
 
+const SEEDS_ASKED: HostWorkspaceSeedKey[] = [];
+
 const answer = (
   github: FakeGitHub,
   secret: string | undefined,
@@ -293,6 +306,9 @@ const answer = (
       github.layer,
       MODEL_CATALOG,
       HARNESS.layer,
+      Layer.succeed(HostSeedBuilds, {
+        started: (key) => Effect.sync(() => void SEEDS_ASKED.push(key)),
+      }),
     );
 
     const { handler, dispose } = HttpRouter.toWebHandler(
@@ -590,6 +606,33 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           { kind: AGENT_MILESTONE.MERGED, at: 0, number },
         ]);
       }),
+  );
+
+  it.effect("repositories granted on GitHub build the seed of the workspace's Mac", () =>
+    Effect.gen(function* () {
+      const owner = yield* openGithubUser();
+      const mac = yield* openHost(owner);
+      yield* registerDevice(owner, {
+        id: mac.deviceId,
+        name: "Studio",
+        ...DEVICE_LAYOUT,
+        capabilities: [DEVICE_CAPABILITY.VM_SEEDS],
+      });
+      const installation = installationOfRelay();
+      yield* connectWorkspaceGitHub(mac.organizationId, installation);
+
+      const granted = yield* answer(
+        githubReaching([installation]),
+        SECRET,
+        delivery("installation_repositories", {
+          action: "added",
+          installation: { id: installation.id },
+        }),
+      );
+
+      expect(granted.status).toBe(200);
+      expect(SEEDS_ASKED).toEqual([mac]);
+    }),
   );
 
   it.effect(

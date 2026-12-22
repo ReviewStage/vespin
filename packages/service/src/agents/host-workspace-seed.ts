@@ -564,7 +564,7 @@ export const macSeedWarmed = (userId: string, deviceId: string) =>
     Effect.map(hostWorkspaceSeedKeyOfMac(userId, deviceId), Option.toArray),
   );
 
-const workspaceMacSeedsWarmed = (organizationId: string) =>
+export const workspaceMacSeedsWarmed = (organizationId: string) =>
   seedsWarmed(
     "a workspace's Mac seed builds",
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -575,17 +575,23 @@ const workspaceMacSeedsWarmed = (organizationId: string) =>
 export const workspaceSeedBuildsStarted = (workspaceId: string) =>
   Effect.andThen(workspaceDriveBuildStarted(workspaceId), workspaceMacSeedsWarmed(workspaceId));
 
-export const installationSeedsBuilt = (installationId: number) =>
+const forInstallationWorkspace = <R>(
+  installationId: number,
+  build: (workspaceId: string) => Effect.Effect<void, never, R>,
+) =>
   Effect.flatMap(
     Effect.orElseSucceed(
       Effect.tapError(baseDriveWorkspaceOfInstallation(installationId), logStoreFailure),
       () => Option.none(),
     ),
-    (workspace) =>
-      Option.isNone(workspace)
-        ? Effect.void
-        : workspaceSeedBuildsStarted(workspace.value.workspaceId),
+    (workspace) => (Option.isNone(workspace) ? Effect.void : build(workspace.value.workspaceId)),
   );
+
+export const installationSeedsBuilt = (installationId: number) =>
+  forInstallationWorkspace(installationId, workspaceSeedBuildsStarted);
+
+export const installationMacSeedsWarmed = (installationId: number) =>
+  forInstallationWorkspace(installationId, workspaceMacSeedsWarmed);
 
 interface LaunchingAgent {
   readonly id: string;
