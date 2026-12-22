@@ -597,6 +597,37 @@ test("a private Manager's owner turning on a second connection while the first i
   expect(on("Linear")).toBe("true");
 });
 
+test("a connection whose save is refused stays off when the next one is saved", async () => {
+  const sent: (readonly string[])[] = [];
+  const refused = Promise.withResolvers<FakeActAnswer>();
+  const saving = connectionsAnswer(READER.userId, sent);
+  let first = true;
+
+  const answer = (request: AnyAct): Promise<FakeActAnswer> => {
+    if (request.kind !== ACT_KIND.AGENTS_ALLOW_SERVERS || !first) return saving(request);
+    first = false;
+
+    return refused.promise;
+  };
+
+  await openSettings(answer, [TEAM], CONNECTIONS_STATE);
+  await press("Connections");
+  await vi.waitFor(() => expect(connectionSwitch("Linear")).not.toBeNull());
+  await act(async () => connectionSwitch("Linear")?.click());
+  await act(async () => connectionSwitch("Gmail")?.click());
+  await act(async () =>
+    refused.resolve({
+      status: FAKE_ANSWER.DONE,
+      value: { failure: MANAGER_MEMBER_FAILURE.UNANSWERED },
+    }),
+  );
+
+  await vi.waitFor(() => expect(sent).toEqual([["github", "gmail"]]));
+  await vi.waitFor(() =>
+    expect(connectionSwitch("Linear")?.getAttribute("aria-checked")).toBe("false"),
+  );
+});
+
 test("a private Manager's owner can turn off a connection they have since disconnected", async () => {
   const sent: (readonly string[])[] = [];
   const answer = connectionsAnswer(READER.userId, sent, undefined, ["github", "notion"]);
@@ -614,6 +645,7 @@ test("a member who does not own a private Manager sees only its connections and 
   await press("Connections");
   await vi.waitFor(() => expect(connectionSwitch("GitHub")).not.toBeNull());
   expect(connectionSwitch("Linear")).toBeNull();
+  expect(document.body.textContent).toContain(`${HEIR.name}’s connections`);
 
   await act(async () => connectionSwitch("GitHub")?.click());
   expect(sent).toEqual([]);

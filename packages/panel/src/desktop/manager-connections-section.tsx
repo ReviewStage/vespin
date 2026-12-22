@@ -22,7 +22,15 @@ import {
   SettingsSection,
   STATUS_TONE,
 } from "@repo/ui";
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { actorName } from "@repo/ui/actor-model";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import {
+  queryOptions,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { askAct, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -35,6 +43,7 @@ import { SwitchRow } from "../settings/switch-row.js";
 import { useCustomServers } from "../tasks/custom-servers.js";
 import { useToast } from "../toast.js";
 import { managerMembersQuery } from "./manager-members-section.js";
+import { useWorkspacePerson } from "./manager-people-section.js";
 
 const WORDS = MANAGER_CONNECTIONS_WORDS;
 
@@ -50,18 +59,37 @@ function allowedServersQuery(agentId: string) {
   });
 }
 
+interface ServerChange {
+  readonly connection: string;
+  readonly on: boolean;
+}
+
+function changed(allowed: readonly string[], { connection, on }: ServerChange): readonly string[] {
+  const others = allowed.filter((each) => each !== connection);
+
+  return on ? [...others, connection] : others;
+}
+
 function useAllowServers(agentId: string) {
   const client = useQueryClient();
   const toast = useToast();
-  const { queryKey } = allowedServersQuery(agentId);
+  const query = allowedServersQuery(agentId);
+  const mutationKey = [ACT_KIND.AGENTS_ALLOW_SERVERS, agentId];
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.AGENTS_ALLOW_SERVERS));
 
-  return useMutation({
-    scope: { id: `${ACT_KIND.AGENTS_ALLOW_SERVERS}:${agentId}` },
-    mutationFn: (allowedServers: readonly string[]) =>
-      mutateAsync({ agentId, allowedServers }).catch(
-        unreachedAs(MANAGER_MEMBER_FAILURE.UNANSWERED),
-      ),
+  const save = async (change: ServerChange): Promise<ManagerServersAnswerView> => {
+    const standing = await client.fetchQuery({ ...query, staleTime: 0 });
+
+    return "failure" in standing
+      ? standing
+      : mutateAsync({ agentId, allowedServers: changed(standing.allowedServers, change) });
+  };
+
+  const { mutate } = useMutation({
+    mutationKey,
+    scope: { id: mutationKey.join(":") },
+    mutationFn: (change: ServerChange) =>
+      save(change).catch(unreachedAs(MANAGER_MEMBER_FAILURE.UNANSWERED)),
     onSuccess: (answer) => {
       if ("failure" in answer) {
         toast({
@@ -72,9 +100,17 @@ function useAllowServers(agentId: string) {
         });
       }
 
-      return client.invalidateQueries({ queryKey });
+      return client.invalidateQueries({ queryKey: query.queryKey });
     },
   });
+
+  const saving = useMutationState({
+    filters: { mutationKey, status: "pending" },
+    // SAFETY: only the mutation above has this key, and it takes a ServerChange.
+    select: ({ state }) => state.variables as ServerChange,
+  });
+
+  return { change: mutate, saving };
 }
 
 function ServerMark({ connection }: { connection: string }): React.JSX.Element {
@@ -89,17 +125,38 @@ function ServerMark({ connection }: { connection: string }): React.JSX.Element {
   );
 }
 
+function ServersTitle({
+  ownerId,
+  workspaceId,
+  readerId,
+}: {
+  ownerId: string;
+  workspaceId: string | undefined;
+  readerId: string | undefined;
+}): React.JSX.Element {
+  const { actor, you } = useWorkspacePerson(ownerId, workspaceId, readerId);
+  const whose = actorName(actor, { possessive: true });
+
+  return (
+    <>
+      {you ? whose : <ReplayPrivate>{whose}</ReplayPrivate>} {WORDS.CONNECTIONS}
+    </>
+  );
+}
+
 function ServerSwitches({
+  title,
   servers,
   allowed,
   onChange,
 }: {
+  title: React.ReactNode;
   servers: readonly ShownServer[];
   allowed: readonly string[];
-  onChange?: (next: readonly string[]) => void;
+  onChange?: (change: ServerChange) => void;
 }): React.JSX.Element {
   return (
-    <SettingsSection empty={servers.length === 0 ? WORDS.NONE : undefined}>
+    <SettingsSection title={title} empty={servers.length === 0 ? WORDS.NONE : undefined}>
       {servers.map(({ connection, name }) => (
         <SwitchRow
           key={connection}
@@ -108,11 +165,7 @@ function ServerSwitches({
           leading={<ServerMark connection={connection} />}
           checked={allowed.includes(connection)}
           locked={onChange === undefined ? WORDS.LOCKED : undefined}
-          onChange={(on) =>
-            onChange?.(
-              on ? [...allowed, connection] : allowed.filter((each) => each !== connection),
-            )
-          }
+          onChange={(on) => onChange?.({ connection, on })}
         />
       ))}
     </SettingsSection>
@@ -162,14 +215,16 @@ function allowedServer(connection: string): ShownServer {
 
 function OwnerServers({
   agentId,
+  title,
   allowed,
 }: {
   agentId: string;
+  title: React.ReactNode;
   allowed: readonly string[];
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
   const custom = useCustomServers(NOTHING_OFF);
-  const { mutate, variables, isPending } = useAllowServers(agentId);
+  const { change, saving } = useAllowServers(agentId);
   const read = INTEGRATION_PROVIDER_LIST.some((provider) => statuses.statusOf(provider));
 
   if (!read && statuses.readFailed) {
@@ -201,9 +256,10 @@ function OwnerServers({
   return (
     <>
       <ServerSwitches
+        title={title}
         servers={[...usable, ...gone.map(allowedServer)]}
-        allowed={isPending ? variables : allowed}
-        onChange={mutate}
+        allowed={saving.reduce(changed, allowed)}
+        onChange={change}
       />
       {custom.failed ? (
         <ConnectionsUnread
@@ -232,14 +288,14 @@ export function ManagerConnectionsSection({
   );
 
   const unread = [servers, members].find(
-    ({ data, error }) => (data === undefined && error !== null) || (data && "failure" in data),
+    ({ data, error }) => error !== null || (data !== undefined && "failure" in data),
   );
 
   if (unread !== undefined) {
     return (
       <ConnectionsUnread
         agentId={agentId}
-        error={unread.data ?? unread.error}
+        error={unread.error ?? unread.data}
         onRetry={() => {
           void servers.refetch();
           void members.refetch();
@@ -254,12 +310,17 @@ export function ManagerConnectionsSection({
     return <ConnectionsSkeleton />;
   }
 
-  const owns = members.data.members.some((each) => each.owner && each.userId === readerId);
+  const ownerId = members.data.members.find((each) => each.owner)?.userId;
 
-  return owns ? (
-    <OwnerServers agentId={agentId} allowed={allowed} />
+  const title =
+    ownerId === undefined ? undefined : (
+      <ServersTitle ownerId={ownerId} workspaceId={workspaceId} readerId={readerId} />
+    );
+
+  return ownerId !== undefined && ownerId === readerId ? (
+    <OwnerServers agentId={agentId} title={title} allowed={allowed} />
   ) : (
-    <ServerSwitches servers={allowed.map(allowedServer)} allowed={allowed} />
+    <ServerSwitches title={title} servers={allowed.map(allowedServer)} allowed={allowed} />
   );
 }
 
