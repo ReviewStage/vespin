@@ -139,6 +139,7 @@ export interface DeviceSeams {
   readonly renewalWindow?: AccountRenewalWindow;
   readonly authSession: AuthSession;
   readonly keepShareToken: KeepIssuedToken;
+  readonly setBadgeCount: (count: number) => void;
   readonly localDatabaseDriver?: LocalDatabaseDriverSeam;
   readonly keepLine?: (message: string) => void;
 }
@@ -556,6 +557,7 @@ const composedMobile = (options: MobileHostOptions) =>
         Effect.provideService(AgentNoticeDoors, {
           post: () => undefined,
           badge: () => undefined,
+          waitingCount: device.setBadgeCount,
           chime: () => undefined,
         }),
       );

@@ -59,20 +59,16 @@ const REMINDER_DONE_ACTION: NotificationAction = {
   options: { opensAppToForeground: true },
 };
 
-const NOTIFICATION_CATEGORIES: readonly {
-  readonly id: string;
-  readonly actions: NotificationAction[];
-  readonly label: string;
-}[] = [
-  { id: PUSH_CATEGORY.REPLY, actions: [REPLY_ACTION], label: "reply" },
-  { id: PUSH_CATEGORY.POST, actions: [MARK_DONE_ACTION, REPLY_ACTION], label: "post" },
-  { id: PUSH_CATEGORY.DECIDE, actions: [], label: "decide" },
-  {
-    id: PUSH_CATEGORY.REMINDER,
-    actions: [REMINDER_SNOOZE_1H_ACTION, REMINDER_DONE_ACTION],
-    label: "reminder",
-  },
-];
+const CATEGORY_ACTIONS: Record<
+  (typeof PUSH_CATEGORY)[keyof typeof PUSH_CATEGORY],
+  NotificationAction[]
+> = {
+  [PUSH_CATEGORY.REPLY]: [REPLY_ACTION],
+  [PUSH_CATEGORY.POST]: [MARK_DONE_ACTION, REPLY_ACTION],
+  [PUSH_CATEGORY.DECIDE]: [],
+  [PUSH_CATEGORY.REMINDER]: [REMINDER_SNOOZE_1H_ACTION, REMINDER_DONE_ACTION],
+  [PUSH_CATEGORY.RUN_FAILED]: [],
+};
 
 setNotificationHandler({
   handleNotification: () => Promise.resolve(foregroundNotificationBehavior(AppState.currentState)),
@@ -86,16 +82,13 @@ export function useInboxNotifications(signedIn: boolean): void {
   const response = useLastNotificationResponse();
 
   useEffect(() => {
-    void NOTIFICATION_CATEGORIES.reduce(
-      (chain, category) =>
+    void Object.entries(CATEGORY_ACTIONS).reduce(
+      (chain, [category, actions]) =>
         chain.then(() =>
-          setNotificationCategoryAsync(category.id, category.actions).then(
+          setNotificationCategoryAsync(category, actions).then(
             () => undefined,
             (cause: unknown) =>
-              console.error(
-                `The ${category.label}'s notification category was not registered.`,
-                cause,
-              ),
+              console.error(`The notification category ${category} was not registered.`, cause),
           ),
         ),
       Promise.resolve(),

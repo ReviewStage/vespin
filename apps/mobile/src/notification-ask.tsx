@@ -13,13 +13,13 @@ const DISMISSED_KEY = "notificationAskDismissed";
 
 const ASK_WORDS = {
   [NOTIFICATION_STANDING.UNASKED]: {
-    title: "Know when an agent needs you",
-    line: "Get a notification when an agent asks you something or a run fails.",
+    title: "Know when something needs you",
+    line: "Get a notification when an agent or Manager asks you something, a run fails, or a reminder is due.",
     act: NOTIFICATION_WORDS.TURN_ON,
   },
   [NOTIFICATION_STANDING.REFUSED]: {
     title: NOTIFICATION_WORDS.OFF,
-    line: "Turn them on in Settings to hear when an agent needs you.",
+    line: "Turn them on in Settings to hear when an agent or Manager needs you, or a reminder is due.",
     act: NOTIFICATION_WORDS.OPEN_SETTINGS,
   },
 } as const;

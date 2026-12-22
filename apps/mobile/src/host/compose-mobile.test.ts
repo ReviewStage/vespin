@@ -33,6 +33,7 @@ const testDevice: DeviceSeams = {
     dismiss: () => undefined,
   },
   keepShareToken: () => true,
+  setBadgeCount: () => undefined,
 };
 
 const stubDevice: DeviceSeams = { ...testDevice, authSession: stubAuthSession };

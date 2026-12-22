@@ -410,6 +410,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           waiting.items.map(({ id, taskId, waitsOn }) => ({ id, taskId, waitsOn })),
           [{ id: posted.id, taskId: null, waitsOn: userId }],
         );
+        assert.equal(yield* inboxWaitingCount(userId, 0), 1, "a push's badge counts it too");
       }),
   );
 
