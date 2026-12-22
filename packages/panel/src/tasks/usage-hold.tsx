@@ -4,13 +4,9 @@ import type { UsageHold } from "@repo/features/agent-status";
 import { AGENT_PAYER, type AgentPayer, type AgentSummary } from "@repo/features/agent-wire";
 import { HARNESS_SPEC, planPayerOfHarness } from "@repo/features/harness-spec";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { planStopped } from "@repo/features/provider-key-wire";
 import { distanceText } from "@repo/features/time-format";
-import {
-  USAGE_HOLD_WORDS,
-  usageHoldNext,
-  usageHoldResets,
-  usageHoldTitle,
-} from "@repo/features/usage-limit-words";
+import { USAGE_HOLD_WORDS, usageHoldWords } from "@repo/features/usage-limit-words";
 import {
   BANNER_LOOK,
   Banner,
@@ -24,6 +20,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
+import { usePayerPlan } from "./agent-payer.js";
 
 export function usagePayingHarness(
   payer: AgentPayer | undefined,
@@ -37,42 +34,50 @@ export function usagePayingHarness(
   return paying ?? noticeHarnessOf(agent.runtime, agent.model);
 }
 
-interface HeldUsage {
-  readonly hold: UsageHold;
-  readonly own: boolean;
-}
-
-export function UsageHoldMark({ hold, own }: HeldUsage): React.JSX.Element {
+export function UsageHoldMark({ hold }: { readonly hold: UsageHold }): React.JSX.Element {
   const now = useMinute();
-  const { resetsAt } = hold;
-  const title = usageHoldTitle(undefined, hold, own);
-  const resets = usageHoldResets(resetsAt, now);
 
   return (
     <span className="usage-hold-mark inline-flex flex-none items-center gap-icon-gap-compact text-caption-inline text-muted-foreground tabular-nums [&>svg]:size-ui-12 [&>svg]:text-attention">
       <GLYPH.TIME aria-hidden="true" />
       <ReplayUnmask>
-        <span aria-hidden="true">{distanceText(Math.max(0, resetsAt - now))}</span>
+        <span aria-hidden="true">{distanceText(Math.max(0, hold.resetsAt - now))}</span>
       </ReplayUnmask>
-      <VisuallyHidden>{`${title}. ${resets}`}</VisuallyHidden>
+      <VisuallyHidden>{usageHoldWords(undefined, hold, now)}</VisuallyHidden>
     </span>
   );
+}
+
+function useCapPercent(
+  harness: Harness | undefined,
+  subscriptionId: string | undefined,
+  now: number,
+): number | undefined {
+  const payer = harness === undefined ? undefined : planPayerOfHarness(harness);
+  const plan = usePayerPlan(payer, subscriptionId, subscriptionId === undefined, undefined);
+
+  return plan !== undefined && planStopped(plan, now) ? plan.stopAtPercent : undefined;
 }
 
 export function UsageHoldDock({
   hold,
   own,
   harness,
+  subscriptionId,
   onSwitchModel,
   onOpenPlans,
-}: HeldUsage & {
+}: {
+  readonly hold: UsageHold;
+  readonly own: boolean;
   readonly harness: Harness | undefined;
+  readonly subscriptionId: string | undefined;
   readonly onSwitchModel: (() => void) | undefined;
   readonly onOpenPlans: ((provider: ModelProvider | undefined) => void) | undefined;
 }): React.JSX.Element {
   const now = useMinute();
   const provider = harness === undefined ? undefined : HARNESS_SPEC[harness].provider;
   const agent = harness === undefined ? undefined : usageLimitAgentOf(harness);
+  const capPercent = useCapPercent(harness, subscriptionId, now);
   const adjusts = hold.onCap && own && onOpenPlans !== undefined;
 
   return (
@@ -80,10 +85,9 @@ export function UsageHoldDock({
       <Banner
         look={BANNER_LOOK.INSET}
         tone={STATUS_TONE.ATTENTION}
-        glyph={<GLYPH.TIME />}
         actions={
           onSwitchModel === undefined && !adjusts ? undefined : (
-            <>
+            <div className="usage-hold-actions flex items-center gap-control-gap">
               {adjusts ? (
                 <Button
                   size={BUTTON_SIZE.COMPACT}
@@ -102,11 +106,13 @@ export function UsageHoldDock({
                   {USAGE_HOLD_WORDS.SWITCH_MODEL}
                 </Button>
               )}
-            </>
+            </div>
           )
         }
       >
-        <ReplayUnmask>{`${usageHoldTitle(agent, hold, own)}. ${usageHoldNext(hold.resetsAt, now)}`}</ReplayUnmask>
+        <ReplayUnmask>
+          {usageHoldWords(agent, hold, now, own ? capPercent : undefined)}
+        </ReplayUnmask>
       </Banner>
     </div>
   );

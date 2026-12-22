@@ -1,5 +1,4 @@
 import { continuedByIds } from "@repo/features/agent-continue-model";
-import { teammateStarter } from "@repo/features/agent-starter";
 import { usageHoldOf } from "@repo/features/agent-status";
 import {
   AGENT_BOUNDS,
@@ -324,10 +323,7 @@ export function AgentListRow({
 
   const hold = usageHoldOf(agent.turn);
 
-  const usageHold =
-    hold === undefined ? undefined : (
-      <UsageHoldMark hold={hold} own={teammateStarter(agent.startedBy, agents.me) === undefined} />
-    );
+  const usageHold = hold === undefined ? undefined : <UsageHoldMark hold={hold} />;
 
   const notDelivered = sendFailed ? <NotDeliveredMark /> : null;
 

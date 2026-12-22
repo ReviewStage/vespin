@@ -45,6 +45,8 @@ const FEEDBACK_DISPLAY = {
     "banner-disc",
     "banner-row-inset",
     "banner-strip-block",
+    "banner-inset-end",
+    "banner-inset-start",
     "banner-strip-end",
     "banner-strip-start",
     "banner-words-gap",

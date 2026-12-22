@@ -2,11 +2,20 @@
 
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import {
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+  type SubscriptionKeySummary,
+} from "@repo/features/provider-key-wire";
 import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
+import { signedInAs, stateWith } from "../testing/app-state.js";
+import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
 
 declare global {
@@ -18,11 +27,43 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const NOW = Date.parse("2026-12-07T15:00:00Z");
 const RESETS_AT = NOW + 47 * 60_000;
 
+const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
+const PAYING_PLAN = "plan-paying";
+
+function plan(id: string, position: number, stopAtPercent: number, usedPercent: number) {
+  return {
+    id,
+    position,
+    stopAtPercent,
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    hint: "…41d0",
+    addedAt: NOW,
+    statusAt: NOW,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    forAgents: true,
+    usageWindows: [{ usedPercent, windowMins: 300, resetsAt: RESETS_AT }],
+  } satisfies SubscriptionKeySummary;
+}
+
+function holdPlans(...subscriptions: readonly SubscriptionKeySummary[]): void {
+  writeAppState(
+    stateWith(
+      {},
+      {
+        account: signedInAs(ACCOUNT).account,
+        [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [], subscriptions } } },
+      },
+    ),
+  );
+}
+
 const roots: Root[] = [];
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   fakeAppPlatform(QUIET_PANEL);
+  holdPlans(plan("plan-first", 0, 50, 60), plan(PAYING_PLAN, 1, 80, 86));
 });
 
 afterEach(() => {
@@ -37,14 +78,17 @@ function drawn(props: Partial<ComponentProps<typeof UsageHoldDock>>) {
   roots.push(root);
   act(() =>
     root.render(
-      createElement(UsageHoldDock, {
-        hold: { resetsAt: RESETS_AT, onCap: true },
-        own: true,
-        harness: RUNNER_HARNESS.CLAUDE_CODE,
-        onSwitchModel: () => undefined,
-        onOpenPlans: () => undefined,
-        ...props,
-      }),
+      withQueryClient(
+        createElement(UsageHoldDock, {
+          hold: { resetsAt: RESETS_AT, onCap: true },
+          own: true,
+          harness: RUNNER_HARNESS.CLAUDE_CODE,
+          subscriptionId: PAYING_PLAN,
+          onSwitchModel: () => undefined,
+          onOpenPlans: () => undefined,
+          ...props,
+        }),
+      ),
     ),
   );
   const buttons = [...host.querySelectorAll("button")];
@@ -56,7 +100,7 @@ function drawn(props: Partial<ComponentProps<typeof UsageHoldDock>>) {
   };
 }
 
-test("an agent at the member's own cap says so and when it resets, and offers the cap and the model", () => {
+test("an agent at the member's own cap says the paying plan's percent and when it resets, and offers the cap and the model", () => {
   const opened: (ModelProvider | "models" | undefined)[] = [];
 
   const dock = drawn({
@@ -64,11 +108,10 @@ test("an agent at the member's own cap says so and when it resets, and offers th
     onSwitchModel: () => opened.push("models"),
   });
 
-  expect(dock.words).toContain("Claude is at the usage cap you set. Resets");
-  expect(dock.words).toContain("in 47m");
-  expect(dock.actions).toEqual(["Adjust usage cap", "Switch model"]);
+  expect(dock.words).toContain("Claude at 80% cap · resets ");
+  expect(dock.actions).toEqual(["Adjust cap", "Switch model"]);
 
-  dock.press("Adjust usage cap");
+  dock.press("Adjust cap");
   expect(opened).toEqual([MODEL_PROVIDER.ANTHROPIC]);
   dock.press("Switch model");
   expect(opened).toEqual([MODEL_PROVIDER.ANTHROPIC, "models"]);
@@ -80,12 +123,18 @@ test("a provider's limit and a teammate's cap offer no cap to adjust", () => {
     harness: RUNNER_HARNESS.CODEX,
   });
 
-  expect(limit.words).toContain("Codex usage limit reached. Resets");
+  expect(limit.words).toContain("Codex at usage limit · resets ");
   expect(limit.actions).toEqual(["Switch model"]);
 
   const teammates = drawn({ own: false });
-  expect(teammates.words).toContain("Claude is at its usage cap. Resets");
+  expect(teammates.words).toContain("Claude at usage cap · resets ");
   expect(teammates.actions).toEqual(["Switch model"]);
+});
+
+test("a cap raised past the plan's usage is not named as the one holding the agent", () => {
+  holdPlans(plan(PAYING_PLAN, 0, 95, 86));
+
+  expect(drawn({}).words).toContain("Claude at usage cap · resets ");
 });
 
 test("the limit is the paying plan's, though another provider's model is already picked", () => {

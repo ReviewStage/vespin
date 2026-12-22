@@ -15,7 +15,7 @@ import {
   LATEST_ACTIVITY,
   latestActivity,
 } from "@repo/features/transcript-copy";
-import { usageHoldResets, usageHoldTitle } from "@repo/features/usage-limit-words";
+import { usageHoldWords } from "@repo/features/usage-limit-words";
 import {
   AVATAR_SIZE,
   HOVER_CARD_ROW_LOOK,
@@ -59,7 +59,7 @@ export const CARD_CORNER = {
 
 export type CardCorner =
   | { readonly kind: typeof CARD_CORNER.WORKING; readonly startedAt: number | undefined }
-  | { readonly kind: typeof CARD_CORNER.HELD; readonly hold: UsageHold; readonly own: boolean }
+  | { readonly kind: typeof CARD_CORNER.HELD; readonly hold: UsageHold }
   | {
       readonly kind: typeof CARD_CORNER.ENDED;
       readonly state: string | undefined;
@@ -123,14 +123,10 @@ function cornerSays(corner: CardCorner): boolean {
   return corner.kind !== CARD_CORNER.WORKING || corner.startedAt !== undefined;
 }
 
-function HeldNote({ hold, own }: { hold: UsageHold; own: boolean }): React.JSX.Element {
+function HeldNote({ hold }: { hold: UsageHold }): React.JSX.Element {
   const now = useMinute();
 
-  return (
-    <HoverCardNote>
-      {`${usageHoldTitle(undefined, hold, own)}. ${usageHoldResets(hold.resetsAt, now)}`}
-    </HoverCardNote>
-  );
+  return <HoverCardNote>{usageHoldWords(undefined, hold, now)}</HoverCardNote>;
 }
 
 export function StartedBy({
@@ -334,7 +330,7 @@ export function AgentCardHead({
       {corner.kind === CARD_CORNER.WORKING ? (
         <VisuallyHidden>{glyphStateWords(GLYPH_STATE.WORKING, false)}</VisuallyHidden>
       ) : null}
-      {corner.kind === CARD_CORNER.HELD ? <HeldNote hold={corner.hold} own={corner.own} /> : null}
+      {corner.kind === CARD_CORNER.HELD ? <HeldNote hold={corner.hold} /> : null}
     </>
   );
 }

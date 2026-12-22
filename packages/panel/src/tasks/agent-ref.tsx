@@ -1,4 +1,4 @@
-import { teammateRef, teammateStarter } from "@repo/features/agent-starter";
+import { teammateRef } from "@repo/features/agent-starter";
 import { agentAtWork, usageHoldOf } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
@@ -45,16 +45,10 @@ export interface AgentSubject {
   readonly agent?: AgentSummary | undefined;
 }
 
-function heldCorner(agent: AgentSummary, readerId: string | undefined): CardCorner | undefined {
+function heldCorner(agent: AgentSummary): CardCorner | undefined {
   const hold = agent.archivedAt === undefined ? usageHoldOf(agent.turn) : undefined;
 
-  if (hold === undefined) return undefined;
-
-  return {
-    kind: CARD_CORNER.HELD,
-    hold,
-    own: teammateStarter(agent.startedBy, readerId) === undefined,
-  };
+  return hold === undefined ? undefined : { kind: CARD_CORNER.HELD, hold };
 }
 
 export function agentCardReading(
@@ -73,7 +67,7 @@ export function agentCardReading(
 
     return {
       corner:
-        heldCorner(agent, agents.me) ??
+        heldCorner(agent) ??
         cardCorner({
           writing,
           startedAt: agent.runStartedAt,
@@ -115,7 +109,7 @@ export function lineSubject(
 
   const reading: CardReading = {
     corner:
-      heldCorner(line, readerId) ??
+      heldCorner(line) ??
       cardCorner({
         writing,
         startedAt: writing ? at : undefined,
@@ -147,7 +141,7 @@ export function listedRowSubject(
   const read = (): CardReading => ({
     ...base(),
     corner:
-      heldCorner(agent, agents.me) ??
+      heldCorner(agent) ??
       cardCorner({
         writing,
         startedAt: agent.runStartedAt,

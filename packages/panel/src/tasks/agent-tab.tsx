@@ -3411,6 +3411,7 @@ function AgentTabView({
           <UsageHoldDock
             hold={standing.usageHold}
             harness={usagePayingHarness(transcript.payer, agent)}
+            subscriptionId={transcript.payerSubscriptionId}
             own={starter === undefined}
             onSwitchModel={
               boxOpen && box.model !== undefined ? () => setModelAsked((was) => was + 1) : undefined

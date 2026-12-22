@@ -1503,6 +1503,10 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   );
 }
 
+.usage-hold-actions {
+  margin-inline-start: calc(-1 * (var(--ui-space-8) + 1px));
+}
+
 .agent-composer-input {
   box-sizing: border-box;
   width: 100%;

@@ -2005,6 +2005,7 @@ function ManagerChatTabBody({
                 <UsageHoldDock
                   hold={standing.usageHold}
                   harness={usagePayingHarness(transcript.payer, agent)}
+                  subscriptionId={transcript.payerSubscriptionId}
                   own={starter === undefined}
                   onSwitchModel={
                     box.model === undefined ? undefined : () => setModelAsked((was) => was + 1)
