@@ -1527,3 +1527,139 @@ it.effect("a fork's model requests leave under its Manager session's id", () =>
     ]);
   }),
 );
+
+const HANDED_TO_AGENT = {
+  sessionUpdate: "tool_call",
+  toolCallId: "5beca05f-0000-4000-8000-00000000000e",
+  name: "mcp_team_message_agent",
+  status: "in_progress",
+  rawInput: { agentId: "7b0f5f3e", text: "Use blue.", toolSummary: "tell the agent" },
+};
+
+function textOfPrompt(words: string | undefined): string {
+  return JSON.parse(words ?? "{}").prompt?.[0]?.text ?? "";
+}
+
+it.effect(
+  "ends the Manager's next turn's prompt with what its fork was asked, replied and did, once",
+  () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+
+      const manager = yield* managerAtWork({
+        working: [{ gate }, {}, {}],
+        forks: [[{ updates: [FORK_REPLY, HANDED_TO_AGENT] }]],
+      });
+
+      yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+      yield* until(() => postedOf(manager.service.applied, FORK_REPLY.sessionUpdate).length === 2);
+      yield* Deferred.succeed(gate, undefined);
+      yield* until(() => manager.idles() === 2);
+      yield* manager.write(message("Thanks.", LINE.FOURTH, THREAD.B));
+      yield* until(() => manager.idles() === 3);
+      yield* manager.write(message("Next.", "10000000-0000-4000-8000-000000000005", THREAD.B));
+      yield* until(() => manager.idles() === 4);
+
+      const [, , reconciled, after] = promptsTo(manager.agy, FAKE_SESSION).map(textOfPrompt);
+      expect(reconciled).toBe(
+        [
+          "Thanks.",
+          "",
+          `<parallel_answer thread="${THREAD.B}">`,
+          "While you were at work on another thread, a copy of you answered this message. It is answered: do not answer it again.",
+          "The message:",
+          "What color?",
+          "",
+          "Your reply:",
+          "It is blue.",
+          "",
+          "What else you did:",
+          '- message_agent {"agentId":"7b0f5f3e","text":"Use blue."}',
+          "</parallel_answer>",
+        ].join("\n"),
+      );
+      expect(after).toBe("Next.");
+    }),
+);
+
+it.effect("tells the next launch what a fork did where this one ends before its next turn", () =>
+  Effect.gen(function* () {
+    const env = sandboxEnv();
+
+    const manager = yield* managerAtWork(
+      { working: [{ hang: true }], forks: [[FORK_TURN, { hang: true }]] },
+      MANAGER_CONFIG,
+      env,
+    );
+
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* manager.write(message("And the size?", LINE.FOURTH, THREAD.B));
+    yield* until(() => promptsTo(manager.agy, FORK).length === 2);
+    yield* manager.write({ type: INPUT_LINE.STOP });
+    expect(yield* Fiber.join(manager.run)).toBe(RUNNER_END.STOPPED);
+
+    const next = yield* launch(
+      [{ sessions: [FAKE_SESSION], replay: [said("Ready.", "step-1")], prompts: [{}] }],
+      fakeService(),
+      env,
+    );
+
+    yield* next.write({ ...CONFIG, manager: true, session: FAKE_SESSION });
+    yield* next.write(message("Go on.", LINE.FIRST, THREAD.A));
+    yield* Fiber.join(next.run);
+
+    const prompt = textOfPrompt(promptsTo(next.agy.spawned[0], FAKE_SESSION)[0]);
+    const [answered, cutOff] = prompt.split("<parallel_answer ").slice(1);
+    expect(answered).toContain("It is answered");
+    expect(answered).toContain("It is blue.");
+    expect(cutOff).toContain("was cut off before it finished");
+    expect(cutOff).toContain("And the size?");
+  }),
+);
+
+it.effect("tells the next launch what a fork did where the prompt that carried it failed", () =>
+  Effect.gen(function* () {
+    const env = sandboxEnv();
+    const gate = yield* Deferred.make<void>();
+
+    const manager = yield* managerAtWork(
+      {
+        working: [{ gate }, { error: { code: -32603, message: "no answer" } }],
+        forks: [[FORK_TURN]],
+      },
+      MANAGER_CONFIG,
+      env,
+    );
+
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* until(() => postedOf(manager.service.applied, FORK_REPLY.sessionUpdate).length === 1);
+    yield* Deferred.succeed(gate, undefined);
+    yield* until(() => manager.idles() === 2);
+    yield* manager.write(message("Thanks.", LINE.FOURTH, THREAD.A));
+    expect(yield* Fiber.join(manager.run)).toBe(RUNNER_END.FAILED);
+
+    const next = yield* launch([{ sessions: [FAKE_SESSION], prompts: [{}] }], fakeService(), env);
+    yield* next.write({ ...CONFIG, manager: true, session: FAKE_SESSION });
+    yield* next.write(message("Go on.", LINE.FIRST, THREAD.A));
+    yield* Fiber.join(next.run);
+
+    expect(textOfPrompt(promptsTo(next.agy.spawned[0], FAKE_SESSION)[0])).toContain("It is blue.");
+  }),
+);
+
+it.effect("hands a failed fork's message back with what the fork had already done", () =>
+  Effect.gen(function* () {
+    const manager = yield* managerAtWork({
+      working: [{ hang: true }, {}],
+      forks: [[{ updates: [FORK_REPLY], error: { code: -32603, message: "no answer" } }]],
+    });
+
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* until(() => manager.idles() === 2);
+
+    const handed = textOfPrompt(promptsTo(manager.agy, FAKE_SESSION).at(-1));
+    expect(handed).toMatch(/^What color\?/u);
+    expect(handed).toContain("was cut off before it finished");
+    expect(handed).toContain("It is blue.");
+  }),
+);
