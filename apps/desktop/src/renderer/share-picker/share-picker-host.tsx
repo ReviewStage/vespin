@@ -18,6 +18,10 @@ export function SharePickerHost(): React.JSX.Element | null {
 
   useEffect(() => appBridge().onSharePicker((offer) => setHeld({ offer, open: true })), []);
 
+  useEffect(() => {
+    if (!live) setHeld(undefined);
+  }, [live]);
+
   if (held === undefined) return null;
   const { offer } = held;
   const sources = offer.sources.map((source) => ({ ...source, thumbnail: source.thumbnail }));
