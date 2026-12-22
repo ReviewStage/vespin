@@ -21,7 +21,6 @@ import {
   useMinute,
   useSecond,
 } from "@repo/ui";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { TurnCard } from "./turn-card.js";
 
@@ -99,9 +98,7 @@ export function WorkingLine({
   return (
     <NoteLine look={NOTE_LINE_LOOK.INSET} selectable data-working="">
       {live !== undefined ? (
-        <ReplayPrivate>
-          <LiveStatus words={live} after={time} />
-        </ReplayPrivate>
+        <LiveStatus words={live} after={time} />
       ) : after === undefined ? (
         words
       ) : (
