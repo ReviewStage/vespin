@@ -495,6 +495,7 @@ function InboxReplyBody({
           message={reply}
           drawing={{
             repository: drawing.repository,
+            linkStanding: drawing.linkStanding,
             onOpenLink: drawing.onOpenLink,
           }}
           width={width}
@@ -1702,7 +1703,7 @@ export interface TranscriptWriters {
 
 interface RowDrawing {
   readonly repository: string | null | undefined;
-  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
+  readonly linkStanding: ((page: string) => LinkStanding | undefined) | undefined;
   readonly column: number;
   readonly onOpenLink: (address: string) => void;
   readonly onToggle: (item: TranscriptItem) => void;

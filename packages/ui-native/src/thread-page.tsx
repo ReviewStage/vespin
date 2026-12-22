@@ -320,7 +320,7 @@ type ThreadPageProps = {
   readonly pictureSize?: ((written: string) => MediaSize | undefined) | undefined;
   readonly onRetryPicture?: ((written: string) => void) | undefined;
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
-  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
+  readonly linkStanding: ((page: string) => LinkStanding | undefined) | undefined;
   readonly workspaceStepOf?: WorkspaceStepOf | undefined;
   readonly now?: number | undefined;
   readonly standing?: string | undefined;

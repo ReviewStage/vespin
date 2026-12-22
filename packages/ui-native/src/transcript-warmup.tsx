@@ -37,6 +37,7 @@ function warmAsk(messageId: string) {
 function warmDrawing(column: number): RowDrawing {
   return {
     repository: null,
+    linkStanding: undefined,
     column,
     onOpenLink: nothing,
     onToggle: nothing,

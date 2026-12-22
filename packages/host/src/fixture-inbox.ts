@@ -2170,6 +2170,22 @@ const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
   },
 };
 
+const ROLES_LINK_STANDING = {
+  pullRequest: {
+    number: 126,
+    title: "Name a role when inviting",
+    url: "https://github.com/ReviewStage/vespin/pull/126",
+    state: PULL_REQUEST_STATE.MERGED,
+    additions: 96,
+    deletions: 12,
+    author: DEAN_LOGIN,
+    changedFiles: 5,
+    openedAt: LANDED - 9 * HOUR,
+    baseRef: "main",
+    headRef: "agent/invite-roles",
+  },
+} as const satisfies GitHubRepositoryPullRequestAnswer;
+
 const FIXTURE_WORKSPACE = LIVED_IN_WORKSPACE;
 
 const PERSONAL_WORKSPACE = LIVED_IN_PERSONAL_WORKSPACE;
@@ -5235,6 +5251,36 @@ function pullRequestChipsLaid(item: InboxItem): InboxItem {
   return laid.length === thread.length ? item : { ...item, thread: laid };
 }
 
+const PULL_REQUEST_CHIPS_REPLY: ManagerChatLiveMessage = {
+  id: "f7a1c3e5",
+  clientKey: "fixture-manager-chat-f7a1c3e5",
+  seq: 13,
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Release manager",
+  text: `[@#126](${ROLES_LINK_STANDING.pullRequest.url}) landed first. [@#128](${INVITES_PULL_REQUEST.url}) waits on your review.`,
+  attachments: [],
+  threadRoot: MANAGER_THREAD_ROOT,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  createdAt: MANAGER_STARTED + 24 * MINUTE,
+  editedAt: null,
+};
+
+function pullRequestChipsReplied(chats: AppStateSnapshot[typeof LIVE_READ.MANAGER_CHAT]) {
+  const chat = chats[AGENT.MANAGER]?.rows;
+
+  if (chat === undefined) return chats;
+
+  return {
+    ...chats,
+    [AGENT.MANAGER]: {
+      rows: { ...chat, messages: [PULL_REQUEST_CHIPS_REPLY, ...chat.messages] },
+    },
+  };
+}
+
 export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
   if (!on) return state;
 
@@ -5242,11 +5288,13 @@ export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): 
 
   return {
     ...laid,
+    [LIVE_READ.MANAGER_CHAT]: pullRequestChipsReplied(laid[LIVE_READ.MANAGER_CHAT]),
     [LIVE_READ.LINK_STANDINGS]: {
       ...laid[LIVE_READ.LINK_STANDINGS],
       [FIXTURE_IDS.WORKSPACE]: {
         ...laid[LIVE_READ.LINK_STANDINGS][FIXTURE_IDS.WORKSPACE],
         [INVITES_PULL_REQUEST.url]: { rows: INVITES_LINK_STANDING },
+        [ROLES_LINK_STANDING.pullRequest.url]: { rows: ROLES_LINK_STANDING },
       },
     },
   };

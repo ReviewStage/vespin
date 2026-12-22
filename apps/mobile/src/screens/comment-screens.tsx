@@ -70,6 +70,7 @@ import {
   useTaskCommentsRead,
   useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
+import { useWordsLinkStandings } from "../tasks/use-link-standings.js";
 import {
   type PageSpot,
   usePageCommentStart,
@@ -79,6 +80,8 @@ import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { TaskMissing } from "./task-missing.js";
+
+const NO_WORDS: readonly string[] = [];
 
 const WORDS = {
   REPLY: "Reply",
@@ -512,6 +515,12 @@ function CommentThread({
   const drawn =
     thread === undefined ? undefined : threadMessages(thread, agents, pictureOf, media, menuOf);
 
+  const linkStanding = useWordsLinkStandings(
+    drawn?.messages.map((message) => message.words) ?? NO_WORDS,
+    task?.repository ?? null,
+    task?.workspaceId,
+  );
+
   const question =
     commentActsOf.deleting === undefined
       ? undefined
@@ -533,6 +542,7 @@ function CommentThread({
           opening={drawn.opening}
           messages={drawn.messages}
           repository={task.repository}
+          linkStanding={linkStanding}
           onOpenLink={openLink}
           standing={threadOpen(thread) ? undefined : WORDS.RESOLVED}
         />
@@ -646,6 +656,7 @@ function NewCommentSheet({
               title={heading}
               messages={[]}
               repository={overview?.task.repository}
+              linkStanding={undefined}
               onOpenLink={openLink}
             />
           </Screen>
