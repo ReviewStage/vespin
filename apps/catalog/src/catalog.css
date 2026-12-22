@@ -466,7 +466,7 @@ body {
   justify-content: center;
   padding: var(--ui-space-16);
   border: 1px solid var(--ui-color-border);
-  border-radius: var(--ui-radius-14);
+  border-radius: var(--ui-radius-12);
 }
 
 .catalog-rail {
@@ -521,7 +521,7 @@ body {
   position: relative;
   height: 360px;
   overflow: hidden;
-  border-radius: var(--ui-radius-10);
+  border-radius: var(--ui-radius-8);
   background: var(--ui-color-surface);
 }
 
@@ -784,7 +784,7 @@ body {
 
 .catalog-public-wordmark {
   font-family: var(--ui-font-display);
-  font-weight: var(--ui-weight-bold);
+  font-weight: var(--ui-weight-semibold);
 }
 
 .catalog-public-links {
@@ -984,7 +984,7 @@ body {
   position: relative;
   height: 340px;
   border: 1px solid var(--ui-color-border);
-  border-radius: var(--ui-radius-14);
+  border-radius: var(--ui-radius-12);
   transform: translateZ(0);
 }
 
@@ -994,7 +994,7 @@ body {
   height: 480px;
   overflow: clip;
   border: 1px solid var(--ui-color-border);
-  border-radius: var(--ui-radius-14);
+  border-radius: var(--ui-radius-12);
 }
 
 .catalog-drawer-work {

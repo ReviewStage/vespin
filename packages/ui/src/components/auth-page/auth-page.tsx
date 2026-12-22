@@ -60,7 +60,7 @@ export function AuthPage({
           </div>
         ) : null}
         <h1
-          className="ui-auth-title mt-ui-16 first:mt-0 mb-0 mx-0 text-title font-title tracking-title text-balance"
+          className="ui-auth-title mt-ui-16 first:mt-0 mb-0 mx-0 text-title font-title text-balance"
           id={titleId}
         >
           {title}

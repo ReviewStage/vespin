@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import { Catalog, readView } from "./catalog";
 import "@fontsource-variable/geist/wght.css";
 import "@fontsource-variable/geist-mono/wght.css";
-import "@fontsource-variable/bricolage-grotesque/wght.css";
 import "./catalog.css";
 
 const view = readView(window.location.search);

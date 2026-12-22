@@ -7,10 +7,10 @@ const TILE_COLUMN_LIST = "ui-tile-column-list";
 const TILE_COLUMN_ITEM = "ui-tile-column-item";
 
 const WORKSPACE_TILE_PRESS =
-  "ui-workspace-tile-press relative flex size-workspace-tile flex-none items-center justify-center rounded-ui-10 border-0 bg-transparent p-0 cursor-press transition-[box-shadow] duration-(--ui-duration-hover) ease-plain aria-[current=page]:shadow-workspace-tile-current";
+  "ui-workspace-tile-press relative flex size-workspace-tile flex-none items-center justify-center rounded-ui-8 border-0 bg-transparent p-0 cursor-press transition-[box-shadow] duration-(--ui-duration-hover) ease-plain aria-[current=page]:shadow-workspace-tile-current";
 
 const TILE_COLUMN_ACTION =
-  "ui-tile-column-action flex size-workspace-tile flex-none items-center justify-center rounded-ui-10 border-0 bg-muted p-0 text-muted-foreground cursor-press transition-colors duration-(--ui-duration-hover) ease-plain hover:text-foreground";
+  "ui-tile-column-action flex size-workspace-tile flex-none items-center justify-center rounded-ui-8 border-0 bg-muted p-0 text-muted-foreground cursor-press transition-colors duration-(--ui-duration-hover) ease-plain hover:text-foreground";
 
 type TileHintProps = Pick<
   ButtonHTMLAttributes<HTMLButtonElement>,

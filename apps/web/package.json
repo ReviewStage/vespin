@@ -28,7 +28,6 @@
   "dependencies": {
     "@better-auth/oauth-provider": "catalog:",
     "@effect/sql-pg": "catalog:",
-    "@fontsource-variable/bricolage-grotesque": "catalog:",
     "@fontsource-variable/geist": "catalog:",
     "@fontsource-variable/geist-mono": "catalog:",
     "@repo/agent-runner": "workspace:*",

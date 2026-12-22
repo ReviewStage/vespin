@@ -252,7 +252,7 @@ body,
     linear-gradient(var(--ui-color-fill-strong), var(--ui-color-fill-strong)), var(--carried-ground);
   box-shadow:
     0 0 0 1px var(--ui-color-border-strong),
-    0 4px 12px var(--ui-color-shadow);
+    var(--geist-shadow-menu);
   transition: none;
 }
 
@@ -1297,7 +1297,7 @@ body,
   display: flex;
   gap: var(--ui-block-gap);
   background: var(--ui-color-surface);
-  box-shadow: 0 4px 12px var(--ui-color-shadow-soft);
+  box-shadow: var(--geist-shadow-menu);
 }
 
 .ui-task-row[data-lifted="true"] > [data-cell="name"] {
@@ -1330,7 +1330,7 @@ body,
   --frame-row-height: var(--ui-space-48);
   --frame-tabs-height: calc(var(--ui-control-height) + var(--ui-space-2) + var(--ui-tight-gap));
   --frame-head-tabs-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap));
-  --frame-radius: var(--ui-radius-10);
+  --frame-radius: var(--ui-radius-8);
   --panel-toggle-right: calc(var(--sheet-gap) + var(--column-inset));
 
   grid-template-columns: var(--frame-workspaces) var(--sidebar-width) minmax(0, 1fr);
@@ -1393,7 +1393,7 @@ body,
 }
 
 .ui-tile-column-list > .ui-tile-column-item[data-lifted="true"] {
-  border-radius: var(--ui-radius-10);
+  border-radius: var(--ui-radius-8);
   background: none;
 }
 

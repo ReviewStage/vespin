@@ -365,7 +365,7 @@
   }
 
   .ui-hero-sheet {
-    border-radius: var(--ui-radius-14);
+    border-radius: var(--ui-radius-12);
     background: var(--ui-color-ground);
     box-shadow:
       0 0 0 1px var(--ui-color-border),
@@ -588,7 +588,7 @@
   .ui-landing-card-sheet {
     position: relative;
     min-height: 0;
-    border-radius: var(--ui-radius-14);
+    border-radius: var(--ui-radius-12);
     background: var(--ui-color-ground);
     box-shadow:
       0 0 0 1px var(--ui-color-border),
@@ -1158,7 +1158,7 @@
     width: var(--ui-landing-key-tile);
     height: var(--ui-landing-key-tile);
     border: 1px solid var(--ui-color-border);
-    border-radius: var(--ui-radius-14);
+    border-radius: var(--ui-radius-12);
     background: var(--ui-color-float-solid);
     color: var(--ui-color-accent);
     opacity: 0.55;
@@ -1370,7 +1370,7 @@
   .ui-landing-main-sheet {
     display: flex;
     min-height: 0;
-    border-radius: var(--ui-radius-14);
+    border-radius: var(--ui-radius-12);
     background: var(--ui-color-ground);
     overflow: hidden;
     box-shadow:

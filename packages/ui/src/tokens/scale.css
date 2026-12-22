@@ -1,26 +1,26 @@
 :root {
   --ui-space-0: 0px;
-  --ui-space-2: 2px;
-  --ui-space-4: 4px;
-  --ui-space-6: 6px;
-  --ui-space-8: 8px;
-  --ui-space-10: 10px;
-  --ui-space-12: 12px;
-  --ui-space-16: 16px;
-  --ui-space-20: 20px;
-  --ui-space-24: 24px;
-  --ui-space-32: 32px;
-  --ui-space-40: 40px;
-  --ui-space-48: 48px;
-  --ui-space-64: 64px;
-  --ui-space-96: 96px;
+  --ui-space-2: var(--geist-space-half);
+  --ui-space-4: var(--geist-space-1x);
+  --ui-space-6: var(--geist-space-1-half);
+  --ui-space-8: var(--geist-space-2x);
+  --ui-space-10: var(--geist-space-2-half);
+  --ui-space-12: var(--geist-space-3x);
+  --ui-space-16: var(--geist-space-4x);
+  --ui-space-20: var(--geist-space-5x);
+  --ui-space-24: var(--geist-space-6x);
+  --ui-space-32: var(--geist-space-8x);
+  --ui-space-40: var(--geist-space-10x);
+  --ui-space-48: var(--geist-space-12x);
+  --ui-space-64: var(--geist-space-16x);
+  --ui-space-96: var(--geist-space-24x);
 
-  --ui-radius-6: 6px;
-  --ui-radius-8: 8px;
-  --ui-radius-10: 10px;
-  --ui-radius-12: 12px;
-  --ui-radius-14: 14px;
-  --ui-radius-full: 9999px;
+  --ui-radius-4: var(--geist-radius-mark);
+  --ui-radius-6: var(--geist-radius-base);
+  --ui-radius-8: var(--geist-radius-large);
+  --ui-radius-12: var(--geist-radius-surface);
+  --ui-radius-16: var(--geist-radius-fullscreen);
+  --ui-radius-full: var(--geist-radius-full);
 
   --ui-icon-12: 12px;
   --ui-icon-16: 16px;
@@ -30,5 +30,4 @@
   --ui-weight-regular: 400;
   --ui-weight-medium: 500;
   --ui-weight-semibold: 600;
-  --ui-weight-bold: 700;
 }

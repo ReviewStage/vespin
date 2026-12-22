@@ -98,7 +98,7 @@ export type EnterKeyHint = (typeof ENTER_KEY_HINT)[keyof typeof ENTER_KEY_HINT];
 const TEXT_FIELD_SIZE_CLASS = {
   [TEXT_FIELD_SIZE.CONTROL]: undefined,
   [TEXT_FIELD_SIZE.TITLE]:
-    "h-auto p-0 border-0 bg-transparent focus:bg-transparent text-title font-title tracking-title outline-none",
+    "h-auto p-0 border-0 bg-transparent focus:bg-transparent text-title font-title outline-none",
   [TEXT_FIELD_SIZE.COMPACT]:
     "h-control-compact rounded-control-compact border-border bg-well px-ui-6 text-caption leading-body text-ellipsis focus:border-muted-foreground focus:bg-well focus:outline-none pointer-coarse:text-caption-touch",
   [TEXT_FIELD_SIZE.INLINE]:

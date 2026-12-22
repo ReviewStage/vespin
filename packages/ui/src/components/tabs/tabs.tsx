@@ -521,7 +521,7 @@ export function TabCard({
       role="option"
       aria-selected={chosen}
       tabIndex={pickOnPress ? -1 : 0}
-      className="ui-tab-card group/card flex w-[220px] min-w-0 flex-none flex-col gap-1 p-1.5 border border-solid border-transparent rounded-ui-10 cursor-default aria-[selected=true]:border-border-selected aria-[selected=true]:bg-fill-strong"
+      className="ui-tab-card group/card flex w-[220px] min-w-0 flex-none flex-col gap-1 p-1.5 border border-solid border-transparent rounded-ui-8 cursor-default aria-[selected=true]:border-border-selected aria-[selected=true]:bg-fill-strong"
       data-here={here}
       onPointerEnter={onPoint}
       onPointerDown={

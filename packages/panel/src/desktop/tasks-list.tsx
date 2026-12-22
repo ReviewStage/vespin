@@ -758,7 +758,7 @@ function TasksListGroup({
 
   return (
     <section
-      className="tasks-list-group col-span-full grid grid-cols-subgrid content-start gap-y-list-gap rounded-ui-10 transition-[background-color] duration-(--ui-duration-hover) ease-motion-exit data-[drop-target=true]:bg-muted [&>:not(.tasks-list-rows)]:col-span-full"
+      className="tasks-list-group col-span-full grid grid-cols-subgrid content-start gap-y-list-gap rounded-ui-8 transition-[background-color] duration-(--ui-duration-hover) ease-motion-exit data-[drop-target=true]:bg-muted [&>:not(.tasks-list-rows)]:col-span-full"
       aria-label={head.name}
       data-row-drop={draggable ? zone : undefined}
       data-folded={folded ? "true" : undefined}

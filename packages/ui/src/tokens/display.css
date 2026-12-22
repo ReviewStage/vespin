@@ -1,30 +1,34 @@
 [data-ui-profile="web"] {
-  --ui-display-hero-size: 2.25rem;
-  --ui-display-hero-size-narrow: 1.75rem;
-  --ui-display-hero-leading: 1.1;
-  --ui-display-hero-weight: 600;
-  --ui-display-hero-tracking: -0.02em;
+  --ui-display-hero-size: var(--geist-heading-40-size);
+  --ui-display-hero-size-narrow: var(--geist-heading-32-size);
+  --ui-display-hero-leading: calc(48 / 40);
+  --ui-display-hero-weight: var(--geist-heading-40-weight);
+  --ui-display-hero-tracking: -0.06em;
 
-  --ui-display-landing-size: 3.75rem;
-  --ui-display-landing-size-narrow: 2.375rem;
-  --ui-display-landing-leading: 1.03;
-  --ui-display-landing-weight: 700;
-  --ui-display-landing-tracking: -0.01em;
-  --ui-display-feature-size: 2.75rem;
-  --ui-display-feature-size-narrow: 1.875rem;
-  --ui-display-feature-leading: 1.06;
-  --ui-display-lead-size: 1.125rem;
-  --ui-display-lead-size-narrow: 1rem;
-  --ui-display-lead-leading: 1.55;
+  --ui-display-landing-size: var(--geist-heading-64-size);
+  --ui-display-landing-size-narrow: var(--geist-heading-40-size);
+  --ui-display-landing-leading: calc(64 / 64);
+  --ui-display-landing-weight: var(--geist-heading-64-weight);
+  --ui-display-landing-tracking: -0.06em;
+  --ui-display-feature-size: var(--geist-heading-48-size);
+  --ui-display-feature-size-narrow: var(--geist-heading-32-size);
+  --ui-display-feature-leading: calc(56 / 48);
+  --ui-display-lead-size: var(--geist-copy-18-size);
+  --ui-display-lead-size-narrow: var(--geist-copy-16-size);
+  --ui-display-lead-leading: calc(28 / 18);
 
   --ui-display-landing-face: var(--ui-font-sans);
-  --ui-display-landing-title-size: 4rem;
-  --ui-display-landing-hero-size: clamp(3.25rem, 4.4cqw, 4.25rem);
-  --ui-display-landing-title-leading: 1.04;
-  --ui-display-landing-title-weight: 450;
-  --ui-display-landing-title-tracking: -0.032em;
-  --ui-display-landing-feature-size: 2.75rem;
-  --ui-display-landing-feature-tracking: -0.026em;
+  --ui-display-landing-title-size: var(--geist-heading-64-size);
+  --ui-display-landing-hero-size: clamp(
+    var(--geist-heading-48-size),
+    4.4cqw,
+    var(--geist-heading-64-size)
+  );
+  --ui-display-landing-title-leading: calc(64 / 64);
+  --ui-display-landing-title-weight: var(--geist-heading-64-weight);
+  --ui-display-landing-title-tracking: -0.06em;
+  --ui-display-landing-feature-size: var(--geist-heading-48-size);
+  --ui-display-landing-feature-tracking: -0.06em;
 
   --ui-display-landing-edge: inset 0 1px 0
     color-mix(in srgb, var(--ui-color-text-muted) 14%, transparent);
@@ -33,13 +37,13 @@
     0 0 96px -24px color-mix(in srgb, var(--ui-color-text-muted) 12%, transparent);
   --ui-display-landing-bar: color-mix(in srgb, var(--ui-color-ground) 76%, transparent);
 
-  --ui-display-window-radius: 0.875rem;
+  --ui-display-window-radius: var(--ui-radius-12);
   --ui-display-bar-radius: 1.75rem;
   --ui-display-phone-radius: 19cqw;
   --ui-display-phone-screen-radius: 15.7cqw;
-  --ui-display-island-radius: 0.75rem;
+  --ui-display-island-radius: var(--ui-radius-12);
 
-  --ui-display-wordmark-size: 1rem;
-  --ui-display-wordmark-weight: 700;
-  --ui-display-wordmark-tracking: -0.01em;
+  --ui-display-wordmark-size: var(--geist-heading-16-size);
+  --ui-display-wordmark-weight: var(--geist-heading-16-weight);
+  --ui-display-wordmark-tracking: var(--geist-heading-16-tracking);
 }
