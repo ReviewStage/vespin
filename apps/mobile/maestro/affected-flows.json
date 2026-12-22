@@ -740,6 +740,10 @@
       "flows": ["answer", "thread-latest", "agent", "transcript-open"]
     },
     {
+      "paths": ["packages/ui-native/src/harness-photo.tsx"],
+      "flows": ["fallbacks"]
+    },
+    {
       "paths": ["packages/ui-native/src/row-preview-model.ts"],
       "flows": ["pull-request-chip", "parent-row-menu"]
     },

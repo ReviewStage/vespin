@@ -22,6 +22,17 @@ export const HARNESS_MARK_ASSET = {
   [MODEL_PROVIDER.GOOGLE]: "GeminiMark",
 } as const satisfies Record<ModelProvider, string>;
 
+export const HARNESS_MARK_TEMPLATE = {
+  [MODEL_PROVIDER.ANTHROPIC]: false,
+  [MODEL_PROVIDER.OPENAI]: true,
+  [MODEL_PROVIDER.CURSOR]: true,
+  [MODEL_PROVIDER.GOOGLE]: false,
+} as const satisfies Record<ModelProvider, boolean>;
+
+export function harnessMarkInk(harness: ModelProvider, ink: string): string | undefined {
+  return HARNESS_MARK_TEMPLATE[harness] ? ink : undefined;
+}
+
 export const BRAND_MARK_ASSET = "BrandMark";
 
 export const REPOSITORY_CORNER = 0.25;
