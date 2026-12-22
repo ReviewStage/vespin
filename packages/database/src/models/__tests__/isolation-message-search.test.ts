@@ -609,6 +609,32 @@ it.layer(getTestDB())("message search", (it) => {
     }),
   );
 
+  it.effect(
+    "finds a mistyped word in a task's name, and only an exact one in its description",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const named = yield* taskDescribed(owner, workspaceId, "Quandrifold export", "Ship it.");
+
+        const described = yield* taskDescribed(
+          owner,
+          workspaceId,
+          "Ship it",
+          "Quandrifold export.",
+        );
+
+        const mistyped = yield* searched(owner, "quandrfold");
+
+        expect(mistyped.map(({ id, field }) => ({ id, field }))).toEqual([
+          { id: named.id, field: MESSAGE_SEARCH_FIELD.TITLE },
+        ]);
+        expect(idsOf(yield* searched(owner, "quandrifold"))).toEqual(
+          [named.id, described.id].toSorted(),
+        );
+      }),
+  );
+
   it.effect("orders exact and mistyped hits together by date under Newest", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;
