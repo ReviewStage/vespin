@@ -9,7 +9,6 @@ import {
 } from "./screen-share.js";
 
 class StandInTrack implements ShareTrack {
-  contentHint = "";
   stopped = false;
   readonly #ended = new Set<() => void>();
 
@@ -68,7 +67,7 @@ function sharing(picks: Picked[]) {
   return { share, sent, failed, shared: () => shared, stopped: () => stopped };
 }
 
-test("a picked window goes to the call with text kept sharp, and is told as shared", async () => {
+test("a picked window goes to the call and is told as shared", async () => {
   const window = new StandInTrack();
   const call = sharing([window]);
   call.share.start();
@@ -80,7 +79,6 @@ test("a picked window goes to the call with text kept sharp, and is told as shar
     preview: "preview",
   });
   expect(call.sent).toEqual([window]);
-  expect(window.contentHint).toBe("detail");
   expect(call.shared()).toBe(1);
 });
 

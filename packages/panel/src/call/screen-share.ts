@@ -22,7 +22,6 @@ export type ScreenShareState<Preview> =
     };
 
 export interface ShareTrack {
-  contentHint: string;
   stop(): void;
   getSettings(): { readonly displaySurface?: string | undefined };
   addEventListener(type: "ended", listener: () => void): void;
@@ -96,8 +95,6 @@ function surfaceOf(track: ShareTrack): StandingShareSurface {
     : STANDING_SHARE_SURFACE.WINDOW;
 }
 
-const CONTENT_HINT_DETAIL = "detail";
-
 const TRACK_ENDED = "ended";
 
 const IDLE: ScreenShareState<never> = { stage: SCREEN_SHARE_STAGE.IDLE };
@@ -156,7 +153,6 @@ export function screenShare<Track extends ShareTrack, Preview>(
 
     if ("failure" in captured) return seams.onFailed(captured);
     const { track, preview } = captured;
-    track.contentHint = CONTENT_HINT_DETAIL;
     track.addEventListener(TRACK_ENDED, stop);
     live = track;
 
@@ -185,27 +181,12 @@ export function screenShare<Track extends ShareTrack, Preview>(
   };
 }
 
-interface WindowCaptureOptions extends DisplayMediaStreamOptions {
-  readonly selfBrowserSurface: "exclude";
-}
-
-const WINDOW_CAPTURE: WindowCaptureOptions = {
-  video: {
-    displaySurface: "window",
-    frameRate: { max: 2 },
-    width: { max: 1_920 },
-    height: { max: 1_080 },
-  },
-  audio: false,
-  selfBrowserSurface: "exclude",
-};
-
 export function canShareWindow(): boolean {
   return "mediaDevices" in navigator && "getDisplayMedia" in navigator.mediaDevices;
 }
 
 export async function captureWindow(): Promise<CapturedShare<MediaStreamTrack, MediaStream>> {
-  const stream = await navigator.mediaDevices.getDisplayMedia(WINDOW_CAPTURE);
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
   // SAFETY: getDisplayMedia asked for video resolves with exactly one video track (W3C Screen Capture).
   const [track] = stream.getVideoTracks() as [MediaStreamTrack];
 

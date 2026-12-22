@@ -111,8 +111,6 @@ const IDLE_SHARE: ScreenShareState<MediaStream> = { stage: SCREEN_SHARE_STAGE.ID
 
 const VIDEO_SENDS = "sendonly";
 
-const SHARE_ENCODING = { maxBitrate: 600_000 } as const;
-
 const openCallMicrophone = () => navigator.mediaDevices.getUserMedia({ audio: true });
 
 const VoiceCallContext = createContext<VoiceCall>(NO_CALL);
@@ -188,10 +186,7 @@ async function connectWindow(
 
   for (const track of microphone.getTracks()) peer.addTrack(track, microphone);
 
-  const screen = peer.addTransceiver("video", {
-    direction: VIDEO_SENDS,
-    sendEncodings: [SHARE_ENCODING],
-  });
+  const screen = peer.addTransceiver("video", { direction: VIDEO_SENDS });
 
   const channel = peer.createDataChannel(VOICE_EVENTS_CHANNEL);
   channel.onmessage = (message) => events.onMessage(String(message.data));
