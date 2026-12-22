@@ -84,6 +84,11 @@ import {
   managerChatReadingIdSchema,
   managerChatReadingLimitSchema,
 } from "@repo/features/manager-chat-reading-wire";
+import {
+  managerMemberAddRequestSchema,
+  managerServersSchema,
+} from "@repo/features/manager-members-wire";
+import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import { MCP_ACCESS_TOKEN_MINUTES, mcpClientIdSchema } from "@repo/features/mcp-client-wire";
 import { MEMBER_MCP_TOOL, type MemberMcpToolName } from "@repo/features/member-mcp-tool";
 import { MEMORY_BOUNDS, memoryIdSchema } from "@repo/features/memory-wire";
@@ -442,6 +447,15 @@ import {
 import { listLaterAsMember, remindMessageAsMember, saveMessageAsMember } from "./later.js";
 import { listedSchemaOf } from "./listed-schema.js";
 import { MEMBER_MANAGER_CHAT_REFUSAL, readManagerChatOfMember } from "./manager-chat.js";
+import {
+  addManagerMemberAsMember,
+  listManagerMembersAsMember,
+  listManagerServersAsMember,
+  listManagerVariablesAsMember,
+  managerMadePrivateAsMember,
+  removeManagerMemberAsMember,
+  setManagerServersAsMember,
+} from "./manager-members.js";
 import {
   MARK_FILES_VIEWED_FIELDS,
   READ_PULL_REQUEST_FIELDS,
@@ -1926,6 +1940,15 @@ const CreateManagerInputSchema = Schema.Struct({
         "left out with effort, the member's default model and effort.",
     ),
   ),
+  privateTo: Schema.optionalKey(
+    describeWire(
+      managerCreateRequestSchema.fields.privateTo.schema,
+      "Makes it private: the account ids of the workspace members who can open it beside the " +
+        `member, as ${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} answered them; empty for the member ` +
+        "alone. Left out, everyone in the workspace can open it. A private Manager can't be made " +
+        "public.",
+    ),
+  ),
 });
 
 const MEMBER_CREATE_MANAGER_TOOL = memberMcpTool({
@@ -1938,8 +1961,120 @@ const MEMBER_CREATE_MANAGER_TOOL = memberMcpTool({
     `made; to hand it work, message it with ${MEMBER_MCP_TOOL.MESSAGE_AGENT} after.`,
   input: CreateManagerInputSchema,
   annotations: ADDITIVE,
-  run: ({ workspace, ...asked }) =>
-    listWriteAsMember(workspace, (call) => runCreateManager(call, asked)),
+  run: ({ workspace, privateTo, ...asked }) =>
+    listWriteAsMember(workspace, (call) => runCreateManager(call, asked, privateTo)),
+});
+
+const PRIVATE_MANAGER_ID_INPUT = describeWire(
+  wireUuidSchema,
+  `The private Manager's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} answered it.`,
+);
+
+const PrivateManagerInputSchema = Schema.Struct({ agentId: PRIVATE_MANAGER_ID_INPUT });
+
+const LIST_MANAGER_MEMBERS_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS,
+  description:
+    "List who can open a private Manager the member belongs to, as its Settings show them: each " +
+    "by account id, and whether they own it. The owner pays for it. " +
+    `${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} gives their names.`,
+  input: PrivateManagerInputSchema,
+  annotations: READ_ONLY,
+  run: ({ agentId }) => listManagerMembersAsMember(agentId),
+});
+
+const AddManagerMemberInputSchema = Schema.Struct({
+  agentId: PRIVATE_MANAGER_ID_INPUT,
+  userId: describeWire(
+    managerMemberAddRequestSchema.fields.userId,
+    "The account id of the workspace member to add, as " +
+      `${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} answered it.`,
+  ),
+});
+
+const ADD_MANAGER_MEMBER_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.ADD_MANAGER_MEMBER,
+  description:
+    "Add someone in the workspace to a private Manager the member belongs to. They can then open " +
+    "its whole chat, its tasks, and their agents, what was said before they joined included. Any " +
+    "of its members may add another. Add someone only when the member asks for it.",
+  input: AddManagerMemberInputSchema,
+  annotations: { ...ADDITIVE, idempotentHint: true },
+  run: ({ agentId, userId }) => addManagerMemberAsMember(agentId, userId),
+});
+
+const RemoveManagerMemberInputSchema = Schema.Struct({
+  agentId: PRIVATE_MANAGER_ID_INPUT,
+  userId: describeWire(
+    managerMemberAddRequestSchema.fields.userId,
+    `The account id to remove, as ${MEMBER_MCP_TOOL.LIST_MANAGER_MEMBERS} answered it; the ` +
+      "member's own to leave.",
+  ),
+});
+
+const REMOVE_MANAGER_MEMBER_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.REMOVE_MANAGER_MEMBER,
+  description:
+    "Remove someone from a private Manager the member belongs to, or leave it by naming the " +
+    "member's own account id. The turns of the agents they started under it stop, and they can " +
+    "open neither it nor its tasks. Only the owner removes the owner, by leaving: another member " +
+    "then owns it and pays for it, and where none is left it is archived and nobody can open it " +
+    "again. Remove someone only when the member asks for it.",
+  input: RemoveManagerMemberInputSchema,
+  annotations: DESTRUCTIVE,
+  run: ({ agentId, userId }) => removeManagerMemberAsMember(agentId, userId),
+});
+
+const MakeManagerPrivateInputSchema = Schema.Struct({
+  agentId: describeWire(
+    wireUuidSchema,
+    `The Manager's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} answered it.`,
+  ),
+});
+
+const MAKE_MANAGER_PRIVATE_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.MAKE_MANAGER_PRIVATE,
+  description:
+    "Make a public Manager private, for good: it can't be made public again. Only the " +
+    "workspace's owner or an admin may. Then only whoever started it, who owns it and pays for " +
+    "it, and the member can open it and its tasks; everyone else is unassigned, links to other " +
+    "tasks are removed, and its turns and its agents' stop. One on Slack, or whose starter left " +
+    "the workspace, is refused. Do it only when the member asks for it.",
+  input: MakeManagerPrivateInputSchema,
+  annotations: DESTRUCTIVE,
+  run: ({ agentId }) => managerMadePrivateAsMember(agentId),
+});
+
+const LIST_MANAGER_SERVERS_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.LIST_MANAGER_SERVERS,
+  description:
+    "List which of its owner's connections a private Manager the member belongs to may use, by " +
+    "connection name, as allowedServers. It and its agents are handed no other of them.",
+  input: PrivateManagerInputSchema,
+  annotations: READ_ONLY,
+  run: ({ agentId }) => listManagerServersAsMember(agentId),
+});
+
+const SetManagerServersInputSchema = Schema.Struct({
+  agentId: PRIVATE_MANAGER_ID_INPUT,
+  allowedServers: describeWire(
+    managerServersSchema.fields.allowedServers,
+    `The connections it may use, by the connection name ${MEMBER_MCP_TOOL.LIST_INTEGRATIONS} ` +
+      "answered or a custom MCP server's name, the whole list, which replaces the one standing; " +
+      "empty allows none.",
+  ),
+});
+
+const SET_MANAGER_SERVERS_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.SET_MANAGER_SERVERS,
+  description:
+    "Choose which of the member's own connections a private Manager they own may use. Only its " +
+    "owner may. Every member of the Manager can then have it act through them, so allow one only " +
+    `when the member asks for it. Read what stands first with ${MEMBER_MCP_TOOL.LIST_MANAGER_SERVERS}, ` +
+    "since the list replaces it.",
+  input: SetManagerServersInputSchema,
+  annotations: IDEMPOTENT_CHANGE,
+  run: ({ agentId, allowedServers }) => setManagerServersAsMember(agentId, allowedServers),
 });
 
 const AgentIdInputSchema = Schema.Struct({ agentId: ReadAgentInputSchema.fields.agentId });
@@ -5877,6 +6012,17 @@ const DELETE_ENVIRONMENT_VARIABLE_TOOL = memberMcpTool({
     ),
 });
 
+const LIST_MANAGER_ENVIRONMENT_VARIABLES_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.LIST_MANAGER_ENVIRONMENT_VARIABLES,
+  description:
+    "List the environment variables of a private Manager the member belongs to, which it and its " +
+    "agents are handed: each by its name with when it was last set, in epoch milliseconds. A " +
+    "value is never shown here. Its Settings in the app set and delete them.",
+  input: PrivateManagerInputSchema,
+  annotations: READ_ONLY,
+  run: ({ agentId }) => listManagerVariablesAsMember(agentId),
+});
+
 const CREATE_WORKSPACE_REFUSAL = {
   UNMADE:
     "Not confirmed: the workspace could not be made, or was made and could not be read back; " +
@@ -6012,6 +6158,12 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   MEMBER_DELETE_SECTION_TOOL,
   MEMBER_START_AGENT_TOOL,
   MEMBER_CREATE_MANAGER_TOOL,
+  LIST_MANAGER_MEMBERS_TOOL,
+  ADD_MANAGER_MEMBER_TOOL,
+  REMOVE_MANAGER_MEMBER_TOOL,
+  MAKE_MANAGER_PRIVATE_TOOL,
+  LIST_MANAGER_SERVERS_TOOL,
+  SET_MANAGER_SERVERS_TOOL,
   MEMBER_MESSAGE_AGENT_TOOL,
   CHANGE_AGENT_QUEUE_TOOL,
   MEMBER_STOP_AGENT_TOOL,
@@ -6088,6 +6240,7 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   LIST_ENVIRONMENT_VARIABLES_TOOL,
   SET_ENVIRONMENT_VARIABLE_TOOL,
   DELETE_ENVIRONMENT_VARIABLE_TOOL,
+  LIST_MANAGER_ENVIRONMENT_VARIABLES_TOOL,
   CREATE_WORKSPACE_TOOL,
   SEND_FEEDBACK_TOOL,
 ];

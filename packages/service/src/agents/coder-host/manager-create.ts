@@ -6,14 +6,14 @@ import {
   MANAGER_TEMPLATES,
   type ManagerTemplate,
 } from "@repo/features/manager-templates";
-import { managerCreateRequestSchema } from "@repo/features/manager-wire";
+import { type ManagerCreateRequest, managerCreateRequestSchema } from "@repo/features/manager-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { isRecord, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
-import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
+import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, type UnparsedWireValue } from "../../core.js";
 import { ModelChoiceRefused } from "../../providers/model-catalog.js";
 import {
   AGENT_TOOL_REFUSAL,
@@ -44,6 +44,9 @@ const CREATE_MANAGER_REFUSAL = {
     "instructions, and a model with its effort; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
   MESSAGE_GONE: `Not made: ${AGENT_TOOL.CREATE_MANAGER} takes no message. Make the Manager without it, with what it should own as its instructions, then hand it the work with ${AGENT_TOOL.MESSAGE_AGENT}.`,
+  NOT_IN_WORKSPACE:
+    "Not made: privateTo names someone who is not a member of the workspace; " +
+    `${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} names its members.`,
   NO_DEFAULT: `Not made: the member's default model is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
 } as const;
 
@@ -183,6 +186,7 @@ const managerChoiceOf = (userId: string, workspaceId: string, made: ManagerMade)
 export function runCreateManager(
   call: AgentCall,
   input: UnparsedWireValue,
+  privateTo?: ManagerCreateRequest["privateTo"],
 ): Effect.Effect<WireRecord, never, AgentToolServices> {
   const asked = managerAskedOf(call, input);
 
@@ -216,11 +220,19 @@ export function runCreateManager(
           effort: choice.success.effort,
           ...(made.face === undefined ? undefined : { face: made.face }),
           ...(made.instructions === undefined ? undefined : { instructions: made.instructions }),
+          ...(privateTo === undefined ? undefined : { privateTo }),
         },
         cause.success,
       ).pipe(Effect.result);
 
-      if (Result.isFailure(started)) return agentToolRejected(startRefusalWords(started.failure));
+      if (Result.isFailure(started)) {
+        return agentToolRejected(
+          privateTo !== undefined && started.failure.error === HOSTED_API_ERROR.NOT_FOUND
+            ? CREATE_MANAGER_REFUSAL.NOT_IN_WORKSPACE
+            : startRefusalWords(started.failure),
+        );
+      }
+
       const { id } = started.success.agent;
       const step = yield* workspaceStepOf(userId, workspace.value);
 

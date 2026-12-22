@@ -204,14 +204,14 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.OPENAI);
 
       if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) {
-        const onMachineLogin: HarnessLaunch = { env: homeOf(layout) };
-
-        return onMachineLogin;
+        return { env: homeOf(layout), paidBy: turn };
       }
 
-      return yield* turn.payer === AGENT_PAYER.API_KEY
+      const credential = yield* turn.payer === AGENT_PAYER.API_KEY
         ? apiKeyEnv(turn.subscriptionId, layout, agent)
         : planEnv(agent.organizationId, turn.subscriptionId, layout);
+
+      return { ...credential, paidBy: turn };
     });
 
   const config = (

@@ -105,12 +105,19 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     });
 
   const launch = (agent: Agent, _layout: MachineLayout) =>
-    Effect.flatMap(launchPayerOf(userId, agent, MODEL_PROVIDER.GOOGLE), (turn) => {
-      if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return Effect.succeed(ON_MACHINE_LOGIN);
+    Effect.gen(function* () {
+      const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.GOOGLE);
 
-      return turn.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
-        ? planCredentials(agent.organizationId, turn.subscriptionId)
-        : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent);
+      if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return { ...ON_MACHINE_LOGIN, paidBy: turn };
+
+      if (turn.payer !== AGENT_PAYER.GEMINI_SUBSCRIPTION) {
+        return yield* apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent);
+      }
+
+      return {
+        ...(yield* planCredentials(agent.organizationId, turn.subscriptionId)),
+        paidBy: turn,
+      };
     });
 
   const config = (

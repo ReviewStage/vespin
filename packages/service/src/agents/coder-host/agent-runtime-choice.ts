@@ -1,6 +1,6 @@
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { type Agent, readAgentRouting, recordAgentPayer } from "@repo/database/models/agent-store";
+import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
 import {
   deviceLoginLimitedUntil,
   recordDeviceLoginLimit,
@@ -696,19 +696,6 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       };
 });
 
-const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  workspaceId: string,
-  agentId: string,
-  provider: ModelProvider,
-  reach: KeyReach,
-): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  const chosen = yield* nextTurnPayerOf(userId, workspaceId, provider, reach);
-  yield* recordAgentPayer(userId, agentId, chosen.payer, chosen.subscriptionId ?? null);
-
-  return chosen;
-});
-
 interface MachineOrder {
   readonly loginLimitedUntil: number | undefined;
   readonly handed: readonly ProviderKeyRow[];
@@ -788,25 +775,13 @@ export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       onPreview === PREVIEW_PAYER.STAND_IN ||
       (yield* paysOnStandIn(userId, provider, environment))
     ) {
-      const onStandIn: TurnPayer = { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined };
-      yield* recordAgentPayer(userId, agent.id, onStandIn.payer, null);
-
-      return onStandIn;
+      return { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined };
     }
 
-    return yield* turnPayerOf(
-      userId,
-      workspaceId,
-      agent.id,
-      provider,
-      yield* keyReachOf(userId, agent),
-    );
+    return yield* nextTurnPayerOf(userId, workspaceId, provider, yield* keyReachOf(userId, agent));
   }
 
-  const chosen = yield* machineTurnPayerOf(userId, workspaceId, agent.deviceId, provider);
-  yield* recordAgentPayer(userId, agent.id, chosen.payer, chosen.subscriptionId ?? null);
-
-  return chosen;
+  return yield* machineTurnPayerOf(userId, workspaceId, agent.deviceId, provider);
 });
 
 function payerNameOf(provider: ModelProvider, rows: AccountKeyRows, row: ProviderKeyRow): string {

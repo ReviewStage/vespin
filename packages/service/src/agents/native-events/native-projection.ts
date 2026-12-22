@@ -770,7 +770,8 @@ class Fold {
   ): boolean {
     if (turn.limited !== true || openedForEnd || ending === NATIVE_ENDING.STOPPED) return false;
     const moved = this.#context.movedAfterLimit;
-    const resets = [resetsAt, this.#context.resetsBeside].filter((at) => at !== undefined);
+    const resetsBeside = this.#context.ownKey ? undefined : this.#context.resetsBeside;
+    const resets = [resetsAt, resetsBeside].filter((at) => at !== undefined);
     const until = moved !== undefined || resets.length === 0 ? undefined : Math.min(...resets);
 
     if (moved === undefined && until === undefined) return false;
