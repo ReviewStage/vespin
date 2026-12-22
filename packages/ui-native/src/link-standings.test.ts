@@ -17,7 +17,7 @@ type Drawn =
 type PropNames<Component> =
   Component extends JSXElementConstructor<infer Props> ? keyof Props : never;
 
-test("a chip drawn where nothing loads standings fails rather than drawing grey", () => {
+test("a chip drawn where nothing loads standings fails rather than drawing gray", () => {
   expect(() => loadedStandings(undefined)).toThrow("LinkStandingsProvider");
 });
 
