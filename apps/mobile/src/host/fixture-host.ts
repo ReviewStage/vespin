@@ -693,6 +693,10 @@ const KEPT_CHAT = new WeakMap<object, ReadonlyMap<string, readonly ManagerChatLi
 
 const SENT_CHAT_SEQ = 1_000_000;
 
+const CHATS_HELD = new WeakSet<object>();
+
+const NO_CHATS_READ: AppStateSnapshot[typeof LIVE_READ.MANAGER_CHAT] = {};
+
 const NO_KEPT_CHAT: ReadonlyMap<string, readonly ManagerChatLiveMessage[]> = new Map();
 
 function keepChatSend(
@@ -1010,6 +1014,9 @@ export function stageFixture(
       ),
       QUEUED_ANSWERS.has(state),
     ),
+    [LIVE_READ.MANAGER_CHAT]: CHATS_HELD.has(state)
+      ? NO_CHATS_READ
+      : chosen[LIVE_READ.MANAGER_CHAT],
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
@@ -1291,6 +1298,19 @@ export function landTasksRead(
 
   if (hold === undefined || !hold.reading) return;
   TASKS_READ_HELD.set(state, { ...hold, reading: false });
+  stageFixture(state);
+}
+
+export function holdManagerChats(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  CHATS_HELD.add(state);
+}
+
+export function landManagerChats(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  CHATS_HELD.delete(state);
   stageFixture(state);
 }
 

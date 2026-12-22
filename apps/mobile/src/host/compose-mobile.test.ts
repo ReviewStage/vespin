@@ -244,6 +244,35 @@ it.effect(
 );
 
 it.effect(
+  "holds the Managers' chats back for ten seconds under the late switch, then lays them",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+
+        const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
+          managerChatLate: true,
+        });
+
+        const stateNow = Effect.promise(() => bridge.requestAppState());
+        const versionNow = Effect.map(stateNow, (state) => state.version);
+
+        const chatsNow = Effect.map(stateNow, (state) =>
+          Object.keys(state[LIVE_READ.MANAGER_CHAT]),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect(yield* chatsNow).toEqual([]);
+
+        yield* TestClock.adjust("10 seconds");
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect(yield* chatsNow).not.toEqual([]);
+      }),
+    ),
+);
+
+it.effect(
   "signs in against the stubbed account service as the ios client, keeps its tokens in the Keychain's vault, stands signed in at the next launch, and signs out revoking its token and the share sheet's",
   () => {
     const shared: (string | undefined)[] = [];

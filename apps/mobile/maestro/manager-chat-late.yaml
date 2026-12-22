@@ -1,0 +1,20 @@
+appId: dev.vespin.ios
+tags: [manager-chat, transcript]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+      managerChatLate: "true"
+      landManagerChat: "true"
+- extendedWaitUntil:
+    visible: "Checks: all green on the release branch\\."
+    timeout: 40000
+- extendedWaitUntil:
+    visible:
+      text: "Checks: all green on the release branch\\."
+      above:
+        id: "composer-field"
+    timeout: 3000
+- takeScreenshot: manager-chat-late

@@ -18,6 +18,7 @@ const LAUNCH_ARGUMENT = {
   DUE_REMINDER: "dueReminder",
   LAND_THREADS: "landThreads",
   LAND_MANAGER_CHAT: "landManagerChat",
+  MANAGER_CHAT_LATE: "managerChatLate",
   LONG_LISTS: "longLists",
   LAND_ROWS: "landRows",
   FLIP_MARKS: "flipMarks",
@@ -89,6 +90,7 @@ export interface FixtureScenario {
   readonly pullRequestChips: boolean;
   readonly landThreads: boolean;
   readonly landManagerChat: boolean;
+  readonly managerChatLate: boolean;
   readonly longLists: boolean;
   readonly landRows: boolean;
   readonly flipMarks: boolean;
@@ -278,6 +280,7 @@ export function launchFixtureScenario(): FixtureScenario {
     pullRequestChips: launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS),
     landThreads: launchSaysTrue(LAUNCH_ARGUMENT.LAND_THREADS),
     landManagerChat: launchSaysTrue(LAUNCH_ARGUMENT.LAND_MANAGER_CHAT),
+    managerChatLate: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.MANAGER_CHAT_LATE),
     longLists: launchSaysTrue(LAUNCH_ARGUMENT.LONG_LISTS),
     landRows: launchSaysTrue(LAUNCH_ARGUMENT.LAND_ROWS),
     flipMarks: launchSaysTrue(LAUNCH_ARGUMENT.FLIP_MARKS),

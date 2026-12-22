@@ -23,13 +23,6 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Clear the release backlog.*"
     timeout: 15000
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: manager-chat-opened
-- assertVisible:
-    text: "Clear the release backlog.*"
-    above:
-      id: "composer-field"
 - tapOn:
     id: "composer-field"
 - assertVisible: "space"
