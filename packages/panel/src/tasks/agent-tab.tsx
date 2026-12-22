@@ -3412,9 +3412,9 @@ function AgentTabView({
             />
           )}
         </AgentPicturesProvider>
-        {readOnly || !standing.heldForDevice ? null : (
-          <DeviceHoldDock deviceName={agent.mac?.name} onCancel={stop} />
-        )}
+        {standing.heldForDevice ? (
+          <DeviceHoldDock mac={agent.mac} onCancel={readOnly ? undefined : stop} />
+        ) : null}
         {readOnly ? null : (
           <AgentComposerDock
             agent={agent}

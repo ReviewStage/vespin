@@ -1992,10 +1992,7 @@ function ManagerChatTabBody({
               </CallPlaceProvider>
               {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
               {standing.heldForDevice ? (
-                <DeviceHoldDock
-                  deviceName={agent.mac?.name}
-                  onCancel={() => control.onStop(agent.id)}
-                />
+                <DeviceHoldDock mac={agent.mac} onCancel={() => control.onStop(agent.id)} />
               ) : null}
               <div className="manager-chat-box contents" ref={boxRef}>
                 {chatBox.dock({
