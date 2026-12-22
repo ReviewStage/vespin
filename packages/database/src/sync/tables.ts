@@ -286,7 +286,12 @@ export const agentBootSync = defineSyncTable(agentBootTable, {
 
 export const voiceCallSync = defineSyncTable(voiceCallTable, {
   topics: [{ kind: TOPIC.AGENT, column: voiceCallTable.agentId }],
-  ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
+  ignore: [
+    voiceCallTable.leaseEpoch,
+    voiceCallTable.leaseUntil,
+    voiceCallTable.toldSeq,
+    voiceCallTable.pausedAt,
+  ],
 });
 
 export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
