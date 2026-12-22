@@ -992,7 +992,8 @@ export const LIST_AGENTS_TOOL = {
     `each with its id, title, model and effort, status (${Object.values(AGENT_STATUS).join(", ")}; ` +
     `${COMPLETED_STATUS_WORDS}) and why where it failed, ` +
     "its branch, one line of what it last did, its task and whether that is yours, " +
-    "whether it is archived, and a Manager's face. The agents that matter to you come first: the agent that started you and " +
+    "whether it is archived, whether it is private (isPrivate: a private Manager or an agent on " +
+    "its tasks, which only that Manager's members see), and a Manager's face. The agents that matter to you come first: the agent that started you and " +
     "the agents you started, then those on your task, then the rest, the newest started first, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand. ` +
     "Failed covers a session that ended for good, which no message reaches again: tell the " +
@@ -1514,6 +1515,7 @@ interface AgentReading {
   readonly task: AgentTask | null;
   readonly onYourTask?: boolean;
   readonly archived: boolean;
+  readonly isPrivate: boolean;
   readonly title: string;
   readonly model: string;
   readonly modelName: string;
@@ -1592,6 +1594,7 @@ const readAgentReading = (
     id: agent.id,
     ...task,
     archived: agent.archivedAt !== null,
+    isPrivate: agent.isPrivate,
     title: agent.title ?? agent.model,
     model: agent.model,
     modelName: modelLabel(agent.model, offered),

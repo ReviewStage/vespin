@@ -112,6 +112,27 @@ const RELEASE_ASK: Omit<SetupAsk, "type"> = {
   },
 };
 
+const FUNDRAISING_ASK: Omit<SetupAsk, "type"> = {
+  card: SETUP_CARD.CONFIRM,
+  key: PROPOSAL_SETUP_KEY.MANAGER,
+  title: "New Manager: Fundraising Manager",
+  detail: "Private to you and Charles Pan",
+  change: { from: "", to: "Fundraising Manager" },
+  subject: "5e7c0a12-0000-4ab7-92df-00000000d1a4",
+  proposal: {
+    kind: SETUP_PROPOSAL_KIND.MANAGER,
+    request: {
+      name: "Fundraising Manager",
+      runsOn: { machine: AGENT_MACHINE.VERCEL },
+      model: AGENT_DEFAULT_CHOICE.model,
+      effort: AGENT_DEFAULT_CHOICE.effort,
+      face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PINK },
+      instructions: "You own the raise: the deck, the data room, and investor replies.",
+      privateTo: ["user-charles"],
+    },
+  },
+};
+
 const SETUP_CASES: readonly SetupCase[] = [
   {
     chatId: "c0a1e201",
@@ -309,6 +330,12 @@ const SETUP_CASES: readonly SetupCase[] = [
       },
     },
     reply: INBOX_REPLY.APPROVED,
+  },
+  {
+    chatId: "c0a1e218",
+    n: 18,
+    said: "The raise needs one place for the deck, the data room, and investor replies. A Fundraising Manager could own it.",
+    ask: FUNDRAISING_ASK,
   },
 ];
 

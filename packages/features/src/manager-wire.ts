@@ -6,7 +6,7 @@ import { chosenIdSchema, wireUuidSchema } from "./service-wire.js";
 import { taskAssigneeIdSchema, workspaceIdSchema } from "./task-wire.js";
 import { trimmedText } from "./text-schema.js";
 
-const MANAGER_BOUNDS = {
+export const MANAGER_BOUNDS = {
   MAX_REPOSITORIES: 10,
   MAX_MEMBERS: 100,
 } as const;

@@ -27,8 +27,10 @@ import {
   readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization } from "@repo/database/schemas/auth";
@@ -38,6 +40,7 @@ import {
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
+  madeChiefOfStaffInPlace,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -45,7 +48,12 @@ import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import { AGENT_KIND, AGENT_MACHINE, agentMessagesAnswerSchema } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_MACHINE,
+  agentAnswerSchema,
+  agentMessagesAnswerSchema,
+} from "@repo/features/agent-wire";
 import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import {
   AUTOMATION_ACTION,
@@ -84,6 +92,7 @@ import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import {
+  PRIVATE_PROPOSAL_API_VERSION,
   PROPOSAL_SETUP_KEY,
   type ProposalSetupKey,
   SETUP_PROPOSAL_KIND,
@@ -2234,6 +2243,93 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             SETUP_PROPOSAL_KIND.MANAGER,
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "a private Manager a Chief of Staff proposes says who it is for, and stays private to them when the member creates it, or edits it on a build that cannot read its privacy, but not when they make it public",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, manager, db, ask, message, run } = yield* managerOpened;
+        yield* joinWorkspace(manager.organizationId, other);
+
+        yield* madeChiefOfStaffInPlace(manager.id);
+        const chief = Option.getOrThrow(yield* readAgent(owner, manager.id));
+
+        const choice = { model: AGENT_DEFAULT_CHOICE.model, effort: AGENT_DEFAULT_CHOICE.effort };
+
+        const proposed = (name: string) =>
+          Effect.gen(function* () {
+            const answered = yield* run(
+              runCreateOrProposeManager(
+                { ...managerCall(chief), clientKey: randomUUID() },
+                unparsedWire({ name, ...choice, privateTo: [other], propose: true }),
+                () => assert.fail("the sandbox was opened"),
+              ),
+            );
+
+            assert.equal(answered.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(answered));
+
+            const cards = yield* db
+              .select({ id: inboxItem.id })
+              .from(inboxItem)
+              .where(
+                and(eq(inboxItem.agentId, manager.id), eq(inboxItem.title, `New Manager: ${name}`)),
+              );
+
+            const itemId = cards[0]?.id ?? assert.fail("no card was posted");
+            const open = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+            assert.ok(open.ask.type === INBOX_ASK.SETUP && open.ask.subject !== undefined);
+
+            return { itemId, askId: open.id, subject: open.ask.subject, asked: open.ask };
+          });
+
+        const membersOf = (agentId: string) =>
+          Effect.map(listManagerMembers(agentId), (members) =>
+            members.map(({ userId }) => userId).sort(),
+          );
+
+        const both = [owner, other].sort();
+        const pressed = yield* proposed("Fundraise");
+        const names = yield* readAccountNames([other]);
+        assert.equal(pressed.asked.detail, `Private to you and ${names.get(other)}`);
+
+        const approved = yield* message(pressed.itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: pressed.askId, reply: INBOX_REPLY.APPROVED },
+        });
+
+        assert.equal(approved.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(approved.body));
+        assert.deepEqual(yield* membersOf(pressed.subject), both);
+
+        const edited = (name: string, apiVersion: number) =>
+          Effect.gen(function* () {
+            const { subject } = yield* proposed(name);
+
+            const creating = request(HOSTED_SERVICE_PATH.MANAGERS, owner, {
+              method: "POST",
+              body: {
+                ...choice,
+                name,
+                runsOn: { machine: AGENT_MACHINE.VERCEL },
+                idempotencyKey: randomUUID(),
+                workspaceId: manager.organizationId,
+                proposal: subject,
+              },
+            });
+
+            const headers = new Headers(creating.headers);
+            headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.24.0`);
+            headers.set(CLIENT_HEADER.API_VERSION, String(apiVersion));
+            const made = yield* ask(new Request(creating, { headers }));
+            const { agent } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.CREATED, made);
+
+            return yield* membersOf(agent.id);
+          });
+
+        assert.deepEqual(yield* edited("Raise", PRIVATE_PROPOSAL_API_VERSION - 1), both);
+        assert.deepEqual(yield* edited("Hiring", PRIVATE_PROPOSAL_API_VERSION), []);
       }),
   );
 

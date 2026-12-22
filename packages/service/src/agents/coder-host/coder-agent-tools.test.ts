@@ -22,6 +22,7 @@ import {
 import { listRevisions } from "@repo/database/models/description-revisions";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import {
   listMemories,
   listPinnedMemories,
@@ -213,7 +214,7 @@ import { REACT_TO_AGENT_REFUSAL } from "./agent-react.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import { DESCRIPTION_EDIT_REFUSAL } from "./description-edit.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
-import { runCreateManager } from "./manager-create.js";
+import { CREATE_MANAGER_REFUSAL, runCreateManager } from "./manager-create.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import { NativeAgentSessions, sessionsRouter } from "./runtime-sessions.js";
@@ -786,6 +787,7 @@ test("list_agents names every other agent of the caller's workspace, on any task
     model: OPUS,
     modelName: "Opus 5.5",
     effort: "high",
+    isPrivate: false,
     activity: null,
     lastActivityAt: null,
   };
@@ -5058,6 +5060,72 @@ test("what an agent on a private task makes stays under its private Manager, and
   expect(await database.run(listMemories(workspaceId, WORKSPACE_MEMORIES))).toEqual([]);
   const recalled = await insider(AGENT_TOOL.SEARCH_MEMORY, { query: "lead" });
   expect(JSON.stringify(recalled)).toContain("The lead is Zed.");
+});
+
+test("a Chief of Staff makes a private Manager for its member and those it names, listed and read as private, while a shared or private Manager makes none", async () => {
+  const { workspaceId, agents, alice, manager, caller } = await openSides();
+  const bob = agents.teammates.userId;
+  const outsider = await database.createUser();
+  const chief = await caller(await managerOn(alice, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF));
+  const shared = await managerOn(alice, workspaceId);
+  const sharedId = await idOfAgent(shared);
+  const asked = { name: "Fundraise", model: OPUS, effort: "low" };
+
+  const make = async (
+    call: typeof chief,
+    input: Readonly<Record<string, WireBoundaryInput>>,
+  ): Promise<WireRecord> => call(AGENT_TOOL.CREATE_MANAGER, { ...asked, ...input }, randomUUID());
+
+  const membersOf = async (input: Readonly<Record<string, WireBoundaryInput>>) => {
+    const made = await make(chief, input);
+    const id = isRecord(made.agent) ? String(made.agent.id) : assert.fail(JSON.stringify(made));
+    const read = await chief(AGENT_TOOL.READ_AGENT, { agentId: id });
+    const members = await database.run(listManagerMembers(id));
+
+    return {
+      isPrivate: isRecord(read.agent) ? read.agent.isPrivate : undefined,
+      members: members.map(({ userId }) => userId).sort(),
+    };
+  };
+
+  const both = { isPrivate: true, members: [alice, bob].sort() };
+  const mention = `[@Bob](https://vespin.dev/acme/person/${bob})`;
+
+  expect(await membersOf({ privateTo: [] })).toEqual({ isPrivate: true, members: [alice] });
+  expect(await membersOf({ privateTo: [mention, alice] })).toEqual(both);
+  expect(await membersOf({ privateTo: [bob, mention] })).toEqual(both);
+  expect(await membersOf({})).toEqual({ isPrivate: false, members: [] });
+
+  const listed = await chief(AGENT_TOOL.LIST_AGENTS, { manager: true });
+  const rows = isWireArray(listed.agents) ? listed.agents.filter(isRecord) : [];
+  const privacy = new Map(rows.map(({ id, isPrivate }) => [id, isPrivate]));
+  expect([privacy.get(manager.id), privacy.get(sharedId)]).toEqual([true, false]);
+
+  const refused = async (call: typeof chief, input: Readonly<Record<string, WireBoundaryInput>>) =>
+    (await make(call, input)).reason;
+
+  expect(await refused(chief, { privateTo: [outsider] })).toBe(
+    CREATE_MANAGER_REFUSAL.NOT_IN_WORKSPACE,
+  );
+
+  const deputy = await caller(shared);
+
+  for (const input of [
+    { privateTo: [] },
+    { privateTo: [bob] },
+    { privateTo: [bob], propose: true },
+  ]) {
+    expect(await refused(deputy, input)).toBe(CREATE_MANAGER_REFUSAL.SHARED_CALLER);
+  }
+
+  const session = sessionId();
+  const own = { userId: alice, conversationId: manager.conversationId };
+  expect(await database.run(claimRuntimeSession(own, session, new Date(NOW)))).toBe(true);
+  const insider = await caller({ ...own, sessionId: session });
+
+  for (const input of [{}, { privateTo: [] }]) {
+    expect((await make(insider, input)).status).toBe(ACTION_RESULT_STATUS.REJECTED);
+  }
 });
 
 test("a Chief of Staff hands work to its member's private and shared Managers alike, and a private agent answers its own member's Chief of Staff but never a teammate's", async () => {
