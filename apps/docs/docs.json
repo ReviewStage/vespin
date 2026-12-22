@@ -67,7 +67,16 @@
       },
       {
         "group": "Core concepts",
-        "pages": ["managers", "tasks", "inbox", "memory", "pull-requests", "permissions"]
+        "pages": [
+          "managers",
+          "tasks",
+          "inbox",
+          "search",
+          "memory",
+          "skills",
+          "pull-requests",
+          "permissions"
+        ]
       },
       {
         "group": "Environments",
