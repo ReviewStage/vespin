@@ -245,6 +245,7 @@ import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
+import { attachMenu } from "../attach-menu.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -345,12 +346,6 @@ const COPY_TRANSCRIPT_WORDS = {
   COPY: "Copy transcript",
   CONCISE: "Concise",
   FULL: "Full",
-} as const;
-
-const ADD_WORDS = {
-  TAKE_PHOTO_OR_VIDEO: "Take Photo or Video",
-  PHOTO_LIBRARY: "Photo Library",
-  CHOOSE_FILES: "Choose Files",
 } as const;
 
 const TITLE_MENU_ID = "agent-title-menu";
@@ -664,7 +659,7 @@ function AgentComposerArea({
         composer={composer}
         approvals={approvals}
         onShowWaiting={onShowWaiting}
-        addMenu={agentAddMenu(composer)}
+        addMenu={attachMenu(composer.attach)}
         note={said}
         call={call}
         otherCall={otherCall}
@@ -682,40 +677,6 @@ function AgentComposerArea({
       <ConfirmAsk destructive {...composer.sendingEdit} />
     </>
   );
-}
-
-function agentAddMenu(composer: AgentComposer): ComposerMenu | undefined {
-  const actions = [
-    ...(composer.attachCamera === undefined
-      ? []
-      : [
-          {
-            label: ADD_WORDS.TAKE_PHOTO_OR_VIDEO,
-            symbol: GLYPH.CAMERA,
-            onPress: composer.attachCamera,
-          },
-        ]),
-    ...(composer.attach === undefined
-      ? []
-      : [
-          {
-            label: ADD_WORDS.PHOTO_LIBRARY,
-            symbol: GLYPH.PHOTO_LIBRARY,
-            onPress: composer.attach,
-          },
-        ]),
-    ...(composer.attachFiles === undefined
-      ? []
-      : [
-          {
-            label: ADD_WORDS.CHOOSE_FILES,
-            symbol: GLYPH.CHOOSE_FILES,
-            onPress: composer.attachFiles,
-          },
-        ]),
-  ];
-
-  return actions.length === 0 ? undefined : { actions };
 }
 
 export function useAgentRouteBarReads(): AgentRouteBarReads {

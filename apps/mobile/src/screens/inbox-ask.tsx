@@ -58,7 +58,6 @@ import {
   chatAskOf,
   chatSetAsideAsk,
 } from "@repo/features/manager-chat-ask";
-import type { PendingPicture } from "@repo/features/picture-chips";
 import { storedTitle } from "@repo/features/plain-words";
 import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -104,6 +103,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
+import { attachActions } from "../attach-menu.js";
 import { composerDraftSync } from "../composer-draft-sync.js";
 import { messageFiles } from "../inbox/message-files.js";
 import { SetupAskCard } from "../inbox/setup-cards.js";
@@ -118,20 +118,14 @@ import { useNewestNote } from "../newest-note.js";
 import { useOpenLink } from "../open-link.js";
 import {
   attachedFiles,
-  dropPictures,
-  PICKER_FAILED,
-  type PickedPictures,
-  pickPictures,
+  MESSAGE_PICTURES,
   takePastedText,
-  takePictures,
-  usePendingPictures,
+  useAttaching,
 } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
 
 const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
-
-const ATTACH_PHOTOS = { label: "Photos", symbol: GLYPH.ATTACH } as const;
 
 function typedValue(
   kind: AnswerFieldKind,
@@ -767,74 +761,25 @@ export function ThreadComposer({
   const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
   const { draft, answerReady, nods } = useThreadDraft(answer);
   const [pictureNote, setPictureNote] = useState<string | undefined>(undefined);
-  const [reads, setReads] = useState(0);
   const box = useAgentBox(item.agentId, useFollowedAgent(item.agentId));
   const onUnarchive = useUnarchive(item.agentId, useShownAgent(item.agentId));
 
-  const reservations = usePendingPictures(answer.itemId);
-  const heldNames = useRef<readonly string[]>([]);
-
+  const heldFiles = useRef(draft.attachments);
   useEffect(() => {
-    heldNames.current = draft.attachments.map((file) => file.name);
+    heldFiles.current = draft.attachments;
   }, [draft.attachments]);
 
-  const reserve = (count: number, addresses?: readonly (string | undefined)[]) =>
-    reservations.reserve(heldNames.current, count, addresses);
-
-  const take = (picked: PickedPictures, reserved: readonly PendingPicture[]) => {
-    const still = new Set(reservations.waiting().map(({ id }) => id));
-
-    const named = reserved.flatMap(({ id, name }, index) =>
-      still.has(id) ? [{ name, picture: picked[index] }] : [],
-    );
-
-    let note: string | undefined;
-
-    if (named.length > 0) {
-      onDraft((now) => {
-        const taken = takePictures(now.attachments, named);
-        note = taken.note;
-
-        return { ...now, attachments: [...now.attachments, ...taken.files] };
-      });
-    }
-
-    reservations.settle(reserved.map(({ id }) => id));
-    setPictureNote(note);
-  };
-
-  const reading = <T,>(read: Promise<T>): Promise<T> => {
-    setReads((count) => count + 1);
-
-    return read.finally(() => setReads((count) => count - 1));
-  };
-
-  const attach = () => {
-    let reserved: readonly PendingPicture[] = [];
-
-    reading(
-      pickPictures(draft.attachments.length + reservations.waiting().length, (uris) => {
-        reserved = reserve(uris.length, uris);
-      }),
-    )
-      .then((picked) => take(picked, reserved))
-      .catch((cause: unknown) => {
-        reservations.settle(reserved.map(({ id }) => id));
-        console.error("The photo picker did not open.", cause);
-        setPictureNote(PICKER_FAILED);
-      });
-  };
-
-  const drop = (uris: readonly string[], unreadable: number) => {
-    const reserved = reserve(uris.length + unreadable, uris);
-
-    reading(dropPictures(uris, unreadable))
-      .then((picked) => take(picked, reserved))
-      .catch((cause: unknown) => {
-        reservations.settle(reserved.map(({ id }) => id));
-        console.error("The dropped pictures were not read.", cause);
-      });
-  };
+  const attaching = useAttaching({
+    held: () => heldFiles.current,
+    hold: (take) =>
+      onDraft((now) => ({
+        ...now,
+        attachments: [...now.attachments, ...take(now.attachments).map(({ file }) => file)],
+      })),
+    onNote: setPictureNote,
+    bounds: MESSAGE_PICTURES,
+    scope: answer.itemId,
+  });
 
   const pasteText = (words: string): boolean => {
     const file = takePastedText(draft.attachments, words);
@@ -847,7 +792,7 @@ export function ThreadComposer({
   };
 
   const detach = (id: string) => {
-    reservations.settle([id]);
+    attaching.letGo(id);
     setPictureNote(undefined);
     onDraft((now) => ({
       ...now,
@@ -870,7 +815,7 @@ export function ThreadComposer({
     {
       words: draft.note,
       onWords: onNote,
-      pictures: { attached: pictures, pending: reservations.pending, detach },
+      pictures: { attached: pictures, pending: attaching.pending, detach },
     },
     { ...place, agentId: item.agentId },
     place.taskId !== undefined
@@ -918,9 +863,9 @@ export function ThreadComposer({
     words: draft.note,
     onWords: onNote,
     pills: composerPills,
-    sendable: !startsNew && (sendable ?? (answerReady || nods)) && reads === 0,
+    sendable: !startsNew && (sendable ?? (answerReady || nods)) && !attaching.reading,
     onSend: (typed: string) =>
-      reads === 0 &&
+      !attaching.reading &&
       (onUnarchive === undefined || nods
         ? sendWith(typed)
         : onUnarchive().then((took) => took && sendWith(typed))),
@@ -930,11 +875,12 @@ export function ThreadComposer({
     above:
       onUnarchive === undefined ? undefined : <DockChips chips={[archivedChip(onUnarchive)]} />,
     dictation: dictated.dictation,
-    onDropPictures: drop,
+    onDropPictures: (uris: readonly string[], unreadable: number) =>
+      void attaching.drop(uris, unreadable),
     onLongPaste: pasteText,
     focusAsk,
     addMenu: {
-      actions: [{ ...ATTACH_PHOTOS, onPress: attach }],
+      actions: attachActions(attaching.attach),
       submenus: place.taskId === undefined ? [] : box.submenus,
       switches: allowNewThread
         ? [

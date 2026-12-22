@@ -76,7 +76,12 @@ import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
-import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
+import {
+  type AttachPresses,
+  type HeldPicture,
+  heldPictureOf,
+  useAttachedPictures,
+} from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
 import { useKnownPictureThumbnails } from "../use-pictures.js";
 import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
@@ -143,9 +148,7 @@ export interface AgentComposer {
   readonly sendHeld: boolean;
   readonly send: ComposerSend;
   readonly sendQueues: boolean;
-  readonly attach: (() => void) | undefined;
-  readonly attachCamera: (() => void) | undefined;
-  readonly attachFiles: (() => void) | undefined;
+  readonly attach: AttachPresses | undefined;
   readonly dropPictures: ((uris: readonly string[], unreadable: number) => void) | undefined;
   readonly pasteText: ((words: string) => boolean) | undefined;
   readonly stop: (() => void) | undefined;
@@ -1079,8 +1082,6 @@ export function useAgentComposer(
       !answerEditSaves(rewriting.line.answer.edit, rewriting.draft, words.trim()),
     send,
     attach: takesFiles ? pictures.attach : undefined,
-    attachCamera: takesFiles ? pictures.attachCamera : undefined,
-    attachFiles: takesFiles ? pictures.attachFiles : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
     pasteText: takesFiles ? pictures.pasteText : undefined,
     stop:

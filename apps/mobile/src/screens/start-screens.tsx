@@ -38,6 +38,7 @@ import {
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { useShownAgent } from "../agents/use-agent.js";
+import { attachActions } from "../attach-menu.js";
 import { useOnTab } from "../tab-route.js";
 import { useHandedTask } from "../tasks/handed-task.js";
 import { useTaskRow } from "../tasks/task-windows.js";
@@ -64,7 +65,6 @@ const WORDS = {
   MODEL: "Model",
   EFFORT: "Effort",
   RUNS_ON: "Machine",
-  PHOTOS: "Photos",
   TRY_AGAIN: TRY_AGAIN_WORDS,
   FORK_OF: (agent: string | undefined, fork: AgentFork) => {
     const named = agent ?? AGENT_WORD;
@@ -519,7 +519,7 @@ export function NewAgentScreen({
         dictation={dictated.dictation}
         add={{
           menu: {
-            actions: [{ label: WORDS.PHOTOS, symbol: GLYPH.ATTACH, onPress: pictures.attach }],
+            actions: attachActions(pictures.attach),
             submenus: machine === undefined ? [] : [machine],
           },
         }}
