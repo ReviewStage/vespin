@@ -306,17 +306,37 @@ export function shownUnderFold(input: {
   return undefined;
 }
 
+export interface RevealsHeld {
+  readonly shown: string | undefined;
+  readonly rows: ReadonlySet<string>;
+}
+
+export function withRevealsHeld(
+  held: RevealsHeld | undefined,
+  shown: string | undefined,
+  managerIds: readonly string[],
+): RevealsHeld {
+  return {
+    shown,
+    rows: new Set([
+      ...(held !== undefined && held.shown === shown ? held.rows : NONE),
+      ...managerIds,
+    ]),
+  };
+}
+
 export function managerDrawnOpen(input: {
+  readonly managerId: string;
   readonly stored: boolean;
   readonly nested: readonly Pick<AgentSummary, "id">[];
   readonly shown: string | undefined;
-  readonly revealHeld: string | undefined;
+  readonly held: RevealsHeld | undefined;
 }): boolean {
-  const { shown } = input;
+  const { shown, held, managerId } = input;
 
   if (input.stored) return true;
 
-  if (shown === undefined || shown === input.revealHeld) return false;
+  if (shown === undefined || (held?.shown === shown && held.rows.has(managerId))) return false;
 
   return input.nested.some((agent) => agent.id === shown);
 }

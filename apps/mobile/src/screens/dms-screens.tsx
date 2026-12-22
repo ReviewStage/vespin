@@ -7,11 +7,13 @@ import { isPendingManager } from "@repo/features/pending-managers-model";
 import {
   managerDrawnOpen,
   OTHER_AGENTS_FOLD,
+  type RevealsHeld,
   SIDEBAR_AGENT_HEAD,
   type SidebarAgentList,
   sidebarAgentListUnread,
   sidebarAgentsDrawn,
   sidebarExpandState,
+  withRevealsHeld,
 } from "@repo/features/sidebar-agents-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
@@ -272,16 +274,17 @@ function sectionMenu(
 }
 
 type RevealHold = {
-  readonly held: string | undefined;
-  readonly onHold: (shown: string | undefined) => void;
+  readonly held: RevealsHeld | undefined;
+  readonly onHold: (managerIds: readonly string[]) => void;
 };
 
 function drawnOpen(managerId: string, list: SidebarAgentList, dms: DmsShown, reveal: RevealHold) {
   return managerDrawnOpen({
+    managerId,
     stored: dms.folds.managerOpen(managerId),
     nested: list.byManager.get(managerId) ?? NO_AGENTS,
     shown: dms.shown,
-    revealHeld: reveal.held,
+    held: reveal.held,
   });
 }
 
@@ -312,7 +315,7 @@ function foldAllActs(
       disabled: noneOpen,
       onPress: () => {
         folds.onOpenManagers(holding, false);
-        reveal.onHold(dms.shown);
+        reveal.onHold(holding);
       },
     },
   ];
@@ -352,7 +355,7 @@ function topOf(
     onOpenChange: (open) => {
       folds.onManagerOpen(agent.id, open);
 
-      if (!open) reveal.onHold(dms.shown);
+      if (!open) reveal.onHold([agent.id]);
     },
   };
 }
@@ -370,15 +373,16 @@ function chiefTop(
     agent: chief,
     nested: nested.map((agent) => topOf(agent, list, dms, reveal)),
     open: managerDrawnOpen({
+      managerId: chief.id,
       stored: !folds.managers,
       nested: nested.flatMap((agent) => [agent, ...(list.byManager.get(agent.id) ?? NO_AGENTS)]),
       shown: dms.shown,
-      revealHeld: reveal.held,
+      held: reveal.held,
     }),
     onOpenChange: (open) => {
       folds.onManagers(!open);
 
-      if (!open) reveal.onHold(dms.shown);
+      if (!open) reveal.onHold([chief.id]);
     },
   };
 }
@@ -503,13 +507,16 @@ export const AgentListSections = memo(function AgentListSections({
   const asking: AgentAsking = useAgentRowAsk();
   const askIcon = useSectionIconAsk();
   const list = unreadOnly ? sidebarAgentListUnread(dms.list, dms.unread) : dms.list;
-  const [held, setHeld] = useState<string | undefined>(undefined);
+  const [held, setHeld] = useState<RevealsHeld | undefined>(undefined);
 
   useEffect(() => {
-    if (held !== undefined && held !== dms.shown) setHeld(undefined);
+    if (held !== undefined && held.shown !== dms.shown) setHeld(undefined);
   }, [held, dms.shown]);
 
-  const reveal: RevealHold = { held: held === dms.shown ? held : undefined, onHold: setHeld };
+  const reveal: RevealHold = {
+    held,
+    onHold: (managerIds) => setHeld((was) => withRevealsHeld(was, dms.shown, managerIds)),
+  };
 
   const chiefWork: LongPressGroup = [
     ...headActs(acts),
