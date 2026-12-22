@@ -17,7 +17,7 @@ const badgeVariants = cva(
         danger: "",
       },
       face: {
-        plain: "bg-chip inset-ring-border-strong",
+        plain: "bg-tone-tint inset-ring-transparent",
         filled: "bg-badge-fill inset-ring-badge-fill-edge text-badge-fill-words whitespace-nowrap",
         lit: "bg-accent-fill/10 inset-ring-accent-fill text-accent-ink",
       },
@@ -27,11 +27,11 @@ const badgeVariants = cva(
       },
     },
     compoundVariants: [
-      { face: "plain", variant: "neutral", className: "text-muted-foreground" },
+      { face: "plain", variant: "neutral", className: "text-foreground" },
       {
         face: "plain",
         variant: ["working", "starting", "attention", "complete", "merged", "danger"],
-        className: "text-foreground",
+        className: "text-tone-ink",
       },
       { dot: true, className: "before:bg-tone-ink" },
     ],

@@ -23,6 +23,18 @@
   --ui-color-fill-selected: var(--geist-gray-alpha-200);
   --ui-color-fill-current: color-mix(in srgb, var(--ui-color-accent-text) 12%, transparent);
   --ui-color-fill-pressed: var(--geist-gray-alpha-300);
+  --ui-color-fill-disabled: var(--geist-gray-100);
+  --ui-color-fill-ink-hover: color-mix(
+    in srgb,
+    var(--geist-gray-1000) 85%,
+    var(--geist-background-100)
+  );
+  --ui-color-fill-ink-pressed: color-mix(
+    in srgb,
+    var(--geist-gray-1000) 75%,
+    var(--geist-background-100)
+  );
+  --ui-color-text-disabled: var(--geist-gray-700);
   --ui-color-border: var(--geist-gray-400);
   --ui-color-border-strong: var(--geist-gray-alpha-400);
   --ui-color-border-selected: var(--geist-gray-alpha-600);
@@ -36,12 +48,14 @@
   --ui-color-on-attention: var(--ui-color-on-accent);
   --ui-color-neutral-tint: var(--geist-gray-alpha-200);
   --ui-color-working-tint: var(--geist-blue-200);
+  --ui-color-working-tint-hover: var(--geist-blue-300);
   --ui-color-starting-tint: var(--geist-amber-200);
   --ui-color-attention-tint: var(--geist-amber-200);
   --ui-color-attention-wash: var(--geist-amber-100);
   --ui-color-complete-tint: var(--geist-green-200);
   --ui-color-merged-tint: var(--geist-purple-200);
   --ui-color-danger-tint: var(--geist-red-200);
+  --ui-color-danger-tint-hover: var(--geist-red-300);
 
   --ui-color-switch-track: var(--geist-gray-400);
   --ui-color-switch-thumb: light-dark(var(--geist-white), var(--geist-gray-1000));
@@ -83,6 +97,18 @@
   --ui-color-fill-selected: var(--geist-gray-alpha-200);
   --ui-color-fill-current: color-mix(in srgb, var(--ui-color-accent-text) 12%, transparent);
   --ui-color-fill-pressed: var(--geist-gray-alpha-300);
+  --ui-color-fill-disabled: var(--geist-gray-100);
+  --ui-color-fill-ink-hover: color-mix(
+    in srgb,
+    var(--geist-gray-1000) 85%,
+    var(--geist-background-100)
+  );
+  --ui-color-fill-ink-pressed: color-mix(
+    in srgb,
+    var(--geist-gray-1000) 75%,
+    var(--geist-background-100)
+  );
+  --ui-color-text-disabled: var(--geist-gray-700);
   --ui-color-border: var(--geist-gray-400);
   --ui-color-border-strong: var(--geist-gray-alpha-400);
   --ui-color-border-selected: var(--geist-gray-alpha-600);
@@ -96,12 +122,14 @@
   --ui-color-on-attention: var(--ui-color-on-accent);
   --ui-color-neutral-tint: var(--geist-gray-alpha-200);
   --ui-color-working-tint: var(--geist-blue-200);
+  --ui-color-working-tint-hover: var(--geist-blue-300);
   --ui-color-starting-tint: var(--geist-amber-200);
   --ui-color-attention-tint: var(--geist-amber-200);
   --ui-color-attention-wash: var(--geist-amber-100);
   --ui-color-complete-tint: var(--geist-green-200);
   --ui-color-merged-tint: var(--geist-purple-200);
   --ui-color-danger-tint: var(--geist-red-200);
+  --ui-color-danger-tint-hover: var(--geist-red-300);
 
   --ui-color-switch-track: var(--geist-gray-400);
   --ui-color-switch-thumb: var(--geist-white);
@@ -142,6 +170,18 @@
   --ui-color-fill-selected: var(--geist-gray-alpha-200);
   --ui-color-fill-current: color-mix(in srgb, var(--ui-color-accent-text) 12%, transparent);
   --ui-color-fill-pressed: var(--geist-gray-alpha-300);
+  --ui-color-fill-disabled: var(--geist-gray-100);
+  --ui-color-fill-ink-hover: color-mix(
+    in srgb,
+    var(--geist-gray-1000) 85%,
+    var(--geist-background-100)
+  );
+  --ui-color-fill-ink-pressed: color-mix(
+    in srgb,
+    var(--geist-gray-1000) 75%,
+    var(--geist-background-100)
+  );
+  --ui-color-text-disabled: var(--geist-gray-700);
   --ui-color-border: var(--geist-gray-400);
   --ui-color-border-strong: var(--geist-gray-alpha-400);
   --ui-color-border-selected: var(--geist-gray-alpha-600);
@@ -155,12 +195,14 @@
   --ui-color-on-attention: var(--ui-color-on-accent);
   --ui-color-neutral-tint: var(--geist-gray-alpha-200);
   --ui-color-working-tint: var(--geist-blue-200);
+  --ui-color-working-tint-hover: var(--geist-blue-300);
   --ui-color-starting-tint: var(--geist-amber-200);
   --ui-color-attention-tint: var(--geist-amber-200);
   --ui-color-attention-wash: var(--geist-amber-100);
   --ui-color-complete-tint: var(--geist-green-200);
   --ui-color-merged-tint: var(--geist-purple-200);
   --ui-color-danger-tint: var(--geist-red-200);
+  --ui-color-danger-tint-hover: var(--geist-red-300);
 
   --ui-color-switch-track: var(--geist-gray-400);
   --ui-color-switch-thumb: var(--geist-gray-1000);
@@ -208,6 +250,6 @@
 }
 
 [data-ui-profile] {
-  --ui-row-current-fill: var(--ui-color-surface);
-  --ui-row-current-edge: 0 0 0 1px var(--ui-color-border), var(--ui-shadow-card);
+  --ui-row-current-fill: var(--ui-color-fill-selected);
+  --ui-row-current-edge: 0 0 0 0 transparent;
 }

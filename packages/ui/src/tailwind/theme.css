@@ -13,6 +13,13 @@
   --color-switch-on: var(--ui-color-switch-on);
   --color-switch-thumb: var(--ui-color-switch-thumb);
   --shadow-switch-thumb: var(--ui-shadow-switch-thumb);
+  --spacing-switch: var(--ui-switch-height);
+  --spacing-switch-width: var(--ui-switch-width);
+  --spacing-switch-thumb: calc(var(--ui-switch-height) - 2px);
+  --spacing-switch-travel: calc(var(--ui-switch-width) - var(--ui-switch-height));
+  --color-fill-disabled: var(--ui-color-fill-disabled);
+  --color-disabled-foreground: var(--ui-color-text-disabled);
+  --color-danger-tint: var(--ui-color-danger-tint);
   --ease-spring-fast: var(--ui-spring-fast);
   --cursor-press: var(--ui-cursor-press);
   --cursor-link: var(--ui-cursor-link);
@@ -245,7 +252,7 @@
   --spacing-tasks-list-row: calc(var(--ui-control-height) + var(--ui-task-row-block));
   --spacing-task-row-draft: calc(var(--ui-row-inset) - 1px);
   --spacing-tasks-list-maker: 16ch;
-  --spacing-select-box: 14px;
+  --spacing-select-box: var(--ui-space-16);
   --spacing-select-gutter: calc(
     var(--ui-row-inset) +
     var(--spacing-select-box) +
@@ -428,6 +435,7 @@
   --spacing-ui-4: var(--ui-space-4);
   --spacing-ui-6: var(--ui-space-6);
   --spacing-ui-8: var(--ui-space-8);
+  --spacing-ui-10: var(--ui-space-10);
   --spacing-ui-12: var(--ui-space-12);
   --spacing-ui-16: var(--ui-space-16);
   --spacing-ui-40: var(--ui-space-40);
@@ -513,7 +521,7 @@
   --spacing-toast-inset: var(--ui-space-12);
   --spacing-toast-line-gap: var(--ui-space-2);
   --spacing-toast-glyph-inset: calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
-  --spacing-toast-text-inset: calc((var(--ui-control-height) - var(--ui-type-section-leading)) / 2);
+  --spacing-toast-text-inset: calc((var(--ui-control-height) - var(--ui-type-body-leading)) / 2);
   --radius-toast: var(--ui-radius-12);
   --shadow-toast: var(--geist-shadow-menu);
   --shadow-toast-dismiss: var(--geist-shadow-small);
@@ -553,7 +561,7 @@
   --spacing-badge-glyph: var(--ui-space-12);
   --spacing-badge-swatch: var(--ui-space-8);
   --spacing-status-dot: 7px;
-  --radius-badge: calc(var(--ui-type-caption-leading) / 2 + var(--ui-space-2));
+  --radius-badge: calc(var(--ui-type-tag-leading) / 2 + var(--ui-space-2));
 
   --spacing-avatar-mark: 14px;
   --spacing-avatar-inline: var(--ui-space-16);

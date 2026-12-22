@@ -9,7 +9,7 @@ export const DROPDOWN_MENU_TEXT =
 export const DROPDOWN_MENU_ITEM = `${DROPDOWN_MENU_TEXT} group/menu-item relative flex h-menu-row w-full flex-none cursor-default items-center gap-icon-gap rounded-menu-row border-0 bg-transparent px-row-inset py-0 text-left select-none data-[variant=destructive]:text-danger data-[detail=true]:h-auto data-[detail=true]:min-h-menu-row data-[detail=true]:py-ui-4 data-[current=true]:bg-secondary data-[current=true]:font-label`;
 
 export const DROPDOWN_MENU_ITEM_LIT =
-  "hover:not-disabled:not-aria-disabled:bg-secondary focus-visible:not-disabled:not-aria-disabled:bg-secondary data-popup-open:not-disabled:not-aria-disabled:bg-secondary data-[variant=destructive]:hover:not-disabled:bg-destructive/16 data-[variant=destructive]:focus-visible:not-disabled:bg-destructive/16";
+  "hover:not-disabled:not-aria-disabled:bg-secondary focus-visible:not-disabled:not-aria-disabled:bg-secondary data-popup-open:not-disabled:not-aria-disabled:bg-secondary data-[variant=destructive]:hover:not-disabled:bg-danger-tint data-[variant=destructive]:focus-visible:not-disabled:bg-danger-tint";
 
 export const DROPDOWN_MENU_SURFACE =
   "flex flex-col p-menu-inset text-foreground animate-menu-in data-[leaving=true]:pointer-events-none data-[leaving=true]:animate-menu-leave data-[leaving=true]:transition-none data-ending-style:pointer-events-none data-ending-style:animate-menu-leave data-ending-style:transition-none data-[placed=false]:invisible";

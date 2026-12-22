@@ -5,7 +5,7 @@ import { REPLAY_PRIVATE } from "../session-replay-marks.js";
 export const TOOLTIP_GAP = 6;
 export const TOOLTIP_MARGIN = 6;
 
-const TOOLTIP_LOOK = `ui-tooltip font-sans text-tag font-tag origin-(--transform-origin) animate-tooltip-in data-leaving:pointer-events-none data-leaving:animate-tooltip-leave in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag]`;
+const TOOLTIP_LOOK = `ui-tooltip font-sans text-group font-text origin-(--transform-origin) animate-tooltip-in data-leaving:pointer-events-none data-leaving:animate-tooltip-leave in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag]`;
 
 export const TOOLTIP_SURFACE = `${REPLAY_PRIVATE} ${TOOLTIP_LOOK}`;
 
@@ -47,7 +47,7 @@ function TooltipContent({
           data-slot="tooltip-content"
           className={cn(
             shownInReplay ? TOOLTIP_LOOK : TOOLTIP_SURFACE,
-            "pointer-events-none flex w-fit max-w-tooltip items-center gap-icon-gap rounded-tooltip border border-tooltip-edge bg-tooltip px-2 py-1 text-tooltip-foreground shadow-tooltip wrap-anywhere",
+            "pointer-events-none flex w-fit max-w-tooltip items-center gap-icon-gap rounded-tooltip border border-tooltip-edge bg-tooltip px-ui-8 py-ui-6 text-tooltip-foreground shadow-tooltip wrap-anywhere",
             className,
           )}
           {...props}

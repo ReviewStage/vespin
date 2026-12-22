@@ -84,7 +84,7 @@ Every token is a `--ui-*` custom property under `src/tokens/`.
   heading are semibold; a label (a row's name, a button's words) is medium;
   body and caption are regular. `group` is the small heading over a group of
   rows (caption size, medium, muted by default); `tag` is a badge's, a chip's,
-  a tooltip's, and a compact button's words (caption size, medium);
+  and a compact button's words (caption size, medium);
   `emphasis` is the weight a word takes to stand out of its role's own (an
   unread row, the current page). Only a heading carries tracking,
   Geist's for its size (`--ui-type-<role>-tracking`, which `text-<role>` sets). A component's sheet names no weight, no

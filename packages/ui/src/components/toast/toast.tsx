@@ -47,7 +47,7 @@ function leadInk(tone: ToastTone, own: boolean, mark: boolean): string {
 }
 
 const TOAST_ROW =
-  "ui-toast-row flex items-start gap-icon-gap px-list-inset py-row-inset has-[.ui-button:not(.ui-toast-dismiss_.ui-button)]:pr-toast-gap";
+  "ui-toast-row flex items-start gap-icon-gap px-ui-16 py-ui-10 has-[.ui-button:not(.ui-toast-dismiss_.ui-button)]:pr-toast-gap";
 
 function ToastFrame({ children }: { children: ReactNode }): React.JSX.Element {
   return (
@@ -89,7 +89,7 @@ export interface ToastChip {
 }
 
 function wordsClass(named: boolean): string {
-  return `ui-toast-words text-section wrap-anywhere ${named ? "line-clamp-3" : "line-clamp-2"}`;
+  return `ui-toast-words text-body wrap-anywhere ${named ? "line-clamp-3" : "line-clamp-2"}`;
 }
 
 const SWIPE_AWAY: ("left" | "right")[] = ["right", "left"];
@@ -136,7 +136,7 @@ const ToastBody = memo(function ToastBody({
         </span>
         <span className={TOAST_TEXT}>
           <BaseToast.Title render={<span className={wordsClass(chip !== undefined)} />}>
-            <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
+            <Text variant={TEXT_VARIANT.BODY} as={TEXT_ELEMENT.SPAN}>
               <ReplayWords unmasked={replayUnmasked}>{words}</ReplayWords>
               {chip === undefined ? null : (
                 <>
