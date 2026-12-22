@@ -52,6 +52,7 @@ const AWAY = Duration.millis(MAC_PRESENCE.FRESH_MS + 1);
 
 const localAgent = Effect.gen(function* () {
   const { userId, deviceId, agent } = yield* openLocalAgent();
+  const beforeSend: Effect.Effect<void>[] = [];
   yield* (yield* Database)
     .update(conversations)
     .set({ runtimeSessionId: `${NATIVE_SESSION_PREFIX.claude_code}${randomUUID()}` })
@@ -87,9 +88,18 @@ const localAgent = Effect.gen(function* () {
     ),
   );
 
+  const interposed: typeof sessions = {
+    ...sessions,
+    send: (sessionId, message) =>
+      Effect.andThen(
+        Effect.suspend(() => beforeSend.shift() ?? Effect.void),
+        sessions.send(sessionId, message),
+      ),
+  };
+
   const reached = Layer.succeed(NativeAgentSessions, {
     sessions: (_runtime, account) =>
-      account === userId ? Option.some(Effect.succeed(sessions)) : Option.none(),
+      account === userId ? Option.some(Effect.succeed(interposed)) : Option.none(),
   });
 
   const sent = (text: string) =>
@@ -108,7 +118,7 @@ const localAgent = Effect.gen(function* () {
       Effect.provide(reached),
     );
 
-  return { userId, deviceId, agent, reached, sent, beats };
+  return { userId, deviceId, agent, reached, sent, beats, beforeSend };
 });
 
 const turnOf = (agent: Agent) =>
@@ -193,6 +203,20 @@ it.layer(SUITE)("a turn sent to an agent whose Mac is away", (it) => {
     }),
   );
 
+  it.effect("is handed over once with a message queued for that Mac just before it went away", () =>
+    Effect.gen(function* () {
+      const { userId, deviceId, sent, beats } = yield* localAgent;
+      yield* sent("Fix the invitations.");
+      yield* TestClock.adjust(AWAY);
+      yield* sent("Then tidy up.");
+      yield* beats();
+      expect(yield* wordsHanded(userId, deviceId)).toEqual([
+        "Fix the invitations.",
+        "Then tidy up.",
+      ]);
+    }),
+  );
+
   it.effect("is canceled by a Stop, and never handed over after it", () =>
     Effect.gen(function* () {
       const { userId, deviceId, agent, reached, sent, beats } = yield* localAgent;
@@ -241,6 +265,85 @@ it.layer(SUITE)("a turn sent to an agent whose Mac is away", (it) => {
         yield* turnDeadlineChecks.handle(held?.id ?? "", yield* Clock.currentTimeMillis),
       ).toEqual(DUE_CHECK_ACTED);
       expect(yield* turnOf(agent)).toMatchObject({ status: TURN_STATUS.FAILED });
+    }),
+  );
+
+  it.effect("waits when the agent has no session yet, its messages opening one on return", () =>
+    Effect.gen(function* () {
+      const { userId, deviceId, agent, sent, beats } = yield* localAgent;
+      yield* (yield* Database)
+        .update(conversations)
+        .set({ runtimeSessionId: null })
+        .where(eq(conversations.id, agent.conversationId));
+      yield* TestClock.adjust(Duration.hours(1));
+
+      expect(yield* sent("Fix the invitations.")).toBe(STEER_OUTCOME.SENT);
+      expect(yield* sent("Then tidy up.")).toBe(STEER_OUTCOME.SENT);
+      yield* beats();
+
+      const launches = (yield* deviceAgentLinesWaiting(userId, deviceId)).filter(
+        (line) => line.kind === DEVICE_AGENT_LINE_KIND.LAUNCH,
+      );
+
+      expect(launches).toHaveLength(1);
+      expect(yield* wordsHanded(userId, deviceId)).toEqual([
+        "Fix the invitations.",
+        "Then tidy up.",
+      ]);
+    }),
+  );
+
+  it.effect("keeps its messages in order when that Mac goes away again between them", () =>
+    Effect.gen(function* () {
+      const { userId, deviceId, sent, beats, beforeSend } = yield* localAgent;
+      yield* TestClock.adjust(AWAY);
+      yield* sent("Fix the invitations.");
+      yield* sent("Then tidy up.");
+
+      beforeSend.push(Effect.void, TestClock.adjust(AWAY));
+      yield* beats();
+      yield* beats();
+      expect(yield* wordsHanded(userId, deviceId)).toEqual([
+        "Fix the invitations.",
+        "Then tidy up.",
+      ]);
+    }),
+  );
+
+  it.effect("is not overtaken by a message sent while it is handed over", () =>
+    Effect.gen(function* () {
+      const { userId, deviceId, sent, beats, beforeSend } = yield* localAgent;
+      const services = yield* Effect.context<Effect.Services<ReturnType<typeof sent>>>();
+      yield* TestClock.adjust(AWAY);
+      yield* sent("Fix the invitations.");
+      yield* sent("Then tidy up.");
+
+      const sentMeanwhile = Effect.gen(function* () {
+        const sending = yield* Effect.forkChild(Effect.exit(sent("And ship it.")));
+
+        while (sending.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.millis(100));
+          yield* deviceAgentLinesWaiting(userId, deviceId);
+        }
+      }).pipe(Effect.provide(services), Effect.orDie);
+
+      beforeSend.push(Effect.void, sentMeanwhile);
+      yield* beats();
+      expect((yield* wordsHanded(userId, deviceId)).slice(0, 2)).toEqual([
+        "Fix the invitations.",
+        "Then tidy up.",
+      ]);
+    }),
+  );
+
+  it.effect("is not handed over once it has waited the longest a turn waits for a Mac", () =>
+    Effect.gen(function* () {
+      const { userId, deviceId, sent, beats } = yield* localAgent;
+      yield* TestClock.adjust(AWAY);
+      yield* sent("Fix the invitations.");
+      yield* TestClock.adjust(Duration.millis(TURN_DEADLINE.DEVICE_WAIT_MS + 2));
+      yield* beats();
+      expect(yield* wordsHanded(userId, deviceId)).toEqual([]);
     }),
   );
 });

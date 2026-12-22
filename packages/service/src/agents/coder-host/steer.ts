@@ -27,6 +27,8 @@ import {
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { type LineFileRead, lineRead } from "@repo/database/models/attached-file-parts";
 import { readConversationStoredFile } from "@repo/database/models/conversation-pictures";
+import { withdrawUnclaimedDeviceAgentInput } from "@repo/database/models/device-agent-store";
+import { underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import {
   MANAGER_CHAT_OUTCOME,
   readManagerChatMessageOfLine,
@@ -351,6 +353,17 @@ function nothingHandedOver(): HandOverOutcome {
   return { refused: undefined, kept: undefined, waitsOnDevice: false, ended: false };
 }
 
+function handOverFailed(
+  outcome: HandOverOutcome,
+  failed: Parameters<typeof failedCallRefusal>[0] & Parameters<typeof refusedLineEnd>[0],
+): false {
+  outcome.refused = failedCallRefusal(failed);
+  outcome.kept = refusedLineEnd(failed);
+  outcome.waitsOnDevice = failed.runtimeRefusal === RUNTIME_REFUSAL.DEVICE_AWAY;
+
+  return false;
+}
+
 const handedToHarness = (
   agentSessions: AgentSessions<TypedTurn>,
   sessionId: string | undefined,
@@ -365,36 +378,25 @@ const handedToHarness = (
 
       if (sent.outcome === SESSION_SEND_OUTCOME.ACCEPTED) return true;
 
-      if (sent.outcome === SESSION_SEND_OUTCOME.FAILED) {
-        outcome.refused = failedCallRefusal(sent);
-        outcome.kept = refusedLineEnd(sent);
-        outcome.waitsOnDevice =
-          "runtimeRefusal" in sent && sent.runtimeRefusal === RUNTIME_REFUSAL.DEVICE_AWAY;
-
-        return false;
-      }
+      if (sent.outcome === SESSION_SEND_OUTCOME.FAILED) return handOverFailed(outcome, sent);
 
       if (sent.outcome !== SESSION_SEND_OUTCOME.RETIRED) {
         outcome.refused = REFUSAL_OF_SEND_OUTCOME[sent.outcome];
 
         return false;
       }
-
-      outcome.ended = true;
     }
 
     const opened = yield* agentSessions
       .open(message)
       .pipe(Effect.catchTag("SessionUnreachable", unreached));
 
-    if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
-      outcome.refused = failedCallRefusal(opened);
-      outcome.kept = refusedLineEnd(opened);
+    const taken =
+      opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED || handOverFailed(outcome, opened);
 
-      return false;
-    }
+    outcome.ended = sessionId !== undefined && !outcome.waitsOnDevice;
 
-    return true;
+    return taken;
   });
 
 const heldTaskOf = (userId: string, agent: Agent) =>
@@ -894,7 +896,7 @@ const refusedOnReturn = (
     );
   });
 
-const deliveredToDevice = /* @__PURE__ */ Effect.fnUntraced(function* (
+const waitingLinesHanded = /* @__PURE__ */ Effect.fnUntraced(function* (
   sessionsFor: QueueSessions,
   turn: AwaitingRunner,
 ) {
@@ -902,33 +904,48 @@ const deliveredToDevice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
   const released = yield* writer.releaseTurnFromDevice(target, turn.turnId);
 
-  if (!Result.isSuccess(released) || !released.success) return;
+  if (!Result.isSuccess(released) || !released.success) return false;
   const found = yield* readAgentOfConversation(turn.userId, turn.conversationId);
 
-  if (Option.isNone(found)) return;
+  if (Option.isNone(found)) return false;
   const agent = found.value;
   const agentSessions = yield* sessionsFor(turn.userId);
-  const sessionId = yield* recordedRuntimeSession(target);
-  const outcome = nothingHandedOver();
-  let handed = false;
+  const lines = yield* turnWaitingLines(target, turn.turnId);
+  yield* withdrawUnclaimedDeviceAgentInput(turn.userId, agent.id);
 
-  for (const line of yield* turnWaitingLines(target, turn.turnId)) {
+  for (const [index, line] of lines.entries()) {
     yield* withdrawRunnerLine(turn.userId, agent.id, line.clientId);
     const message = yield* lostLineMessage(target, agent, line);
-    const taken = yield* handedToHarness(agentSessions, sessionId, message, outcome);
+    const sessionId = yield* recordedRuntimeSession(target);
+    const outcome = nothingHandedOver();
 
-    if (!taken && !handed) {
-      if (outcome.waitsOnDevice) yield* writer.holdQueuedTurnsForDevice(target);
-      else yield* refusedOnReturn(writer, turn, outcome.kept?.refused);
+    if (yield* handedToHarness(agentSessions, sessionId, message, outcome)) continue;
 
-      return;
+    if (outcome.waitsOnDevice) {
+      yield* writer.holdQueuedTurnsForDevice(target);
+
+      return false;
     }
 
-    handed = true;
+    if (index === 0) {
+      yield* refusedOnReturn(writer, turn, outcome.kept?.refused);
+
+      return false;
+    }
+
+    yield* Effect.logWarning("a returned device's later message was refused and waits its turn");
+
+    return true;
   }
 
-  yield* turnPublished(turn, TURN_PUBLISH.UNKEYED);
+  return true;
 });
+
+const deliveredToDevice = (sessionsFor: QueueSessions, turn: AwaitingRunner) =>
+  Effect.flatMap(
+    underDispatchClaim(turn.conversationId, waitingLinesHanded(sessionsFor, turn)),
+    (handed) => (handed ? turnPublished(turn, TURN_PUBLISH.UNKEYED) : Effect.void),
+  );
 
 export const handDeviceTurnsOn = (sessionsFor: QueueSessions, turns: readonly AwaitingRunner[]) =>
   Effect.forEach(

@@ -692,10 +692,11 @@ const releaseFromDevice = SqlSchema.findAll({
   Request: Schema.Struct({
     turnId: Schema.String,
     conversationId: Schema.String,
+    now: Schema.Date,
     until: Schema.Date,
   }),
   Result: IdSchema,
-  execute: ({ turnId, conversationId, until }) =>
+  execute: ({ turnId, conversationId, now, until }) =>
     Database.use((db) =>
       db
         .update(turns)
@@ -706,6 +707,7 @@ const releaseFromDevice = SqlSchema.findAll({
             eq(turns.conversationId, conversationId),
             eq(turns.status, TURN_STATUS.QUEUED),
             eq(turns.waitsOnDevice, true),
+            gt(turns.leaseUntil, now),
             isNull(turns.cancelRequestedAt),
           ),
         )
@@ -1498,7 +1500,7 @@ export function releaseTurnFromDevice(
 ): TurnStateEffect<boolean> {
   const until = pickupBy(now);
 
-  return releaseFromDevice({ turnId, conversationId: target.conversationId, until }).pipe(
+  return releaseFromDevice({ turnId, conversationId: target.conversationId, now, until }).pipe(
     Effect.tap((released) =>
       released.length === 0 ? Effect.void : armedTurnDeadline(turnId, until),
     ),
