@@ -1,9 +1,4 @@
-import {
-  AGENT_FAILURE,
-  type AgentFailure,
-  type AgentPullRequest,
-  type AgentStatus,
-} from "@repo/features/agent-wire";
+import type { AgentPullRequest, AgentStatus } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import {
   agentGlyphState,
@@ -13,6 +8,7 @@ import {
 } from "@repo/features/glyph-state";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { agentFailedByFault } from "@repo/features/task-agents-model";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
 import {
@@ -215,12 +211,10 @@ function SubagentGlyph({ model, state }: { model: string | undefined; state: Gly
 }
 
 export function agentEndMark(
-  agent: { readonly status: AgentStatus; readonly turn?: { readonly failure?: AgentFailure } },
+  agent: Parameters<typeof agentFailedByFault>[0],
   hinted: boolean,
 ): React.JSX.Element | undefined {
-  if (agent.turn?.failure === AGENT_FAILURE.PLAN_LIMIT) return undefined;
-
-  return stateEndMark(agentGlyphState(agent.status), hinted);
+  return agentFailedByFault(agent) ? stateEndMark(GLYPH_STATE.FAILED, hinted) : undefined;
 }
 
 function terminalGlyph(run: RunTabLook | undefined): React.JSX.Element {

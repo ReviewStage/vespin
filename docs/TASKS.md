@@ -726,7 +726,7 @@ a device that takes no agent now dimmed and saying why. It stands only
 where Continue in new agent could run: on an agent at rest, not archived,
 that the open task's tab or the agent's own page lists, on a task whose mode
 offers it a continue. A pick is that continue at the place picked: the
-source stops, a new agent starts there on its transcript, named
+source stops and is archived, unless it ran in a device's folder, a new agent starts there on its transcript, named
 `<title> (continued)` where the source has a title, and its tab opens. A
 cloud agent's work comes along on a branch of its own, what it had not
 committed included but files named the way credentials are kept; from a

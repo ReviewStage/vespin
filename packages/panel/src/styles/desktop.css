@@ -667,7 +667,6 @@ body,
     .agent-published-dock,
     .agent-threads-dock,
     .agent-follow-offer-dock,
-    .agent-archived-dock,
     .agent-computer-dock,
     .agent-queue-dock,
     .agent-goal-dock,
@@ -1699,7 +1698,6 @@ body,
     .agent-published-dock,
     .agent-threads-dock,
     .agent-follow-offer-dock,
-    .agent-archived-dock,
     .agent-computer-dock,
     .agent-queue-dock,
     .agent-goal-dock,
@@ -1715,13 +1713,7 @@ body,
   > .desktop-main
   :is(.desktop-agent, .manager-thread-pane)
   .agent-tab-foot
-  > *,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  :is(.desktop-agent, .manager-thread-pane)
-  .agent-tab-foot
-  .agent-archived-dock {
+  > * {
   padding-bottom: var(--ui-block-gap);
 }
 

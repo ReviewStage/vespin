@@ -25,7 +25,7 @@ import { useToast } from "../toast.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { AgentComposer } from "./agent-composer.js";
 import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
-import { ARCHIVED_DOCK_PLACE, ArchivedDock, useSharedUnarchive } from "./archived-dock.js";
+import { ArchivedDock, useSharedUnarchive } from "./archived-dock.js";
 import { useWordsOf } from "./box-words.js";
 import { useDeckSent } from "./deck-sent.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
@@ -283,9 +283,7 @@ function AnswerCard({
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
         takesFocus={takesFocus}
-        over={
-          archived ? <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} /> : undefined
-        }
+        over={archived ? <ArchivedDock shared={shared} /> : undefined}
         answer={{
           question: asks ? controls : undefined,
           sendable,

@@ -15,6 +15,7 @@ import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { readTaskHeader, readTaskWorkspace } from "@repo/database/models/task-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
+import type { StoredArchive } from "@repo/database/schemas/agent";
 import {
   type NoteFiles,
   type Replay,
@@ -48,10 +49,12 @@ import {
 } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { ModelCatalog } from "../../providers/model-catalog.js";
+import { archivedAgent } from "../agent-change.js";
 import { putAwaySnapshotOf } from "../agent-sandbox-open.js";
 import { macCheckoutsOf } from "../machine/device-machine.js";
-import { sandboxLacks } from "../machine/in-sandbox.js";
+import { runsInSandbox, sandboxLacks } from "../machine/in-sandbox.js";
 import { MENTIONED_BOUNDS } from "../mentioned-context.js";
+import { deploymentSandboxDeletes } from "../session-sandboxes.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
 import type { AccountKeyRows } from "./agent-runtime-choice.js";
 import { CODER } from "./bounds.js";
@@ -100,6 +103,7 @@ export type TakeoverAsk = StartWhere & {
   readonly serverWords?: string | undefined;
   readonly title?: string | undefined;
   readonly startedBy?: Agent | undefined;
+  readonly archivesSource?: StoredArchive | undefined;
   readonly summaryModel?: SummaryModelOf | undefined;
   readonly runsOn?: AgentRunsOnRequest | undefined;
 };
@@ -774,13 +778,28 @@ const stoppedSource = (
     ),
   );
 
+const archivedSource = (userId: string, source: Agent, archivedBy: StoredArchive) =>
+  archivedAgent(
+    deploymentSandboxDeletes,
+    storeWriter({ tools: CODER_TOOL_SET }),
+    userId,
+    source,
+    true,
+    archivedBy,
+  ).pipe(
+    Effect.asVoid,
+    Effect.catch((refusal) =>
+      Effect.logWarning(`the agent a continue took over from was not archived: ${refusal.error}`),
+    ),
+  );
+
 export const openedTakingOver = <E, R>(
   agentSessions: Effect.Effect<
     AgentSessions<TypedTurn>,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,
-  startedBy: Agent | undefined,
+  { startedBy, archivesSource }: Pick<TakeoverAsk, "startedBy" | "archivesSource">,
   inherited: Inherited,
   agent: Agent,
   opening: Effect.Effect<void, E, R>,
@@ -816,5 +835,9 @@ export const openedTakingOver = <E, R>(
     yield* opening;
 
     if (from === undefined || !rules.stopsSource) return;
-    yield* stoppedSource(agentSessions, from.source, startedBy?.id);
+    const { source } = from;
+    const stopped = yield* stoppedSource(agentSessions, source, startedBy?.id);
+
+    if (!stopped || archivesSource === undefined || !runsInSandbox(source)) return;
+    yield* archivedSource(agent.userId, source, archivesSource);
   });

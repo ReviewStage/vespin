@@ -72,7 +72,7 @@ export function AgentEndRow({
   centered?: boolean;
 }): React.JSX.Element {
   const remedy =
-    endReason === FAILURE_REASON.API_KEY
+    ended.failed && endReason === FAILURE_REASON.API_KEY
       ? remedyLabel({ reason: FAILURE_REASON.API_KEY, text: ended.words, provider: keyProvider })
       : undefined;
 

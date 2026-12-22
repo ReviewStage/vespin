@@ -42,6 +42,7 @@ import {
   type AgentPermissionMode,
   agentPermissionModeSchema,
 } from "@repo/features/agent-approval-wire";
+import { CONTINUED_ARCHIVE_REASON } from "@repo/features/agent-continue-model";
 import { folderFallbackWords } from "@repo/features/agent-notice-words";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
 import { START_NOTE_HEADING } from "@repo/features/agent-replay";
@@ -736,7 +737,8 @@ const START_FROM = Schema.Union([
     agentId: START_FROM_AGENT_ID,
     mode: describeWire(
       Schema.Literal(START_FROM_MODE.CONTINUE),
-      "Continue the agent from where it stands: it must have ended, and it is stopped.",
+      "Continue the agent from where it stands: it must have ended, and it is archived, unless it " +
+        "ran in a device's folder.",
     ),
   }),
   Schema.Struct({
@@ -892,7 +894,7 @@ const START_AGENT_INPUT = Schema.Struct({
         `handed its brief, its transcript (with ${PRODUCT_NAME}'s summary of the steps that do not fit), ` +
         "and a copy of its work, runs on its model unless you name one, and hears the note after them; " +
         `it takes no prompt and no branch. mode ${START_FROM_MODE.CONTINUE} continues the agent, ` +
-        `which is stopped; mode ${START_FROM_MODE.FORK} forks it at messageId, and it goes on.`,
+        `which is archived unless it ran in a device's folder; mode ${START_FROM_MODE.FORK} forks it at messageId, and it goes on.`,
     ),
   ),
   fromMessage: FROM_MESSAGE_INPUT,
@@ -2728,6 +2730,7 @@ export function runStartAgent(
         title: asked.success.title,
         branch: asked.success.branch,
         from,
+        archivesSource: archiverOf(caller, CONTINUED_ARCHIVE_REASON),
         runsOn: runsOn.success,
         permissionMode,
         summaryModel: call.summaryModel,

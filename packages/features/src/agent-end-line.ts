@@ -83,6 +83,13 @@ export function endLineParts(
   }
 }
 
+export function continuedEndLine(
+  ended: EndLineParts | undefined,
+  continued: boolean,
+): EndLineParts | undefined {
+  return continued && ended !== undefined ? { words: ended.words, failed: false } : ended;
+}
+
 export const TRY_AGAIN_LABEL = "Try again";
 
 export const TRYING_AGAIN_LABEL = "Sending again";
@@ -98,12 +105,11 @@ function endLineOffersTryAgain(input: {
   readonly status: AgentStatus;
   readonly endReason: FailureReason;
   readonly failure: AgentFailure | undefined;
-  readonly continued: boolean;
   readonly boxClosed: boolean;
 }): boolean {
   if (!endLineContinues(input.status, input.endReason)) return false;
 
-  if (input.continued || input.boxClosed) return false;
+  if (input.boxClosed) return false;
 
   if (input.failure === undefined) return true;
 
@@ -114,12 +120,11 @@ function endLineOffersOtherModel(input: {
   readonly status: AgentStatus;
   readonly endReason: FailureReason;
   readonly failure: AgentFailure | undefined;
-  readonly continued: boolean;
   readonly boxClosed: boolean;
 }): boolean {
   if (!endLineContinues(input.status, input.endReason)) return false;
 
-  return !input.continued && !input.boxClosed && input.failure === AGENT_FAILURE.REFUSAL;
+  return !input.boxClosed && input.failure === AGENT_FAILURE.REFUSAL;
 }
 
 export const END_LINE_PRESS = {
@@ -138,6 +143,8 @@ export function endLinePress(ending: {
   readonly continued: boolean;
   readonly boxClosed: boolean;
 }): EndLinePress | undefined {
+  if (ending.continued) return undefined;
+
   if (endLineOffersContinue(ending)) return END_LINE_PRESS.CONTINUE;
 
   if (endLineOffersOtherModel(ending)) return END_LINE_PRESS.OTHER_MODEL;

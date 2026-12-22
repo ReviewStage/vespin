@@ -298,3 +298,47 @@ test("a sidebar agent row in a masked run shows its waiting count and time in a 
   expect(showsInReplay(named)).toBe(false);
   expect(showsInReplay(container.querySelector('[aria-label="Failed"]'))).toBe(false);
 });
+
+function markedFailed(agent: AgentSummary): boolean {
+  writeAppState(stateWith({}, {}));
+  const agents = agentsControl();
+  const container = document.body.appendChild(document.createElement("ul"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(AgentListRow, {
+          agent,
+          agents,
+          shown: true,
+          subject: listedRowSubject(agent, AT, agents),
+          at: AT,
+          card: undefined,
+          pullRequest: undefined,
+          chosen: undefined,
+          current: false,
+          look: AGENT_ROW_LOOK.SIDEBAR,
+          onPress: () => undefined,
+          onOpenPullRequest: () => undefined,
+        }),
+      ),
+    ),
+  );
+
+  return container.querySelector('[aria-label="Failed"]') !== null;
+}
+
+test("a failed agent's sidebar row is marked failed until another agent continues it, and a fork leaves the mark", () => {
+  const failed: AgentSummary = {
+    ...coder("1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", "Fix the scroll jump"),
+    status: AGENT_STATUS.FAILED,
+  };
+
+  const by = { agentId: "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a", title: null };
+
+  expect(markedFailed(failed)).toBe(true);
+  expect(markedFailed({ ...failed, continuedBy: [{ ...by, forked: true }] })).toBe(true);
+  expect(markedFailed({ ...failed, continuedBy: [{ ...by, forked: false }] })).toBe(false);
+});
