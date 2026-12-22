@@ -933,6 +933,9 @@ function GroupHeader({
     SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
     accessibilityElement("combine"),
     accessibilityAddTraits(["isHeader"]),
+    ...(home && folded === undefined && count !== undefined
+      ? [accessibilityValue(String(count))]
+      : []),
   ];
 
   const gaps = HEADER_GAP[systemHead ? SECTION_LOOK.GROUP : look];
