@@ -54,7 +54,7 @@ export const TIP_WORDS: Readonly<Record<Tip, TipWords>> = {
     line: () => `Press ${chordWords(APP_COMMAND.NEW_TASK)} from anywhere to hand it new work.`,
   },
   [TIP.INBOX_KEYS]: {
-    title: () => "Clear the Inbox by keyboard",
+    title: () => "Inbox keyboard shortcuts",
     line: () =>
       `${keyWords(APP_COMMAND.NEXT_INBOX_ITEM)} and ${keyWords(APP_COMMAND.PREVIOUS_INBOX_ITEM)} move, ${keyWords(APP_COMMAND.RESOLVE)} resolves, ${keyWords(APP_COMMAND.REMIND_ME)} saves for later.`,
   },
