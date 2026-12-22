@@ -109,11 +109,46 @@ it.effect(
     }),
 );
 
+it.effect("a failed read after the first workspace told since launch keeps the held keys", () =>
+  Effect.gen(function* () {
+    let shownId: string | undefined;
+    let online = true;
+    const switches = yield* PubSub.sliding<void>(1);
+
+    const { acts, client, providerKeys } = yield* subject({
+      keysWorkspace: {
+        shown: () => Effect.sync(() => shownId),
+        moved: PubSub.subscribe(switches).pipe(Effect.map(Stream.fromSubscription)),
+      },
+    });
+
+    vi.spyOn(client, "readProviderKeys").mockImplementation(() =>
+      Effect.succeed(
+        online
+          ? { keys: [KEPT] }
+          : {
+              failure: AGENT_CALL_FAILURE.UNANSWERED,
+              cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+            },
+      ),
+    );
+
+    yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+    yield* settled;
+    online = false;
+    shownId = "workspace-a";
+    yield* PubSub.publish(switches, undefined);
+    yield* settled;
+
+    expect(JSON.stringify(providerKeys().at(-1))).toContain(JSON.stringify(KEPT));
+  }),
+);
+
 it.effect(
   "a failed read after a workspace switch shows the read as failed, never the last workspace's keys",
   () =>
     Effect.gen(function* () {
-      let shownId: string | undefined;
+      let shownId: string | undefined = "workspace-a";
       const switches = yield* PubSub.sliding<void>(1);
 
       const { acts, client, providerKeys } = yield* subject({

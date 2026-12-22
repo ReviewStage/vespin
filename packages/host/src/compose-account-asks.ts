@@ -284,11 +284,21 @@ interface FetchedReads {
   readonly presenceHold: AccountHeld;
   readonly keys: HeldFetch<string, AppProviderKeyList>;
   readonly keysHold: AccountHeld;
-  readonly keysShown: { switched: boolean };
+  readonly keysShown: KeysShown;
   readonly token: HeldFetch<string, AppGitHubToken>;
   readonly tokenHold: AccountHeld;
   readonly commands: HeldFetch<string, AppAllowedCommandList>;
   readonly commandsHold: AccountHeld;
+}
+
+interface KeysShown {
+  laidFor: string | undefined;
+  switched: boolean;
+}
+
+function keysLaid(keysShown: KeysShown, workspaceId: string | undefined): void {
+  keysShown.laidFor = workspaceId;
+  keysShown.switched = false;
 }
 
 function deviceSettled(answer: ChatGptDevicePollAnswerView): boolean {
@@ -486,7 +496,7 @@ function fetchedReads(
     const gate = gateOf(dependencies);
     const presence = yield* fetchedPresence(dependencies, asked);
     const shown = keysWorkspaceOf(dependencies);
-    const keysShown = { switched: false };
+    const keysShown: KeysShown = { laidFor: undefined, switched: false };
 
     const keys = yield* heldFetch<typeof LIVE_READ.PROVIDER_KEYS, string>({
       kept: keptAccountRead(
@@ -509,7 +519,7 @@ function fetchedReads(
               if ("failure" in answer) return yield* unfetched(answer.cause);
 
               if ((yield* shown()) !== workspaceId) return Option.none();
-              keysShown.switched = false;
+              keysLaid(keysShown, workspaceId);
               const list = keyListOf(answer);
               const moved = held !== undefined && JSON.stringify(held) !== JSON.stringify(list);
 
@@ -534,8 +544,9 @@ function fetchedReads(
           Effect.flatMap(keysMoved, (moves) =>
             Stream.runForEach(moves, () =>
               Effect.andThen(
-                Effect.sync(() => {
-                  keysShown.switched = true;
+                Effect.map(shown(), (next) => {
+                  keysShown.switched =
+                    keysShown.laidFor !== undefined && keysShown.laidFor !== next;
                 }),
                 retriedFor(accountId, keys),
               ),
@@ -630,9 +641,7 @@ function writesAnswered(
         ? Effect.void
         : Effect.andThen(
             Effect.andThen(
-              Effect.sync(() => {
-                keysShown.switched = false;
-              }),
+              Effect.sync(() => keysLaid(keysShown, sentFor)),
               keys.answered(userId, keyListOf(answer)),
             ),
             dependencies.modelsMoved,
