@@ -1,3 +1,4 @@
+import { readAgentByKey } from "@repo/database/models/agent-store";
 import { devicesSeenSince } from "@repo/database/models/device-store";
 import { AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import { AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
@@ -117,10 +118,14 @@ export const proposedPrivateTo = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
   subject: string,
+  idempotencyKey: string,
 ) {
   const proposal = yield* openProposalOf(userId, workspaceId, PROPOSAL_SETUP_KEY.MANAGER, subject);
 
-  return proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER ? proposal.request.privateTo : undefined;
+  if (proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER) return proposal.request.privateTo;
+  const made = yield* hostedStoreOrUnavailable(readAgentByKey(userId, idempotencyKey));
+
+  return Option.isSome(made) ? undefined : yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 });
 
 export const proposedRunsOn = /* @__PURE__ */ Effect.fnUntraced(function* (

@@ -2303,26 +2303,36 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.equal(approved.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(approved.body));
         assert.deepEqual(yield* membersOf(pressed.subject), both);
 
+        const createdFrom = (
+          name: string,
+          apiVersion: number,
+          subject: string,
+          workspaceId = manager.organizationId,
+          idempotencyKey: string = randomUUID(),
+        ) => {
+          const creating = request(HOSTED_SERVICE_PATH.MANAGERS, owner, {
+            method: "POST",
+            body: {
+              ...choice,
+              name,
+              runsOn: { machine: AGENT_MACHINE.VERCEL },
+              idempotencyKey,
+              workspaceId,
+              proposal: subject,
+            },
+          });
+
+          const headers = new Headers(creating.headers);
+          headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.24.0`);
+          headers.set(CLIENT_HEADER.API_VERSION, String(apiVersion));
+
+          return ask(new Request(creating, { headers }));
+        };
+
         const edited = (name: string, apiVersion: number) =>
           Effect.gen(function* () {
             const { subject } = yield* proposed(name);
-
-            const creating = request(HOSTED_SERVICE_PATH.MANAGERS, owner, {
-              method: "POST",
-              body: {
-                ...choice,
-                name,
-                runsOn: { machine: AGENT_MACHINE.VERCEL },
-                idempotencyKey: randomUUID(),
-                workspaceId: manager.organizationId,
-                proposal: subject,
-              },
-            });
-
-            const headers = new Headers(creating.headers);
-            headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.24.0`);
-            headers.set(CLIENT_HEADER.API_VERSION, String(apiVersion));
-            const made = yield* ask(new Request(creating, { headers }));
+            const made = yield* createdFrom(name, apiVersion, subject);
             const { agent } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.CREATED, made);
 
             return yield* membersOf(agent.id);
@@ -2330,6 +2340,19 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         assert.deepEqual(yield* edited("Raise", PRIVATE_PROPOSAL_API_VERSION - 1), both);
         assert.deepEqual(yield* edited("Hiring", PRIVATE_PROPOSAL_API_VERSION), []);
+
+        const older = PRIVATE_PROPOSAL_API_VERSION - 1;
+        const { subject } = yield* proposed("Board");
+        const elsewhere = yield* openWorkspace(owner);
+        const misplaced = yield* createdFrom("Board", older, subject, elsewhere);
+        assert.equal(misplaced.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+
+        const key = randomUUID();
+        const first = yield* createdFrom("Board", older, subject, undefined, key);
+        const again = yield* createdFrom("Board", older, subject, undefined, key);
+        const { agent } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.CREATED, first);
+        const { agent: same } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.OK, again);
+        assert.deepEqual([same.id, yield* membersOf(agent.id)], [agent.id, both]);
       }),
   );
 

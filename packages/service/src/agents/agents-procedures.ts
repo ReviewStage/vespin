@@ -536,7 +536,12 @@ export function agentsProcedures(
         input.proposal === undefined ||
         (client !== undefined && client.apiVersion >= PRIVATE_PROPOSAL_API_VERSION)
           ? input.privateTo
-          : yield* proposedPrivateTo(context.userId, input.workspaceId, input.proposal);
+          : yield* proposedPrivateTo(
+              context.userId,
+              input.workspaceId,
+              input.proposal,
+              input.idempotencyKey,
+            );
 
       const started = yield* startManager(
         routedSessions<TypedTurn>(context.userId),
