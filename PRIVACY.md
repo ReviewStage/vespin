@@ -56,11 +56,12 @@ read the repository, and stay after they are deleted in Vespin.
 
 ### Credentials and environment variables
 
-API keys, tokens, plan sign-ins, and workspace environment variables you save
-are encrypted with AES-256-GCM and never included in logs, analytics, error
+API keys, tokens, plan sign-ins, and environment variables you save are
+encrypted with AES-256-GCM and never included in logs, analytics, error
 reports, or recordings. We send a key to its provider to check it, and to the
 sandbox or machine that runs your agent, where the agent and its commands can
-read it.
+read it. A private Manager's environment variables are deleted when its last
+member leaves.
 
 ### Integrations
 

@@ -148,6 +148,7 @@ export const agentTable = pgTable(
     archivedAt: timestamptz("archived_at"),
     archivedBy: jsonb("archived_by").$type<StoredArchive>(),
     disabledServers: jsonb("disabled_servers").$type<readonly string[]>(),
+    allowedServers: jsonb("allowed_servers").$type<readonly string[]>(),
     mentionedServers: jsonb("mentioned_servers").$type<readonly string[]>(),
     author: text("author").$type<AgentAuthor>(),
     githubAccess: text("github_access").$type<GitHubAccess>().notNull().default(GITHUB_ACCESS.APP),

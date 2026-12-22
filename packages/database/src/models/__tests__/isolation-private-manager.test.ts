@@ -16,6 +16,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema, Stream } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
+import { agentEnvironmentVariable } from "../../schemas/agent-environment-variable.js";
 import { agentFollower } from "../../schemas/agent-follower.js";
 import { member, user } from "../../schemas/auth.js";
 import { automation, automationRun } from "../../schemas/automation.js";
@@ -46,6 +47,11 @@ import {
   openWorkspace,
 } from "../../testing/index.js";
 import {
+  listAgentVariables,
+  removeAgentVariable,
+  setAgentVariables,
+} from "../agent-environment-store.js";
+import {
   deleteAgent,
   listWorkspaceAgents,
   readMessageableAgent,
@@ -62,9 +68,11 @@ import {
 } from "../automation-store.js";
 import {
   addManagerMember,
+  allowManagerServers,
   listManagerMembers,
   makeManagerPrivate,
   managersOwnedBy,
+  readManagerServers,
   removeManagerMember,
 } from "../manager-member-store.js";
 import { searchMessages } from "../message-search.js";
@@ -133,6 +141,22 @@ const openPrivateWork = Effect.gen(function* () {
 
   return { ...team, db, task, coder };
 });
+
+const SEALED = { keyVersion: 1, sealedDataKey: "sealed-key", sealedValue: "sealed-value" };
+
+const savedBy = (userId: string, managerId: string, name = "BANK_TOKEN") =>
+  setAgentVariables(userId, managerId, [{ name, sealed: SEALED }], new Date(0));
+
+const storedNames = (managerId: string) =>
+  Effect.map(
+    Database.use((db) =>
+      db
+        .select({ name: agentEnvironmentVariable.name })
+        .from(agentEnvironmentVariable)
+        .where(eq(agentEnvironmentVariable.agentId, managerId)),
+    ),
+    (rows) => rows.map(({ name }) => name),
+  );
 
 const memberIds = (managerId: string) =>
   Effect.map(listManagerMembers(managerId), (members) =>
@@ -478,6 +502,90 @@ it.layer(getTestDB())(
             expect(Option.isNone(yield* readVisibleAgent(creator, manager.id))).toBe(true);
 
             expect(yield* managersOwnedBy(workspace, teammate)).toEqual([{ id: manager.id }]);
+          }),
+      );
+    });
+
+    describe("its secrets and allowed servers", () => {
+      it.effect("are listed, saved, and deleted by its members alone", () =>
+        Effect.gen(function* () {
+          const { manager, creator, invited, others } = yield* openTeam;
+          expect(yield* savedBy(invited, manager.id)).toBe(true);
+
+          for (const userId of others) {
+            expect(yield* listAgentVariables(userId, manager.id)).toEqual([]);
+            expect(yield* savedBy(userId, manager.id, "PLANTED")).toBe(false);
+            expect(yield* removeAgentVariable(userId, manager.id, "BANK_TOKEN")).toBe(false);
+          }
+
+          expect((yield* listAgentVariables(creator, manager.id)).map(({ name }) => name)).toEqual([
+            "BANK_TOKEN",
+          ]);
+          expect(yield* removeAgentVariable(creator, manager.id, "BANK_TOKEN")).toBe(true);
+          expect(yield* storedNames(manager.id)).toEqual([]);
+        }),
+      );
+
+      it.effect("a public Manager and a Chief of Staff keep no secrets", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount;
+          const workspace = yield* openWorkspace(owner);
+          const shared = yield* openManagerAgent(owner, workspace);
+          const chief = yield* openChiefOfStaff(owner, workspace);
+
+          expect(yield* savedBy(owner, shared.id)).toBe(false);
+          expect(yield* savedBy(owner, chief.id)).toBe(false);
+        }),
+      );
+
+      it.effect("secrets outlive a member who leaves, and go with the last one", () =>
+        Effect.gen(function* () {
+          const { manager, creator, invited, workspace } = yield* openTeam;
+          yield* savedBy(creator, manager.id);
+
+          yield* removeWorkspaceMember(workspace, creator);
+          expect(yield* storedNames(manager.id)).toEqual(["BANK_TOKEN"]);
+
+          yield* removeManagerMember(invited, manager.id, invited);
+          expect(yield* storedNames(manager.id)).toEqual([]);
+        }),
+      );
+
+      it.effect("secrets go when the last member's account is deleted", () =>
+        Effect.gen(function* () {
+          const { manager, creator, invited } = yield* openTeam;
+          const db = yield* Database;
+          yield* savedBy(creator, manager.id);
+          yield* removeManagerMember(creator, manager.id, creator);
+
+          yield* db.delete(user).where(eq(user.id, invited));
+          expect(yield* storedNames(manager.id)).toEqual([]);
+        }),
+      );
+
+      it.effect(
+        "servers are allowed by its current owner alone, and start empty for the next one",
+        () =>
+          Effect.gen(function* () {
+            const { manager, creator, invited, others } = yield* openTeam;
+
+            const allowed = Effect.map(readManagerServers(manager.id), (servers) =>
+              Option.getOrThrow(servers),
+            );
+
+            expect(yield* allowed).toEqual({ allowedServers: [], shared: true });
+
+            for (const userId of [invited, ...others]) {
+              expect(yield* allowManagerServers(userId, manager.id, ["linear"])).toBe(false);
+            }
+
+            expect(yield* allowManagerServers(creator, manager.id, ["linear"])).toBe(true);
+            expect(yield* allowed).toEqual({ allowedServers: ["linear"], shared: true });
+
+            yield* removeManagerMember(creator, manager.id, creator);
+            expect(yield* allowed).toEqual({ allowedServers: [], shared: false });
+            expect(yield* allowManagerServers(creator, manager.id, ["linear"])).toBe(false);
+            expect(yield* allowManagerServers(invited, manager.id, ["linear"])).toBe(true);
           }),
       );
     });

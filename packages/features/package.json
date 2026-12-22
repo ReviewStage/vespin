@@ -356,6 +356,7 @@
     "./agent-followers-live": "./src/agent-followers-live.js",
     "./agent-followers-view": "./src/agent-followers-view.js",
     "./agent-followers-wire": "./src/agent-followers-wire.js",
+    "./agent-environment-wire": "./src/agent-environment-wire.js",
     "./manager-members-wire": "./src/manager-members-wire.js",
     "./agent-viewers-view": "./src/agent-viewers-view.js",
     "./agent-viewers-wire": "./src/agent-viewers-wire.js",

@@ -259,10 +259,11 @@ move; no release since `20261204204105_sandbox_firewall_undeclare` writes or
 reads one, and a row is a stopped session's a day and an hour after its last
 write. The rewrap
 does not move a workspace's environment variables (`workspace_environment_variable`)
-either, and its counts leave them out: before dropping a version, check that
+or a private Manager's (`agent_environment_variable`) either, and its counts
+leave them out: before dropping a version, check that
 `select count(*) from workspace_environment_variable where key_version = <old>`
-answers none, and keep the version until each one it counts is set again or
-removed, since dropping it leaves their values unopenable. A row counted unreadable reads
+answers none, and the same of `agent_environment_variable`, and keep the
+version until each one they count is set again or removed, since dropping it leaves their values unopenable. A row counted unreadable reads
 `unreadable` to its account, which is told to replace it. It is not a
 migration, since a migration holds no key and runs before the deployment
 whose ring it would need.

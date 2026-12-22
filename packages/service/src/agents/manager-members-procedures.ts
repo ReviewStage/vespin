@@ -4,6 +4,8 @@ import {
   addManagerMemberAsked,
   listManagerMembersAsked,
   managerMadePrivateAsked,
+  managerServersAllowed,
+  managerServersAsked,
   removeManagerMemberAsked,
 } from "./manager-members.js";
 
@@ -32,6 +34,16 @@ export function managerMembersProcedures(seams: ManagerMembersProcedureSeams) {
     }),
     makePrivate: members.makePrivate.effect(function* ({ input, context }) {
       return yield* managerMadePrivateAsked(context.userId, yield* pathUuid(input.id));
+    }),
+    servers: members.servers.effect(function* ({ input, context }) {
+      return yield* managerServersAsked(context.userId, yield* pathUuid(input.id));
+    }),
+    allowServers: members.allowServers.effect(function* ({ input, context }) {
+      return yield* managerServersAllowed(
+        context.userId,
+        yield* pathUuid(input.params.id),
+        input.body.allowedServers,
+      );
     }),
   };
 }

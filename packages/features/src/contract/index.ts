@@ -1,6 +1,7 @@
 import { accountContract } from "./account.js";
 import { adminContract } from "./admin.js";
 import { agentBrowserTabsContract } from "./agent-browser-tabs.js";
+import { agentEnvironmentContract } from "./agent-environment.js";
 import { agentFollowersContract } from "./agent-followers.js";
 import { agentPagesContract } from "./agent-pages.js";
 import { agentPortsContract } from "./agent-ports.js";
@@ -76,6 +77,7 @@ export type HostedContract = {
   account: typeof accountContract;
   admin: typeof adminContract;
   agentBrowserTabs: typeof agentBrowserTabsContract;
+  agentEnvironment: typeof agentEnvironmentContract;
   agentFollowers: typeof agentFollowersContract;
   managerMembers: typeof managerMembersContract;
   agentPages: typeof agentPagesContract;
@@ -136,6 +138,7 @@ export const hostedContract: HostedContract = {
   account: accountContract,
   admin: adminContract,
   agentBrowserTabs: agentBrowserTabsContract,
+  agentEnvironment: agentEnvironmentContract,
   agentFollowers: agentFollowersContract,
   managerMembers: managerMembersContract,
   agentPages: agentPagesContract,

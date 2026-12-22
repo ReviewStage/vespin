@@ -9,6 +9,7 @@ import {
 } from "@repo/database/models/agent-store";
 import {
   addManagerMember,
+  allowManagerServers,
   leaveWorkspaceManagers,
   listManagerMembers,
   type ManagerDeparture,
@@ -18,6 +19,7 @@ import {
   makeManagerPrivate,
   managersOwnedBy,
   managerToMakePrivate,
+  readManagerServers,
   removeManagerMember,
 } from "@repo/database/models/manager-member-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
@@ -25,7 +27,10 @@ import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
-import type { ManagerMembersAnswer } from "@repo/features/manager-members-wire";
+import type {
+  ManagerMembersAnswer,
+  ManagerServersAnswer,
+} from "@repo/features/manager-members-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { failureKind } from "@repo/runtime/effect";
 import { Clock, Effect, Option } from "effect";
@@ -76,7 +81,7 @@ const visibleManager = Effect.fn("web/visibleManager")(function* (
   return agent.value;
 });
 
-const privateManager = (userId: string, managerId: string) =>
+export const privateManager = (userId: string, managerId: string) =>
   Effect.filterOrFail(
     visibleManager(userId, managerId),
     onPrivateSide,
@@ -275,4 +280,30 @@ export const managerMadePrivateAsked = Effect.fn("web/makeManagerPrivate")(funct
   yield* everyTurnStoppedByStarter(STOPPER, [manager, ...under]);
 
   return answerOf(managerId, yield* permitted(makeManagerPrivate(userId, managerId)));
+});
+
+export const managerServersAsked = Effect.fn("web/managerServers")(function* (
+  userId: string,
+  managerId: string,
+): Effect.fn.Return<ManagerServersAnswer, HostedRefusal, DatabaseServices> {
+  yield* privateManager(userId, managerId);
+  const servers = yield* hostedStoreOrUnavailable(readManagerServers(managerId));
+
+  if (Option.isNone(servers)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return { allowedServers: servers.value.allowedServers };
+});
+
+export const managerServersAllowed = Effect.fn("web/allowManagerServers")(function* (
+  userId: string,
+  managerId: string,
+  servers: readonly string[],
+): Effect.fn.Return<ManagerServersAnswer, HostedRefusal, DatabaseServices> {
+  yield* privateManager(userId, managerId);
+
+  if (!(yield* hostedStoreOrUnavailable(allowManagerServers(userId, managerId, servers)))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
+
+  return yield* managerServersAsked(userId, managerId);
 });

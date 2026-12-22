@@ -1,8 +1,15 @@
 import { RUNNER_ENV, SECRET_NAMES_SEPARATOR } from "@repo/agent-runner/protocol";
+import {
+  agentVariableStamps,
+  openAgentEnvironment,
+} from "@repo/database/models/agent-environment-store";
 import type { Agent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
-import { openWorkspaceEnvironmentNamingSecrets } from "@repo/database/models/workspace-environment-store";
+import {
+  listWorkspaceVariables,
+  openWorkspaceEnvironmentNamingSecrets,
+} from "@repo/database/models/workspace-environment-store";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
 import { Effect, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
@@ -16,7 +23,9 @@ const NO_ENVIRONMENT: Readonly<Record<string, string>> = {};
 const withoutHandoff = (sealed: Readonly<Record<string, string>>) =>
   Object.fromEntries(Object.entries(sealed).filter(([name]) => name !== RUNNER_ENV.GATEWAY));
 
-function sealedEnvironmentOf(agent: Agent) {
+const holdsSecrets = (agent: Agent) => agent.privateManagerId === agent.id;
+
+function sealedEnvironmentOf(agent: Agent, withOwnSecrets: boolean) {
   return Effect.gen(function* () {
     const keys = (yield* HostedEnvironment).providerKeyEncryptionKeys;
     const ring = keys === undefined ? undefined : parseKeyRing(keys);
@@ -25,7 +34,14 @@ function sealedEnvironmentOf(agent: Agent) {
 
     const opened = yield* openWorkspaceEnvironmentNamingSecrets(ring.success, agent.organizationId);
 
-    return withSecretNames(opened.environment, opened.secrets);
+    const own =
+      withOwnSecrets && holdsSecrets(agent)
+        ? yield* openAgentEnvironment(ring.success, agent.organizationId, agent.id)
+        : {};
+
+    return withSecretNames({ ...opened.environment, ...own }, [
+      ...new Set([...opened.secrets, ...Object.keys(own)]),
+    ]);
   });
 }
 
@@ -54,13 +70,13 @@ function previewEnvironmentOf(agent: Agent) {
   });
 }
 
-export function workspaceEnvironmentOf(agent: Agent, machine: AgentMachineKind) {
+function environmentOf(agent: Agent, machine: AgentMachineKind, withOwnSecrets: boolean) {
   return Effect.gen(function* () {
     if (!takesWorkspaceSetup(agent, machine)) return NO_ENVIRONMENT;
 
     const [sealed, preview] = yield* Effect.all(
       [
-        sealedEnvironmentOf(agent),
+        sealedEnvironmentOf(agent, withOwnSecrets),
         takesPreviews(agent, machine)
           ? previewEnvironmentOf(agent)
           : Effect.succeed(NO_ENVIRONMENT),
@@ -69,5 +85,25 @@ export function workspaceEnvironmentOf(agent: Agent, machine: AgentMachineKind) 
     );
 
     return { ...withoutHandoff(sealed), ...preview };
+  });
+}
+
+export function workspaceEnvironmentOf(agent: Agent, machine: AgentMachineKind) {
+  return environmentOf(agent, machine, false);
+}
+
+export function agentEnvironmentOf(agent: Agent, machine: AgentMachineKind) {
+  return environmentOf(agent, machine, true);
+}
+
+export type VariableStamp = readonly [name: string, setAt: number];
+
+export function environmentStampsOf(agent: Agent, machine: AgentMachineKind) {
+  return Effect.gen(function* () {
+    if (!takesWorkspaceSetup(agent, machine)) return [];
+    const listed = yield* listWorkspaceVariables(agent.organizationId);
+    const own = holdsSecrets(agent) ? yield* agentVariableStamps(agent.id) : [];
+
+    return [...listed, ...own].map((each): VariableStamp => [each.name, each.updatedAt.getTime()]);
   });
 }

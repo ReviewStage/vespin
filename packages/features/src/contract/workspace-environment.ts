@@ -16,7 +16,7 @@ import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
 
 const PUT_BODY_BYTES = WORKSPACE_ENVIRONMENT_BOUNDS.MAX_VALUE_CHARS * 6 + 4_096;
 
-const SAVE_BODY_BYTES = 4 * 1024 * 1024;
+export const SAVE_BODY_BYTES = 4 * 1024 * 1024;
 
 const DELETE_BODY_BYTES = 2_048;
 
