@@ -163,7 +163,7 @@ export function HeldReplies({
   if (pending.length === 0 && undelivered.length === 0) return null;
 
   return (
-    <div className="flex min-w-0 flex-col">
+    <div className="held-replies flex min-w-0 flex-col">
       {undelivered.map((reply) => (
         <HeldReplyMessage
           key={reply.key}

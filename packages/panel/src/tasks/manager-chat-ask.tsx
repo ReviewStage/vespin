@@ -109,25 +109,36 @@ export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
+export function asksWithRead(
+  held: ReadonlyMap<string, InboxItem>,
+  read: ReadonlyMap<string, InboxItem> | undefined,
+  sentOn: TaskInboxControl["sentOn"],
+): ReadonlyMap<string, InboxItem> {
+  const newer = [...(read ?? [])].filter(([message, item]) => {
+    const standing = held.get(message);
+
+    return standing === undefined || standing.revision < item.revision;
+  });
+
+  return newer.length === 0
+    ? held
+    : new Map([...held, ...newer.map(([message, item]) => [message, sentOn(item)] as const)]);
+}
+
 export function withThreadAsks(
   asks: ManagerAsks | undefined,
   thread: readonly InboxItem[] | undefined,
   managerId: string,
 ): ManagerAsks | undefined {
   if (asks === undefined || thread === undefined || thread.length === 0) return asks;
-  const byMessage = new Map(asks.byMessage);
 
-  let moved = false;
+  const byMessage = asksWithRead(
+    asks.byMessage,
+    chatAsksByMessage(thread, managerId),
+    asks.inbox.sentOn,
+  );
 
-  for (const [message, item] of chatAsksByMessage(thread, managerId)) {
-    const held = byMessage.get(message);
-
-    if (held !== undefined && held.revision >= item.revision) continue;
-    byMessage.set(message, item);
-    moved = true;
-  }
-
-  return moved ? { ...asks, byMessage } : asks;
+  return byMessage === asks.byMessage ? asks : { ...asks, byMessage };
 }
 
 const NO_IDS: readonly string[] = [];

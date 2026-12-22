@@ -673,7 +673,9 @@ body,
     .agent-goal-dock,
     .draft-fork-dock,
     .agent-tab-foot .agent-composer,
-    .manager-thread-ask .agent-composer
+    .agent-tab-foot .held-replies,
+    .manager-thread-ask .agent-composer,
+    .manager-thread-ask .held-replies
   ) {
   padding-inline: var(--conversation-column-inset);
 }

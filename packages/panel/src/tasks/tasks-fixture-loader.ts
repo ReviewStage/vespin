@@ -26,6 +26,8 @@ type TasksFixture = {
   | "fixtureOpensTasks"
 >;
 
+const NO_LANDINGS: ReadonlySet<never> = new Set();
+
 const readMarks = new Map<string, boolean>();
 
 const threadMarks = new Map<string, Map<string, StagedThreadMark>>();
@@ -164,7 +166,10 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
         inbox.threadMarksAppState(
           inbox.inboxReadMarksAppState(
             livedIn.livedInAppState(
-              inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+              inbox.managerChatThreadsAppState(
+                inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+                NO_LANDINGS,
+              ),
             ),
             readMarks,
           ),

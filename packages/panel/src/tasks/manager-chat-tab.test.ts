@@ -434,7 +434,10 @@ function askedRow(
   });
 }
 
-async function threadWithAsks(rows: readonly Message[]): Promise<string> {
+async function threadWithAsks(
+  rows: readonly Message[],
+  outbox: readonly Message[] = [],
+): Promise<string> {
   installScrollIntoView();
 
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
@@ -448,7 +451,10 @@ async function threadWithAsks(rows: readonly Message[]): Promise<string> {
     {
       syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
-        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
+        [POOL_KIND.MESSAGE]: {
+          [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } },
+          [POOL_INDEX.OUTBOX]: { "user-dana": { rows: outbox } },
+        },
       },
       [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [...rows, root] } } },
     },
@@ -562,6 +568,45 @@ test("an ask drawn from the device's rows stands at its newest standing, its opt
 
   assert.ok(readers.includes("Ship tomorrow"), readers);
   assert.ok(!readers.includes("Waiting on"), readers);
+});
+
+test("a reply in words to an ask only the device's rows hold settles the ask at once, rather than standing as Sending over its open options", async () => {
+  const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+  const reply = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "", UNSEQUENCED, {
+    itemId: ASKED_ITEM_ID,
+    agentId: null,
+    chatId: null,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    text: "What do you recommend?",
+    answers: { ask: askId, reply: INBOX_REPLY.ANSWERED, choices: [] },
+    createdAt: 1_800_000_000_010,
+  });
+
+  const asking = askedRow(askId, 3, "Cut the release tonight?", "Cut it", {
+    id: ASKED_ITEM_ID,
+    key: "a1b2c3d4",
+    title: "Cut the release tonight?",
+    revision: 2,
+    status: INBOX_STATUS.OPEN,
+    waitsOn: { userId: "user-dana", name: "Dana" },
+    closedReason: null,
+    closedBy: null,
+    settledAt: null,
+    updatedAt: 1_800_000_000_003,
+  });
+
+  await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
+  const open = await threadWithAsks([asking]);
+  expect(open).toContain("Cut it");
+
+  const answered = await threadWithAsks([asking], [reply]);
+  expect(answered).toContain("What do you recommend?");
+  expect(answered).toContain("1 option, none picked");
+  expect(answered).not.toContain("Cut it");
+  expect(answered).not.toContain("Sending");
 });
 
 test("a thread whose device read failed says so with a retry that asks the device to read it again", async () => {

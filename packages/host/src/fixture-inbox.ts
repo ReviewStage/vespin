@@ -7650,6 +7650,10 @@ export function inboxActAnswer(
 
   if (device !== undefined) return { answer: device };
 
+  if (profile === RUN_PROFILE.INBOX_MANAGER_ASKED && kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+    return { answer: { failure: AGENT_CALL_FAILURE.UNANSWERED } };
+  }
+
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 
