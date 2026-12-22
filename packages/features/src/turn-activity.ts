@@ -1,4 +1,5 @@
 import { isRecord, isWireString, type WireValue } from "@repo/wire";
+import { redactCredentialsKeepingPaths } from "./credential-redaction.js";
 
 const MAX_ACTIVITY_CHARS = 120;
 
@@ -14,9 +15,10 @@ const HEADING_LINE = /^\s*\*\*(?!\s)([^*]+)\*\*\s*$/u;
 function headingOf(line: string): string | undefined {
   const words = HEADING_LINE.exec(line)?.[1]?.replaceAll("`", "").replace(/\s+/gu, " ").trim();
 
-  return words === undefined || words === "" || words.length > MAX_ACTIVITY_CHARS
-    ? undefined
-    : words;
+  if (words === undefined || words === "") return undefined;
+  const shown = redactCredentialsKeepingPaths(words);
+
+  return shown.length > MAX_ACTIVITY_CHARS ? undefined : shown;
 }
 
 function withHeading(line: string, heading: string | undefined): HeardThinking {
@@ -36,7 +38,7 @@ export function thinkingActivity(heard: HeardThinking): string | undefined {
 }
 
 function shortened(words: string): string {
-  const line = words.replace(/\s+/gu, " ").trim();
+  const line = redactCredentialsKeepingPaths(words.replace(/\s+/gu, " ").trim());
 
   return line.length > MAX_ACTIVITY_CHARS
     ? `${line.slice(0, MAX_ACTIVITY_CHARS - 1).trimEnd()}…`

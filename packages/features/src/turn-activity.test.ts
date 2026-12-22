@@ -28,6 +28,18 @@ describe("a thinking heading", () => {
   });
 });
 
+describe("a credential in a label", () => {
+  const key = `sk-${"a1B2".repeat(12)}`;
+
+  it("is redacted from a heading and from a call's words, however long, and a path is kept", () => {
+    expect(shownAfterEach([`**Trying ${key}**`])).toEqual(["Trying [redacted]"]);
+    expect(toolActivity(`${"Try the key ".repeat(9)}${key}`)).not.toContain("sk-");
+    expect(toolActivity("Read packages/features/src/credential-redaction")).toBe(
+      "Read packages/features/src/credential-redaction",
+    );
+  });
+});
+
 describe("a running call's label", () => {
   it("is the model's own words, and none where it wrote none", () => {
     expect(toolActivity("read the\n store")).toBe("Read the store");

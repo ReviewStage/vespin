@@ -118,7 +118,7 @@ const PROVIDERS: readonly Provider[] = [
   },
 ];
 
-function told(
+function written(
   harness: Harness,
   batches: readonly ((held: NativeHeld) => readonly NativeMoment[])[],
 ) {
@@ -150,12 +150,16 @@ function told(
     const { state: next, writes } = activityTold(projected.state, SESSION);
     state = next;
 
-    return writes.flatMap((write) =>
-      write.kind === NATIVE_WRITE.EVENT && write.event.kind === RUN_EVENT.ACTIVITY_CHANGED
-        ? [write.event.activity]
-        : [],
+    return [...projected.writes, ...writes].flatMap((write) =>
+      write.kind === NATIVE_WRITE.EVENT ? [write.event] : [],
     );
   });
+}
+
+function told(...turn: Parameters<typeof written>) {
+  return written(...turn).flatMap((event) =>
+    event.kind === RUN_EVENT.ACTIVITY_CHANGED ? [event.activity] : [],
+  );
 }
 
 function activities({ harness, read }: Provider, messages: readonly WireValue[]) {
@@ -198,6 +202,16 @@ describe("a turn's live activity", () => {
         delta("**Fixing the write**"),
       ]),
     ).toEqual(["Reading the store", "Fixing the write"]);
+  });
+
+  it("adds no step to the transcript for thinking heard only for its heading", () => {
+    const kinds = written("codex", [
+      () => [{ kind: NATIVE_MOMENT.THINKING_HEARD, text: "\n" }],
+      () => [{ kind: NATIVE_MOMENT.THINKING_HEARD, text: "**Reading the store**" }],
+    ]).map(({ kind }) => kind);
+
+    expect(kinds).toContain(RUN_EVENT.ACTIVITY_CHANGED);
+    expect(kinds).not.toContain(RUN_EVENT.STEP_STARTED);
   });
 
   it("drops a stopped attempt's call, so taking the line again does not bring its words back", () => {

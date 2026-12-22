@@ -493,7 +493,7 @@ class Fold {
   }
 
   #hear(text: string): void {
-    const turn = this.#step(undefined);
+    const { waiting: _waiting, ...turn } = this.turn();
     this.#setTurn({ ...turn, heard: thinkingHeard(turn.heard ?? NOTHING_HEARD, text) });
   }
 
