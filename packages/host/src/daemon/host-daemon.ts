@@ -181,9 +181,7 @@ export interface HostRefusedRestOptions {
 export const hostRefusedRest = Effect.fnUntraced(function* (options: HostRefusedRestOptions) {
   const { report } = yield* Reporter;
   const { stateRoot, device } = options;
-  report(
-    `${PRODUCT_NAME} host: ${PRODUCT_NAME} refused this box's secret, so it was removed. Connect it again to follow its agents.`,
-  );
+  report(`${PRODUCT_NAME} host: this box was removed. Connect it again to follow its agents.`);
   yield* hostDeviceWhen(
     stateRoot,
     (kept) =>
