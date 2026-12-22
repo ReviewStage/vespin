@@ -3095,9 +3095,10 @@ function CardOptionKeys({
 }): React.JSX.Element {
   const { holds } = useContext(CurrentCardContext);
   const aside = useContext(KeysAsideContext);
+  const given = useContext(OptionKeysContext);
 
   return (
-    <OptionKeysContext.Provider value={current && !aside ? holds : undefined}>
+    <OptionKeysContext.Provider value={current && !aside ? holds : given}>
       {children}
     </OptionKeysContext.Provider>
   );
