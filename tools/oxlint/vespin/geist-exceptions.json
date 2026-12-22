@@ -1,0 +1,12 @@
+{
+  "--radius-attachment-chip-face": "An attachment's picture sits inside its chip's 1px border, so its corner is the chip's less that border.",
+  "--tracking-busy": "The dots of a busy ellipsis stand apart; Geist has no step for them.",
+  "--ui-color-avatar-ink": "Identity: the ink of an avatar's drawn mark.",
+  "--ui-color-avatar-tile": "Identity: the tile an avatar's drawn mark stands on.",
+  "--ui-color-scrim": "The dimming behind a dialog; Geist's alpha grays lighten in dark, where this darkens.",
+  "--ui-color-shadow": "The landing art's shadow ink; Geist ships whole shadows, no ink.",
+  "--ui-color-shadow-deep": "The landing art's shadow ink; Geist ships whole shadows, no ink.",
+  "--ui-color-shadow-soft": "The landing art's shadow ink; Geist ships whole shadows, no ink.",
+  "--ui-color-veil": "The dark ground under a control over a picture, the same in both themes.",
+  "--ui-display-bar-radius": "The landing page's floating bar, rounded to its own height."
+}
