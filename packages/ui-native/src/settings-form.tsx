@@ -1127,24 +1127,26 @@ type MenuRowProps = {
   readonly label: string;
   readonly symbol: Glyph;
   readonly lead?: ChoiceMark | undefined;
-  readonly mark?: ReactNode | undefined;
+  readonly person?: { readonly id: string; readonly picture: string | undefined } | undefined;
   readonly detail?: string | undefined;
   readonly value?: string | undefined;
   readonly acts: readonly MenuRowAct[];
 };
 
-export function MenuRow({ label, symbol, lead, mark, detail, value, acts }: MenuRowProps) {
+export function MenuRow({ label, symbol, lead, person, detail, value, acts }: MenuRowProps) {
   const colors = useColors();
   const glyphSize = useScaledSize(GLYPH_SIZE);
+  const personSize = useScaledSize(ROW_FACE_SIZE);
 
   const face = (
     <HStack spacing={SPACE_OFF_GRID.S2_5}>
-      {mark ??
-        (lead === undefined ? (
-          <Image {...glyphImage(symbol)} size={glyphSize} color={colors.TEXT_MUTED} />
-        ) : (
-          <LeadMark lead={lead} />
-        ))}
+      {person !== undefined ? (
+        <Avatar name={label} id={person.id} picture={person.picture} size={personSize} />
+      ) : lead === undefined ? (
+        <Image {...glyphImage(symbol)} size={glyphSize} color={colors.TEXT_MUTED} />
+      ) : (
+        <LeadMark lead={lead} />
+      )}
       <WordsAndEnd
         words={
           <VStack alignment="leading" spacing={0}>

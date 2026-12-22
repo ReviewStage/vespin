@@ -11,13 +11,11 @@ import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import {
   ActionRow,
-  Avatar,
   ConfirmAsk,
   FailedReadRow,
   GLYPH,
   ListSection,
   LoadingRow,
-  MARK_SIZE,
   MenuRow,
   PersonPickRows,
   Screen,
@@ -74,9 +72,7 @@ function ManagerMemberRow({
     <MenuRow
       label={name}
       symbol={GLYPH.PERSON}
-      mark={
-        <Avatar name={name} id={member.userId} picture={person?.pictureUrl} size={MARK_SIZE.FACE} />
-      }
+      person={{ id: member.userId, picture: person?.pictureUrl }}
       detail={you ? FOLLOWING_WORDS.YOU : undefined}
       value={standingWord(member)}
       acts={act === undefined ? [] : [{ ...act, destructive: true }]}
