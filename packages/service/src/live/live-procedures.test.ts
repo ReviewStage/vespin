@@ -86,6 +86,7 @@ import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
+import { managerMember } from "@repo/database/schemas/manager-member";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -104,11 +105,14 @@ import {
   DEVICE_LAYOUT,
   fakeWorkspaceSeams,
   getTestDB,
+  joinManager,
   joinWorkspace,
   leaveWorkspace,
   madeChiefOfStaffInPlace,
   openChiefOfStaff,
   openManagerAgent,
+  openPrivateManager,
+  openPrivateTask,
   openTaskAgent,
   openWorkspace,
   startTask,
@@ -3230,6 +3234,50 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
   );
 
   it.effect(
+    "a private Manager's task and agents reach a teammate in no row and no gone id, a member once invited, and no longer once taken off",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const shared = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(shared.workspaceId, eli);
+        const past = (yield* askTasks(eli, "")).tasks.sync?.next;
+        assert.ok(past !== undefined);
+
+        const manager = yield* openPrivateManager(dana, shared.workspaceId);
+        const raise = yield* openPrivateTask(dana, shared.workspaceId, manager.id, "Raise");
+        const coder = yield* openTaskAgent(dana, shared.workspaceId, raise.id);
+        yield* db.update(task).set({ name: "Invitations" }).where(eq(task.id, shared.id));
+        const apart = yield* askTasks(eli, past);
+
+        expect([
+          idsOf(apart.tasks),
+          idsOf(apart.agents),
+          apart.tasks.gone,
+          apart.agents.gone,
+        ]).toEqual([[shared.id], [], undefined, undefined]);
+
+        yield* joinManager(manager.id, eli);
+        const joined = yield* askTasks(eli, apart.tasks.sync?.next);
+
+        expect([idsOf(joined.tasks), idsOf(joined.agents)]).toEqual([
+          [shared.id, raise.id].toSorted(),
+          [manager.id, coder].toSorted(),
+        ]);
+
+        yield* db.delete(managerMember).where(eq(managerMember.userId, eli));
+        const left = yield* askTasks(eli, joined.tasks.sync?.next);
+
+        expect([left.tasks.sync?.past, idsOf(left.tasks), idsOf(left.agents)]).toEqual([
+          undefined,
+          [shared.id],
+          [],
+        ]);
+      }),
+  );
+
+  it.effect(
     "a shared Manager a teammate held, made another member's Chief of Staff in place, is let go from the teammate's list once healed",
     () =>
       Effect.gen(function* () {
@@ -4021,6 +4069,35 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
           [undefined, [standing], undefined],
           "a deleted item answers the inbox whole, its key named gone to no one",
         );
+      }),
+  );
+
+  it.effect(
+    "a private Manager's thread on a shared task reaches an open inbox once its reader is invited, and leaves it once they are taken off",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const invites = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(invites.workspaceId, eli);
+        const manager = yield* openPrivateManager(dana, invites.workspaceId);
+
+        const [thread] = yield* openThreads(dana, { taskId: invites.id, agentId: manager.id }, [
+          "review",
+        ]);
+
+        assert.ok(thread !== undefined);
+        const apart = yield* askTaskInbox(eli, invites.id, "");
+        expect(idsOf(apart.items)).toEqual([]);
+
+        yield* joinManager(manager.id, eli);
+        const joined = yield* askTaskInbox(eli, invites.id, apart.items.sync?.next ?? "");
+        expect(idsOf(joined.items)).toEqual([thread]);
+
+        const db = yield* Database;
+        yield* db.delete(managerMember).where(eq(managerMember.userId, eli));
+        const left = yield* askTaskInbox(eli, invites.id, joined.items.sync?.next ?? "");
+        expect([left.items.sync?.past, idsOf(left.items)]).toEqual([undefined, []]);
       }),
   );
 

@@ -62,7 +62,12 @@ import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
-import { agentVisibleTo, isWorkspaceMember, managingRole } from "./workspace-store.js";
+import {
+  agentReadableBy,
+  agentVisibleTo,
+  isWorkspaceMember,
+  managingRole,
+} from "./workspace-store.js";
 
 const MAX_RUNS_READ = AUTOMATION_BOUNDS.MAX_RUNS_READ;
 
@@ -284,7 +289,19 @@ export function failedRunToldTo(userId: string): SQL | undefined {
         eq(automationRun.reason, AUTOMATION_RUN_REASON.CREATOR_LEFT),
       ),
     ),
+    automationTargetReadableBy(userId),
   );
+}
+
+function automationTargetReadableBy(userId: string): SQL {
+  const targetReadable = exists(
+    queryBuilder
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, automation.targetAgentId), agentReadableBy(userId))),
+  );
+
+  return sql`(${isNull(automation.targetAgentId)} or ${targetReadable})`;
 }
 
 function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL | undefined {
@@ -299,6 +316,7 @@ function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL |
   return and(
     id === undefined ? undefined : eq(automation.id, id),
     memberOfAutomationWorkspace(userId),
+    automationTargetReadableBy(userId),
     rule,
   );
 }

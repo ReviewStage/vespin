@@ -12,6 +12,7 @@ import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   taskSync,
 } from "@repo/database/sync/tables";
@@ -22,6 +23,7 @@ export const TASK_ADMISSION_TABLES = [
   memberSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
 ];
 
 export function taskReached(userId: string, taskId: string): SQL {

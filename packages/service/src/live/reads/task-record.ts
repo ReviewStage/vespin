@@ -9,6 +9,7 @@ import { TOPIC } from "@repo/database/sync/notification";
 import {
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   taskPageVersionSync,
   taskSync,
@@ -79,6 +80,7 @@ export const taskRecordRead = bindLiveRead(TASK_RECORD_READ, {
     memberSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
+    managerMemberSync,
   ],
   topics: ({ userId, id }) => [
     [TOPIC.TASK, id],

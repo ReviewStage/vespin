@@ -58,6 +58,8 @@ import {
   leaveWorkspace,
   openHostedStoreTestDatabase,
   openManagerAgent,
+  openPrivateManager,
+  openPrivateTask,
   openRunningTurn,
   openWorkspace,
   startTask,
@@ -83,6 +85,7 @@ import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_FIRING,
+  AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
@@ -4757,6 +4760,75 @@ test("a member's Chief of Staff and its pages are never listed, read, stopped, a
     ACTION_RESULT_STATUS.ACCEPTED,
   );
   expect((await itself(AGENT_TOOL.READ_PAGE, { pageId: page.id, version: "newest" })).status).toBe(
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+});
+
+test("a private Manager's tasks, agents, and automations are never named to its member's shared Manager or coding agent, while an agent on a private task reads that task and the others on it", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const alice = agents.caller.userId;
+  const manager = await database.run(openPrivateManager(alice, workspaceId));
+  const raise = await database.run(openPrivateTask(alice, workspaceId, manager.id, "Raise"));
+  const inside = await agentOn(alice, raise.id);
+  const beside = await agentOn(alice, raise.id);
+
+  const sweep = Option.getOrThrow(
+    await database.run(
+      createAutomation(alice, {
+        organizationId: workspaceId,
+        repositories: [],
+        name: "Runway sweep",
+        trigger: {
+          kind: AUTOMATION_TRIGGER.SCHEDULE,
+          cron: "0 9 * * 1",
+          timezone: "Europe/London",
+        },
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check the runway." },
+        guards: AUTOMATION_DEFAULT_GUARDS,
+        nextRunAt: null,
+        webhookSecretHash: null,
+        targetKind: AUTOMATION_TARGET.SAME_AGENT,
+        targetAgentId: manager.id,
+      }),
+    ),
+  );
+
+  const rejected = (reason: string) => ({ status: ACTION_RESULT_STATUS.REJECTED, reason });
+
+  for (const deputy of [
+    await peerCaller(hostOf(), agents.caller, agentSessions.services),
+    await peerCaller(hostOf(), await managerOn(alice, workspaceId), agentSessions.services),
+  ]) {
+    const listed = listedIds(await deputy(AGENT_TOOL.LIST_AGENTS, {}), "agents");
+    expect(listed).not.toContain(manager.id);
+    expect(listed).not.toContain(inside.id);
+    expect(listedIds(await deputy(AGENT_TOOL.LIST_TASKS, {}), "tasks")).not.toContain(raise.id);
+    expect(await deputy(AGENT_TOOL.LIST_AUTOMATIONS, {})).toEqual({
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      automations: [],
+    });
+
+    for (const agentId of [manager.id, inside.id]) {
+      expect(await deputy(AGENT_TOOL.READ_AGENT, { agentId })).toEqual(
+        rejected(AGENT_TOOL_REFUSAL.NO_AGENT),
+      );
+    }
+
+    expect(await deputy(AGENT_TOOL.READ_TASK, { taskId: raise.id })).toEqual(
+      rejected(READ_TASK_REFUSAL.NO_TASK),
+    );
+    expect(await deputy(AGENT_TOOL.LIST_AUTOMATIONS, { automationId: sweep.id })).toEqual(
+      rejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION),
+    );
+  }
+
+  const insider = await peerCaller(hostOf(), inside, agentSessions.services);
+
+  expect((await insider(AGENT_TOOL.READ_TASK, { taskId: raise.id })).status).toBe(
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+  expect((await insider(AGENT_TOOL.READ_AGENT, { agentId: beside.id })).status).toBe(
     ACTION_RESULT_STATUS.ACCEPTED,
   );
 });

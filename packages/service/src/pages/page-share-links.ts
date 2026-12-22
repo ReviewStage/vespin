@@ -7,7 +7,7 @@ import { insideCode } from "@repo/features/mention-link";
 import { PAGE_OWNER, type PageOwner } from "@repo/features/page-wire";
 import { taskNumberIn } from "@repo/features/workspace-key";
 import { Effect, Option } from "effect";
-import { answerableTaskIds, answerReachOf } from "../agents/answer-reach.js";
+import { answerableTaskIds, answerReachOf, publicOrOwnAgentIds } from "../agents/answer-reach.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type LinkedPage, mintPageShareLink, PageLinks } from "./page-links.js";
 
@@ -87,6 +87,10 @@ const sharedPageOf = ({ manager, organizationId, sharedAt }: PageSharer, address
       const reached = yield* answerableTaskIds(answerReachOf(manager), userId, [home.taskId]);
 
       if (!reached.has(home.taskId)) return Option.none<LinkedPage>();
+    } else {
+      const reached = yield* publicOrOwnAgentIds(answerReachOf(manager), [home.agentId]);
+
+      if (!reached.has(home.agentId)) return Option.none<LinkedPage>();
     }
 
     return Option.some<LinkedPage>({ userId, owner: home, pageId: page.id, version: page.version });

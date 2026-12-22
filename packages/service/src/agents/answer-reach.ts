@@ -1,10 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import type { Agent } from "@repo/database/models/agent-store";
+import { type Agent, readChosenIdHolder } from "@repo/database/models/agent-store";
 import { readTaskHeaders } from "@repo/database/models/task-store";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 export const REACHED_ROW = {
   AGENT: "agent",
@@ -31,6 +31,7 @@ export interface GitHubReached {
   readonly githubAccess: GitHubAccess;
   readonly ownerId: string | null;
   readonly repository: string | null;
+  readonly isPrivate: boolean;
 }
 
 export interface GitHubReachedColumns {
@@ -39,9 +40,12 @@ export interface GitHubReachedColumns {
   readonly githubAccess: SQLWrapper;
   readonly ownerId: SQLWrapper;
   readonly repository: SQLWrapper;
+  readonly isPrivate: SQLWrapper;
 }
 
-function tokenScopeOf(row: Omit<GitHubReached, "kind" | "id">): TokenScope | undefined {
+function tokenScopeOf(
+  row: Pick<GitHubReached, "githubAccess" | "ownerId" | "repository">,
+): TokenScope | undefined {
   const { githubAccess, ownerId, repository } = row;
 
   if (githubAccess !== GITHUB_ACCESS.TOKEN || ownerId === null || repository === null) {
@@ -62,6 +66,7 @@ function agentReached(agent: Agent): GitHubReached {
     githubAccess: agent.githubAccess,
     ownerId: agent.userId,
     repository: agent.repository,
+    isPrivate: agent.isPrivate,
   };
 }
 
@@ -79,9 +84,11 @@ export function answerReachOf(agent: Agent | undefined): AnswerReach | undefined
 }
 
 export function answers(reach: AnswerReach | undefined, row: GitHubReached): boolean {
-  if (reach === undefined || row.githubAccess === GITHUB_ACCESS.APP) return true;
+  if (reach === undefined || row.id === ownIdOf(reach, row.kind)) return true;
 
-  if (row.id === ownIdOf(reach, row.kind)) return true;
+  if (row.isPrivate) return false;
+
+  if (row.githubAccess === GITHUB_ACCESS.APP) return true;
   const scope = tokenScopeOf(row);
 
   if (scope === undefined) return false;
@@ -110,19 +117,37 @@ export function answersWhere(reach: AnswerReach, row: GitHubReachedColumns): SQL
       ? sql`false`
       : sql`(${eq(row.githubAccess, GITHUB_ACCESS.TOKEN)} and ${eq(row.ownerId, scope.ownerId)} and ${eq(sql`lower(${row.repository})`, scope.repository)})`;
 
-  return sql`(${eq(row.githubAccess, GITHUB_ACCESS.APP)} or ${own} or ${readersOwn} or ${sameScope})`;
+  return sql`(${own} or (not ${row.isPrivate} and (${eq(row.githubAccess, GITHUB_ACCESS.APP)} or ${readersOwn} or ${sameScope})))`;
 }
 
 export function privateToAnother(
   reach: AnswerReach | undefined,
-  agent: Pick<Agent, "id" | "managerRole">,
+  agent: Pick<Agent, "id" | "taskId" | "isPrivate">,
 ): boolean {
   return (
     reach !== undefined &&
-    agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF &&
-    agent.id !== reach.ownAgentId
+    agent.isPrivate &&
+    agent.id !== reach.ownAgentId &&
+    (agent.taskId === null || agent.taskId !== reach.ownTaskId)
   );
 }
+
+export const publicOrOwnAgentIds = (
+  reach: AnswerReach | undefined,
+  agentIds: readonly string[],
+): Effect.Effect<ReadonlySet<string>, StoreFailure, DatabaseServices> => {
+  if (reach === undefined) return Effect.succeed(new Set(agentIds));
+
+  return Effect.map(
+    Effect.forEach([...new Set(agentIds)], (agentId) => readChosenIdHolder(agentId)),
+    (read) =>
+      new Set(
+        read
+          .flatMap(Option.toArray)
+          .flatMap((agent) => (privateToAnother(reach, agent) ? [] : [agent.id])),
+      ),
+  );
+};
 
 export const answerableTaskIds = (
   reach: AnswerReach | undefined,
@@ -150,7 +175,9 @@ export const answerableAgents = <A extends Agent>(
   if (reach === undefined) return Effect.succeed(agents);
 
   const named = agents.filter(
-    (agent) => !privateToAnother(reach, agent) && answers(reach, agentReached(agent)),
+    (agent) =>
+      !privateToAnother(reach, agent) &&
+      answers(reach, { ...agentReached(agent), isPrivate: false }),
   );
 
   return Effect.map(

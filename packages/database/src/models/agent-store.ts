@@ -100,15 +100,18 @@ import { agentRepository } from "../schemas/agent-repository.js";
 import { oauthClient, user } from "../schemas/auth.js";
 import { automationRun } from "../schemas/automation.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { managerMember } from "../schemas/manager-member.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
   type ConversationRuntime,
+  MANAGER_MEMBER_ROLE,
   MESSAGE_SENDER,
   messageSenderSchema,
   NATIVE_RUNTIMES,
+  VISIBILITY,
 } from "../storage-vocabulary.js";
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -132,6 +135,7 @@ import {
 } from "./message-reads.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import {
+  AGENT_IS_PRIVATE,
   agentMessageableBy,
   agentReachableBy,
   agentVisibleTo,
@@ -174,6 +178,7 @@ export interface Agent {
   readonly kind: AgentKind;
   readonly face?: ManagerFace | null;
   readonly managerRole?: ManagerRole | null;
+  readonly isPrivate: boolean;
   readonly managerTemplate?: ManagerTemplate | null;
   readonly instructions?: string | null;
   readonly createdAt: Date;
@@ -190,7 +195,7 @@ export function agentTaskId(agent: Pick<Agent, "id" | "taskId">): string {
 }
 
 export interface AgentLine
-  extends Omit<Agent, "automationOrigin" | "descriptionSnapshot" | "prompt"> {
+  extends Omit<Agent, "automationOrigin" | "descriptionSnapshot" | "prompt" | "isPrivate"> {
   readonly automationName: string | null;
   readonly brief: AgentBrief;
 }
@@ -322,6 +327,7 @@ const AGENT_COLUMNS = {
   kind: agentTable.kind,
   face: agentTable.face,
   managerRole: agentTable.managerRole,
+  isPrivate: AGENT_IS_PRIVATE,
   managerTemplate: agentTable.managerTemplate,
   instructions: agentTable.instructions,
   createdAt: agentTable.createdAt,
@@ -386,6 +392,7 @@ export function agentLineOf(agent: Agent): AgentLine {
     prompt: _prompt,
     managerTemplate: _managerTemplate,
     instructions: _instructions,
+    isPrivate: _isPrivate,
     ...line
   } = agent;
 
@@ -493,6 +500,7 @@ const AgentRowSchema = Schema.Struct({
   kind: Schema.Literals(Object.values(AGENT_KIND)),
   face: Schema.NullOr(managerFaceSchema),
   managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
+  isPrivate: Schema.Boolean,
   managerTemplate: Schema.NullOr(Schema.Literals(MANAGER_TEMPLATES)),
   instructions: Schema.NullOr(Schema.String),
   createdAt: InstantColumnSchema,
@@ -508,6 +516,7 @@ const {
   prompt: _prompt,
   managerTemplate: _managerTemplate,
   instructions: _instructions,
+  isPrivate: _isPrivate,
   ...LINE_ROW_FIELDS
 } = AgentRowSchema.fields;
 
@@ -684,6 +693,7 @@ const insertAgent = SqlSchema.findOne({
     sandboxProvider: Schema.NullOr(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
     permissionMode: agentPermissionModeSchema,
     managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
+    visibility: Schema.Literals(Object.values(VISIBILITY)),
     managerTemplate: Schema.NullOr(Schema.Literals(MANAGER_TEMPLATES)),
     instructions: Schema.NullOr(Schema.String),
     now: Schema.Date,
@@ -724,6 +734,7 @@ const insertAgent = SqlSchema.findOne({
           sandboxProvider: write.sandboxProvider,
           permissionMode: write.permissionMode,
           managerRole: write.managerRole,
+          visibility: write.visibility,
           managerTemplate: write.managerTemplate,
           servesUserId: write.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? write.userId : null,
           instructions: write.instructions,
@@ -731,6 +742,16 @@ const insertAgent = SqlSchema.findOne({
           createdAt: write.now,
         })
         .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
+    ),
+});
+
+const insertManagerOwner = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String, userId: Schema.String, now: Schema.Date }),
+  execute: ({ agentId, userId, now }) =>
+    Database.use((db) =>
+      db
+        .insert(managerMember)
+        .values({ agentId, userId, role: MANAGER_MEMBER_ROLE.OWNER, addedAt: now }),
     ),
 });
 
@@ -2681,6 +2702,8 @@ export function createAgent(
           now,
         }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
+        const servesOne = started.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+
         const { txid, ...row } = yield* insertAgent({
           ...(started.id === undefined ? undefined : { id: started.id }),
           userId,
@@ -2713,12 +2736,15 @@ export function createAgent(
           sandboxProvider: started.sandboxProvider ?? null,
           permissionMode: started.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
           managerRole: started.managerRole ?? null,
+          visibility: servesOne ? VISIBILITY.PRIVATE : VISIBILITY.PUBLIC,
           managerTemplate:
             (started.kind === AGENT_KIND.MANAGER ? started.managerTemplate : undefined) ?? null,
           instructions:
             (started.kind === AGENT_KIND.MANAGER ? started.instructions : undefined) ?? null,
           now,
         }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
+
+        if (servesOne) yield* insertManagerOwner({ agentId: row.id, userId, now });
 
         const made =
           row.kind === AGENT_KIND.MANAGER

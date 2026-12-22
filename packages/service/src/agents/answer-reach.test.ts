@@ -40,6 +40,16 @@ const theirs = (ownerId: string | null, repository: string | null): GitHubReache
   githubAccess: GITHUB_ACCESS.TOKEN,
   ownerId,
   repository,
+  isPrivate: false,
+});
+
+const onApp = (kind: GitHubReached["kind"], id: string): GitHubReached => ({
+  kind,
+  id,
+  githubAccess: GITHUB_ACCESS.APP,
+  ownerId: "owner",
+  repository: null,
+  isPrivate: true,
 });
 
 const CASES: ReadonlyArray<readonly [string, AnswerReach, GitHubReached, boolean]> = [
@@ -52,8 +62,19 @@ const CASES: ReadonlyArray<readonly [string, AnswerReach, GitHubReached, boolean
       githubAccess: GITHUB_ACCESS.APP,
       ownerId: null,
       repository: null,
+      isPrivate: false,
     },
     true,
+  ],
+  ["its own private agent", REACH, onApp(REACHED_ROW.AGENT, OWN_AGENT), true],
+  ["its own private task", REACH, onApp(REACHED_ROW.TASK, OWN_TASK), true],
+  ["another private agent of its owner's", REACH, onApp(REACHED_ROW.AGENT, OTHER), false],
+  ["another private task of its owner's", OWNER_ALONE, onApp(REACHED_ROW.TASK, OTHER), false],
+  [
+    "a private task on its own token scope",
+    REACH,
+    { ...theirs("owner", "acme/web"), isPrivate: true },
+    false,
   ],
   [
     "its own agent",
@@ -103,6 +124,7 @@ const answeredInSql = (reach: AnswerReach, row: GitHubReached) =>
       githubAccess: sql`${row.githubAccess}::text`,
       ownerId: sql`${row.ownerId}::text`,
       repository: sql`${row.repository}::text`,
+      isPrivate: sql`${row.isPrivate}::boolean`,
     });
 
     const [answered] = yield* db

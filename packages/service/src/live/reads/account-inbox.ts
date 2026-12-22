@@ -11,6 +11,7 @@ import {
   inboxItemReadSync,
   inboxItemSync,
   laterItemSync,
+  managerMemberSync,
   memberSync,
   taskSync,
 } from "@repo/database/sync/tables";
@@ -68,6 +69,7 @@ export const accountInboxRead = bindLiveRead(ACCOUNT_INBOX_READ, {
       memberSync,
       githubPersonalTokenSync,
       githubRepositoryReadSync,
+      managerMemberSync,
       ...TASK_LIST_TABLES,
     ]),
   ],

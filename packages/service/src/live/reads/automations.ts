@@ -18,6 +18,7 @@ import {
   automationRunSync,
   automationSync,
   conversationsSync,
+  managerMemberSync,
   memberSync,
   messagesSync,
   turnsSync,
@@ -67,6 +68,7 @@ const AUTOMATION_READS = [
   messagesSync,
   conversationsSync,
   memberSync,
+  managerMemberSync,
 ];
 
 const runChild = alias(agentTable, "run_child");

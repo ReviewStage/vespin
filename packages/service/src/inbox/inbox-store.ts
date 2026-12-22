@@ -36,11 +36,13 @@ import {
   tasksHeldByManagerAsk,
 } from "@repo/database/models/task-stalls";
 import {
+  AGENT_ITSELF_IS_PRIVATE,
   agentReachableBy,
   agentVisibleTo,
   isWorkspaceMember,
   itemReachableBy,
   itemVisibleTo,
+  TASK_IS_PRIVATE,
 } from "@repo/database/models/workspace-store";
 import { writeReceiptKept, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
@@ -1367,6 +1369,7 @@ function taskWithin(posters: AnswerReach, taskId: SQLWrapper) {
           githubAccess: task.githubAccess,
           ownerId: task.userId,
           repository: task.repository,
+          isPrivate: TASK_IS_PRIVATE,
         }),
       ),
     );
@@ -1381,6 +1384,7 @@ function postedBy(posters: AnswerReach): SQL {
     githubAccess: agentTable.githubAccess,
     ownerId: agentTable.userId,
     repository: agentTable.repository,
+    isPrivate: AGENT_ITSELF_IS_PRIVATE,
   });
 
   const admitted = queryBuilder

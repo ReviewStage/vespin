@@ -9,6 +9,7 @@ import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   taskSync,
   userSync,
@@ -74,6 +75,7 @@ export const agentOriginRead = bindLiveRead(AGENT_ORIGIN_READ, {
     memberSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
+    managerMemberSync,
   ],
   topics: ({ userId, id }) => [
     [TOPIC.AGENT, id],

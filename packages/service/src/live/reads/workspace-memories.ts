@@ -13,6 +13,7 @@ import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
   memoryRecallSync,
   memorySync,
@@ -65,6 +66,7 @@ export const workspaceMemoriesRead = bindLiveRead(WORKSPACE_MEMORIES_READ, {
     taskSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
+    managerMemberSync,
   ],
   topics: ({ userId, workspaceId }) => [
     [TOPIC.MEMORY, workspaceId],

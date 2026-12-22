@@ -34,6 +34,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
@@ -156,6 +157,7 @@ export const agentTable = pgTable(
     }),
     runnerTokenHash: text("runner_token_hash"),
     runnerLaunch: bigint("runner_launch", { mode: "number" }).notNull().default(0),
+    visibility: text("visibility").$type<Visibility>().notNull().default(VISIBILITY.PUBLIC),
     kind: text("kind").$type<AgentKind>().notNull().default(AGENT_KIND.CODER),
     machine: text("machine").$type<AgentMachineKind>().notNull().default(AGENT_MACHINE.VERCEL),
     deviceId: uuid("device_id").references(() => device.id, { onDelete: "set null" }),

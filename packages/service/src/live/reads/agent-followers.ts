@@ -11,6 +11,7 @@ import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerMemberSync,
   memberSync,
 } from "@repo/database/sync/tables";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
@@ -117,6 +118,7 @@ export const agentFollowersRead = bindLiveRead(AGENT_FOLLOWERS_READ, {
     memberSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
+    managerMemberSync,
   ],
   topics: ({ userId, id }) => [
     [TOPIC.AGENT, id],
