@@ -1,5 +1,6 @@
 import AVFoundation
 import AVKit
+import CoreImage
 import ExpoModulesCore
 import UIKit
 import VisionKit
@@ -55,6 +56,36 @@ private func thumbnail(at place: CGRect, in window: UIWindow) -> UIImageView? {
     return hypot(frame.midX - place.midX, frame.midY - place.midY)
   }
   return imageViews(under: window, sized: place.size).min { distance($0) < distance($1) }
+}
+
+private struct Thumbnail {
+  let view: UIView
+  let image: UIImage?
+  let picture: CGRect
+}
+
+private func playerLayers(under layer: CALayer) -> [AVPlayerLayer] {
+  ((layer as? AVPlayerLayer).map { [$0] } ?? []) + (layer.sublayers ?? []).flatMap(playerLayers)
+}
+
+private func pausedFrame(of layer: AVPlayerLayer) -> UIImage? {
+  guard let buffer = layer.displayedReadOnlyPixelBuffer() else { return nil }
+  let frame = buffer.withUnsafeBuffer { CIImage(cvPixelBuffer: $0) }
+  let upright = (frame.extent.width > frame.extent.height) == (layer.videoRect.width > layer.videoRect.height)
+  guard upright, let drawn = CIContext().createCGImage(frame, from: frame.extent) else { return nil }
+  return UIImage(cgImage: drawn)
+}
+
+private func videoThumbnail(at place: CGRect, under root: UIView) -> Thumbnail? {
+  let distance = { (layer: AVPlayerLayer) -> CGFloat in
+    let frame = layer.convert(layer.bounds, to: root.layer)
+    return hypot(frame.midX - place.midX, frame.midY - place.midY)
+  }
+  let sized = playerLayers(under: root.layer).filter {
+    $0.isReadyForDisplay && abs($0.bounds.width - place.width) < 1 && abs($0.bounds.height - place.height) < 1
+  }
+  guard let layer = sized.min(by: { distance($0) < distance($1) }), let view = layer.delegate as? UIView else { return nil }
+  return Thumbnail(view: view, image: pausedFrame(of: layer), picture: view.layer.convert(layer.videoRect, from: layer))
 }
 
 private let zoomSeconds: TimeInterval = 0.36
@@ -244,21 +275,26 @@ private func posterImage(of asset: AVAsset, most: CGSize) async -> UIImage? {
   return try? await UIImage(cgImage: generator.image(at: .zero).image)
 }
 
-final class VideoPage: UIViewController, ViewerPage {
+final class VideoPage: UIViewController, ViewerPage, UIGestureRecognizerDelegate {
   let entry: PictureEntry
   let index: Int
+  private let stage = UIView()
+  private let poster = UIImageView()
   private let playing = AVPlayerViewController()
   private let chrome: () -> UIEdgeInsets
+  private let onTap: () -> Void
 
-  init(entry: PictureEntry, index: Int, chrome: @escaping () -> UIEdgeInsets) {
+  init(entry: PictureEntry, index: Int, chromeHidden: Bool, chrome: @escaping () -> UIEdgeInsets, onTap: @escaping () -> Void) {
     self.entry = entry
     self.index = index
     self.chrome = chrome
+    self.onTap = onTap
     super.init(nibName: nil, bundle: nil)
     let player = AVPlayer(playerItem: AVPlayerItem(asset: videoAsset(entry)))
     player.audiovisualBackgroundPlaybackPolicy = .pauses
     playing.player = player
     playing.allowsPictureInPicturePlayback = false
+    playing.showsPlaybackControls = !chromeHidden
   }
 
   @available(*, unavailable)
@@ -266,25 +302,56 @@ final class VideoPage: UIViewController, ViewerPage {
 
   var zoomedIn: Bool { false }
 
-  var image: UIImage? { nil }
+  var image: UIImage? {
+    playerLayers(under: playing.view.layer).first(where: \.isReadyForDisplay).flatMap(pausedFrame) ?? entry.first
+  }
 
-  func pictureFrame(in space: UIView) -> CGRect? { nil }
+  func pictureFrame(in space: UIView) -> CGRect? {
+    if !playing.videoBounds.isEmpty { return playing.view.convert(playing.videoBounds, to: space) }
+    return entry.first.map { poster.convert(fitted($0.size, in: poster.bounds), to: space) }
+  }
 
-  func hidePicture(_ hidden: Bool) { playing.view.isHidden = hidden }
+  func hidePicture(_ hidden: Bool) { stage.isHidden = hidden }
 
-  func setChromeHidden(_ hidden: Bool) {}
+  func setChromeHidden(_ hidden: Bool) { playing.showsPlaybackControls = !hidden }
 
-  func carry(_ transform: CGAffineTransform) { playing.view.transform = transform }
+  func carry(_ transform: CGAffineTransform) { stage.transform = transform }
 
   override func viewDidLoad() {
     super.viewDidLoad()
+    stage.frame = view.bounds
+    stage.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    view.addSubview(stage)
+
+    poster.image = entry.first
+    poster.contentMode = .scaleAspectFit
+    poster.frame = stage.bounds
+    poster.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    stage.addSubview(poster)
+
     addChild(playing)
-    playing.view.frame = view.bounds
+    playing.view.frame = stage.bounds
     playing.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     playing.view.backgroundColor = .clear
     playing.view.accessibilityIdentifier = "picture-viewer-video"
-    view.addSubview(playing.view)
+    stage.addSubview(playing.view)
     playing.didMove(toParent: self)
+
+    let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+    tap.cancelsTouchesInView = false
+    tap.delegate = self
+    view.addGestureRecognizer(tap)
+  }
+
+  @objc private func tapped() { onTap() }
+
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    other is UITapGestureRecognizer
+  }
+
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    guard let touched = touch.view else { return true }
+    return !sequence(first: touched, next: \.superview).contains { $0 is UIControl }
   }
 
   override func viewWillLayoutSubviews() {
@@ -887,7 +954,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private var scrubberHeightConstraint: NSLayoutConstraint?
   private var scrubberBottomConstraint: NSLayoutConstraint?
   private let decoded = NSCache<NSNumber, UIImage>()
-  var zoom: PictureZoom?
+  fileprivate var zoom: PictureZoom?
 
   init(entries: [PictureEntry], index: Int) {
     self.entries = entries
@@ -1115,7 +1182,13 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func page(_ index: Int) -> ViewerPage {
     if entries[index].kind == .video {
-      return VideoPage(entry: entries[index], index: index) { [weak self] in self?.chromeInsets ?? .zero }
+      return VideoPage(
+        entry: entries[index],
+        index: index,
+        chromeHidden: barsHidden,
+        chrome: { [weak self] in self?.chromeInsets ?? .zero },
+        onTap: { [weak self] in self?.toggleBars() }
+      )
     }
     return PicturePage(
       entry: entries[index],
@@ -1151,7 +1224,6 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
     shareButton?.isHidden = entry.kind == .video && !entry.source.isFileURL
-    if entry.kind == .video, barsHidden, isViewLoaded { toggleBars() }
   }
 
   private func markedTitle(_ entry: PictureEntry) -> NSAttributedString? {
@@ -1305,12 +1377,12 @@ struct ShownPicture: Record {
   @Field var markEmojiEdge: String?
 }
 
-final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate, UIViewControllerAnimatedTransitioning {
+private final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate, UIViewControllerAnimatedTransitioning {
   private weak var viewer: PictureViewerController?
-  private let thumbnail: () -> UIImageView?
+  private let thumbnail: () -> Thumbnail?
   private var opening = true
 
-  init(viewer: PictureViewerController, thumbnail: @escaping () -> UIImageView?) {
+  init(viewer: PictureViewerController, thumbnail: @escaping () -> Thumbnail?) {
     self.viewer = viewer
     self.thumbnail = thumbnail
   }
@@ -1337,11 +1409,11 @@ final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate, UIView
     }
 
     let drawn = thumbnail().flatMap { found in
-      found.window != nil && found.convert(found.bounds, to: container).intersects(container.bounds) ? found : nil
+      found.view.window != nil && found.view.convert(found.view.bounds, to: container).intersects(container.bounds) ? found : nil
     }
     let picture = viewer?.image ?? drawn?.image
-    let from = drawn.map { $0.convert($0.bounds, to: container) }
-    let to = viewer?.pictureFrame(in: container)
+    let from = drawn.map { $0.view.convert($0.picture, to: container) }
+    let to = opening ? picture.map { fitted($0.size, in: container.bounds) } : viewer?.pictureFrame(in: container)
     let flying = UIImageView(image: picture)
     flying.contentMode = .scaleAspectFill
     flying.clipsToBounds = true
@@ -1349,7 +1421,7 @@ final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate, UIView
     if flies, let from, let to {
       flying.frame = opening ? from : to
       container.addSubview(flying)
-      drawn?.isHidden = true
+      drawn?.view.isHidden = true
       viewer?.hidePicture(true)
     }
     page?.alpha = opening ? 0 : 1
@@ -1360,7 +1432,7 @@ final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate, UIView
     }
     animator.addCompletion { _ in
       flying.removeFromSuperview()
-      drawn?.isHidden = false
+      drawn?.view.isHidden = false
       self.viewer?.hidePicture(false)
       context.completeTransition(true)
     }
@@ -1405,7 +1477,7 @@ public final class PictureViewerModule: Module {
           return TitleMark(asset: asset, ink: ink, emoji: emoji)
         }
         guard let kind = ViewedKind(rawValue: shown.kind) else { return nil }
-        let first = kind == .video ? nil : thumbnail(at: place, in: window)?.image
+        let first = kind == .video ? videoThumbnail(at: place, under: presenter.view)?.image : thumbnail(at: place, in: window)?.image
         return PictureEntry(kind: kind, headers: shown.headers ?? [:], source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, mark: mark, first: first)
       }
       guard entries.count == pictures.count else { return false }
@@ -1414,10 +1486,11 @@ public final class PictureViewerModule: Module {
       viewer.modalPresentationStyle = .overFullScreen
       viewer.modalPresentationCapturesStatusBarAppearance = true
 
-      let zoom = PictureZoom(viewer: viewer) { [weak viewer, weak window] in
+      let zoom = PictureZoom(viewer: viewer) { [weak viewer, weak window, weak presenter] in
         let entry = entries[viewer?.shown?.index ?? index]
-        guard let window, entry.kind == .picture else { return nil }
-        return thumbnail(at: entry.place, in: window)
+        guard let window, let root = presenter?.view else { return nil }
+        if entry.kind == .video { return videoThumbnail(at: entry.place, under: root) }
+        return thumbnail(at: entry.place, in: window).map { Thumbnail(view: $0, image: $0.image, picture: $0.bounds) }
       }
       viewer.zoom = zoom
       viewer.transitioningDelegate = zoom
