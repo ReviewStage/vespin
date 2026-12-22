@@ -32,7 +32,6 @@ export const MANAGER_MEMBERS_WORDS = {
   HEAD: "Members",
   OWNER: "Owner",
   MEMBER: "Member",
-  PAID_BY: "Paid by",
   REMOVE: "Remove",
   LEAVE: "Leave",
   LEAVING: "Leaving",

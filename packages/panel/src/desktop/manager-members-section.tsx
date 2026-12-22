@@ -12,7 +12,6 @@ import {
   CONFIRM_LOSS,
   ConfirmDialog,
   SETTINGS_SKELETON_CONTROL,
-  SettingsRow,
   SettingsRowsSkeleton,
   SettingsRowValue,
   SettingsSection,
@@ -210,30 +209,6 @@ function MemberRow({
   );
 }
 
-function PaidBy({
-  owner,
-  workspaceId,
-  readerId,
-}: {
-  owner: ManagerMemberWire;
-  workspaceId: string | undefined;
-  readerId: string | undefined;
-}): React.JSX.Element {
-  const { name } = useWorkspacePerson(owner.userId, workspaceId, readerId);
-
-  return (
-    <SettingsSection>
-      <SettingsRow label={WORDS.PAID_BY}>
-        {() => (
-          <SettingsRowValue>
-            <ReplayMask>{name}</ReplayMask>
-          </SettingsRowValue>
-        )}
-      </SettingsRow>
-    </SettingsSection>
-  );
-}
-
 export function ManagerMembersSection({
   agentId,
   title,
@@ -253,7 +228,6 @@ export function ManagerMembersSection({
   );
 
   const members = membersOf(data);
-  const owner = members?.find((member) => member.owner);
 
   const list =
     members !== undefined ? (
@@ -316,9 +290,6 @@ export function ManagerMembersSection({
       >
         {list}
       </SettingsSection>
-      {owner === undefined ? null : (
-        <PaidBy owner={owner} workspaceId={workspaceId} readerId={readerId} />
-      )}
       <ManagerMachinesSection agentId={agentId} workspaceId={workspaceId} readerId={readerId} />
     </>
   );
