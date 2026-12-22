@@ -42,7 +42,7 @@ const MANAGER = {
   turnId: null,
 };
 
-const LISTED = { ...MANAGER, owns: "You own billing\u001b[2J and \u009b31m invoices" };
+const LISTED = { ...MANAGER, owns: "You own billing\u001b[2J and \u009b31m invoices\nand plans" };
 
 const PAYROLL = {
   ...MANAGER,
@@ -252,8 +252,11 @@ it.effect("manager list prints what each Manager owns with its control character
   Effect.gen(function* () {
     const { printed } = yield* runVespin(["manager", "list"], true);
 
-    expect(printed).toContain("You own billing\\u001b[2J and \\u009b31m invoices");
-    expect(printed.replaceAll("\n", "")).not.toMatch(/\p{Cc}/u);
+    expect(printed).toContain("You own billing\\u001b[2J and \\u009b31m invoices\\u000aand plans");
+    const lines = printed.split("\n");
+    expect(lines).toHaveLength(2);
+
+    for (const line of lines) expect(line).not.toMatch(/\p{Cc}/u);
   }),
 );
 
