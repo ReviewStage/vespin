@@ -27,6 +27,7 @@ const SeedSchema = Schema.Struct({
   base: Schema.String,
   repositories: Schema.Array(Schema.String),
   sizeBytes: Schema.Number,
+  imageDigest: Schema.NullOr(Schema.String),
   publishedAt: Schema.Date,
 });
 
@@ -37,6 +38,7 @@ const SEED_COLUMNS = {
   base: hostWorkspaceSeedTable.base,
   repositories: hostWorkspaceSeedTable.repositories,
   sizeBytes: hostWorkspaceSeedTable.sizeBytes,
+  imageDigest: hostWorkspaceSeedTable.imageDigest,
   publishedAt: hostWorkspaceSeedTable.publishedAt,
 };
 
@@ -84,6 +86,7 @@ const upsertSeed = SqlSchema.findAll({
             base: sql`excluded.base`,
             repositories: sql`excluded.repositories`,
             sizeBytes: sql`excluded.size_bytes`,
+            imageDigest: sql`excluded.image_digest`,
             publishedAt: sql`excluded.published_at`,
           },
           setWhere: sql`${eq(hostWorkspaceSeedTable.userId, row.userId)} and ${lt(hostWorkspaceSeedTable.generation, sql`excluded.generation`)}`,
@@ -144,7 +147,22 @@ const emptyLostSeed = SqlSchema.void({
     Database.use((db) =>
       db
         .update(hostWorkspaceSeedTable)
-        .set({ repositories: [] })
+        .set({ repositories: [], imageDigest: null })
+        .where(and(ownedSeed(key), eq(hostWorkspaceSeedTable.base, base))),
+    ),
+});
+
+const updateSeedImage = SqlSchema.void({
+  Request: Schema.Struct({
+    ...SeedKeySchema.fields,
+    base: Schema.String,
+    imageDigest: Schema.String,
+  }),
+  execute: ({ base, imageDigest, ...key }) =>
+    Database.use((db) =>
+      db
+        .update(hostWorkspaceSeedTable)
+        .set({ imageDigest })
         .where(and(ownedSeed(key), eq(hostWorkspaceSeedTable.base, base))),
     ),
 });
@@ -250,6 +268,7 @@ export interface HostWorkspaceSeedPublished extends HostWorkspaceSeedKey {
   readonly base: string;
   readonly repositories: readonly string[];
   readonly sizeBytes: number;
+  readonly imageDigest: string;
   readonly at: Date;
 }
 
@@ -270,6 +289,14 @@ export function recordHostWorkspaceSeedPublished({
       return true;
     }),
   );
+}
+
+export function recordHostWorkspaceSeedImage(
+  key: HostWorkspaceSeedKey,
+  base: string,
+  imageDigest: string,
+): HostWorkspaceSeedEffect<void> {
+  return updateSeedImage({ ...key, base, imageDigest });
 }
 
 export function recordHostWorkspaceSeedLost(

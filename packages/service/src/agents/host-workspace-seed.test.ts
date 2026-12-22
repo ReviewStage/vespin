@@ -5,6 +5,7 @@ import { Database } from "@repo/database/core/query";
 import {
   hostWorkspaceSeed,
   hostWorkspaceSeedFailures,
+  recordHostWorkspaceSeedImage,
   recordHostWorkspaceSeedPublished,
 } from "@repo/database/models/host-workspace-seeds";
 import { device } from "@repo/database/schemas/device";
@@ -24,6 +25,7 @@ import {
   memberRepositoryJson,
   openTokenMember,
 } from "../testing/github-app-fake.js";
+import { hostSandboxOver } from "../testing/host-sandbox-fake.js";
 import {
   HostSeedBuilds,
   seedBuildClosed,
@@ -35,6 +37,10 @@ import {
 import { HostSandbox } from "./machine/host-sandbox.js";
 
 const EPOCH = new Date(0);
+
+const PINNED = `sha256:${"ab".repeat(32)}`;
+
+const OLDER = `sha256:${"cd".repeat(32)}`;
 
 const SEED_BYTES = 734_003_200;
 
@@ -52,9 +58,12 @@ function ownInstallation(): InstallationFixture {
   };
 }
 
-const macSeedBuilt = (reads: string[], memberReads: ReadonlySet<string>) =>
+const openSeedingMac = (
+  reads: string[],
+  memberReads: ReadonlySet<string>,
+  installation: InstallationFixture,
+) =>
   Effect.gen(function* () {
-    const installation = ownInstallation();
     const userId = yield* openTokenMember();
     const host = yield* openHost(userId);
     const key = { userId, deviceId: host.deviceId, organizationId: host.organizationId };
@@ -92,6 +101,7 @@ const macSeedBuilt = (reads: string[], memberReads: ReadonlySet<string>) =>
 
     const mac = Layer.succeed(HostSandbox, {
       ...sandbox.service,
+      pinnedImage: Effect.succeedSome(PINNED),
       ownDriveStands: () => Effect.succeed(false),
       deleteDrive: () => Effect.void,
       updateNetworkPolicy: () => Effect.void,
@@ -114,6 +124,14 @@ const macSeedBuilt = (reads: string[], memberReads: ReadonlySet<string>) =>
     });
 
     const services = Layer.mergeAll(sandbox.layer, github.layer, mac);
+
+    return { key, sandbox, services, opened, published };
+  });
+
+const macSeedBuilt = (reads: string[], memberReads: ReadonlySet<string>) =>
+  Effect.gen(function* () {
+    const mac = yield* openSeedingMac(reads, memberReads, ownInstallation());
+    const { key, services } = mac;
     const builder = yield* seedBuildOpened(key).pipe(Effect.provide(services));
     assert.ok(builder !== null);
     const round = yield* seedRoundStarted(builder).pipe(Effect.provide(services));
@@ -121,53 +139,131 @@ const macSeedBuilt = (reads: string[], memberReads: ReadonlySet<string>) =>
     const polled = yield* seedRoundPolled(builder, round).pipe(Effect.provide(services));
     yield* seedBuildClosed(builder, polled).pipe(Effect.provide(services));
 
-    return { key, sandbox, builder, round, opened, published };
+    return { ...mac, builder, round };
   });
 
 it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
-  it.effect("starts after the answer to a repository change, unless the seed is whole", () =>
+  it.effect(
+    "starts after the answer to a repository change, unless the seed is whole and on the pinned image",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const { userId, deviceId, organizationId } = yield* openHost(yield* openTokenMember());
+        const key = { userId, deviceId, organizationId };
+        yield* connectWorkspaceGitHub(organizationId, installation);
+        yield* Database.use((db) =>
+          db
+            .update(device)
+            .set({ capabilities: [DEVICE_CAPABILITY.VM_SEEDS] })
+            .where(eq(device.id, deviceId)),
+        );
+
+        const sandbox = memorySandbox();
+        const asked: unknown[] = [];
+        const after = keptAfterResponse();
+
+        const services = Layer.mergeAll(
+          sandbox.layer,
+          Layer.succeed(HostSandbox, {
+            ...hostSandboxOver(sandbox.service),
+            pinnedImage: Effect.succeedSome(PINNED),
+          }),
+          githubReaching([installation], GITHUB_APP_WITH_TOKENS).layer,
+          after.layer,
+          Layer.succeed(HostSeedBuilds, {
+            started: (each) => Effect.sync(() => void asked.push(each)),
+          }),
+        );
+
+        const changed = workspaceSeedBuildsStarted(organizationId).pipe(Effect.provide(services));
+
+        yield* changed;
+        expect(asked).toEqual([]);
+        yield* after.run;
+        expect(asked).toEqual([key]);
+
+        yield* recordHostWorkspaceSeedPublished({
+          ...key,
+          generation: 1,
+          base: "seed-1.raw",
+          repositories: ["acme/relay", "acme/monolith"],
+          sizeBytes: SEED_BYTES,
+          imageDigest: PINNED,
+          at: EPOCH,
+        });
+        yield* changed;
+        yield* after.run;
+        expect(asked).toEqual([key]);
+
+        yield* recordHostWorkspaceSeedImage(key, "seed-1.raw", OLDER);
+        yield* changed;
+        yield* after.run;
+        expect(asked).toEqual([key, key]);
+      }),
+  );
+
+  it.effect("takes a new image in place, copying and publishing nothing again", () =>
     Effect.gen(function* () {
-      const installation = ownInstallation();
-      const { userId, deviceId, organizationId } = yield* openHost(yield* openTokenMember());
-      const key = { userId, deviceId, organizationId };
-      yield* connectWorkspaceGitHub(organizationId, installation);
-      yield* Database.use((db) =>
-        db
-          .update(device)
-          .set({ capabilities: [DEVICE_CAPABILITY.VM_SEEDS] })
-          .where(eq(device.id, deviceId)),
+      const { key, sandbox, services, builder, opened, published } = yield* macSeedBuilt(
+        ["acme/relay\nlanded\n\0acme/monolith\nlanded\n\0done"],
+        new Set(["Relay", "Monolith"]),
       );
 
-      const asked: unknown[] = [];
-      const after = keptAfterResponse();
+      const built = yield* hostWorkspaceSeed(key);
+      const base = published[0] ?? "";
+      const copies = () => sandbox.state.commands.filter((command) => command.detached).length;
+      const copied = copies();
+      yield* recordHostWorkspaceSeedImage(key, base, OLDER);
 
-      const services = Layer.mergeAll(
-        memorySandbox().layer,
-        githubReaching([installation], GITHUB_APP_WITH_TOKENS).layer,
-        after.layer,
-        Layer.succeed(HostSeedBuilds, {
+      expect(yield* seedBuildOpened(key).pipe(Effect.provide(services))).toBeNull();
+
+      expect(yield* hostWorkspaceSeed(key)).toEqual(built);
+      expect(Option.map(built, (seed) => seed.imageDigest)).toEqual(Option.some(PINNED));
+      expect(opened).toEqual(["vespin-seed-empty-v1.qcow2", base]);
+      expect(published).toEqual([base]);
+      expect(copies()).toBe(copied);
+      expect(yield* sandbox.service.get(builder.name)).toBeUndefined();
+    }),
+  );
+
+  it.effect("publishes an empty seed once on a Mac whose workspace has no repositories", () =>
+    Effect.gen(function* () {
+      const { key, services, opened, published } = yield* openSeedingMac([], new Set(), {
+        ...ownInstallation(),
+        repositories: [],
+      });
+
+      const asked: unknown[] = [];
+
+      const warmed = workspaceSeedBuildsStarted(key.organizationId).pipe(
+        Effect.provide(services),
+        Effect.provideService(HostSeedBuilds, {
           started: (each) => Effect.sync(() => void asked.push(each)),
         }),
       );
 
-      const changed = workspaceSeedBuildsStarted(organizationId).pipe(Effect.provide(services));
-
-      yield* changed;
-      expect(asked).toEqual([]);
-      yield* after.run;
+      yield* warmed;
       expect(asked).toEqual([key]);
 
-      yield* recordHostWorkspaceSeedPublished({
-        ...key,
-        generation: 1,
-        base: "seed-1.raw",
-        repositories: ["acme/relay", "acme/monolith"],
-        sizeBytes: SEED_BYTES,
-        at: EPOCH,
-      });
-      yield* changed;
-      yield* after.run;
+      const builder = yield* seedBuildOpened(key).pipe(Effect.provide(services));
+
+      if (builder === null) return yield* Effect.die("the empty seed's build did not open");
+      expect(yield* seedRoundStarted(builder).pipe(Effect.provide(services))).toBeNull();
+      yield* seedBuildClosed(builder, null).pipe(Effect.provide(services));
+
+      expect(
+        Option.map(yield* hostWorkspaceSeed(key), ({ generation, repositories, imageDigest }) => ({
+          generation,
+          repositories,
+          imageDigest,
+        })),
+      ).toEqual(Option.some({ generation: 1, repositories: [], imageDigest: PINNED }));
+
+      yield* warmed;
       expect(asked).toEqual([key]);
+      expect(yield* seedBuildOpened(key).pipe(Effect.provide(services))).toBeNull();
+      expect(opened).toEqual(["vespin-seed-empty-v1.qcow2"]);
+      expect(published.length).toBe(1);
     }),
   );
 

@@ -13,6 +13,7 @@ import {
   hostWorkspaceSeedKeyOfMac,
   hostWorkspaceSeedKeysOfWorkspace,
   recordHostWorkspaceSeedFailures,
+  recordHostWorkspaceSeedImage,
   recordHostWorkspaceSeedLost,
   recordHostWorkspaceSeedPublished,
 } from "@repo/database/models/host-workspace-seeds";
@@ -91,6 +92,7 @@ export interface SeedBuilder extends HostWorkspaceSeedKey {
   readonly running: string;
   readonly mark: string;
   readonly generation: number;
+  readonly imageDigest: string;
   readonly held: readonly string[];
   readonly missing: readonly ConnectedRepository[];
   readonly pruned: boolean;
@@ -253,6 +255,11 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   );
 
   yield* failuresRecorded(key, unreadable);
+  const api = yield* HostSandbox;
+  const pinned = yield* api.pinnedImage;
+
+  if (Option.isNone(pinned)) return null;
+  const imageDigest = pinned.value;
   const seed = yield* hostWorkspaceSeed(key);
   const held = heldIn(seed);
 
@@ -260,14 +267,24 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   const prune = held.filter((folder) => !wanted.has(folder));
   const missing = readable.filter((each) => !held.includes(workspaceFolderOf(each.fullName)));
 
-  if (prune.length === 0 && missing.length === 0) return null;
+  const whole = prune.length === 0 && missing.length === 0;
+
+  if (whole && Option.exists(seed, (each) => each.imageDigest === imageDigest)) return null;
 
   const fromSeed = Option.isSome(seed)
     ? yield* builderOpened(key, seed.value.base).pipe(
+        Effect.tap(() => recordHostWorkspaceSeedImage(key, seed.value.base, imageDigest)),
         Effect.map((place) => ({ place, held })),
         Effect.catchTag("SandboxGone", () => Effect.succeed(undefined)),
       )
     : undefined;
+
+  if (fromSeed !== undefined && whole) {
+    yield* api.delete(fromSeed.place.name);
+    yield* Effect.logInfo("a Mac's workspace seed took a new image");
+
+    return null;
+  }
 
   const { place, held: standing } = fromSeed ?? {
     place: yield* builderOpened(key, SANDBOX_SEED.EMPTY_BASE),
@@ -275,7 +292,6 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   };
 
   const pruned = standing.filter((folder) => !wanted.has(folder));
-  const api = yield* HostSandbox;
   yield* prunedIn(api, place, pruned).pipe(
     Effect.onError(() => Effect.ignore(api.delete(place.name))),
   );
@@ -290,6 +306,7 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
     running: place.running,
     mark: randomUUID(),
     generation: Option.match(seed, { onNone: () => 1, onSome: (each) => each.generation + 1 }),
+    imageDigest,
     held: standing.filter((folder) => wanted.has(folder)),
     missing: readable.filter((each) => !standing.includes(workspaceFolderOf(each.fullName))),
     pruned: pruned.length > 0 || fromSeed === undefined,
@@ -503,8 +520,20 @@ export const HostSeedBuilds = Context.Reference<HostSeedBuildsService>(
   },
 );
 
-const seedMissesAny = (key: HostWorkspaceSeedKey, held: readonly string[]) =>
+const pinnedImage = Effect.flatMap(
+  Effect.serviceOption(HostSandbox),
+  Option.match({ onNone: () => Effect.succeedNone, onSome: (host) => host.pinnedImage }),
+);
+
+const seedBehind = (key: HostWorkspaceSeedKey, seed: Option.Option<HostWorkspaceSeed>) =>
   Effect.gen(function* () {
+    const held = heldIn(seed);
+    const pinned = yield* pinnedImage;
+
+    if (Option.isSome(pinned) && Option.exists(seed, (each) => each.imageDigest !== pinned.value)) {
+      return true;
+    }
+
     const since = new Date(
       (yield* Clock.currentTimeMillis) - Duration.toMillis(WORKSPACE_DRIVE.FAILED_LATELY),
     );
@@ -518,6 +547,7 @@ const seedMissesAny = (key: HostWorkspaceSeedKey, held: readonly string[]) =>
     );
 
     return (
+      (Option.isSome(pinned) && Option.isNone(seed) && failed.size === 0) ||
       [...connected].some((folder) => !held.includes(folder) && !failed.has(folder)) ||
       held.some((folder) => !connected.has(folder))
     );
@@ -530,14 +560,14 @@ const seedMissesAny = (key: HostWorkspaceSeedKey, held: readonly string[]) =>
     ),
   );
 
-const unwholeSeedBuilt = (key: HostWorkspaceSeedKey, seed: Option.Option<HostWorkspaceSeed>) =>
+const behindSeedBuilt = (key: HostWorkspaceSeedKey, seed: Option.Option<HostWorkspaceSeed>) =>
   Effect.gen(function* () {
-    if (!(yield* seedMissesAny(key, heldIn(seed)))) return;
+    if (!(yield* seedBehind(key, seed))) return;
     yield* (yield* HostSeedBuilds).started(key);
   });
 
 const seedWarmed = (key: HostWorkspaceSeedKey) =>
-  Effect.flatMap(hostWorkspaceSeed(key), (seed) => unwholeSeedBuilt(key, seed));
+  Effect.flatMap(hostWorkspaceSeed(key), (seed) => behindSeedBuilt(key, seed));
 
 const seedsWarmed = <R>(
   why: string,
@@ -642,7 +672,7 @@ export const launchSeedOf = Effect.fn("web/launchSeedOf")(function* (agent: Laun
 
   yield* afterResponse(
     "a launch's Mac workspace seed build",
-    Effect.provideService(unwholeSeedBuilt(key, seed), GitHubApp, app),
+    Effect.provideService(behindSeedBuilt(key, seed), GitHubApp, app),
   );
 
   return Option.match(seed, { onNone: () => undefined, onSome: (each) => each.base });

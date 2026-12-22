@@ -13,6 +13,11 @@ import {
   hostSandboxNamed,
   markHostSandboxWanted,
 } from "@repo/database/models/host-sandboxes";
+import {
+  recordHostWorkspaceSeedImage,
+  recordHostWorkspaceSeedLost,
+  recordHostWorkspaceSeedPublished,
+} from "@repo/database/models/host-workspace-seeds";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { sandboxRequestsWaiting } from "@repo/database/models/sandbox-request-store";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -85,6 +90,8 @@ const KEYS = Redacted.make(`1:${randomBytes(32).toString("base64")}`);
 const RING = Result.getOrThrow(parseKeyRing(KEYS));
 
 const DIGEST = `sha256:${"ab".repeat(32)}`;
+
+const READY_DIGEST = `sha256:${"cd".repeat(32)}`;
 
 const PINNED_IMAGE = `ghcr.io/reviewstage/agent-image@${DIGEST}`;
 
@@ -220,6 +227,62 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         { base: "ws-acme-g3.qcow2", mountPath: "/workspace" },
       ]);
     }),
+  );
+
+  it.effect(
+    "makes a VM from the image its Mac's ready seed was opened on, else the pinned one",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering, ...host } = yield* openHostAgent(true);
+
+        const key = {
+          userId: host.userId,
+          deviceId: host.deviceId,
+          organizationId: host.organizationId,
+        };
+
+        const imageOfNext = Effect.gen(function* () {
+          yield* answeredUntilDone(
+            api.create({ ...ask, label: `agent-sandbox-${randomUUID()}` }),
+            answering,
+          );
+
+          return mac.seen.findLast((each) => each.kind === SANDBOX_REQUEST_KIND.CREATE)?.args[
+            "image"
+          ];
+        });
+
+        yield* Database.use((db) =>
+          db
+            .update(device)
+            .set({ capabilities: [DEVICE_CAPABILITY.RUNS_VMS, DEVICE_CAPABILITY.VM_SEEDS] })
+            .where(eq(device.id, host.deviceId)),
+        );
+        expect(yield* imageOfNext).toBe(DIGEST);
+
+        yield* recordHostWorkspaceSeedPublished({
+          ...key,
+          generation: 1,
+          base: "seed-1.qcow2",
+          repositories: [],
+          sizeBytes: 1_000,
+          imageDigest: READY_DIGEST,
+          at: new Date(0),
+        });
+        expect(yield* imageOfNext).toBe(READY_DIGEST);
+
+        yield* recordHostWorkspaceSeedLost(key, "seed-1.qcow2");
+        expect(yield* imageOfNext).toBe(DIGEST);
+
+        yield* recordHostWorkspaceSeedImage(key, "seed-1.qcow2", READY_DIGEST);
+        yield* Database.use((db) =>
+          db
+            .update(device)
+            .set({ capabilities: [DEVICE_CAPABILITY.RUNS_VMS] })
+            .where(eq(device.id, host.deviceId)),
+        );
+        expect(yield* imageOfNext).toBe(DIGEST);
+      }),
   );
 
   it.effect("makes no VM for an agent that was not started on its Mac's VMs", () =>
