@@ -1087,7 +1087,13 @@ const openFork = Effect.fn("agent-runner/gemini/openFork")(function* (
 ) {
   const { proxy, settledMessage, sessionId } = launch;
 
-  if (proxy === undefined || settledMessage === undefined) return undefined;
+  if (
+    proxy === undefined ||
+    settledMessage === undefined ||
+    launch.seen.rules.mode !== PERMISSION_MODE.FULL_ACCESS
+  ) {
+    return undefined;
+  }
 
   const made = yield* launch.agent
     .request(
@@ -1160,6 +1166,8 @@ const retireForks = Effect.fn("agent-runner/gemini/retireForks")(function* (laun
 
 const cancelForks = Effect.fn("agent-runner/gemini/cancelForks")(function* (launch: GeminiLaunch) {
   for (const fork of launch.seen.forks.values()) {
+    if (fork.waiting.length > 0) launch.threads.add(fork.thread);
+    launch.waiting.push(...fork.waiting);
     fork.waiting = [];
 
     if (fork.running !== undefined) {
@@ -1302,7 +1310,12 @@ const takeStop = Effect.fn("agent-runner/gemini/takeStop")(function* (
 
   const { state } = launch;
 
-  if (state.kind !== LAUNCH_STATE.PROMPT) return ended(RUNNER_END.STOPPED);
+  if (state.kind !== LAUNCH_STATE.PROMPT) {
+    yield* cancelForks(launch);
+
+    return launch.waiting.length === 0 ? ended(RUNNER_END.STOPPED) : yield* settle(launch);
+  }
+
   launch.state = { ...state, stopping: true };
   yield* cancel(launch, state.prompt);
 

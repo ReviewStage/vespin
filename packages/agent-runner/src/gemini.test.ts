@@ -1401,13 +1401,22 @@ it.effect("holds the turn open until its fork has answered", () =>
     yield* until(() => promptsTo(manager.agy, FORK).length === 1);
     yield* Deferred.succeed(mainGate, undefined);
     yield* until(() => promptsEnded() === 2);
-    yield* manager.write({ type: INPUT_LINE.RETIRE });
-    yield* until(() => false);
-    expect(manager.idles()).toBe(1);
-
     yield* Deferred.succeed(forkGate, undefined);
     yield* until(() => manager.idles() === 2);
-    expect(manager.idles()).toBe(2);
+
+    const ends: ReadonlySet<string> = new Set([GEMINI_EVENT.PROMPT_ENDED, RUNNER_EVENT.IDLE]);
+
+    expect(
+      messagesOf(manager.service.applied).flatMap((posted) =>
+        "type" in posted && ends.has(posted.type) ? [posted.type] : [],
+      ),
+    ).toEqual([
+      GEMINI_EVENT.PROMPT_ENDED,
+      RUNNER_EVENT.IDLE,
+      GEMINI_EVENT.PROMPT_ENDED,
+      GEMINI_EVENT.PROMPT_ENDED,
+      RUNNER_EVENT.IDLE,
+    ]);
   }),
 );
 
@@ -1421,6 +1430,11 @@ it.effect.each<{
   { name: "agy refuses the fork", forks: [] },
   { name: "the fork fails", forks: [[{ error: { code: -32603, message: "no answer" } }]] },
   { name: "the Manager runs on a plan", forks: [[FORK_TURN]], config: { plan: true } },
+  {
+    name: "the Manager asks before it acts",
+    forks: [[FORK_TURN]],
+    config: { permissionMode: PERMISSION_MODE.ASK },
+  },
   { name: "the message names no thread", forks: [[FORK_TURN]], thread: "" },
 ])("hands the message to the running turn where $name", ({ forks, config, thread = THREAD.B }) =>
   Effect.gen(function* () {
@@ -1449,6 +1463,23 @@ it.effect("a stop cancels the running turn and its fork", () =>
     expect(receivedParams(manager.agy, "session/cancel")).toEqual(
       expect.arrayContaining([{ sessionId: FORK }, { sessionId: FAKE_SESSION }]),
     );
+  }),
+);
+
+it.effect("a stop leaves a message queued behind a fork to the main session", () =>
+  Effect.gen(function* () {
+    const manager = yield* managerAtWork({
+      working: [{ hang: true }, {}],
+      forks: [[{ hang: true }]],
+    });
+
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* manager.write(message("And the size?", LINE.FOURTH, THREAD.B));
+    yield* until(() => promptsTo(manager.agy, FORK).length === 1);
+    yield* manager.write({ type: INPUT_LINE.STOP });
+    yield* until(() => manager.idles() === 2);
+
+    expect(promptsTo(manager.agy, FAKE_SESSION).at(-1)).toContain("And the size?");
   }),
 );
 
