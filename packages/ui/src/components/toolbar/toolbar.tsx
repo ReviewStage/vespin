@@ -44,6 +44,7 @@ export const NOT_FOUND_THING = {
   PERSON: "profile",
   ACCOUNT: "account",
   WORKSPACE: "workspace",
+  PAGE: "page",
 } as const;
 
 export type NotFoundThing = (typeof NOT_FOUND_THING)[keyof typeof NOT_FOUND_THING];

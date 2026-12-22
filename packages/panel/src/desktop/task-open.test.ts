@@ -870,7 +870,7 @@ test("a link to a task's page opened from elsewhere opens the page beside the ta
   assert.notEqual(tab.control().mainTabs.tab, MAIN_TAB.OVERVIEW, "the details hide the panel");
 });
 
-test("a page beside the task that its own task no longer lists leaves no tab holding the panel open", async () => {
+test("a link to a page its task does not list for the reader says it is not found", async () => {
   const pageId = "6e8a0c2d-4f6b-4c8d-9e0f-2a4c6e8a0b1d";
   const elsewhere = { taskId: "alerts" };
   const tasks = opened({ read: true, listed: true });
@@ -897,7 +897,9 @@ test("a page beside the task that its own task no longer lists leaves no tab hol
   act(() => sidePanel?.onOpen(pageTab(pageId), elsewhere));
   await settle();
 
-  assert.equal(sidePanel?.open, false);
+  expect(document.body.textContent).toContain(
+    "This page doesn't exist, or you don't have access to it.",
+  );
 });
 
 test("a press on a row a staged fixture cannot open stays where it is, rather than opening the fixture's open task", async () => {
