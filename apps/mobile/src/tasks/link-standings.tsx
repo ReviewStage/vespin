@@ -1,4 +1,9 @@
-import { githubPageAsked, linkStandingOf } from "@repo/features/link-standing-model";
+import {
+  githubPageAsked,
+  type LinkWorkspaceAround,
+  linkStandingOf,
+  standingsWorkspaceId,
+} from "@repo/features/link-standing-model";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -6,7 +11,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import type { LinkStandingOf } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { createContext, type ReactNode, useCallback, useContext } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useMemo } from "react";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -16,7 +21,7 @@ const NO_PAGES: readonly string[] = [];
 
 const NO_WORKSPACES: readonly Workspace[] = [];
 
-const LinkWorkspaceContext = createContext<string | undefined>(undefined);
+const LinkWorkspaceContext = createContext<LinkWorkspaceAround | undefined>(undefined);
 
 export function LinkWorkspace({
   id,
@@ -25,7 +30,9 @@ export function LinkWorkspace({
   readonly id: string | undefined;
   readonly children: ReactNode;
 }) {
-  return <LinkWorkspaceContext value={id}>{children}</LinkWorkspaceContext>;
+  const around = useMemo(() => ({ id }), [id]);
+
+  return <LinkWorkspaceContext value={around}>{children}</LinkWorkspaceContext>;
 }
 
 function selectNoWorkspaces(): readonly Workspace[] {
@@ -41,9 +48,8 @@ function useConnectedWorkspaceId(asks: boolean): string | undefined {
   });
 
   const { chosen } = useChosenWorkspace(workspaces);
-  const workspace = around === undefined ? chosen : workspaces.find((each) => each.id === around);
 
-  return workspace?.github?.active === true ? workspace.id : undefined;
+  return standingsWorkspaceId(workspaces, around, chosen);
 }
 
 export function useAppLinkStandings(pages: readonly string[]): LinkStandingOf {

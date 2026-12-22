@@ -9,6 +9,7 @@ import type {
 } from "./github-repositories-wire.js";
 import { issueAddressOf, pullRequestAddressOf } from "./link-grammar.js";
 import { PULL_REQUEST_STATE_LABEL, QUEUED_LABEL } from "./pull-request-model.js";
+import type { Workspace } from "./workspace-wire.js";
 
 export interface LinkStanding {
   readonly key: string;
@@ -154,4 +155,21 @@ export function linkStandingOf(
         issue: undefined,
         opener: openerOf(pullRequest),
       };
+}
+
+export interface LinkWorkspaceAround {
+  readonly id: string | undefined;
+}
+
+type StandingsWorkspace = Pick<Workspace, "id" | "github">;
+
+export function standingsWorkspaceId(
+  workspaces: readonly StandingsWorkspace[],
+  around: LinkWorkspaceAround | undefined,
+  chosen: StandingsWorkspace | undefined,
+): string | undefined {
+  const workspace =
+    around === undefined ? chosen : workspaces.find((each) => each.id === around.id);
+
+  return workspace?.github?.active === true ? workspace.id : undefined;
 }
