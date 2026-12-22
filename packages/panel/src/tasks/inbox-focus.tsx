@@ -30,9 +30,10 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { type DeckSent, DeckSentContext } from "./deck-sent.js";
+import { OptionKeysContext } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { deckCardLater, finishDeckCard, laterDeckCard, sendDeckCard } from "./inbox-deck-done.js";
 import {
@@ -222,7 +223,7 @@ function FocusDeck({
     finishDeckCard(card, { resolve, marks, acts, onDeck: setDeck });
   };
 
-  const holds = () => stackHolds(frame.current);
+  const holds = useCallback(() => stackHolds(frame.current), []);
   const acting = earlier ?? current;
 
   const sent: DeckSent | undefined =
@@ -394,7 +395,9 @@ function FocusDeck({
         >
           <ReplayMask>
             <DeckSentContext value={sent}>
-              <InboxFocusCard card={acting} whole={whole} doors={doors} />
+              <OptionKeysContext.Provider value={shown ? holds : undefined}>
+                <InboxFocusCard card={acting} whole={whole} doors={doors} />
+              </OptionKeysContext.Provider>
             </DeckSentContext>
           </ReplayMask>
         </CardStack>
