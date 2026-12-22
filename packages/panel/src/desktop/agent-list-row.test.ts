@@ -194,7 +194,7 @@ test("the card of an agent held at a usage cap says when it resets, and does not
     ),
   );
 
-  expect(container.textContent).toContain("At usage cap · resets ");
+  expect(container.textContent).toContain("At usage cap. Resets ");
   expect(container.textContent).not.toContain("Working");
   expect(container.querySelector('[aria-label="Working"]')).toBeNull();
 });
@@ -249,7 +249,7 @@ test.each(Object.values(AGENT_ROW_LOOK))(
 
     draw(held);
     expect(container.textContent).toContain("in 47m");
-    expect(container.textContent).toContain("At usage cap · resets ");
+    expect(container.textContent).toContain("At usage cap. Resets ");
     expect(container.textContent).not.toContain("4h");
 
     vi.setSystemTime(AT + 50 * 60_000);

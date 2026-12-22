@@ -34,7 +34,7 @@ export function usageHoldWords(
   const at = hold.onCap ? cap : "usage limit";
   const held = agent === undefined ? `At ${at}` : `${agent} at ${at}`;
 
-  return `${held} · resets ${dueText(hold.resetsAt, now)}`;
+  return `${held}. Resets ${dueText(hold.resetsAt, now)}`;
 }
 
 export function usageLimitTitle(notice: UsageLimitNotice): string {

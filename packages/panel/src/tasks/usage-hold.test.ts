@@ -108,7 +108,7 @@ test("an agent at the member's own cap says the paying plan's percent and when i
     onSwitchModel: () => opened.push("models"),
   });
 
-  expect(dock.words).toContain("Claude at 80% cap · resets ");
+  expect(dock.words).toContain("Claude at 80% cap. Resets ");
   expect(dock.actions).toEqual(["Adjust cap", "Switch model"]);
 
   dock.press("Adjust cap");
@@ -123,18 +123,18 @@ test("a provider's limit and a teammate's cap offer no cap to adjust", () => {
     harness: RUNNER_HARNESS.CODEX,
   });
 
-  expect(limit.words).toContain("Codex at usage limit · resets ");
+  expect(limit.words).toContain("Codex at usage limit. Resets ");
   expect(limit.actions).toEqual(["Switch model"]);
 
   const teammates = drawn({ own: false });
-  expect(teammates.words).toContain("Claude at usage cap · resets ");
+  expect(teammates.words).toContain("Claude at usage cap. Resets ");
   expect(teammates.actions).toEqual(["Switch model"]);
 });
 
 test("a cap raised past the plan's usage is not named as the one holding the agent", () => {
   holdPlans(plan(PAYING_PLAN, 0, 95, 86));
 
-  expect(drawn({}).words).toContain("Claude at usage cap · resets ");
+  expect(drawn({}).words).toContain("Claude at usage cap. Resets ");
 });
 
 test("the limit is the paying plan's, though another provider's model is already picked", () => {
