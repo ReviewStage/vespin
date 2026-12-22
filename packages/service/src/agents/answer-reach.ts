@@ -127,7 +127,7 @@ export function writesSide(reach: AnswerReach | undefined, row: PrivateStanding)
   return !row.isPrivate || reach.seesPrivate;
 }
 
-export function writes(
+function writes(
   reach: AnswerReach | undefined,
   row: PrivateStanding & { readonly kind: ReachedRow; readonly id: string },
 ): boolean {
