@@ -1044,7 +1044,11 @@ it.layer(SUITE)("a turn an API key pays for beside a plan at its limit", (it) =>
           db.select().from(turns).where(eq(turns.conversationId, agent.conversationId)),
         );
 
-        const [paidOn] = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.API_KEY);
+        const [paidOn] = yield* listProviderKeyRows(
+          userId,
+          agent.organizationId,
+          PROVIDER_KEY_KIND.API_KEY,
+        );
 
         expect({
           payer: routing.payer,
@@ -1114,7 +1118,11 @@ it.layer(SUITE)("a plan's limit reached while the next launch has chosen a key",
         db.select().from(turns).where(eq(turns.conversationId, agent.conversationId)),
       );
 
-      const [key] = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.API_KEY);
+      const [key] = yield* listProviderKeyRows(
+        userId,
+        agent.organizationId,
+        PROVIDER_KEY_KIND.API_KEY,
+      );
       const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
       expect({

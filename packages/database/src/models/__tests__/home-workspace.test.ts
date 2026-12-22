@@ -24,11 +24,7 @@ import { updateTask } from "../task-store.js";
 
 const MIGRATION = "20261222222601_workspace_provider_keys";
 
-const COPIES = [
-  'INSERT INTO "account_provider_key"',
-  'UPDATE "agent" a SET "subscription_id" = twin."id"',
-  'UPDATE "agent" a SET "subscription_id" = NULL',
-];
+const CLEARS = 'UPDATE "agent" a SET "subscription_id" = NULL';
 
 const sealed = (sealedKey: string) => ({ keyVersion: 1, sealedDataKey: "wrap", sealedKey });
 
@@ -88,17 +84,15 @@ it.layer(getTestDB())("a member's home workspace", (it) => {
   );
 
   it.effect(
-    "the migration copies an API key to the member's other workspaces and repoints their agents to the copy, and clears agents there that used a plan login it keeps home",
+    "the migration keeps every key in the member's home alone, and clears agents in other workspaces that used one",
     () =>
       Effect.gen(function* () {
         const client = yield* SqlClient.SqlClient;
         const statements = yield* migrationStatements(MIGRATION);
 
-        const copying = COPIES.map((start) =>
-          statements.filter((statement) => statement.startsWith(start)),
-        );
+        const clearing = statements.filter((statement) => statement.startsWith(CLEARS));
 
-        expect(copying.map((found) => found.length)).toEqual([1, 1, 1]);
+        expect(clearing).toHaveLength(1);
 
         const userId = yield* openAccount;
         const home = yield* openWorkspace(userId);
@@ -135,12 +129,14 @@ it.layer(getTestDB())("a member's home workspace", (it) => {
         yield* pointAt(onPlanElsewhere, plan);
         yield* pointAt(onPlanHome, plan);
 
-        yield* Effect.forEach(copying.flat(), (statement) => client.unsafe(statement));
+        yield* Effect.forEach(clearing, (statement) => client.unsafe(statement));
 
-        const copies = yield* listProviderKeyRows(userId, other, API_KEY);
-        expect(copies.map((row) => row.sealedKey)).toEqual(["key"]);
+        expect(yield* listProviderKeyRows(userId, other, API_KEY)).toEqual([]);
         expect(yield* listProviderKeyRows(userId, other, CLAUDE_SETUP_TOKEN)).toEqual([]);
-        expect(yield* subscriptionOf(onKeyElsewhere)).toBe(copies[0]?.id);
+        expect((yield* listProviderKeyRows(userId, home, API_KEY)).map((row) => row.id)).toEqual([
+          key,
+        ]);
+        expect(yield* subscriptionOf(onKeyElsewhere)).toBeNull();
         expect(yield* subscriptionOf(onPlanElsewhere)).toBeNull();
         expect(yield* subscriptionOf(onPlanHome)).toBe(plan);
       }),
