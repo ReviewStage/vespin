@@ -36,6 +36,7 @@ export const RUN_EVENT = {
   REASONING_COMPLETED: "reasoning_completed",
   MESSAGE_COMPLETED: "message_completed",
   TEXT_DRAFTED: "text_drafted",
+  ACTIVITY_CHANGED: "activity_changed",
   TURN_ENDED: "turn_ended",
   USAGE_LIMIT_REACHED: "usage_limit_reached",
   CONNECTION_LOST: "connection_lost",
@@ -179,6 +180,7 @@ export type RunEventBody =
       readonly step: number;
       readonly text: string;
     }
+  | { readonly kind: typeof RUN_EVENT.ACTIVITY_CHANGED; readonly activity: string | null }
   | {
       readonly kind: typeof RUN_EVENT.TURN_ENDED;
       readonly status: RunStatus;

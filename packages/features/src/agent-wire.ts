@@ -1985,6 +1985,7 @@ export const agentTranscriptMessageSchema = EffectSchema.Struct({
   parts: EffectSchema.Array(storedObjectSchema),
   cutParts: EffectSchema.optionalKey(arrayReadingKnown(partCutSchema)),
   metadata: EffectSchema.optionalKey(storedObjectSchema),
+  activity: EffectSchema.optionalKey(EffectSchema.String),
   sentBy: EffectSchema.optionalKey(agentSenderSchema),
   clientId: EffectSchema.optionalKey(
     EffectSchema.String.check(EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_LINE_ID_CHARS)),

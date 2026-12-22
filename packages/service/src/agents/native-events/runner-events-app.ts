@@ -127,6 +127,7 @@ import {
   PLAN_STATUS,
 } from "./native-moments.js";
 import {
+  activityTold,
   heldProjection,
   NATIVE_WRITE,
   type NativeProjection,
@@ -826,6 +827,10 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
         state = withTurnAccounts(state, write.turnId, opening ?? {});
       }
     }
+
+    const told = activityTold(state, conversationId);
+    state = told.state;
+    writes.push(...told.writes);
 
     for (const said of reports) {
       yield* Effect.logWarning(`runner-events: ${said}`).pipe(

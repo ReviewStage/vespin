@@ -2,6 +2,7 @@ import { type ClaudeCodeMessage, parseMcpToolName } from "@repo/agent-runner/pro
 import { CLAUDE_CODE_TOOL, claudeCodeWorkspaceTool } from "@repo/features/agent-tools";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { integrationOfRemoteTool } from "@repo/features/integration-wire";
+import { toolSummaryOf } from "@repo/features/turn-activity";
 import type { ToolCallSettlement } from "@repo/features/turn-run";
 import {
   type UnparsedWireValue,
@@ -29,6 +30,13 @@ import {
   watchedOfMeta,
   workspaceAnswerText,
 } from "./runner-moments.js";
+
+const DESCRIBED_COMMANDS: ReadonlySet<string> = new Set([
+  CLAUDE_CODE_TOOL.BASH,
+  CLAUDE_CODE_TOOL.MONITOR,
+]);
+
+const COMMAND_DESCRIPTION = "description";
 
 const TextBlockSchema = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
 
@@ -178,7 +186,11 @@ const readStreamEvent = Schema.decodeUnknownOption(
       type: Schema.String,
       message: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
       delta: Schema.optionalKey(
-        Schema.Struct({ type: Schema.String, text: Schema.optionalKey(Schema.String) }),
+        Schema.Struct({
+          type: Schema.String,
+          text: Schema.optionalKey(Schema.String),
+          thinking: Schema.optionalKey(Schema.String),
+        }),
       ),
     }),
   }),
@@ -412,10 +424,17 @@ function assistantMoments(message: WireValue): readonly NativeMoment[] {
 
     if (Option.isSome(call)) {
       const { id, name, input } = call.value;
+      const stored = storedClaudeCodeCall(id, name, input);
+
+      const summary = DESCRIBED_COMMANDS.has(name)
+        ? toolSummaryOf(stored.input, COMMAND_DESCRIPTION)
+        : undefined;
+
       moments.push({
         kind: NATIVE_MOMENT.TOOL_STARTED,
         callId: id,
-        ...storedClaudeCodeCall(id, name, input),
+        ...stored,
+        ...(summary === undefined ? undefined : { summary }),
       });
     }
   }
@@ -496,6 +515,10 @@ function streamMoments(message: WireValue): readonly NativeMoment[] {
 
   if (type === "content_block_delta" && delta?.type === "text_delta" && delta.text !== undefined) {
     return [{ kind: NATIVE_MOMENT.STEP }, { kind: NATIVE_MOMENT.TEXT_DELTA, text: delta.text }];
+  }
+
+  if (type === "content_block_delta" && delta?.type === "thinking_delta" && delta.thinking) {
+    return [{ kind: NATIVE_MOMENT.THINKING_HEARD, text: delta.thinking }];
   }
 
   return [];
