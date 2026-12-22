@@ -675,6 +675,30 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       };
 });
 
+export const payerOpensNow = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agent: PlacedAgent,
+  model: string,
+): Effect.fn.Return<boolean, StoreFailure, DatabaseServices> {
+  if (!runsInSandbox(agent)) return true;
+  const provider = yield* providerOfModel(model);
+  const deployment = yield* deploymentEnvironment;
+  const onPreview = yield* previewPayerOf(userId, provider, agent);
+
+  if (onPreview !== PREVIEW_PAYER.OFF) return onPreview === PREVIEW_PAYER.STAND_IN;
+  const environment = deployment === undefined ? undefined : keyEnvironmentOn(agent, deployment);
+
+  if (yield* paysOnStandIn(userId, provider, environment)) return true;
+  const reach = yield* keyReachOf(userId, agent);
+  const stood = yield* payersOf(userId, provider, reach);
+
+  if (firstPayerRow(stood.ordered, stood.now) !== undefined) return true;
+
+  if (stood.keys.length > 0) return false;
+
+  return yield* keepsApiKey(userId, provider, stood.rows, stood.environment);
+});
+
 const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
