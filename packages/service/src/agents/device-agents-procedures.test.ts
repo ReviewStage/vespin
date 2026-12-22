@@ -49,7 +49,6 @@ const PATH = {
   LINES: "/api/device-agents/lines",
   LINE_CLAIM: "/api/device-agents/lines/claim",
   LINE_STEP: "/api/device-agents/lines/step",
-  LINE_SETTLE: "",
   ENROLL_OWN: "/api/device-agents/devices/enroll",
   LEAVE: "/api/device-agents/devices/leave",
   HOSTS: "/api/hosts",
