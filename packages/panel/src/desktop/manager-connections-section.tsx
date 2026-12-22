@@ -216,12 +216,11 @@ function allowedServer(connection: string): ShownServer {
 function OwnerServers({
   agentId,
   title,
-  allowed,
 }: {
   agentId: string;
   title: React.ReactNode;
-  allowed: readonly string[];
 }): React.JSX.Element {
+  const allowed = allowedOf(useQuery(allowedServersQuery(agentId)).data);
   const statuses = useIntegrationStatuses();
   const custom = useCustomServers(NOTHING_OFF);
   const { change, saving } = useAllowServers(agentId);
@@ -237,7 +236,7 @@ function OwnerServers({
     );
   }
 
-  if (!read) return <ConnectionsSkeleton />;
+  if (!read || allowed === undefined) return <ConnectionsSkeleton />;
 
   const connected = namedServers({
     statusOf: statuses.statusOf,
@@ -318,7 +317,7 @@ export function ManagerConnectionsSection({
     );
 
   return ownerId !== undefined && ownerId === readerId ? (
-    <OwnerServers agentId={agentId} title={title} allowed={allowed} />
+    <OwnerServers agentId={agentId} title={title} />
   ) : (
     <ServerSwitches title={title} servers={allowed.map(allowedServer)} allowed={allowed} />
   );
