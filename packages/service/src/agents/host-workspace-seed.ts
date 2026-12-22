@@ -4,7 +4,6 @@ import { hostAgentOf, hostMachineOf } from "@repo/database/models/host-sandboxes
 import {
   type HostWorkspaceSeedKey,
   hostWorkspaceSeed,
-  hostWorkspaceSeedFailures,
   recordHostWorkspaceSeedFailures,
   recordHostWorkspaceSeedLost,
   recordHostWorkspaceSeedPublished,
@@ -18,7 +17,7 @@ import {
   UP_STATUSES,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
+import { Context, DateTime, Duration, Effect, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import type { RepositoryCredential } from "./github-credential.js";
@@ -39,7 +38,6 @@ import {
   type ConnectedRepository,
   connectedRepositories,
   credentialsOf,
-  WORKSPACE_DRIVE,
   workspaceFolderOf,
 } from "./workspace-drive.js";
 
@@ -493,20 +491,12 @@ export const HostSeedBuilds = Context.Reference<HostSeedBuildsService>(
 
 const seedMissesAny = (key: HostWorkspaceSeedKey, held: readonly string[]) =>
   Effect.gen(function* () {
-    const since = new Date(
-      (yield* Clock.currentTimeMillis) - Duration.toMillis(WORKSPACE_DRIVE.FAILED_LATELY),
-    );
-
-    const failed = new Set(
-      (yield* hostWorkspaceSeedFailures(key, since)).map((each) => each.repository),
-    );
-
     const connected = new Set(
       (yield* connectedOf(key.organizationId)).map((each) => workspaceFolderOf(each.fullName)),
     );
 
     return (
-      [...connected].some((folder) => !held.includes(folder) && !failed.has(folder)) ||
+      [...connected].some((folder) => !held.includes(folder)) ||
       held.some((folder) => !connected.has(folder))
     );
   }).pipe(

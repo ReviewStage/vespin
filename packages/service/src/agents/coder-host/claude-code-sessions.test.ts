@@ -45,6 +45,7 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
+import { recordWorkspaceDriveFailures } from "@repo/database/models/workspace-drive-repositories";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
@@ -200,6 +201,7 @@ import {
   mintedSeedBuilderName,
   startedTurnDriveBuilt,
   WorkspaceDriveBuilds,
+  workspaceFolderOf,
 } from "../workspace-drive.js";
 import { DRIVE_BUILD_BOUNDS } from "../workspace-drive-build-vocabulary.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
@@ -3140,7 +3142,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a launch's workspace seed build starts once its turn runs, never while it is queued",
+    "a launch's workspace seed build starts once its turn runs, never while it is queued, though the last build failed to copy its repository",
     () =>
       Effect.gen(function* () {
         const api = runnerSandboxApi();
@@ -3156,6 +3158,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           false,
           savePlan,
           builds,
+        );
+
+        yield* recordWorkspaceDriveFailures(
+          agent.organizationId,
+          homeOf(yield* Effect.provide(Sandbox, api.sandboxLayer)),
+          [{ repository: workspaceFolderOf(RELAY_FULL_NAME), failure: "the clone timed out" }],
+          new Date(yield* Clock.currentTimeMillis),
         );
 
         const sent = yield* writtenLine(agent, "Push a branch.");
