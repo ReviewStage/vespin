@@ -490,7 +490,7 @@ const CHIEF_OF_STAFF: ListedAgent = {
   face: {
     character: MANAGER_FACE_CHARACTER.GHOST,
     color: MANAGER_FACE_COLOR.ORANGE,
-    glyph: "citrus",
+    glyph: "crown",
   },
   model: MODEL,
   effort: "high",
