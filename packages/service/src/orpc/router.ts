@@ -52,6 +52,7 @@ import {
   type MachineCommandsProcedureSeams,
   machineCommandsProcedures,
 } from "../agents/machine-commands-procedures.js";
+import { managerMembersProcedures } from "../agents/manager-members-procedures.js";
 import { type MessagesProcedureSeams, messagesProcedures } from "../agents/messages-procedures.js";
 import {
   type AutomationsProcedureSeams,
@@ -242,6 +243,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     admin: adminProcedures(seams),
     agentBrowserTabs: agentBrowserTabsProcedures(seams),
     agentFollowers: agentFollowersProcedures(seams),
+    managerMembers: managerMembersProcedures(seams),
     agentPages: agentPagesProcedures(seams),
     agentPorts: agentPortsProcedures(seams),
     agentPullRequests: agentPullRequestProcedures(published),

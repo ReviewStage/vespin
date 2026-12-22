@@ -21,7 +21,10 @@ const RUN_FAILURES = {
   PAUSE_STREAK: 3,
 } as const;
 
-const UNRETRIED: ReadonlySet<AutomationRunReason> = new Set([AUTOMATION_RUN_REASON.CREATOR_LEFT]);
+const UNRETRIED: ReadonlySet<AutomationRunReason> = new Set([
+  AUTOMATION_RUN_REASON.CREATOR_LEFT,
+  AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE,
+]);
 
 const MODEL_FAILURES: ReadonlySet<string> = new Set([
   TURN_FAILURE.MODEL,

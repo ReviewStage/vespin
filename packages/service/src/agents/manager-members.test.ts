@@ -1,0 +1,245 @@
+import { expect, it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import { createAutomation } from "@repo/database/models/automation-store";
+import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import { agentTable } from "@repo/database/schemas/agent";
+import { user } from "@repo/database/schemas/auth";
+import { automation } from "@repo/database/schemas/automation";
+import { turns } from "@repo/database/schemas/storage";
+import {
+  getTestDB,
+  joinManager,
+  joinWorkspace,
+  openAccount,
+  openManagerAgent,
+  openPrivateManager,
+  openWorkspace,
+  WORKSPACE_ROLE,
+} from "@repo/database/testing";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_TARGET,
+  AUTOMATION_TRIGGER,
+} from "@repo/features/automation-wire";
+import { memorySandbox } from "@repo/sandbox/testing";
+import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
+import { Effect, Layer, Option } from "effect";
+import { SqlClient } from "effect/sql";
+import { workspaceMemberRemove } from "../accounts/workspace-member-operations.js";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
+import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
+import {
+  addManagerMemberAsked,
+  listManagerMembersAsked,
+  managerMadePrivateAsked,
+  removeManagerMemberAsked,
+} from "./manager-members.js";
+
+const services = Layer.mergeAll(
+  getTestDB(),
+  noNetwork,
+  memorySandbox().layer,
+  LOCAL_AGENT_ENVIRONMENT,
+);
+
+const openTeam = Effect.gen(function* () {
+  const owner = yield* openAccount;
+  const admin = yield* openAccount;
+  const starter = yield* openAccount;
+  const teammate = yield* openAccount;
+  const workspace = yield* openWorkspace(owner);
+  yield* joinWorkspace(workspace, admin, WORKSPACE_ROLE.ADMIN);
+  yield* joinWorkspace(workspace, starter);
+  yield* joinWorkspace(workspace, teammate);
+
+  return { owner, admin, starter, teammate, workspace };
+});
+
+const automatedOn = (userId: string, organizationId: string, targetAgentId: string) =>
+  Effect.map(
+    createAutomation(userId, {
+      organizationId,
+      name: "Runway sweep",
+      trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
+      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check the runway." },
+      guards: AUTOMATION_DEFAULT_GUARDS,
+      nextRunAt: null,
+      webhookSecretHash: null,
+      targetKind: AUTOMATION_TARGET.SAME_AGENT,
+      targetAgentId,
+    }),
+    Option.getOrThrow,
+  );
+
+const closed = (managerId: string, automationId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [agent] = yield* db
+      .select({ archivedAt: agentTable.archivedAt })
+      .from(agentTable)
+      .where(eq(agentTable.id, managerId));
+
+    const [kept] = yield* db
+      .select({ enabled: automation.enabled })
+      .from(automation)
+      .where(eq(automation.id, automationId));
+
+    return { archived: agent?.archivedAt != null, enabled: kept?.enabled };
+  });
+
+it.layer(services)("a private Manager's members", (it) => {
+  it.effect("are read and changed by its members alone, a workspace admin's ask not found", () =>
+    Effect.gen(function* () {
+      const { owner, admin, starter, teammate, workspace } = yield* openTeam;
+      const manager = yield* openPrivateManager(starter, workspace);
+
+      for (const userId of [owner, admin]) {
+        for (const asked of [
+          listManagerMembersAsked(userId, manager.id),
+          addManagerMemberAsked(userId, manager.id, userId),
+          removeManagerMemberAsked(userId, manager.id, starter),
+          managerMadePrivateAsked(userId, manager.id),
+        ]) {
+          expect(yield* Effect.flip(asked)).toEqual(HOSTED_REFUSAL.NOT_FOUND);
+        }
+      }
+
+      expect(yield* addManagerMemberAsked(starter, manager.id, teammate)).toEqual({
+        agentId: manager.id,
+        members: expect.arrayContaining([
+          { userId: starter, owner: true },
+          { userId: teammate, owner: false },
+        ]),
+      });
+      expect(yield* Effect.flip(removeManagerMemberAsked(teammate, manager.id, starter))).toEqual(
+        HOSTED_REFUSAL.NOT_PERMITTED,
+      );
+      expect(yield* removeManagerMemberAsked(starter, manager.id, teammate)).toEqual({
+        agentId: manager.id,
+        members: [{ userId: starter, owner: true }],
+      });
+    }),
+  );
+
+  it.effect("a public Manager is made private by an admin, never by another member", () =>
+    Effect.gen(function* () {
+      const { admin, starter, teammate, workspace } = yield* openTeam;
+      const manager = yield* openManagerAgent(starter, workspace);
+
+      for (const userId of [starter, teammate]) {
+        expect(yield* Effect.flip(managerMadePrivateAsked(userId, manager.id))).toEqual(
+          HOSTED_REFUSAL.NOT_PERMITTED,
+        );
+      }
+
+      const [queued] = yield* Database.use((db) =>
+        db
+          .insert(turns)
+          .values({
+            userId: starter,
+            conversationId: manager.conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.QUEUED,
+          })
+          .returning({ id: turns.id }),
+      );
+
+      const made = yield* managerMadePrivateAsked(admin, manager.id);
+
+      const stopped = yield* Database.use((db) =>
+        db
+          .select({ status: turns.status })
+          .from(turns)
+          .where(eq(turns.id, queued?.id ?? "")),
+      );
+
+      expect(stopped).toEqual([{ status: TURN_STATUS.CANCELED }]);
+      expect(made.members).toHaveLength(2);
+      expect(made.members).toEqual(
+        expect.arrayContaining([
+          { userId: starter, owner: true },
+          { userId: admin, owner: false },
+        ]),
+      );
+      expect(yield* Effect.flip(listManagerMembersAsked(teammate, manager.id))).toEqual(
+        HOSTED_REFUSAL.NOT_FOUND,
+      );
+    }),
+  );
+
+  it.effect("an owner who leaves the workspace hands it on, and its chat names the new owner", () =>
+    Effect.gen(function* () {
+      const { owner, starter, teammate, workspace } = yield* openTeam;
+      const db = yield* Database;
+      yield* db.update(user).set({ name: "Ada" }).where(eq(user.id, starter));
+      yield* db.update(user).set({ name: "Grace" }).where(eq(user.id, teammate));
+      const manager = yield* openPrivateManager(starter, workspace);
+      yield* joinManager(manager.id, teammate);
+      const kept = yield* automatedOn(teammate, workspace, manager.id);
+
+      yield* workspaceMemberRemove(owner, workspace, starter);
+
+      expect((yield* listManagerMembersAsked(teammate, manager.id)).members).toEqual([
+        { userId: teammate, owner: true },
+      ]);
+      const said = yield* queryManagerChat(teammate, manager.id, { limit: 10 });
+      expect(said.map(({ text }) => text)).toEqual(["Ada left, so Grace now owns this Manager."]);
+      expect(yield* closed(manager.id, kept.id)).toEqual({ archived: false, enabled: true });
+    }),
+  );
+
+  it.effect(
+    "the last member to leave it, or the workspace, leaves it archived with its automations off",
+    () =>
+      Effect.gen(function* () {
+        const { owner, starter, workspace } = yield* openTeam;
+        const left = yield* openPrivateManager(starter, workspace);
+        const onLeft = yield* automatedOn(starter, workspace, left.id);
+        const stranded = yield* openPrivateManager(starter, workspace);
+        const onStranded = yield* automatedOn(starter, workspace, stranded.id);
+
+        expect(yield* removeManagerMemberAsked(starter, left.id, starter)).toEqual({
+          agentId: left.id,
+          members: [],
+        });
+        expect(yield* closed(left.id, onLeft.id)).toEqual({ archived: true, enabled: false });
+        expect(yield* closed(stranded.id, onStranded.id)).toEqual({
+          archived: false,
+          enabled: true,
+        });
+
+        yield* workspaceMemberRemove(owner, workspace, starter);
+        expect(yield* closed(stranded.id, onStranded.id)).toEqual({
+          archived: true,
+          enabled: false,
+        });
+      }),
+  );
+
+  it.effect(
+    "a last member whose Manager cannot be archived stays in the workspace, and a retry removes them",
+    () =>
+      Effect.gen(function* () {
+        const { owner, starter, workspace } = yield* openTeam;
+        const manager = yield* openPrivateManager(starter, workspace);
+        const kept = yield* automatedOn(starter, workspace, manager.id);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`create function refuse_archive() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`;
+        yield* sql`create trigger refuse_archive before update of archived_at on agent for each row execute function refuse_archive()`;
+
+        yield* Effect.flip(workspaceMemberRemove(owner, workspace, starter));
+        yield* sql`drop function refuse_archive cascade`;
+
+        expect((yield* listManagerMembersAsked(starter, manager.id)).members).toEqual([
+          { userId: starter, owner: true },
+        ]);
+
+        yield* workspaceMemberRemove(owner, workspace, starter);
+        expect(yield* closed(manager.id, kept.id)).toEqual({ archived: true, enabled: false });
+      }),
+  );
+});

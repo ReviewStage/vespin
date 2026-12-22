@@ -29,6 +29,7 @@ import {
   type IntegrationConnectionRow,
   readIntegrationConnections,
 } from "../../integrations/integration-store.js";
+import { onPrivateSide } from "../answer-reach.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { CONNECTION_POLICY, type ConnectionPolicy } from "./role.js";
 
@@ -184,6 +185,8 @@ export function turnServers(
     const agent = yield* readAgentOfConversation(userId, conversationId);
 
     if (Option.isNone(agent)) return SERVERS_OFF;
+
+    if (onPrivateSide(agent.value)) return SERVERS_OFF;
     const { disabledServers } = agent.value;
     const mentioned = [...turnMentions, ...(yield* takenMentions(policy, userId, conversationId))];
 

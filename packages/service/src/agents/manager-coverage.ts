@@ -239,6 +239,12 @@ export const MANAGER_EXCLUSIONS = {
     handBack: MEMBER_ONLY,
     agentHandBack: MEMBER_ONLY,
   },
+  managerMembers: {
+    list: MEMBER_ONLY,
+    add: MEMBER_ONLY,
+    remove: MEMBER_ONLY,
+    makePrivate: MEMBER_ONLY,
+  },
   agentFollowers: {
     list: SCREEN_ONLY,
     follow: MEMBER_ONLY,

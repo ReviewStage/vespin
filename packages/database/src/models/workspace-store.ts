@@ -756,7 +756,7 @@ function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = age
   });
 }
 
-export function memberOfManager(userId: string, managerId: SQLWrapper): SQL {
+export function memberOfManager(userId: string | SQLWrapper, managerId: SQLWrapper): SQL {
   return exists(
     queryBuilder
       .select({ one: managerMember.userId })
@@ -765,7 +765,7 @@ export function memberOfManager(userId: string, managerId: SQLWrapper): SQL {
   );
 }
 
-export function taskReadableBy(userId: string): SQL {
+export function taskReadableBy(userId: string | SQLWrapper): SQL {
   return sql`(${eq(task.visibility, VISIBILITY.PUBLIC)} or ${memberOfManager(userId, task.managerAgentId)})`;
 }
 
@@ -795,7 +795,10 @@ export const AGENT_PRIVATE_MANAGER_ID = sql<
   string | null
 >`(case when ${agentTable.managerRole} is not distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF} then null when ${agentTable.visibility} <> ${VISIBILITY.PUBLIC} then ${agentTable.id} else (${AGENT_TASK_PRIVATE_MANAGER_ID}) end)`;
 
-export function agentReadableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+export function agentReadableBy(
+  userId: string | SQLWrapper,
+  agent: AgentReachColumns = agentTable,
+): SQL {
   const ownReadable = sql`((${agent.visibility} = ${VISIBILITY.PUBLIC} and ${agent.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF}) or ${agent.servesUserId} = ${userId} or ${memberOfManager(userId, agent.id)})`;
 
   const taskReadable = exists(

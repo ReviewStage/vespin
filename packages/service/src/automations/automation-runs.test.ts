@@ -609,6 +609,49 @@ it.layer(SUITE)("an automation's runs", (it) => {
   );
 
   it.effect(
+    "a run of a private Manager's automation whose creator was removed from it fails as manager-unreachable and starts nothing, and three in a row turn it off",
+    () =>
+      Effect.gen(function* () {
+        const { automation, workspaceId } = yield* openAutomation();
+        const other = yield* openAccount;
+        yield* joinWorkspace(workspaceId, other);
+        const manager = yield* openPrivateManager(other, workspaceId);
+
+        yield* Database.use((db) =>
+          db
+            .update(automationTable)
+            .set({ privateManagerId: manager.id })
+            .where(eq(automationTable.id, automation.id)),
+        );
+
+        const agentSessions = fakeAgentSessions();
+
+        for (const _run of [1, 2, 3]) {
+          const outcome = yield* executeAutomationRun(
+            agentSessions.sessionsFor,
+            yield* runNow({ ...automation, privateManagerId: manager.id }),
+          ).pipe(Effect.provide(services));
+
+          expect(outcome).toEqual({
+            status: AUTOMATION_RUN_STATUS.FAILED,
+            reason: AUTOMATION_RUN_REASON.MANAGER_UNREACHABLE,
+          });
+        }
+
+        expect(agentSessions.opened).toEqual([]);
+
+        const rows = yield* Database.use((db) =>
+          db
+            .select({ enabled: automationTable.enabled })
+            .from(automationTable)
+            .where(eq(automationTable.id, automation.id)),
+        );
+
+        expect(rows).toEqual([{ enabled: false }]);
+      }),
+  );
+
+  it.effect(
     "a run's agent archived as its run finishes has its sandbox released by the next sweep, while a member's own agent used as long ago keeps its sandbox",
     () =>
       Effect.gen(function* () {

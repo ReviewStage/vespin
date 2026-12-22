@@ -4,12 +4,18 @@ import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import * as SqlClient from "effect/sql/SqlClient";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization } from "../schemas/auth.js";
 import { memory } from "../schemas/memory.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { leaveWorkspaceManagers, type ManagerDeparture } from "./manager-member-store.js";
 
 export type OrganizationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -75,8 +81,12 @@ const deleteOrganizationRow = SqlSchema.void({
 export function removeWorkspaceMember(
   organizationId: string,
   userId: string,
-): OrganizationStoreEffect<void> {
-  return deleteMember({ organizationId, userId });
+): OrganizationStoreEffect<readonly ManagerDeparture[]> {
+  return inTransaction(
+    Effect.tap(leaveWorkspaceManagers(organizationId, userId), () =>
+      deleteMember({ organizationId, userId }),
+    ),
+  );
 }
 
 export function setWorkspaceMemberRole(

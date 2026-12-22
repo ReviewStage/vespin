@@ -9,7 +9,7 @@ import {
   attachRunTask,
   automationRunsOn,
   claimAutomationRun,
-  creatorStillMember,
+  creatorLostReason,
   failClaimedRun,
   readAutomationToRun,
   settleAutomationRun,
@@ -458,9 +458,9 @@ const decide = (automationId: string, run: ActedRun, bypassPause = false) =>
       if (Option.isNone(read)) return { kind: DECISION.TAKEN } satisfies Decision;
       const automation = read.value;
 
-      if (!(yield* creatorStillMember(automationId))) {
-        const reason = AUTOMATION_RUN_REASON.CREATOR_LEFT;
+      const reason = yield* creatorLostReason(automationId);
 
+      if (reason !== undefined) {
         const settled = yield* settleAutomationRun(run.id, {
           status: AUTOMATION_RUN_STATUS.FAILED,
           reason,
@@ -703,6 +703,8 @@ const outcomeOf = Effect.fnUntraced(function* (
           decision.automation.userId,
           decision.automation.id,
         );
+      } else {
+        yield* automationRunFailed(run.id);
       }
 
       return {

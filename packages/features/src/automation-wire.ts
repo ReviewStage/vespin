@@ -462,6 +462,7 @@ export const AUTOMATION_RUN_REASON = {
   DAILY_CAP: "daily-cap",
   TASK_UNREACHABLE: "plan-unreachable",
   CREATOR_LEFT: "creator-left",
+  MANAGER_UNREACHABLE: "manager-unreachable",
   NO_REPOSITORY: "no-repository",
   REPOSITORY_UNREACHABLE: "repository-unreachable",
   GITHUB_SIGN_IN: "github-sign-in",
