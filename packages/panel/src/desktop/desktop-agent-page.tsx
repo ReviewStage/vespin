@@ -1,3 +1,4 @@
+import { turnHeld } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   AGENT_BOUNDS,
@@ -400,7 +401,11 @@ function OwnAgentHead({
         size={BUTTON_SIZE.COMPACT}
       />
     ) : agent.face === undefined ? undefined : (
-      <ManagerGlyph face={agent.face} status={agent.status} showsWork />
+      <ManagerGlyph
+        face={agent.face}
+        status={turnHeld(agent.turn) ? undefined : agent.status}
+        showsWork
+      />
     );
 
   const more = (
