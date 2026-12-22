@@ -1,3 +1,4 @@
+import { NAMED_SECRET_MIN_LENGTH, scrubsAsNamedSecret } from "@repo/agent-runner/secret-scrub";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type ListedAgentVariable,
@@ -16,6 +17,7 @@ import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
+  secretNotRedactable,
 } from "../http/http-effect.js";
 import { privateManager } from "./manager-members.js";
 
@@ -54,6 +56,16 @@ export const saveAgentVariables = Effect.fn("web/saveAgentVariables")(function* 
   request: AgentVariablesSaveRequest,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
   const { organizationId } = yield* privateManager(userId, managerId);
+
+  const unredacted = request.variables.find(({ value }) => !scrubsAsNamedSecret(value));
+
+  if (unredacted !== undefined) {
+    return yield* Effect.fail(
+      secretNotRedactable(
+        `${unredacted.name} wasn't saved. Use at least ${NAMED_SECRET_MIN_LENGTH} characters, with a number or a symbol other than _, so it can be hidden in transcripts.`,
+      ),
+    );
+  }
 
   const variables = request.variables.map(({ name, value }) => ({
     name,

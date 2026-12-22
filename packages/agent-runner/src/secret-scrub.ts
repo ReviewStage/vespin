@@ -2,7 +2,7 @@ import { isRecord, isWireArray, isWireString, type WireValue } from "@repo/wire"
 
 const SECRET_REDACTED = "[redacted]";
 
-const NAMED_SECRET_MIN_LENGTH = 8;
+export const NAMED_SECRET_MIN_LENGTH = 8;
 const PROTOCOL_WORD = /^[A-Za-z_]+$/u;
 
 export function scrubsAsNamedSecret(value: string): boolean {

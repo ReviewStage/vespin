@@ -12,6 +12,7 @@ import {
   openWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
+import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { Effect, Layer, Option } from "effect";
 import { HostedEnvironment } from "../environment.js";
@@ -79,6 +80,28 @@ it.layer(SUITE)("a private Manager's secrets", (it) => {
       expect(yield* deleteAgentVariable(invited, manager.id, SECRET.name)).toEqual({
         variables: [],
       });
+    }),
+  );
+
+  it.effect("are refused, and none saved, when the runner would not redact one", () =>
+    Effect.gen(function* () {
+      const { creator, manager } = yield* openTeam;
+
+      for (const value of ["", "a1b2c3d", "correct_horse_battery"]) {
+        const refused = yield* Effect.flip(
+          saveAgentVariables(ring, creator, manager.id, {
+            variables: [SECRET, { name: "WEAK", value }],
+          }),
+        );
+
+        expect(refused).toEqual({
+          error: HOSTED_API_ERROR.SECRET_NOT_REDACTABLE,
+          message:
+            "WEAK wasn't saved. Use at least 8 characters, with a number or a symbol other than _, so it can be hidden in transcripts.",
+        });
+      }
+
+      expect(yield* listAgentEnvironment(creator, manager.id)).toEqual({ variables: [] });
     }),
   );
 
