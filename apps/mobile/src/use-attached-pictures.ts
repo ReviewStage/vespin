@@ -12,6 +12,7 @@ import {
   takeWithinBounds,
 } from "@repo/features/attachment-bounds";
 import { chipSize } from "@repo/features/attachment-model";
+import { cameraRefusal } from "@repo/features/camera-refusal";
 import {
   isPictureName,
   nextPictureName,
@@ -34,13 +35,12 @@ import {
   requestCameraPermissionsAsync,
 } from "expo-image-picker";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { type PickedNativeFile, pickFiles } from "./native-interactions-module.js";
+import { cameraAvailable, type PickedNativeFile, pickFiles } from "./native-interactions-module.js";
 
 const PICTURE_QUALITY = 0.8;
 
 const PICKER_FAILED = "Photos couldn't be opened. Try again.";
 const CAMERA_FAILED = "The camera couldn't be opened. Try again.";
-const CAMERA_DENIED = "Allow Camera access in Settings to take a photo or video.";
 const FILES_FAILED = "Files couldn't be opened. Try again.";
 
 export interface PictureBounds {
@@ -401,9 +401,9 @@ const ATTACH_SOURCE = {
   CAMERA: {
     failed: CAMERA_FAILED,
     choose: async (_room, bounds) => {
-      const permission = await requestCameraPermissionsAsync();
+      const refusal = await cameraRefusal(cameraAvailable, requestCameraPermissionsAsync);
 
-      if (!permission.granted) return { files: [], refusal: CAMERA_DENIED };
+      if (refusal !== undefined) return { files: [], refusal };
 
       const picked = await launchCameraAsync({
         mediaTypes: ["images", "videos"],

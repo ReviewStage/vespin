@@ -458,6 +458,7 @@
     "./at-word": "./src/at-word.js",
     "./bare-mention": "./src/bare-mention.js",
     "./attachment-bounds": "./src/attachment-bounds.js",
+    "./camera-refusal": "./src/camera-refusal.js",
     "./attachment-model": "./src/attachment-model.js",
     "./attached-files": "./src/attached-files.js",
     "./long-paste": "./src/long-paste.js",

@@ -169,6 +169,10 @@ public final class NativeInteractionsModule: Module {
       return lowered
     }.runOnQueue(.main)
 
+    AsyncFunction("cameraAvailable") { () -> Bool in
+      UIImagePickerController.isSourceTypeAvailable(.camera)
+    }.runOnQueue(.main)
+
     AsyncFunction("pickFiles") { (allowMultiple: Bool, promise: Promise) in
       let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
       let front = scenes.filter { $0.activationState == .foregroundActive }
