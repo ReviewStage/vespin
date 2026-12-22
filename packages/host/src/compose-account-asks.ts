@@ -292,11 +292,13 @@ interface FetchedReads {
 }
 
 interface KeysShown {
+  laid: boolean;
   laidFor: string | undefined;
   switched: boolean;
 }
 
 function keysLaid(keysShown: KeysShown, workspaceId: string | undefined): void {
+  keysShown.laid = true;
   keysShown.laidFor = workspaceId;
   keysShown.switched = false;
 }
@@ -496,7 +498,7 @@ function fetchedReads(
     const gate = gateOf(dependencies);
     const presence = yield* fetchedPresence(dependencies, asked);
     const shown = keysWorkspaceOf(dependencies);
-    const keysShown: KeysShown = { laidFor: undefined, switched: false };
+    const keysShown: KeysShown = { laid: false, laidFor: undefined, switched: false };
 
     const keys = yield* heldFetch<typeof LIVE_READ.PROVIDER_KEYS, string>({
       kept: keptAccountRead(
@@ -545,8 +547,7 @@ function fetchedReads(
             Stream.runForEach(moves, () =>
               Effect.andThen(
                 Effect.map(shown(), (next) => {
-                  keysShown.switched =
-                    keysShown.laidFor !== undefined && keysShown.laidFor !== next;
+                  keysShown.switched = keysShown.laid && keysShown.laidFor !== next;
                 }),
                 retriedFor(accountId, keys),
               ),
