@@ -2,7 +2,7 @@ import { AGENT_PAYER, AGENT_STATUS, type AgentTurn } from "@repo/features/agent-
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TURN_STATUS } from "@repo/wire";
 import { describe, expect, it } from "vitest";
-import { agentPayerParts, tabTurnOf } from "./agent-model.js";
+import { agentPayerParts, liveTurnWords, tabTurnOf, WORKING_PHASE } from "./agent-model.js";
 
 describe("agentPayerParts", () => {
   it("prices a plan-paid agent at API prices, and leaves an unpriced one unpriced", () => {
@@ -58,5 +58,15 @@ describe("tabTurnOf", () => {
       usageHold: undefined,
       drawsLine: true,
     });
+  });
+});
+
+describe("liveTurnWords", () => {
+  const lines = [{}, { activity: "Reading the store" }, {}];
+
+  it("says the running reply's label, with a later message under it, only while the turn works", () => {
+    expect(liveTurnWords({ phase: WORKING_PHASE.WORKING }, lines)).toBe("Reading the store…");
+    expect(liveTurnWords({ phase: WORKING_PHASE.WORKING }, [{}])).toBeUndefined();
+    expect(liveTurnWords({ phase: WORKING_PHASE.STOPPING }, lines)).toBeUndefined();
   });
 });

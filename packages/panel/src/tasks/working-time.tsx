@@ -11,6 +11,7 @@ import {
 import {
   ANNOUNCE,
   cn,
+  LiveStatus,
   NOTE_LINE_LOOK,
   NoteLine,
   TIME_LOOK,
@@ -81,26 +82,31 @@ export function WorkedFor({
 export function WorkingLine({
   startedAt,
   words = WORKING_LINE,
+  live,
   after,
   heard,
 }: {
   startedAt: number | undefined;
   words?: string;
+  live?: string | undefined;
   after?: ReactNode;
   heard?: string;
 }): ReactNode {
   useAnnounce(ANNOUNCE.POLITE, heard ?? words);
+  const time = startedAt === undefined ? null : <WorkingTime startedAt={startedAt} />;
 
   return (
     <NoteLine look={NOTE_LINE_LOOK.INSET} selectable data-working="">
-      {after === undefined ? (
+      {live !== undefined ? (
+        <LiveStatus words={live} after={time} />
+      ) : after === undefined ? (
         words
       ) : (
         <span>
           {words.trimEnd()} {after}
         </span>
       )}
-      {startedAt === undefined ? null : <WorkingTime startedAt={startedAt} />}
+      {live === undefined ? time : null}
     </NoteLine>
   );
 }

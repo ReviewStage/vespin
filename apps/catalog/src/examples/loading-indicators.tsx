@@ -5,13 +5,35 @@ import {
   Button,
   GAP,
   Inline,
+  LiveStatus,
   Stack,
   TEXT_TONE,
   Text,
   WorkingMark,
 } from "@repo/ui";
+import { useEffect, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+
+const ACTIVITIES = [
+  "Planning the next steps…",
+  "Checking what the release still needs…",
+  "Running the release tests…",
+] as const;
+
+const FLIP_MS = 2000;
+
+function FlippingStatus(): React.JSX.Element {
+  const [at, setAt] = useState(0);
+
+  useEffect(() => {
+    const flip = setInterval(() => setAt((current) => (current + 1) % ACTIVITIES.length), FLIP_MS);
+
+    return () => clearInterval(flip);
+  }, []);
+
+  return <LiveStatus words={ACTIVITIES[at] ?? ACTIVITIES[0]} />;
+}
 
 function LoadingIndicators(): React.JSX.Element {
   return (
@@ -26,6 +48,9 @@ function LoadingIndicators(): React.JSX.Element {
             <Text tone={TEXT_TONE.MUTED}>Sweeping flaky tests</Text>
           </Inline>
         </Stack>
+      </CatalogSection>
+      <CatalogSection id="live-status" title="What running work is doing now">
+        <FlippingStatus />
       </CatalogSection>
       <CatalogSection id="delayed-busy" title="A busy control that waits a moment to show its ring">
         <Stack gap={GAP.CONTROL} align={ALIGN.START}>
