@@ -6,7 +6,7 @@ import { drawnCall } from "./native-tool-calls.js";
 import { toolCallView } from "./tool-call-model.js";
 import { calledFile, callLine } from "./turn-rows.js";
 
-export const TURN_ACTIVITY = {
+const TURN_ACTIVITY = {
   THINKING: "Thinking",
   MAX_CHARS: 120,
 } as const;
