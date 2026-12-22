@@ -796,6 +796,26 @@ const deleteUnclaimedLine = SqlSchema.void({
     ),
 });
 
+const deleteUnclaimedInput = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .delete(deviceAgentLine)
+        .where(
+          and(
+            eq(deviceAgentLine.userId, userId),
+            eq(deviceAgentLine.agentId, agentId),
+            inArray(deviceAgentLine.kind, [
+              DEVICE_AGENT_LINE_KIND.LAUNCH,
+              DEVICE_AGENT_LINE_KIND.MESSAGE,
+            ]),
+            isNull(deviceAgentLine.claimedAt),
+          ),
+        ),
+    ),
+});
+
 const deleteExpiredLines = SqlSchema.void({
   Request: Schema.Struct({ userId: Schema.String, before: Schema.Date }),
   execute: ({ userId, before }) =>
@@ -1184,6 +1204,13 @@ export function withdrawUnclaimedDeviceAgentLine(
   id: string,
 ): DeviceAgentEffect<void> {
   return deleteUnclaimedLine({ userId, id });
+}
+
+export function withdrawUnclaimedDeviceAgentInput(
+  userId: string,
+  agentId: string,
+): DeviceAgentEffect<void> {
+  return deleteUnclaimedInput({ userId, agentId });
 }
 
 export function withdrawExpiredDeviceAgentRows(

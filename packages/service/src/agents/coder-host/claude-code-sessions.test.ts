@@ -36,7 +36,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { recordDeviceLoginLimit } from "@repo/database/models/device-login-limit-store";
-import { registerDevice } from "@repo/database/models/device-store";
+import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { recordHostVersion } from "@repo/database/models/host-store";
 import { rememberMemory, WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
@@ -45,6 +45,7 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
+import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
@@ -215,6 +216,7 @@ import { DRIVE_BUILD_BOUNDS } from "../workspace-drive-build-vocabulary.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
+import { hostWriteCarriedOn } from "./carry-on.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import {
@@ -224,7 +226,7 @@ import {
   runnerIdled,
   sandboxStoppedIfUnheld,
 } from "./runner-sessions.js";
-import { NativeAgentSessions, TURN_HANDOVER } from "./runtime-sessions.js";
+import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-sessions.js";
 import { putAwayIdleSandboxes } from "./sandbox-put-away.js";
 import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -3930,6 +3932,63 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       assert.equal(stopped, true);
       assert.equal(api.memory.state.snapshots.length, 1);
     }),
+  );
+
+  it.effect(
+    "a host VM agent's queued turn whose Mac goes offline before its launch waits, and launches once the Mac is back",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent, sessions, mac, onHost, github } = yield* repositoryAgent(
+          runnerSandboxApi(),
+          relayInstallation(),
+          true,
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Check the relay."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* TestClock.adjust(Duration.millis(MAC_PRESENCE.FRESH_MS + 1));
+
+        const handover = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const { deviceId } = agent;
+        assert.ok(deviceId != null);
+        const waiting = yield* turnsWaitingOnDevice(userId, deviceId);
+
+        const reached = Layer.succeed(NativeAgentSessions, {
+          sessions: (_runtime, account) =>
+            account === userId ? Option.some(Effect.succeed(sessions)) : Option.none(),
+        });
+
+        yield* onHost(
+          Effect.gen(function* () {
+            yield* hostWriteCarriedOn(
+              routedSessions,
+              userId,
+              deviceId,
+              () => Effect.void,
+              beatDevice(userId, deviceId),
+            );
+            yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                reached,
+                github,
+                Layer.succeed(TurnQueue, { publish: () => Effect.succeed(TURN_SENT.SENT) }),
+              ),
+            ),
+          ),
+        );
+
+        const launches = mac.seen
+          .map(requestOf)
+          .filter((request) => request.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
+
+        expect(handover).toBe(TURN_HANDOVER.WAITING);
+        expect(waiting).toHaveLength(1);
+        expect(yield* turnsWaitingOnDevice(userId, deviceId)).toEqual([]);
+        expect(launches).toHaveLength(1);
+        expect(yield* newestTurn(agent)).toMatchObject({ status: TURN_STATUS.QUEUED });
+      }),
   );
 
   it.effect(

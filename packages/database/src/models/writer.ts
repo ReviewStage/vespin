@@ -138,9 +138,11 @@ import {
   dropAwaitingNothing,
   endTurn,
   holdQueuedTurns,
+  holdQueuedTurnsForDevice,
   holdTurn,
   pushQueuedPickup,
   queueTurn,
+  releaseTurnFromDevice,
   requeueUntaken,
   startTurn,
   stopTurn,
@@ -433,7 +435,11 @@ export interface LineRefused {
   readonly refused: { readonly failure: TurnFailure; readonly failureDetail: string };
 }
 
-export type LineDispatched = boolean | LineRefused;
+export const LINE_WAITS_ON_DEVICE = "waits-on-device";
+
+export type LineDispatched = boolean | LineRefused | typeof LINE_WAITS_ON_DEVICE;
+
+type LineResent = boolean | typeof LINE_WAITS_ON_DEVICE;
 
 type AwaitingLineTaken = Result.Result<readonly string[], typeof NO_CONVERSATION | typeof NO_TURN>;
 
@@ -476,7 +482,7 @@ export interface StoreWriter {
   recordVoiceLine(target: ConversationTarget, line: VoiceLineWrite): Write<VoiceLineWritten>;
   resendLostLines(
     target: ConversationTarget,
-    dispatch: (line: LostLine) => Effect.Effect<boolean>,
+    dispatch: (line: LostLine) => Effect.Effect<LineResent>,
     cutOff?: string,
   ): Write<LostLinesResent>;
   requeueLine(
@@ -497,6 +503,13 @@ export interface StoreWriter {
     pickupWithinMs: number,
     onCap?: boolean,
   ): Write<Result.Result<readonly string[], typeof NO_CONVERSATION>>;
+  holdQueuedTurnsForDevice(
+    target: ConversationTarget,
+  ): Write<Result.Result<readonly string[], typeof NO_CONVERSATION>>;
+  releaseTurnFromDevice(
+    target: ConversationTarget,
+    turnId: string,
+  ): Write<Result.Result<boolean, typeof NO_CONVERSATION>>;
   pushQueuedPickup(
     target: ConversationTarget,
     withinMs: number,
@@ -1948,6 +1961,8 @@ type LineClaimed = Result.Result<
       readonly txid: string;
       readonly claim: string;
       readonly queuedTurnId: string | undefined;
+      readonly awaitsTurnId: string | undefined;
+      readonly waitsOnDevice: boolean;
       readonly adopted?: readonly string[];
       readonly chat?: AwaitingChatMessage;
     }
@@ -2014,6 +2029,8 @@ const claimLine = /* @__PURE__ */ Effect.fnUntraced(function* (
     txid,
     claim,
     queuedTurnId: awaited?.queued === true ? awaited.turnId : undefined,
+    awaitsTurnId: awaited?.turnId,
+    waitsOnDevice: awaited?.waitsOnDevice === true,
     ...(line.chat === undefined ? undefined : { chat: line.chat }),
   });
 });
@@ -2262,6 +2279,8 @@ const adoptedLines = /* @__PURE__ */ Effect.fnUntraced(function* (
     txid: written,
     claim,
     queuedTurnId: awaited?.queued === true ? awaited.turnId : undefined,
+    awaitsTurnId: awaited?.turnId,
+    waitsOnDevice: awaited?.waitsOnDevice === true,
     adopted: recorded.map((row) => row.id),
   });
 });
@@ -2336,7 +2355,9 @@ function refusalKept(
   dispatched: LineDispatched,
   claimed: { readonly queuedTurnId: string | undefined; readonly adopted?: readonly string[] },
 ): { readonly turnId: string; readonly refused: LineRefused["refused"] } | undefined {
-  if (dispatched === true || dispatched === false) return undefined;
+  if (dispatched === true || dispatched === false || dispatched === LINE_WAITS_ON_DEVICE) {
+    return undefined;
+  }
 
   if (claimed.adopted !== undefined || claimed.queuedTurnId === undefined) return undefined;
 
@@ -2499,6 +2520,7 @@ const findTurnWaitingLines = SqlSchema.findAll({
             eq(messages.conversationId, key.conversationId),
             eq(messages.awaitsTurnId, key.turnId),
             isNull(messages.turnId),
+            isNull(messages.withdrawnAt),
             eq(messages.role, MESSAGE_ROLE.USER),
           ),
         )
@@ -2697,6 +2719,8 @@ type ResendClaimed = Result.Result<
     readonly claim: string;
     readonly was: LostLineStood;
     readonly queuedTurnId: string | undefined;
+    readonly awaitsTurnId: string;
+    readonly waitsOnDevice: boolean;
   }>,
   typeof NO_CONVERSATION | typeof CONVERSATION_BUSY
 >;
@@ -2729,6 +2753,8 @@ const claimResend = /* @__PURE__ */ Effect.fnUntraced(function* (
       claim,
       was: { place: was, awaitsTurnId },
       queuedTurnId: awaited.queued ? awaited.turnId : undefined,
+      awaitsTurnId: awaited.turnId,
+      waitsOnDevice: awaited.waitsOnDevice,
     }),
   );
 });
@@ -3010,6 +3036,21 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     });
   }
 
+  function heldForDevice(
+    target: ConversationTarget,
+    claimed: { readonly claim: string; readonly awaitsTurnId: string | undefined },
+  ): Write<boolean> {
+    return writer.holdQueuedTurnsForDevice(target).pipe(
+      Effect.map(
+        (held) =>
+          Result.isSuccess(held) && held.success.some((turnId) => turnId === claimed.awaitsTurnId),
+      ),
+      Effect.tapCause(() =>
+        Effect.ignore(releaseDispatchClaim(target.conversationId, claimed.claim)),
+      ),
+    );
+  }
+
   function dispatchedLine(
     target: ConversationTarget,
     line: AwaitingLineWrite,
@@ -3038,11 +3079,28 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
 
       if (!("claim" in written)) return Result.succeed(Option.some(written));
 
+      const answer = Result.succeed(
+        Option.some({ id: written.id, effect: STORE_WRITE_EFFECT.WRITTEN, txid: written.txid }),
+      );
+
+      if (written.waitsOnDevice) {
+        yield* recordedLine(target, written, true);
+
+        return answer;
+      }
+
       const dispatched = yield* dispatchedWithinDeadline(dispatch, target.conversationId).pipe(
         Effect.tapCause(() =>
           Effect.ignore(releaseDispatchClaim(target.conversationId, written.claim)),
         ),
       );
+
+      if (dispatched === LINE_WAITS_ON_DEVICE) {
+        const waits = yield* heldForDevice(target, written);
+        yield* recordedLine(target, written, waits);
+
+        return waits ? answer : Result.succeed(Option.none());
+      }
 
       const refusal = refusalKept(dispatched, written);
 
@@ -3062,15 +3120,13 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         yield* queuedAfterCommit([{ ...target, turnId: written.queuedTurnId }]);
       }
 
-      return Result.succeed(
-        Option.some({ id: written.id, effect: STORE_WRITE_EFFECT.WRITTEN, txid: written.txid }),
-      );
+      return answer;
     });
   }
 
   function resentLines(
     target: ConversationTarget,
-    dispatch: (line: LostLine) => Effect.Effect<boolean>,
+    dispatch: (line: LostLine) => Effect.Effect<LineResent>,
     cutOff: string | undefined,
   ): Write<LostLinesResent> {
     return Effect.gen(function* () {
@@ -3098,17 +3154,21 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
         if (Option.isNone(claimed.success)) continue;
         const held = claimed.success.value;
 
-        const went = yield* dispatchedWithinDeadline(dispatch(line), target.conversationId).pipe(
-          Effect.tapCause(() =>
-            Effect.ignore(releaseDispatchClaim(target.conversationId, held.claim)),
-          ),
-        );
+        const sent = held.waitsOnDevice
+          ? true
+          : yield* dispatchedWithinDeadline(dispatch(line), target.conversationId).pipe(
+              Effect.tapCause(() =>
+                Effect.ignore(releaseDispatchClaim(target.conversationId, held.claim)),
+              ),
+            );
 
+        const waits = sent === LINE_WAITS_ON_DEVICE && (yield* heldForDevice(target, held));
+        const went = sent === true || waits;
         yield* recordedResend(target, line.id, held, went);
 
         if (!went) return Result.succeed({ taken, stopped: true });
 
-        if (held.queuedTurnId !== undefined) {
+        if (held.queuedTurnId !== undefined && !waits) {
           yield* queuedAfterCommit([{ ...target, turnId: held.queuedTurnId }]);
         }
 
@@ -3184,6 +3244,14 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     holdQueuedTurns: (target, until, pickupWithinMs, onCap) =>
       underConversation(target, (context) =>
         Effect.map(holdQueuedTurns(context.target, until, pickupWithinMs, onCap), Result.succeed),
+      ),
+    holdQueuedTurnsForDevice: (target) =>
+      underConversation(target, (context) =>
+        Effect.map(holdQueuedTurnsForDevice(context.target, context.now), Result.succeed),
+      ),
+    releaseTurnFromDevice: (target, turnId) =>
+      underConversation(target, (context) =>
+        Effect.map(releaseTurnFromDevice(context.target, turnId, context.now), Result.succeed),
       ),
     pushQueuedPickup: (target, withinMs) =>
       underConversation(target, (context) =>

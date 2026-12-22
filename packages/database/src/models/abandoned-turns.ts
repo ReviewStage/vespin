@@ -21,6 +21,8 @@ const AbandonedTurnRowSchema = Schema.Struct({
   ...LostTurnSchema.fields,
   status: Schema.String,
   cancelRequestedAt: Schema.NullOr(Schema.Date),
+  waitsOnDevice: Schema.Boolean,
+  leaseUntil: Schema.NullOr(Schema.Date),
 });
 
 const ABANDONED_TURN_COLUMNS = {
@@ -30,6 +32,8 @@ const ABANDONED_TURN_COLUMNS = {
   attempt: turns.attempt,
   status: turns.status,
   cancelRequestedAt: turns.cancelRequestedAt,
+  waitsOnDevice: turns.waitsOnDevice,
+  leaseUntil: turns.leaseUntil,
 };
 
 const TURN_CONVERSATION = eq(conversations.id, turns.conversationId);
@@ -149,7 +153,9 @@ export const settleRunnerLostTurns = /* @__PURE__ */ Effect.fn("web/settleRunner
     const lost = only === undefined ? running : running.filter((turn) => only.has(turn.id));
     const failed: string[] = [];
 
-    for (const { cancelRequestedAt, status: _status, ...turn } of lost) {
+    for (const { id, userId, attempt, cancelRequestedAt } of lost) {
+      const turn = { id, userId, conversationId, attempt };
+
       const written = yield* settledLost(
         writer,
         turn,
@@ -206,4 +212,15 @@ export function runningTurnIds(
   conversationId: string,
 ): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> {
   return Effect.map(agentRunningTurns({ conversationId }), (rows) => rows.map((row) => row.id));
+}
+
+export function turnIdsLostWithDevice(
+  conversationId: string,
+  at: Date,
+): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> {
+  return Effect.map(agentRunningTurns({ conversationId }), (rows) =>
+    rows
+      .filter((row) => !row.waitsOnDevice || (row.leaseUntil !== null && row.leaseUntil < at))
+      .map((row) => row.id),
+  );
 }
