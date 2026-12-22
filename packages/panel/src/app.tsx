@@ -143,6 +143,7 @@ import {
   selectTasks,
   useAppStateSlice,
 } from "./use-app-state.js";
+import { useWindowLooked } from "./use-page-visible.js";
 import { useSignIn } from "./use-sign-in.js";
 import { usePrefetchBundles, useSessionReplay } from "./use-startup-work.js";
 import { useVisualViewport } from "./use-visual-viewport.js";
@@ -478,11 +479,13 @@ function DrawnTask({
     actMutation(ACT_KIND.SETTINGS_WORKSPACE_SHOW),
   );
 
+  const windowLooked = useWindowLooked();
+
   useEffect(() => {
-    if (tellsShownFor !== undefined && shownWorkspaceId !== undefined) {
+    if (windowLooked && tellsShownFor !== undefined && shownWorkspaceId !== undefined) {
       tellWorkspaceShown({ workspaceId: shownWorkspaceId });
     }
-  }, [tellsShownFor, shownWorkspaceId, tellWorkspaceShown]);
+  }, [windowLooked, tellsShownFor, shownWorkspaceId, tellWorkspaceShown]);
   const experiments = useExperimentsIn(settingsPlace.workspaceId);
 
   const billing = useBillingShown(
