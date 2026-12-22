@@ -19,16 +19,19 @@ export function GlyphImage({
   color,
   menuColor,
   under,
+  dot,
 }: {
   readonly glyph: Glyph;
   readonly textStyle?: GlyphTextStyle | undefined;
   readonly color?: string | undefined;
   readonly menuColor?: string | undefined;
   readonly under?: MarkLayer | undefined;
+  readonly dot?: string | undefined;
 }) {
   return (
     <Image
       {...glyphImage(glyph)}
+      {...menuDot(dot)}
       {...(menuColor === undefined ? {} : { originalColor: menuColor })}
       {...(under === undefined ? {} : { underAssetName: under.glyph, underOpacity: under.opacity })}
       {...(color === undefined ? {} : { color })}
@@ -37,18 +40,31 @@ export function GlyphImage({
   );
 }
 
+function menuDot(color: string | undefined) {
+  return color === undefined
+    ? {}
+    : {
+        cornerDot: color,
+        cornerDotSize: MARK_SIZE.DOT,
+        cornerDotGap: MARK_SIZE.CORNER_DOT_GAP,
+      };
+}
+
 function MenuPhoto({
   photo,
   corner,
+  dot,
 }: {
   readonly photo: MenuPhotoFile;
   readonly corner?: number | undefined;
+  readonly dot?: string | undefined;
 }) {
   return (
     <Image
       uiImage={photo}
       photoSize={MARK_SIZE.MENU_PHOTO}
       {...(corner === undefined ? {} : { photoCorner: corner })}
+      {...menuDot(dot)}
     />
   );
 }
@@ -203,6 +219,7 @@ export function menuActContent(
   detail: string | undefined,
   color?: string,
   photo?: MenuPhotoFile,
+  dot?: string,
 ): { readonly label: string } | { readonly children: ReactElement } {
   if (detail === undefined) return actContent(label, glyph, undefined, color, photo);
 
@@ -212,9 +229,9 @@ export function menuActContent(
         <Text>{label}</Text>
         <Text>{detail}</Text>
         {photo !== undefined ? (
-          <MenuPhoto photo={photo} />
+          <MenuPhoto photo={photo} dot={dot} />
         ) : glyph === undefined ? null : (
-          <GlyphImage glyph={glyph} menuColor={color} />
+          <GlyphImage glyph={glyph} menuColor={color} dot={dot} />
         )}
       </>
     ),

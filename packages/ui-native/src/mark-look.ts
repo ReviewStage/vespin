@@ -4,6 +4,8 @@ export const LETTER_SCALE = 0.5;
 
 export const TILE_ROUNDING = 0.28;
 
+export const TILE_DOT_SCALE = 0.25;
+
 export const TILE_GLYPH_SCALE = 0.5;
 
 export const TILE_MARK_SCALE = 0.72;

@@ -1,5 +1,4 @@
 import {
-  Circle,
   Host,
   HStack,
   Image,
@@ -25,7 +24,6 @@ import {
   listRowSeparator,
   menuIndicator,
   menuStyle,
-  offset,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { identityLetter, WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
@@ -35,6 +33,8 @@ import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, letterTileGlyph } from "./glyph.js";
 import { actContent, menuActContent } from "./glyph-label.js";
+import { cornerDot } from "./interactions.js";
+import { TILE_DOT_SCALE } from "./mark-look.js";
 import type { MenuPhotoFile } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
@@ -57,10 +57,6 @@ export const SWITCHER_LOOK = {
 } as const;
 
 export type SwitcherLook = (typeof SWITCHER_LOOK)[keyof typeof SWITCHER_LOOK];
-
-const WAITING_RING = 1.5;
-
-const WAITING_OUT = MARK_SIZE.WAITING_OUT;
 
 const SWITCHER_ID = "workspace-switcher";
 
@@ -111,29 +107,23 @@ function MarkedTile({
   readonly marked: boolean;
 }) {
   const colors = useColors();
-  const dot = useScaledSize(MARK_SIZE.DOT);
+  const tile = <WorkspaceTile workspace={workspace} size={size} />;
 
-  if (!marked) return <WorkspaceTile workspace={workspace} size={size} />;
-
-  const disc = dot + WAITING_RING * 2;
+  if (!marked) return tile;
 
   return (
     <ZStack
-      alignment="topTrailing"
-      modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}
+      modifiers={[
+        frame({ width: size, height: size }),
+        cornerDot({
+          color: colors.ATTENTION,
+          size: size * TILE_DOT_SCALE,
+          gap: MARK_SIZE.CORNER_DOT_GAP,
+        }),
+        accessibilityHidden(),
+      ]}
     >
-      <WorkspaceTile workspace={workspace} size={size} />
-      <ZStack
-        modifiers={[
-          frame({ width: disc, height: disc }),
-          offset({ x: WAITING_OUT, y: -WAITING_OUT }),
-        ]}
-      >
-        <Circle modifiers={[foregroundStyle(colors.GROUND)]} />
-        <Circle
-          modifiers={[frame({ width: dot, height: dot }), foregroundStyle(colors.ATTENTION)]}
-        />
-      </ZStack>
+      {tile}
     </ZStack>
   );
 }
@@ -142,13 +132,14 @@ export function switcherLetterGlyph(workspace: SwitcherWorkspace): Glyph {
   return letterTileGlyph(identityLetter(workspace.name));
 }
 
-function workspaceChoice(workspace: SwitcherWorkspace, dark: boolean) {
+function workspaceChoice(workspace: SwitcherWorkspace, dark: boolean, attention: string) {
   return menuActContent(
     workspace.name,
     workspace.menuPhotoComing === true ? undefined : switcherLetterGlyph(workspace),
     workspace.line,
     tileHue(workspace.id, dark),
     workspace.menuPhoto,
+    workspace.waiting === true ? attention : undefined,
   );
 }
 
@@ -219,6 +210,7 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
   } = props;
 
   const dark = useColorScheme() === "dark";
+  const colors = useColors();
 
   return (
     <Menu
@@ -237,7 +229,7 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
         {workspaces.map((workspace) => (
           <Toggle
             key={workspace.id}
-            {...workspaceChoice(workspace, dark)}
+            {...workspaceChoice(workspace, dark, colors.ATTENTION)}
             isOn={workspace.id === chosen.id}
             onIsOnChange={() => onChoose(workspace.id)}
           />

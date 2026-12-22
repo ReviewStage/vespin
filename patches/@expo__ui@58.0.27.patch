@@ -208,10 +208,10 @@ index b542a50431f0a501a81c96d06d8705e745364a81..25de3ea1f08148cf00abb15c275fc229
       * Description of why the content is not available.
       */
 diff --git a/build/swift-ui/Image/index.d.ts b/build/swift-ui/Image/index.d.ts
-index f1aeaae3b55fd5cb2d30b952c096b086391575a6..df8517b2ddf4e7cec70400cb61330d076b83c681 100644
+index f1aeaae3b55fd5cb2d30b952c096b086391575a6..e001cb042424136586db33f377a1a0368dec71ef 100644
 --- a/build/swift-ui/Image/index.d.ts
 +++ b/build/swift-ui/Image/index.d.ts
-@@ -28,6 +28,53 @@ export interface ImageProps extends CommonViewModifierProps {
+@@ -28,6 +28,62 @@ export interface ImageProps extends CommonViewModifierProps {
       * Can be a color name like '#ff00ff', 'red', 'blue', etc.
       */
      color?: ColorValue;
@@ -239,6 +239,15 @@ index f1aeaae3b55fd5cb2d30b952c096b086391575a6..df8517b2ddf4e7cec70400cb61330d07
 +     * none is given.
 +     */
 +    photoCorner?: number;
++    /**
++     * A dot drawn into the top trailing corner of an `originalColor` symbol or
++     * a `photoSize` photo, `cornerDotSize` points wide, the image cut away
++     * `cornerDotGap` points around it, so a system menu, which holds one image
++     * per item, keeps the two.
++     */
++    cornerDot?: ColorValue;
++    cornerDotSize?: number;
++    cornerDotGap?: number;
 +    /**
 +     * The side, in points, `assetName` is drawn at, fit in its square with
 +     * its rendering kept original, so a system menu draws it as wide as a
@@ -650,10 +659,10 @@ index 265f3186bb9e52f5b8d1f7dc7a95fa12e593459b..e4afbec6280b0c76a93bb9e419a2f09d
      ExpoUIView(LabeledContentView.self)
      ExpoUIView(ScrollViewComponent.self)
 diff --git a/ios/ImageView.swift b/ios/ImageView.swift
-index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabdadf6d89b2 100644
+index 170de73445439a3ba4e5495643ee5f7c3eb332ab..862e6c1b589528aa8fdcd7fc976748388a94f139 100644
 --- a/ios/ImageView.swift
 +++ b/ios/ImageView.swift
-@@ -8,6 +8,24 @@ public final class ImageViewProps: UIBaseViewProps {
+@@ -8,6 +8,28 @@ public final class ImageViewProps: UIBaseViewProps {
    @Field var systemName: String?
    @Field var assetName: String?
    @Field var variableValue: Double?
@@ -666,6 +675,10 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabda
 +  @Field var photoSize: Double?
 +  // The radius of a photo's corners as a share of its side, as a repository's owner picture stands on a tile's rounded square; a circle where none is given.
 +  @Field var photoCorner: Double?
++  // A dot drawn into the top trailing corner of an `originalColor` symbol or a `photoSize` photo, `cornerDotSize` points wide, the image cut away `cornerDotGap` points around it, as a workspace with something waiting is marked in a system menu, which holds one image per item.
++  @Field var cornerDot: Color?
++  @Field var cornerDotSize: Double?
++  @Field var cornerDotGap: Double?
 +  // The side, in points, an asset from the catalog is drawn at, fit in its square and kept in its own colors, as a model's harness mark leads its name in a system menu, which would otherwise draw the asset at its own size.
 +  @Field var assetSize: Double?
 +  // An emoji drawn as the image, at `emojiSize` points square, as a task section's emoji leads its name in a system menu where its glyphs stand.
@@ -678,10 +691,27 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabda
    @Field var useTapGesture: Bool?
    var onTap = EventDispatcher()
  }
-@@ -19,7 +37,97 @@ public struct ImageView: ExpoSwiftUI.View {
+@@ -19,7 +41,114 @@ public struct ImageView: ExpoSwiftUI.View {
      self.props = props
    }
  
++  // The image with the corner dot drawn into it, or as it was where none is asked for.
++  private func dotted(_ image: UIImage) -> UIImage {
++    guard let color = props.cornerDot, let side = props.cornerDotSize, side > 0 else {
++      return image
++    }
++    let gap = props.cornerDotGap ?? 0
++    return UIGraphicsImageRenderer(size: image.size).image { context in
++      image.draw(at: .zero)
++      let dot = CGRect(x: image.size.width - side, y: 0, width: side, height: side)
++      context.cgContext.setBlendMode(.clear)
++      context.cgContext.fillEllipse(in: dot.insetBy(dx: -gap, dy: -gap))
++      context.cgContext.setBlendMode(.normal)
++      context.cgContext.setFillColor(UIColor(color).cgColor)
++      context.cgContext.fillEllipse(in: dot)
++    }
++  }
++
 +  // A symbol already filled with its color, its rendering kept original, as Mail's Flag menu hands its flags to the menu.
 +  private var originalImage: Image? {
 +    guard let color = props.originalColor else {
@@ -692,7 +722,7 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabda
 +      return nil
 +    }
 +    guard let underName = props.underAssetName, let under = UIImage(named: underName) else {
-+      return Image(uiImage: tinted)
++      return Image(uiImage: dotted(tinted).withRenderingMode(.alwaysOriginal))
 +    }
 +    let faint = under.withTintColor(UIColor(color).withAlphaComponent(props.underOpacity ?? 1), renderingMode: .alwaysOriginal)
 +    let size = CGSize(width: max(tinted.size.width, faint.size.width), height: max(tinted.size.height, faint.size.height))
@@ -702,7 +732,7 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabda
 +        image.draw(at: CGPoint(x: (size.width - image.size.width) / 2, y: (size.height - image.size.height) / 2))
 +      }
 +    }
-+    return Image(uiImage: layered.withRenderingMode(.alwaysOriginal))
++    return Image(uiImage: dotted(layered).withRenderingMode(.alwaysOriginal))
 +  }
 +
 +  // A photo already drawn into its circle at its size, its rendering kept original, so a system menu, which templates an image and takes it at its own size, keeps it. Note that it reads only a file on this device, never the network, since the read is synchronous.
@@ -722,7 +752,7 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabda
 +      let drawn = CGSize(width: photo.size.width * scale, height: photo.size.height * scale)
 +      photo.draw(in: CGRect(origin: CGPoint(x: (side - drawn.width) / 2, y: (side - drawn.height) / 2), size: drawn))
 +    }
-+    return Image(uiImage: round.withRenderingMode(.alwaysOriginal))
++    return Image(uiImage: dotted(round).withRenderingMode(.alwaysOriginal))
 +  }
 +
 +  // An emoji already drawn into a square at its size, its rendering kept original, so a system menu, which holds an image alone in an item's icon place and templates it, keeps its colors and lines its words up with its glyphs' items.
@@ -776,7 +806,7 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabda
      if let systemName = props.systemName {
        if #available(iOS 16.0, tvOS 16.0, *) {
          return Image(systemName: systemName, variableValue: props.variableValue)
-@@ -41,6 +149,18 @@ public struct ImageView: ExpoSwiftUI.View {
+@@ -41,6 +170,18 @@ public struct ImageView: ExpoSwiftUI.View {
        symbolImage
          .applyImageModifiers(props.modifiers, appContext: props.appContext)
          .applyOnTapGesture(useTapGesture: props.useTapGesture, eventDispatcher: props.onTap)

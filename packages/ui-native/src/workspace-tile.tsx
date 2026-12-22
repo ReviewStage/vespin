@@ -30,6 +30,7 @@ export type SwitcherWorkspace = {
   readonly picture?: string | undefined;
   readonly menuPhoto?: MenuPhotoFile | undefined;
   readonly menuPhotoComing?: boolean | undefined;
+  readonly waiting?: boolean | undefined;
 };
 
 function tilePicture(workspace: SwitcherWorkspace, size: number): string | undefined {
