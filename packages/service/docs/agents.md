@@ -179,8 +179,12 @@ for the active provider alone, keyed in Postgres's `base_snapshot` by the
 provider, the hash of the files `provision.sh` installs (never the runner,
 which every launch uploads), and the size. While a new hash builds, launches
 boot from the provider's newest ready one; only a provider with none ready
-waits for its first. A launch that finds its snapshot expired marks it so and
-asks for it to be built again. The runner starts as the `agent` user
+waits for its first. A Preview boots from production's ready one of the same
+hash and size, read from its database's copy of `base_snapshot`, and may only
+restore it; where it is gone the Preview builds its own. A turn whose first
+build outlasts one open's wait is delivered again for
+`TURN_DELIVERY.IMAGE_RETRIES_FOR`. A launch that finds its snapshot expired
+marks it so and asks for it to be built again. The runner starts as the `agent` user
 (`asUser`), whose environment the SDK writes on `sudo`'s
 command line, so the credentials in it are readable there by any process in
 the sandbox while it runs. As it opens, the agent's repository is

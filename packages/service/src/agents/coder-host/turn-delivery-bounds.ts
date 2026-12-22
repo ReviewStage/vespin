@@ -13,6 +13,7 @@ export const TURN_DELIVERY = {
   PUBLISH_WAIT: Duration.seconds(5),
   FAILED_AGAIN: Duration.seconds(15),
   LAUNCH_RETRIES_FOR: Duration.minutes(2),
+  IMAGE_RETRIES_FOR: Duration.minutes(6),
   HOST_LAUNCH_RETRIES_FOR: Duration.sum(Duration.millis(DEVICE_LEASE.MS), Duration.minutes(1)),
   UNSENT_PICKUP_WITHIN: Duration.sum(
     Duration.millis(TURN_DEADLINE.PICKUP_MS),
