@@ -363,7 +363,7 @@ test.each([
   draftOf(REVIEWER).set(draft);
   shown(REVIEWER);
   const { editor } = editorIn(host);
-  assert.ok(editor);
+  expect.assert(editor);
 
   const placeOf = (word: string) => {
     let place = 0;
@@ -388,7 +388,7 @@ test.each([
       '[role="toolbar"] button[aria-label="Quote"]',
     );
 
-    assert.ok(found);
+    expect.assert(found);
 
     return found;
   };
