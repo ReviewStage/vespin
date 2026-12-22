@@ -153,6 +153,7 @@ import {
   agentLines,
   agentName,
   type ConnectFailure,
+  liveTurnWords,
   macOwnerOf,
   providerOf,
   SENT_LINE_STATE,
@@ -1826,6 +1827,7 @@ function ManagerChatTabBody({
     name,
     waiting: approvals.waiting,
     phase,
+    live: liveTurnWords(standing, transcript.messages),
   });
 
   const bootLine = bootLineOf(transcript.boot, undefined);

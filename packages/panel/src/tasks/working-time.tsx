@@ -11,6 +11,7 @@ import {
 import {
   ANNOUNCE,
   cn,
+  LiveStatus,
   NOTE_LINE_LOOK,
   NoteLine,
   TIME_LOOK,
@@ -20,6 +21,7 @@ import {
   useMinute,
   useSecond,
 } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { TurnCard } from "./turn-card.js";
 
@@ -81,11 +83,13 @@ export function WorkedFor({
 export function WorkingLine({
   startedAt,
   words = WORKING_LINE,
+  live,
   after,
   heard,
 }: {
   startedAt: number | undefined;
   words?: string;
+  live?: string | undefined;
   after?: ReactNode;
   heard?: string;
 }): ReactNode {
@@ -93,7 +97,11 @@ export function WorkingLine({
 
   return (
     <NoteLine look={NOTE_LINE_LOOK.INSET} selectable data-working="">
-      {after === undefined ? (
+      {live !== undefined ? (
+        <ReplayPrivate>
+          <LiveStatus words={live} />
+        </ReplayPrivate>
+      ) : after === undefined ? (
         words
       ) : (
         <span>

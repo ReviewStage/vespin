@@ -1,0 +1,100 @@
+@layer components {
+  .ui-live-status {
+    display: inline-flex;
+    max-width: 100%;
+    vertical-align: top;
+    color: var(--ui-color-text-muted);
+  }
+
+  .ui-live-status-frame {
+    position: relative;
+    min-width: 0;
+    overflow: clip;
+  }
+
+  .ui-live-status-frame[data-overflow="true"] {
+    mask-image: linear-gradient(to left, transparent, #000 var(--ui-label-fade));
+  }
+
+  .ui-live-status-words,
+  .ui-live-status-leaving,
+  .ui-live-status-light-words {
+    display: block;
+    overflow: clip;
+    white-space: nowrap;
+  }
+
+  .ui-live-status-line {
+    position: relative;
+    display: block;
+  }
+
+  .ui-live-status-line[data-flipped] {
+    animation: ui-live-status-enter var(--ui-duration-fast) var(--ui-spring-fast) backwards;
+  }
+
+  .ui-live-status-leaving {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    user-select: none;
+    animation: ui-live-status-leave var(--ui-duration-quick) var(--ui-motion-exit) forwards;
+  }
+
+  .ui-live-status-light {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 60%;
+    overflow: clip;
+    pointer-events: none;
+    user-select: none;
+    mask-image: linear-gradient(90deg, transparent, black, transparent);
+    animation: ui-live-status-light 2.4s linear infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  .ui-live-status-light-words {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc(100% / 0.6);
+    color: var(--ui-color-text);
+    animation: ui-live-status-light-words 2.4s linear infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  @keyframes ui-live-status-enter {
+    from {
+      opacity: 0;
+      transform: translateY(70%);
+    }
+  }
+
+  @keyframes ui-live-status-leave {
+    to {
+      opacity: 0;
+      transform: translateY(-70%);
+    }
+  }
+
+  @keyframes ui-live-status-light {
+    from {
+      transform: translateX(calc(-0.8 / 0.6 * 100%));
+    }
+
+    to {
+      transform: translateX(calc(1.2 / 0.6 * 100%));
+    }
+  }
+
+  @keyframes ui-live-status-light-words {
+    from {
+      transform: translateX(80%);
+    }
+
+    to {
+      transform: translateX(-120%);
+    }
+  }
+}

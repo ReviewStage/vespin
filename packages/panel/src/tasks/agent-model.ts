@@ -581,6 +581,16 @@ export function workingLineWords(phase: WorkingPhase): string {
   return WORKING_PHASE_WORDS[phase];
 }
 
+export function liveTurnWords(
+  { turnId, phase }: Pick<TabTurn, "turnId" | "phase">,
+  messages: readonly AgentTranscriptMessage[],
+): string | undefined {
+  if (phase !== WORKING_PHASE.WORKING) return undefined;
+  const activity = messages.findLast(({ id }) => id === turnId)?.activity;
+
+  return activity === undefined || activity.endsWith("…") ? activity : `${activity}…`;
+}
+
 export interface TabTurn {
   readonly turnId: string | undefined;
   readonly working: boolean;
