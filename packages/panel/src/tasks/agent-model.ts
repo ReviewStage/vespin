@@ -2,7 +2,13 @@ import { slackAvatarUrl } from "@repo/features/account-picture";
 import { settledFailure } from "@repo/features/agent-continue-model";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
 import { PLAN_PAYER_WORDS } from "@repo/features/agent-refusal-words";
-import { agentAtWork, newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
+import {
+  agentAtWork,
+  heldForDevice,
+  newerTurn,
+  turnAgentStatus,
+  turnOpen,
+} from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
   AGENT_ARCHIVER,
@@ -559,7 +565,6 @@ export const WORKING_PHASE = {
   WORKING: "working",
   STOPPING: "stopping",
   WAITING: "waiting",
-  WAITING_ON_DEVICE: "waiting-on-device",
 } as const;
 
 export type WorkingPhase = (typeof WORKING_PHASE)[keyof typeof WORKING_PHASE];
@@ -570,19 +575,14 @@ const WORKING_PHASE_WORDS = {
   [WORKING_PHASE.WORKING]: "Working…",
   [WORKING_PHASE.STOPPING]: "Stopping…",
   [WORKING_PHASE.WAITING]: "Waiting for your usage limit to reset…",
-  [WORKING_PHASE.WAITING_ON_DEVICE]: "Waiting for Mac to come online",
 } as const satisfies Record<WorkingPhase, string>;
 
 export function workingLineWords(
   phase: WorkingPhase,
   waitsUntil?: number,
   waitsOnCap = false,
-  deviceName?: string,
   now: number = Date.now(),
 ): string {
-  if (phase === WORKING_PHASE.WAITING_ON_DEVICE && deviceName !== undefined && deviceName !== "")
-    return `Waiting for ${deviceName} to come online`;
-
   if (phase !== WORKING_PHASE.WAITING || waitsUntil === undefined)
     return WORKING_PHASE_WORDS[phase];
 
@@ -595,6 +595,7 @@ export interface TabTurn {
   readonly turnId: string | undefined;
   readonly working: boolean;
   readonly drawsLine: boolean;
+  readonly heldForDevice: boolean;
   readonly phase: WorkingPhase;
   readonly waitsUntil: number | undefined;
   readonly waitsOnCap: boolean;
@@ -611,6 +612,7 @@ export interface TabSends {
 export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: TabSends): TabTurn {
   const turn = newerTurn(agent.turn, sends.turn);
   const open = turn === undefined ? agentAtWork(agent.status) : turnOpen(turn);
+  const held = open && !sends.rewinding && heldForDevice(turn);
 
   const status =
     turn === undefined
@@ -620,7 +622,8 @@ export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: T
   return {
     turnId: turn?.id,
     working: open || sends.unanswered || sends.rewinding,
-    drawsLine: open || sends.rewinding,
+    drawsLine: (open && !held) || sends.rewinding,
+    heldForDevice: held,
     phase: workingPhaseOf(turn, open, sends.rewinding),
     waitsUntil: open ? turn?.waitsUntil : undefined,
     waitsOnCap: open && turn?.waitsOnCap === true,
@@ -639,8 +642,6 @@ function workingPhaseOf(
   if (turn === undefined || !open) return WORKING_PHASE.STARTING;
 
   if (turn.stopAsked === true) return WORKING_PHASE.STOPPING;
-
-  if (turn.waitsOnDevice === true) return WORKING_PHASE.WAITING_ON_DEVICE;
 
   if (turn.waitsUntil !== undefined) return WORKING_PHASE.WAITING;
 

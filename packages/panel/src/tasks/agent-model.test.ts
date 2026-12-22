@@ -2,7 +2,7 @@ import { AGENT_PAYER, AGENT_STATUS, type AgentTurn } from "@repo/features/agent-
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TURN_STATUS } from "@repo/wire";
 import { describe, expect, it } from "vitest";
-import { agentPayerParts, tabTurnOf, workingLineWords } from "./agent-model.js";
+import { agentPayerParts, tabTurnOf } from "./agent-model.js";
 
 describe("agentPayerParts", () => {
   it("prices a plan-paid agent at API prices, and leaves an unpriced one unpriced", () => {
@@ -17,9 +17,9 @@ describe("agentPayerParts", () => {
   });
 });
 
-describe("workingLineWords", () => {
-  const wordsOf = (turn: Partial<AgentTurn>, deviceName?: string) => {
-    const standing = tabTurnOf(
+describe("tabTurnOf", () => {
+  const standingOf = (turn: Partial<AgentTurn>) =>
+    tabTurnOf(
       {
         status: AGENT_STATUS.RUNNING,
         turn: {
@@ -32,16 +32,13 @@ describe("workingLineWords", () => {
       { turn: undefined, unanswered: false, rewinding: false },
     );
 
-    return workingLineWords(standing.phase, standing.waitsUntil, standing.waitsOnCap, deviceName);
-  };
+  it("holds a queued turn for its offline Mac, drawing no working line, until it is handed over or stopped", () => {
+    const held = { heldForDevice: true, drawsLine: false };
+    const going = { heldForDevice: false, drawsLine: true };
 
-  it("names the offline Mac a queued turn waits for, until it is handed over or stopped", () => {
-    expect(wordsOf({ waitsOnDevice: true }, "Studio")).toBe("Waiting for Studio to come online");
-    expect(wordsOf({ waitsOnDevice: true })).toBe("Waiting for Mac to come online");
-    expect(wordsOf({ waitsOnDevice: true, waitsUntil: 60_000 }, "Studio")).toBe(
-      "Waiting for Studio to come online",
-    );
-    expect(wordsOf({}, "Studio")).toBe("Starting…");
-    expect(wordsOf({ waitsOnDevice: true, stopAsked: true }, "Studio")).toBe("Stopping…");
+    expect(standingOf({ waitsOnDevice: true })).toMatchObject(held);
+    expect(standingOf({ waitsOnDevice: true, waitsUntil: 60_000 })).toMatchObject(held);
+    expect(standingOf({})).toMatchObject(going);
+    expect(standingOf({ waitsOnDevice: true, stopAsked: true })).toMatchObject(going);
   });
 });

@@ -333,6 +333,7 @@ import { ComputerPermissionNote } from "./computer-permission-note.js";
 import { ConnectionNames, useServerName } from "./connection-names.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { DescriptionPictures } from "./description-pictures.js";
+import { DeviceHoldDock } from "./device-hold-dock.js";
 import { EditComposer } from "./edit-composer.js";
 import { newestOwnWords } from "./follow-offer.js";
 import { FollowOfferDock } from "./follow-offer-dock.js";
@@ -2407,7 +2408,6 @@ function AgentTranscriptView({
   phase = WORKING_PHASE.WORKING,
   waitsUntil,
   waitsOnCap = false,
-  deviceName,
   approvals,
   turnId,
   startedAt,
@@ -2458,7 +2458,6 @@ function AgentTranscriptView({
   phase?: WorkingPhase;
   waitsUntil?: number | undefined;
   waitsOnCap?: boolean | undefined;
-  deviceName?: string | undefined;
   approvals?: AgentApprovalsControl | undefined;
   turnId?: string | null | undefined;
   startedAt?: number | undefined;
@@ -2671,7 +2670,7 @@ function AgentTranscriptView({
 
     const workingWords = waitsOnYou
       ? waitingOnYouWords(approvals.waiting)
-      : workingLineWords(phase, waitsUntil, waitsOnCap, deviceName);
+      : workingLineWords(phase, waitsUntil, waitsOnCap);
 
     const persists = persistent && !waitsOnYou && phase === WORKING_PHASE.WORKING;
 
@@ -3308,7 +3307,6 @@ function AgentTabView({
                                 phase={standing.phase}
                                 waitsUntil={standing.waitsUntil}
                                 waitsOnCap={standing.waitsOnCap}
-                                deviceName={agent.mac?.name}
                                 turnId={standing.turnId ?? agent.turnId}
                                 startedAt={
                                   !counts
@@ -3414,6 +3412,9 @@ function AgentTabView({
             />
           )}
         </AgentPicturesProvider>
+        {readOnly || !standing.heldForDevice ? null : (
+          <DeviceHoldDock deviceName={agent.mac?.name} onCancel={stop} />
+        )}
         {readOnly ? null : (
           <AgentComposerDock
             agent={agent}
