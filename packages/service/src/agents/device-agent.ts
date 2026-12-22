@@ -187,7 +187,12 @@ export function settledDeviceAgentLine(
       turn.cancelRequestedAt === null &&
       RUNNING_TURN_STATUSES.has(turn.status);
 
-    if (held) return true;
+    const awaitsNextLaunch =
+      newest.value.stopped &&
+      turn?.status === TURN_STATUS.QUEUED &&
+      turn.cancelRequestedAt === null;
+
+    if (held || awaitsNextLaunch) return true;
     const now = yield* DateTime.nowAsDate;
     const bootFailed = yield* failAgentBoot(agentId, BOOT_FAILURE.MAC_UNSTARTED, now);
 

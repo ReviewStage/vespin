@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAgent } from "@repo/database/models/agent-store";
+import { createAgent, latestTurnsOf } from "@repo/database/models/agent-store";
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { hostSandboxNamed, recordHostSandbox } from "@repo/database/models/host-sandboxes";
 import { lapsedTurnsOf } from "@repo/database/models/turn-state";
@@ -27,7 +27,7 @@ import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOST_VERSION } from "../auth/device-secret.js";
-import { TURN_ORIGIN } from "../core.js";
+import { TURN_ORIGIN, TURN_STATUS } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import {
   recordingProductAnalytics,
@@ -247,6 +247,26 @@ const pairedHost = (userId: string) =>
     assert.equal(register, HOSTED_HTTP_STATUS.OK);
 
     return { deviceId, secret };
+  });
+
+const agentOn = (userId: string, deviceId: string) =>
+  Effect.gen(function* () {
+    const task = yield* startTask(userId, { name: "Invitations" });
+
+    const started = yield* createAgent(userId, {
+      taskId: task.id,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      descriptionSnapshot: "# Invitations\n",
+      prompt: null,
+      repository: null,
+      machine: AGENT_MACHINE.DEVICE,
+      deviceId,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+    });
+
+    return Option.getOrThrow(started).agent;
   });
 
 function unusedCode(last: string) {
@@ -551,22 +571,7 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
       Effect.gen(function* () {
         const owner = yield* account();
         const host = yield* pairedHost(owner);
-        const task = yield* startTask(owner, { name: "Invitations" });
-
-        const started = yield* createAgent(owner, {
-          taskId: task.id,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          descriptionSnapshot: "# Invitations\n",
-          prompt: null,
-          repository: null,
-          machine: AGENT_MACHINE.DEVICE,
-          deviceId: host.deviceId,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
-
-        const { agent } = Option.getOrThrow(started);
+        const agent = yield* agentOn(owner, host.deviceId);
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
         const target = { userId: owner, conversationId: agent.conversationId };
         const queuedAt = yield* Clock.currentTimeMillis;
@@ -611,6 +616,51 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         assert.equal(yield* lapsedAt(11), 0);
         assert.equal(yield* lapsedAt(39), 0);
         assert.equal(yield* lapsedAt(41), 1);
+      }),
+  );
+
+  it.effect(
+    "a turn queued for a relaunch stays queued when the runner stopped to make way for it ends",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* account();
+        const host = yield* pairedHost(owner);
+        const agent = yield* agentOn(owner, host.deviceId);
+
+        const launch = Option.getOrThrow(
+          yield* queueDeviceAgentLine(owner, {
+            agentId: agent.id,
+            kind: DEVICE_AGENT_LINE_KIND.LAUNCH,
+            payload: {},
+          }),
+        );
+
+        const onHost = (path: string, body: Readonly<Record<string, string | number>>) =>
+          statusOf(
+            request(host.secret, path, {
+              version: HOST_VERSION.FLOOR,
+              body: { deviceId: host.deviceId, id: launch.id, ...body },
+            }),
+          );
+
+        expect(yield* onHost(PATH.LINE_CLAIM, {})).toBe(HOSTED_HTTP_STATUS.OK);
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const target = { userId: owner, conversationId: agent.conversationId };
+        yield* writer.enqueueTurn(target, { origin: TURN_ORIGIN.TYPED, runtimeTurnId: "turn_0" });
+        yield* queueDeviceAgentLine(owner, {
+          agentId: agent.id,
+          kind: DEVICE_AGENT_LINE_KIND.STOP,
+          payload: {},
+        });
+
+        expect(yield* onHost(PATH.LINES, { exitCode: 1 })).toBe(HOSTED_HTTP_STATUS.OK);
+
+        const turn = (yield* latestTurnsOf(owner, [agent.conversationId])).get(
+          agent.conversationId,
+        );
+
+        expect(turn).toMatchObject({ status: TURN_STATUS.QUEUED, failure: null });
       }),
   );
 });
