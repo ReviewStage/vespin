@@ -5,6 +5,7 @@ import {
   Avatar,
   CALL_CARD_SURFACE,
   CALL_DEVICE,
+  CALL_SHARE_STATE,
   CallBar,
   CallButton,
   CallCard,
@@ -12,17 +13,23 @@ import {
   type CallDevice,
   type CallLevels,
   CallMute,
+  type CallShare,
+  CallShareButton,
+  type CallShareSource,
+  type CallShareState,
   type CallStatus,
   EndCallButton,
   GAP,
   HarnessMark,
   Inline,
+  SharePicker,
   Stack,
   WorkingMark,
 } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { SHARE_SOURCES } from "./share-fixtures";
 
 const TASK_NAME = "Voice mode for agents";
 const AGENT_NAME = "Redesign the call card";
@@ -50,22 +57,68 @@ function useMutes(muted = false) {
   };
 }
 
+const SHARED_WINDOW: CallShareSource = { name: "Safari", preview: undefined };
+
+const SHARED_UNNAMED: CallShareSource = { name: undefined, preview: undefined };
+
+interface OwnedShare {
+  readonly share: CallShare;
+  readonly start: (source: CallShareSource) => void;
+}
+
+function useShare(initial: CallShareSource | undefined, pick?: () => void): OwnedShare {
+  const [source, setSource] = useState(initial);
+
+  const share: CallShare =
+    source === undefined
+      ? { state: CALL_SHARE_STATE.IDLE, onShare: pick ?? (() => setSource(SHARED_WINDOW)) }
+      : { state: CALL_SHARE_STATE.SHARING, source, onStop: () => setSource(undefined) };
+
+  return { share, start: setSource };
+}
+
+function OwnedShareButton({ shared }: { shared?: CallShareSource | undefined }): React.JSX.Element {
+  const { share } = useShare(shared);
+
+  return <CallShareButton share={share} />;
+}
+
 function OwnedBar({
   status,
   width,
   muted = false,
+  share,
 }: {
   status: CallStatus;
   width: number;
   muted?: boolean;
+  share?: CallShareState;
 }): React.JSX.Element {
   const mutes = useMutes(muted);
 
   return (
     <div style={{ width }}>
-      <CallBar status={status} {...mutes} onEnd={stay} />
+      {share === undefined ? (
+        <CallBar status={status} {...mutes} onEnd={stay} />
+      ) : (
+        <SharedBar status={status} mutes={mutes} share={share} />
+      )}
     </div>
   );
+}
+
+function SharedBar({
+  status,
+  mutes,
+  share,
+}: {
+  status: CallStatus;
+  mutes: ReturnType<typeof useMutes>;
+  share: CallShareState;
+}): React.JSX.Element {
+  const shared = useShare(share === CALL_SHARE_STATE.SHARING ? SHARED_WINDOW : undefined);
+
+  return <CallBar status={status} {...mutes} share={shared.share} onEnd={stay} />;
 }
 
 function AgentTile({ working }: { working: boolean }): React.JSX.Element {
@@ -85,11 +138,13 @@ function OwnedCard({
   width,
   surface,
   muted = false,
+  share,
 }: {
   status: CallStatus;
   width: number;
   surface: CallCardSurface;
   muted?: boolean;
+  share?: CallShare | undefined;
 }): React.JSX.Element {
   const mutes = useMutes(muted);
   const working = status.stageWord === undefined && status.agent !== undefined;
@@ -101,11 +156,44 @@ function OwnedCard({
         taskName={TASK_NAME}
         status={status}
         {...mutes}
+        share={share}
         surface={surface}
         onReturn={stay}
         onEnd={stay}
       />
     </div>
+  );
+}
+
+function SharingDock({
+  shared,
+  status = WORKING,
+}: {
+  shared?: CallShareSource | undefined;
+  status?: CallStatus;
+}): React.JSX.Element {
+  const [picking, setPicking] = useState(false);
+  const owned = useShare(shared, () => setPicking(true));
+
+  return (
+    <>
+      <OwnedCard
+        status={status}
+        width={280}
+        surface={CALL_CARD_SURFACE.FLOATING}
+        share={owned.share}
+      />
+      <SharePicker
+        open={picking}
+        agentName={AGENT_NAME}
+        sources={SHARE_SOURCES}
+        onShare={(source) => {
+          setPicking(false);
+          owned.start({ name: source.name, preview: undefined });
+        }}
+        onCancel={() => setPicking(false)}
+      />
+    </>
   );
 }
 
@@ -153,6 +241,12 @@ function CallControls(): React.JSX.Element {
           <EndCallButton onPress={stay} />
         </Inline>
       </CatalogSection>
+      <CatalogSection id="call-share" title="Share a window and stop sharing">
+        <Inline gap={GAP.CONTROL}>
+          <OwnedShareButton />
+          <OwnedShareButton shared={SHARED_WINDOW} />
+        </Inline>
+      </CatalogSection>
       <CatalogSection
         id="call-rings"
         title="Mutes ringed as each voice speaks: the voice loud, the caller at half, and a muted microphone, which rings for nobody"
@@ -165,7 +259,7 @@ function CallControls(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="call-bar"
-        title="The call bar connecting, idle, thinking, working, and muted, then at its narrowest"
+        title="The call bar connecting, idle, thinking, working, and muted, then at its narrowest, then with the share control idle and sharing"
       >
         <Stack gap={GAP.SECTION}>
           <OwnedBar status={CONNECTING} width={320} />
@@ -174,6 +268,8 @@ function CallControls(): React.JSX.Element {
           <OwnedBar status={WORKING} width={320} />
           <OwnedBar status={IDLE} width={320} muted />
           <OwnedBar status={WORKING} width={200} />
+          <OwnedBar status={WORKING} width={320} share={CALL_SHARE_STATE.IDLE} />
+          <OwnedBar status={WORKING} width={320} share={CALL_SHARE_STATE.SHARING} />
         </Stack>
       </CatalogSection>
       <CatalogSection
@@ -186,6 +282,16 @@ function CallControls(): React.JSX.Element {
           <OwnedCard status={THINKING} width={220} surface={CALL_CARD_SURFACE.SIDEBAR} />
           <OwnedCard status={THINKING} width={320} surface={CALL_CARD_SURFACE.WINDOW} />
           <OwnedCard status={IDLE} width={320} surface={CALL_CARD_SURFACE.WINDOW} />
+        </Stack>
+      </CatalogSection>
+      <CatalogSection
+        id="call-dock-share"
+        title="The call dock ready to share, sharing a window, and sharing with no name"
+      >
+        <Stack gap={GAP.SECTION}>
+          <SharingDock />
+          <SharingDock shared={SHARED_WINDOW} />
+          <SharingDock shared={SHARED_UNNAMED} status={THINKING} />
         </Stack>
       </CatalogSection>
     </>

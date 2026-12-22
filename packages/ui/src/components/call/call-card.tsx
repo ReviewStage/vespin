@@ -11,7 +11,14 @@ import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { KeepFocus } from "../keep-focus/keep-focus.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { CallBar, type CallLevels, type CallMuteState, type CallStatus } from "./call-controls.js";
+import {
+  CallBar,
+  type CallLevels,
+  type CallMuteState,
+  type CallShare,
+  type CallStatus,
+} from "./call-controls.js";
+import { CallShareStrip } from "./call-share.js";
 
 const CALL_CARD_LABEL = "Call";
 
@@ -74,6 +81,7 @@ export function CallCard({
   microphone,
   speaker,
   levels,
+  share,
   surface,
   onReturn,
   onEnd,
@@ -86,6 +94,7 @@ export function CallCard({
   microphone: CallMuteState;
   speaker: CallMuteState;
   levels?: CallLevels | undefined;
+  share?: CallShare | undefined;
   surface: CallCardSurface;
   onReturn: () => void;
   onEnd: () => void;
@@ -102,11 +111,13 @@ export function CallCard({
     <>
       <CallCardHead agent={agent} taskName={taskName} titled={inWindow} onReturn={onReturn} />
       <div>
+        {inWindow ? null : <CallShareStrip share={share} />}
         <CallBar
           status={status}
           microphone={microphone}
           speaker={speaker}
           levels={levels}
+          share={share}
           onEnd={onEnd}
           titled={inWindow}
         />
