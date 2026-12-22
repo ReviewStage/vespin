@@ -331,15 +331,11 @@ export function AskAnswerMessage({
         under={marked === undefined ? undefined : <ItemMarks marks={marks} agent={marked.agent} />}
       >
         {resolvedAsk === undefined ? (
-          <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title}>
-            {words}
-          </ThreadAnswer>
+          <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
         ) : (
-          <>
-            <FoldedAsk ask={resolvedAsk} title={item.title} />
-            {words}
-          </>
+          <FoldedAsk ask={resolvedAsk} title={item.title} />
         )}
+        {words}
       </FeedMessage>
     </InboxPictures>
   );
@@ -480,19 +476,13 @@ export function ChatRowAnswered({
   }
 
   return (
-    <ThreadAnswer
-      thread={line.askThread ?? []}
-      answers={answers}
-      title={line.askItem?.title}
-      scope={(answer) => (
-        <AskedPictures itemId={line.askItem?.id} control={asks?.inbox.images}>
-          {answer}
-        </AskedPictures>
-      )}
-    >
+    <>
+      <AskedPictures itemId={line.askItem?.id} control={asks?.inbox.images}>
+        <ThreadAnswer thread={line.askThread ?? []} answers={answers} title={line.askItem?.title} />
+      </AskedPictures>
       {body.words}
       {body.files}
-    </ThreadAnswer>
+    </>
   );
 }
 
@@ -630,9 +620,8 @@ export function HeldItemMessage({
         </>
       }
     >
-      <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title}>
-        <MessageWords agentId={item.agentId} itemId={item.id} message={message} images={images} />
-      </ThreadAnswer>
+      <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
+      <MessageWords agentId={item.agentId} itemId={item.id} message={message} images={images} />
     </FeedMessage>
   );
 }
