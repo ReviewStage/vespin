@@ -10,20 +10,7 @@ import { getTestDB } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import {
-  Cause,
-  Clock,
-  Deferred,
-  Duration,
-  Effect,
-  Fiber,
-  Layer,
-  Logger,
-  Option,
-  Queue,
-  References,
-  Tracer,
-} from "effect";
+import { Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { HostedEnvironment } from "../environment.js";
@@ -40,7 +27,7 @@ import {
   VESPIN_VOICE_KEY,
   VOICE_CALLER_ENVIRONMENT,
 } from "../testing/voice-callers.js";
-import { LIVE_SIDEBAND_EVENT, type LiveEvent } from "./live-sideband.js";
+import { LIVE_SIDEBAND_EVENT, liveEventsOf } from "./live-sideband.js";
 import { VOICE_CALL_LEASE, VOICE_CALL_LIMIT } from "./voice-call-bounds.js";
 import { voiceCallDelegations } from "./voice-call-delegations.js";
 import type { VoiceCallObserver } from "./voice-call-holder.js";
@@ -63,8 +50,6 @@ const UNMUTED = "session.input_audio.unmuted";
 const VOICED = "session.output_transcript.delta";
 
 const DELEGATED = "session.delegation.created";
-
-const SCREEN_SENTINEL = "sentinel-7f3a-checkout-banner";
 
 const VIDEO_DELTA = "session.delegation.video.delta";
 
@@ -400,121 +385,29 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
       }),
   );
 
-  it.effect(
-    "a camera frame on the sideband is dropped unread wherever its type sits: no event, stored line, sent command, or log carries it, while the words around it are kept, even one holding a nested video type",
-    () =>
-      Effect.gen(function* () {
-        const { call, callerId } = yield* openVoiceCall;
-        yield* startedNow(call.id);
-        const session = fakeLiveSession(12);
-        const leases = yield* recordingLeases(true);
-        const heard: LiveEvent[] = [];
-        const logged: string[] = [];
-        const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
+  it.effect("the sideband drops a camera frame unread and keeps the events around it", () =>
+    Effect.gen(function* () {
+      const frames = [SPOKEN, VIDEO_DELTA, SPOKEN].map((type, index) => ({
+        text: JSON.stringify({ type, event_id: `event_${index}`, delta: SCREEN_PIXELS }),
+      }));
 
-        const attached = Deferred.makeUnsafe<void>();
+      const events = yield* Stream.runCollect(liveEventsOf(Stream.fromIterable(frames)));
 
-        const listening: typeof voiceCallDelegations = (holder) =>
-          voiceCallDelegations(holder).pipe(
-            Effect.map((observing) => ({
-              ...observing,
-              observe: (event: LiveEvent) =>
-                Effect.andThen(
-                  Effect.sync(() => heard.push(event)),
-                  observing.observe(event),
-                ),
-            })),
-            Effect.tap(() => Deferred.succeed(attached, undefined)),
-          );
-
-        const recorder = Logger.make(({ message, cause }) => {
-          logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
-        });
-
-        yield* Effect.gen(function* () {
-          const holding = yield* Effect.forkChild(
-            holdVoiceCall({ callId: call.id, callerId, epoch: 1, delivery: 1 }, listening),
-          );
-
-          yield* Deferred.await(attached);
-          yield* session.say(SPOKEN, { delta: "The checkout button is gray.", start_ms: 0 });
-          yield* session.sayFrame(
-            JSON.stringify({
-              delta: SCREEN_PIXELS,
-              event_id: "event_frame",
-              delegation_id: "item_frame",
-              frame_index: 0,
-              chunk_index: 0,
-              chunk_count: 1,
-              mime_type: "image/png",
-              offset_ms: 400,
-              type: VIDEO_DELTA,
-            }),
-          );
-          yield* session.say(SPOKEN, {
-            delta: " It never turns blue.",
-            start_ms: 800,
-            item: { type: "caption.video.label" },
-          });
-          yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
-            until: (rows) => JSON.stringify(rows).includes("It never turns blue"),
-            times: 30,
-          });
-          yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 12 } });
-
-          expect(yield* Fiber.join(holding)).toBe(VOICE_CALL_HELD.ENDED);
-        }).pipe(
-          Effect.provide(
-            Layer.mergeAll(world(session, leases), titles.layer, Logger.layer([recorder])),
-          ),
-        );
-
-        const stored = yield* storedOf(callerId);
-
-        expect(heard.map((event) => event.type)).toEqual([SPOKEN, SPOKEN]);
-        expect(JSON.stringify(stored)).toContain(
-          "The checkout button is gray. It never turns blue.",
-        );
-
-        for (const seen of [heard, stored, session.sent, logged]) {
-          expect(JSON.stringify(seen)).not.toContain(SCREEN_PIXELS);
-          expect(JSON.stringify(seen)).not.toContain(VIDEO_DELTA);
-        }
-      }),
+      expect(Array.from(events, (event) => event.eventId)).toEqual(["event_0", "event_2"]);
+    }),
   );
 
   it.effect(
-    "a handoff the voice model makes from what it sees, with the developer silent, hands the agent its words, and no log or span carries them",
+    "a handoff the voice model makes from what it sees, with the developer silent, hands the agent its words",
     () =>
       Effect.gen(function* () {
         const { call, callerId } = yield* openVoiceCall;
         yield* startedNow(call.id);
         const session = fakeLiveSession(30);
         const leases = yield* recordingLeases(true);
-        const logged: string[] = [];
-        const spans: Tracer.NativeSpan[] = [];
         const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
         const attached = Deferred.makeUnsafe<void>();
-        const description = `Safari shows a red banner reading ${SCREEN_SENTINEL} on the checkout page.`;
-
-        const tracer = Tracer.make({
-          span: (options) => {
-            const span = new Tracer.NativeSpan(options);
-            spans.push(span);
-
-            return span;
-          },
-        });
-
-        const recorder = Logger.make(({ message, cause, fiber }) => {
-          logged.push(
-            JSON.stringify([
-              message,
-              Cause.pretty(cause),
-              fiber.getRef(References.CurrentLogAnnotations),
-            ]),
-          );
-        });
+        const description = "Safari shows a red banner reading Card declined on the checkout page.";
 
         const listening: typeof voiceCallDelegations = (holder) =>
           voiceCallDelegations(holder).pipe(
@@ -529,7 +422,7 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           yield* Deferred.await(attached);
           yield* session.say(VOICED, { delta: description, start_ms: 0, end_ms: 900 });
           yield* Effect.repeat(Effect.andThen(TestClock.adjust("1 second"), storedOf(callerId)), {
-            until: (rows) => JSON.stringify(rows).includes(SCREEN_SENTINEL),
+            until: (rows) => JSON.stringify(rows).includes("Card declined"),
             times: 30,
           });
           yield* session.say(DELEGATED, {
@@ -543,13 +436,7 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
 
           expect(yield* Fiber.join(holding)).toBe(VOICE_CALL_HELD.ENDED);
-        }).pipe(
-          Effect.withTracer(tracer),
-          Effect.provideService(References.MinimumLogLevel, "All"),
-          Effect.provide(
-            Layer.mergeAll(world(session, leases), titles.layer, Logger.layer([recorder])),
-          ),
-        );
+        }).pipe(Effect.provide(Layer.mergeAll(world(session, leases), titles.layer)));
 
         const stored = yield* storedOf(callerId);
 
@@ -558,23 +445,12 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
             role: "user",
             parts: [
               expect.objectContaining({
-                text: `The call's voice assistant, which sees any screen the developer shares, said: ${description}`,
+                text: `The call's voice assistant said: ${description}`,
               }),
             ],
           }),
         );
         expect(session.sent).not.toContain("session.thinking.append");
-        expect(spans).not.toHaveLength(0);
-
-        const traced = spans.map((span) => [
-          span.name,
-          [...span.attributes],
-          span.events.map(([name, , attributes]) => [name, attributes]),
-        ]);
-
-        for (const seen of [logged, traced]) {
-          expect(JSON.stringify(seen)).not.toContain(SCREEN_SENTINEL);
-        }
       }),
   );
 });

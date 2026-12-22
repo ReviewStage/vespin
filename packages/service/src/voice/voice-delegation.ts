@@ -1,4 +1,4 @@
-import { AGENT_BOUNDS, VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
+import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { EXCESS_KEYS, unparsedWire, type WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Result, Schema, Stream } from "effect";
@@ -24,7 +24,7 @@ const REPLY_MAX_APPENDS = 4;
 
 const HANDOFF_LABEL = {
   DEVELOPER: "The developer said:",
-  VOICE: "The call's voice assistant, which sees any screen the developer shares, said:",
+  VOICE: "The call's voice assistant said:",
 } as const;
 
 export const VOICE_INPUT = {
@@ -389,27 +389,6 @@ function heardFragment(state: VoiceState, delta: TranscriptDelta): Step {
   ];
 }
 
-function describedWithin(lines: readonly Line[], maxChars: number): string {
-  const kept: string[] = [];
-  let room = maxChars;
-
-  for (const line of lines.toReversed()) {
-    const text = line.recorded;
-
-    if (text === "") continue;
-
-    if (text.length + 1 > room) {
-      if (kept.length === 0) kept.push(`${ELLIPSIS}${text.slice(text.length - room + 1)}`);
-      break;
-    }
-
-    kept.push(text);
-    room -= text.length + 1;
-  }
-
-  return kept.toReversed().join(" ");
-}
-
 function handoffText(said: string, described: string): string {
   if (described === "") return said;
   const voice = `${HANDOFF_LABEL.VOICE} ${described}`;
@@ -423,7 +402,8 @@ function delegated(state: VoiceState, delegationId: string): Step {
 
   const lines = closed.heard.filter((line) => line.recorded !== "");
   const said = lines.map((line) => line.recorded).join(" ");
-  const text = handoffText(said, describedWithin(closed.described, AGENT_BOUNDS.MAX_MESSAGE_CHARS));
+  const described = closed.described.map((line) => line.recorded).join(" ");
+  const text = handoffText(said, described.trim());
 
   if (text === "") {
     return [
@@ -528,7 +508,6 @@ function startedVoiceLoop(start: VoiceCallStart): VoiceState {
 
   const newest = start.lines.at(-1);
   const voiced = named.findLast((line) => line.speaker === VOICE_SPEAKER.VOICE);
-  const sinceHandoff = start.lines.slice(start.lines.findLastIndex((line) => line.delegated) + 1);
 
   return {
     lineId: start.lineId,
@@ -543,11 +522,7 @@ function startedVoiceLoop(start: VoiceCallStart): VoiceState {
         start.lines.some((stored) => stored.id === line.id && !stored.delegated),
     ),
     voiced,
-    described: sinceHandoff.flatMap((line) =>
-      line.speaker === VOICE_SPEAKER.VOICE && line.eventId !== undefined
-        ? [storedLine(line, line.eventId)]
-        : [],
-    ),
+    described: [],
     open:
       newest === undefined || newest.delegated
         ? NO_SPEAKER

@@ -8,18 +8,8 @@ import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { EXCESS_KEYS, type UnparsedWireValue, unparsedWire } from "../core.js";
 import { HOSTED_OPENAI_DEFAULTS } from "../providers/openai.js";
 
-const LIVE_MODEL = {
-  GPT_LIVE_1_2: "gpt-live-1.2",
-} as const;
-
-type LiveModel = (typeof LIVE_MODEL)[keyof typeof LIVE_MODEL];
-
-const TAKES_VIDEO = {
-  [LIVE_MODEL.GPT_LIVE_1_2]: true,
-} as const satisfies Record<LiveModel, boolean>;
-
 export const LIVE_SESSION = {
-  MODEL: LIVE_MODEL.GPT_LIVE_1_2,
+  MODEL: "gpt-live-1.2",
   PATH: "/live/sessions",
   TRANSPORT: "webrtc",
   DELEGATION: "client",
@@ -146,7 +136,6 @@ function replyOf(
 export interface LiveSessionCreated {
   readonly sessionId: string;
   readonly sdp: string;
-  readonly video: boolean;
 }
 
 export const createLiveSession = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -167,9 +156,5 @@ export const createLiveSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Result.isFailure(read)) return yield* new LiveSessionFailed({ status });
 
-  return {
-    sessionId: read.success.session.id,
-    sdp: read.success.transport.sdp,
-    video: TAKES_VIDEO[LIVE_SESSION.MODEL],
-  };
+  return { sessionId: read.success.session.id, sdp: read.success.transport.sdp };
 });
