@@ -7,8 +7,8 @@ import {
   agentTreeLines,
 } from "./agent-tree-model.js";
 import type { Glyph } from "./glyph.js";
-import { type LongPressGroup, ROW_HEAD_LOOK, TaskRowLookContext } from "./list-row.js";
-import { ListSection, PartedSections, RowForEach, SECTION_LOOK } from "./row-list.js";
+import type { LongPressGroup } from "./list-row.js";
+import { HomeSections, ListSection, RowForEach, SECTION_LOOK } from "./row-list.js";
 import { LEAD_COLUMN } from "./tokens/space.js";
 
 export type { AgentTreeFold, AgentTreeTop };
@@ -41,38 +41,36 @@ export function AgentTree<Agent>({
   readonly row: AgentRowDraw<Agent>;
 }) {
   return (
-    <TaskRowLookContext value={ROW_HEAD_LOOK.AGENTS}>
-      <PartedSections>
-        {groups.map((group) => {
-          const headed = group.title !== undefined;
+    <HomeSections>
+      {groups.map((group) => {
+        const headed = group.title !== undefined;
 
-          return (
-            <ListSection
-              key={group.key}
-              title={group.title}
-              glyph={group.glyph}
-              glyphColor={group.glyphColor}
-              emoji={group.emoji}
-              leadColumn={LEAD_COLUMN.TASK}
-              look={SECTION_LOOK.HOME}
-              count={headed ? group.tops.length : undefined}
-              foldable={headed && group.tops.length > 0}
-              folded={group.folded}
-              onFold={group.onFold}
-              add={group.add}
-              options={group.options}
-              menu={group.menu}
+        return (
+          <ListSection
+            key={group.key}
+            title={group.title}
+            glyph={group.glyph}
+            glyphColor={group.glyphColor}
+            emoji={group.emoji}
+            leadColumn={LEAD_COLUMN.TASK}
+            look={SECTION_LOOK.HOME}
+            count={headed ? group.tops.length : undefined}
+            foldable={headed && group.tops.length > 0}
+            folded={group.folded}
+            onFold={group.onFold}
+            add={group.add}
+            options={group.options}
+            menu={group.menu}
+          >
+            <RowForEach
+              data={agentTreeLines(group.tops)}
+              keyOf={(line: AgentTreeLine<Agent>) => keyOf(line.agent)}
             >
-              <RowForEach
-                data={agentTreeLines(group.tops)}
-                keyOf={(line: AgentTreeLine<Agent>) => keyOf(line.agent)}
-              >
-                {(line) => row(line.agent, { depth: line.depth, fold: line.fold })}
-              </RowForEach>
-            </ListSection>
-          );
-        })}
-      </PartedSections>
-    </TaskRowLookContext>
+              {(line) => row(line.agent, { depth: line.depth, fold: line.fold })}
+            </RowForEach>
+          </ListSection>
+        );
+      })}
+    </HomeSections>
   );
 }

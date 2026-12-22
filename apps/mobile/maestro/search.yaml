@@ -88,7 +88,7 @@ onFlowComplete:
     commands:
       - tapOn: "rounding"
 - eraseText
-- inputText: "grace"
+- inputText: "charles"
 - assertVisible: "People"
 - assertVisible: "Charles Pan"
 - takeScreenshot: search-people
@@ -149,7 +149,6 @@ onFlowComplete:
       text: "Ledger rounding"
       id: "task-row"
     direction: DOWN
-    centerElement: true
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -199,7 +198,7 @@ onFlowComplete:
       - takeScreenshot: search-opened-agent
       - tapOn: "rounding"
       - eraseText
-      - inputText: "grace"
+      - inputText: "charles"
       - assertVisible: "Charles Pan"
       - swipe:
           start: "41%, 45%"
@@ -210,7 +209,7 @@ onFlowComplete:
       - waitForAnimationToEnd
       - assertVisible: "People"
       - takeScreenshot: search-opened-person
-      - tapOn: "grace"
+      - tapOn: "charles"
       - eraseText
       - inputText: "rounding"
       - assertVisible: "Fix ledger rounding"

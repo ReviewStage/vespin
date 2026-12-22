@@ -56,22 +56,19 @@ import { MEMBER_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-se
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { SettingsView } from "@repo/settings/settings-views";
 import {
-  AUTOMATION_ROW_LOOK,
   AutomationRow,
   EmptyState,
   firingLook,
   GLYPH,
   type Glyph,
+  HomeSections,
   LIST_LOOK,
   LinkRow,
   ListColumn,
   type ListFilter,
   type ListFilters,
   ListSection,
-  MEMBER_ROW_LOOK,
   MemberRow,
-  type MemberRowLook,
-  PartedSections,
   RowForEach,
   RowList,
   type RowSubmenu,
@@ -400,7 +397,7 @@ function GoToSection({
   const words = GO_TO_LOOK_WORDS[look];
 
   return (
-    <ListSection title={words.title} look={SECTION_LOOK.GROUP}>
+    <ListSection title={words.title} look={SECTION_LOOK.HOME}>
       {places.map((place) => (
         <LinkRow
           key={place}
@@ -494,7 +491,6 @@ function FoundAutomationRow({
 }) {
   return (
     <AutomationRow
-      look={AUTOMATION_ROW_LOOK.LIST}
       id={beside ? automation.id : undefined}
       title={automation.name}
       line={automationTriggerText(automation.trigger, automation.repositories ?? [])}
@@ -528,18 +524,17 @@ function FoundSettingsRow({ view }: { readonly view: SettingsView }) {
 function FoundPersonRow({
   member,
   readerId,
-  look,
+  beside,
   onOpen,
 }: {
   readonly member: WorkspaceMember;
   readonly readerId: string | undefined;
-  readonly look: MemberRowLook;
+  readonly beside: boolean;
   readonly onOpen: () => void;
 }) {
   return (
     <MemberRow
-      look={look}
-      id={look === MEMBER_ROW_LOOK.BESIDE ? member.userId : undefined}
+      id={beside ? member.userId : undefined}
       name={member.name}
       line={member.userId === readerId ? MEMBER_WORDS.YOU : member.email}
       picture={member.pictureUrl}
@@ -627,6 +622,7 @@ function FoundList({
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
+      barStands={picked === undefined}
       searched={query}
       filters={filters}
       selected={picked?.picked}
@@ -639,11 +635,11 @@ function FoundList({
       }}
       empty={empty}
     >
-      <PartedSections>
+      <HomeSections>
         {searchRow}
         {shown.agents.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.AGENTS] : undefined}
             count={found.agents.length}
             {...cut(SEARCH_SECTION.AGENTS)}
@@ -663,7 +659,7 @@ function FoundList({
         )}
         {shown.inbox.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.INBOX] : undefined}
             count={found.inbox.length}
             {...cut(SEARCH_SECTION.INBOX)}
@@ -691,7 +687,7 @@ function FoundList({
         )}
         {shown.settings.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
             count={found.settings.length}
             {...cut(SEARCH_SECTION.SETTINGS)}
@@ -703,7 +699,7 @@ function FoundList({
         )}
         {shown.automations.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.AUTOMATIONS] : undefined}
             count={found.automations.length}
             {...cut(SEARCH_SECTION.AUTOMATIONS)}
@@ -720,7 +716,7 @@ function FoundList({
         )}
         {shown.tasks.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.TASKS] : undefined}
             count={found.tasks.length}
             {...cut(SEARCH_SECTION.TASKS)}
@@ -730,7 +726,7 @@ function FoundList({
         )}
         {shown.people.length === 0 ? null : (
           <ListSection
-            look={SECTION_LOOK.GROUP}
+            look={SECTION_LOOK.HOME}
             title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE] : undefined}
             count={found.people.length}
             {...cut(SEARCH_SECTION.PEOPLE)}
@@ -740,14 +736,14 @@ function FoundList({
                 key={member.userId}
                 member={member}
                 readerId={found.readerId}
-                look={picked === undefined ? MEMBER_ROW_LOOK.LIST : MEMBER_ROW_LOOK.BESIDE}
+                beside={picked !== undefined}
                 onOpen={() => onOpen(member.userId)}
               />
             ))}
           </ListSection>
         )}
         {after}
-      </PartedSections>
+      </HomeSections>
     </RowList>
   );
 }
@@ -774,6 +770,7 @@ function useRecentScreen(opens: SearchOpens) {
   const results = (
     <RowList
       look={LIST_LOOK.PLAIN}
+      barStands={opens.beside === undefined}
       selected={opens.beside?.picked}
       onSelect={open}
       onRefresh={async () => {
@@ -787,7 +784,7 @@ function useRecentScreen(opens: SearchOpens) {
         recent={
           recent.rows.length === 0 ? null : (
             <ListSection
-              look={SECTION_LOOK.GROUP}
+              look={SECTION_LOOK.HOME}
               title={RECENT_WORDS.TITLE}
               act={{
                 label: RECENT_WORDS.CLEAR,
@@ -849,10 +846,10 @@ function StartSections({
   readonly recent?: ReactNode;
 }) {
   return (
-    <PartedSections>
+    <HomeSections>
       {recent}
       {managers.length === 0 ? null : (
-        <ListSection title={GO_TO_WORDS.MANAGERS} look={SECTION_LOOK.GROUP}>
+        <ListSection title={GO_TO_WORDS.MANAGERS} look={SECTION_LOOK.HOME}>
           {managers.map((agent) => (
             <ManagerTaskRow
               key={agent.id}
@@ -864,7 +861,7 @@ function StartSections({
         </ListSection>
       )}
       <GoToSection places={goTo.reached} look={GO_TO_LOOK.PLACES} onGo={goTo.go} />
-    </PartedSections>
+    </HomeSections>
   );
 }
 
@@ -880,7 +877,7 @@ function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }
 
   return (
     <Screen>
-      <RowList look={LIST_LOOK.PLAIN} onSelect={open}>
+      <RowList look={LIST_LOOK.PLAIN} barStands onSelect={open}>
         <StartSections managers={managers} asking={asking} goTo={goTo} />
       </RowList>
     </Screen>
@@ -972,7 +969,7 @@ function useSearchScreen(words: SearchWords, opens: SearchOpens) {
   const empty = !typing && none;
 
   const searchRow = !typing ? undefined : (
-    <ListSection>
+    <ListSection look={SECTION_LOOK.HOME}>
       <LinkRow
         symbol={GLYPH.SEARCH}
         label={searchMessagesForWords(query)}

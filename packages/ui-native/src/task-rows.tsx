@@ -88,6 +88,7 @@ import {
   rowPlacement,
   StatusRing,
   useNestColumn,
+  useOnHomeColumn,
 } from "./list-row.js";
 import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import type { MarkedWords } from "./markdown-model.js";
@@ -214,13 +215,20 @@ function RowLine({
   readonly children: ReactNode;
 }) {
   const grouped = useContext(RowGroupedContext);
+  const home = useOnHomeColumn();
   const stacked = useAccessibilitySize();
-  const lead = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : MARK_SIZE.LEAD);
+
+  const lead = useScaledSize(
+    grouped ? MARK_SIZE.ROW_RAIL : home ? ROW_HEAD_LOOK.AGENTS.column.width : MARK_SIZE.LEAD,
+  );
+
   const dot = useScaledSize(MARK_SIZE.UNREAD);
 
   const leading = grouped
     ? lead + SPACE_OFF_GRID.S2_5 + past
-    : dot + ROW_INSET.GUTTER + lead + SPACE_OFF_GRID.S2_5 + past;
+    : home
+      ? lead + ROW_HEAD_LOOK.AGENTS.gap + past
+      : dot + ROW_INSET.GUTTER + lead + SPACE_OFF_GRID.S2_5 + past;
 
   const inset = padding({ leading });
 
@@ -447,7 +455,10 @@ export function AgentRow(props: AgentRowProps) {
   const startedFailed = started?.failed ?? 0;
   const told = !resting || pullRequest !== undefined || startedWorking + startedFailed > 0;
   const stacked = useAccessibilitySize();
-  const tile = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : MARK_SIZE.LEAD);
+  const home = useOnHomeColumn();
+  const look = home ? ROW_HEAD_LOOK.AGENTS : ROW_HEAD_LOOK.LIST;
+  const unread = props.unread === true;
+  const tile = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : home ? look.mark : MARK_SIZE.LEAD);
   const column = useNestColumn();
   const folding = startedFold(name);
 
@@ -461,7 +472,9 @@ export function AgentRow(props: AgentRowProps) {
       ]}
     >
       <RowHead
-        unread={props.unread === true}
+        look={look}
+        dot={!home}
+        unread={unread}
         faded={false}
         fold={fold === undefined ? undefined : <FoldChevron fold={fold} words={folding} />}
         lead={
@@ -473,7 +486,7 @@ export function AgentRow(props: AgentRowProps) {
           />
         }
         title={name}
-        ink={colors.TEXT}
+        ink={home && !unread ? colors.TEXT_BODY : colors.TEXT}
         end={
           <HStack spacing={GLYPH_GAP.COMPACT}>
             {props.runsOnGlyph === undefined ? null : (
@@ -538,6 +551,10 @@ export function AgentRow(props: AgentRowProps) {
     <RowFrame
       id={id}
       row={row}
+      vertical={look.vertical}
+      dot={!home}
+      column={look.column}
+      rule={look.rule}
       indent={(depth + (fold === undefined ? 0 : 1)) * column}
       trailingActions={props.trailingActions}
       leadingActions={props.leadingActions}
@@ -651,14 +668,16 @@ export function LinkRow({
   disabled: off = false,
   onPress,
   menu,
-  look: rowLook = LINK_ROW_LOOK.LIST,
+  look: given,
 }: LinkRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
   const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
   const ink = linkInk(colors, tone);
-  const look = LINK_HEAD_LOOK[rowLook];
+  const home = useOnHomeColumn() && given === undefined;
+  const rowLook = given ?? (home ? LINK_ROW_LOOK.HOME : LINK_ROW_LOOK.LIST);
+  const look = home ? ROW_HEAD_LOOK.AGENTS : LINK_HEAD_LOOK[rowLook];
 
   const dot = !grouped && look === ROW_HEAD_LOOK.LIST;
 
@@ -667,6 +686,7 @@ export function LinkRow({
     column: grouped ? LEAD_COLUMN.RAIL : look.column,
     vertical: grouped ? ROW_INSET.CARD_VERTICAL : look.vertical,
     grouped,
+    rule: look.rule,
   });
 
   const placed = menu === undefined ? placement : [];
