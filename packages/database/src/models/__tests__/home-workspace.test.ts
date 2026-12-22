@@ -22,7 +22,7 @@ import { homeWorkspaceOf } from "../home-workspace.js";
 import { listProviderKeyRows, saveProviderKey } from "../provider-key-store.js";
 import { updateTask } from "../task-store.js";
 
-const MIGRATION = "20261222141954_workspace_provider_keys";
+const MIGRATION = "20261222222601_workspace_provider_keys";
 
 const COPIES = [
   'INSERT INTO "account_provider_key"',
