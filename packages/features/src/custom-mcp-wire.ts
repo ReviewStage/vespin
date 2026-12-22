@@ -39,6 +39,7 @@ export const CUSTOM_MCP_ADD_FAILURE = {
   REFUSED: "refused",
   NOT_MCP: "not-mcp",
   NO_SIGN_IN: "no-sign-in",
+  GONE: "gone",
 } as const;
 
 export type CustomMcpAddFailure =
@@ -113,6 +114,10 @@ const customMcpServerSchema = EffectSchema.Struct({
   status: literalsReadingUnknown(Object.values(CUSTOM_MCP_STATUS), CUSTOM_MCP_STATUS.CONNECTED),
   tools: countedNumber,
   createdAt: countedNumber,
+  headerName: EffectSchema.optionalKey(EffectSchema.String),
+  client: EffectSchema.optionalKey(
+    EffectSchema.Struct({ id: EffectSchema.String, secretSaved: EffectSchema.Boolean }),
+  ),
 });
 
 export const customMcpServersAnswerSchema = EffectSchema.Struct({
@@ -183,6 +188,46 @@ export const customMcpAddAnswerSchema = EffectSchema.Union([
 ]);
 
 export type CustomMcpAddAnswer = typeof customMcpAddAnswerSchema.Type;
+
+export const customMcpUpdateRequestSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    server: EffectSchema.String,
+    name: customMcpNameSchema,
+    url: customMcpUrlSchema,
+    auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.NONE),
+  }),
+  EffectSchema.Struct({
+    server: EffectSchema.String,
+    name: customMcpNameSchema,
+    url: customMcpUrlSchema,
+    auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.HEADER),
+    headerName: customMcpHeaderNameSchema,
+    headerValue: EffectSchema.optionalKey(headerValueSchema),
+  }),
+  EffectSchema.Struct({
+    server: EffectSchema.String,
+    name: customMcpNameSchema,
+    url: customMcpUrlSchema,
+    auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.OAUTH),
+    client: EffectSchema.optionalKey(customMcpClientSchema),
+  }),
+]);
+
+export type CustomMcpUpdateRequest = typeof customMcpUpdateRequestSchema.Type;
+
+export const customMcpUpdateAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    updated: EffectSchema.Literal(true),
+    servers: customMcpServersAnswerSchema.fields.servers,
+    signInUrl: EffectSchema.optionalKey(EffectSchema.String),
+  }),
+  EffectSchema.Struct({
+    updated: EffectSchema.Literal(false),
+    reason: addFailureSchema,
+  }),
+]);
+
+export type CustomMcpUpdateAnswer = typeof customMcpUpdateAnswerSchema.Type;
 
 export const customMcpDeleteRequestSchema = EffectSchema.Struct({ name: EffectSchema.String });
 

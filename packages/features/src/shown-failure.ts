@@ -100,6 +100,7 @@ export const FAILURE_SURFACE = {
   INTEGRATIONS_READ: "integrations.read",
   CUSTOM_MCP_SERVERS_READ: "custom_mcp_servers.read",
   CUSTOM_MCP_SERVER_ADD: "custom_mcp_server.add",
+  CUSTOM_MCP_SERVER_EDIT: "custom_mcp_server.edit",
   CUSTOM_MCP_SERVER_REMOVE: "custom_mcp_server.remove",
   CUSTOM_MCP_SERVER_SIGN_IN: "custom_mcp_server.sign_in",
   INTEGRATION_DISCONNECT: "integration.disconnect",

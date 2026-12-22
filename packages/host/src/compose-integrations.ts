@@ -58,7 +58,7 @@ type IntegrationsClient = Pick<
 
 type McpClientsClient = Pick<HostedMcpClientsClient, "list" | "revoke">;
 
-type CustomMcpClient = Pick<HostedCustomMcpClient, "list" | "add" | "remove" | "signIn">;
+type CustomMcpClient = Pick<HostedCustomMcpClient, "list" | "add" | "update" | "remove" | "signIn">;
 
 export interface IntegrationsDependencies {
   kernel: Pick<HostKernel, "emit"> & { runMode: Pick<RunMode, "sendsNetwork"> };
@@ -340,6 +340,17 @@ function composed(
         if (answer.signInUrl === undefined) return added;
 
         return (yield* openExternal(answer.signInUrl)) ? added : CUSTOM_MCP_NOT_OPENED;
+      }),
+    CUSTOM_MCP_SERVERS_UPDATE: (params) =>
+      Effect.gen(function* () {
+        const answer = yield* asked(customMcp.update(params));
+
+        if ("failure" in answer || !answer.updated) return answer;
+        const updated = { updated: answer.updated, servers: answer.servers };
+
+        if (answer.signInUrl === undefined) return updated;
+
+        return (yield* openExternal(answer.signInUrl)) ? updated : CUSTOM_MCP_NOT_OPENED;
       }),
     CUSTOM_MCP_SERVERS_REMOVE: (params) => asked(customMcp.remove(params)),
     CUSTOM_MCP_SERVERS_SIGN_IN: (params) =>

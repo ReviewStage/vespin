@@ -1,8 +1,13 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { CUSTOM_MCP_CALL_FAILURE, type CustomMcpServersView } from "@repo/features/custom-mcp-view";
+import {
+  CUSTOM_MCP_CALL_FAILURE,
+  type CustomMcpFailedView,
+  type CustomMcpServersView,
+} from "@repo/features/custom-mcp-view";
 import {
   CUSTOM_MCP_AUTH,
   CUSTOM_MCP_STATUS,
+  type CustomMcpAddFailure,
   type CustomMcpAuth,
   type CustomMcpServersAnswer,
 } from "@repo/features/custom-mcp-wire";
@@ -63,10 +68,16 @@ import {
   CUSTOM_MCP_WORDS,
   type CustomMcpField,
   type CustomMcpForm,
+  type CustomMcpServer,
+  clientSecretSaved,
   customMcpAddRequest,
+  customMcpUpdateRequest,
   draftedForm,
+  editedForm,
+  editTitle,
   formHeld,
   headerNameProblem,
+  headerValueSaved,
   nameProblem,
   removeQuestion,
   removeRefused,
@@ -95,8 +106,6 @@ const SECTION_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   },
 ];
 
-type CustomMcpServer = CustomMcpServersAnswer["servers"][number];
-
 interface Refusal {
   readonly field: CustomMcpField;
   readonly words: string;
@@ -123,32 +132,81 @@ function fieldError(
   return inputProblem(problem);
 }
 
-function AddMcpServerDialog({
+interface Saved {
+  readonly servers: CustomMcpServersAnswer["servers"];
+}
+
+type SaveAnswer = Saved | { readonly reason: CustomMcpAddFailure } | CustomMcpFailedView;
+
+interface Save {
+  readonly auth: CustomMcpAuth;
+  readonly send: () => Promise<SaveAnswer>;
+}
+
+interface Saving {
+  readonly busy: boolean;
+  readonly save: Save | undefined;
+}
+
+function useSave(form: CustomMcpForm, edited: CustomMcpServer | undefined): Saving {
+  const adding = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_ADD));
+  const updating = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE));
+  const busy = adding.isPending || updating.isPending;
+
+  if (edited === undefined) {
+    const request = customMcpAddRequest(form);
+
+    return {
+      busy,
+      save: request && { auth: request.auth, send: () => adding.mutateAsync(request) },
+    };
+  }
+
+  const request = customMcpUpdateRequest(form, edited);
+
+  return {
+    busy,
+    save: request && { auth: request.auth, send: () => updating.mutateAsync(request) },
+  };
+}
+
+function McpServerDialog({
   open,
   drafted,
-  onAdded,
+  edited,
+  onSaved,
   onUnopened,
   onClose,
   onExited,
 }: {
   open: boolean;
   drafted: CustomMcpServer | undefined;
-  onAdded: (servers: CustomMcpServersAnswer) => void;
+  edited: CustomMcpServer | undefined;
+  onSaved: (servers: CustomMcpServersAnswer) => void;
   onUnopened: () => void;
   onClose: () => void;
   onExited: () => void;
 }): React.JSX.Element {
-  const [opened] = useState(() => draftedForm(drafted));
+  const [opened] = useState(() =>
+    edited === undefined ? draftedForm(drafted) : editedForm(edited),
+  );
+
   const [form, setForm] = useState<CustomMcpForm>(opened);
 
   const [refusal, setRefusal] = useState<Refusal | undefined>(undefined);
-  const [advanced, setAdvanced] = useState(false);
+  const [advanced, setAdvanced] = useState(opened.clientId !== "");
 
-  const adding = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_ADD));
   const nameField = useRef<HTMLInputElement | null>(null);
   const sending = useRef(false);
-  const request = customMcpAddRequest(form);
-  const busy = adding.isPending;
+  const { busy, save: ready } = useSave(form, edited);
+
+  const failure =
+    edited === undefined
+      ? { words: CUSTOM_MCP_WORDS.UNANSWERED, surface: FAILURE_SURFACE.CUSTOM_MCP_SERVER_ADD }
+      : {
+          words: CUSTOM_MCP_WORDS.EDIT_UNANSWERED,
+          surface: FAILURE_SURFACE.CUSTOM_MCP_SERVER_EDIT,
+        };
 
   const change = (next: Partial<CustomMcpForm>) => {
     setForm({ ...form, ...next });
@@ -158,20 +216,20 @@ function AddMcpServerDialog({
   const unanswered = (cause: unknown) => {
     setRefusal({
       field: CUSTOM_MCP_FIELD.FORM,
-      words: CUSTOM_MCP_WORDS.UNANSWERED,
+      words: failure.words,
       error: {
-        words: CUSTOM_MCP_WORDS.UNANSWERED,
-        failure: failureShown({ surface: FAILURE_SURFACE.CUSTOM_MCP_SERVER_ADD, cause }),
+        words: failure.words,
+        failure: failureShown({ surface: failure.surface, cause }),
       },
     });
   };
 
   const save = () => {
-    if (request === undefined || busy || sending.current) return;
+    if (ready === undefined || busy || sending.current) return;
     sending.current = true;
     setRefusal(undefined);
 
-    const sent = adding.mutateAsync(request).finally(() => {
+    const sent = ready.send().finally(() => {
       sending.current = false;
     });
 
@@ -185,8 +243,8 @@ function AddMcpServerDialog({
 
       if ("failure" in answer) return unanswered(answer);
 
-      if (!answer.added) {
-        const refused = addRefusal(answer.reason, request.auth);
+      if ("reason" in answer) {
+        const refused = addRefusal(answer.reason, ready.auth);
         const error = inputProblem(refused.words);
 
         if (error !== undefined) setRefusal({ field: refused.field, words: refused.words, error });
@@ -194,7 +252,7 @@ function AddMcpServerDialog({
         return;
       }
 
-      onAdded({ servers: answer.servers });
+      onSaved({ servers: answer.servers });
       onClose();
     }, unanswered);
   };
@@ -208,8 +266,9 @@ function AddMcpServerDialog({
   return (
     <Dialog
       open={open}
-      title={CUSTOM_MCP_WORDS.ADD}
+      title={edited === undefined ? CUSTOM_MCP_WORDS.ADD : editTitle(edited.name)}
       replayUnmasked
+      titleReplayMasked={edited !== undefined}
       busy={busy}
       holding={formHeld(form, opened)}
       initialFocus={nameField}
@@ -223,7 +282,7 @@ function AddMcpServerDialog({
             tone: DIALOG_TONE.PRIMARY,
             running: CUSTOM_MCP_WORDS.CONNECTING,
             busy,
-            disabled: request === undefined,
+            disabled: ready === undefined,
             chord: SAVE_CHORD,
             onPress: save,
           }}
@@ -316,6 +375,7 @@ function AddMcpServerDialog({
             </FormField>
             <SecretField
               label={CUSTOM_MCP_WORDS.HEADER_VALUE}
+              saved={headerValueSaved(edited)}
               error={fieldError(CUSTOM_MCP_FIELD.HEADER_VALUE, refusal, undefined)}
               value={form.headerValue}
               disabled={busy}
@@ -352,6 +412,7 @@ function AddMcpServerDialog({
                 </FormField>
                 <SecretField
                   label={CUSTOM_MCP_WORDS.CLIENT_SECRET}
+                  saved={clientSecretSaved(form, edited)}
                   optional
                   value={form.clientSecret}
                   disabled={busy || form.clientId.trim() === ""}
@@ -462,10 +523,12 @@ function rowControl(
 function ServerRow({
   server,
   onSetUp,
+  onEdit,
   onRemoved,
 }: {
   server: CustomMcpServer;
   onSetUp: (server: CustomMcpServer) => void;
+  onEdit: (server: CustomMcpServer) => void;
   onRemoved: (servers: CustomMcpServersAnswer) => void;
 }): React.JSX.Element {
   const removal = useMutation(actMutation(ACT_KIND.CUSTOM_MCP_SERVERS_REMOVE));
@@ -498,6 +561,15 @@ function ServerRow({
       <MenuRow
         thing={server.name}
         actions={[
+          ...(server.status === CUSTOM_MCP_STATUS.DRAFT
+            ? []
+            : [
+                {
+                  label: CUSTOM_MCP_WORDS.EDIT,
+                  icon: <GLYPH.RENAME />,
+                  onSelect: () => onEdit(server),
+                },
+              ]),
           {
             label: CUSTOM_MCP_WORDS.REMOVE,
             icon: <GLYPH.DELETE />,
@@ -536,18 +608,23 @@ function ServerRow({
   );
 }
 
+interface Opening {
+  readonly drafted?: CustomMcpServer;
+  readonly edited?: CustomMcpServer;
+}
+
 export function CustomMcpServersSection(): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const query = customMcpServersQuery(accountId);
   const read = useQuery(query);
   const client = useQueryClient();
-  const [adding, setAdding] = useState(false);
+  const [shown, setShown] = useState(false);
   const [drawn, setDrawn] = useState(false);
-  const [drafted, setDrafted] = useState<CustomMcpServer | undefined>(undefined);
+  const [opening, setOpening] = useState<Opening>({});
 
-  const open = (draft: CustomMcpServer | undefined) => {
-    setDrafted(draft);
-    setAdding(true);
+  const open = (next: Opening) => {
+    setOpening(next);
+    setShown(true);
     setDrawn(true);
   };
 
@@ -576,11 +653,7 @@ export function CustomMcpServersSection(): React.JSX.Element {
       {...settingsSectionHead(SECTION.CUSTOM_MCP_SERVERS)}
       empty={servers?.length === 0 ? CUSTOM_MCP_WORDS.NONE : undefined}
       action={
-        <Button
-          variant={BUTTON_VARIANT.OUTLINE}
-          icon={<GLYPH.ADD />}
-          onClick={() => open(undefined)}
-        >
+        <Button variant={BUTTON_VARIANT.OUTLINE} icon={<GLYPH.ADD />} onClick={() => open({})}>
           <ReplayUnmask>{CUSTOM_MCP_WORDS.ADD}</ReplayUnmask>
         </Button>
       }
@@ -594,15 +667,22 @@ export function CustomMcpServersSection(): React.JSX.Element {
         />
       ) : (
         servers.map((server) => (
-          <ServerRow key={server.name} server={server} onSetUp={open} onRemoved={stand} />
+          <ServerRow
+            key={server.name}
+            server={server}
+            onSetUp={(drafted) => open({ drafted })}
+            onEdit={(edited) => open({ edited })}
+            onRemoved={stand}
+          />
         ))
       )}
       {drawn ? (
-        <AddMcpServerDialog
-          key={drafted?.name ?? ""}
-          open={adding}
-          drafted={drafted}
-          onAdded={stand}
+        <McpServerDialog
+          key={(opening.edited ?? opening.drafted)?.name ?? ""}
+          open={shown}
+          drafted={opening.drafted}
+          edited={opening.edited}
+          onSaved={stand}
           onUnopened={() => {
             void read.refetch();
             toast({
@@ -610,12 +690,15 @@ export function CustomMcpServersSection(): React.JSX.Element {
               tone: STATUS_TONE.DANGER,
               replayUnmasked: true,
               failure: {
-                surface: FAILURE_SURFACE.CUSTOM_MCP_SERVER_ADD,
+                surface:
+                  opening.edited === undefined
+                    ? FAILURE_SURFACE.CUSTOM_MCP_SERVER_ADD
+                    : FAILURE_SURFACE.CUSTOM_MCP_SERVER_EDIT,
                 cause: { failure: CUSTOM_MCP_CALL_FAILURE.NOT_OPENED },
               },
             });
           }}
-          onClose={() => setAdding(false)}
+          onClose={() => setShown(false)}
           onExited={() => setDrawn(false)}
         />
       ) : null}

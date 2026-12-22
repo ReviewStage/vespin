@@ -81,6 +81,7 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
     const billingSetup = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP];
     const billingPortal = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL];
     const customMcpAdd = client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_ADD];
+    const customMcpUpdate = client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE];
     const customMcpSignIn = client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN];
 
     // SAFETY: every procedure the contract names is read off the client, so this answers each one the client does.
@@ -114,6 +115,12 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
         args[0].auth === CUSTOM_MCP_AUTH.OAUTH
           ? press(() => customMcpAdd(...args))
           : customMcpAdd(...args),
+      [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: (
+        ...args: Parameters<typeof customMcpUpdate>
+      ) =>
+        args[0].auth === CUSTOM_MCP_AUTH.OAUTH
+          ? press(() => customMcpUpdate(...args))
+          : customMcpUpdate(...args),
       [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: (
         ...args: Parameters<typeof customMcpSignIn>
       ) => press(() => customMcpSignIn(...args)),

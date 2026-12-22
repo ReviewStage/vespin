@@ -14,6 +14,7 @@ import "../query-client.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
+import { customMcpUpdateRequest, editedForm } from "./custom-mcp-form.js";
 import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 
 const roots: Root[] = [];
@@ -86,4 +87,35 @@ test("refreshes a custom MCP server from Sign in to connected when the window re
 
   await vi.waitFor(() => expect(buttonNamed(container, "Sign in")).toBeUndefined());
   expect(container.textContent).toContain("8 tools");
+});
+
+test("an edit left blank asks to keep the saved header value rather than sending an empty one", () => {
+  const server = {
+    name: "docs",
+    url: "https://mcp.example.com",
+    auth: CUSTOM_MCP_AUTH.HEADER,
+    status: CUSTOM_MCP_STATUS.CONNECTED,
+    tools: 2,
+    createdAt: 1_700_000_000_000,
+    headerName: "x-api-key",
+  };
+
+  const { headerName: _header, ...unkeyed } = server;
+  const signedIn = { ...unkeyed, auth: CUSTOM_MCP_AUTH.OAUTH };
+  const form = editedForm(server);
+
+  const kept = {
+    server: "docs",
+    name: "docs",
+    url: "https://mcp.example.com",
+    auth: CUSTOM_MCP_AUTH.HEADER,
+    headerName: "x-api-key",
+  };
+
+  expect(customMcpUpdateRequest(form, server)).toEqual(kept);
+  expect(customMcpUpdateRequest({ ...form, headerValue: "new-key" }, server)).toEqual({
+    ...kept,
+    headerValue: "new-key",
+  });
+  expect(customMcpUpdateRequest(form, signedIn)).toBeUndefined();
 });

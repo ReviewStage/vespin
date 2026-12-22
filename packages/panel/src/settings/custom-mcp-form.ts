@@ -5,10 +5,13 @@ import {
   type CustomMcpAddFailure,
   type CustomMcpAddRequest,
   type CustomMcpAuth,
+  type CustomMcpServersAnswer,
+  type CustomMcpUpdateRequest,
   customMcpAddRequestSchema,
   customMcpHeaderNameSchema,
   customMcpNameReserved,
   customMcpNameSchema,
+  customMcpUpdateRequestSchema,
   customMcpUrlSchema,
 } from "@repo/features/custom-mcp-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -18,6 +21,7 @@ import { Schema } from "effect";
 export const CUSTOM_MCP_WORDS = {
   SECTION: "Custom MCP servers",
   ADD: "Add custom MCP server",
+  EDIT: "Edit",
   NONE: noneYetWords({ one: "custom MCP server", many: "custom MCP servers" }),
   READ_FAILED: "Couldn't load your MCP servers.",
   READING: "your MCP servers",
@@ -43,6 +47,7 @@ export const CUSTOM_MCP_WORDS = {
   SAVE: "Save",
   CONNECTING: "Connecting…",
   UNANSWERED: "The server could not be added. Try again.",
+  EDIT_UNANSWERED: "The server could not be changed. Try again.",
 } as const;
 
 const DEFAULT_HEADER_NAME = "Authorization";
@@ -105,6 +110,10 @@ const isHeaderName = Schema.is(customMcpHeaderNameSchema);
 
 const isAddRequest = Schema.is(customMcpAddRequestSchema);
 
+const isUpdateRequest = Schema.is(customMcpUpdateRequestSchema);
+
+export type CustomMcpServer = CustomMcpServersAnswer["servers"][number];
+
 export function nameProblem(name: string): string | undefined {
   if (name === "" || isName(name)) return undefined;
 
@@ -131,6 +140,49 @@ export function customMcpAddRequest(form: CustomMcpForm): CustomMcpAddRequest | 
   const request = requestOf(form, base);
 
   return isAddRequest(request) ? request : undefined;
+}
+
+export function customMcpUpdateRequest(
+  form: CustomMcpForm,
+  server: CustomMcpServer,
+): CustomMcpUpdateRequest | undefined {
+  if (
+    form.auth === CUSTOM_MCP_AUTH.HEADER &&
+    form.headerValue === "" &&
+    !headerValueSaved(server)
+  ) {
+    return undefined;
+  }
+
+  const request = updateOf(form, { server: server.name, name: form.name, url: form.url.trim() });
+
+  return isUpdateRequest(request) ? request : undefined;
+}
+
+function updateOf(
+  form: CustomMcpForm,
+  base: { readonly server: string; readonly name: string; readonly url: string },
+): CustomMcpUpdateRequest {
+  const request = requestOf(form, base);
+
+  if (request.auth !== CUSTOM_MCP_AUTH.HEADER || request.headerValue !== "") {
+    return { ...base, ...request };
+  }
+
+  const { headerValue: _blank, ...kept } = request;
+
+  return { ...base, ...kept };
+}
+
+export function headerValueSaved(server: CustomMcpServer | undefined): boolean {
+  return server?.auth === CUSTOM_MCP_AUTH.HEADER && server.headerName !== undefined;
+}
+
+export function clientSecretSaved(
+  form: CustomMcpForm,
+  server: CustomMcpServer | undefined,
+): boolean {
+  return server?.client?.secretSaved === true && server.client.id === form.clientId.trim();
 }
 
 function requestOf(
@@ -188,6 +240,8 @@ export function addRefusal(reason: CustomMcpAddFailure, auth: CustomMcpAuth): Cu
         words:
           "This server doesn't offer an OAuth sign-in we can start. Add a client ID under Advanced client identity, or use a header.",
       };
+    case CUSTOM_MCP_ADD_FAILURE.GONE:
+      return { field: CUSTOM_MCP_FIELD.FORM, words: "This server was removed or renamed." };
     case CUSTOM_MCP_ADD_FAILURE.TOO_MANY:
       return {
         field: CUSTOM_MCP_FIELD.FORM,
@@ -224,10 +278,26 @@ export function draftedForm(
     : { ...EMPTY_CUSTOM_MCP_FORM, name: drafted.name, url: drafted.url };
 }
 
+export function editedForm(server: CustomMcpServer): CustomMcpForm {
+  return {
+    ...EMPTY_CUSTOM_MCP_FORM,
+    name: server.name,
+    url: server.url,
+    auth: server.auth,
+    headerName: server.headerName ?? DEFAULT_HEADER_NAME,
+    clientId: server.client?.id ?? "",
+  };
+}
+
+export function editTitle(name: string): string {
+  return `Edit ${name}`;
+}
+
 export function formHeld(form: CustomMcpForm, opened: CustomMcpForm): boolean {
   return (
     form.name !== opened.name ||
     form.url !== opened.url ||
+    form.auth !== opened.auth ||
     form.headerName !== opened.headerName ||
     form.headerValue !== opened.headerValue ||
     form.clientId !== opened.clientId ||
@@ -238,9 +308,9 @@ export function formHeld(form: CustomMcpForm, opened: CustomMcpForm): boolean {
 export function signInRefusal(reason: CustomMcpAddFailure): string {
   switch (reason) {
     case CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN:
-      return "This server doesn't offer an OAuth sign-in we can start. Remove it and add it again with a client ID, or with a header.";
+      return "This server doesn't offer an OAuth sign-in we can start. Edit it to add a client ID, or to use a header.";
     case CUSTOM_MCP_ADD_FAILURE.REFUSED:
-      return "The server refused the sign-in. Remove it and add it again with its client ID and secret.";
+      return "The server refused the sign-in. Edit it to check its client ID and secret.";
     default:
       return addRefusal(reason, CUSTOM_MCP_AUTH.OAUTH).words;
   }

@@ -20,13 +20,14 @@ import {
   type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
-import type { CustomMcpAddView } from "@repo/features/custom-mcp-view";
+import type { CustomMcpAddView, CustomMcpUpdateView } from "@repo/features/custom-mcp-view";
 import {
   CUSTOM_MCP_ADD_FAILURE,
   CUSTOM_MCP_AUTH,
   CUSTOM_MCP_STATUS,
   type CustomMcpAddRequest,
   type CustomMcpServersAnswer,
+  type CustomMcpUpdateRequest,
 } from "@repo/features/custom-mcp-wire";
 import {
   type DayRange,
@@ -1407,6 +1408,7 @@ let customMcpServers: CustomMcpServersAnswer["servers"] = [
     status: CUSTOM_MCP_STATUS.CONNECTED,
     tools: 12,
     createdAt: STAGED_SERVER_ADDED,
+    headerName: "x-api-key",
   },
   {
     name: "release-notes",
@@ -1431,6 +1433,7 @@ let customMcpServers: CustomMcpServersAnswer["servers"] = [
     status: CUSTOM_MCP_STATUS.CONNECTED,
     tools: 8,
     createdAt: STAGED_SERVER_ADDED,
+    client: { id: "team-wiki-client", secretSaved: true },
   },
 ];
 
@@ -1463,6 +1466,20 @@ function stagedCustomMcpAdd(request: CustomMcpAddRequest): CustomMcpAddView {
   ].toSorted((one, other) => one.name.localeCompare(other.name, "en"));
 
   return { added: true, servers: customMcpServers };
+}
+
+function stagedCustomMcpUpdate(request: CustomMcpUpdateRequest): CustomMcpUpdateView {
+  const { server, name, url, auth } = request;
+
+  if (name !== server && customMcpServers.some((each) => each.name === name)) {
+    return { updated: false, reason: CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN };
+  }
+
+  customMcpServers = customMcpServers
+    .map((each) => (each.name === server ? { ...each, name, url, auth } : each))
+    .toSorted((one, other) => one.name.localeCompare(other.name, "en"));
+
+  return { updated: true, servers: customMcpServers };
 }
 
 type StagedAnswer<Kind extends PortActKind> = (
@@ -1647,6 +1664,7 @@ const ANSWERS: StagedAnswers = {
 const CUSTOM_MCP_ANSWERS: StagedAnswers = {
   [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => ({ servers: customMcpServers }),
   [ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: stagedCustomMcpAdd,
+  [ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: stagedCustomMcpUpdate,
   [ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: ({ name }) => {
     customMcpServers = customMcpServers.map((server) =>
       server.name === name

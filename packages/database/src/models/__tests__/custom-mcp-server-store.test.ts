@@ -8,8 +8,12 @@ import { user } from "../../schemas/auth.js";
 import { getTestDB } from "../../testing/index.js";
 import {
   addCustomMcpServer,
+  keepCustomMcpTools,
   listCustomMcpServers,
+  readCustomMcpServer,
   removeCustomMcpServer,
+  renameCustomMcpServer,
+  replaceCustomMcpServer,
 } from "../custom-mcp-server-store.js";
 
 const openAccount = Effect.gen(function* () {
@@ -46,7 +50,11 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
       assert.equal(yield* addCustomMcpServer(serverOf(dean, "tracker", 3)), false);
       assert.equal(yield* addCustomMcpServer(serverOf(charles, "tracker", 4)), true);
 
-      assert.deepEqual(yield* listCustomMcpServers(dean), [
+      const listed = (yield* listCustomMcpServers(dean)).map(
+        ({ id: _id, sealed: _sealed, ...server }) => server,
+      );
+
+      assert.deepEqual(listed, [
         {
           name: "docs",
           url: "https://docs.example.test/mcp",
@@ -74,6 +82,38 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
       assert.deepEqual(
         (yield* listCustomMcpServers(charles)).map((each) => each.name),
         ["tracker"],
+      );
+    }),
+  );
+
+  it.effect("each member renames and replaces only their own", () =>
+    Effect.gen(function* () {
+      const [dean, charles] = [yield* openAccount, yield* openAccount];
+      const held = serverOf(dean, "tracker", 1);
+      yield* addCustomMcpServer(held);
+      const before = yield* readCustomMcpServer(dean, "tracker");
+      const at = new Date(2);
+
+      assert.equal(yield* renameCustomMcpServer(charles, held.id, { name: "taken", at }), false);
+      assert.equal(yield* replaceCustomMcpServer({ ...held, userId: charles, at }), false);
+      assert.deepEqual(yield* readCustomMcpServer(dean, "tracker"), before);
+      assert.equal(yield* renameCustomMcpServer(dean, held.id, { name: "docs", at }), true);
+      assert.deepEqual(yield* readCustomMcpServer(dean, "docs"), { ...before, name: "docs" });
+    }),
+  );
+
+  it.effect("tools listed at an address since replaced are not kept", () =>
+    Effect.gen(function* () {
+      const dean = yield* openAccount;
+      const held = { ...serverOf(dean, "tracker", 1), sealed: undefined };
+      yield* addCustomMcpServer(held);
+      const url = "https://moved.example.test/mcp";
+      yield* replaceCustomMcpServer({ ...held, url, at: new Date(2) });
+      yield* keepCustomMcpTools(held, { tools: [], at: new Date(3) });
+
+      assert.deepEqual(
+        (yield* listCustomMcpServers(dean)).map((each) => ({ url: each.url, tools: each.tools })),
+        [{ url, tools: TOOLS }],
       );
     }),
   );
