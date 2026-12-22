@@ -525,7 +525,6 @@ export {
 export { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 
 export {
-  type PullRequestChipFacts,
   type PullRequestChipLook,
   pullRequestChipLook,
 } from "./pull-request-chip-model.js";

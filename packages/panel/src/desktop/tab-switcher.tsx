@@ -2,6 +2,7 @@ import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import { inboxWaitingAt, NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
 import { machineAsksByAgent } from "@repo/features/machine-ask-live";
 import { agentName, automationRun } from "@repo/features/model-label";
+import type { PullRequestMarked } from "@repo/features/pull-request-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { heldValue } from "@repo/host/held-read";
@@ -17,7 +18,6 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
-
 import { Effect } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { overlayHoldsKeyboard, useAppCommand, useOverlayHold } from "../app-commands.js";
@@ -41,7 +41,7 @@ import type { TaskStep } from "../places/task-step.js";
 import type { RecentStep, RecentSteps } from "../places/window-history.js";
 import type { StepTitle } from "../places/window-steps.js";
 import { useNamedTask, useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { PullRequestMark, type PullRequestMarked } from "../tasks/pull-request-mark.js";
+import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { stripTabLook } from "../tasks/strip-tab-kinds.js";
 import { agentEndMark, type KindLook, tabLook } from "../tasks/tab-look.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";

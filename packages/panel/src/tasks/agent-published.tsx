@@ -6,6 +6,7 @@ import {
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { type NumberedAddress, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { MENTION_KIND } from "@repo/features/mention-link";
+import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import {
   CountParts,
   LIST_VARIANT,
@@ -26,17 +27,12 @@ import { useGitHubLinkCopy } from "../copy-feedback.js";
 import { type MenuAction, rowMenu } from "../desktop/action-menu.js";
 import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
-import {
-  checkoutCommand,
-  type DockedPullRequest,
-  pullRequestStateLabel,
-  pullRequestStateWord,
-} from "./agent-model.js";
+import { checkoutCommand, type DockedPullRequest, pullRequestStateWord } from "./agent-model.js";
 import { MentionChipCard } from "./mention-chip.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { useMentionDoors } from "./task-mentions.js";
-import { useLinkStanding } from "./use-link-standing.js";
+import { chipWhere, useLinkStanding } from "./use-link-standing.js";
 
 export interface PublishedDoors {
   openGitHub: (url: string) => void;
@@ -131,10 +127,7 @@ function usePullRequestCard(pullRequest: Pick<AgentPullRequest, "url" | "title">
     url: pullRequest.url,
   } as const;
 
-  const standing = useLinkStanding(mention, {
-    taskId: mentionDoors.holder?.taskId,
-    workspace: mentionDoors.place.workspace,
-  });
+  const standing = useLinkStanding(mention, chipWhere(mentionDoors));
 
   return (
     <MentionChipCard
@@ -284,7 +277,7 @@ export function PublishedBar({
               key: each.pullRequest.url,
               label: pullRequestLabelOf(each.pullRequest),
               icon: <PullRequestMark pullRequest={each.pullRequest} />,
-              detail: pullRequestStateLabel(each.pullRequest),
+              detail: pullRequestMarkLabel(each.pullRequest),
               detailPlace: MENU_DETAIL.BESIDE,
               onSelect: dockedPlaces(each, doors, onGitHub).press,
             })),

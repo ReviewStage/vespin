@@ -1,35 +1,19 @@
-import {
-  type AgentPullRequest,
-  CHECK_SUMMARY,
-  PULL_REQUEST_STATE,
-  type PullRequestState,
-} from "@repo/features/agent-wire";
+import { CHECK_SUMMARY } from "@repo/features/agent-wire";
 import {
   CHECK_SUMMARY_WORDS,
-  PULL_REQUEST_MARK_QUEUED,
+  type PullRequestMarked,
+  pullRequestMarkLabel,
   pullRequestMarkState,
 } from "@repo/features/pull-request-model";
-import { PULL_REQUEST_GLYPH, STATUS_TONE, type StatusTone } from "@repo/ui";
-import { pullRequestNumberLabel, pullRequestPillLabel } from "./agent-model.js";
+import { PULL_REQUEST_GLYPH } from "@repo/ui";
+import { pullRequestNumberLabel } from "./agent-model.js";
 
-export const PULL_REQUEST_TONE = {
-  [PULL_REQUEST_STATE.OPEN]: STATUS_TONE.COMPLETE,
-  [PULL_REQUEST_STATE.DRAFT]: STATUS_TONE.NEUTRAL,
-  [PULL_REQUEST_STATE.MERGED]: STATUS_TONE.MERGED,
-  [PULL_REQUEST_STATE.CLOSED]: STATUS_TONE.DANGER,
-} as const satisfies Record<PullRequestState, StatusTone>;
+function markHeard(pullRequest: PullRequestMarked): string {
+  const standing = `Pull request ${pullRequestNumberLabel(pullRequest)}, ${pullRequestMarkLabel(pullRequest).toLowerCase()}`;
 
-export type PullRequestMarked = Pick<AgentPullRequest, "number" | "state" | "checks" | "queued">;
-
-function pullRequestMarkLabel(pullRequest: PullRequestMarked): string {
-  const failing = pullRequest.checks === CHECK_SUMMARY.FAILING;
-
-  const standing =
-    pullRequestMarkState(pullRequest) === PULL_REQUEST_MARK_QUEUED
-      ? `Pull request ${pullRequestNumberLabel(pullRequest)}, queued`
-      : pullRequestPillLabel(pullRequest);
-
-  return failing ? `${standing}, checks ${CHECK_SUMMARY_WORDS[CHECK_SUMMARY.FAILING]}` : standing;
+  return pullRequest.checks === CHECK_SUMMARY.FAILING
+    ? `${standing}, checks ${CHECK_SUMMARY_WORDS[CHECK_SUMMARY.FAILING]}`
+    : standing;
 }
 
 export function PullRequestMark({
@@ -48,7 +32,7 @@ export function PullRequestMark({
       data-pull-request-mark=""
       data-pull-request-state={state}
       role="img"
-      aria-label={pullRequestMarkLabel(pullRequest)}
+      aria-label={markHeard(pullRequest)}
     />
   );
 }

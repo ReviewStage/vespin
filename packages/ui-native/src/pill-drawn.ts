@@ -1,0 +1,39 @@
+import { readerZone } from "@repo/features/date-mention";
+import type { Pill } from "@repo/features/pill-words";
+import { useCallback, useMemo } from "react";
+import { useColorScheme } from "react-native";
+import { useChipMarkOf } from "./chip-mark.js";
+import { keptItems, useKept } from "./kept.js";
+import { useLinkStandings } from "./link-standings.js";
+import type { NativePill } from "./pill-field-native.js";
+import { nativePillLook, pillGithubPages } from "./pill-look.js";
+import { toneColor, useColors } from "./tokens/colors.js";
+
+export type DrawnPillOf = (pill: Pill, thumbnail?: string | undefined) => NativePill;
+
+export function useDrawnPill(pills: readonly Pill[], repository: string | null): DrawnPillOf {
+  const colors = useColors();
+  const dark = useColorScheme() === "dark";
+  const markOf = useChipMarkOf();
+
+  const pages = useMemo(
+    () => pillGithubPages(pills, { repository, now: 0, zone: "UTC" }),
+    [pills, repository],
+  );
+
+  const linkStanding = useLinkStandings(useKept(pages, keptItems));
+
+  return useCallback(
+    (pill, thumbnail) =>
+      nativePillLook(
+        pill,
+        { repository, now: Date.now(), zone: readerZone() },
+        (tone) => toneColor(colors, tone),
+        dark,
+        markOf,
+        linkStanding,
+        thumbnail,
+      ),
+    [repository, colors, dark, markOf, linkStanding],
+  );
+}

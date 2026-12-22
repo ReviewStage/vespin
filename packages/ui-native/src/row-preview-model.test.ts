@@ -23,6 +23,7 @@ import {
   previewTree,
   pullRequestChipPreview,
   suggestionMark,
+  syncedPullRequestAt,
   taskPreview,
   threadPreview,
 } from "./row-preview-model.js";
@@ -69,6 +70,17 @@ const SYNCED = {
   deletions: 4,
   changedFiles: 3,
 };
+
+describe("syncedPullRequestAt", () => {
+  it("finds the pull request a comment's link is on, whatever the case of its repository", () => {
+    const other = { url: "https://github.com/ada/relay/pull/132" };
+    const held = { url: "https://github.com/Ada/Relay/pull/131" };
+    const rows = [{ url: undefined }, other, held];
+
+    expect(syncedPullRequestAt(rows, `${PAGE}#issuecomment-5`)).toBe(held);
+    expect(syncedPullRequestAt(rows, "https://github.com/ada/relay/issues/131")).toBeUndefined();
+  });
+});
 
 describe("pullRequestChipPreview", () => {
   it("lifts its key and the title its link was written with where the app holds nothing", () => {

@@ -1,10 +1,11 @@
-import {
-  CHECK_SUMMARY,
-  PULL_REQUEST_STATE,
-  type PullRequestStackEntry,
-} from "@repo/features/agent-wire";
+import { PULL_REQUEST_STATE, type PullRequestStackEntry } from "@repo/features/agent-wire";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
-import { STACK_WORDS, stackHeard, stackPlaceOf } from "@repo/features/pull-request-model";
+import {
+  type PullRequestMarked,
+  STACK_WORDS,
+  stackHeard,
+  stackPlaceOf,
+} from "@repo/features/pull-request-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { CHIP_LOOK, Chip, ChipName, dropBelowStart, Tooltip, useMenu } from "@repo/ui";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
@@ -14,7 +15,7 @@ import { LayersIcon } from "lucide-react";
 import { pressMutation } from "../act-mutations.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { useOpenPullRequest } from "./open-pull-request.js";
-import { PullRequestMark, type PullRequestMarked } from "./pull-request-mark.js";
+import { PullRequestMark } from "./pull-request-mark.js";
 
 const ON_GITHUB = "Opens on GitHub";
 
@@ -36,8 +37,7 @@ function markOf(entry: PullRequestStackEntry): PullRequestMarked {
   return {
     number: entry.number,
     state: entry.draft ? PULL_REQUEST_STATE.DRAFT : PULL_REQUEST_STATE.OPEN,
-    checks: CHECK_SUMMARY.NONE,
-    ...(entry.queued === true ? { queued: true } : undefined),
+    queued: entry.queued,
   };
 }
 
