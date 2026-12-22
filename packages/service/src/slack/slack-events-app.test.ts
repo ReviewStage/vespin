@@ -49,6 +49,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { PermanentError, RetryableError } from "@repo/durable-agent";
 import { AGENT_ATTACHMENT_TYPE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_FIELD, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
@@ -2428,6 +2429,93 @@ it.layer(SUITE)("our Slack route", (it) => {
         });
 
         assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED, INBOX_ASK_STATUS.OPEN]);
+      });
+    },
+  );
+
+  it.effect(
+    "a settled turn's Slack post refused for a while is posted once when tried again, never twice, and one Slack refuses outright is not tried again",
+    () => {
+      const calls: SlackCall[] = [];
+      const refusals: string[] = [];
+      const slack = fakeSlack(calls, "1700000031.000100");
+
+      const bot = Layer.succeed(
+        SlackBot,
+        slackBotOver((method, args) => {
+          const refusal = method === "chat.postMessage" ? refusals.shift() : undefined;
+
+          if (refusal === undefined) return slack(method, args);
+          calls.push({ method, args });
+
+          return Effect.fail(new SlackBotFailure({ method, code: refusal }));
+        }),
+      );
+
+      return Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner);
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+        yield* linkSlackInstallation({
+          organizationId: task.workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.API_KEY,
+        });
+
+        assert.ok(Option.isSome(started));
+        const agent = started.value.agent;
+        yield* TestClock.adjust("1 minute");
+        yield* recordSlackAgentThread({
+          organizationId: task.workspaceId,
+          channelId: "C0001",
+          threadTs: "1700000031.000100",
+          agentId: agent.id,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.START,
+        });
+
+        const failedTurn = () => ({
+          userId: owner,
+          conversationId: agent.conversationId,
+          turnId: randomUUID(),
+          status: TURN_STATUS.FAILED,
+          failure: null,
+          failureDetail: null,
+          ranMs: 0,
+        });
+
+        const tries = () => calls.filter((call) => call.method === "chat.postMessage").length;
+        const post = (turn: SettledAgentTurn) => postedOnSlack(turn).pipe(Effect.provide(bot));
+
+        const flaky = failedTurn();
+        refusals.push("ratelimited");
+        const limited = yield* Effect.flip(post(flaky));
+        yield* post(flaky);
+        yield* post(flaky);
+
+        expect(limited).toBeInstanceOf(RetryableError);
+        expect(tries()).toBe(2);
+
+        const refused = failedTurn();
+        refusals.push("channel_not_found");
+        const notFound = yield* Effect.flip(post(refused));
+        yield* post(refused);
+
+        expect(notFound).toBeInstanceOf(PermanentError);
+        expect(tries()).toBe(3);
       });
     },
   );
