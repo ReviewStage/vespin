@@ -35,8 +35,6 @@ env:
 - takeScreenshot: video-full-screen
 - tapOn:
     point: "50%, 25%"
-- waitForAnimationToEnd:
-    timeout: 5000
 - assertNotVisible:
     id: "picture-viewer-close"
 - assertVisible:
@@ -44,10 +42,8 @@ env:
 - takeScreenshot: video-chrome-hidden
 - tapOn:
     point: "50%, 25%"
-- extendedWaitUntil:
-    visible:
-      id: "picture-viewer-close"
-    timeout: 10000
+- assertVisible:
+    id: "picture-viewer-close"
 - takeScreenshot: video-chrome-shown
 - tapOn:
     id: "picture-viewer-close"

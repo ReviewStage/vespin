@@ -78,15 +78,20 @@ private func pausedFrame(of layer: AVPlayerLayer) -> UIImage? {
   return UIImage(cgImage: drawn)
 }
 
-private func videoThumbnail(at place: CGRect, under root: UIView) -> Thumbnail? {
+private func schemeless(_ url: URL) -> Substring { url.absoluteString.drop { $0 != ":" } }
+
+private func plays(_ source: URL, in layer: AVPlayerLayer) -> Bool {
+  guard let asset = layer.player?.currentItem?.asset as? AVURLAsset else { return false }
+  return schemeless(asset.url) == schemeless(source)
+}
+
+private func videoThumbnail(of source: URL, at place: CGRect, under root: UIView) -> Thumbnail? {
   let distance = { (layer: AVPlayerLayer) -> CGFloat in
     let frame = layer.convert(layer.bounds, to: root.layer)
     return hypot(frame.midX - place.midX, frame.midY - place.midY)
   }
-  let sized = playerLayers(under: root.layer).filter {
-    $0.isReadyForDisplay && abs($0.bounds.width - place.width) < 1 && abs($0.bounds.height - place.height) < 1
-  }
-  guard let layer = sized.min(by: { distance($0) < distance($1) }), let view = layer.delegate as? UIView else { return nil }
+  let playing = playerLayers(under: root.layer).filter { $0.isReadyForDisplay && plays(source, in: $0) }
+  guard let layer = playing.min(by: { distance($0) < distance($1) }), let view = layer.delegate as? UIView else { return nil }
   return Thumbnail(view: view, image: pausedFrame(of: layer), picture: view.layer.convert(layer.videoRect, from: layer))
 }
 
@@ -1491,7 +1496,7 @@ public final class PictureViewerModule: Module {
         guard let kind = ViewedKind(rawValue: shown.kind) else { return nil }
         let first = switch kind {
         case .picture: thumbnail(at: place, in: window)?.image
-        case .video: at == index ? videoThumbnail(at: place, under: presenter.view)?.image : nil
+        case .video: at == index ? videoThumbnail(of: source, at: place, under: presenter.view)?.image : nil
         }
         return PictureEntry(kind: kind, headers: shown.headers ?? [:], source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, mark: mark, first: first)
       }
@@ -1504,7 +1509,7 @@ public final class PictureViewerModule: Module {
       let zoom = PictureZoom(viewer: viewer) { [weak viewer, weak window, weak presenter] in
         let entry = entries[viewer?.shown?.index ?? index]
         guard let window, let root = presenter?.view else { return nil }
-        if entry.kind == .video { return videoThumbnail(at: entry.place, under: root) }
+        if entry.kind == .video { return videoThumbnail(of: entry.source, at: entry.place, under: root) }
         return thumbnail(at: entry.place, in: window).map { Thumbnail(view: $0, image: $0.image, picture: $0.bounds) }
       }
       viewer.zoom = zoom
