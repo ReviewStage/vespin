@@ -1958,7 +1958,6 @@ function MenuSheet({
   openOnChecked = false,
   openOn,
   onClose,
-  replayUnmasked = false,
 }: MenuProps): React.JSX.Element {
   const { id, opener, leaving, ref: hold } = menu;
   const [opened, setOpened] = useState<readonly string[]>(openedOn(openOn));
@@ -2035,7 +2034,6 @@ function MenuSheet({
   const name = page?.label ?? title;
   const backName = above ?? title;
   const detail = page === undefined ? subject?.detail : backName;
-  const headUnmasked = replayUnmasked && subject === undefined && page?.replayMasked !== true;
 
   return (
     <MenuSheetFrame
@@ -2045,7 +2043,6 @@ function MenuSheet({
       hold={hold}
       name={name}
       detail={detail}
-      replayUnmasked={headUnmasked}
       mark={subject?.mark}
       back={page === undefined ? undefined : { label: backName, onBack: back }}
       onAway={away}
