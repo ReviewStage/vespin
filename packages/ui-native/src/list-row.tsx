@@ -69,6 +69,7 @@ import {
   useSizeScale,
   useVoiceOver,
 } from "./accessibility.js";
+import type { RowLineage } from "./agent-tree-model.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
 import { FoldCaretButton } from "./fold-caret.js";
 import { font } from "./font.js";
@@ -112,6 +113,7 @@ import {
 import { useAgeWhile, useMinuteWhile } from "./minute.js";
 import { PickedCheck } from "./picked-check.js";
 import { ReminderDue } from "./reminder-mark.js";
+import { LineagedRow } from "./row-lineage.js";
 import {
   choiceLook,
   filledGroups,
@@ -133,6 +135,7 @@ import {
   swipeTree,
 } from "./row-menu-model.js";
 import {
+  RowApartContext,
   RowChoosingContext,
   RowGroupedContext,
   RowOpenContext,
@@ -158,6 +161,7 @@ import {
   LAYOUT_SIZE,
   LEAD_COLUMN,
   type LeadColumn,
+  LINEAGE_SIZE,
   MARK_SIZE,
   PRESS_SIZE,
   RADIUS,
@@ -416,6 +420,7 @@ type TaskRowProps = RowActs &
     readonly fold?: RowFold | undefined;
     readonly agentsFold?: RowFold | undefined;
     readonly depth?: number | undefined;
+    readonly lineage?: RowLineage | undefined;
   };
 
 export function actionButton(
@@ -530,6 +535,7 @@ export function rowPlacement(
     grouped = false,
     sidebarVertical,
     rule = true,
+    apart = false,
   }: {
     readonly selected?: boolean | undefined;
     readonly vertical?: number | undefined;
@@ -541,6 +547,7 @@ export function rowPlacement(
     readonly grouped?: boolean | undefined;
     readonly sidebarVertical?: number | undefined;
     readonly rule?: boolean | undefined;
+    readonly apart?: boolean | undefined;
   } = {},
 ) {
   if (system) {
@@ -602,7 +609,7 @@ export function rowPlacement(
 
   return [
     listRowBackground("clear"),
-    listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+    listRowInsets({ leading: 0, trailing: 0, top: apart ? SPACE.S4 : 0, bottom: 0 }),
     padding({
       leading: leading - ROW_INSET.FILL,
       trailing: inset.margin - ROW_INSET.FILL,
@@ -791,6 +798,7 @@ export function RowFrame({
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
   const grouped = useContext(RowGroupedContext);
+  const apart = useContext(RowApartContext);
   const sidebarPicked = useContext(RowSidebarPickedContext);
   const disclosed = useContext(RowDisclosedContext);
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
@@ -893,6 +901,7 @@ export function RowFrame({
       system,
       grouped,
       sidebarVertical,
+      apart,
     }),
     ...(onDrop === undefined || choosing
       ? []
@@ -1889,6 +1898,7 @@ export function TaskRow(props: TaskRowProps) {
     fold,
     agentsFold,
     depth = 0,
+    lineage,
   } = props;
 
   const colors = useColors();
@@ -2023,12 +2033,28 @@ export function TaskRow(props: TaskRowProps) {
     </HStack>
   );
 
+  const lined =
+    lineage === undefined ? (
+      row
+    ) : (
+      <LineagedRow
+        id={id}
+        lineage={lineage}
+        step={column}
+        lead={lead}
+        fill={look.vertical}
+        past={system ? LINEAGE_SIZE.SIDEBAR_REACH : 0}
+      >
+        {row}
+      </LineagedRow>
+    );
+
   return (
     <RowFrame
       {...props}
       id={id}
       testId={ROW_TEST_ID.TASK}
-      row={row}
+      row={lined}
       vertical={grouped ? ROW_INSET.CARD_VERTICAL : look.vertical}
       indent={indent}
       dot={false}

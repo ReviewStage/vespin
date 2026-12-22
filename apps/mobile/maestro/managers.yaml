@@ -21,16 +21,19 @@ env:
       - assertVisible:
           text: "Docs manager"
           below:
-            text: "Chief of Staff"
+            text: "Pinned(, 2)?"
       - assertVisible:
           text: "Alerts manager"
           below:
             text: "Docs manager"
       - assertVisible:
-          text: "Triage manager"
+          text: "Chief of Staff"
           below:
             text: "Alerts manager"
-      - assertVisible: "Pinned(, 2)?"
+      - assertVisible:
+          text: "Triage manager"
+          below:
+            text: "Chief of Staff"
       - assertVisible: "Experiments(, 1)?"
       - assertVisible: "Ideas"
       - waitForAnimationToEnd
@@ -39,7 +42,7 @@ env:
           file: subflows/tree-row.yaml
           env:
             ROW: "Release manager"
-      - assertVisible: "Managers(, 1)?"
+      - assertNotVisible: "Managers(, 1)?"
       - assertNotVisible: "Send the weekly digest"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list-managers-collapsed
@@ -157,12 +160,14 @@ env:
       - runFlow:
           file: subflows/tree-row.yaml
           env:
-            ROW: "Managers"
-            ROW_ID: "none"
-      - longPressOn: "Managers(, [0-9]+)?"
-      - extendedWaitUntil:
-          visible: "View options"
-          timeout: 10000
+            ROW: "Chief of Staff"
+            DIRECTION: UP
+      - longPressOn:
+          id: "task-row"
+          text: "Chief of Staff"
+      - scrollUntilVisible:
+          element: "New Manager"
+          direction: DOWN
 - takeScreenshot: agents-menu
 - tapOn: "New Manager"
 - extendedWaitUntil:

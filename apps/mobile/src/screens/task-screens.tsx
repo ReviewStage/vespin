@@ -2388,6 +2388,7 @@ function agentMenu({
   acts,
   askFace,
   asking,
+  work,
   onCopyLink,
 }: {
   readonly agent: TaskAgentLine["agent"];
@@ -2396,6 +2397,7 @@ function agentMenu({
   readonly acts: ReturnType<typeof useAgentRowActs>;
   readonly askFace: FaceAsk | undefined;
   readonly asking: { readonly archive: () => void; readonly remove: () => void } | undefined;
+  readonly work: LongPressGroup;
   readonly onCopyLink: (link: string) => void;
 }): readonly LongPressGroup[] {
   const links: readonly RowAction[] =
@@ -2460,7 +2462,8 @@ function agentMenu({
         ]),
   ];
 
-  if (asking === undefined) return [links, named, archived ? [unarchiveAct(agent, acts)] : stop];
+  if (asking === undefined)
+    return [links, named, archived ? [unarchiveAct(agent, acts)] : stop, work];
 
   return [
     links,
@@ -2476,6 +2479,7 @@ function agentMenu({
             onPress: asking.archive,
           },
         ],
+    work,
     [
       {
         label: WORDS.DELETE,
@@ -2605,7 +2609,14 @@ function useManagerPin(
   };
 }
 
-function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking | undefined) {
+const NO_WORK: LongPressGroup = [];
+
+function useAgentRowParts(
+  agent: ListedAgent,
+  name: string,
+  asking: AgentAsking | undefined,
+  work: LongPressGroup = NO_WORK,
+) {
   const agentActs = useAgentRowActs();
   const askFace = useFaceAsk();
   const asker = useRowAsker();
@@ -2655,6 +2666,7 @@ function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking 
                       asker,
                     ),
                 },
+          work,
           onCopyLink: keeping.copyWords,
         }),
       ],
@@ -2706,7 +2718,7 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
   };
 }
 
-const UNNESTED: AgentTreeNest = { depth: 0, fold: undefined };
+const UNNESTED: AgentTreeNest = { depth: 0, fold: undefined, lineage: undefined };
 
 export const MANAGER_ROW_AMONG = {
   MANAGERS: "managers",
@@ -2721,16 +2733,18 @@ export function ManagerTaskRow({
   among = MANAGER_ROW_AMONG.OTHERS,
   unread = managerChatUnread(agent),
   nest = UNNESTED,
+  work,
 }: {
   readonly agent: ListedAgent;
   readonly asking: AgentAsking;
   readonly among?: ManagerRowAmong | undefined;
   readonly unread?: boolean | undefined;
   readonly nest?: AgentTreeNest | undefined;
+  readonly work?: LongPressGroup | undefined;
 }) {
   const name = agentName(agent);
   const state = agentGlyphState(agent.status);
-  const { link, acts } = useAgentRowParts(agent, name, asking);
+  const { link, acts } = useAgentRowParts(agent, name, asking, work);
   const preview = useManagerPreviewFacts(agent, name);
   const { face } = agent;
 
@@ -2765,6 +2779,7 @@ export function ManagerTaskRow({
       onDrop={onDrop}
       agentsFold={nest.fold}
       depth={nest.depth}
+      lineage={nest.lineage}
     />
   );
 }
@@ -2779,7 +2794,13 @@ function layDrop(agentId: string, drop: RowDrop): void {
   );
 }
 
-function PendingManagerRow({ agent }: { readonly agent: ListedAgent }) {
+function PendingManagerRow({
+  agent,
+  nest,
+}: {
+  readonly agent: ListedAgent;
+  readonly nest: AgentTreeNest;
+}) {
   const name = agentName(agent);
 
   return (
@@ -2788,6 +2809,8 @@ function PendingManagerRow({ agent }: { readonly agent: ListedAgent }) {
       name={name}
       agent={{ kind: KIND_BADGE.MANAGER, badged: false, face: agent.face, working: true }}
       at={agent.createdAt}
+      depth={nest.depth}
+      lineage={nest.lineage}
     />
   );
 }
@@ -2802,14 +2825,16 @@ export function AgentListRow({
   line,
   asking,
   nest = UNNESTED,
+  work,
 }: {
   readonly line: AgentListLine;
   readonly asking: AgentAsking;
   readonly nest?: AgentTreeNest | undefined;
+  readonly work?: LongPressGroup | undefined;
 }) {
   const { agent } = line;
 
-  if (isPendingManager(agent)) return <PendingManagerRow agent={agent} />;
+  if (isPendingManager(agent)) return <PendingManagerRow agent={agent} nest={nest} />;
 
   return agent.kind === AGENT_KIND.MANAGER && agent.face !== undefined ? (
     <ManagerTaskRow
@@ -2818,20 +2843,23 @@ export function AgentListRow({
       among={MANAGER_ROW_AMONG.MANAGERS}
       unread={line.unread}
       nest={nest}
+      work={work}
     />
   ) : (
-    <AgentLineRow line={line} asking={asking} depth={nest.depth} />
+    <AgentLineRow line={line} asking={asking} nest={nest} work={work} />
   );
 }
 
 function AgentLineRow({
   line,
   asking,
-  depth,
+  nest,
+  work,
 }: {
   readonly line: AgentListLine;
   readonly asking: AgentAsking;
-  readonly depth: number;
+  readonly nest: AgentTreeNest;
+  readonly work: LongPressGroup | undefined;
 }) {
   const { agent, needsYou, unread } = line;
   const router = useRouter();
@@ -2841,7 +2869,7 @@ function AgentLineRow({
   const state = agentGlyphState(agent.status);
   const step = useHeldAgentStep(agent.id, agent.status);
   const pullRequest = useAgentPullRequestRow(agent.id)?.pullRequest;
-  const { link, acts } = useAgentRowParts(agent, name, asking);
+  const { link, acts } = useAgentRowParts(agent, name, asking, work);
   const platform = useDevicePlatform(agent.mac?.deviceId);
   const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
 
@@ -2893,7 +2921,9 @@ function AgentLineRow({
       {...acts}
       menu={[...pullRequestMenu, ...acts.menu]}
       onDrop={onDrop}
-      depth={depth}
+      agentsFold={nest.fold}
+      depth={nest.depth}
+      lineage={nest.lineage}
       preview={agentPreview({
         name,
         harness,

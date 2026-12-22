@@ -7,16 +7,22 @@ import { isPendingManager } from "@repo/features/pending-managers-model";
 import {
   managerDrawnOpen,
   OTHER_AGENTS_FOLD,
+  type RevealsHeld,
   SIDEBAR_AGENT_HEAD,
   type SidebarAgentList,
   sidebarAgentListUnread,
   sidebarAgentsDrawn,
   sidebarExpandState,
+  withRevealsHeld,
 } from "@repo/features/sidebar-agents-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
 import { loadingWords, readFailedWords } from "@repo/features/words";
-import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
+import {
+  isChiefOfStaff,
+  MANAGER_SORT,
+  MANAGER_SORT_WORDS,
+} from "@repo/features/workspace-managers-model";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
   AgentTree,
@@ -268,64 +274,68 @@ function sectionMenu(
 }
 
 type RevealHold = {
-  readonly held: string | undefined;
-  readonly onHold: (shown: string | undefined) => void;
+  readonly held: RevealsHeld | undefined;
+  readonly onHold: (managerIds: readonly string[]) => void;
 };
 
 function drawnOpen(managerId: string, list: SidebarAgentList, dms: DmsShown, reveal: RevealHold) {
   return managerDrawnOpen({
+    managerId,
     stored: dms.folds.managerOpen(managerId),
     nested: list.byManager.get(managerId) ?? NO_AGENTS,
     shown: dms.shown,
-    revealHeld: reveal.held,
+    held: reveal.held,
   });
 }
 
-function managerViewOptions(dms: DmsShown, list: SidebarAgentList, reveal: RevealHold): BarMenu {
-  const { folds, sorting } = dms;
+function foldAllActs(
+  dms: DmsShown,
+  list: SidebarAgentList,
+  reveal: RevealHold,
+): readonly RowAction[] {
+  const { folds } = dms;
 
-  const { holding, everyOpen, noneOpen } = sidebarExpandState(list.byManager, (managerId) =>
-    drawnOpen(managerId, list, dms, reveal),
+  const { holding, everyOpen, noneOpen } = sidebarExpandState(
+    new Map([...list.byManager].filter(([managerId]) => managerId !== list.chief?.id)),
+    (managerId) => drawnOpen(managerId, list, dms, reveal),
   );
+
+  return [
+    {
+      label: AGENTS_WORDS.EXPAND_ALL,
+      symbol: GLYPH.EXPAND,
+      tone: ROW_ACTION_TONE.NEUTRAL,
+      disabled: everyOpen,
+      onPress: () => folds.onOpenManagers(holding, true),
+    },
+    {
+      label: AGENTS_WORDS.COLLAPSE_ALL,
+      symbol: GLYPH.COLLAPSE,
+      tone: ROW_ACTION_TONE.NEUTRAL,
+      disabled: noneOpen,
+      onPress: () => {
+        folds.onOpenManagers(holding, false);
+        reveal.onHold(holding);
+      },
+    },
+  ];
+}
+
+function managerViewOptions(
+  dms: DmsShown,
+  list: SidebarAgentList,
+  acts: HeadActs,
+  reveal: RevealHold,
+): BarMenu {
+  const { label, symbol, choices } = acts.sortBy;
 
   return {
     label: AGENTS_WORDS.VIEW_OPTIONS,
     symbol: GLYPH.OPTIONS,
     choices: [],
     actions: [],
-    submenus: [
-      {
-        label: AGENTS_WORDS.SORT_BY,
-        symbol: GLYPH.OPTIONS,
-        choices: Object.values(MANAGER_SORT).map((each) => ({
-          label: MANAGER_SORT_WORDS[each],
-          on: sorting.sort === each,
-          onPress: () => sorting.onSort(each),
-        })),
-        actions: [],
-      },
-    ],
-    groups: [
-      {
-        items: [
-          {
-            label: AGENTS_WORDS.EXPAND_ALL,
-            symbol: GLYPH.EXPAND,
-            disabled: everyOpen,
-            onPress: () => folds.onOpenManagers(holding, true),
-          },
-          {
-            label: AGENTS_WORDS.COLLAPSE_ALL,
-            symbol: GLYPH.COLLAPSE,
-            disabled: noneOpen,
-            onPress: () => {
-              folds.onOpenManagers(holding, false);
-              reveal.onHold(dms.shown);
-            },
-          },
-        ],
-      },
-    ],
+    submenus: [{ label, symbol, choices, actions: [] }],
+    groups: [{ items: foldAllActs(dms, list, reveal) }],
   };
 }
 
@@ -340,10 +350,45 @@ function topOf(
 
   return {
     agent,
-    nested,
+    nested: nested.map((each) => topOf(each, list, dms, reveal)),
     open: drawnOpen(agent.id, list, dms, reveal),
-    onOpenChange: (open) => folds.onManagerOpen(agent.id, open),
+    onOpenChange: (open) => {
+      folds.onManagerOpen(agent.id, open);
+
+      if (!open) reveal.onHold([agent.id]);
+    },
   };
+}
+
+function chiefTop(
+  chief: ListedAgent,
+  list: SidebarAgentList,
+  dms: DmsShown,
+  reveal: RevealHold,
+): AgentTreeTop<ListedAgent> {
+  const { folds } = dms;
+  const nested = [...list.managers, ...(list.byManager.get(chief.id) ?? NO_AGENTS)];
+
+  return {
+    agent: chief,
+    nested: nested.map((agent) => topOf(agent, list, dms, reveal)),
+    open: managerDrawnOpen({
+      managerId: chief.id,
+      stored: !folds.managers,
+      nested: nested.flatMap((agent) => [agent, ...(list.byManager.get(agent.id) ?? NO_AGENTS)]),
+      shown: dms.shown,
+      held: reveal.held,
+    }),
+    onOpenChange: (open) => {
+      folds.onManagers(!open);
+
+      if (!open) reveal.onHold([chief.id]);
+    },
+  };
+}
+
+function headActs({ newManager, newSection }: HeadActs): readonly RowAction[] {
+  return [newManager, ...(newSection === undefined ? [] : [newSection])];
 }
 
 function agentGroups(
@@ -360,20 +405,6 @@ function agentGroups(
   const tops = (agents: readonly ListedAgent[]) =>
     agents.map((agent) => topOf(agent, list, dms, reveal));
 
-  const headActs = [acts.newManager, ...(acts.newSection === undefined ? [] : [acts.newSection])];
-
-  const chief: readonly AgentTreeGroup<ListedAgent>[] =
-    list.chief === undefined
-      ? []
-      : [
-          {
-            key: GROUP_KEY.CHIEF,
-            folded: false,
-            onFold: () => undefined,
-            tops: tops([list.chief]),
-          },
-        ];
-
   const pinned: readonly AgentTreeGroup<ListedAgent>[] =
     list.pinned.length === 0
       ? []
@@ -385,6 +416,18 @@ function agentGroups(
             folded: folds.pinned,
             onFold: folds.onPinned,
             tops: tops(list.pinned),
+          },
+        ];
+
+  const chief: readonly AgentTreeGroup<ListedAgent>[] =
+    list.chief === undefined
+      ? []
+      : [
+          {
+            key: GROUP_KEY.CHIEF,
+            folded: false,
+            onFold: () => undefined,
+            tops: [chiefTop(list.chief, list, dms, reveal)],
           },
         ];
 
@@ -403,7 +446,7 @@ function agentGroups(
   );
 
   const managers: readonly AgentTreeGroup<ListedAgent>[] =
-    unreadOnly && list.managers.length === 0
+    list.chief !== undefined || (unreadOnly && list.managers.length === 0)
       ? []
       : [
           {
@@ -412,17 +455,17 @@ function agentGroups(
             glyph: GLYPH.MANAGER,
             folded: folds.managers,
             onFold: folds.onManagers,
-            options: managerViewOptions(dms, list, reveal),
+            options: managerViewOptions(dms, list, acts, reveal),
             add: {
               label: AGENTS_WORDS.ADD,
-              acts: headActs.map(({ label, symbol, onPress }) => ({
+              acts: headActs(acts).map(({ label, symbol, onPress }) => ({
                 label,
                 symbol: symbol ?? GLYPH.ADD,
                 onPress,
               })),
             },
             menu: [
-              headActs,
+              headActs(acts),
               [
                 {
                   label: AGENTS_WORDS.VIEW_OPTIONS,
@@ -450,7 +493,7 @@ function agentGroups(
           },
         ];
 
-  return [...chief, ...pinned, ...sections, ...managers, ...other];
+  return [...pinned, ...chief, ...sections, ...managers, ...other];
 }
 
 export const AgentListSections = memo(function AgentListSections({
@@ -464,13 +507,22 @@ export const AgentListSections = memo(function AgentListSections({
   const asking: AgentAsking = useAgentRowAsk();
   const askIcon = useSectionIconAsk();
   const list = unreadOnly ? sidebarAgentListUnread(dms.list, dms.unread) : dms.list;
-  const [held, setHeld] = useState<string | undefined>(undefined);
+  const [held, setHeld] = useState<RevealsHeld | undefined>(undefined);
 
   useEffect(() => {
-    if (held !== undefined && held !== dms.shown) setHeld(undefined);
+    if (held !== undefined && held.shown !== dms.shown) setHeld(undefined);
   }, [held, dms.shown]);
 
-  const reveal: RevealHold = { held: held === dms.shown ? held : undefined, onHold: setHeld };
+  const reveal: RevealHold = {
+    held,
+    onHold: (managerIds) => setHeld((was) => withRevealsHeld(was, dms.shown, managerIds)),
+  };
+
+  const chiefWork: LongPressGroup = [
+    ...headActs(acts),
+    acts.sortBy,
+    ...foldAllActs(dms, list, reveal),
+  ];
 
   return (
     <AgentTree
@@ -479,6 +531,7 @@ export const AgentListSections = memo(function AgentListSections({
       row={(agent, nest) => (
         <AgentListRow
           nest={nest}
+          work={isChiefOfStaff(agent) ? chiefWork : undefined}
           line={{
             agent,
             unread: dms.unread(agent),
