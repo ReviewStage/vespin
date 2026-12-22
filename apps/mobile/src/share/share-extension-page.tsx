@@ -261,6 +261,7 @@ export function ShareExtensionPage() {
       holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
       initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
       held={phase !== PAGE_PHASE.READY || snapshot === undefined}
+      sending={phase === PAGE_PHASE.SENDING}
       note={note}
       onSend={onSend}
       onCancel={() => undefined}
