@@ -64,7 +64,7 @@ export const PASTE_KIND = {
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
 
-export function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind) {
+function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind) {
   return { pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } } as const;
 }
 

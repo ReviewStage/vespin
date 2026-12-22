@@ -375,7 +375,13 @@ export function AgentComposer({
   });
 
   const talk = useAgentTalk(
-    agentId === undefined || talksIn === undefined ? startsTalk : { agentId, taskId: talksIn },
+    agentId === undefined || talksIn === undefined
+      ? startsTalk
+      : {
+          agentId,
+          taskId: talksIn,
+          starter: owner === undefined ? undefined : actorName(owner),
+        },
     box.dictation,
   );
 

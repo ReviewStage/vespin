@@ -3,9 +3,11 @@ import { listRecentMessages } from "@repo/database/models/message-reads";
 import { readTaskHeader, type TaskHeader } from "@repo/database/models/task-store";
 import { deleteVoiceCall, insertVoiceCall } from "@repo/database/models/voice-calls";
 import { Clock, Effect, Option } from "effect";
+import { messageCredentialMissing } from "../agents/coder-host/agent-runtime-choice.js";
 import { harnessOf } from "../agents/coder-host/native-runtime.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import {
+  credentialMissing,
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
   type UserIdResolver,
@@ -31,7 +33,11 @@ const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string
 
   if (Option.isNone(routing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  return { agent: agent.value, harness: harnessOf(routing.value.runtime) };
+  return {
+    agent: agent.value,
+    harness: harnessOf(routing.value.runtime),
+    payer: routing.value.payer,
+  };
 });
 
 export function voiceProcedures(seams: VoiceProcedureSeams) {
@@ -47,9 +53,13 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
       }
 
-      const { agent, harness } = yield* reachedAgent(context.userId, input.agentId);
+      const { agent, harness, payer } = yield* reachedAgent(context.userId, input.agentId);
 
       if (harness === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
+
+      const missing = yield* hostedStoreOrUnavailable(messageCredentialMissing(agent, { payer }));
+
+      if (missing !== undefined) return yield* Effect.fail(credentialMissing(missing));
 
       const recent = yield* hostedStoreOrUnavailable(
         listRecentMessages(

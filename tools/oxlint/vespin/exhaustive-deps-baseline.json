@@ -29,7 +29,6 @@
   "apps/mobile/src/use-composer-drafts-sync.ts": 1,
   "apps/mobile/src/use-mention-offer.ts": 1,
   "apps/mobile/src/view-choices.ts": 1,
-  "apps/mobile/src/voice-call.tsx": 1,
   "packages/panel/src/desktop/desktop-agent-page.tsx": 1,
   "packages/panel/src/desktop/desktop-tasks.tsx": 1,
   "packages/panel/src/desktop/desktop-version-history.tsx": 2,

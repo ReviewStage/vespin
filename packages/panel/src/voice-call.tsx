@@ -1,3 +1,4 @@
+import { callRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -26,7 +27,6 @@ import {
   useState,
 } from "react";
 import { sendAct } from "./act.js";
-import { useOpenAiKeyMissing, useOpenApiKeys } from "./openai-key.js";
 import { useSteadyDoor } from "./steady-door.js";
 import { frameLevel } from "./tasks/frame-level.js";
 import {
@@ -228,8 +228,6 @@ function levelsOf(standing: { readonly current: Meters | undefined }): CallLevel
 
 export function VoiceCallProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const queryClient = useQueryClient();
-  const keyMissing = useOpenAiKeyMissing();
-  const openApiKeys = useOpenApiKeys();
   const openMicrophone = useOpenMicrophone();
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
   const meters = useRef<Meters | undefined>(undefined);
@@ -256,7 +254,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
           events,
         );
       },
-      open: async ({ agentId, sdp }) => {
+      open: async ({ agentId, sdp, starter }) => {
         const state = queryClient.getQueryData(appStateQuery.queryKey);
 
         const voice =
@@ -272,16 +270,17 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
             answer.failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING
               ? VOICE_CALL_FAILURE.OPENAI_KEY_MISSING
               : VOICE_CALL_FAILURE.NOT_STARTED,
+          words: callRefusalWords(answer, starter),
         };
       },
       now: () => Date.now(),
       onChange: setCall,
-      onFailure: (failure, cause) => toastCallFailure(VOICE_CALL_NOTE[failure], cause),
+      onFailure: (failure, cause, words) =>
+        toastCallFailure(words ?? VOICE_CALL_NOTE[failure], cause),
     }),
   );
 
   const start = (into: VoiceCallInto) => {
-    if (keyMissing) return openApiKeys();
     pressed.current = pressedContext();
     session.start(into);
   };
