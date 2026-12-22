@@ -305,7 +305,7 @@ function followUp(input: {
   ];
 }
 
-const MEMBER_SHOT_ID = "fixture-picture-region-thread";
+export const MEMBER_SHOT_ID = "fixture-picture-region-thread";
 
 const LONG_RUN_PICTURE = { WIDTH: 2_400, HEIGHT: 1_500 } as const;
 
@@ -1287,12 +1287,15 @@ export function agentSidePanel(
   };
 }
 
-function asksElsewhere(payload: PortActPayload<PortActKind>): boolean {
+function asksElsewhere(payload: PortActPayload<PortActKind>, stage: AgentStage): boolean {
   if (!Predicate.isObject(payload)) return false;
 
   return (
     ("agentId" in payload && payload.agentId !== AGENT_ID) ||
-    ("taskId" in payload && payload.taskId !== TASK_ID)
+    ("taskId" in payload && payload.taskId !== TASK_ID) ||
+    ("repository" in payload && payload.repository !== REPOSITORY) ||
+    ("number" in payload && payload.number !== PULL_REQUEST.number) ||
+    ("pictureId" in payload && !longRun(stage) && payload.pictureId !== MEMBER_SHOT_ID)
   );
 }
 
@@ -1305,11 +1308,9 @@ export function agentActAnswer(
 
   if (stage === undefined) return undefined;
 
-  if (asksElsewhere(payload)) return undefined;
+  if (asksElsewhere(payload, stage)) return undefined;
 
   if (kind === ACT_KIND.AGENTS_TRANSCRIPT && !heldOn(stage)) return undefined;
-
-  if (kind === ACT_KIND.AGENTS_PICTURE && !longRun(stage)) return undefined;
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 
