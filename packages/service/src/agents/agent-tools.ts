@@ -3433,7 +3433,7 @@ export function runUpdateAgent(
       }
 
       const choices = yield* Effect.result(
-        accountModelChoices(callerUserId(caller), found.value.agent.organizationId, true),
+        accountModelChoices(callerUserId(caller), found.success.agent.organizationId, true),
       );
 
       if (Result.isFailure(choices)) return agentToolRejected(UPDATE_AGENT_REFUSAL.UNAVAILABLE);

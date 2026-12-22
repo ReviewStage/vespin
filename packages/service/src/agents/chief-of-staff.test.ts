@@ -134,7 +134,7 @@ it.layer(services)("a new Chief of Staff", (it) => {
   it.effect("runs a saved Opus 5.5 default on Opus 5.6, its successor", () =>
     Effect.gen(function* () {
       const { userId, workspaceId } = yield* madeChief;
-      yield* writeAccountPreferences(userId, {
+      yield* writeMemberPreferences(userId, workspaceId, {
         agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
       });
       yield* connectAgentApiKeys(userId, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });

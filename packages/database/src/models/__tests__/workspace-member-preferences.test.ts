@@ -56,6 +56,17 @@ it.layer(getTestDB())("a member's agent preferences across their workspaces", (i
     }),
   );
 
+  it.effect(
+    "start empty for a brand-new account's first workspace, and its membership is made",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* openAccount;
+        const first = yield* openWorkspace(member);
+
+        expect(yield* readMemberPreferences(member, first)).toBeUndefined();
+      }),
+  );
+
   it.effect("are gone once the member leaves that workspace", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
