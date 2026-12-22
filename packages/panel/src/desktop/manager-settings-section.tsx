@@ -1,3 +1,4 @@
+import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { SettingsDialogSection } from "@repo/ui";
 import { CloudCogIcon, GLYPH, PlugIcon } from "@repo/ui/icons";
@@ -37,7 +38,7 @@ const PRIVATE_MANAGER_SETTINGS_SECTIONS: typeof MANAGER_SETTINGS_SECTIONS = [
   { id: MANAGER_SETTINGS_SECTION.CONNECTIONS, title: "Connections", icon: <PlugIcon /> },
   {
     id: MANAGER_SETTINGS_SECTION.CLOUD_ENVIRONMENT,
-    title: "Cloud environment",
+    title: CLOUD_ENVIRONMENT_HEAD.PAGE,
     icon: <CloudCogIcon />,
   },
 ];

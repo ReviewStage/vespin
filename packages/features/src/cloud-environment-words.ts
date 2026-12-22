@@ -9,6 +9,7 @@ import {
 import type { CloudSetupScriptRun } from "./workspace-sandbox-setup-wire.js";
 
 export const CLOUD_ENVIRONMENT_HEAD = {
+  PAGE: "Cloud environment",
   SANDBOX: "Sandbox",
   VARIABLES: "Environment variables",
   INSTALL: "Install script",

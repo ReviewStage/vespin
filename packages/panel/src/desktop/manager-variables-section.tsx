@@ -2,6 +2,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   type AgentEnvironmentAnswerView,
   agentVariablesRefusedWords,
+  MANAGER_VARIABLES_WORDS,
 } from "@repo/features/agent-environment-view";
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -20,18 +21,13 @@ import {
 import { rejectedWith } from "../settings/instant-writes.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 
-const MANAGER_VARIABLES_WORDS: VariablesWords = {
+const SECTION_WORDS: VariablesWords = {
   saved: "Saved. The Manager picks it up from its next message.",
-  secretDetail: "Its value is hidden once it's saved. The Manager still gets it.",
+  secretDetail: MANAGER_VARIABLES_WORDS.SECRET_DETAIL,
   configDetail: "Its value stays visible to this Manager's members.",
   sealBody:
     "Its value will be hidden from this Manager's members, for good. The Manager still gets it.",
 };
-
-const REFUSED_WORDS = {
-  SAVE: "The variables weren't saved.",
-  DELETE: "The variable wasn't deleted.",
-} as const;
 
 function agentEnvironmentQuery(agentId: string) {
   return queryOptions({
@@ -80,10 +76,10 @@ function useManagerVariables(agentId: string): VariablesSource {
         ? undefined
         : { error: unread, retry: () => void refetch() },
     manages: true,
-    words: MANAGER_VARIABLES_WORDS,
+    words: SECTION_WORDS,
     save: (request, landed) =>
-      written(saveVariables({ agentId, ...request }), REFUSED_WORDS.SAVE, landed),
-    remove: (name) => written(deleteVariable({ agentId, name }), REFUSED_WORDS.DELETE),
+      written(saveVariables({ agentId, ...request }), MANAGER_VARIABLES_WORDS.UNSAVED, landed),
+    remove: (name) => written(deleteVariable({ agentId, name }), MANAGER_VARIABLES_WORDS.UNDELETED),
   };
 }
 

@@ -1,5 +1,6 @@
 import { teammateStarter } from "@repo/features/agent-starter";
 import { AGENT_BOUNDS, type ListedAgent } from "@repo/features/agent-wire";
+import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
@@ -126,6 +127,8 @@ const REPOSITORIES_ROUTE = "/manager-settings/repositories";
 const FACE_ROUTE = "/manager-settings/face";
 
 const MEMBERS_ROUTE = "/manager-settings/members";
+
+const ENVIRONMENT_ROUTE = "/manager-settings/environment";
 
 const REPOSITORIES_ROW_ID = "manager-repositories";
 
@@ -721,6 +724,13 @@ export function ManagerSettingsScreen() {
                     goes={PUSH_ROW_GOES.PAGE}
                     onPress={() =>
                       router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
+                    }
+                  />
+                  <PushRow
+                    label={CLOUD_ENVIRONMENT_HEAD.PAGE}
+                    goes={PUSH_ROW_GOES.PAGE}
+                    onPress={() =>
+                      router.push({ pathname: ENVIRONMENT_ROUTE, params: { agent: agentId } })
                     }
                   />
                 </ListSection>
