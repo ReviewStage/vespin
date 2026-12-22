@@ -1043,18 +1043,28 @@ it.effect("picks alone under an answered ask are removed only as this window rea
   }),
 );
 
-it.effect("a send clears the draft another device saved with its clock ahead", () =>
-  Effect.gen(function* () {
-    serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
-    const harness = cloudSyncHarness(DEAN, THREAD_PLACE);
-    const ahead = Date.now() + 10_000;
-    const row = pickedOnPhone("No special handling", ahead);
-    harness.deliver([row]);
+it.effect(
+  "a send clears the draft another device saved with its clock ahead, and the next draft is stamped after it",
+  () =>
+    Effect.gen(function* () {
+      serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+      const harness = cloudSyncHarness(DEAN, THREAD_PLACE);
+      const ahead = Date.now() + 10_000;
+      const row = pickedOnPhone("No special handling", ahead);
+      harness.deliver([row]);
 
-    act(() => {
-      expect(sentDraft(THREAD_PLACE)?.updatedAt).toBeGreaterThan(ahead);
-    });
-    harness.deliver([{ ...row }]);
-    expect(harness.draft().text).toBe("");
-  }),
+      let sentAt = 0;
+      act(() => {
+        sentAt = sentDraft(THREAD_PLACE)?.updatedAt ?? 0;
+      });
+      expect(sentAt).toBeGreaterThan(ahead);
+      harness.deliver([{ ...row }]);
+      expect(harness.draft().text).toBe("");
+
+      harness.update((was) => ({ ...was, text: "One more thing" }));
+      leaveWindow();
+      yield* Effect.promise(settle);
+      expect(harness.puts.map(({ text }) => text)).toEqual(["One more thing"]);
+      expect(harness.puts[0]?.updatedAt).toBeGreaterThan(sentAt);
+    }),
 );

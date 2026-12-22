@@ -531,7 +531,9 @@ function stampNow(): number {
 }
 
 function stampAfter(kept: KeptDraft | undefined): number {
-  return Math.max(stampNow(), (kept?.updatedAt ?? 0) + 1);
+  lastStamp = Math.max(stampNow(), (kept?.updatedAt ?? 0) + 1);
+
+  return lastStamp;
 }
 
 function cloudPlaceOf(place: DraftPlace): ComposerDraftPlace | undefined {
