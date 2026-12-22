@@ -9,7 +9,6 @@ import { COMMAND_KEY, type CommandKey } from "@repo/settings/shortcuts";
 import { stopImpersonating } from "../auth-client";
 import { browserLinkPlatform } from "../link-platform";
 import { openBrowserLiveOverWebSocket } from "./web-browser-live";
-import { markTabSharing } from "./web-notices";
 
 const ignore = (): void => undefined;
 
@@ -166,7 +165,6 @@ export function webPlatform(
     applySessionReplay: lazySessionReplay(),
     openBrowserLive: openBrowserLiveOverWebSocket,
     stopImpersonating,
-    markSharing: markTabSharing,
     ...(linkPlatform === LINK_PLATFORM.MAC ? { macAppLink } : undefined),
     ...(linkPlatform === LINK_PLATFORM.IOS ? { iosAppLink } : undefined),
   };

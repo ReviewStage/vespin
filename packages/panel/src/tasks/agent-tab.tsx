@@ -253,7 +253,6 @@ import { Plan, PlanContent, PlanHeader, PlanIcon, PlanTitle } from "../ai-elemen
 import { viaMarkOf } from "../app-marks.js";
 import { appPlatform } from "../app-platform.js";
 import { AutomationsWanted, useAutomation } from "../automation-directory.js";
-import { placeShareMarks } from "../call/share-marks.js";
 import { useConnected } from "../connection.js";
 import { copyThroughShell, useCopyToast } from "../copy-feedback.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -425,7 +424,7 @@ import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-tra
 import type { AgentsControl } from "./use-agents.js";
 import { useKnownNames, useTaskStatus } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
-import { CallEnds, CallShareMarks, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
+import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { PersistentLine, WorkedFor, WorkingLine } from "./working-time.js";
 
@@ -2488,8 +2487,7 @@ function AgentTranscriptView({
   signIn?: GitHubSignInDoors | undefined;
 }): React.JSX.Element | null {
   const connected = useConnected();
-  const voiceCall = useVoiceCall();
-  const ownCall = voiceCall.call;
+  const ownCall = useVoiceCall().call;
   const { members, former } = useMemberDirectory();
   const undelivered = useUndeliveredLines();
   const unsent = useUnsentLines();
@@ -2530,15 +2528,6 @@ function AgentTranscriptView({
     () =>
       transcriptPlacing(messages, working, undelivered, unsent, replayed, standingCalls, fromStart),
     [messages, working, undelivered, unsent, replayed, standingCalls, fromStart],
-  );
-
-  const shareMarks = useMemo(
-    () =>
-      placeShareMarks(
-        placing.placed.map(({ message }) => ({ id: message.id, sentAt: message.sentAt })),
-        voiceCall.shareMarks.filter((mark) => mark.agentId === agentId),
-      ),
-    [placing.placed, voiceCall.shareMarks, agentId],
   );
 
   const arrivals = useArrivals(placing.placed, readerId, members, former);
@@ -2784,9 +2773,6 @@ function AgentTranscriptView({
                         {heads ? (
                           <CallStarts spans={calls.opens.get(message.id)} callerOf={callerOf} />
                         ) : null}
-                        {heads ? (
-                          <CallShareMarks marks={shareMarks.before.get(message.id)} />
-                        ) : null}
                         {folded ? null : (
                           <SteadyAgentMessage
                             message={opened === undefined ? message : opened.brief}
@@ -2841,7 +2827,6 @@ function AgentTranscriptView({
                         {at === entries.length - 1 ? (
                           <>
                             <CallStarts spans={calls.opening} callerOf={callerOf} />
-                            <CallShareMarks marks={shareMarks.after} />
                             {trailing}
                           </>
                         ) : null}

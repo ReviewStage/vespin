@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { RunProfile } from "../../packages/host/src/app-state.ts";
-import { FIXTURE_STAGE, type FixtureStage } from "../../packages/host/src/fixture-stage.ts";
+import type { FixtureStage } from "../../packages/host/src/fixture-stage.ts";
 import type { LivedInScenarioName } from "../../packages/panel/src/tasks/lived-in-variant.ts";
 import {
   FIRST_LOAD_TIMEOUT_MS,
@@ -30,12 +30,6 @@ import {
 } from "./see-fixture.ts";
 import { formatFeatureMap } from "./see-map.ts";
 import { parseStep } from "./see-steps.ts";
-import {
-  assertDisplayForSharing,
-  mediaArgs,
-  showSharedWindow,
-  waitForSharedFrames,
-} from "./shared-screen.ts";
 import { type Frame, PHONE_FRAME, WIDE_FRAME } from "./viewport.ts";
 
 const DEFAULT_OUT_ROOT = path.join(REPOSITORY_ROOT, "artifacts", "see");
@@ -116,10 +110,6 @@ function wantedValues<Value extends string>(
   return allowed.filter((value) => named.includes(value));
 }
 
-function sharesScreenIn(plan: CapturePlan): boolean {
-  return plan.stage === FIXTURE_STAGE.SCREEN_SHARE;
-}
-
 async function captureShot(
   browser: PlaywrightBrowser,
   base: string,
@@ -134,18 +124,15 @@ async function captureShot(
   const shotName = `shot-${viewport}-${theme}.png`;
   const shotPath = path.join(plan.outDir, shotName);
   const recorded = primary && plan.video;
-  const sharesScreen = sharesScreenIn(plan);
 
   const context = await browser.newContext({
     viewport: { width: frame.width, height: frame.height },
     ...(frame.phone && { hasTouch: true, isMobile: true }),
-    ...(sharesScreen && { permissions: ["microphone"] }),
     colorScheme: theme,
     reducedMotion: "reduce",
   });
 
   try {
-    if (sharesScreen) await showSharedWindow(await context.newPage(), theme);
     await context.addInitScript(stillPageScript(theme));
     const page = await context.newPage();
 
@@ -192,12 +179,6 @@ async function captureShot(
       await act();
     }
 
-    if (sharesScreen) {
-      const problem = await waitForSharedFrames(page);
-
-      if (problem !== undefined) problems.push(`${shotName}: ${problem}`);
-    }
-
     await page.screenshot({ path: shotPath, animations: "disabled", caret: "hide" });
 
     if (primary) {
@@ -219,15 +200,9 @@ async function runCapture(plan: CapturePlan): Promise<void> {
   let outDirReady = false;
 
   try {
-    const sharesScreen = sharesScreenIn(plan);
-
-    if (sharesScreen) assertDisplayForSharing();
     const web = await serveWeb(WEB_ROOT);
     stopWeb = web.stop;
-    browser = await playwright.chromium.launch({
-      args: mediaArgs(sharesScreen),
-      headless: !sharesScreen,
-    });
+    browser = await playwright.chromium.launch();
     rmSync(plan.outDir, { recursive: true, force: true });
     mkdirSync(plan.outDir, { recursive: true });
     outDirReady = true;

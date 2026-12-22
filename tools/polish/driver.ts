@@ -112,7 +112,6 @@ interface ContextOptions extends Partial<MediaOptions> {
   readonly viewport: { readonly width: number; readonly height: number };
   readonly hasTouch?: boolean;
   readonly isMobile?: boolean;
-  readonly permissions?: readonly string[];
 }
 
 interface ElectronLaunchOptions extends TimeoutOptions {
@@ -149,7 +148,6 @@ interface PlaywrightLocator {
 export interface PlaywrightPage {
   url(): string;
   goto(url: string, options?: TimeoutOptions): Promise<void>;
-  setContent(html: string): Promise<void>;
   waitForSelector(selector: string, options?: TimeoutOptions): Promise<void>;
   waitForTimeout(ms: number): Promise<void>;
   waitForFunction(script: string, arg: undefined, options?: { timeout: number }): Promise<void>;
@@ -198,13 +196,8 @@ export interface ElectronApplication {
   process(): ChildProcess;
 }
 
-interface BrowserLaunchOptions {
-  readonly args?: readonly string[];
-  readonly headless?: boolean;
-}
-
 export interface Playwright {
-  chromium: { launch(options?: BrowserLaunchOptions): Promise<PlaywrightBrowser> };
+  chromium: { launch(): Promise<PlaywrightBrowser> };
   _electron: { launch(options: ElectronLaunchOptions): Promise<ElectronApplication> };
 }
 
