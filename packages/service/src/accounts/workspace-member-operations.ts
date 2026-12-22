@@ -100,11 +100,7 @@ const leaverManagersClosed = Effect.fn("web/leaverManagersClosed")(function* (
         const manager = yield* hostedStoreOrUnavailable(readVisibleAgent(leaverId, managerId));
 
         if (Option.isSome(manager)) yield* emptiedManagerClosed(leaverId, manager.value);
-      }).pipe(
-        Effect.catch((refusal) =>
-          Effect.logWarning(`an emptied private Manager was not closed: ${refusal.error}`),
-        ),
-      ),
+      }),
     { discard: true },
   );
 });

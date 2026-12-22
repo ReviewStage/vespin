@@ -25,6 +25,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
+import { SqlClient } from "effect/sql";
 import { workspaceMemberRemove } from "../accounts/workspace-member-operations.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
@@ -193,6 +194,29 @@ it.layer(services)("a private Manager's members", (it) => {
           archived: true,
           enabled: false,
         });
+      }),
+  );
+
+  it.effect(
+    "a last member whose Manager cannot be archived stays in the workspace, and a retry removes them",
+    () =>
+      Effect.gen(function* () {
+        const { owner, starter, workspace } = yield* openTeam;
+        const manager = yield* openPrivateManager(starter, workspace);
+        const kept = yield* automatedOn(starter, workspace, manager.id);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`create function refuse_archive() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`;
+        yield* sql`create trigger refuse_archive before update of archived_at on agent for each row execute function refuse_archive()`;
+
+        yield* Effect.flip(workspaceMemberRemove(owner, workspace, starter));
+        yield* sql`drop function refuse_archive cascade`;
+
+        expect((yield* listManagerMembersAsked(starter, manager.id)).members).toEqual([
+          { userId: starter, owner: true },
+        ]);
+
+        yield* workspaceMemberRemove(owner, workspace, starter);
+        expect(yield* closed(manager.id, kept.id)).toEqual({ archived: true, enabled: false });
       }),
   );
 });
