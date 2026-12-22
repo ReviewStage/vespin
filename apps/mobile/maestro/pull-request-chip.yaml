@@ -204,6 +204,10 @@ env:
     visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://inbox"
+- runFlow:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: ".*#126, merged landed and .*#128, open is ready.*"
