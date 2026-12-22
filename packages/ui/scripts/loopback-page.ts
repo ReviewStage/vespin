@@ -52,6 +52,7 @@ const BADGE_TONE_OF = {
 
 const ENTRY_CSS = `
 @import "tailwindcss";
+@import "./tokens/geist-scale.css";
 @import "./tokens/scale.css";
 @import "./tokens/profiles.css";
 @import "./tokens/geist.css";
