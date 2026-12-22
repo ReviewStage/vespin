@@ -38,6 +38,9 @@ describe("workingLineWords", () => {
   it("names the offline Mac a queued turn waits for, until it is handed over or stopped", () => {
     expect(wordsOf({ waitsOnDevice: true }, "Studio")).toBe("Waiting for Studio to come online");
     expect(wordsOf({ waitsOnDevice: true })).toBe("Waiting for Mac to come online");
+    expect(wordsOf({ waitsOnDevice: true, waitsUntil: 60_000 }, "Studio")).toBe(
+      "Waiting for Studio to come online",
+    );
     expect(wordsOf({}, "Studio")).toBe("Starting…");
     expect(wordsOf({ waitsOnDevice: true, stopAsked: true }, "Studio")).toBe("Stopping…");
   });

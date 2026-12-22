@@ -640,9 +640,9 @@ function workingPhaseOf(
 
   if (turn.stopAsked === true) return WORKING_PHASE.STOPPING;
 
-  if (turn.waitsUntil !== undefined) return WORKING_PHASE.WAITING;
-
   if (turn.waitsOnDevice === true) return WORKING_PHASE.WAITING_ON_DEVICE;
+
+  if (turn.waitsUntil !== undefined) return WORKING_PHASE.WAITING;
 
   return turn.status === TURN_STATUS.QUEUED ? WORKING_PHASE.STARTING : WORKING_PHASE.WORKING;
 }
