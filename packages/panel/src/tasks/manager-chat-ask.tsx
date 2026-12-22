@@ -558,7 +558,6 @@ function AskBox({
 
   return (
     <InboxPictures itemId={item.id} control={inbox.images}>
-      <HeldReplies inbox={inbox} item={item} readerId={readerId} />
       <ItemReplyBox
         inbox={inbox}
         agents={agents}
@@ -573,6 +572,20 @@ function AskBox({
       />
     </InboxPictures>
   );
+}
+
+export function ThreadHeldReplies({ messages }: { messages: readonly string[] }): ReactNode {
+  const asks = useContext(ManagerAsksContext);
+
+  return messages.map((id) => {
+    const item = asks?.byMessage.get(id);
+
+    return asks === undefined || item === undefined ? null : (
+      <InboxPictures key={id} itemId={item.id} control={asks.inbox.images}>
+        <HeldReplies inbox={asks.inbox} item={item} readerId={asks.readerId} />
+      </InboxPictures>
+    );
+  });
 }
 
 export function ChatThreadBox({

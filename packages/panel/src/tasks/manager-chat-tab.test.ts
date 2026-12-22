@@ -26,6 +26,7 @@ import {
   INBOX_WIRE_VERSION,
   type InboxAskStatus,
   type InboxItem,
+  SETUP_CARD,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -33,6 +34,7 @@ import { CHAT_EDIT_WORDS, CHAT_RUN_ALONE } from "@repo/features/manager-chat-vie
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
+import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
 import { ThreadReplies } from "@repo/ui";
@@ -607,6 +609,47 @@ test("a reply in words to an ask only the device's rows hold settles the ask at 
   expect(answered).toContain("1 option, none picked");
   expect(answered).not.toContain("Cut it");
   expect(answered).not.toContain("Sending");
+});
+
+test("a setup card's answer still sending draws no reply of its own in the thread, since its card says it is sending", async () => {
+  const askId = "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+  const asking: Message = {
+    ...askedRow(askId, 3, "Remove Grace?", "Remove", {
+      id: ASKED_ITEM_ID,
+      key: "a1b2c3d4",
+      title: "Remove Grace?",
+      revision: 2,
+      status: INBOX_STATUS.OPEN,
+      waitsOn: { userId: "user-dana", name: "Dana" },
+      closedReason: null,
+      closedBy: null,
+      settledAt: null,
+      updatedAt: 1_800_000_000_003,
+    }),
+    ask: {
+      type: INBOX_ASK.SETUP,
+      card: SETUP_CARD.CONFIRM,
+      key: WORKSPACE_SETUP_KEY.MEMBER_REMOVE,
+      title: "Grace Hopper",
+      change: { from: "member", to: "removed" },
+      subject: "user-grace",
+      status: INBOX_ASK_STATUS.OPEN,
+    },
+  };
+
+  const reply = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "", UNSEQUENCED, {
+    itemId: ASKED_ITEM_ID,
+    agentId: null,
+    chatId: null,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+    createdAt: 1_800_000_000_010,
+  });
+
+  expect(await threadWithAsks([asking], [reply])).not.toContain("Sending");
 });
 
 test("a thread whose device read failed says so with a retry that asks the device to read it again", async () => {

@@ -185,6 +185,8 @@ import {
   PooledAskResolved,
 } from "./feed-message.js";
 import { filesByName, markedPictureFiles } from "./file-chips.js";
+import { type HeldReply, HeldReplyMessage, heldRepliesOn, useReaderAuthor } from "./held-reply.js";
+import { InboxPictures } from "./inbox-pictures.js";
 import { sameFields, useKept } from "./kept-draws.js";
 import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { LogGap } from "./log-gap.js";
@@ -194,6 +196,7 @@ import {
   ChatThreadBox,
   type ManagerAsks,
   ManagerAsksProvider,
+  ThreadHeldReplies,
   useChatAsks,
   useMessageResolve,
   useRevealedAskRead,
@@ -710,6 +713,7 @@ const CHAT_ROW = {
   QUIET: "quiet",
   RULE: "rule",
   SENDING: "sending",
+  HELD: "held",
   GAP: "gap",
 } as const;
 
@@ -742,7 +746,21 @@ type ChatRow =
       readonly key: string;
       readonly line: SentLine;
       readonly place: ChatRunPlace;
+    }
+  | {
+      readonly kind: typeof CHAT_ROW.HELD;
+      readonly key: string;
+      readonly item: InboxItem;
+      readonly held: HeldReply;
     };
+
+const RUN_BREAKING: ReadonlySet<ChatRow["kind"]> = new Set([
+  CHAT_ROW.ANSWER,
+  CHAT_ROW.RESOLVED,
+  CHAT_ROW.HELD,
+]);
+
+const NO_ROWS: readonly ChatRow[] = [];
 
 const SETUP_KEY = "setup";
 
@@ -800,6 +818,8 @@ function gapRowOf(gap: ManagerChatGap): ChatRow {
 
 function rowAt(row: ChatRow): number | undefined {
   if (row.kind === CHAT_ROW.MESSAGE) return row.line.message.createdAt;
+
+  if (row.kind === CHAT_ROW.HELD) return row.held.reply.at;
 
   return row.kind === CHAT_ROW.SENDING ? row.line.sentAt : undefined;
 }
@@ -925,6 +945,22 @@ function threadAsksOf(
   });
 }
 
+function heldRowsOf(
+  threadAsks: readonly ChatThreadAsk<InboxItem>[],
+  asks: ManagerAsks | undefined,
+): readonly ChatRow[] {
+  if (asks === undefined) return NO_ROWS;
+
+  return threadAsks.flatMap(({ item }) =>
+    heldRepliesOn(asks.inbox, item).map((held) => ({
+      kind: CHAT_ROW.HELD,
+      key: held.reply.key,
+      item,
+      held,
+    })),
+  );
+}
+
 function threadRowsOf(
   root: ManagerChatLine,
   replies: readonly ManagerChatLine[],
@@ -935,9 +971,11 @@ function threadRowsOf(
   const lines = [root, ...replies];
   const byId = new Map(lines.map((line) => [line.message.id, line] as const));
 
+  const threadAsks = threadAsksOf(lines, asks);
+
   const threadLines = chatThreadLinesWithQuiet(
     lines.map((line) => line.message),
-    threadAsksOf(lines, asks),
+    threadAsks,
   ).filter((line) => line.kind !== CHAT_THREAD_LINE.INBOX || line.message.answers !== undefined);
 
   const laid = threadLines.flatMap((line, at): ChatRow[] => {
@@ -969,14 +1007,15 @@ function threadRowsOf(
     ];
   });
 
-  const last = laid.at(-1)?.kind;
-  const opensAfterAnswer = last === CHAT_ROW.ANSWER || last === CHAT_ROW.RESOLVED;
-  const [first, ...rest] = sent;
+  const unlanded = [...sent, ...heldRowsOf(threadAsks, asks)].toSorted(
+    (one, other) => (rowAt(one) ?? 0) - (rowAt(other) ?? 0),
+  );
 
-  const going =
-    opensAfterAnswer && first?.kind === CHAT_ROW.SENDING
-      ? [{ ...first, place: { ...first.place, opens: true } }, ...rest]
-      : sent;
+  const going = unlanded.map((row, at) => {
+    const before = at === 0 ? laid.at(-1) : unlanded[at - 1];
+
+    return before !== undefined && RUN_BREAKING.has(before.kind) ? opened(row) : row;
+  });
 
   const confirmedKeys = new Set(
     laid.flatMap((row) =>
@@ -991,9 +1030,10 @@ function threadRowsOf(
 
   const pendingCount = going.filter(
     (row) =>
-      row.kind === CHAT_ROW.SENDING &&
-      row.line.state === SENT_LINE_STATE.PENDING &&
-      !confirmedKeys.has(row.line.clientKey),
+      (row.kind === CHAT_ROW.HELD && row.held.sending) ||
+      (row.kind === CHAT_ROW.SENDING &&
+        row.line.state === SENT_LINE_STATE.PENDING &&
+        !confirmedKeys.has(row.line.clientKey)),
   ).length;
 
   return [
@@ -1067,6 +1107,8 @@ function findRowOf(row: ChatRow): FindRow {
     return { key: row.key, words };
   }
 
+  if (row.kind === CHAT_ROW.HELD) return { key: row.key, words: row.held.reply.text };
+
   if (row.kind === CHAT_ROW.RESOLVED) {
     return { key: row.key, words: row.resolve.note?.text ?? INBOX_EVENT_WORDS.RESOLVED };
   }
@@ -1081,6 +1123,7 @@ function ownLastOf(rows: readonly ChatRow[], readerId: string | undefined): stri
   return rows.findLast(
     (row) =>
       row.kind === CHAT_ROW.SENDING ||
+      row.kind === CHAT_ROW.HELD ||
       (row.kind === CHAT_ROW.MESSAGE &&
         readerId !== undefined &&
         row.line.message.authorUserId === readerId) ||
@@ -1111,8 +1154,6 @@ function newKeyOf(
 const NO_FIND_ROWS: readonly FindRow[] = [];
 
 const NONE_SENDING: readonly ManagerChatSending[] = [];
-
-const NO_ROWS: readonly ChatRow[] = [];
 
 const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
 
@@ -1913,7 +1954,8 @@ function ManagerChatTabBody({
     if (
       row.kind === CHAT_ROW.ANSWER ||
       row.kind === CHAT_ROW.RESOLVED ||
-      row.kind === CHAT_ROW.QUIET
+      row.kind === CHAT_ROW.QUIET ||
+      row.kind === CHAT_ROW.HELD
     )
       return null;
 
@@ -2293,9 +2335,19 @@ function ManagerThreadTabBody({
     gone: NOTHING,
   });
 
+  const reader = useReaderAuthor(control.me);
+
   const drawRow = (row: ChatRow): ReactNode => {
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
+    }
+
+    if (row.kind === CHAT_ROW.HELD) {
+      return asks === undefined ? null : (
+        <InboxPictures itemId={row.item.id} control={asks.inbox.images}>
+          <HeldReplyMessage held={row.held} item={row.item} inbox={asks.inbox} author={reader} />
+        </InboxPictures>
+      );
     }
 
     if (row.kind === CHAT_ROW.RULE)
@@ -2480,6 +2532,7 @@ export function ManagerThreadBox({
             readerId={control.me}
           />
         ))}
+        <ThreadHeldReplies messages={messages} />
         <div data-place-part="box">
           <ChatThreadBox
             messages={messages}
