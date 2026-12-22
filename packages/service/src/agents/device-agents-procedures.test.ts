@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent, latestTurnsOf } from "@repo/database/models/agent-store";
@@ -10,11 +10,12 @@ import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { HOST_SANDBOX_KIND, HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
+import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_ARCH,
+  DEVICE_CAPABILITY,
   DEVICE_LAUNCH_STEP,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
@@ -36,9 +37,11 @@ import {
 } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { connectWorkspaceGitHub, githubReaching } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deviceAgentsProcedures } from "./device-agents-procedures.js";
+import { HostSeedBuilds } from "./host-workspace-seed.js";
 import { hostsProcedures } from "./hosts-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -111,7 +114,7 @@ function request(
   });
 }
 
-const answerOf = (incoming: Request) =>
+const answerOf = (incoming: Request, extra: Layer.Layer<never> = Layer.empty) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -119,6 +122,7 @@ const answerOf = (incoming: Request) =>
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, yield* HostedEnvironment),
       ANALYTICS.layer,
+      extra,
     );
 
     const context = yield* Effect.context<SqlClient.SqlClient>().pipe(Effect.provide(services));
@@ -378,6 +382,62 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         expect(yield* hostSandboxNamed(deleted.name)).toEqual(Option.some(deleted));
         expect(yield* hostSandboxNamed(theirVm.name)).toEqual(Option.some(theirVm));
       }),
+  );
+
+  it.effect("a Mac's workspace seed is warmed when its host starts and when it wakes", () =>
+    Effect.gen(function* () {
+      const owner = yield* account();
+      const organizationId = yield* openWorkspace(owner);
+      const deviceId = randomUUID();
+      const installation = { id: randomInt(100_000, 1_000_000_000), login: "Acme" };
+      yield* connectWorkspaceGitHub(organizationId, {
+        ...installation,
+        repositories: [{ owner: "Acme", name: "Relay" }],
+      });
+      const secret: string = (yield* answerOf(enrollOwn(owner, deviceId))).body.deviceSecret;
+      const asked: unknown[] = [];
+
+      const services = Layer.merge(
+        githubReaching([{ ...installation, repositories: [{ owner: "Acme", name: "Relay" }] }])
+          .layer,
+        Layer.succeed(HostSeedBuilds, {
+          started: (key) => Effect.sync(() => void asked.push(key)),
+        }),
+      );
+
+      const start = (setup?: DeviceSetup) =>
+        answerOf(
+          request(secret, PATH.DEVICES, {
+            version: HOST_VERSION.FLOOR,
+            body: {
+              ...registered(deviceId),
+              capabilities: [DEVICE_CAPABILITY.VM_SEEDS],
+              ...(setup === undefined ? undefined : { setup }),
+            },
+          }),
+          services,
+        );
+
+      const key = { userId: owner, deviceId, organizationId };
+
+      yield* start(DEVICE_SETUP.PREPARING);
+      expect(asked).toEqual([]);
+      yield* start();
+      expect(asked).toEqual([key]);
+      yield* answerOf(hostBeat(secret, deviceId), services);
+      expect(asked).toEqual([key]);
+      yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+      yield* answerOf(hostBeat(secret, deviceId), services);
+      expect(asked).toEqual([key, key]);
+      yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+      yield* start();
+      expect(asked).toEqual([key, key, key]);
+      yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+      yield* start(DEVICE_SETUP.PREPARING);
+      yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+      yield* answerOf(hostBeat(secret, deviceId), services);
+      expect(asked).toEqual([key, key, key]);
+    }),
   );
 
   it.effect(

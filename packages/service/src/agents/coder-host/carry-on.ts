@@ -480,13 +480,14 @@ const deviceAway = (userId: string, deviceId: string) =>
     return device.lastSeenAt.getTime() < now - DEVICE_LEASE.MS;
   });
 
-export function hostWriteCarriedOn<A, E, R>(
+export function hostWriteCarriedOn<A, E, R, S = never>(
   sessionsFor: QueueSessions,
   userId: string,
   deviceId: string,
   handOn: QueueHandOn,
   write: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | StoreFailure, R | CarryOnServices> {
+  returned: Effect.Effect<void, never, S> = Effect.void,
+): Effect.Effect<A, E | StoreFailure, R | S | CarryOnServices> {
   return Effect.gen(function* () {
     const away = yield* deviceAway(userId, deviceId);
     const answer = yield* write;
@@ -504,6 +505,7 @@ export function hostWriteCarriedOn<A, E, R>(
         "a returned Mac's carry-ons",
         Effect.asVoid(carryOnHostReturned(sessionsFor, userId, deviceId, handOn)),
       );
+      yield* returned;
     }
 
     return answer;

@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { registerDevice } from "@repo/database/models/device-store";
+import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { account, invitation, member, organization, user } from "@repo/database/schemas/auth";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
+import { DEVICE_LAYOUT, openAgentOnOwnTask } from "@repo/database/testing";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
+import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
   invitationOfferAnswerSchema,
@@ -49,6 +53,7 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { NativeAgentSessions, type NativeSessions } from "../agents/coder-host/runtime-sessions.js";
+import { HostSeedBuilds } from "../agents/host-workspace-seed.js";
 import { SESSION_RESET_OUTCOME, type SessionTurn } from "../agents/sessions/agent-sessions.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { GitHubApp } from "../github/github-app.js";
@@ -91,6 +96,12 @@ const countedProperties = (userId: string, name: string) =>
   ANALYTICS.recorded
     .filter((event) => event.userId === userId && event.name === name)
     .map((event) => event.properties);
+
+const SEEDS_ASKED: HostWorkspaceSeedKey[] = [];
+
+const RECORDED_SEED_BUILDS = Layer.succeed(HostSeedBuilds, {
+  started: (key) => Effect.sync(() => void SEEDS_ASKED.push(key)),
+});
 
 const RESETS: { readonly account: string; readonly sessionId: string }[] = [];
 
@@ -220,6 +231,7 @@ const answered = <A>(
       ANALYTICS.layer,
       INVITATION_MAIL,
       RECORDED_RESETS,
+      RECORDED_SEED_BUILDS,
       LOG_RECORDER,
     );
 
@@ -658,7 +670,7 @@ it.effect("an installation connected to one workspace is refused for a second", 
 );
 
 it.effect(
-  "a workspace's first installation keeps only its most recently pushed repository checked",
+  "a workspace's first installation keeps only its most recently pushed repository checked, and builds its Mac's seed",
   () =>
     Effect.gen(function* () {
       const { seams, database } = yield* openWorkspacePlugin;
@@ -677,6 +689,14 @@ it.effect(
         ]);
 
         const workspace = yield* createAs(seams, github, ada, "Acme");
+        const deviceId = randomUUID();
+        yield* registerDevice(ada, {
+          id: deviceId,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.VM_SEEDS],
+        });
+        yield* openAgentOnOwnTask(ada, workspace.id);
         const state = yield* connectState(seams, github, ada, workspace.id);
 
         const linked = yield* landedAt(seams, github, {
@@ -688,6 +708,7 @@ it.effect(
         assert.equal(linked, GITHUB_INSTALL_STATUS.CONNECTED);
         const unchecked = yield* uncheckedAppRepositoryNames(workspace.id);
         assert.deepEqual([...unchecked].sort(), ["acme/atlas", "acme/ledger"]);
+        expect(SEEDS_ASKED).toEqual([{ userId: ada, deviceId, organizationId: workspace.id }]);
       }).pipe(Effect.provide(database));
     }),
 );
