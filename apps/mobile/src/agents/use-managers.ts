@@ -379,11 +379,21 @@ export interface ManagerAsk {
   readonly face?: ManagerFace | undefined;
   readonly instructions?: string | undefined;
   readonly proposal?: string | undefined;
+  readonly privateTo?: readonly string[] | undefined;
 }
 
 export type ManagerMade = { readonly refused: string } | { readonly pending: true };
 
 const MANAGER_PENDING = { pending: true } as const;
+
+function sameMembers(
+  one: readonly string[] | undefined,
+  other: readonly string[] | undefined,
+): boolean {
+  if (one === undefined || other === undefined) return one === other;
+
+  return one.length === other.length && one.every((userId, at) => userId === other[at]);
+}
 
 function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
   return (
@@ -394,6 +404,7 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
     sameManagerFace(one.face, other.face) &&
     one.instructions === other.instructions &&
     one.proposal === other.proposal &&
+    sameMembers(one.privateTo, other.privateTo) &&
     one.repositories.length === other.repositories.length &&
     one.repositories.every((repository, at) => repository === other.repositories[at])
   );
@@ -431,6 +442,7 @@ export function useCreateManager(
       ...(ask.face === undefined ? undefined : { face: ask.face }),
       ...(ask.instructions === undefined ? undefined : { instructions: ask.instructions }),
       ...(ask.proposal === undefined ? undefined : { proposal: ask.proposal }),
+      ...(ask.privateTo === undefined ? undefined : { privateTo: ask.privateTo }),
     };
 
     const create = () =>
