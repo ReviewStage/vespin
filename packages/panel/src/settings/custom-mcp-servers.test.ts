@@ -89,7 +89,7 @@ test("refreshes a custom MCP server from Sign in to connected when the window re
   expect(container.textContent).toContain("8 tools");
 });
 
-test("an edit left blank asks to keep the saved header value rather than sending an empty one", () => {
+test("an edit sends a rename alone, and keeps a saved header value left blank", () => {
   const server = {
     name: "docs",
     url: "https://mcp.example.com",
@@ -100,22 +100,29 @@ test("an edit left blank asks to keep the saved header value rather than sending
     headerName: "x-api-key",
   };
 
-  const { headerName: _header, ...unkeyed } = server;
-  const signedIn = { ...unkeyed, auth: CUSTOM_MCP_AUTH.OAUTH };
   const form = editedForm(server);
+  const moved = { ...form, url: "https://mcp.example.com/v2" };
 
   const kept = {
     server: "docs",
     name: "docs",
-    url: "https://mcp.example.com",
+    url: moved.url,
     auth: CUSTOM_MCP_AUTH.HEADER,
     headerName: "x-api-key",
   };
 
-  expect(customMcpUpdateRequest(form, server)).toEqual(kept);
-  expect(customMcpUpdateRequest({ ...form, headerValue: "new-key" }, server)).toEqual({
+  expect(customMcpUpdateRequest({ ...form, name: "wiki" }, server)).toEqual({
+    server: "docs",
+    name: "wiki",
+  });
+  expect(customMcpUpdateRequest(moved, server)).toEqual(kept);
+  expect(customMcpUpdateRequest({ ...moved, headerValue: "new-key" }, server)).toEqual({
     ...kept,
     headerValue: "new-key",
   });
-  expect(customMcpUpdateRequest(form, signedIn)).toBeUndefined();
+  expect(customMcpUpdateRequest({ ...form, url: "http://plain" }, server)).toBeUndefined();
+
+  const { headerName: _header, ...unkeyed } = server;
+
+  expect(customMcpUpdateRequest(form, { ...unkeyed, auth: CUSTOM_MCP_AUTH.OAUTH })).toBeUndefined();
 });

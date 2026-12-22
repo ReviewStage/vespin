@@ -118,7 +118,7 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
       [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: (
         ...args: Parameters<typeof customMcpUpdate>
       ) =>
-        args[0].auth === CUSTOM_MCP_AUTH.OAUTH
+        "auth" in args[0] && args[0].auth === CUSTOM_MCP_AUTH.OAUTH
           ? press(() => customMcpUpdate(...args))
           : customMcpUpdate(...args),
       [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: (

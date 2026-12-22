@@ -166,7 +166,7 @@ function useSave(form: CustomMcpForm, edited: CustomMcpServer | undefined): Savi
 
   return {
     busy,
-    save: request && { auth: request.auth, send: () => updating.mutateAsync(request) },
+    save: request && { auth: form.auth, send: () => updating.mutateAsync(request) },
   };
 }
 

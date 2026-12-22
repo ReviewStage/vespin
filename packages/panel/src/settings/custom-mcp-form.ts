@@ -5,13 +5,14 @@ import {
   type CustomMcpAddFailure,
   type CustomMcpAddRequest,
   type CustomMcpAuth,
+  type CustomMcpReconnectRequest,
   type CustomMcpServersAnswer,
   type CustomMcpUpdateRequest,
   customMcpAddRequestSchema,
   customMcpHeaderNameSchema,
   customMcpNameReserved,
   customMcpNameSchema,
-  customMcpUpdateRequestSchema,
+  customMcpReconnectRequestSchema,
   customMcpUrlSchema,
 } from "@repo/features/custom-mcp-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -110,7 +111,7 @@ const isHeaderName = Schema.is(customMcpHeaderNameSchema);
 
 const isAddRequest = Schema.is(customMcpAddRequestSchema);
 
-const isUpdateRequest = Schema.is(customMcpUpdateRequestSchema);
+const isReconnectRequest = Schema.is(customMcpReconnectRequestSchema);
 
 export type CustomMcpServer = CustomMcpServersAnswer["servers"][number];
 
@@ -146,6 +147,10 @@ export function customMcpUpdateRequest(
   form: CustomMcpForm,
   server: CustomMcpServer,
 ): CustomMcpUpdateRequest | undefined {
+  if (!formHeld({ ...form, name: server.name }, editedForm(server))) {
+    return isName(form.name) ? { server: server.name, name: form.name } : undefined;
+  }
+
   if (
     form.auth === CUSTOM_MCP_AUTH.HEADER &&
     form.headerValue === "" &&
@@ -154,15 +159,15 @@ export function customMcpUpdateRequest(
     return undefined;
   }
 
-  const request = updateOf(form, { server: server.name, name: form.name, url: form.url.trim() });
+  const request = reconnectOf(form, { server: server.name, name: form.name, url: form.url.trim() });
 
-  return isUpdateRequest(request) ? request : undefined;
+  return isReconnectRequest(request) ? request : undefined;
 }
 
-function updateOf(
+function reconnectOf(
   form: CustomMcpForm,
   base: { readonly server: string; readonly name: string; readonly url: string },
-): CustomMcpUpdateRequest {
+): CustomMcpReconnectRequest {
   const request = requestOf(form, base);
 
   if (request.auth !== CUSTOM_MCP_AUTH.HEADER || request.headerValue !== "") {

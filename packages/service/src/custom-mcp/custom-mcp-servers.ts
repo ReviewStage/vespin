@@ -25,6 +25,7 @@ import {
   type CustomMcpAddAnswer,
   type CustomMcpAddFailure,
   type CustomMcpAddRequest,
+  type CustomMcpReconnectRequest,
   type CustomMcpServersAnswer,
   type CustomMcpSignInAnswer,
   type CustomMcpUpdateAnswer,
@@ -67,11 +68,14 @@ type CustomMcpHeaderAdd = Extract<CustomMcpAddRequest, { auth: typeof CUSTOM_MCP
 type CustomMcpOAuthAdd = Extract<CustomMcpAddRequest, { auth: typeof CUSTOM_MCP_AUTH.OAUTH }>;
 
 type CustomMcpHeaderUpdate = Extract<
-  CustomMcpUpdateRequest,
+  CustomMcpReconnectRequest,
   { auth: typeof CUSTOM_MCP_AUTH.HEADER }
 >;
 
-type CustomMcpOAuthUpdate = Extract<CustomMcpUpdateRequest, { auth: typeof CUSTOM_MCP_AUTH.OAUTH }>;
+type CustomMcpOAuthUpdate = Extract<
+  CustomMcpReconnectRequest,
+  { auth: typeof CUSTOM_MCP_AUTH.OAUTH }
+>;
 
 const SIGN_IN_WINDOW = Duration.minutes(15);
 
@@ -350,31 +354,6 @@ function clientKept(
     : client;
 }
 
-function connectionStands(
-  row: HeldCustomMcpServer,
-  standing: CustomMcpCredential | undefined,
-  request: CustomMcpUpdateRequest,
-): boolean {
-  if (request.url !== row.url || request.auth !== row.auth) return false;
-
-  switch (request.auth) {
-    case CUSTOM_MCP_AUTH.NONE:
-      return true;
-    case CUSTOM_MCP_AUTH.HEADER:
-      return (
-        standing?.kind === CUSTOM_MCP_AUTH.HEADER &&
-        request.headerValue === undefined &&
-        request.headerName.toLowerCase() === standing.header
-      );
-    case CUSTOM_MCP_AUTH.OAUTH:
-      return (
-        standing?.kind === CUSTOM_MCP_AUTH.OAUTH &&
-        request.client?.secret === undefined &&
-        request.client?.id === pastedClientOf(standing)?.client_id
-      );
-  }
-}
-
 const replaceOAuthServer = Effect.fn("web/replaceOAuthCustomMcpServer")(function* (
   ring: KeyRing,
   row: HeldCustomMcpServer,
@@ -413,7 +392,7 @@ const replaceListedServer = Effect.fn("web/replaceListedCustomMcpServer")(functi
   ring: KeyRing,
   row: HeldCustomMcpServer,
   standing: CustomMcpCredential | undefined,
-  request: Exclude<CustomMcpUpdateRequest, CustomMcpOAuthUpdate>,
+  request: Exclude<CustomMcpReconnectRequest, CustomMcpOAuthUpdate>,
 ): Effect.fn.Return<
   CustomMcpUpdateAnswer,
   HostedRefusal,
@@ -461,7 +440,7 @@ export const updateCustomMcpServer = Effect.fn("web/updateCustomMcpServer")(func
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient
 > {
-  const { server, name, url } = request;
+  const { server, name } = request;
   const row = yield* hostedStoreOrUnavailable(readCustomMcpServer(userId, server));
 
   if (row === undefined || row.status === CUSTOM_MCP_STATUS.DRAFT) {
@@ -475,9 +454,7 @@ export const updateCustomMcpServer = Effect.fn("web/updateCustomMcpServer")(func
     return updateRefused(CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN);
   }
 
-  const standing = openedOf(ring, userId, row);
-
-  if (connectionStands(row, standing, request)) {
+  if (!("auth" in request)) {
     const at = yield* DateTime.nowAsDate;
 
     const renamed = yield* hostedStoreOrUnavailable(
@@ -487,9 +464,11 @@ export const updateCustomMcpServer = Effect.fn("web/updateCustomMcpServer")(func
     return yield* updatedAnswer(ring, userId, renamed);
   }
 
-  if (!(yield* resolvesPublicly(url))) {
+  if (!(yield* resolvesPublicly(request.url))) {
     return updateRefused(CUSTOM_MCP_ADD_FAILURE.BLOCKED_ADDRESS);
   }
+
+  const standing = openedOf(ring, userId, row);
 
   return request.auth === CUSTOM_MCP_AUTH.OAUTH
     ? yield* replaceOAuthServer(ring, row, standing, request, serviceUrl)

@@ -1469,14 +1469,15 @@ function stagedCustomMcpAdd(request: CustomMcpAddRequest): CustomMcpAddView {
 }
 
 function stagedCustomMcpUpdate(request: CustomMcpUpdateRequest): CustomMcpUpdateView {
-  const { server, name, url, auth } = request;
+  const { server, name } = request;
+  const connection = "auth" in request ? { url: request.url, auth: request.auth } : undefined;
 
   if (name !== server && customMcpServers.some((each) => each.name === name)) {
     return { updated: false, reason: CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN };
   }
 
   customMcpServers = customMcpServers
-    .map((each) => (each.name === server ? { ...each, name, url, auth } : each))
+    .map((each) => (each.name === server ? { ...each, name, ...connection } : each))
     .toSorted((one, other) => one.name.localeCompare(other.name, "en"));
 
   return { updated: true, servers: customMcpServers };

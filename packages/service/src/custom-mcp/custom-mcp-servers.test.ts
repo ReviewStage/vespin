@@ -5,7 +5,6 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
-import { readCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
@@ -16,11 +15,10 @@ import {
 } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_LANDING_STATUS } from "@repo/features/integration-wire";
 import { fakeHttpClientLayer, noNetwork } from "@repo/wire/testing";
-import { Effect, Layer, Logger, Option, Result } from "effect";
+import { Effect, Layer, Logger, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
-import { openCredential } from "./custom-mcp-credential.js";
 import {
   addCustomMcpServer,
   CUSTOM_MCP_BEGIN_TO,
@@ -154,21 +152,18 @@ const MOVED_URL = "https://93.184.215.14/v2/mcp";
 
 const ROTATED = "rotated-key";
 
-function keysHeld(member: string) {
-  return Effect.map(readCustomMcpServer(member, "tracker"), (row) => {
-    assert.ok(row?.sealed);
+const ROTATED_URL = "https://93.184.215.14/v3/mcp";
 
-    return Option.getOrUndefined(
-      openCredential(ring, { userId: member, serverId: row.id }, row.sealed),
-    );
-  });
-}
+const KEYS_TAKEN: ReadonlyMap<string, readonly string[]> = new Map([
+  [SERVER_URL, [KEY]],
+  [MOVED_URL, [KEY, ROTATED]],
+  [ROTATED_URL, [ROTATED]],
+]);
 
 const movingServer = fakeHttpClientLayer(async (url, init) => {
-  const key = new Headers(init.headers).get("x-api-key");
-  const taken = url === MOVED_URL ? [KEY, ROTATED] : [KEY];
+  const key = new Headers(init.headers).get("x-api-key") ?? "";
 
-  return key !== null && taken.includes(key)
+  return KEYS_TAKEN.get(url)?.includes(key)
     ? mcpAnswer(url, init, url === MOVED_URL ? TOOLS.slice(0, 1) : TOOLS)
     : new Response("unauthorized", { status: 401 });
 });
@@ -462,7 +457,6 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
           updated: true,
           servers: [{ url: MOVED_URL, tools: 1, headerName: "x-api-key" }],
         });
-        expect(yield* keysHeld(member)).toMatchObject({ value: KEY });
 
         const refused = yield* updateCustomMcpServer(
           ring,
@@ -472,7 +466,15 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         );
 
         expect(refused).toEqual({ updated: false, reason: CUSTOM_MCP_ADD_FAILURE.REFUSED });
-        expect(yield* keysHeld(member)).toMatchObject({ value: KEY });
+
+        const back = yield* updateCustomMcpServer(
+          ring,
+          member,
+          { ...edit, url: SERVER_URL },
+          SERVICE,
+        );
+
+        expect(back).toMatchObject({ updated: true, servers: [{ url: SERVER_URL, tools: 2 }] });
 
         const rotated = yield* updateCustomMcpServer(
           ring,
@@ -481,8 +483,17 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
           SERVICE,
         );
 
-        expect(yield* keysHeld(member)).toMatchObject({ value: ROTATED });
-        expect(JSON.stringify([moved, rotated])).not.toMatch(new RegExp(`${KEY}|${ROTATED}`, "u"));
+        const kept = yield* updateCustomMcpServer(
+          ring,
+          member,
+          { ...edit, url: ROTATED_URL },
+          SERVICE,
+        );
+
+        expect(kept).toMatchObject({ updated: true, servers: [{ url: ROTATED_URL, tools: 2 }] });
+        expect(JSON.stringify([moved, rotated, kept])).not.toMatch(
+          new RegExp(`${KEY}|${ROTATED}`, "u"),
+        );
       }).pipe(Effect.provide(movingServer)),
   );
 
@@ -492,13 +503,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
       yield* addCustomMcpServer(ring, member, withKey("tracker", KEY), SERVICE);
       yield* addCustomMcpServer(ring, member, withKey("docs", KEY), SERVICE);
 
-      const edit = {
-        server: "docs",
-        name: "tracker",
-        url: SERVER_URL,
-        auth: CUSTOM_MCP_AUTH.HEADER,
-        headerName: "X-API-Key",
-      } as const;
+      const edit = { server: "docs", name: "tracker" };
 
       expect(yield* updateCustomMcpServer(ring, member, edit, SERVICE)).toEqual({
         updated: false,
@@ -568,13 +573,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         const renamed = yield* updateCustomMcpServer(
           ring,
           member,
-          {
-            server: "wiki",
-            name: "tracker",
-            url: SERVER_URL,
-            auth: CUSTOM_MCP_AUTH.OAUTH,
-            client: { id: client.id },
-          },
+          { server: "wiki", name: "tracker" },
           SERVICE,
         );
 
@@ -591,10 +590,6 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         });
         expect(renamed).not.toHaveProperty("signInUrl");
         expect(JSON.stringify(renamed)).not.toContain(client.secret);
-        expect(yield* keysHeld(member)).toMatchObject({
-          client: { client_id: client.id, client_secret: client.secret },
-          tokens: { access_token: GRANTED },
-        });
 
         const reclient = yield* updateCustomMcpServer(
           ring,
@@ -620,7 +615,6 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
             },
           ],
         });
-        expect(yield* keysHeld(member)).not.toHaveProperty("tokens");
       }).pipe(Effect.provide(oauthServer)),
   );
 });

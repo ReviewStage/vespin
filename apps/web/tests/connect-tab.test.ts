@@ -136,3 +136,11 @@ test("adding a custom MCP server that signs in with a header opens no tab", asyn
 
   assert.deepEqual(tabs, []);
 });
+
+test("renaming a custom MCP server opens no tab", async () => {
+  const { client, tabs } = connectWorld();
+
+  await client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]({ server: "docs", name: "wiki" });
+
+  assert.deepEqual(tabs, []);
+});

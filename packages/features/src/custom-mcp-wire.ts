@@ -189,7 +189,7 @@ export const customMcpAddAnswerSchema = EffectSchema.Union([
 
 export type CustomMcpAddAnswer = typeof customMcpAddAnswerSchema.Type;
 
-export const customMcpUpdateRequestSchema = EffectSchema.Union([
+export const customMcpReconnectRequestSchema = EffectSchema.Union([
   EffectSchema.Struct({
     server: EffectSchema.String,
     name: customMcpNameSchema,
@@ -211,6 +211,13 @@ export const customMcpUpdateRequestSchema = EffectSchema.Union([
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.OAUTH),
     client: EffectSchema.optionalKey(customMcpClientSchema),
   }),
+]);
+
+export type CustomMcpReconnectRequest = typeof customMcpReconnectRequestSchema.Type;
+
+export const customMcpUpdateRequestSchema = EffectSchema.Union([
+  ...customMcpReconnectRequestSchema.members,
+  EffectSchema.Struct({ server: EffectSchema.String, name: customMcpNameSchema }),
 ]);
 
 export type CustomMcpUpdateRequest = typeof customMcpUpdateRequestSchema.Type;
