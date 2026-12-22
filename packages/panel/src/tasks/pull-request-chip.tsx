@@ -1,4 +1,4 @@
-import { pullRequestMarkState } from "@repo/features/pull-request-model";
+import { type PullRequestMarked, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { CHIP_LOOK, CHIP_SIZE, Chip, ChipName, Tooltip } from "@repo/ui";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { useQueryClient } from "@tanstack/react-query";
@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { appPlatform } from "../app-platform.js";
 import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
 import { pullRequestNumberLabel } from "./agent-model.js";
-import { PullRequestMark, type PullRequestMarked } from "./pull-request-mark.js";
+import { PullRequestMark } from "./pull-request-mark.js";
 import { pullRequestsOnGitHubNow, usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { linkPressOf } from "./use-open-link.js";
 

@@ -34,7 +34,7 @@ import {
 } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
-import { type ChipPreview, useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
+import { useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
@@ -280,19 +280,6 @@ function useChipMenu(
   return [rows, ...held];
 }
 
-function useChipPreview(
-  chip: MarkdownChip,
-  standing: LinkStanding | undefined,
-  onOpen: (() => void) | undefined,
-): ChipPreview | undefined {
-  return usePullRequestHoldPreview({
-    page: chip.github,
-    written: chip.written,
-    standing,
-    onOpen,
-  });
-}
-
 function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
   switch (target.kind) {
     case LINK_TARGET.PLACE:
@@ -335,8 +322,51 @@ function useNamedChip(chip: MarkdownChip, standing: LinkStanding | undefined): N
   return { name, heard: word === undefined ? name : `${word} ${name}`, ...held };
 }
 
-function closedOr<Open>(named: NamedChip, open: Open): Open | undefined {
-  return named.reach === CHIP_REACH.CLOSED ? undefined : open;
+function useDrawnChip(chip: MarkdownChip, drawing: Drawing) {
+  const { colors } = drawing;
+  const read = useLinkStanding(chip.github);
+  const standing = chipStanding(chip, read);
+  const named = useNamedChip(chip, read);
+  const closed = named.reach === CHIP_REACH.CLOSED;
+  const onPress = closed ? undefined : open(chip.target, drawing);
+  const name = standing?.name ?? named.name;
+  const menu = useChipMenu(chip.target, onPress, named.within, drawing);
+
+  const preview = usePullRequestHoldPreview({
+    page: chip.github,
+    written: chip.written,
+    standing: read,
+    onOpen: onPress,
+  });
+
+  const mark =
+    standing === undefined && named.of !== undefined && !closed
+      ? (named.mark ?? drawing.markOf(named.of))
+      : undefined;
+
+  return {
+    name,
+    heard: standing?.heard ?? named.heard,
+    closed,
+    onPress,
+    menuKey: chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href,
+    menu: {
+      groups: closed ? closedChipMenu(chip.entity) : menu,
+      title: preview === undefined || closed ? name : undefined,
+      preview: closed ? undefined : preview,
+      onPress,
+    },
+    lead: (size: number) =>
+      mark === undefined ? (
+        <ChipSymbol
+          glyph={closed ? GLYPH.CLOSED_CHIP : (standing?.glyph ?? ENTITY_GLYPH[chip.entity])}
+          size={size}
+          color={standing === undefined ? colors.TEXT_MUTED : toneColor(colors, standing.tone)}
+        />
+      ) : (
+        <ChipMarkView mark={mark} size={size} colors={colors} />
+      ),
+  };
 }
 
 function MentionChip({
@@ -346,38 +376,16 @@ function MentionChip({
   readonly chip: MarkdownChip;
   readonly drawing: Drawing;
 }) {
-  const { colors, fontScale } = drawing;
-  const read = useLinkStanding(chip.github);
-  const standing = chipStanding(chip, read);
-  const named = useNamedChip(chip, read);
-  const onPress = closedOr(named, open(chip.target, drawing));
-  const closed = named.reach === CHIP_REACH.CLOSED;
+  const { colors, fontScale, onNamed } = drawing;
+  const { name, heard, closed, onPress, menuKey, menu, lead } = useDrawnChip(chip, drawing);
   const size = ROLE_SIZE.ROW_LINE;
-  const { onNamed } = drawing;
-  const heard = standing?.heard ?? named.heard;
+  const markSize = size * fontScale;
 
   useEffect(() => onNamed(chip, heard), [chip, heard, onNamed]);
-  const name = standing?.name ?? named.name;
-  const menu = useChipMenu(chip.target, onPress, named.within, drawing);
-  const preview = useChipPreview(chip, read, onPress);
-
-  const mark =
-    standing === undefined && named.of !== undefined && !closed
-      ? (named.mark ?? drawing.markOf(named.of))
-      : undefined;
-
-  const markSize = size * fontScale;
 
   return (
     <View style={chipDrop(drawing, markSize)}>
-      <ContextMenu
-        key={chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href}
-        groups={closed ? closedChipMenu(chip.entity) : menu}
-        title={preview === undefined || closed ? name : undefined}
-        preview={closed ? undefined : preview}
-        corner={RADIUS.S}
-        onPress={onPress}
-      >
+      <ContextMenu key={menuKey} {...menu} corner={RADIUS.S}>
         <View
           accessible
           accessibilityRole={onPress === undefined ? "text" : "link"}
@@ -391,15 +399,7 @@ function MentionChip({
             },
           ]}
         >
-          {mark === undefined ? (
-            <ChipSymbol
-              glyph={closed ? GLYPH.CLOSED_CHIP : (standing?.glyph ?? ENTITY_GLYPH[chip.entity])}
-              size={markSize}
-              color={standing === undefined ? colors.TEXT_MUTED : toneColor(colors, standing.tone)}
-            />
-          ) : (
-            <ChipMarkView mark={mark} size={markSize} colors={colors} />
-          )}
+          {lead(markSize)}
           <Text
             numberOfLines={1}
             style={{
@@ -424,46 +424,16 @@ function MentionCard({
   readonly chip: MarkdownChip;
   readonly drawing: Drawing;
 }) {
-  const { colors } = drawing;
-  const read = useLinkStanding(chip.github);
-  const standing = chipStanding(chip, read);
-  const named = useNamedChip(chip, read);
-  const onPress = closedOr(named, open(chip.target, drawing));
-  const closed = named.reach === CHIP_REACH.CLOSED;
-  const menu = useChipMenu(chip.target, onPress, named.within, drawing);
-  const preview = useChipPreview(chip, read, onPress);
+  const { name, heard, onPress, menuKey, menu, lead } = useDrawnChip(chip, drawing);
   const glyph = useScaledSize(LINK_CARD_SIZE.GLYPH);
-  const name = standing?.name ?? named.name;
-
-  const mark =
-    standing === undefined && named.of !== undefined && !closed
-      ? (named.mark ?? drawing.markOf(named.of))
-      : undefined;
 
   return (
-    <ContextMenu
-      key={chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href}
-      groups={closed ? closedChipMenu(chip.entity) : menu}
-      title={preview === undefined || closed ? name : undefined}
-      preview={closed ? undefined : preview}
-      corner={CARD_SIZE.RADIUS}
-      onPress={onPress}
-    >
+    <ContextMenu key={menuKey} {...menu} corner={CARD_SIZE.RADIUS}>
       <LinkCard
-        tile={
-          mark === undefined ? (
-            <ChipSymbol
-              glyph={closed ? GLYPH.CLOSED_CHIP : (standing?.glyph ?? ENTITY_GLYPH[chip.entity])}
-              size={glyph}
-              color={standing === undefined ? colors.TEXT_MUTED : toneColor(colors, standing.tone)}
-            />
-          ) : (
-            <ChipMarkView mark={mark} size={glyph} colors={colors} />
-          )
-        }
+        tile={lead(glyph)}
         title={name}
         line={linkCardLine(chip)}
-        heard={standing?.heard ?? named.heard}
+        heard={heard}
         onOpen={onPress}
       />
     </ContextMenu>

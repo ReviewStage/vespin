@@ -31,6 +31,7 @@ import {
   type Reaction,
   type ReviewEvent,
 } from "./pull-request-write-wire.js";
+import { STATUS_TONE, type StatusTone } from "./status-tone.js";
 import { andList, countWords, IRREVERSIBLE_WORDS, loadingWords, TERM } from "./words.js";
 
 export const PULL_REQUEST_STATE_LABEL = {
@@ -43,6 +44,21 @@ export const PULL_REQUEST_STATE_LABEL = {
 export const PULL_REQUEST_MARK_QUEUED = "queued";
 
 export type PullRequestMarkState = PullRequestState | typeof PULL_REQUEST_MARK_QUEUED;
+
+export const PULL_REQUEST_TONE = {
+  [PULL_REQUEST_STATE.OPEN]: STATUS_TONE.COMPLETE,
+  [PULL_REQUEST_STATE.DRAFT]: STATUS_TONE.NEUTRAL,
+  [PULL_REQUEST_STATE.MERGED]: STATUS_TONE.MERGED,
+  [PULL_REQUEST_STATE.CLOSED]: STATUS_TONE.DANGER,
+  [PULL_REQUEST_MARK_QUEUED]: STATUS_TONE.ATTENTION,
+} as const satisfies Record<PullRequestMarkState, StatusTone>;
+
+export interface PullRequestMarked {
+  readonly number: number;
+  readonly state: PullRequestState;
+  readonly queued?: true | undefined;
+  readonly checks?: CheckSummary | undefined;
+}
 
 export function pullRequestMarkState(pullRequest: {
   readonly state: PullRequestState;

@@ -64,7 +64,7 @@ import {
   type ProviderKeyKind,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
-import { PULL_REQUEST_STATE_LABEL, QUEUED_LABEL } from "@repo/features/pull-request-model";
+import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
 import { githubLineOf, slackLineOf } from "@repo/features/transcript-lines";
@@ -794,21 +794,7 @@ export function pullRequestNumberLabel(pullRequest: Pick<AgentPullRequest, "numb
 export function pullRequestStateWord(
   pullRequest: Pick<AgentPullRequest, "state" | "queued">,
 ): string | undefined {
-  const { state } = pullRequest;
-
-  if (state !== PULL_REQUEST_STATE.OPEN) return PULL_REQUEST_STATE_LABEL[state];
-
-  return pullRequest.queued === true ? QUEUED_LABEL : undefined;
-}
-
-export function pullRequestStateLabel(
-  pullRequest: Pick<AgentPullRequest, "state" | "queued">,
-): string {
-  return pullRequestStateWord(pullRequest) ?? PULL_REQUEST_STATE_LABEL[pullRequest.state];
-}
-
-export function pullRequestPillLabel(
-  pullRequest: Pick<AgentPullRequest, "number" | "state">,
-): string {
-  return `Pull request ${pullRequestNumberLabel(pullRequest)}, ${PULL_REQUEST_STATE_LABEL[pullRequest.state].toLowerCase()}`;
+  return pullRequestMarkState(pullRequest) === PULL_REQUEST_STATE.OPEN
+    ? undefined
+    : pullRequestMarkLabel(pullRequest);
 }

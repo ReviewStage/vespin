@@ -4,7 +4,7 @@ import {
   type ProgressMark,
   type ProgressStep,
 } from "@repo/features/agent-progress-model";
-import { type AgentPullRequest, CHECK_SUMMARY, type ListedAgent } from "@repo/features/agent-wire";
+import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { inboxLineKind, inboxPreview } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
@@ -189,11 +189,7 @@ function StepMark({ mark }: { mark: ProgressMark | undefined }): ReactNode {
     case PROGRESS_MARK.CHECKS:
       return <CheckGlyph state={mark.state} />;
     case PROGRESS_MARK.PULL_REQUEST:
-      return (
-        <PullRequestMark
-          pullRequest={{ number: mark.number, state: mark.state, checks: CHECK_SUMMARY.NONE }}
-        />
-      );
+      return <PullRequestMark pullRequest={mark} />;
     case PROGRESS_MARK.REVIEW:
       return <ReviewBadge state={mark.state} />;
     case PROGRESS_MARK.FAILED:
