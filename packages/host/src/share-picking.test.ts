@@ -20,7 +20,12 @@ function settled(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function picking(standing: { systemPicker?: boolean; recording?: boolean; agent?: string }) {
+function picking(standing: {
+  systemPicker?: boolean;
+  recording?: boolean;
+  agent?: string;
+  list?: () => Promise<readonly ListedSource<string>[]>;
+}) {
   const offers: { page: string; offer: SharePickerOffer }[] = [];
   const answers: boolean[] = [];
   let minted = 0;
@@ -28,7 +33,7 @@ function picking(standing: { systemPicker?: boolean; recording?: boolean; agent?
   const door = sharePicking<string, string>({
     systemPicker: standing.systemPicker === true,
     screenRecording: () => Promise.resolve(standing.recording !== false),
-    list: () => Promise.resolve([SAFARI, DISPLAY]),
+    list: standing.list ?? (() => Promise.resolve([SAFARI, DISPLAY])),
     agentName: () => standing.agent,
     offer: (page, offer) => {
       offers.push({ page, offer });
@@ -39,7 +44,7 @@ function picking(standing: { systemPicker?: boolean; recording?: boolean; agent?
   });
 
   const ask = async (page = PANEL) => {
-    door.ask(page, (granted) => answers.push(granted));
+    await door.ask(page, (granted) => answers.push(granted));
     await settled();
   };
 
@@ -123,4 +128,11 @@ test("a call that ends refuses the open sheet and one still being listed", async
   const gone = picking({});
   await gone.ask();
   expect(gone.answers).toEqual([false]);
+});
+
+test("a listing that fails refuses the share, so the next Share can ask again", async () => {
+  const listing = new Error("getSources failed");
+  const { door, answers } = picking({ agent: "Product", list: () => Promise.reject(listing) });
+  await expect(door.ask(PANEL, (granted) => answers.push(granted))).rejects.toBe(listing);
+  expect(answers).toEqual([false]);
 });

@@ -23,7 +23,7 @@ export interface SharePickingSeams<Page, Source> {
 }
 
 export interface SharePicking<Page, Source> {
-  readonly ask: (page: Page, grant: (granted: boolean) => void) => void;
+  readonly ask: (page: Page, grant: (granted: boolean) => void) => Promise<void>;
   readonly pick: (page: Page, pick: SharePick) => boolean;
   readonly take: (page: Page) => Source | undefined;
   readonly end: () => void;
@@ -73,10 +73,20 @@ export function sharePicking<Page, Source>(
       settle(false);
       chosen = undefined;
 
-      if (seams.systemPicker) return grant(true);
+      if (seams.systemPicker) {
+        grant(true);
+
+        return Promise.resolve();
+      }
+
       const held: Asking<Page, Source> = { page, pickId: seams.mintId(), grant, listed: [] };
       asking = held;
-      void offerPick(held);
+
+      return offerPick(held).catch((cause: unknown) => {
+        if (asking === held) settle(false);
+
+        throw cause;
+      });
     },
     pick: (page, { pickId, sourceId }) => {
       const held = asking;
