@@ -1,11 +1,8 @@
-import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
-import { callAgentLine } from "@repo/features/call-agent-line";
+import { agentAtWork } from "@repo/features/agent-status";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { type StandingCall, VOICE_BOUNDS, VOICE_CALL_PRESS } from "@repo/features/voice-wire";
 import { CallCard, type CallCardSurface } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
   type ReactNode,
@@ -17,7 +14,6 @@ import {
 } from "react";
 import { appBridge } from "../app-bridge.js";
 import { appPlatform } from "../app-platform.js";
-import { transcriptQuery } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { useHeldThroughExit } from "../use-held-through-exit.js";
 import { useVoiceCall } from "../voice-call.js";
@@ -25,17 +21,14 @@ import { type CallCardOf, type CallCardPresses, callCardOf } from "./call-card-o
 
 const UNNAMED_AGENT = "Agent";
 
-const NO_MESSAGES: readonly AgentTranscriptMessage[] = [];
-
 const StandingCardContext = createContext<CallCardOf | undefined>(undefined);
 
 function bounded(words: string): string {
   return words.slice(0, VOICE_BOUNDS.MAX_CARD_CHARS);
 }
 
-function useListedFacts(taskId: string | null | undefined, agentId: string | undefined) {
+function useListedFacts(agentId: string | undefined) {
   const collections = useTaskListCollections();
-  const task = useTaskListRow(collections.tasks, taskId ?? undefined);
   const agent = useTaskListRow(collections.agents, agentId);
 
   return useMemo(
@@ -43,10 +36,9 @@ function useListedFacts(taskId: string | null | undefined, agentId: string | und
       agentName: agent === undefined ? UNNAMED_AGENT : agentName(agent),
       provider: agent === undefined ? undefined : providerOf(agent.model),
       face: agent?.face,
-      taskName: task?.name,
       status: agent?.status,
     }),
-    [task, agent],
+    [agent],
   );
 }
 
@@ -61,24 +53,15 @@ export function StandingCallProvider({
 }): React.JSX.Element {
   const voice = useVoiceCall();
   const { call } = voice;
-  const facts = useListedFacts(call?.taskId, call?.agentId);
+  const facts = useListedFacts(call?.agentId);
 
-  const messages = useQuery({
-    ...transcriptQuery(
-      call === undefined ? undefined : { kind: TRANSCRIPT_KIND.AGENT, agentId: call.agentId },
-    ),
-  }).data?.messages;
-
-  const line = callAgentLine(facts.status, messages ?? NO_MESSAGES);
-  const action = line?.action;
-  const working = line !== undefined;
+  const working = facts.status !== undefined && agentAtWork(facts.status);
 
   const standing = useMemo<StandingCall | null>(() => {
     if (call === undefined) return null;
-    const agent = working ? { agent: action === undefined ? {} : { action: bounded(action) } } : {};
+    const agent = working ? { agent: {} } : {};
     const provider = facts.provider === undefined ? {} : { provider: facts.provider };
     const face = facts.face === undefined ? {} : { face: facts.face };
-    const taskName = facts.taskName === undefined ? {} : { taskName: bounded(facts.taskName) };
 
     return {
       agentId: call.agentId,
@@ -86,13 +69,12 @@ export function StandingCallProvider({
       agentName: bounded(facts.agentName),
       ...provider,
       ...face,
-      ...taskName,
       stage: call.stage,
       microphoneMuted: call.microphoneMuted,
       speakerMuted: call.speakerMuted,
       ...agent,
     };
-  }, [call, facts.agentName, facts.provider, facts.face, facts.taskName, working, action]);
+  }, [call, facts.agentName, facts.provider, facts.face, working]);
 
   useEffect(() => appPlatform().voiceCall?.(standing), [standing]);
 

@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "e5e079e3-a859-4cc8-bda8-1c9e7a15f1df",
-  "prevIds": ["06126e1b-4caa-483e-b17f-295518140ce9", "4750e747-1ffd-4800-9af4-e8fcc17af788"],
+  "id": "a27feb88-54a0-4a07-bb67-904cbf1a1c35",
+  "prevIds": ["ed60ff98-d7c0-4d45-8634-ab157d095fc5"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -18871,6 +18871,19 @@
       "generated": null,
       "identity": null,
       "name": "waits_on_cap",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "turns"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "waits_on_device",
       "entityType": "columns",
       "schema": "public",
       "table": "turns"

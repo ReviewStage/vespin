@@ -2641,6 +2641,19 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             settled.length > 0 ? Effect.succeed(TURN_HANDOVER.FAILED) : Effect.fail(failure),
           );
 
+    const heldForDevice = (agent: Agent, failure: { readonly _tag: string }) =>
+      Effect.gen(function* () {
+        if (launchRefusalsOf(failure).runtimeRefusal !== RUNTIME_REFUSAL.DEVICE_AWAY) return false;
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+        const held = yield* writer.holdQueuedTurnsForDevice({
+          userId,
+          conversationId: agent.conversationId,
+        });
+
+        return Result.isSuccess(held) && held.success.length > 0;
+      });
+
     const heldForReset = (agent: Agent, failure: { readonly _tag: string }) =>
       Effect.gen(function* () {
         if (
@@ -3020,7 +3033,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             deliveredHolding(sessionId, agent.value),
           ).pipe(
             Effect.map(Option.getOrElse((): TurnHandover => TURN_HANDOVER.BUSY)),
-            Effect.catch((failure) => settledIfDeviceAway(agent.value, failure)),
+            Effect.catch((failure) =>
+              Effect.flatMap(heldForDevice(agent.value, failure), (held) =>
+                held
+                  ? Effect.succeed(TURN_HANDOVER.WAITING)
+                  : settledIfDeviceAway(agent.value, failure),
+              ),
+            ),
             Effect.catch((failure) =>
               Effect.flatMap(launchRetriesLeft(agent.value, failure), (left) =>
                 left

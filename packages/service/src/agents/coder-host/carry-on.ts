@@ -11,6 +11,7 @@ import { liveDeviceAgents } from "@repo/database/models/device-agent-store";
 import { devicesNamed } from "@repo/database/models/device-store";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
+import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
 import { cutOffTurnLines, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
@@ -30,7 +31,7 @@ import { SESSION_RESET_OUTCOME } from "../sessions/agent-sessions.js";
 import { agentLogIds } from "./agent-log.js";
 import type { QueueSessions } from "./runtime-sessions.js";
 import { agentFailureOf, hostLostOf, hostVmLapsedOf } from "./status.js";
-import { resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
+import { handDeviceTurnsOn, resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 export type CarryOnServices =
@@ -489,6 +490,14 @@ export function hostWriteCarriedOn<A, E, R>(
   return Effect.gen(function* () {
     const away = yield* deviceAway(userId, deviceId);
     const answer = yield* write;
+    const waiting = yield* turnsWaitingOnDevice(userId, deviceId);
+
+    if (waiting.length > 0) {
+      yield* afterResponse(
+        "a returned device's waiting turns",
+        handDeviceTurnsOn(sessionsFor, waiting),
+      );
+    }
 
     if (away) {
       yield* afterResponse(

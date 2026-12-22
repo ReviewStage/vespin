@@ -227,6 +227,7 @@ const startQueued = SqlSchema.findAll({
         .set({
           status: TURN_STATUS.RUNNING,
           startedAt: row.startedAt,
+          waitsOnDevice: false,
           leaseUntil: sql`case when ${turns.cancelRequestedAt} is null then ${until} else least(coalesce(${turns.leaseUntil}, ${until}), ${until}) end`,
           attempt: row.attempt,
         })
@@ -415,11 +416,11 @@ const settleKept = SqlSchema.void({
 
 const findJoinable = SqlSchema.findOneOption({
   Request: Schema.Struct({ conversationId: Schema.String, at: Schema.Date }),
-  Result: IdSchema,
+  Result: Schema.Struct({ ...IdSchema.fields, waitsOnDevice: Schema.Boolean }),
   execute: ({ conversationId, at }) =>
     Database.use((db) =>
       db
-        .select({ id: turns.id })
+        .select({ id: turns.id, waitsOnDevice: turns.waitsOnDevice })
         .from(turns)
         .where(
           and(
@@ -522,6 +523,7 @@ const findAwaitingRunner = SqlSchema.findAll({
             lt(turns.queuedAt, before),
             gte(turns.leaseUntil, at),
             isNull(turns.waitsUntil),
+            eq(turns.waitsOnDevice, false),
           ),
         )
         .orderBy(asc(turns.queuedAt), asc(turns.id))
@@ -664,6 +666,79 @@ const holdQueued = SqlSchema.findAll({
           ),
         )
         .returning({ id: turns.id }),
+    ),
+});
+
+const holdQueuedForDevice = SqlSchema.findAll({
+  Request: Schema.Struct({ conversationId: Schema.String, until: Schema.Date }),
+  Result: IdSchema,
+  execute: ({ conversationId, until }) =>
+    Database.use((db) =>
+      db
+        .update(turns)
+        .set({ waitsOnDevice: true, leaseUntil: until })
+        .where(
+          and(
+            eq(turns.conversationId, conversationId),
+            eq(turns.status, TURN_STATUS.QUEUED),
+            isNull(turns.cancelRequestedAt),
+          ),
+        )
+        .returning({ id: turns.id }),
+    ),
+});
+
+const releaseFromDevice = SqlSchema.findAll({
+  Request: Schema.Struct({
+    turnId: Schema.String,
+    conversationId: Schema.String,
+    now: Schema.Date,
+    until: Schema.Date,
+  }),
+  Result: IdSchema,
+  execute: ({ turnId, conversationId, now, until }) =>
+    Database.use((db) =>
+      db
+        .update(turns)
+        .set({ waitsOnDevice: false, leaseUntil: until })
+        .where(
+          and(
+            eq(turns.id, turnId),
+            eq(turns.conversationId, conversationId),
+            eq(turns.status, TURN_STATUS.QUEUED),
+            eq(turns.waitsOnDevice, true),
+            gt(turns.leaseUntil, now),
+            isNull(turns.cancelRequestedAt),
+          ),
+        )
+        .returning({ id: turns.id }),
+    ),
+});
+
+const findWaitingOnDevice = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
+  Result: AwaitingRunnerSchema,
+  execute: ({ userId, deviceId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          userId: turns.userId,
+          conversationId: turns.conversationId,
+          turnId: turns.id,
+        })
+        .from(turns)
+        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
+        .where(
+          and(
+            eq(agentTable.userId, userId),
+            eq(agentTable.deviceId, deviceId),
+            isNull(agentTable.archivedAt),
+            eq(turns.status, TURN_STATUS.QUEUED),
+            eq(turns.waitsOnDevice, true),
+            isNull(turns.cancelRequestedAt),
+          ),
+        )
+        .orderBy(asc(turns.queuedAt), asc(turns.id)),
     ),
 });
 
@@ -1038,6 +1113,7 @@ export interface TurnTarget {
 export interface AwaitedTurn {
   readonly turnId: string;
   readonly queued: boolean;
+  readonly waitsOnDevice: boolean;
 }
 
 export function awaitedTurn(
@@ -1048,7 +1124,10 @@ export function awaitedTurn(
   return Effect.gen(function* () {
     const open = yield* findJoinable({ conversationId: target.conversationId, at: now });
 
-    if (Option.isSome(open)) return { turnId: open.value.id, queued: false };
+    if (Option.isSome(open)) {
+      return { turnId: open.value.id, queued: false, waitsOnDevice: open.value.waitsOnDevice };
+    }
+
     const turnId = mint();
     yield* insertQueued({
       turnId,
@@ -1064,7 +1143,7 @@ export function awaitedTurn(
     });
     yield* armedTurnDeadline(turnId, pickupBy(now));
 
-    return { turnId, queued: true };
+    return { turnId, queued: true, waitsOnDevice: false };
   });
 }
 
@@ -1399,6 +1478,41 @@ export function holdQueuedTurns(
     holdQueued({ conversationId: target.conversationId, until, pickupWithinMs, onCap }),
     (held) => waitsArmed(held, until),
   );
+}
+
+export function holdQueuedTurnsForDevice(
+  target: TurnTarget,
+  now: Date,
+): TurnStateEffect<readonly string[]> {
+  return Effect.map(
+    holdQueuedForDevice({
+      conversationId: target.conversationId,
+      until: new Date(now.getTime() + TURN_DEADLINE.DEVICE_WAIT_MS),
+    }),
+    (held) => held.map((row) => row.id),
+  );
+}
+
+export function releaseTurnFromDevice(
+  target: TurnTarget,
+  turnId: string,
+  now: Date,
+): TurnStateEffect<boolean> {
+  const until = pickupBy(now);
+
+  return releaseFromDevice({ turnId, conversationId: target.conversationId, now, until }).pipe(
+    Effect.tap((released) =>
+      released.length === 0 ? Effect.void : armedTurnDeadline(turnId, until),
+    ),
+    Effect.map((released) => released.length > 0),
+  );
+}
+
+export function turnsWaitingOnDevice(
+  userId: string,
+  deviceId: string,
+): TurnStateEffect<readonly AwaitingRunner[]> {
+  return findWaitingOnDevice({ userId, deviceId });
 }
 
 export function pushQueuedPickup(target: TurnTarget, until: Date): TurnStateEffect<void> {

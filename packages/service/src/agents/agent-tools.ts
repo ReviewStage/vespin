@@ -136,6 +136,7 @@ import {
   isStoredToolPart,
   MESSAGE_ROLE,
   type StoredUIMessage,
+  TURN_STATUS,
   type UnparsedWireValue,
   type WireRecord,
   wireUuidSchema,
@@ -1445,7 +1446,12 @@ function usageLimitWords(notice: UsageLimitNotice): string {
   return `${usageLimitTitle(notice)}; ${next}`;
 }
 
+const DEVICE_HELD_WORDS =
+  "The device it runs on is offline; the message is delivered once the device is back online";
+
 function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | undefined {
+  if (turn?.waitsOnDevice === true && turn.status === TURN_STATUS.QUEUED) return DEVICE_HELD_WORDS;
+
   if (turn?.waitsUntil == null) return undefined;
 
   if (turn.waitsOnCap === true) {
