@@ -225,15 +225,16 @@ final class KeyboardDockView: ExpoView {
     let barTop = bar.center.y - bar.bounds.height / 2 - lastLift
     let scrollerBottom = scroller.convert(CGPoint(x: 0, y: scroller.bounds.maxY), to: self).y
     let room = max(0, scrollerBottom - barTop)
+    let indicatorRoom = max(0, room - scroller.safeAreaInsets.bottom)
+    if abs(scroller.verticalScrollIndicatorInsets.bottom - indicatorRoom) >= overlapStep {
+      scroller.verticalScrollIndicatorInsets.bottom = indicatorRoom
+    }
     var inset = scroller.contentInset
     guard abs(inset.bottom - room) >= overlapStep else { return }
     let reading = scroller.isTracking || scroller.isDecelerating
     let atEnd = roomer?.follows == true && !reading && scroller.contentOffset.y >= endOffset(of: scroller) - endReach
     inset.bottom = room
     scroller.contentInset = inset
-    var indicator = scroller.verticalScrollIndicatorInsets
-    indicator.bottom = room
-    scroller.verticalScrollIndicatorInsets = indicator
     guard atEnd else { return }
     let end = endOffset(of: scroller)
     if abs(scroller.contentOffset.y - end) >= overlapStep {
