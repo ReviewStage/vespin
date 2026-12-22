@@ -1209,6 +1209,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       decoded.setObject(image, forKey: NSNumber(value: index), cost: cost)
     }
     scrubber?.cacheThumbnail(image, at: index)
+    if shown?.index == index { zoom?.sharpen(image) }
   }
 
   private func jump(to index: Int) {
@@ -1383,6 +1384,7 @@ private final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate
   private weak var viewer: PictureViewerController?
   private let thumbnail: () -> Thumbnail?
   private var opening = true
+  private var flight: (picture: UIImageView, animator: UIViewPropertyAnimator)?
 
   init(viewer: PictureViewerController, thumbnail: @escaping () -> Thumbnail?) {
     self.viewer = viewer
@@ -1397,6 +1399,12 @@ private final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate
   func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
     opening = false
     return self
+  }
+
+  func sharpen(_ image: UIImage) {
+    guard opening, let flight, let space = flight.picture.superview else { return }
+    flight.picture.image = image
+    flight.animator.addAnimations { flight.picture.frame = fitted(image.size, in: space.bounds) }
   }
 
   func transitionDuration(using context: UIViewControllerContextTransitioning?) -> TimeInterval { zoomSeconds }
@@ -1432,7 +1440,9 @@ private final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate
       if flies, let from, let to { flying.frame = self.opening ? to : from }
       page?.alpha = self.opening ? 1 : 0
     }
+    if flies { flight = (flying, animator) }
     animator.addCompletion { _ in
+      self.flight = nil
       flying.removeFromSuperview()
       drawn?.view.isHidden = false
       self.viewer?.hidePicture(false)
