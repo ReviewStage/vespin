@@ -204,7 +204,7 @@ it("lets a thread's picks go once no ask in the thread stands open at their revi
     undefined,
   ]);
 
-  keepDraft("manager-g", "thread-1", undefined);
+  keepDraft("manager-g", "thread-1", { words: " ", laidFor: undefined });
   keepPicks("manager-g", "thread-1", { picks: { choices: ["Friday"], values: [] }, revision: 2 });
   expect(lapseThreadPicks([{ ...asked, status: INBOX_STATUS.ANSWERED }])).toEqual([
     { agentId: "manager-g", thread: "thread-1" },

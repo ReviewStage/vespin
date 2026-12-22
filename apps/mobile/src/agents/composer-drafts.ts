@@ -397,8 +397,7 @@ export function lapseThreadPicks(
 
   return lapsed.filter(
     ({ agentId, thread }) =>
-      (keptDraft(agentId, thread)?.words ?? "") === "" &&
-      keptPictures(agentId, thread).length === 0,
+      !hasWords(keptDraft(agentId, thread)?.words) && keptPictures(agentId, thread).length === 0,
   );
 }
 
