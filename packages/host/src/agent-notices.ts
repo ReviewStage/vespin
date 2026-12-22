@@ -291,21 +291,24 @@ function noticeOf(burst: readonly Told[]): Omit<AgentNotice, "subject" | "onClic
   if (only !== undefined && rest.length === 0) return only;
   const finished = burst.filter((told) => told.kind === NOTICE_KIND.AGENT_FINISHED);
   const updates = burst.filter((told) => told.kind === NOTICE_KIND.MANAGER_UPDATE);
-  const settled = finished.length + updates.length;
-  const asked = burst.length - settled;
+  const asks = burst.filter((told) => !UPDATE_KINDS.has(told.kind));
+  const settled = burst.length - asks.length;
 
   const said = [
     ...(finished.length > 0 ? [`${agentsCounted(finished.length)} finished`] : []),
     ...(updates.length > 0 ? [countWords(updates.length, TERM.UPDATE)] : []),
-    ...(asked > 0 ? [`${settled > 0 ? asked : agentsCounted(asked)} need you`] : []),
+    ...(asks.length > 0
+      ? [`${settled > 0 ? asks.length : agentsCounted(asks.length)} need you`]
+      : []),
   ];
 
-  const newest = burst.at(-1);
+  const inInbox = asks.some((told) => told.kind === NOTICE_KIND.ITEM_ASKED);
+  const newest = asks.at(-1) ?? burst.at(-1);
 
   return {
     title: said.join(", "),
     body: [...new Set(burst.map((told) => told.title))].join(", "),
-    place: asked > 0 || newest === undefined ? { kind: LINK_DESTINATION.INBOX } : newest.place,
+    place: inInbox || newest === undefined ? { kind: LINK_DESTINATION.INBOX } : newest.place,
   };
 }
 

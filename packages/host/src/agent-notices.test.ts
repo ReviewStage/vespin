@@ -369,3 +369,26 @@ it.effect("messages from two idle Managers at once are each counted once, as upd
     expect(told.posted).toEqual([{ title: "2 updates", body: "Release, Product" }]);
   }),
 );
+
+it.effect("alerts told with an update open the newest alert's message", () =>
+  Effect.gen(function* () {
+    const managers = ["Release", "Product", "Docs"].map((id) =>
+      agentRow(id, { kind: AGENT_KIND.MANAGER }),
+    );
+
+    const told = yield* moved(
+      managers,
+      managers.map((manager) => ({
+        ...manager,
+        notice: managerNotice({ messageId: manager.id, needsYou: manager.id !== "Docs" }),
+      })),
+    );
+
+    expect(told.posted).toEqual([
+      { title: "1 update, 2 need you", body: "Release, Product, Docs" },
+    ]);
+    expect(told.opened).toEqual([
+      { kind: LINK_DESTINATION.MESSAGE, agentId: "Product", messageId: "Product" },
+    ]);
+  }),
+);
