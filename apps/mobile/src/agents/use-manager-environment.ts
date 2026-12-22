@@ -78,7 +78,7 @@ export function useManagerEnvironment(agentId: string): SectionRead<WorkspaceEnv
 
   return {
     data: read.data,
-    failed: read.data === undefined && read.isError,
+    failed: read.isError,
     retry: () => void read.refetch(),
   };
 }
