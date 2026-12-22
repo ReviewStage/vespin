@@ -21,17 +21,17 @@ env:
       ITEM: Unpin
 - tapOn: "Unpin"
 - extendedWaitUntil:
-    visible: "The task could not be unpinned\\..*"
+    visible: "Couldn't unpin the task\\..*"
     timeout: 5000
 - assertVisible: "Try again"
 - takeScreenshot: failure-notice
 - tapOn: "Try again"
 - extendedWaitUntil:
-    visible: "The task could not be unpinned\\..*"
+    visible: "Couldn't unpin the task\\..*"
     timeout: 5000
 - tapOn: "Cancel"
 - extendedWaitUntil:
-    notVisible: "The task could not be unpinned\\..*"
+    notVisible: "Couldn't unpin the task\\..*"
     timeout: 3000
 - assertVisible: "Pinned"
 - runFlow:
@@ -45,12 +45,12 @@ env:
 - tapOn: "Done"
 - tapOn: "Stop agent"
 - extendedWaitUntil:
-    visible: "The task could not be marked done\\..*"
+    visible: "Couldn't mark the task done\\..*"
     timeout: 5000
 - takeScreenshot: failure-notice-mark-done
 - tapOn: "Cancel"
 - extendedWaitUntil:
-    notVisible: "The task could not be marked done\\..*"
+    notVisible: "Couldn't mark the task done\\..*"
     timeout: 3000
 - assertVisible: "Weekly digest email"
 - runFlow:
@@ -60,7 +60,7 @@ env:
 - runFlow:
     file: subflows/open-row.yaml
     env:
-      ROW: Billing export
+      ROW: Usage alerts
 - tapOn:
     id: "following-chip"
 - runFlow:
@@ -68,8 +68,8 @@ env:
       true: ${FLOATING_TABS != 'true'}
     file: subflows/full-sheet.yaml
 - tapOn: "Add a follower"
-- tapOn: "Dean Stratakos.*"
-- assertVisible: "Following could not be changed\\..*"
+- tapOn: "Charles Pan.*"
+- assertVisible: "Couldn't change following\\..*"
 - waitForAnimationToEnd
 - takeScreenshot: failure-notice-add-follower
 - tapOn: "Cancel"
