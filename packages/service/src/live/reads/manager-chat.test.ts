@@ -808,56 +808,56 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
     }),
   );
 
-  it.effect(
-    "moves a voice answer written before the member's first line under it, with one notice, so a reader draws one thread",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const workspace = yield* openWorkspace(owner);
-        const agentId = yield* openManager(owner, workspace);
-        const db = yield* Database;
-        const [agent] = yield* db.select().from(agentTable).where(eq(agentTable.id, agentId));
-        const target = { userId: owner, conversationId: agent?.conversationId ?? "" };
-        const write = yield* storeWriter({ tools: CODER_TOOL_SET });
+  it.effect("draws a voice call as one thread under its first line, whichever side says it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const workspace = yield* openWorkspace(owner);
+      const agentId = yield* openManager(owner, workspace);
+      const db = yield* Database;
+      const [agent] = yield* db.select().from(agentTable).where(eq(agentTable.id, agentId));
+      const target = { userId: owner, conversationId: agent?.conversationId ?? "" };
+      const write = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+      const called = (lines: readonly (readonly [VoiceSpeaker, string])[]) => {
         const callId = randomUUID();
 
-        const spoken = (speaker: VoiceSpeaker, text: string) =>
+        return Effect.forEach(lines, ([speaker, text]) =>
           write.recordVoiceLine(target, {
             key: randomUUID(),
             callId,
             speaker,
             text,
             sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
-          });
-
-        yield* spoken(VOICE_SPEAKER.VOICE, "Doing well, what's up?");
-        const before = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
-
-        const moved = yield* expectTopicsFire(
-          spoken(VOICE_SPEAKER.CALLER, "Hey, how's it going?"),
-          [
-            [TOPIC.AGENT, agentId],
-            [TOPIC.WORKSPACE_MANAGER_CHATS, workspace],
-            [TOPIC.CONVERSATION, target.conversationId],
-          ],
+          }),
         );
+      };
 
-        const after = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
-        const [root] = after.messages;
-        const thread = yield* liveThreadOf(owner, agentId, root?.id ?? "");
+      yield* called([
+        [VOICE_SPEAKER.VOICE, "Hey Dean, what can I help you with?"],
+        [VOICE_SPEAKER.CALLER, "Is the build green?"],
+        [VOICE_SPEAKER.VOICE, "It is."],
+      ]);
 
-        expect({
-          before: before.messages.map((message) => message.text),
-          after: after.messages.map((message) => [message.text, message.thread?.count]),
-          thread: thread.messages.map((message) => message.text),
-          notices: moved.txids.length,
-        }).toEqual({
-          before: ["Doing well, what's up?"],
-          after: [["Hey, how's it going?", 1]],
-          thread: ["Doing well, what's up?"],
-          notices: 1,
-        });
-      }),
+      yield* called([
+        [VOICE_SPEAKER.CALLER, "Ship it."],
+        [VOICE_SPEAKER.VOICE, "On it."],
+        [VOICE_SPEAKER.CALLER, "Thanks."],
+      ]);
+
+      const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
+
+      const threads = yield* Effect.forEach(page.messages, (root) =>
+        Effect.map(liveThreadOf(owner, agentId, root.id), (thread) => [
+          root.text,
+          thread.messages.map((message) => message.text),
+        ]),
+      );
+
+      expect(threads).toEqual([
+        ["Ship it.", ["Thanks.", "On it."]],
+        ["Hey Dean, what can I help you with?", ["It is.", "Is the build green?"]],
+      ]);
+    }),
   );
 });
 
