@@ -157,6 +157,7 @@ import {
   type AgentChatSendRequest,
   type AgentFaceRequest,
   type AgentInstructionsRequest,
+  type AgentListKind,
   type AgentMessageRequest,
   type AgentNewestAnswer,
   type AgentOlderAnswer,
@@ -1153,7 +1154,7 @@ export class HostedAgentClient {
   }
 
   listWorkspace(
-    params: AgentWorkspaceListParams,
+    params: AgentWorkspaceListParams & { readonly kind?: AgentListKind },
   ): Effect.Effect<AgentListAnswer, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agents.listOfWorkspace, {
       [AGENT_WORKSPACE_QUERY.WORKSPACE_ID]: params.workspaceId,
@@ -1161,6 +1162,7 @@ export class HostedAgentClient {
         ? undefined
         : { [AGENT_WORKSPACE_QUERY.REPOSITORY]: params.repository }),
       ...(params.words === undefined ? undefined : { [AGENT_WORKSPACE_QUERY.WORDS]: params.words }),
+      ...(params.kind === undefined ? undefined : { [AGENT_WORKSPACE_QUERY.KIND]: params.kind }),
       ...(params.includeArchived === true
         ? { [AGENT_WORKSPACE_QUERY.ARCHIVED]: AGENT_LIST_ARCHIVED.INCLUDE }
         : undefined),

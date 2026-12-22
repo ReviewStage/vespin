@@ -20,6 +20,8 @@ public protocol ShareExtensionHost: AnyObject {
   func accessToken() -> String?
   func accountTokens() -> String?
   func keepRenewed(_ tokens: String, token: String, expiresAt: Double) -> Bool
+  func renewalBegan()
+  func renewalEnded()
   func picture(_ path: String) -> String?
   func keepDraft(_ json: String, pictures: [String]) -> Bool
   func donateManager(
@@ -76,6 +78,14 @@ public final class ShareExtensionModule: Module {
 
     AsyncFunction("keepRenewed") { (tokens: String, token: String, expiresAt: Double) async -> Bool in
       await ShareExtensionBridge.host?.keepRenewed(tokens, token: token, expiresAt: expiresAt) ?? false
+    }
+
+    AsyncFunction("renewalBegan") { () async in
+      await ShareExtensionBridge.host?.renewalBegan()
+    }
+
+    AsyncFunction("renewalEnded") { () async in
+      await ShareExtensionBridge.host?.renewalEnded()
     }
 
     AsyncFunction("picture") { (path: String) async -> String? in

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { type FakeResponder, fakeHttpClientLayer } from "@repo/wire/testing";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { shareSignInToken, vaultTokensFor } from "./vault-tokens.js";
 
 const ACCOUNT_EMAIL = "developer@example.com";
@@ -71,5 +72,28 @@ it.effect(
           },
         ],
       );
+    }),
+);
+
+it.effect(
+  "a renewal the service never answers gives up after twenty seconds and keeps nothing",
+  () =>
+    Effect.gen(function* () {
+      const kept: string[] = [];
+
+      const renewing = yield* Effect.forkChild(
+        shareSignInToken({
+          keptToken: undefined,
+          vaultText: KEPT_VAULT,
+          keepRenewed: ({ accessToken }) => Effect.sync(() => kept.push(accessToken)),
+          accountBaseUrl: "https://vespin.test/api/auth",
+          httpClient: fakeHttpClientLayer(() => new Promise<Response>(() => undefined)),
+        }),
+      );
+
+      yield* TestClock.adjust("20 seconds");
+
+      assert.equal(yield* Fiber.join(renewing), undefined);
+      assert.deepEqual(kept, []);
     }),
 );
