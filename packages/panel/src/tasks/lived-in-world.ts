@@ -4,6 +4,7 @@ import {
   LIVED_IN_CHIEF_ROLLUP,
   LIVED_IN_CHIEF_THREADS,
 } from "@repo/demo/chief";
+import { livedInAgentId, livedInId, livedInTaskId } from "@repo/demo/ids";
 import { LIVED_IN_ME, type LivedInPersonKey, refOf } from "@repo/demo/people";
 import { LIVED_IN_MEDIA } from "@repo/demo/pictures";
 import {
@@ -12,7 +13,6 @@ import {
   LIVED_IN_MANAGERS,
   LIVED_IN_QUIET_TASKS,
   LIVED_IN_SOLO_STORIES,
-  livedInId,
   livedInManagerId,
   type ManagerSpec,
   type StorySpec,
@@ -84,7 +84,7 @@ function landedAgo(ago: number): number {
   return LANDED - Math.min(SQUEEZED_SPAN, SQUEEZED_SPAN * squeezed);
 }
 
-const MODEL = "anthropic/claude-opus-5.5";
+const MODEL = "anthropic/claude-opus-5.6";
 
 const CAST_SIZE = 6;
 
@@ -95,11 +95,11 @@ const ME = refOf("DEAN");
 const CHIEF_OF_STAFF_ID = livedInId(1, 1);
 
 function agentIdOf(story: StorySpec): string {
-  return livedInId(1, 0x100 + story.n);
+  return livedInAgentId(story.n);
 }
 
 function taskIdOf(story: StorySpec): string {
-  return livedInId(2, story.n);
+  return livedInTaskId(story.n);
 }
 
 interface CastStory {
@@ -193,6 +193,9 @@ function inboxMessage(id: string, line: InboxSpec["thread"][number]): InboxMessa
     id,
     author: INBOX_MESSAGE_AUTHOR.AGENT,
     text: line.text,
+    ...(line.steps === undefined
+      ? undefined
+      : { ask: { type: INBOX_ASK.DO, steps: line.steps, status: INBOX_ASK_STATUS.OPEN } }),
     ...(line.options === undefined
       ? undefined
       : {

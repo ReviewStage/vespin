@@ -1,5 +1,6 @@
 import { AsyncIteratorClass } from "@orpc/client";
 import { LIVED_IN_ME, refOf } from "@repo/demo/people";
+import { PICTURE_COMMENTS, PICTURE_COMMENTS_PATH } from "@repo/demo/picture-comments";
 import { AGENT_SENDER, AGENT_STATUS, type AgentTranscriptMessage } from "@repo/features/agent-wire";
 import type { AppTranscript } from "@repo/host/app-state";
 import { MESSAGE_AUTHOR, MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
@@ -30,7 +31,7 @@ function spokenTimes(fromMs: number, text: string): WireRecord {
 }
 
 const GROWING_WORDS =
-  "Oh, and while it's in there, make the reminder email say who sent the invite and how many days are left on it".split(
+  "Oh, and while it's in there, make the thread's header say which picture it is on and who drew the region".split(
     " ",
   );
 
@@ -122,9 +123,9 @@ function tests(id: string) {
   return toolPart(
     "bash",
     id,
-    { command: "pnpm test src/members", description: "Run the members tests" },
+    { command: PICTURE_COMMENTS.TEST_COMMAND, description: PICTURE_COMMENTS.TEST_WORDS },
     {
-      stdout: " ✓ src/members/invite.test.ts (2 tests)\n\n Tests  2 passed",
+      stdout: " Test Files  8 passed (8)\n      Tests  98 passed (98)",
       stderr: "",
       exitCode: 0,
     },
@@ -145,62 +146,65 @@ function settledCalls(at: number): readonly AgentTranscriptMessage[] {
   const voice = (id: string, offset: number, text: string) =>
     voiceLine(id, CALL.OWN, at + offset, offset, text);
 
-  const expiry = journal("voice-turn-expiry", at + 12 * SECOND, [
+  const smallest = journal("voice-turn-smallest", at + 12 * SECOND, [
     patch(
-      "voice-expiry-patch",
-      "src/members/invite.ts",
-      "export const INVITE_TTL_DAYS = 7;",
-      "export const INVITE_TTL_DAYS = 3;",
+      "voice-smallest-patch",
+      PICTURE_COMMENTS_PATH.REGION,
+      "const SMALLEST_REGION = 0.02;",
+      "const SMALLEST_REGION = 0.05;",
     ),
-    tests("voice-expiry-test"),
-    { type: "text", text: "An invite now expires after three days. The members tests pass." },
-  ]);
-
-  const expiredPage = journal("voice-turn-expired-page", at + 3 * MINUTE + 20 * SECOND, [
-    patch(
-      "voice-expired-patch",
-      "src/pages/invite.tsx",
-      "<Button>Back to sign in</Button>",
-      "<Button onClick={askAgain}>Ask for a new invite</Button>",
-    ),
-    patch(
-      "voice-expired-mail",
-      "src/members/invite-mail.ts",
-      "to: workspace.owner.email,",
-      "to: invite.invitedBy.email,",
-    ),
-    tests("voice-expired-test"),
+    tests("voice-smallest-test"),
     {
       type: "text",
-      text: "The expired page's button reads **Ask for a new invite** now, and pressing it emails whoever sent the first invite, by name.",
+      text: "The smallest region is now a twentieth of the picture. The comment tests pass.",
+    },
+  ]);
+
+  const startThread = journal("voice-turn-thread", at + 3 * MINUTE + 20 * SECOND, [
+    patch(
+      "voice-thread-patch",
+      PICTURE_COMMENTS_PATH.REGION,
+      "<Button>Comment</Button>",
+      "<Button onClick={startThread}>Start a thread</Button>",
+    ),
+    patch(
+      "voice-thread-mail",
+      "packages/panel/src/comments/start-thread.ts",
+      "notify: task.assignee,",
+      "notify: picture.shownBy,",
+    ),
+    tests("voice-thread-test"),
+    {
+      type: "text",
+      text: "The button reads **Start a thread** now, and a new thread goes to the agent that showed the picture, with the picture's name.",
     },
   ]);
 
   const rename = journal("voice-turn-rename", at + 6 * MINUTE + 10 * SECOND, [
     patch(
       "voice-rename-patch",
-      "src/members/invite.ts",
-      "export const INVITE_TTL_DAYS = 3;",
-      "export const inviteTtlDays = 3;",
+      PICTURE_COMMENTS_PATH.REGION,
+      "const SMALLEST_REGION = 0.05;",
+      "const MIN_REGION = 0.05;",
     ),
-    { type: "text", text: "Renamed the setting to `inviteTtlDays` everywhere it's read." },
+    { type: "text", text: "Renamed the constant to `MIN_REGION` everywhere it's read." },
   ]);
 
   return [
     own(
-      "voice-ask-expiry",
+      "voice-ask-smallest",
       0,
-      "Can you make the invite expire after three days instead of seven?",
-      "delegation-expiry",
+      "Can you make the smallest region bigger? Tiny ones are hard to click.",
+      "delegation-smallest",
     ),
-    voice("voice-ack-expiry", 4 * SECOND, "Sure, I'll ask the agent to change that."),
-    expiry,
+    voice("voice-ack-smallest", 4 * SECOND, "Sure, I'll ask the agent to change that."),
+    smallest,
     own("voice-small-talk", 30 * SECOND, "While it works: is the pull request still green?"),
     voice("voice-small-talk-answer", 33 * SECOND, "It is. Two approvals, and every check passed."),
     voice(
-      "voice-retell-expiry",
+      "voice-retell-smallest",
       2 * MINUTE + 20 * SECOND,
-      "Done. Invites now expire after three days, and the tests pass.",
+      "Done. The smallest region is a twentieth of the picture now, and the tests pass.",
     ),
     voice(
       "voice-cut-off",
@@ -210,44 +214,44 @@ function settledCalls(at: number): readonly AgentTranscriptMessage[] {
     own(
       "voice-monologue-1",
       2 * MINUTE + 41 * SECOND,
-      "Sorry, one more thing on the expired page.",
-      "delegation-page",
+      "Sorry, one more thing on the region.",
+      "delegation-thread",
     ),
     own(
       "voice-monologue-2",
       2 * MINUTE + 47 * SECOND,
-      "The button should say ask for a new invite,",
-      "delegation-page",
+      "The button should say start a thread,",
+      "delegation-thread",
     ),
     own(
       "voice-monologue-3",
       2 * MINUTE + 55 * SECOND,
-      "and it should email whoever sent the first invite, not the workspace owner.",
-      "delegation-page",
+      "and the thread should go to the agent that showed the picture, not the task's assignee.",
+      "delegation-thread",
     ),
-    voice("voice-ack-page", 3 * MINUTE + SECOND, "Got it. Passing that on."),
-    expiredPage,
+    voice("voice-ack-thread", 3 * MINUTE + SECOND, "Got it. Passing that on."),
+    startThread,
     {
       id: "voice-typed",
       role: MESSAGE_ROLE.USER,
-      parts: said("Use the inviter's name in that email, not their address."),
+      parts: said("Put the picture's name in that message, not its id."),
       sentAt: at + 3 * MINUTE + 50 * SECOND,
-      arrivedIn: { journalId: expiredPage.id, afterStep: 2 },
+      arrivedIn: { journalId: startThread.id, afterStep: 2 },
     },
     voice(
-      "voice-retell-page",
+      "voice-retell-thread",
       5 * MINUTE + 25 * SECOND,
-      "That's in. The expired page asks for a new invite, and the email goes to whoever sent the first one, by name.",
+      "That's in. The button starts a thread, and it goes to the agent that showed the picture, with the picture's name.",
     ),
-    own("voice-edited-said", 5 * MINUTE + 40 * SECOND, "Rename the flag to invite TTL days."),
+    own("voice-edited-said", 5 * MINUTE + 40 * SECOND, "Rename the constant to min region."),
     own(
       "voice-edited-sent",
       6 * MINUTE + 5 * SECOND,
-      "Rename the setting to inviteTtlDays.",
+      "Rename the constant to MIN_REGION.",
       "delegation-rename",
     ),
     rename,
-    voice("voice-retell-rename", 8 * MINUTE + 15 * SECOND, "Renamed. It's inviteTtlDays now."),
+    voice("voice-retell-rename", 8 * MINUTE + 15 * SECOND, "Renamed. It's min region now."),
     own("voice-failed", 8 * MINUTE + 30 * SECOND, "And bump the version in the changelog."),
     voice(
       "voice-failed-said",
@@ -261,7 +265,7 @@ function settledCalls(at: number): readonly AgentTranscriptMessage[] {
       call: CALL.TEAMMATE,
       at: at + 70 * MINUTE,
       fromMs: 2 * SECOND,
-      text: "Is the invite email actually going out yet?",
+      text: "Do comments work on videos too yet?",
       teammate: true,
     }),
     voiceLine(
@@ -269,7 +273,7 @@ function settledCalls(at: number): readonly AgentTranscriptMessage[] {
       CALL.TEAMMATE,
       at + 70 * MINUTE + 5 * SECOND,
       7 * SECOND,
-      "Not yet. The agent only writes it to the log for now; wiring it up is the first follow-up in its last reply.",
+      "Only on the first frame. Picking a later moment is the first follow-up in the agent's last reply.",
     ),
     callerLine({
       id: "voice-teammate-thanks",
@@ -303,17 +307,22 @@ function atOnce(at: number): readonly AgentTranscriptMessage[] {
     voiceLine(id, teammate ? CALL.TEAMMATE_AT_ONCE : CALL.OWN_AT_ONCE, at + offset, offset, text);
 
   return [
-    line("at-once-ada-ask", false, 0, "Has the merge queue taken the pull request yet?"),
-    line("at-once-grace-ask", true, 2 * SECOND, "Do expired links still work after the change?"),
-    voice("at-once-ada-answer", false, 4 * SECOND, "Yes, it's second in the queue."),
+    line("at-once-dean-ask", false, 0, "Has the merge queue taken the pull request yet?"),
+    line(
+      "at-once-charles-ask",
+      true,
+      2 * SECOND,
+      "Do old page comments still load after the change?",
+    ),
+    voice("at-once-dean-answer", false, 4 * SECOND, "Yes, it's second in the queue."),
     voice(
-      "at-once-grace-answer",
+      "at-once-charles-answer",
       true,
       6 * SECOND,
-      "No. An expired link asks for a new invite now.",
+      "Yes. A page's threads load the same way as before.",
     ),
-    line("at-once-ada-bye", false, 9 * SECOND, "Great, thanks."),
-    line("at-once-grace-bye", true, 12 * SECOND, "Perfect, that's all."),
+    line("at-once-dean-bye", false, 9 * SECOND, "Great, thanks."),
+    line("at-once-charles-bye", true, 12 * SECOND, "Perfect, that's all."),
   ];
 }
 
@@ -339,14 +348,14 @@ export function voiceLiveTranscript(base: AppTranscript, at: number): AppTranscr
       toolPart(
         "read_file",
         "voice-live-read",
-        { filePath: "src/members/invite.ts" },
-        { content: "export const INVITE_TTL_DAYS = 7;" },
+        { filePath: PICTURE_COMMENTS_PATH.REGION },
+        { content: "const SMALLEST_REGION = 0.02;" },
       ),
       patch(
         "voice-live-patch",
-        "src/members/invite.ts",
-        "export const INVITE_TTL_DAYS = 7;",
-        "export const INVITE_TTL_DAYS = 3;",
+        PICTURE_COMMENTS_PATH.REGION,
+        "const SMALLEST_REGION = 0.02;",
+        "const SMALLEST_REGION = 0.05;",
       ),
     ],
     true,
@@ -361,8 +370,8 @@ export function voiceLiveTranscript(base: AppTranscript, at: number): AppTranscr
         call: CALL.LIVE,
         at,
         fromMs: SECOND,
-        text: "Make the invite expire after three days instead of seven.",
-        delegation: "delegation-live-expiry",
+        text: "Make the smallest region bigger, tiny ones are hard to click.",
+        delegation: "delegation-live-smallest",
       }),
       voiceLine(
         "voice-live-ack",
@@ -377,8 +386,8 @@ export function voiceLiveTranscript(base: AppTranscript, at: number): AppTranscr
         call: CALL.LIVE,
         at: at + 40 * SECOND,
         fromMs: 41 * SECOND,
-        text: "And send a reminder the day before it expires.",
-        delegation: "delegation-live-reminder",
+        text: "And keep the outline while its thread is open.",
+        delegation: "delegation-live-outline",
       }),
       voiceLine(
         "voice-live-queued-ack",
@@ -398,7 +407,7 @@ export function voiceLiveTranscript(base: AppTranscript, at: number): AppTranscr
     word: {
       status: AGENT_STATUS.RUNNING,
       runStartedAt: at + 6 * SECOND,
-      title: base.word?.title ?? "Add teammate invitations",
+      title: base.word?.title ?? PICTURE_COMMENTS.AGENT_TITLE,
       caughtUp: true,
       calls: [{ callId: CALL.LIVE, callerId: MEMBER_ID, startedAt: at }],
     },

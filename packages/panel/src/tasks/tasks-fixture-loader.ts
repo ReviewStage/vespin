@@ -125,7 +125,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     fixtureColumnTab: tasks.fixtureColumnTab,
     fixturePlace: tasks.fixturePlace,
     fixtureOpensTasks: (run) =>
-      tasks.fixtureOpensTasks(run) || (run.fixtureMode && livedIn.isLivedIn(run.profile)),
+      tasks.fixtureOpensTasks(run) || (run.fixtureMode && livedIn.drawsCast(run.profile)),
     fixtureTasksView,
     fixtureActAnswer: (run, kind, payload) => {
       const staged =
@@ -176,7 +176,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
           threadMarks,
         ),
       ),
-    fixtureReader: (run) => inbox.inboxReader(run.profile),
+    fixtureReader: (run) => livedIn.livedInReader(run.profile) ?? inbox.inboxReader(run.profile),
   };
 }
 

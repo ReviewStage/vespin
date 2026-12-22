@@ -47,20 +47,14 @@ import {
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS, FIXTURE_TASK_NAME, fixtureStageUnanswered } from "@repo/host/fixture-stage";
 import type { SettingsLink } from "@repo/settings/settings-views";
-import {
-  agentActAnswer,
-  agentAppState,
-  agentColumnTab,
-  agentSidePanel,
-  agentTasksView,
-  FIXTURE_AGENT_ID,
-} from "./agent-fixture.js";
+import { agentColumnTab, agentSidePanel } from "./agent-fixture.js";
 import {
   automationsAppState,
   automationsLaunchPlace,
   automationsTasksView,
 } from "./automations-fixture.js";
 import type { AutomationsPlace } from "./automations-place.js";
+import { inboxPullRequestAppState } from "./inbox-pull-request-fixture.js";
 import {
   opensTasks,
   openTasksActAnswer,
@@ -75,7 +69,7 @@ import {
   settingsLaunchLink,
   settingsTasksView,
 } from "./settings-fixture.js";
-import { SIDE_PANEL_TABS, SIDE_PANEL_WIDTH } from "./task-tab-model.js";
+import { MAIN_TAB, SIDE_PANEL_TABS, SIDE_PANEL_WIDTH } from "./task-tab-model.js";
 import type { MainTab } from "./use-main-tabs.js";
 import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
 
@@ -425,7 +419,7 @@ const FIXTURE_SUB_TASKS: readonly TaskSummary[] = [
 
 const OVERVIEW_AGENTS: readonly AgentSummary[] = [
   {
-    id: FIXTURE_AGENT_ID,
+    id: FIXTURE_IDS.AGENT,
     taskId: FIXTURE_TASK_ID,
     model: "anthropic/claude-opus-5.5",
     effort: "high",
@@ -534,7 +528,7 @@ const FIXTURE_THREADS: readonly DescriptionCommentThread[] = [
       ),
       comment(
         "8c1d3e5f-7a9b-4c2d-8e4f-6a8b0c2d4e64",
-        { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: FIXTURE_AGENT_ID },
+        { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: FIXTURE_IDS.AGENT },
         CALL_AT - 4 * HOUR + 2 * 60_000,
         'Added under Hard parts: a withdrawn link reads "This invite is no longer valid" and grants nothing.',
       ),
@@ -549,7 +543,7 @@ const FIXTURE_THREADS: readonly DescriptionCommentThread[] = [
     entries: [
       comment(
         "9d2e4f6a-8b0c-4d3e-9f5a-7b9c1d3e5f72",
-        { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: FIXTURE_AGENT_ID },
+        { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: FIXTURE_IDS.AGENT },
         CALL_AT - 20 * 60_000,
         "A teammate with no account yet has nothing to join with. Should opening the link start sign-up first, then join?",
       ),
@@ -635,11 +629,9 @@ export function fixtureTasksView(run: {
   readonly profile: string;
 }): ListedTasksView | undefined {
   if (!run.fixtureMode) return undefined;
-  const agent = agentTasksView(run.profile, FIXTURE_OPEN_TASK);
 
-  if (agent !== undefined) return agent;
-
-  if (run.profile === RUN_PROFILE.TASKS) return FIXTURE_OVERVIEW_TASK;
+  if (run.profile === RUN_PROFILE.TASKS || run.profile === RUN_PROFILE.TASKS_COMMENTS)
+    return FIXTURE_OVERVIEW_TASK;
 
   if (run.profile === RUN_PROFILE.TASKS_TRANSCRIPT) return FIXTURE_OPEN_TASK;
 
@@ -657,20 +649,26 @@ export function fixtureSidePanel(run: {
 }): StagedSidePanel | undefined {
   if (!run.fixtureMode) return undefined;
 
-  return agentSidePanel(run.profile, FIXTURE_OPEN_PANEL, FIXTURE_TASK_ID) ?? FIXTURE_CLOSED_PANEL;
+  return agentSidePanel(run.profile, FIXTURE_OPEN_PANEL) ?? FIXTURE_CLOSED_PANEL;
 }
 
 export function fixtureColumnTab(run: {
   readonly fixtureMode: boolean;
   readonly profile: string;
 }): MainTab | undefined {
-  return run.fixtureMode ? agentColumnTab(run.profile) : undefined;
+  if (!run.fixtureMode) return undefined;
+
+  return run.profile === RUN_PROFILE.TASKS_COMMENTS
+    ? MAIN_TAB.OVERVIEW
+    : agentColumnTab(run.profile);
 }
 
 function emptyTaskAnswer(
   kind: PortActKind,
 ): { readonly answer: PortActResult<PortActKind> } | undefined {
   if (kind === ACT_KIND.AGENTS_LIST) return { answer: { agents: [] } };
+
+  if (kind === ACT_KIND.TASKS_MARK_READ) return { answer: true };
 
   return undefined;
 }
@@ -685,7 +683,6 @@ export function fixtureActAnswer(
   return (
     openTasksActAnswer(run.profile, kind, payload) ??
     historyActAnswer(kind, payload) ??
-    agentActAnswer(run.profile, kind, payload) ??
     settingsActAnswer(run.profile, kind, payload) ??
     customMcpActAnswer(kind, payload) ??
     emptyTaskAnswer(kind)
@@ -735,11 +732,7 @@ export function fixtureAppState(state: AppStateSnapshot): AppStateSnapshot {
       commentsAppState(
         openTasksAppState(
           automationsAppState(
-            agentAppState(
-              settingsAppState(state.run.profile, plannedAppState(state)),
-              FIXTURE_TASK_ID,
-              FIXTURE_FIRST.id,
-            ),
+            inboxPullRequestAppState(settingsAppState(state.run.profile, plannedAppState(state))),
             FIXTURE_WORKSPACE_IDS,
           ),
         ),
