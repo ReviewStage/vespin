@@ -1,5 +1,5 @@
 import { FIELD_WORDS } from "@repo/features/words";
-import { type ReactNode, type Ref, useState } from "react";
+import { type ReactNode, type Ref, useId, useState } from "react";
 import { CheckIcon, HideSecretIcon, ShowSecretIcon } from "../../icons/lucide-glyphs.js";
 import type { ShownError } from "../../reported-failure.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
@@ -13,6 +13,8 @@ import {
 } from "../text-field/text-field.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
+
+const SAVED_MASK = "••••••••••••";
 
 export const SECRET_FIELD_STATUS = {
   CHECKING: "checking",
@@ -59,6 +61,7 @@ export function SecretField({
   ref?: Ref<HTMLInputElement> | undefined;
 }): React.JSX.Element {
   const [shown, setShown] = useState(false);
+  const savedId = useId();
   const typed = value !== "";
 
   if (shown && (!typed || status !== undefined)) setShown(false);
@@ -70,12 +73,21 @@ export function SecretField({
         <div className="relative">
           <TextField
             ref={ref}
-            field={control}
+            field={
+              saved
+                ? {
+                    ...control,
+                    "aria-describedby": [savedId, control["aria-describedby"]]
+                      .filter((part) => part !== undefined)
+                      .join(" "),
+                  }
+                : control
+            }
             type={shown ? TEXT_FIELD_TYPE.TEXT : TEXT_FIELD_TYPE.PASSWORD}
             autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
             autoCorrect={false}
             spellCheck={false}
-            placeholder={saved ? FIELD_WORDS.SAVED : placeholder}
+            placeholder={saved ? SAVED_MASK : placeholder}
             disabled={disabled}
             readOnly={status !== undefined}
             autoFocus={autoFocus}
@@ -87,6 +99,7 @@ export function SecretField({
             preservePastedLines={preservePastedLines}
             end={TEXT_FIELD_END.PRESS}
           />
+          {saved ? <VisuallyHidden id={savedId}>{FIELD_WORDS.SAVED}</VisuallyHidden> : null}
           <span className="absolute inset-y-0 end-1.5 flex items-center">
             {status === SECRET_FIELD_STATUS.CHECKING ? (
               <span className="inline-grid size-6 place-items-center">
@@ -100,17 +113,17 @@ export function SecretField({
                 <CheckIcon />
                 <VisuallyHidden>{statusLabel}</VisuallyHidden>
               </span>
-            ) : (
+            ) : typed ? (
               <Tooltip label={toggle} fixedCopy>
                 <IconButton
                   icon={shown ? <HideSecretIcon /> : <ShowSecretIcon />}
                   label={toggle}
                   size={BUTTON_SIZE.COMPACT}
-                  disabled={disabled || !typed}
+                  disabled={disabled}
                   onClick={() => setShown((now) => !now)}
                 />
               </Tooltip>
-            )}
+            ) : null}
           </span>
         </div>
       )}
