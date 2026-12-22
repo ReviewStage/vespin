@@ -8,7 +8,7 @@ import {
   managerChatIntentSchema,
 } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
-import { MESSAGE_CHANNEL } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { wellFormedSoFar, wellFormedText } from "@repo/wire/well-formed";
 import {
   and,
@@ -35,7 +35,7 @@ import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
-import { messages } from "../schemas/storage.js";
+import { messages, turns } from "../schemas/storage.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { findUserName } from "./account-store.js";
 import { agentAutomationNameSql } from "./agent-name.js";
@@ -126,6 +126,7 @@ export type ManagerChatOutcome =
 
 export interface ManagerChatLineWrite {
   readonly conversationId: string;
+  readonly callId: string;
   readonly clientKey: string;
   readonly callerId: string | null;
   readonly text: string;
@@ -423,6 +424,99 @@ const findCallOn = SqlSchema.findAll({
         .from(voiceCallTable)
         .where(eq(voiceCallTable.agentId, agentId))
         .limit(1),
+    ),
+});
+
+const findRunningTurnOpener = SqlSchema.findAll({
+  Request: ChatKeySchema,
+  Result: Schema.Struct({ callId: Schema.NullOr(Schema.String) }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) => {
+      const running = db
+        .select({ id: turns.id })
+        .from(turns)
+        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
+        .where(
+          and(
+            eq(agentTable.id, agentId),
+            eq(agentTable.kind, AGENT_KIND.MANAGER),
+            agentReachableBy(userId),
+            eq(turns.status, TURN_STATUS.RUNNING),
+          ),
+        )
+        .orderBy(desc(turns.startedAt))
+        .limit(1);
+
+      return db
+        .select({
+          callId: sql<
+            string | null
+          >`case when ${messages.metadata}->>'channel' = ${MESSAGE_CHANNEL.VOICE} then ${messages.metadata}->>'voice_session_id' end`,
+        })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.role, MESSAGE_ROLE.USER),
+            or(inArray(messages.turnId, running), inArray(messages.awaitsTurnId, running)),
+          ),
+        )
+        .orderBy(asc(messages.seq))
+        .limit(1);
+    }),
+});
+
+const findCallRoot = SqlSchema.findAll({
+  Request: Schema.Struct({ ...ChatKeySchema.fields, callId: Schema.String }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    authorKind: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
+  }),
+  execute: ({ userId, agentId, callId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: sql<string>`${chatColumns.id}`, authorKind: chatColumns.authorKind })
+        .from(inboxMessage)
+        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
+        .innerJoin(
+          messages,
+          and(
+            eq(messages.conversationId, agentTable.conversationId),
+            sql`${messages.metadata}->>'line_key' = ${chatColumns.clientKey}`,
+          ),
+        )
+        .where(
+          ofReachedChat(
+            userId,
+            agentId,
+            isNull(chatColumns.threadRoot),
+            sql`${messages.metadata}->>'voice_session_id' = ${callId}`,
+            sql`${messages.metadata}->>'channel' = ${MESSAGE_CHANNEL.VOICE}`,
+          ),
+        )
+        .orderBy(asc(chatColumns.seq))
+        .limit(1),
+    ),
+});
+
+const callRootRowOf = (userId: string, agentId: string, callId: string) =>
+  Effect.map(findCallRoot({ userId, agentId, callId }), ([root]) => root);
+
+const callRootOf = (userId: string, agentId: string, callId: string) =>
+  Effect.map(callRootRowOf(userId, agentId, callId), (root) => root?.id ?? null);
+
+const movedUnder = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String, from: Schema.String, to: Schema.String }),
+  execute: ({ agentId, from, to }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ threadRoot: to })
+        .where(
+          and(
+            eq(chatColumns.agentId, agentId),
+            or(eq(chatColumns.id, from), eq(chatColumns.threadRoot, from)),
+          ),
+        ),
     ),
 });
 
@@ -813,10 +907,14 @@ function repeatOf(standing: string, given: string): boolean {
 }
 
 const insertedLine = Effect.fnUntraced(function* (
+  userId: string,
   manager: typeof ChatOfConversationSchema.Type,
   line: ManagerChatLineWrite,
 ) {
   const { clientKey, callerId, text, now } = line;
+  const root = yield* callRootRowOf(userId, manager.id, line.callId);
+  const leads = callerId !== null && root?.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
+  const threadRoot = leads ? null : (root?.id ?? null);
 
   const authorName =
     callerId === null
@@ -836,7 +934,7 @@ const insertedLine = Effect.fnUntraced(function* (
       authorName,
       text,
       attachments: [],
-      threadRoot: null,
+      threadRoot,
       broadcast: false,
       intent: null,
       turnId: null,
@@ -847,6 +945,10 @@ const insertedLine = Effect.fnUntraced(function* (
     });
 
     if (inserted !== undefined) {
+      if (leads && root !== undefined) {
+        yield* movedUnder({ agentId: manager.id, from: root.id, to: inserted.id });
+      }
+
       return { status: MANAGER_CHAT_OUTCOME.DONE, message: inserted } as const;
     }
   }
@@ -972,7 +1074,7 @@ const lineWritten = Effect.fnUntraced(function* (
 
   yield* settleGrowing(manager.id);
 
-  return yield* insertedLine(manager, line);
+  return yield* insertedLine(userId, manager, line);
 });
 
 export function growManagerChatLine(
@@ -1085,6 +1187,19 @@ export function readManagerChatMessageByKey(
   return Effect.map(findMessages({ userId, agentId, clientKey }), (rows) =>
     Option.fromNullishOr(rows[0]),
   );
+}
+
+export function readRunningTurnCallThread(
+  userId: string,
+  agentId: string,
+): AgentStoreEffect<Option.Option<string>> {
+  return Effect.gen(function* () {
+    const [opener] = yield* findRunningTurnOpener({ userId, agentId });
+
+    if (opener === undefined || opener.callId === null) return Option.none();
+
+    return Option.fromNullishOr(yield* callRootOf(userId, agentId, opener.callId));
+  });
 }
 
 export function readManagerChatMessageOfLine(

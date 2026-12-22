@@ -14,16 +14,21 @@ import {
   recordSlackAgentThread,
   recordSlackChatMessage,
 } from "@repo/database/models/slack-installation-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackInstallation } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import {
+  CONVERSATION_RUNTIME,
+  MESSAGE_SENDER,
+  SLACK_THREAD_ORIGIN,
+} from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AGENT_KIND, VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -53,6 +58,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
+import { CODER_TOOL_SET } from "../../agents/coder-host/tool-set.js";
 import { postInboxThread } from "../../inbox/inbox-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { managerChatRead, managerChatThreadRead } from "./manager-chat.js";
@@ -800,6 +806,58 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         [withdrew.message.id, said.id],
       );
     }),
+  );
+
+  it.effect(
+    "moves a voice answer written before the member's first line under it, with one notice, so a reader draws one thread",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const agentId = yield* openManager(owner, workspace);
+        const db = yield* Database;
+        const [agent] = yield* db.select().from(agentTable).where(eq(agentTable.id, agentId));
+        const target = { userId: owner, conversationId: agent?.conversationId ?? "" };
+        const write = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const callId = randomUUID();
+
+        const spoken = (speaker: VoiceSpeaker, text: string) =>
+          write.recordVoiceLine(target, {
+            key: randomUUID(),
+            callId,
+            speaker,
+            text,
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+          });
+
+        yield* spoken(VOICE_SPEAKER.VOICE, "Doing well, what's up?");
+        const before = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
+
+        const moved = yield* expectTopicsFire(
+          spoken(VOICE_SPEAKER.CALLER, "Hey, how's it going?"),
+          [
+            [TOPIC.AGENT, agentId],
+            [TOPIC.WORKSPACE_MANAGER_CHATS, workspace],
+            [TOPIC.CONVERSATION, target.conversationId],
+          ],
+        );
+
+        const after = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
+        const [root] = after.messages;
+        const thread = yield* liveThreadOf(owner, agentId, root?.id ?? "");
+
+        expect({
+          before: before.messages.map((message) => message.text),
+          after: after.messages.map((message) => [message.text, message.thread?.count]),
+          thread: thread.messages.map((message) => message.text),
+          notices: moved.txids.length,
+        }).toEqual({
+          before: ["Doing well, what's up?"],
+          after: [["Hey, how's it going?", 1]],
+          thread: ["Doing well, what's up?"],
+          notices: 1,
+        });
+      }),
   );
 });
 

@@ -5,7 +5,10 @@ import {
   type PictureToKeep,
   readConversationPicture,
 } from "@repo/database/models/conversation-pictures";
-import { readManagerChatMessageByKey } from "@repo/database/models/manager-chat-messages";
+import {
+  readManagerChatMessageByKey,
+  readRunningTurnCallThread,
+} from "@repo/database/models/manager-chat-messages";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -533,6 +536,19 @@ export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask"> & {
   readonly ask?: InboxAskPosted | undefined;
 };
 
+const callThreadOf = (manager: Agent, poster: ThreadPoster, asking: boolean) =>
+  Effect.gen(function* () {
+    const root = yield* readRunningTurnCallThread(manager.userId, manager.id);
+
+    if (Option.isNone(root)) return undefined;
+
+    if (asking && (yield* openAskStanding(poster, root.value, undefined)) !== undefined) {
+      return undefined;
+    }
+
+    return root.value;
+  });
+
 export function sentToUser(
   call: AgentCall,
   send: ChatSend,
@@ -555,15 +571,17 @@ export function sentToUser(
   const intent: ManagerChatIntent | undefined =
     ask === undefined ? send.intent : MANAGER_CHAT_INTENT.ASK;
 
-  const said = {
-    clientKey: call.clientKey,
-    ...(threadTs === undefined ? undefined : { inReplyTo: threadTs }),
-    ...(intent === undefined ? undefined : { intent }),
-  };
-
   const poster = posterOf(manager);
 
   return Effect.gen(function* () {
+    const placed = threadTs ?? (yield* callThreadOf(manager, poster, ask !== undefined));
+
+    const said = {
+      clientKey: call.clientKey,
+      ...(placed === undefined ? undefined : { inReplyTo: placed }),
+      ...(intent === undefined ? undefined : { intent }),
+    };
+
     const text = yield* managerWordsNamed(manager, send.text);
     const handed = yield* readNativeTurnHanded(target);
 
@@ -655,7 +673,7 @@ export function sentToUser(
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 
     if (written.kind === MANAGER_SAID.NO_THREAD) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.NO_THREAD(threadTs ?? ""));
+      return agentToolRejected(SEND_TO_USER_REFUSAL.NO_THREAD(placed ?? ""));
     }
 
     if (written.kind !== MANAGER_SAID.KEPT) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);

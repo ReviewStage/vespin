@@ -22,6 +22,7 @@ import { failureKind } from "@repo/runtime/effect";
 import { hostMintedId } from "@repo/wire/host-ids";
 import { Effect, Option, Queue, Result, Stream } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
+import { spokenLineChat } from "../agents/coder-host/manager-chat-line.js";
 import { changeAgentQueue } from "../agents/coder-host/queue-change.js";
 import { spokenLineMetadata } from "../agents/coder-host/spoken-line.js";
 import { steerMemberWords } from "../agents/coder-host/steer.js";
@@ -384,7 +385,9 @@ const carriedOut = Effect.fnUntraced(function* (
       return true;
     }
 
-    case VOICE_OUTPUT.SEND:
+    case VOICE_OUTPUT.SEND: {
+      const chat = yield* spokenLineChat(call.callerId, agent, output.lines.at(-1));
+
       yield* refusedLogged(
         "request",
         steerMemberWords(storeWriter({ tools: CODER_TOOL_SET }), call.callerId, agent, {
@@ -395,24 +398,35 @@ const carriedOut = Effect.fnUntraced(function* (
             delegationId: output.delegationId,
           }),
           adopts: output.lines,
+          ...(chat === undefined ? undefined : { chat }),
         }),
       );
 
       return true;
-    case VOICE_OUTPUT.QUEUE:
+    }
+
+    case VOICE_OUTPUT.QUEUE: {
+      const chat = yield* spokenLineChat(call.callerId, agent, output.lines.at(-1));
+
       yield* refusedLogged(
         "queued request",
-        changeAgentQueue(call.callerId, agent, {
-          change: QUEUE_CHANGE.ADD,
-          id: output.lines.at(-1) ?? callLineKey(call.id, output.delegationId),
-          text: output.text,
-          channel: MESSAGE_CHANNEL.VOICE,
-          delegationId: output.delegationId,
-          lines: output.lines,
-        }),
+        changeAgentQueue(
+          call.callerId,
+          agent,
+          {
+            change: QUEUE_CHANGE.ADD,
+            id: output.lines.at(-1) ?? callLineKey(call.id, output.delegationId),
+            text: output.text,
+            channel: MESSAGE_CHANNEL.VOICE,
+            delegationId: output.delegationId,
+            lines: output.lines,
+          },
+          chat,
+        ),
       );
 
       return true;
+    }
   }
 });
 

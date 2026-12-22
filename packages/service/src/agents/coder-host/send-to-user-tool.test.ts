@@ -7,7 +7,9 @@ import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import {
   MANAGER_CHAT_OUTCOME,
+  readManagerChatMessageByKey,
   readManagerChatPage,
+  readRunningTurnCallThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { recordOrigin } from "@repo/database/models/origins";
@@ -22,7 +24,11 @@ import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { origin, originLink } from "@repo/database/schemas/origin";
 import { messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import {
+  CONVERSATION_RUNTIME,
+  MESSAGE_SENDER,
+  SLACK_THREAD_ORIGIN,
+} from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   openChiefOfStaff,
@@ -34,7 +40,12 @@ import {
   takeChatLine,
 } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS, AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  AGENT_ATTACHMENT_TYPE,
+  AGENT_BOUNDS,
+  AGENT_KIND,
+  VOICE_SPEAKER,
+} from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -46,9 +57,10 @@ import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
-import { sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
+import { MESSAGE_CHANNEL, sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import { m4aBytes, mp4Bytes, mp4Padded, pngBytes, webmBytes } from "@repo/wire/testing";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
@@ -71,6 +83,7 @@ import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { keptHandedImages } from "../attached-files.js";
 import { CODER } from "./bounds.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
+import { spokenLineChat } from "./manager-chat-line.js";
 import { runEditChat } from "./manager-chat-tools.js";
 import { runSendToUser } from "./send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -1500,6 +1513,119 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         );
 
         expect(item.fromMessage?.chatId).toBe("a1a1a1a1");
+      }),
+  );
+});
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (it) => {
+  it.effect(
+    "a call's lines share one thread rooted at the member's first line even when the voice's answer is written first, with its request and the Manager's reply in it, while a turn the call did not cause answers at the top",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+        const write = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const callId = randomUUID();
+
+        const spoken = [
+          { key: randomUUID(), speaker: VOICE_SPEAKER.VOICE, text: "Doing well, what's up?" },
+          { key: randomUUID(), speaker: VOICE_SPEAKER.CALLER, text: "Hey, how's it going?" },
+          { key: randomUUID(), speaker: VOICE_SPEAKER.CALLER, text: "Ship it once it's green." },
+        ];
+
+        yield* Effect.forEach(spoken, (line) =>
+          write.recordVoiceLine(target, {
+            ...line,
+            callId,
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: manager.userId },
+          }),
+        );
+
+        const lines = yield* Effect.forEach(spoken, (line) =>
+          Effect.map(readManagerChatMessageByKey(manager.userId, manager.id, line.key), (read) =>
+            Option.getOrThrow(read),
+          ),
+        );
+
+        const root = lines[1]?.id;
+        const asking = spoken[2]?.key ?? "";
+        const request = yield* spokenLineChat(manager.userId, manager, asking);
+
+        const callTurn = yield* openRunningTurn(target, []);
+        yield* Database.use((db) =>
+          db
+            .update(messages)
+            .set({ turnId: callTurn })
+            .where(
+              and(
+                eq(messages.conversationId, manager.conversationId),
+                eq(messages.clientId, sentLineId(asking)),
+              ),
+            ),
+        );
+
+        const reply = yield* sentWith(manager, "It ships once CI is green.");
+        const firstAsk = yield* asked(manager, { text: "Which queue?", ask: QUEUE_ASK });
+        const secondAsk = yield* asked(manager, { text: "Which region?", ask: REGION_ASK });
+        const stranger = yield* openGithubUser();
+        const strangerReads = yield* readRunningTurnCallThread(stranger, manager.id);
+
+        const typedTurn = yield* openRunningTurn(target, []);
+        yield* Database.use((db) =>
+          db.insert(messages).values({
+            ...target,
+            seq: sql<number>`(select coalesce(max(${messages.seq}), 0) + 1 from ${messages} where ${messages.conversationId} = ${manager.conversationId})`,
+            turnId: typedTurn,
+            clientId: randomUUID(),
+            role: "user",
+            parts: [{ type: "text", text: "Post the release notes." }],
+            metadata: { channel: MESSAGE_CHANNEL.TYPED },
+            placedAt: new Date(),
+            finishedAt: new Date(),
+            sender: MESSAGE_SENDER.MEMBER,
+            senderUserId: manager.userId,
+          }),
+        );
+        const joining = randomUUID();
+        yield* write.recordVoiceLine(target, {
+          key: joining,
+          callId,
+          speaker: VOICE_SPEAKER.CALLER,
+          text: "And tag the release.",
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId: manager.userId },
+        });
+        yield* Database.use((db) =>
+          db
+            .update(messages)
+            .set({ awaitsTurnId: typedTurn })
+            .where(
+              and(
+                eq(messages.conversationId, manager.conversationId),
+                eq(messages.clientId, sentLineId(joining)),
+              ),
+            ),
+        );
+
+        const elsewhere = yield* sentWith(manager, "The release notes are up.");
+
+        expect({
+          lines: lines.map((line) => line.threadRoot),
+          request: request?.threadRoot,
+          reply: reply.thread_ts,
+          asks: [firstAsk, secondAsk].map((each) => [each.status, each.thread_ts]),
+          strangerReads: Option.isNone(strangerReads),
+          elsewhere: elsewhere.thread_ts,
+        }).toEqual({
+          lines: [root, null, root],
+          request: root,
+          reply: root,
+          asks: [
+            [ACTION_RESULT_STATUS.ACCEPTED, root],
+            [ACTION_RESULT_STATUS.ACCEPTED, null],
+          ],
+          strangerReads: true,
+          elsewhere: null,
+        });
       }),
   );
 });

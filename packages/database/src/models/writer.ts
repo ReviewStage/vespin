@@ -2146,6 +2146,7 @@ function chatLineOf(context: WriterContext, line: VoiceLineWrite): Write<void> {
   return Effect.asVoid(
     growManagerChatLine(context.target.userId, {
       conversationId: context.target.conversationId,
+      callId: line.callId,
       clientKey: line.key,
       callerId,
       text: line.text,
