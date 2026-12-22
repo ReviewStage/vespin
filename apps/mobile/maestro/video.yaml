@@ -35,13 +35,18 @@ env:
 - takeScreenshot: video-full-screen
 - tapOn:
     point: "50%, 25%"
+- assertVisible: "Go Backward 10 Seconds"
+- assertVisible:
+    id: "picture-viewer-close"
+- tapOn:
+    point: "50%, 25%"
+- assertNotVisible: "Go Backward 10 Seconds"
 - assertNotVisible:
     id: "picture-viewer-close"
-- assertVisible:
-    id: "picture-viewer-video"
 - takeScreenshot: video-chrome-hidden
 - tapOn:
     point: "50%, 25%"
+- assertVisible: "Go Backward 10 Seconds"
 - assertVisible:
     id: "picture-viewer-close"
 - takeScreenshot: video-chrome-shown

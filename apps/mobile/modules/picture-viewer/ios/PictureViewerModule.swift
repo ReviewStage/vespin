@@ -95,6 +95,15 @@ private func videoThumbnail(of source: URL, at place: CGRect, under root: UIView
   return Thumbnail(view: view, image: pausedFrame(of: layer), picture: view.layer.convert(layer.videoRect, from: layer))
 }
 
+private func sliders(under view: UIView) -> [UISlider] {
+  ((view as? UISlider).map { [$0] } ?? []) + view.subviews.flatMap(sliders)
+}
+
+private func fadingControls(of player: UIView) -> UIView? {
+  guard let scrubber = sliders(under: player).max(by: { $0.bounds.width < $1.bounds.width }) else { return nil }
+  return sequence(first: scrubber as UIView, next: \.superview).prefix { $0 !== player }.last { $0.alpha == 0 }
+}
+
 private let zoomSeconds: TimeInterval = 0.36
 
 private let dragToClose: CGFloat = 110
@@ -289,19 +298,19 @@ final class VideoPage: UIViewController, ViewerPage, UIGestureRecognizerDelegate
   private let poster = UIImageView()
   private let playing = AVPlayerViewController()
   private let chrome: () -> UIEdgeInsets
-  private let onTap: () -> Void
+  private let onControls: (Bool) -> Void
+  private var controls: NSKeyValueObservation?
 
-  init(entry: PictureEntry, index: Int, chromeHidden: Bool, chrome: @escaping () -> UIEdgeInsets, onTap: @escaping () -> Void) {
+  init(entry: PictureEntry, index: Int, chrome: @escaping () -> UIEdgeInsets, onControls: @escaping (Bool) -> Void) {
     self.entry = entry
     self.index = index
     self.chrome = chrome
-    self.onTap = onTap
+    self.onControls = onControls
     super.init(nibName: nil, bundle: nil)
     let player = AVPlayer(playerItem: AVPlayerItem(asset: videoAsset(entry)))
     player.audiovisualBackgroundPlaybackPolicy = .pauses
     playing.player = player
     playing.allowsPictureInPicturePlayback = false
-    playing.showsPlaybackControls = !chromeHidden
   }
 
   @available(*, unavailable)
@@ -320,7 +329,7 @@ final class VideoPage: UIViewController, ViewerPage, UIGestureRecognizerDelegate
 
   func hidePicture(_ hidden: Bool) { stage.isHidden = hidden }
 
-  func setChromeHidden(_ hidden: Bool) { playing.showsPlaybackControls = !hidden }
+  func setChromeHidden(_ hidden: Bool) {}
 
   func carry(_ transform: CGAffineTransform) { stage.transform = transform }
 
@@ -344,21 +353,14 @@ final class VideoPage: UIViewController, ViewerPage, UIGestureRecognizerDelegate
     stage.addSubview(playing.view)
     playing.didMove(toParent: self)
 
-    let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
-    tap.cancelsTouchesInView = false
-    tap.delegate = self
-    view.addGestureRecognizer(tap)
-  }
-
-  @objc private func tapped() { onTap() }
-
-  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-    other is UITapGestureRecognizer
+    let touches = UITapGestureRecognizer()
+    touches.delegate = self
+    view.addGestureRecognizer(touches)
   }
 
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    guard let touched = touch.view else { return true }
-    return !sequence(first: touched, next: \.superview).contains { $0 is UIControl }
+    if controls == nil { followControls() }
+    return false
   }
 
   override func viewWillLayoutSubviews() {
@@ -374,6 +376,12 @@ final class VideoPage: UIViewController, ViewerPage, UIGestureRecognizerDelegate
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
     playing.player?.pause()
+  }
+
+  private func followControls() {
+    controls = fadingControls(of: playing.view)?.observe(\.alpha) { [weak self] view, _ in
+      MainActor.assumeIsolated { self?.onControls(view.alpha > 0) }
+    }
   }
 }
 
@@ -1192,9 +1200,11 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       return VideoPage(
         entry: entries[index],
         index: index,
-        chromeHidden: barsHidden,
         chrome: { [weak self] in self?.chromeInsets ?? .zero },
-        onTap: { [weak self] in self?.toggleBars() }
+        onControls: { [weak self] shown in
+          guard let self, self.shown?.index == index, barsHidden == shown else { return }
+          toggleBars()
+        }
       )
     }
     return PicturePage(
