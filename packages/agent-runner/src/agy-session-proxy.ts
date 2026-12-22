@@ -69,35 +69,37 @@ function forward(
     else answer.writeHead(BAD_GATEWAY).end();
   };
 
-  buffer(incoming).then((received) => {
-    const body = spokenAsParent(received, parents);
-    const send = upstream.protocol === "http:" ? httpRequest : httpsRequest;
+  buffer(incoming)
+    .then((received) => {
+      const body = spokenAsParent(received, parents);
+      const send = upstream.protocol === "http:" ? httpRequest : httpsRequest;
 
-    const asked = send(
-      {
-        protocol: upstream.protocol,
-        hostname: upstream.hostname,
-        port: upstream.port,
-        method: incoming.method,
-        path: `${upstream.pathname.replace(/\/$/u, "")}${incoming.url ?? "/"}`,
-        headers: {
-          ...endToEnd(incoming.headers),
-          host: upstream.host,
-          "content-length": body.length,
+      const asked = send(
+        {
+          protocol: upstream.protocol,
+          hostname: upstream.hostname,
+          port: upstream.port,
+          method: incoming.method,
+          path: `${upstream.pathname.replace(/\/$/u, "")}${incoming.url ?? "/"}`,
+          headers: {
+            ...endToEnd(incoming.headers),
+            host: upstream.host,
+            "content-length": body.length,
+          },
+          agent: false,
         },
-        agent: false,
-      },
-      (answered) => {
-        answer.writeHead(answered.statusCode ?? BAD_GATEWAY, endToEnd(answered.headers));
-        answered.on("error", refuse);
-        answered.pipe(answer);
-      },
-    );
+        (answered) => {
+          answer.writeHead(answered.statusCode ?? BAD_GATEWAY, endToEnd(answered.headers));
+          answered.on("error", refuse);
+          answered.pipe(answer);
+        },
+      );
 
-    asked.on("error", refuse);
-    answer.on("close", () => asked.destroy());
-    asked.end(body);
-  }, refuse);
+      asked.on("error", refuse);
+      answer.on("close", () => asked.destroy());
+      asked.end(body);
+    })
+    .catch(refuse);
 }
 
 const listening = (server: Server) =>

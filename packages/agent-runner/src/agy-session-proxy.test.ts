@@ -122,3 +122,11 @@ it.live("answers a bad gateway when the model's server cannot be reached", () =>
     expect((yield* post(proxy.url, bodyOf(PARENT))).status).toBe(502);
   }),
 );
+
+it.live("answers a bad gateway where the base URL names a scheme it cannot forward to", () =>
+  Effect.gen(function* () {
+    const proxy = yield* openAgySessionProxy("ftp://127.0.0.1/gemini");
+
+    expect((yield* post(proxy.url, bodyOf(PARENT))).status).toBe(502);
+  }),
+);
