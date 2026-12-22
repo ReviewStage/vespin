@@ -305,12 +305,15 @@ function answersFor(
   };
 }
 
-async function openSettings(answer: (request: AnyAct) => Promise<FakeActAnswer>): Promise<void> {
+async function openSettings(
+  answer: (request: AnyAct) => Promise<FakeActAnswer>,
+  workspaces: readonly Workspace[] = [TEAM],
+): Promise<void> {
   fakeActs({ act: answer });
   handState(
     {},
     {
-      tasks: { ...stateWith({}, {}).tasks, workspaces: [TEAM], workspacesStatus: TASKS_READ.READY },
+      tasks: { ...stateWith({}, {}).tasks, workspaces, workspacesStatus: TASKS_READ.READY },
     },
   );
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -359,6 +362,20 @@ test("a private Manager's settings keep a refused secret in its dialog and list 
   refusing = false;
   await press("Save");
   await vi.waitFor(() => expect(document.body.textContent).not.toContain(REFUSAL));
+  await vi.waitFor(() => expect(document.body.textContent).toContain(TOKEN.name));
+});
+
+test("a private Manager's variables are listed while its workspace is missing from the workspace list", async () => {
+  await openSettings(
+    answersFor(
+      true,
+      () => ({ variables: [TOKEN] }),
+      () => ({ variables: [TOKEN] }),
+    ),
+    [],
+  );
+  await press("Cloud environment");
+
   await vi.waitFor(() => expect(document.body.textContent).toContain(TOKEN.name));
 });
 

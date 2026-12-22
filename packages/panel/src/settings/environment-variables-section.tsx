@@ -992,7 +992,7 @@ export function useVariablesSection(
           onRetry={failure.retry}
         />
       </SettingsSection>
-    ) : variables === undefined || workspace === undefined ? (
+    ) : variables === undefined ? (
       <SettingsRowsSkeleton label={loadingWords("the variables")} rows={[VARIABLE_ROW_SKELETON]} />
     ) : variables.length === 0 ? (
       <SettingsSection empty={WORDS.NONE} />
