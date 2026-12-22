@@ -18,7 +18,7 @@ import {
   type PlayableVideoType,
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
-import { readingUnknownAs } from "@repo/wire";
+import { MESSAGE_ROLE, readingUnknownAs } from "@repo/wire";
 import {
   and,
   desc,
@@ -475,14 +475,22 @@ function shownMessage(column: AnyPgColumn): SQL {
 
 const SHOWN_PICTURE_VARS = sql`jsonb_build_object('tool', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text, 'picture', ${outerAttachment(attachment.id)}::text)`;
 
-const SHOWN_COMPARISON = sql<unknown>`coalesce(${outerAttachment(attachment.comparison)}, (
+const PLAYABLE_VIDEO_TYPES = Object.values(PLAYABLE_VIDEO_TYPE);
+
+const IS_VIDEO_ATTACHMENT = sql`${outerAttachment(attachment.contentType)} in (${sql.join(
+  PLAYABLE_VIDEO_TYPES.map((type) => sql`${type}`),
+  sql`, `,
+)})`;
+
+const SHOWN_COMPARISON = sql<unknown>`coalesce(${outerAttachment(attachment.comparison)}, case when ${IS_VIDEO_ATTACHMENT} then (
   select jsonb_path_query_first(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
   from ${messages} as ${SHOWN_MESSAGE}
   where ${shownMessage(messages.conversationId)} = ${outerAttachment(attachment.conversationId)}
+    and ${shownMessage(messages.role)} = ${MESSAGE_ROLE.ASSISTANT}
     and jsonb_path_exists(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
   order by ${shownMessage(messages.seq)} desc
   limit 1
-))`;
+) end)`;
 
 const copiedColumns = {
   contentType: attachment.contentType,
@@ -551,7 +559,7 @@ function shownComparison(pictureId: string) {
   const part = [{ type: shown, output: { pictures: [{ id: pictureId }] } }];
   const pictures = sql`(part.value -> 'output' -> 'pictures')`;
 
-  return sql<unknown>`(
+  return sql<unknown>`case when ${IS_VIDEO_ATTACHMENT} then (
     select listed.picture -> 'comparison'
     from ${messages}
     cross join lateral jsonb_array_elements(${messages.parts}) with ordinality as part(value, at)
@@ -559,13 +567,14 @@ function shownComparison(pictureId: string) {
       case when jsonb_typeof(${pictures}) = 'array' then ${pictures} else '[]'::jsonb end
     ) as listed(picture)
     where ${messages.conversationId} = ${attachment.conversationId}
+      and ${messages.role} = ${MESSAGE_ROLE.ASSISTANT}
       and ${messages.parts} @> ${JSON.stringify(part)}::jsonb
       and part.value ->> 'type' = ${shown}
       and listed.picture ->> 'id' = ${pictureId}
       and listed.picture -> 'comparison' is not null
     order by ${messages.seq} desc, part.at desc
     limit 1
-  )`;
+  ) end`;
 }
 
 const findWorkspaceShownPicture = SqlSchema.findOneOption({

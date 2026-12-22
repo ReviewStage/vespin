@@ -34,7 +34,9 @@ import {
   type PictureToKeep,
   readConversationPicture,
   readConversationPictureMarks,
+  readOwnConversationPicture,
   readShownAgentPicture,
+  readWorkspaceShownPicture,
 } from "../conversation-pictures.js";
 import type { ConversationTarget } from "../writer.js";
 
@@ -213,7 +215,10 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
           .from(agentTable)
           .where(eq(agentTable.id, agentId));
 
-        const conversationId = row!.conversationId;
+        expect(row).toBeDefined();
+
+        if (row === undefined) return;
+        const conversationId = row.conversationId;
         const target: ConversationTarget = { userId: owner, conversationId };
         let seq = 0;
 
@@ -359,5 +364,105 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
 
       expect(yield* takeRecordingSessionMarks(target.conversationId, "mac-1")).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "reads show_media comparison from assistant messages for videos only and skips message scans for images",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openAccount;
+        const orgId = yield* openWorkspace(owner);
+        const agentId = yield* openAgentOnOwnTask(owner, orgId);
+
+        const [row] = yield* db
+          .select({ conversationId: agentTable.conversationId })
+          .from(agentTable)
+          .where(eq(agentTable.id, agentId));
+
+        expect(row).toBeDefined();
+
+        if (row === undefined) return;
+        const conversationId = row.conversationId;
+        const target: ConversationTarget = { userId: owner, conversationId };
+
+        const before = yield* keepConversationPicture(target, picture(60_001, 4096, WEBM_TYPE));
+        const after = yield* keepConversationPicture(target, picture(60_002, 4096, WEBM_TYPE));
+
+        const image = yield* keepConversationPicture(
+          target,
+          picture(60_003, 4096, INBOX_IMAGE_TYPE.PNG),
+        );
+
+        expect(Option.isSome(before) && Option.isSome(after) && Option.isSome(image)).toBe(true);
+
+        if (Option.isNone(before) || Option.isNone(after) || Option.isNone(image)) return;
+
+        const comparison = { beforeId: before.value.id, beforeLabel: "main", afterLabel: "pr" };
+        const userComparison = { beforeId: before.value.id, beforeLabel: "user" };
+
+        yield* db.insert(messages).values([
+          {
+            id: randomUUID(),
+            userId: owner,
+            conversationId,
+            seq: 1,
+            clientId: randomUUID(),
+            placedAt: yield* DateTime.nowAsDate,
+            role: "assistant",
+            parts: [
+              {
+                type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+                toolCallId: "show-1",
+                state: "output-available",
+                input: {},
+                output: {
+                  pictures: [
+                    { id: after.value.id, comparison },
+                    { id: image.value.id, comparison },
+                  ],
+                },
+              },
+            ],
+          },
+          {
+            id: randomUUID(),
+            userId: owner,
+            conversationId,
+            seq: 2,
+            clientId: randomUUID(),
+            placedAt: yield* DateTime.nowAsDate,
+            role: "user",
+            parts: [
+              {
+                type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+                toolCallId: "show-user",
+                state: "output-available",
+                input: {},
+                output: {
+                  pictures: [{ id: after.value.id, comparison: userComparison }],
+                },
+              },
+            ],
+          },
+        ]);
+
+        const reader = { userId: owner, organizationId: orgId };
+        const ownVideo = yield* readOwnConversationPicture(conversationId, after.value.id);
+        const ownImage = yield* readOwnConversationPicture(conversationId, image.value.id);
+        const shownVideo = yield* readShownAgentPicture(reader, after.value.id);
+        const shownImage = yield* readShownAgentPicture(reader, image.value.id);
+        const workspaceVideo = yield* readWorkspaceShownPicture(reader, after.value.id);
+        const workspaceImage = yield* readWorkspaceShownPicture(reader, image.value.id);
+
+        expect(Option.isSome(ownVideo) && ownVideo.value.comparison).toEqual(comparison);
+        expect(Option.isSome(ownImage) && ownImage.value.comparison).toBeUndefined();
+        expect(Option.isSome(shownVideo) && shownVideo.value.comparison).toEqual(comparison);
+        expect(Option.isSome(shownImage) && shownImage.value.comparison).toBeUndefined();
+        expect(Option.isSome(workspaceVideo) && workspaceVideo.value.comparison).toEqual(
+          comparison,
+        );
+        expect(Option.isSome(workspaceImage) && workspaceImage.value.comparison).toBeUndefined();
+      }),
   );
 });
