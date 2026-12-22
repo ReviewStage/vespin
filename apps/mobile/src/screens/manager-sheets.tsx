@@ -70,7 +70,7 @@ import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
-import { useListedMembers, useMemberPictures } from "../member-pictures.js";
+import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
 import {
@@ -230,6 +230,7 @@ function VisibilitySections({
   readonly workspaceId: string | undefined;
 }) {
   const members = useListedMembers(workspaceId);
+  const held = useHeldMembers(workspaceId);
   const pictureOf = useMemberPictures();
   const reader = members.filter(({ you }) => you).map(({ userId }) => userId);
 
@@ -245,25 +246,40 @@ function VisibilitySections({
       </ListSection>
       {value === undefined ? null : (
         <ListSection title={MANAGER_MEMBERS_WORDS.HEAD}>
-          <PickRows
-            options={members.map(({ userId, name, you }) => ({
-              id: userId,
-              label: name,
-              hint: you ? FOLLOWING_WORDS.YOU : undefined,
-              mark: (
-                <Avatar name={name} id={userId} picture={pictureOf(userId)} size={MARK_SIZE.FACE} />
-              ),
-              disabled: you,
-            }))}
-            picked={[...reader, ...value]}
-            onPick={(userId) =>
-              onChange(
-                value.includes(userId)
-                  ? value.filter((each) => each !== userId)
-                  : [...value, userId],
-              )
-            }
-          />
+          {held.members !== undefined ? (
+            <PickRows
+              options={members.map(({ userId, name, you }) => ({
+                id: userId,
+                label: name,
+                hint: you ? FOLLOWING_WORDS.YOU : undefined,
+                mark: (
+                  <Avatar
+                    name={name}
+                    id={userId}
+                    picture={pictureOf(userId)}
+                    size={MARK_SIZE.FACE}
+                  />
+                ),
+                disabled: you,
+              }))}
+              picked={[...reader, ...value]}
+              onPick={(userId) =>
+                onChange(
+                  value.includes(userId)
+                    ? value.filter((each) => each !== userId)
+                    : [...value, userId],
+                )
+              }
+            />
+          ) : held.failed ? (
+            <FailedReadRow
+              label={MANAGER_MEMBERS_WORDS.UNREAD}
+              act={TRY_AGAIN_WORDS}
+              onPress={held.retry}
+            />
+          ) : (
+            <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} />
+          )}
         </ListSection>
       )}
     </>
