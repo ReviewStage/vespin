@@ -30,6 +30,7 @@ import {
   Badge,
   BUTTON_VARIANT,
   Button,
+  CHECKBOX_SIZE,
   CHOICE_BAR_LOOK,
   CHOICE_DENSITY,
   CHOICE_LOOK,
@@ -338,12 +339,13 @@ function RepositoryChecklist({
 
   return (
     <Stack gap={GAP.CONTROL}>
-      <Inline wrap={false}>
+      <Inline gap={GAP.NONE} wrap={false}>
         {readOnly || list.rows.length === 0 ? null : (
           <Tooltip label={everyLabel} fixedCopy>
-            <span className="flex flex-none ps-[calc(var(--ui-settings-row-inline)+var(--ui-space-2))]">
+            <span className="flex flex-none border-s border-transparent ps-settings-row-inline pe-ui-12">
               <Checkbox
                 label={everyLabel}
+                size={CHECKBOX_SIZE.CHOICE}
                 checked={every}
                 mixed={chosen.length > 0 && !every}
                 disabled={choosable.length === 0}

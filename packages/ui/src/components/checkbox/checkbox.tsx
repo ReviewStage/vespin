@@ -2,15 +2,24 @@ import { type ReactNode, useId } from "react";
 import { cn } from "../../cn.js";
 import { Checkbox as ShadcnCheckbox } from "../../shadcn/checkbox.js";
 
+export const CHECKBOX_SIZE = {
+  REGULAR: "regular",
+  CHOICE: "choice",
+} as const;
+
+export type CheckboxSize = (typeof CHECKBOX_SIZE)[keyof typeof CHECKBOX_SIZE];
+
 type Named =
   | {
       children: ReactNode;
       label?: undefined;
+      size?: undefined;
       aside?: undefined;
     }
   | {
       children?: undefined;
       label: string;
+      size?: CheckboxSize;
       aside?: ReactNode;
     };
 
@@ -19,6 +28,12 @@ const CHECKBOX =
 
 const BOX_ALONE =
   "relative pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-touch pointer-coarse:before:[transform:translate(-50%,-50%)] pointer-coarse:before:content-['']";
+
+const BOX_SIZE = {
+  [CHECKBOX_SIZE.REGULAR]: undefined,
+  [CHECKBOX_SIZE.CHOICE]:
+    "size-4 rounded-choice-box border-[1.5px] not-data-checked:not-data-indeterminate:border-muted-foreground [&_svg]:stroke-4",
+} as const satisfies Record<CheckboxSize, string | undefined>;
 
 const DETAIL =
   "ui-checkbox-detail min-w-0 pl-[calc(var(--spacing-select-box)+var(--spacing-icon-gap))]";
@@ -36,6 +51,7 @@ export function Checkbox({
   "aria-describedby": describedBy,
   children,
   label,
+  size = CHECKBOX_SIZE.REGULAR,
   aside,
   detail,
 }: Named & {
@@ -71,7 +87,7 @@ export function Checkbox({
       data-words={words}
     >
       <ShadcnCheckbox
-        className={cn("ui-checkbox-box", words && BOX_ON_LINE)}
+        className={cn("ui-checkbox-box", words && BOX_ON_LINE, BOX_SIZE[size])}
         id={id}
         name={name}
         checked={checked}
