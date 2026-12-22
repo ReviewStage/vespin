@@ -46,6 +46,8 @@ import {
   ListRow,
   type MenuRow,
   MenuRowList,
+  NOT_FOUND_THING,
+  NotFound,
   PlaceholderScope,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
@@ -1977,22 +1979,25 @@ function KeptPageTabs({
 function UnlistedPageTab({
   tab,
   place,
-  onGone,
+  onFailed,
 }: {
   tab: PageStripTab;
   place: PagePlace;
-  onGone: () => void;
+  onFailed: () => void;
 }): React.JSX.Element {
   const read = useHeld(pagesQuery(place));
 
-  const gone =
-    read.standing === HELD_STANDING.NEVER_FAILED ||
-    (read.standing === HELD_STANDING.LIVE && !read.value.some((page) => page.id === tab.page));
+  const failed = read.standing === HELD_STANDING.NEVER_FAILED;
 
-  const goneNow = useSteadyDoor(onGone);
+  const missing =
+    read.standing === HELD_STANDING.LIVE && !read.value.some((page) => page.id === tab.page);
+
+  const failedNow = useSteadyDoor(onFailed);
   useEffect(() => {
-    if (gone) goneNow();
-  }, [gone, goneNow]);
+    if (failed) failedNow();
+  }, [failed, failedNow]);
+
+  if (missing) return <NotFound replayUnmasked thing={NOT_FOUND_THING.PAGE} />;
 
   return (
     <PlaceholderScope surfaces={UNLISTED_PAGE_SURFACES}>
@@ -2147,7 +2152,12 @@ function TabContent({
       if (place === undefined || pages.some((each) => sameTab(each.tab, tab))) return null;
 
       return (
-        <UnlistedPageTab key={tabKey(tab)} tab={tab} place={place} onGone={() => onCloseTab(tab)} />
+        <UnlistedPageTab
+          key={tabKey(tab)}
+          tab={tab}
+          place={place}
+          onFailed={() => onCloseTab(tab)}
+        />
       );
     }
 
