@@ -201,7 +201,7 @@ export function AskRows({
         spacing={0}
         modifiers={[
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          ...(carded ? look : []),
+          ...(carded ? look : [padding({ bottom: -ROW_VERTICAL })]),
         ]}
       >
         {header === undefined ? null : (
