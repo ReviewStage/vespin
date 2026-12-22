@@ -14,7 +14,7 @@ import { useAppStateSlice } from "../use-app-state.js";
 
 const LIVE_MARK_GLYPH = {
   [LIVE_MARK.MAC_OFFLINE]: WifiOffIcon,
-  [LIVE_MARK.SERVICE_OFFLINE]: WifiOffIcon,
+  [LIVE_MARK.SERVICE_OFFLINE]: RefreshCwIcon,
   [LIVE_MARK.CATCHING_UP]: RefreshCwIcon,
 } as const satisfies Record<LiveMark, typeof WifiOffIcon>;
 
@@ -35,6 +35,7 @@ export function OfflineMark(): React.JSX.Element | null {
     <Tooltip label={hint}>
       <span
         ref={shown.ref}
+        data-mark={drawn}
         data-leaving={shown.leaving ? "true" : undefined}
         inert={shown.leaving}
         className="offline-mark inline-flex h-offline-mark flex-none animate-offline-arrive data-[leaving=true]:animate-leave items-center gap-tight-gap self-center whitespace-nowrap rounded-ui-full bg-attention-tint px-row-inset text-caption-inline font-ui-semibold text-attention [&_svg]:size-offline-glyph"

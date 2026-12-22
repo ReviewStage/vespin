@@ -11,7 +11,9 @@ import { type AppState, NO_MESSAGE_SENDS, QUEUED_MESSAGE_SEND_KIND } from "./app
 import {
   answerKeeper,
   inboxAttentionSelect,
+  LIVE_MARK_WORDS,
   selectItemMarks,
+  selectLiveMark,
   selectMessageSends,
   selectQueuedMessageSends,
   selectRefusedMessageSends,
@@ -274,4 +276,22 @@ it("selectMessageSends returns empty defaults when unset and exposes queued and 
 
   expect(selectQueuedMessageSends(populated)).toEqual(queued);
   expect(selectRefusedMessageSends(populated)).toEqual(refused);
+});
+
+it("a machine with no internet and a service that can't be reached are told apart", () => {
+  const wordWhen = (network: Pick<AppState["network"], "online" | "reachable">) => {
+    const mark = selectLiveMark({
+      ...initialAppState(RUN, true, []),
+      version: 1,
+      window: { fullScreen: false },
+      network: { ...initialAppState(RUN, true, []).network, ...network },
+    });
+
+    return mark === undefined ? undefined : LIVE_MARK_WORDS[mark].word;
+  };
+
+  expect(wordWhen({ online: false, reachable: true })).toBe("You're offline");
+  expect(wordWhen({ online: false, reachable: false })).toBe("You're offline");
+  expect(wordWhen({ online: true, reachable: false })).toBe("Reconnecting to Vespin");
+  expect(wordWhen({ online: true, reachable: true })).toBe(undefined);
 });

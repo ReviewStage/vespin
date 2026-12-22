@@ -249,10 +249,10 @@ export const LIVE_MARK = {
 export type LiveMark = (typeof LIVE_MARK)[keyof typeof LIVE_MARK];
 
 export const LIVE_MARK_WORDS = {
-  [LIVE_MARK.MAC_OFFLINE]: { word: "Offline", hint: "You're offline." },
+  [LIVE_MARK.MAC_OFFLINE]: { word: "You're offline", hint: "You're offline." },
   [LIVE_MARK.SERVICE_OFFLINE]: {
-    word: "Offline",
-    hint: "Can't connect. Check your internet connection.",
+    word: `Reconnecting to ${PRODUCT_NAME}`,
+    hint: `Reconnecting to ${PRODUCT_NAME}. What you see may be out of date.`,
   },
   [LIVE_MARK.CATCHING_UP]: {
     word: "Catching up",
