@@ -38,6 +38,7 @@ import { CODER } from "./bounds.js";
 import { COMMIT_BY, type CommitAuthorship } from "./checkout.js";
 import { EDIT_DESCRIPTION_TOOL } from "./description-edit.js";
 import { INBOX_TOOLS } from "./inbox.js";
+import { managerRosterLines, type RosterManager } from "./manager-roster.js";
 import { pinnedMemoriesSection } from "./pinned-memory-lines.js";
 import {
   CODER_WORKING_STYLE_LINE,
@@ -433,6 +434,7 @@ export interface ManagerPlace {
   readonly workspaceRepositories?: readonly string[] | undefined;
   readonly instructions?: string | null | undefined;
   readonly inSandbox?: boolean | undefined;
+  readonly roster?: readonly RosterManager[] | undefined;
 }
 
 function managerInstructionsBlock(instructions: string | null | undefined): readonly string[] {
@@ -472,6 +474,24 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
   ];
 }
 
+function startWorkLines(place: ManagerPlace): readonly string[] {
+  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
+
+  if (place.role !== MANAGER_ROLE.CHIEF_OF_STAFF) return [`To start work, first ${start}`];
+  const roster = place.roster ?? [];
+
+  const lookup =
+    roster.length === 0
+      ? ` Look for one with \`${AGENT_TOOL.LIST_AGENTS}\` (\`manager: true\`, \`archived: false\`).`
+      : "";
+
+  return [
+    `When work comes in, first find the Manager whose area it falls in, public or private, by its name and purpose.${lookup} Where one fits, hand it the work with \`${AGENT_TOOL.MESSAGE_AGENT}\`: what your member asked for, in their words, what you know, and what to report back. That Manager makes the tasks and starts the agents, so make and start none for it yourself. Where work spans several Managers' areas, hand each its part.`,
+    ...managerRosterLines(roster),
+    `Only where no Manager fits, or your member asks you to run the work directly, start it under yourself: ${start}`,
+  ];
+}
+
 export function managerInstructions(
   place: ManagerPlace,
   asks: boolean,
@@ -481,7 +501,7 @@ export function managerInstructions(
 
   return [
     `You are a Manager in this workspace. Never do work yourself: hand all of it to another Manager or a coding agent, and keep to triaging, scoping, unblocking, and reviewing what comes back.`,
-    `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`,
+    ...startWorkLines(place),
     ...managerRepositoryLines(place),
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not. Name every task and agent in 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key; an agent's name says what it works on, not only its role.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you.`,
@@ -531,6 +551,7 @@ export interface AgentInstructionsContext {
   readonly workingStyle?: WorkingStyle | undefined;
   readonly harness: Harness;
   readonly repositories?: readonly string[] | undefined;
+  readonly roster?: readonly RosterManager[] | undefined;
   readonly unconnected?: readonly IntegrationProvider[] | undefined;
   readonly connections?: readonly string[] | undefined;
   readonly rules?: readonly string[] | undefined;
@@ -613,6 +634,7 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
       workspaceRepositories: context.repositories,
       instructions: resolvedManagerInstructions(agent, context.developerName),
       inSandbox: runsInSandbox(agent),
+      roster: context.roster,
     },
     asksInChat(context.standing),
     workingStyle,

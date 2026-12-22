@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
-import { createAgent, readAgent } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  archiveAgent,
+  createAgent,
+  readAgent,
+} from "@repo/database/models/agent-store";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { registerDevice } from "@repo/database/models/device-store";
 import {
@@ -16,13 +21,18 @@ import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
   getTestDB,
+  joinManager,
+  joinWorkspace,
   openAccount,
+  openChiefOfStaff,
+  openManagerAgent,
+  openPrivateManager,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import {
   chiefOfStaffStarterInstructions,
@@ -37,6 +47,7 @@ import { expect } from "vitest";
 import { changedAgent } from "../agent-change.js";
 import { standingOfAgent } from "../tool-catalog/gates.js";
 import { agentCoderInstructions, managerInstructions } from "./instructions.js";
+import { managerRosterOf } from "./manager-roster.js";
 import { pinnedMemoriesOf } from "./pinned-memory-lines.js";
 
 const ON_THE_MAC = "You run straight on the developer's own machine";
@@ -359,6 +370,106 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(noAsks).not.toContain("a decision included, goes on an `ask`");
       }),
   );
+
+  it.effect(
+    "a Chief of Staff's roster names the unarchived Managers its member sees, and never another member's private Manager",
+    () =>
+      Effect.gen(function* () {
+        const ada = yield* openAccount;
+        const ben = yield* openAccount;
+        const workspaceId = yield* openWorkspace(ada);
+        yield* joinWorkspace(workspaceId, ben);
+
+        const named = (userId: string, manager: Agent, title: string, instructions: string) =>
+          Effect.asVoid(changedAgent(userId, manager, { title, instructions }));
+
+        const shared = yield* openManagerAgent(ada, workspaceId);
+        yield* named(ada, shared, "frontend", "# You own the **web UI**.\n\n- Reuse components.");
+        const adas = yield* openPrivateManager(ada, workspaceId);
+        yield* named(ada, adas, "backend", `Own the APIs ${"and services ".repeat(40)}`);
+        const bens = yield* openPrivateManager(ben, workspaceId);
+        yield* named(ben, bens, "ben-secret", "Ben's hiring plans.");
+        const both = yield* openPrivateManager(ben, workspaceId);
+        yield* named(ben, both, "qa", "");
+        yield* joinManager(both.id, ada);
+        const archived = yield* openManagerAgent(ada, workspaceId);
+        yield* archiveAgent(ada, archived.id, true);
+        const elsewhere = yield* openManagerAgent(ada);
+
+        const adasChief = yield* openChiefOfStaff(ada, workspaceId);
+        const bensChief = yield* openChiefOfStaff(ben, workspaceId);
+
+        const render = (chief: Agent) =>
+          Effect.gen(function* () {
+            return agentCoderInstructions(chief, {
+              authorship: undefined,
+              workspace: "acme",
+              developerName: undefined,
+              standing: yield* standingOfAgent(Option.some(chief)),
+              harness: RUNNER_HARNESS.CLAUDE_CODE,
+              roster: yield* managerRosterOf(chief),
+            });
+          });
+
+        const adasText = yield* render(adasChief);
+        const bensText = yield* render(bensChief);
+
+        expect(adasText).toContain(`- frontend (\`${shared.id}\`, public): You own the web UI.`);
+        expect(adasText).toContain(
+          `- backend (\`${adas.id}\`, private): Own the APIs and services`,
+        );
+        expect(adasText).toContain(`- qa (\`${both.id}\`, private)\n`);
+        expect(adasText).not.toContain("- Reuse components.");
+        expect(adasText).not.toContain("and services ".repeat(20));
+
+        for (const hidden of [
+          bens.id,
+          "ben-secret",
+          "hiring",
+          archived.id,
+          elsewhere.id,
+          bensChief.id,
+        ]) {
+          expect(adasText).not.toContain(hidden);
+        }
+
+        expect(bensText).toContain(bens.id);
+        expect(bensText).toContain(shared.id);
+        expect(bensText).toContain(both.id);
+        expect(bensText).not.toContain(adas.id);
+        expect(bensText).not.toContain("Own the APIs");
+
+        expect(yield* managerRosterOf(shared)).toBeUndefined();
+      }),
+  );
+
+  it("a Chief of Staff hands work to a fitting Manager before starting its own, and other Managers start work as before", () => {
+    const place = { name: "Chief of Staff", repositories: ["acme/app"] };
+    const chief = { ...place, role: MANAGER_ROLE.CHIEF_OF_STAFF };
+
+    const roster = [
+      { id: "manager-backend", name: "backend", isPrivate: true, purpose: "Own the APIs." },
+    ];
+
+    const delegating = managerInstructions({ ...chief, roster }, true);
+    const handOver = delegating.indexOf(`hand it the work with \`${AGENT_TOOL.MESSAGE_AGENT}\``);
+    const listed = delegating.indexOf("- backend (`manager-backend`, private): Own the APIs.");
+    const direct = delegating.indexOf("Only where no Manager fits, or your member asks you to run");
+
+    expect(handOver).toBeGreaterThan(-1);
+    expect(listed).toBeGreaterThan(handOver);
+    expect(direct).toBeGreaterThan(listed);
+    expect(delegating.indexOf(AGENT_TOOL.CREATE_TASK)).toBeGreaterThan(direct);
+    expect(delegating).not.toContain("To start work, first make a task");
+
+    const unlisted = managerInstructions(chief, true);
+    expect(unlisted).toContain(`Look for one with \`${AGENT_TOOL.LIST_AGENTS}\``);
+    expect(unlisted).not.toContain("The Managers your member can see");
+
+    const manager = managerInstructions({ ...place, roster }, true);
+    expect(manager).toContain("To start work, first make a task");
+    expect(manager).not.toContain("manager-backend");
+  });
 
   it.effect(
     "coding agent instructions include the matching working style merge line for each style",

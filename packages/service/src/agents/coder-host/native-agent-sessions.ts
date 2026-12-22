@@ -44,6 +44,7 @@ import { workspaceStepOf } from "../written-mentions.js";
 import { agentAuthorship, type CommitAuthorship } from "./checkout.js";
 import { HARNESS_ADAPTERS } from "./harness-adapter.js";
 import { agentCoderInstructions } from "./instructions.js";
+import { managerRosterOf } from "./manager-roster.js";
 import { type HandedRule, pinnedMemoriesOf } from "./pinned-memory-lines.js";
 import {
   type LaunchInstructions,
@@ -78,6 +79,12 @@ const pinnedRules = (agent: Agent) =>
   pinnedMemoriesOf(agent).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed((): readonly HandedRule[] => []),
+  );
+
+const managerRoster = (agent: Agent) =>
+  managerRosterOf(agent).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
   );
 
 const managerRepositories = (userId: string, agent: Agent) =>
@@ -153,6 +160,7 @@ export const coderInstructionsWith = <R>(
       preferences,
       repositories,
       rules,
+      roster,
     ] = yield* Effect.all(
       [
         outside,
@@ -169,6 +177,7 @@ export const coderInstructionsWith = <R>(
         ),
         managerRepositories(userId, agent),
         pinnedRules(agent),
+        managerRoster(agent),
       ],
       { concurrency: "unbounded" },
     );
@@ -184,6 +193,7 @@ export const coderInstructionsWith = <R>(
       harness,
       place,
       repositories,
+      roster,
       unconnected,
       connections,
       rules: rules.map((rule) => rule.text),
