@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
+import { HarnessPhoto } from "./harness-photo.js";
 import { MessageWashProvider } from "./held-menu.js";
 import {
   MANAGER_FACE_EDGE_WIDTH,
@@ -29,13 +30,7 @@ import {
   managerFaceGlyph,
   managerFaceInk,
 } from "./manager-face-look.js";
-import {
-  HARNESS_MARK_ASSET,
-  LETTER_SCALE,
-  TILE_GLYPH_SCALE,
-  TILE_MARK_SCALE,
-  TILE_ROUNDING,
-} from "./mark-look.js";
+import { LETTER_SCALE, TILE_GLYPH_SCALE, TILE_MARK_SCALE, TILE_ROUNDING } from "./mark-look.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press, RowPress } from "./press.js";
 import { type MessageReminded, messageMarkDue, NativeReminderMark } from "./reminder-mark.js";
@@ -252,16 +247,7 @@ export function AgentFace({
               accessibilityElementsHidden
             />
           ) : (
-            <Photo
-              source={{ uri: HARNESS_MARK_ASSET[harness] }}
-              style={{
-                width: size * TILE_MARK_SCALE,
-                height: size * TILE_MARK_SCALE,
-                tintColor: colors.TEXT,
-              }}
-              resizeMode="contain"
-              accessibilityElementsHidden
-            />
+            <HarnessPhoto harness={harness} size={size * TILE_MARK_SCALE} ink={colors.TEXT} />
           )}
         </View>
       )}
