@@ -109,46 +109,54 @@ it.effect(
     }),
 );
 
-it.effect("a failed read after the first workspace told since launch keeps the held keys", () =>
-  Effect.gen(function* () {
-    let shownId: string | undefined;
-    let online = true;
-    const switches = yield* PubSub.sliding<void>(1);
+it.effect(
+  "an offline launch keeps the keys kept from the last launch once a workspace is told",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
 
-    const { acts, client, providerKeys } = yield* subject({
-      keysWorkspace: {
-        shown: () => Effect.sync(() => shownId),
-        moved: PubSub.subscribe(switches).pipe(Effect.map(Stream.fromSubscription)),
-      },
-    });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* subject({ held });
+          yield* first.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+          yield* settled;
+        }),
+      );
 
-    vi.spyOn(client, "readProviderKeys").mockImplementation(() =>
-      Effect.succeed(
-        online
-          ? { keys: [KEPT] }
-          : {
-              failure: AGENT_CALL_FAILURE.UNANSWERED,
-              cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
-            },
-      ),
-    );
+      let shownId: string | undefined;
+      const switches = yield* PubSub.sliding<void>(1);
 
-    yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
-    yield* settled;
-    online = false;
-    shownId = "workspace-a";
-    yield* PubSub.publish(switches, undefined);
-    yield* settled;
+      const { acts, client, providerKeys } = yield* subject({
+        held,
+        keysWorkspace: {
+          shown: () => Effect.sync(() => shownId),
+          moved: PubSub.subscribe(switches).pipe(Effect.map(Stream.fromSubscription)),
+        },
+      });
 
-    expect(JSON.stringify(providerKeys().at(-1))).toContain(JSON.stringify(KEPT));
-  }),
+      vi.spyOn(client, "readProviderKeys").mockImplementation(() =>
+        Effect.succeed({
+          failure: AGENT_CALL_FAILURE.UNANSWERED,
+          cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+        }),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* settled;
+      shownId = "workspace-a";
+      yield* PubSub.publish(switches, undefined);
+      yield* settled;
+
+      expect(JSON.stringify(providerKeys().at(-1))).toContain(JSON.stringify(KEPT));
+      expect(held.json("providerKeys", "user-dana")).toContain(JSON.stringify(KEPT));
+    }),
 );
 
 it.effect(
   "a failed read after a workspace switch shows the read as failed, never the last workspace's keys",
   () =>
     Effect.gen(function* () {
-      let shownId: string | undefined = "workspace-a";
+      let shownId: string | undefined;
       const switches = yield* PubSub.sliding<void>(1);
 
       const { acts, client, providerKeys } = yield* subject({
