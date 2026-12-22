@@ -57,6 +57,29 @@ describe("shareChatsRead", () => {
   });
 });
 
+describe("keptShareChats", () => {
+  it("leaves a running turn's live label out of the copy kept on the phone", () => {
+    const message = { id: "reply-1", role: "assistant" as const, parts: [] };
+
+    const kept = keptShareChats(
+      ["agent-1"],
+      new Map([
+        [
+          "agent-1",
+          {
+            kind: SHARE_CHAT_KIND.AGENT,
+            messages: [{ ...message, activity: "Reading the store" }],
+          },
+        ],
+      ]),
+      new Map(),
+    );
+
+    expect(kept["agent-1"]?.messages).toHaveLength(1);
+    expect(JSON.stringify(kept)).not.toContain("Reading the store");
+  });
+});
+
 describe("snapshotChatsOf", () => {
   const chatOf = (seq: number) => ({ kind: SHARE_CHAT_KIND.MANAGER, messages: [said(seq)] });
 

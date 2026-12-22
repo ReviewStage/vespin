@@ -28,6 +28,21 @@ describe("a thinking heading", () => {
   });
 });
 
+describe("a line still being written", () => {
+  it("is held only while it can still be a heading, and none of its words are once it cannot", () => {
+    const prose = thinkingHeard(NOTHING_HEARD, "The token is hunter2");
+
+    expect(JSON.stringify(prose)).not.toContain("hunter2");
+    expect(thinkingActivity(thinkingHeard(prose, " **Reading the store**\n"))).toBeUndefined();
+  });
+
+  it("reads the same whether or not its newline comes with it", () => {
+    const long = `**Trying sk-${"a1B2".repeat(60)}**`;
+
+    expect(shownAfterEach([long, "\n"]).at(-1)).toBe(shownAfterEach([`${long}\n`]).at(-1));
+  });
+});
+
 describe("a credential in a label", () => {
   const key = `sk-${"a1B2".repeat(12)}`;
 
