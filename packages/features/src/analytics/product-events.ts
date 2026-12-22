@@ -73,6 +73,7 @@ export const PRODUCT_EVENT = {
   MENTION_PICKER_PICK: "mention_picker:pick",
   PROVIDER_KEY_CLIENT_REJECT: "provider_key:client_reject",
   TIP_STEP: "tip:step",
+  CALL_SHARE_START: "call:share_start",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -105,6 +106,7 @@ export const PRODUCT_SURFACE_EVENT = {
   MENTION_PICKER_PICK: PRODUCT_EVENT.MENTION_PICKER_PICK,
   PROVIDER_KEY_CLIENT_REJECT: PRODUCT_EVENT.PROVIDER_KEY_CLIENT_REJECT,
   TIP_STEP: PRODUCT_EVENT.TIP_STEP,
+  CALL_SHARE_START: PRODUCT_EVENT.CALL_SHARE_START,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -1526,6 +1528,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.REJECTION_REASON,
   ],
   [PRODUCT_EVENT.TIP_STEP]: [PRODUCT_EVENT_PROPERTY.TIP, PRODUCT_EVENT_PROPERTY.TIP_OUTCOME],
+  [PRODUCT_EVENT.CALL_SHARE_START]: [],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {

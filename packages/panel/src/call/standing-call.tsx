@@ -18,6 +18,7 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { useHeldThroughExit } from "../use-held-through-exit.js";
 import { useVoiceCall } from "../voice-call.js";
 import { type CallCardOf, type CallCardPresses, callCardOf } from "./call-card-of.js";
+import { callShareOf, standingShareOf } from "./call-share-of.js";
 
 const UNNAMED_AGENT = "Agent";
 
@@ -56,12 +57,14 @@ export function StandingCallProvider({
   const facts = useListedFacts(call?.agentId);
 
   const working = facts.status !== undefined && agentAtWork(facts.status);
+  const standingShare = useMemo(() => standingShareOf(voice.share), [voice.share]);
 
   const standing = useMemo<StandingCall | null>(() => {
     if (call === undefined) return null;
     const agent = working ? { agent: {} } : {};
     const provider = facts.provider === undefined ? {} : { provider: facts.provider };
     const face = facts.face === undefined ? {} : { face: facts.face };
+    const share = standingShare === undefined ? {} : { share: standingShare };
 
     return {
       agentId: call.agentId,
@@ -73,8 +76,9 @@ export function StandingCallProvider({
       microphoneMuted: call.microphoneMuted,
       speakerMuted: call.speakerMuted,
       ...agent,
+      ...share,
     };
-  }, [call, facts.agentName, facts.provider, facts.face, working]);
+  }, [call, facts.agentName, facts.provider, facts.face, working, standingShare]);
 
   useEffect(() => appPlatform().voiceCall?.(standing), [standing]);
 
@@ -102,14 +106,19 @@ export function StandingCallProvider({
         if (press.press === VOICE_CALL_PRESS.MICROPHONE) presses.setMicrophoneMuted(press.muted);
         else if (press.press === VOICE_CALL_PRESS.SPEAKER) presses.setSpeakerMuted(press.muted);
         else if (press.press === VOICE_CALL_PRESS.END) presses.end();
+        else if (press.press === VOICE_CALL_PRESS.STOP_SHARING) latest.current.voice.share?.stop();
       }),
     [presses],
   );
 
+  const share = useMemo(() => callShareOf(voice.share), [voice.share]);
+
   const value = useMemo<CallCardOf | undefined>(
     () =>
-      standing === null ? undefined : { ...callCardOf(standing, presses), levels: voice.levels },
-    [standing, presses, voice.levels],
+      standing === null
+        ? undefined
+        : { ...callCardOf(standing, presses), levels: voice.levels, share },
+    [standing, presses, voice.levels, share],
   );
 
   return <StandingCardContext value={value}>{children}</StandingCardContext>;

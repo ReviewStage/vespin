@@ -43,8 +43,9 @@ command output, web pages, screenshots, and answers from your integrations.
 
 ### Voice and dictation
 
-Call and dictation audio go to OpenAI on our key. We store no audio, only
-lengths and call transcripts, in the agent's conversation.
+Call and dictation audio, and any screen you share on a call, go to OpenAI on
+our key. We store no audio or screens, only lengths and call transcripts, in the
+agent's conversation.
 
 ### Repository and GitHub data
 
