@@ -195,6 +195,7 @@ export const CREDENTIAL_WORDS = {
   GEMINI_SIGNED_OUT: "Google no longer takes this sign-in. Reconnect to sign in again.",
   GEMINI_FREE_TIER:
     "This key's Google Cloud project is on the free tier, which can't run this model. Set up billing for it in AI Studio, then paste the key again.",
+  CURSOR_FREE_PLAN: "Cursor Pro required",
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
   SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
   SAVE_KEY_FAILED: "Couldn't save the key. Try again.",
@@ -398,8 +399,10 @@ export function keyLineWords(
         ? `Out of credit at ${name}.`
         : `${limitWords(key, now)}.`;
     case PROVIDER_KEY_STATUS.INELIGIBLE:
-      return provider === PROVIDER_KEY_PROVIDER.GOOGLE
-        ? CREDENTIAL_WORDS.GEMINI_FREE_TIER
+      if (provider === PROVIDER_KEY_PROVIDER.GOOGLE) return CREDENTIAL_WORDS.GEMINI_FREE_TIER;
+
+      return provider === PROVIDER_KEY_PROVIDER.CURSOR
+        ? CREDENTIAL_WORDS.CURSOR_FREE_PLAN
         : `Out of credit at ${name}.`;
     case PROVIDER_KEY_STATUS.QUOTA_EXCEEDED:
       return `Out of credit at ${name}.`;

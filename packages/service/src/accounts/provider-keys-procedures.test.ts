@@ -35,6 +35,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
+import { keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CODEX_DEVICE_OAUTH } from "./chatgpt-credentials.js";
@@ -95,6 +96,8 @@ const openAiAuth =
 
 const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
 
+const CURSOR_MODELS_URL = "https://api.cursor.com/v1/models";
+
 const GEMINI_MODEL_CHECK_URL =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
 
@@ -144,6 +147,7 @@ const openAccounts = (
     ring?: string;
     provider?: ProviderAnswers;
     fast?: FastAnswers;
+    cursor?: Response;
     auth?: (request: RecordedRequest) => Response;
     usage?: (request: RecordedRequest) => Response;
   } = {},
@@ -170,7 +174,9 @@ const openAccounts = (
           ? (options.usage?.(request) ?? jsonResponse({}, HTTP_STATUS.UNAUTHORIZED))
           : request.url === FAST_CHECK_URL
             ? (options.fast?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
-            : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
+            : request.url === CURSOR_MODELS_URL && options.cursor !== undefined
+              ? options.cursor.clone()
+              : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
     );
 
     const logged: string[] = [];
@@ -209,7 +215,10 @@ const answer = (
       seams.logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
     });
 
+    const after = keptAfterResponse();
+
     const services = Layer.mergeAll(
+      after.layer,
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
@@ -221,6 +230,7 @@ const answer = (
 
     const response = yield* hostedAnswer({ account: procedures }, services, request);
     const text = yield* Effect.promise(() => response.text());
+    yield* after.run;
     // SAFETY: the route answers JSON; the test compares it as the wire value it is.
     const body = JSON.parse(text) as WireBoundaryInput;
 
@@ -549,9 +559,32 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         assert.deepEqual(
           checks.map((check) => check.url),
-          [FAST_CHECK_URL],
-          "only fast mode is asked about, after the save",
+          [FAST_CHECK_URL, CURSOR_MODELS_URL],
+          "only fast mode and Cursor's plan are asked about",
         );
+      }),
+  );
+
+  it.effect(
+    "a Cursor key on the free plan is kept, and the save itself answers it ineligible",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask, logged } = yield* openAccounts({
+          ring: KEK.ONE,
+          cursor: jsonResponse(
+            { error: { code: "plan_required", message: "Please upgrade to Pro." } },
+            HTTP_STATUS.FORBIDDEN,
+          ),
+        });
+
+        const saved = keysOf(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR)));
+        assert.equal(saved.rejected, undefined);
+
+        assert.deepEqual(
+          saved.keys.map((kept) => kept.status),
+          [PROVIDER_KEY_STATUS.INELIGIBLE],
+        );
+        assert.ok(logged.every((line) => !line.includes(KEY.CURSOR)));
       }),
   );
 

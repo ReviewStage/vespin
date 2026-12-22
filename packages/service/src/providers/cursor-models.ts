@@ -35,6 +35,8 @@ const CURSOR_MODELS_REFRESH_GRACE = Duration.minutes(1);
 
 const CURSOR_KEY_REFUSED_STATUSES: readonly number[] = [401, 403];
 
+export const CURSOR_PLAN_REQUIRED = "plan_required";
+
 const CURSOR_MODELS_KEPT = 1_000;
 
 const CURSOR_MODELS_TIMEOUT = Duration.seconds(5);
@@ -330,16 +332,34 @@ function keyRefused(failure: { readonly _tag: string }): boolean {
   return CURSOR_KEY_REFUSED_STATUSES.some((refused) => refused === status);
 }
 
+const CursorRefusalSchema = Schema.Struct({ error: Schema.Struct({ code: Schema.String }) });
+
+function cursorModelsRequest(key: Redacted.Redacted) {
+  return HttpClientRequest.get(CURSOR_MODELS_URL).pipe(
+    HttpClientRequest.acceptJson,
+    HttpClientRequest.bearerToken(key),
+  );
+}
+
+export const cursorPlanRequired = /* @__PURE__ */ Effect.fnUntraced(function* (
+  key: Redacted.Redacted,
+): Effect.fn.Return<boolean, never, HttpClient.HttpClient> {
+  const client = yield* HttpClient.HttpClient;
+
+  return yield* client.execute(cursorModelsRequest(key)).pipe(
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(CursorRefusalSchema)),
+    Effect.scoped,
+    Effect.timeout(CURSOR_MODELS_TIMEOUT),
+    Effect.map(({ error }) => error.code === CURSOR_PLAN_REQUIRED),
+    Effect.orElseSucceed(() => false),
+  );
+});
+
 const readCursorList = Effect.fnUntraced(function* (
   client: HttpClient.HttpClient,
   key: Redacted.Redacted,
 ) {
-  const request = HttpClientRequest.get(CURSOR_MODELS_URL).pipe(
-    HttpClientRequest.acceptJson,
-    HttpClientRequest.bearerToken(key),
-  );
-
-  return yield* client.execute(request).pipe(
+  return yield* client.execute(cursorModelsRequest(key)).pipe(
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap(HttpClientResponse.schemaBodyJson(CursorListSchema)),
     Effect.scoped,

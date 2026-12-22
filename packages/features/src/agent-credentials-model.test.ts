@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { credentialsLine, stopAtTyped } from "./agent-credentials-model.js";
-import { PROVIDER_KEY_PROVIDER } from "./provider-key-wire.js";
+import { credentialsLine, keyLineWords, stopAtTyped } from "./agent-credentials-model.js";
+import { PROVIDER_KEY_PROVIDER, PROVIDER_KEY_STATUS } from "./provider-key-wire.js";
 
 const plan = (id: string, addedAt: number, email?: string) => ({
   id,
@@ -33,6 +33,24 @@ describe("credentialsLine", () => {
         [key, endpoint, endpoint],
       ),
     ).toBe("2 Claude plans · API key · 2 custom endpoints");
+  });
+});
+
+describe("keyLineWords", () => {
+  it("says a Cursor key on the free plan needs Cursor Pro, never that it is out of credit", () => {
+    expect(
+      keyLineWords(
+        PROVIDER_KEY_PROVIDER.CURSOR,
+        {
+          provider: PROVIDER_KEY_PROVIDER.CURSOR,
+          hint: "…mnop",
+          addedAt: 0,
+          status: PROVIDER_KEY_STATUS.INELIGIBLE,
+          statusAt: 0,
+        },
+        0,
+      ),
+    ).toBe("Cursor Pro required");
   });
 });
 

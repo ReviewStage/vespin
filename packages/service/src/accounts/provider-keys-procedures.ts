@@ -12,6 +12,7 @@ import {
   saveProviderKey,
   setProviderKeyFastAccess,
   setProviderKeyForAgents,
+  setProviderKeyStatus,
   setSubscriptionLabel,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
@@ -54,6 +55,7 @@ import {
 import { createRateBrake } from "../http/rate-brake.js";
 import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { cursorPlanRequired } from "../providers/cursor-models.js";
 import {
   checkFastAccess,
   providerKeyHint,
@@ -365,6 +367,9 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         });
       }
 
+      const planRequired =
+        provider === PROVIDER_KEY_PROVIDER.CURSOR && (yield* cursorPlanRequired(key));
+
       const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
       const now = yield* DateTime.nowAsDate;
 
@@ -386,6 +391,18 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
           },
         ),
       );
+
+      if (planRequired) {
+        yield* hostedStoreOrUnavailable(
+          setProviderKeyStatus(
+            userId,
+            provider,
+            sealed.sealedKey,
+            PROVIDER_KEY_STATUS.INELIGIBLE,
+            now,
+          ),
+        );
+      }
 
       yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
       yield* settleProviderKeyAsks(userId, provider);
