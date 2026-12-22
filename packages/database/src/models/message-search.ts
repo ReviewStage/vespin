@@ -490,16 +490,12 @@ function itemsFound({ search, match, keyed, without }: SourceAsk) {
   );
 }
 
-function taskField(
-  match: Match,
-  query: SQL | undefined,
-  whole: string | undefined,
-): SQL<MessageSearchField> {
+function taskField(match: Match, query: SQL | undefined): SQL<MessageSearchField> {
   const named =
     match.matched === MATCHED.WORDS && query !== undefined
       ? sql`${searchDocument(task.name)} @@ ${query}`
-      : match.matched === MATCHED.LIKE && whole !== undefined
-        ? sql`${whole} <% ${searchTrigram(task.name)}`
+      : match.matched === MATCHED.LIKE
+        ? sql`true`
         : sql`${task.description} = ''`;
 
   return sql<MessageSearchField>`(case when ${named} then ${MESSAGE_SEARCH_FIELD.TITLE} else ${MESSAGE_SEARCH_FIELD.DESCRIPTION} end)`;
@@ -507,7 +503,7 @@ function taskField(
 
 function tasksFound({ search, match, keyed, without }: SourceAsk, query: SQL | undefined) {
   const document = taskSearchDocument(task);
-  const trigrams = [searchTrigram(task.name), searchTrigram(task.description)];
+  const trigrams = [searchTrigram(task.name)];
 
   const score = boosted(
     match.score(document, trigrams, task.updatedAt),
@@ -519,7 +515,7 @@ function tasksFound({ search, match, keyed, without }: SourceAsk, query: SQL | u
       .select({
         id: sql<string>`${task.id}::text`,
         kind: sql<MessageSearchKind>`${MESSAGE_SEARCH_KIND.TASK}`,
-        field: taskField(match, query, search.words?.whole),
+        field: taskField(match, query),
         placeId: sql<string>`${task.id}::text`,
         placeName: task.name,
         workspaceId: task.organizationId,
