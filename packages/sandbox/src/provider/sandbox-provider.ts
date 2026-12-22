@@ -107,7 +107,7 @@ const instaboxArchiveMs = (timeout: number) =>
   );
 
 function instaboxOpened(): Provider {
-  const provider = instabox({ vault: false });
+  const provider = instabox({ vault: false, autoSuspendMs: 0 });
   const create = provider.instances.create.bind(provider.instances);
 
   provider.instances.create = (options?: CreateInstanceOptions) =>

@@ -5,12 +5,13 @@ import { Sandbox as VercelSandbox } from "@vercel/sandbox";
 import { ConfigProvider, Duration, Effect, Layer, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { SandboxRegistry, sandboxRegistry, sandboxRegistryLayer } from "../registry.js";
-import { PUT_AWAY, type PutAway } from "../vocabulary.js";
+import { PUT_AWAY, type PutAway, type SandboxSource } from "../vocabulary.js";
 import { cloudSandboxEntries } from "./sandbox-provider.js";
 
 const InstaboxCreateAsked = Schema.Struct({
   vault: Schema.optional(Schema.Boolean),
   archiveMs: Schema.optional(Schema.Number),
+  autoSuspendMs: Schema.optional(Schema.Number),
 });
 
 const VercelCreateAsked = Schema.Struct({
@@ -66,7 +67,10 @@ const vercelCreateAsked = (putAway?: PutAway) =>
     return Schema.decodeUnknownSync(VercelCreateAsked)(asked[0]);
   });
 
-const instaboxCreateAsked = (unextendedCap: Duration.Duration) =>
+const instaboxCreateAsked = (
+  unextendedCap: Duration.Duration,
+  from: SandboxSource = { blank: true },
+) =>
   Effect.gen(function* () {
     const asked: unknown[] = [];
 
@@ -86,7 +90,7 @@ const instaboxCreateAsked = (unextendedCap: Duration.Duration) =>
     yield* Effect.exit(
       sandbox.create({
         label: "agent-sandbox-fixture",
-        from: { blank: true },
+        from,
         tags: {},
         env: {},
       }),
@@ -95,12 +99,17 @@ const instaboxCreateAsked = (unextendedCap: Duration.Duration) =>
     return Schema.decodeUnknownSync(InstaboxCreateAsked)(asked[0]);
   });
 
-it.effect("an Instabox box is created without the Vault and archived at its lifetime", () =>
-  Effect.gen(function* () {
-    const { vault, archiveMs } = yield* instaboxCreateAsked(Duration.hours(1));
+it.effect.each([
+  { name: "created", from: { blank: true } },
+  { name: "restored from a snapshot", from: { snapshotId: "snap_fixture" } },
+] as const)(
+  "an Instabox box $name has no Vault, never pauses for idleness, and is archived at its lifetime",
+  ({ from }) =>
+    Effect.gen(function* () {
+      const asked = yield* instaboxCreateAsked(Duration.hours(1), from);
 
-    assert.deepStrictEqual({ vault, archiveMs }, { vault: false, archiveMs: 3_600_000 });
-  }),
+      assert.deepStrictEqual(asked, { vault: false, archiveMs: 3_600_000, autoSuspendMs: 0 });
+    }),
 );
 
 it.effect("an Instabox box's archive stays within the 60 s to 24 h Instabox accepts", () =>
