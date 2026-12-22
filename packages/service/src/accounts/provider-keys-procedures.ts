@@ -435,6 +435,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         yield* hostedStoreOrUnavailable(
           setProviderKeyStatus(
             userId,
+            workspaceId,
             provider,
             sealed.sealedKey,
             PROVIDER_KEY_STATUS.INELIGIBLE,
