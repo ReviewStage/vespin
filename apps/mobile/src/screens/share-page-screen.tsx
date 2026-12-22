@@ -24,8 +24,7 @@ export function SharePageScreen() {
   const barRoom = useBarRoom();
   const react = useShareReact();
   const pictureOf = useMemberPictures();
-  const read = useShareDestinations();
-  const destinations = read ?? FIXTURE_DESTINATIONS;
+  const destinations = useShareDestinations() ?? FIXTURE_DESTINATIONS;
   const chats = useShareChats(destinations);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const [words, setWords] = useState(FIXTURE_SHARED_WORDS);
@@ -47,7 +46,7 @@ export function SharePageScreen() {
       words={words}
       onWords={setWords}
       pills={field.pills}
-      opening={read === undefined}
+      opening={false}
       initialPicks={LAUNCHED_PICKS}
       holdsPictures={attached.length > 0}
       onSend={() => false}

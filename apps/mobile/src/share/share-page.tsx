@@ -41,10 +41,6 @@ const KIND_HEAD = {
   [SHARE_DESTINATION_KIND.AGENT]: { title: SIDEBAR_AGENT_HEAD.OTHER_AGENTS, glyph: GLYPH.AGENT },
 } as const;
 
-const OPENS_ON = { TO: "to", COMPOSER: "composer" } as const;
-
-type OpensOn = (typeof OPENS_ON)[keyof typeof OPENS_ON];
-
 type Recipient = Exclude<ShareDestination, { readonly kind: typeof SHARE_DESTINATION_KIND.THREAD }>;
 
 const styles = StyleSheet.create({ page: { flex: 1 } });
@@ -114,7 +110,7 @@ export function SharePage(props: SharePageProps) {
   const [held, setHeld] = useState(NO_HELD);
   const [toRoom, setToRoom] = useState(0);
   const colors = useColors();
-  const [opensOn, setOpensOn] = useState<OpensOn>();
+  const opensToRecipient = (props.initialPicks ?? []).length > 0;
 
   const pick = (id: string | undefined) => {
     if (props.held === true) return false;
@@ -138,10 +134,6 @@ export function SharePage(props: SharePageProps) {
       : chosen.id;
 
   const picked = all.find((each) => each.id === pickedId);
-
-  if (!props.opening && opensOn === undefined)
-    setOpensOn(picked === undefined ? OPENS_ON.TO : OPENS_ON.COMPOSER);
-
   const sending = props.sending === true;
   const sendHeld = picked === undefined || (props.held === true && !sending);
   const chat = picked === undefined ? undefined : (props.chats ?? NO_CHATS).get(picked.id);
@@ -245,7 +237,7 @@ export function SharePage(props: SharePageProps) {
             sendable={!sendHeld && holdsPictures}
             sendHeld={sendHeld}
             editable={props.held !== true}
-            autoFocus={opensOn === OPENS_ON.COMPOSER}
+            autoFocus={!props.opening && opensToRecipient}
             onSend={
               sending
                 ? undefined
@@ -271,7 +263,7 @@ export function SharePage(props: SharePageProps) {
             typed={typed}
             onTyped={setTyped}
             onUnpick={() => pick(undefined)}
-            autoFocus={opensOn === OPENS_ON.TO}
+            autoFocus={!props.opening && !opensToRecipient}
             barRoom={props.barRoom}
             onRoom={setToRoom}
             testId={SHARE_PAGE_TEST_ID.TO}
