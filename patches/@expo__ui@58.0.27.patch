@@ -208,10 +208,10 @@ index b542a50431f0a501a81c96d06d8705e745364a81..25de3ea1f08148cf00abb15c275fc229
       * Description of why the content is not available.
       */
 diff --git a/build/swift-ui/Image/index.d.ts b/build/swift-ui/Image/index.d.ts
-index f1aeaae3b55fd5cb2d30b952c096b086391575a6..e001cb042424136586db33f377a1a0368dec71ef 100644
+index f1aeaae3b55fd5cb2d30b952c096b086391575a6..0a655d14c90d0af14cd89fef413aa491c7ab1103 100644
 --- a/build/swift-ui/Image/index.d.ts
 +++ b/build/swift-ui/Image/index.d.ts
-@@ -28,6 +28,62 @@ export interface ImageProps extends CommonViewModifierProps {
+@@ -28,6 +28,63 @@ export interface ImageProps extends CommonViewModifierProps {
       * Can be a color name like '#ff00ff', 'red', 'blue', etc.
       */
      color?: ColorValue;
@@ -243,7 +243,8 @@ index f1aeaae3b55fd5cb2d30b952c096b086391575a6..e001cb042424136586db33f377a1a036
 +     * A dot drawn into the top trailing corner of an `originalColor` symbol or
 +     * a `photoSize` photo, `cornerDotSize` points wide, the image cut away
 +     * `cornerDotGap` points around it, so a system menu, which holds one image
-+     * per item, keeps the two.
++     * per item, keeps the two. `cornerDotSize` alone draws the image with no
++     * dot, so marked and unmarked items stand at one size.
 +     */
 +    cornerDot?: ColorValue;
 +    cornerDotSize?: number;
@@ -659,7 +660,7 @@ index 265f3186bb9e52f5b8d1f7dc7a95fa12e593459b..e4afbec6280b0c76a93bb9e419a2f09d
      ExpoUIView(LabeledContentView.self)
      ExpoUIView(ScrollViewComponent.self)
 diff --git a/ios/ImageView.swift b/ios/ImageView.swift
-index 170de73445439a3ba4e5495643ee5f7c3eb332ab..862e6c1b589528aa8fdcd7fc976748388a94f139 100644
+index 170de73445439a3ba4e5495643ee5f7c3eb332ab..b79f72941da0df843a95b1e849ebd32024730f7b 100644
 --- a/ios/ImageView.swift
 +++ b/ios/ImageView.swift
 @@ -8,6 +8,28 @@ public final class ImageViewProps: UIBaseViewProps {
@@ -675,7 +676,7 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..862e6c1b589528aa8fdcd7fc97674838
 +  @Field var photoSize: Double?
 +  // The radius of a photo's corners as a share of its side, as a repository's owner picture stands on a tile's rounded square; a circle where none is given.
 +  @Field var photoCorner: Double?
-+  // A dot drawn into the top trailing corner of an `originalColor` symbol or a `photoSize` photo, `cornerDotSize` points wide, the image cut away `cornerDotGap` points around it, as a workspace with something waiting is marked in a system menu, which holds one image per item.
++  // A dot drawn into the top trailing corner of an `originalColor` symbol or a `photoSize` photo, `cornerDotSize` points wide, the image cut away `cornerDotGap` points around it, as a workspace with something waiting is marked in a system menu, which holds one image per item. `cornerDotSize` alone draws the image with no dot, since a menu scales a symbol but not a drawn image, so marked and unmarked items stand at one size.
 +  @Field var cornerDot: Color?
 +  @Field var cornerDotSize: Double?
 +  @Field var cornerDotGap: Double?
@@ -691,18 +692,21 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..862e6c1b589528aa8fdcd7fc97674838
    @Field var useTapGesture: Bool?
    var onTap = EventDispatcher()
  }
-@@ -19,7 +41,114 @@ public struct ImageView: ExpoSwiftUI.View {
+@@ -19,7 +41,119 @@ public struct ImageView: ExpoSwiftUI.View {
      self.props = props
    }
  
-+  // The image with the corner dot drawn into it, or as it was where none is asked for.
++  // The image drawn with its corner dot, or with none where `cornerDot` names no color, or as it was where no size is given.
 +  private func dotted(_ image: UIImage) -> UIImage {
-+    guard let color = props.cornerDot, let side = props.cornerDotSize, side > 0 else {
++    guard let side = props.cornerDotSize, side > 0 else {
 +      return image
 +    }
 +    let gap = props.cornerDotGap ?? 0
 +    return UIGraphicsImageRenderer(size: image.size).image { context in
 +      image.draw(at: .zero)
++      guard let color = props.cornerDot else {
++        return
++      }
 +      let dot = CGRect(x: image.size.width - side, y: 0, width: side, height: side)
 +      context.cgContext.setBlendMode(.clear)
 +      context.cgContext.fillEllipse(in: dot.insetBy(dx: -gap, dy: -gap))
@@ -718,7 +722,9 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..862e6c1b589528aa8fdcd7fc97674838
 +      return nil
 +    }
 +    let symbol = props.systemName.flatMap { UIImage(systemName: $0) } ?? props.assetName.flatMap { UIImage(named: $0) }
-+    guard let tinted = symbol?.withTintColor(UIColor(color), renderingMode: .alwaysOriginal) else {
++    // A drawn symbol is sized by the reader's text size here, since the menu no longer scales it.
++    let sized = props.cornerDotSize == nil ? symbol : symbol?.applyingSymbolConfiguration(UIImage.SymbolConfiguration(textStyle: .body))
++    guard let tinted = sized?.withTintColor(UIColor(color), renderingMode: .alwaysOriginal) else {
 +      return nil
 +    }
 +    guard let underName = props.underAssetName, let under = UIImage(named: underName) else {
@@ -806,7 +812,7 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..862e6c1b589528aa8fdcd7fc97674838
      if let systemName = props.systemName {
        if #available(iOS 16.0, tvOS 16.0, *) {
          return Image(systemName: systemName, variableValue: props.variableValue)
-@@ -41,6 +170,18 @@ public struct ImageView: ExpoSwiftUI.View {
+@@ -41,6 +175,18 @@ public struct ImageView: ExpoSwiftUI.View {
        symbolImage
          .applyImageModifiers(props.modifiers, appContext: props.appContext)
          .applyOnTapGesture(useTapGesture: props.useTapGesture, eventDispatcher: props.onTap)

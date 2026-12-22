@@ -139,7 +139,7 @@ function workspaceChoice(workspace: SwitcherWorkspace, dark: boolean, attention:
     workspace.line,
     tileHue(workspace.id, dark),
     workspace.menuPhoto,
-    workspace.waiting === true ? attention : undefined,
+    { color: workspace.waiting === true ? attention : undefined },
   );
 }
 

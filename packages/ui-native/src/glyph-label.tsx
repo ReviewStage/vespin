@@ -26,7 +26,7 @@ export function GlyphImage({
   readonly color?: string | undefined;
   readonly menuColor?: string | undefined;
   readonly under?: MarkLayer | undefined;
-  readonly dot?: string | undefined;
+  readonly dot?: MenuDot | undefined;
 }) {
   return (
     <Image
@@ -40,14 +40,13 @@ export function GlyphImage({
   );
 }
 
-function menuDot(color: string | undefined) {
-  return color === undefined
-    ? {}
-    : {
-        cornerDot: color,
-        cornerDotSize: MARK_SIZE.DOT,
-        cornerDotGap: MARK_SIZE.CORNER_DOT_GAP,
-      };
+export type MenuDot = { readonly color: string | undefined };
+
+function menuDot(dot: MenuDot | undefined) {
+  if (dot === undefined) return {};
+  const drawn = { cornerDotSize: MARK_SIZE.DOT, cornerDotGap: MARK_SIZE.CORNER_DOT_GAP };
+
+  return dot.color === undefined ? drawn : { ...drawn, cornerDot: dot.color };
 }
 
 function MenuPhoto({
@@ -57,7 +56,7 @@ function MenuPhoto({
 }: {
   readonly photo: MenuPhotoFile;
   readonly corner?: number | undefined;
-  readonly dot?: string | undefined;
+  readonly dot?: MenuDot | undefined;
 }) {
   return (
     <Image
@@ -219,15 +218,16 @@ export function menuActContent(
   detail: string | undefined,
   color?: string,
   photo?: MenuPhotoFile,
-  dot?: string,
+  dot?: MenuDot,
 ): { readonly label: string } | { readonly children: ReactElement } {
-  if (detail === undefined) return actContent(label, glyph, undefined, color, photo);
+  if (detail === undefined && dot === undefined)
+    return actContent(label, glyph, undefined, color, photo);
 
   return {
     children: (
       <>
         <Text>{label}</Text>
-        <Text>{detail}</Text>
+        {detail === undefined ? null : <Text>{detail}</Text>}
         {photo !== undefined ? (
           <MenuPhoto photo={photo} dot={dot} />
         ) : glyph === undefined ? null : (
