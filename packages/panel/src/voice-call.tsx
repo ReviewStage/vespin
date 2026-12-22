@@ -117,8 +117,6 @@ const SELECT_SCREEN_SHARE = selectExperiment(EXPERIMENT.SCREEN_SHARE);
 
 const IDLE_SHARE: ScreenShareState<MediaStream> = { stage: SCREEN_SHARE_STAGE.IDLE };
 
-const H264 = "video/h264";
-
 const VIDEO_SENDS = "sendonly";
 
 const SHARE_ENCODING = { maxBitrate: 600_000 } as const;
@@ -135,22 +133,6 @@ function toastCallFailure(words: string, cause: unknown, action?: ToastAction): 
     replayUnmasked: true,
     ...(action === undefined ? undefined : { action }),
   });
-}
-
-function preferH264(transceiver: RTCRtpTransceiver): void {
-  const codecs = RTCRtpReceiver.getCapabilities("video")?.codecs ?? [];
-  const h264 = codecs.filter((codec) => codec.mimeType.toLowerCase() === H264);
-
-  if (h264.length === 0) return;
-
-  try {
-    transceiver.setCodecPreferences([
-      ...h264,
-      ...codecs.filter((codec) => codec.mimeType.toLowerCase() !== H264),
-    ]);
-  } catch {
-    return;
-  }
 }
 
 function pressedContext(): AudioContext | undefined {
@@ -219,7 +201,6 @@ async function connectWindow(
     sendEncodings: [SHARE_ENCODING],
   });
 
-  preferH264(screen);
   const channel = peer.createDataChannel(VOICE_EVENTS_CHANNEL);
   channel.onmessage = (message) => events.onMessage(String(message.data));
   channel.onopen = () => events.onChannelOpen();
