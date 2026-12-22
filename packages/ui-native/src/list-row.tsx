@@ -133,6 +133,7 @@ import {
   swipeTree,
 } from "./row-menu-model.js";
 import {
+  RowApartContext,
   RowChoosingContext,
   RowGroupedContext,
   RowOpenContext,
@@ -531,6 +532,7 @@ export function rowPlacement(
     grouped = false,
     sidebarVertical,
     rule = true,
+    apart = false,
   }: {
     readonly selected?: boolean | undefined;
     readonly vertical?: number | undefined;
@@ -542,6 +544,7 @@ export function rowPlacement(
     readonly grouped?: boolean | undefined;
     readonly sidebarVertical?: number | undefined;
     readonly rule?: boolean | undefined;
+    readonly apart?: boolean | undefined;
   } = {},
 ) {
   if (system) {
@@ -603,7 +606,7 @@ export function rowPlacement(
 
   return [
     listRowBackground("clear"),
-    listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+    listRowInsets({ leading: 0, trailing: 0, top: apart ? SPACE.S4 : 0, bottom: 0 }),
     padding({
       leading: leading - ROW_INSET.FILL,
       trailing: inset.margin - ROW_INSET.FILL,
@@ -792,6 +795,7 @@ export function RowFrame({
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
   const grouped = useContext(RowGroupedContext);
+  const apart = useContext(RowApartContext);
   const sidebarPicked = useContext(RowSidebarPickedContext);
   const disclosed = useContext(RowDisclosedContext);
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
@@ -894,6 +898,7 @@ export function RowFrame({
       system,
       grouped,
       sidebarVertical,
+      apart,
     }),
     ...(onDrop === undefined || choosing
       ? []

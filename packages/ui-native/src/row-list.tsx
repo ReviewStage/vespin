@@ -752,7 +752,6 @@ type ListSectionProps = {
   readonly more?: SectionWordsAct | undefined;
   readonly act?: SectionWordsAct | undefined;
   readonly menu?: readonly LongPressGroup[] | undefined;
-  readonly apart?: boolean | undefined;
   readonly children: ReactNode;
 };
 
@@ -1267,7 +1266,6 @@ export function ListSection({
   more,
   act,
   menu = [],
-  apart = false,
   children,
 }: ListSectionProps) {
   const [own, setOwn] = useState(false);
@@ -1452,14 +1450,8 @@ export function ListSection({
       </VStack>
     );
 
-  const gapped = apart && header === undefined && plainList && parted;
-
   const grounded =
-    headRow !== undefined ? undefined : gapped ? (
-      <HStack modifiers={[edges, frame({ height: SPACE.S4 }), accessibilityHidden(true)]}>
-        <Spacer />
-      </HStack>
-    ) : header === undefined || !plainList ? (
+    headRow !== undefined ? undefined : header === undefined || !plainList ? (
       header
     ) : sectionLook !== SECTION_LOOK.CAPTION && parted ? (
       <VStack spacing={0} modifiers={[edges, padding({ top: SPACE_OFF_GRID.S5_5 })]}>

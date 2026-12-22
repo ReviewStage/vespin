@@ -10,6 +10,7 @@ import {
 import type { Glyph } from "./glyph.js";
 import type { LongPressGroup } from "./list-row.js";
 import { HomeSections, ListSection, RowForEach, SECTION_LOOK } from "./row-list.js";
+import { RowApartContext } from "./row-open.js";
 import { LEAD_COLUMN } from "./tokens/space.js";
 
 export type { AgentTreeFold, AgentTreeTop };
@@ -47,8 +48,10 @@ export function AgentTree<Agent>({
 }) {
   return (
     <HomeSections>
-      {groups.map((group) => {
+      {groups.map((group, index) => {
         const headed = group.title !== undefined;
+        const lines = agentTreeLines(group.tops);
+        const apart = index > 0 && !headed ? lines[0] : undefined;
 
         return (
           <ListSection
@@ -66,13 +69,13 @@ export function AgentTree<Agent>({
             add={group.add}
             options={group.options}
             menu={group.menu}
-            apart={!headed}
           >
-            <RowForEach
-              data={agentTreeLines(group.tops)}
-              keyOf={(line: AgentTreeLine<Agent>) => keyOf(line.agent)}
-            >
-              {({ agent, depth, fold, lineage }) => row(agent, { depth, fold, lineage })}
+            <RowForEach data={lines} keyOf={(line: AgentTreeLine<Agent>) => keyOf(line.agent)}>
+              {(line) => (
+                <RowApartContext value={line === apart}>
+                  {row(line.agent, { depth: line.depth, fold: line.fold, lineage: line.lineage })}
+                </RowApartContext>
+              )}
             </RowForEach>
           </ListSection>
         );
