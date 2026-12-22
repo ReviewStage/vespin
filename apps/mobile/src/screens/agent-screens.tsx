@@ -1441,7 +1441,7 @@ const AgentConversation = memo(function AgentConversation({
     : undefined;
 
   const copyable = address !== undefined || copiable;
-  const talk = useAgentTalk(id, shown?.taskId, teammateStarter(agent?.startedBy, readerId));
+  const talk = useAgentTalk(id, shown?.taskId, teammateStarter(shown?.startedBy, readerId));
   const blank = shown?.brief === AGENT_BRIEF.BLANK && origin === undefined;
   const callStands = (calls?.length ?? 0) > 0;
   const emptyLine = blank ? blankAgentLine(callStands, talk.stage) : TRANSCRIPT_WORDS.EMPTY;
