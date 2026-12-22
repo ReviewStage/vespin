@@ -180,9 +180,12 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "4 replies.*"
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
       DIRECTION: UP
-      BESIDE: ${FLOATING_TABS}
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
 - tapOn: "4 replies.*"
 - runFlow:
     file: subflows/thread-stands.yaml
