@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/chief-of-staff-dark.1c81d38d593c.png" alt="The Chief of Staff chat in dark mode, in a Mac window on a Golden Gate wallpaper: Dean Stratakos's requests with thread replies under them, and the Chief of Staff's report on Bug Fixer's nightly Sentry sweep">
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/chief-of-staff-dark.df863deb8548.png" alt="The Chief of Staff chat in dark mode, in a Mac window on a Golden Gate wallpaper: Dean Stratakos's requests with thread replies under them, and the Chief of Staff's report on Bug Fixer's nightly Sentry sweep">
 </p>
 
 Vespin is a workspace for running many coding agents in parallel. You ask your
@@ -42,7 +42,7 @@ starts agents on them, and follows their progress. Managers are long-lived
 agents that each own an area of your codebase and remember it between tasks.
 
 <p align="center">
-  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/managers-dark.d6d84114d321.png" alt="A Release manager's Overview in dark mode: two questions waiting on you, its agents with their pull requests, its open tasks, and four pull requests, with each Manager's emoji face in the sidebar" width="800">
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/managers-dark.026ca2798e95.png" alt="A Release manager's Overview in dark mode: two questions waiting on you, its agents with their pull requests, its open tasks, and the tasks done this week, with each Manager's emoji face in the sidebar" width="800">
 </p>
 
 ### Tasks
@@ -60,7 +60,7 @@ Agents post a thread to your Inbox when they need a decision, a to-do, or a
 review. Answer in place and the agent continues.
 
 <p align="center">
-  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/inbox-dark.80913d9d3651.png" alt="The Vespin Inbox in dark mode, in its Feed view: questions from coding agents and the Release manager waiting under Needs your call, the first open with an agent asking who can withdraw an invite" width="800">
+  <img src="https://iaomubpshw77mzxr.public.blob.vercel-storage.com/docs/inbox-dark.b8bad35a06f0.png" alt="The Vespin Inbox in dark mode, in its Feed view: questions from coding agents and the Release manager waiting under Needs your call, the first open with an agent asking who can withdraw an invite" width="800">
 </p>
 
 ## Supported agents
