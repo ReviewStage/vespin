@@ -261,6 +261,23 @@ export function useVersionRestore(
   return { busy, onRestore };
 }
 
+function VersionDocument({
+  version,
+  children,
+}: {
+  version: number | undefined;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const scroller = useRef<HTMLDivElement>(null);
+  usePlaceKept(
+    scroller,
+    KEPT_SCROLL.VERSION_DOCUMENT,
+    version === undefined ? undefined : String(version),
+  );
+
+  return <DocumentScroll ref={scroller}>{children}</DocumentScroll>;
+}
+
 function VersionPageFrame({
   version,
   lead,
@@ -278,13 +295,6 @@ function VersionPageFrame({
   failed?: React.ReactNode;
   children?: React.ReactNode;
 }): React.JSX.Element {
-  const scroller = useRef<HTMLDivElement>(null);
-  usePlaceKept(
-    scroller,
-    KEPT_SCROLL.VERSION_DOCUMENT,
-    version === undefined ? undefined : String(version),
-  );
-
   const titled = (
     <Text
       as={TEXT_ELEMENT.H1}
@@ -315,7 +325,7 @@ function VersionPageFrame({
         />
       )}
       <Fill className="desktop-document @container/description-document">
-        {failed ?? <DocumentScroll ref={scroller}>{children}</DocumentScroll>}
+        {failed ?? <VersionDocument version={version}>{children}</VersionDocument>}
       </Fill>
     </>
   );
