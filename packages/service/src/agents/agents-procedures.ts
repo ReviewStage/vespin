@@ -774,9 +774,11 @@ export function agentsProcedures(
       return { warm: true as const };
     }),
     greet: signedIn.greet.effect(function* ({ input, context }) {
+      const agentId = yield* pathUuid(input.id);
+
       const greeted = yield* introduceOpenedManager(
         routedSessions<TypedTurn>(context.userId),
-        input.id,
+        agentId,
         context.userId,
       );
 

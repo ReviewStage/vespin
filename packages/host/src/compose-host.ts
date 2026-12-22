@@ -78,6 +78,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 import type { ChildProcessSpawner } from "effect/process";
+import { askedOf } from "./account-gate.js";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
 import { composeAgents, type KeptModels } from "./compose-agents.js";
@@ -378,6 +379,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const served = <A, E, R>(composing: Effect.Effect<A, E, R>) =>
       Effect.provideService(composing, HttpClient.HttpClient, http);
+
+    const asked = askedOf({ kernel, account }, http);
 
     const workspaceClient = new HostedWorkspaceClient({
       serviceBaseUrl: kernel.hostedServiceBaseUrl,
@@ -1345,7 +1348,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         hold: (follow) =>
           Effect.andThen(
             follow.kind === POOL_KIND.MESSAGE && follow.index === POOL_INDEX.CHAT
-              ? Effect.forkScoped(served(agentClient.greet(follow.value)))
+              ? Effect.forkScoped(asked(agentClient.greet(follow.value)))
               : Effect.void,
             poolRows.hold(follow),
           ),
