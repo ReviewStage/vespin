@@ -61,7 +61,7 @@ export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
   statements: ({ userId, id }) => taskInboxLiveStatements({ userId }, id),
   admit: ({ userId, id }) => found(readTaskHeader(userId, id)),
   delta: {
-    whole: [],
+    whole: [managerMemberSync],
     anyTopic: [memberSync],
     own: { items: inboxItemSync },
     withheld: ({ userId }, moved) => ({

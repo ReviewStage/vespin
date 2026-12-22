@@ -4073,6 +4073,35 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
   );
 
   it.effect(
+    "a private Manager's thread on a shared task reaches an open inbox once its reader is invited, and leaves it once they are taken off",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const invites = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(invites.workspaceId, eli);
+        const manager = yield* openPrivateManager(dana, invites.workspaceId);
+
+        const [thread] = yield* openThreads(dana, { taskId: invites.id, agentId: manager.id }, [
+          "review",
+        ]);
+
+        assert.ok(thread !== undefined);
+        const apart = yield* askTaskInbox(eli, invites.id, "");
+        expect(idsOf(apart.items)).toEqual([]);
+
+        yield* joinManager(manager.id, eli);
+        const joined = yield* askTaskInbox(eli, invites.id, apart.items.sync?.next ?? "");
+        expect(idsOf(joined.items)).toEqual([thread]);
+
+        const db = yield* Database;
+        yield* db.delete(managerMember).where(eq(managerMember.userId, eli));
+        const left = yield* askTaskInbox(eli, invites.id, joined.items.sync?.next ?? "");
+        expect([left.items.sync?.past, idsOf(left.items)]).toEqual([undefined, []]);
+      }),
+  );
+
+  it.effect(
     "an ask whose addressee leaves the workspace comes again to wait on another; and a member is told no key of an item it does not see or that no longer stands, which answers the read whole",
     () =>
       Effect.gen(function* () {
