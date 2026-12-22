@@ -4,7 +4,8 @@ import { type NativeModule, requireNativeModule } from "expo";
 
 type SharedItems = Partial<SharedRead> & { readonly leftOut?: number };
 
-declare class ShareExtensionModule extends NativeModule {
+declare class ShareExtensionModule extends NativeModule<{ onBarRoom: () => void }> {
+  barRoom(): number | null;
   colorScheme(): "light" | "dark";
   readonly appVersion: string;
   sharedItems(): Promise<SharedItems>;

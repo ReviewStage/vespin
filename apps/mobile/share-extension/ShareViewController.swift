@@ -25,6 +25,14 @@ final class ShareReactDelegate: ExpoReactNativeFactoryDelegate {
   }
 }
 
+private final class ShareNavigationController: UINavigationController {
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    guard let page = topViewController?.viewIfLoaded else { return }
+    ShareExtensionBridge.tellBarRoom(navigationBar.convert(navigationBar.bounds, to: page).maxY)
+  }
+}
+
 final class ShareViewController: UIViewController, ShareExtensionHost {
   private let gate = ShareGate()
   private var factory: ExpoReactNativeFactory?
@@ -84,7 +92,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
     page.navigationItem.leftBarButtonItem?.accessibilityIdentifier = "share-close"
     self.page = page
 
-    let navigation = UINavigationController(rootViewController: page)
+    let navigation = ShareNavigationController(rootViewController: page)
     navigation.view.tintColor = .label
     addChild(navigation)
     navigation.view.translatesAutoresizingMaskIntoConstraints = false
