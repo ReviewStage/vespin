@@ -29,84 +29,74 @@ export interface SharePicking<Page, Source> {
   readonly end: () => void;
 }
 
-interface OpenPick<Source> {
+interface Asking<Page, Source> {
+  readonly page: Page;
   readonly pickId: string;
-  readonly listed: readonly ListedSource<Source>[];
   readonly grant: (granted: boolean) => void;
+  listed: readonly ListedSource<Source>[];
 }
-
-const NOTHING_LISTED: readonly never[] = [];
 
 export function sharePicking<Page, Source>(
   seams: SharePickingSeams<Page, Source>,
 ): SharePicking<Page, Source> {
-  const open = new Map<Page, OpenPick<Source>>();
-  const asking = new Map<Page, number>();
-  const chosen = new Map<Page, Source>();
-  let asked = 0;
+  let asking: Asking<Page, Source> | undefined;
+  let chosen: { readonly page: Page; readonly source: Source } | undefined;
 
-  const settle = (page: Page, granted: boolean) => {
-    const held = open.get(page);
-
-    if (held === undefined) return;
-    open.delete(page);
-    held.grant(granted);
+  const settle = (granted: boolean) => {
+    const held = asking;
+    asking = undefined;
+    held?.grant(granted);
   };
 
-  const offerPick = async (page: Page, ask: number, grant: (granted: boolean) => void) => {
-    const still = () => asking.get(page) === ask;
-    const recording = await seams.screenRecording().catch(() => false);
+  const offerPick = async (held: Asking<Page, Source>) => {
+    const recording = await seams.screenRecording();
 
-    if (!still()) return grant(false);
+    if (asking !== held) return;
 
-    if (!recording) return grant(true);
-    const listed = await seams.list().catch(() => NOTHING_LISTED);
+    if (!recording) return settle(true);
+    held.listed = await seams.list();
     const agentName = seams.agentName();
 
-    if (!still() || agentName === undefined) return grant(false);
-    const pickId = seams.mintId();
-    open.set(page, { pickId, listed, grant });
-    const sources = listed.map((each) => each.shown);
+    if (asking !== held) return;
+    const sources = held.listed.map((each) => each.shown);
 
-    if (!seams.offer(page, { pickId, agentName, sources })) settle(page, false);
+    if (
+      agentName === undefined ||
+      !seams.offer(held.page, { pickId: held.pickId, agentName, sources })
+    ) {
+      settle(false);
+    }
   };
 
   return {
     ask: (page, grant) => {
-      settle(page, false);
-      chosen.delete(page);
+      settle(false);
+      chosen = undefined;
 
       if (seams.systemPicker) return grant(true);
-      asked += 1;
-      asking.set(page, asked);
-      void offerPick(page, asked, grant);
+      const held: Asking<Page, Source> = { page, pickId: seams.mintId(), grant, listed: [] };
+      asking = held;
+      void offerPick(held);
     },
     pick: (page, { pickId, sourceId }) => {
-      const held = open.get(page);
+      const held = asking;
 
-      if (held === undefined || held.pickId !== pickId) return false;
-      open.delete(page);
-      asking.delete(page);
-
-      const listed =
-        sourceId === null ? undefined : held.listed.find((each) => each.shown.id === sourceId);
-
-      if (listed !== undefined) chosen.set(page, listed.source);
-      held.grant(listed !== undefined);
+      if (held?.page !== page || held.pickId !== pickId) return false;
+      const listed = held.listed.find((each) => each.shown.id === sourceId);
+      chosen = listed === undefined ? undefined : { page, source: listed.source };
+      settle(listed !== undefined);
 
       return true;
     },
     take: (page) => {
-      const source = chosen.get(page);
-      chosen.delete(page);
+      const held = chosen;
+      chosen = undefined;
 
-      return source;
+      return held?.page === page ? held.source : undefined;
     },
     end: () => {
-      asking.clear();
-      chosen.clear();
-
-      for (const page of [...open.keys()]) settle(page, false);
+      chosen = undefined;
+      settle(false);
     },
   };
 }

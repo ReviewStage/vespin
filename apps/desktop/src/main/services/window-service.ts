@@ -8,7 +8,6 @@ import { NO_TASK_LIST, type TaskListParts } from "@repo/features/tasks-view";
 import {
   type SharePick,
   type StandingCall,
-  sharePickerOfferSchema,
   VOICE_CALL_PRESS,
   VOICE_CALL_STAGE,
   type VoiceCallPress,
@@ -33,7 +32,7 @@ import { devBuildBadge } from "@repo/settings/dev-build";
 import type { PermissionCoach } from "@repo/settings/mac-permissions";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import {
   app,
   type BrowserWindow,
@@ -56,7 +55,7 @@ import {
   type CapturedSource,
   listShareSources,
 } from "../screen-share/display-media";
-import { fixtureShareSources } from "../screen-share/fixture-sources";
+import { FIXTURE_SHARE_SOURCES } from "../screen-share/fixture-sources";
 import { CallWindow } from "../window/call-window";
 import { CallWindowPresence } from "../window/call-window-presence";
 import { drawDockIconWithBand } from "../window/dock-icon";
@@ -78,8 +77,6 @@ import { hostedConnection } from "./hosted-connection";
 import { reportUnresponsivePanel } from "./telemetry-service";
 
 const DISPLAY_SETTLE_MS = 100;
-
-const isSharePickerOffer = Schema.is(sharePickerOfferSchema);
 
 const COACH_FLOW = {
   GUIDE: "guide",
@@ -256,22 +253,17 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
 
   const { fixtureMode } = config.launch;
 
-  const fixtureSources = fixtureMode
-    ? fixtureShareSources(path.join(config.resourceDirectory, "renderer", "styles.css"))
-    : undefined;
-
   const systemPicker =
     !fixtureMode && systemPickerAnswers(config.platform, process.getSystemVersion());
 
   const sharePicks = sharePicking<WebContents, CapturedSource>({
     systemPicker,
-    screenRecording: async () =>
-      fixtureMode || config.platform !== "darwin" || (await screenRecording()) === true,
-    list: () =>
-      fixtureSources?.list() ?? listShareSources((windows) => guideHelper.owners(windows)),
+    screenRecording: async () => fixtureMode || (await screenRecording()) === true,
+    list: fixtureMode
+      ? () => Promise.resolve(FIXTURE_SHARE_SOURCES)
+      : () => listShareSources((windows) => guideHelper.owners(windows)),
     agentName: () => liveCall()?.agentName,
-    offer: (page, offer) =>
-      isSharePickerOffer(offer) && windowPushes.push(page, PUSH.SHARE_PICKER, offer),
+    offer: (page, offer) => windowPushes.push(page, PUSH.SHARE_PICKER, offer),
     mintId: randomUUID,
   });
 
@@ -344,14 +336,8 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     state.update({ voiceCall: call });
     callWindow.protect(call?.share !== undefined);
 
-    if (call === null) fixtureSources?.close();
-
     if (call?.stage !== VOICE_CALL_STAGE.LIVE) sharePicks.end();
     callPresence.callChanged(call !== null);
-  }
-
-  function pickShare(sender: WebContents, pick: SharePick): boolean {
-    return panels.owns(sender) && sharePicks.pick(sender, pick);
   }
 
   function pressVoiceCall(sender: WebContents, press: VoiceCallPress): boolean {
@@ -431,17 +417,11 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   }
 
   function configurePermissions(): void {
-    const ownPanel = (webContents: WebContents) => panels.owns(webContents);
-    grantWindowPermissions(session.defaultSession, ownPanel, {
+    grantWindowPermissions(session.defaultSession, (webContents) => panels.owns(webContents), {
       live: callLiveIn,
       ask: sharePicks.ask,
     });
-    answerDisplayMedia(session.defaultSession, {
-      systemPicker,
-      ownPanel,
-      live: callLiveIn,
-      picking: sharePicks,
-    });
+    answerDisplayMedia(session.defaultSession, systemPicker, sharePicks);
   }
 
   function handleDisplayChange(): void {
@@ -494,7 +474,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     reporterOf,
     tellVoiceCall,
     pressVoiceCall,
-    pickShare,
+    pickShare: sharePicks.pick,
     permissionGuide,
     notificationPrompt,
     trustedSender: trustedSenderOf([rendererUrl, callUrl, guideUrl, coachUrl]),
@@ -589,7 +569,6 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       }
 
       sharePicks.end();
-      fixtureSources?.close();
       callWindow.closeForGood();
       permissionGuide.close();
       notificationPrompt.end();

@@ -23,11 +23,12 @@ export function callShareOfStanding(
   onStop: () => void,
 ): CallShare | undefined {
   if (share === undefined) return undefined;
-  const source = { surface: SURFACE_DRAWN[share.surface], name: share.name, preview: undefined };
 
-  return share.stage === SCREEN_SHARE_STAGE.STARTING
-    ? { state: CALL_SHARE_STATE.STARTING, source, onStop }
-    : { state: CALL_SHARE_STATE.SHARING, source, onStop };
+  return {
+    state: CALL_SHARE_STATE.SHARING,
+    source: { name: share.name, preview: undefined },
+    onStop,
+  };
 }
 
 export function standingShareOf(share: VoiceCallShare | undefined): StandingShare | undefined {

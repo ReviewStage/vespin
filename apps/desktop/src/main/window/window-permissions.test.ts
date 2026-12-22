@@ -12,7 +12,7 @@ const own = {} as WebContents;
 // SAFETY: the pages are only identities the handlers compare, which nothing here reads further.
 const foreign = {} as WebContents;
 
-function grantedSession(standing: { live: boolean; picked?: boolean } = { live: false }) {
+function grantedSession(live = true) {
   let check: CheckHandler = null;
   let request: RequestHandler = null;
   grantWindowPermissions(
@@ -26,8 +26,8 @@ function grantedSession(standing: { live: boolean; picked?: boolean } = { live: 
     },
     (webContents) => webContents === own,
     {
-      live: () => standing.live,
-      ask: (_page, grant) => grant(standing.picked === true),
+      live: () => live,
+      ask: (_page, grant) => grant(true),
     },
   );
 
@@ -64,7 +64,7 @@ function grantedSession(standing: { live: boolean; picked?: boolean } = { live: 
 }
 
 test("a window of Vespin's own takes the microphone, never the camera", () => {
-  const { asked, checked } = grantedSession({ live: true, picked: true });
+  const { asked, checked } = grantedSession();
   expect(asked(own, "media", { mediaTypes: ["audio"] })).toBe(true);
   expect(asked(own, "media", { mediaTypes: ["audio", "video"] })).toBe(false);
   expect(asked(own, "media", { mediaTypes: ["video"] })).toBe(false);
@@ -73,39 +73,27 @@ test("a window of Vespin's own takes the microphone, never the camera", () => {
 });
 
 test("a window of Vespin's own is refused every other permission", () => {
-  const { asked, checked } = grantedSession({ live: true, picked: true });
+  const { asked, checked } = grantedSession();
   expect(asked(own, "notifications")).toBe(false);
   expect(asked(own, "pointerLock")).toBe(false);
   expect(checked(own, "geolocation")).toBe(false);
 });
 
-test("a page that is no window of Vespin's is refused full screen, the microphone, and the screen alike", () => {
-  const { asked, checked } = grantedSession({ live: true, picked: true });
+test("a page that is no window of Vespin's is refused full screen and the microphone alike", () => {
+  const { asked, checked } = grantedSession();
   expect(asked(foreign, "fullscreen")).toBe(false);
   expect(asked(foreign, "media", { mediaTypes: ["audio"] })).toBe(false);
-  expect(asked(foreign, "media", { mediaTypes: [] })).toBe(false);
-  expect(asked(foreign, "display-capture")).toBe(false);
   expect(checked(foreign, "fullscreen")).toBe(false);
   expect(checked(null, "media", "audio")).toBe(false);
-  expect(checked(foreign, "media")).toBe(false);
 });
 
-test("the panel shares a screen only while a call is live, and only from its own page", () => {
-  const idle = grantedSession({ live: false, picked: true });
-  expect(idle.asked(own, "media", { mediaTypes: [] })).toBe(false);
-  expect(idle.asked(own, "display-capture")).toBe(false);
-  expect(idle.checked(own, "media")).toBe(false);
+test("the panel's main frame shares a screen only while a call is live", () => {
+  expect(grantedSession(false).asked(own, "media", { mediaTypes: [] })).toBe(false);
+  expect(grantedSession(false).checked(own, "media")).toBe(false);
 
-  const calling = grantedSession({ live: true, picked: true });
+  const calling = grantedSession();
   expect(calling.asked(own, "media", { mediaTypes: [], isMainFrame: false })).toBe(false);
-  expect(calling.asked(own, "display-capture", { isMainFrame: false })).toBe(false);
   expect(calling.checked(own, "media", undefined, false)).toBe(false);
-  expect(calling.asked(own, "display-capture")).toBe(true);
-  expect(calling.checked(own, "media")).toBe(true);
   expect(calling.asked(own, "media", { mediaTypes: [] })).toBe(true);
-});
-
-test("a screen the member picks nothing for is refused", () => {
-  const { asked } = grantedSession({ live: true, picked: false });
-  expect(asked(own, "media", { mediaTypes: [] })).toBe(false);
+  expect(calling.checked(own, "media")).toBe(true);
 });
