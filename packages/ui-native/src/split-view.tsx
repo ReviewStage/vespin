@@ -326,12 +326,15 @@ export function StackTitleMenu({
       <AgentTile face={face.face} harness={face.harness} working={face.working} size={tile} />
     ) : null;
 
-  const words = (
-    <Text modifiers={[font({ textStyle: TYPE_ROLE.SCREEN_TITLE }), lineLimit(1)]}>{title}</Text>
-  );
-
   const isPrivate = face?.isPrivate === true;
   const lock = isPrivate ? <PrivateMark /> : null;
+  const heard = isPrivate ? [accessibilityValue(PRIVATE_WORD)] : [];
+
+  const words = (
+    <Text modifiers={[font({ textStyle: TYPE_ROLE.SCREEN_TITLE }), lineLimit(1), ...heard]}>
+      {title}
+    </Text>
+  );
 
   if (menu === undefined) {
     return (
@@ -361,7 +364,7 @@ export function StackTitleMenu({
           tint(colors.TEXT),
           menuIndicator("hidden"),
           accessibilityLabel(title),
-          ...(isPrivate ? [accessibilityValue(PRIVATE_WORD)] : []),
+          ...heard,
           ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
           disabled(menu.disabled === true),
         ]}
