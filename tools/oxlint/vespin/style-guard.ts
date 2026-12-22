@@ -3,6 +3,13 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { type Baseline, baselineProblems, shrunkBaseline } from "./shared/baseline.ts";
+import {
+  GEIST_EXCEPTIONS,
+  type GeistViolation,
+  geistSteps,
+  geistViolations,
+  isGeistBacked,
+} from "./shared/geist-tokens.ts";
 import { REPOSITORY_ROOT } from "./shared/repository-path.ts";
 import {
   RETIRED,
@@ -26,6 +33,7 @@ import {
 
 const BASELINES = path.join(REPOSITORY_ROOT, "tools", "oxlint", "vespin", "style-baselines");
 const THEME_SHEET = path.join(REPOSITORY_ROOT, "packages", "ui", "src", "tailwind", "theme.css");
+const GEIST_SHEET = path.join(REPOSITORY_ROOT, "packages", "ui", "src", "tokens", "geist.css");
 const SHRINK_FLAG = "--shrink";
 
 function sourceFiles(): readonly string[] {
@@ -63,6 +71,8 @@ const found = new Map<StyleRule, Map<string, StyleViolation[]>>(
 const suppressions: string[] = [];
 const drags = new Map<string, readonly DragRegion[]>();
 const retired = new Map<Retirement, Map<string, RetiredPlace[]>>();
+const steps = geistSteps(readFileSync(GEIST_SHEET, "utf8"));
+const offGeist: (GeistViolation & { readonly file: string })[] = [];
 for (const file of sourceFiles()) {
   const absolute = path.join(REPOSITORY_ROOT, file);
   if (!existsSync(absolute)) continue;
@@ -71,6 +81,11 @@ for (const file of sourceFiles()) {
       const byFile = retired.get(place.retirement) ?? new Map<string, RetiredPlace[]>();
       byFile.set(file, [...(byFile.get(file) ?? []), place]);
       retired.set(place.retirement, byFile);
+    }
+  }
+  if (isGeistBacked(file)) {
+    for (const violation of geistViolations(readFileSync(absolute, "utf8"), steps)) {
+      offGeist.push({ ...violation, file });
     }
   }
   if (!isWatched(file)) continue;
@@ -99,6 +114,22 @@ const strays = readdirSync(BASELINES).filter(
 if (strays.length > 0) {
   process.stderr.write(
     `error: style-baselines/ holds only one baseline per rule; no rule is named ${strays.join(", ")}\n`,
+  );
+  process.exitCode = 1;
+}
+const strayTokens = offGeist.filter(({ token }) => !Object.hasOwn(GEIST_EXCEPTIONS, token));
+if (strayTokens.length > 0) {
+  process.stderr.write(
+    `error: style-guard/geist-token refuses a design token no Geist step backs. Read a \`--geist-*\` step, or name the token in geist-exceptions.json with its reason:\n${strayTokens.map(({ file, line, excerpt }) => `  ${file}:${line}: ${excerpt}`).join("\n")}\n`,
+  );
+  process.exitCode = 1;
+}
+const staleExceptions = Object.keys(GEIST_EXCEPTIONS).filter(
+  (name) => !offGeist.some(({ token }) => token === name),
+);
+if (staleExceptions.length > 0) {
+  process.stderr.write(
+    `error: geist-exceptions.json names a token that is on Geist now, or gone; delete its row:\n${staleExceptions.map((name) => `  ${name}`).join("\n")}\n`,
   );
   process.exitCode = 1;
 }

@@ -108,8 +108,8 @@
   --text-title--letter-spacing: var(--ui-type-title-tracking);
   --leading-body: var(--ui-type-body-leading);
   --text-body-size: var(--ui-type-body-size);
-  --text-touch: max(16px, 1em);
-  --text-caption-touch: max(16px, var(--ui-type-caption-size));
+  --text-touch: max(var(--geist-copy-16-size), 1em);
+  --text-caption-touch: max(var(--geist-copy-16-size), var(--ui-type-caption-size));
   --spacing-ui-20: var(--ui-space-20);
   --spacing-ui-24: var(--ui-space-24);
   --spacing-control-compact: calc(var(--ui-control-height) - 2 * var(--ui-space-2));
@@ -598,7 +598,7 @@
   --color-avatar-ink: var(--ui-color-avatar-ink);
   --spacing-skeleton-line: 0.8em;
   --spacing-skeleton-line-gap: calc((1lh - 0.8em) / 2);
-  --radius-skeleton: 4px;
+  --radius-skeleton: var(--ui-radius-4);
   --color-card-surface: var(--ui-color-surface);
   --color-card-code: var(--ui-color-code-ground);
   --color-card-drop: var(--ui-color-focus-ring);
@@ -701,7 +701,7 @@
   --text-toolbar-title--letter-spacing: var(--ui-type-toolbar-title-tracking);
   --font-weight-toolbar-title: var(--ui-type-toolbar-title-weight);
   --leading-reading: var(--ui-type-reading-leading);
-  --radius-text-link: 2px;
+  --radius-text-link: var(--ui-radius-4);
   --color-link-underline: color-mix(in srgb, currentColor 32%, transparent);
   --spacing-glyph: var(--ui-glyph-size, var(--ui-space-16));
   --spacing-glyph-inset: calc(var(--ui-glyph-size, var(--ui-space-16)) - var(--ui-space-2));
