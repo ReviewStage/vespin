@@ -6,6 +6,8 @@ import {
   customMcpServersViewSchema,
   customMcpSignInParamsSchema,
   customMcpSignInViewSchema,
+  customMcpUpdateParamsSchema,
+  customMcpUpdateViewSchema,
 } from "@repo/features/custom-mcp-view";
 import {
   INTEGRATION_CALL_FAILURE,
@@ -75,6 +77,14 @@ export const INTEGRATION_ACTS = declaredActs({
     input: customMcpAddParamsSchema,
     output: customMcpAddViewSchema,
     refusal: "Could not add that MCP server on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: CUSTOM_MCP_UNANSWERED,
+  }),
+  CUSTOM_MCP_SERVERS_UPDATE: hostAct({
+    input: customMcpUpdateParamsSchema,
+    output: customMcpUpdateViewSchema,
+    refusal: "Could not change that MCP server on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: CUSTOM_MCP_UNANSWERED,

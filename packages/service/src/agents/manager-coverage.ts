@@ -300,7 +300,7 @@ export const MANAGER_EXCLUSIONS = {
     setup: NEEDS_BROWSER,
     portal: NEEDS_BROWSER,
   },
-  customMcpServers: { add: SECRET, signIn: NEEDS_BROWSER },
+  customMcpServers: { add: SECRET, update: SECRET, signIn: NEEDS_BROWSER },
   dictation: { transcribe: SCREEN_ONLY },
   events: { record: INTERNAL },
   github: {

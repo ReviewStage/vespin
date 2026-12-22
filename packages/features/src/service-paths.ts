@@ -42,6 +42,7 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_INTEGRATIONS_BEGIN: "/api/account/integrations/begin",
   ACCOUNT_INTEGRATIONS_CONNECTED: "/api/account/integrations/connected",
   ACCOUNT_CUSTOM_MCP_SERVERS: "/api/account/custom-mcp-servers",
+  ACCOUNT_CUSTOM_MCP_SERVERS_UPDATE: "/api/account/custom-mcp-servers/update",
   ACCOUNT_CUSTOM_MCP_SERVERS_DELETE: "/api/account/custom-mcp-servers/delete",
   ACCOUNT_CUSTOM_MCP_SERVERS_SIGN_IN: "/api/account/custom-mcp-servers/sign-in",
   ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN: "/api/account/custom-mcp-servers/begin",
