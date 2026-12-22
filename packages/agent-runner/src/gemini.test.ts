@@ -10,11 +10,23 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { text } from "node:stream/consumers";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
+import {
+  type Cause,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Predicate,
+  Queue,
+  type Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
 import { answerAgyContextHook } from "./agy-context.js";
@@ -41,7 +53,14 @@ import {
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
-import { FAKE_SESSION, type FakeAgyScript, fakeAgy, receivedParams } from "./testing/fake-agy.js";
+import {
+  FAKE_SESSION,
+  type FakeAgyScript,
+  type FakePrompt,
+  fakeAgy,
+  fakeForkSession,
+  receivedParams,
+} from "./testing/fake-agy.js";
 import { fakeCheckoutSnapshots, fakeSnapshotOf } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
@@ -95,10 +114,16 @@ const LINE = {
   FIRST: "10000000-0000-4000-8000-000000000001",
   SECOND: "10000000-0000-4000-8000-000000000002",
   THIRD: "10000000-0000-4000-8000-000000000003",
+  FOURTH: "10000000-0000-4000-8000-000000000004",
 } as const;
 
-function message(text: string, uuid: string): InputLine {
-  return { type: INPUT_LINE.MESSAGE, uuid, content: [{ type: "text", text }] };
+function message(text: string, uuid: string, thread?: string): InputLine {
+  return {
+    type: INPUT_LINE.MESSAGE,
+    uuid,
+    ...(thread === undefined ? undefined : { thread }),
+    content: [{ type: "text", text }],
+  };
 }
 
 const RUN_COMMAND = {
@@ -1235,4 +1260,239 @@ it.effect(
       );
       assert.equal(postedOf(service.applied, GEMINI_EVENT.PROMPT_ENDED).length, 2);
     }),
+);
+
+const THREAD = { A: "aaaa1111", B: "bbbb2222" } as const;
+
+const FORK = fakeForkSession(0);
+
+const MANAGER_CONFIG: GeminiConfig = { ...CONFIG, manager: true, warm: true };
+
+function said(text: string, messageId: string): Schema.Json {
+  return { sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text } };
+}
+
+const SETTLED_TURN: FakePrompt = { updates: [said("Ready.", "step-1")] };
+
+const FORK_REPLY = {
+  sessionUpdate: "tool_call",
+  toolCallId: "5beca05f-0000-4000-8000-00000000000f",
+  name: "mcp_team_chat_send",
+  status: "in_progress",
+  rawInput: { text: "It is blue.", thread_ts: THREAD.B },
+};
+
+const FORK_TURN: FakePrompt = { updates: [FORK_REPLY, said("Answered.", "step-4")] };
+
+function promptsTo(process: Parameters<typeof receivedParams>[0], sessionId: string): string[] {
+  return promptWords(receivedParams(process, "session/prompt")).filter((words) =>
+    words.includes(`"sessionId":"${sessionId}"`),
+  );
+}
+
+const managerAtWork = (
+  script: Pick<FakeAgyScript, "forks"> & { readonly working: readonly FakePrompt[] },
+  config: GeminiConfig = MANAGER_CONFIG,
+  env: Record<string, string> = sandboxEnv(),
+) =>
+  Effect.gen(function* () {
+    const { working, ...forks } = script;
+    const service = fakeService();
+
+    const ran = yield* launch([{ ...forks, prompts: [SETTLED_TURN, ...working] }], service, env);
+
+    const idles = () => postedOf(service.applied, RUNNER_EVENT.IDLE).length;
+    yield* ran.write(config);
+    yield* ran.write(message("Hello.", LINE.FIRST, THREAD.A));
+    yield* until(() => idles() === 1);
+    yield* ran.write(message("Plan the release.", LINE.SECOND, THREAD.A));
+    yield* until(() => promptsTo(ran.agy.spawned[0], FAKE_SESSION).length === 2);
+
+    return { ...ran, service, idles, agy: ran.agy.spawned[0] };
+  });
+
+it.effect(
+  "answers a Manager's message on another thread from a fork cut at the last settled message, while the running turn goes on: the fork's calls join the Manager's transcript, its words do not, and the turn ends once with both usages",
+  () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+
+      const manager = yield* managerAtWork({
+        working: [{ gate, usage: STEER_USAGE.STEERED }],
+        forks: [[{ ...FORK_TURN, usage: STEER_USAGE.OWN }]],
+      });
+
+      yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+      yield* until(() => postedOf(manager.service.applied, FORK_REPLY.sessionUpdate).length > 0);
+      yield* until(() => promptsTo(manager.agy, FORK).length === 1);
+
+      expect(receivedParams(manager.agy, "session/fork")).toEqual([
+        {
+          sessionId: FAKE_SESSION,
+          cwd: CONFIG.cwd,
+          mcpServers: [],
+          _meta: { jetbrains: { air: { fork: { messageId: "step-1" } } } },
+        },
+      ]);
+      expect(promptsTo(manager.agy, FORK)[0]).toContain("What color?");
+      expect(manager.idles()).toBe(1);
+
+      yield* Deferred.succeed(gate, undefined);
+      yield* until(() => manager.idles() === 2);
+
+      expect(promptsTo(manager.agy, FAKE_SESSION).join()).not.toContain("What color?");
+      const posted = JSON.stringify(messagesOf(manager.service.applied));
+      expect(posted).toContain("It is blue.");
+      expect(posted).not.toContain("Answered.");
+      expect(posted).not.toContain(FORK);
+      expect(postedOf(manager.service.applied, GEMINI_EVENT.PROMPT_ENDED).at(-1)).toMatchObject({
+        sessionId: FAKE_SESSION,
+        usage: { inputTokens: 300, outputTokens: 30, thoughtTokens: 5, totalTokens: 335 },
+      });
+      expect(
+        postedOf(manager.service.applied, RUNNER_EVENT.ACCEPTED).map(
+          (each) => "uuid" in each && each.uuid,
+        ),
+      ).toEqual([LINE.FIRST, LINE.SECOND, LINE.THIRD]);
+    }),
+);
+
+it.effect(
+  "keeps each thread in order: the running thread's message steers, the other's waits",
+  () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+
+      const manager = yield* managerAtWork({
+        working: [{ hang: true }, {}],
+        forks: [[{ ...FORK_TURN, gate }, {}]],
+      });
+
+      yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+      yield* manager.write(message("And the size?", LINE.FOURTH, THREAD.B));
+      yield* until(() => promptsTo(manager.agy, FORK).length === 1);
+      expect(promptsTo(manager.agy, FORK)).toHaveLength(1);
+
+      yield* Deferred.succeed(gate, undefined);
+      yield* until(() => promptsTo(manager.agy, FORK).length === 2);
+      expect(promptsTo(manager.agy, FORK)[1]).toContain("And the size?");
+
+      yield* manager.write(
+        message("Only the notes.", "10000000-0000-4000-8000-000000000005", THREAD.A),
+      );
+      yield* until(() => manager.idles() === 2);
+
+      expect(promptsTo(manager.agy, FAKE_SESSION).at(-1)).toContain("Only the notes.");
+      expect(receivedParams(manager.agy, "session/fork")).toHaveLength(1);
+    }),
+);
+
+it.effect("holds the turn open until its fork has answered", () =>
+  Effect.gen(function* () {
+    const [mainGate, forkGate] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+
+    const manager = yield* managerAtWork({
+      working: [{ gate: mainGate }],
+      forks: [[{ ...FORK_TURN, gate: forkGate }]],
+    });
+
+    const promptsEnded = () => postedOf(manager.service.applied, GEMINI_EVENT.PROMPT_ENDED).length;
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* until(() => promptsTo(manager.agy, FORK).length === 1);
+    yield* Deferred.succeed(mainGate, undefined);
+    yield* until(() => promptsEnded() === 2);
+    yield* manager.write({ type: INPUT_LINE.RETIRE });
+    yield* until(() => false);
+    expect(manager.idles()).toBe(1);
+
+    yield* Deferred.succeed(forkGate, undefined);
+    yield* until(() => manager.idles() === 2);
+    expect(manager.idles()).toBe(2);
+  }),
+);
+
+it.effect.each<{
+  name: string;
+  forks?: FakePrompt[][];
+  config?: Partial<GeminiConfig>;
+  thread?: string;
+}>([
+  { name: "agy cannot fork" },
+  { name: "agy refuses the fork", forks: [] },
+  { name: "the fork fails", forks: [[{ error: { code: -32603, message: "no answer" } }]] },
+  { name: "the Manager runs on a plan", forks: [[FORK_TURN]], config: { plan: true } },
+  { name: "the message names no thread", forks: [[FORK_TURN]], thread: "" },
+])("hands the message to the running turn where $name", ({ forks, config, thread = THREAD.B }) =>
+  Effect.gen(function* () {
+    const manager = yield* managerAtWork(
+      { working: [{ hang: true }, {}], ...(forks === undefined ? undefined : { forks }) },
+      { ...MANAGER_CONFIG, ...config },
+      { ...sandboxEnv(), [RUNNER_ENV.AGY_TOKEN]: "plan-token-fixture" },
+    );
+
+    yield* manager.write(message("What color?", LINE.THIRD, thread === "" ? undefined : thread));
+    yield* until(() => manager.idles() === 2);
+
+    expect(promptsTo(manager.agy, FAKE_SESSION).at(-1)).toContain("What color?");
+    expect(postedOf(manager.service.applied, RUNNER_EVENT.ACCEPTED)).toHaveLength(3);
+  }),
+);
+
+it.effect("a stop cancels the running turn and its fork", () =>
+  Effect.gen(function* () {
+    const manager = yield* managerAtWork({ working: [{ hang: true }], forks: [[{ hang: true }]] });
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* until(() => promptsTo(manager.agy, FORK).length === 1);
+    yield* manager.write({ type: INPUT_LINE.STOP });
+
+    expect(yield* Fiber.join(manager.run)).toBe(RUNNER_END.STOPPED);
+    expect(receivedParams(manager.agy, "session/cancel")).toEqual(
+      expect.arrayContaining([{ sessionId: FORK }, { sessionId: FAKE_SESSION }]),
+    );
+  }),
+);
+
+const throughProxy = (url: string, body: string) =>
+  Effect.promise(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const asked = request(url, { method: "POST" }, (answer) => {
+          answer.resume().on("end", resolve);
+        });
+
+        asked.on("error", reject).end(body);
+      }),
+  );
+
+it.effect("a fork's model requests leave under its Manager session's id", () =>
+  Effect.gen(function* () {
+    const received: string[] = [];
+
+    const upstream = createServer(async (incoming, answer) => {
+      received.push(await text(incoming));
+      answer.end();
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => upstream.close()));
+    yield* Effect.promise(
+      () => new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve)),
+    );
+    const address = upstream.address();
+    const port = address === null || Predicate.isString(address) ? 0 : address.port;
+
+    const manager = yield* managerAtWork(
+      { working: [{ hang: true }], forks: [[{ hang: true }]] },
+      MANAGER_CONFIG,
+      { ...sandboxEnv(), [GEMINI_BASE_URL]: `http://127.0.0.1:${port}` },
+    );
+
+    yield* manager.write(message("What color?", LINE.THIRD, THREAD.B));
+    yield* until(() => promptsTo(manager.agy, FORK).length === 1);
+    const proxied = manager.agy?.env[GEMINI_BASE_URL] ?? "";
+    yield* throughProxy(proxied, JSON.stringify({ systemInstruction: `Conversation ID: ${FORK}` }));
+
+    expect(received).toEqual([
+      JSON.stringify({ systemInstruction: `Conversation ID: ${FAKE_SESSION}` }),
+    ]);
+  }),
 );

@@ -1383,7 +1383,12 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       });
 
       return {
-        line: { type: INPUT_LINE.MESSAGE, uuid, content },
+        line: {
+          type: INPUT_LINE.MESSAGE,
+          uuid,
+          ...(message.thread === undefined ? undefined : { thread: message.thread }),
+          content,
+        },
         files,
         fetches: layout.fetchesFiles,
         attachments: layout.attachments,

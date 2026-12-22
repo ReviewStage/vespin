@@ -22,6 +22,10 @@ import { AGY_RELAY_BEARER, AGY_RELAY_LISTED_DIR } from "../agy-mcp.js";
 
 export const FAKE_SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
 
+export function fakeForkSession(index: number): string {
+  return `f0${index}dc184-3080-4a7d-adda-3b6851dc7b50`;
+}
+
 type FakePermissionOption = {
   readonly optionId: string;
   readonly name: string;
@@ -38,17 +42,29 @@ const ONE_TIME_OPTIONS: readonly FakePermissionOption[] = [
   { optionId: "deny", name: "Deny", kind: "reject_once" },
 ];
 
-interface FakePrompt {
+export interface FakePrompt {
   readonly updates?: readonly Schema.Json[];
   readonly signedOut?: boolean;
   readonly permissions?: readonly FakePermission[];
   readonly hang?: boolean;
+  readonly gate?: Deferred.Deferred<void>;
   readonly error?: { readonly code: number; readonly message: string };
   readonly stopReason?: string;
   readonly usage?: Schema.Json;
   readonly usageWhenSteered?: Schema.Json;
   readonly asksAsSteered?: FakePermission;
   readonly endsAsSteered?: boolean;
+}
+
+interface FakeSession {
+  readonly prompts: readonly FakePrompt[];
+  prompted: number;
+  playing: Playing | undefined;
+  canceled: Deferred.Deferred<void>;
+}
+
+function fakeSession(prompts: readonly FakePrompt[]): FakeSession {
+  return { prompts, prompted: 0, playing: undefined, canceled: Deferred.makeUnsafe<void>() };
 }
 
 interface Playing {
@@ -77,6 +93,7 @@ export interface FakeAgyScript {
   readonly exitsOnSession?: boolean;
   readonly launcher?: boolean;
   readonly prompts: readonly FakePrompt[];
+  readonly forks?: readonly (readonly FakePrompt[])[];
 }
 
 const decodeConfig = Schema.decodeUnknownOption(
@@ -142,13 +159,19 @@ export type FakeMessage = typeof MessageSchema.Type;
 
 const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(MessageSchema));
 
-function initializeResult(images: boolean): Schema.Json {
+function initializeResult(images: boolean, forks: boolean): Schema.Json {
   return {
     protocolVersion: 1,
     agentCapabilities: {
       loadSession: true,
       promptCapabilities: { image: images, audio: false, embeddedContext: true },
-      sessionCapabilities: { resume: {}, close: {}, load: {}, list: {} },
+      sessionCapabilities: {
+        resume: {},
+        close: {},
+        load: {},
+        list: {},
+        ...(forks ? { fork: {} } : undefined),
+      },
     },
     agentInfo: { name: "Antigravity ACP Server", version: "1.5.21" },
   };
@@ -412,10 +435,9 @@ export function fakeAgy(
 
       const stdout = yield* Queue.unbounded<Uint8Array, PlatformError.PlatformError | Cause.Done>();
       const answers = new Map<string, Deferred.Deferred<Schema.Json>>();
-      let canceled = Deferred.makeUnsafe<void>();
-      let prompts = 0;
+      const main = fakeSession(script.prompts);
+      const forked = new Map<string, FakeSession>();
       let asked = 0;
-      let playing: Playing | undefined;
       const chosen: Chosen = { model: "gemini-3.1-pro", thoughtLevel: "low", mode: "default" };
 
       yield* Effect.addFinalizer(() =>
@@ -470,7 +492,7 @@ export function fakeAgy(
       const ask = (sessionId: string, permission: FakePermission, turn: Playing) =>
         Effect.flatMap(sendAsk(sessionId, permission, turn), (sent) => awaitAsk(turn, sent));
 
-      const playPrompt = (sessionId: string, turn: Playing) =>
+      const playPrompt = (sessionId: string, session: FakeSession, turn: Playing) =>
         Effect.gen(function* () {
           const { id, prompt } = turn;
 
@@ -494,8 +516,10 @@ export function fakeAgy(
             }
           }
 
+          if (prompt.gate !== undefined) yield* Deferred.await(prompt.gate);
+
           if (prompt.hang === true) {
-            yield* Deferred.await(canceled);
+            yield* Deferred.await(session.canceled);
             yield* write({ jsonrpc: "2.0", id, result: { stopReason: "cancelled" } });
 
             return;
@@ -553,13 +577,14 @@ export function fakeAgy(
 
           const params = Predicate.isObject(message.params) ? message.params : {};
           const sessionId = Predicate.isString(params.sessionId) ? params.sessionId : FAKE_SESSION;
+          const session = forked.get(sessionId) ?? main;
 
           switch (method) {
             case "initialize":
               yield* write({
                 jsonrpc: "2.0",
                 id: id ?? 0,
-                result: initializeResult(script.images ?? true),
+                result: initializeResult(script.images ?? true, script.forks !== undefined),
               });
 
               return;
@@ -610,19 +635,43 @@ export function fakeAgy(
               });
             }
 
+            case "session/fork": {
+              const prompts = script.forks?.[forked.size];
+
+              if (prompts === undefined) {
+                return yield* write({
+                  jsonrpc: "2.0",
+                  id: id ?? 0,
+                  error: { code: -32603, message: "the script holds no such fork" },
+                });
+              }
+
+              const forkId = fakeForkSession(forked.size);
+              forked.set(forkId, fakeSession(prompts));
+
+              yield* write({ jsonrpc: "2.0", id: id ?? 0, result: { sessionId: forkId } });
+
+              return yield* update(forkId, {
+                sessionUpdate: "available_commands_update",
+                availableCommands: [],
+              });
+            }
+
+            case "session/close":
+              return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
             case "session/set_model":
               return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
             case "session/cancel":
-              if (playing !== undefined) playing.canceling = true;
-              yield* Deferred.succeed(canceled, undefined);
+              if (session.playing !== undefined) session.playing.canceling = true;
+              yield* Deferred.succeed(session.canceled, undefined);
 
               return;
             case "session/prompt": {
-              const running = playing;
+              const running = session.playing;
 
               if (running?.prompt.endsAsSteered === true) {
                 if (running.fiber !== undefined) yield* Fiber.interrupt(running.fiber);
-                playing = undefined;
+                session.playing = undefined;
                 yield* write({
                   jsonrpc: "2.0",
                   id: running.id,
@@ -674,8 +723,8 @@ export function fakeAgy(
                 });
               }
 
-              const prompt = script.prompts[prompts];
-              prompts += 1;
+              const prompt = session.prompts[session.prompted];
+              session.prompted += 1;
 
               if (prompt === undefined) {
                 return yield* write({
@@ -706,7 +755,7 @@ export function fakeAgy(
                 });
               }
 
-              canceled = Deferred.makeUnsafe<void>();
+              session.canceled = Deferred.makeUnsafe<void>();
 
               const turn: Playing = {
                 id: id ?? 0,
@@ -716,13 +765,13 @@ export function fakeAgy(
                 fiber: undefined,
               };
 
-              playing = turn;
+              session.playing = turn;
 
               turn.fiber = yield* Effect.forkScoped(
-                playPrompt(sessionId, turn).pipe(
+                playPrompt(sessionId, session, turn).pipe(
                   Effect.ensuring(
                     Effect.sync(() => {
-                      if (playing === turn) playing = undefined;
+                      if (session.playing === turn) session.playing = undefined;
                     }),
                   ),
                 ),

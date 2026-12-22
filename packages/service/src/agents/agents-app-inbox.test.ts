@@ -1369,6 +1369,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
         assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
         assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\": Chose'), heard);
+        expect(agentSessions.sent.at(-1)?.message.thread).toBe("a1b2c3d4");
       }),
   );
 
