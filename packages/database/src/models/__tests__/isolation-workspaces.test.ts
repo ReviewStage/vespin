@@ -162,7 +162,7 @@ import {
 } from "../workspace-slug-store.js";
 import { claimSoleWorkspace, listWorkspaces, workspacesWithTasks } from "../workspace-store.js";
 import {
-  addWorkspaceTokenRepository,
+  addWorkspaceTokenRepositories,
   listWorkspaceTokenRepositories,
   removeWorkspaceTokenRepository,
   workspaceTokenRepositoryAdder,
@@ -616,9 +616,9 @@ it.layer(getTestDB())(
             const workspace = yield* openWorkspace(dean);
             yield* joinWorkspace(workspace, charles);
 
-            yield* addWorkspaceTokenRepository(charles, workspace, "acme/relay", new Date(1));
-            yield* addWorkspaceTokenRepository(dean, workspace, "Acme/Relay", new Date(2));
-            yield* addWorkspaceTokenRepository(dean, workspace, "acme/site", new Date(3));
+            yield* addWorkspaceTokenRepositories(charles, workspace, ["acme/relay"], new Date(1));
+            yield* addWorkspaceTokenRepositories(dean, workspace, ["Acme/Relay"], new Date(2));
+            yield* addWorkspaceTokenRepositories(dean, workspace, ["acme/site"], new Date(3));
             yield* removeWorkspaceTokenRepository(outsider, workspace, "acme/site", dean);
             yield* removeWorkspaceTokenRepository(dean, workspace, "acme/relay", dean);
 

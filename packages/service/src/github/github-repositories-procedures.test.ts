@@ -796,6 +796,43 @@ it.layer(getTestDB())("the token repositories route", (it) => {
         );
       }),
   );
+
+  it.effect(
+    "several names in one change add each the member's own token may push to and skip the rest, a plain member may not remove another's, and its adder removes them",
+    () =>
+      Effect.gen(function* () {
+        const github = tokenGitHub(7341);
+        const { bearers, member, other, workspace } = yield* openTokenWorkspace(github, 7341);
+
+        const ask = (userId: string, added: boolean) =>
+          answer(
+            bearers,
+            github,
+            new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_TOKEN_REPOSITORIES_SET, ORIGIN), {
+              method: "PUT",
+              headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
+              body: JSON.stringify({
+                workspaceId: workspace,
+                repositories: ["Octo-Member/side", "octo-member/fork", "acme/relay"],
+                added,
+              }),
+            }),
+          );
+
+        const names = (answered: Answer) =>
+          readOf(workspaceTokenRepositoriesAnswerSchema, answered).repositories.map((one) => [
+            one.fullName,
+            one.addedBy,
+          ]);
+
+        assert.deepEqual(names(yield* ask(member, true)), [["octo-member/side", member]]);
+        assert.deepEqual(
+          yield* ask(other, false),
+          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
+        );
+        assert.deepEqual(names(yield* ask(member, false)), []);
+      }),
+  );
 });
 
 const askAppRepository = (

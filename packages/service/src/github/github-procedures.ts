@@ -24,6 +24,7 @@ import {
   readPlaceSkills,
   readPlaceTree,
   setWorkspaceAppRepository,
+  setWorkspaceTokenRepositories,
   setWorkspaceTokenRepository,
   workspaceTokenRepositories,
 } from "./workspace-repositories.js";
@@ -101,6 +102,9 @@ export function githubProcedures(seams: GitHubProcedureSeams) {
     }),
     setTokenRepository: signedIn.setTokenRepository.effect(function* ({ context, input }) {
       return yield* setWorkspaceTokenRepository(context.userId, input);
+    }),
+    setTokenRepositories: signedIn.setTokenRepositories.effect(function* ({ context, input }) {
+      return yield* setWorkspaceTokenRepositories(context.userId, input);
     }),
     setAppRepository: signedIn.setAppRepository.effect(function* ({ context, input }) {
       return yield* setWorkspaceAppRepository(context.userId, input);
