@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { recordAgentPayer } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { conversations, messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -28,6 +27,7 @@ import { expect } from "vitest";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { agentPaidBy } from "../testing/agent-payer.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import {
   openVoiceCaller,
@@ -283,7 +283,7 @@ it.layer(getTestDB())("the voice routes", (it) => {
         const ownerId = yield* openVoiceCaller();
         const workspaceId = yield* openWorkspace(ownerId);
         const agentId = yield* openAgent(ownerId, workspaceId);
-        yield* recordAgentPayer(ownerId, agentId, AGENT_PAYER.API_KEY, null);
+        yield* agentPaidBy(agentId, AGENT_PAYER.API_KEY, null);
         const router = openRouter();
 
         expect(yield* router.open(ownerId, agentId)).toEqual({

@@ -1,3 +1,4 @@
+import { type AgentPayer, agentPayerSchema } from "@repo/features/agent-wire";
 import { type WireValue, WireValueSchema } from "@repo/wire";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -12,6 +13,8 @@ export interface NativeProjectionRow {
   readonly sequence: number | null;
   readonly projection: WireValue | null;
   readonly launch: number;
+  readonly payer: AgentPayer | null;
+  readonly subscriptionId: string | null;
 }
 
 const lockProjectionRow = SqlSchema.findOneOption({
@@ -24,6 +27,8 @@ const lockProjectionRow = SqlSchema.findOneOption({
     sequence: Schema.NullOr(Schema.Number),
     projection: Schema.NullOr(WireValueSchema),
     launch: Schema.Number,
+    payer: Schema.NullOr(agentPayerSchema),
+    subscriptionId: Schema.NullOr(Schema.String),
   }),
   execute: ({ userId, conversationId, runnerTokenHash }) =>
     Database.use((db) =>
@@ -32,6 +37,8 @@ const lockProjectionRow = SqlSchema.findOneOption({
           sequence: conversations.nativeSequence,
           projection: conversations.nativeProjection,
           launch: agentTable.runnerLaunch,
+          payer: agentTable.payer,
+          subscriptionId: agentTable.subscriptionId,
         })
         .from(conversations)
         .innerJoin(agentTable, eq(agentTable.conversationId, conversations.id))

@@ -180,7 +180,7 @@ function harnessReadAs(runtime: ConversationRuntime | undefined): PostingHarness
     : runtime;
 }
 
-interface Applying {
+interface Posting {
   readonly target: ConversationTarget;
   readonly agentId: string;
   readonly model: string;
@@ -188,12 +188,15 @@ interface Applying {
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
   readonly read: NativeReader;
-  readonly payer: AgentPayer | undefined;
-  readonly subscriptionId: string | undefined;
   readonly brief: string;
   readonly machine: AgentMachineKind | undefined;
   readonly sandboxProvider: SandboxProviderKey | null | undefined;
   readonly deviceId: string | null | undefined;
+}
+
+interface Applying extends Posting {
+  readonly payer: AgentPayer | undefined;
+  readonly subscriptionId: string | undefined;
 }
 
 const PLAN_ROW: Partial<
@@ -882,6 +885,7 @@ type BatchResult = Effect.Success<ReturnType<typeof applyBatch>>["result"];
 
 interface Landed {
   readonly result: BatchResult;
+  readonly payer: AgentPayer | undefined;
   readonly started: readonly StartedAgentTurn[];
   readonly settled: readonly SettledAgentTurn[];
   readonly queued: readonly QueuedAgentTurn[];
@@ -910,10 +914,11 @@ function landedNothing(sequence: number | null): BatchResult {
 }
 
 function landInOne<R>(
-  applying: Applying,
+  posting: Posting,
   bearerDigest: string,
   launch: number,
   apply: (
+    applying: Applying,
     held: NativeProjectionRow,
   ) => Effect.Effect<NativeProjectionApplied<BatchResult>, StoreFailure, R>,
 ) {
@@ -934,11 +939,22 @@ function landInOne<R>(
       }),
     );
 
-    const applied = yield* withNativeProjection(applying.target, bearerDigest, apply, launch).pipe(
-      Effect.provide(hearing),
-    );
+    const applied = yield* withNativeProjection(
+      posting.target,
+      bearerDigest,
+      (held) => {
+        const payer = held.payer ?? undefined;
+        const subscriptionId = held.subscriptionId ?? undefined;
 
-    return Option.map(applied, (result): Landed => ({ result, started, settled, queued }));
+        return Effect.map(apply({ ...posting, payer, subscriptionId }, held), (landed) => ({
+          ...landed,
+          result: { result: landed.result, payer },
+        }));
+      },
+      launch,
+    ).pipe(Effect.provide(hearing));
+
+    return Option.map(applied, (landed): Landed => ({ ...landed, started, settled, queued }));
   });
 }
 
@@ -946,6 +962,7 @@ function joined(before: Landed, after: Landed): Landed {
   const ends = [...before.result.ends, ...after.result.ends];
 
   return {
+    payer: after.payer,
     result: {
       applied: {
         applied: before.result.applied.applied + after.result.applied.applied,
@@ -969,7 +986,7 @@ function joined(before: Landed, after: Landed): Landed {
 }
 
 function sayPassedOver(
-  applying: Applying,
+  posting: Posting,
   event: RunnerEventBatch["events"][number],
   failure: StoreFailure,
 ) {
@@ -977,8 +994,8 @@ function sayPassedOver(
   const type = Predicate.isObject(message) && "type" in message ? message.type : undefined;
 
   const attributes = {
-    agentId: applying.agentId,
-    conversationId: applying.target.conversationId,
+    agentId: posting.agentId,
+    conversationId: posting.target.conversationId,
     sequence: String(event.sequence),
     type: Predicate.isString(type) && MESSAGE_TYPE_PATTERN.test(type) ? type : UNKNOWN_MESSAGE_TYPE,
     failure: storeFailureWords(failure),
@@ -1000,7 +1017,7 @@ function sayPassedOver(
 }
 
 function passOver(
-  applying: Applying,
+  posting: Posting,
   bearerDigest: string,
   launch: number,
   event: RunnerEventBatch["events"][number],
@@ -1009,7 +1026,7 @@ function passOver(
   return Effect.gen(function* () {
     let moved = false;
 
-    const passed = yield* landInOne(applying, bearerDigest, launch, (held) =>
+    const passed = yield* landInOne(posting, bearerDigest, launch, (_applying, held) =>
       Effect.sync(() => {
         if (held.sequence !== null && event.sequence <= held.sequence) {
           return { result: landedNothing(held.sequence) };
@@ -1024,14 +1041,14 @@ function passOver(
       }),
     );
 
-    if (moved) yield* sayPassedOver(applying, event, failure);
+    if (moved) yield* sayPassedOver(posting, event, failure);
 
     return passed;
   });
 }
 
 function landEventByEvent(
-  applying: Applying,
+  posting: Posting,
   batch: RunnerEventBatch,
   bearerDigest: string,
   launch: number,
@@ -1040,11 +1057,11 @@ function landEventByEvent(
     let landed: Landed | undefined;
 
     for (const event of unapplied(batch, null)) {
-      const each = yield* landInOne(applying, bearerDigest, launch, (held) =>
+      const each = yield* landInOne(posting, bearerDigest, launch, (applying, held) =>
         applyBatch(applying, { events: [event] }, held),
       ).pipe(
         Effect.catchIf(isDataException, (failure) =>
-          passOver(applying, bearerDigest, launch, event, failure),
+          passOver(posting, bearerDigest, launch, event, failure),
         ),
       );
 
@@ -1057,17 +1074,17 @@ function landEventByEvent(
 }
 
 function landBatch(
-  applying: Applying,
+  posting: Posting,
   batch: RunnerEventBatch,
   bearerDigest: string,
   launch: number,
 ) {
-  return landInOne(applying, bearerDigest, launch, (held) =>
+  return landInOne(posting, bearerDigest, launch, (applying, held) =>
     applyBatch(applying, batch, held),
   ).pipe(
     Effect.catchIf(
       (failure) => batch.events.length > 0 && isDataException(failure),
-      () => landEventByEvent(applying, batch, bearerDigest, launch),
+      () => landEventByEvent(posting, batch, bearerDigest, launch),
     ),
   );
 }
@@ -1152,7 +1169,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
-  const applying: Applying = {
+  const posting: Posting = {
     target,
     agentId: agent.value.id,
     model: agent.value.model,
@@ -1160,8 +1177,6 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     reasoningEffort: agent.value.effort,
     writer,
     read: reader,
-    payer: Option.getOrUndefined(routing)?.payer ?? undefined,
-    subscriptionId: Option.getOrUndefined(routing)?.subscriptionId ?? undefined,
     brief: agent.value.prompt ?? agent.value.descriptionSnapshot ?? "",
     machine: agent.value.machine,
     sandboxProvider: agent.value.sandboxProvider,
@@ -1169,11 +1184,11 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   };
 
   const landed = yield* hostedStoreOrUnavailable(
-    landBatch(applying, storable(batch.value), runnerTokenDigest(bearer), runner.launch),
+    landBatch(posting, storable(batch.value), runnerTokenDigest(bearer), runner.launch),
   );
 
   if (Option.isNone(landed)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
-  const { started, settled, queued, result: applied } = landed.value;
+  const { started, settled, queued, payer, result: applied } = landed.value;
 
   const starting = yield* Effect.serviceOption(StartedTurnListener);
 
@@ -1199,7 +1214,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   const { runtimeSessionId } = runner;
 
   for (const failed of applied.failed) {
-    yield* sayTurnFailed(failed, harness, applying.payer, {
+    yield* sayTurnFailed(failed, harness, payer, {
       agentId: agent.value.id,
       conversationId: target.conversationId,
       ...(taskId === null ? undefined : { taskId }),
