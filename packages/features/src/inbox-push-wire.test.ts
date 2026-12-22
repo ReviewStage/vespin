@@ -121,6 +121,12 @@ describe("inboxPushResponseOf", () => {
       response: { route: "/agents/agent-3" },
     },
     {
+      name: "a Manager's message opens at that message in its chat",
+      request: pushed({ ...RUN_FAILED, chatId: "chat-3" }),
+      action: TAP,
+      response: { route: "/agents/agent-3?message=chat-3" },
+    },
+    {
       name: "a reminder on a thread's message opens that message in its thread",
       request: pushed(THREAD_REMINDER),
       action: TAP,

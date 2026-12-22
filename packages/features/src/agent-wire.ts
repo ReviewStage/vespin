@@ -985,6 +985,16 @@ export function agentOwnerOf(read: AgentOwnerRead): AgentOwner | undefined {
   return undefined;
 }
 
+export const managerNoticeSchema = EffectSchema.Struct({
+  messageId: EffectSchema.String,
+  to: EffectSchema.String,
+  text: EffectSchema.String,
+  at: countedNumber,
+  needsYou: EffectSchema.Boolean,
+});
+
+export type ManagerNotice = typeof managerNoticeSchema.Type;
+
 export const agentSummarySchema = EffectSchema.Struct({
   id: wireUuidSchema,
   taskId: EffectSchema.NullOr(wireUuidSchema),
@@ -1000,6 +1010,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   saidAt: EffectSchema.optionalKey(countedNumber),
+  notice: optionalReadingUnknown(managerNoticeSchema),
   machine: optionalReadingUnknown(EffectSchema.Literal(AGENT_MACHINE.DEVICE)),
   sandboxVcpus: EffectSchema.optionalKey(countedNumber),
   mac: EffectSchema.optionalKey(

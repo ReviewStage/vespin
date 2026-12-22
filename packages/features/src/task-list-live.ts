@@ -39,6 +39,7 @@ import {
   fromMessageSchema,
   type ListedAgent,
   MANAGER_ROLE,
+  managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
   turnStatusOfWord,
 } from "./agent-wire.js";
@@ -177,6 +178,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  notice: optionalReadingUnknown(EffectSchema.NullOr(managerNoticeSchema)),
   messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
@@ -736,6 +738,7 @@ function agentSummaryOf(
     ...(row.kind === AGENT_KIND.MANAGER && row.saidAt !== undefined && row.saidAt !== null
       ? { saidAt: row.saidAt }
       : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && row.notice != null ? { notice: row.notice } : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && managerRole !== undefined ? { managerRole } : undefined),
     ...(row.isPrivate === true ? { isPrivate: true } : undefined),
     ...(row.machine === AGENT_MACHINE.DEVICE

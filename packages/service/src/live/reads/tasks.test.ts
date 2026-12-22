@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { beginAgentBoot, failAgentBoot } from "@repo/database/models/agent-boot-store";
+import { stampManagerNotice } from "@repo/database/models/agent-chat-reads";
 import {
   archiveAgent,
   createAgent,
@@ -1050,6 +1051,28 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           "the child and both its parents are sent, each counted anew",
         );
       }),
+  );
+
+  it.effect("carry a Manager's notice only to the member it is for", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const teammate = yield* openUser;
+      const { workspaceId } = yield* startTask(owner, { name: "Release notes" });
+      yield* joinWorkspace(workspaceId, teammate);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+
+      const notice = { messageId: "m1", to: teammate, text: "Shipped.", at: 1, needsYou: false };
+      yield* stampManagerNotice(manager.id, notice);
+
+      const noticeFor = (userId: string) =>
+        Effect.map(
+          liveRowsOf(userId),
+          (rows) => taskAgentsOfLiveRows(rows, NOW).find(({ id }) => id === manager.id)?.notice,
+        );
+
+      expect(yield* noticeFor(teammate)).toEqual(notice);
+      expect(yield* noticeFor(owner)).toBeUndefined();
+    }),
   );
 
   it.effect("mark a private Manager as private, and no other Manager", () =>

@@ -1,6 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
 import {
+  readUnreadManagerMessage,
+  stampManagerNotice,
+} from "@repo/database/models/agent-chat-reads";
+import {
   type Agent,
   type AgentLatestTurn,
   readAgent,
@@ -39,7 +43,12 @@ import {
   LIMIT_REACHED_WORDS,
   launchStoppedWords,
 } from "@repo/features/agent-failure-words";
-import { AGENT_FAILURE, AGENT_KIND, type AgentFailure } from "@repo/features/agent-wire";
+import {
+  AGENT_FAILURE,
+  AGENT_KIND,
+  type AgentFailure,
+  type ManagerNotice,
+} from "@repo/features/agent-wire";
 import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import { inboxAgentsTurn, inboxRowOf } from "@repo/features/inbox-digest";
 import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
@@ -604,6 +613,24 @@ function agentTurnNotification(agent: Agent, turnId: string, body: string, subti
   });
 }
 
+function managerNoticeNotification(
+  manager: Agent,
+  messageId: string,
+  text: string,
+): NotificationCompose {
+  const compose = agentTurnNotification(manager, messageId, bodyWords(text));
+
+  return (badge) => {
+    const notification = compose(badge);
+
+    return {
+      ...notification,
+      collapseId: messageId,
+      payload: { ...notification.payload, chatId: messageId },
+    };
+  };
+}
+
 function turnRecipient(agent: Agent) {
   return agent.kind === AGENT_KIND.MANAGER
     ? turnAsker({ userId: agent.userId, conversationId: agent.conversationId })
@@ -700,6 +727,29 @@ export function pushThreadPost(
       recipient,
       post.asked ? LIVE_ACTIVITY_CAUSE.ASKED : LIVE_ACTIVITY_CAUSE.ROUTINE,
     );
+  });
+}
+
+export function noticeManagerSaid(
+  manager: Agent,
+  said: Pick<ManagerNotice, "messageId" | "text" | "needsYou" | "to">,
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const { messageId, text, to } = said;
+
+    if (Option.isNone(yield* readVisibleAgent(to, manager.id))) return;
+
+    const notice: ManagerNotice = {
+      ...said,
+      text: bodyWords(text),
+      at: yield* Clock.currentTimeMillis,
+    };
+
+    yield* stampManagerNotice(manager.id, notice);
+    yield* pushToMember(to, managerNoticeNotification(manager, messageId, text), {
+      agentId: manager.id,
+      turnId: messageId,
+    });
   });
 }
 
@@ -812,6 +862,13 @@ function heldNotification(hold: TakenHold) {
     }
 
     if (agentId === null || turnId === null) return Option.none();
+    const unread = yield* readUnreadManagerMessage(userId, agentId, turnId);
+
+    if (Option.isSome(unread)) {
+      return Option.map(yield* readVisibleAgent(userId, agentId), (manager) =>
+        managerNoticeNotification(manager, turnId, unread.value),
+      );
+    }
 
     return yield* stillStandingTurn(userId, agentId, turnId);
   });

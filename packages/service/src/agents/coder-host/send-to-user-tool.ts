@@ -9,6 +9,7 @@ import {
   readManagerChatMessageByKey,
   readRunningTurnCallThread,
 } from "@repo/database/models/manager-chat-messages";
+import { askAddressee } from "@repo/database/models/turn-asker";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -46,6 +47,7 @@ import { isLowercaseUuid, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue } from "../../core.js";
+import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import {
   agentInboxItemOfKey,
@@ -53,6 +55,7 @@ import {
   type KeptRecordingPair,
   sampleOf,
 } from "../../inbox/inbox-store.js";
+import { noticeManagerSaid } from "../../push/inbox-pushes.js";
 import {
   burnedKeptRecording,
   keptFromSlack,
@@ -139,6 +142,12 @@ const SEND_TO_USER_INPUT = Schema.Struct({
   replaces: inboxThreadPostInputSchema.fields.replaces,
   fromMessage: FROM_MESSAGE_INPUT,
 });
+
+const NOTICED_INTENTS: ReadonlySet<ManagerChatIntent> = new Set([
+  MANAGER_CHAT_INTENT.ANSWER,
+  MANAGER_CHAT_INTENT.RESULT,
+  MANAGER_CHAT_INTENT.ALERT,
+]);
 
 const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
 
@@ -670,6 +679,9 @@ export function sentToUser(
     const attachments = pictures.map((each) => placedAttachment(each, cut.places));
     const words = cut.text;
 
+    const noticeTo =
+      intent !== undefined && NOTICED_INTENTS.has(intent) ? yield* askAddressee(target) : undefined;
+
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 
     if (written.kind === MANAGER_SAID.NO_THREAD) {
@@ -677,6 +689,18 @@ export function sentToUser(
     }
 
     if (written.kind !== MANAGER_SAID.KEPT) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
+
+    if (noticeTo !== undefined && !written.repeated) {
+      yield* afterResponse(
+        "a Manager's message notice",
+        noticeManagerSaid(manager, {
+          messageId: written.id,
+          to: noticeTo,
+          text: words,
+          needsYou: intent === MANAGER_CHAT_INTENT.ALERT,
+        }),
+      );
+    }
 
     const answer: WireRecord = {
       status: ACTION_RESULT_STATUS.ACCEPTED,

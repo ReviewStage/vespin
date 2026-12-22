@@ -16,6 +16,7 @@ import {
   type ContextWindow,
   type FromMessage,
   MANAGER_ROLE,
+  type ManagerNotice,
   type ManagerRole,
 } from "@repo/features/agent-wire";
 import type { AutomationFiring } from "@repo/features/automation-wire";
@@ -138,6 +139,7 @@ export const agentTable = pgTable(
     compactedAt: timestamptz("compacted_at"),
     publishedRead: jsonb("published_read").$type<StoredPublishedRead>(),
     saidAt: timestamptz("said_at"),
+    notice: jsonb("notice").$type<ManagerNotice>(),
     face: jsonb("face").$type<ManagerFace>(),
     managerRole: text("manager_role").$type<ManagerRole>(),
     managerTemplate: text("manager_template").$type<ManagerTemplate>(),

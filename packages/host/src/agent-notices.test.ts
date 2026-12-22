@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
-import { beforeAll, it } from "@effect/vitest";
+import { beforeAll, expect, it } from "@effect/vitest";
+import {
+  AGENT_KIND,
+  AGENT_STATUS,
+  type AgentSummary,
+  type ManagerNotice,
+} from "@repo/features/agent-wire";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { APP_SETTING_DEFAULTS, SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
 import { Duration, Effect, Queue, Stream } from "effect";
@@ -78,7 +85,7 @@ function launched(posted: AgentNotice[], opened: LinkDestination[], launch: Laun
         askSound: APP_SETTING_DEFAULTS.askSound,
       }),
       notify: () => true,
-      taskName: () => undefined,
+      tasks: new Map(),
       open: (place) => opened.push(place),
       report: () => undefined,
     }).pipe(
@@ -189,4 +196,199 @@ it.effect.each([
         assert.equal(posted.length, posts);
       }),
     ),
+);
+
+const READER = "reader";
+const UPDATE_SOUND = APP_SETTING_DEFAULTS.completionSound;
+const NEEDS_YOU_SOUND = APP_SETTING_DEFAULTS.askSound;
+
+function agentRow(id: string, fields: Partial<AgentSummary> = {}): AgentSummary {
+  return {
+    id,
+    taskId: null,
+    model: "anthropic/claude-opus-5.6",
+    effort: "medium",
+    title: id,
+    createdAt: 0,
+    status: AGENT_STATUS.RUNNING,
+    turnId: "turn-1",
+    startedBy: { userId: READER, name: "Ada" },
+    ...fields,
+  };
+}
+
+function managerNotice(fields: Partial<ManagerNotice> = {}): ManagerNotice {
+  return {
+    messageId: "message-1",
+    to: READER,
+    text: "The release is out.",
+    at: 1,
+    needsYou: false,
+    ...fields,
+  };
+}
+
+const moved = Effect.fnUntraced(function* (before: AgentSummary[], after: AgentSummary[]) {
+  const posted: AgentNotice[] = [];
+  const opened: LinkDestination[] = [];
+  const chimed: CompletionSound[] = [];
+  const unseen: string[][] = [];
+
+  const notices = yield* createAgentNotices({
+    onUnseenChanged: (agents) => unseen.push([...agents]),
+    onPanelFocusChanged: () => () => undefined,
+    signedInAs: () => "reader@example.com",
+    accountId: () => READER,
+    onAccountChanged: () => () => undefined,
+    followAccountInbox: () => Stream.never,
+    accounts: Stream.never,
+    onInboxChanged: () => undefined,
+    inboxFeed: Stream.never,
+    later: Stream.never,
+    remindsLater: false,
+    sound: () => ({ when: SOUND_WHEN.ALWAYS, sound: UPDATE_SOUND, askSound: NEEDS_YOU_SOUND }),
+    notify: () => true,
+    tasks: new Map([
+      ["loose-task", { name: "Loose" }],
+      [
+        "managed-task",
+        {
+          name: "Managed",
+          manager: {
+            agentId: "shared-manager",
+            name: "Release",
+            face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE },
+          },
+        },
+      ],
+    ]),
+    open: (place) => opened.push(place),
+    report: () => undefined,
+  }).pipe(
+    Effect.provideService(AgentNoticeDoors, {
+      post: (notice) => posted.push(notice),
+      badge: () => undefined,
+      chime: (sound) => chimed.push(sound),
+    }),
+  );
+
+  notices.observeFollowed(before, ["loose-task", "managed-task"]);
+  yield* settle;
+  notices.observeFollowed(after, ["loose-task", "managed-task"]);
+  notices.observeFollowed(
+    after.map((agent) => ({ ...agent })),
+    ["loose-task", "managed-task"],
+  );
+  yield* settle;
+  yield* TestClock.adjust(Duration.seconds(2));
+  yield* settle;
+
+  for (const notice of posted) notice.onClick();
+
+  return { posted: posted.map(({ title, body }) => ({ title, body })), opened, chimed, unseen };
+});
+
+const SILENT = { posted: [], opened: [], chimed: [], unseen: [] };
+
+it.effect.each([
+  { name: "an answer or result", needsYou: false, sound: UPDATE_SOUND },
+  { name: "an alert", needsYou: true, sound: NEEDS_YOU_SOUND },
+])("$name from a Manager is told once in its words, as its turn ends too", ({ needsYou, sound }) =>
+  Effect.gen(function* () {
+    const manager = agentRow("Release", { kind: AGENT_KIND.MANAGER });
+
+    const told = yield* moved(
+      [manager],
+      [{ ...manager, status: AGENT_STATUS.COMPLETED, notice: managerNotice({ needsYou }) }],
+    );
+
+    expect(told).toEqual({
+      posted: [{ title: "Release", body: "The release is out." }],
+      opened: [{ kind: LINK_DESTINATION.MESSAGE, agentId: "Release", messageId: "message-1" }],
+      chimed: [sound],
+      unseen: [],
+    });
+  }),
+);
+
+it.effect(
+  "a Manager's turn ending with nothing said, or with a message for someone else, is silent",
+  () =>
+    Effect.gen(function* () {
+      const manager = agentRow("Release", { kind: AGENT_KIND.MANAGER, notice: managerNotice() });
+      const done = { ...manager, status: AGENT_STATUS.COMPLETED };
+
+      const toTeammate = managerNotice({ messageId: "message-2", at: 2, to: "teammate" });
+
+      expect(yield* moved([manager], [done])).toEqual(SILENT);
+      expect(yield* moved([manager], [{ ...done, notice: toTeammate }])).toEqual(SILENT);
+    }),
+);
+
+it.effect("an agent finishing is told only where no Manager is over it", () =>
+  Effect.gen(function* () {
+    const manager = agentRow("own-manager", { kind: AGENT_KIND.MANAGER });
+    const started = agentRow("started", { taskId: "loose-task", startedByAgentId: "own-manager" });
+    const onTask = agentRow("on-task", { taskId: "managed-task" });
+    const standalone = agentRow("standalone", { taskId: "loose-task" });
+    const agents = [manager, started, onTask, standalone];
+
+    const told = yield* moved(
+      agents,
+      agents.map((agent) => ({ ...agent, status: AGENT_STATUS.COMPLETED })),
+    );
+
+    expect(told.posted).toEqual([{ title: "standalone", body: "Your agent finished." }]);
+    expect(told.chimed).toEqual([UPDATE_SOUND]);
+  }),
+);
+
+it.effect.each([
+  { name: "a Manager", agent: agentRow("Release", { kind: AGENT_KIND.MANAGER }) },
+  { name: "an agent under a Manager", agent: agentRow("Release", { taskId: "managed-task" }) },
+])("$name failing is still told", ({ agent }) =>
+  Effect.gen(function* () {
+    const told = yield* moved([agent], [{ ...agent, status: AGENT_STATUS.FAILED }]);
+
+    expect(told.posted).toEqual([{ title: "Release", body: "Your agent failed." }]);
+    expect(told.chimed).toEqual([UPDATE_SOUND]);
+  }),
+);
+
+it.effect("messages from two idle Managers at once are each counted once, as updates", () =>
+  Effect.gen(function* () {
+    const managers = ["Release", "Product"].map((id) =>
+      agentRow(id, { kind: AGENT_KIND.MANAGER, status: AGENT_STATUS.COMPLETED }),
+    );
+
+    const told = yield* moved(
+      managers,
+      managers.map((manager) => ({ ...manager, notice: managerNotice({ messageId: manager.id }) })),
+    );
+
+    expect(told.posted).toEqual([{ title: "2 updates", body: "Release, Product" }]);
+  }),
+);
+
+it.effect("alerts told with an update open the newest alert's message", () =>
+  Effect.gen(function* () {
+    const managers = ["Release", "Product", "Docs"].map((id) =>
+      agentRow(id, { kind: AGENT_KIND.MANAGER }),
+    );
+
+    const told = yield* moved(
+      managers,
+      managers.map((manager) => ({
+        ...manager,
+        notice: managerNotice({ messageId: manager.id, needsYou: manager.id !== "Docs" }),
+      })),
+    );
+
+    expect(told.posted).toEqual([
+      { title: "1 update, 2 need you", body: "Release, Product, Docs" },
+    ]);
+    expect(told.opened).toEqual([
+      { kind: LINK_DESTINATION.MESSAGE, agentId: "Product", messageId: "Product" },
+    ]);
+  }),
 );
