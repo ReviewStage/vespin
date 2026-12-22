@@ -99,8 +99,7 @@ const openPullRequestWords = (footer: string) =>
   `Use this rather than \`gh pr create\`: it opens as the member who asked for your work where you write as them, and as ${PRODUCT_NAME}'s GitHub ` +
   `App otherwise, and ${footer}, ` +
   `which ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE} keeps last. Where GitHub refuses that member's own access, it opens as the App ` +
-  "and the answer says so, and your later pull requests open as the App too; tell the developer, so that member can sign in with GitHub again. " +
-  "The answer's mention is the pull request's link, ready to paste wherever you name it to the developer or another agent.";
+  "and the answer says so, and your later pull requests open as the App too; tell the developer, so that member can sign in with GitHub again.";
 
 export const OPEN_PULL_REQUEST_TOOL = {
   name: AGENT_TOOL.OPEN_PULL_REQUEST,
@@ -156,7 +155,7 @@ const OPENER_EVENT = {
   [OPENED_AS.APP]: SERVER_PULL_REQUEST_OPENER.APP,
 } as const satisfies Record<OpenedAs, string>;
 
-const OPENED_NEXT = `Name it to the developer or another agent by pasting mention as it stands, never in backticks. Once you have checked it, say how with ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}.`;
+const OPENED_NEXT = `Once you have checked it, say how with ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}.`;
 
 export type PullRequestToolResult =
   | {

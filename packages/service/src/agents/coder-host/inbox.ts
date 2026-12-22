@@ -174,8 +174,7 @@ const postThreadWords = ({ slackOn }: PostThreadStanding) =>
   "and a later one adds a message to that thread, a title it names renaming it. " +
   `to is the member the thread waits on, by their [@Name](link) mention as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it: the first post under a key must name it, and a later one without it keeps the thread's. ` +
   `body is Markdown, at most ${INBOX_BOUNDS.MAX_MESSAGE_CHARS} characters. ` +
-  `Write a file, a pull request, or an issue in it as a mention, such as [@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>) or [@#42 Fix the refresh](https://github.com/<owner>/<name>/pull/42), so ${PRODUCT_NAME} draws it as a chip, ` +
-  "never a bare #42 or one in backticks (`#42`), " +
+  `Write a file, a pull request, or an issue in it as a mention, such as [@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>), so ${PRODUCT_NAME} draws it as a chip, ` +
   "and put a link alone on its own line to show it as a card, its mention never followed by its bare address. " +
   "A card shows code from a blob link at the full 40-character commit you read it at, one already on GitHub, " +
   `ending #L<start>-L<end>, at most ${INBOX_BOUNDS.MAX_CODE_LINES} lines. ` +
