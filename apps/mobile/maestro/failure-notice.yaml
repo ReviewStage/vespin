@@ -60,7 +60,7 @@ env:
 - runFlow:
     file: subflows/open-row.yaml
     env:
-      ROW: Billing export
+      ROW: Usage alerts
 - tapOn:
     id: "following-chip"
 - runFlow:
@@ -68,7 +68,7 @@ env:
       true: ${FLOATING_TABS != 'true'}
     file: subflows/full-sheet.yaml
 - tapOn: "Add a follower"
-- tapOn: "Dean Stratakos.*"
+- tapOn: "Charles Pan.*"
 - assertVisible: "Following could not be changed\\..*"
 - waitForAnimationToEnd
 - takeScreenshot: failure-notice-add-follower

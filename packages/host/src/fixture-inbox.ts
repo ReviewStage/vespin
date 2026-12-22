@@ -2081,6 +2081,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     updatedAt: LANDED - 5 * HOUR,
     priority: TASK_PRIORITY.LOW,
     blocks: [TASK.INVITES],
+    followers: [{ userId: DEAN.userId, assignee: true, machines: true }],
   }),
   listedTask(LISTED.LAUNCH, "Launch checklist", {
     repository: "ReviewStage/vespin",
@@ -2099,7 +2100,10 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     ownerId: CHARLES.userId,
     createdBy: CHARLES,
     assignee: CHARLES,
-    followers: [{ userId: CHARLES.userId, assignee: true, machines: true }],
+    followers: [
+      { userId: CHARLES.userId, assignee: true, machines: true },
+      { userId: DEAN.userId, assignee: false, machines: false },
+    ],
   }),
   listedTask(LISTED.EXPORT, "Ledger *CSV* export (v2_final)", {
     repository: "ReviewStage/ledger",
