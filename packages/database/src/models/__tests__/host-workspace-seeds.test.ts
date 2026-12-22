@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
@@ -49,17 +49,16 @@ it.layer(getTestDB())("a Mac's workspace seeds", (it) => {
       const newer = yield* openWorkspace(owner);
       const long = new Date(0);
 
-      assert.deepEqual(yield* hostWorkspaceSeedKeyOfMac(owner, mac.deviceId), Option.some(mac));
-      assert.deepEqual(yield* hostWorkspaceSeedKeysOfWorkspace(mac.organizationId, long), [mac]);
-      assert.deepEqual(yield* hostWorkspaceSeedKeysOfWorkspace(newer, long), []);
+      expect(yield* hostWorkspaceSeedKeyOfMac(owner, mac.deviceId)).toEqual(Option.some(mac));
+      expect(yield* hostWorkspaceSeedKeysOfWorkspace(mac.organizationId, long)).toEqual([mac]);
+      expect(yield* hostWorkspaceSeedKeysOfWorkspace(newer, long)).toEqual([]);
 
       yield* openAgentOnOwnTask(owner, newer);
 
-      assert.deepEqual(
-        yield* hostWorkspaceSeedKeyOfMac(owner, mac.deviceId),
+      expect(yield* hostWorkspaceSeedKeyOfMac(owner, mac.deviceId)).toEqual(
         Option.some({ ...mac, organizationId: newer }),
       );
-      assert.deepEqual(yield* hostWorkspaceSeedKeyOfMac(other, mac.deviceId), Option.none());
+      expect(yield* hostWorkspaceSeedKeyOfMac(other, mac.deviceId)).toEqual(Option.none());
     }),
   );
 
@@ -73,12 +72,12 @@ it.layer(getTestDB())("a Mac's workspace seeds", (it) => {
         db.select({ at: device.lastSeenAt }).from(device).where(eq(device.id, mac.deviceId)),
       );
 
-      assert.ok(seen !== undefined);
+      if (seen === undefined) return yield* Effect.die("the Mac just opened is gone");
       const after = new Date(seen.at.getTime() + 1);
 
-      assert.deepEqual(yield* hostWorkspaceSeedKeyOfMac(other, seedless.deviceId), Option.none());
-      assert.deepEqual(yield* hostWorkspaceSeedKeysOfWorkspace(mac.organizationId, seen.at), [mac]);
-      assert.deepEqual(yield* hostWorkspaceSeedKeysOfWorkspace(mac.organizationId, after), []);
+      expect(yield* hostWorkspaceSeedKeyOfMac(other, seedless.deviceId)).toEqual(Option.none());
+      expect(yield* hostWorkspaceSeedKeysOfWorkspace(mac.organizationId, seen.at)).toEqual([mac]);
+      expect(yield* hostWorkspaceSeedKeysOfWorkspace(mac.organizationId, after)).toEqual([]);
     }),
   );
 

@@ -179,6 +179,7 @@ const lastUsedMembershipOfOwner = sql`(
 
 const seedingMacs = and(
   isNull(device.removedAt),
+  isNull(device.setup),
   sql`${DEVICE_CAPABILITY.VM_SEEDS} = any(${device.capabilities})`,
 );
 
@@ -191,7 +192,10 @@ const seedKeysWhere = (where: SQL | undefined) =>
         organizationId: member.organizationId,
       })
       .from(device)
-      .innerJoin(member, eq(member.id, lastUsedMembershipOfOwner))
+      .innerJoin(
+        member,
+        and(eq(member.userId, device.userId), eq(member.id, lastUsedMembershipOfOwner)),
+      )
       .where(and(seedingMacs, where)),
   );
 

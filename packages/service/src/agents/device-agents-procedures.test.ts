@@ -429,6 +429,14 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
       yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
       yield* answerOf(hostBeat(secret, deviceId), services);
       expect(asked).toEqual([key, key]);
+      yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+      yield* start();
+      expect(asked).toEqual([key, key, key]);
+      yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+      yield* start(DEVICE_SETUP.PREPARING);
+      yield* TestClock.adjust(DEVICE_LEASE.MS + 1);
+      yield* answerOf(hostBeat(secret, deviceId), services);
+      expect(asked).toEqual([key, key, key]);
     }),
   );
 
