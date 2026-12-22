@@ -35,7 +35,7 @@ vespin agent logs <agent-id> --follow             # the work live; without --fol
 vespin agent checkout <agent-id>                  # fetch its branch and check it out here
 ```
 
-- A Manager owns an area of work, named by the first line of its instructions. Reuse one that can take work (`agent view` says whether it is archived or failed for good); where none owns the area, the person's Chief of Staff can take it. `manager create` only where nothing fits or the person asked: each call makes another.
+- A Manager owns an area of work, named by the first line of its instructions. Reuse one that can take work (`agent view` says whether it is archived or failed for good); where none owns the area, the person's Chief of Staff can take it. `manager create` only where nothing fits or the person asked: each call makes another. A private one (`isPrivate` in the JSON) can never be made public.
 - `task create` takes the repository from this folder's `origin` (`-R owner/name` overrides). With `-q` it prints the task id, then the agent id. `--start` hands the agent the description (`-F description.md`); `--prompt <file|->` hands it a prompt instead.
 - `agent checkout` must run inside a clone of the task's repository. `agent view <id>` prints the branch, pull request, and checks.
 - Tasks are named by id, number, or key (`ACME-42`). Agents, threads, comment threads, and pages are named by id.
@@ -47,7 +47,7 @@ Run `vespin <cmd> --help` for a group's commands and flags; `vespin --help` list
 
 - `task`: list, view, create, update (status, parent, blockers, section), relate, follow, delete tasks, and read their repository's files (`task cat`, `task ls`). `section`: your sidebar sections.
 - `description`: show, edit, history, restore a task's description. `comment`: list, add, reply, resolve comment threads on it. `page`: the pages agents showed.
-- `agent`: start, list, view, wait, logs, checkout, send, chat, stop, continue, update (title, model, pin, archive), rewind, delete, wake; its queue; its pull request (`diff`, `pr ready|merge|auto-merge`); a cloud agent's ports (`ports`, `share`, `forward`), browser tabs, shells, and run actions. `manager`: list and create Managers.
+- `agent`: start, list, view, wait, logs, checkout, send, chat, stop, continue, update (title, model, pin, archive), rewind, delete, wake; its queue; its pull request (`diff`, `pr ready|merge|auto-merge`); a cloud agent's ports (`ports`, `share`, `forward`), browser tabs, shells, and run actions. `manager`: list and create Managers (`create --private --member <email>` for one only you and those named can open), `make-private`, and for a private one its `members` (add, remove), the MCP `servers` it may use (set), and its own `env` variables (set, delete).
 - `pr`: view any pull request the workspace reaches, mark files viewed, read or generate its chapters.
 - `inbox`: list, view, answer, reply, close, start threads; read marks and reminders. `later`: messages you saved or set a reminder on.
 - `memory`: list, search, save, forget the workspace's shared memory. `automation`: list, view, create, update, run, delete.
@@ -57,11 +57,12 @@ Run `vespin <cmd> --help` for a group's commands and flags; `vespin --help` list
 
 Before you act:
 
-- Commands that delete, remove, disconnect, revoke, leave, or transfer, and `agent rewind` and `memory forget`, lose data or access: run them only when the person asked. Those that ask at a terminal need `--yes` when piped. Never `mcp revoke` the client you are running in unless the person means to cut it off.
-- A key or token is read from stdin alone and never printed back. Pipe one in only where the person handed it to you for that use (`keys set`, `github token set`, `env set`); otherwise ask them to run it.
+- Commands that delete, remove, disconnect, revoke, leave, or transfer, and `agent rewind`, `memory forget`, and `manager make-private`, lose data or access: run them only when the person asked. Those that ask at a terminal need `--yes` when piped. Never `mcp revoke` the client you are running in unless the person means to cut it off.
+- A key or token is read from stdin alone and never printed back. Pipe one in only where the person handed it to you for that use (`keys set`, `github token set`, `env set`, `manager env set`); otherwise ask them to run it.
 - `description edit` and `setup edit` replace the whole text: run `show` first and edit that (piped, `show` prints JSON; take `.body`, or `.script`).
 - `comment add|reply` reaches an agent only through a link, `[@<title>](https://vespin.dev/<workspace>/agent/<agent-id>)`; a bare `@name` asks no one. An empty `unsent` in its JSON doesn't prove a mentioned agent got it.
 - `pr chapters --generate` is a slow model call on the person's own API key: read the chapters first, and generate only where none stand or they are stale.
+- `manager servers set` replaces the whole list: run `manager servers <id>` first.
 - `integrations connect` prints a sign-in link only the person can finish, so hand it to them. `skills install` hands outside instructions to every agent its scope reaches: show the person its preview before you pass `--yes`.
 - A cloud agent's ports, tabs, shells, and run actions need its sandbox running: `agent wake` it first.
 

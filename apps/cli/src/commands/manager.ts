@@ -12,11 +12,19 @@ import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire"
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { memberNamed } from "../members.js";
 import { answer, CommandFailed, readInput } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 import { cloudFlag, onFlag, runsOnOf } from "./agent.js";
 import { agentListFilterFlags, listWorkspaceAgents } from "./agent-list.js";
+import { managerEnvCommand } from "./manager-env.js";
+import {
+  membersCommand,
+  privateCommand,
+  serversCommand,
+  workspaceMembers,
+} from "./manager-members.js";
 
 const readModelChoice = Schema.decodeUnknownOption(modelChoiceSchema);
 
@@ -103,6 +111,23 @@ function draftOf(asked: ManagerAsked) {
   };
 }
 
+const privateToOf = Effect.fnUntraced(function* (isPrivate: boolean, named: readonly string[]) {
+  if (!isPrivate && named.length > 0) {
+    return yield* new CommandFailed({
+      exit: CLI_EXIT.USAGE,
+      message: "--member names who else can open a private Manager; pass --private with it.",
+    });
+  }
+
+  if (!isPrivate) return undefined;
+
+  if (named.length === 0) return [];
+  const people = yield* workspaceMembers;
+  const ids = yield* Effect.forEach(named, (each) => memberNamed(people, each));
+
+  return [...new Set(ids)];
+});
+
 const createCommand = Command.make(
   "create",
   {
@@ -131,10 +156,32 @@ const createCommand = Command.make(
       Flag.optional,
       Flag.withDescription("The reasoning effort, with --model"),
     ),
+    private: Flag.Boolean("private").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "Only you, and each --member, can open it and its tasks; it can't be made public later",
+      ),
+    ),
+    member: Flag.String("member").pipe(
+      Flag.atLeast(0),
+      Flag.withDescription(
+        "Someone else who can open it, by email, name, or account id, with --private; again for each",
+      ),
+    ),
     cloud: cloudFlag,
     on: onFlag,
   },
-  ({ name, template, instructions: source, model, effort, cloud, on }) =>
+  ({
+    name,
+    template,
+    instructions: source,
+    model,
+    effort,
+    private: isPrivate,
+    member,
+    cloud,
+    on,
+  }) =>
     Effect.gen(function* () {
       const instructions = Option.isSome(source)
         ? Option.some(yield* readInput(source.value))
@@ -150,6 +197,7 @@ const createCommand = Command.make(
       }
 
       const { workspace } = yield* resolveWorkspace;
+      const privateTo = yield* privateToOf(isPrivate, member);
       const choice = yield* modelChoiceOf(model, effort);
 
       const runsOn: AgentRunsOnRequest = (yield* runsOnOf(cloud, on)) ?? {
@@ -162,6 +210,7 @@ const createCommand = Command.make(
         name: draft.name.value,
         runsOn,
         ...choice,
+        ...(privateTo === undefined ? undefined : { privateTo }),
         ...Option.match(draft.face, { onNone: () => ({}), onSome: (face) => ({ face }) }),
         ...Option.match(draft.instructions, {
           onNone: () => ({}),
@@ -173,7 +222,7 @@ const createCommand = Command.make(
         return yield* new CommandFailed({
           exit: CLI_EXIT.USAGE,
           message:
-            "The name or the instructions are empty or too long, or the model or effort is not valid.",
+            "The name or the instructions are empty or too long, the model or effort is not valid, or --member names too many people.",
         });
       }
 
@@ -191,7 +240,7 @@ const createCommand = Command.make(
       yield* answer({
         json: agent,
         lines: [
-          `Made Manager ${agent.id} (${agent.title ?? draft.name.value}) on ${agent.model} (${agent.effort}).`,
+          `Made ${isPrivate ? "private " : ""}Manager ${agent.id} (${agent.title ?? draft.name.value}) on ${agent.model} (${agent.effort}).`,
           `Hand it work with vespin agent send ${agent.id} -F -, then vespin agent wait ${agent.id} and vespin agent chat ${agent.id}.`,
         ],
         ids: [agent.id],
@@ -211,14 +260,25 @@ const createCommand = Command.make(
       command: "vespin manager create --template backend",
       description: "A Manager from a starter template",
     },
+    {
+      command: "vespin manager create Payroll --private --member ada@example.com",
+      description: "A Manager only you and Ada can open",
+    },
   ]),
 );
 
 export const managerCommand = Command.make("manager").pipe(
   Command.withDescription(
-    `Find and make ${PRODUCT_NAME}'s Managers; message one and read its chat with vespin agent send and vespin agent chat`,
+    `Find and make ${PRODUCT_NAME}'s Managers, and set who can open a private one, its MCP servers, and its variables; message one and read its chat with vespin agent send and vespin agent chat`,
   ),
-  Command.withSubcommands([listCommand, createCommand]),
+  Command.withSubcommands([
+    listCommand,
+    createCommand,
+    privateCommand,
+    membersCommand,
+    serversCommand,
+    managerEnvCommand,
+  ]),
   Command.withExamples([
     { command: "vespin manager list billing", description: "Find the Manager that owns billing" },
     { command: "vespin manager create Billing -F charter.md", description: "Make one" },

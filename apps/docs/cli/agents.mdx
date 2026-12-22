@@ -72,7 +72,7 @@ vespin agent continue <id> --at <message-id> --follow
 
 ## vespin agent list
 
-List a task's agents, or the workspace's coding agents and Managers a page at a time, newest first (with --words, Managers first), narrowed by the filters; each Manager of the workspace's list shows what it owns, the first line of its instructions
+List a task's agents, or the workspace's coding agents and Managers a page at a time, newest first (with --words, Managers first), narrowed by the filters; each Manager of the workspace's list shows what it owns, the first line of its instructions. A private Manager reads `Manager (private)`, and has `isPrivate` in the JSON
 
 ```sh
 vespin agent list [flags] [<task>]
@@ -112,7 +112,7 @@ vespin agent list --offset 50
 
 ## vespin agent view
 
-Show an agent: where it stands, its branch, pull request, and checks
+Show an agent: where it stands, its branch, pull request, and checks, and whether a Manager is private
 
 ```sh
 vespin agent view [flags] <agent>
