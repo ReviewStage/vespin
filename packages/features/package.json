@@ -139,6 +139,7 @@
     "./ios-share-chats": "./src/ios-share-chats.js",
     "./ios-share-destinations": "./src/ios-share-destinations.js",
     "./ios-share-extension": "./src/ios-share-extension.js",
+    "./ios-share-live": "./src/ios-share-live.js",
     "./ios-share-page-model": "./src/ios-share-page-model.js",
     "./ios-share-send": "./src/ios-share-send.js",
     "./ios-share-wire": "./src/ios-share-wire.js",

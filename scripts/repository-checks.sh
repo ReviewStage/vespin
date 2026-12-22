@@ -506,7 +506,7 @@ fi
 share_token_asks=$(grep -rno 'accessToken()' "$APP_REPO_ROOT/apps/mobile/src/share" "$APP_REPO_ROOT/apps/mobile/share.ts" |
     sed "s|^$APP_REPO_ROOT/||" | grep -v '^apps/mobile/src/share/share-extension-module.ts:' || true)
 if [[ "$(grep -c . <<<"$share_token_asks")" != 1 || "$share_token_asks" != apps/mobile/src/share/share-extension-page.tsx:* ]]; then
-    printf 'error: the share page asks for the token only as it sends, in share-extension-page.tsx; found:\n%s\n' \
+    printf 'error: the share page asks for the token in one place, share-extension-page.tsx'"'"'s currentToken; found:\n%s\n' \
         "$share_token_asks" >&2
     exit 1
 fi

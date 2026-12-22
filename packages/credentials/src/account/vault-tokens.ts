@@ -1,11 +1,13 @@
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
-import { Clock, Effect, type Layer, Result, Schema } from "effect";
+import { Clock, Duration, Effect, type Layer, Result, Schema } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 export const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
+
+const RENEWAL_DEADLINE = Duration.seconds(20);
 
 const VaultTokensSchema = Schema.Struct({
   accessToken: Schema.String,
@@ -76,6 +78,7 @@ function rotatedPair(
     Effect.flatMap((answer) => answer.text),
     Effect.map((answer) => Result.getOrUndefined(decodeRotatedPair(answer))),
     Effect.provide(sign.httpClient ?? FetchHttpClient.layer),
+    Effect.timeout(RENEWAL_DEADLINE),
     Effect.orElseSucceed(() => undefined),
     Effect.catchDefect(() => Effect.succeed(undefined)),
   );

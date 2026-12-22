@@ -25,7 +25,7 @@ import {
   TaskRow,
   useColors,
 } from "@repo/ui-native/share-sheet";
-import { type ComponentType, useMemo, useState } from "react";
+import { type ComponentType, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { ShareChatPane } from "./share-chat.js";
 
@@ -79,6 +79,10 @@ export interface SharePageProps {
   readonly Bar: ComponentType<SharePageBarProps>;
   readonly destinations: ShareDestinations | undefined;
   readonly chats?: ReadonlyMap<string, ShareChat> | undefined;
+  readonly failedChats?: ReadonlySet<string> | undefined;
+  readonly onPicked?:
+    | ((place: Pick<ShareDestination, "id" | "kind"> | undefined) => void)
+    | undefined;
   readonly readerId?: string | undefined;
   readonly barRoom?: number | undefined;
   readonly words: string;
@@ -130,7 +134,24 @@ export function SharePage(props: SharePageProps) {
   const sending = props.sending === true;
   const sendHeld = picked === undefined || (props.held === true && !sending);
   const chat = picked === undefined ? undefined : (props.chats ?? NO_CHATS).get(picked.id);
-  const onReact = props.onReact;
+  const { failedChats, onPicked, onReact } = props;
+
+  const readsChat =
+    picked !== undefined &&
+    chat === undefined &&
+    failedChats !== undefined &&
+    !failedChats.has(picked.id);
+
+  const shownId = picked?.id;
+  const shownKind = picked?.kind;
+
+  useEffect(() => {
+    onPicked?.(
+      shownId === undefined || shownKind === undefined
+        ? undefined
+        : { id: shownId, kind: shownKind },
+    );
+  }, [onPicked, shownId, shownKind]);
 
   const heldFor = (
     to: string,
@@ -184,6 +205,7 @@ export function SharePage(props: SharePageProps) {
     <ShareChatPane
       key={picked.id}
       chat={chat}
+      reading={readsChat}
       manager={
         picked.kind === SHARE_DESTINATION_KIND.MANAGER
           ? { name: picked.name, face: picked.face }

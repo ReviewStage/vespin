@@ -34,6 +34,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
   private var page: UIViewController?
   private var ended = false
   private var bundleLoaded: NSObjectProtocol?
+  private var renewal: DispatchSemaphore?
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -121,6 +122,21 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
     ShareToken.keepRenewed(tokens, token: token, expiresAt: expiresAt)
   }
 
+  func renewalBegan() {
+    let done = DispatchSemaphore(value: 0)
+    renewal = done
+    ProcessInfo.processInfo.performExpiringActivity(withReason: "Renewing the sign-in") {
+      @Sendable expired in
+      if expired { done.signal() } else { done.wait() }
+    }
+  }
+
+  func renewalEnded() {
+    renewal?.signal()
+    renewal = nil
+    if ended { tearDown() }
+  }
+
   func picture(_ address: String) -> String? {
     SharedItems.picture(address)?.base64EncodedString()
   }
@@ -186,6 +202,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
   }
 
   private func tearDown() {
+    guard renewal == nil else { return }
     gate.end()
     if let bundleLoaded { NotificationCenter.default.removeObserver(bundleLoaded) }
     items?.cancel()

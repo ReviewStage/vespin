@@ -13,6 +13,8 @@ declare class ShareExtensionModule extends NativeModule {
   accessToken(): Promise<string | null>;
   accountTokens(): Promise<string | null>;
   keepRenewed(tokens: string, token: string, expiresAt: number): Promise<boolean>;
+  renewalBegan(): Promise<void>;
+  renewalEnded(): Promise<void>;
   picture(path: string): Promise<string | null>;
   keepDraft(json: string, pictures: readonly string[]): Promise<boolean>;
   donateManager(donation: ManagerSuggestionDonation): Promise<void>;
