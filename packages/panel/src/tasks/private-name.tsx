@@ -1,5 +1,6 @@
-import { PrivateMark } from "@repo/ui";
+import { OneLine, PrivateMark } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { Predicate } from "effect";
 import type { ReactNode } from "react";
 
 export function PrivateLock(): React.JSX.Element {
@@ -21,7 +22,7 @@ export function PrivateName({
 
   return (
     <span className="inline-flex min-w-0 max-w-full items-center gap-ui-4">
-      {children}
+      {Predicate.isString(children) ? <OneLine>{children}</OneLine> : children}
       <PrivateLock />
     </span>
   );
