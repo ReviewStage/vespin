@@ -836,7 +836,7 @@
         "apps/mobile/src/screens/share-",
         "apps/mobile/src/share-sheet.tsx"
       ],
-      "flows": ["share-page", "share-extension"]
+      "flows": ["share-page", "share-page-opened-to", "share-extension"]
     },
     {
       "paths": [
