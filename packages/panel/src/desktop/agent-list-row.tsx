@@ -1,4 +1,6 @@
 import { continuedByIds } from "@repo/features/agent-continue-model";
+import { teammateStarter } from "@repo/features/agent-starter";
+import { usageHoldOf } from "@repo/features/agent-status";
 import {
   AGENT_BOUNDS,
   type AgentPullRequest,
@@ -70,6 +72,7 @@ import { PullRequestCard, peopleOf } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
 import { RunsOnPlace } from "../tasks/runs-on.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
+import { UsageHoldMark } from "../tasks/usage-hold.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
 import { useTaskUnread } from "../tasks/use-task-looks.js";
@@ -319,6 +322,13 @@ export function AgentListRow({
       </ReplayMask>
     );
 
+  const hold = usageHoldOf(agent.turn);
+
+  const usageHold =
+    hold === undefined ? undefined : (
+      <UsageHoldMark hold={hold} own={teammateStarter(agent.startedBy, agents.me) === undefined} />
+    );
+
   const notDelivered = sendFailed ? <NotDeliveredMark /> : null;
 
   const runsOnMark = runsOn ? <RunsOnPlace agent={agent} devices={macs} /> : null;
@@ -399,7 +409,7 @@ export function AgentListRow({
                   {runsOnMark}
                   {endMark}
                 </ReplayMask>
-                <Time at={at} hint={false} />
+                {usageHold ?? <Time at={at} hint={false} />}
               </span>
             )
           }
@@ -471,9 +481,7 @@ export function AgentListRow({
             </>
           ),
           [TASK_ROW_CELL.UPDATED]: (
-            <ReplayUnmask>
-              <Time at={at} hint={false} />
-            </ReplayUnmask>
+            <ReplayUnmask>{usageHold ?? <Time at={at} hint={false} />}</ReplayUnmask>
           ),
         }}
         editor={editor}

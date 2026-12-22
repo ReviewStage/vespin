@@ -12,9 +12,10 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { OWN_TRANSCRIPT } from "@repo/host/app-state";
 import { ReplayMask, showsInReplay } from "@repo/ui/session-replay-marks";
+import { TURN_STATUS } from "@repo/wire";
 import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { listedRowSubject } from "../tasks/agent-ref.js";
 import { type HandedDrop, useHandedDrops } from "../tasks/handed-drops.js";
 import { stateWith } from "../testing/app-state.js";
@@ -45,6 +46,7 @@ const roots: Root[] = [];
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
+  vi.useRealTimers();
   document.body.innerHTML = "";
 });
 
@@ -162,6 +164,65 @@ test("the Chief of Staff's sidebar row offers a new agent in it, as every Manage
     container.querySelector('button[aria-label="New agent in Chief of Staff"]'),
   ).not.toBeNull();
 });
+
+test.each(Object.values(AGENT_ROW_LOOK))(
+  "a %s row of an agent held at a usage cap says when it resets in place of its age",
+  (look) => {
+    vi.useFakeTimers({ now: AT, toFake: ["Date"] });
+    const rested = coder("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "Send the digest");
+
+    const held: AgentSummary = {
+      ...rested,
+      status: AGENT_STATUS.RUNNING,
+      turn: {
+        id: "5d9f3b7c-2e4a-4f6b-8c8d-3e5f7a9b1c2d",
+        queuedAt: AT,
+        status: TURN_STATUS.QUEUED,
+        waitsUntil: AT + 47 * 60_000,
+        waitsOnCap: true,
+      },
+    };
+
+    const at = AT - 4 * 60 * 60_000;
+
+    writeAppState(stateWith({}, {}));
+    const agents = agentsControl();
+    const container = document.body.appendChild(document.createElement("ul"));
+    const root = createRoot(container);
+    roots.push(root);
+
+    const draw = (agent: AgentSummary) =>
+      act(() =>
+        root.render(
+          withQueryClient(
+            createElement(AgentListRow, {
+              agent,
+              agents,
+              shown: true,
+              subject: listedRowSubject(agent, at, agents),
+              at,
+              card: undefined,
+              pullRequest: undefined,
+              chosen: undefined,
+              current: false,
+              look,
+              onPress: () => undefined,
+              onOpenPullRequest: () => undefined,
+            }),
+          ),
+        ),
+      );
+
+    draw(held);
+    expect(container.textContent).toContain("in 47m");
+    expect(container.textContent).toContain("at the usage cap you set. Resets");
+    expect(container.textContent).not.toContain("4h");
+
+    draw(rested);
+    expect(container.textContent).not.toContain("in 47m");
+    expect(container.textContent).toContain("4h");
+  },
+);
 
 function dropFile(on: Element, file: File): void {
   for (const type of ["dragover", "drop"]) {

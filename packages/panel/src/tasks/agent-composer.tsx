@@ -204,6 +204,7 @@ export function AgentComposer({
   pooledAs,
   takesDrops = false,
   suggestion,
+  modelAsked = 0,
 }: {
   agentId?: string | undefined;
   status: AgentStatus;
@@ -257,6 +258,7 @@ export function AgentComposer({
   startsGoal?: boolean | undefined;
   takesDrops?: boolean | undefined;
   suggestion?: AgentSuggestion | null | undefined;
+  modelAsked?: number | undefined;
 }): React.JSX.Element {
   const connected = useConnected();
   const provider = model === undefined ? undefined : providerOf(model.choice.model);
@@ -602,7 +604,7 @@ export function AgentComposer({
           owner={owner}
           narrow={narrowModel}
           permissions={mode}
-          asked={modelAsk}
+          asked={modelAsk + modelAsked}
         />
       ),
     [
@@ -617,6 +619,7 @@ export function AgentComposer({
       narrowModel,
       mode,
       modelAsk,
+      modelAsked,
     ],
   );
 

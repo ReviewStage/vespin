@@ -44,14 +44,14 @@ test("a working Manager's face stays at rest unless its place asks to show the w
   ]);
 });
 
-test("an agent whose turn is held for its offline Mac shows no work", () => {
+test("an agent whose turn is held for its offline Mac or its usage limit shows no work", () => {
   const turn = {
     id: "5d9f3b7c-2e4a-4f6b-8c8d-3e5f7a9b1c2d",
     queuedAt: 0,
     status: TURN_STATUS.QUEUED,
   } as const;
 
-  const drawn = (held: typeof turn & { waitsOnDevice?: true }) =>
+  const drawn = (held: typeof turn & { waitsOnDevice?: true; waitsUntil?: number }) =>
     workingLabels(
       createElement(AgentGlyph, {
         agent: { model: "anthropic/claude-opus-5.6", status: AGENT_STATUS.RUNNING, turn: held },
@@ -60,4 +60,5 @@ test("an agent whose turn is held for its offline Mac shows no work", () => {
 
   expect(drawn(turn)).toEqual(["Working"]);
   expect(drawn({ ...turn, waitsOnDevice: true })).toEqual([]);
+  expect(drawn({ ...turn, waitsUntil: 60_000 })).toEqual([]);
 });

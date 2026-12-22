@@ -73,6 +73,7 @@ function DrawnComposerDock({
   unpaid,
   takesDrops = false,
   suggestsIn,
+  modelAsked,
 }: {
   agent: AgentSummary;
   box: AgentBox;
@@ -106,6 +107,7 @@ function DrawnComposerDock({
   unpaid?: ConnectFailure | undefined;
   takesDrops?: boolean | undefined;
   suggestsIn?: string | undefined;
+  modelAsked?: number | undefined;
 }): ReactNode {
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
 
@@ -137,6 +139,7 @@ function DrawnComposerDock({
         <ComputerAppsProvider value={place.computerApps}>
           <AgentComposer
             {...box}
+            modelAsked={modelAsked}
             uploadsMedia
             takesFocus={takesFocus}
             sendable={sendable}
