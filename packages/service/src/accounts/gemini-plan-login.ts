@@ -36,6 +36,7 @@ import { Data, DateTime, Duration, Effect, Match, Option, Redacted } from "effec
 import type { AgentBaseSeam, AgentSnapshotSource } from "../agents/coder-host/agent-image.js";
 import { leftBehindRecorded } from "../agents/sandbox-left-behind.js";
 import { onAccountSandbox } from "../agents/sandbox-placement.js";
+import { claimPooledSandbox } from "../agents/sandbox-pool.js";
 import { afterResponse } from "../http/after-response.js";
 import { sealGeminiPlan } from "./gemini-plan-credential.js";
 import { providerKeyRejected } from "./provider-key-rejected.js";
@@ -201,14 +202,18 @@ const loginStarted = (label: string, base: AgentSnapshotSource, fromBase: AgentB
     const api = yield* Sandbox;
 
     const created = (from: AgentSnapshotSource) =>
-      leftBehindRecorded(api)(
-        api.create({
-          label,
-          from: { snapshotId: from.snapshotId },
-          tags: { [SANDBOX_TAG.PURPOSE]: SANDBOX_TAG.GEMINI_PLAN_LOGIN },
-          env: {},
-          lifetime: LOGIN_LIFETIME,
-        }),
+      claimPooledSandbox(
+        api,
+        from.snapshotId,
+        leftBehindRecorded(api)(
+          api.create({
+            label,
+            from: { snapshotId: from.snapshotId },
+            tags: { [SANDBOX_TAG.PURPOSE]: SANDBOX_TAG.GEMINI_PLAN_LOGIN },
+            env: {},
+            lifetime: LOGIN_LIFETIME,
+          }),
+        ),
       );
 
     const { name } = yield* created(base).pipe(

@@ -14,7 +14,12 @@ import {
   vercelSnapshotSourceOf,
 } from "./snapshot-progress.js";
 import { SAIL_SNAPSHOT_EXPIRY, VERCEL_SNAPSHOT_EXPIRY } from "./snapshots.js";
-import { vercelEndsByOf, vercelSessionOf, vercelSnapshotCreated } from "./states.js";
+import {
+  instaboxEndsByOf,
+  vercelEndsByOf,
+  vercelSessionOf,
+  vercelSnapshotCreated,
+} from "./states.js";
 import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
 
 const NOT_FOUND_STATUS = 404;
@@ -110,11 +115,11 @@ function instaboxOpened(): Provider {
   const provider = instabox({ vault: false });
   const create = provider.instances.create.bind(provider.instances);
 
-  provider.instances.create = (options?: CreateInstanceOptions) =>
+  provider.instances.create = ({ timeout, ...options }: CreateInstanceOptions = {}) =>
     create(
-      options?.timeout === undefined
+      timeout === undefined || timeout === Infinity
         ? options
-        : { ...options, timeout: instaboxArchiveMs(options.timeout) },
+        : { ...options, timeout: instaboxArchiveMs(timeout) },
     );
 
   return provider;
@@ -126,6 +131,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: SANDBOX_VCPUS.FOUR,
   vcpusOf: instaboxVcpusOf,
+  endsByOf: instaboxEndsByOf,
   snapshotProgressOf: instaboxSnapshotProgressOf,
   declared: {
     ports: [SANDBOX_ROUTED_PORT],

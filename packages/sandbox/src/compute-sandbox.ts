@@ -528,6 +528,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     const createdAt = info.createdAt.getTime();
 
     if (!capabilities.extendTimeout) {
+      if (config.endsByOf !== undefined) return config.endsByOf(instance);
+
       return config.lifetime === undefined
         ? undefined
         : createdAt + Duration.toMillis(config.lifetime);

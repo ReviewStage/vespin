@@ -1,0 +1,212 @@
+import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import { baseSnapshotBuilt, claimBaseSnapshotBuild } from "@repo/database/models/base-snapshots";
+import { sandboxPoolTable } from "@repo/database/schemas";
+import { getTestDB } from "@repo/database/testing";
+import { SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
+import {
+  MEMORY_CALL,
+  type MemorySandbox,
+  type MemorySandboxHooks,
+  memorySandbox,
+} from "@repo/sandbox/testing";
+import { SANDBOX_PROVIDER } from "@repo/wire";
+import { asc, eq } from "drizzle-orm";
+import { ConfigProvider, DateTime, Duration, Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { expect } from "vitest";
+import { keptAfterResponse } from "../http/after-response.js";
+import { fixtureAgentImage } from "../testing/agent-image-fake.js";
+import { AgentImage } from "./coder-host/agent-image.js";
+import { claimPooledSandbox, sweepSandboxPool } from "./sandbox-pool.js";
+
+const PRODUCTION = { VERCEL_ENV: "production" };
+
+const PREVIEW = { VERCEL_ENV: "preview" };
+
+let pools = 0;
+
+const instabox = (hooks: MemorySandboxHooks = {}) => {
+  pools += 1;
+
+  const memory = memorySandbox(
+    { pauses: true, fixedLifetime: true, ...hooks },
+    { name: SANDBOX_PROVIDER.INSTABOX },
+  );
+
+  const api = { ...memory.service, namespace: `pool${pools}-` };
+
+  const registry: SandboxRegistryService = {
+    ...memory.registry,
+    cloudProviders: [SANDBOX_PROVIDER.INSTABOX],
+    cloud: () => Effect.succeed(api),
+  };
+
+  return { ...memory, api, registry, snapshotId: `snap_${pools}` };
+};
+
+type Pool = ReturnType<typeof instabox>;
+
+const deployedAs = (environment: Record<string, string>) =>
+  Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(environment)));
+
+const cold = ({ api, snapshotId }: Pool, label: string) =>
+  api.create({ label, from: { snapshotId }, tags: {}, env: {} });
+
+const opened = (pool: Pool, label: string, environment: Record<string, string> = PRODUCTION) =>
+  Effect.map(
+    claimPooledSandbox(pool.api, pool.snapshotId, cold(pool, label)).pipe(deployedAs(environment)),
+    ({ name }) => name,
+  );
+
+const swept = ({ registry }: Pool) =>
+  sweepSandboxPool().pipe(
+    Effect.provideService(SandboxRegistry, registry),
+    Effect.provideService(AgentImage, fixtureAgentImage()),
+    deployedAs(PRODUCTION),
+  );
+
+const rowsOf = ({ api }: Pool) =>
+  Database.use((db) =>
+    db
+      .select({
+        snapshotId: sandboxPoolTable.snapshotId,
+        sandboxName: sandboxPoolTable.sandboxName,
+      })
+      .from(sandboxPoolTable)
+      .where(eq(sandboxPoolTable.namespace, api.namespace))
+      .orderBy(asc(sandboxPoolTable.createdAt)),
+  );
+
+const baseReady = ({ api, snapshotId }: Pool) =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+
+    const key = {
+      provider: api.provider,
+      namespace: api.namespace,
+      provisionHash: "fixture",
+      vcpus: api.defaultVcpus,
+    };
+
+    yield* claimBaseSnapshotBuild(key, now, now);
+    yield* baseSnapshotBuilt(key, now, now, snapshotId);
+  });
+
+const statusOf = ({ state }: MemorySandbox, name: string | null | undefined) =>
+  state.sandboxes.get(name ?? "")?.status;
+
+it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
+  it.effect("a claim resumes the paused box once and pauses another in its place", () =>
+    Effect.gen(function* () {
+      const pool = instabox();
+      expect(yield* opened(pool, "first")).toBe("first");
+      const [ready] = yield* rowsOf(pool);
+      expect(statusOf(pool, ready?.sandboxName)).toBe("stopped");
+
+      expect(yield* opened(pool, "second")).toBe(ready?.sandboxName);
+      expect(statusOf(pool, ready?.sandboxName)).toBe("running");
+      const next = yield* rowsOf(pool);
+      expect(next).toHaveLength(1);
+      expect(next[0]?.sandboxName).not.toBe(ready?.sandboxName);
+    }),
+  );
+
+  it.effect("concurrent opens never share a pooled box", () =>
+    Effect.gen(function* () {
+      const pool = instabox();
+      yield* opened(pool, "warm");
+      const [ready] = yield* rowsOf(pool);
+      const deferred = keptAfterResponse();
+
+      const names = yield* Effect.all(
+        ["a", "b", "c"].map((label) => opened(pool, label)),
+        { concurrency: "unbounded" },
+      ).pipe(Effect.provide(deferred.layer));
+
+      expect(new Set(names).size).toBe(3);
+      expect(names.filter((name) => name === ready?.sandboxName)).toHaveLength(1);
+    }),
+  );
+
+  it.effect("a pooled box that does not resume is deleted and the open creates its own", () =>
+    Effect.gen(function* () {
+      const pool = instabox({
+        refuse: (call) =>
+          call === MEMORY_CALL.RESUME ? { status: 500, message: "no host" } : undefined,
+      });
+
+      yield* opened(pool, "warm");
+      const [ready] = yield* rowsOf(pool);
+
+      expect(yield* opened(pool, "own")).toBe("own");
+      expect(pool.state.deleted).toEqual([ready?.sandboxName]);
+    }),
+  );
+
+  it.effect("a refill whose create fails leaves no row holding the pool's place", () =>
+    Effect.gen(function* () {
+      const pool = instabox({
+        refuse: (call, name) =>
+          call === MEMORY_CALL.CREATE && name.startsWith("sandbox-pool-")
+            ? { status: 500, message: "no host" }
+            : undefined,
+      });
+
+      const deferred = keptAfterResponse();
+      expect(yield* opened(pool, "own").pipe(Effect.provide(deferred.layer))).toBe("own");
+      yield* deferred.run;
+      expect(yield* rowsOf(pool)).toEqual([]);
+    }),
+  );
+
+  it.effect.each([
+    { where: "a Preview", environment: PREVIEW },
+    { where: "a production sized 0", environment: { ...PRODUCTION, SANDBOX_POOL_SIZE: "0" } },
+  ])("$where keeps no pool", ({ environment }) =>
+    Effect.gen(function* () {
+      const pool = instabox();
+      expect(yield* opened(pool, "own", environment)).toBe("own");
+      expect(yield* rowsOf(pool)).toEqual([]);
+      expect(pool.state.made).toHaveLength(1);
+    }),
+  );
+
+  it.effect("a Preview sized 1 keeps one", () =>
+    Effect.gen(function* () {
+      const pool = instabox();
+      yield* opened(pool, "own", { ...PREVIEW, SANDBOX_POOL_SIZE: "1" });
+      expect(yield* rowsOf(pool)).toHaveLength(1);
+    }),
+  );
+
+  it.effect(
+    "the sweep drops a build gone stale and a box of an older base, and warms the current one",
+    () =>
+      Effect.gen(function* () {
+        const pool = instabox();
+        yield* baseReady(pool);
+        const old = yield* cold(pool, "old");
+        const row = { provider: pool.api.provider, namespace: pool.api.namespace };
+        const createdAt = yield* DateTime.nowAsDate;
+
+        yield* Database.use((db) =>
+          db.insert(sandboxPoolTable).values([
+            { ...row, snapshotId: "snap_older", sandboxName: old.name, createdAt },
+            { ...row, snapshotId: pool.snapshotId, createdAt },
+          ]),
+        );
+        yield* TestClock.adjust(Duration.minutes(4));
+
+        expect(yield* swept(pool)).toBe(2);
+        expect(pool.state.deleted).toEqual([old.name]);
+        const rows = yield* rowsOf(pool);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.snapshotId).toBe(pool.snapshotId);
+        expect(statusOf(pool, rows[0]?.sandboxName)).toBe("stopped");
+
+        expect(yield* swept(pool)).toBe(0);
+        expect(yield* rowsOf(pool)).toEqual(rows);
+      }),
+  );
+});
