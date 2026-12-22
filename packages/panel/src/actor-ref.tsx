@@ -259,7 +259,7 @@ function Face({
       return (
         <GlyphSquare
           name={actorName(actor)}
-          glyph={<ProductMark small />}
+          glyph={<ProductMark fill inherit small />}
           size={size}
           tiled={tiled}
           branded={actor.onGitHub === true}
@@ -329,7 +329,7 @@ export function commentAuthor(actor: Actor): CommentAuthor {
       return {
         name: actorName(actor),
         outline: AVATAR_OUTLINE.SQUARE,
-        glyph: <ProductMark small />,
+        glyph: <ProductMark fill inherit small />,
       };
     case ACTOR_KIND.AGENT:
       return {
@@ -418,7 +418,8 @@ export function ActorMark({
         "[--state-glyph-size:var(--spacing-avatar-glyph-share)] [&_.state-glyph>:is(svg,img)]:size-full",
         squared(actor) ? "rounded-avatar-square" : "rounded-disc",
         actor.kind === ACTOR_KIND.APP &&
-          "text-working [&_.ui-product-mark]:size-actor-mark-share! [&_.ui-product-mark]:text-inherit",
+          actor.onGitHub === true &&
+          "[&_.ui-product-mark]:size-actor-mark-share!",
         actor.kind === ACTOR_KIND.SOMEONE && "text-muted-foreground",
         grayed(actor) && "bg-actor-tile [&>*]:opacity-80 [&>*]:grayscale",
         ringOf(actor, pile, tiled),
