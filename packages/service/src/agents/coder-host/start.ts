@@ -38,9 +38,14 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
-import type { StoredAutomationOrigin, StoredStartedFrom } from "@repo/database/schemas/agent";
+import type {
+  StoredArchive,
+  StoredAutomationOrigin,
+  StoredStartedFrom,
+} from "@repo/database/schemas/agent";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
+import { CONTINUED_ARCHIVE_REASON } from "@repo/features/agent-continue-model";
 import {
   firstMessageText,
   type NoteFiles,
@@ -49,6 +54,7 @@ import {
   type StartNoteHeading,
 } from "@repo/features/agent-replay";
 import {
+  AGENT_ARCHIVER,
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_SOURCE,
@@ -205,6 +211,7 @@ export type StartAsk = StartPlace & {
   readonly automationOrigin?: StoredAutomationOrigin | undefined;
   readonly automationRunId?: string | undefined;
   readonly startedBy?: Agent | undefined;
+  readonly archivesSource?: StoredArchive | undefined;
   readonly startedFor?: Agent | undefined;
   readonly cause?: WorkCause | undefined;
   readonly title?: string | undefined;
@@ -1268,7 +1275,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     );
   }).pipe(Effect.andThen(keptPick(userId, ask)));
 
-  yield* openedTakingOver(agentSessions, ask.startedBy, inherited, agent, opening);
+  yield* openedTakingOver(agentSessions, ask, inherited, agent, opening);
   let committed = txid;
 
   const { task } = landing;
@@ -1371,6 +1378,11 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     keptFiles,
     disabledServers: request.disabledServers,
     from: request.from,
+    archivesSource: {
+      by: AGENT_ARCHIVER.MEMBER,
+      userId,
+      reason: CONTINUED_ARCHIVE_REASON,
+    },
     note,
     blank: request.blank,
     call: request.call,

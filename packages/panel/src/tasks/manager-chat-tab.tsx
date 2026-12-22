@@ -1,6 +1,6 @@
 import { bootHolds } from "@repo/features/agent-boot";
 import { endLineReason } from "@repo/features/agent-continue-model";
-import { endLineParts } from "@repo/features/agent-end-line";
+import { continuedEndLine, endLineParts } from "@repo/features/agent-end-line";
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { computerAppsOf } from "@repo/features/agent-parts";
 import { teammateStarter } from "@repo/features/agent-starter";
@@ -1573,7 +1573,7 @@ function ManagerChatTabBody({
   const rowsHandle = useRef<VirtualRowsHandle>(null);
   const { newAfter, newOverOwn, unread, markUnread } = useManagerChatLooks(agent.id, agent);
 
-  const { endPress, endTrail, continuable } = ends;
+  const { endPress, continued, continuable } = ends;
 
   const opener = useThreadDoors();
 
@@ -1626,15 +1626,18 @@ function ManagerChatTabBody({
   const ended =
     transcript.pages === 0 || standing.working || bootHolds(transcript.boot?.phase)
       ? undefined
-      : endLineParts(
-          standing.status,
-          standing.failure,
-          starter,
-          continuable,
-          transcript.hostLost,
-          undefined,
-          transcript.hostAsleep,
-          agent.runtime,
+      : continuedEndLine(
+          endLineParts(
+            standing.status,
+            standing.failure,
+            starter,
+            continuable,
+            transcript.hostLost,
+            undefined,
+            transcript.hostAsleep,
+            agent.runtime,
+          ),
+          continued,
         );
 
   const before = chat?.before;
@@ -1828,7 +1831,6 @@ function ManagerChatTabBody({
     bootLine === undefined &&
     asks.length === 0 &&
     ended === undefined &&
-    endTrail === undefined &&
     readFailed === undefined ? null : (
       <>
         {asks.length === 0 ? null : (
@@ -1863,7 +1865,7 @@ function ManagerChatTabBody({
             )}
           />
         )}
-        {ended === undefined && endTrail === undefined ? null : (
+        {ended === undefined ? null : (
           <div className="agent-end flex flex-col items-start gap-control-gap">
             {ended === undefined ? null : (
               <AgentEndRow
@@ -1879,7 +1881,6 @@ function ManagerChatTabBody({
                 press={endPress}
               />
             )}
-            {endTrail}
           </div>
         )}
         {readFailed === undefined ? null : (

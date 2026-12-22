@@ -15,4 +15,18 @@ describe("endLinePress", () => {
 
     expect(press).toBe(END_LINE_PRESS.OTHER_MODEL);
   });
+
+  it("offers nothing on an agent another already continued", () => {
+    for (const endReason of [FAILURE_REASON.OTHER, FAILURE_REASON.API_KEY]) {
+      const press = endLinePress({
+        status: AGENT_STATUS.FAILED,
+        endReason,
+        failure: AGENT_FAILURE.LINE_UNTAKEN,
+        continued: true,
+        boxClosed: false,
+      });
+
+      expect(press).toBeUndefined();
+    }
+  });
 });

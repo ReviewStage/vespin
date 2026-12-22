@@ -4,19 +4,22 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { createAgent, readAgent, updateAgentBranch } from "@repo/database/models/agent-store";
+import { registerDevice } from "@repo/database/models/device-store";
 import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openedPullRequest, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, openedPullRequest, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BOUNDS,
+  AGENT_MACHINE,
   agentAnswerSchema,
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { RUN_STATUS } from "@repo/features/turn-run";
 import type { WireBoundaryInput } from "@repo/wire";
 import { TOOL_PART_STATE, toolPartType } from "@repo/wire/ui-messages";
 import { eq } from "drizzle-orm";
@@ -24,6 +27,7 @@ import { Effect, Option } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { MESSAGE_ROLE } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { endedAt } from "../testing/agent-turns.js";
 import {
   AGENT_STARTS,
   type fakeAgentSessions,
@@ -205,6 +209,8 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
           text("Fixed the clock read."),
         ]);
 
+        yield* endedAt(source, RUN_STATUS.FAILED, Date.now());
+
         const startFromAs = (bearer: string, agentId: string, body: WireBoundaryInput) =>
           ask(request(AGENT_STARTS, bearer, { method: "POST", id: agentId, body }));
 
@@ -243,6 +249,8 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
           "it keeps the message it was handed",
         );
         assert.deepEqual(continued.from, { agentId: source.id, steps: 4, totalSteps: 4 });
+        const archived = Option.getOrThrow(yield* readAgent(owner, source.id));
+        assert.ok(archived.archivedAt !== null, "the agent it continued is archived");
         const opened = agentSessions.opened.length;
 
         const again = readAnswer(
@@ -360,6 +368,46 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
         ).agent;
 
         assert.equal(retried.id, continued.id);
+      }),
+  );
+
+  it.effect(
+    "a source that ran in a device's folder is left unarchived, so its folder stays on the device",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, ask } = yield* openTask();
+        const deviceId = randomUUID();
+        yield* registerDevice(owner, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+
+        const made = yield* createAgent(owner, {
+          taskId: task.id,
+          descriptionSnapshot: null,
+          prompt: "Sweep the flaky tests.",
+          idempotencyKey: randomUUID(),
+          model: SOL,
+          effort: "low",
+          repository: RELAY_FULL_NAME,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId,
+        });
+
+        const source = Option.getOrThrow(made).agent;
+        yield* endedAt(source, RUN_STATUS.FAILED, Date.now());
+
+        readAnswer(
+          agentAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(
+            startAs(owner, task.id, {
+              idempotencyKey: randomUUID(),
+              from: { agentId: source.id },
+              runsOn: { machine: AGENT_MACHINE.VERCEL },
+            }),
+          ),
+        );
+
+        expect(Option.getOrThrow(yield* readAgent(owner, source.id)).archivedAt).toBeNull();
       }),
   );
 });

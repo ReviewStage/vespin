@@ -504,6 +504,7 @@ export type ListedAgentPlace = Pick<
   | "startedBy"
   | "startedByAgentId"
   | "from"
+  | "continuedBy"
   | "turn"
 >;
 
@@ -516,6 +517,7 @@ interface ListedAgentPlaceDraft {
   startedBy?: NonNullable<AgentSummary["startedBy"]>;
   startedByAgentId?: string;
   from?: NonNullable<AgentSummary["from"]>;
+  continuedBy?: NonNullable<AgentSummary["continuedBy"]>;
   turn?: NonNullable<AgentSummary["turn"]>;
 }
 
@@ -528,6 +530,7 @@ function listedPlaceOf(picked: {
   readonly startedBy?: AgentSummary["startedBy"] | undefined;
   readonly startedByAgentId?: string | undefined;
   readonly from?: AgentSummary["from"] | undefined;
+  readonly continuedBy?: AgentSummary["continuedBy"] | undefined;
   readonly turn?: AgentSummary["turn"] | undefined;
 }): ListedAgentPlace {
   const place: ListedAgentPlaceDraft = {
@@ -544,6 +547,8 @@ function listedPlaceOf(picked: {
   if (picked.startedByAgentId !== undefined) place.startedByAgentId = picked.startedByAgentId;
 
   if (picked.from !== undefined) place.from = picked.from;
+
+  if (picked.continuedBy !== undefined) place.continuedBy = picked.continuedBy;
 
   if (picked.turn !== undefined) place.turn = picked.turn;
 

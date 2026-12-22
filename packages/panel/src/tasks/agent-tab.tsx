@@ -1,7 +1,12 @@
 import type { Harness } from "@repo/agent-runner/protocol";
 import { waitingOnYouWords } from "@repo/features/agent-approval-model";
 import { endLineReason } from "@repo/features/agent-continue-model";
-import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agent-end-line";
+import {
+  continuedEndLine,
+  type EndLineParts,
+  endLineParts,
+  RETRY_LINE,
+} from "@repo/features/agent-end-line";
 import {
   goalConditions,
   goalControlLines,
@@ -2429,7 +2434,6 @@ function AgentTranscriptView({
   failureAbout,
   replay,
   endPress,
-  endTrail,
   signIn,
   bringIn,
   boot,
@@ -2480,7 +2484,6 @@ function AgentTranscriptView({
   failureAbout?: FailureAbout | undefined;
   replay?: ReplayPlace | undefined;
   endPress?: ReactNode;
-  endTrail?: ReactNode;
   signIn?: GitHubSignInDoors | undefined;
 }): React.JSX.Element | null {
   const connected = useConnected();
@@ -2675,7 +2678,6 @@ function AgentTranscriptView({
       loose.length === 0 &&
       ended === undefined &&
       limitNotice === undefined &&
-      endTrail === undefined &&
       !(failed && connected) ? null : (
         <>
           {loose.length === 0 ? null : (
@@ -2691,7 +2693,7 @@ function AgentTranscriptView({
             <WorkingLine startedAt={startedAt} words={workingWords} />
           )}
           {limitNotice}
-          {ended === undefined && endTrail === undefined ? null : (
+          {ended === undefined ? null : (
             <div
               className="agent-end flex flex-col items-start gap-control-gap"
               data-ended={ended === undefined ? undefined : ""}
@@ -2708,7 +2710,6 @@ function AgentTranscriptView({
                       press={endPress}
                     />
                   ))}
-              {endTrail}
             </div>
           )}
           {failed && connected ? (
@@ -2861,7 +2862,6 @@ function AgentTranscriptView({
     return (
       <ConversationLead>
         {starting ?? <WorkingLine startedAt={undefined} words={leadLine} />}
-        {endTrail}
       </ConversationLead>
     );
   }
@@ -2885,7 +2885,6 @@ function AgentTranscriptView({
               centered
             />
           )}
-          {endTrail}
         </>
       }
     </ConversationEmptyState>
@@ -2919,9 +2918,9 @@ function AgentTabView({
   run,
   replay,
   endPress,
-  endTrail,
   closedRemedy,
   continuedNote,
+  continued = false,
   continuable = false,
   bringIn,
   readOnly = false,
@@ -2953,9 +2952,9 @@ function AgentTabView({
   starter?: string | undefined;
   readerId?: string | undefined;
   endPress?: ReactNode;
-  endTrail?: ReactNode;
   closedRemedy?: ReactNode;
   continuedNote?: ReactNode;
+  continued?: boolean;
   continuable?: boolean;
   readOnly?: boolean;
 }): React.JSX.Element {
@@ -3318,21 +3317,24 @@ function AgentTabView({
                                 ended={
                                   transcript.pages === 0 || standing.working || booting
                                     ? undefined
-                                    : endLineParts(
-                                        standing.status,
-                                        standing.failure,
-                                        starter,
-                                        continuable,
-                                        transcript.hostLost,
-                                        transcript.launchStopped === undefined
-                                          ? undefined
-                                          : {
-                                              step: transcript.launchStopped,
-                                              runtime: agent.runtime,
-                                              unstarted: transcript.launchUnstarted,
-                                            },
-                                        transcript.hostAsleep,
-                                        agent.runtime,
+                                    : continuedEndLine(
+                                        endLineParts(
+                                          standing.status,
+                                          standing.failure,
+                                          starter,
+                                          continuable,
+                                          transcript.hostLost,
+                                          transcript.launchStopped === undefined
+                                            ? undefined
+                                            : {
+                                                step: transcript.launchStopped,
+                                                runtime: agent.runtime,
+                                                unstarted: transcript.launchUnstarted,
+                                              },
+                                          transcript.hostAsleep,
+                                          agent.runtime,
+                                        ),
+                                        continued,
                                       )
                                 }
                                 endReason={endLineReason(standing.failure, starter)}
@@ -3344,7 +3346,6 @@ function AgentTabView({
                                     : () => onOpenApiKeys(keyProvider)
                                 }
                                 endPress={endPress}
-                                endTrail={endTrail}
                                 signIn={signIn}
                                 onRetry={transcript.onRetry}
                                 onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
@@ -3585,7 +3586,7 @@ function AgentTabBody({
       }),
   });
 
-  const { unarchive, endPress, endTrail, continuedNote, closedRemedy, continuable } =
+  const { unarchive, endPress, continuedNote, closedRemedy, continued, continuable } =
     useAgentEndDoors({
       agent,
       control,
@@ -3652,8 +3653,8 @@ function AgentTabBody({
           message: (message) => <SourceMessage message={message} readerId={control.me} />,
         })}
         endPress={endPress}
+        continued={continued}
         continuable={continuable}
-        endTrail={endTrail}
         continuedNote={continuedNote}
         closedRemedy={closedRemedy}
         readOnly={readOnly}
