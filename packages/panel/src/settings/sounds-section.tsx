@@ -63,7 +63,9 @@ export function SoundsSection({
   const ask = () => appPlatform().askForNotifications?.();
 
   const onTurned = (field: AppSettingField, enabled: boolean) => {
-    if (field === APP_SETTING_SCHEMA.turnNotifications.field && enabled) ask();
+    if (field !== APP_SETTING_SCHEMA.turnNotifications.field || !enabled) return;
+
+    if (notifications.status !== NOTIFICATIONS_STATUS.ON) ask();
   };
 
   const notifying = view.settings.turnNotifications ?? APP_SETTING_DEFAULTS.turnNotifications;

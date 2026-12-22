@@ -20,3 +20,17 @@ test("main hears unsaved work while a page's ask or a description's words stand,
 
   assert.deepEqual(told, [true, true, true, false]);
 });
+
+test("asking for notifications asks main to request them from macOS", async () => {
+  let asked = 0;
+  fakeActPort({
+    [ACT_KIND.NOTIFICATIONS_REQUEST]: async () => {
+      asked += 1;
+    },
+  });
+
+  DESKTOP_PLATFORM.askForNotifications?.();
+  await Promise.resolve();
+
+  assert.equal(asked, 1);
+});
