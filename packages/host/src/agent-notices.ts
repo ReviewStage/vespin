@@ -406,13 +406,17 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
         const place = laterPlace(row.subject);
 
         if (place === undefined || row.subject.kind !== LATER_SUBJECT.MESSAGE) return;
+        const subject = { kind: NOTICE_KIND.LATER_DUE, laterId: row.id };
+        heard(subject);
+
+        if (focused || !dependencies.notify()) return;
 
         const { markdownPlainText } = yield* Effect.promise(
           () => import("@repo/features/markdown-plain-text"),
         );
 
         doors.post({
-          subject: { kind: NOTICE_KIND.LATER_DUE, laterId: row.id },
+          subject,
           title: FEED_NEED_WORDS[FEED_NEED.REMINDER],
           body: markdownPlainText(row.subject.preview),
           onClick: () => dependencies.open(place),
@@ -443,8 +447,6 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       }
 
       laterUpcoming = new Map(upcoming);
-
-      if (focused || !dependencies.notify()) return [];
 
       return held.rows.filter(
         (row) =>
