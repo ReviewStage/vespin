@@ -177,6 +177,7 @@ import { ChiefModelsUnread, isOwnChiefOfStaff, useChiefBox } from "./chief-setup
 import { ChiefStartCard, useChiefStart } from "./chief-welcome.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { useDeckSent } from "./deck-sent.js";
+import { DeviceHoldDock } from "./device-hold-dock.js";
 import {
   AskQuietMessage,
   ChatRowAnswered,
@@ -1815,7 +1816,7 @@ function ManagerChatTabBody({
       : workingLineWords(standing.phase, standing.waitsUntil, standing.waitsOnCap);
 
   const turnLine = managerWorkingLine(view, {
-    working: standing.working,
+    working: standing.working && !standing.heldForDevice,
     name,
     waiting: approvals.waiting,
     phase,
@@ -1990,6 +1991,9 @@ function ManagerChatTabBody({
                 <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
               </CallPlaceProvider>
               {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
+              {standing.heldForDevice ? (
+                <DeviceHoldDock mac={agent.mac} onCancel={() => control.onStop(agent.id)} />
+              ) : null}
               <div className="manager-chat-box contents" ref={boxRef}>
                 {chatBox.dock({
                   box,

@@ -2,7 +2,13 @@ import { slackAvatarUrl } from "@repo/features/account-picture";
 import { settledFailure } from "@repo/features/agent-continue-model";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
 import { PLAN_PAYER_WORDS } from "@repo/features/agent-refusal-words";
-import { agentAtWork, newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
+import {
+  agentAtWork,
+  heldForDevice,
+  newerTurn,
+  turnAgentStatus,
+  turnOpen,
+} from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
   AGENT_ARCHIVER,
@@ -589,6 +595,7 @@ export interface TabTurn {
   readonly turnId: string | undefined;
   readonly working: boolean;
   readonly drawsLine: boolean;
+  readonly heldForDevice: boolean;
   readonly phase: WorkingPhase;
   readonly waitsUntil: number | undefined;
   readonly waitsOnCap: boolean;
@@ -605,6 +612,7 @@ export interface TabSends {
 export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: TabSends): TabTurn {
   const turn = newerTurn(agent.turn, sends.turn);
   const open = turn === undefined ? agentAtWork(agent.status) : turnOpen(turn);
+  const held = open && !sends.rewinding && heldForDevice(turn);
 
   const status =
     turn === undefined
@@ -614,7 +622,8 @@ export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: T
   return {
     turnId: turn?.id,
     working: open || sends.unanswered || sends.rewinding,
-    drawsLine: open || sends.rewinding,
+    drawsLine: (open && !held) || sends.rewinding,
+    heldForDevice: held,
     phase: workingPhaseOf(turn, open, sends.rewinding),
     waitsUntil: open ? turn?.waitsUntil : undefined,
     waitsOnCap: open && turn?.waitsOnCap === true,

@@ -135,6 +135,12 @@ export function turnOpen(turn: Pick<AgentTurn, "status">): boolean {
   return OPEN_TURN_STATUSES.has(turn.status);
 }
 
+export function heldForDevice(
+  turn: Pick<AgentTurn, "waitsOnDevice" | "stopAsked"> | undefined,
+): boolean {
+  return turn?.waitsOnDevice === true && turn.stopAsked !== true;
+}
+
 export function newerTurn(
   a: AgentTurn | undefined,
   b: AgentTurn | undefined,

@@ -155,6 +155,7 @@ function runTurnOf(userId: string, runId: SQLWrapper, name: string) {
       leaseUntil: turns.leaseUntil,
       waitsUntil: turns.waitsUntil,
       waitsOnCap: turns.waitsOnCap,
+      waitsOnDevice: turns.waitsOnDevice,
     })
     .from(turns)
     .where(

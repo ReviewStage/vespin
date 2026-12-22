@@ -173,6 +173,7 @@ const turnOf = (
     readonly canceled?: boolean;
     readonly settled?: boolean;
     readonly failure?: string;
+    readonly waitsOnDevice?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -189,6 +190,7 @@ const turnOf = (
         startedAt: new Date(NOW - ago + 1000),
         settledAt: options.settled === true ? new Date(NOW - ago + 60_000) : null,
         cancelRequestedAt: options.canceled === true ? new Date(NOW - ago + 2000) : null,
+        waitsOnDevice: options.waitsOnDevice === true,
         ...(options.failure === undefined ? undefined : { failure: options.failure }),
       })
       .returning({ id: turns.id });
@@ -663,6 +665,10 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           deviceId,
         });
 
+        const heldTurn = yield* turnOf(local, TURN_STATUS.QUEUED, 18 * 60_000, {
+          waitsOnDevice: true,
+        });
+
         yield* openAgent(owner, { taskId: runs.id }, 15 * 60_000, {
           startedFrom: { agentId: local.id, steps: 2, totalSteps: 2 },
         });
@@ -719,6 +725,24 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         );
 
         assert.equal(helperRow?.startedByAgentId, local.id);
+
+        const localRow = taskAgentsOfLiveRows(yield* liveRowsOf(owner), NOW).find(
+          (agent) => agent.id === local.id,
+        );
+
+        assert.deepEqual(
+          [localRow?.turn, localRow?.mac],
+          [
+            {
+              id: heldTurn,
+              queuedAt: NOW - 18 * 60_000,
+              status: TURN_STATUS.QUEUED,
+              waitsOnDevice: true,
+            },
+            { name: "Studio", deviceId },
+          ],
+          "a turn held for an offline Mac says so, beside that Mac's name",
+        );
         const read = yield* liveListOf(owner, NOW);
         const originOf = (taskId: string) => read.tasks.find((each) => each.id === taskId)?.origin;
         assert.deepEqual(

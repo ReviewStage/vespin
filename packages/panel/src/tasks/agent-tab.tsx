@@ -333,6 +333,7 @@ import { ComputerPermissionNote } from "./computer-permission-note.js";
 import { ConnectionNames, useServerName } from "./connection-names.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { DescriptionPictures } from "./description-pictures.js";
+import { DeviceHoldDock } from "./device-hold-dock.js";
 import { EditComposer } from "./edit-composer.js";
 import { newestOwnWords } from "./follow-offer.js";
 import { FollowOfferDock } from "./follow-offer-dock.js";
@@ -3411,6 +3412,9 @@ function AgentTabView({
             />
           )}
         </AgentPicturesProvider>
+        {standing.heldForDevice ? (
+          <DeviceHoldDock mac={agent.mac} onCancel={readOnly ? undefined : stop} />
+        ) : null}
         {readOnly ? null : (
           <AgentComposerDock
             agent={agent}

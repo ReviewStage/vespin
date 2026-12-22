@@ -1,4 +1,5 @@
-import type { AgentPullRequest, AgentStatus } from "@repo/features/agent-wire";
+import { heldForDevice } from "@repo/features/agent-status";
+import type { AgentPullRequest, AgentStatus, AgentTurn } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import {
   agentGlyphState,
@@ -53,6 +54,7 @@ export const TAB_KIND = {
 interface AgentStanding {
   readonly model: string;
   readonly status?: AgentStatus | undefined;
+  readonly turn?: AgentTurn | undefined;
   readonly face?: ManagerFaceValue | undefined;
 }
 
@@ -159,12 +161,14 @@ export function AgentGlyph({
   agent: AgentStanding | undefined;
   showsManagerWork?: boolean;
 }) {
+  const status = heldForDevice(agent?.turn) ? undefined : agent?.status;
+
   if (agent?.face !== undefined) {
-    return <ManagerGlyph face={agent.face} status={agent.status} showsWork={showsManagerWork} />;
+    return <ManagerGlyph face={agent.face} status={status} showsWork={showsManagerWork} />;
   }
 
   const provider = agent === undefined ? undefined : providerOf(agent.model);
-  const state = agent?.status === undefined ? GLYPH_STATE.REST : agentGlyphState(agent.status);
+  const state = status === undefined ? GLYPH_STATE.REST : agentGlyphState(status);
 
   return <StateGlyph glyph={<AgentMark provider={provider} />} state={state} />;
 }

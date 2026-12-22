@@ -17,7 +17,7 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { loadMarkdown } from "@repo/ui/markdown-load";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes } from "@repo/wire/testing";
 import { Effect } from "effect";
@@ -122,6 +122,7 @@ async function drawnTab(
   agent = AGENT_SUMMARY,
   statuses: readonly [AgentStatus, AgentStatus] = [AGENT_STATUS.COMPLETED, AGENT_STATUS.COMPLETED],
   state?: Partial<ListedAppState>,
+  readOnly = false,
 ) {
   fakeAppBridge({});
 
@@ -175,6 +176,7 @@ async function drawnTab(
                   agent: drawn,
                   control,
                   shown: true,
+                  readOnly,
                   onOpenSubagent: () => undefined,
                   onOpenTarget: () => undefined,
                   onHeld: () => undefined,
@@ -511,4 +513,31 @@ test("words copied from a line with a chip paste back into the box as that chip,
   expect(tab.sent.map((each) => each.text)).toEqual([
     `Ask [@Digest](${digest}) about [@the tile](${task})`,
   ]);
+});
+
+test("a turn held for an offline Mac draws its banner and no working line, offering Cancel only where the transcript can be written to", async () => {
+  const held: AgentSummary = {
+    ...AGENT_SUMMARY,
+    status: AGENT_STATUS.RUNNING,
+    mac: { name: "Studio" },
+    turn: { id: KEY, queuedAt: 90_000, status: TURN_STATUS.QUEUED, waitsOnDevice: true },
+  };
+
+  for (const readOnly of [false, true]) {
+    const { container } = await drawnTab(
+      [],
+      held,
+      [AGENT_STATUS.RUNNING, AGENT_STATUS.RUNNING],
+      undefined,
+      readOnly,
+    );
+
+    const cancels = [...container.querySelectorAll("button")].filter(
+      (each) => each.textContent === "Cancel",
+    );
+
+    assert.match(container.textContent ?? "", /Waiting for Studio to come online/u);
+    assert.equal(container.querySelector("[data-working]"), null);
+    assert.equal(cancels.length, readOnly ? 0 : 1);
+  }
 });
