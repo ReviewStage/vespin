@@ -695,12 +695,11 @@ class Fold {
 
     const credentialRefused = !refused
       ? undefined
-      : (moment.refusal ??
-        (this.#context.ownKey
-          ? CODER_REFUSAL.ACCOUNT_KEY_REFUSED
-          : this.#context.machineLogin === true
-            ? CODER_REFUSAL.MACHINE_SIGNED_OUT
-            : undefined));
+      : this.#context.ownKey
+        ? CODER_REFUSAL.ACCOUNT_KEY_REFUSED
+        : this.#context.machineLogin === true
+          ? CODER_REFUSAL.MACHINE_SIGNED_OUT
+          : undefined;
 
     const detail = [
       credentialRefused,

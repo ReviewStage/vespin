@@ -50,7 +50,7 @@ describe("keyLineWords", () => {
         },
         0,
       ),
-    ).toBe("Cursor Pro is required to run agents. Upgrade your Cursor account.");
+    ).toBe("Cursor Pro required");
   });
 });
 

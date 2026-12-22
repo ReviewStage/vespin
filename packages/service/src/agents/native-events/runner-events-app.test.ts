@@ -930,7 +930,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         detail: CURSOR_FREE_PLAN_DETAIL,
       },
       status: PROVIDER_KEY_STATUS.INELIGIBLE,
-      failed: false,
+      failed: true,
     },
     {
       said: "fails a run on for another reason, though its words quote the refusal mark, leaves unverified",
@@ -1001,21 +1001,15 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       said: "refused",
       detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
       status: PROVIDER_KEY_STATUS.INVALID,
-      says: CODER_REFUSAL.ACCOUNT_KEY_REFUSED,
-      never: CURSOR_KEY_REFUSED,
-      shown: AGENT_FAILURE.PROVIDER_KEY,
     },
     {
       said: "on Cursor's free plan",
       detail: CURSOR_FREE_PLAN_DETAIL,
       status: PROVIDER_KEY_STATUS.INELIGIBLE,
-      says: CODER_REFUSAL.CURSOR_PLAN_REQUIRED,
-      never: CODER_REFUSAL.ACCOUNT_KEY_REFUSED,
-      shown: AGENT_FAILURE.PLAN_INELIGIBLE,
     },
   ])(
     "a Cursor API key $said before the launch accepts its line fails as a model error, marks the key $status, and opens no issue",
-    ({ detail, status, says, never, shown }) =>
+    ({ detail, status }) =>
       Effect.gen(function* () {
         const reported: unknown[] = [];
 
@@ -1071,9 +1065,9 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         expect(written.map((turn) => [turn.status, turn.failure])).toEqual([
           [TURN_STATUS.FAILED, TURN_FAILURE.MODEL],
         ]);
-        expect(written[0]?.failureDetail).toContain(says);
-        expect(written[0]?.failureDetail).not.toContain(never);
-        expect(written.map(agentFailureOf)).toEqual([shown]);
+        expect(written[0]?.failureDetail).toContain(CODER_REFUSAL.ACCOUNT_KEY_REFUSED);
+        expect(written[0]?.failureDetail).not.toContain(CURSOR_KEY_REFUSED);
+        expect(written.map(agentFailureOf)).toEqual([AGENT_FAILURE.PROVIDER_KEY]);
         expect(rows.map((row) => row.status)).toEqual([status]);
         expect(reported).toEqual([]);
       }),

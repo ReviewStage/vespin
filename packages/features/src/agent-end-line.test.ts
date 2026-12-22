@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { END_LINE_PRESS, endLineParts, endLinePress } from "./agent-end-line.js";
-import { AGENT_FAILURE, AGENT_RUNTIME, AGENT_STATUS } from "./agent-wire.js";
+import { END_LINE_PRESS, endLinePress } from "./agent-end-line.js";
+import { AGENT_FAILURE, AGENT_STATUS } from "./agent-wire.js";
 import { FAILURE_REASON } from "./failure-remedy.js";
 
 describe("endLinePress", () => {
@@ -28,24 +28,5 @@ describe("endLinePress", () => {
 
       expect(press).toBeUndefined();
     }
-  });
-});
-
-describe("endLineParts", () => {
-  it("says a Cursor agent on the free plan needs Cursor Pro or another model", () => {
-    const ended = endLineParts(
-      AGENT_STATUS.FAILED,
-      AGENT_FAILURE.PLAN_INELIGIBLE,
-      undefined,
-      false,
-      undefined,
-      undefined,
-      undefined,
-      AGENT_RUNTIME.CURSOR,
-    );
-
-    expect(ended?.words).toBe(
-      "Failed: Cursor Pro is required to run agents; upgrade the Cursor account, or choose another model",
-    );
   });
 });

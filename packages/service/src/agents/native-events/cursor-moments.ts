@@ -14,7 +14,6 @@ import { isRecord, type UnparsedWireValue, type WireValue, WireValueSchema } fro
 import { Option, Schema } from "effect";
 import { storedServerCall } from "../../integrations/connection-tools.js";
 import { CURSOR_PLAN_REQUIRED } from "../../providers/cursor-models.js";
-import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import {
   NATIVE_MOMENT,
   type NativeHeld,
@@ -418,10 +417,7 @@ function refusedMoments(moments: readonly NativeMoment[]): readonly NativeMoment
     if (moment.kind !== NATIVE_MOMENT.ENDED) return [moment];
 
     if (moment.detail?.startsWith(PLAN_REQUIRED_LEAD) === true) {
-      return [
-        { kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INELIGIBLE },
-        { ...moment, refusal: CODER_REFUSAL.CURSOR_PLAN_REQUIRED },
-      ];
+      return [{ kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.INELIGIBLE }, moment];
     }
 
     if (moment.detail?.startsWith(KEY_REFUSED_LEAD) === true) {

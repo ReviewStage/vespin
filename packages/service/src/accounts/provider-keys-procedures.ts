@@ -367,6 +367,9 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         });
       }
 
+      const planRequired =
+        provider === PROVIDER_KEY_PROVIDER.CURSOR && (yield* cursorPlanRequired(key));
+
       const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
       const now = yield* DateTime.nowAsDate;
 
@@ -389,6 +392,18 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         ),
       );
 
+      if (planRequired) {
+        yield* hostedStoreOrUnavailable(
+          setProviderKeyStatus(
+            userId,
+            provider,
+            sealed.sealedKey,
+            PROVIDER_KEY_STATUS.INELIGIBLE,
+            now,
+          ),
+        );
+      }
+
       yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
       yield* settleProviderKeyAsks(userId, provider);
 
@@ -407,23 +422,6 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
               }),
             ),
           ),
-        );
-      }
-
-      if (provider === PROVIDER_KEY_PROVIDER.CURSOR) {
-        yield* afterResponse(
-          "a saved Cursor key's plan check",
-          Effect.gen(function* () {
-            if (!(yield* cursorPlanRequired(key))) return;
-
-            yield* setProviderKeyStatus(
-              userId,
-              provider,
-              sealed.sealedKey,
-              PROVIDER_KEY_STATUS.INELIGIBLE,
-              yield* DateTime.nowAsDate,
-            );
-          }),
         );
       }
 
