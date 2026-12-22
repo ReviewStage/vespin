@@ -347,7 +347,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
       const subject = { kind: NOTICE_KIND.MACHINE_COMMAND_ASK, askId } as const;
       notices.heard(subject);
 
-      if (focused) return;
+      if (focused || !selectNotifies(state.snapshot())) return;
       doors.post({
         ...MACHINE_COMMAND_ASK_NOTICE,
         subject,

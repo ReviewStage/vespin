@@ -44,6 +44,7 @@ export const DESKTOP_PLATFORM: AppPlatform = {
   voiceCall: (call) => tellAct(ACT_KIND.WINDOW_VOICE_CALL, { call }),
   openScreenRecordingSettings: () =>
     tellAct(ACT_KIND.PERMISSION_GUIDE_OPEN, { permission: MAC_PERMISSION.SCREEN_RECORDING }),
+  askForNotifications: () => pressAct(ACT_KIND.NOTIFICATIONS_REQUEST),
   pageFrameUrl,
   assetBase: () => new URL(".", document.baseURI).href,
   onMenuCommand: (listener) => appBridge().onMenuCommand(listener),
