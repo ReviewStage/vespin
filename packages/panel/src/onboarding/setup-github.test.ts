@@ -159,12 +159,14 @@ test("the list's header box is mixed while some are checked and checks the rest,
   sent.length = 0;
 
   mountSetup({ installed: true, repositories: [relay, ledger] });
+
   const all = await vi.waitFor(() => {
     const box = pressable("checkbox", "Select all");
     expect(box.getAttribute("aria-checked")).toBe("true");
 
     return box;
   });
+
   await act(async () => all.click());
   await vi.waitFor(() =>
     expect(sent).toEqual([
