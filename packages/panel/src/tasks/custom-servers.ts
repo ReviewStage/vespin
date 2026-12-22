@@ -20,12 +20,15 @@ export interface CustomServers {
   readonly retry: () => void;
 }
 
-export function useCustomServers(disabled: readonly string[]): CustomServers {
+export function useCustomServers(
+  workspaceId: string | undefined,
+  disabled: readonly string[],
+): CustomServers {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
 
   const read = useQuery({
-    ...customMcpServersQuery(accountId),
-    enabled: accountId !== undefined,
+    ...customMcpServersQuery(accountId, workspaceId),
+    enabled: accountId !== undefined && workspaceId !== undefined,
     staleTime: SERVERS_FRESH_MS,
     refetchOnWindowFocus: "always",
   });

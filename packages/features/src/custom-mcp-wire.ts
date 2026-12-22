@@ -3,6 +3,17 @@ import { Schema as EffectSchema } from "effect";
 import { WORKSPACE_MCP_SERVER_NAMES } from "./agent-tools.js";
 import { integrationConnectionOf } from "./integration-wire.js";
 import { countedNumber } from "./service-wire.js";
+import { workspaceIdSchema } from "./task-wire.js";
+
+const CUSTOM_MCP_QUERY = {
+  WORKSPACE_ID: "workspaceId",
+} as const;
+
+const workspaceField = {
+  [CUSTOM_MCP_QUERY.WORKSPACE_ID]: EffectSchema.optionalKey(workspaceIdSchema),
+} as const;
+
+export const customMcpListRequestSchema = EffectSchema.Struct(workspaceField);
 
 export const CUSTOM_MCP_BOUNDS = {
   MAX_NAME_CHARS: 32,
@@ -147,6 +158,7 @@ export const customMcpAddRequestSchema = EffectSchema.Union([
     name: customMcpNameSchema,
     url: customMcpUrlSchema,
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.NONE),
+    ...workspaceField,
   }),
   EffectSchema.Struct({
     name: customMcpNameSchema,
@@ -154,12 +166,14 @@ export const customMcpAddRequestSchema = EffectSchema.Union([
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.HEADER),
     headerName: customMcpHeaderNameSchema,
     headerValue: headerValueSchema,
+    ...workspaceField,
   }),
   EffectSchema.Struct({
     name: customMcpNameSchema,
     url: customMcpUrlSchema,
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.OAUTH),
     client: EffectSchema.optionalKey(customMcpClientSchema),
+    ...workspaceField,
   }),
 ]);
 
@@ -184,9 +198,15 @@ export const customMcpAddAnswerSchema = EffectSchema.Union([
 
 export type CustomMcpAddAnswer = typeof customMcpAddAnswerSchema.Type;
 
-export const customMcpDeleteRequestSchema = EffectSchema.Struct({ name: EffectSchema.String });
+export const customMcpDeleteRequestSchema = EffectSchema.Struct({
+  name: EffectSchema.String,
+  ...workspaceField,
+});
 
-export const customMcpSignInRequestSchema = EffectSchema.Struct({ name: EffectSchema.String });
+export const customMcpSignInRequestSchema = EffectSchema.Struct({
+  name: EffectSchema.String,
+  ...workspaceField,
+});
 
 export const customMcpSignInAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ started: EffectSchema.Literal(true), signInUrl: EffectSchema.String }),

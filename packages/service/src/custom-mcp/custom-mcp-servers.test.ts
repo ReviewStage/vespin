@@ -5,20 +5,30 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
+import {
+  addCustomMcpServer as addServerRow,
+  type CustomMcpOwner,
+} from "@repo/database/models/custom-mcp-server-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
+import { getTestDB, openAccount as openTestAccount, openWorkspace } from "@repo/database/testing";
+import { HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   CUSTOM_MCP_ADD_FAILURE,
   CUSTOM_MCP_AUTH,
   CUSTOM_MCP_STATUS,
+  customMcpServersAnswerSchema,
 } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_LANDING_STATUS } from "@repo/features/integration-wire";
 import { fakeHttpClientLayer, noNetwork } from "@repo/wire/testing";
-import { Effect, Layer, Logger, Result } from "effect";
+import { Effect, Layer, Logger, Option, Result, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { SqlClient } from "effect/sql";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
+import { hostedAnswer } from "../testing/hosted-route.js";
+import { customMcpProcedures } from "./custom-mcp-procedures.js";
 import {
   addCustomMcpServer,
   CUSTOM_MCP_BEGIN_TO,
@@ -31,6 +41,13 @@ import { DRAFT_REFUSAL, runDraftMcpServer } from "./draft-tool.js";
 
 const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
 
+const procedures = customMcpProcedures({
+  resolveUserId: (incoming) =>
+    Effect.succeed(
+      Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
+    ),
+});
+
 const SERVER_URL = "https://93.184.215.14/mcp";
 
 const KEY = "fixture-key";
@@ -40,11 +57,9 @@ const ORIGIN = "https://vespin.example.test";
 const SERVICE = `${ORIGIN}/api/account/custom-mcp-servers`;
 
 const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
+  const userId = yield* openTestAccount;
 
-  return id;
+  return { organizationId: yield* openWorkspace(userId), userId };
 });
 
 const TOOLS = [
@@ -138,11 +153,18 @@ const keyedServerListing = (tools: readonly object[]) =>
 
 const keyedServer = keyedServerListing(TOOLS);
 
-function memberCall(member: string) {
-  return { caller: { kind: AGENT_CALLER.MEMBER, userId: member, workspaceId: "", clientId: "" } };
+function memberCall(member: CustomMcpOwner) {
+  return {
+    caller: {
+      kind: AGENT_CALLER.MEMBER,
+      userId: member.userId,
+      workspaceId: member.organizationId,
+      clientId: "",
+    },
+  };
 }
 
-const namesAndStatuses = (member: string) =>
+const namesAndStatuses = (member: CustomMcpOwner) =>
   Effect.map(listCustomMcpServersAnswer(member), ({ servers }) =>
     servers.map(({ name, status }) => ({ name, status })),
   );
@@ -249,12 +271,12 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         assert.deepEqual(yield* customMcpBeginTarget(ring, firstState, undefined), {
           to: CUSTOM_MCP_BEGIN_TO.SIGN_IN,
         });
-        assert.deepEqual(yield* customMcpBeginTarget(ring, firstState, stranger), {
+        assert.deepEqual(yield* customMcpBeginTarget(ring, firstState, stranger.userId), {
           to: CUSTOM_MCP_BEGIN_TO.LANDING,
           status: INTEGRATION_LANDING_STATUS.NOT_PERMITTED,
         });
 
-        const authorization = yield* customMcpBeginTarget(ring, firstState, member);
+        const authorization = yield* customMcpBeginTarget(ring, firstState, member.userId);
 
         const signIn = new URL(
           authorization.to === CUSTOM_MCP_BEGIN_TO.AUTHORIZATION ? authorization.url : "",
@@ -270,7 +292,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         const callback = { state: firstState, code: "fixture-code", issuer: null, error: null };
 
         assert.equal(
-          yield* settleCustomMcpSignIn(ring, { ...callback, browserAccount: stranger }),
+          yield* settleCustomMcpSignIn(ring, { ...callback, browserAccount: stranger.userId }),
           INTEGRATION_LANDING_STATUS.NOT_PERMITTED,
         );
         assert.deepEqual(
@@ -288,7 +310,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
 
         const again = yield* signInCustomMcpServer(ring, member, "tracker", SERVICE);
         const state = new URL(again.started ? again.signInUrl : "").searchParams.get("state");
-        const own = { ...callback, state, browserAccount: member };
+        const own = { ...callback, state, browserAccount: member.userId };
 
         assert.equal(yield* settleCustomMcpSignIn(ring, own), INTEGRATION_LANDING_STATUS.CONNECTED);
         assert.equal(yield* settleCustomMcpSignIn(ring, own), INTEGRATION_LANDING_STATUS.EXPIRED);
@@ -326,7 +348,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
 
         assert.equal(
           yield* settleCustomMcpSignIn(ring, {
-            browserAccount: member,
+            browserAccount: member.userId,
             state,
             code,
             issuer: null,
@@ -411,5 +433,72 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         ),
       ),
     ),
+  );
+
+  it.effect(
+    "a list naming no workspace reads the member's home one, and naming another's is refused",
+    () =>
+      Effect.gen(function* () {
+        const { organizationId: personal, userId } = yield* openAccount;
+        const db = yield* Database;
+        yield* db
+          .insert(personalWorkspace)
+          .values({ userId, organizationId: personal, createdAt: new Date(0) });
+        const team = yield* openWorkspace(userId);
+        const strangers = (yield* openAccount).organizationId;
+
+        for (const [organizationId, name] of [
+          [personal, "notes"],
+          [team, "tracker"],
+        ] as const) {
+          yield* addServerRow({
+            id: randomUUID(),
+            organizationId,
+            userId,
+            name,
+            url: SERVER_URL,
+            auth: CUSTOM_MCP_AUTH.NONE,
+            status: CUSTOM_MCP_STATUS.CONNECTED,
+            sealed: undefined,
+            tools: [],
+            at: new Date(0),
+          });
+        }
+
+        const listed = (query: string) =>
+          Effect.gen(function* () {
+            const services = Layer.mergeAll(
+              Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+              Layer.succeed(Database, db),
+            );
+
+            const response = yield* hostedAnswer(
+              { customMcpServers: procedures },
+              services,
+              new Request(
+                new URL(`${HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS}${query}`, ORIGIN),
+                {
+                  headers: { authorization: `Bearer ${userId}` },
+                },
+              ),
+            );
+
+            if (response.status !== HOSTED_HTTP_STATUS.OK) return { status: response.status };
+
+            const answer = yield* Schema.decodeUnknownEffect(customMcpServersAnswerSchema)(
+              yield* Effect.promise(() => response.json()),
+            );
+
+            return { status: response.status, names: answer.servers.map((each) => each.name) };
+          }).pipe(Effect.orDie);
+
+        const home = yield* listed("");
+        const named = yield* listed(`?workspaceId=${personal}`);
+        const refused = yield* listed(`?workspaceId=${strangers}`);
+
+        assert.deepEqual(home, { status: HOSTED_HTTP_STATUS.OK, names: ["tracker"] });
+        assert.deepEqual(named, { status: HOSTED_HTTP_STATUS.OK, names: ["notes"] });
+        assert.deepEqual(refused, { status: HOSTED_HTTP_STATUS.NOT_FOUND });
+      }),
   );
 });

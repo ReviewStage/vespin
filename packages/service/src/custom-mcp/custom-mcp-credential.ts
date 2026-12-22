@@ -54,3 +54,10 @@ export function openCredential(
 
   return Result.isFailure(opened) ? Option.none() : decode(Redacted.value(opened.success));
 }
+
+export function sealedOwnerOf(row: {
+  readonly userId: string;
+  readonly sealedServerId: string;
+}): CustomMcpCredentialOwner {
+  return { userId: row.userId, serverId: row.sealedServerId };
+}

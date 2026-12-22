@@ -3,29 +3,26 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { Effect } from "effect";
-import { Database } from "../../core/query.js";
-import { user } from "../../schemas/auth.js";
-import { getTestDB } from "../../testing/index.js";
+import { getTestDB, openAccount, openWorkspace } from "../../testing/index.js";
 import {
   addCustomMcpServer,
+  type CustomMcpOwner,
   listCustomMcpServers,
   removeCustomMcpServer,
 } from "../custom-mcp-server-store.js";
 
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
+const openOwner = Effect.gen(function* () {
+  const userId = yield* openAccount;
 
-  return id;
+  return { organizationId: yield* openWorkspace(userId), userId };
 });
 
 const TOOLS = [{ name: "search" }];
 
-function serverOf(userId: string, name: string, at: number) {
+function serverOf(owner: CustomMcpOwner, name: string, at: number) {
   return {
     id: randomUUID(),
-    userId,
+    ...owner,
     name,
     url: `https://${name}.example.test/mcp`,
     auth: CUSTOM_MCP_AUTH.HEADER,
@@ -39,7 +36,7 @@ function serverOf(userId: string, name: string, at: number) {
 it.layer(getTestDB())("a member's own MCP servers", (it) => {
   it.effect("each member lists and removes only their own, and a name is held once", () =>
     Effect.gen(function* () {
-      const [dean, charles] = [yield* openAccount, yield* openAccount];
+      const [dean, charles] = [yield* openOwner, yield* openOwner];
 
       assert.equal(yield* addCustomMcpServer(serverOf(dean, "tracker", 2)), true);
       assert.equal(yield* addCustomMcpServer(serverOf(dean, "docs", 1)), true);

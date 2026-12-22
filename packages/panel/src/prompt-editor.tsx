@@ -329,7 +329,7 @@ function PickedPromptEditor(props: PromptEditorProps): React.JSX.Element {
     side: pickerSide,
   });
 
-  const custom = useCustomServers(NOTHING_OFF).switches;
+  const custom = useCustomServers(servers?.workspaceId, NOTHING_OFF).switches;
   const taskMentions = useTaskMentions();
   const known = useKnownNames();
   const taskIdOf = useNumberedTaskIdOf();
