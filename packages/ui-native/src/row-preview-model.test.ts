@@ -473,6 +473,10 @@ describe("previewTree hover card layout", () => {
     const toneOf = (tone: string) => `tone-${tone}`;
 
     expect(pillGithubPages([pill, pill], reading)).toEqual([page]);
+
+    const shouted = mentionPill("relay#131", page.replace("github.com", "GITHUB.COM"));
+
+    expect(pillGithubPages([shouted], reading)).toHaveLength(1);
     expect(
       nativePillLook(pill, reading, toneOf, false, undefined, (asked) =>
         asked === page ? STANDING : undefined,

@@ -740,10 +740,6 @@
       "flows": ["pull-request-chip"]
     },
     {
-      "paths": ["apps/mobile/src/share/share-link-standings.tsx"],
-      "flows": ["share-page"]
-    },
-    {
       "paths": [
         "apps/mobile/modules/native-interactions/ios/WorkingBreath.swift",
         "packages/ui-native/src/mark-look.ts"

@@ -10,7 +10,7 @@ export { GLYPH } from "./glyph.js";
 
 export { KIND_BADGE } from "./kind-badge.js";
 
-export { type LinkStandingOf, LinkStandingsProvider } from "./link-standings.js";
+export { ReadLinkStandingsProvider } from "./link-standings.js";
 
 export { TaskRow } from "./list-row.js";
 

@@ -151,7 +151,10 @@ export function pillGithubPages(
   reading: MarkdownReading,
 ): readonly string[] {
   const pages = pills
-    .filter((pill) => pill.kind === PILL_KIND.MENTION && pill.markdown.includes(GITHUB_PAGE_HOST))
+    .filter(
+      (pill) =>
+        pill.kind === PILL_KIND.MENTION && pill.markdown.toLowerCase().includes(GITHUB_PAGE_HOST),
+    )
     .flatMap((pill) => pillChip(pill, reading)?.github ?? []);
 
   return [...new Set(pages)];
