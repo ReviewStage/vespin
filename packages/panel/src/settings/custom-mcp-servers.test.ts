@@ -122,6 +122,14 @@ test("an edit sends a rename alone, and keeps a saved header value left blank", 
   });
   expect(customMcpUpdateRequest({ ...form, url: "http://plain" }, server)).toBeUndefined();
 
+  const elsewhere = { ...form, url: "https://mcp.example.org" };
+
+  expect(customMcpUpdateRequest(elsewhere, server)).toBeUndefined();
+  expect(customMcpUpdateRequest({ ...elsewhere, headerValue: "new-key" }, server)).toMatchObject({
+    url: "https://mcp.example.org",
+    headerValue: "new-key",
+  });
+
   const { headerName: _header, ...unkeyed } = server;
 
   expect(customMcpUpdateRequest(form, { ...unkeyed, auth: CUSTOM_MCP_AUTH.OAUTH })).toBeUndefined();

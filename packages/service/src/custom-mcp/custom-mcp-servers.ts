@@ -30,6 +30,7 @@ import {
   type CustomMcpSignInAnswer,
   type CustomMcpUpdateAnswer,
   type CustomMcpUpdateRequest,
+  sameCustomMcpOrigin,
 } from "@repo/features/custom-mcp-wire";
 import {
   INTEGRATION_LANDING_STATUS,
@@ -468,7 +469,9 @@ export const updateCustomMcpServer = Effect.fn("web/updateCustomMcpServer")(func
     return updateRefused(CUSTOM_MCP_ADD_FAILURE.BLOCKED_ADDRESS);
   }
 
-  const standing = openedOf(ring, userId, row);
+  const standing = sameCustomMcpOrigin(row.url, request.url)
+    ? openedOf(ring, userId, row)
+    : undefined;
 
   return request.auth === CUSTOM_MCP_AUTH.OAUTH
     ? yield* replaceOAuthServer(ring, row, standing, request, serviceUrl)

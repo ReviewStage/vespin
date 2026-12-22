@@ -105,6 +105,12 @@ export const customMcpUrlSchema = EffectSchema.String.check(
   EffectSchema.makeFilter(isHttpsAddress, { message: "an https address with no credential in it" }),
 );
 
+export function sameCustomMcpOrigin(one: string, other: string): boolean {
+  const origin = URL.parse(one)?.origin;
+
+  return origin !== undefined && origin === URL.parse(other)?.origin;
+}
+
 export const isCustomMcpUrl = EffectSchema.is(customMcpUrlSchema);
 
 const customMcpServerSchema = EffectSchema.Struct({

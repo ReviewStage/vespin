@@ -617,4 +617,59 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         });
       }).pipe(Effect.provide(oauthServer)),
   );
+
+  it.effect("an edit sends a saved header value to no other origin", () => {
+    const sent: string[] = [];
+
+    return Effect.gen(function* () {
+      const member = yield* openAccount;
+      yield* addCustomMcpServer(ring, member, withKey("tracker", KEY), SERVICE);
+      sent.length = 0;
+
+      const edit = {
+        server: "tracker",
+        name: "tracker",
+        auth: CUSTOM_MCP_AUTH.HEADER,
+        headerName: "X-API-Key",
+      } as const;
+
+      for (const url of ["https://93.184.215.16/mcp", "https://93.184.215.14:8443/mcp"]) {
+        expect(yield* updateCustomMcpServer(ring, member, { ...edit, url }, SERVICE)).toEqual({
+          updated: false,
+          reason: CUSTOM_MCP_ADD_FAILURE.REFUSED,
+        });
+      }
+
+      expect(sent).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        fakeHttpClientLayer(async (url, init) => {
+          sent.push(url);
+
+          return mcpAnswer(url, init);
+        }),
+      ),
+    );
+  });
+
+  it.effect("an edit keeps a saved client secret for no other origin", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+      const client = { id: "own-client", secret: "own-secret" };
+      const oauth = { name: "tracker", auth: CUSTOM_MCP_AUTH.OAUTH } as const;
+
+      yield* addCustomMcpServer(ring, member, { ...oauth, url: SERVER_URL, client }, SERVICE);
+
+      const edit = { ...oauth, server: "tracker", client: { id: client.id } };
+
+      expect(
+        yield* updateCustomMcpServer(ring, member, { ...edit, url: SERVER_URL }, SERVICE),
+      ).toMatchObject({ servers: [{ client: { id: client.id, secretSaved: true } }] });
+      expect(
+        yield* updateCustomMcpServer(ring, member, { ...edit, url: `${ISSUER}/mcp` }, SERVICE),
+      ).toMatchObject({
+        servers: [{ url: `${ISSUER}/mcp`, client: { id: client.id, secretSaved: false } }],
+      });
+    }).pipe(Effect.provide(oauthServer)),
+  );
 });

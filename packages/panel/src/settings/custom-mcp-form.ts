@@ -14,6 +14,7 @@ import {
   customMcpNameSchema,
   customMcpReconnectRequestSchema,
   customMcpUrlSchema,
+  sameCustomMcpOrigin,
 } from "@repo/features/custom-mcp-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { noneYetWords } from "@repo/features/words";
@@ -101,6 +102,7 @@ const PROBLEM = {
   NAME_RESERVED: "A built-in integration already uses this name.",
   URL: "Use an https:// address with no username or password in it.",
   HEADER_NAME: "Use a header name such as Authorization or X-API-Key.",
+  HEADER_VALUE: "Enter the header value again for the new address.",
 } as const;
 
 const isName = Schema.is(customMcpNameSchema);
@@ -154,7 +156,7 @@ export function customMcpUpdateRequest(
   if (
     form.auth === CUSTOM_MCP_AUTH.HEADER &&
     form.headerValue === "" &&
-    !headerValueSaved(server)
+    !headerValueSaved(form, server)
   ) {
     return undefined;
   }
@@ -179,15 +181,35 @@ function reconnectOf(
   return { ...base, ...kept };
 }
 
-export function headerValueSaved(server: CustomMcpServer | undefined): boolean {
-  return server?.auth === CUSTOM_MCP_AUTH.HEADER && server.headerName !== undefined;
+export function headerValueSaved(
+  form: CustomMcpForm,
+  server: CustomMcpServer | undefined,
+): boolean {
+  return server?.headerName !== undefined && sameCustomMcpOrigin(form.url.trim(), server.url);
+}
+
+export function headerValueProblem(
+  form: CustomMcpForm,
+  server: CustomMcpServer | undefined,
+): string | undefined {
+  const asked =
+    server?.headerName !== undefined &&
+    form.headerValue === "" &&
+    isUrl(form.url.trim()) &&
+    !headerValueSaved(form, server);
+
+  return asked ? PROBLEM.HEADER_VALUE : undefined;
 }
 
 export function clientSecretSaved(
   form: CustomMcpForm,
   server: CustomMcpServer | undefined,
 ): boolean {
-  return server?.client?.secretSaved === true && server.client.id === form.clientId.trim();
+  return (
+    server?.client?.secretSaved === true &&
+    server.client.id === form.clientId.trim() &&
+    sameCustomMcpOrigin(form.url.trim(), server.url)
+  );
 }
 
 function requestOf(

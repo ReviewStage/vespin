@@ -77,6 +77,7 @@ import {
   editTitle,
   formHeld,
   headerNameProblem,
+  headerValueProblem,
   headerValueSaved,
   nameProblem,
   removeQuestion,
@@ -375,8 +376,12 @@ function McpServerDialog({
             </FormField>
             <SecretField
               label={CUSTOM_MCP_WORDS.HEADER_VALUE}
-              saved={headerValueSaved(edited)}
-              error={fieldError(CUSTOM_MCP_FIELD.HEADER_VALUE, refusal, undefined)}
+              saved={headerValueSaved(form, edited)}
+              error={fieldError(
+                CUSTOM_MCP_FIELD.HEADER_VALUE,
+                refusal,
+                headerValueProblem(form, edited),
+              )}
               value={form.headerValue}
               disabled={busy}
               onEnter={save}
