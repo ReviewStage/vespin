@@ -1,7 +1,7 @@
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActCall, PortActKind, PortActPayload } from "@repo/host/contract";
 import type { AgentChoices, StagedThreadMark } from "@repo/host/fixture-inbox";
-import { applyFixtureStage } from "@repo/host/fixture-stage";
+import { applyFixtureStage, fixtureStageTasksView } from "@repo/host/fixture-stage";
 import type { QueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { useEffect, useState } from "react";
@@ -104,7 +104,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     return next;
   };
 
-  const fixtureTasksView: TasksFixture["fixtureTasksView"] = (run) => {
+  const unstagedTasksView: TasksFixture["fixtureTasksView"] = (run) => {
     const view = tasks.fixtureTasksView(run);
 
     if (view === undefined) return undefined;
@@ -118,6 +118,12 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
     laid.set(view, { profile: run.profile, view: staged });
 
     return chosenView(livedIn.livedInTasksView(run.profile, staged));
+  };
+
+  const fixtureTasksView: TasksFixture["fixtureTasksView"] = (run) => {
+    const view = unstagedTasksView(run);
+
+    return view === undefined ? undefined : fixtureStageTasksView(run, view);
   };
 
   return {

@@ -634,6 +634,73 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a request for an organization owner's approval stands on its workspace until an installation connects, and an expired, unknown, or demoted one records nothing",
+  () =>
+    Effect.gen(function* () {
+      const { api, seams, database } = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const grace = yield* openGithubAccount("Grace Hopper");
+        const github = githubReaching([ACME]);
+        const acme = yield* createAs(seams, github, ada, "Acme");
+        const labs = yield* createAs(seams, github, ada, "Acme Labs");
+
+        yield* Effect.promise(() =>
+          api.addMember({
+            body: { userId: grace, organizationId: acme.id, role: WORKSPACE_ROLE.ADMIN },
+          }),
+        );
+
+        const request = (state: string) =>
+          landedAt(seams, github, { setup_action: "request", state });
+
+        const requestedAt = Effect.map(workspacesOf(seams, github, ada), (workspaces) => ({
+          acme: workspaces.find(({ id }) => id === acme.id)?.githubApprovalRequestedAt,
+          labs: workspaces.find(({ id }) => id === labs.id)?.githubApprovalRequestedAt,
+        }));
+
+        const stale = yield* connectState(seams, github, ada, acme.id);
+        yield* TestClock.adjust("2 hours");
+        const expired = yield* request(stale);
+        const unknown = yield* request("never-issued");
+        const begunByAdmin = yield* connectState(seams, github, grace, acme.id);
+
+        yield* Database.use((db) =>
+          db
+            .update(member)
+            .set({ role: WORKSPACE_ROLE.MEMBER })
+            .where(and(eq(member.organizationId, acme.id), eq(member.userId, grace))),
+        );
+
+        const demoted = yield* request(begunByAdmin);
+        const refused = yield* requestedAt;
+        const state = yield* connectState(seams, github, ada, acme.id);
+        const requested = yield* request(state);
+        const replayed = yield* request(state);
+        const pending = yield* requestedAt;
+
+        const connected = yield* landedAt(seams, github, {
+          installation_id: String(ACME.id),
+          setup_action: "install",
+          state: yield* connectState(seams, github, ada, acme.id),
+        });
+
+        const cleared = yield* requestedAt;
+
+        assert.equal(expired, GITHUB_INSTALL_STATUS.EXPIRED);
+        assert.equal(unknown, GITHUB_INSTALL_STATUS.EXPIRED);
+        assert.equal(demoted, GITHUB_INSTALL_STATUS.EXPIRED);
+        assert.deepEqual(refused, { acme: undefined, labs: undefined });
+        assert.equal(requested, GITHUB_INSTALL_STATUS.REQUESTED);
+        assert.equal(replayed, GITHUB_INSTALL_STATUS.EXPIRED);
+        assert.deepEqual(pending, { acme: 7_200_000, labs: undefined });
+        assert.equal(connected, GITHUB_INSTALL_STATUS.CONNECTED);
+        assert.deepEqual(cleared, { acme: undefined, labs: undefined });
+      }).pipe(Effect.provide(database));
+    }),
+);
+
 it.effect("an installation connected to one workspace is refused for a second", () =>
   Effect.gen(function* () {
     const { seams, database } = yield* openWorkspacePlugin;

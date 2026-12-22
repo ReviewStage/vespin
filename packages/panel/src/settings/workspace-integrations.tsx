@@ -1,4 +1,8 @@
-import { activeGitHubAccounts } from "@repo/features/github-held-elsewhere";
+import {
+  activeGitHubAccounts,
+  GITHUB_APPROVAL_WORDS,
+  githubApprovalPending,
+} from "@repo/features/github-held-elsewhere";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type {
   WorkspaceLinear,
@@ -37,10 +41,7 @@ import { type ReactNode, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import {
-  workspaceIntegrationsQuery,
-  workspaceIntegrationsRetryMutation,
-} from "../live-reads.js";
+import { workspaceIntegrationsQuery, workspaceIntegrationsRetryMutation } from "../live-reads.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
@@ -137,6 +138,13 @@ function useGitHubConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
+function githubApprovalLine(workspace: Workspace): string | undefined {
+  if (!githubApprovalPending(workspace)) return undefined;
+  const { REQUESTED, CONNECT: ONCE } = GITHUB_APPROVAL_WORDS;
+
+  return managesWorkspace(workspace) ? `${REQUESTED}. ${ONCE}` : REQUESTED;
+}
+
 function GitHubLinkRow({
   workspace,
   onOpen,
@@ -152,6 +160,7 @@ function GitHubLinkRow({
     <SettingsLinkRow
       leading={MARK[INTEGRATION_PROVIDER.GITHUB]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.GITHUB]}
+      description={githubApprovalLine(workspace)}
       error={replayMaskedError(refusedShown(opening.refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))}
       onOpen={onOpen}
       control={
@@ -187,6 +196,7 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
         <SettingsRow
           leading={MARK[INTEGRATION_PROVIDER.GITHUB]}
           label={INTEGRATION_NAME[INTEGRATION_PROVIDER.GITHUB]}
+          description={githubApprovalLine(workspace)}
           error={replayMaskedError(
             refusedShown(opening.refusal ?? addRefusal, FAILURE_SURFACE.WORKSPACE_GITHUB),
           )}

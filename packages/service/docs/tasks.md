@@ -92,6 +92,11 @@ account's first workspace.
   account, the workspace, an hour's expiry) and answers `{ url }`: the App's
   install address with that `state`. A member is `not-permitted` (403); a
   workspace the account is not in is `not-found`.
+  Where GitHub sends the browser back with `setup_action=request`, because an
+  organization owner has to approve the install, the intent is spent and a
+  `github_approval_request` row stands for the workspace, which
+  `GET /api/workspaces` carries as `githubApprovalRequestedAt`. The next
+  installation linked to the workspace deletes it.
 - `POST /api/workspaces/github/disconnect { workspaceId }`, which a desktop
   from before several installations still sends, is `not-permitted` (403) to
   every account and removes nothing: which installations and repositories a

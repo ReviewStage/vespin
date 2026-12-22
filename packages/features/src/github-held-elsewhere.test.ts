@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { githubHeldElsewhere } from "./github-held-elsewhere.js";
+import { githubApprovalPending, githubHeldElsewhere } from "./github-held-elsewhere.js";
 import { WORKSPACE_ROLE, type Workspace } from "./workspace-wire.js";
 
 function workspace(
@@ -36,4 +36,15 @@ it("names every other workspace with an active GitHub account, leaving out the o
     { workspaceId: "acme", name: "Acme", logins: ["acme-org", "acme-labs"] },
     { workspaceId: "older", name: "Umbrella", logins: ["umbrella-co"] },
   ]);
+});
+
+it("waits on a GitHub approval only while one is requested and no account is active", () => {
+  const requested = { githubApprovalRequestedAt: 1 };
+  const active = { github: { login: "acme-org", active: true } };
+  const suspended = { github: { login: "acme-org", active: false } };
+
+  expect(githubApprovalPending({ github: null })).toBe(false);
+  expect(githubApprovalPending({ github: null, ...requested })).toBe(true);
+  expect(githubApprovalPending({ ...suspended, ...requested })).toBe(true);
+  expect(githubApprovalPending({ ...active, ...requested })).toBe(false);
 });

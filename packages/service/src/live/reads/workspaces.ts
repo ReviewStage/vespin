@@ -9,9 +9,11 @@ import {
   WORKSPACE_OWNER_IMAGE,
 } from "@repo/database/models/workspace-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
+import { githubApprovalRequest } from "@repo/database/schemas/github-approval-request";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import {
+  githubApprovalRequestSync,
   githubInstallationSync,
   invitationSync,
   memberSync,
@@ -24,7 +26,7 @@ import {
 import { WORKSPACES_READ } from "@repo/features/workspace-live";
 import { and, eq, sql } from "drizzle-orm";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
 
 export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
   reads: [
@@ -32,6 +34,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
     organizationSync,
     personalWorkspaceSync,
     userSync,
+    githubApprovalRequestSync,
     githubInstallationSync,
     workspaceFormerSlugSync,
     workspaceExperimentSync,
@@ -57,6 +60,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
           inviterName: INVITED_BY_NAME,
           pullRequestFooter: sql<boolean>`true`,
         },
+        instants: { githubApprovalRequestedAt: outerJoined(githubApprovalRequest.requestedAt) },
       },
       (selection) =>
         queryBuilder
@@ -69,6 +73,10 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
               eq(personalWorkspace.organizationId, organization.id),
               eq(personalWorkspace.userId, userId),
             ),
+          )
+          .leftJoin(
+            githubApprovalRequest,
+            eq(githubApprovalRequest.organizationId, organization.id),
           )
           .where(eq(member.userId, userId)),
     ),

@@ -1,7 +1,9 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  GITHUB_APPROVAL_WORDS,
   GITHUB_HELD_WORDS,
   type GitHubHeldElsewhere,
+  githubApprovalPending,
   githubHeldElsewhere,
   githubHeldVerb,
 } from "@repo/features/github-held-elsewhere";
@@ -89,6 +91,7 @@ const WORDS = {
   APP: "GitHub App",
   TOKEN: "Personal access token",
   INSTALL: "Install on GitHub",
+  CONNECT: "Connect",
   OPENING: "Opening GitHub",
   WAITING: "Waiting for GitHub",
   OPEN_AGAIN: "Open GitHub again",
@@ -404,8 +407,15 @@ function HeldElsewhereNotices({
   );
 }
 
+export function useGitHubApprovalPending(workspaceId: string | undefined): boolean {
+  const workspace = useAppStateSlice(selectWorkspaces)?.find(({ id }) => id === workspaceId);
+
+  return workspace !== undefined && githubApprovalPending(workspace);
+}
+
 export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element {
   const held = useHeldElsewhere(workspaceId);
+  const pending = useGitHubApprovalPending(workspaceId);
   const connectGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
   const [opened, setOpened] = useState(false);
   const refusal = connectGitHub.error?.message;
@@ -420,6 +430,30 @@ export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.
   const error = (
     <ErrorLine error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))} />
   );
+
+  if (pending) {
+    return (
+      <Stack gap={GAP.CONTROL}>
+        <NoticeCard
+          glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
+          title={GITHUB_APPROVAL_WORDS.WAITING}
+          line={GITHUB_APPROVAL_WORDS.CONNECT_OR_ANOTHER}
+          actions={
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              busy={connectGitHub.isPending}
+              busyLabel={WORDS.OPENING}
+              onClick={install}
+            >
+              {WORDS.CONNECT}
+            </Button>
+          }
+        />
+        <HeldElsewhereNotices held={held} />
+        {error}
+      </Stack>
+    );
+  }
 
   if (opened) {
     return (

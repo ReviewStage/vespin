@@ -43,6 +43,7 @@ import {
 import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
+import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
@@ -104,6 +105,7 @@ const WorkspaceRowSchema = Schema.Struct({
   ownerImage: Schema.NullOr(Schema.String),
   formerSlugs: Schema.String,
   invitedByName: Schema.NullOr(Schema.String),
+  githubApprovalRequestedAt: Schema.NullOr(InstantColumnSchema),
 });
 
 const InstallationRowSchema = Schema.Struct({
@@ -416,6 +418,7 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
       ownerImage: WORKSPACE_OWNER_IMAGE,
       formerSlugs: FORMER_SLUGS,
       invitedByName: INVITED_BY_NAME,
+      githubApprovalRequestedAt: githubApprovalRequest.requestedAt,
     })
     .from(member)
     .innerJoin(organization, eq(organization.id, member.organizationId))
@@ -426,6 +429,7 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
         eq(personalWorkspace.userId, userId),
       ),
     )
+    .leftJoin(githubApprovalRequest, eq(githubApprovalRequest.organizationId, organization.id))
     .where(
       and(
         eq(member.userId, userId),
@@ -601,6 +605,9 @@ function workspaceOfRow(
     role: roleOf(row.role),
     github: first === undefined ? null : { login: first.login, active: first.active },
     githubInstallations,
+    ...(row.githubApprovalRequestedAt === null
+      ? undefined
+      : { githubApprovalRequestedAt: row.githubApprovalRequestedAt.getTime() }),
     memberCount: row.memberCount,
     ...faceOfRow(row, installations),
     ...formerSlugsOf(row.formerSlugs),

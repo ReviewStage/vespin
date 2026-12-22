@@ -1,3 +1,4 @@
+import { GITHUB_APPROVAL_WORDS } from "@repo/features/github-held-elsewhere";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { IRREVERSIBLE_WORDS } from "@repo/features/words";
@@ -57,7 +58,7 @@ import {
 } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
 import { countSetupStepLeft, useSetupStepShown } from "./setup-counts.js";
-import type { GitHubReached } from "./setup-github.js";
+import { type GitHubReached, useGitHubApprovalPending } from "./setup-github.js";
 import { GitHubInstallStep } from "./setup-github-install.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
@@ -316,6 +317,8 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const workspaceId =
     (audience === SETUP_AUDIENCE.TEAM ? team : personal) ?? tasks.newTask.workspaceId;
 
+  const approvalPending = useGitHubApprovalPending(workspaceId);
+
   const foot = (done: boolean, label = "Continue", skippable = false) => (
     <AuthStepFoot
       at={at + 1}
@@ -501,9 +504,13 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
             at={at + 1}
             total={steps.length}
             onBack={back}
-            onSkip={connected || leftUnread ? undefined : skip}
+            onSkip={connected || leftUnread || approvalPending ? undefined : skip}
             next={
-              connected ? { label: finishLabel, onPress: forward, disabled: leftUnread } : undefined
+              connected
+                ? { label: finishLabel, onPress: forward, disabled: leftUnread }
+                : approvalPending
+                  ? { label: GITHUB_APPROVAL_WORDS.SKIP, onPress: skip, disabled: leftUnread }
+                  : undefined
             }
           />
         }

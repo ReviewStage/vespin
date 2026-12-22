@@ -1,4 +1,5 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { recordGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
 import { workspaceOf } from "@repo/database/models/workspace-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import {
@@ -103,18 +104,32 @@ const confirmInstallation = /* @__PURE__ */ Effect.fn("web/confirmInstallation")
     : GITHUB_INSTALL_STATUS.INSTALLED;
 });
 
+const requestApproval = /* @__PURE__ */ Effect.fn("web/requestApproval")(function* (
+  seams: InstallCallbackSeams,
+  request: Request,
+  state: string,
+): Effect.fn.Return<GitHubInstallStatus, StoreFailure, DatabaseServices> {
+  const intent = yield* spendConnectIntent(state);
+
+  if (Option.isNone(intent)) return GITHUB_INSTALL_STATUS.EXPIRED;
+  const { userId, organizationId } = intent.value;
+  const now = yield* DateTime.nowAsDate;
+  const recorded = yield* recordGitHubApprovalRequest(userId, organizationId, now);
+
+  return recorded
+    ? GITHUB_INSTALL_STATUS.REQUESTED
+    : yield* refusedInitiatorLanding(seams, request, userId, REFUSED_LANDING);
+});
+
 const authorizeConnect = /* @__PURE__ */ Effect.fn("web/authorizeConnect")(function* (
   state: string,
   installationId: string | undefined,
-  action: string | undefined,
   callback: string,
 ): Effect.fn.Return<
   HttpServerResponse.HttpServerResponse,
   GitHubWorkspaceReadFailure,
   GitHubApp | DatabaseServices
 > {
-  if (action === SETUP_ACTION.REQUEST) return landing(GITHUB_INSTALL_STATUS.REQUESTED);
-
   if (installationId === undefined || !INSTALLATION_ID.test(installationId)) {
     return landing(GITHUB_INSTALL_STATUS.NOT_FOUND);
   }
@@ -253,22 +268,28 @@ const requestQuery = Effect.gen(function* () {
   };
 });
 
-const installedEndpoint = Effect.gen(function* () {
-  const { callback, query } = yield* requestQuery;
-  const installationId = query.get(SETUP_QUERY.INSTALLATION_ID) ?? undefined;
-  const action = query.get(SETUP_QUERY.SETUP_ACTION) ?? undefined;
-  const state = query.get(SETUP_QUERY.STATE);
+const installedEndpoint = (seams: InstallCallbackSeams) =>
+  Effect.gen(function* () {
+    const { request, callback, query } = yield* requestQuery;
+    const installationId = query.get(SETUP_QUERY.INSTALLATION_ID) ?? undefined;
+    const action = query.get(SETUP_QUERY.SETUP_ACTION) ?? undefined;
+    const state = query.get(SETUP_QUERY.STATE);
 
-  if (state === null) {
-    return landing(
-      yield* Effect.catch(confirmInstallation(installationId, action), landedOnFailure),
+    if (state === null) {
+      return landing(
+        yield* Effect.catch(confirmInstallation(installationId, action), landedOnFailure),
+      );
+    }
+
+    const answered =
+      action === SETUP_ACTION.REQUEST
+        ? Effect.map(requestApproval(seams, request, state), landing)
+        : authorizeConnect(state, installationId, callback);
+
+    return yield* answered.pipe(
+      Effect.catch((failure) => Effect.map(landedOnFailure(failure), landing)),
     );
-  }
-
-  return yield* authorizeConnect(state, installationId, action, callback).pipe(
-    Effect.catch((failure) => Effect.map(landedOnFailure(failure), landing)),
-  );
-});
+  });
 
 const authorizedEndpoint = (seams: InstallCallbackSeams) =>
   Effect.gen(function* () {
@@ -290,7 +311,7 @@ export function githubInstallApp(
 ): WebRoutes<GitHubApp | HttpClient.HttpClient | DatabaseServices> {
   return Layer.mergeAll(
     HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.GITHUB_INSTALL, installEndpoint),
-    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.GITHUB_INSTALLED, installedEndpoint),
+    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.GITHUB_INSTALLED, installedEndpoint(seams)),
     HttpRouter.add(
       ANY_METHOD,
       HOSTED_SERVICE_PATH.GITHUB_INSTALLED_AUTHORIZED,

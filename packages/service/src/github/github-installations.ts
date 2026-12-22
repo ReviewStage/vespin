@@ -6,6 +6,7 @@ import {
   type GitHubAccountType,
   type GitHubInstallationStatus,
 } from "@repo/database/github-installation-vocabulary";
+import { clearGitHubApprovalRequest } from "@repo/database/models/github-approval-request-store";
 import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
 import { member, organization } from "@repo/database/schemas/auth";
 import { githubInstallIntent } from "@repo/database/schemas/github-install-intent";
@@ -315,7 +316,10 @@ export function linkInstallation(
 
     const written = yield* upsertInstallation({ organizationId, ...ids, status, now });
 
-    return Option.isSome(written) ? LINK_OUTCOME.LINKED : LINK_OUTCOME.ALREADY_CONNECTED;
+    if (Option.isNone(written)) return LINK_OUTCOME.ALREADY_CONNECTED;
+    yield* clearGitHubApprovalRequest(organizationId);
+
+    return LINK_OUTCOME.LINKED;
   });
 }
 
