@@ -1,7 +1,7 @@
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { baseSnapshotBuilt, claimBaseSnapshotBuild } from "@repo/database/models/base-snapshots";
-import { sandboxPoolTable } from "@repo/database/schemas";
+import { sandboxPoolTable, sandboxReleaseTombstoneTable } from "@repo/database/schemas";
 import { getTestDB } from "@repo/database/testing";
 import { SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
 import {
@@ -141,6 +141,30 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
 
       expect(yield* opened(pool, "own")).toBe("own");
       expect(pool.state.deleted).toEqual([ready?.sandboxName]);
+    }),
+  );
+
+  it.effect("a pooled box whose delete is refused is left to the release sweep", () =>
+    Effect.gen(function* () {
+      const pool = instabox({
+        refuse: (call) =>
+          call === MEMORY_CALL.RESUME || call === MEMORY_CALL.DESTROY
+            ? { status: 500, message: "no host" }
+            : undefined,
+      });
+
+      yield* opened(pool, "warm");
+      const [ready] = yield* rowsOf(pool);
+      expect(yield* opened(pool, "own")).toBe("own");
+
+      const left = yield* Database.use((db) =>
+        db
+          .select({ instanceId: sandboxReleaseTombstoneTable.instanceId })
+          .from(sandboxReleaseTombstoneTable)
+          .where(eq(sandboxReleaseTombstoneTable.namespace, pool.api.namespace)),
+      );
+
+      expect(left).toEqual([{ instanceId: ready?.sandboxName }]);
     }),
   );
 

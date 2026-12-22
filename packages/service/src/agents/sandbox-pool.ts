@@ -8,6 +8,7 @@ import {
   readySandboxInPool,
   type SandboxPool,
 } from "@repo/database/models/sandbox-pool";
+import { recordSandboxLeftBehind } from "@repo/database/models/sandbox-release-tombstones";
 import {
   type OpenedSandbox,
   SandboxRegistry,
@@ -52,13 +53,15 @@ const poolSize = Config.all({
 );
 
 const pooledDeleted = (api: SandboxService, name: string) =>
-  api
-    .delete(name)
-    .pipe(
-      Effect.catch((failure) =>
+  api.delete(name).pipe(
+    Effect.catch((failure) =>
+      Effect.andThen(
         Effect.logWarning(`a pooled sandbox was not deleted: ${failure.message}`),
+        recordSandboxLeftBehind(homeOf(api), name),
       ),
-    );
+    ),
+    Effect.catch(logStoreFailure),
+  );
 
 const pausedIntoPool = (api: SandboxService, id: string, sandbox: OpenedSandbox) =>
   api.pause(sandbox).pipe(
