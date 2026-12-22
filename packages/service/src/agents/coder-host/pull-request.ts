@@ -17,6 +17,7 @@ import {
   GITHUB_ACCESS,
   githubRepositoryFullNameSchema,
 } from "@repo/features/github-repositories-wire";
+import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   ACTION_RESULT_STATUS,
@@ -98,7 +99,8 @@ const openPullRequestWords = (footer: string) =>
   `Use this rather than \`gh pr create\`: it opens as the member who asked for your work where you write as them, and as ${PRODUCT_NAME}'s GitHub ` +
   `App otherwise, and ${footer}, ` +
   `which ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE} keeps last. Where GitHub refuses that member's own access, it opens as the App ` +
-  "and the answer says so, and your later pull requests open as the App too; tell the developer, so that member can sign in with GitHub again.";
+  "and the answer says so, and your later pull requests open as the App too; tell the developer, so that member can sign in with GitHub again. " +
+  "The answer's mention is the pull request's link, ready to paste wherever you name it to the developer or another agent.";
 
 export const OPEN_PULL_REQUEST_TOOL = {
   name: AGENT_TOOL.OPEN_PULL_REQUEST,
@@ -154,13 +156,14 @@ const OPENER_EVENT = {
   [OPENED_AS.APP]: SERVER_PULL_REQUEST_OPENER.APP,
 } as const satisfies Record<OpenedAs, string>;
 
-const OPENED_NEXT = `Once you have checked it, say how with ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}.`;
+const OPENED_NEXT = `Name it to the developer or another agent by pasting mention as it stands, never in backticks. Once you have checked it, say how with ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}.`;
 
 export type PullRequestToolResult =
   | {
       readonly status: typeof ACTION_RESULT_STATUS.ACCEPTED;
       readonly url: string;
       readonly number: number;
+      readonly mention: string;
       readonly openedAs: OpenedAs;
       readonly next: string;
       readonly note?: string;
@@ -292,13 +295,19 @@ function pullRequestOf(input: OpenPullRequestInput, footer: string | undefined):
   };
 }
 
-function answerOf(ended: Settled, openedAs: OpenedAs, note?: string): PullRequestToolResult {
+function answerOf(
+  ended: Settled,
+  title: string,
+  openedAs: OpenedAs,
+  note?: string,
+): PullRequestToolResult {
   if (ended.kind === ATTEMPT.REFUSED) return pullRequestRejected(ended.reason);
 
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
     url: ended.url,
     number: ended.number,
+    mention: mentionMarkdownLink(`#${ended.number} ${title}`, ended.url),
     openedAs,
     next: OPENED_NEXT,
     ...(note === undefined ? undefined : { note }),
@@ -325,13 +334,13 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
 
     return asMember.kind === ATTEMPT.TOKEN_REFUSED
       ? pullRequestRejected(PULL_REQUEST_REFUSAL.TOKEN_REFUSED)
-      : answerOf(asMember, OPENED_AS.DEVELOPER);
+      : answerOf(asMember, input.title, OPENED_AS.DEVELOPER);
   }
 
   const asDeveloper = yield* attemptAsDeveloper(target, agent, fullName, pullRequest);
 
   if (asDeveloper !== undefined && asDeveloper.kind !== ATTEMPT.TOKEN_REFUSED) {
-    return answerOf(asDeveloper, OPENED_AS.DEVELOPER);
+    return answerOf(asDeveloper, input.title, OPENED_AS.DEVELOPER);
   }
 
   const asApp = yield* attempt(bearer, fullName, pullRequest);
@@ -341,7 +350,7 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
   }
 
   if (asDeveloper === undefined || asApp.kind === ATTEMPT.REFUSED) {
-    return answerOf(asApp, OPENED_AS.APP);
+    return answerOf(asApp, input.title, OPENED_AS.APP);
   }
 
   yield* recordAgentAuthor(target.userId, agent.id, asDeveloper.reason).pipe(
@@ -352,7 +361,7 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
     ),
   );
 
-  return answerOf(asApp, OPENED_AS.APP, FALLBACK_NOTE[asDeveloper.reason]);
+  return answerOf(asApp, input.title, OPENED_AS.APP, FALLBACK_NOTE[asDeveloper.reason]);
 });
 
 const recordOpened = (

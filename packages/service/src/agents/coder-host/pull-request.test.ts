@@ -213,6 +213,10 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
 
         assert.ok(result.status === ACTION_RESULT_STATUS.ACCEPTED);
         assert.equal(result.openedAs, "developer");
+        assert.equal(
+          result.mention,
+          `[@#12 ${INPUT.title}](https://github.com/${RELAY_FULL_NAME}/pull/12)`,
+        );
         assert.deepEqual(
           openings.map((sent) => sent.headers.get("authorization")),
           [`Bearer ${DEVELOPER_TOKEN}`],
