@@ -131,6 +131,27 @@ function readerFirst(
   return [...reader, ...followers.filter((each) => each.userId !== readerId)];
 }
 
+export function useWorkspacePerson(
+  userId: string,
+  workspaceId: string | undefined,
+  readerId: string | undefined,
+) {
+  const { members, former } = useWorkspaceDirectory(
+    workspaceId === undefined ? undefined : { id: workspaceId },
+  );
+
+  const name = members?.find((member) => member.userId === userId)?.name;
+
+  const actor = personActor(
+    name === undefined ? undefined : { userId, name },
+    members,
+    readerId,
+    former,
+  );
+
+  return { actor, name: name ?? actorName(actor), you: userId === readerId };
+}
+
 function FollowerRow({
   follower,
   workspaceId,
@@ -142,20 +163,7 @@ function FollowerRow({
   readerId: string | undefined;
   writes: FollowerWrites;
 }): React.JSX.Element {
-  const { members, former } = useWorkspaceDirectory(
-    workspaceId === undefined ? undefined : { id: workspaceId },
-  );
-
-  const name = members?.find((member) => member.userId === follower.userId)?.name;
-
-  const actor = personActor(
-    name === undefined ? undefined : { userId: follower.userId, name },
-    members,
-    readerId,
-    former,
-  );
-
-  const you = follower.userId === readerId;
+  const { actor, name, you } = useWorkspacePerson(follower.userId, workspaceId, readerId);
   const shown = you ? FOLLOWING_WORDS.YOU : actorName(actor);
   const whose = you ? "your" : actorName(actor, { possessive: true });
 
@@ -181,7 +189,7 @@ function FollowerRow({
             <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />
           </ReplayMask>
         ),
-        label: <PersonName name={name ?? actorName(actor)} you={you} />,
+        label: <PersonName name={name} you={you} />,
         description: <ReplayMask>{managerFollowerMachinesSentence(follower, whose)}</ReplayMask>,
         control: follower.owner ? (
           <SettingsRowValue>{managerFollowerRole(follower)}</SettingsRowValue>
@@ -191,24 +199,24 @@ function FollowerRow({
   );
 }
 
-function AddPerson({
-  followers,
+export function AddPerson({
+  taken,
   workspaceId,
-  writes,
+  onPick,
 }: {
-  followers: readonly AgentFollowerWire[];
+  taken: readonly { readonly userId: string }[];
   workspaceId: string | undefined;
-  writes: FollowerWrites;
+  onPick: (userId: string) => void;
 }): React.JSX.Element {
   const directory = useWorkspaceDirectory(
     workspaceId === undefined ? undefined : { id: workspaceId },
   );
 
-  const following = new Set(followers.map((each) => each.userId));
+  const present = new Set(taken.map((each) => each.userId));
 
   const rows: readonly PickedRow[] = memberRows(directory.members, directory.readerId).flatMap(
     (row) =>
-      following.has(row.member.userId)
+      present.has(row.member.userId)
         ? []
         : [
             {
@@ -222,9 +230,6 @@ function AddPerson({
           ],
   );
 
-  const pick = (userId: string) =>
-    void (userId === directory.readerId ? writes.follow() : writes.add(userId));
-
   return (
     <AddMenuButton
       label={MANAGER_PEOPLE_WORDS.ADD}
@@ -233,7 +238,7 @@ function AddPerson({
       rows={rows}
       note={memberReadNote(directory)}
       onOpen={directory.refused ? directory.retry : undefined}
-      onPick={pick}
+      onPick={onPick}
       replayUnmasked
     />
   );
@@ -272,6 +277,55 @@ function OwnMachines({
   );
 }
 
+function FollowersUnread({
+  line,
+  agentId,
+  writes,
+}: {
+  line: string;
+  agentId: string;
+  writes: FollowerWrites;
+}): React.JSX.Element {
+  return (
+    <ReadFailed
+      line={line}
+      surface={FAILURE_SURFACE.MANAGER_SETTINGS}
+      about={{ agentId }}
+      error={writes.held}
+      onRetry={writes.retryHeld}
+    />
+  );
+}
+
+export function ManagerMachinesSection({
+  agentId,
+  workspaceId,
+  readerId,
+}: {
+  agentId: string;
+  workspaceId: string | undefined;
+  readerId: string | undefined;
+}): React.JSX.Element | null {
+  const writes = useManagerFollowers(agentId, workspaceId);
+  const followers = heldValue(writes.held);
+
+  if (followers === undefined && writes.held.standing !== HELD_STANDING.NEVER_FAILED) return null;
+
+  return (
+    <SettingsSection>
+      {followers === undefined ? (
+        <FollowersUnread
+          line={MANAGER_PEOPLE_WORDS.MACHINES_UNREAD}
+          agentId={agentId}
+          writes={writes}
+        />
+      ) : (
+        <OwnMachines reader={followers.find((each) => each.userId === readerId)} writes={writes} />
+      )}
+    </SettingsSection>
+  );
+}
+
 export function ManagerPeopleSection({
   agentId,
   workspaceId,
@@ -299,13 +353,7 @@ export function ManagerPeopleSection({
         />
       ))
     ) : writes.held.standing === HELD_STANDING.NEVER_FAILED ? (
-      <ReadFailed
-        line={MANAGER_PEOPLE_WORDS.UNREAD}
-        surface={FAILURE_SURFACE.MANAGER_SETTINGS}
-        about={{ agentId }}
-        error={writes.held}
-        onRetry={writes.retryHeld}
-      />
+      <FollowersUnread line={MANAGER_PEOPLE_WORDS.UNREAD} agentId={agentId} writes={writes} />
     ) : (
       <SettingsRowsSkeleton
         label={MANAGER_PEOPLE_WORDS.READING}
@@ -320,7 +368,11 @@ export function ManagerPeopleSection({
         caption={MANAGER_PEOPLE_WORDS.CAPTION}
         action={
           followers === undefined ? undefined : (
-            <AddPerson followers={followers} workspaceId={workspaceId} writes={writes} />
+            <AddPerson
+              taken={followers}
+              workspaceId={workspaceId}
+              onPick={(userId) => void (userId === readerId ? writes.follow() : writes.add(userId))}
+            />
           )
         }
       >

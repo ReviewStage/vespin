@@ -187,7 +187,9 @@ it.layer(services)("a private Manager's members", (it) => {
         { userId: teammate, owner: true },
       ]);
       const said = yield* queryManagerChat(teammate, manager.id, { limit: 10 });
-      expect(said.map(({ text }) => text)).toEqual(["Ada left, so Grace now owns this Manager."]);
+      expect(said.map(({ text }) => text)).toEqual([
+        "Ada left, so Grace now owns this Manager and pays for it.",
+      ]);
       expect(yield* closed(manager.id, kept.id)).toEqual({ archived: false, enabled: true });
     }),
   );

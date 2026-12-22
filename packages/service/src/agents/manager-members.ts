@@ -212,7 +212,7 @@ export const heirTold = (leaverId: string, { managerId, heirId }: ManagerDepartu
 
     const said = yield* writeManagerSaid(manager.value, {
       clientKey: randomUUID(),
-      text: `${leaver} left, so ${heir} now owns this Manager.`,
+      text: `${leaver} left, so ${heir} now owns this Manager and pays for it.`,
       attachments: [],
     });
 

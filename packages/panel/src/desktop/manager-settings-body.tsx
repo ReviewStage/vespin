@@ -52,6 +52,7 @@ import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { AutomationRows } from "./automations-page.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
+import { ManagerMembersSection } from "./manager-members-section.js";
 import { ManagerPeopleSection } from "./manager-people-section.js";
 import type {
   ManagerSettingsActs,
@@ -59,7 +60,7 @@ import type {
   ManagerSettingsDoors,
   ManagerSettingsSubject,
 } from "./manager-settings-dialog.js";
-import { MANAGER_SETTINGS_SECTION } from "./manager-settings-section.js";
+import { MANAGER_SETTINGS_SECTION, MANAGER_SETTINGS_UNNAMED } from "./manager-settings-section.js";
 import { ManagerVariablesSection } from "./manager-variables-section.js";
 import { useAutomations } from "./use-automations.js";
 
@@ -558,7 +559,16 @@ export function ManagerSettingsBody({
         />
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.PEOPLE && !unread ? (
-        <ManagerPeopleSection agentId={agent.id} workspaceId={workspaceId} />
+        page.agent?.isPrivate === true ? (
+          <ManagerMembersSection
+            agentId={agent.id}
+            title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
+            workspaceId={workspaceId}
+            onLeft={onClose}
+          />
+        ) : (
+          <ManagerPeopleSection agentId={agent.id} workspaceId={workspaceId} />
+        )
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.AUTOMATIONS && !unread ? (
         <AutomationsSection agent={manager} onClose={onClose} />
