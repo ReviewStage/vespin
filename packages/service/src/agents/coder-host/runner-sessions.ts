@@ -219,6 +219,7 @@ import {
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { type AgentImage, AgentImageMissing } from "./agent-image.js";
 import { agentFailureSaid, agentLogIds, keptFailureWords, runningLogId } from "./agent-log.js";
+import type { TurnPayer } from "./agent-runtime-choice.js";
 import { CODER, CODER_REFUSAL } from "./bounds.js";
 import {
   type AgentRepositoryRead,
@@ -320,6 +321,10 @@ export interface LaunchConfig {
 export interface HarnessLaunch {
   readonly env: Readonly<Record<string, string>>;
   readonly credentials?: readonly RunnerCredential[];
+}
+
+export interface PaidLaunch extends HarnessLaunch {
+  readonly paidBy: TurnPayer;
 }
 
 export interface HarnessAhead {
@@ -1056,7 +1061,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       kind: AgentMachineKind,
       layout: MachineLayout,
       first: RunnerMessage | undefined,
-      credential: HarnessLaunch,
+      credential: PaidLaunch,
       from: Effect.Effect<ResumedSession, FE, FR>,
       queuedFirst?: OpenedLine,
       repositoryToken?: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>,
@@ -1077,7 +1082,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               Effect.all(
                 [
                   options.nextSequence(agent.conversationId),
-                  recordAgentRunnerLaunch(userId, agent.id, runnerTokenDigest(bearer)),
+                  recordAgentRunnerLaunch(userId, agent.id, {
+                    runnerTokenHash: runnerTokenDigest(bearer),
+                    payer: credential.paidBy.payer,
+                    subscriptionId: credential.paidBy.subscriptionId ?? null,
+                  }),
                 ],
                 { concurrency: "unbounded" },
               ),
@@ -1831,7 +1840,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       sessionId: string,
       layout: MachineLayout,
       first: RunnerMessage | undefined,
-      credential: HarnessLaunch,
+      credential: PaidLaunch,
       queuedFirst?: OpenedLine,
       sandboxOpened: Effect.Effect<void> = Effect.void,
       path?: LaunchPath,

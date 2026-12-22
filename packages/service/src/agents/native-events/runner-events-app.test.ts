@@ -14,7 +14,6 @@ import { Database } from "@repo/database/core/query";
 import {
   createAgent,
   readAgentRouting,
-  recordAgentPayer,
   recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
@@ -65,6 +64,7 @@ import {
 } from "../../events/server-events.js";
 import type { AfterResponse } from "../../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
+import { agentPaidBy } from "../../testing/agent-payer.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { NATIVE_SESSION_PREFIX } from "../coder-host/native-runtime.js";
@@ -762,12 +762,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           { add: true },
         );
 
-        yield* recordAgentPayer(
-          agent.userId,
-          agent.agentId,
-          AGENT_PAYER.CHATGPT_SUBSCRIPTION,
-          second,
-        );
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.CHATGPT_SUBSCRIPTION, second);
 
         const resetsAt = Date.UTC(2026, 9, 22, 9);
         yield* post(
@@ -872,7 +867,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           new Date(0),
         );
 
-        yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
 
         yield* setPlanUsage(
           agent.userId,
@@ -963,7 +958,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         new Date(0),
       );
 
-      yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.API_KEY, key);
+      yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
 
       yield* post(
         agent.bearer,
@@ -1032,7 +1027,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           new Date(0),
         );
 
-        yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.API_KEY, key);
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.API_KEY, key);
 
         yield* post(
           agent.bearer,

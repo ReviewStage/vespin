@@ -1162,19 +1162,6 @@ const updateAgentAuthor = SqlSchema.void({
     ),
 });
 
-const updateAgentPayer = SqlSchema.void({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    agentId: Schema.String,
-    payer: PayerColumnSchema,
-    subscriptionId: Schema.NullOr(Schema.String),
-  }),
-  execute: ({ userId, agentId, payer, subscriptionId }) =>
-    Database.use((db) =>
-      db.update(agentTable).set({ payer, subscriptionId }).where(reachableAgent(userId, agentId)),
-    ),
-});
-
 const findAgentRouting = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({
@@ -1486,6 +1473,25 @@ const updateAgentRunnerToken = SqlSchema.findAll({
         )
         .where(reachableAgent(userId, agentId))
         .returning({ id: agentTable.id, launch: agentTable.runnerLaunch }),
+    ),
+});
+
+const updateAgentRunnerLaunch = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    runnerTokenHash: Schema.String,
+    payer: PayerColumnSchema,
+    subscriptionId: Schema.NullOr(Schema.String),
+  }),
+  Result: Schema.Struct({ launch: Schema.Number }),
+  execute: ({ userId, agentId, ...launched }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ ...launched, runnerLaunch: sql`${agentTable.runnerLaunch} + 1` })
+        .where(reachableAgent(userId, agentId))
+        .returning({ launch: agentTable.runnerLaunch }),
     ),
 });
 
@@ -3814,15 +3820,6 @@ export function recordAgentAuthor(
   return updateAgentAuthor({ userId, agentId, author });
 }
 
-export function recordAgentPayer(
-  userId: string,
-  agentId: string,
-  payer: AgentPayer,
-  subscriptionId: string | null,
-): AgentStoreEffect<void> {
-  return updateAgentPayer({ userId, agentId, payer, subscriptionId });
-}
-
 export function readAgentRouting(
   userId: string,
   agentId: string,
@@ -3925,9 +3922,13 @@ export function recordConversationRuntime(
 export function recordAgentRunnerLaunch(
   userId: string,
   agentId: string,
-  runnerTokenHash: string,
+  launched: {
+    readonly runnerTokenHash: string;
+    readonly payer: AgentPayer;
+    readonly subscriptionId: string | null;
+  },
 ): AgentStoreEffect<Option.Option<number>> {
-  return Effect.map(updateAgentRunnerToken({ userId, agentId, runnerTokenHash }), (rows) =>
+  return Effect.map(updateAgentRunnerLaunch({ userId, agentId, ...launched }), (rows) =>
     Option.map(Option.fromNullishOr(rows[0]), (row) => row.launch),
   );
 }

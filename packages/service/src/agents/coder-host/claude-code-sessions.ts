@@ -204,11 +204,13 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
       Effect.gen(function* () {
         const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.ANTHROPIC);
 
-        if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return ON_MACHINE_LOGIN;
+        if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return { ...ON_MACHINE_LOGIN, paidBy: turn };
 
-        return yield* turn.payer === AGENT_PAYER.API_KEY
+        const credential = yield* turn.payer === AGENT_PAYER.API_KEY
           ? apiKeyCredential(turn.subscriptionId, agent)
           : planCredential(turn.subscriptionId);
+
+        return { ...credential, paidBy: turn };
       }),
     config,
     ...HARNESS_COMMANDS[RUNNER_HARNESS.CLAUDE_CODE],
