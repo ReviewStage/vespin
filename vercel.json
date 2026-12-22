@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
-      "**": false
+      "**": false,
+      "preview/durable-agent-p1-4": true
     }
   },
   "services": {
