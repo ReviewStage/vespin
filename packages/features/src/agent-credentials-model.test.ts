@@ -37,7 +37,7 @@ describe("credentialsLine", () => {
 });
 
 describe("keyLineWords", () => {
-  it("says a Cursor key on the free plan needs Cursor Pro, never that it is out of credit", () => {
+  it("says a Cursor key on the free plan needs a paid Cursor plan, never that it is out of credit", () => {
     expect(
       keyLineWords(
         PROVIDER_KEY_PROVIDER.CURSOR,
@@ -50,7 +50,7 @@ describe("keyLineWords", () => {
         },
         0,
       ),
-    ).toBe("Cursor Pro required");
+    ).toBe("Paid Cursor plan required");
   });
 });
 
