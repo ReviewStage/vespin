@@ -80,8 +80,6 @@ export * from "./components/call/call-card.js";
 
 export * from "./components/call/call-controls.js";
 
-export * from "./components/call/call-share.js";
-
 export * from "./components/caption-chips/caption-chips.js";
 
 export * from "./components/caption-field/caption-field.js";

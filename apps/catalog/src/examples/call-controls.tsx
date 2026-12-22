@@ -17,7 +17,6 @@ import {
   CallShareButton,
   type CallShareSource,
   type CallShareState,
-  CallShareStrip,
   type CallStatus,
   EndCallButton,
   GAP,
@@ -198,18 +197,6 @@ function SharingDock({
   );
 }
 
-const COMPOSER_HEAD_WIDTH = 480;
-
-function ComposerShareHead(): React.JSX.Element {
-  const { share } = useShare(SHARED_WINDOW);
-
-  return (
-    <div style={{ width: COMPOSER_HEAD_WIDTH }}>
-      <CallShareStrip share={share} />
-    </div>
-  );
-}
-
 const SPEAKING: CallLevels = (draw) => {
   draw({ you: 0.5, voice: 1 });
 
@@ -306,12 +293,6 @@ function CallControls(): React.JSX.Element {
           <SharingDock shared={SHARED_WINDOW} />
           <SharingDock shared={SHARED_UNNAMED} status={THINKING} />
         </Stack>
-      </CatalogSection>
-      <CatalogSection
-        id="call-share-head"
-        title="The sharing strip on its own, as the Talk view's composer draws it above the message"
-      >
-        <ComposerShareHead />
       </CatalogSection>
     </>
   );

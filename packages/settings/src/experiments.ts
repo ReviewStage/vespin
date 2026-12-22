@@ -9,7 +9,6 @@ export const EXPERIMENT = {
   SANDBOX_INSTABOX: "sandbox-instabox",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
-  SCREEN_SHARE: "screen-share",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -134,16 +133,6 @@ export const EXPERIMENTS = [
     detail:
       "Your Chief of Staff looks over your work on its own through the day, from an 8 AM morning round, and speaks only when something is worth your time.",
     owner: "Dean",
-    since: "2026-12-18",
-  },
-  {
-    key: EXPERIMENT.SCREEN_SHARE,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Screen sharing on calls",
-    detail:
-      "Share one window with the agent you're talking to on a call. The voice model sees it while you share, and the agent's notes from it stay in the call's transcript.",
-    owner: "Charles",
     since: "2026-12-18",
   },
   {

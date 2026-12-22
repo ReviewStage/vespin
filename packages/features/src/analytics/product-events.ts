@@ -413,7 +413,6 @@ export const PRODUCT_EXPERIMENT = {
   TIPS: "tips",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
-  SCREEN_SHARE: "screen-share",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",

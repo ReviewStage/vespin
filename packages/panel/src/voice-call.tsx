@@ -16,7 +16,6 @@ import {
 import { VOICE_CALL_STAGE } from "@repo/features/voice-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
 import { type CallLevel, type CallLevels, STATUS_TONE } from "@repo/ui";
 import { OPENAI_KEY_MISSING_NOTE } from "@repo/ui/microphone-access";
 import { useQueryClient } from "@tanstack/react-query";
@@ -54,12 +53,7 @@ import {
   useOpenMicrophone,
 } from "./tasks/use-open-microphone.js";
 import { showToast, type ToastAction } from "./toast.js";
-import {
-  appStateQuery,
-  selectAppSettingsView,
-  selectExperiment,
-  useAppStateSlice,
-} from "./use-app-state.js";
+import { appStateQuery, selectAppSettingsView } from "./use-app-state.js";
 
 export interface VoiceCallShare {
   readonly state: ScreenShareState<MediaStream>;
@@ -112,8 +106,6 @@ const NO_CALL: VoiceCall = {
   levels: () => () => undefined,
   share: undefined,
 };
-
-const SELECT_SCREEN_SHARE = selectExperiment(EXPERIMENT.SCREEN_SHARE);
 
 const IDLE_SHARE: ScreenShareState<MediaStream> = { stage: SCREEN_SHARE_STAGE.IDLE };
 
@@ -284,7 +276,6 @@ function sharedName(): string | undefined {
 export function VoiceCallProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const queryClient = useQueryClient();
   const openMicrophone = useOpenMicrophone(openCallMicrophone);
-  const screenOn = useAppStateSlice(SELECT_SCREEN_SHARE);
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
   const meters = useRef<Meters | undefined>(undefined);
   const [levels] = useState(() => levelsOf(meters));
@@ -368,8 +359,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
     });
   });
 
-  const shareOffered =
-    call?.stage === VOICE_CALL_STAGE.LIVE && screenOn === true && canShareWindow();
+  const shareOffered = call?.stage === VOICE_CALL_STAGE.LIVE && canShareWindow();
 
   useEffect(() => {
     if (!shareOffered) share.stop();
