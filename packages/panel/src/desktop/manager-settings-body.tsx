@@ -10,6 +10,7 @@ import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-fa
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import {
   BUTTON_VARIANT,
   Button,
@@ -51,6 +52,7 @@ import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-pl
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { AutomationRows } from "./automations-page.js";
+import { MakeManagerPrivateRow } from "./make-manager-private-row.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerMembersSection } from "./manager-members-section.js";
 import { ManagerPeopleSection } from "./manager-people-section.js";
@@ -97,6 +99,7 @@ const WORDS = {
 
 type SettingsManager = ManagerSettingsSubject & {
   readonly workspaceId: string | undefined;
+  readonly isPrivate: boolean | undefined;
   readonly instructions: string | undefined;
   readonly instructionsKept: boolean;
   readonly instructionsUnread:
@@ -360,13 +363,13 @@ function GeneralSection({
   agents,
   acts,
   onClose,
-  onInstructionsSaved,
+  onReread,
 }: {
   agent: SettingsManager;
   agents: ManagerSettingsDoors;
   acts: ManagerSettingsActs;
   onClose: () => void;
-  onInstructionsSaved: () => void;
+  onReread: () => void;
 }): React.JSX.Element {
   const archived = agent.archivedAt !== undefined;
   const box = useAgentBox({ agentId: agent.id, agent, agents });
@@ -378,8 +381,19 @@ function GeneralSection({
         <IdentityRow agent={agent} agents={agents} renamable={acts.renamable} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
-        <InstructionsRow agent={agent} agents={agents} onSaved={onInstructionsSaved} />
-        {agent.workspaceId === undefined ? null : (
+        <InstructionsRow agent={agent} agents={agents} onSaved={onReread} />
+        {agent.workspaceId === undefined ||
+        agent.isPrivate !== false ||
+        isChiefOfStaff(agent) ? null : (
+          <MakeManagerPrivateRow
+            agent={agent}
+            title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
+            workspaceId={agent.workspaceId}
+            me={agents.me}
+            onMade={onReread}
+          />
+        )}
+        {agent.workspaceId === undefined || agent.isPrivate === true ? null : (
           <ManagerSlackAppRow workspaceId={agent.workspaceId} agentId={agent.id} />
         )}
       </SettingsSection>
@@ -528,6 +542,7 @@ export function ManagerSettingsBody({
   const manager: SettingsManager = {
     ...agent,
     workspaceId,
+    isPrivate: page.agent === undefined ? undefined : page.agent.isPrivate === true,
     instructions,
     instructionsKept: page.kept,
     instructionsUnread:
@@ -555,7 +570,7 @@ export function ManagerSettingsBody({
           agents={agents}
           acts={acts}
           onClose={onClose}
-          onInstructionsSaved={page.retry}
+          onReread={page.retry}
         />
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.PEOPLE && !unread ? (

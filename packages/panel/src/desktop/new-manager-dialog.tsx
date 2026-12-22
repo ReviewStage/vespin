@@ -74,6 +74,7 @@ import { useNewTaskShown } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
 import { RecentManagerFacePicker } from "./manager-face-recent.js";
+import { ManagerVisibilityField } from "./manager-visibility-field.js";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 
@@ -252,6 +253,8 @@ function ManagerCard({
   field,
   name,
   instructions,
+  privateTo,
+  workspaceId,
   face,
   machine,
   model,
@@ -261,6 +264,11 @@ function ManagerCard({
   field: React.RefObject<HTMLInputElement | null>;
   name: { readonly value: string; readonly onChange: (next: string) => void };
   instructions: { readonly value: string; readonly onChange: (next: string) => void };
+  privateTo: {
+    readonly value: readonly string[] | undefined;
+    readonly onChange: (next: readonly string[] | undefined) => void;
+  };
+  workspaceId: string | undefined;
   face: {
     readonly value: ManagerFace | undefined;
     readonly onChange: (next: ManagerFace) => void;
@@ -326,6 +334,12 @@ function ManagerCard({
                 />
               )}
             </FormField>
+            <ManagerVisibilityField
+              value={privateTo.value}
+              onChange={privateTo.onChange}
+              workspaceId={workspaceId}
+              disabled={form.settling}
+            />
             <FormField label="Face">
               {() => (
                 <RecentManagerFacePicker
@@ -390,6 +404,7 @@ export function useNewManagerDialog({
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const [face, setFace] = useState<ManagerFace | undefined>(undefined);
   const [instructions, setInstructions] = useState("");
+  const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(undefined);
   const [from, setFrom] = useState<StartFrom>(SCRATCH);
 
   const field = useRef<HTMLInputElement | null>(null);
@@ -425,6 +440,7 @@ export function useNewManagerDialog({
     setName(request.name);
     setFace(request.face);
     setInstructions(request.instructions ?? "");
+    setPrivateTo(request.privateTo);
     setPicked(sent.choice);
     setFrom(sent.from);
     confirm.ask();
@@ -498,6 +514,7 @@ export function useNewManagerDialog({
         effort: choice.effort,
         ...(face === undefined ? undefined : { face }),
         ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
+        ...(privateTo === undefined ? undefined : { privateTo }),
         ...(proposal.current === undefined ? undefined : { proposal: proposal.current }),
       };
 
@@ -560,6 +577,14 @@ export function useNewManagerDialog({
           changed();
         },
       }}
+      privateTo={{
+        value: privateTo,
+        onChange: (next) => {
+          setPrivateTo(next);
+          changed();
+        },
+      }}
+      workspaceId={workspaceId}
       face={{
         value: face,
         onChange: (next) => {
@@ -612,6 +637,7 @@ export function useNewManagerDialog({
       );
       setFace(request?.face);
       setInstructions(request?.instructions ?? "");
+      setPrivateTo(undefined);
       setFrom(SCRATCH);
       newTask.readModels();
       confirm.ask();

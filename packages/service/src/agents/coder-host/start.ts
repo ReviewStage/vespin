@@ -219,6 +219,7 @@ export type StartAsk = StartPlace & {
   readonly face?: ManagerFace | undefined;
   readonly managerTemplate?: ManagerTemplate | undefined;
   readonly instructions?: string | undefined;
+  readonly privateTo?: readonly string[] | undefined;
   readonly carried?: SlackLineMetadata | undefined;
   readonly summaryModel?: SummaryModelOf | undefined;
   readonly serverWords?: string | undefined;
@@ -1117,6 +1118,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     face: ask.face,
     managerTemplate: ask.managerTemplate,
     instructions: ask.instructions,
+    privateTo: ask.privateTo,
     id: ask.id,
     idempotencyKey: ask.idempotencyKey,
     model: choice.model,

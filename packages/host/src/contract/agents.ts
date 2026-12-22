@@ -516,6 +516,14 @@ export const AGENT_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
   }),
+  AGENTS_MAKE_PRIVATE: hostAct({
+    input: managerMembersParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not make that Manager private on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
   AGENTS_ENVIRONMENT: hostAct({
     input: agentEnvironmentParamsSchema,
     output: agentEnvironmentAnswerViewSchema,

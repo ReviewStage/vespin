@@ -55,6 +55,7 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     face: request.face,
     managerTemplate: matchedTemplate,
     instructions: matchedTemplate === undefined ? rawInstructions : undefined,
+    privateTo: request.privateTo,
     cause,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 

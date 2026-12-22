@@ -12,6 +12,7 @@ import {
   type AgentSummary,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_MEMBER_FAILURE } from "@repo/features/manager-members-view";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import {
   WORKSPACE_ROLE,
@@ -476,4 +477,32 @@ test("a private Manager's Members say so when whether its agents may use the rea
       "Couldn't load whether agents here may use your machines.",
     ),
   );
+});
+
+test("a workspace admin is told who will own and pay for a Manager before it is made private", async () => {
+  const made: string[] = [];
+  const shared = answersFor(false, () => ({ variables: [] }));
+
+  const answer = (request: AnyAct): Promise<FakeActAnswer> => {
+    if (request.kind !== ACT_KIND.AGENTS_MAKE_PRIVATE) return shared(request);
+    made.push(request.payload.agentId);
+
+    return Promise.resolve({
+      status: FAKE_ANSWER.DONE,
+      value: { failure: MANAGER_MEMBER_FAILURE.NOT_PERMITTED },
+    });
+  };
+
+  await openSettings(answer, [{ ...TEAM, role: WORKSPACE_ROLE.ADMIN }]);
+  await press("Make private");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("You own it and pay for it."));
+  expect(made).toEqual([]);
+
+  await act(async () =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')]
+      .find((button) => button.textContent?.trim() === "Make private")
+      ?.click(),
+  );
+  await vi.waitFor(() => expect(document.body.textContent).toContain("It's on Slack"));
+  expect(made).toEqual([MANAGER.id]);
 });

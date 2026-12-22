@@ -6056,6 +6056,8 @@ function stagedAgents(): readonly AgentSummary[] {
   ];
 }
 
+const privateManagers = new Set<string>();
+
 function stagedAgentPage(held: AgentSummary): AgentPage {
   const task = [...OWN_TASKS, ...LISTED_TASKS, INVITES_TASK].find(
     (each) => each.id === held.taskId,
@@ -6074,6 +6076,7 @@ function stagedAgentPage(held: AgentSummary): AgentPage {
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: repositories[0] ?? null,
     repositories,
+    ...(privateManagers.has(held.id) ? { isPrivate: true } : undefined),
   };
 }
 
@@ -7160,6 +7163,11 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_MEMBERS]: ({ agentId }) => membersMoved(agentId, (members) => members),
   [ACT_KIND.AGENTS_ADD_MEMBER]: ({ agentId, userId }) =>
     membersMoved(agentId, (members) => [...members, { userId, owner: false }]),
+  [ACT_KIND.AGENTS_MAKE_PRIVATE]: ({ agentId }) => {
+    privateManagers.add(agentId);
+
+    return { agentId, members: [{ userId: DEAN.userId, owner: true }] };
+  },
   [ACT_KIND.AGENTS_REMOVE_MEMBER]: ({ agentId, userId }) =>
     membersMoved(agentId, (members) => members.filter((each) => each.userId !== userId)),
   [ACT_KIND.AGENTS_ENVIRONMENT]: ({ agentId }) => managerVariablesAnswer(agentId),
