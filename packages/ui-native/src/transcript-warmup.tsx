@@ -5,6 +5,7 @@ import { AppIconAskProvider, ChipMarkProvider } from "./chip-mark.js";
 import { ChipNamesProvider } from "./chip-names.js";
 import { ChipPullRequestsProvider } from "./chip-pull-requests.js";
 import { GLYPH } from "./glyph.js";
+import { LinkStandingsProvider } from "./link-standings.js";
 import { PictureByIdProvider, PictureEventsProvider } from "./picture-source.js";
 import { type RowDrawing, TRANSCRIPT_LOOK, TranscriptRow } from "./transcript.js";
 import { WARM_ASK_ROW, WARM_FACE, warmupItems } from "./transcript-warmup-model.js";
@@ -37,7 +38,6 @@ function warmAsk(messageId: string) {
 function warmDrawing(column: number): RowDrawing {
   return {
     repository: null,
-    linkStanding: undefined,
     column,
     onOpenLink: nothing,
     onToggle: nothing,
@@ -89,15 +89,17 @@ export function TranscriptWarmup({ onDone }: { readonly onDone: () => void }) {
       <ChipMarkProvider markOf={nothing}>
         <ChipNamesProvider useNames={() => ({ names: undefined, foundTaskId: undefined })}>
           <AppIconAskProvider useAsked={nothing}>
-            <ChipPullRequestsProvider pullRequestOf={nothing}>
-              <PictureByIdProvider use={nothing}>
-                <PictureEventsProvider events={NO_PICTURE_EVENTS}>
-                  {items.map((item, index) => (
-                    <TranscriptRow key={index} item={item} drawing={drawing} />
-                  ))}
-                </PictureEventsProvider>
-              </PictureByIdProvider>
-            </ChipPullRequestsProvider>
+            <LinkStandingsProvider useStandings={() => nothing}>
+              <ChipPullRequestsProvider pullRequestOf={nothing}>
+                <PictureByIdProvider use={nothing}>
+                  <PictureEventsProvider events={NO_PICTURE_EVENTS}>
+                    {items.map((item, index) => (
+                      <TranscriptRow key={index} item={item} drawing={drawing} />
+                    ))}
+                  </PictureEventsProvider>
+                </PictureByIdProvider>
+              </ChipPullRequestsProvider>
+            </LinkStandingsProvider>
           </AppIconAskProvider>
         </ChipNamesProvider>
       </ChipMarkProvider>

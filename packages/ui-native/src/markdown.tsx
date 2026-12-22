@@ -38,7 +38,7 @@ import { type ChipPreview, useLinkHoldMenu, usePullRequestHoldPreview } from "./
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
-import { chipStanding, type StandingLook } from "./chip-standing-model.js";
+import { chipStanding } from "./chip-standing-model.js";
 import { type ChipWithin, chipWithin } from "./chip-within-model.js";
 import { closedChipMenu } from "./closed-chip-model.js";
 import { ContextMenu } from "./context-menu.js";
@@ -59,6 +59,7 @@ import {
 import { inlineChipDrop } from "./inline-chip-model.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { LinkCard } from "./link-card.js";
+import { useLinkStanding } from "./link-standings.js";
 import {
   COLUMN_ALIGN,
   type ColumnAlign,
@@ -245,7 +246,6 @@ interface Drawing {
   readonly videoAt: (written: string) => MarkdownVideo | undefined;
   readonly fileAt: (written: string) => MarkdownFile | undefined;
   readonly headings: boolean;
-  readonly linkStanding: (page: string) => LinkStanding | undefined;
   readonly markOf: ChipMarkOf;
   readonly heardNamed: (chip: MarkdownChip) => string | undefined;
   readonly onNamed: (chip: MarkdownChip, heard: string) => void;
@@ -256,12 +256,8 @@ interface Drawing {
   readonly linkCards: ReadonlyMap<MarkdownBlock, MarkdownChip>;
 }
 
-function standingLook(chip: MarkdownChip, drawing: Drawing): StandingLook | undefined {
-  return chipStanding(chip, drawing.linkStanding);
-}
-
 function chipHeard(chip: MarkdownChip, drawing: Drawing): string {
-  return standingLook(chip, drawing)?.heard ?? drawing.heardNamed(chip) ?? chip.heard;
+  return drawing.heardNamed(chip) ?? chip.heard;
 }
 
 function useChipMenu(
@@ -286,13 +282,13 @@ function useChipMenu(
 
 function useChipPreview(
   chip: MarkdownChip,
-  drawing: Drawing,
+  standing: LinkStanding | undefined,
   onOpen: (() => void) | undefined,
 ): ChipPreview | undefined {
   return usePullRequestHoldPreview({
     page: chip.github,
     written: chip.written,
-    standing: chip.github === undefined ? undefined : drawing.linkStanding(chip.github),
+    standing,
     onOpen,
   });
 }
@@ -313,13 +309,12 @@ type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> & {
   readonly within: readonly ChipWithin[];
 };
 
-function useNamedChip(chip: MarkdownChip, drawing: Drawing): NamedChip {
+function useNamedChip(chip: MarkdownChip, standing: LinkStanding | undefined): NamedChip {
   const workspace = chip.target.kind === LINK_TARGET.PLACE ? chip.target.workspace : undefined;
   const named = useChipNames(chip.of, workspace);
   const { names: known, foundTaskId, mark } = named;
   const reach = named.reach ?? CHIP_REACH.OPEN;
   const of = chip.of === undefined ? undefined : entityFound(chip.of, foundTaskId);
-  const standing = chip.github === undefined ? undefined : drawing.linkStanding(chip.github);
   const within = reach === CHIP_REACH.OPEN ? chipWithin(chip, known, standing) : [];
 
   const held =
@@ -352,20 +347,19 @@ function MentionChip({
   readonly drawing: Drawing;
 }) {
   const { colors, fontScale } = drawing;
-  const named = useNamedChip(chip, drawing);
+  const read = useLinkStanding(chip.github);
+  const standing = chipStanding(chip, read);
+  const named = useNamedChip(chip, read);
   const onPress = closedOr(named, open(chip.target, drawing));
   const closed = named.reach === CHIP_REACH.CLOSED;
   const size = ROLE_SIZE.ROW_LINE;
-  const standing = standingLook(chip, drawing);
   const { onNamed } = drawing;
-
-  const heardNow = named.heard;
-
-  useEffect(() => onNamed(chip, heardNow), [chip, heardNow, onNamed]);
   const heard = standing?.heard ?? named.heard;
+
+  useEffect(() => onNamed(chip, heard), [chip, heard, onNamed]);
   const name = standing?.name ?? named.name;
   const menu = useChipMenu(chip.target, onPress, named.within, drawing);
-  const preview = useChipPreview(chip, drawing, onPress);
+  const preview = useChipPreview(chip, read, onPress);
 
   const mark =
     standing === undefined && named.of !== undefined && !closed
@@ -431,12 +425,13 @@ function MentionCard({
   readonly drawing: Drawing;
 }) {
   const { colors } = drawing;
-  const standing = standingLook(chip, drawing);
-  const named = useNamedChip(chip, drawing);
+  const read = useLinkStanding(chip.github);
+  const standing = chipStanding(chip, read);
+  const named = useNamedChip(chip, read);
   const onPress = closedOr(named, open(chip.target, drawing));
   const closed = named.reach === CHIP_REACH.CLOSED;
   const menu = useChipMenu(chip.target, onPress, named.within, drawing);
-  const preview = useChipPreview(chip, drawing, onPress);
+  const preview = useChipPreview(chip, read, onPress);
   const glyph = useScaledSize(LINK_CARD_SIZE.GLYPH);
   const name = standing?.name ?? named.name;
 
@@ -1737,7 +1732,6 @@ type MarkdownProps = {
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
   readonly fileAt?: ((written: string) => MarkdownFile | undefined) | undefined;
   readonly headings?: boolean | undefined;
-  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
   readonly width?: number | undefined;
   readonly diagrams?: boolean | undefined;
   readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
@@ -1776,10 +1770,6 @@ function noPictureSize(): undefined {
   return undefined;
 }
 
-function noStanding(): undefined {
-  return undefined;
-}
-
 function noVideo(): undefined {
   return undefined;
 }
@@ -1806,7 +1796,6 @@ export function Markdown({
   videoAt = noVideo,
   fileAt = noFile,
   headings = false,
-  linkStanding = noStanding,
   width: known,
   diagrams = false,
   wordPictures,
@@ -1876,7 +1865,6 @@ export function Markdown({
     videoAt,
     fileAt,
     headings,
-    linkStanding,
     markOf,
     heardNamed: (chip) => named.chips.get(chip),
     onNamed,

@@ -5243,8 +5243,26 @@ const PULL_REQUEST_CHIPS_LAID = [
   { before: fixtureId(101), message: CATCH_UP_PULL_REQUEST_CHIP_MESSAGE },
 ] as const;
 
+const PULL_REQUEST_CHIPS_ASKED = fixtureId(610);
+
+function pullRequestChipsAsked(message: InboxMessage): InboxMessage {
+  return {
+    ...message,
+    text: `[@#126](${ROLES_LINK_STANDING.pullRequest.url}) landed and [@#128](${INVITES_PULL_REQUEST.url}) is ready. ${message.text}`,
+  };
+}
+
 function pullRequestChipsLaid(item: InboxItem): InboxItem {
   const thread = item.thread ?? [];
+
+  if (thread.some(({ id }) => id === PULL_REQUEST_CHIPS_ASKED)) {
+    return {
+      ...item,
+      thread: thread.map((each) =>
+        each.id === PULL_REQUEST_CHIPS_ASKED ? pullRequestChipsAsked(each) : each,
+      ),
+    };
+  }
 
   const laid = thread.flatMap((each) => {
     const placed = PULL_REQUEST_CHIPS_LAID.find(({ before }) => before === each.id);

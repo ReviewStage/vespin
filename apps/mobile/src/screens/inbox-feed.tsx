@@ -168,6 +168,7 @@ import { lowerKeyboard } from "../native-interactions-module.js";
 import { NotificationAskCard, useNotificationAsked } from "../notification-ask.js";
 import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
@@ -1984,23 +1985,25 @@ export function InboxFeedList({
   const asked = useNotificationAsked();
 
   return (
-    <FeedList
-      sections={sections}
-      keyOf={entryKey}
-      card={card}
-      swipesOf={swipesOf}
-      onRefresh={onRefresh}
-      empty={empty}
-      lead={<NotificationAskCard asked={asked} />}
-      leadShown={asked !== undefined}
-      catchUp={catchUp}
-      failure={failure}
-      onAtEnd={onAtEnd}
-      scope={workspaceId}
-      scopes={scopes}
-      order={order}
-      notice={notice}
-      testId={INBOX_FEED_ID}
-    />
+    <LinkWorkspace id={workspaceId}>
+      <FeedList
+        sections={sections}
+        keyOf={entryKey}
+        card={card}
+        swipesOf={swipesOf}
+        onRefresh={onRefresh}
+        empty={empty}
+        lead={<NotificationAskCard asked={asked} />}
+        leadShown={asked !== undefined}
+        catchUp={catchUp}
+        failure={failure}
+        onAtEnd={onAtEnd}
+        scope={workspaceId}
+        scopes={scopes}
+        order={order}
+        notice={notice}
+        testId={INBOX_FEED_ID}
+      />
+    </LinkWorkspace>
   );
 }

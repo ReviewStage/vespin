@@ -42,10 +42,8 @@ import {
   usePullRequestRetry,
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
-import { useWordsLinkStandings } from "../tasks/use-link-standings.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useDictation } from "../use-dictation.js";
-
-const NO_WORDS: readonly string[] = [];
 
 const THREAD_PARTS = [PULL_REQUEST_PART.PULL_REQUEST, PULL_REQUEST_PART.CONVERSATION] as const;
 
@@ -139,12 +137,6 @@ export function PullRequestThreadScreen() {
       ? undefined
       : { words: moreRepliesWords(thread.more), onPress: () => openInSafari(lastComment.url) };
 
-  const linkStanding = useWordsLinkStandings(
-    thread?.comments.map((comment) => comment.markdown ?? comment.body) ?? NO_WORDS,
-    key.repository,
-    key.workspaceId,
-  );
-
   const field = useComposerField(
     (body) => writes.write({ action: PULL_REQUEST_ACTION.REPLY_TO_THREAD, threadId, body }),
     writes.pending !== undefined,
@@ -191,7 +183,7 @@ export function PullRequestThreadScreen() {
     );
 
   return (
-    <>
+    <LinkWorkspace id={key.workspaceId}>
       <Stack.Screen
         options={{
           title: path.join(PATH_PART),
@@ -233,7 +225,6 @@ export function PullRequestThreadScreen() {
               excerpt={excerpt === undefined ? undefined : <DiffExcerpt rows={excerpt} />}
               more={more}
               repository={key.repository}
-              linkStanding={linkStanding}
               githubWords
               onOpenLink={openLink}
               standing={thread.resolved ? THREAD_STATE_WORDS.RESOLVED : undefined}
@@ -241,6 +232,6 @@ export function PullRequestThreadScreen() {
           </Screen>
         </GlassDock>
       )}
-    </>
+    </LinkWorkspace>
   );
 }

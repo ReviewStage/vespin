@@ -34,9 +34,11 @@ import {
   chatFromExtension,
   destinationsFromExtension,
   extensionToken,
+  linkStandingFromExtension,
   reactFromExtension,
   sendFromExtension,
 } from "./share-extension-send.js";
+import { ShareLinkStandings } from "./share-link-standings.js";
 import { SharePage } from "./share-page.js";
 
 const PAGE_PHASE = {
@@ -95,6 +97,14 @@ function readerOf(snapshot: ShareSnapshotRead): ShareReader {
     token: Effect.promise(() => currentToken(snapshot.service.origin)),
     service: serviceOf(snapshot),
   };
+}
+
+async function readStanding(snapshot: ShareSnapshotRead, page: string) {
+  const workspaceId = snapshot.destinations?.workspaceId;
+
+  return workspaceId === undefined
+    ? undefined
+    : linkStandingFromExtension(workspaceId, page, readerOf(snapshot));
 }
 
 const NO_CHATS: ReadonlyMap<string, ShareChat> = new Map();
@@ -336,24 +346,26 @@ export function ShareExtensionPage() {
   };
 
   return (
-    <SharePage
-      Bar={ExtensionBar}
-      destinations={destinations}
-      chats={chats}
-      failedChats={failed}
-      onPicked={onPicked}
-      readerId={snapshot?.accountId}
-      onReact={onReact}
-      words={words}
-      onWords={setWords}
-      pills={pills}
-      holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
-      initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
-      held={phase !== PAGE_PHASE.READY || snapshot === undefined}
-      sending={phase === PAGE_PHASE.SENDING}
-      note={note}
-      onSend={onSend}
-      onCancel={() => undefined}
-    />
+    <ShareLinkStandings snapshot={snapshot} read={readStanding}>
+      <SharePage
+        Bar={ExtensionBar}
+        destinations={destinations}
+        chats={chats}
+        failedChats={failed}
+        onPicked={onPicked}
+        readerId={snapshot?.accountId}
+        onReact={onReact}
+        words={words}
+        onWords={setWords}
+        pills={pills}
+        holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
+        initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
+        held={phase !== PAGE_PHASE.READY || snapshot === undefined}
+        sending={phase === PAGE_PHASE.SENDING}
+        note={note}
+        onSend={onSend}
+        onCancel={() => undefined}
+      />
+    </ShareLinkStandings>
   );
 }

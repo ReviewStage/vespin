@@ -41,6 +41,7 @@ import { messageFiles, messagesMedia, useOpenThreadOnWeb } from "../inbox/messag
 import { type InboxThreadHeld, useInboxThread, useThreadMedia } from "../inbox/use-inbox.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useOpenLink } from "../open-link.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 
@@ -296,16 +297,18 @@ function PageAskTrayLoaded({
     );
 
   return (
-    <DockedTray
-      words={TRAY_WORDS}
-      place={{ label: asker, face, harness }}
-      summary={storedTitle(item.title)}
-      open={open}
-      onOpenChange={setOpen}
-      context={context}
-    >
-      <InboxItemBox listed={listed} readerId={readerId} agentName={asker} inCard />
-    </DockedTray>
+    <LinkWorkspace id={workspaceId}>
+      <DockedTray
+        words={TRAY_WORDS}
+        place={{ label: asker, face, harness }}
+        summary={storedTitle(item.title)}
+        open={open}
+        onOpenChange={setOpen}
+        context={context}
+      >
+        <InboxItemBox listed={listed} readerId={readerId} agentName={asker} inCard />
+      </DockedTray>
+    </LinkWorkspace>
   );
 }
 

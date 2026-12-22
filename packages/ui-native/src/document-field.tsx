@@ -15,7 +15,6 @@ import {
   writtenPieces,
 } from "@repo/features/document-blocks";
 import { drawnPictureAddresses } from "@repo/features/drawn-pictures";
-import type { LinkStanding } from "@repo/features/link-standing-model";
 import { markdownTree, markdownTreeKept } from "@repo/features/markdown-tree";
 import { PILL_RUN, type Pill, pillRuns } from "@repo/features/pill-words";
 import {
@@ -92,6 +91,8 @@ import { fieldTable } from "./document-field-table.js";
 import { GLYPH, WRITING_GLYPH } from "./glyph.js";
 import { useKeptOpen, usePicturesView } from "./held-menu.js";
 import { KEPT_KIND } from "./keep-model.js";
+import { keptItems, useKept } from "./kept.js";
+import { type LinkStandingOf, useLinkStandings } from "./link-standings.js";
 import { Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import type { MarkdownReading } from "./markdown-model.js";
 import {
@@ -106,7 +107,7 @@ import {
   usePictureEvents,
   usePictureRef,
 } from "./picture-source.js";
-import { nativePillLook } from "./pill-look.js";
+import { nativePillLook, pillGithubPages } from "./pill-look.js";
 import { ReplayPrivate } from "./replay-private.js";
 import { askForWords, WORDS_KIND, type WordsAct } from "./system-asks.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
@@ -218,7 +219,6 @@ interface DocumentFieldProps {
   readonly comments?: DocumentComments | undefined;
   readonly tapsToEdit?: boolean | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
-  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly onComment?: ((commented: DocumentCommented) => void) | undefined;
 }
@@ -557,7 +557,7 @@ function nativeRun(
   reading: MarkdownReading,
   markOf: ChipMarkOf,
   drawn: DrawnBlocks | undefined,
-  linkStanding: ((page: string) => LinkStanding | undefined) | undefined,
+  linkStanding: LinkStandingOf,
   colors: BrandColors,
   dark: boolean,
 ): NativeDocumentRun {
@@ -662,7 +662,6 @@ function FieldWords({
   comments,
   tapsToEdit = false,
   onOpenLink,
-  linkStanding,
   onFocusChange,
   onComment,
 }: DocumentFieldProps) {
@@ -709,9 +708,20 @@ function FieldWords({
 
   const diagramOf = useDiagramPictures(codes);
 
+  const laid = useMemo(() => (own ? told.lines : fieldLines(read)), [own, told, read]);
+
+  const pages = useMemo(() => {
+    const pills = laid.flatMap((line) =>
+      line.runs.flatMap((run) => (run.kind === INLINE_RUN.PILL ? [run.pill] : [])),
+    );
+
+    return pillGithubPages(pills, { repository, now: 0, zone: "UTC" });
+  }, [laid, repository]);
+
+  const linkStanding = useLinkStandings(useKept(pages, keptItems));
+
   const handed = useMemo(() => {
     const reading = { repository, now: Date.now(), zone: readerZone() };
-    const laid = own ? told.lines : fieldLines(read);
 
     const lines = laid.map(
       (line): NativeDocumentLine => ({
@@ -723,7 +733,7 @@ function FieldWords({
     );
 
     return { markdown: base, value: { lines, seen } };
-  }, [own, told, read, base, repository, seen, markOf, drawn, linkStanding, colors, dark]);
+  }, [laid, base, repository, seen, markOf, drawn, linkStanding, colors, dark]);
 
   const [landed, setLanded] = useState(NOTHING_LANDED);
 
@@ -964,7 +974,16 @@ function FieldWords({
     () => ({
       pick: (pill) => {
         void native.current?.insertPills(
-          [drawnPill(pill, repository, (tone) => toneColor(colors, tone), dark, markOf)],
+          [
+            drawnPill(
+              pill,
+              repository,
+              (tone) => toneColor(colors, tone),
+              dark,
+              markOf,
+              linkStanding,
+            ),
+          ],
           toldWord(atWord.current),
         );
       },
@@ -976,7 +995,7 @@ function FieldWords({
         latest.current();
       },
     }),
-    [repository, colors, dark, markOf],
+    [repository, colors, dark, markOf, linkStanding],
   );
 
   if (!ready && fitsWords)

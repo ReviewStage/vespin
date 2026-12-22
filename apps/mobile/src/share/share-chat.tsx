@@ -87,7 +87,6 @@ export function ShareChatPane({
           loading,
         }}
         repository={undefined}
-        linkStanding={undefined}
         look={
           chat?.kind === SHARE_CHAT_KIND.AGENT ? TRANSCRIPT_LOOK.BUBBLES : TRANSCRIPT_LOOK.CHANNEL
         }

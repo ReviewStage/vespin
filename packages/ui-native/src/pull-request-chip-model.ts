@@ -1,4 +1,9 @@
-import { type AgentPullRequest, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import {
+  type AgentPullRequest,
+  CHECK_SUMMARY,
+  PULL_REQUEST_STATE,
+} from "@repo/features/agent-wire";
+import type { LinkStanding } from "@repo/features/link-standing-model";
 import {
   CHECK_SUMMARY_WORDS,
   pullRequestMarkLabel,
@@ -17,6 +22,14 @@ export interface PullRequestChipLook {
   readonly words: string;
   readonly after: MarkLook | undefined;
   readonly heard: string;
+}
+
+export function standingChipFacts(
+  standing: LinkStanding | undefined,
+): PullRequestChipFacts | undefined {
+  const read = standing?.pullRequest;
+
+  return read === undefined ? undefined : { ...read, checks: CHECK_SUMMARY.NONE };
 }
 
 export function pullRequestChipLook(pullRequest: PullRequestChipFacts): PullRequestChipLook {

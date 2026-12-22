@@ -55,6 +55,7 @@ import { useMemberPictures } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { LINK_OPENS, useOpenLink } from "../open-link.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import {
   type CommentReply,
   commentAgents,
@@ -70,7 +71,6 @@ import {
   useTaskCommentsRead,
   useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
-import { useWordsLinkStandings } from "../tasks/use-link-standings.js";
 import {
   type PageSpot,
   usePageCommentStart,
@@ -80,8 +80,6 @@ import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { TaskMissing } from "./task-missing.js";
-
-const NO_WORDS: readonly string[] = [];
 
 const WORDS = {
   REPLY: "Reply",
@@ -515,12 +513,6 @@ function CommentThread({
   const drawn =
     thread === undefined ? undefined : threadMessages(thread, agents, pictureOf, media, menuOf);
 
-  const linkStanding = useWordsLinkStandings(
-    drawn?.messages.map((message) => message.words) ?? NO_WORDS,
-    task?.repository ?? null,
-    task?.workspaceId,
-  );
-
   const question =
     commentActsOf.deleting === undefined
       ? undefined
@@ -542,7 +534,6 @@ function CommentThread({
           opening={drawn.opening}
           messages={drawn.messages}
           repository={task.repository}
-          linkStanding={linkStanding}
           onOpenLink={openLink}
           standing={threadOpen(thread) ? undefined : WORDS.RESOLVED}
         />
@@ -550,7 +541,7 @@ function CommentThread({
     );
 
   return (
-    <>
+    <LinkWorkspace id={task?.workspaceId}>
       <CommentSheetBar path={path} half={half} />
       {thread === undefined ? null : (
         <Stack.Toolbar placement="right">
@@ -584,7 +575,7 @@ function CommentThread({
         onAct={commentActsOf.confirmDelete}
         onDismiss={commentActsOf.dismissDelete}
       />
-    </>
+    </LinkWorkspace>
   );
 }
 
@@ -642,7 +633,7 @@ function NewCommentSheet({
   };
 
   return (
-    <>
+    <LinkWorkspace id={overview?.task.workspaceId}>
       <CommentSheetBar path={path} half={half} />
       {heading === undefined ? (
         <Screen clear={half}>{empty}</Screen>
@@ -656,13 +647,12 @@ function NewCommentSheet({
               title={heading}
               messages={[]}
               repository={overview?.task.repository}
-              linkStanding={undefined}
               onOpenLink={openLink}
             />
           </Screen>
         </GlassDock>
       )}
-    </>
+    </LinkWorkspace>
   );
 }
 

@@ -181,6 +181,7 @@ import { stackBarMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import { useAgentPullRequestLines } from "../tasks/task-windows.js";
 import {
   useAgentOriginTrail,
@@ -1094,7 +1095,7 @@ function PullRequestPage({
   const path = [key.repository, `#${key.number}`];
 
   const page = (view: ReactNode, asks?: ReactNode, composes = false) => (
-    <>
+    <LinkWorkspace id={key.workspaceId}>
       {bar}
       {composes ? (
         <GlassDock
@@ -1113,7 +1114,7 @@ function PullRequestPage({
         <Screen>{view}</Screen>
       )}
       {asks}
-    </>
+    </LinkWorkspace>
   );
 
   const bar = (

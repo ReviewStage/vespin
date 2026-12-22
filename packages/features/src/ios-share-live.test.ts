@@ -16,6 +16,7 @@ import {
   freshShareDestinations,
   readShareChat,
   readShareDestinations,
+  readShareLinkStanding,
   type ShareDestinationsRead,
   type ShareReader,
 } from "./ios-share-live.js";
@@ -321,6 +322,29 @@ describe("readShareChat", () => {
       expect(yield* Effect.provide(readShareChat(place, signedOut), api.layer)).toBeUndefined();
       expect(api.requests()).toEqual([]);
       expect(yield* Effect.provide(readShareChat(place, reader()), api.layer)).toBeUndefined();
+    }),
+  );
+});
+
+describe("readShareLinkStanding", () => {
+  it.effect("reads the state of a pull request a shared link or a chat names", () =>
+    Effect.gen(function* () {
+      const address = "https://github.com/ada/relay/pull/128";
+
+      const api = fakeCloudApi({
+        "GET /api/github/repositories/pull-request": {
+          answer: () => ({
+            pullRequest: { number: 128, title: "Invite a teammate", url: address, state: "merged" },
+          }),
+        },
+      });
+
+      const read = readShareLinkStanding(WORKSPACE, address, reader());
+
+      expect(yield* Effect.provide(read, api.layer)).toMatchObject({
+        title: "Invite a teammate",
+        pullRequest: { number: 128, state: "merged" },
+      });
     }),
   );
 });

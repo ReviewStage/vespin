@@ -293,6 +293,7 @@ import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useHandTask } from "../tasks/handed-task.js";
+import { LinkWorkspace } from "../tasks/link-standings.js";
 import {
   type SectionIconAsk,
   SectionIconAsking,
@@ -330,7 +331,6 @@ import {
   useInlineEditing,
   useInlineMentions,
 } from "../tasks/use-inline-description.js";
-import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { useListRead } from "../tasks/use-list-read.js";
 import { useOriginMessage, useTaskOriginTrail } from "../tasks/use-origin-trail.js";
 import {
@@ -3210,14 +3210,6 @@ function OverviewDescription({
   );
 
   const { pictureSource, videoAt, fileAt } = useDescriptionPictures(shown, files);
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-
-  const linkStanding = useLinkStandings(
-    useMemo(() => [shown], [shown]),
-    task.repository,
-    workspaces.find((each) => each.id === task.workspaceId),
-  );
-
   const chipPullRequests = useChipPullRequests(task.id);
   const openThread = (threadId: string) => openCommentThread(task.id, threadId);
 
@@ -3243,7 +3235,6 @@ function OverviewDescription({
           pictureSource={pictureSource}
           videoAt={videoAt}
           fileAt={fileAt}
-          linkStanding={linkStanding}
           onPressAt={onPressBlock === undefined ? undefined : (x, y) => onPressBlock(0, x, y)}
         />
       </ListSection>,
@@ -3265,7 +3256,6 @@ function OverviewDescription({
               pictureSource={pictureSource}
               videoAt={videoAt}
               fileAt={fileAt}
-              linkStanding={linkStanding}
               last={block.from === blocks.at(-1)?.from}
               marked={marked.get(block.from)}
               onOpenMarked={openThread}
@@ -3484,13 +3474,6 @@ function InlineDescriptionSection({
 
   const media = useDescriptionPictures(body, files);
   const openLink = useOpenLink(task.workspaceId);
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-
-  const linkStanding = useLinkStandings(
-    useMemo(() => [body], [body]),
-    task.repository,
-    workspaces.find((each) => each.id === task.workspaceId),
-  );
 
   const openCommentThread = useOpenCommentThread();
   const threads = useTaskComments(task.id);
@@ -3546,7 +3529,6 @@ function InlineDescriptionSection({
             tapsToEdit
             onFocusChange={inline.focused}
             onOpenLink={openLink}
-            linkStanding={linkStanding}
             keepClear={inline.mentions === undefined ? undefined : room}
             media={media}
             comments={comments}
@@ -3686,40 +3668,42 @@ function OverviewPage({
   };
 
   return (
-    <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={onRefresh}>
-      <ListSection>
-        <OverviewHead overview={overview} onUnderBar={onHeadUnderBar} />
-      </ListSection>
-      <OverviewOrigin overview={overview} />
-      <OverviewRelations overview={overview} />
-      <OverviewAgents overview={overview} asking={asking} />
-      <OverviewArchived overview={overview} asking={asking} />
-      <OverviewPages overview={overview} />
-      {drawn === DESCRIPTION_DRAWN.NONE ? null : !described ? (
-        <DescriptionReading />
-      ) : overview.documentRetry !== undefined ? (
-        <ListSection title={WORDS.DESCRIPTION}>
-          <ReadFailedRow words={WORDS.DESCRIPTION_UNREAD} onRetry={overview.documentRetry} />
+    <LinkWorkspace id={task.workspaceId}>
+      <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={onRefresh}>
+        <ListSection>
+          <OverviewHead overview={overview} onUnderBar={onHeadUnderBar} />
         </ListSection>
-      ) : document === undefined ? (
-        <DescriptionReading />
-      ) : chrome !== undefined && inPlace ? (
-        <InlineDescriptionSection
-          overview={overview}
-          body={document.description.body}
-          chrome={chrome}
-        />
-      ) : document.description.body.trim() === "" ? (
-        <DescriptionPrompt overview={overview} onPress={inSheet} />
-      ) : (
-        <OverviewDescription
-          overview={overview}
-          body={document.description.body}
-          onPressBlock={inSheet}
-        />
-      )}
-      {described ? <OverviewComments overview={overview} comments={comments} /> : null}
-    </RowList>
+        <OverviewOrigin overview={overview} />
+        <OverviewRelations overview={overview} />
+        <OverviewAgents overview={overview} asking={asking} />
+        <OverviewArchived overview={overview} asking={asking} />
+        <OverviewPages overview={overview} />
+        {drawn === DESCRIPTION_DRAWN.NONE ? null : !described ? (
+          <DescriptionReading />
+        ) : overview.documentRetry !== undefined ? (
+          <ListSection title={WORDS.DESCRIPTION}>
+            <ReadFailedRow words={WORDS.DESCRIPTION_UNREAD} onRetry={overview.documentRetry} />
+          </ListSection>
+        ) : document === undefined ? (
+          <DescriptionReading />
+        ) : chrome !== undefined && inPlace ? (
+          <InlineDescriptionSection
+            overview={overview}
+            body={document.description.body}
+            chrome={chrome}
+          />
+        ) : document.description.body.trim() === "" ? (
+          <DescriptionPrompt overview={overview} onPress={inSheet} />
+        ) : (
+          <OverviewDescription
+            overview={overview}
+            body={document.description.body}
+            onPressBlock={inSheet}
+          />
+        )}
+        {described ? <OverviewComments overview={overview} comments={comments} /> : null}
+      </RowList>
+    </LinkWorkspace>
   );
 }
 

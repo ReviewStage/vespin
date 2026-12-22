@@ -2,6 +2,7 @@ import { type AtWord, atWordAround } from "@repo/features/at-word";
 import { readerZone } from "@repo/features/date-mention";
 import type { Pill } from "@repo/features/pill-words";
 import type { ChipMarkOf } from "./chip-mark-model.js";
+import type { LinkStandingOf } from "./link-standings.js";
 import type { NativePill, NativeWord } from "./pill-field-native.js";
 import { nativePillLook } from "./pill-look.js";
 import type { StatusTone } from "./tokens/status-tone.js";
@@ -43,12 +44,13 @@ export function drawnPill(
   repository: string | null,
   tone: (tone: StatusTone) => string,
   dark: boolean,
-  markOf?: ChipMarkOf,
+  markOf: ChipMarkOf | undefined,
+  linkStanding: LinkStandingOf,
   thumbnail?: string | undefined,
 ): NativePill {
   const reading = { repository, now: Date.now(), zone: readerZone() };
 
-  return nativePillLook(pill, reading, tone, dark, markOf, undefined, thumbnail);
+  return nativePillLook(pill, reading, tone, dark, markOf, linkStanding, thumbnail);
 }
 
 export interface CaretBareContext {

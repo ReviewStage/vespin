@@ -1,7 +1,6 @@
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { isPictureName } from "@repo/features/file-marker";
-import type { LinkStanding } from "@repo/features/link-standing-model";
 import { PILL_KIND, type Pill } from "@repo/features/pill-words";
 import { identityLetter } from "@repo/features/workspace-tile";
 import { Predicate } from "effect";
@@ -11,6 +10,7 @@ import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { firingLook } from "./firing-look.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET, LINK_SITE_MARK_ASSET } from "./integration-marks.js";
+import type { LinkStandingOf } from "./link-standings.js";
 import {
   managerFaceAsset,
   managerFaceEdge,
@@ -54,6 +54,8 @@ interface PillLook {
 }
 
 const LINK_GLYPH = GLYPH.GLOBE;
+
+const GITHUB_PAGE_HOST = "github.com/";
 
 function facePictureOf(picture: string | undefined): string | undefined {
   const pinned = pinnedPictureUrl(picture);
@@ -136,18 +138,39 @@ function chipLead(
   }
 }
 
+function pillChip(pill: Pill, reading: MarkdownReading): MarkdownChip | undefined {
+  if (pill.kind !== PILL_KIND.MENTION) return undefined;
+  const [block] = markdownBlocks(pill.markdown, reading);
+  const run = block?.kind === MARKDOWN_BLOCK.PARAGRAPH ? block.runs[0] : undefined;
+
+  return run?.kind === MARKDOWN_RUN.CHIP ? run.chip : undefined;
+}
+
+export function pillGithubPages(
+  pills: readonly Pill[],
+  reading: MarkdownReading,
+): readonly string[] {
+  const pages = pills
+    .filter((pill) => pill.kind === PILL_KIND.MENTION && pill.markdown.includes(GITHUB_PAGE_HOST))
+    .flatMap((pill) => pillChip(pill, reading)?.github ?? []);
+
+  return [...new Set(pages)];
+}
+
 function mentionLook(
   pill: Extract<Pill, { readonly kind: typeof PILL_KIND.MENTION }>,
   reading: MarkdownReading,
   markOf: ChipMarkOf | undefined,
-  linkStanding: ((page: string) => LinkStanding | undefined) | undefined,
+  linkStanding: LinkStandingOf,
 ): PillLook {
-  const [block] = markdownBlocks(pill.markdown, reading);
-  const run = block?.kind === MARKDOWN_BLOCK.PARAGRAPH ? block.runs[0] : undefined;
+  const chip = pillChip(pill, reading);
 
-  if (run?.kind !== MARKDOWN_RUN.CHIP)
-    return { words: pill.name, glyph: LINK_GLYPH, heard: pill.name };
-  const standing = linkStanding === undefined ? undefined : chipStanding(run.chip, linkStanding);
+  if (chip === undefined) return { words: pill.name, glyph: LINK_GLYPH, heard: pill.name };
+
+  const standing = chipStanding(
+    chip,
+    chip.github === undefined ? undefined : linkStanding(chip.github),
+  );
 
   if (standing !== undefined)
     return {
@@ -157,14 +180,14 @@ function mentionLook(
       tone: standing.tone,
     };
 
-  return { words: run.chip.name, ...chipLead(run.chip, markOf), heard: run.chip.heard };
+  return { words: chip.name, ...chipLead(chip, markOf), heard: chip.heard };
 }
 
 function pillLook(
   pill: Pill,
   reading: MarkdownReading,
-  markOf?: ChipMarkOf,
-  linkStanding?: (page: string) => LinkStanding | undefined,
+  markOf: ChipMarkOf | undefined,
+  linkStanding: LinkStandingOf,
 ): PillLook {
   if (pill.kind === PILL_KIND.MENTION) return mentionLook(pill, reading, markOf, linkStanding);
 
@@ -180,8 +203,8 @@ export function nativePillLook(
   reading: MarkdownReading,
   tone: (tone: StatusTone) => string,
   dark: boolean,
-  markOf?: ChipMarkOf,
-  linkStanding?: (page: string) => LinkStanding | undefined,
+  markOf: ChipMarkOf | undefined,
+  linkStanding: LinkStandingOf,
   thumbnail?: string | undefined,
 ): NativePill {
   const {

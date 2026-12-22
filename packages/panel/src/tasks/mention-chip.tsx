@@ -273,7 +273,7 @@ function MentionGlyph({
   name: string;
   doors: MentionDoors;
   known: KnownNames;
-  standing?: LinkStanding | undefined;
+  standing: LinkStanding | undefined;
 }): ReactNode {
   return entityMark(entityOfMention(mention), {
     name,

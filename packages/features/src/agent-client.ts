@@ -251,6 +251,8 @@ import type {
   LaterRemovedView,
   LaterWrittenView,
 } from "./later-view.js";
+import { pullRequestAddressOf } from "./link-grammar.js";
+import { githubPageAsked, type LinkStanding, linkStandingOf } from "./link-standing-model.js";
 import {
   liveActivityEndedRequestSchema,
   liveActivityTokenRequestSchema,
@@ -514,6 +516,29 @@ export class HostedAgentClient {
 
   macAppIcon(app: string): Effect.Effect<MacAppIconAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.hosts.appIcon, { app });
+  }
+
+  readLinkStanding(
+    workspaceId: string,
+    address: string,
+  ): Effect.Effect<LinkStanding | undefined, never, HttpClient.HttpClient> {
+    const asked = githubPageAsked(address);
+
+    if (asked === undefined) return Effect.succeed(undefined);
+    const { repository, number } = asked;
+    const place = { workspaceId, repository, number: String(number) };
+
+    const { repositoryIssue, repositoryPullRequest } = this.#hosted.github;
+
+    if (pullRequestAddressOf(address) === undefined) {
+      return Effect.map(hostedCall(repositoryIssue, place), (answer) =>
+        "failure" in answer ? undefined : linkStandingOf(asked, answer),
+      );
+    }
+
+    return Effect.map(hostedCall(repositoryPullRequest, place), (answer) =>
+      "failure" in answer ? undefined : linkStandingOf(asked, answer),
+    );
   }
 
   liveRead<Read extends AnyLiveRead>(read: Read, params: LiveReadAsked<Read>, poll?: HostedPoll) {
