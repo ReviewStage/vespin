@@ -17,7 +17,7 @@ export interface SystemCallsSeams {
   readonly onRefused: (what: string, cause: unknown) => void;
 }
 
-export interface SystemCall {
+interface SystemCall {
   readonly finish: (failed: boolean) => void;
 }
 
@@ -38,6 +38,7 @@ interface Standing {
   readonly native: SystemCallsNative;
   readonly onHeld: (held: boolean) => void;
   taken: boolean;
+  mutes: number;
 }
 
 export function systemCalls(name: string, seams: SystemCallsSeams): SystemCalls {
@@ -48,15 +49,21 @@ export function systemCalls(name: string, seams: SystemCallsSeams): SystemCalls 
   const taken = () => (standing?.taken === true ? standing : undefined);
 
   const requestEnd = ({ id, native }: Standing) =>
-    native
-      .endCall(id)
-      .catch((cause: unknown) => seams.onRefused("The system did not end the call", cause));
-
-  const requestMuted = ({ id, native }: Standing, muted: boolean) =>
-    native.setCallMuted(id, muted).catch((cause: unknown) => {
-      seams.onRefused("The system did not mute the call", cause);
-      seams.setMicrophoneMuted(muted);
+    native.endCall(id).catch((cause: unknown) => {
+      seams.onRefused("The system did not end the call", cause);
+      native.reportCallEnded(id, false);
     });
+
+  const requestMuted = (call: Standing, muted: boolean) => {
+    call.mutes += 1;
+    const asked = call.mutes;
+
+    return call.native.setCallMuted(call.id, muted).catch((cause: unknown) => {
+      seams.onRefused("The system did not mute the call", cause);
+
+      if (standing === call && call.mutes === asked) seams.setMicrophoneMuted(muted);
+    });
+  };
 
   const finishCall = (call: Standing, failed: boolean) => {
     if (standing !== call) return;
@@ -95,7 +102,7 @@ export function systemCalls(name: string, seams: SystemCallsSeams): SystemCalls 
     const { native } = seams;
 
     if (native === undefined) return undefined;
-    const call: Standing = { id: seams.newId(), native, onHeld, taken: false };
+    const call: Standing = { id: seams.newId(), native, onHeld, taken: false, mutes: 0 };
     standing = call;
     ending = take(call, ending);
     await ending;
@@ -131,7 +138,9 @@ export function systemCalls(name: string, seams: SystemCallsSeams): SystemCalls 
       if (standing !== undefined) finishCall(standing, failed);
     },
     onMuted: (callId, muted) => {
-      if (standing?.id === callId) seams.setMicrophoneMuted(muted);
+      if (standing?.id !== callId) return;
+      standing.mutes += 1;
+      seams.setMicrophoneMuted(muted);
     },
     onHeld: (callId, held) => {
       if (standing?.id === callId) standing.onHeld(held);

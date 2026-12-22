@@ -1,7 +1,10 @@
 import { expect, test } from "vitest";
 import { type SystemCallsNative, systemCalls } from "./system-calls.js";
 
-function phone(startCall: SystemCallsNative["startCall"] = async () => true) {
+function phone(
+  startCall: SystemCallsNative["startCall"] = async () => true,
+  refusals: Partial<Pick<SystemCallsNative, "setCallMuted" | "endCall">> = {},
+) {
   const said: string[] = [];
   let ids = 0;
   let muted = false;
@@ -25,6 +28,7 @@ function phone(startCall: SystemCallsNative["startCall"] = async () => true) {
       reportCallConnecting: (id) => said.push(`connecting ${id}`),
       reportCallConnected: (id) => said.push(`connected ${id}`),
       reportCallEnded: (id, failed) => said.push(`ended ${id} ${failed}`),
+      ...refusals,
     },
     newId: () => `call-${++ids}`,
     microphoneMuted: () => muted,
@@ -92,6 +96,54 @@ test("a second call is asked for only once the first, still being taken, has end
     "start call-2 Agent",
     "connecting call-2",
   ]);
+});
+
+test("a hang-up the system refuses is reported to it as ended", async () => {
+  const { calls, said } = phone(undefined, {
+    endCall: async () => {
+      throw new Error("refused");
+    },
+  });
+
+  await calls.start(unheard);
+  calls.end();
+  await calls.start(unheard);
+  expect(said).toEqual([
+    "start call-1 Agent",
+    "connecting call-1",
+    "The system did not end the call",
+    "ended call-1 false",
+    "start call-2 Agent",
+    "connecting call-2",
+  ]);
+});
+
+test("a mute refused late undoes neither a newer choice nor the next call's", async () => {
+  const refuse: (() => void)[] = [];
+
+  const { calls, muted } = phone(undefined, {
+    setCallMuted: (_id, next) =>
+      next
+        ? new Promise((_resolve, reject) => refuse.push(() => reject(new Error("refused"))))
+        : Promise.resolve(),
+  });
+
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  await calls.start(unheard);
+  calls.setMicrophoneMuted(true);
+  calls.setMicrophoneMuted(false);
+  calls.onMuted("call-1", false);
+  refuse[0]?.();
+  await settled();
+  expect(muted()).toBe(false);
+
+  calls.setMicrophoneMuted(true);
+  calls.end();
+  await calls.start(unheard);
+  refuse[1]?.();
+  await settled();
+  expect(muted()).toBe(false);
 });
 
 test("a late release of an earlier call leaves the standing one alone", async () => {

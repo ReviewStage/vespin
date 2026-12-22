@@ -145,8 +145,10 @@ final class SystemCalls: NSObject, CXProviderDelegate {
   }
 
   func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
-    VoiceAudio.stopped()
-    current = nil
+    if current == action.callUUID {
+      current = nil
+      VoiceAudio.stopped()
+    }
     onEvent(.ended(action.callUUID))
     action.fulfill()
     settle(action)
