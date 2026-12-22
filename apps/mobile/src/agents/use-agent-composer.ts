@@ -747,6 +747,8 @@ export function useAgentComposer(
 
     if (chat) return saveChatEdit(stash, text);
 
+    if (pictures.reading) return false;
+
     const held = pictures.take();
 
     const attachments =
@@ -1031,7 +1033,7 @@ export function useAgentComposer(
   };
 
   const sendEdit = (way: QueueEditSend, typed: string): boolean => {
-    if (editing === undefined) return false;
+    if (editing === undefined || pictures.reading) return false;
     const stash = editing;
     const next = queueEditChange(way, stash.id, { text: typed, attachments: pictures.files ?? [] });
 
