@@ -1,9 +1,11 @@
+import type { ListedAgent } from "@repo/features/agent-wire";
 import {
   MANAGER_MEMBER_FAILURE,
   type ManagerMembersAnswerView,
   type ManagerMemberWire,
   managerMemberRefusedNote,
 } from "@repo/features/manager-members-view";
+import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
@@ -21,6 +23,7 @@ const MANAGER_MEMBERS_QUERY = "manager-members";
 class MembersUnread extends Error {}
 
 export interface ManagerMembers {
+  readonly agent: ListedAgent | undefined;
   readonly members: readonly ManagerMemberWire[] | undefined;
   readonly people: readonly WorkspaceMember[] | undefined;
   readonly readerId: string | undefined;
@@ -36,7 +39,8 @@ export function useManagerMembers(agentId: string): ManagerMembers {
   const write = useWrite();
   const client = useQueryClient();
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const workspaceId = useShownAgentRead(agentId).agent?.workspaceId;
+  const shown = useShownAgentRead(agentId);
+  const workspaceId = shown.agent?.workspaceId;
   const directory = useHeldMembers(workspaceId);
   useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
 
@@ -66,23 +70,27 @@ export function useManagerMembers(agentId: string): ManagerMembers {
       done,
     });
 
-  const reread = () => void client.invalidateQueries({ queryKey });
+  const change = (act: () => PromiseLike<ManagerMembersAnswerView>) =>
+    send(act, () => void client.invalidateQueries({ queryKey }));
 
   return {
+    agent: shown.agent,
     members: read.data,
     people: directory.members,
     readerId,
     failed:
-      (read.data === undefined && read.isError) ||
+      shown.standing === SHOWN_AGENT.UNREAD ||
+      read.isError ||
       (directory.members === undefined && directory.failed),
     retry: () => {
+      if (shown.standing === SHOWN_AGENT.UNREAD) shown.retry();
+
       if (read.isError) void read.refetch();
 
       if (directory.failed) directory.retry();
     },
-    add: (userId) => send(() => acts[ACT_KIND.AGENTS_ADD_MEMBER]({ agentId, userId }), reread),
-    remove: (userId) =>
-      send(() => acts[ACT_KIND.AGENTS_REMOVE_MEMBER]({ agentId, userId }), reread),
+    add: (userId) => change(() => acts[ACT_KIND.AGENTS_ADD_MEMBER]({ agentId, userId })),
+    remove: (userId) => change(() => acts[ACT_KIND.AGENTS_REMOVE_MEMBER]({ agentId, userId })),
     leave: (onLeft) => {
       if (readerId === undefined) return;
       send(() => acts[ACT_KIND.AGENTS_REMOVE_MEMBER]({ agentId, userId: readerId }), onLeft);

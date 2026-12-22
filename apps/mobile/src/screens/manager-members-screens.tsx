@@ -8,6 +8,7 @@ import {
 } from "@repo/features/manager-members-view";
 import { agentName } from "@repo/features/model-label";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
+import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import {
   ActionRow,
   Avatar,
@@ -25,7 +26,6 @@ import {
 } from "@repo/ui-native";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
-import { useShownAgentRead } from "../agents/use-agent.js";
 import { type ManagerMembers, useManagerMembers } from "../agents/use-manager-members.js";
 import { PushedBar } from "./manager-sheets.js";
 
@@ -49,18 +49,52 @@ function MembersUnread({ read }: { readonly read: ManagerMembers }) {
   );
 }
 
+function ManagerMemberRow({
+  member,
+  person,
+  you,
+  onLeave,
+  onRemove,
+}: {
+  readonly member: ManagerMemberWire;
+  readonly person: WorkspaceMember | undefined;
+  readonly you: boolean;
+  readonly onLeave: () => void;
+  readonly onRemove: () => void;
+}) {
+  const name = person?.name ?? WORDS.MEMBER;
+
+  const act = you
+    ? { label: WORDS.LEAVE, onPress: onLeave }
+    : member.owner
+      ? undefined
+      : { label: WORDS.REMOVE, onPress: onRemove };
+
+  return (
+    <MenuRow
+      label={name}
+      symbol={GLYPH.PERSON}
+      mark={
+        <Avatar name={name} id={member.userId} picture={person?.pictureUrl} size={MARK_SIZE.FACE} />
+      }
+      detail={you ? FOLLOWING_WORDS.YOU : undefined}
+      value={standingWord(member)}
+      acts={act === undefined ? [] : [{ ...act, destructive: true }]}
+    />
+  );
+}
+
 export function ManagerMembersScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const router = useRouter();
   const navigation = useNavigation();
-  const { agent } = useShownAgentRead(agentId);
   const read = useManagerMembers(agentId);
   const [leaving, setLeaving] = useState(false);
-  const { members, people, readerId } = read;
+  const { agent, members, people, readerId } = read;
 
   const personOf = (userId: string) => people?.find((person) => person.userId === userId);
 
-  if (agent === undefined || members === undefined || people === undefined) {
+  if (read.failed || agent === undefined || members === undefined || people === undefined) {
     return (
       <>
         <PushedBar title={WORDS.HEAD} />
@@ -76,50 +110,22 @@ export function ManagerMembersScreen() {
   const heir = readerId === undefined ? undefined : managerHeir(members, readerId);
   const taken = new Set(members.map((member) => member.userId));
 
-  const actsOf = (member: ManagerMemberWire) => {
-    if (member.userId === readerId)
-      return [{ label: WORDS.LEAVE, destructive: true, onPress: () => setLeaving(true) }];
-
-    return member.owner
-      ? []
-      : [
-          {
-            label: WORDS.REMOVE,
-            destructive: true,
-            onPress: () => read.remove(member.userId),
-          },
-        ];
-  };
-
   return (
     <>
       <PushedBar title={WORDS.HEAD} />
       <Screen>
         <SettingsForm>
           <ListSection>
-            {members.map((member) => {
-              const person = personOf(member.userId);
-              const name = person?.name ?? WORDS.MEMBER;
-
-              return (
-                <MenuRow
-                  key={member.userId}
-                  label={name}
-                  symbol={GLYPH.PERSON}
-                  mark={
-                    <Avatar
-                      name={name}
-                      id={member.userId}
-                      picture={person?.pictureUrl}
-                      size={MARK_SIZE.FACE}
-                    />
-                  }
-                  detail={member.userId === readerId ? FOLLOWING_WORDS.YOU : undefined}
-                  value={standingWord(member)}
-                  acts={actsOf(member)}
-                />
-              );
-            })}
+            {members.map((member) => (
+              <ManagerMemberRow
+                key={member.userId}
+                member={member}
+                person={personOf(member.userId)}
+                you={member.userId === readerId}
+                onLeave={() => setLeaving(true)}
+                onRemove={() => read.remove(member.userId)}
+              />
+            ))}
             {people.every((person) => taken.has(person.userId)) ? null : (
               <ActionRow
                 label={MANAGER_PEOPLE_WORDS.ADD}
@@ -162,7 +168,7 @@ export function AddManagerMemberScreen() {
       <PushedBar title={MANAGER_PEOPLE_WORDS.ADD} />
       <Screen>
         <SettingsForm>
-          {members === undefined || people === undefined ? (
+          {read.failed || members === undefined || people === undefined ? (
             <MembersUnread read={read} />
           ) : (
             <ListSection>
