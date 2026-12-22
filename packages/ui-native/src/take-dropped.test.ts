@@ -1,5 +1,5 @@
-import type { DroppedPictures } from "@repo/ui-native";
 import { expect, it } from "vitest";
+import type { DroppedPictures } from "./interactions.js";
 import { takeDropped } from "./take-dropped.js";
 
 function pastedInto(take: (pictures: DroppedPictures) => Promise<void>) {

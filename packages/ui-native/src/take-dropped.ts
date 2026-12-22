@@ -1,4 +1,4 @@
-import type { DroppedPictures } from "@repo/ui-native";
+import type { DroppedPictures } from "./interactions.js";
 
 export async function takeDropped(
   dropped: DroppedPictures | Promise<DroppedPictures>,

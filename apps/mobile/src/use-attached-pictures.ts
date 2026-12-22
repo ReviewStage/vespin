@@ -23,7 +23,12 @@ import {
 import { PASTED_TEXT_BYTES, pastedFile } from "@repo/features/long-paste";
 import { type PendingPicture, reservedPictures } from "@repo/features/picture-chips";
 import { encodeWithin, PICTURE_LONG_EDGE } from "@repo/features/picture-fit";
-import type { AttachedPicture, DroppedPictures, TakeDroppedPictures } from "@repo/ui-native";
+import {
+  type AttachedPicture,
+  type DroppedPictures,
+  type TakeDroppedPictures,
+  takeDropped,
+} from "@repo/ui-native";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
@@ -36,7 +41,6 @@ import {
 } from "expo-image-picker";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { cameraAvailable, type PickedNativeFile, pickFiles } from "./native-interactions-module.js";
-import { takeDropped } from "./take-dropped.js";
 
 const PICTURE_QUALITY = 0.8;
 

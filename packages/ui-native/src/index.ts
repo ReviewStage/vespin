@@ -791,6 +791,8 @@ export {
   type WordsKind,
 } from "./system-asks.js";
 
+export { takeDropped } from "./take-dropped.js";
+
 export {
   AddRow,
   AGENT_ROW_STATE,
