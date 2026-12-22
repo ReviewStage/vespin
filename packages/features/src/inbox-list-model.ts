@@ -1496,7 +1496,6 @@ export interface InboxThreadMessage {
   };
   readonly at: number;
   readonly words: string;
-  readonly typed: boolean;
   readonly media: readonly InboxMessageMedia[];
   readonly named: ReadonlyMap<string, InboxMessageMedia>;
   readonly drawn: readonly InboxDrawnMedia[];
@@ -1648,7 +1647,6 @@ export function inboxThreadMessages(
       writer: threadWriter(message, agent, agentName, readerId),
       at: message.createdAt,
       words: markersAsNames(text, named),
-      typed: !agent,
       media,
       named,
       drawn,

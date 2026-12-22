@@ -105,6 +105,7 @@ function ManagerAskContext({
             <Markdown
               key={`words-${String(index)}`}
               words={piece.text}
+              typed
               repository={repository}
               onOpenLink={onOpenLink}
             />
@@ -216,6 +217,7 @@ function InboxAskContext({
         {shown.words === "" ? null : (
           <Markdown
             words={shown.words}
+            typed
             repository={repository}
             onOpenLink={onOpenLink}
             wordPicture={parts.wordPicture}

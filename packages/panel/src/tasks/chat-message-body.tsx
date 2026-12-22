@@ -14,7 +14,7 @@ import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
 function managerWords(text: string, pictureRows: boolean): ReactNode {
-  const words = <TranscriptWords text={text} pictureRows={pictureRows} />;
+  const words = <TranscriptWords text={text} typed pictureRows={pictureRows} />;
   const link = readMarkdownLink(text);
 
   if (link === undefined || loneLinkOf(link.target)?.kind !== LONE_LINK.PAGE) return words;

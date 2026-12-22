@@ -846,6 +846,7 @@ export function useThreadDrawn(
 
     return {
       ...message,
+      typed: true,
       settles: noteSaid.get(message.id),
       after: eventsOf(index),
       ...answeredParts(
