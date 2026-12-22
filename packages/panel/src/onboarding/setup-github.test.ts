@@ -125,7 +125,7 @@ test("a token with nothing added yet adds every repository it reaches in one wri
     installed: true,
     unchecked: [repository("acme/secret", GITHUB_ACCESS.APP, 9)],
     addable: [
-      repository("acme/secret", GITHUB_ACCESS.TOKEN, 9),
+      repository("Acme/Secret", GITHUB_ACCESS.TOKEN, 9),
       repository("ada/notes", GITHUB_ACCESS.TOKEN, 3),
       repository("ada/site", GITHUB_ACCESS.TOKEN, 2),
     ],

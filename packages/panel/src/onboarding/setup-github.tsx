@@ -555,8 +555,11 @@ function useEveryTokenRepository(
       return;
     }
 
-    const onApp = new Set(app.rows.map((one) => one.fullName));
-    const every = list.rows.map((one) => one.fullName).filter((one) => !onApp.has(one));
+    const onApp = new Set(app.rows.map((one) => one.fullName.toLowerCase()));
+
+    const every = list.rows
+      .map((one) => one.fullName)
+      .filter((one) => !onApp.has(one.toLowerCase()));
 
     if (every.length === 0) return;
     picked.current = true;
