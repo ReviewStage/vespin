@@ -27,6 +27,7 @@ import {
 } from "@repo/ui-native/share-sheet";
 import { type ComponentType, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import type { PictureOf } from "../member-pictures.js";
 import { ShareChatPane } from "./share-chat.js";
 
 const SHARE_PAGE_TEST_ID = {
@@ -84,6 +85,7 @@ export interface SharePageProps {
     | ((place: Pick<ShareDestination, "id" | "kind"> | undefined) => void)
     | undefined;
   readonly readerId?: string | undefined;
+  readonly pictureOf: PictureOf;
   readonly barRoom?: number | undefined;
   readonly words: string;
   readonly onWords: (words: string) => void;
@@ -212,6 +214,7 @@ export function SharePage(props: SharePageProps) {
           : undefined
       }
       readerId={props.readerId}
+      pictureOf={props.pictureOf}
       presses={held.get(picked.id) ?? NO_PRESSES}
       onReact={react}
       bar={toRoom}

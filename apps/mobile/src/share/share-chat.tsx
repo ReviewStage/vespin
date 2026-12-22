@@ -15,6 +15,7 @@ import {
   transcriptItems,
 } from "@repo/ui-native/share-sheet";
 import { useMemo, useState } from "react";
+import type { PictureOf } from "../member-pictures.js";
 
 const SHARE_CHAT_WORDS = {
   READING: "Loading messages",
@@ -34,6 +35,7 @@ export interface ShareChatProps {
   readonly reading: boolean;
   readonly manager: ShareChatManager | undefined;
   readonly readerId: string | undefined;
+  readonly pictureOf: PictureOf;
   readonly presses: readonly ManagerChatReactionPress[];
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   readonly bar: number;
@@ -44,6 +46,7 @@ export function ShareChatPane({
   reading: loading,
   manager,
   readerId,
+  pictureOf,
   presses,
   onReact,
   bar,
@@ -64,10 +67,12 @@ export function ShareChatPane({
     });
   }, [chat, presses, readerId, toggles, manager?.name]);
 
-  const channel = useMemo(
-    () => (chat?.kind === SHARE_CHAT_KIND.MANAGER ? { manager: manager?.face } : undefined),
-    [chat?.kind, manager?.face],
+  const faces = useMemo(
+    () => ({ manager: manager?.face, picture: pictureOf }),
+    [manager?.face, pictureOf],
   );
+
+  const writers = useMemo(() => ({ faces }), [faces]);
 
   const react = chat?.kind === SHARE_CHAT_KIND.MANAGER ? onReact : undefined;
 
@@ -96,7 +101,8 @@ export function ShareChatPane({
         mediaSource={() => undefined}
         onToggle={(item) => setToggles((held) => toggledAt(held, item))}
         onReact={react}
-        channel={channel}
+        channel={chat?.kind === SHARE_CHAT_KIND.MANAGER ? faces : undefined}
+        writers={writers}
       />
     </MediaPlayersProvider>
   );

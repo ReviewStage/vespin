@@ -7,6 +7,7 @@ import { randomUUID } from "expo-crypto";
 import { useNavigation, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useMemberPictures } from "../member-pictures.js";
 import { StackShareBar } from "../share/share-bar.js";
 import { SharePage } from "../share/share-page.js";
 import { useShareReact } from "../share/use-share-react.js";
@@ -38,6 +39,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   const send = useShareSend();
   const barRoom = useBarRoom();
   const react = useShareReact();
+  const pictureOf = useMemberPictures();
   const [words, setWords] = useState(draft.prompt);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
@@ -115,6 +117,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
       destinations={destinations}
       chats={chats}
       readerId={readerId}
+      pictureOf={pictureOf}
       words={words}
       onWords={setWords}
       pills={field.pills}

@@ -2,6 +2,7 @@ import { selectInboxReader } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useMemberPictures } from "../member-pictures.js";
 import { StackShareBar } from "../share/share-bar.js";
 import { SharePage } from "../share/share-page.js";
 import {
@@ -17,6 +18,7 @@ import { usePillField } from "../use-pill-field.js";
 export function SharePageScreen() {
   const barRoom = useBarRoom();
   const react = useShareReact();
+  const pictureOf = useMemberPictures();
   const destinations = useShareDestinations() ?? FIXTURE_DESTINATIONS;
   const chats = useShareChats(destinations);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
@@ -35,6 +37,7 @@ export function SharePageScreen() {
       destinations={destinations}
       chats={chats}
       readerId={readerId}
+      pictureOf={pictureOf}
       words={words}
       onWords={setWords}
       pills={field.pills}
