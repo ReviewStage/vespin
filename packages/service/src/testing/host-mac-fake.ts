@@ -19,6 +19,7 @@ import {
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Fiber, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { clockWatch, Sync } from "../sync/watch.js";
 
 export const DEVICE_POLL = Duration.millis(250);
 
@@ -206,7 +207,8 @@ export const answeredUntilDone = <A, E, R>(
   step: Duration.Duration = DEVICE_POLL,
 ) =>
   Effect.gen(function* () {
-    const fiber = yield* Effect.forkChild(asked);
+    const sync = { watch: () => Effect.succeed(clockWatch(step)) };
+    const fiber = yield* Effect.forkChild(Effect.provideService(asked, Sync, sync));
 
     while (fiber.pollUnsafe() === undefined) {
       yield* Effect.orDie(answering);
