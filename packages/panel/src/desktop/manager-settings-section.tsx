@@ -30,7 +30,9 @@ const MANAGER_SETTINGS_SECTIONS: readonly SettingsDialogSection<ManagerSettingsS
 ];
 
 const PRIVATE_MANAGER_SETTINGS_SECTIONS: typeof MANAGER_SETTINGS_SECTIONS = [
-  ...MANAGER_SETTINGS_SECTIONS,
+  ...MANAGER_SETTINGS_SECTIONS.map((section) =>
+    section.id === MANAGER_SETTINGS_SECTION.PEOPLE ? { ...section, title: "Members" } : section,
+  ),
   {
     id: MANAGER_SETTINGS_SECTION.CLOUD_ENVIRONMENT,
     title: "Cloud environment",

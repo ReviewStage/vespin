@@ -172,6 +172,11 @@ import {
   sameManagerFace,
 } from "@repo/features/manager-face";
 import {
+  MANAGER_MEMBER_FAILURE,
+  type ManagerMembersAnswerView,
+  type ManagerMemberWire,
+} from "@repo/features/manager-members-view";
+import {
   type ManagerThreadMessage,
   type ManagerThreadsPageView,
   type ManagerThreadView,
@@ -5161,6 +5166,9 @@ function stagedInboxAppState(
     [LIVE_READ.WORKSPACE_ENVIRONMENT]: {
       [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.VARIABLES.variables },
     },
+    [LIVE_READ.AGENT_FOLLOWERS]: {
+      [FIXTURE_IDS.WORKSPACE]: { [AGENT.DOCS_MANAGER]: { rows: managerFollowers } },
+    },
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
     ),
@@ -6362,6 +6370,21 @@ function managerVariableDeleted(agentId: string, name: string): AgentEnvironment
   return managerVariablesAnswer(agentId);
 }
 
+let privateMembers: readonly ManagerMemberWire[] = [
+  { userId: DEAN.userId, owner: true },
+  { userId: CHARLES.userId, owner: false },
+];
+
+function membersMoved(
+  agentId: string,
+  move: (members: readonly ManagerMemberWire[]) => readonly ManagerMemberWire[],
+): ManagerMembersAnswerView {
+  if (agentId !== AGENT.DOCS_MANAGER) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
+  privateMembers = move(privateMembers);
+
+  return { agentId, members: privateMembers };
+}
+
 function followerAdded(userId: string) {
   return (followers: readonly AgentFollowerWire[]) =>
     followers.some((each) => each.userId === userId)
@@ -7098,6 +7121,11 @@ const ANSWERS: StagedAnswers = {
 
     return { shared: null };
   },
+  [ACT_KIND.AGENTS_MEMBERS]: ({ agentId }) => membersMoved(agentId, (members) => members),
+  [ACT_KIND.AGENTS_ADD_MEMBER]: ({ agentId, userId }) =>
+    membersMoved(agentId, (members) => [...members, { userId, owner: false }]),
+  [ACT_KIND.AGENTS_REMOVE_MEMBER]: ({ agentId, userId }) =>
+    membersMoved(agentId, (members) => members.filter((each) => each.userId !== userId)),
   [ACT_KIND.AGENTS_ENVIRONMENT]: ({ agentId }) => managerVariablesAnswer(agentId),
   [ACT_KIND.AGENTS_ENVIRONMENT_SAVE]: managerVariablesSaved,
   [ACT_KIND.AGENTS_ENVIRONMENT_DELETE]: ({ agentId, name }) =>

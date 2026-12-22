@@ -12,8 +12,13 @@ import {
   type AgentPage,
   type AgentSummary,
 } from "@repo/features/agent-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
-import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import {
+  WORKSPACE_ROLE,
+  type Workspace,
+  type WorkspaceMember,
+} from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
 import { act, createElement } from "react";
@@ -21,7 +26,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { AgentActAnswer } from "../act.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
-import { handState, stateWith } from "../testing/app-state.js";
+import { handState, signedInAs, stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { ManagerSettingsBody } from "./manager-settings-body.js";
@@ -308,12 +313,14 @@ function answersFor(
 async function openSettings(
   answer: (request: AnyAct) => Promise<FakeActAnswer>,
   workspaces: readonly Workspace[] = [TEAM],
+  patch: Parameters<typeof handState>[1] = {},
 ): Promise<void> {
   fakeActs({ act: answer });
   handState(
     {},
     {
       tasks: { ...stateWith({}, {}).tasks, workspaces, workspacesStatus: TASKS_READ.READY },
+      ...patch,
     },
   );
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -384,4 +391,71 @@ test("a Manager that is not private has no Cloud environment in its settings", a
 
   await vi.waitFor(() => expect(buttonNamed("Memory")).toBeDefined());
   expect(buttonNamed("Cloud environment")).toBeUndefined();
+});
+
+const READER: WorkspaceMember = {
+  userId: "user-ada",
+  name: "Ada Reyes",
+  email: "ada@example.com",
+  role: WORKSPACE_ROLE.MEMBER,
+};
+
+const HEIR: WorkspaceMember = {
+  userId: "user-grace",
+  name: "Grace Lund",
+  email: "grace@example.com",
+  role: WORKSPACE_ROLE.MEMBER,
+};
+
+function rowMenu(): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[aria-label="${READER.name} actions"]`);
+}
+
+test("an owner leaving a private Manager is told who takes it over and pays before anything is sent", async () => {
+  const removed: string[] = [];
+  const shared = answersFor(true, () => ({ variables: [] }));
+
+  const answer = (request: AnyAct): Promise<FakeActAnswer> => {
+    if (request.kind === ACT_KIND.AGENTS_MEMBERS) {
+      return Promise.resolve({
+        status: FAKE_ANSWER.DONE,
+        value: {
+          agentId: MANAGER.id,
+          members: [
+            { userId: READER.userId, owner: true },
+            { userId: HEIR.userId, owner: false },
+          ],
+        },
+      });
+    }
+
+    if (request.kind === ACT_KIND.AGENTS_REMOVE_MEMBER) {
+      removed.push(request.payload.userId);
+
+      return Promise.resolve({
+        status: FAKE_ANSWER.DONE,
+        value: { agentId: MANAGER.id, members: [] },
+      });
+    }
+
+    return shared(request);
+  };
+
+  await openSettings(answer, [TEAM], {
+    account: signedInAs({ id: READER.userId, email: READER.email, name: READER.name }).account,
+    [LIVE_READ.WORKSPACE_MEMBERS]: { [TEAM.id]: { rows: { members: [READER, HEIR] } } },
+  });
+  await press("Members");
+  await vi.waitFor(() => expect(rowMenu()).not.toBeNull());
+  await act(async () => rowMenu()?.click());
+  await act(async () =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((item) => item.textContent?.trim() === "Leave")
+      ?.click(),
+  );
+
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain(`${HEIR.name} becomes the owner and pays for it.`),
+  );
+  expect(removed).toEqual([]);
 });

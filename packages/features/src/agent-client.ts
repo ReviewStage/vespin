@@ -271,6 +271,7 @@ import {
   managerChatReactRequestSchema,
   managerChatThreadDeleteRequestSchema,
 } from "./manager-chat-live.js";
+import type { ManagerMembersAnswerView } from "./manager-members-view.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
 import { MEMORY_QUERY } from "./memory-wire.js";
 import type { LinkedMessageKey } from "./message-preview-wire.js";
@@ -1686,6 +1687,27 @@ export class HostedAgentClient {
     agentId: string,
   ): Effect.Effect<AgentEnvironmentAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agentEnvironment.list, { id: agentId });
+  }
+
+  members(agentId: string): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.list, { id: agentId });
+  }
+
+  addMember(
+    agentId: string,
+    userId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.add, {
+      params: { id: agentId },
+      body: { userId },
+    });
+  }
+
+  removeMember(
+    agentId: string,
+    userId: string,
+  ): Effect.Effect<ManagerMembersAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.managerMembers.remove, { id: agentId, userId });
   }
 
   saveVariables(
