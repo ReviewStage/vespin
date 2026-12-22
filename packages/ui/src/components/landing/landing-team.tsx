@@ -247,7 +247,6 @@ export function ChatComposer({
             ) : null}
           </>
         }
-        talk={tools ? { onPress: still } : undefined}
         actions={
           <>
             {tools ? (

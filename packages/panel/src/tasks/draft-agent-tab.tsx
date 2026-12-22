@@ -7,14 +7,17 @@ import { ConversationLead } from "@repo/ui/conversation";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import type { Store } from "@tanstack/react-store";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
+import { useSteadyDoor } from "../steady-door.js";
 import type { CallWhenStarted } from "../voice-call.js";
 import { useNewAgentPermissionMode } from "./agent-approvals.js";
 import { AgentComposer, COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { agentName, modelsRunOn, unrunnableChoice } from "./agent-model.js";
 import type { TranscriptCards } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
+import type { NewAgentTalk } from "./agent-talk.js";
 import { useHandedWords } from "./box-words.js";
 import { ConnectAgentBanner } from "./connect-agent-banner.js";
 import { ForkChip } from "./fork-action.js";
@@ -53,11 +56,13 @@ export function DraftAgentTab({
   control,
   cards,
   workspaceId,
+  talkDoor,
 }: {
   draft: AgentDraft;
   control: AgentsControl;
   workspaceId: string | undefined;
   cards?: TranscriptCards | undefined;
+  talkDoor: Store<NewAgentTalk | undefined>;
 }): React.JSX.Element {
   const starting = useAsyncAction<ComposerNote>(rejectedFailure);
   const sending = starting.running;
@@ -152,7 +157,7 @@ export function DraftAgentTab({
     });
   };
 
-  const talk = (call: CallWhenStarted) => {
+  const talk = useSteadyDoor((call: CallWhenStarted) => {
     if (unpaid !== undefined) return call(undefined);
 
     void starting.run(() => {
@@ -161,10 +166,19 @@ export function DraftAgentTab({
 
       return latest.current.startBlank(id, choice, disabledServers, runsOn, permissionMode, call);
     });
-  };
+  });
 
-  const startsTalk =
-    fork === undefined ? { start: talk, starting: sending || unpaid !== undefined } : undefined;
+  const talks = fork === undefined;
+
+  const talkHeld =
+    sending || unpaid !== undefined || hasWordsOrFiles(draft.prompt.trim(), draft.attachments);
+
+  useLayoutEffect(() => {
+    if (!talks) return undefined;
+    talkDoor.setState(() => ({ start: talk, held: talkHeld }));
+
+    return () => talkDoor.setState(() => undefined);
+  }, [talkDoor, talks, talk, talkHeld]);
 
   const composer: AgentComposerControl = {
     held: { words: useHandedWords(draft.prompt), attachments: draft.attachments },
@@ -224,7 +238,6 @@ export function DraftAgentTab({
             onOpenSettings: control.onOpenIntegrations,
           }}
           onStop={NOTHING_TO_STOP}
-          startsTalk={startsTalk}
           followsUp={false}
           keywords={control.keywords}
           skills={control.readSkills}

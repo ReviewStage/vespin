@@ -547,3 +547,14 @@ test("Edit instructions at the top of a Manager's chat opens the Manager's setti
 
   expect(dialog?.textContent).toContain(MANAGER.title);
 });
+
+test("Call pressed on a Manager's Inbox tab opens its chat, where the call's controls stand", async () => {
+  const { container, held } = await mountManagerPage();
+  act(() => held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.INBOX));
+  await settleFrames();
+
+  act(() => container.querySelector<HTMLElement>('button[aria-label="Call"]')?.click());
+  await settleFrames();
+
+  expect(held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.MESSAGES);
+});

@@ -8,6 +8,7 @@ import {
   CALL_CARD_SURFACE,
   CALL_DEVICE,
   CallBar,
+  CallButton,
   CallCard,
   type CallCardSurface,
   type CallDevice,
@@ -19,7 +20,6 @@ import {
   HarnessMark,
   Inline,
   Stack,
-  TalkButton,
   WorkingMark,
 } from "@repo/ui";
 import { useState } from "react";
@@ -144,9 +144,9 @@ function OwnedMute({
 function CallControls(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="call-talk" title="Talk">
+      <CatalogSection id="call-start" title="Call">
         <Inline gap={GAP.CONTROL}>
-          <TalkButton onPress={stay} />
+          <CallButton onPress={stay} />
         </Inline>
       </CatalogSection>
       <CatalogSection id="call-controls" title="Mutes round and square, both muted, and End call">

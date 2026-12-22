@@ -58,7 +58,7 @@ import {
 import { AgentModelChip } from "./agent-model-chip.js";
 import { PayerValue, usePayerPlan } from "./agent-payer.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
-import { type NewAgentTalk, useAgentTalk } from "./agent-talk.js";
+import { useAgentCallControls } from "./agent-talk.js";
 import { useWordsOf } from "./box-words.js";
 import { CONNECT_AN_AGENT } from "./connect-agent-banner.js";
 import { useTakesPaneDrops } from "./drop-pane.js";
@@ -154,8 +154,7 @@ export interface ComposerQueueing {
 
 export function AgentComposer({
   agentId,
-  talksIn,
-  startsTalk,
+  talks = false,
   status,
   stoppable = status === AGENT_STATUS.RUNNING,
   steers = stoppable,
@@ -209,8 +208,7 @@ export function AgentComposer({
   suggestion,
 }: {
   agentId?: string | undefined;
-  talksIn?: string | null | undefined;
-  startsTalk?: NewAgentTalk | undefined;
+  talks?: boolean | undefined;
   status: AgentStatus;
   stoppable?: boolean;
   steers?: boolean;
@@ -374,16 +372,7 @@ export function AgentComposer({
     takesDropsFor: takesDrops ? agentId : undefined,
   });
 
-  const talk = useAgentTalk(
-    agentId === undefined || talksIn === undefined
-      ? startsTalk
-      : {
-          agentId,
-          taskId: talksIn,
-          starter: owner === undefined ? undefined : actorName(owner),
-        },
-    box.dictation,
-  );
+  const callControls = useAgentCallControls(talks ? agentId : undefined);
 
   const { editor, room, frame, files } = box;
   const takeDrop = useSteadyDoor(box.take);
@@ -662,9 +651,8 @@ export function AgentComposer({
         }
         plus={plusRows}
         tools={toolsDrawn}
-        call={talk?.press}
-        talk={talk?.talk}
-        dictates={talk?.onCall !== true}
+        call={callControls}
+        dictates={callControls === undefined}
         actions={
           <>
             {actions?.(box.folds(FOLD_WIDTH.ACTIONS))}
