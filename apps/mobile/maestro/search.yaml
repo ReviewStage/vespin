@@ -149,7 +149,6 @@ onFlowComplete:
       text: "Ledger rounding"
       id: "task-row"
     direction: DOWN
-    centerElement: true
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
