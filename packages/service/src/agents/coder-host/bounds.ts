@@ -58,6 +58,8 @@ export const CODER_REFUSAL = {
     "Not run: the provider refused your own API key for the agent's model. Replace it in Settings.",
   ACCOUNT_KEY_NO_QUOTA:
     "Not run: the provider refused the work for your own API key's billing or quota.",
+  CURSOR_PLAN_REQUIRED:
+    "Not run: Cursor Pro is required to run agents. Upgrade the Cursor account, or choose another model.",
   MACHINE_SIGNED_OUT:
     "Not run: the agent's machine is not signed in to Claude Code or Codex, or its sign-in was refused. Sign in on that machine.",
   NOT_REACHABLE:

@@ -117,6 +117,9 @@ function claudePlanRefusedByOrgWords(holder: string | undefined): string {
     : `${holder}'s organization turned off Claude subscription access for Claude Code; an Anthropic admin can turn it back on, or ${holder} can add an API key in Settings`;
 }
 
+const CURSOR_PLAN_REQUIRED_WORDS =
+  "Cursor Pro is required to run agents; upgrade the Cursor account, or choose another model";
+
 export function agentFailureWords(
   failure: AgentFailure,
   holder: string | undefined,
@@ -125,6 +128,10 @@ export function agentFailureWords(
 ): string | undefined {
   if (failure === AGENT_FAILURE.PLAN_INELIGIBLE && runtime === AGENT_RUNTIME.CLAUDE_CODE) {
     return claudePlanRefusedByOrgWords(holder);
+  }
+
+  if (failure === AGENT_FAILURE.PLAN_INELIGIBLE && runtime === AGENT_RUNTIME.CURSOR) {
+    return CURSOR_PLAN_REQUIRED_WORDS;
   }
 
   if (holder !== undefined && failure === AGENT_FAILURE.PROVIDER_KEY) {

@@ -95,6 +95,8 @@ const openAiAuth =
 
 const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
 
+const CURSOR_MODELS_URL = "https://api.cursor.com/v1/models";
+
 const GEMINI_MODEL_CHECK_URL =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
 
@@ -144,6 +146,7 @@ const openAccounts = (
     ring?: string;
     provider?: ProviderAnswers;
     fast?: FastAnswers;
+    cursor?: Response;
     auth?: (request: RecordedRequest) => Response;
     usage?: (request: RecordedRequest) => Response;
   } = {},
@@ -170,7 +173,9 @@ const openAccounts = (
           ? (options.usage?.(request) ?? jsonResponse({}, HTTP_STATUS.UNAUTHORIZED))
           : request.url === FAST_CHECK_URL
             ? (options.fast?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
-            : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
+            : request.url === CURSOR_MODELS_URL && options.cursor !== undefined
+              ? options.cursor.clone()
+              : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
     );
 
     const logged: string[] = [];
@@ -549,10 +554,32 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         assert.deepEqual(
           checks.map((check) => check.url),
-          [FAST_CHECK_URL],
-          "only fast mode is asked about, after the save",
+          [FAST_CHECK_URL, CURSOR_MODELS_URL],
+          "only fast mode and Cursor's plan are asked about, after the save",
         );
       }),
+  );
+
+  it.effect("a Cursor key on the free plan is kept, and marked ineligible after the save", () =>
+    Effect.gen(function* () {
+      const { owner, ask, logged } = yield* openAccounts({
+        ring: KEK.ONE,
+        cursor: jsonResponse(
+          { error: { code: "plan_required", message: "Please upgrade to Pro." } },
+          HTTP_STATUS.FORBIDDEN,
+        ),
+      });
+
+      const saved = keysOf(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR)));
+      assert.equal(saved.rejected, undefined);
+
+      const read = keysOf(yield* ask(request(owner)));
+      assert.deepEqual(
+        read.keys.map((kept) => kept.status),
+        [PROVIDER_KEY_STATUS.INELIGIBLE],
+      );
+      assert.ok(logged.every((line) => !line.includes(KEY.CURSOR)));
+    }),
   );
 
   it.effect(

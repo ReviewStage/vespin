@@ -5,6 +5,7 @@ import type { RunUsage, ToolCallSettlement } from "@repo/features/turn-run";
 import type { UnparsedWireValue, WireValue } from "@repo/wire";
 import type { CompactedNotice, GoalNotice } from "@repo/wire/ui-messages";
 import { DateTime, Duration } from "effect";
+import type { CoderRefusal } from "../coder-host/bounds.js";
 
 export const NATIVE_MOMENT = {
   LINE_ACCEPTED: "line_accepted",
@@ -231,6 +232,7 @@ export type NativeMoment =
       readonly kind: typeof NATIVE_MOMENT.ENDED;
       readonly ending: NativeEnding;
       readonly detail?: string;
+      readonly refusal?: CoderRefusal;
       readonly warm?: boolean;
       readonly files?: TurnFilesSummaryView;
       readonly launchFailed?: boolean;

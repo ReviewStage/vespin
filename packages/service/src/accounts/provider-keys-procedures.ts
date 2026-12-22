@@ -12,6 +12,7 @@ import {
   saveProviderKey,
   setProviderKeyFastAccess,
   setProviderKeyForAgents,
+  setProviderKeyStatus,
   setSubscriptionLabel,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
@@ -54,6 +55,7 @@ import {
 import { createRateBrake } from "../http/rate-brake.js";
 import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { cursorPlanRequired } from "../providers/cursor-models.js";
 import {
   checkFastAccess,
   providerKeyHint,
@@ -405,6 +407,23 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
               }),
             ),
           ),
+        );
+      }
+
+      if (provider === PROVIDER_KEY_PROVIDER.CURSOR) {
+        yield* afterResponse(
+          "a saved Cursor key's plan check",
+          Effect.gen(function* () {
+            if (!(yield* cursorPlanRequired(key))) return;
+
+            yield* setProviderKeyStatus(
+              userId,
+              provider,
+              sealed.sealedKey,
+              PROVIDER_KEY_STATUS.INELIGIBLE,
+              yield* DateTime.nowAsDate,
+            );
+          }),
         );
       }
 

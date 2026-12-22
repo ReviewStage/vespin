@@ -34,7 +34,7 @@ import { user } from "@repo/database/schemas/auth";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
-import { AGENT_KIND, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import { AGENT_FAILURE, AGENT_KIND, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -74,6 +74,7 @@ import {
   RUNNER_CHOICE,
   TURN_HANDOVER,
 } from "../coder-host/runtime-sessions.js";
+import { agentFailureOf } from "../coder-host/status.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import {
   MACHINE_UP,
@@ -87,6 +88,9 @@ import {
   type RunnerEventsOptions,
   runnerEventsApp,
 } from "./runner-events-app.js";
+
+const CURSOR_FREE_PLAN_DETAIL =
+  "[plan_required] Cloud Agent is not available for free users. Please upgrade to Pro.";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -919,6 +923,16 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       failed: true,
     },
     {
+      said: "refuses for its account's free plan marks the key ineligible",
+      ending: {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: CURSOR_FREE_PLAN_DETAIL,
+      },
+      status: PROVIDER_KEY_STATUS.INELIGIBLE,
+      failed: false,
+    },
+    {
       said: "fails a run on for another reason, though its words quote the refusal mark, leaves unverified",
       ending: {
         type: RUNNER_EVENT.END,
@@ -982,9 +996,26 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     }),
   );
 
-  it.effect(
-    "a Cursor API key refused before the launch accepts its line fails as a model error, marks the key invalid, and opens no issue",
-    () =>
+  it.effect.each([
+    {
+      said: "refused",
+      detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
+      status: PROVIDER_KEY_STATUS.INVALID,
+      says: CODER_REFUSAL.ACCOUNT_KEY_REFUSED,
+      never: CURSOR_KEY_REFUSED,
+      shown: AGENT_FAILURE.PROVIDER_KEY,
+    },
+    {
+      said: "on Cursor's free plan",
+      detail: CURSOR_FREE_PLAN_DETAIL,
+      status: PROVIDER_KEY_STATUS.INELIGIBLE,
+      says: CODER_REFUSAL.CURSOR_PLAN_REQUIRED,
+      never: CODER_REFUSAL.ACCOUNT_KEY_REFUSED,
+      shown: AGENT_FAILURE.PLAN_INELIGIBLE,
+    },
+  ])(
+    "a Cursor API key $said before the launch accepts its line fails as a model error, marks the key $status, and opens no issue",
+    ({ detail, status, says, never, shown }) =>
       Effect.gen(function* () {
         const reported: unknown[] = [];
 
@@ -1016,7 +1047,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
               {
                 type: RUNNER_EVENT.END,
                 reason: RUNNER_END.FAILED,
-                detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
+                detail,
               },
             ] satisfies readonly WireValue[]
           ).map(
@@ -1037,12 +1068,13 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           .from(turns)
           .where(eq(turns.conversationId, agent.target.conversationId));
 
-        expect(rows.map((row) => row.status)).toEqual([PROVIDER_KEY_STATUS.INVALID]);
         expect(written.map((turn) => [turn.status, turn.failure])).toEqual([
           [TURN_STATUS.FAILED, TURN_FAILURE.MODEL],
         ]);
-        expect(written[0]?.failureDetail).toContain(CODER_REFUSAL.ACCOUNT_KEY_REFUSED);
-        expect(written[0]?.failureDetail).not.toContain(CURSOR_KEY_REFUSED);
+        expect(written[0]?.failureDetail).toContain(says);
+        expect(written[0]?.failureDetail).not.toContain(never);
+        expect(written.map(agentFailureOf)).toEqual([shown]);
+        expect(rows.map((row) => row.status)).toEqual([status]);
         expect(reported).toEqual([]);
       }),
   );
