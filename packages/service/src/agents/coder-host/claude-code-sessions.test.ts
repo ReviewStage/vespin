@@ -2042,6 +2042,57 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a line sent again on a new turn after its launch failed waits its own full retry window",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        api.failStart.remaining = Number.MAX_SAFE_INTEGER;
+        api.failStart.status = 429;
+        const written = yield* writtenLine(agent, "Fix the invitations.");
+        const opened = yield* sessions.open(written);
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const pastRetries = Duration.sum(TURN_DELIVERY.LAUNCH_RETRIES_FOR, Duration.minutes(1));
+        yield* TestClock.adjust(pastRetries);
+        const first = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const context = yield* Effect.context<DatabaseServices>();
+
+        const resent = yield* writer.resendLostLines(
+          { userId: agent.userId, conversationId: agent.conversationId },
+          () =>
+            sessions.open(written).pipe(
+              Effect.map((sent) => sent.outcome === SESSION_SEND_OUTCOME.ACCEPTED),
+              Effect.orDie,
+              Effect.provide(context),
+            ),
+        );
+
+        assert.ok(Result.isSuccess(resent));
+        assert.equal(resent.success.taken.length, 1);
+
+        const again = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        const afterResend = (yield* newestTurn(agent)).status;
+        yield* TestClock.adjust(pastRetries);
+        const last = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.equal(first, TURN_HANDOVER.FAILED);
+        assert.ok(Result.isFailure(again));
+        assert.equal(afterResend, TURN_STATUS.QUEUED);
+        assert.equal(last, TURN_HANDOVER.FAILED);
+      }),
+  );
+
+  it.effect(
     "a waiting line's file kept in the blob store is fetched onto the sandbox from its presigned address, and every kept file is tombstoned when the row goes",
     () =>
       Effect.gen(function* () {
