@@ -142,12 +142,12 @@ export function freshShareDestinations(
     READ_BOUNDS,
   );
 
-  const chief = fresh.chief ?? held.chief;
+  const everyManager = read.managers.length < AGENT_BOUNDS.MAX_WORKSPACE_AGENTS;
+  const chief = fresh.chief ?? (everyManager ? undefined : held.chief);
   const readIds = new Set([...read.managers, ...read.agents].map(({ id }) => id));
   const shownIds = new Set([chief?.id, ...fresh.rows.map(({ id }) => id)]);
-  const everyManager = read.managers.length < AGENT_BOUNDS.MAX_WORKSPACE_AGENTS;
 
-  const kept = held.rows.filter(({ id, kind }) => {
+  const kept = heldRows.filter(({ id, kind }) => {
     if (shownIds.has(id)) return false;
 
     if (id === pickedId) return true;

@@ -25,11 +25,6 @@ final class ShareReactDelegate: ExpoReactNativeFactoryDelegate {
   }
 }
 
-private struct Renewal {
-  let owner: ShareViewController
-  let done: DispatchSemaphore
-}
-
 final class ShareViewController: UIViewController, ShareExtensionHost {
   private let gate = ShareGate()
   private var factory: ExpoReactNativeFactory?
@@ -39,7 +34,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
   private var page: UIViewController?
   private var ended = false
   private var bundleLoaded: NSObjectProtocol?
-  private static var renewal: Renewal?
+  private var renewal: DispatchSemaphore?
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -129,7 +124,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
 
   func renewalBegan() {
     let done = DispatchSemaphore(value: 0)
-    Self.renewal = Renewal(owner: self, done: done)
+    renewal = done
     ProcessInfo.processInfo.performExpiringActivity(withReason: "Renewing the sign-in") {
       @Sendable expired in
       if expired { done.signal() } else { done.wait() }
@@ -137,10 +132,9 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
   }
 
   func renewalEnded() {
-    guard let renewal = Self.renewal else { return }
-    Self.renewal = nil
-    renewal.done.signal()
-    if renewal.owner.ended { renewal.owner.tearDown() }
+    renewal?.signal()
+    renewal = nil
+    if ended { tearDown() }
   }
 
   func picture(_ address: String) -> String? {
@@ -208,7 +202,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost {
   }
 
   private func tearDown() {
-    guard Self.renewal?.owner !== self else { return }
+    guard renewal == nil else { return }
     gate.end()
     if let bundleLoaded { NotificationCenter.default.removeObserver(bundleLoaded) }
     items?.cancel()

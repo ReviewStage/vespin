@@ -235,6 +235,14 @@ describe("freshShareDestinations", () => {
 
     expect(fresh.rows.map(({ id }) => id)).toContain(GONE_MANAGER_ID);
   });
+
+  it("drops an archived Chief of Staff, unless the reader picked it", () => {
+    const read = { ...READ, managers: READ.managers.filter(({ id }) => id !== CHIEF_ID) };
+    const idsOf = ({ chief, rows }: ShareDestinations) => [chief?.id, ...rows.map(({ id }) => id)];
+
+    expect(idsOf(freshShareDestinations(HELD, read, ACCOUNT, undefined))).not.toContain(CHIEF_ID);
+    expect(idsOf(freshShareDestinations(HELD, read, ACCOUNT, CHIEF_ID))).toContain(CHIEF_ID);
+  });
 });
 
 describe("readShareChat", () => {

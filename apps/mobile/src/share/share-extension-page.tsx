@@ -104,20 +104,24 @@ const NONE_FAILED: ReadonlySet<string> = new Set();
 function useLiveChats(snapshot: ShareSnapshotRead | undefined) {
   const [live, setLive] = useState(NO_CHATS);
   const [failed, setFailed] = useState(NONE_FAILED);
+  const [reading] = useState(() => new Set<string>());
 
   const read = useCallback(
     (place: Pick<ShareDestination, "id" | "kind">) => {
-      if (snapshot === undefined) return;
+      if (snapshot === undefined || reading.has(place.id)) return;
+      reading.add(place.id);
       setFailed((was) => new Set([...was].filter((id) => id !== place.id)));
 
       void chatFromExtension(place, readerOf(snapshot))
         .catch(() => undefined)
         .then((chat) => {
+          reading.delete(place.id);
+
           if (chat === undefined) setFailed((was) => new Set(was).add(place.id));
           else setLive((was) => new Map(was).set(place.id, chat));
         });
     },
-    [snapshot],
+    [snapshot, reading],
   );
 
   return { live, failed, read };
