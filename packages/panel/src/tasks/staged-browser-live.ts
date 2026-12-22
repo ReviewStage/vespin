@@ -14,9 +14,8 @@ import { Result } from "effect";
 import type { OpenBrowserLive } from "./cloud-browser-live.js";
 
 export const STAGED_BROWSER_PAGE = {
-  ADDRESS: "http://localhost:3000/accept-invitation?id=inv_7Kq2mWx9&email=sam%40example.com",
-  TITLE: `Join Stage on ${PRODUCT_NAME}`,
-  INVITED: "sam@example.com",
+  ADDRESS: "http://localhost:5173/sign-in",
+  TITLE: `Sign in to ${PRODUCT_NAME}`,
 } as const;
 
 const HELD_FOR = 60_000;
@@ -46,7 +45,7 @@ function rounded(
   context.roundRect(box.x, box.y, box.width, box.height, radius);
 }
 
-function invitePage(shownWidth: number): string {
+function signInPage(shownWidth: number): string {
   const { width, height } = PAGE;
   const scale = Math.max(1, (shownWidth * (window.devicePixelRatio || 1)) / width);
   const canvas = document.createElement("canvas");
@@ -80,15 +79,14 @@ function invitePage(shownWidth: number): string {
   context.font = `600 20px ${font}`;
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillText("S", middle, top + 55);
+  context.fillText(PRODUCT_NAME.charAt(0), middle, top + 55);
 
   context.fillStyle = INK.TITLE;
   context.font = `600 18px ${font}`;
-  context.fillText("Sign in to accept your invitation", middle, top + 108);
+  context.fillText(STAGED_BROWSER_PAGE.TITLE, middle, top + 108);
   context.fillStyle = INK.BODY;
   context.font = `400 13px ${font}`;
-  context.fillText("Use the Google or GitHub account at", middle, top + 136);
-  context.fillText(`${STAGED_BROWSER_PAGE.INVITED}.`, middle, top + 154);
+  context.fillText("Use the account your team invited.", middle, top + 138);
 
   const buttons = ["Continue with Google", "Continue with GitHub"];
 
@@ -139,7 +137,7 @@ export const openStagedBrowserLive: OpenBrowserLive = (_target, listener) => {
       if (message.type === BROWSER_LIVE_CLIENT.VIEWPORT) {
         say({
           type: BROWSER_LIVE_SERVER.FRAME,
-          data: invitePage(message.width),
+          data: signInPage(message.width),
           pageWidth: PAGE.width,
           pageHeight: PAGE.height,
         });

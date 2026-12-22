@@ -171,7 +171,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule, livedIn: LivedInModule
           threadMarks,
         ),
       ),
-    fixtureReader: (run) => inbox.inboxReader(run.profile),
+    fixtureReader: (run) => livedIn.livedInReader(run.profile) ?? inbox.inboxReader(run.profile),
   };
 }
 
